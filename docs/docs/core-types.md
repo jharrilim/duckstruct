@@ -17,7 +17,7 @@ information about values and shapes as it typechecks your program.
 
 Objects are written with `{ key: value, ... }` syntax. Field access uses `.`.
 
-```text
+```duckstruct
 let point = { x: 3, y: 4 }
 point.x
 ```
@@ -26,7 +26,7 @@ point.x
 
 Array literals use `[ ... ]`.
 
-```text
+```duckstruct
 let xs = [1, 2, 3]
 ```
 

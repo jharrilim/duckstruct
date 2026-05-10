@@ -19,13 +19,13 @@ A typical project contains:
 
 Imports use `use`:
 
-```text
+```duckstruct
 use helper::{ONE, double};
 ```
 
 Imported symbols must be exported from the module with `pub`:
 
-```text
+```duckstruct
 pub let ONE = 1;
 pub f double(x) { x + x }
 ```
@@ -35,7 +35,7 @@ pub f double(x) { x + x }
 When compiling a project (a directory containing `duckstruct.toml`), you can
 import modules relative to the project root using `root::`:
 
-```text
+```duckstruct
 use root::lib::util::{VAL};
 ```
 
@@ -49,7 +49,7 @@ resolve `root::` imports.
 Some module names are reserved for the standard library. For example, `file` is
 a builtin module, not a local `file.ds` on disk:
 
-```text
+```duckstruct
 use file::{read};
 ```
 

@@ -8,7 +8,7 @@ sidebar_position: 5
 
 Functions are introduced with `f`:
 
-```text
+```duckstruct
 f add(a, b) {
   a + b
 }
@@ -21,7 +21,7 @@ The last expression in a block is typically the result.
 When a function uses fields or methods on a parameter, Duckstruct infers what
 that parameter must support.
 
-```text
+```duckstruct
 f slope(coords) {
   coords.x / coords.y
 }
@@ -35,7 +35,7 @@ names.
 
 Traits describe a set of operations that a type can implement.
 
-```text
+```duckstruct
 pub trait Renderable {
   f render(x);
   f name();
@@ -46,7 +46,7 @@ pub trait Renderable {
 
 Use `impl TraitName for TypeName { ... }` to provide trait methods:
 
-```text
+```duckstruct
 impl Renderable for Foo {
   f render(x) { x }
   f name() { "foo" }
