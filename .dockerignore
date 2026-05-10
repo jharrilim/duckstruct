@@ -1,0 +1,11 @@
+**/target/
+.git/
+
+# Editor / tooling (can be huge; not needed to compile)
+.cursor/
+
+# Frontend / IDE extension assets (fixture files under dscode/ are required by include_str! in tests)
+**/node_modules/
+
+# Docs tooling (repo root docs often has lockfiles + install trees)
+docs/node_modules/

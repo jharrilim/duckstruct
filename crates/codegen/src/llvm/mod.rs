@@ -7,10 +7,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::AddressSpace;
 use inkwell::values::{
   BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind,
 };
@@ -26,6 +28,43 @@ mod array;
 mod module;
 
 use array::CompiledVal;
+
+static STRLIT_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+fn llvm_nul_terminated_string_literal<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  text: &str,
+) -> Result<CompiledVal<'ctx>, String> {
+  let i8_t = context.i8_type();
+  let i64_t = context.i64_type();
+  let mut elems: Vec<_> = text
+    .as_bytes()
+    .iter()
+    .map(|b| i8_t.const_int(*b as u64, false))
+    .collect();
+  elems.push(i8_t.const_int(0, false));
+  let n = elems.len() as u32;
+  let arr_ty = i8_t.array_type(n);
+  let arr = i8_t.const_array(&elems);
+  let id = STRLIT_SEQ.fetch_add(1, Ordering::SeqCst);
+  let name = format!("strlit_{id}");
+  let global = module.add_global(arr_ty, None, &name);
+  global.set_initializer(&arr);
+  global.set_linkage(inkwell::module::Linkage::Private);
+  let z = i64_t.const_zero();
+  let ptr = unsafe {
+    builder.build_gep(
+      arr_ty,
+      global.as_pointer_value(),
+      &[z, z],
+      "cstr",
+    )
+  }
+  .map_err(|e| e.to_string())?;
+  Ok(CompiledVal::String(ptr))
+}
 
 pub struct LlvmGenerator<'tycheck> {
   tycheck: &'tycheck TyCheck,
@@ -86,6 +125,47 @@ mod tests {
     out
   }
 
+  fn llvm_ir_with_file_module(source: &str) -> String {
+    use std::collections::HashMap;
+
+    use duckstruct_std::{
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
+      Backend,
+    };
+
+    let parse = parse(source);
+    assert!(
+      parse.errors.is_empty(),
+      "parse errors: {:?}",
+      parse.errors
+    );
+    let ast = Root::cast(parse.syntax()).expect("cast root");
+    let hir = lower(ast);
+    let prelude = globals_for_backend(Backend::Llvm);
+    let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+    let mut tycheck = TyCheck::new(hir);
+    tycheck.infer_with_modules(
+      None,
+      Some(&prelude),
+      Some(&ext_sigs),
+      Some(duckstruct_std::PRIMITIVE_METHODS),
+    );
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "tycheck errors: {:?}",
+      tycheck.diagnostics.items()
+    );
+
+    let mut ext: HashMap<String, usize> =
+      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+    ext.insert("read".to_string(), 1);
+    ext.insert("write".to_string(), 2);
+    LlvmGenerator::new(&tycheck)
+      .with_external_functions(ext)
+      .generate_llvm()
+      .expect("llvm generation")
+  }
+
   #[test]
   fn llvm_ir_contains_main_and_user_function() {
     let ir = llvm_for("f forty_two() { 40 + 2 }\nforty_two()");
@@ -136,6 +216,56 @@ mod tests {
   fn llvm_ir_snapshot_array_push_length_path() {
     let ir = llvm_for("f wrap(x) { let ys = [x].push(1); ys.length() }\nwrap(2)");
     assert_snapshot!("llvm_ir_array_push_length_path", normalize_llvm_ir(&ir));
+  }
+
+  #[test]
+  fn llvm_ir_file_module_defines_read_write_and_libc() {
+    let ir = llvm_ir_with_file_module("40 + 2");
+    assert!(ir.contains("define ptr @f_read"), "ir:\n{}", ir);
+    assert!(ir.contains("define double @f_write"), "ir:\n{}", ir);
+    assert!(ir.contains("declare ptr @fopen"), "ir:\n{}", ir);
+    assert!(ir.contains("declare i64 @fread"), "ir:\n{}", ir);
+  }
+
+  #[test]
+  fn llvm_ir_snapshot_print_string_literal() {
+    use duckstruct_std::{
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
+      Backend,
+    };
+
+    let parse = parse("print(\"ab\")");
+    assert!(
+      parse.errors.is_empty(),
+      "parse errors: {:?}",
+      parse.errors
+    );
+    let ast = Root::cast(parse.syntax()).expect("cast root");
+    let hir = lower(ast);
+    let prelude = globals_for_backend(Backend::Llvm);
+    let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+    let mut tycheck = TyCheck::new(hir);
+    tycheck.infer_with_modules(
+      None,
+      Some(&prelude),
+      Some(&ext_sigs),
+      Some(duckstruct_std::PRIMITIVE_METHODS),
+    );
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "tycheck errors: {:?}",
+      tycheck.diagnostics.items()
+    );
+    let ext: std::collections::HashMap<String, usize> =
+      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+    let ir = LlvmGenerator::new(&tycheck)
+      .with_external_functions(ext)
+      .generate_llvm()
+      .expect("llvm generation");
+    assert_snapshot!(
+      "llvm_ir_print_string_literal",
+      normalize_llvm_ir(&ir)
+    );
   }
 }
 
@@ -198,6 +328,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     global_ptrs: &HashMap<String, PointerValue<'ctx>>,
+    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
     global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
     locals: &HashMap<String, CompiledVal<'ctx>>,
@@ -231,6 +362,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             .map_err(|e| e.to_string())?;
           return Ok(CompiledVal::Float(loaded.into_float_value()));
         }
+        if let Some(sptr) = global_string_ptrs.get(var) {
+          let i8_ptr_ty = context.i8_type().ptr_type(AddressSpace::default());
+          let loaded = builder
+            .build_load(i8_ptr_ty, *sptr, var)
+            .map_err(|e| e.to_string())?;
+          return Ok(CompiledVal::String(loaded.into_pointer_value()));
+        }
         Err(format!("unknown variable: {}", var))
       }
       TypedExpr::Binary { op, lhs, rhs, ty } => {
@@ -244,22 +382,24 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         let rhs_val = self.compile_expr_with_locals(
           rhs,
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         let lhs_f = lhs_val.into_float()?;
         let rhs_f = rhs_val.into_float()?;
@@ -348,11 +488,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         let inner_f = inner.into_float()?;
         let result = match op {
@@ -387,6 +528,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 module,
                 builder,
                 global_ptrs,
+                global_string_ptrs,
                 global_arrays,
                 functions,
                 locals,
@@ -422,11 +564,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         let cond_f = cond_val.into_float()?;
         let zero = context.f64_type().const_float(0.0);
@@ -439,22 +582,24 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         let else_val = self.compile_expr_with_locals(
           else_branch,
           context,
           module,
           builder,
-          global_ptrs,
-          global_arrays,
-          functions,
-          locals,
-          _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
         )?;
         match (then_val, else_val) {
           (CompiledVal::Float(then_f), CompiledVal::Float(else_f)) => {
@@ -472,6 +617,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         if ty.has_value() {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
+          }
+          if let Ty::String(Some(s)) = ty {
+            return llvm_nul_terminated_string_literal(context, module, builder, s);
           }
         }
         if let Ty::Array(Some(elems)) = ty {
@@ -492,6 +640,129 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return array::build_stack_array_from_f64s(context, builder, &vals);
           }
         }
+        if let TypedExpr::VariableRef { var, .. } = self.tycheck.ty_db.expr(def) {
+          let f64_type = context.f64_type();
+          if var == "print" && args.len() == 1 {
+            let arg_v = self.compile_expr_with_locals(
+              &args[0],
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              global_arrays,
+              functions,
+              locals,
+              _current_fn,
+            )?;
+            match arg_v {
+              CompiledVal::Float(fv) => {
+                let print_fn = functions
+                  .get("print")
+                  .copied()
+                  .ok_or_else(|| "LLVM backend: print builtin missing".to_string())?;
+                let _ = builder
+                  .build_call(
+                    print_fn,
+                    &[BasicMetadataValueEnum::FloatValue(fv)],
+                    "print_f",
+                  )
+                  .map_err(|e| e.to_string())?;
+                return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
+              }
+              CompiledVal::String(sp) => {
+                let printf_fn = module.get_function("printf").ok_or_else(|| {
+                  "LLVM backend: printf not declared (include print in externals)".to_string()
+                })?;
+                let fmt = builder
+                  .build_global_string_ptr("%s\n", "printf_s_fmt")
+                  .map_err(|e| e.to_string())?;
+                let fmt_ptr = fmt.as_pointer_value();
+                let call_args: Vec<BasicMetadataValueEnum> =
+                  vec![fmt_ptr.into(), sp.into()];
+                let _ = builder
+                  .build_call(printf_fn, &call_args, "printf_s")
+                  .map_err(|e| e.to_string())?;
+                return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
+              }
+              _ => {
+                return Err(
+                  "LLVM backend: print expects a number or string argument".to_string(),
+                );
+              }
+            }
+          }
+          if var == "read" && args.len() == 1 {
+            let path = self
+              .compile_expr_with_locals(
+                &args[0],
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+                locals,
+                _current_fn,
+              )?
+              .into_string()?;
+            let read_fn = functions
+              .get("read")
+              .copied()
+              .ok_or_else(|| "LLVM backend: read builtin missing".to_string())?;
+            let call = builder
+              .build_call(read_fn, &[path.into()], "read_call")
+              .map_err(|e| e.to_string())?;
+            let pv = match call.try_as_basic_value() {
+              ValueKind::Basic(bv) => bv.into_pointer_value(),
+              _ => return Err("LLVM backend: read returned no value".to_string()),
+            };
+            return Ok(CompiledVal::String(pv));
+          }
+          if var == "write" && args.len() == 2 {
+            let p = self
+              .compile_expr_with_locals(
+                &args[0],
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+                locals,
+                _current_fn,
+              )?
+              .into_string()?;
+            let c = self
+              .compile_expr_with_locals(
+                &args[1],
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+                locals,
+                _current_fn,
+              )?
+              .into_string()?;
+            let write_fn = functions
+              .get("write")
+              .copied()
+              .ok_or_else(|| "LLVM backend: write builtin missing".to_string())?;
+            let call = builder
+              .build_call(write_fn, &[p.into(), c.into()], "write_call")
+              .map_err(|e| e.to_string())?;
+            let fv = match call.try_as_basic_value() {
+              ValueKind::Basic(bv) => bv.into_float_value(),
+              _ => return Err("LLVM backend: write returned no value".to_string()),
+            };
+            return Ok(CompiledVal::Float(fv));
+          }
+        }
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
           if field == "length" && args.is_empty() {
             let arr = self.compile_expr_with_locals(
@@ -500,6 +771,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               module,
               builder,
               global_ptrs,
+              global_string_ptrs,
               global_arrays,
               functions,
               locals,
@@ -519,23 +791,26 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               module,
               builder,
               global_ptrs,
+              global_string_ptrs,
               global_arrays,
               functions,
               locals,
               _current_fn,
             )?;
-            let arg = self.compile_expr_with_locals(
-              &args[0],
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_arrays,
-              functions,
-              locals,
-              _current_fn,
-            )?
-            .into_float()?;
+            let arg = self
+              .compile_expr_with_locals(
+                &args[0],
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+                locals,
+                _current_fn,
+              )?
+              .into_float()?;
             return match arr {
               CompiledVal::Array { data_ptr, len } => {
                 array::llvm_array_append(context, module, builder, data_ptr, len, arg)
@@ -563,6 +838,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             module,
             builder,
             global_ptrs,
+            global_string_ptrs,
             global_arrays,
             functions,
             locals,
@@ -588,7 +864,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       TypedExpr::FunctionDef(_) => Err("nested function definitions not supported in LLVM backend".to_string()),
       TypedExpr::FunctionParameter { .. } => Err("parameter should be in locals".to_string()),
-      TypedExpr::String { .. } => Err("LLVM backend: strings not yet supported".to_string()),
+      TypedExpr::String { val, .. } => {
+        let s = val.as_deref().unwrap_or("");
+        llvm_nul_terminated_string_literal(context, module, builder, s)
+      }
       TypedExpr::Boolean { .. } => Err("LLVM backend: booleans not yet supported".to_string()),
       TypedExpr::Array { vals: Some(idxs), .. } => {
         let mut elems = Vec::with_capacity(idxs.len());
@@ -598,11 +877,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             context,
             module,
             builder,
-            global_ptrs,
-            global_arrays,
-            functions,
-            locals,
-            _current_fn,
+        global_ptrs,
+        global_string_ptrs,
+        global_arrays,
+        functions,
+        locals,
+        _current_fn,
           )?;
           elems.push(v.into_float()?);
         }

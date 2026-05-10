@@ -1,0 +1,17 @@
+# Applies to `docker compose run`, not image build. Same value disables swap allowance in this cgroup.
+# Rust compilation usually needs hundreds of MiB—the default below is aggressively small for catch-OOM spikes.
+# If the container exits 137/OOMKill, raise: `TEST_MEM_LIMIT=512m docker compose … run …`.
+services:
+  test:
+    build:
+      context: ../..
+      dockerfile: docker/test/Dockerfile
+      args:
+        # Set to "1" to compile LLVM codegen tests inside the image
+        WITH_LLVM: "${WITH_LLVM:-0}"
+    working_dir: /usr/src/duckstruct
+    mem_limit: "${TEST_MEM_LIMIT:-128m}"
+    memswap_limit: "${TEST_MEM_LIMIT:-128m}"
+    environment:
+      CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
+      RUST_TEST_THREADS: "${RUST_TEST_THREADS:-1}"

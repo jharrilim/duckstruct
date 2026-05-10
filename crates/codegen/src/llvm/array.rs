@@ -10,10 +10,12 @@ use inkwell::values::{
 use tycheck::typed_hir::{Ty, TypedExpr};
 use tycheck::TyCheck;
 
-/// LLVM value: scalar `f64` or a contiguous `f64` array (`data_ptr` → `len` elements).
+/// LLVM value: scalar `f64`, NUL-terminated UTF-8 `i8*`, or a contiguous `f64` array.
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum CompiledVal<'ctx> {
   Float(FloatValue<'ctx>),
+  /// Pointer to first byte; must be NUL-terminated for `printf` / libc string calls.
+  String(PointerValue<'ctx>),
   Array {
     data_ptr: PointerValue<'ctx>,
     len: usize,
@@ -24,9 +26,24 @@ impl<'ctx> CompiledVal<'ctx> {
   pub(crate) fn into_float(self) -> Result<FloatValue<'ctx>, String> {
     match self {
       CompiledVal::Float(f) => Ok(f),
+      CompiledVal::String { .. } => Err(
+        "LLVM backend: this position expects a number, but a string value was produced".to_string(),
+      ),
       CompiledVal::Array { .. } => Err(
         "LLVM backend: this position expects a number, but an array value was produced"
           .to_string(),
+      ),
+    }
+  }
+
+  pub(crate) fn into_string(self) -> Result<PointerValue<'ctx>, String> {
+    match self {
+      CompiledVal::String(p) => Ok(p),
+      CompiledVal::Float { .. } => Err(
+        "LLVM backend: this position expects a string, but a number was produced".to_string(),
+      ),
+      CompiledVal::Array { .. } => Err(
+        "LLVM backend: this position expects a string, but an array was produced".to_string(),
       ),
     }
   }

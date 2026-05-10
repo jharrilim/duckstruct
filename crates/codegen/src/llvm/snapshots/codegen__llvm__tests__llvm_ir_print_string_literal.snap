@@ -1,0 +1,27 @@
+---
+source: crates/codegen/src/llvm/mod.rs
+expression: normalize_llvm_ir(&ir)
+---
+; ModuleID = 'main'
+source_filename = "main"
+
+@print_fmt = private unnamed_addr constant [4 x i8] c"%f\0A\00", align 1
+@g_PI = global double 0x400921FB54442D18
+@strlit_0 = private global [3 x i8] c"ab\00"
+@printf_s_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
+
+declare ptr @malloc(i64)
+
+define double @f_print(double %0) {
+entry:
+  %printf_call = call i32 (ptr, ...) @printf(ptr @print_fmt, double %0)
+  ret double 0.000000e+00
+}
+
+declare i32 @printf(ptr, ...)
+
+define i32 @main() {
+entry:
+  %printf_s = call i32 (ptr, ...) @printf(ptr @printf_s_fmt, ptr @strlit_0)
+  ret i32 0
+}

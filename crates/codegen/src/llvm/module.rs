@@ -71,20 +71,35 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   malloc_fn.set_linkage(inkwell::module::Linkage::External);
 
   let mut global_ptrs: HashMap<String, PointerValue> = HashMap::new();
+  let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
   let mut global_arrays: HashMap<String, (PointerValue, usize)> = HashMap::new();
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
   let mut main_inits: Vec<(String, TypedDatabaseIdx)> = Vec::new();
   let mut main_expr: Option<TypedDatabaseIdx> = None;
 
   for (name, param_count) in external_functions.iter() {
-    let param_tys: Vec<_> = (0..*param_count).map(|_| f64_type.into()).collect();
-    let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
     let fn_name = format!("f_{}", name.replace("-", "_"));
-    let decl = module.add_function(&fn_name, fn_type, None);
-    if name != "print" {
-      decl.set_linkage(inkwell::module::Linkage::External);
+    match name.as_str() {
+      "read" => {
+        let fn_type = i8_ptr_ty.fn_type(&[i8_ptr_ty.into()], false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        functions.insert(name.clone(), decl);
+      }
+      "write" => {
+        let fn_type = f64_type.fn_type(&[i8_ptr_ty.into(), i8_ptr_ty.into()], false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        functions.insert(name.clone(), decl);
+      }
+      _ => {
+        let param_tys: Vec<_> = (0..*param_count).map(|_| f64_type.into()).collect();
+        let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        if name != "print" {
+          decl.set_linkage(inkwell::module::Linkage::External);
+        }
+        functions.insert(name.clone(), decl);
+      }
     }
-    functions.insert(name.clone(), decl);
   }
 
   if external_functions.get("print") == Some(&1) {
@@ -94,6 +109,21 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &module,
       &builder,
       print_fn,
+      f64_type,
+    )?;
+  }
+
+  if external_functions.contains_key("read") {
+    let read_fn = functions.get("read").copied().expect("read in external_functions");
+    crate::stdlib::add_file_read_implementation(context, &module, &builder, read_fn)?;
+  }
+  if external_functions.contains_key("write") {
+    let write_fn = functions.get("write").copied().expect("write in external_functions");
+    crate::stdlib::add_file_write_implementation(
+      context,
+      &module,
+      &builder,
+      write_fn,
       f64_type,
     )?;
   }
@@ -118,6 +148,13 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           global_arrays.insert(name.clone(), (global.as_pointer_value(), n));
           continue;
         }
+        if matches!(expr_node.ty(), Ty::String(_)) {
+          let global = module.add_global(i8_ptr_ty, None, &global_name);
+          global.set_initializer(&i8_ptr_ty.const_null());
+          global_string_ptrs.insert(name.clone(), global.as_pointer_value());
+          main_inits.push((name.clone(), *value));
+          continue;
+        }
         let (init_const, needs_runtime_init) = match expr_node {
           TypedExpr::Number { val: Some(v) } => (context.f64_type().const_float(*v), false),
           _ => (context.f64_type().const_float(0.0), true),
@@ -133,6 +170,11 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       TypedStmt::TraitDef { .. } => {}
       TypedStmt::ImplDef { .. } => {}
       TypedStmt::FunctionDef { value, .. } => {
+        if external_functions.contains_key(name) {
+          // Externals (e.g. stdlib builtins like read/write/print) are declared
+          // and, when needed, defined separately. Do not emit a second body.
+          continue;
+        }
         let expr = tycheck.ty_db.expr(value);
         if let TypedExpr::FunctionDef(FunctionDef {
           ty: fn_ty,
@@ -141,7 +183,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           ..
         }) = expr
         {
-          if let Ty::Function {
+          let ret_is_string = if let Ty::Function {
             ret: Some(ret_ty),
             ..
           } = fn_ty
@@ -151,9 +193,16 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
                 "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
               );
             }
-          }
+            matches!(ret_ty.as_ref(), Ty::String(_))
+          } else {
+            false
+          };
           let param_tys: Vec<_> = (0..params.len()).map(|_| f64_type.into()).collect();
-          let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
+          let fn_type = if ret_is_string {
+            i8_ptr_ty.fn_type(param_tys.as_slice(), false)
+          } else {
+            f64_type.fn_type(param_tys.as_slice(), false)
+          };
           let fn_name = format!("f_{}", name.replace("-", "_"));
           let func = module.add_function(&fn_name, fn_type, None);
           let entry = context.append_basic_block(func, "entry");
@@ -168,6 +217,12 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
                 param_name
               ));
             }
+            if matches!(param_ty, Ty::String(_)) {
+              return Err(format!(
+                "LLVM backend: unsupported string parameter `{}`",
+                param_name
+              ));
+            }
             let param = func.get_nth_param(i as u32).unwrap();
             let param_val = param.into_float_value();
             local_map.insert(param_name.clone(), CompiledVal::Float(param_val));
@@ -179,6 +234,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
             &module,
             &builder,
             &global_ptrs,
+            &global_string_ptrs,
             &global_arrays,
             &functions,
             &local_map,
@@ -187,6 +243,9 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           match ret_val {
             CompiledVal::Float(fv) => {
               builder.build_return(Some(&fv)).map_err(|e| e.to_string())?;
+            }
+            CompiledVal::String(sv) => {
+              builder.build_return(Some(&sv)).map_err(|e| e.to_string())?;
             }
             CompiledVal::Array { .. } => {
               return Err("LLVM backend: function body produced an array value".to_string());
@@ -207,23 +266,27 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   builder.position_at_end(entry);
   let empty_locals: HashMap<String, CompiledVal> = HashMap::new();
   for (name, value_idx) in main_inits {
-    let ptr = global_ptrs
-      .get(&name)
-      .copied()
-      .ok_or_else(|| format!("global {} not found", name))?;
     let val = generator.compile_expr_with_locals(
       &value_idx,
       context,
       &module,
       &builder,
       &global_ptrs,
+      &global_string_ptrs,
       &global_arrays,
       &functions,
       &empty_locals,
       None,
     )?;
-    let f = val.into_float()?;
-    builder.build_store(ptr, f).map_err(|e| e.to_string())?;
+    if let Some(ptr) = global_ptrs.get(&name) {
+      let f = val.into_float()?;
+      builder.build_store(*ptr, f).map_err(|e| e.to_string())?;
+    } else if let Some(sptr) = global_string_ptrs.get(&name) {
+      let s = val.into_string()?;
+      builder.build_store(*sptr, s).map_err(|e| e.to_string())?;
+    } else {
+      return Err(format!("global init slot for `{}` not found", name));
+    }
   }
   if let Some(expr_idx) = main_expr {
     let _ = generator.compile_expr_with_locals(
@@ -232,6 +295,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &module,
       &builder,
       &global_ptrs,
+      &global_string_ptrs,
       &global_arrays,
       &functions,
       &empty_locals,

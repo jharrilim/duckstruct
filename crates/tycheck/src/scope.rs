@@ -171,8 +171,6 @@ impl Scope {
   }
 
   pub fn is_param(&self, idx: TypedDatabaseIdx) -> bool {
-    println!("current params: {:#?}", self.current_frame().args);
-    println!("given: {:#?}", idx);
     self.current_frame().args.iter().any(|(_, &v)| v == idx)
   }
 

@@ -1,0 +1,30 @@
+---
+description: Run LLVM codegen tests only via Docker test image
+globs: crates/codegen/**,docker/test/**
+alwaysApply: false
+---
+
+# LLVM codegen tests — Docker only
+
+**Do not** run LLVM-backed `codegen` tests on the host for normal development or CI-style checks. They link **Inkwell/llvm-sys**, can spike memory, and the project standard is to run them inside the constrained **docker/test** image.
+
+## What to run instead
+
+From the repo root, after building the image:
+
+```bash
+WITH_LLVM=1 docker compose -f docker/test/docker-compose.yml build test
+TEST_MEM_LIMIT=2g docker compose -f docker/test/docker-compose.yml run --rm test \
+  cargo test -p codegen --features llvm -- --test-threads=1
+```
+
+Adjust `TEST_MEM_LIMIT` per `docker/test/docker-compose.yml` (default is small; raise if the cgroup OOM-kills the runner).
+
+## Scope
+
+- Applies to **unit tests behind** `crates/codegen`’s **`llvm` feature** (`#[cfg(test)]` in `llvm` modules, snapshots, object smoke).
+- Non-LLVM `codegen` tests (`cargo test -p codegen` without `--features llvm`) are unaffected and may still run on the host if useful.
+
+## Rationale
+
+Keeps LLVM test runs reproducible, caps memory via cgroup limits, and avoids “works on my machine” host LLVM/layout differences.

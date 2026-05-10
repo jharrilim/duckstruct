@@ -3,9 +3,9 @@
 use crate::registry::ModuleDescriptor;
 
 /// Embedded source for the file module. Stub bodies so that typecheck succeeds;
-/// LLVM codegen will emit declarations and the actual symbols are provided at link time.
+/// LLVM codegen emits `f_read` / `f_write` (libc-backed) in the module.
 const SOURCE: &str = r#"
-pub f read(path) = 0;
+pub f read(path) = "";
 pub f write(path, content) = 0;
 "#;
 
