@@ -1,0 +1,111 @@
+# Duckstruct
+
+Everyday tasks for the Duckstruct compiler and its docs site.
+
+## Build
+
+Build the `ds` compiler. Extra arguments go to cargo, e.g. `runt build -- --release`.
+
+```bash
+cargo build "$@"
+```
+
+## Test
+
+Run the workspace tests on the host. Extra arguments go to cargo test. LLVM codegen tests belong in `runt docker test --llvm` instead.
+
+```bash
+cargo test --workspace "$@"
+```
+
+## Lint
+
+Check formatting and run clippy on the workspace.
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets
+```
+
+## Fmt
+
+Format the workspace.
+
+```bash
+cargo fmt --all
+```
+
+## Docker
+
+Run things inside the resource-limited docker/test image.
+
+### Test
+
+Build the test image from the current tree, then run the tests in a container with hard memory and CPU limits. Swap is disabled, so going over the memory limit OOM-kills the container (exit 137). Pass a different command after `--`, e.g. `runt docker test -- cargo test -p parser`.
+
+- `-m, --memory <limit>`: memory cap such as 256m or 2g (default 128m, or 2g with --llvm)
+- `-c, --cpus <cores = 1>`: CPU cap in cores, fractions allowed (e.g. 0.5)
+- `-j, --jobs <n: int = 1>`: cargo build jobs and test threads inside the container
+- `--llvm`: build the image with LLVM 21 and run the LLVM codegen tests
+
+```bash
+set -euo pipefail
+compose=(docker compose -f docker/test/docker-compose.yml)
+
+if [[ -n "${runt_llvm:-}" ]]; then
+  export WITH_LLVM=1
+  default_mem=2g
+  default_cmd=(cargo test -p codegen --features llvm)
+else
+  export WITH_LLVM=0
+  default_mem=128m
+  default_cmd=(cargo test --workspace)
+fi
+
+export TEST_MEM_LIMIT="${runt_memory:-$default_mem}"
+export TEST_CPUS="$runt_cpus"
+export CARGO_BUILD_JOBS="$runt_jobs"
+export RUST_TEST_THREADS="$runt_jobs"
+
+if (( $# > 0 )); then cmd=("$@"); else cmd=("${default_cmd[@]}"); fi
+
+echo "==> docker test: memory=$TEST_MEM_LIMIT cpus=$TEST_CPUS jobs=$CARGO_BUILD_JOBS llvm=$WITH_LLVM" >&2
+"${compose[@]}" build test
+"${compose[@]}" run --rm test "${cmd[@]}"
+```
+
+### Shell
+
+Open a bash shell in the test image with the same limits as `docker test`.
+
+- `-m, --memory <limit = 512m>`: memory cap such as 256m or 2g
+- `-c, --cpus <cores = 1>`: CPU cap in cores
+- `--llvm`: use the image built with LLVM 21
+
+```bash
+set -euo pipefail
+export WITH_LLVM=$([[ -n "${runt_llvm:-}" ]] && echo 1 || echo 0)
+export TEST_MEM_LIMIT="$runt_memory" TEST_CPUS="$runt_cpus"
+docker compose -f docker/test/docker-compose.yml build test
+docker compose -f docker/test/docker-compose.yml run --rm test bash
+```
+
+## Site
+
+Work with the Astro docs site in `site/`.
+
+### Dev
+
+Start the docs site dev server.
+
+```bash
+cd site && npm install && npm run dev -- "$@"
+```
+
+### Build
+
+Build the docs site into `site/dist`.
+
+```bash
+cd site && npm ci && npm run build
+```

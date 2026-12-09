@@ -12,6 +12,8 @@ services:
     working_dir: /usr/src/duckstruct
     mem_limit: "${TEST_MEM_LIMIT:-128m}"
     memswap_limit: "${TEST_MEM_LIMIT:-128m}"
+    # CPU cap (fractional cores allowed, e.g. 0.5). Raise with `TEST_CPUS=2`.
+    cpus: "${TEST_CPUS:-1}"
     environment:
       CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
       RUST_TEST_THREADS: "${RUST_TEST_THREADS:-1}"
