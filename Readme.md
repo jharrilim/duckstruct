@@ -26,7 +26,7 @@ that can show both the value at any given point.
 
 User-facing language documentation lives in `site/` (Astro + Starlight).
 
-- Published site: `https://jharrilim.github.io/duckstruct/`
+- Published site: `https://josephharrisonlim.com/duckstruct/`
 - Local preview:
 
 ```bash

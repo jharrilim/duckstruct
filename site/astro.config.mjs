@@ -9,7 +9,7 @@ const duckstructGrammar = JSON.parse(
 
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://jharrilim.github.io',
+	site: 'https://josephharrisonlim.com',
 	base: '/duckstruct',
 	integrations: [
 		starlight({
