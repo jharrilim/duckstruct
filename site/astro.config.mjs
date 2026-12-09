@@ -7,10 +7,17 @@ const duckstructGrammar = JSON.parse(
 	readFileSync(new URL('./src/grammars/duckstruct.tmLanguage.json', import.meta.url), 'utf8'),
 );
 
+const site = 'https://josephharrisonlim.com';
+const base = '/duckstruct';
+
+// Link-preview image (rendered from brand/og-image.html by brand/render-og.sh).
+const ogImage = `${site}${base}/og.png`;
+const ogImageAlt = 'The Duckstruct duck logo next to the tagline "Strongly-typed duck typing, inferred at compile time."';
+
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://josephharrisonlim.com',
-	base: '/duckstruct',
+	site,
+	base,
 	integrations: [
 		starlight({
 			title: 'Duckstruct',
@@ -18,7 +25,15 @@ export default defineConfig({
 			logo: { src: './src/assets/logo.svg' },
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/jharrilim/duckstruct' }],
 			components: { ThemeSelect: './src/components/ThemeToggle.astro' },
-			editLink:{ baseUrl: 'https://github.com/jharrilim/duckstruct/edit/main/site/' },
+			head: [
+				{ tag: 'meta', attrs: { property: 'og:image', content: ogImage } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{ tag: 'meta', attrs: { property: 'og:image:alt', content: ogImageAlt } },
+				{ tag: 'meta', attrs: { name: 'twitter:image', content: ogImage } },
+				{ tag: 'meta', attrs: { name: 'twitter:image:alt', content: ogImageAlt } },
+			],
+			editLink: { baseUrl: 'https://github.com/jharrilim/duckstruct/edit/main/site/' },
 			customCss: [
 				'@fontsource-variable/space-grotesk',
 				'@fontsource-variable/jetbrains-mono',
