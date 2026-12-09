@@ -1,0 +1,1 @@
+../../.cursor/rules/duckstruct-project.mdc

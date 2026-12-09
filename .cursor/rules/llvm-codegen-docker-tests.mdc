@@ -1,6 +1,7 @@
 ---
 description: Run LLVM codegen tests only via Docker test image
 globs: crates/codegen/**,docker/test/**
+paths: crates/codegen/**,docker/test/**
 alwaysApply: false
 ---
 

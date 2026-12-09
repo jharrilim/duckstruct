@@ -1,0 +1,1 @@
+../../.cursor/rules/llvm-codegen-docker-tests.mdc
