@@ -1,0 +1,5 @@
+entrypoint = "src/main.ds"
+
+[target]
+backend = "llvm"
+link = true

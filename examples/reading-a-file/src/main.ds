@@ -1,0 +1,6 @@
+use file::{read};
+
+f main() {
+  let content = read("a.txt");
+  print(content);
+}
