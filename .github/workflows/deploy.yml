@@ -16,11 +16,11 @@ concurrency:
 
 defaults:
   run:
-    working-directory: docs
+    working-directory: site
 
 jobs:
   build:
-    name: Build Docusaurus
+    name: Build Astro site
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,9 +29,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
-          cache-dependency-path: docs/package-lock.json
+          cache-dependency-path: site/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -42,7 +42,7 @@ jobs:
       - name: Upload Build Artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/build
+          path: site/dist
 
   deploy:
     name: Deploy to GitHub Pages

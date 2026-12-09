@@ -24,15 +24,15 @@ that can show both the value at any given point.
 
 ## Documentation
 
-User-facing language documentation lives in `docs/` (Docusaurus).
+User-facing language documentation lives in `site/` (Astro + Starlight).
 
 - Published site: `https://jharrilim.github.io/duckstruct/`
 - Local preview:
 
 ```bash
-cd docs
+cd site
 npm install
-npm start
+npm run dev
 ```
 
 GitHub Pages is deployed from `main` via GitHub Actions. In the repository

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Duckstruct">
+  <title>Duckstruct</title>
+  <g transform="translate(-3 -6)">
+    <!-- outline: navy copy of the silhouette, stroked, drawn underneath -->
+    <g fill="#161C2E" stroke="#161C2E" stroke-width="10" stroke-linejoin="round">
+      <path d="M162 60 C180 58 198 53 211 55 C222 57 223 70 214 76 C202 86 184 94 160 100 Z"/>
+      <circle cx="138" cy="74" r="42"/>
+      <rect x="96" y="74" width="42" height="60"/>
+      <circle cx="112" cy="168" r="72"/>
+    </g>
+    <!-- bill -->
+    <path fill="#FFA51F" d="M162 60 C180 58 198 53 211 55 C222 57 223 70 214 76 C202 86 184 94 160 100 Z"/>
+    <!-- head + neck + body -->
+    <g fill="#FBF6EA">
+      <circle cx="138" cy="74" r="42"/>
+      <rect x="96" y="74" width="42" height="60"/>
+      <circle cx="112" cy="168" r="72"/>
+    </g>
+    <!-- eye -->
+    <circle cx="149" cy="64" r="8" fill="#161C2E"/>
+    <!-- { } -->
+    <g fill="none" stroke="#161C2E" stroke-width="17" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M100 136 H98 Q88 136 88 146 V163 L78 172 L88 181 V198 Q88 208 98 208 H100"/>
+      <path d="M124 136 H126 Q136 136 136 146 V163 L146 172 L136 181 V198 Q136 208 126 208 H124"/>
+    </g>
+  </g>
+</svg>

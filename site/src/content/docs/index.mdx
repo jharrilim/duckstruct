@@ -1,0 +1,55 @@
+---
+title: Duckstruct
+description: Strongly-typed duck typing, inferred at compile time.
+template: splash
+hero:
+  title: Duck<span class="ds-struct">struct</span>
+  tagline: Strongly-typed duck typing. Write functions without type annotations, and the compiler infers the shape every argument must have.
+  image:
+    file: ../../assets/logo.svg
+    alt: The Duckstruct duck
+  actions:
+    - text: Get started
+      link: quickstart/
+      icon: right-arrow
+    - text: Read the guide
+      link: intro/
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/jharrilim/duckstruct
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## If it has an `x` and a `y`, it's a coordinate
+
+```duckstruct
+f slope(coords) {
+  coords.x / coords.y
+}
+```
+
+You never wrote a type, but Duckstruct still checks every call to `slope` at
+compile time: whatever you pass in must provide `x` and `y`. That requirement is
+a **duck constraint**, inferred from how the parameter is used.
+
+<CardGrid>
+	<Card title="Duck constraints" icon="puzzle">
+		Functions are typed by the shape of what they use, not by declared class
+		names. [Learn how →](functions-and-traits/)
+	</Card>
+	<Card title="Values as types" icon="seti:json">
+		Literals known at compile time stay specific: the type of `"a"` is `"a"`, not
+		just `string`. [See core types →](core-types/)
+	</Card>
+	<Card title="JavaScript or LLVM" icon="rocket">
+		Compile to JavaScript by default, or to LLVM IR and native executables.
+		[CLI reference →](cli/)
+	</Card>
+	<Card title="Traits" icon="list-format">
+		Group operations into traits and implement them for your types, resolved
+		statically at compile time. [See traits →](functions-and-traits/#traits)
+	</Card>
+</CardGrid>

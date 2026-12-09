@@ -1,0 +1,97 @@
+/* Duckstruct palette: navy #161C2E, cream #FBF6EA, bill orange #FFA51F */
+
+/* Dark mode (default) */
+:root {
+	--sl-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--sl-font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+	--ds-font-display: 'Space Grotesk Variable', var(--sl-font);
+
+	--sl-color-accent-low: #3d2a0a;
+	--sl-color-accent: #ffa51f;
+	--sl-color-accent-high: #ffd9a3;
+	--sl-color-white: #fbf6ea;
+	--sl-color-gray-1: #ede8dc;
+	--sl-color-gray-2: #c9c6bd;
+	--sl-color-gray-3: #9098ad;
+	--sl-color-gray-4: #545d78;
+	--sl-color-gray-5: #2e3654;
+	--sl-color-gray-6: #1d2440;
+	--sl-color-black: #161c2e;
+}
+
+/* Light mode */
+:root[data-theme='light'] {
+	--sl-color-accent-low: #ffe6bd;
+	--sl-color-accent: #a35400;
+	--sl-color-accent-high: #4d2700;
+	--sl-color-white: #161c2e;
+	--sl-color-gray-1: #1d2440;
+	--sl-color-gray-2: #2e3654;
+	--sl-color-gray-3: #4c5470;
+	--sl-color-gray-4: #858ca2;
+	--sl-color-gray-5: #d8d2c2;
+	--sl-color-gray-6: #f1ebdc;
+	--sl-color-gray-7: #f8f4ea;
+	--sl-color-black: #fdfbf5;
+}
+
+/* Bold display type for headings and the site title */
+h1,
+h2,
+h3,
+.site-title,
+.hero h1 {
+	font-family: var(--ds-font-display);
+	letter-spacing: -0.02em;
+}
+.sl-markdown-content h1,
+.sl-markdown-content h2 {
+	font-weight: 700;
+}
+.site-title {
+	font-weight: 700;
+	font-size: 1.35rem;
+}
+
+/* Landing page hero */
+.hero h1 {
+	font-weight: 700;
+	font-size: clamp(2.8rem, 6vw, 4.5rem);
+	line-height: 1;
+}
+.hero .tagline {
+	font-size: clamp(1.1rem, 2.2vw, 1.4rem);
+	color: var(--sl-color-gray-2);
+}
+.hero img {
+	max-width: min(22rem, 70vw);
+}
+
+/* "struct" in orange, as in the wordmark */
+.ds-struct {
+	color: var(--sl-color-accent);
+}
+
+/* Site title in the duck's cream (navy in light mode) */
+.site-title {
+	color: var(--sl-color-white);
+}
+
+/* Primary buttons use the bill orange in both themes */
+.sl-link-button.primary {
+	background: #ffa51f;
+	border-color: #ffa51f;
+	color: #161c2e;
+	font-weight: 600;
+}
+.sl-link-button.primary:hover {
+	background: #ffb84d;
+	border-color: #ffb84d;
+	color: #161c2e;
+}
+
+/* Current sidebar page in light mode: pale orange pill with dark text */
+:root[data-theme='light'] .sidebar-content a[aria-current='page'] {
+	background-color: var(--sl-color-accent-low);
+	color: var(--sl-color-accent-high);
+}

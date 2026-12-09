@@ -1,0 +1,93 @@
+---
+// Replaces Starlight's Dark/Light/Auto dropdown with a single sun/moon button.
+// With nothing saved, the site follows the system setting (Starlight's
+// ThemeProvider sets the initial theme); clicking saves an explicit choice.
+import { Icon } from '@astrojs/starlight/components';
+---
+
+<ds-theme-toggle>
+	<button type="button" class="ds-theme-toggle" aria-label="Switch to light mode">
+		<Icon name="sun" class="ds-icon-sun" size="1.25rem" />
+		<Icon name="moon" class="ds-icon-moon" size="1.25rem" />
+	</button>
+</ds-theme-toggle>
+
+<style>
+	.ds-theme-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		padding: 0;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--sl-color-gray-1);
+		cursor: pointer;
+		transition:
+			color 0.15s,
+			border-color 0.15s,
+			background-color 0.15s;
+	}
+	.ds-theme-toggle:hover {
+		color: var(--sl-color-accent);
+		border-color: var(--sl-color-accent);
+		background: var(--sl-color-accent-low);
+	}
+	.ds-theme-toggle:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 2px;
+	}
+	/* In dark mode show the sun (go light); in light mode show the moon (go dark). */
+	:global(:root[data-theme='light']) .ds-theme-toggle :global(.ds-icon-sun),
+	:global(:root:not([data-theme='light'])) .ds-theme-toggle :global(.ds-icon-moon) {
+		display: none;
+	}
+</style>
+
+<script>
+	type Theme = 'light' | 'dark';
+	const storageKey = 'starlight-theme';
+
+	const current = (): Theme =>
+		document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+
+	function syncButtons() {
+		const label = current() === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+		document.querySelectorAll('ds-theme-toggle button').forEach((b) => {
+			b.setAttribute('aria-label', label);
+			b.setAttribute('title', label);
+		});
+	}
+
+	function setTheme(theme: Theme) {
+		document.documentElement.dataset.theme = theme;
+		try {
+			localStorage.setItem(storageKey, theme);
+		} catch {}
+		syncButtons();
+	}
+
+	// Follow the system setting until the user picks a theme.
+	matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+		let saved: string | null = null;
+		try {
+			saved = localStorage.getItem(storageKey);
+		} catch {}
+		if (!saved) {
+			document.documentElement.dataset.theme = e.matches ? 'light' : 'dark';
+			syncButtons();
+		}
+	});
+
+	class DsThemeToggle extends HTMLElement {
+		connectedCallback() {
+			syncButtons();
+			this.querySelector('button')?.addEventListener('click', () =>
+				setTheme(current() === 'light' ? 'dark' : 'light'),
+			);
+		}
+	}
+	customElements.define('ds-theme-toggle', DsThemeToggle);
+</script>
