@@ -7,5 +7,5 @@
 # Frontend / IDE extension assets (fixture files under dscode/ are required by include_str! in tests)
 **/node_modules/
 
-# Docs tooling (repo root docs often has lockfiles + install trees)
-docs/node_modules/
+# Docs site (Astro; not needed to compile)
+site/
