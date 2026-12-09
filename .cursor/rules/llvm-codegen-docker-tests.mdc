@@ -11,15 +11,18 @@ alwaysApply: false
 
 ## What to run instead
 
-From the repo root, after building the image:
+From the repo root, use the Runtfile's `docker test` command with `--llvm`:
 
 ```bash
-WITH_LLVM=1 docker compose -f docker/test/docker-compose.yml build test
-TEST_MEM_LIMIT=2g docker compose -f docker/test/docker-compose.yml run --rm test \
-  cargo test -p codegen --features llvm -- --test-threads=1
+runt docker test --llvm
 ```
 
-Adjust `TEST_MEM_LIMIT` per `docker/test/docker-compose.yml` (default is small; raise if the cgroup OOM-kills the runner).
+It builds the test image with LLVM 21 from the current tree, then runs `cargo test -p codegen --features llvm` in a container capped at 2g of memory, 1 CPU and 1 test thread.
+
+- Raise the memory cap if the container is OOM-killed (exit 137): `runt docker test --llvm -m 4g`.
+- Run a different command in the LLVM image by passing it after `--`, e.g. `runt docker test --llvm -- cargo test -p codegen --features llvm array`.
+- `runt docker shell --llvm` opens a bash shell in the same image for poking around.
+- See `runt docker test --help` for the CPU (`-c`) and job (`-j`) options.
 
 ## Scope
 
