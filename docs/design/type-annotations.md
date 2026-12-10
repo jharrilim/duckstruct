@@ -1,8 +1,8 @@
 # Type annotations
 
-Status: grammar implemented through HIR lowering. Struct fields are type-checked and
-compiled by both backends; the other positions still stop at a `todo!()` in the type
-checker.
+Status: grammar implemented through HIR lowering. Struct fields and `let` annotations
+are type-checked; parameters, returns and trait signatures still stop at a `todo!()` in
+the type checker.
 
 ## Goal
 
@@ -81,5 +81,6 @@ struct Point {
     type, reading an undeclared one is an error (unless it's a trait method), and struct
     instances satisfy duck-typed parameters through their declared fields. A struct can't
     contain itself directly.
-  - `let`, parameter and return, and trait signature annotations still stop at a
-    `todo!()`.
+  - **`let`: done.** The value must fit the annotation (same rule as struct fields); the
+    binding keeps the value's own, more precise type, so known values still fold.
+  - Parameter and return, and trait signature annotations still stop at a `todo!()`.

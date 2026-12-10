@@ -1365,3 +1365,71 @@ mod struct_fields {
     );
   }
 }
+
+mod let_annotations {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    tycheck(code)
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn matching_annotations_keep_the_value_type() {
+    let tycheck = tycheck("let n: number = 1 + 2\nlet s: string = \"a\"\nlet b: boolean = n > 2");
+    expect_type_for_definition(&tycheck, "n", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "b", Ty::Boolean(Some(true)));
+  }
+
+  #[test]
+  fn mismatched_annotations_are_errors() {
+    let errs = errors("let n: number = \"three\"");
+    assert!(
+      errs
+        .iter()
+        .any(|e| e.contains("`n` is declared `number`, but its value is")),
+      "{:?}",
+      errs
+    );
+    assert!(errors("let n: Nope = 1")
+      .iter()
+      .any(|e| e.contains("unknown type `Nope`")));
+  }
+
+  #[test]
+  fn shapes_and_structs() {
+    let point = "struct Point {\n  x: number,\n  y: number,\n}\n";
+    // A struct instance fits a shape with (some of) its fields.
+    let ok = format!(
+      "{}let p: {{ x: number }} = new Point {{ x: 1, y: 2 }}",
+      point
+    );
+    assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
+    // An object literal doesn't fit a struct type: structs are nominal.
+    let errs = errors(&format!("{}let p: Point = new {{ x: 1, y: 2 }}", point));
+    assert!(
+      errs.iter().any(|e| e.contains("`p` is declared `Point`")),
+      "{:?}",
+      errs
+    );
+    // A shape needs its fields.
+    let errs = errors("let o: { x: number } = new { y: 1 }");
+    assert!(
+      errs.iter().any(|e| e.contains("`o` is declared")),
+      "{:?}",
+      errs
+    );
+  }
+
+  #[test]
+  fn unknown_values_fit_any_annotation() {
+    // `n` isn't known inside `f`, so the annotation can't be contradicted.
+    let code = "f g(n) { let m: number = n; m }\nlet r = g(1)";
+    assert!(errors(code).is_empty(), "{:?}", errors(code));
+  }
+}

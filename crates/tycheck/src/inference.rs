@@ -205,10 +205,23 @@ impl TyCheck {
           pub_vis,
           ty,
         } => {
-          if ty.is_some() {
-            todo!("type-check `let` annotations (docs/design/type-annotations.md)");
-          }
           let value = self.infer_expr(scope, value, module_map);
+          // `let name: Type = value`: the value must fit the type. The binding keeps the
+          // value's own (more precise) type, so known values still fold.
+          if let Some(annotation) = ty {
+            let declared = self.resolve_type(annotation, module_map);
+            let actual = self.ty_db.expr(&value).ty();
+            if !self.conforms(&actual, &declared, module_map) {
+              self.diagnostics.push_error(
+                "type::annotation",
+                format!(
+                  "`{}` is declared `{}`, but its value is `{}`",
+                  name, declared, actual
+                ),
+                self.type_span(annotation),
+              );
+            }
+          }
           scope.define(name.clone(), value);
           TypedStmt::VariableDef {
             name: name.clone(),

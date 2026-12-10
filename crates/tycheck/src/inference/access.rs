@@ -148,12 +148,7 @@ impl TyCheck {
         ),
         Some((_, declared_ty)) => {
           let actual = self.ty_db.expr(&typed).ty();
-          // A struct-typed field takes that struct (by name); a shape-typed field takes any
-          // value with those fields, struct instances included.
-          let conforms = Ty::assignable_from(&actual, declared_ty)
-            || (matches!(declared_ty, Ty::Object(_))
-              && Ty::assignable_from(&self.structural_view(&actual, module_map), declared_ty));
-          if !conforms {
+          if !self.conforms(&actual, declared_ty, module_map) {
             self.diagnostics.push_error(
               "type::struct_field",
               format!(

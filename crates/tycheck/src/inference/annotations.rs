@@ -101,6 +101,25 @@ impl TyCheck {
       .find_map(|dep| dep.struct_fields.get(name).cloned())
   }
 
+  /// Whether a value of type `actual` fits declared type `declared`. A struct-typed slot
+  /// takes that struct (by name); a shape-typed one takes any value with those fields,
+  /// struct instances included.
+  pub(super) fn conforms(
+    &self,
+    actual: &Ty,
+    declared: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    Ty::assignable_from(actual, declared)
+      || (matches!(declared, Ty::Object(_))
+        && Ty::assignable_from(&self.structural_view(actual, module_map), declared))
+  }
+
+  /// Where to report a problem with an annotation: its span, when the type has one.
+  pub(super) fn type_span(&self, ty: &TypeExpr) -> TextRange {
+    self.struct_field_span(ty)
+  }
+
   /// Whether some trait impl for struct `name` provides a method called `method`.
   pub(super) fn struct_has_trait_method(&self, name: &str, method: &str) -> bool {
     self
