@@ -1,0 +1,21 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: print(0.5)
+---
+Root@0..10
+  FunctionCallExpression@0..10
+    VariableReference@0..5
+      Identifier@0..5 "print"
+    ArgumentList@5..10
+      LeftParenthesis@5..6 "("
+      ObjectFieldAccessExpression@6..10
+        Number@6..7
+          Number@6..7 "0"
+        Period@7..8 "."
+        Error@8..9
+          Number@8..9 "5"
+        Error@9..10
+          RightParenthesis@9..10 ")"
+        ObjectFieldKey@10..10

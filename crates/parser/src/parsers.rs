@@ -9,6 +9,26 @@ use crate::operators::PrefixOp;
 use crate::parser::Parser;
 use crate::statements;
 
+/// Runs one item of a list-style loop and reports whether it consumed any tokens.
+///
+/// Error recovery (`Parser::error`) skips a token unless it is in the recovery set (`let`), so an
+/// item can come back without consuming anything. A loop that kept going would then retry the same
+/// token forever. When that happens this reports `closer` as expected (unless the item already
+/// reported an error) and returns `false`, so the caller can stop the list and let the enclosing
+/// parse resync from the recovery token.
+fn list_item_progressed(p: &mut Parser, closer: TokenKind, item: impl FnOnce(&mut Parser)) -> bool {
+  let start = p.source.position();
+  let errors_before = p.parse_errors_emitted;
+  item(p);
+  if p.source.position() != start {
+    return true;
+  }
+  if p.parse_errors_emitted == errors_before {
+    p.expected(closer);
+  }
+  p.source.position() != start
+}
+
 pub(super) fn number_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Number);
 
@@ -182,7 +202,11 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
         break;
       }
       _ => {
-        statements::stmt(p);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| {
+          statements::stmt(p);
+        }) {
+          break;
+        }
       }
     }
   }
@@ -222,7 +246,11 @@ pub(super) fn trait_definition(p: &mut Parser) -> CompletedMarker {
           p.bump();
         }
       }
-      _ => p.error(),
+      _ => {
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+          break;
+        }
+      }
     }
   }
   m.complete(p, SyntaxKind::TraitStatement)
@@ -257,7 +285,11 @@ pub(super) fn impl_definition(p: &mut Parser) -> CompletedMarker {
         function_definition_inner(p, inner);
         mm.complete(p, SyntaxKind::ImplMethod);
       }
-      _ => p.error(),
+      _ => {
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+          break;
+        }
+      }
     }
   }
   m.complete(p, SyntaxKind::ImplStatement)
@@ -337,11 +369,16 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
       Some(TokenKind::Colon) => p.bump(),
-      Some(token) => panic!(
-        "wth dude you cant just put whatever character you want here {}",
-        token
-      ),
-      None => panic!("{}", "Missing '}'"), // gotta try to get comprehensive error reporting in here at some point
+      Some(_) => {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+          break m.complete(p, SyntaxKind::StructPattern);
+        }
+      }
+      None => {
+        p.expected(TokenKind::RightBrace);
+        break m.complete(p, SyntaxKind::StructPattern);
+      }
     }
   }
 }
@@ -363,8 +400,16 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
       }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
-      Some(token) => panic!("aint no way bro 💀 {}", token),
-      None => panic!("Missing ']'"),
+      Some(_) => {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBracket]);
+        if !list_item_progressed(p, TokenKind::RightBracket, |p| p.error()) {
+          break m.complete(p, SyntaxKind::ArrayPattern);
+        }
+      }
+      None => {
+        p.expected(TokenKind::RightBracket);
+        break m.complete(p, SyntaxKind::ArrayPattern);
+      }
     }
   }
 }
@@ -429,6 +474,10 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
         p.bump();
         break m.complete(p, SyntaxKind::ArgumentList);
       }
+      None => {
+        p.expected(TokenKind::RightParenthesis);
+        break m.complete(p, SyntaxKind::ArgumentList);
+      }
       Some(TokenKind::Comma) => {
         if !on_expr {
           p.error_expected_one_of(&[TokenKind::Comma]);
@@ -441,7 +490,11 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
           p.error_expected_one_of(&[TokenKind::Comma]);
         }
         on_expr = true;
-        expr(p);
+        if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
+          expr(p);
+        }) {
+          break m.complete(p, SyntaxKind::ArgumentList);
+        }
       }
     }
   }
@@ -454,13 +507,20 @@ pub(crate) fn block_expr(p: &mut Parser) -> CompletedMarker {
 
   loop {
     match p.peek() {
-      None => panic!("{}", "missing }"),
+      None => {
+        p.expected(TokenKind::RightBrace);
+        return m.complete(p, SyntaxKind::BlockExpression);
+      }
       Some(TokenKind::RightBrace) => {
         p.bump();
         return m.complete(p, SyntaxKind::BlockExpression);
       }
       _ => {
-        statements::stmt(p);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| {
+          statements::stmt(p);
+        }) {
+          return m.complete(p, SyntaxKind::BlockExpression);
+        }
       }
     }
   }
@@ -500,11 +560,19 @@ pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
         p.bump();
         break m.complete(p, SyntaxKind::ArrayExpression);
       }
+      None => {
+        p.expected(TokenKind::RightBracket);
+        break m.complete(p, SyntaxKind::ArrayExpression);
+      }
       Some(TokenKind::Comma) => {
         p.bump();
       }
       _ => {
-        expr(p);
+        if !list_item_progressed(p, TokenKind::RightBracket, |p| {
+          expr(p);
+        }) {
+          break m.complete(p, SyntaxKind::ArrayExpression);
+        }
       }
     }
   }
@@ -523,7 +591,11 @@ pub(crate) fn parse_object_literal_fields(p: &mut Parser) {
         break;
       }
       _ => {
-        object_field(p);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| {
+          object_field(p);
+        }) {
+          break;
+        }
         if p.peek() == Some(TokenKind::Comma) {
           p.bump();
         }

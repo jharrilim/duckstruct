@@ -664,5 +664,62 @@ mod tests {
       let parsed = parse(code);
       assert_eq!(parsed.errors.len(), 1);
     }
+
+    /// Parse on a worker thread and fail instead of hanging if the parser stops making progress.
+    fn parse_terminates(code: &'static str) -> Parse {
+      let (tx, rx) = std::sync::mpsc::channel();
+      std::thread::spawn(move || {
+        let _ = tx.send(parse(code));
+      });
+      rx.recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or_else(|_| panic!("parser did not finish on {:?}", code))
+    }
+
+    #[test]
+    fn malformed_lists_finish_with_errors() {
+      for code in [
+        "print(0.5)",
+        "f(1 2)",
+        "add(1 2)",
+        "f(1 2",
+        "f(",
+        "f(1,",
+        "f(let",
+        "f(let x = 1)",
+        "[1 2",
+        "[",
+        "[let",
+        "{",
+        "{ 1",
+        "new { a: 1",
+        "new { let",
+        "new { 1 }",
+        "struct S { let",
+        "trait T { let",
+        "trait T { 1 }",
+        "impl T for S { let",
+        "impl T for S { 1 }",
+        "let { a, 1 } = 2",
+        "let [a, 1] = 2",
+        "let { a",
+        "let [a",
+        "f g(0.5) { 1 }",
+      ] {
+        let parsed = parse_terminates(code);
+        assert!(!parsed.errors.is_empty(), "expected errors for {:?}", code);
+      }
+    }
+
+    #[test]
+    fn parse_call_with_decimal_argument() {
+      let code = "print(0.5)";
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_call_with_missing_comma() {
+      let code = "add(1 2)";
+      parse_snapshot!(code);
+    }
   }
 }

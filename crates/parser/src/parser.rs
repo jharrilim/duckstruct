@@ -119,6 +119,11 @@ impl<'l, 'input> Parser<'l, 'input> {
     self.error();
   }
 
+  /// Add to the token kinds the next [`Parser::error`] reports as expected.
+  pub(crate) fn expected_kinds_extend(&mut self, expected: &[TokenKind]) {
+    self.expected_kinds.extend_from_slice(expected);
+  }
+
   pub(crate) fn expected(&mut self, expected: TokenKind) {
     self.expected_kinds.push(expected);
     self.error();

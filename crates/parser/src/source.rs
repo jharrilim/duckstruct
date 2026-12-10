@@ -46,6 +46,12 @@ impl<'l, 'input> Source<'l, 'input> {
     None
   }
 
+  /// Index of the next non-trivia token. Used to check that a parse step consumed something.
+  pub(crate) fn position(&mut self) -> usize {
+    self.eat_trivia();
+    self.cursor
+  }
+
   fn eat_trivia(&mut self) {
     while self.at_trivia() {
       self.cursor += 1;
