@@ -19,7 +19,9 @@ impl TyCheck {
           self.infer_expr(scope, else_branch, module_map)
         }
       }
-      Ty::Boolean(None) => {
+      // A condition whose type isn't known yet (a parameter, say) may be a boolean at
+      // runtime, so check both branches as for an unknown boolean.
+      Ty::Boolean(None) | Ty::Generic => {
         let then_branch = self.infer_expr(scope, then_branch, module_map);
         let else_branch = self.infer_expr(scope, else_branch, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();

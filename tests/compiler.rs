@@ -273,3 +273,21 @@ pub fn compile_loop_accumulator_is_not_folded_to_its_initial_value() {
   let output = fs::read_to_string(dir.path().join("loop.js")).expect("read output");
   assert!(output.contains("acc = acc + x * n + i"), "output:\n{}", output);
 }
+
+#[test]
+pub fn compile_calls_a_function_chosen_at_runtime() {
+  // `if c` on a parameter, an if/else of functions, and a call through the variable
+  // holding it: each was rejected by the type checker.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("choose.ds");
+  fs::write(
+    &entry,
+    "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c) { let g = if c { inc } else { dec }; print(g(1)) }\nshow(true)",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("choose.js")).expect("read output");
+  assert!(output.contains("const g = c ?"), "output:\n{}", output);
+  assert!(output.contains("console.log(g(1))"), "output:\n{}", output);
+}

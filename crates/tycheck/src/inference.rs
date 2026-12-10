@@ -456,6 +456,16 @@ impl TyCheck {
     format!("Cannot call `{callee_display}`; it is not a function.")
   }
 
+  /// An expression whose value is a function only known at runtime, like an if/else whose
+  /// branches are functions.
+  fn is_runtime_function_value(expr: &TypedExpr) -> bool {
+    matches!(
+      expr,
+      TypedExpr::Conditional { ty, .. } | TypedExpr::DynamicMethodCall { ty, .. }
+        if matches!(ty, Ty::Function { .. } | Ty::Generic)
+    )
+  }
+
   /// A call to `callee` whose target the checker can't follow into: kept as a call (so code
   /// generators emit it with its arguments) with an unknown result.
   fn opaque_call(&mut self, callee: &TypedDatabaseIdx, args: &[TypedDatabaseIdx]) -> TypedDatabaseIdx {
@@ -542,6 +552,12 @@ impl TyCheck {
             } else {
               self.ty_db.alloc(TypedExpr::Error)
             }
+          }
+          // The variable holds a function chosen at runtime (an if/else of functions, say):
+          // call it through the variable rather than following (and re-running) its
+          // definition.
+          Some(def) if Self::is_runtime_function_value(self.ty_db.expr(&def)) => {
+            self.opaque_call(lhs, args)
           }
           Some(def) => self.infer_function_call_impl(scope, &def, args, ast, module_map),
           None => {
@@ -807,6 +823,7 @@ impl TyCheck {
           }
         }
       }
+      expr if Self::is_runtime_function_value(&expr) => self.opaque_call(lhs, args),
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
         let msg = match Self::function_call_callee_display_name(ast) {

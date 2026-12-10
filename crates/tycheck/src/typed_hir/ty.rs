@@ -42,6 +42,8 @@ impl Ty {
       (Ty::Object(_), Ty::Object(_)) => true,
       (Ty::Instance(a), Ty::Instance(b)) => a == b,
       (Ty::Void, Ty::Void) => true,
+      // Two types not known yet (e.g. the parameters of `f(x) = x + 1` and `f(x) = x - 1`).
+      (Ty::Generic, Ty::Generic) => true,
       (
         Ty::Function { params, ret },
         Ty::Function {
