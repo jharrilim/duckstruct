@@ -8,7 +8,7 @@ use inkwell::module::Module;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
-use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
@@ -17,6 +17,7 @@ use tycheck::{
 };
 
 use super::array::CompiledVal;
+use super::ScalarKind;
 use super::LlvmGenerator;
 
 pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {
@@ -78,6 +79,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
   let mut main_inits: Vec<(String, TypedDatabaseIdx)> = Vec::new();
   let mut main_expr: Option<TypedDatabaseIdx> = None;
+  let mut eager_functions: Vec<(String, TypedDatabaseIdx, Vec<ScalarKind>)> = Vec::new();
 
   for (name, param_count) in external_functions.iter() {
     let fn_name = format!("f_{}", name.replace("-", "_"));
@@ -187,86 +189,44 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           // and, when needed, defined separately. Do not emit a second body.
           continue;
         }
-        let expr = tycheck.ty_db.expr(value);
-        if let TypedExpr::FunctionDef(FunctionDef {
-          ty: fn_ty,
-          params,
-          body,
-          ..
-        }) = expr
-        {
-          let ret_ty: BasicTypeEnum = match fn_ty {
-            Ty::Function { ret: Some(ret_ty), .. } => match ret_ty.as_ref() {
-              Ty::Array(_) => {
-                return Err(
-                  "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
-                );
-              }
-              Ty::String(_) => i8_ptr_ty.into(),
-              Ty::Boolean(_) => context.bool_type().into(),
-              _ => f64_type.into(),
-            },
-            _ => f64_type.into(),
-          };
-          let param_tys: Vec<_> = (0..params.len()).map(|_| f64_type.into()).collect();
-          let fn_type = ret_ty.fn_type(param_tys.as_slice(), false);
-          let fn_name = format!("f_{}", name.replace("-", "_"));
-          let func = module.add_function(&fn_name, fn_type, None);
-          // Register before compiling the body so recursive calls can find it.
-          functions.insert(name.clone(), func);
-          let entry = context.append_basic_block(func, "entry");
-          builder.position_at_end(entry);
-
-          let mut local_map: HashMap<String, CompiledVal> = HashMap::new();
-          for (i, (param_name, param_db)) in params.iter().enumerate() {
-            let param_ty = tycheck.ty_db.expr(param_db).ty();
-            if matches!(param_ty, Ty::Array(_)) {
-              return Err(format!(
-                "LLVM backend: unsupported array parameter `{}`",
-                param_name
-              ));
-            }
-            if matches!(param_ty, Ty::String(_)) {
-              return Err(format!(
-                "LLVM backend: unsupported string parameter `{}`",
-                param_name
-              ));
-            }
-            let param = func.get_nth_param(i as u32).unwrap();
-            let param_val = param.into_float_value();
-            local_map.insert(param_name.clone(), CompiledVal::Float(param_val));
+        // Functions whose parameter types are all known are compiled up front. The rest
+        // (e.g. a parameter used only as `print(x)`) get a version per argument type the
+        // first time they are called.
+        if let TypedExpr::FunctionDef(FunctionDef { params, .. }) = tycheck.ty_db.expr(value) {
+          let kinds: Option<Vec<ScalarKind>> = params
+            .values()
+            .map(|p| ScalarKind::from_ty(&tycheck.ty_db.expr(p).ty()))
+            .collect();
+          if let Some(kinds) = kinds {
+            eager_functions.push((name.clone(), *value, kinds));
           }
-
-          let ret_val = generator.compile_expr_with_locals(
-            body,
-            context,
-            &module,
-            &builder,
-            &global_ptrs,
-            &global_string_ptrs,
-            &global_arrays,
-            &functions,
-            &local_map,
-            Some(func),
-          )?;
-          let ret_bv = match ret_val.as_basic() {
-            Some(bv) if bv.get_type() == ret_ty => bv,
-            Some(_) => {
-              return Err(format!(
-                "LLVM backend: body of `{}` does not produce its declared return type",
-                name
-              ));
-            }
-            None => {
-              return Err("LLVM backend: function body produced an array value".to_string());
-            }
-          };
-          builder.build_return(Some(&ret_bv)).map_err(|e| e.to_string())?;
         }
       }
       TypedStmt::Expr(expr) => {
         main_expr = Some(*expr);
       }
+    }
+  }
+
+  for (name, value, kinds) in &eager_functions {
+    if let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(value) {
+      let ret_ty = match &def.ty {
+        Ty::Function { ret: Some(ret), .. } => (**ret).clone(),
+        _ => Ty::Void,
+      };
+      generator.user_function(
+        name,
+        def,
+        kinds,
+        &ret_ty,
+        context,
+        &module,
+        &builder,
+        &global_ptrs,
+        &global_string_ptrs,
+        &global_arrays,
+        &functions,
+      )?;
     }
   }
 

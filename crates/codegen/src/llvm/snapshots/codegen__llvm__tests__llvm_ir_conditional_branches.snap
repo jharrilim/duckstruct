@@ -5,7 +5,31 @@ expression: normalize_llvm_ir(&ir)
 ; ModuleID = 'main'
 source_filename = "main"
 
+@print_fmt = private unnamed_addr constant [4 x i8] c"%f\0A\00", align 1
+@g_PI = global double 0x400921FB54442D18
+
 declare ptr @malloc(i64)
+
+define double @f_print(double %0) {
+entry:
+  %printf_call = call i32 (ptr, ...) @printf(ptr @print_fmt, double %0)
+  ret double 0.000000e+00
+}
+
+declare i32 @printf(ptr, ...)
+
+define i32 @main() {
+entry:
+  %call = call double @f_show(double 2.000000e+00)
+  ret i32 0
+}
+
+define double @f_show(double %0) {
+entry:
+  %call = call double @f_sign(double %0)
+  %print_f = call double @f_print(double %call)
+  ret double 0.000000e+00
+}
 
 define double @f_sign(double %0) {
 entry:
@@ -21,9 +45,4 @@ else:                                             ; preds = %entry
 ifcont:                                           ; preds = %else, %then
   %iftmp = phi double [ -1.000000e+00, %then ], [ 1.000000e+00, %else ]
   ret double %iftmp
-}
-
-define i32 @main() {
-entry:
-  ret i32 0
 }

@@ -21,16 +21,16 @@ entry:
 
 declare i32 @printf(ptr, ...)
 
+define i32 @main() {
+entry:
+  %call = call double @f_show(double 1.000000e+00)
+  ret i32 0
+}
+
 define double @f_show(double %0) {
 entry:
   %lt = fcmp olt double %0, 2.000000e+00
   %bool_str = select i1 %lt, ptr @bool_true, ptr @bool_false
   %printf_b = call i32 (ptr, ...) @printf(ptr @printf_s_fmt, ptr %bool_str)
   ret double 0.000000e+00
-}
-
-define i32 @main() {
-entry:
-  %call = call double @f_show(double 1.000000e+00)
-  ret i32 0
 }

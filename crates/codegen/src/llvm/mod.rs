@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::BasicTypeEnum;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::AddressSpace;
 use inkwell::values::{
   BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind,
@@ -66,6 +66,55 @@ fn llvm_nul_terminated_string_literal<'ctx>(
   }
   .map_err(|e| e.to_string())?;
   Ok(CompiledVal::String(ptr))
+}
+
+/// The LLVM type of a scalar value. User functions get one LLVM function per combination
+/// of argument kinds (`f_greet__s` for a string argument); all-number versions keep the
+/// plain name (`f_greet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScalarKind {
+  Number,
+  Bool,
+  Str,
+}
+
+impl ScalarKind {
+  pub(crate) fn of(val: &CompiledVal<'_>) -> Result<Self, String> {
+    match val {
+      CompiledVal::Float(_) => Ok(ScalarKind::Number),
+      CompiledVal::Bool(_) => Ok(ScalarKind::Bool),
+      CompiledVal::String(_) => Ok(ScalarKind::Str),
+      CompiledVal::Array { .. } => {
+        Err("LLVM backend: arrays can't be passed to functions yet".to_string())
+      }
+    }
+  }
+
+  /// The kind for a type the checker has pinned down, if it is a scalar.
+  pub(crate) fn from_ty(ty: &Ty) -> Option<Self> {
+    match ty {
+      Ty::Number(_) => Some(ScalarKind::Number),
+      Ty::Boolean(_) => Some(ScalarKind::Bool),
+      Ty::String(_) => Some(ScalarKind::Str),
+      _ => None,
+    }
+  }
+
+  pub(crate) fn llvm_type<'ctx>(self, context: &'ctx Context) -> BasicTypeEnum<'ctx> {
+    match self {
+      ScalarKind::Number => context.f64_type().into(),
+      ScalarKind::Bool => context.bool_type().into(),
+      ScalarKind::Str => context.ptr_type(AddressSpace::default()).into(),
+    }
+  }
+
+  fn code(self) -> char {
+    match self {
+      ScalarKind::Number => 'n',
+      ScalarKind::Bool => 'b',
+      ScalarKind::Str => 's',
+    }
+  }
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -177,9 +226,9 @@ mod tests {
 
   #[test]
   fn llvm_ir_array_push_length_has_malloc_declaration() {
+    // `wrap(2)` folds to 2 at compile time, so only the malloc declaration remains.
     let ir = llvm_for("f wrap(x) { let ys = [x].push(1); ys.length() }\nwrap(2)");
     assert!(ir.contains("@malloc"), "ir:\n{}", ir);
-    assert!(ir.contains("define double @f_wrap"), "ir:\n{}", ir);
   }
 
   #[test]
@@ -336,13 +385,18 @@ mod tests {
 
   #[test]
   fn llvm_ir_snapshot_conditional_branches() {
-    let ir = llvm_for("f sign(n) { if n < 0 { 0 - 1 } else { 1 } }\nsign(2)");
+    // Called through `show` so `sign` runs at runtime instead of folding to a constant.
+    let ir = llvm_ir_with_prelude(
+      "f sign(n) { if n < 0 { 0 - 1 } else { 1 } }\nf show(n) { print(sign(n)) }\nshow(2)",
+    );
     assert_snapshot!("llvm_ir_conditional_branches", normalize_llvm_ir(&ir));
   }
 
   #[test]
   fn llvm_ir_recursive_function_calls_itself() {
-    let ir = llvm_for("f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nfact(5)");
+    let ir = llvm_ir_with_prelude(
+      "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nf show(n) { print(fact(n)) }\nshow(5)",
+    );
     assert!(ir.contains("define double @f_fact(double"), "ir:\n{}", ir);
     assert!(ir.contains("call double @f_fact("), "ir:\n{}", ir);
   }
@@ -377,6 +431,33 @@ mod tests {
                     f show(n) { print(fact(n)) }\n\
                     show(10)";
     assert_eq!(run_program(indirect), "3628800.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_string_and_boolean_parameters() {
+    assert_eq!(run_program("f greet(name) { print(name) }\ngreet(\"Ada\")"), "Ada\n");
+    assert_eq!(run_program("f show(flag) { print(!flag) }\nshow(true)"), "false\n");
+  }
+
+  #[test]
+  fn llvm_run_one_function_called_with_different_argument_types() {
+    let source = "f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\"); show(n > 0) }\nrun(1)";
+    assert_eq!(run_program(source), "1.000000\nhi\ntrue\n");
+  }
+
+  #[test]
+  fn llvm_ir_versions_functions_by_argument_type() {
+    let ir = llvm_ir_with_prelude("f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\") }\nrun(1)");
+    assert!(ir.contains("define double @f_show(double"), "ir:\n{}", ir);
+    assert!(ir.contains("define double @f_show__s(ptr"), "ir:\n{}", ir);
+  }
+
+  #[test]
+  fn llvm_run_local_let_in_function_body() {
+    let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
+                  f show(x) { print(calc(x)) }\n\
+                  show(4)";
+    assert_eq!(run_program(source), "9.000000\n");
   }
 
   #[test]
@@ -434,6 +515,91 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, obj_path)
+  }
+
+  /// The LLVM function for user function `name` called with arguments of `arg_kinds`,
+  /// compiling it on first use. `ret_ty` is the call's type from the type checker, which
+  /// decides the LLVM return type (`Void` and unknown types return a number).
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) fn user_function<'ctx>(
+    &self,
+    name: &str,
+    def: &FunctionDef,
+    arg_kinds: &[ScalarKind],
+    ret_ty: &Ty,
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    global_ptrs: &HashMap<String, (PointerValue<'ctx>, BasicTypeEnum<'ctx>)>,
+    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
+    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
+    functions: &HashMap<String, FunctionValue<'ctx>>,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    if arg_kinds.len() != def.params.len() {
+      return Err(format!(
+        "LLVM backend: `{}` takes {} arguments but got {}",
+        name,
+        def.params.len(),
+        arg_kinds.len()
+      ));
+    }
+    let base = format!("f_{}", name.replace('-', "_"));
+    let llvm_name = if arg_kinds.iter().all(|k| *k == ScalarKind::Number) {
+      base
+    } else {
+      format!("{}__{}", base, arg_kinds.iter().map(|k| k.code()).collect::<String>())
+    };
+    // Already compiled, or being compiled further up (a recursive call).
+    if let Some(f) = module.get_function(&llvm_name) {
+      return Ok(f);
+    }
+
+    let ret_kind = match ret_ty {
+      Ty::Array(_) => {
+        return Err("LLVM backend: functions cannot return arrays (only numbers)".to_string())
+      }
+      other => ScalarKind::from_ty(other).unwrap_or(ScalarKind::Number),
+    };
+    let ret_llvm = ret_kind.llvm_type(context);
+    let param_tys: Vec<BasicMetadataTypeEnum> =
+      arg_kinds.iter().map(|k| k.llvm_type(context).into()).collect();
+    let func = module.add_function(&llvm_name, ret_llvm.fn_type(&param_tys, false), None);
+
+    let saved_block = builder.get_insert_block();
+    let entry = context.append_basic_block(func, "entry");
+    builder.position_at_end(entry);
+    let mut fn_locals: HashMap<String, CompiledVal<'ctx>> = HashMap::new();
+    for (i, (param_name, _)) in def.params.iter().enumerate() {
+      let param = func.get_nth_param(i as u32).expect("declared parameter");
+      fn_locals.insert(param_name.clone(), CompiledVal::from_basic(param)?);
+    }
+    let body = self.compile_expr_with_locals(
+      &def.body,
+      context,
+      module,
+      builder,
+      global_ptrs,
+      global_string_ptrs,
+      global_arrays,
+      functions,
+      &fn_locals,
+      Some(func),
+    );
+    let result = body.and_then(|val| match val.as_basic() {
+      Some(bv) if bv.get_type() == ret_llvm => {
+        builder.build_return(Some(&bv)).map_err(|e| e.to_string())?;
+        Ok(())
+      }
+      Some(_) => Err(format!(
+        "LLVM backend: body of `{}` does not produce its declared return type",
+        name
+      )),
+      None => Err("LLVM backend: function body produced an array value".to_string()),
+    });
+    if let Some(bb) = saved_block {
+      builder.position_at_end(bb);
+    }
+    result.map(|()| func)
   }
 
   #[allow(clippy::too_many_arguments)]
@@ -603,11 +769,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
         }
+        // `let`s are visible to the statements after them in this block only.
+        let mut scope = locals.clone();
         let mut last: Option<CompiledVal<'ctx>> = None;
         for stmt in stmts {
-          let val = match stmt {
-            TypedStmt::Expr(e) => Some(
-              self.compile_expr_with_locals(
+          match stmt {
+            TypedStmt::Expr(e) => {
+              last = Some(self.compile_expr_with_locals(
                 e,
                 context,
                 module,
@@ -616,17 +784,38 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 global_string_ptrs,
                 global_arrays,
                 functions,
-                locals,
+                &scope,
                 _current_fn,
-              )?,
-            ),
-            _ => None,
-          };
-          if let Some(v) = val {
-            last = Some(v);
+              )?);
+            }
+            TypedStmt::VariableDef { name, value, .. } => {
+              let v = self.compile_expr_with_locals(
+                value,
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+                &scope,
+                _current_fn,
+              )?;
+              scope.insert(name.clone(), v);
+              last = None;
+            }
+            TypedStmt::FunctionDef { name, .. } => {
+              return Err(format!(
+                "LLVM backend: functions defined inside a block (`{}`) are not supported yet",
+                name
+              ));
+            }
+            TypedStmt::StructDef { .. } | TypedStmt::TraitDef { .. } | TypedStmt::ImplDef { .. } => {}
           }
         }
-        last.ok_or_else(|| "empty block".to_string())
+        // A block that ends in a `let` (or has nothing) has no value; like `print`, it
+        // produces 0.
+        Ok(last.unwrap_or(CompiledVal::Float(context.f64_type().const_float(0.0))))
       }
       TypedExpr::Conditional {
         condition,
@@ -959,20 +1148,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             };
           }
         }
-        let callee = match self.tycheck.ty_db.expr(def) {
-          TypedExpr::FunctionDef(FunctionDef { name, .. }) => {
-            let n = name.as_deref().unwrap_or("");
-            functions.get(n).copied().ok_or_else(|| format!("unknown function: {}", n))?
-          }
-          TypedExpr::VariableRef { var, .. } => functions
-            .get(var.as_str())
-            .copied()
-            .ok_or_else(|| format!("unknown function: {}", var))?,
-          _ => return Err("call target must be a function".to_string()),
-        };
-        let mut arg_vals = Vec::new();
+        let mut arg_vals = Vec::with_capacity(args.len());
         for a in args {
-          let v = self.compile_expr_with_locals(
+          arg_vals.push(self.compile_expr_with_locals(
             a,
             context,
             module,
@@ -983,13 +1161,54 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             functions,
             locals,
             _current_fn,
-          )?;
-          arg_vals.push(v.into_float()?);
+          )?);
         }
-        let args_meta: Vec<BasicMetadataValueEnum> = arg_vals
-          .iter()
-          .map(|&f| BasicMetadataValueEnum::FloatValue(f))
-          .collect();
+        // Externals (stdlib builtins) take numbers. User functions get a version per
+        // combination of argument types, compiled the first time it is called.
+        let external = match self.tycheck.ty_db.expr(def) {
+          TypedExpr::VariableRef { var, .. } => functions.get(var.as_str()).copied(),
+          _ => None,
+        };
+        let callee = match external {
+          Some(f) => f,
+          None => {
+            let (name, fn_def) = match self.tycheck.ty_db.expr(def) {
+              TypedExpr::FunctionDef(fd @ FunctionDef { name: Some(n), .. }) => (n.as_str(), fd),
+              TypedExpr::VariableRef { var, .. } => match self.tycheck.ty_db.definition_expr(var) {
+                Some(TypedExpr::FunctionDef(fd)) => (var.as_str(), fd),
+                _ => return Err(format!("unknown function: {}", var)),
+              },
+              _ => return Err("call target must be a named function".to_string()),
+            };
+            let kinds = arg_vals
+              .iter()
+              .map(ScalarKind::of)
+              .collect::<Result<Vec<_>, _>>()?;
+            self.user_function(
+              name,
+              fn_def,
+              &kinds,
+              ty,
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              global_arrays,
+              functions,
+            )?
+          }
+        };
+        let args_meta: Vec<BasicMetadataValueEnum> = match external {
+          Some(_) => arg_vals
+            .into_iter()
+            .map(|v| v.into_float().map(BasicMetadataValueEnum::FloatValue))
+            .collect::<Result<_, _>>()?,
+          None => arg_vals
+            .iter()
+            .map(|v| v.as_basic().expect("scalar argument").into())
+            .collect(),
+        };
         let call_site = builder
           .build_call(callee, &args_meta, "call")
           .map_err(|e| e.to_string())?;
