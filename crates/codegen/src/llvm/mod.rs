@@ -101,25 +101,28 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     &self.external_functions
   }
 
+  /// The generated LLVM IR, before LLVM's optimizations (which `compile_to_object_file`
+  /// and `compile_to_files` run).
   pub fn generate_llvm(&self) -> Result<String, String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
     Ok(module.print_to_string().to_string())
   }
 
-  /// Compile the program to a native object file using LLVM's backend.
-  /// Initializes the native target and writes `.o` to the given path.
+  /// Compile the program to an optimized native object file at `path`.
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
+    module::optimize(&module)?;
     module::emit_object_file(&module, path)
   }
 
-  /// Emit LLVM IR to `ir_path` and compile to native object file at `obj_path` in one pass.
-  /// Builds the module once and runs LLVM's backend for the object file.
+  /// Compile the program once, optimize it, and write both the optimized LLVM IR
+  /// (`ir_path`) and the native object file compiled from it (`obj_path`).
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<(), String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
+    module::optimize(&module)?;
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, obj_path)

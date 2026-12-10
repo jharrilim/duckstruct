@@ -1,36 +1,40 @@
-//! The runtime every module declares (`malloc`, the stdlib externals), and object-file
-//! emission.
+//! The runtime every module declares (`malloc`, the stdlib externals), optimization, and
+//! object-file emission.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
+use inkwell::passes::PassBuilderOptions;
+use inkwell::targets::{
+  CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
+};
 use inkwell::values::FunctionValue;
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
 
 use super::LlvmGenerator;
 
-pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {
+/// A target machine for the host, which both optimization and object emission use.
+fn host_target_machine() -> Result<TargetMachine, String> {
   Target::initialize_native(&InitializationConfig::default())
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
 
-  let triple = inkwell::targets::TargetMachine::get_default_triple();
+  let triple = TargetMachine::get_default_triple();
   let target =
     Target::from_triple(&triple).map_err(|e| format!("Failed to get target for triple: {}", e))?;
 
-  let cpu = inkwell::targets::TargetMachine::get_host_cpu_name();
+  let cpu = TargetMachine::get_host_cpu_name();
   let cpu_str = cpu
     .to_str()
     .map_err(|e| format!("Invalid host CPU name: {:?}", e))?;
-  let features = inkwell::targets::TargetMachine::get_host_cpu_features();
+  let features = TargetMachine::get_host_cpu_features();
   let features_str = features
     .to_str()
     .map_err(|e| format!("Invalid host CPU features: {:?}", e))?;
 
-  let target_machine = target
+  target
     .create_target_machine(
       &triple,
       cpu_str,
@@ -39,12 +43,27 @@ pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), Strin
       RelocMode::Default,
       CodeModel::Default,
     )
-    .ok_or_else(|| "Failed to create target machine".to_string())?;
+    .ok_or_else(|| "Failed to create target machine".to_string())
+}
 
-  target_machine
+/// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
+/// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it. The
+/// `OptimizationLevel` of the target machine only affects machine-code generation, so
+/// without this the generated IR would be compiled as is.
+pub(crate) fn optimize(module: &Module) -> Result<(), String> {
+  module
+    .verify()
+    .map_err(|e| format!("LLVM backend produced invalid IR: {}", e.to_string_lossy()))?;
+  let machine = host_target_machine()?;
+  module
+    .run_passes("default<O2>", &machine, PassBuilderOptions::create())
+    .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
+}
+
+pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {
+  host_target_machine()?
     .write_to_file(module, FileType::Object, path)
-    .map_err(|e| format!("Failed to write object file: {}", e))?;
-  Ok(())
+    .map_err(|e| format!("Failed to write object file: {}", e))
 }
 
 /// Declare `malloc` and the external (stdlib) functions, defining the ones implemented in

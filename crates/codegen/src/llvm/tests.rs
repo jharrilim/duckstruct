@@ -107,6 +107,41 @@ fn llvm_can_emit_object_file_smoke() {
 }
 
 #[test]
+fn llvm_object_files_are_optimized() {
+  // `show(21)` stays a call (printing isn't pure, so the type checker leaves it). LLVM's
+  // O2 pipeline inlines it into `main` and folds `21 * 2`; the IR written next to the
+  // object file is the optimized IR the object was compiled from.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let (ir_path, obj_path) = (dir.path().join("prog.ll"), dir.path().join("prog.o"));
+  let source = "f show(n) { print(n * 2) }\nshow(21)";
+  let unoptimized = with_prelude_generator(source, |g| {
+    g.compile_to_files(&ir_path, &obj_path).expect("compile");
+    g.generate_llvm().expect("llvm generation")
+  });
+  let main_of = |ir: &str| {
+    // Optimizing adds attributes: `define noundef i32 @main() local_unnamed_addr ...`.
+    let at = ir.find("@main()").expect("main is defined");
+    let start = ir[..at].rfind("define").expect("main is defined");
+    let end = ir[start..].find("\n}").expect("main ends") + start;
+    ir[start..end].to_string()
+  };
+  assert!(
+    main_of(&unoptimized).contains("@f_show"),
+    "before optimizing, main calls show:\n{}",
+    unoptimized
+  );
+  let optimized = std::fs::read_to_string(&ir_path).expect("read IR");
+  let main = main_of(&optimized);
+  assert!(
+    !main.contains("@f_show"),
+    "show is inlined into main:\n{}",
+    main
+  );
+  assert!(main.contains("4.200000e+01"), "21 * 2 is folded:\n{}", main);
+  assert_eq!(run_program(source), "42\n");
+}
+
+#[test]
 fn llvm_ir_snapshot_constant_add() {
   let ir = llvm_for("let v = 1 + 2\nv");
   assert_snapshot!("llvm_ir_constant_add", normalize_llvm_ir(&ir));

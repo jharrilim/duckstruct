@@ -139,11 +139,13 @@ per-kind functions and a small generated runtime (see Decisions).
 - **Folding stays in lowering.** It needs the types that carry known values and
   `TyCheck::is_pure`, which only the typed HIR has. There's no plan for MIR inlining or
   constant propagation (see Passes on MIR).
-- **Run LLVM's optimizer.** Today no LLVM optimization passes run over the generated IR
-  (the `OptimizationLevel` passed when emitting an object file only affects machine
-  code generation). Running the standard `default<O2>` pipeline before writing the object
-  gives inlining, constant propagation and dead code removal for runtime-only code, and
-  lets LLVM inline and simplify small generated `dup`/`drop` helpers.
+- **Run LLVM's optimizer** (done). Object files are compiled from the IR after LLVM's
+  verifier and its standard `default<O2>` pipeline (`llvm/module.rs`), which gives
+  inlining, constant propagation and dead code removal for runtime-only code, and will let
+  LLVM inline and simplify small generated `dup`/`drop` helpers. The `.ll` file written
+  next to the object is that optimized IR; `generate_llvm` (and the IR snapshot tests)
+  show the IR before optimizing. (The target machine's `OptimizationLevel` only affects
+  machine-code generation.)
 - **String and array buffers carry `{count, length, capacity}`** in their header. The
   capacity is what makes in-place `+` and `.push` possible, and keeping the length means
   `+` and comparisons no longer scan the whole string with `strlen`.
