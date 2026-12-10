@@ -370,8 +370,17 @@ impl TyCheck {
     let expr = hir_db.get_expr(expr_idx);
 
     let expr = match expr {
-      Expr::VariableRef { var, .. } => {
+      Expr::VariableRef { var, ast } => {
         let t = self.infer_variable_ref(scope, var);
+        // An undefined name. (A call's callee is looked up without this, so calling an
+        // undefined function reports the call's own error, with its suggestions.)
+        if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
+          self.diagnostics.push_error(
+            "type::undefined",
+            format!("undefined variable `{}`", var),
+            ast.span(),
+          );
+        }
         self
           .expr_ty_at_use_site
           .insert(*expr_idx, self.ty_db.expr(&t).ty().clone());
@@ -428,9 +437,12 @@ impl TyCheck {
       Expr::PatternRead { temp, steps, span } => {
         return self.infer_pattern_read(scope, temp, steps, *span, module_map)
       }
-      Expr::Missing => {
-        todo!("Handle expression missing: {:?}", expr);
-      }
+      // A missing expression: the `else` of an `if` that has none (or code the parser
+      // couldn't read, already reported). It has no value, like a `print` statement.
+      Expr::Missing => TypedExpr::Block {
+        stmts: Vec::new(),
+        ty: Ty::Void,
+      },
       Expr::For {
         binding,
         iterable,
@@ -496,7 +508,16 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let lhs = self.infer_expr(scope, lhs, module_map);
+    let lhs = match self.hir_db.get_expr(lhs).clone() {
+      Expr::VariableRef { var, .. } => {
+        let t = self.infer_variable_ref(scope, &var);
+        self
+          .expr_ty_at_use_site
+          .insert(*lhs, self.ty_db.expr(&t).ty().clone());
+        t
+      }
+      _ => self.infer_expr(scope, lhs, module_map),
+    };
     let args = args
       .iter()
       .map(|arg| self.infer_expr(scope, arg, module_map))

@@ -1,0 +1,9 @@
+f warn(level) {
+  if level > 3 {
+    print("too high")
+  }
+}
+
+warn(5)
+warn(1)
+print("done")

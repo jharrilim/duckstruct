@@ -1689,3 +1689,30 @@ mod destructuring {
     expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
   }
 }
+
+mod undefined_names {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    tycheck(code)
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn an_undefined_variable_is_reported() {
+    // Used to produce no diagnostic, and crash code generation later.
+    assert_eq!(errors("let y = x + 1"), vec!["undefined variable `x`".to_string()]);
+  }
+
+  #[test]
+  fn calling_an_undefined_function_is_reported_once() {
+    let errs = errors("nope(1)");
+    assert_eq!(errs.len(), 1, "{:?}", errs);
+    assert!(errs[0].contains("Cannot call `nope`"), "{:?}", errs);
+  }
+}
