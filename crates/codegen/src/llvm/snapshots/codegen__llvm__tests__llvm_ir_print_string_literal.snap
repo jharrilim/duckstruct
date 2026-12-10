@@ -11,6 +11,8 @@ source_filename = "main"
 @neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
 @print_whole_fmt = private unnamed_addr constant [5 x i8] c"%.0f\00", align 1
 @print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
+@print_f_fmt = private unnamed_addr constant [5 x i8] c"%.*f\00", align 1
+@exp_pad = private unnamed_addr constant [4 x i8] c"e-0\00", align 1
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @g_PI = global double 0x400921FB54442D18
 @strlit_0 = private constant { i64, i64, i64, [3 x i8] } { i64 -9223372036854775808, i64 2, i64 2, [3 x i8] c"ab\00" }
@@ -116,17 +118,50 @@ try_digits:                                       ; preds = %try_digits, %shorte
   br i1 %stop, label %found, label %try_digits
 
 found:                                            ; preds = %try_digits
-  ret ptr %1
+  %at_least_1e_6 = fcmp oge double %abs_x, 0x3EB0C6F7A0B5ED8D
+  %below_1e_4 = fcmp olt double %abs_x, 1.000000e-04
+  %fixed_range = and i1 %at_least_1e_6, %below_1e_4
+  br i1 %fixed_range, label %fixed, label %exponent
 
 whole_print:                                      ; preds = %whole
   %no_neg_zero = fadd double %0, 0.000000e+00
   %snprintf_whole = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_whole_fmt, double %no_neg_zero)
+  ret ptr %1
+
+fixed:                                            ; preds = %found
+  %below_1e_5 = fcmp olt double %abs_x, 1.000000e-05
+  %leading = select i1 %below_1e_5, i32 6, i32 5
+  %decimals_plus_one = add i32 %digits, %leading
+  %decimals = sub i32 %decimals_plus_one, 1
+  %snprintf_fixed = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_f_fmt, i32 %decimals, double %0)
+  ret ptr %1
+
+exponent:                                         ; preds = %found
+  %at = call ptr @strstr(ptr %1, ptr @exp_pad)
+  %padded = icmp ne ptr %at, null
+  br i1 %padded, label %unpad, label %formatted
+
+unpad:                                            ; preds = %exponent
+  %zero_at = getelementptr i8, ptr %at, i64 2
+  %rest = getelementptr i8, ptr %at, i64 3
+  %rest_len = call i64 @strlen(ptr %rest)
+  %moved = add i64 %rest_len, 1
+  %unpad1 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
+  br label %formatted
+
+formatted:                                        ; preds = %unpad, %exponent
   ret ptr %1
 }
 
 declare i32 @snprintf(ptr, i64, ptr, ...)
 
 declare double @strtod(ptr, ptr)
+
+declare ptr @strstr(ptr, ptr)
+
+declare i64 @strlen(ptr)
+
+declare ptr @memmove(ptr, ptr, i64)
 
 declare i32 @printf(ptr, ...)
 

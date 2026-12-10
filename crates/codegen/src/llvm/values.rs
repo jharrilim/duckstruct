@@ -5,7 +5,9 @@
 //!   them; arrays by length, then element by element; objects field by field; unions by
 //!   tag, then the member they hold. Neither value is consumed.
 //! - `ds_join_<kind>(a, b) -> array`: a new array of `a`'s elements, then `b`'s (`[1] + [2]`).
-//!   Neither array is consumed; counted elements are `dup`ed into the new one.
+//!   Neither array is consumed; counted elements are `dup`ed into the new one. When the
+//!   arrays' elements are of different kinds (`[1] + ["a"]`), each element is also put into
+//!   the union of both (`ds_convert_<from>_<to>`), as `coerce` does for one value.
 
 use inkwell::module::Linkage;
 use inkwell::types::BasicType;
@@ -177,6 +179,177 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_conditional_branch(r.into_int_value(), head, differ))?;
       }
       Kind::Func(_) => unreachable!("rejected above"),
+    }
+    Ok(f)
+  }
+
+  /// `ds_join_*(a, b) -> array`: `a`'s elements, then `b`'s, in a new array of kind `to`.
+  /// When the two arrays and the result are one kind, the elements are copied as they
+  /// are; otherwise each is converted into the result's element union.
+  pub(crate) fn join_arrays_into(
+    &self,
+    from_a: Kind,
+    from_b: Kind,
+    to: Kind,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    let elem = |k: Kind| match k {
+      Kind::Array(id) => self.generator.array_elem(id),
+      _ => None,
+    };
+    // `[]` has no elements to convert: it joins as the result's kind.
+    let same = |k: Kind| k == to || elem(k).is_none();
+    if same(from_a) && same(from_b) {
+      return self.join_arrays(to);
+    }
+    let name = format!("ds_join_{}_{}_{}", from_a.code(), from_b.code(), to.code());
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let context = self.context;
+    let i64_t = context.i64_type();
+    let to_elem = elem(to).ok_or("LLVM backend: joining into an array without elements")?;
+    let (ta, tb, tt) = (
+      self.generator.kind_type(from_a, context),
+      self.generator.kind_type(from_b, context),
+      self.generator.kind_type(to, context),
+    );
+    let f = self
+      .module
+      .add_function(&name, tt.fn_type(&[ta.into(), tb.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    b.position_at_end(context.append_basic_block(f, "entry"));
+    let (a, c) = (
+      f.get_nth_param(0).expect("a").into_struct_value(),
+      f.get_nth_param(1).expect("b").into_struct_value(),
+    );
+    let to_ty = self.generator.kind_type(to_elem, context);
+    let size = to_ty.size_of().expect("sized element");
+    let la = e(b.build_extract_value(a, 1, "la"))?.into_int_value();
+    let lc = e(b.build_extract_value(c, 1, "lc"))?.into_int_value();
+    let len = e(b.build_int_add(la, lc, "len"))?;
+    let bytes = e(b.build_int_mul(len, size, "bytes"))?;
+    let alloc = self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or("the runtime's ds_alloc_rc isn't defined")?;
+    let data = returned(e(b.build_call(
+      alloc,
+      &[bytes.into(), len.into(), len.into()],
+      "data",
+    ))?)?
+    .into_pointer_value();
+    // Each array's elements, from `start` on in the new one: `dup`ed (the new array holds
+    // them too) and converted.
+    for (arr, arr_kind, start) in [(a, from_a, i64_t.const_zero()), (c, from_b, la)] {
+      let Some(from_elem) = elem(arr_kind) else {
+        continue;
+      };
+      let from_ty = self.generator.kind_type(from_elem, context);
+      let src = e(b.build_extract_value(arr, 0, "src"))?.into_pointer_value();
+      let n = e(b.build_extract_value(arr, 1, "n"))?.into_int_value();
+      let dup = self.dup(from_elem)?;
+      let convert = (from_elem != to_elem)
+        .then(|| self.convert(from_elem, to_elem))
+        .transpose()?;
+      let before = b.get_insert_block().expect("positioned");
+      let (head, body, done) = (
+        context.append_basic_block(f, "copy"),
+        context.append_basic_block(f, "copy_body"),
+        context.append_basic_block(f, "copy_done"),
+      );
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(head);
+      let i = e(b.build_phi(i64_t, "i"))?;
+      i.add_incoming(&[(&i64_t.const_zero(), before)]);
+      let iv = i.as_basic_value().into_int_value();
+      let more = e(b.build_int_compare(IntPredicate::ULT, iv, n, "more"))?;
+      e(b.build_conditional_branch(more, body, done))?;
+      b.position_at_end(body);
+      let from_slot = unsafe { e(b.build_gep(from_ty, src, &[iv], "from_slot"))? };
+      let v = e(b.build_load(from_ty, from_slot, "v"))?;
+      if let Some(dup) = dup {
+        e(b.build_call(dup, &[v.into()], ""))?;
+      }
+      let v = match convert {
+        Some(convert) => returned(e(b.build_call(convert, &[v.into()], "converted"))?)?,
+        None => v,
+      };
+      let at = e(b.build_int_add(start, iv, "at"))?;
+      let to_slot = unsafe { e(b.build_gep(to_ty, data, &[at], "to_slot"))? };
+      e(b.build_store(to_slot, v))?;
+      let next = e(b.build_int_add(iv, i64_t.const_int(1, false), "next"))?;
+      let body_end = b.get_insert_block().expect("positioned");
+      i.add_incoming(&[(&next, body_end)]);
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(done);
+    }
+    let out = e(b.build_insert_value(tt.into_struct_type().get_undef(), data, 0, "out"))?;
+    let out = e(b.build_insert_value(out, len, 1, "out"))?.into_struct_value();
+    e(b.build_return(Some(&out)))?;
+    Ok(f)
+  }
+
+  /// `ds_convert_<from>_<to>(v) -> to`: `v` as a value of union `to`, which `from` (a
+  /// member, or a smaller union) fits in.
+  fn convert(&self, from: Kind, to: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!("ds_convert_{}_{}", from.code(), to.code());
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let context = self.context;
+    let (tf, tt) = (
+      self.generator.kind_type(from, context),
+      self.generator.kind_type(to, context),
+    );
+    let f = self
+      .module
+      .add_function(&name, tt.fn_type(&[tf.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    b.position_at_end(context.append_basic_block(f, "entry"));
+    let v = f.get_nth_param(0).expect("value");
+    let to_members = self.generator.members(to);
+    let wrap = |b: &inkwell::builder::Builder<'ctx>, kind: Kind, value: BasicValueEnum<'ctx>| {
+      let member = to_members
+        .iter()
+        .position(|k| *k == kind)
+        .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", kind, to))?;
+      let agg: inkwell::values::AggregateValueEnum = tt.into_struct_type().const_zero().into();
+      let tag = context.i64_type().const_int(member as u64, false);
+      let agg = e(b.build_insert_value(agg, tag, 0, "tag"))?;
+      let agg = e(b.build_insert_value(agg, value, member as u32 + 1, "member"))?;
+      Ok::<_, String>(agg.into_struct_value())
+    };
+    match from {
+      // A smaller union: re-tag the member it holds.
+      Kind::Union(_) => {
+        let sv = v.into_struct_value();
+        let tag = e(b.build_extract_value(sv, 0, "tag"))?.into_int_value();
+        for (i, member) in self.generator.members(from).iter().enumerate() {
+          let (this, next) = (
+            context.append_basic_block(f, "member"),
+            context.append_basic_block(f, "next"),
+          );
+          let is_this = e(b.build_int_compare(
+            IntPredicate::EQ,
+            tag,
+            context.i64_type().const_int(i as u64, false),
+            "is_this",
+          ))?;
+          e(b.build_conditional_branch(is_this, this, next))?;
+          b.position_at_end(this);
+          let m = e(b.build_extract_value(sv, i as u32 + 1, "m"))?;
+          let out = wrap(&b, *member, m)?;
+          e(b.build_return(Some(&out)))?;
+          b.position_at_end(next);
+        }
+        e(b.build_unreachable())?;
+      }
+      _ => {
+        let out = wrap(&b, from, v)?;
+        e(b.build_return(Some(&out)))?;
+      }
     }
     Ok(f)
   }

@@ -69,9 +69,9 @@ pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>)
 ///
 /// Writes the number the way JavaScript does, so both backends agree:
 /// `NaN`, `Infinity` / `-Infinity`; whole numbers below 1e21 without decimals (`120`, and
-/// `-0` as `0`); anything else as the shortest `%g` form that reads back as the same number
-/// (`0.30000000000000004`, `1e+21`). One known difference: `%g` switches to an exponent
-/// below 1e-4 and writes it as `1e-05`, where JavaScript prints `0.00001`.
+/// `-0` as `0`); anything else with the fewest digits that read back as the same number,
+/// in JavaScript's form: without an exponent from 1e-6 up to 1e21 (`0.30000000000000004`,
+/// `0.00001`), and with an unpadded one outside it (`1e-7`, `1e+21`).
 fn add_format_number<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -239,7 +239,102 @@ fn add_format_number<'ctx>(
   digits.add_incoming(&[(&next, loop_bb)]);
   e(builder.build_conditional_branch(stop, found_bb, loop_bb))?;
 
+  // found: `buf` holds the fewest digits that read back as x, in %g's form. JavaScript
+  // writes 1e-6 <= |x| < 1e-4 without an exponent, and writes an exponent without a
+  // leading zero (`1e-7`, where %g writes `1e-07`).
   builder.position_at_end(found_bb);
+  let strstr_fn = libc(
+    "strstr",
+    ptr_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
+  );
+  let strlen_fn = libc("strlen", i64_t.fn_type(&[ptr_t.into()], false));
+  let memmove_fn = libc(
+    "memmove",
+    ptr_t.fn_type(&[ptr_t.into(), ptr_t.into(), i64_t.into()], false),
+  );
+  let fixed_bb = context.append_basic_block(print_fn, "fixed");
+  let exponent_bb = context.append_basic_block(print_fn, "exponent");
+  let at_least = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OGE,
+    abs_x,
+    f64_type.const_float(1e-6),
+    "at_least_1e_6",
+  ))?;
+  let below = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(1e-4),
+    "below_1e_4",
+  ))?;
+  let in_fixed_range = e(builder.build_and(at_least, below, "fixed_range"))?;
+  e(builder.build_conditional_branch(in_fixed_range, fixed_bb, exponent_bb))?;
+
+  // fixed: the same digits after "0.0000" (or "0.00000" below 1e-5):
+  // decimals = digits - 1 + 5 (or + 6).
+  builder.position_at_end(fixed_bb);
+  let below_1e_5 = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(1e-5),
+    "below_1e_5",
+  ))?;
+  let leading = e(builder.build_select(
+    below_1e_5,
+    i32_t.const_int(6, false),
+    i32_t.const_int(5, false),
+    "leading",
+  ))?
+  .into_int_value();
+  let decimals = e(builder.build_int_add(digits_v, leading, "decimals_plus_one"))?;
+  let decimals = e(builder.build_int_sub(decimals, i32_t.const_int(1, false), "decimals"))?;
+  let f_fmt = e(builder.build_global_string_ptr("%.*f", "print_f_fmt"))?;
+  e(builder.build_call(
+    snprintf_fn,
+    &[
+      buf.into(),
+      i64_t.const_int(32, false).into(),
+      f_fmt.as_pointer_value().into(),
+      decimals.into(),
+      x.into(),
+    ],
+    "snprintf_fixed",
+  ))?;
+  print_str(buf)?;
+
+  // exponent: drop a leading zero from a negative exponent ("e-07" -> "e-7").
+  builder.position_at_end(exponent_bb);
+  let pad = e(builder.build_global_string_ptr("e-0", "exp_pad"))?;
+  let at = e(builder.build_call(
+    strstr_fn,
+    &[buf.into(), pad.as_pointer_value().into()],
+    "at",
+  ))?;
+  let at = match at.try_as_basic_value() {
+    ValueKind::Basic(v) => v.into_pointer_value(),
+    _ => return Err("strstr returned no value".to_string()),
+  };
+  let padded = e(builder.build_is_not_null(at, "padded"))?;
+  let unpad_bb = context.append_basic_block(print_fn, "unpad");
+  let formatted_bb = context.append_basic_block(print_fn, "formatted");
+  e(builder.build_conditional_branch(padded, unpad_bb, formatted_bb))?;
+  builder.position_at_end(unpad_bb);
+  let i8_t = context.i8_type();
+  let zero_at = unsafe { e(builder.build_gep(i8_t, at, &[i64_t.const_int(2, false)], "zero_at"))? };
+  let rest = unsafe { e(builder.build_gep(i8_t, at, &[i64_t.const_int(3, false)], "rest"))? };
+  let rest_len = e(builder.build_call(strlen_fn, &[rest.into()], "rest_len"))?;
+  let rest_len = match rest_len.try_as_basic_value() {
+    ValueKind::Basic(v) => v.into_int_value(),
+    _ => return Err("strlen returned no value".to_string()),
+  };
+  // The digits and the terminating NUL move left one place.
+  let moved = e(builder.build_int_add(rest_len, i64_t.const_int(1, false), "moved"))?;
+  e(builder.build_call(
+    memmove_fn,
+    &[zero_at.into(), rest.into(), moved.into()],
+    "unpad",
+  ))?;
+  e(builder.build_unconditional_branch(formatted_bb))?;
+  builder.position_at_end(formatted_bb);
   print_str(buf)?;
   Ok(print_fn)
 }

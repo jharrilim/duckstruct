@@ -399,7 +399,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
       }
       Op::ArrayJoin(l, r) => {
-        let join = self.rc().join_arrays(dest_kind()?)?;
+        let join = self
+          .rc()
+          .join_arrays_into(func.kind(*l), func.kind(*r), dest_kind()?)?;
         let site = e(builder.build_call(join, &[value(l).into(), value(r).into()], "joined"))?;
         match site.try_as_basic_value() {
           ValueKind::Basic(v) => Some(v),

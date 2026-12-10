@@ -46,7 +46,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
         }
       }
-      TypedExpr::FunctionDef(fd) => visit(&fd.body),
+      // A named function (called by name, as the checker records calls) is referred to by
+      // its name too: a lambda calling a function defined in its block captures it.
+      TypedExpr::FunctionDef(fd) => {
+        if let Some(name) = &fd.name {
+          out.insert(name.clone());
+        }
+        self.referenced_names(&fd.body, out);
+      }
       TypedExpr::FunctionCall { def, args, .. } => {
         visit(def);
         args.iter().for_each(visit);

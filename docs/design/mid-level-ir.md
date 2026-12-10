@@ -93,6 +93,10 @@ Lowering (`mir/lower.rs`) makes every decision about the program:
   else it is lowered again knowing that.
 - **Closure capture**, **constant folding** (only pure expressions, via `TyCheck::is_pure`)
   and **joining kinds** at branches and loops (`join_kinds`).
+- **Functions defined in a block** (`f name(...)` inside a body) are closures, like
+  `let name = f(...) ...`: calls by name go through the closure value, and a recursive
+  call reaches the function itself through the closure its version was given (or, when it
+  captured nothing, calls its version directly through `local_functions`).
 - **Short-circuit `&&`/`||`**, `if`/`else`, loops and bounds checks are explicit blocks.
 
 Lowering is the only stage that reads the typed HIR.

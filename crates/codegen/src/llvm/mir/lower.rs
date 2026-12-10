@@ -37,6 +37,9 @@ struct Lowerer<'g, 't> {
   /// of a recursive call whose kind was assumed, and the version called. A conditional
   /// joining one with another kind gives it that kind, as the type checker does.
   provisional: Vec<HashMap<Var, String>>,
+  /// Functions defined with `f name(...)` inside a block (by name): a call to one from its
+  /// own body (recursion) when it captures nothing, so has no closure value to call.
+  local_functions: HashMap<String, TypedDatabaseIdx>,
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
@@ -52,6 +55,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     in_progress: HashSet::new(),
     assumed: HashMap::new(),
     provisional: Vec::new(),
+    local_functions: HashMap::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -236,10 +240,16 @@ impl Lowerer<'_, '_> {
       scope.insert(param.clone(), v);
     }
     if let Some((id, env)) = env {
-      for (i, (name, kind)) in self.generator.func_shape(id).captures.iter().enumerate() {
+      let shape = self.generator.func_shape(id);
+      for (i, (name, kind)) in shape.captures.iter().enumerate() {
         let v = b.emit(*kind, Op::Field(env, i));
         b.name(v, name);
         scope.insert(name.clone(), v);
+      }
+      // A named closure (a function defined in a block) calls itself through its own
+      // value, which is what this version was given.
+      if let Some(name) = &shape.name {
+        scope.entry(name.clone()).or_insert(env);
       }
     }
     self.provisional.push(HashMap::new());
@@ -394,11 +404,13 @@ impl Lowerer<'_, '_> {
               scope.insert(name.clone(), v);
               last = None;
             }
-            TypedStmt::FunctionDef { name, .. } => {
-              return Err(format!(
-                "LLVM backend: functions defined inside a block (`{}`) are not supported yet",
-                name
-              ))
+            // A function defined in a block is a closure over the block's locals, as
+            // `let name = f(...) ...` is.
+            TypedStmt::FunctionDef { name, value, .. } => {
+              self.local_functions.insert(name.clone(), *value);
+              let v = self.expr(b, value, &scope)?;
+              scope.insert(name.clone(), v);
+              last = None;
             }
             TypedStmt::StructDef { .. }
             | TypedStmt::TraitDef { .. }
@@ -797,11 +809,10 @@ impl Lowerer<'_, '_> {
       // element kind isn't known) joins with any array, taking its kind.
       (Kind::Array(x), Kind::Array(y)) if matches!(op, BinaryOp::Add) => {
         let kind = match (self.generator.array_elem(x), self.generator.array_elem(y)) {
+          // Different kinds of elements: an array of their union (`[1] + ["a"]`).
           (Some(a), Some(c)) if a != c => {
-            return Err(
-              "LLVM backend: joining arrays with different kinds of elements isn't supported yet"
-                .to_string(),
-            )
+            let elem = self.generator.join_or_union(a, c);
+            Kind::Array(self.generator.intern_array(Some(elem)))
           }
           (None, Some(_)) => b.kind(r),
           _ => b.kind(l),
@@ -1176,11 +1187,25 @@ impl Lowerer<'_, '_> {
       let value = self.expr(b, def, scope)?;
       return self.call_value(b, value, args, ty, scope);
     }
+    // A function defined in a block, called by name: through its closure, which holds what
+    // it captured.
+    if let TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) = callee {
+      if let Some(value) = scope.get(n).copied() {
+        if matches!(b.kind(value), Kind::Func(_)) && self.local_functions.contains_key(n) {
+          return self.call_value(b, value, args, ty, scope);
+        }
+      }
+    }
     let named = match callee {
       TypedExpr::VariableRef { var, .. }
         if !scope.contains_key(var) && !self.globals.contains_key(var) =>
       {
-        match tycheck.ty_db.definition_expr(var) {
+        // A block's function calling itself, without captures: call its version directly.
+        let local = self
+          .local_functions
+          .get(var)
+          .map(|idx| tycheck.ty_db.expr(idx));
+        match local.or_else(|| tycheck.ty_db.definition_expr(var)) {
           Some(TypedExpr::FunctionDef(fd)) => Some((var.as_str(), fd)),
           // A function made inside a block captures what it uses when it's made, so one
           // defined later in the block isn't there yet (and capturing each other would make

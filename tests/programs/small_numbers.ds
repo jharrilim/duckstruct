@@ -1,0 +1,15 @@
+// Numbers print (and join strings) as JavaScript writes them: without an exponent down to
+// 0.000001, and with an unpadded one below that.
+f show(n) {
+  print(n / 10000);
+  print(n * 12 / 100000);
+  print(n / 100000);
+  print(n * 15 / 1000000);
+  print(n / 1000000);
+  print(n * 15 / 10000000);
+  print(n / 10000000);
+  print(n * 15 / 100000000);
+  print(0 - n * 2 / 100000);
+  print("tiny: " + n / 10000000)
+}
+show(1)

@@ -15,6 +15,13 @@ f show(n) {
   print([n, 2] == [1, 3]);
   print(new { a: [n], b: "s" } == new { a: [1], b: "s" });
   print(eq([n], [n]));
-  print(eq("a" + n, "a1"))
+  print(eq("a" + n, "a1"));
+  // Arrays of different kinds of elements join into an array of both.
+  let mixed = [n] + ["a" + n, "b"];
+  print(mixed.length());
+  for v in mixed print(v);
+  let more = mixed + [n > 0];
+  print(more.length());
+  for v in more print(v)
 }
 show(1)

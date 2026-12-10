@@ -1,0 +1,15 @@
+// Functions defined inside a block: recursive, capturing the block's locals, passed as
+// values, and calling one another (defined before them).
+f apply(g, x) { g(x) }
+
+f show(n) {
+  f fact(k) { if k <= 1 { 1 } else { k * fact(k - 1) } };
+  f count_down(k) { if k <= 0 { "liftoff from " + n } else { count_down(k - 1) } };
+  f scaled(k) { k * n };
+  f twice(k) { scaled(scaled(k)) };
+  print(fact(n));
+  print(count_down(n));
+  print(apply(scaled, 3));
+  print(twice(2))
+}
+show(5)

@@ -9,12 +9,13 @@ arrays: live=0 allocations=5 bytes=198
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0
 destructuring: live=0 allocations=3 bytes=121
-equality: live=0 allocations=13 bytes=461
+equality: live=0 allocations=20 bytes=859
 function_globals: live=0 allocations=0 bytes=0
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 later_functions: live=0 allocations=4 bytes=134
+local_functions: live=0 allocations=2 bytes=65
 loops: live=0 allocations=4 bytes=208
 match: live=0 allocations=3 bytes=174
 match_patterns: live=0 allocations=10 bytes=331
@@ -27,6 +28,7 @@ recursion: live=0 allocations=0 bytes=0
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
+small_numbers: live=0 allocations=2 bytes=64
 string_escapes: live=0 allocations=1 bytes=30
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
