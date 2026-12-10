@@ -41,7 +41,7 @@ Run things inside the resource-limited docker/test image.
 
 ### Test
 
-Compile the tests in the docker/test image, then run them in a container with hard memory and CPU limits. The current tree is mounted into the container and build output is kept in a shared Docker volume, so only what changed is recompiled. Compiling gets its own, larger memory cap and all CPUs; the limits below apply to running the tests. Swap is disabled, so going over the memory limit OOM-kills the container (exit 137). Pass a different command after `--`, e.g. `runt docker test -- cargo test -p parser`.
+Compile the tests in the docker/test image, then run them in a container with hard memory and CPU limits. The current tree is mounted into the container and build output is kept in a Docker volume for this checkout, so only what changed is recompiled, and separate checkouts or git worktrees never pick up each other's builds. Compiling gets its own, larger memory cap and all CPUs; the limits below apply to running the tests. Swap is disabled, so going over the memory limit OOM-kills the container (exit 137). Pass a different command after `--`, e.g. `runt docker test -- cargo test -p parser`.
 
 - `-m, --memory <limit>`: memory cap for running the tests, such as 256m or 2g (default 128m, or 2g with --llvm)
 - `-c, --cpus <cores = 1>`: CPU cap in cores for running the tests, fractions allowed (e.g. 0.5)
@@ -51,6 +51,10 @@ Compile the tests in the docker/test image, then run them in a container with ha
 
 ```bash
 set -euo pipefail
+# Each checkout or git worktree gets its own build volume, named from its path.
+export DUCKSTRUCT_ROOT="$PWD"
+DUCKSTRUCT_TARGET_ID="$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)"
+export DUCKSTRUCT_TARGET_ID
 compose=(docker compose -f docker/test/docker-compose.yml)
 
 if [[ -n "${runt_llvm:-}" ]]; then
@@ -87,7 +91,7 @@ echo "==> docker test: running with memory=$TEST_MEM_LIMIT cpus=$TEST_CPUS jobs=
 
 ### Shell
 
-Open a bash shell in the test image, with the current tree mounted and the shared build output volume.
+Open a bash shell in the test image, with the current tree mounted and this checkout's build output volume.
 
 - `-m, --memory <limit = 512m>`: memory cap such as 256m or 2g
 - `-c, --cpus <cores = 1>`: CPU cap in cores
@@ -95,11 +99,35 @@ Open a bash shell in the test image, with the current tree mounted and the share
 
 ```bash
 set -euo pipefail
+export DUCKSTRUCT_ROOT="$PWD"
+DUCKSTRUCT_TARGET_ID="$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)"
+export DUCKSTRUCT_TARGET_ID
 export WITH_LLVM=$([[ -n "${runt_llvm:-}" ]] && echo 1 || echo 0)
 export TEST_MEM_LIMIT="$runt_memory" TEST_CPUS="$runt_cpus"
 docker compose -f docker/test/docker-compose.yml build test
 docker image prune -f --filter label=dev.duckstruct.test=true >/dev/null
 docker compose -f docker/test/docker-compose.yml run --rm test bash
+```
+
+### Clean
+
+Delete the build volumes of checkouts that no longer exist, such as removed git worktrees. Each checkout gets its own volume, so they pile up as worktrees come and go.
+
+- `--all`: delete every duckstruct build volume, including this checkout's
+
+```bash
+set -euo pipefail
+volumes=$(docker volume ls -q --filter label=dev.duckstruct.checkout)
+removed=0
+for v in $volumes; do
+  checkout=$(docker volume inspect -f '{{index .Labels "dev.duckstruct.checkout"}}' "$v")
+  if [[ -n "${runt_all:-}" || -z "$checkout" || ! -d "$checkout" ]]; then
+    echo "removing $v (${checkout:-unknown checkout})"
+    docker volume rm "$v" >/dev/null
+    removed=$((removed + 1))
+  fi
+done
+echo "removed $removed build volume(s)"
 ```
 
 ## Site

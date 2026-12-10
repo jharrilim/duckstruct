@@ -20,19 +20,29 @@ services:
         dev.duckstruct.test: "true"
     working_dir: /usr/src/duckstruct
     volumes:
-      # The repo itself, so tests see the current tree and insta snapshots land on the host.
-      - ../..:/usr/src/duckstruct
-      # Linux build output, shared by every run and kept apart from the host's `target/`.
-      - cargo-target:/usr/src/duckstruct/target
+      # The checkout to test (the Runtfile sets DUCKSTRUCT_ROOT), so tests see the current
+      # tree and insta snapshots land on the host.
+      - "${DUCKSTRUCT_ROOT:-../..}:/usr/src/duckstruct"
+      # Linux build output, one volume per checkout (see `volumes:` below).
+      - cargo-target:/cargo-target
       - cargo-registry:/usr/local/cargo/registry
     mem_limit: "${TEST_MEM_LIMIT:-128m}"
     memswap_limit: "${TEST_MEM_LIMIT:-128m}"
     # CPU cap (fractional cores allowed, e.g. 0.5). Raise with `TEST_CPUS=2`.
     cpus: "${TEST_CPUS:-1}"
     environment:
+      CARGO_TARGET_DIR: /cargo-target
       CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
       RUST_TEST_THREADS: "${RUST_TEST_THREADS:-1}"
 
 volumes:
+  # Each checkout or git worktree gets its own build volume, named from a hash of its path
+  # (the Runtfile sets DUCKSTRUCT_TARGET_ID). Cargo leaves the workspace's path out of its
+  # artifact names, so checkouts sharing one target would run each other's builds. The
+  # label lets `runt docker clean` find volumes whose checkout is gone.
   cargo-target:
+    name: "duckstruct-target-${DUCKSTRUCT_TARGET_ID:-default}"
+    labels:
+      dev.duckstruct.checkout: "${DUCKSTRUCT_ROOT:-}"
+  # Downloaded crates only, so it is safe to share.
   cargo-registry:
