@@ -1,12 +1,11 @@
 ---
 source: crates/diagnostics/src/parse_lsp_snapshots.rs
-assertion_line: 137
 expression: "snapshot_human(src, &bundle)"
 ---
-[parse::syntax] Error: expected expression, found ')'
-   ╭─[ test.ds:2:9 ]
-   │
- 2 │ let b = )'(;
-   │         ┬  
-   │         ╰── expected expression, found ')'
-───╯
+error[parse::syntax]: expected expression, found ')'
+ --> test.ds:2:9
+  |
+2 | let b = )'(;
+  |         ^
+
+error: could not compile `test.ds` due to 1 error

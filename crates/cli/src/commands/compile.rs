@@ -13,9 +13,14 @@ pub fn run(path: PathBuf) {
         None => TargetLang::Javascript,
       };
       if let Err(err) = Compiler::new().compile_file(entry_path, project_root, target) {
-        eprintln!("Compilation failed: {}", err);
+        report(&err);
       }
     }
-    Err(err) => eprintln!("Compilation failed: {}", err),
+    Err(err) => report(&err),
   }
+}
+
+fn report(failure: &str) {
+  let colors = std::env::var_os("NO_COLOR").is_none();
+  eprintln!("{}", diagnostics::render_failure(failure, colors));
 }

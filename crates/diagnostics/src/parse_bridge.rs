@@ -9,8 +9,10 @@ pub fn diagnostic_from_parse_error(err: &ParseError) -> Diagnostic {
     severity: Severity::Error,
     message: err.message_body(),
     span: err.range,
+    label: None,
     labels: Vec::new(),
     notes: Vec::new(),
+    help: Vec::new(),
   }
 }
 

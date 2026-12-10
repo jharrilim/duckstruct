@@ -1,0 +1,22 @@
+---
+source: crates/diagnostics/src/human.rs
+expression: "emit_human_string(source, &bundle, &cfg)"
+---
+warning[type::unreachable_case]: this case never matches
+ --> main.ds:2:1
+  |
+2 | new P { x: "a" }
+  | ^^^^^
+
+error[type::mismatch]: field `x` of `P` has the wrong type
+ --> main.ds:2:12
+  |
+1 | struct P { x: number }
+  |            --------- `x` is declared here
+2 | new P { x: "a" }
+  |            ^^^ expected `number`, found `string`
+  |
+  = note: struct fields keep the type they're declared with
+  = help: give `x` a number, like `x: 1`
+
+error: could not compile `main.ds` due to 1 error; 1 warning emitted

@@ -67,6 +67,16 @@ pub fn bundle_to_lsp_diagnostics(
     .collect()
 }
 
+/// The editor shows one message: the title, then the primary label, notes and help on
+/// lines of their own.
+fn lsp_message(d: &crate::Diagnostic) -> String {
+  let mut lines = vec![d.message.clone()];
+  lines.extend(d.label.iter().cloned());
+  lines.extend(d.notes.iter().map(|n| format!("note: {}", n)));
+  lines.extend(d.help.iter().map(|h| format!("help: {}", h)));
+  lines.join("\n")
+}
+
 pub fn diagnostic_to_lsp(source: &str, uri: &str, d: &crate::Diagnostic) -> LspDiagnostic {
   let related_information = if d.labels.is_empty() {
     None
@@ -87,7 +97,7 @@ pub fn diagnostic_to_lsp(source: &str, uri: &str, d: &crate::Diagnostic) -> LspD
 
   LspDiagnostic {
     range: range_to_lsp(source, d.span),
-    message: d.message.clone(),
+    message: lsp_message(d),
     severity: d.severity.lsp_u8(),
     code: if d.code.is_empty() {
       None

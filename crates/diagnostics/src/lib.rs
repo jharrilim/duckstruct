@@ -8,7 +8,7 @@ mod position;
 #[cfg(test)]
 mod parse_lsp_snapshots;
 
-pub use human::{emit_human, emit_human_string, HumanEmitConfig};
+pub use human::{emit_human, emit_human_string, render_failure, HumanEmitConfig};
 pub use lsp::{
   bundle_to_lsp_diagnostics, bundle_to_lsp_json, diagnostic_to_lsp, LspDiagnostic, LspPosition,
   LspRange, RelatedInformation,
@@ -33,15 +33,36 @@ impl Severity {
   }
 }
 
-/// One compiler diagnostic: stable code, primary span, optional secondary labels and notes.
+/// One compiler diagnostic, rendered like rustc's (see docs/design/diagnostics.md):
+///
+/// ```text
+/// error[type::mismatch]: field `x` of `P` has the wrong type    <- code, message (the title)
+///  --> main.ds:1:35
+///   |
+/// 1 | struct P { x: number } new P { x: "a" }
+///   |               ------              ^^^ expected `number`, found `string`   <- span, label
+///   |               |
+///   |               `x` is declared here                         <- labels (secondary)
+///   |
+///   = note: ...                                                  <- notes
+///   = help: ...                                                  <- help
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
   pub code: String,
   pub severity: Severity,
+  /// The title: what's wrong, in one line.
   pub message: String,
   pub span: TextRange,
+  /// The specific fact at `span` (`expected `number`, found `string``), if any; never
+  /// the title again.
+  pub label: Option<String>,
+  /// Related spans: where an expectation came from (a declaration, an annotation, ...).
   pub labels: Vec<SecondaryLabel>,
+  /// Background facts.
   pub notes: Vec<String>,
+  /// What to do about it.
+  pub help: Vec<String>,
 }
 
 /// A secondary span with its own message (shown as related labels / LSP `relatedInformation`).
@@ -58,8 +79,10 @@ impl Diagnostic {
       severity: Severity::Error,
       message: message.into(),
       span,
+      label: None,
       labels: Vec::new(),
       notes: Vec::new(),
+      help: Vec::new(),
     }
   }
 
@@ -69,11 +92,20 @@ impl Diagnostic {
       severity: Severity::Warning,
       message: message.into(),
       span,
+      label: None,
       labels: Vec::new(),
       notes: Vec::new(),
+      help: Vec::new(),
     }
   }
 
+  /// The text under the primary span.
+  pub fn with_primary_label(mut self, label: impl Into<String>) -> Self {
+    self.label = Some(label.into());
+    self
+  }
+
+  /// A related span and what it shows.
   pub fn with_label(mut self, span: TextRange, message: impl Into<String>) -> Self {
     self.labels.push(SecondaryLabel {
       span,
@@ -84,6 +116,11 @@ impl Diagnostic {
 
   pub fn with_note(mut self, note: impl Into<String>) -> Self {
     self.notes.push(note.into());
+    self
+  }
+
+  pub fn with_help(mut self, help: impl Into<String>) -> Self {
+    self.help.push(help.into());
     self
   }
 

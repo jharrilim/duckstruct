@@ -1,9 +1,8 @@
 use std::io::Write;
 
-use ariadne::{Config, Label, Report, ReportKind, Source};
+use annotate_snippets::{AnnotationKind, Group, Level, Renderer, Snippet};
 
-use crate::{DiagnosticBundle, Severity};
-
+use crate::{Diagnostic, DiagnosticBundle, Severity};
 pub struct HumanEmitConfig {
   /// When false, disable ANSI colors (also respect `NO_COLOR` in [`HumanEmitConfig::from_env`]).
   pub colors: bool,
@@ -26,63 +25,118 @@ impl Default for HumanEmitConfig {
   }
 }
 
-fn report_kind(sev: Severity) -> ReportKind<'static> {
+fn level(sev: Severity) -> Level<'static> {
   match sev {
-    Severity::Error => ReportKind::Error,
-    Severity::Warning => ReportKind::Warning,
-    Severity::Information => ReportKind::Advice,
-    Severity::Hint => ReportKind::Advice,
+    Severity::Error => Level::ERROR,
+    Severity::Warning => Level::WARNING,
+    Severity::Information => Level::INFO,
+    Severity::Hint => Level::HELP,
   }
 }
 
-/// Emit all diagnostics to `writer` using rustc-style snippets (via `ariadne`).
+/// One diagnostic as an annotate-snippets report: the title with its code, the source with
+/// the primary and secondary labels, then notes and help.
+fn report<'a>(source: &'a str, file: &'a str, d: &'a Diagnostic) -> Group<'a> {
+  let range = |span: crate::TextRange| -> std::ops::Range<usize> {
+    let start: usize = span.start().into();
+    let end: usize = span.end().into();
+    start.min(source.len())..end.min(source.len())
+  };
+  let mut primary = AnnotationKind::Primary.span(range(d.span));
+  if let Some(label) = &d.label {
+    primary = primary.label(label.as_str());
+  }
+  let mut snippet = Snippet::source(source)
+    .path(file)
+    .fold(true)
+    .annotation(primary);
+  for l in &d.labels {
+    snippet = snippet.annotation(
+      AnnotationKind::Context
+        .span(range(l.span))
+        .label(l.message.as_str()),
+    );
+  }
+  let mut title = level(d.severity).primary_title(d.message.as_str());
+  if !d.code.is_empty() {
+    title = title.id(d.code.as_str());
+  }
+  title
+    .element(snippet)
+    .elements(d.notes.iter().map(|n| Level::NOTE.message(n.as_str())))
+    .elements(d.help.iter().map(|h| Level::HELP.message(h.as_str())))
+}
+
+/// The line after all diagnostics: how many errors and warnings, like rustc's
+/// "could not compile" line.
+fn summary(bundle: &DiagnosticBundle, file: &str) -> Option<(Level<'static>, String)> {
+  let count = |sev: Severity| bundle.items.iter().filter(|d| d.severity == sev).count();
+  let plural = |n: usize, word: &str| format!("{} {}{}", n, word, if n == 1 { "" } else { "s" });
+  let (errors, warnings) = (count(Severity::Error), count(Severity::Warning));
+  if errors > 0 {
+    let mut line = format!(
+      "could not compile `{}` due to {}",
+      file,
+      plural(errors, "error")
+    );
+    if warnings > 0 {
+      line.push_str(&format!("; {} emitted", plural(warnings, "warning")));
+    }
+    Some((Level::ERROR, line))
+  } else if warnings > 0 {
+    Some((
+      Level::WARNING,
+      format!("`{}` generated {}", file, plural(warnings, "warning")),
+    ))
+  } else {
+    None
+  }
+}
+
+/// Emit all diagnostics to `writer` in rustc's style, in source order, then a summary line.
 pub fn emit_human(
   source: &str,
   bundle: &DiagnosticBundle,
   writer: &mut dyn Write,
   config: &HumanEmitConfig,
 ) -> std::io::Result<()> {
-  let fid = config.file_label.as_str();
-  let mut cfg = Config::default();
-  if !config.colors {
-    cfg = cfg.with_color(false);
+  let renderer = if config.colors {
+    Renderer::styled()
+  } else {
+    Renderer::plain()
+  };
+  let file = config.file_label.as_str();
+  let mut items: Vec<&Diagnostic> = bundle.items.iter().collect();
+  items.sort_by_key(|d| d.span.start());
+  for d in items {
+    writeln!(writer, "{}\n", renderer.render(&[report(source, file, d)]))?;
   }
-
-  for d in &bundle.items {
-    let start: usize = d.span.start().into();
-    let end: usize = d.span.end().into();
-    let primary = start..end;
-
-    let mut rb = Report::build(report_kind(d.severity), (fid, primary.clone()))
-      .with_config(cfg)
-      .with_message(&d.message);
-
-    if !d.code.is_empty() {
-      rb = rb.with_code(&d.code);
-    }
-
-    rb = rb.with_label(Label::new((fid, primary)).with_message(&d.message));
-
-    for (i, l) in d.labels.iter().enumerate() {
-      let ls: usize = l.span.start().into();
-      let le: usize = l.span.end().into();
-      rb = rb.with_label(
-        Label::new((fid, ls..le))
-          .with_message(&l.message)
-          .with_order(i as i32 + 1),
-      );
-    }
-
-    for n in &d.notes {
-      rb = rb.with_note(n);
-    }
-
-    let report = rb.finish();
-    report.write((fid, Source::from(source)), &mut *writer)?;
+  if let Some((level, line)) = summary(bundle, file) {
+    writeln!(
+      writer,
+      "{}",
+      renderer.render(&[Group::with_title(level.primary_title(line))])
+    )?;
   }
   Ok(())
 }
 
+/// A compile failure, ready to print: rendered diagnostics as they are (they end with
+/// their summary line), any other message (a missing linker, an unreadable file) as an
+/// `error:` line.
+pub fn render_failure(failure: &str, colors: bool) -> String {
+  if failure.contains("could not compile `") {
+    return failure.to_string();
+  }
+  let renderer = if colors {
+    Renderer::styled()
+  } else {
+    Renderer::plain()
+  };
+  renderer.render(&[Group::with_title(Level::ERROR.primary_title(failure))])
+}
+
+/// [`emit_human`] into a string.
 pub fn emit_human_string(
   source: &str,
   bundle: &DiagnosticBundle,
@@ -120,4 +174,36 @@ mod tests {
     let out = emit_human_string(source, &bundle, &cfg);
     insta::assert_snapshot!(out);
   }
+
+  #[test]
+  fn every_part_of_a_diagnostic() {
+    // A title with its code, the primary label, a secondary label at a declaration, a
+    // note and help; then a warning; then the summary line counting both.
+    let source = "struct P { x: number }\nnew P { x: \"a\" }\n";
+    let at = |s: u32, e: u32| TextRange::new(TextSize::from(s), TextSize::from(e));
+    let bundle = DiagnosticBundle {
+      items: vec![
+        Diagnostic::error("type::mismatch", "field `x` of `P` has the wrong type", at(34, 37))
+          .with_primary_label("expected `number`, found `string`")
+          .with_label(at(11, 20), "`x` is declared here")
+          .with_note("struct fields keep the type they're declared with")
+          .with_help("give `x` a number, like `x: 1`"),
+        Diagnostic::warning("type::unreachable_case", "this case never matches", at(23, 28)),
+      ],
+    };
+    let cfg = HumanEmitConfig {
+      colors: false,
+      file_label: "main.ds".into(),
+    };
+    insta::assert_snapshot!(emit_human_string(source, &bundle, &cfg));
+  }
+
+  #[test]
+  fn other_failures_are_error_lines() {
+    assert_eq!(
+      render_failure("No linker found", false),
+      "error: No linker found"
+    );
+  }
 }
+
