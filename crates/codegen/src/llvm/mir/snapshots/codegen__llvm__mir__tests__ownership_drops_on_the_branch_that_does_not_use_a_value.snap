@@ -1,0 +1,25 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 319
+expression: "mir_rc_for(\"f pick(c: boolean, a: string, b: string) { if c { a } else { b } }\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_pick__bss(v0 (c): bool, v1 (a): string, v2 (b): string) -> string {
+bb0:
+  branch v0 bb1 bb2
+bb1:
+  drop v2
+  jump bb3(v1)
+bb2:
+  drop v1
+  jump bb3(v2)
+bb3(v3: string):
+  ret v3
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

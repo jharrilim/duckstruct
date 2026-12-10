@@ -22,10 +22,12 @@ mod functions;
 mod kinds;
 mod mir;
 mod module;
+mod rc;
 mod runtime;
 mod strings;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
+pub(crate) use strings::string_literal;
 
 pub struct LlvmGenerator<'tycheck> {
   tycheck: &'tycheck TyCheck,
@@ -40,6 +42,8 @@ pub struct LlvmGenerator<'tycheck> {
   arrays: RefCell<Vec<Option<Kind>>>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
+  /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
+  address_sanitizer: bool,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -62,7 +66,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
       memory_report: false,
+      address_sanitizer: false,
     }
+  }
+
+  /// Instrument object files for AddressSanitizer, so reading freed memory or freeing twice
+  /// stops the program with a report. Link with `-fsanitize=address`. For tests of memory
+  /// management.
+  pub fn with_address_sanitizer(mut self, address_sanitizer: bool) -> Self {
+    self.address_sanitizer = address_sanitizer;
+    self
   }
 
   /// Make the program count its allocations and frees and print the counts to stderr
@@ -77,15 +90,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.memory_report
   }
 
-  /// The program lowered to MIR, printed (for tests and debugging).
+  /// The program lowered to MIR, with reference counting inserted, printed (for tests and
+  /// debugging).
   pub fn mir_text(&self) -> Result<String, String> {
-    let program = mir::lower_program(self)?;
+    let mut program = mir::lower_program(self)?;
+    for f in program.functions.iter_mut().chain([&mut program.main]) {
+      mir::insert_rc(f);
+    }
     Ok(program.to_string())
   }
 
   /// Lower the program to MIR, check it, and emit it as an LLVM module.
   fn build_module<'ctx>(&self, context: &'ctx Context) -> Result<Module<'ctx>, String> {
-    let program = mir::lower_program(self)?;
+    let mut program = mir::lower_program(self)?;
+    for f in program.functions.iter_mut().chain([&mut program.main]) {
+      mir::insert_rc(f);
+    }
     for f in program.functions.iter().chain([&program.main]) {
       if let Err(errors) = mir::verify(f) {
         return Err(format!(
@@ -129,7 +149,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
-    module::optimize(&module)?;
+    module::optimize(&module, self.address_sanitizer)?;
     module::emit_object_file(&module, path)
   }
 
@@ -138,7 +158,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<(), String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
-    module::optimize(&module)?;
+    module::optimize(&module, self.address_sanitizer)?;
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, obj_path)

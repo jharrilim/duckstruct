@@ -9,6 +9,7 @@
 mod builder;
 mod emit;
 mod lower;
+mod ownership;
 mod print;
 mod verify;
 
@@ -18,6 +19,7 @@ mod tests;
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
 pub(crate) use lower::lower_program;
+pub(crate) use ownership::insert_rc;
 pub(crate) use verify::verify;
 
 use super::Kind;
@@ -194,11 +196,8 @@ pub(crate) enum Op {
   LoadGlobal(String),
   StoreGlobal(String, Var),
 
-  // Reference counting, inserted by the ownership pass.
-  // (Nothing inserts them yet: see docs/design/memory-management.md.)
-  #[allow(dead_code)]
+  // Reference counting of strings and arrays, inserted by the ownership pass.
   Dup(Var),
-  #[allow(dead_code)]
   Drop(Var),
 }
 

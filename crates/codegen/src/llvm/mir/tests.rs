@@ -274,3 +274,61 @@ fn lower_a_closure() {
 f show(n: number) { let add = f(x) = x + n; print(apply(add, 1)) }"
   ));
 }
+
+/// `source` lowered to MIR with reference counting inserted, every function verified.
+fn mir_rc_for(source: &str) -> String {
+  use duckstruct_std::{
+    external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
+  };
+  let parse = parser::parse(source);
+  let ast = ast::Root::cast(parse.syntax()).expect("cast root");
+  let mut tycheck = tycheck::TyCheck::new(hir::lower(ast));
+  tycheck.infer_with_modules(
+    None,
+    Some(&globals_for_backend(Backend::Llvm)),
+    Some(&external_signatures_for_backend(Backend::Llvm)),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  let generator = crate::llvm::LlvmGenerator::new(&tycheck)
+    .with_external_functions(external_functions_for_backend(Backend::Llvm));
+  let mut program = super::lower_program(&generator).expect("lowering");
+  for f in program.functions.iter_mut().chain([&mut program.main]) {
+    super::insert_rc(f);
+    if let Err(errors) = super::verify(f) {
+      panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
+    }
+  }
+  program.to_string()
+}
+
+#[test]
+fn ownership_moves_last_uses_and_drops_borrowed_ones() {
+  // `g` is borrowed by `print` and by `+`, so it's dropped after its last use; `name` is
+  // consumed by the call to `greet` (its last use, so moved, no dup); the strings `+`
+  // builds are dropped once printed.
+  assert_snapshot!(mir_rc_for(
+    "f greet(name: string) { \"hello \" + name }
+f show(name: string) { let g = greet(name); print(g); print(g + \"!\") }"
+  ));
+}
+
+#[test]
+fn ownership_drops_on_the_branch_that_does_not_use_a_value() {
+  // `a` is only used when `c` is true and `b` only when it's false: each is dropped at the
+  // start of the other branch.
+  assert_snapshot!(mir_rc_for(
+    "f pick(c: boolean, a: string, b: string) { if c { a } else { b } }"
+  ));
+}
+
+#[test]
+fn ownership_in_a_loop() {
+  // The array is borrowed for the whole loop and dropped at its exit; each element read
+  // out of it is dup'ed; `+` only reads the accumulator and the element, so both are
+  // dropped after it and the new string moves on to the next iteration; the side of
+  // `where` that skips (a block of its own) drops the element.
+  assert_snapshot!(mir_rc_for(
+    "f join(words) { for w in words where w != \"b\" |\"\"| |acc, i| acc + w }
+f show(s: string) { print(join([s, \"b\"])) }"
+  ));
+}

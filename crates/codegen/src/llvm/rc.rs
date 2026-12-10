@@ -1,0 +1,307 @@
+//! Reference counting: `dup` and `drop` for each kind of value, generated into the module
+//! as private LLVM functions the first time they're needed (see
+//! docs/design/memory-management.md).
+//!
+//! Counted values are strings and arrays, which point at the payload of a counted block
+//! (`runtime::ALLOC_RC`): the header before it holds the count. A null pointer (a global
+//! not yet set, the data of `[]`) and a static block (a string literal) are left alone.
+//!
+//! | Kind | `dup` | `drop` |
+//! |---|---|---|
+//! | string | count += 1 | count -= 1; at 0, free |
+//! | array | count += 1 on the buffer | count -= 1; at 0, drop each element, then free |
+//!
+//! Numbers and booleans need nothing. Objects and function values aren't counted yet: the
+//! values they hold are `dup`ed when read out of them and never released, so they leak
+//! rather than being freed while still in use.
+
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{FunctionValue, IntValue, PointerValue};
+use inkwell::{AddressSpace, IntPredicate};
+
+use super::runtime::{FREE, HEADER_BYTES, STATIC_COUNT};
+use super::{Kind, LlvmGenerator};
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+impl Kind {
+  /// Whether values of this kind are reference counted, so need `dup` and `drop`.
+  pub(crate) fn is_counted(self) -> bool {
+    matches!(self, Kind::Str | Kind::Array(_))
+  }
+}
+
+/// Generates the counting functions into one module.
+pub(crate) struct Rc<'a, 'ctx> {
+  pub(crate) generator: &'a LlvmGenerator<'a>,
+  pub(crate) context: &'ctx Context,
+  pub(crate) module: &'a Module<'ctx>,
+}
+
+impl<'ctx> Rc<'_, 'ctx> {
+  /// `dup` for `kind`: takes a value, returns nothing. `None` if the kind isn't counted.
+  pub(crate) fn dup(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
+    match kind {
+      Kind::Str => self.retain().map(Some),
+      Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
+        e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
+      }),
+      _ => Ok(None),
+    }
+  }
+
+  /// `drop` for `kind`: takes a value, returns nothing. `None` if the kind isn't counted.
+  pub(crate) fn drop(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
+    match kind {
+      Kind::Str => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
+        let p = f.get_nth_param(0).expect("value").into_pointer_value();
+        rc.release_then(b, f, p, |_, _| Ok(()))
+      }),
+      Kind::Array(arr) => self.array_fn("ds_drop", kind, move |rc, b, f, data, _| {
+        let elem = rc.generator.array_elem(arr);
+        rc.release_then(b, f, data, |b, f| {
+          // Drop the elements, as many as the buffer's header says it holds.
+          if let Some(drop_elem) = elem.map(|k| rc.drop(k)).transpose()?.flatten() {
+            let len = rc.header_field(b, data, 1)?;
+            let elem_ty = rc
+              .generator
+              .kind_type(elem.expect("element kind"), rc.context);
+            rc.for_each(b, f, elem_ty, data, len, |b, slot| {
+              let v = e(b.build_load(elem_ty, slot, "elem"))?;
+              e(b.build_call(drop_elem, &[v.into()], "")).map(|_| ())
+            })?;
+          }
+          Ok(())
+        })
+      }),
+      _ => Ok(None),
+    }
+  }
+
+  /// `dup` each element of an array (taken by value): for `.push`, which copies the
+  /// elements into a new buffer. `None` if the elements aren't counted.
+  pub(crate) fn dup_elements(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
+    let Kind::Array(arr) = kind else {
+      return Ok(None);
+    };
+    let Some(elem) = self.generator.array_elem(arr).filter(|k| k.is_counted()) else {
+      return Ok(None);
+    };
+    self.array_fn("ds_dup_elements", kind, move |rc, b, f, data, len| {
+      let dup_elem = rc.dup(elem)?.expect("counted element");
+      let elem_ty = rc.generator.kind_type(elem, rc.context);
+      rc.for_each(b, f, elem_ty, data, len, |b, slot| {
+        let v = e(b.build_load(elem_ty, slot, "elem"))?;
+        e(b.build_call(dup_elem, &[v.into()], "")).map(|_| ())
+      })
+    })
+  }
+
+  /// The function `name` taking one value of `kind` and returning nothing, defining it with
+  /// `body` the first time.
+  fn defined(
+    &self,
+    name: &str,
+    kind: Kind,
+    body: impl FnOnce(&Self, &Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<Option<FunctionValue<'ctx>>, String> {
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(Some(f));
+    }
+    let ty = self.generator.kind_type(kind, self.context);
+    let f = self.module.add_function(
+      name,
+      self.context.void_type().fn_type(&[ty.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    body(self, &b, f)?;
+    e(b.build_return(None))?;
+    Ok(Some(f))
+  }
+
+  /// A function `{prefix}_{code}` on an array value, whose body gets the data pointer and
+  /// the length.
+  fn array_fn(
+    &self,
+    prefix: &str,
+    kind: Kind,
+    body: impl FnOnce(
+      &Self,
+      &Builder<'ctx>,
+      FunctionValue<'ctx>,
+      PointerValue<'ctx>,
+      IntValue<'ctx>,
+    ) -> Result<(), String>,
+  ) -> Result<Option<FunctionValue<'ctx>>, String> {
+    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
+      let arr = f.get_nth_param(0).expect("array").into_struct_value();
+      let data = e(b.build_extract_value(arr, 0, "data"))?.into_pointer_value();
+      let len = e(b.build_extract_value(arr, 1, "len"))?.into_int_value();
+      body(rc, b, f, data, len)
+    })
+  }
+
+  /// Field `index` of the header before payload `data` (0 count, 1 length, 2 capacity).
+  fn header_field(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    index: u64,
+  ) -> Result<IntValue<'ctx>, String> {
+    let ptr = self.header_ptr(b, data, index)?;
+    Ok(e(b.build_load(self.context.i64_type(), ptr, "header"))?.into_int_value())
+  }
+
+  fn header_ptr(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    index: u64,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let offset = index as i64 * 8 - HEADER_BYTES as i64;
+    let i64_t = self.context.i64_type();
+    unsafe {
+      e(b.build_gep(
+        self.context.i8_type(),
+        data,
+        &[i64_t.const_int(offset as u64, true)],
+        "field",
+      ))
+    }
+  }
+
+  /// `ds_retain(ptr)`: count += 1 on a counted block's payload, unless null or static.
+  fn retain(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_retain";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let ptr_t = self.context.ptr_type(AddressSpace::default());
+    let f = self.module.add_function(
+      name,
+      self.context.void_type().fn_type(&[ptr_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    let p = f.get_nth_param(0).expect("ptr").into_pointer_value();
+    self.when_counted(&b, f, p, |rc, b, count_ptr, count| {
+      let one = rc.context.i64_type().const_int(1, false);
+      let next = e(b.build_int_add(count, one, "count"))?;
+      e(b.build_store(count_ptr, next)).map(|_| ())
+    })?;
+    e(b.build_return(None))?;
+    Ok(f)
+  }
+
+  /// Decrement the count of the block whose payload is `p` (unless null or static); when it
+  /// reaches zero, run `contents` (to drop what the block holds), then free the block.
+  fn release_then(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    p: PointerValue<'ctx>,
+    contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    self.when_counted(b, f, p, |rc, b, count_ptr, count| {
+      let one = rc.context.i64_type().const_int(1, false);
+      let next = e(b.build_int_sub(count, one, "count"))?;
+      e(b.build_store(count_ptr, next))?;
+      let last = e(b.build_int_compare(
+        IntPredicate::EQ,
+        next,
+        rc.context.i64_type().const_zero(),
+        "last",
+      ))?;
+      let free_bb = rc.context.append_basic_block(f, "free");
+      let kept_bb = rc.context.append_basic_block(f, "kept");
+      e(b.build_conditional_branch(last, free_bb, kept_bb))?;
+      b.position_at_end(free_bb);
+      contents(b, f)?;
+      let block = rc.header_ptr(b, p, 0)?;
+      let free = rc
+        .module
+        .get_function(FREE)
+        .ok_or_else(|| "LLVM module is missing the runtime's ds_free".to_string())?;
+      e(b.build_call(free, &[block.into()], ""))?;
+      e(b.build_unconditional_branch(kept_bb))?;
+      b.position_at_end(kept_bb);
+      Ok(())
+    })
+  }
+
+  /// Run `body` with the count's address and value when `p` is neither null nor static, and
+  /// continue after it either way.
+  fn when_counted(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    p: PointerValue<'ctx>,
+    body: impl FnOnce(&Self, &Builder<'ctx>, PointerValue<'ctx>, IntValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    let i64_t = self.context.i64_type();
+    let check_bb = self.context.append_basic_block(f, "check");
+    let counted_bb = self.context.append_basic_block(f, "counted");
+    let done_bb = self.context.append_basic_block(f, "done");
+    let is_null = e(b.build_is_null(p, "is_null"))?;
+    e(b.build_conditional_branch(is_null, done_bb, check_bb))?;
+    b.position_at_end(check_bb);
+    let count_ptr = self.header_ptr(b, p, 0)?;
+    let count = e(b.build_load(i64_t, count_ptr, "count"))?.into_int_value();
+    let is_static = e(b.build_int_compare(
+      IntPredicate::EQ,
+      count,
+      i64_t.const_int(STATIC_COUNT as u64, true),
+      "is_static",
+    ))?;
+    e(b.build_conditional_branch(is_static, done_bb, counted_bb))?;
+    b.position_at_end(counted_bb);
+    body(self, b, count_ptr, count)?;
+    e(b.build_unconditional_branch(done_bb))?;
+    b.position_at_end(done_bb);
+    Ok(())
+  }
+
+  /// A loop running `body` with a pointer to each of `len` elements of type `elem_ty` at
+  /// `data`.
+  fn for_each(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    elem_ty: BasicTypeEnum<'ctx>,
+    data: PointerValue<'ctx>,
+    len: IntValue<'ctx>,
+    body: impl FnOnce(&Builder<'ctx>, PointerValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    let i64_t = self.context.i64_type();
+    let start = b.get_insert_block().expect("builder is positioned");
+    let head = self.context.append_basic_block(f, "each");
+    let step = self.context.append_basic_block(f, "each_body");
+    let done = self.context.append_basic_block(f, "each_done");
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(head);
+    let i = e(b.build_phi(i64_t, "i"))?;
+    i.add_incoming(&[(&i64_t.const_zero(), start)]);
+    let i_v = i.as_basic_value().into_int_value();
+    let more = e(b.build_int_compare(IntPredicate::ULT, i_v, len, "more"))?;
+    e(b.build_conditional_branch(more, step, done))?;
+    b.position_at_end(step);
+    let slot = unsafe { e(b.build_gep(elem_ty, data, &[i_v], "slot"))? };
+    body(b, slot)?;
+    let next = e(b.build_int_add(i_v, i64_t.const_int(1, false), "next"))?;
+    let end = b.get_insert_block().expect("builder is positioned");
+    i.add_incoming(&[(&next, end)]);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(done);
+    Ok(())
+  }
+}

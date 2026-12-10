@@ -253,30 +253,63 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
   let dir = tempfile::tempdir().expect("temp dir");
   let obj = dir.path().join("prog.o");
   let exe = dir.path().join("prog");
+  // Under AddressSanitizer where it's available (the Docker test image has clang-21), so
+  // reading freed memory or freeing twice fails the test with a report.
+  let sanitize = sanitizer_linker().is_some();
   with_prelude_generator(source, |g| {
     g.with_memory_report(memory_report)
+      .with_address_sanitizer(sanitize)
       .compile_to_object_file(&obj)
       .unwrap_or_else(|e| panic!("emit object: {}", e))
   });
-  let link = std::process::Command::new("cc")
+  let mut link = match sanitizer_linker() {
+    Some(clang) => {
+      let mut c = std::process::Command::new(clang);
+      c.arg("-fsanitize=address");
+      c
+    }
+    None => std::process::Command::new("cc"),
+  };
+  let link = link
     .arg(&obj)
     .arg("-o")
     .arg(&exe)
     .output()
-    .expect("run cc");
+    .expect("run the linker");
   assert!(
     link.status.success(),
     "link failed: {}",
     String::from_utf8_lossy(&link.stderr)
   );
+  // Leaks are counted by the memory report instead (objects don't free what they hold
+  // yet), so LeakSanitizer stays off.
   let run = std::process::Command::new(&exe)
+    .env("ASAN_OPTIONS", "detect_leaks=0")
     .output()
     .expect("run program");
-  assert!(run.status.success(), "program failed: {:?}", run.status);
+  assert!(
+    run.status.success(),
+    "program failed: {:?}\nstderr:\n{}",
+    run.status,
+    String::from_utf8_lossy(&run.stderr)
+  );
   (
     String::from_utf8(run.stdout).expect("utf-8 output"),
     String::from_utf8(run.stderr).expect("utf-8 output"),
   )
+}
+
+/// A compiler that links AddressSanitizer programs, if one is installed.
+fn sanitizer_linker() -> Option<&'static str> {
+  static LINKER: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+  *LINKER.get_or_init(|| {
+    std::process::Command::new("clang-21")
+      .arg("--version")
+      .output()
+      .ok()
+      .filter(|o| o.status.success())
+      .map(|_| "clang-21")
+  })
 }
 
 /// Check that the LLVM backend rejects `source` with an error containing `expected`.
@@ -685,4 +718,81 @@ fn llvm_push_loop_copies_the_whole_array_each_time() {
     })
     .collect();
   assert_snapshot!(rows.join("\n"));
+}
+
+#[test]
+fn llvm_address_sanitizer_instruments_objects() {
+  // The memory tests rely on it: without instrumentation, a use after free goes unnoticed.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let (ir_path, obj_path) = (dir.path().join("prog.ll"), dir.path().join("prog.o"));
+  with_prelude_generator("f show(s) { print(s + \"!\") }\nshow(\"hi\")", |g| {
+    g.with_address_sanitizer(true)
+      .compile_to_files(&ir_path, &obj_path)
+      .expect("compile")
+  });
+  let ir = std::fs::read_to_string(&ir_path).expect("read IR");
+  assert!(ir.contains("__asan"), "no AddressSanitizer checks:\n{}", ir);
+}
+
+/// Strings and arrays are freed once nothing uses them: these programs end with no
+/// allocation live. Each runs under AddressSanitizer where available, so freeing too early
+/// fails too.
+#[test]
+fn llvm_strings_and_arrays_are_freed() {
+  let programs = [
+    // A string built and printed, then dropped; one passed on and returned.
+    (
+      "f greet(name) { \"hello \" + name }\n\
+       f show(name) { let g = greet(name); print(g); print(g + \"!\") }\n\
+       show(\"duck\")",
+      "hello duck\nhello duck!\n",
+    ),
+    // Branches: each side drops what the other uses.
+    (
+      "f pick(c, a, b) { if c { a + \"?\" } else { b + \"!\" } }\n\
+       f show(c) { print(pick(c, \"yes\" + \"\", \"no\" + \"\")) }\n\
+       show(true)\nshow(false)",
+      "yes?\nno!\n",
+    ),
+    // `&&` and `||` skip their right side.
+    (
+      "f both(a, b) { a == \"x\" && b == \"y\" }\n\
+       f show(a) { print(both(a + \"\", \"y\" + \"\")); print(a == \"z\" || a + \"\" == \"x\") }\n\
+       show(\"x\")\nshow(\"q\")",
+      "true\ntrue\nfalse\nfalse\n",
+    ),
+    // Loops: elements are borrowed from the array, accumulators move through iterations,
+    // and `where` drops what it skips.
+    (
+      "f show(n) {\n\
+         let words = [\"a\" + \"\", \"bb\" + \"\", \"ccc\" + \"\"];\n\
+         print(for w in words where w != \"bb\" |\"\"| |acc, i| acc + w);\n\
+         let lens = for w in words |[]| |acc, i| acc.push(n);\n\
+         print(lens.length())\n\
+       }\n\
+       show(1)",
+      "accc\n3\n",
+    ),
+    // Arrays of strings and of arrays: dropping the outer array drops what it holds.
+    (
+      "f show(s) { let xs = [[s + \"1\"], [s + \"2\", s + \"3\"]]; print(xs.length()); for x in xs print(x.length()) }\n\
+       show(\"v\")",
+      "2\n1\n2\n",
+    ),
+    // Destructuring arrays.
+    (
+      "f show(s) { let [a, b] = [s + \"a\", s + \"b\"]; print(b + a) }\nshow(\"x\")",
+      "xbxa\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    let (stdout, counts) = run_program_with_memory_report(source);
+    assert_eq!(stdout, expected, "output of:\n{}", source);
+    assert!(
+      counts.starts_with("live=0 "),
+      "memory still in use at exit ({}) for:\n{}",
+      counts,
+      source
+    );
+  }
 }

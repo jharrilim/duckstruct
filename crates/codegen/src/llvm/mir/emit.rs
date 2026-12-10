@@ -168,6 +168,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         Terminator::Ret(v) => {
           if is_main {
             if let Some(report) = self.module.get_function(crate::llvm::runtime::REPORT) {
+              // Globals keep their values for the whole run; release them so the report's
+              // `live` counts only what leaked.
+              for (name, (ptr, kind)) in self.globals_in_order() {
+                if let Some(drop) = self.rc().drop(kind)? {
+                  let ty = self.generator.kind_type(kind, context);
+                  let v = e(builder.build_load(ty, ptr, name))?;
+                  e(builder.build_call(drop, &[v.into()], ""))?;
+                }
+              }
               e(builder.build_call(report, &[], ""))?;
             }
             e(builder.build_return(Some(&context.i32_type().const_zero())))?;
@@ -219,6 +228,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
       phis[&param].add_incoming(&[(&value, from)]);
     }
     Ok(())
+  }
+
+  fn rc(&self) -> crate::llvm::rc::Rc<'_, 'ctx> {
+    crate::llvm::rc::Rc {
+      generator: self.generator,
+      context: self.context,
+      module: self.module,
+    }
+  }
+
+  /// The globals, in a stable order (by name).
+  fn globals_in_order(&self) -> Vec<(&str, (PointerValue<'ctx>, Kind))> {
+    let mut globals: Vec<_> = self
+      .globals
+      .iter()
+      .map(|(name, slot)| (name.as_str(), *slot))
+      .collect();
+    globals.sort_by(|a, b| a.0.cmp(b.0));
+    globals
   }
 
   /// `print(value)` for a number, boolean or string, each followed by a newline.
@@ -428,6 +456,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
         "len",
       ))?),
       Op::ArrayPush(xs, x) => {
+        // The new array gets copies of the old one's elements, so counted elements gain an
+        // owner. (`xs` itself is only read; the pushed value moves in.)
+        if let Some(dup_elements) = self.rc().dup_elements(func.kind(*xs))? {
+          e(builder.build_call(dup_elements, &[value(xs).into()], ""))?;
+        }
         let elem_ty = self.generator.kind_type(func.kind(*x), context);
         Some(
           array::array_push(
@@ -459,7 +492,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         Some(agg.into_struct_value().into())
       }
-      Op::Dup(_) | Op::Drop(_) => return Err(format!("MIR emission doesn't support `{}` yet", op)),
+      Op::Dup(v) | Op::Drop(v) => {
+        let rc = self.rc();
+        let f = match op {
+          Op::Dup(_) => rc.dup(func.kind(*v))?,
+          _ => rc.drop(func.kind(*v))?,
+        };
+        let f =
+          f.ok_or_else(|| format!("MIR: `{}` on {}, which isn't counted", op, func.kind(*v)))?;
+        e(builder.build_call(f, &[value(v).into()], ""))?;
+        None
+      }
     })
   }
 }

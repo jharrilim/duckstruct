@@ -1,7 +1,8 @@
 # Automatic memory management for the LLVM backend
 
-Status: planned; the [mid-level IR](mid-level-ir.md) it builds on is in place. The LLVM
-backend currently allocates with `malloc` and never frees.
+Status: in progress. Strings and arrays are reference counted and freed (stage 3);
+objects and closures don't release what they hold yet (stage 4), and nothing is updated
+in place yet (stage 5).
 
 ## Goal
 
@@ -163,10 +164,22 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
      linear after stage 5.
 2. **The mid-level IR**, following [mid-level-ir.md](mid-level-ir.md). Done: the LLVM
    backend goes through it.
-3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Static
-   string literals, counted `+`/`read` results and array buffers, generated per-kind
-   functions, last-use and drop computation, owned parameters. Done when string- and
-   array-only programs (including loops, branches, `&&`/`||`) run with zero leaks.
+3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Done.
+   - Strings, array buffers and `read` results are counted blocks from the runtime's
+     `ds_alloc_rc`; string literals (and `read`'s failure result) are static blocks.
+   - `dup`/`drop` per kind are generated in `llvm/rc.rs`.
+   - The ownership pass (`llvm/mir/ownership.rs`) runs on every function after lowering.
+     It first splits branch edges so no branch passes block arguments and every branch
+     target has one predecessor, giving each edge a block to drop in.
+   - Until reuse (stage 5), `+` borrows both operands and `.push` borrows the array
+     (`dup`ing the elements it copies into the new buffer) instead of consuming them.
+   - Objects and function values aren't counted yet: reading a field or capture `dup`s
+     it, and dropping one does nothing. What they hold leaks instead of being freed while
+     still in use (`destructuring` in the baseline keeps an array held by an object).
+   - In memory-report mode, `main` drops the globals before reporting, so `live` counts
+     only leaks. `llvm_strings_and_arrays_are_freed` checks string- and array-only
+     programs (loops, branches, `&&`/`||`, `where`, destructuring, nested arrays) end
+     with nothing live.
 4. **Objects and closures.** Field and capture `dup`/`drop`, capture moves, borrowed
    captures structs in calls, arrays of objects and closures. Done when every existing
    LLVM test program runs with zero leaks.
@@ -179,10 +192,14 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 - **Leak checks:** the `programs_llvm_memory` snapshot tracks outstanding allocations
   per program. Once stages 3 and 4 bring them to zero, every `run_program` test also
   asserts zero outstanding allocations, so the whole existing suite checks memory.
-- **Use-after-free and double-free:** link the test programs with AddressSanitizer
-  (`clang -fsanitize=address`) in the leak-checking mode, so a wrong `drop` fails loudly
-  instead of corrupting memory silently. The Docker test image has `clang-21`; check
-  whether its ASan runtime (compiler-rt) is installed, and add it if not.
+- **Use-after-free and double-free:** every program the LLVM backend tests run
+  (`run_program`) is instrumented for AddressSanitizer
+  (`LlvmGenerator::with_address_sanitizer`: the `asan` pass after the optimizer) and
+  linked with `clang-21 -fsanitize=address` where installed (the Docker test image has
+  it), so a wrong `drop` fails the test with a report. LeakSanitizer stays off; the
+  memory report counts leaks. (`llvm_address_sanitizer_instruments_objects` checks the
+  instrumentation is there; deliberately dropping borrowed values too early makes the
+  tests fail with heap-use-after-free.) The `tests/programs` set doesn't run under it.
 - **Reuse:** IR snapshot tests showing the in-place path, plus the timing test.
 
 ## Open questions

@@ -240,8 +240,8 @@ pub fn add_print_implementation<'ctx>(
   Ok(())
 }
 
-/// `read_fn`: `(i8* path) -> i8*`. Reads entire file into a malloc'd NUL-terminated buffer;
-/// on failure returns a pointer to an empty C string.
+/// `read_fn`: `(i8* path) -> i8*`. Reads the entire file into a new counted NUL-terminated
+/// string; on failure returns a static empty string.
 pub fn add_file_read_implementation<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -261,10 +261,10 @@ pub fn add_file_read_implementation<'ctx>(
   let ftell = module.get_function("ftell").expect("ftell");
   let rewind = module.get_function("rewind").expect("rewind");
   let fread = module.get_function("fread").expect("fread");
-  // Allocations go through the runtime (see `llvm::runtime`), so they're counted.
-  let malloc = module
-    .get_function("ds_alloc")
-    .expect("the runtime's ds_alloc");
+  // The result is a counted string (see `llvm::runtime`): a header, then the bytes.
+  let alloc_rc = module
+    .get_function("ds_alloc_rc")
+    .expect("the runtime's ds_alloc_rc");
 
   let entry = context.append_basic_block(read_fn, "entry");
   let have_fp = context.append_basic_block(read_fn, "read_have_fp");
@@ -342,7 +342,11 @@ pub fn add_file_read_implementation<'ctx>(
     .build_int_add(len, one_i64, "read_alloc_n")
     .map_err(|e| e.to_string())?;
   let malloc_call = builder
-    .build_call(malloc, &[alloc_n.into()], "read_buf")
+    .build_call(
+      alloc_rc,
+      &[alloc_n.into(), len.into(), len.into()],
+      "read_buf",
+    )
     .map_err(|e| e.to_string())?;
   let buf = match malloc_call.try_as_basic_value() {
     ValueKind::Basic(bv) => bv.into_pointer_value(),
@@ -392,10 +396,8 @@ pub fn add_file_read_implementation<'ctx>(
     .map_err(|e| e.to_string())?;
 
   builder.position_at_end(fail);
-  let empty_str = builder
-    .build_global_string_ptr("", "read_fail_empty")
-    .map_err(|e| e.to_string())?
-    .as_pointer_value();
+  // A static string, so dropping it does nothing.
+  let empty_str = crate::llvm::string_literal(context, module, builder, "")?;
   builder
     .build_return(Some(&empty_str))
     .map_err(|e| e.to_string())?;

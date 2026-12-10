@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
@@ -50,13 +51,33 @@ fn host_target_machine() -> Result<TargetMachine, String> {
 /// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it. The
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
-pub(crate) fn optimize(module: &Module) -> Result<(), String> {
+///
+/// With `address_sanitizer`, every defined function is also instrumented for
+/// AddressSanitizer (the `asan` pass), so the object must be linked with
+/// `-fsanitize=address`.
+pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), String> {
   module
     .verify()
     .map_err(|e| format!("LLVM backend produced invalid IR: {}", e.to_string_lossy()))?;
   let machine = host_target_machine()?;
+  // Optimize for the machine the object is compiled for: without its data layout, LLVM
+  // assumes a default one (where, for one, 64-bit integers are only 4-byte aligned).
+  module.set_triple(&machine.get_triple());
+  module.set_data_layout(&machine.get_target_data().get_data_layout());
+  let mut passes = "default<O2>".to_string();
+  if address_sanitizer {
+    let kind = Attribute::get_named_enum_kind_id("sanitize_address");
+    let attribute = module.get_context().create_enum_attribute(kind, 0);
+    for f in module
+      .get_functions()
+      .filter(|f| f.count_basic_blocks() > 0)
+    {
+      f.add_attribute(AttributeLoc::Function, attribute);
+    }
+    passes.push_str(",asan");
+  }
   module
-    .run_passes("default<O2>", &machine, PassBuilderOptions::create())
+    .run_passes(&passes, &machine, PassBuilderOptions::create())
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
 }
 

@@ -3,22 +3,22 @@ source: tests/programs.rs
 assertion_line: 188
 expression: "reports.into_inner().join(\"\\n\")"
 ---
-annotations: live=1 allocations=1 bytes=5
-array_methods_on_parameters: live=103 allocations=103 bytes=40472
-arrays: live=8 allocations=8 bytes=126
+annotations: live=0 allocations=1 bytes=29
+array_methods_on_parameters: live=0 allocations=103 bytes=42944
+arrays: live=0 allocations=8 bytes=318
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0
-destructuring: live=4 allocations=4 bytes=54
+destructuring: live=1 allocations=4 bytes=150
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
-loops: live=4 allocations=4 bytes=112
+loops: live=0 allocations=4 bytes=208
 methods: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 recursion: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
-strings: live=3 allocations=3 bytes=32
-structs: live=1 allocations=1 bytes=6
+strings: live=0 allocations=3 bytes=104
+structs: live=0 allocations=1 bytes=30
 traits: live=0 allocations=0 bytes=0
 typed_traits: live=0 allocations=0 bytes=0

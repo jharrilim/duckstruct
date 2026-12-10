@@ -1,0 +1,59 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 329
+expression: "mir_rc_for(\"f join(words) { for w in words where w != \\\"b\\\" |\\\"\\\"| |acc, i| acc + w }\nf show(s: string) { print(join([s, \\\"b\\\"])) }\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_join__a0(v0 (words): array#0) -> string {
+bb0:
+  v1: string = string ""
+  v2: int = len v0
+  v3: int = int 0
+  jump bb1(v3, v1)
+bb1(v4 (i): int, v5 (acc): string):
+  v8: bool = int_lt v4 v2
+  branch v8 bb2 bb6
+bb2:
+  v9 (w): string = get v0[v4]
+  dup v9
+  v10 (i): number = int_to_number v4
+  v11: string = string "b"
+  v12: bool = cmp.ne v9 v11
+  drop v11
+  branch v12 bb5 bb7
+bb3(v6: string):
+  v14: int = int 1
+  v15: int = int_add v4 v14
+  jump bb1(v15, v6)
+bb4(v7: string):
+  ret v7
+bb5:
+  v13: string = concat v5 v9
+  drop v5
+  drop v9
+  jump bb3(v13)
+bb6:
+  drop v0
+  jump bb4(v5)
+bb7:
+  drop v9
+  jump bb3(v5)
+}
+
+fn f_show__s(v0 (s): string) -> number {
+bb0:
+  v1: string = string "b"
+  v2: array#0 = array#0 [v0, v1]
+  v3: string = call f_join__a0(v2)
+  print v3
+  drop v3
+  v4: number = number 0
+  ret v4
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

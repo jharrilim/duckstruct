@@ -16,6 +16,20 @@ entry:
   ret ptr %mem
 }
 
+define private ptr @ds_alloc_rc(i64 %0, i64 %1, i64 %2) {
+entry:
+  %total = add i64 24, %0
+  %block = call ptr @ds_alloc(i64 %total)
+  %header = getelementptr i64, ptr %block, i64 0
+  store i64 1, ptr %header, align 4
+  %header1 = getelementptr i64, ptr %block, i64 1
+  store i64 %1, ptr %header1, align 4
+  %header2 = getelementptr i64, ptr %block, i64 2
+  store i64 %2, ptr %header2, align 4
+  %data = getelementptr i8, ptr %block, i64 24
+  ret ptr %data
+}
+
 define private void @ds_free(ptr %0) {
 entry:
   %is_null = icmp eq ptr %0, null

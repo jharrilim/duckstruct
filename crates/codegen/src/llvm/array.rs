@@ -1,9 +1,9 @@
 //! Arrays in the LLVM backend.
 //!
 //! An array is a `{ ptr data, i64 len }` struct whose elements all have one kind (the
-//! generator's array registry says which). Literals and `.push` allocate their elements
-//! with `ds_alloc`, so arrays can be returned, stored and captured; like strings they are
-//! never freed. Arrays are immutable: `.push` returns a new array.
+//! generator's array registry says which). Literals and `.push` put their elements in a
+//! counted buffer from `ds_alloc_rc`, shared by copies of the array value and freed when its
+//! count reaches zero (see `rc`). Arrays are immutable: `.push` returns a new array.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -56,7 +56,8 @@ fn make_array<'ctx>(
   Ok(v.into_struct_value())
 }
 
-/// `ds_alloc(count * sizeof(elem_ty))`.
+/// A counted buffer for `count` elements of `elem_ty`
+/// (`ds_alloc_rc(count * sizeof(elem_ty), count, count)`).
 fn malloc_elements<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -64,9 +65,9 @@ fn malloc_elements<'ctx>(
   elem_ty: BasicTypeEnum<'ctx>,
   count: IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, String> {
-  let malloc_fn = module
-    .get_function(super::runtime::ALLOC)
-    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc".to_string())?;
+  let alloc_rc = module
+    .get_function(super::runtime::ALLOC_RC)
+    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
   let elem_size = elem_ty
     .size_of()
     .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;
@@ -78,8 +79,12 @@ fn malloc_elements<'ctx>(
     .map_err(|e| e.to_string())?;
   let call = builder
     .build_call(
-      malloc_fn,
-      &[BasicMetadataValueEnum::IntValue(bytes)],
+      alloc_rc,
+      &[
+        BasicMetadataValueEnum::IntValue(bytes),
+        count.into(),
+        count.into(),
+      ],
       "arr_alloc",
     )
     .map_err(|e| e.to_string())?;

@@ -1,9 +1,6 @@
-//! String operations for the LLVM backend. Strings are NUL-terminated byte pointers, so
-//! these are libc calls: comparisons via `strcmp`, and `+` via `ds_alloc` + `strcpy` +
-//! `strcat`. Concatenated strings are never freed (yet: see
-//! docs/design/memory-management.md).
-
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! String operations for the LLVM backend. Strings are NUL-terminated byte pointers into
+//! counted blocks (see `rc`), so these are libc calls: comparisons via `strcmp`, and `+`
+//! via `ds_alloc_rc` + `strcpy` + `strcat`. Literals are static blocks, never freed.
 
 use super::mir::CmpOp;
 use inkwell::builder::Builder;
@@ -40,7 +37,7 @@ fn call_returning<'ctx>(
   }
 }
 
-/// `lhs + rhs`: a new string holding both.
+/// `lhs + rhs`: a new counted string holding both (the operands are only read).
 pub(crate) fn concat<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -51,9 +48,9 @@ pub(crate) fn concat<'ctx>(
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
   let strlen = libc_fn(module, "strlen", i64_t.fn_type(&[ptr_t.into()], false));
-  let malloc = module
-    .get_function(super::runtime::ALLOC)
-    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc".to_string())?;
+  let alloc_rc = module
+    .get_function(super::runtime::ALLOC_RC)
+    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
   let strcpy = libc_fn(
     module,
     "strcpy",
@@ -73,7 +70,13 @@ pub(crate) fn concat<'ctx>(
   let size = builder
     .build_int_add(total, i64_t.const_int(1, false), "cat_size")
     .map_err(|e| e.to_string())?;
-  let buf = call_returning(builder, malloc, &[size.into()], "cat_buf")?.into_pointer_value();
+  let buf = call_returning(
+    builder,
+    alloc_rc,
+    &[size.into(), total.into(), total.into()],
+    "cat_buf",
+  )?
+  .into_pointer_value();
   call_returning(builder, strcpy, &[buf.into(), lhs.into()], "cat_cpy")?;
   call_returning(builder, strcat, &[buf.into(), rhs.into()], "cat_cat")?;
   Ok(buf)
@@ -110,9 +113,9 @@ pub(crate) fn compare<'ctx>(
     .map_err(|e| e.to_string())
 }
 
-static STRLIT_SEQ: AtomicUsize = AtomicUsize::new(0);
-
-/// A pointer to a NUL-terminated copy of `text` in a private global.
+/// A static string: a private global holding a header whose count is
+/// `runtime::STATIC_COUNT` (so `dup`/`drop` leave it alone) followed by `text` and a NUL.
+/// Returns a pointer to the characters, as for any string.
 pub(crate) fn string_literal<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -120,22 +123,46 @@ pub(crate) fn string_literal<'ctx>(
   text: &str,
 ) -> Result<PointerValue<'ctx>, String> {
   let i8_t = context.i8_type();
+  let i32_t = context.i32_type();
   let i64_t = context.i64_type();
-  let mut elems: Vec<_> = text
+  let mut chars: Vec<_> = text
     .as_bytes()
     .iter()
     .map(|b| i8_t.const_int(*b as u64, false))
     .collect();
-  elems.push(i8_t.const_int(0, false));
-  let n = elems.len() as u32;
-  let arr_ty = i8_t.array_type(n);
-  let arr = i8_t.const_array(&elems);
-  let id = STRLIT_SEQ.fetch_add(1, Ordering::SeqCst);
-  let name = format!("strlit_{id}");
-  let global = module.add_global(arr_ty, None, &name);
-  global.set_initializer(&arr);
+  chars.push(i8_t.const_int(0, false));
+  let chars_ty = i8_t.array_type(chars.len() as u32);
+  let len = i64_t.const_int(text.len() as u64, false);
+  let ty = context.struct_type(
+    &[i64_t.into(), i64_t.into(), i64_t.into(), chars_ty.into()],
+    false,
+  );
+  let value = ty.const_named_struct(&[
+    i64_t
+      .const_int(super::runtime::STATIC_COUNT as u64, true)
+      .into(),
+    len.into(),
+    len.into(),
+    i8_t.const_array(&chars).into(),
+  ]);
+  // Numbered within the module, so the IR doesn't depend on what else the process
+  // compiled (tests compile in parallel).
+  let name = (0..)
+    .map(|i| format!("strlit_{i}"))
+    .find(|n| module.get_global(n).is_none())
+    .expect("a free name");
+  let global = module.add_global(ty, None, &name);
+  global.set_initializer(&value);
   global.set_linkage(inkwell::module::Linkage::Private);
-  let z = i64_t.const_zero();
-  unsafe { builder.build_gep(arr_ty, global.as_pointer_value(), &[z, z], "cstr") }
-    .map_err(|e| e.to_string())
+  global.set_constant(true);
+  let field = |i: u64| i32_t.const_int(i, false);
+  unsafe {
+    builder.build_gep(
+      ty,
+      global.as_pointer_value(),
+      &[field(0), field(3), field(0)],
+      "cstr",
+    )
+  }
+  .map_err(|e| e.to_string())
 }

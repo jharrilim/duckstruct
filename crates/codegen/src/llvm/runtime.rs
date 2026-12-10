@@ -1,6 +1,7 @@
 //! The memory runtime, generated as LLVM IR into every module (see the decisions in
 //! docs/design/mid-level-ir.md): every allocation goes through `ds_alloc`, and every free
-//! will go through `ds_free`.
+//! through `ds_free`. Strings and array buffers are counted blocks from `ds_alloc_rc`:
+//! a `{ count, length, capacity }` header, then the payload (see `rc` for `dup`/`drop`).
 //!
 //! Normally both are thin private wrappers around `malloc`/`free`, which LLVM inlines away.
 //! With the memory report on (`LlvmGenerator::with_memory_report`), they also count, and
@@ -26,6 +27,17 @@ pub(crate) const ALLOC: &str = "ds_alloc";
 pub(crate) const FREE: &str = "ds_free";
 /// With the memory report on, `main` calls this last: `ds_memory_report()`.
 pub(crate) const REPORT: &str = "ds_memory_report";
+/// Allocates a counted block (a string or an array buffer) with a header:
+/// `ds_alloc_rc(i64 payload_bytes, i64 length, i64 capacity) -> ptr`, returning a pointer
+/// just past the header with the count at 1.
+pub(crate) const ALLOC_RC: &str = "ds_alloc_rc";
+
+/// Bytes before a counted block's payload: `{ i64 count, i64 length, i64 capacity }`.
+/// Values point at the payload, so strings stay C strings. (See
+/// docs/design/memory-management.md.)
+pub(crate) const HEADER_BYTES: u64 = 24;
+/// The count of a static block (a string literal), which `dup` and `drop` leave alone.
+pub(crate) const STATIC_COUNT: i64 = i64::MIN;
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
@@ -103,6 +115,39 @@ pub(crate) fn define<'ctx>(
     return Err("malloc returned no value".to_string());
   };
   e(builder.build_return(Some(&mem)))?;
+
+  // ds_alloc_rc(payload, length, capacity): a header, then the payload.
+  let alloc_rc = module.add_function(
+    ALLOC_RC,
+    ptr_t.fn_type(&[i64_t.into(), i64_t.into(), i64_t.into()], false),
+    None,
+  );
+  alloc_rc.set_linkage(Linkage::Private);
+  builder.position_at_end(context.append_basic_block(alloc_rc, "entry"));
+  let param = |i| {
+    alloc_rc
+      .get_nth_param(i)
+      .expect("parameter")
+      .into_int_value()
+  };
+  let (payload, length, capacity) = (param(0), param(1), param(2));
+  let header_bytes = i64_t.const_int(HEADER_BYTES, false);
+  let total = e(builder.build_int_add(header_bytes, payload, "total"))?;
+  let call = e(builder.build_call(alloc, &[total.into()], "block"))?;
+  let ValueKind::Basic(block) = call.try_as_basic_value() else {
+    return Err("ds_alloc returned no value".to_string());
+  };
+  let block = block.into_pointer_value();
+  for (i, v) in [i64_t.const_int(1, false), length, capacity]
+    .into_iter()
+    .enumerate()
+  {
+    let field =
+      unsafe { e(builder.build_gep(i64_t, block, &[i64_t.const_int(i as u64, false)], "header"))? };
+    e(builder.build_store(field, v))?;
+  }
+  let data = unsafe { e(builder.build_gep(context.i8_type(), block, &[header_bytes], "data"))? };
+  e(builder.build_return(Some(&data)))?;
 
   // ds_free(ptr): nothing for null; otherwise count, then free.
   let free_fn = module.add_function(FREE, void_t.fn_type(&[ptr_t.into()], false), None);
