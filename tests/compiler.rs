@@ -220,3 +220,16 @@ backend = "llvm"
     );
   }
 }
+
+#[test]
+pub fn compile_keeps_side_effects_of_calls_with_known_results() {
+  // `noisy()` always returns 1, but replacing the call with 1 would drop the print.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("noisy.ds");
+  fs::write(&entry, "f noisy() { print(\"hi\"); 1 }\nprint(noisy())").expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("noisy.js")).expect("read output");
+  assert!(output.contains("console.log(noisy())"), "output:\n{}", output);
+  assert!(output.contains("console.log('hi')"), "output:\n{}", output);
+}

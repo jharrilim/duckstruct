@@ -547,6 +547,18 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_keeps_side_effects_of_calls_with_known_results() {
+    let source = "f noisy() { print(\"hi\"); 1 }\nprint(noisy())";
+    assert_eq!(run_program(source), "hi\n1.000000\n");
+  }
+
+  #[test]
+  fn llvm_ir_still_folds_pure_expressions() {
+    let ir = llvm_ir_with_prelude("f double(x) { x * 2 }\nprint(double(3) + 1)");
+    assert!(ir.contains("@f_print(double 7.000000e+00)"), "ir:\n{}", ir);
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -891,6 +903,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     _current_fn: Option<FunctionValue<'ctx>>,
   ) -> Result<CompiledVal<'ctx>, String> {
     let expr_node = self.tycheck.ty_db.expr(expr);
+    // Some arms bind a field named `expr`; keep this node's own index reachable.
+    let expr_idx = expr;
 
     match expr_node {
       TypedExpr::Number { val: Some(v) } => Ok(CompiledVal::Float(context.f64_type().const_float(*v))),
@@ -928,7 +942,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         Err(format!("unknown variable: {}", var))
       }
       TypedExpr::Binary { op, lhs, rhs, ty } => {
-        if ty.has_value() {
+        // Replace with the compile-time value only when evaluating it does nothing else.
+        if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
@@ -1059,7 +1074,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
       }
       TypedExpr::Unary { op, expr, ty } => {
-        if ty.has_value() {
+        // Replace with the compile-time value only when evaluating it does nothing else.
+        if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
@@ -1098,7 +1114,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
       }
       TypedExpr::Block { stmts, ty } => {
-        if ty.has_value() {
+        // Replace with the compile-time value only when evaluating it does nothing else.
+        if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
@@ -1162,7 +1179,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             "LLVM backend: conditional expressions cannot yield arrays".to_string(),
           );
         }
-        if ty.has_value() {
+        // Replace with the compile-time value only when evaluating it does nothing else.
+        if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
@@ -1249,7 +1267,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         CompiledVal::from_basic_kind(phi.as_basic_value(), Kind::of(&then_val)?)
       }
       TypedExpr::FunctionCall { def, args, ty, .. } => {
-        if ty.has_value() {
+        // Replace with the compile-time value only when evaluating it does nothing else.
+        if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
@@ -1258,9 +1277,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
         }
         if let Ty::Array(Some(elems)) = ty {
-          if elems
-            .iter()
-            .all(|e| matches!(e, Ty::Number(Some(_))))
+          if self.tycheck.is_pure(expr_idx)
+            && elems.iter().all(|e| matches!(e, Ty::Number(Some(_))))
           {
             let vals: Vec<f64> = elems
               .iter()

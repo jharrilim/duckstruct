@@ -206,7 +206,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
   pub fn generate_expr(&self, expr: &TypedDatabaseIdx) -> String {
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
-    if ty.has_value() {
+    // Replace with the compile-time value only when evaluating it does nothing else.
+    if ty.has_value() && self.tycheck.is_pure(expr) {
       if let Some(s) = ty_as_js_literal(&ty) {
         return s;
       }
