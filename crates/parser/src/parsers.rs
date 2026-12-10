@@ -240,9 +240,36 @@ pub(crate) fn type_annotation(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::TypeAnnotation)
 }
 
-/// A type: `number`, `shapes::Point`, `[Type]`, `{ x: Type, ... }` or `f(Type, ...): Type`.
+/// A type: one or more type atoms separated by `|` (a union, which binds loosest: a
+/// function type's return type takes the whole union after it).
 pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
+  let first = type_atom(p)?;
+  if !p.at(TokenKind::Pipe) {
+    return Some(first);
+  }
+  let m = first.precede(p);
+  while p.at(TokenKind::Pipe) {
+    p.bump();
+    type_atom(p);
+  }
+  Some(m.complete(p, SyntaxKind::UnionType))
+}
+
+/// One type: `number`, `shapes::Point`, `[Type]`, `{ x: Type, ... }`, `f(Type, ...): Type`
+/// or `(Type)`.
+fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
   match p.peek() {
+    Some(TokenKind::LeftParenthesis) => {
+      let m = p.start();
+      p.bump();
+      type_expr(p);
+      if p.at(TokenKind::RightParenthesis) {
+        p.bump();
+      } else {
+        p.expected(TokenKind::RightParenthesis);
+      }
+      Some(m.complete(p, SyntaxKind::ParenType))
+    }
     Some(TokenKind::Identifier) => {
       let m = p.start();
       p.bump();
@@ -339,6 +366,7 @@ pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
         TokenKind::LeftBracket,
         TokenKind::LeftBrace,
         TokenKind::Function,
+        TokenKind::LeftParenthesis,
       ]);
       None
     }

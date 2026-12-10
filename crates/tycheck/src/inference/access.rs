@@ -278,6 +278,27 @@ impl TyCheck {
         }
       },
       Ty::Generic => Ty::Generic,
+      // A field of a union: the field of each member, joined into a union (unknown when a
+      // member's field type isn't known).
+      Ty::Union(members) => {
+        let field_tys: Vec<Ty> = members
+          .iter()
+          .map(|m| match m {
+            Ty::Object(Some(fields)) => fields.get(field).cloned().unwrap_or(Ty::Generic),
+            Ty::Instance(name) => self
+              .struct_fields_of(name, module_map)
+              .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
+              .map(|(_, ty)| ty)
+              .unwrap_or(Ty::Generic),
+            _ => Ty::Generic,
+          })
+          .collect();
+        if field_tys.iter().any(|t| matches!(t, Ty::Generic)) {
+          Ty::Generic
+        } else {
+          Ty::union(field_tys)
+        }
+      }
       Ty::Array(_) => {
         let receiver_ty = self.ty_db.expr(&typed_object).ty().clone();
         if let Some(desc) = self.lookup_primitive_descriptor(&receiver_ty, field) {

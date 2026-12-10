@@ -47,6 +47,7 @@ print(inc(41))                     // 42
 | `Point` | An instance of struct `Point` (from another module: `shapes::Point`). |
 | `{ x: number, y: number }` | A *shape*: any value with these fields. |
 | `[number]` | An array whose every element is a number. |
+| `number \| string` | A value that's either: a number or a string (a *union*). |
 | `f(number, string): boolean` | A function with those parameter and return types. |
 
 ## What gets checked
@@ -62,6 +63,9 @@ print(inc(41))                     // 42
 - **Array types check every element.** A `[number]` parameter accepts `[1, 2]` and
   `[]`, but not `[1, "a"]`. Inside, each element is a `number`, and pushing anything
   else onto it is an error.
+- **A union type takes a value of any of its types.** `x: number | string` accepts
+  `1` and `"a"`, but not `true`. A value of a union type fits only where every one of
+  its types does: a `number | string` can't be passed as a `number`.
 - **Return types** check what the body produces.
 - **`let` annotations** check the value. The variable keeps the value's own, more
   precise type: in `let n: number = 1 + 2`, the compiler still knows `n` is `3`.
@@ -81,7 +85,25 @@ let q: Point = new { x: 1, y: 2 }           // `q` is declared `Point`
 f getx(p: { x: number }) { p.z }            // `p` has no field `z`
 f label(n: number): string { n }            // returns `number`, not `string`
 f grow(xs: [number]) { xs.push("a") }       // `xs` holds numbers
+f half(x: number | string): number { x }    // `x` may be a string
 ```
+
+## Union types
+
+A value can have one of several types without any annotation: an `if`/`else` whose
+branches give different types, or an array mixing kinds of value. Its type is then a
+union, like `number | string`:
+
+```duckstruct
+f label(n) { if n > 1 { "many" } else { n } }   // number | string
+
+let items = [1, "two", 3]                        // [number | string]
+for item in items print(item)
+```
+
+Anything that works on every member works on the union: printing it, comparing it with
+`==`, passing it where any of its types is accepted. Group a union inside another type
+with parentheses: `[(f(): number) | string]`.
 
 ## Notes
 

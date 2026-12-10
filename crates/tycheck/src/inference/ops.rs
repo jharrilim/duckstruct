@@ -56,7 +56,27 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let expr = self.infer_expr(scope, expr, module_map);
     let expr_ty = self.ty_db.expr(&expr).ty();
-    let ty = match op {
+    let ty = self.unary_ty(op, expr_ty, ast);
+    self.ty_db.alloc(TypedExpr::Unary {
+      op: op.into(),
+      expr,
+      ty,
+    })
+  }
+
+  /// The type of `<op> expr` given its type, splitting a union as `binary_ty` does.
+  fn unary_ty(&mut self, op: &hir::UnaryOp, expr_ty: Ty, ast: &ast::expr::UnaryExpr) -> Ty {
+    if let Ty::Union(members) = expr_ty {
+      let results: Vec<Ty> = members
+        .into_iter()
+        .map(|m| self.unary_ty(op, m, ast))
+        .collect();
+      if results.iter().any(|t| matches!(t, Ty::Generic)) {
+        return Ty::Generic;
+      }
+      return Ty::union(results);
+    }
+    match op {
       hir::UnaryOp::Neg => match expr_ty {
         Ty::Number(Some(n)) => Ty::Number(Some(-n)),
         Ty::Number(None) => Ty::Number(None),
@@ -105,12 +125,7 @@ impl TyCheck {
           Ty::Error
         }
       },
-    };
-    self.ty_db.alloc(TypedExpr::Unary {
-      op: op.into(),
-      expr,
-      ty,
-    })
+    }
   }
 
   /// Infererence rules:
@@ -140,7 +155,34 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
     }
-    let ty = match op {
+    let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
+    self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
+  }
+
+  /// The type of `lhs <op> rhs` given the operands' types. A union operand is split: the
+  /// operation's type for each member (each pair, with two unions), joined into a union
+  /// (unknown if any is).
+  #[rustfmt::skip]
+  fn binary_ty(
+    &mut self,
+    op: &hir::BinaryOp,
+    lhs_ty: Ty,
+    rhs_ty: Ty,
+    ast: &ast::expr::BinaryExpr,
+  ) -> Ty {
+    if matches!(lhs_ty, Ty::Union(_)) || matches!(rhs_ty, Ty::Union(_)) {
+      let mut results = Vec::new();
+      for l in lhs_ty.members() {
+        for r in rhs_ty.members() {
+          results.push(self.binary_ty(op, l.clone(), r, ast));
+        }
+      }
+      if results.iter().any(|t| matches!(t, Ty::Generic)) {
+        return Ty::Generic;
+      }
+      return Ty::union(results);
+    }
+    match op {
       hir::BinaryOp::Add => match (lhs_ty, rhs_ty) {
         (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs + rhs)),
         (Ty::Number(_), Ty::Generic) => Ty::Number(None),
@@ -241,8 +283,7 @@ impl TyCheck {
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
       },
-    };
-    self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
+    }
   }
 
   /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known

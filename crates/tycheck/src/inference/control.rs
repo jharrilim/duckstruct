@@ -27,22 +27,9 @@ impl TyCheck {
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
         // What a branch doesn't know yet (a recursive call to the function being inferred,
-        // the return type of `f(x) = x * x`) takes the other branch's type instead of being
-        // a mismatch.
-        let ty = match then_ty.join(&else_ty) {
-          Some(ty) => ty,
-          None => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!(
-                "Type mismatch in conditional expression: {} and {}",
-                then_ty, else_ty
-              ),
-              ast.span(),
-            );
-            then_ty.deconst()
-          }
-        };
+        // the return type of `f(x) = x * x`) takes the other branch's type; branches of
+        // different types make a union (`if c { 1 } else { "a" }` is `number | string`).
+        let ty = then_ty.union_of(&else_ty);
         let expr = TypedExpr::Conditional {
           condition,
           then_branch,

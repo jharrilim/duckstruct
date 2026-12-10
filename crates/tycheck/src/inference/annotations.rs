@@ -56,6 +56,13 @@ impl TyCheck {
       },
       // `[T]`: an array whose every element is `T`.
       TypeExpr::Array(elem) => Ty::array_of(self.resolve_type(elem, module_map)),
+      // `A | B`: a value of either.
+      TypeExpr::Union(members) => Ty::union(
+        members
+          .iter()
+          .map(|m| self.resolve_type(m, module_map))
+          .collect::<Vec<_>>(),
+      ),
       TypeExpr::Shape(fields) => Ty::Object(Some(
         fields
           .iter()

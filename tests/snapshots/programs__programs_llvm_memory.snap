@@ -27,3 +27,4 @@ strings: live=0 allocations=2 bytes=78
 structs: live=0 allocations=1 bytes=30
 traits: live=0 allocations=0 bytes=0
 typed_traits: live=0 allocations=0 bytes=0
+union_types: live=0 allocations=1 bytes=96

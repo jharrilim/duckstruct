@@ -824,6 +824,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_union_and_parenthesized_types() {
+      // `|` binds loosest: `f(): number | string` returns the union; parentheses group.
+      let code = "f show(x: number | string, xs: [number | boolean], g: (f(): number) | string): f(): number | string { x }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn unannotated_code_parses_as_before() {
       // Same tree shape as before annotations existed: params are VariableReferences in
       // an ArgumentList, nothing else.

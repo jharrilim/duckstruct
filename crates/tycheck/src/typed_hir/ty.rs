@@ -14,9 +14,9 @@ pub enum ArrayTy {
 }
 
 impl ArrayTy {
-  /// The type every element has: the shared type of listed elements. `Generic` when there
-  /// are none, when one isn't known (`[n, "a"]` with `n` a parameter isn't an array of
-  /// strings), or when they differ (until union types).
+  /// The type every element has: the listed elements' types, joined into a union when
+  /// they differ (`[1, "a"]` holds `number | string`). `Generic` when there are none, or
+  /// when one isn't known (`[n, "a"]` with `n` a parameter isn't an array of strings).
   pub fn element(&self) -> Ty {
     match self {
       ArrayTy::Of(t) => (**t).clone(),
@@ -24,11 +24,7 @@ impl ArrayTy {
         if es.is_empty() || es.iter().any(|e| matches!(e, Ty::Generic)) {
           return Ty::Generic;
         }
-        let first = es[0].deconst();
-        es[1..]
-          .iter()
-          .try_fold(first, |acc, e| acc.join(e))
-          .unwrap_or(Ty::Generic)
+        Ty::union(es.iter().cloned())
       }
     }
   }
@@ -47,6 +43,9 @@ pub enum Ty {
   },
   /// Nominal instance of a struct (displayed as the struct name).
   Instance(String),
+  /// A value of any of these types (`number | string`): two or more members, none of them
+  /// a union, none joining with another, without values. Build with `Ty::union`.
+  Union(Vec<Ty>),
   /// No meaningful value (e.g. result of `print(...)`).
   Void,
   Generic,
@@ -69,6 +68,51 @@ impl Ty {
     Ty::Array(ArrayTy::Elements(elems))
   }
 
+  /// The type of a value that is one of `members`: their union, normalized. Members are
+  /// flattened (a union in a union) and lose their values, and members that join are
+  /// merged (`number | number` is `number`; two arrays are an array of the union of their
+  /// elements). One member left is that type, not a union.
+  pub fn union(members: impl IntoIterator<Item = Ty>) -> Ty {
+    let mut out: Vec<Ty> = Vec::new();
+    let mut add = |m: Ty| {
+      let m = m.deconst();
+      for existing in out.iter_mut() {
+        if let Some(joined) = existing.join(&m) {
+          *existing = joined;
+          return;
+        }
+      }
+      out.push(m);
+    };
+    for m in members {
+      match m {
+        Ty::Union(inner) => inner.into_iter().for_each(&mut add),
+        other => add(other),
+      }
+    }
+    match out.len() {
+      0 => Ty::Generic,
+      1 => out.pop().expect("one member"),
+      _ => Ty::Union(out),
+    }
+  }
+
+  /// The type a value of type `self` or `other` has: their join when they fit together,
+  /// otherwise their union (`if c { 1 } else { "a" }` is a `number | string`).
+  pub fn union_of(&self, other: &Ty) -> Ty {
+    self
+      .join(other)
+      .unwrap_or_else(|| Ty::union([self.clone(), other.clone()]))
+  }
+
+  /// The members of a union, or the type itself.
+  pub fn members(&self) -> Vec<Ty> {
+    match self {
+      Ty::Union(ms) => ms.clone(),
+      other => vec![other.clone()],
+    }
+  }
+
   pub fn has_value(&self) -> bool {
     matches!(self, |Ty::Number(Some(_))| Ty::String(Some(_))
       | Ty::Boolean(Some(_))
@@ -85,6 +129,10 @@ impl Ty {
       (Ty::Number(_), Ty::Number(_)) => true,
       (Ty::String(_), Ty::String(_)) => true,
       (Ty::Boolean(_), Ty::Boolean(_)) => true,
+      // Unions are the same type when they have the same members.
+      (Ty::Union(a), Ty::Union(b)) => {
+        a.len() == b.len() && a.iter().all(|m| b.iter().any(|n| m.type_eq(n)))
+      }
       // Arrays are the same type when their elements could be (unknown fits anything).
       (Ty::Array(a), Ty::Array(b)) => {
         let (a, b) = (a.element(), b.element());
@@ -152,11 +200,21 @@ impl Ty {
         };
         Some(Ty::Function { params, ret })
       }
-      // Arrays join to an array of their elements' joined type; elements that differ
-      // (`[1]` and `["a"]`) give an array of unknown elements, until union types.
-      (Ty::Array(a), Ty::Array(b)) => Some(Ty::array_of(
-        a.element().join(&b.element()).unwrap_or(Ty::Generic),
-      )),
+      // Arrays join to an array of their elements' union (`[1]` and `["a"]` to
+      // `[number | string]`); an unknown element type stays unknown.
+      (Ty::Array(a), Ty::Array(b)) => {
+        let (a, b) = (a.element(), b.element());
+        Some(Ty::array_of(match (&a, &b) {
+          (Ty::Generic, _) | (_, Ty::Generic) => Ty::Generic,
+          _ => a.union_of(&b),
+        }))
+      }
+      // A union joins a type that one of its members joins with (`number | string` and
+      // `number`), and another union with the same members.
+      (Ty::Union(ms), t) | (t, Ty::Union(ms)) => {
+        let joined = Ty::union(ms.iter().cloned().chain(t.members()));
+        (joined.members().len() == ms.len()).then_some(joined)
+      }
       _ if self.type_eq(other) => Some(self.deconst()),
       _ => None,
     }
@@ -175,6 +233,7 @@ impl Ty {
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
       },
       Ty::Instance(name) => Ty::Instance(name.clone()),
+      Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
       Ty::Generic => Ty::Generic,
       Ty::Error => Ty::Error,
@@ -202,6 +261,9 @@ impl Ty {
     match (required, actual) {
       (Ty::Generic, _) | (_, Ty::Generic) => true,
       (Ty::Error, _) | (_, Ty::Error) => true,
+      // A union fits where every member does; a value fits a union when it fits a member.
+      (_, Ty::Union(act)) => act.iter().all(|a| Self::assignable_from(a, required)),
+      (Ty::Union(req), _) => req.iter().any(|r| Self::assignable_from(actual, r)),
       (Ty::Number(req), Ty::Number(act)) => match (req, act) {
         (Some(a), Some(b)) => a == b,
         _ => true,
@@ -390,6 +452,20 @@ impl Display for Ty {
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
       Ty::Instance(name) => write!(f, "{}", name),
+      Ty::Union(ms) => {
+        for (i, m) in ms.iter().enumerate() {
+          if i > 0 {
+            write!(f, " | ")?;
+          }
+          // A function type's return type would take the rest of the union.
+          if matches!(m, Ty::Function { .. }) {
+            write!(f, "({})", m)?;
+          } else {
+            write!(f, "{}", m)?;
+          }
+        }
+        Ok(())
+      }
       Ty::Void => write!(f, "void"),
       Ty::Generic => write!(f, "generic"),
       Ty::Error => write!(f, "error"),

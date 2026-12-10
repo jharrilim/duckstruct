@@ -124,6 +124,10 @@ pub enum SyntaxKind {
   ShapeTypeField,
   /// `f(number, string): boolean`.
   FunctionType,
+  /// `number | string`: two or more types.
+  UnionType,
+  /// `(Type)`, for grouping (`(f(): number) | string`).
+  ParenType,
   /// `x: number` inside `struct Name { ... }`.
   StructField,
 }

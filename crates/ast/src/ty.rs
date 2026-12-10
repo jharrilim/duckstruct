@@ -13,6 +13,10 @@ pub enum TypeExpr {
   Shape(ShapeType),
   /// `f(Type, ...): Type`.
   Function(FunctionType),
+  /// `Type | Type | ...`.
+  Union(UnionType),
+  /// `(Type)`.
+  Paren(ParenType),
 }
 
 impl TypeExpr {
@@ -22,6 +26,8 @@ impl TypeExpr {
       SyntaxKind::ArrayType => Some(Self::Array(ArrayType(node))),
       SyntaxKind::ShapeType => Some(Self::Shape(ShapeType(node))),
       SyntaxKind::FunctionType => Some(Self::Function(FunctionType(node))),
+      SyntaxKind::UnionType => Some(Self::Union(UnionType(node))),
+      SyntaxKind::ParenType => Some(Self::Paren(ParenType(node))),
       _ => None,
     }
   }
@@ -32,7 +38,29 @@ impl TypeExpr {
       Self::Array(t) => t.0.text_range(),
       Self::Shape(t) => t.0.text_range(),
       Self::Function(t) => t.0.text_range(),
+      Self::Union(t) => t.0.text_range(),
+      Self::Paren(t) => t.0.text_range(),
     }
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct UnionType(SyntaxNode);
+
+impl UnionType {
+  /// The types in the union, in order.
+  pub fn members(&self) -> impl Iterator<Item = TypeExpr> + '_ {
+    self.0.children().filter_map(TypeExpr::cast)
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct ParenType(SyntaxNode);
+
+impl ParenType {
+  /// The type in the parentheses.
+  pub fn inner(&self) -> Option<TypeExpr> {
+    self.0.children().find_map(TypeExpr::cast)
   }
 }
 

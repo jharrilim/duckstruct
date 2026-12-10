@@ -1766,11 +1766,20 @@ mod function_joins {
   }
 
   #[test]
-  fn functions_of_different_kinds_still_dont_join() {
-    // A function returning a number and one returning a string are a real mismatch.
+  fn functions_of_different_kinds_make_a_union() {
+    // A function returning a number and one returning a string don't join into one
+    // function type: choosing between them gives a union of the two.
     let code = "f num(x) { x - 1 }\nf text(x) { \"a\" }\nf pick(c) { if c { num } else { text } }";
     let tycheck = tycheck(code);
-    assert!(tycheck.diagnostics.has_errors());
+    assert!(!tycheck.diagnostics.has_errors());
+    match tycheck.ty_db.definition_expr("pick").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert!(
+        matches!(*ret, Ty::Union(ref ms) if ms.len() == 2),
+        "expected a union of two function types, got {}",
+        ret
+      ),
+      other => panic!("unexpected type: {:?}", other),
+    }
   }
 }
 
@@ -1838,11 +1847,115 @@ mod array_element_types {
   }
 
   #[test]
-  fn a_mixed_arrays_elements_are_not_known_yet() {
-    // Not the first element's type: anything may be pushed, until union types.
-    let tycheck = check("f show(n: number) { let xs = [n, \"a\"].push(\"b\"); xs.length() }");
+  fn a_mixed_arrays_elements_are_a_union() {
+    // Not the first element's type: a value of any of the element types may be pushed.
+    let tycheck =
+      check("f show(n: number) { let xs = [n, \"a\"].push(\"b\").push(1); xs.length() }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    let mixed = ArrayTy::Elements(vec![Ty::Number(None), Ty::String(None)]);
-    assert_eq!(mixed.element(), Ty::Generic);
+    let mixed = ArrayTy::Elements(vec![
+      Ty::Number(Some(1.0)),
+      Ty::String(None),
+      Ty::Number(None),
+    ]);
+    assert_eq!(
+      mixed.element(),
+      Ty::Union(vec![Ty::Number(None), Ty::String(None)])
+    );
+    // An element not known yet makes the element type unknown.
+    let unknown = ArrayTy::Elements(vec![Ty::Generic, Ty::String(None)]);
+    assert_eq!(unknown.element(), Ty::Generic);
+  }
+}
+
+mod union_types {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|e| e.is_error())
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  fn ret_of(tycheck: &TyCheck, name: &str) -> Ty {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => *ret,
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  fn number_or_string() -> Ty {
+    Ty::union([Ty::Number(None), Ty::String(None)])
+  }
+
+  #[test]
+  fn branches_of_different_types_make_a_union() {
+    let tycheck = check("f pick(c) { if c { 1 } else { \"a\" } }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "pick"), number_or_string());
+    assert_eq!(number_or_string().to_string(), "number | string");
+  }
+
+  #[test]
+  fn a_union_annotation_takes_any_member() {
+    let ok = check("f show(x: number | string) { x }\nlet a = show(1)\nlet b = show(\"a\")");
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check("f show(x: number | string) { x }\nlet a = show(true)");
+    assert!(
+      !errors(&bad).is_empty(),
+      "a boolean isn't a number or a string"
+    );
+  }
+
+  #[test]
+  fn arrays_of_unions() {
+    let ok = check("f count(xs: [number | string]) { xs.length() }\nlet n = count([1, \"a\"])");
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check("f count(xs: [number | string]) { xs.length() }\nlet n = count([true])");
+    assert!(!errors(&bad).is_empty());
+    // Each element has the union type.
+    let element = check("f first(xs: [number | string]) { let [a] = xs; a }");
+    assert_eq!(ret_of(&element, "first"), number_or_string());
+  }
+
+  #[test]
+  fn operations_apply_to_every_member() {
+    // `==` works on any member, giving a boolean.
+    let eq = check("f same(x: number | string) { x == 1 }");
+    assert_eq!(errors(&eq), Vec::<String>::new());
+    assert_eq!(ret_of(&eq, "same"), Ty::Boolean(None));
+    // `-` doesn't work on a string member.
+    let neg = check("f neg(x: number | string) { -x }");
+    assert!(!errors(&neg).is_empty());
+  }
+
+  #[test]
+  fn a_union_member_type_is_assignable_to_it_and_not_the_reverse() {
+    let into_union = check("f wide(x: number): number | string { x }");
+    assert_eq!(errors(&into_union), Vec::<String>::new());
+    let out_of_union = check("f narrow(x: number | string): number { x }");
+    assert!(!errors(&out_of_union).is_empty());
+  }
+
+  #[test]
+  fn unions_are_normalized() {
+    assert_eq!(
+      Ty::union([Ty::Number(Some(1.0)), Ty::Number(Some(2.0))]),
+      Ty::Number(None)
+    );
+    assert_eq!(
+      Ty::union([number_or_string(), Ty::String(None), Ty::Boolean(None)]),
+      Ty::Union(vec![Ty::Number(None), Ty::String(None), Ty::Boolean(None)])
+    );
   }
 }

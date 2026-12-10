@@ -16,6 +16,8 @@ pub enum TypeExpr {
     params: Vec<TypeExpr>,
     ret: Option<Box<TypeExpr>>,
   },
+  /// `Type | Type | ...`: a value of any of these types.
+  Union(Vec<TypeExpr>),
   /// A type that failed to parse (the parser already reported it).
   Missing,
 }
@@ -37,6 +39,8 @@ impl TypeExpr {
         params: f.params().map(|t| Self::lower(Some(t))).collect(),
         ret: f.ret().map(|t| Box::new(Self::lower(Some(t)))),
       },
+      Some(A::Union(u)) => Self::Union(u.members().map(|t| Self::lower(Some(t))).collect()),
+      Some(A::Paren(p)) => Self::lower(p.inner()),
     }
   }
 }

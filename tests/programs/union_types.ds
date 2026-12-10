@@ -1,0 +1,16 @@
+// Union types: a value of one of several types. An if/else whose branches differ, a mixed
+// array's elements, and annotations like `number | string` all have one.
+f describe(x: number | string) { print(x) }
+f pick(c: boolean) { if c { 1 } else { "one" } }
+f same(x: number | string, y: number | string) { x == y }
+
+f show(n) {
+  describe(n);
+  describe("text");
+  print(pick(true));
+  print(pick(false));
+  for x in [n, "a", 2] describe(x);
+  print(same(n, "a"));
+  print(same(n, 3))
+}
+show(3)

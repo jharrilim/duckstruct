@@ -192,6 +192,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           fields: kinds,
         })))
       }
+      // `A | B`: a union of the members' kinds.
+      Ty::Union(members) => {
+        let kinds = members
+          .iter()
+          .map(|m| self.kind_from_ty(m))
+          .collect::<Option<Vec<_>>>()?;
+        Some(Kind::Union(self.intern_union(kinds)))
+      }
       // `[T]`: an array whose elements have `T`'s kind (any array has no kind).
       Ty::Array(ArrayTy::Of(elem)) => self
         .kind_from_ty(elem)

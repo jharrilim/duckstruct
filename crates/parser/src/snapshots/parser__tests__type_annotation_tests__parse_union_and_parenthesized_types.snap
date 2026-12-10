@@ -1,0 +1,96 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f show(x: number | string, xs: [number | boolean], g: (f(): number) | string): f(): number | string { x }"
+---
+Root@0..105
+  NamedFunction@0..105
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..6 "show"
+    ArgumentList@6..77
+      LeftParenthesis@6..7 "("
+      VariableReference@7..8
+        Identifier@7..8 "x"
+      TypeAnnotation@8..25
+        Colon@8..9 ":"
+        Whitespace@9..10 " "
+        UnionType@10..25
+          NamedType@10..17
+            Identifier@10..16 "number"
+            Whitespace@16..17 " "
+          Pipe@17..18 "|"
+          Whitespace@18..19 " "
+          NamedType@19..25
+            Identifier@19..25 "string"
+      Comma@25..26 ","
+      Whitespace@26..27 " "
+      VariableReference@27..29
+        Identifier@27..29 "xs"
+      TypeAnnotation@29..49
+        Colon@29..30 ":"
+        Whitespace@30..31 " "
+        ArrayType@31..49
+          LeftBracket@31..32 "["
+          UnionType@32..48
+            NamedType@32..39
+              Identifier@32..38 "number"
+              Whitespace@38..39 " "
+            Pipe@39..40 "|"
+            Whitespace@40..41 " "
+            NamedType@41..48
+              Identifier@41..48 "boolean"
+          RightBracket@48..49 "]"
+      Comma@49..50 ","
+      Whitespace@50..51 " "
+      VariableReference@51..52
+        Identifier@51..52 "g"
+      TypeAnnotation@52..76
+        Colon@52..53 ":"
+        Whitespace@53..54 " "
+        UnionType@54..76
+          ParenType@54..68
+            LeftParenthesis@54..55 "("
+            FunctionType@55..66
+              Function@55..56 "f"
+              LeftParenthesis@56..57 "("
+              RightParenthesis@57..58 ")"
+              TypeAnnotation@58..66
+                Colon@58..59 ":"
+                Whitespace@59..60 " "
+                NamedType@60..66
+                  Identifier@60..66 "number"
+            RightParenthesis@66..67 ")"
+            Whitespace@67..68 " "
+          Pipe@68..69 "|"
+          Whitespace@69..70 " "
+          NamedType@70..76
+            Identifier@70..76 "string"
+      RightParenthesis@76..77 ")"
+    TypeAnnotation@77..100
+      Colon@77..78 ":"
+      Whitespace@78..79 " "
+      FunctionType@79..100
+        Function@79..80 "f"
+        LeftParenthesis@80..81 "("
+        RightParenthesis@81..82 ")"
+        TypeAnnotation@82..100
+          Colon@82..83 ":"
+          Whitespace@83..84 " "
+          UnionType@84..100
+            NamedType@84..91
+              Identifier@84..90 "number"
+              Whitespace@90..91 " "
+            Pipe@91..92 "|"
+            Whitespace@92..93 " "
+            NamedType@93..100
+              Identifier@93..99 "string"
+              Whitespace@99..100 " "
+    BlockExpression@100..105
+      LeftBrace@100..101 "{"
+      Whitespace@101..102 " "
+      VariableReference@102..104
+        Identifier@102..103 "x"
+        Whitespace@103..104 " "
+      RightBrace@104..105 "}"

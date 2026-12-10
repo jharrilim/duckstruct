@@ -14,7 +14,8 @@ working exactly as before, and annotations can be added one position at a time.
 ```
 TypeAnnotation = ':' Type
 
-Type           = NamedType | ArrayType | ShapeType | FunctionType
+Type           = TypeAtom ('|' TypeAtom)*           // number | string (a union)
+TypeAtom       = NamedType | ArrayType | ShapeType | FunctionType | '(' Type ')'
 NamedType      = Identifier ('::' Identifier)*      // number, string, boolean, Point, shapes::Point
 ArrayType      = '[' Type ']'                       // [number], [[string]]
 ShapeType      = '{' (ShapeField ','?)* '}'         // { x: number, y: number }
@@ -28,6 +29,16 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   reserved words, so existing variables named `number` keep working.
 - **Shape types** describe a duck type: any value with these fields, structurally. A struct
   instance with those fields satisfies one.
+- **Union types** (`number | string`) are a value of any of their members. `|` binds
+  loosest, so a function type's return type takes the whole union after it
+  (`f(): number | string`); parentheses group (`(f(): number) | string`). In the checker,
+  `Ty::Union` is built with `Ty::union`, which flattens, drops values and merges members
+  that join (`number | number` is `number`; two arrays become an array of the union of
+  their elements). An `if`/`else` whose branches have different types, and a mixed
+  array's elements, have a union type. A union fits a type when every member does, and a
+  value fits a union when it fits a member. An operation on a union applies to each
+  member and gives the union of the results. There's no narrowing (no way to test which
+  member a value is) yet.
 - **Function types** mirror function declarations: `f(params): return`.
 
 ## Where annotations go
@@ -75,7 +86,7 @@ struct Point {
 - Type checker:
   - **Struct fields: done.** Written types resolve to `Ty`; `[T]` is an array whose every
     element is `T` (`ArrayTy::Of`, next to `ArrayTy::Elements` for arrays whose elements
-    are known one by one). A mixed array's element type is unknown until union types. `new Name { ... }` needs exactly the
+    are known one by one). A mixed array's elements have a union type (`[1, "a"]` holds `number | string`). `new Name { ... }` needs exactly the
     declared fields, each of its declared type (a struct-typed field takes that struct; a
     shape-typed one any value with those fields). Reading a field gives its declared
     type, reading an undeclared one is an error (unless it's a trait method), and struct
