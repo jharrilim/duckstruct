@@ -55,6 +55,22 @@ fn format_parse_errors(source: &str, file_label: &str, errors: &[ParseError]) ->
   emit_human_string(source, &b, &HumanEmitConfig::from_env(file_label))
 }
 
+/// Print the warnings of a check that found no errors (to stderr, rendered like errors,
+/// with a summary line), so a compile that succeeds still shows them.
+pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) {
+  let bundle = &tycheck.diagnostics.bundle;
+  if bundle
+    .items
+    .iter()
+    .any(|d| d.severity == diagnostics::Severity::Warning)
+  {
+    eprint!(
+      "{}",
+      emit_human_string(source, bundle, &HumanEmitConfig::from_env(file_label))
+    );
+  }
+}
+
 fn format_tycheck_errors(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
   emit_human_string(
     source,
@@ -269,6 +285,7 @@ impl Compiler {
               &tycheck,
             ));
           }
+          print_warnings(&source, &entry_path.to_string_lossy(), &tycheck);
           let ext_names: std::collections::HashSet<String> =
             global_external_fns.iter().map(|(n, _)| n.clone()).collect();
           let generator = JsGenerator::new(&tycheck).with_external_functions(ext_names);
@@ -299,6 +316,7 @@ impl Compiler {
                 &tycheck,
               ));
             }
+            print_warnings(&source, &entry_path.to_string_lossy(), &tycheck);
             let external_fns_map: std::collections::HashMap<String, usize> =
               global_external_fns.into_iter().collect();
             let generator = LlvmGenerator::new(&tycheck)
@@ -342,6 +360,7 @@ impl Compiler {
           &entry_tycheck,
         ));
       }
+      print_warnings(&source, &entry_path.to_string_lossy(), &entry_tycheck);
 
       let all_deps_are_stdlib = deps
         .iter()

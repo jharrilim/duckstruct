@@ -207,6 +207,7 @@ fn load_deps_recurse(
         &HumanEmitConfig::from_env(dep_path.to_string_lossy().as_ref()),
       ));
     }
+    crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
 
     dep_order.push(LoadedModule {
       name: mod_name,

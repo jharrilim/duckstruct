@@ -81,8 +81,27 @@ impl ReplSession {
 
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
 
+    // Errors stop the evaluation. Warnings show with the result, but only the newest
+    // input's: every earlier line is checked again each time.
+    let newest = match &line {
+      Some(l) if !l.starts_with('.') => lines.len().saturating_sub(l.len()),
+      _ => lines.len(),
+    };
+    let mut shown = tycheck.diagnostics.bundle.clone();
+    shown
+      .items
+      .retain(|d| d.is_error() || usize::from(d.span.start()) >= newest);
+    if !shown.is_empty() {
+      eprint!(
+        "{}",
+        emit_human_string(
+          &lines,
+          &shown,
+          &HumanEmitConfig::from_env("REPL").without_summary()
+        )
+      );
+    }
     if tycheck.diagnostics.has_errors() {
-      tycheck.diagnostics.print_errors_with_source(&lines, "REPL");
       if line
         .map(|l| l.starts_with("f ") || l.starts_with("let "))
         .unwrap_or(false)
