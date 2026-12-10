@@ -187,6 +187,11 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("unclosed block", "if true { 1 } else { 2"),
   ("else with nothing after it", "if true { 1 } else"),
   ("two values in a row", "let x = 1 2"),
+  ("two statements on one line", "let x = 1 print(x)"),
+  (
+    "two statements on one line, separated",
+    "let x = 1; print(x)",
+  ),
   ("missing comma between parameters", "f g(a b) { a }"),
   (
     "missing comma between fields",

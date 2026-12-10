@@ -103,6 +103,7 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 | `parse::unmatched_delimiter` | A closing `)`, `]` or `}` that closes nothing. |
 | `parse::unterminated_string` | A string missing its closing `"`. |
 | `parse::unknown_character` | A character the language doesn't use, like `@`. |
+| `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`). A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |
 
 Tokens are named as written (`` `let` ``, `` `)` ``, `` `1` ``), and running out of input
 is "end of file". Only the first parse error on each line is reported: the parser

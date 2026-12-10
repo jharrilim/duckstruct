@@ -20,6 +20,8 @@ pub struct Parser<'l, 'input> {
   expected_kinds: Vec<TokenKind>,
   /// Incremented for each [`Event::Error`] (used e.g. to avoid a redundant `let` rhs diagnostic).
   pub(crate) parse_errors_emitted: usize,
+  /// The line of the last token consumed, to tell whether the next is on the same line.
+  last_line: Option<usize>,
 }
 
 impl<'l, 'input> Parser<'l, 'input> {
@@ -29,6 +31,7 @@ impl<'l, 'input> Parser<'l, 'input> {
       events: Vec::new(),
       expected_kinds: Vec::new(),
       parse_errors_emitted: 0,
+      last_line: None,
     }
   }
 
@@ -147,9 +150,39 @@ impl<'l, 'input> Parser<'l, 'input> {
   // Consume the current token and add it to the AST
   pub(crate) fn bump(&mut self) {
     self.expected_kinds.clear();
-    if self.source.next_token().is_some() {
+    if let Some(token) = self.source.next_token() {
+      self.last_line = Some(token.line);
       self.events.push(Event::AddToken);
     }
+  }
+
+  /// Whether the next token is on the same line as the last one consumed.
+  pub(crate) fn next_on_same_line(&mut self) -> bool {
+    let last = self.last_line;
+    matches!(self.source.peek_token(), Some(t) if Some(t.line) == last)
+  }
+
+  /// Reports a second statement starting on the line of the one before it, without a `;`
+  /// between them. Consumes nothing: the second statement still parses.
+  pub(crate) fn missing_separator(&mut self) {
+    let Some(Token {
+      kind,
+      text,
+      range,
+      line,
+    }) = self.source.peek_token()
+    else {
+      return;
+    };
+    let error = ParseError {
+      expected: Expectations::StatementSeparator,
+      found: Some(*kind),
+      found_text: Some(text.to_string()),
+      range: *range,
+      line: *line,
+    };
+    self.events.push(Event::Error(error));
+    self.parse_errors_emitted += 1;
   }
 
   pub(crate) fn at(&mut self, kind: TokenKind) -> bool {

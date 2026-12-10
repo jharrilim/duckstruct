@@ -6,6 +6,8 @@ use text_size::TextRange;
 pub enum Expectations {
   Expression,
   Tokens(Vec<TokenKind>),
+  /// A `;` between two statements on one line.
+  StatementSeparator,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -24,6 +26,9 @@ pub struct ParseError {
 impl ParseError {
   /// The diagnostic code: what kind of syntax mistake this is.
   pub fn code(&self) -> &'static str {
+    if self.expected == Expectations::StatementSeparator {
+      return "parse::missing_semicolon";
+    }
     if self.stray_closer().is_some() {
       return "parse::unmatched_delimiter";
     }
@@ -36,6 +41,9 @@ impl ParseError {
 
   /// The error's title, like `expected `)`, found `;``.
   pub fn message_body(&self) -> String {
+    if self.expected == Expectations::StatementSeparator {
+      return "expected `;` between two statements on one line".to_string();
+    }
     match self.unrecognized() {
       Some(Unrecognized::String) => return "unterminated string".to_string(),
       Some(Unrecognized::Character(c)) => return format!("unknown character `{}`", c),
@@ -46,6 +54,7 @@ impl ParseError {
     }
     let expected = match &self.expected {
       Expectations::Expression => "an expression".to_string(),
+      Expectations::StatementSeparator => "`;`".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -63,6 +72,9 @@ impl ParseError {
 
   /// What to write under the spot.
   pub fn label(&self) -> String {
+    if self.expected == Expectations::StatementSeparator {
+      return "a second statement starts here".to_string();
+    }
     if let Some(closer) = self.stray_closer() {
       let opener = match closer {
         ")" => "(",
@@ -83,6 +95,11 @@ impl ParseError {
 
   /// What to do about it, when there's something specific to say.
   pub fn help(&self) -> Option<String> {
+    if self.expected == Expectations::StatementSeparator {
+      return Some(
+        "end the statement before it with `;`, or start this one on a new line".to_string(),
+      );
+    }
     match self.unrecognized() {
       Some(Unrecognized::String) => Some("end the string with `\"`".to_string()),
       _ => None,
@@ -132,7 +149,7 @@ impl ParseError {
     };
     let expected = match &self.expected {
       Expectations::Tokens(tokens) => tokens.contains(&self.found?),
-      Expectations::Expression => false,
+      Expectations::Expression | Expectations::StatementSeparator => false,
     };
     (!expected).then_some(closer)
   }

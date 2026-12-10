@@ -6,6 +6,18 @@ description: Variables, functions, operators, conditionals, objects, loops and d
 Duckstruct syntax is expression-oriented: blocks, conditionals and loops all
 produce values, and the last expression in a block is its result.
 
+## Statements
+
+Each statement goes on its own line. To put two on one line, separate them with `;`:
+
+```duckstruct
+let a = 1
+let b = 2; print(a + b)
+```
+
+Writing two statements on one line without `;` between them, like `let x = 1 print(x)`,
+is a compile error.
+
 ## Comments and printing
 
 ```duckstruct

@@ -4,12 +4,7 @@ use std::fmt;
 use std::hash::Hash;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Extras {
-  /// The start of each line in the source code.
-  /// The vec size is the number of lines in the source code, and the value at
-  /// each index is the index of the first column in that line.
-  pub line_heads: Vec<usize>,
-}
+pub struct Extras {}
 
 #[derive(
   Logos, Debug, PartialEq, Clone, Copy, FromPrimitive, ToPrimitive, PartialOrd, Ord, Eq, Hash,
@@ -176,11 +171,6 @@ pub enum TokenKind {
   #[regex(r"[a-zA-Z_][a-zA-Z\d_]*")]
   Identifier,
 
-  #[token("\n", |lex| {
-    lex.extras.line_heads.push(
-      lex.span().start
-    );
-  })]
   #[regex(r"[ \n\f\t]+")]
   Whitespace,
 

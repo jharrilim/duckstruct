@@ -528,7 +528,7 @@ mod tests {
     // Force the call to live in a `let` value so codegen actually emits it (the block-body
     // codegen drops the trailing expression — pre-existing bug; using a `let` sidesteps it).
     let out = Compiler::new()
-      .compile_js("f wrap(x) { let r = [x].push(1); r } wrap(2)")
+      .compile_js("f wrap(x) { let r = [x].push(1); r }; wrap(2)")
       .expect("compile ok");
     assert!(
       out.contains("Duckstruct.Lib.Primitive.List.push("),
@@ -587,7 +587,7 @@ mod tests {
   #[test]
   fn js_compile_accepts_trait_and_impl_declarations() {
     let out = Compiler::new().compile_js(
-      "trait Renderable { f render(x); } struct Foo { } impl Renderable for Foo { f render(x) { x } } let v = 1; v",
+      "trait Renderable { f render(x); }; struct Foo { }; impl Renderable for Foo { f render(x) { x } }; let v = 1; v",
     );
     assert!(out.is_ok(), "compile should succeed, got: {:?}", out.err());
   }
@@ -595,7 +595,7 @@ mod tests {
   #[test]
   fn js_compile_trait_method_call_dispatches() {
     let out = Compiler::new().compile_js(
-      "trait Increment { f inc(value); } impl Increment for number { f inc(value) { value + 1 } } let x = 1.inc(); x",
+      "trait Increment { f inc(value); }; impl Increment for number { f inc(value) { value + 1 } }; let x = 1.inc(); x",
     );
     assert!(
       out.is_ok(),

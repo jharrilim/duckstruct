@@ -4,6 +4,35 @@ use super::expressions::expr;
 use super::parsers;
 use crate::{marker::CompletedMarker, parser::Parser};
 
+/// Whether a statement can begin with `kind`.
+fn starts_statement(kind: Option<TokenKind>) -> bool {
+  matches!(
+    kind,
+    Some(
+      TokenKind::Identifier
+        | TokenKind::Number
+        | TokenKind::String
+        | TokenKind::Boolean
+        | TokenKind::Let
+        | TokenKind::Function
+        | TokenKind::Struct
+        | TokenKind::Trait
+        | TokenKind::Impl
+        | TokenKind::Pub
+        | TokenKind::Use
+        | TokenKind::If
+        | TokenKind::Match
+        | TokenKind::For
+        | TokenKind::New
+        | TokenKind::LeftBrace
+        | TokenKind::LeftBracket
+        | TokenKind::LeftParenthesis
+        | TokenKind::Minus
+        | TokenKind::Bang
+    )
+  )
+}
+
 pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
   let r = match p.peek() {
     Some(TokenKind::Use) => Some(parsers::use_stmt(p)),
@@ -27,6 +56,10 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
 
   if p.at(TokenKind::Semicolon) {
     p.bump();
+  } else if p.next_on_same_line() && starts_statement(p.peek()) {
+    // Two statements on one line need a `;` between them (a newline or `}` ends one
+    // otherwise). Anything else on the line is some other mistake, reported as such.
+    p.missing_separator();
   }
 
   r

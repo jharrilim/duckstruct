@@ -83,6 +83,30 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== two values in a row
+error[parse::missing_semicolon]: expected `;` between two statements on one line
+ --> main.ds:1:11
+  |
+1 | let x = 1 2
+  |           ^ a second statement starts here
+  |
+  = help: end the statement before it with `;`, or start this one on a new line
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two statements on one line
+error[parse::missing_semicolon]: expected `;` between two statements on one line
+ --> main.ds:1:11
+  |
+1 | let x = 1 print(x)
+  |           ^^^^^ a second statement starts here
+  |
+  = help: end the statement before it with `;`, or start this one on a new line
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two statements on one line, separated
 
 
 ==== missing comma between parameters
