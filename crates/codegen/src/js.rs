@@ -369,13 +369,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else {
           format!("({})", params.join(", "))
         };
-        let params = params.join(", ");
+        // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise.
         let body_str = self.generate_expr(body);
 
         if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
-          format!("{} => ({})", params, body_str)
+          format!("{} => ({})", params_str, body_str)
         } else {
-          format!("{} => {}", params, body_str)
+          format!("{} => {}", params_str, body_str)
         }
       }
       TypedExpr::Conditional {

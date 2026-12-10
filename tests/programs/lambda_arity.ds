@@ -1,0 +1,7 @@
+f show(n) {
+  let add = f(a, b) = a + b;
+  let k = f() = n;
+  print(add(n, 1));
+  print(k())
+}
+show(4)
