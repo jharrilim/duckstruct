@@ -542,6 +542,26 @@ warning[type::unreachable_case]: `match` case that never matches
 warning: `main.ds` generated 1 warning
 
 
+==== match guard that isn't a boolean
+error[type::mismatch]: a `match` guard must be a boolean
+ --> main.ds:1:43
+  |
+1 | f g(n: number) { match n { number m where m => 1, _ => 2 } }
+  |                                           ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match literal case of the wrong type
+warning[type::unreachable_case]: `match` case that never matches
+ --> main.ds:1:28
+  |
+1 | f g(n: number) { match n { "x" => 1, _ => 2 } }
+  |                            ^^^^^^^^ the value can only be `number` here
+
+warning: `main.ds` generated 1 warning
+
+
 ==== match case after a catch-all
 warning[type::unreachable_case]: unreachable `match` case
  --> main.ds:1:45

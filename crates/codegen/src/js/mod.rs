@@ -369,12 +369,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
               _ => String::new(),
             })
             .collect();
-          let value = format!(
-            "{}{}return {};",
-            binding,
-            lets,
-            self.generate_expr(&case.body)
-          );
+          // A guard is checked after the names are bound; when false, the next case.
+          let returned = format!("return {};", self.generate_expr(&case.body));
+          let returned = match &case.guard {
+            Some(g) => format!("if ({}) {{ {} }}", self.generate_expr(g), returned),
+            None => returned,
+          };
+          let value = format!("{}{}{}", binding, lets, returned);
           let mut tests: Vec<String> = Vec::new();
           if !case.tests.is_empty() {
             let any: Vec<String> = case
@@ -383,6 +384,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
               .map(|t| self.type_test("__ds_m", t))
               .collect();
             tests.push(format!("({})", any.join(" || ")));
+          }
+          // A literal case: equal to the literal.
+          if let Some(lit) = &case.literal {
+            tests.push(format!("__ds_m === {}", self.generate_expr(lit)));
           }
           // An array pattern matches only arrays with at least that many elements.
           if let Some(n) = case.min_len {

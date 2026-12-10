@@ -86,6 +86,10 @@ pub enum SyntaxKind {
   MatchCase,
   /// A case's type (or `_`), and the name it binds, if any.
   MatchPattern,
+  /// A case that's a literal (`0`, `"quit"`, `true`).
+  MatchLiteral,
+  /// A case's `where condition`.
+  MatchGuard,
   ParenExpression,
   UnaryExpression,
   ConditionalExpression,

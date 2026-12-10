@@ -824,6 +824,15 @@ mod tests {
     }
 
     #[test]
+    fn parse_match_literals_and_guards() {
+      // Literal cases (numbers, negative numbers, strings, booleans) and `where` guards.
+      let code =
+        "match v { 0 => a, -1 => b, \"quit\" => c, true => d, number n where n > 0 => e, _ => g }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_match_patterns() {
       // A pattern after a case's type: object (struct) patterns, and array patterns.
       let code = "match v { Point { x, y: h } => x, array [a, _] => a, array => 0 }";

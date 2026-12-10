@@ -133,7 +133,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== missing => in a match case
-error[parse::expected]: expected `=>`, found `1`
+error[parse::expected]: expected one of `where` or `=>`, found `1`
  --> main.ds:1:18
   |
 1 | match v { number 1 }

@@ -130,6 +130,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "f g(v: number | string) { match v { number => 1, boolean => 2, string => 3 } }",
   ),
   (
+    "match guard that isn't a boolean",
+    "f g(n: number) { match n { number m where m => 1, _ => 2 } }",
+  ),
+  (
+    "match literal case of the wrong type",
+    "f g(n: number) { match n { \"x\" => 1, _ => 2 } }",
+  ),
+  (
     "match case after a catch-all",
     "f g(v: number | string) { match v { _ => 1, number => 2 } }",
   ),

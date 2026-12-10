@@ -1,0 +1,98 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "match v { 0 => a, -1 => b, \"quit\" => c, true => d, number n where n > 0 => e, _ => g }"
+---
+Root@0..86
+  MatchExpression@0..86
+    Match@0..5 "match"
+    Whitespace@5..6 " "
+    MatchSubject@6..8
+      VariableReference@6..8
+        Identifier@6..7 "v"
+        Whitespace@7..8 " "
+    LeftBrace@8..9 "{"
+    Whitespace@9..10 " "
+    MatchCase@10..16
+      MatchLiteral@10..12
+        Number@10..12
+          Number@10..11 "0"
+          Whitespace@11..12 " "
+      FatArrow@12..14 "=>"
+      Whitespace@14..15 " "
+      VariableReference@15..16
+        Identifier@15..16 "a"
+    Comma@16..17 ","
+    Whitespace@17..18 " "
+    MatchCase@18..25
+      MatchLiteral@18..21
+        UnaryExpression@18..21
+          Minus@18..19 "-"
+          Number@19..21
+            Number@19..20 "1"
+            Whitespace@20..21 " "
+      FatArrow@21..23 "=>"
+      Whitespace@23..24 " "
+      VariableReference@24..25
+        Identifier@24..25 "b"
+    Comma@25..26 ","
+    Whitespace@26..27 " "
+    MatchCase@27..38
+      MatchLiteral@27..34
+        String@27..34
+          String@27..33 "\"quit\""
+          Whitespace@33..34 " "
+      FatArrow@34..36 "=>"
+      Whitespace@36..37 " "
+      VariableReference@37..38
+        Identifier@37..38 "c"
+    Comma@38..39 ","
+    Whitespace@39..40 " "
+    MatchCase@40..49
+      MatchLiteral@40..45
+        Boolean@40..45
+          Boolean@40..44 "true"
+          Whitespace@44..45 " "
+      FatArrow@45..47 "=>"
+      Whitespace@47..48 " "
+      VariableReference@48..49
+        Identifier@48..49 "d"
+    Comma@49..50 ","
+    Whitespace@50..51 " "
+    MatchCase@51..76
+      MatchPattern@51..60
+        NamedType@51..58
+          Identifier@51..57 "number"
+          Whitespace@57..58 " "
+        Identifier@58..59 "n"
+        Whitespace@59..60 " "
+      MatchGuard@60..72
+        Where@60..65 "where"
+        Whitespace@65..66 " "
+        InfixExpression@66..72
+          VariableReference@66..68
+            Identifier@66..67 "n"
+            Whitespace@67..68 " "
+          GreaterThan@68..69 ">"
+          Whitespace@69..70 " "
+          Number@70..72
+            Number@70..71 "0"
+            Whitespace@71..72 " "
+      FatArrow@72..74 "=>"
+      Whitespace@74..75 " "
+      VariableReference@75..76
+        Identifier@75..76 "e"
+    Comma@76..77 ","
+    Whitespace@77..78 " "
+    MatchCase@78..85
+      MatchPattern@78..80
+        NamedType@78..80
+          Identifier@78..79 "_"
+          Whitespace@79..80 " "
+      FatArrow@80..82 "=>"
+      Whitespace@82..83 " "
+      VariableReference@83..85
+        Identifier@83..84 "g"
+        Whitespace@84..85 " "
+    RightBrace@85..86 "}"

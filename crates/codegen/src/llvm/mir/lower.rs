@@ -616,11 +616,24 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Option<Var>, String> {
     let kind = b.kind(value);
+    let tycheck = self.generator.tycheck();
     // `[]`'s kind has no elements: a case needing some never matches it.
     let empty = matches!(kind, Kind::Array(id) if self.generator.array_elem(id).is_none());
+    // A literal case fits values of the literal's kind.
+    let literal_kind = |c: &tycheck::typed_hir::TypedMatchCase| {
+      c.literal.map(|l| match tycheck.ty_db.expr(&l).ty() {
+        Ty::Number(_) => Some(Kind::Number),
+        Ty::String(_) => Some(Kind::Str),
+        Ty::Boolean(_) => Some(Kind::Bool),
+        _ => None,
+      })
+    };
     let fitting: Vec<_> = cases
       .iter()
-      .filter(|c| c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t)))
+      .filter(|c| match literal_kind(c) {
+        Some(lk) => lk == Some(kind),
+        None => c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t)),
+      })
       .filter(|c| !(empty && c.min_len.is_some_and(|n| n > 0)))
       .collect();
     if fitting.is_empty() {
@@ -629,20 +642,28 @@ impl Lowerer<'_, '_> {
     let mut results: Vec<(BlockId, Var)> = Vec::new();
     let mut exhaustive = false;
     for case in fitting {
-      // A length test: arrays only (the checker rejects patterns on anything else).
-      let min_len = case.min_len.filter(|_| matches!(kind, Kind::Array(_)));
-      let next = match min_len {
-        Some(n) => {
-          let len = b.emit(Kind::Int, Op::ArrayLen(value));
-          let need = b.emit(Kind::Int, Op::Int(n as i64));
-          let short = b.emit(Kind::Bool, Op::IntLt(len, need));
-          let (this, next) = (b.block(), b.block());
-          b.branch(short, (next, vec![]), (this, vec![]));
-          b.switch_to(this);
-          Some(next)
-        }
-        None => None,
+      // Where the value goes when this case doesn't take it: the next case. Made when the
+      // case can fail: a test of the value (an array pattern's length, a literal), or a
+      // guard.
+      let mut next: Option<BlockId> = None;
+      let mut fall_through = |b: &mut FunctionBuilder, cond_fails: Var| {
+        let this = b.block();
+        let to = *next.get_or_insert_with(|| b.block());
+        b.branch(cond_fails, (to, vec![]), (this, vec![]));
+        b.switch_to(this);
       };
+      // A length test: arrays only (the checker rejects patterns on anything else).
+      if let (Some(n), Kind::Array(_)) = (case.min_len, kind) {
+        let len = b.emit(Kind::Int, Op::ArrayLen(value));
+        let need = b.emit(Kind::Int, Op::Int(n as i64));
+        let short = b.emit(Kind::Bool, Op::IntLt(len, need));
+        fall_through(b, short);
+      }
+      if let Some(lit) = &case.literal {
+        let lit = self.expr(b, lit, scope)?;
+        let differs = b.emit(Kind::Bool, Op::Compare(CmpOp::Ne, value, lit));
+        fall_through(b, differs);
+      }
       let mut case_scope = scope.clone();
       if let Some(name) = subject_var {
         case_scope.insert(name.to_string(), value);
@@ -658,6 +679,11 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, read, &case_scope)?;
           case_scope.insert(name.clone(), v);
         }
+      }
+      if let Some(guard) = &case.guard {
+        let g = self.expect_bool(b, guard, &case_scope)?;
+        let fails = b.emit(Kind::Bool, Op::Not(g));
+        fall_through(b, fails);
       }
       let result = self.expr(b, &case.body, &case_scope)?;
       results.push((b.current(), result));

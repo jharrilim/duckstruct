@@ -348,8 +348,9 @@ impl Database {
           let cases = ast
             .cases()
             .map(|case| {
+              let literal = case.literal().map(|l| self.lower_expr(Some(l)));
               let ty = crate::ty::TypeExpr::lower(case.ty());
-              let wildcard =
+              let wildcard = literal.is_some() ||
                 matches!(&ty, crate::ty::TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_");
               // A pattern binds the value to a hidden name and reads its parts from it,
               // as a destructuring `let` does.
@@ -367,11 +368,14 @@ impl Database {
                 }
                 None => (case.binding().map(|t| t.text().to_string()), Vec::new(), None),
               };
+              let guard = case.guard().map(|g| self.lower_expr(Some(g)));
               crate::expr::MatchCase {
                 ty: (!wildcard).then_some(ty),
                 binding,
                 lets,
                 min_len,
+                literal,
+                guard,
                 body: self.lower_expr(case.body()),
                 ast: case,
               }

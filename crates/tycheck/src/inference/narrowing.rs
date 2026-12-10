@@ -93,24 +93,51 @@ impl TyCheck {
         self.diagnostics.push(d);
         continue;
       }
-      let tests = match &case.ty {
-        None => Vec::new(),
-        Some(written) => {
-          let resolved = self.resolve_type(written, module_map);
-          if matches!(resolved, Ty::Error) {
-            continue; // An unknown type name, already reported.
+      // A literal case: equal to the value.
+      let mut literal = None;
+      let (tests, passes, fails) = if let Some(lit_hir) = case.literal {
+        let lit = self.infer_expr(scope, &lit_hir, module_map);
+        let lit_ty = self.ty_db.expr(&lit).ty();
+        if !matches!(
+          lit_ty,
+          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
+        ) {
+          if !matches!(lit_ty, Ty::Error) {
+            self.diagnostics.push_labeled(
+              "type::type_test",
+              "a `match` case must be a type or a literal value".to_string(),
+              self.hir_db.get_expr(&lit_hir).span(),
+              "this isn't a number, string or boolean known when compiling".to_string(),
+            );
           }
-          let mut tests = Vec::new();
-          for member in resolved.members() {
-            match self.type_test(&member) {
-              Some(test) => {
-                if let TypeTest::Struct(name) = &test {
-                  self.tested_structs.insert(name.clone());
+          continue;
+        }
+        literal = Some(lit);
+        let (passes, fails) = Self::split_by_literal(&remaining, &lit_ty);
+        let Some(passes) = passes else {
+          self.push_never_matches(span, &remaining);
+          continue;
+        };
+        (Vec::new(), passes, fails)
+      } else {
+        let tests = match &case.ty {
+          None => Vec::new(),
+          Some(written) => {
+            let resolved = self.resolve_type(written, module_map);
+            if matches!(resolved, Ty::Error) {
+              continue; // An unknown type name, already reported.
+            }
+            let mut tests = Vec::new();
+            for member in resolved.members() {
+              match self.type_test(&member) {
+                Some(test) => {
+                  if let TypeTest::Struct(name) = &test {
+                    self.tested_structs.insert(name.clone());
+                  }
+                  tests.push(test)
                 }
-                tests.push(test)
-              }
-              None => {
-                self.diagnostics.push(
+                None => {
+                  self.diagnostics.push(
                   diagnostics::Diagnostic::error(
                     "type::type_test",
                     format!("`{}` can't be a `match` case", member.written()),
@@ -119,40 +146,32 @@ impl TyCheck {
                   .with_primary_label("not something a value can be checked for at runtime".to_string())
                   .with_help("match `number`, `string`, `boolean`, `array`, `object`, a struct, a trait or `_`".to_string()),
                 );
+                }
               }
             }
+            if tests.is_empty() {
+              continue;
+            }
+            tests
           }
-          if tests.is_empty() {
+        };
+        let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
+          (remaining.clone(), None)
+        } else {
+          // An array pattern also needs that many elements: an array of known length
+          // decides it here; any other array may or may not, so it stays for later cases.
+          let (passes, fails) = match case.min_len {
+            Some(n) if n > 0 => self.split_by_length(&remaining, &tests, n),
+            _ if tests.is_empty() => (Some(remaining.clone()), None),
+            _ => self.narrow_any(&remaining, &tests),
+          };
+          let Some(passes) = passes else {
+            self.push_never_matches(span, &remaining);
             continue;
-          }
-          tests
-        }
-      };
-      let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
-        (remaining.clone(), None)
-      } else {
-        // An array pattern also needs that many elements: an array of known length
-        // decides it here; any other array may or may not, so it stays for later cases.
-        let (passes, fails) = match case.min_len {
-          Some(n) if n > 0 => self.split_by_length(&remaining, &tests, n),
-          _ if tests.is_empty() => (Some(remaining.clone()), None),
-          _ => self.narrow_any(&remaining, &tests),
+          };
+          (passes, fails)
         };
-        let Some(passes) = passes else {
-          self.diagnostics.push(
-            diagnostics::Diagnostic::warning(
-              "type::unreachable_case",
-              "`match` case that never matches".to_string(),
-              span,
-            )
-            .with_primary_label(format!(
-              "the value can only be `{}` here",
-              remaining.written()
-            )),
-          );
-          continue;
-        };
-        (passes, fails)
+        (tests, passes, fails)
       };
       let mut bindings = Vec::new();
       if let Some(var) = &subject_var {
@@ -175,6 +194,25 @@ impl TyCheck {
         .iter()
         .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))
         .collect();
+      // `where condition`: checked with the case's names; a case whose guard may be false
+      // covers nothing (the value goes on to the next case).
+      let guard = case.guard.map(|g| {
+        let typed = self.infer_expr(scope, &g, module_map);
+        let guard_ty = self.ty_db.expr(&typed).ty();
+        if !matches!(guard_ty, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
+          self.diagnostics.push_labeled(
+            "type::mismatch",
+            "a `match` guard must be a boolean".to_string(),
+            self.hir_db.get_expr(&g).span(),
+            format!("expected `boolean`, found `{}`", guard_ty.written()),
+          );
+        }
+        (typed, matches!(guard_ty, Ty::Boolean(Some(true))))
+      });
+      let fails = match guard {
+        Some((_, true)) | None => fails,
+        Some((_, false)) => Some(remaining.clone()),
+      };
       let body = self.infer_expr(scope, &case.body, module_map);
       scope.pop_frame();
       let body_ty = self.ty_db.expr(&body).ty();
@@ -187,6 +225,8 @@ impl TyCheck {
         binding: case.binding.clone(),
         lets,
         min_len: case.min_len.filter(|n| *n > 0),
+        literal,
+        guard: guard.map(|(g, _)| g),
         body,
       });
       match fails {
@@ -237,6 +277,71 @@ impl TyCheck {
       fallback,
       ty,
     })
+  }
+
+  /// A case that never matches what's left of the value.
+  fn push_never_matches(&mut self, span: TextRange, remaining: &Ty) {
+    self.diagnostics.push(
+      diagnostics::Diagnostic::warning(
+        "type::unreachable_case",
+        "`match` case that never matches".to_string(),
+        span,
+      )
+      .with_primary_label(format!(
+        "the value can only be `{}` here",
+        remaining.written()
+      )),
+    );
+  }
+
+  /// `ty` split by a literal case: what equals `literal` (its value), and what's left. A
+  /// member known to be another value fails; one of the literal's type whose value isn't
+  /// known may pass and stays, except that a boolean that isn't `true` is `false`. Values
+  /// are kept (not widened to their types), so `true` and then `false` cover `boolean`.
+  fn split_by_literal(ty: &Ty, literal: &Ty) -> (Option<Ty>, Option<Ty>) {
+    let same_kind = |m: &Ty| {
+      matches!(
+        (m, literal),
+        (Ty::Number(_), Ty::Number(_))
+          | (Ty::String(_), Ty::String(_))
+          | (Ty::Boolean(_), Ty::Boolean(_))
+      )
+    };
+    let mut pass = Vec::new();
+    let mut fail = Vec::new();
+    for m in ty.members() {
+      match &m {
+        _ if m.has_value() && same_kind(&m) => {
+          if m == *literal {
+            pass.push(m);
+          } else {
+            fail.push(m);
+          }
+        }
+        Ty::Boolean(None) => {
+          pass.push(literal.clone());
+          let Ty::Boolean(Some(b)) = literal else {
+            unreachable!("same kind")
+          };
+          fail.push(Ty::Boolean(Some(!b)));
+        }
+        _ if same_kind(&m) || matches!(m, Ty::Generic | Ty::Error | Ty::Trait(_)) => {
+          pass.push(literal.clone());
+          fail.push(m);
+        }
+        _ => fail.push(m),
+      }
+    }
+    // Kept as they are: `Ty::union` would widen `false` back to `boolean`.
+    let keep = |mut v: Vec<Ty>| {
+      v.dedup();
+      match v.len() {
+        0 => None,
+        1 => v.pop(),
+        _ => Some(Ty::Union(v)),
+      }
+    };
+    (keep(pass), keep(fail))
   }
 
   /// `ty` split by a case's type `tests` and an array pattern's length `n`: an array whose

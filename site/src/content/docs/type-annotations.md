@@ -188,6 +188,27 @@ print(summary([7]))
 print(summary([]))
 ```
 
+A case can also be a literal value, which matches a value equal to it, and any case can
+add a guard with `where`: when the guard is false, the value goes on to the next case.
+
+```duckstruct
+f reply(command: string) {
+  match command {
+    "quit" => "bye",
+    "help" => "commands: quit, help, say ...",
+    string s where s.starts_with("say ") => s.slice(4),
+    string s => "unknown: " + s,
+  }
+}
+
+print(reply("help"))
+print(reply("say hello"))
+```
+
+Literal cases never cover a whole type (there's always another number or string), so a
+`match` with them still needs a case for the type, or `_`; `true` and `false` together
+do cover `boolean`. A case with a guard doesn't cover anything either.
+
 A test that the type already answers, like `1 is number`, is decided when compiling.
 Types that would need a value's contents inspected (`[number]`, shapes, function types)
 can't be tested.

@@ -91,6 +91,11 @@ pub struct TypedMatchCase {
   pub lets: Vec<TypedStmt>,
   /// The case matches only arrays with at least this many elements (an array pattern).
   pub min_len: Option<usize>,
+  /// A literal case: the value must equal this (a number, string or boolean literal), and
+  /// `tests` is empty.
+  pub literal: Option<TypedDatabaseIdx>,
+  /// `where condition`, evaluated after the case's names are bound.
+  pub guard: Option<TypedDatabaseIdx>,
   pub body: TypedDatabaseIdx,
 }
 

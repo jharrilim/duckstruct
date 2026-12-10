@@ -1,0 +1,34 @@
+// Literal cases match a value equal to the literal; `where` guards let a case pass the
+// value on to the next one. `true` and `false` together cover `boolean`.
+f sign(n) {
+  match n {
+    0 => "zero",
+    -1 => "minus one",
+    number m where m > 0 => "positive",
+    number => "negative",
+    _ => "not a number",
+  }
+}
+f command(c: string) {
+  match c {
+    "quit" => "bye",
+    "help" => "commands: quit, help",
+    string s where s.starts_with("say ") => s.slice(4),
+    string s => "unknown: " + s,
+  }
+}
+f yes(b: boolean) { match b { true => "yes", false => "no" } }
+f first_zero(xs: [number]) {
+  match xs {
+    array [first] where first == 0 => "starts with zero",
+    array [first] => "starts with " + first,
+    array => "empty",
+  }
+}
+f show(n) {
+  print(sign(n)); print(sign(n - 1)); print(sign(n - 2)); print(sign(n + 4)); print(sign(n - 5)); print(sign("x"));
+  print(command("quit")); print(command("help")); print(command("say hi")); print(command("dance"));
+  print(yes(n > 0)); print(yes(n < 0));
+  print(first_zero([n - 1, 5])); print(first_zero([n])); print(first_zero([]))
+}
+show(1)

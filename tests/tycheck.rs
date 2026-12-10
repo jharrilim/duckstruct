@@ -2596,3 +2596,64 @@ mod string_methods {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
   }
 }
+
+mod match_literals {
+  use super::*;
+
+  fn check(code: &str) -> (Vec<String>, Vec<String>) {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let of = |errors: bool| {
+      tycheck
+        .diagnostics
+        .items()
+        .iter()
+        .filter(|d| d.is_error() == errors)
+        .map(|d| d.message().to_string())
+        .collect::<Vec<_>>()
+    };
+    (of(true), of(false))
+  }
+
+  #[test]
+  fn true_and_false_cover_boolean_but_literals_dont_cover_numbers() {
+    let (errors, _) = check("f a(b: boolean) { match b { true => 1, false => 0 } }");
+    assert_eq!(errors, Vec::<String>::new());
+    let (errors, _) = check("f a(n: number) { match n { 0 => 1, 1 => 2 } }");
+    assert_eq!(errors, vec!["`match` doesn't cover `number`".to_string()]);
+  }
+
+  #[test]
+  fn a_guarded_case_covers_nothing() {
+    let (errors, _) = check("f a(n: number) { match n { number m where m > 0 => 1 } }");
+    assert_eq!(errors, vec!["`match` doesn't cover `number`".to_string()]);
+  }
+
+  #[test]
+  fn literals_that_cant_match_are_warnings() {
+    let (errors, warnings) =
+      check("f a(n: number) { match n { 0 => 1, \"x\" => 2, 0 => 3, number => 4 } }");
+    assert_eq!(errors, Vec::<String>::new());
+    // `"x"` isn't a number. (A repeated `0` may still be reached: `0` is a value of
+    // `number`, which the case before doesn't use up.)
+    assert_eq!(
+      warnings,
+      vec!["`match` case that never matches".to_string()]
+    );
+  }
+
+  #[test]
+  fn guards_must_be_booleans_and_literals_known() {
+    let (errors, _) = check("f a(n: number) { match n { number m where m => 1, _ => 2 } }");
+    assert_eq!(
+      errors,
+      vec!["a `match` guard must be a boolean".to_string()]
+    );
+    let (errors, _) = check("f a(n: number, k: number) { match n { -k => 1, _ => 2 } }");
+    assert_eq!(
+      errors,
+      vec!["a `match` case must be a type or a literal value".to_string()]
+    );
+  }
+}

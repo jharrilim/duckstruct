@@ -15,6 +15,10 @@ pub struct MatchCase {
   /// An array pattern's length: the case matches only arrays with at least this many
   /// elements.
   pub min_len: Option<usize>,
+  /// A literal case's value (`ty` is then `None`): the case matches a value equal to it.
+  pub literal: Option<Idx<Expr>>,
+  /// The case's `where` condition, checked after its names are bound.
+  pub guard: Option<Idx<Expr>>,
   pub body: Idx<Expr>,
   pub ast: ast::expr::MatchCase,
 }

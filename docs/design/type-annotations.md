@@ -54,8 +54,17 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   top-level array pattern also tests length: it matches arrays with at least as many
   elements (`min_len`), so it covers only arrays of known, long enough length; others
   stay for later cases, and a shorter array falls through at runtime (LLVM chains the
-  cases a kind fits in `match_cases`). Nested patterns only bind. Literal cases, guards
-  and rest patterns (`[first, ...rest]`, not in `let` either) are later work.
+  cases a kind fits in `match_cases`). Nested patterns only bind. A case may instead be a
+  literal (`0`, `-1`, `"quit"`, `true`; any expression the checker knows the value of),
+  matching a value equal to it; and any case may have a guard (`... where condition =>`),
+  checked after its names are bound. A literal case narrows the subject to its value and
+  covers only values known to equal it, except that a boolean left after `true` is
+  `false` (`split_by_literal` keeps values rather than widening them), so `true` and
+  `false` together cover `boolean`. A guarded case covers nothing. JavaScript tests
+  `=== literal` and wraps the body in `if (guard)`; LLVM's case chain compares with the
+  literal and checks the guard, falling through to the next case at either. Literal
+  values inside patterns (`Point { x: 0 }`) and rest patterns (`[first, ...rest]`, not in
+  `let` either) are later work.
 - **Type tests** (`x is T`, an expression that binds like `==`) ask whether a value has a
   type that can be told apart at runtime: `number`, `string`, `boolean`, `array`,
   `object`, a struct name or a trait name. Element-typed arrays, shapes and function

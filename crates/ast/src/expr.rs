@@ -142,6 +142,26 @@ impl MatchCase {
       .find(|t| t.kind() == SyntaxKind::Identifier)
   }
 
+  /// A literal case's value (`0`, `"quit"`, `-1`).
+  pub fn literal(&self) -> Option<Expr> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchLiteral)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  /// The condition after `where`, if any.
+  pub fn guard(&self) -> Option<Expr> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchGuard)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
   pub fn body(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }

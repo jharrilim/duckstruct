@@ -798,7 +798,11 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
         | TokenKind::LeftParenthesis
         | TokenKind::LeftBracket
         | TokenKind::LeftBrace
-        | TokenKind::Function,
+        | TokenKind::Function
+        | TokenKind::Number
+        | TokenKind::String
+        | TokenKind::Boolean
+        | TokenKind::Minus,
       ) => {
         match_case(p);
         if p.at(TokenKind::Comma) {
@@ -815,10 +819,18 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
 }
 
 /// `Type name => value` or `Type <pattern> => value` (`Point { x, y }`, `array [a, b]`),
-/// the name or pattern optional; `_` as the type matches anything.
+/// the name or pattern optional; `_` as the type matches anything. Or a literal case
+/// (`0 => value`, `"quit" => value`). Either may have a guard: `... where condition =>`.
 fn match_case(p: &mut Parser) {
   let m = p.start();
-  {
+  if matches!(
+    p.peek(),
+    Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus)
+  ) {
+    let literal = p.start();
+    expr(p);
+    literal.complete(p, SyntaxKind::MatchLiteral);
+  } else {
     let pattern = p.start();
     type_expr(p);
     match p.peek() {
@@ -832,6 +844,12 @@ fn match_case(p: &mut Parser) {
       _ => {}
     }
     pattern.complete(p, SyntaxKind::MatchPattern);
+  }
+  if p.at(TokenKind::Where) {
+    let guard = p.start();
+    p.bump();
+    expr(p);
+    guard.complete(p, SyntaxKind::MatchGuard);
   }
   if p.at(TokenKind::FatArrow) {
     p.bump();
