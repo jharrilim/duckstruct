@@ -468,7 +468,11 @@ impl TyCheck {
 
   /// A call to `callee` whose target the checker can't follow into: kept as a call (so code
   /// generators emit it with its arguments) with an unknown result.
-  fn opaque_call(&mut self, callee: &TypedDatabaseIdx, args: &[TypedDatabaseIdx]) -> TypedDatabaseIdx {
+  fn opaque_call(
+    &mut self,
+    callee: &TypedDatabaseIdx,
+    args: &[TypedDatabaseIdx],
+  ) -> TypedDatabaseIdx {
     let ret = self.ty_db.alloc(TypedExpr::Unresolved);
     self.ty_db.alloc(TypedExpr::FunctionCall {
       args: args.to_vec(),

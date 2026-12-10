@@ -161,7 +161,10 @@ impl TyCheck {
       // following a call into its body) still resolve to the argument expression.
       Some(t)
         if scope.is_definition(var)
-          && !matches!(self.ty_db.expr(&t), TypedExpr::VariableRef { .. } | TypedExpr::Error) =>
+          && !matches!(
+            self.ty_db.expr(&t),
+            TypedExpr::VariableRef { .. } | TypedExpr::Error
+          ) =>
       {
         let ty = self.ty_db.expr(&t).ty();
         self.ty_db.alloc(TypedExpr::VariableRef {

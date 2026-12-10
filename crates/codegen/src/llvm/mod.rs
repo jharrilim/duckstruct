@@ -635,7 +635,8 @@ mod tests {
 
   #[test]
   fn llvm_run_function_in_object_field() {
-    let source = "f show(k) { let o = new { scale: f(x) = x * k, label: \"x\" }; print(o.scale(3)) }\nshow(2)";
+    let source =
+      "f show(k) { let o = new { scale: f(x) = x * k, label: \"x\" }; print(o.scale(3)) }\nshow(2)";
     assert_eq!(run_program(source), "6\n");
   }
 
@@ -982,9 +983,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             .collect();
           let probe = module.add_function(
             &format!("{}.probe", llvm_name),
-            context
-              .void_type()
-              .fn_type(&self.version_param_types(closure, arg_kinds, context), false),
+            context.void_type().fn_type(
+              &self.version_param_types(closure, arg_kinds, context),
+              false,
+            ),
             None,
           );
           let probed = self.compile_body_into(
@@ -1115,7 +1117,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     if !shape.captures.is_empty() {
       call_args.push(env.into());
     }
-    call_args.extend(args.iter().map(|v| -> BasicMetadataValueEnum { v.as_basic().expect("scalar argument").into() }));
+    call_args.extend(
+      args
+        .iter()
+        .map(|v| -> BasicMetadataValueEnum { v.as_basic().expect("scalar argument").into() }),
+    );
     let call = builder
       .build_call(func, &call_args, "call")
       .map_err(|e| e.to_string())?;
@@ -1133,11 +1139,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     context: &'ctx Context,
     builder: &Builder<'ctx>,
   ) -> Result<CompiledVal<'ctx>, String> {
-    let st = self.kind_type(Kind::Func(shape), context).into_struct_type();
+    let st = self
+      .kind_type(Kind::Func(shape), context)
+      .into_struct_type();
     let mut agg: AggregateValueEnum = st.get_undef().into();
     for (i, v) in captured.iter().enumerate() {
       agg = builder
-        .build_insert_value(agg, v.as_basic().expect("captured scalar"), i as u32, "capture")
+        .build_insert_value(
+          agg,
+          v.as_basic().expect("captured scalar"),
+          i as u32,
+          "capture",
+        )
         .map_err(|e| e.to_string())?;
     }
     Ok(CompiledVal::Func {
@@ -1186,12 +1199,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let mut fn_locals: HashMap<String, CompiledVal<'ctx>> = HashMap::new();
     // A closure's captures come first, as one struct; unpack them into locals.
     let first_arg = if let Some(id) = closure {
-      let env = func.get_nth_param(0).expect("captures parameter").into_struct_value();
+      let env = func
+        .get_nth_param(0)
+        .expect("captures parameter")
+        .into_struct_value();
       for (i, (cap_name, cap_kind)) in self.func_shape(id).captures.iter().enumerate() {
         let v = builder
           .build_extract_value(env, i as u32, cap_name)
           .map_err(|e| e.to_string())?;
-        fn_locals.insert(cap_name.clone(), CompiledVal::from_basic_kind(v, *cap_kind)?);
+        fn_locals.insert(
+          cap_name.clone(),
+          CompiledVal::from_basic_kind(v, *cap_kind)?,
+        );
       }
       1
     } else {
@@ -1622,7 +1641,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         // Compare kinds, not just LLVM types: two different functions (or object layouts)
         // can share an LLVM type, and a function value's kind is what says which code a
         // later call runs.
-        let same_kind = matches!((Kind::of(&then_val), Kind::of(&else_val)), (Ok(a), Ok(b)) if a == b);
+        let same_kind =
+          matches!((Kind::of(&then_val), Kind::of(&else_val)), (Ok(a), Ok(b)) if a == b);
         let (then_bv, else_bv) = match (then_val.as_basic(), else_val.as_basic()) {
           (Some(t), Some(e)) if same_kind => (t, e),
           _ if matches!(then_val, CompiledVal::Func { .. }) => {

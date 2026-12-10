@@ -254,9 +254,18 @@ pub fn compile_let_references_do_not_rerun_the_definition() {
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("lets.js")).expect("read output");
-  assert!(output.contains("const a = noisy(k);"), "output:\n{}", output);
+  assert!(
+    output.contains("const a = noisy(k);"),
+    "output:\n{}",
+    output
+  );
   assert!(!output.contains("console.log(noisy"), "output:\n{}", output);
-  assert_eq!(output.matches("console.log(a)").count(), 2, "output:\n{}", output);
+  assert_eq!(
+    output.matches("console.log(a)").count(),
+    2,
+    "output:\n{}",
+    output
+  );
 }
 
 #[test]
@@ -271,7 +280,11 @@ pub fn compile_loop_accumulator_is_not_folded_to_its_initial_value() {
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("loop.js")).expect("read output");
-  assert!(output.contains("acc = acc + x * n + i"), "output:\n{}", output);
+  assert!(
+    output.contains("acc = acc + x * n + i"),
+    "output:\n{}",
+    output
+  );
 }
 
 #[test]
