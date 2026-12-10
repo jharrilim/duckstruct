@@ -11,6 +11,14 @@
 //! | `s.chars()` | its characters |
 //! | `s.trim()` | without ASCII whitespace (space, tab, newlines, form feed) at either end |
 //! | `s.repeat(n)` | `n` copies joined (`""` for `n` of 0 or less; `n` rounded down) |
+//! | `s.to_uppercase()`, `s.to_lowercase()` | each character in upper or lower case, by Unicode's mappings without a locale; one may become several (`ß` to `SS`) |
+//!
+//! Case is converted one character at a time, so context doesn't change a mapping: `Σ`
+//! lowercases to `σ` even at the end of a word. LLVM uses tables the compiler builds from
+//! Rust's [`char::to_uppercase`] and [`char::to_lowercase`]; JavaScript converts each
+//! character with its own `toUpperCase` and `toLowerCase`. They agree except on case pairs
+//! new in the latest Unicode release that the JavaScript engine doesn't know yet (41 code
+//! points, as of Rust 1.100 and Node 26).
 //!
 //! Each `*_evaluate` computes the result when the string and arguments are known, by the
 //! same rules the backends follow.
@@ -153,6 +161,32 @@ pub(super) fn trim_signature(recv: &Ty) -> Option<Ty> {
 
 pub(super) fn trim_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   Some(string(known_str(recv)?.trim_matches(is_trimmed)))
+}
+
+pub(super) fn to_uppercase_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::String(None))
+}
+
+pub(super) fn to_uppercase_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(string(
+    known_str(recv)?
+      .chars()
+      .flat_map(char::to_uppercase)
+      .collect::<String>(),
+  ))
+}
+
+pub(super) fn to_lowercase_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::String(None))
+}
+
+pub(super) fn to_lowercase_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(string(
+    known_str(recv)?
+      .chars()
+      .flat_map(char::to_lowercase)
+      .collect::<String>(),
+  ))
 }
 
 pub(super) fn repeat_signature(recv: &Ty) -> Option<Ty> {

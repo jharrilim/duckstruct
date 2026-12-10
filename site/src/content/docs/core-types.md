@@ -43,6 +43,7 @@ print(word.contains("llo"))     // true
 print("a,b,c".split(",").length())   // 3
 print("  hi \n".trim())         // hi
 print("ab".repeat(3))           // ababab
+print(word.to_uppercase())      // HÉLLO🦆
 for c in "duck".chars() print(c)
 ```
 
@@ -56,9 +57,15 @@ for c in "duck".chars() print(c)
 | `s.chars()` | the characters, as an array |
 | `s.trim()` | the string without spaces, tabs or newlines at either end |
 | `s.repeat(n)` | `n` copies joined together |
+| `s.to_uppercase()`, `s.to_lowercase()` | the string in upper or lower case |
 
 Positions are rounded down and kept within the string, so `slice` never fails:
 `"abc".slice(1, 100)` is `"bc"`, and a negative position means the start.
+
+Case conversion follows Unicode's rules for every language, the same everywhere rather
+than for a particular locale. A character can become more than one: `"Straße"` in upper
+case is `"STRASSE"`. Each character is converted on its own, so a Greek `Σ` at the end
+of a word lowercases to `σ`, not the final form `ς`.
 
 ## Arrays
 

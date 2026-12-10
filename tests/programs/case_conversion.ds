@@ -1,0 +1,13 @@
+// `to_uppercase` and `to_lowercase` map each character by Unicode's rules, without a
+// locale: some become several (`ß` to `SS`), and `Σ` lowercases to `σ` everywhere.
+f show(suffix) {
+  let words = ["hello" + suffix, "Straße" + suffix, "ΟΔΟΣ" + suffix, "İstanbul" + suffix, "ǅemal" + suffix, "ﬁne" + suffix, "Привет 🙂" + suffix, "MiXeD 123 ÀÉÎ" + suffix, "" + suffix];
+  for w in words {
+    let up = w.to_uppercase();
+    let down = w.to_lowercase();
+    print(up + " | " + down + " | " + up.length() + " " + down.length())
+  }
+}
+show("");
+print("Straße".to_uppercase());
+print("ΟΔΟΣ".to_lowercase())

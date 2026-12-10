@@ -34,7 +34,11 @@ pub fn call(
     (String, "starts_with") => (format!("{}.startsWith({})", recv, args.join(", ")), None),
     (String, "ends_with") => (format!("{}.endsWith({})", recv, args.join(", ")), None),
     // Counting characters, or rules of their own.
-    (String, m @ ("length" | "slice" | "index_of" | "split" | "chars" | "trim" | "repeat")) => (
+    (
+      String,
+      m @ ("length" | "slice" | "index_of" | "split" | "chars" | "trim" | "repeat" | "to_uppercase"
+      | "to_lowercase"),
+    ) => (
       format!(
         "Duckstruct.Lib.Primitive.Str.{}({})",
         m,

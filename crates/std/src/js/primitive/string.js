@@ -47,6 +47,18 @@ Duckstruct.Lib.Primitive.Str =
         while (b > a && isTrimmed(s[b - 1])) b--;
         return s.slice(a, b);
       },
+      // One character at a time, so `Σ` at a word's end is `σ` as on LLVM (JavaScript's
+      // own whole-string conversion would make it `ς`).
+      to_uppercase: function (s) {
+        return Array.from(s, function (c) {
+          return c.toUpperCase();
+        }).join("");
+      },
+      to_lowercase: function (s) {
+        return Array.from(s, function (c) {
+          return c.toLowerCase();
+        }).join("");
+      },
       repeat: function (s, n) {
         return n > 0 ? s.repeat(Math.floor(n)) : "";
       },

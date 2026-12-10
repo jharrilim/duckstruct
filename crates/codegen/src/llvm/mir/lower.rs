@@ -1388,7 +1388,7 @@ impl Lowerer<'_, '_> {
         let kind = match m {
           Length | IndexOf => Kind::Number,
           Contains | StartsWith | EndsWith => Kind::Bool,
-          Slice | Trim | Repeat => Kind::Str,
+          Slice | Trim | Repeat | ToUppercase | ToLowercase => Kind::Str,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
         return Ok(b.emit(

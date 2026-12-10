@@ -108,6 +108,20 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   ),
   method(
     Str,
+    "to_uppercase",
+    0,
+    string::to_uppercase_signature,
+    string::to_uppercase_evaluate,
+  ),
+  method(
+    Str,
+    "to_lowercase",
+    0,
+    string::to_lowercase_signature,
+    string::to_lowercase_evaluate,
+  ),
+  method(
+    Str,
     "repeat",
     1,
     string::repeat_signature,

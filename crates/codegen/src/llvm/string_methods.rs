@@ -40,6 +40,8 @@ pub(crate) enum StrMethod {
   Chars,
   Trim,
   Repeat,
+  ToUppercase,
+  ToLowercase,
 }
 
 impl StrMethod {
@@ -54,6 +56,8 @@ impl StrMethod {
     StrMethod::Chars,
     StrMethod::Trim,
     StrMethod::Repeat,
+    StrMethod::ToUppercase,
+    StrMethod::ToLowercase,
   ];
 
   pub(crate) fn name(self) -> &'static str {
@@ -68,6 +72,8 @@ impl StrMethod {
       StrMethod::Chars => "chars",
       StrMethod::Trim => "trim",
       StrMethod::Repeat => "repeat",
+      StrMethod::ToUppercase => "to_uppercase",
+      StrMethod::ToLowercase => "to_lowercase",
     }
   }
 
@@ -244,6 +250,21 @@ impl<'ctx> Rc<'_, 'ctx> {
         let r = rc.call_ptr(b, rc.str_from()?, &[at.into(), bytes.into()])?;
         e(b.build_return(Some(&r))).map(|_| ())
       }),
+      // Measured, then written: the result's length isn't known until each character's
+      // mapping is (`ß` uppercases to two).
+      StrMethod::ToUppercase | StrMethod::ToLowercase => {
+        let upper = method == StrMethod::ToUppercase;
+        self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+          let s = param_ptr(f, 0);
+          let len = rc.byte_len(b, s)?;
+          let walk = rc.case_walk(upper)?;
+          let null = rc.ptr_t().const_null();
+          let n = rc.call_int(b, walk, &[s.into(), len.into(), null.into()])?;
+          let out = rc.new_string(b, n)?;
+          rc.call_int(b, walk, &[s.into(), len.into(), out.into()])?;
+          e(b.build_return(Some(&out))).map(|_| ())
+        })
+      }
       StrMethod::Repeat => self.str_fn(
         &name,
         ptr.into(),
@@ -625,6 +646,210 @@ impl<'ctx> Rc<'_, 'ctx> {
     self.array_value(b, data, n)
   }
 
+  /// `ds_case_<upper|lower>(s, len, out) -> i64`: the bytes of the first `len` of `s` with
+  /// each character in upper (or lower) case, written to `out` unless it's null; returns
+  /// how many. A character is looked up in a table of those that change, built from
+  /// Rust's own mappings (see [`case_table`]), by binary search.
+  fn case_walk(&self, upper: bool) -> Result<FunctionValue<'ctx>, String> {
+    let name = if upper {
+      "ds_case_upper"
+    } else {
+      "ds_case_lower"
+    };
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let (ptr, i64_t, i32_t, i8_t) = (
+      self.ptr_t(),
+      self.context.i64_type(),
+      self.context.i32_type(),
+      self.context.i8_type(),
+    );
+    let table = case_table(upper);
+    let global = |label: &str, value: BasicValueEnum<'ctx>| {
+      let g = self
+        .module
+        .add_global(value.get_type(), None, &format!("{}_{}", name, label));
+      g.set_linkage(Linkage::Private);
+      g.set_constant(true);
+      g.set_initializer(&value);
+      g.as_pointer_value()
+    };
+    let i32s = |v: &[u32]| {
+      let vals: Vec<_> = v
+        .iter()
+        .map(|x| i32_t.const_int(*x as u64, false))
+        .collect();
+      i32_t.const_array(&vals).into()
+    };
+    let keys = global("keys", i32s(&table.keys));
+    let offsets = global("offsets", i32s(&table.offsets));
+    let lens = global("lens", self.context.const_string(&table.lens, false).into());
+    let bytes = global(
+      "bytes",
+      self.context.const_string(&table.bytes, false).into(),
+    );
+    let count = i64_t.const_int(table.keys.len() as u64, false);
+
+    let f = self.module.add_function(
+      name,
+      i64_t.fn_type(&[ptr.into(), i64_t.into(), ptr.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let entry = self.context.append_basic_block(f, "entry");
+    let [head, body, dec_head, dec_step, dec_done, bs_head, bs_step, bs_next, found, kept, write, copy, after, done] =
+      self.blocks(
+        f,
+        [
+          "head", "body", "dec_head", "dec_step", "dec_done", "bs_head", "bs_step", "bs_next",
+          "found", "kept", "write", "copy", "after", "done",
+        ],
+      );
+    let s = param_ptr(f, 0);
+    let len = f.get_nth_param(1).unwrap().into_int_value();
+    let out = param_ptr(f, 2);
+    let (zero, one) = (i64_t.const_zero(), i64_t.const_int(1, false));
+    let k64 = |n: u64| i64_t.const_int(n, false);
+
+    b.position_at_end(entry);
+    e(b.build_unconditional_branch(head))?;
+
+    // Each character: `at` in `s`, `o` written so far.
+    b.position_at_end(head);
+    let at = e(b.build_phi(i64_t, "at"))?;
+    let o = e(b.build_phi(i64_t, "o"))?;
+    at.add_incoming(&[(&zero, entry)]);
+    o.add_incoming(&[(&zero, entry)]);
+    let (atv, ov) = (
+      at.as_basic_value().into_int_value(),
+      o.as_basic_value().into_int_value(),
+    );
+    let more = e(b.build_int_compare(IntPredicate::ULT, atv, len, "more"))?;
+    e(b.build_conditional_branch(more, body, done))?;
+
+    // Its width from the first byte, kept within the string (as `chars` does).
+    b.position_at_end(body);
+    let c0 = e(b.build_load(i8_t, self.byte_ptr(&b, s, atv)?, "c0"))?.into_int_value();
+    let c0 = e(b.build_int_z_extend(c0, i64_t, "c0"))?;
+    let at_least =
+      |limit: u64, label: &str| e(b.build_int_compare(IntPredicate::UGE, c0, k64(limit), label));
+    let (w2, w3, w4) = (
+      at_least(0xC0, "w2")?,
+      at_least(0xE0, "w3")?,
+      at_least(0xF0, "w4")?,
+    );
+    let width = e(b.build_select(w2, k64(2), one, "width"))?.into_int_value();
+    let width = e(b.build_select(w3, k64(3), width, "width"))?.into_int_value();
+    let width = e(b.build_select(w4, k64(4), width, "width"))?.into_int_value();
+    let left = e(b.build_int_sub(len, atv, "left"))?;
+    let over = e(b.build_int_compare(IntPredicate::UGT, width, left, "over"))?;
+    let width = e(b.build_select(over, left, width, "width"))?.into_int_value();
+    // The first byte's bits of the code point.
+    let mask = e(b.build_select(w2, k64(0x1F), k64(0x7F), "mask"))?.into_int_value();
+    let mask = e(b.build_select(w3, k64(0x0F), mask, "mask"))?.into_int_value();
+    let mask = e(b.build_select(w4, k64(0x07), mask, "mask"))?.into_int_value();
+    let first = e(b.build_and(c0, mask, "first"))?;
+    e(b.build_unconditional_branch(dec_head))?;
+
+    // The continuation bytes' six bits each.
+    b.position_at_end(dec_head);
+    let k = e(b.build_phi(i64_t, "k"))?;
+    let cp = e(b.build_phi(i64_t, "cp"))?;
+    k.add_incoming(&[(&one, body)]);
+    cp.add_incoming(&[(&first, body)]);
+    let (kv, cpv) = (
+      k.as_basic_value().into_int_value(),
+      cp.as_basic_value().into_int_value(),
+    );
+    let more_bytes = e(b.build_int_compare(IntPredicate::ULT, kv, width, "more_bytes"))?;
+    e(b.build_conditional_branch(more_bytes, dec_step, dec_done))?;
+    b.position_at_end(dec_step);
+    let i = e(b.build_int_add(atv, kv, "i"))?;
+    let byte = e(b.build_load(i8_t, self.byte_ptr(&b, s, i)?, "byte"))?.into_int_value();
+    let byte = e(b.build_int_z_extend(byte, i64_t, "byte"))?;
+    let bits = e(b.build_and(byte, k64(0x3F), "bits"))?;
+    let shifted = e(b.build_left_shift(cpv, k64(6), "shifted"))?;
+    let next_cp = e(b.build_or(shifted, bits, "next_cp"))?;
+    let next_k = e(b.build_int_add(kv, one, "next_k"))?;
+    k.add_incoming(&[(&next_k, dec_step)]);
+    cp.add_incoming(&[(&next_cp, dec_step)]);
+    e(b.build_unconditional_branch(dec_head))?;
+
+    // Binary search for it among the characters that change.
+    b.position_at_end(dec_done);
+    e(b.build_unconditional_branch(bs_head))?;
+    b.position_at_end(bs_head);
+    let lo = e(b.build_phi(i64_t, "lo"))?;
+    let hi = e(b.build_phi(i64_t, "hi"))?;
+    lo.add_incoming(&[(&zero, dec_done)]);
+    hi.add_incoming(&[(&count, dec_done)]);
+    let (lov, hiv) = (
+      lo.as_basic_value().into_int_value(),
+      hi.as_basic_value().into_int_value(),
+    );
+    let searching = e(b.build_int_compare(IntPredicate::ULT, lov, hiv, "searching"))?;
+    e(b.build_conditional_branch(searching, bs_step, kept))?;
+    b.position_at_end(bs_step);
+    let sum = e(b.build_int_add(lov, hiv, "sum"))?;
+    let mid = e(b.build_right_shift(sum, one, false, "mid"))?;
+    let key_at = unsafe { e(b.build_gep(i32_t, keys, &[mid], "key_at"))? };
+    let key = e(b.build_load(i32_t, key_at, "key"))?.into_int_value();
+    let key = e(b.build_int_z_extend(key, i64_t, "key"))?;
+    let hit = e(b.build_int_compare(IntPredicate::EQ, key, cpv, "hit"))?;
+    e(b.build_conditional_branch(hit, found, bs_next))?;
+    b.position_at_end(bs_next);
+    let below = e(b.build_int_compare(IntPredicate::ULT, key, cpv, "below"))?;
+    let mid1 = e(b.build_int_add(mid, one, "mid1"))?;
+    let new_lo = e(b.build_select(below, mid1, lov, "new_lo"))?.into_int_value();
+    let new_hi = e(b.build_select(below, hiv, mid, "new_hi"))?.into_int_value();
+    lo.add_incoming(&[(&new_lo, bs_next)]);
+    hi.add_incoming(&[(&new_hi, bs_next)]);
+    e(b.build_unconditional_branch(bs_head))?;
+
+    // Found: its mapping's bytes. Otherwise: its own.
+    b.position_at_end(found);
+    let off_at = unsafe { e(b.build_gep(i32_t, offsets, &[mid], "off_at"))? };
+    let off = e(b.build_load(i32_t, off_at, "off"))?.into_int_value();
+    let off = e(b.build_int_z_extend(off, i64_t, "off"))?;
+    let len_at = unsafe { e(b.build_gep(i8_t, lens, &[mid], "len_at"))? };
+    let mapped_len = e(b.build_load(i8_t, len_at, "mapped_len"))?.into_int_value();
+    let mapped_len = e(b.build_int_z_extend(mapped_len, i64_t, "mapped_len"))?;
+    let mapped = unsafe { e(b.build_gep(i8_t, bytes, &[off], "mapped"))? };
+    e(b.build_unconditional_branch(write))?;
+    b.position_at_end(kept);
+    let own = self.byte_ptr(&b, s, atv)?;
+    e(b.build_unconditional_branch(write))?;
+
+    b.position_at_end(write);
+    let src = e(b.build_phi(ptr, "src"))?;
+    src.add_incoming(&[(&mapped, found), (&own, kept)]);
+    let n = e(b.build_phi(i64_t, "n"))?;
+    n.add_incoming(&[(&mapped_len, found), (&width, kept)]);
+    let (srcv, nv) = (
+      src.as_basic_value().into_pointer_value(),
+      n.as_basic_value().into_int_value(),
+    );
+    let measuring = e(b.build_is_null(out, "measuring"))?;
+    e(b.build_conditional_branch(measuring, after, copy))?;
+    b.position_at_end(copy);
+    let dst = self.byte_ptr(&b, out, ov)?;
+    e(b.build_memcpy(dst, 1, srcv, 1, nv))?;
+    e(b.build_unconditional_branch(after))?;
+
+    b.position_at_end(after);
+    let next_at = e(b.build_int_add(atv, width, "next_at"))?;
+    let next_o = e(b.build_int_add(ov, nv, "next_o"))?;
+    at.add_incoming(&[(&next_at, after)]);
+    o.add_incoming(&[(&next_o, after)]);
+    e(b.build_unconditional_branch(head))?;
+
+    b.position_at_end(done);
+    e(b.build_return(Some(&ov)))?;
+    Ok(f)
+  }
+
   /// `ds_str_from(p, n) -> string`: the `n` bytes at `p` as a new string.
   fn str_from(&self) -> Result<FunctionValue<'ctx>, String> {
     let ptr = self.ptr_t();
@@ -802,6 +1027,39 @@ impl<'ctx> Rc<'_, 'ctx> {
         .fn_type(&[ptr.into(), ptr.into(), i64_t.into()], false),
     )
   }
+}
+
+/// The characters whose upper (or lower) case differs from them, as Rust's
+/// [`char::to_uppercase`] and [`char::to_lowercase`] give it: their code points in order,
+/// and for each, where its mapping's UTF-8 bytes start in `bytes` and how many there are.
+pub(crate) struct CaseTable {
+  pub(crate) keys: Vec<u32>,
+  pub(crate) offsets: Vec<u32>,
+  pub(crate) lens: Vec<u8>,
+  pub(crate) bytes: Vec<u8>,
+}
+
+pub(crate) fn case_table(upper: bool) -> CaseTable {
+  let mut table = CaseTable {
+    keys: Vec::new(),
+    offsets: Vec::new(),
+    lens: Vec::new(),
+    bytes: Vec::new(),
+  };
+  for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
+    let mapped: String = if upper {
+      c.to_uppercase().collect()
+    } else {
+      c.to_lowercase().collect()
+    };
+    if mapped.chars().ne(std::iter::once(c)) {
+      table.keys.push(c as u32);
+      table.offsets.push(table.bytes.len() as u32);
+      table.lens.push(mapped.len() as u8);
+      table.bytes.extend(mapped.bytes());
+    }
+  }
+  table
 }
 
 fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {
