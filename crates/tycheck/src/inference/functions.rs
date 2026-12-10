@@ -156,7 +156,7 @@ impl TyCheck {
     if let Some(name) = name {
       scope.push_named_frame(name.to_string());
     } else {
-      scope.push_frame();
+      scope.push_function_frame();
     }
     scope.define_args(&params);
     let body_idx = self.infer_expr(scope, body, module_map);

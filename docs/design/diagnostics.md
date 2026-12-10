@@ -67,6 +67,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | Code | Mistake |
 |---|---|
 | `type::undefined` | A name, function, struct, trait or module that doesn't exist. |
+| `type::used_before_definition` | Code that runs before a function's definition using it (function bodies may). |
 | `type::unknown_type` | A type name in an annotation that isn't a type. |
 | `type::mismatch` | A value of the wrong type: an annotation, a struct field, a return type, a condition. |
 | `type::argument` | An argument without what the function uses from it. |

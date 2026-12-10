@@ -28,6 +28,21 @@ f fact(n) {
 print(fact(10))   // 3628800
 ```
 
+A function's body can call any function defined in the same block, before or after it,
+whether it's written `f name(...)` or `let name = f(...) ...`. So functions can call each
+other:
+
+```duckstruct
+f is_even(n) { if n == 0 { true } else { is_odd(n - 1) } }
+f is_odd(n) { if n == 0 { false } else { is_even(n - 1) } }
+
+print(is_even(10))   // true
+```
+
+Code outside function bodies still runs in order: calling `is_even` above its
+definition is an error. (On the LLVM backend, a function made inside a block can only
+use functions defined before it in that block.)
+
 ## Functions as values and closures
 
 `f(params) = body` (or `f(params) { body }`) without a name is a function

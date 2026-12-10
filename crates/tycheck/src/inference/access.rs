@@ -242,7 +242,9 @@ impl TyCheck {
   }
 
   pub(super) fn infer_variable_ref(&mut self, scope: &mut Scope, var: &str) -> TypedDatabaseIdx {
-    if scope.is_late_binding(var) {
+    // The function being checked (a recursive call), or one defined further down the block,
+    // used from a function body: what it is isn't known yet, but it's referred to by name.
+    if scope.is_late_binding(var) || scope.pending(var) == Some(true) {
       return self.ty_db.alloc(TypedExpr::VariableRef {
         var: var.to_string(),
         ty: Ty::Generic,

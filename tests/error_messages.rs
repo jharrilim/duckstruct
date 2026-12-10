@@ -12,6 +12,10 @@ use tycheck::TyCheck;
 const MISTAKES: &[(&str, &str)] = &[
   // Values and operators.
   ("undefined variable", "print(undefinedName)"),
+  (
+    "calling a function before its definition",
+    "print(a())\nf a() { 1 }",
+  ),
   ("unary minus on a string", "print(-\"a\")"),
   ("unary not on void", "!print(1)"),
   ("void used as a value", "let x = print(1) + 1"),

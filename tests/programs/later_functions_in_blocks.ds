@@ -1,0 +1,8 @@
+// skip-llvm: an LLVM closure captures what it uses when it's made, so it can't use a function defined after it in its block
+// Inside a block, a function body can call one defined further down too, in either form.
+f outer(n) {
+  f a() { b() + n };
+  let b = f() = 10;
+  a()
+}
+print(outer(5))

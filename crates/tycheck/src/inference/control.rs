@@ -335,6 +335,7 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     scope.push_frame();
+    scope.declare_pending(self.function_definitions(stmts));
     let stmts = stmts
       .iter()
       .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))

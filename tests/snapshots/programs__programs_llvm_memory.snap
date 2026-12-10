@@ -14,6 +14,7 @@ function_globals: live=0 allocations=0 bytes=0
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
+later_functions: live=0 allocations=4 bytes=134
 loops: live=0 allocations=4 bytes=208
 match: live=0 allocations=3 bytes=174
 methods: live=0 allocations=0 bytes=0

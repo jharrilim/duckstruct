@@ -269,6 +269,14 @@ impl TyCheck {
         }
       }
     }
+    let top_level: Vec<Stmt> = self
+      .hir_db
+      .clone()
+      .defs_iter()
+      .into_iter()
+      .map(|(_, s)| s.clone())
+      .collect();
+    scope.declare_pending(self.function_definitions(&top_level));
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
       let typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
@@ -470,12 +478,16 @@ impl TyCheck {
         // An undefined name. (A call's callee is looked up without this, so calling an
         // undefined function reports the call's own error, with its suggestions.)
         if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
-          self.diagnostics.push_labeled(
-            "type::undefined",
-            format!("cannot find `{}` in this scope", var),
-            ast.span(),
-            "not found in this scope".to_string(),
-          );
+          if scope.pending(var) == Some(false) {
+            self.push_used_before_definition(var, ast.span());
+          } else {
+            self.diagnostics.push_labeled(
+              "type::undefined",
+              format!("cannot find `{}` in this scope", var),
+              ast.span(),
+              "not found in this scope".to_string(),
+            );
+          }
         }
         self
           .expr_ty_at_use_site
@@ -686,6 +698,40 @@ impl TyCheck {
     None
   }
 
+  /// The functions `stmts` define, in either form: `f name(...) { ... }`, and
+  /// `let name = f(...) ...`. (Function bodies in the block can call them before their
+  /// definitions.)
+  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<String> {
+    stmts
+      .iter()
+      .filter_map(|stmt| match stmt {
+        Stmt::FunctionDef { name, .. } => Some(name.clone()),
+        Stmt::VariableDef { name, value, .. }
+          if matches!(self.hir_db.get_expr(value), Expr::Function { .. }) =>
+        {
+          Some(name.clone())
+        }
+        _ => None,
+      })
+      .collect()
+  }
+
+  /// `name`, a function defined further down, used by code that runs before it.
+  fn push_used_before_definition(&mut self, name: &str, span: TextRange) {
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::used_before_definition",
+        format!("`{}` is used before its definition", name),
+        span,
+      )
+      .with_primary_label(format!("`{}` is defined further down", name))
+      .with_help(format!(
+        "move this after `{}`'s definition: code runs in order, though function bodies can call functions defined anywhere in their block",
+        name
+      )),
+    );
+  }
+
   /// `what` takes `expected` arguments but was given `found`.
   fn push_arity(&mut self, what: &str, expected: usize, found: usize, span: TextRange) {
     let n = |k: usize| format!("{} argument{}", k, if k == 1 { "" } else { "s" });
@@ -769,7 +815,7 @@ impl TyCheck {
         self.ty_db.alloc(TypedExpr::Error)
       }
       TypedExpr::VariableRef { var, ty } => {
-        if scope.is_late_binding(&var) {
+        if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
           // A recursive call from inside the function being inferred: its return type is
           // not known yet, but keep it a call so code generators still emit it with its
           // arguments.
@@ -1220,6 +1266,12 @@ impl TyCheck {
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
         // A name that isn't defined; anything else in error was reported already.
+        if let Some(name) = Self::function_call_callee_display_name(ast)
+          .filter(|name| scope.pending(name) == Some(false))
+        {
+          self.push_used_before_definition(&name, ast.span());
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
         if let Some(name) = Self::function_call_callee_display_name(ast) {
           let mut d = Diagnostic::error(
             "type::undefined",

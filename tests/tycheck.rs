@@ -2424,3 +2424,60 @@ mod required_fields {
     );
   }
 }
+
+mod later_functions {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn bodies_can_call_functions_defined_later_in_either_form() {
+    assert_eq!(
+      errors("f a() { b() }\nf b() { 1 }\nlet x = a()"),
+      Vec::<String>::new()
+    );
+    assert_eq!(
+      errors("f a() { b() }\nlet b = f() = 2\nlet x = a()"),
+      Vec::<String>::new()
+    );
+    assert_eq!(
+      errors(
+        "f even(n) { if n == 0 { true } else { odd(n - 1) } }\n\
+         f odd(n) { if n == 0 { false } else { even(n - 1) } }\n\
+         let e = even(4)"
+      ),
+      Vec::<String>::new()
+    );
+    // Inside a block too.
+    assert_eq!(
+      errors("f outer() {\n  f a() { b() };\n  f b() { 1 };\n  a()\n}\nlet o = outer()"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn code_that_runs_before_a_definition_cant_use_it() {
+    assert_eq!(
+      errors("let x = a()\nf a() { 1 }"),
+      vec!["`a` is used before its definition".to_string()]
+    );
+    assert_eq!(
+      errors("let g = b\nlet b = f() = 1"),
+      vec!["`b` is used before its definition".to_string()]
+    );
+    // A `let` that isn't a function stays in order, even from a function body.
+    assert_eq!(
+      errors("f a() { n }\nlet n = 1"),
+      vec!["cannot find `n` in this scope".to_string()]
+    );
+  }
+}

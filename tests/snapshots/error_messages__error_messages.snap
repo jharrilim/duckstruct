@@ -12,6 +12,18 @@ error[type::undefined]: cannot find `undefinedName` in this scope
 error: could not compile `main.ds` due to 1 error
 
 
+==== calling a function before its definition
+error[type::used_before_definition]: `a` is used before its definition
+ --> main.ds:1:7
+  |
+1 | print(a())
+  |       ^^^ `a` is defined further down
+  |
+  = help: move this after `a`'s definition: code runs in order, though function bodies can call functions defined anywhere in their block
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unary minus on a string
 error[type::operand]: cannot negate a `string`
  --> main.ds:1:7

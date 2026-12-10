@@ -1114,7 +1114,15 @@ impl Lowerer<'_, '_> {
       {
         match tycheck.ty_db.definition_expr(var) {
           Some(TypedExpr::FunctionDef(fd)) => Some((var.as_str(), fd)),
-          _ => return Err(format!("unknown function: {}", var)),
+          // A function made inside a block captures what it uses when it's made, so one
+          // defined later in the block isn't there yet (and capturing each other would make
+          // a reference cycle).
+          _ => {
+            return Err(format!(
+              "LLVM backend: `{}` isn't available here: a function made inside a block can only use functions defined before it in that block",
+              var
+            ))
+          }
         }
       }
       TypedExpr::FunctionDef(fd @ FunctionDef { name: Some(n), .. }) => Some((n.as_str(), fd)),

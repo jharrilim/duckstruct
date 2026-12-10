@@ -17,6 +17,11 @@ pub struct Frame {
   args: FxIndexMap<String, TypedDatabaseIdx>,
   /// used for identifying anonymous functions
   anon_counter: usize,
+  /// A function's body (named or not), as opposed to a block or loop.
+  function: bool,
+  /// Functions this block defines further down, not checked yet: callable from function
+  /// bodies inside the block before their definitions are reached.
+  pending: std::collections::HashSet<String>,
 }
 
 impl Frame {
@@ -58,7 +63,39 @@ impl Scope {
 
   /// Creates a new frame with a name. This is used for named functions.
   pub fn push_named_frame(&mut self, name: String) {
-    self.frames.push(self.new_named_frame(name));
+    let mut frame = self.new_named_frame(name);
+    frame.function = true;
+    self.frames.push(frame);
+  }
+
+  /// A frame for the body of a function without a name.
+  pub fn push_function_frame(&mut self) {
+    let mut frame = self.new_frame();
+    frame.function = true;
+    self.frames.push(frame);
+  }
+
+  /// Names of functions the current block defines further down (see [`Frame::pending`]).
+  pub fn declare_pending(&mut self, names: impl IntoIterator<Item = String>) {
+    self.current_frame_mut().pending.extend(names);
+  }
+
+  /// Where `name` stands as a function defined further down an enclosing block: `None`
+  /// if it isn't one (it's defined, or not declared at all); `Some(true)` from inside a
+  /// function body within that block, where it may be called; `Some(false)` from code
+  /// that runs before its definition.
+  pub fn pending(&self, name: &str) -> Option<bool> {
+    let mut in_function = false;
+    for frame in self.frames.iter().rev() {
+      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
+        return None;
+      }
+      if frame.pending.contains(name) {
+        return Some(in_function);
+      }
+      in_function |= frame.function;
+    }
+    None
   }
 
   pub fn new_named_frame(&self, name: String) -> Frame {
@@ -126,7 +163,9 @@ impl Scope {
   }
 
   pub fn define(&mut self, name: String, idx: TypedDatabaseIdx) {
-    self.current_frame_mut().defs.insert(name, idx);
+    let frame = self.current_frame_mut();
+    frame.pending.remove(&name);
+    frame.defs.insert(name, idx);
   }
 
   /// Defines variables for the current frame in scope.

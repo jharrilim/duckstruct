@@ -1,0 +1,16 @@
+// A function body can call any function defined in its block, before or after it, in
+// either form; code that runs (like the calls at the end) still runs in order.
+f describe(n) { label(n) + " (" + parity(n) + ")" }
+
+f even(n) { if n == 0 { true } else { odd(n - 1) } }
+f odd(n) { if n == 0 { false } else { even(n - 1) } }
+
+let parity = f(n) = if even(n) { "even" } else { "odd" }
+f label(n) { "number " + n }
+
+f show(k) {
+  print(describe(k));
+  print(odd(k))
+}
+print(describe(4))
+show(7)
