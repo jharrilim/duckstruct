@@ -33,6 +33,14 @@ pub enum Either<A, B> {
   Right(B),
 }
 
+/// A trait method's annotations as written: parameter types (lined up with its
+/// parameters) and return type.
+#[derive(Debug, Clone)]
+pub struct TraitSignature {
+  pub param_types: Vec<Option<hir::ty::TypeExpr>>,
+  pub ret: Option<hir::ty::TypeExpr>,
+}
+
 #[derive(Debug)]
 pub struct TyCheck {
   pub hir_db: Rc<hir::Database>,
@@ -52,6 +60,9 @@ pub struct TyCheck {
   struct_names: HashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
+  /// Each trait's method signatures as written (parameter and return annotations), which
+  /// impl methods inherit.
+  pub trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>>,
   /// Parameters with a type annotation: their type is what was written, not learned from
   /// how the body uses them.
   annotated_params: HashSet<TypedDatabaseIdx>,
@@ -86,6 +97,7 @@ impl TyCheck {
       struct_names,
       struct_fields: FxIndexMap::default(),
       annotated_params: HashSet::default(),
+      trait_signatures: FxIndexMap::default(),
       inlining: Vec::new(),
     }
   }
@@ -169,11 +181,16 @@ impl TyCheck {
                 // Import trait requirements into the current module scope so impl validation
                 // can resolve traits only when they are explicitly brought into scope.
                 if matches!(typed_stmt, TypedStmt::TraitDef { .. }) {
+                  let bind_name = alias.as_deref().unwrap_or(item_name);
                   if let Some(reqs) = dep.trait_requirements.get(item_name) {
-                    let bind_name = alias.as_deref().unwrap_or(item_name);
                     self
                       .trait_requirements
                       .insert(bind_name.to_string(), reqs.clone());
+                  }
+                  if let Some(sigs) = dep.trait_signatures.get(item_name) {
+                    self
+                      .trait_signatures
+                      .insert(bind_name.to_string(), sigs.clone());
                   }
                 }
                 let ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
@@ -287,12 +304,22 @@ impl TyCheck {
           methods,
           pub_vis,
         } => {
-          if methods
-            .iter()
-            .any(|m| m.param_types.iter().any(Option::is_some) || m.ret.is_some())
-          {
-            todo!("type-check trait signature annotations (docs/design/type-annotations.md)");
+          // Resolve the annotations once so unknown types are reported at the trait; impls
+          // inherit the written types.
+          let mut signatures = FxIndexMap::default();
+          for method in methods {
+            for t in method.param_types.iter().flatten().chain(method.ret.iter()) {
+              self.resolve_type(t, module_map);
+            }
+            signatures.insert(
+              method.name.clone(),
+              TraitSignature {
+                param_types: method.param_types.clone(),
+                ret: method.ret.clone(),
+              },
+            );
           }
+          self.trait_signatures.insert(name.clone(), signatures);
           let requirements = methods
             .iter()
             .map(|method| (method.name.clone(), method.params.len()))
@@ -694,8 +721,15 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         }
 
-        for (((_param_name, formal_param_idx), arg_idx), arg_ast) in
-          params.iter().zip(args.iter()).zip(ast.args())
+        // A method call (`obj.m(x)`) dispatched to a trait impl passes the receiver as the
+        // first argument, which isn't among the call's written arguments: line the rest up
+        // with what was written.
+        let receivers = args.len().saturating_sub(ast.args().count());
+        for (((_param_name, formal_param_idx), arg_idx), arg_ast) in params
+          .iter()
+          .zip(args.iter())
+          .skip(receivers)
+          .zip(ast.args())
         {
           let required = self.ty_db.expr(formal_param_idx).ty();
           // A struct instance meets a shape (or learned duck type) through its fields, but

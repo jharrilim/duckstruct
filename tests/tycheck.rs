@@ -1538,3 +1538,71 @@ mod param_annotations {
     assert_error("f bad(n: number) { n.x }", "which has no field `x`");
   }
 }
+
+mod trait_signature_annotations {
+  use super::*;
+
+  const AREA: &str =
+    "trait Area {\n  f area(s, scale: number): number;\n}\nstruct Sq {\n  side: number,\n}\n";
+
+  fn errors(code: &str) -> Vec<String> {
+    tycheck(code)
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  fn assert_error(code: &str, expected: &str) {
+    let errs = errors(code);
+    assert!(
+      errs.iter().any(|e| e.contains(expected)),
+      "expected an error containing {:?}, got {:?}",
+      expected,
+      errs
+    );
+  }
+
+  #[test]
+  fn impls_inherit_the_trait_types() {
+    let ok = format!(
+      "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = new Sq {{ side: 2 }}.area(3)",
+      AREA
+    );
+    assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
+    // `scale` is a number through the trait, so a string argument doesn't fit...
+    assert_error(
+      &format!(
+        "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = new Sq {{ side: 2 }}.area(\"big\")",
+        AREA
+      ),
+      "not assignable",
+    );
+    // ...and the body must return a number.
+    assert_error(
+      &format!(
+        "{}impl Area for Sq {{\n  f area(s, scale) {{ \"big\" }}\n}}",
+        AREA
+      ),
+      "declared to return `number`",
+    );
+  }
+
+  #[test]
+  fn impls_must_agree_with_the_trait() {
+    assert_error(
+      &format!(
+        "{}impl Area for Sq {{\n  f area(s, scale: string) {{ 1 }}\n}}",
+        AREA
+      ),
+      "parameter `scale` of `area` is `string` here, but trait `Area` declares `number`",
+    );
+  }
+
+  #[test]
+  fn unknown_types_in_signatures() {
+    assert_error("trait T {\n  f m(x: Nope);\n}", "unknown type `Nope`");
+  }
+}

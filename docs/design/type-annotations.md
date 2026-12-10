@@ -1,8 +1,7 @@
 # Type annotations
 
-Status: grammar implemented through HIR lowering. Struct fields, `let`, parameter and
-return annotations are type-checked; trait signatures still stop at a `todo!()` in the
-type checker.
+Status: implemented. Every annotation position is parsed, lowered and type-checked;
+both backends compile annotated programs.
 
 ## Goal
 
@@ -89,4 +88,7 @@ struct Point {
     struct-typed parameter takes that struct; a shape-typed one any value with those
     fields). A return annotation checks the body's type, and becomes the function's
     return type when the body's isn't known.
-  - Trait signature annotations still stop at a `todo!()`.
+  - **Trait signatures: done.** An impl method inherits its trait's annotations wherever
+    it doesn't write its own, and is then checked like any annotated function; where both
+    annotate, they must agree. A trait name isn't a type yet (`f area(s: Shape)` with
+    `Shape` a trait is "unknown type"): "any value implementing a trait" is future work.

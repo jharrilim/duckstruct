@@ -87,6 +87,10 @@ impl TyCheck {
         } => (params, param_types, ret, body, ast),
         _ => continue,
       };
+      // The impl inherits the trait's annotations where it doesn't write its own; where
+      // both annotate, they must agree.
+      let (param_types, ret) =
+        self.merge_trait_annotations(trait_name, &method.name, &params, param_types, ret, &ast);
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
@@ -191,5 +195,76 @@ impl TyCheck {
       found = Some((*fn_idx, include_receiver));
     }
     found
+  }
+}
+
+impl TyCheck {
+  /// An impl method's annotations combined with its trait's: the trait's type wherever the
+  /// impl writes none, and an error wherever both write one and they disagree.
+  fn merge_trait_annotations(
+    &mut self,
+    trait_name: &str,
+    method: &str,
+    params: &[String],
+    param_types: Vec<Option<hir::ty::TypeExpr>>,
+    ret: Option<hir::ty::TypeExpr>,
+    ast: &ast::expr::Function,
+  ) -> (Vec<Option<hir::ty::TypeExpr>>, Option<hir::ty::TypeExpr>) {
+    let Some(sig) = self
+      .trait_signatures
+      .get(trait_name)
+      .and_then(|sigs| sigs.get(method))
+      .cloned()
+    else {
+      return (param_types, ret);
+    };
+    let mut merged = Vec::with_capacity(params.len());
+    for (i, param) in params.iter().enumerate() {
+      let own = param_types.get(i).cloned().flatten();
+      let declared = sig.param_types.get(i).cloned().flatten();
+      merged.push(self.merge_one(
+        own,
+        declared,
+        trait_name,
+        &format!("parameter `{}` of `{}`", param, method),
+        ast,
+      ));
+    }
+    let ret = self.merge_one(
+      ret,
+      sig.ret,
+      trait_name,
+      &format!("the return type of `{}`", method),
+      ast,
+    );
+    (merged, ret)
+  }
+
+  fn merge_one(
+    &mut self,
+    own: Option<hir::ty::TypeExpr>,
+    declared: Option<hir::ty::TypeExpr>,
+    trait_name: &str,
+    what: &str,
+    ast: &ast::expr::Function,
+  ) -> Option<hir::ty::TypeExpr> {
+    match (own, declared) {
+      (Some(own), Some(declared)) => {
+        let own_ty = self.resolve_type(&own, None);
+        let declared_ty = self.resolve_type(&declared, None);
+        if own_ty != declared_ty {
+          self.diagnostics.push_error(
+            "type::annotation",
+            format!(
+              "{} is `{}` here, but trait `{}` declares `{}`",
+              what, own_ty, trait_name, declared_ty
+            ),
+            ast.span(),
+          );
+        }
+        Some(own)
+      }
+      (own, declared) => own.or(declared),
+    }
   }
 }

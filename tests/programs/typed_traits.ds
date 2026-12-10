@@ -1,0 +1,17 @@
+trait Area {
+  f area(s, scale: number): number;
+}
+
+struct Sq {
+  side: number,
+}
+
+impl Area for Sq {
+  f area(s, scale) { s.side * s.side * scale }
+}
+
+f show(n) {
+  let sq = new Sq { side: n };
+  print(sq.area(2))
+}
+show(3)
