@@ -9,6 +9,10 @@ services:
       args:
         # Set to "1" to compile LLVM codegen tests inside the image
         WITH_LLVM: "${WITH_LLVM:-0}"
+      # Lets the Runtfile prune this image's old, untagged builds without touching
+      # other projects' images.
+      labels:
+        dev.duckstruct.test: "true"
     working_dir: /usr/src/duckstruct
     mem_limit: "${TEST_MEM_LIMIT:-128m}"
     memswap_limit: "${TEST_MEM_LIMIT:-128m}"

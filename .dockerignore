@@ -6,6 +6,8 @@
 
 # Frontend / IDE extension assets (fixture files under dscode/ are required by include_str! in tests)
 **/node_modules/
+# VS Code downloaded for the extension tests (over 1 GB; git-ignored)
+**/.vscode-test/
 
 # Docs site (Astro; not needed to compile)
 site/
