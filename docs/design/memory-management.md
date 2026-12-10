@@ -1,8 +1,8 @@
 # Automatic memory management for the LLVM backend
 
-Status: done through stage 5. Everything the LLVM backend allocates is freed, and `.push`
-and string `+` update in place when nothing else holds the value. Borrowed parameters
-(stage 6) are optional and not started.
+Status: done (stages 1 to 6). Everything the LLVM backend allocates is freed, `.push`
+and string `+` update in place when nothing else holds the value, and parameters a
+function only reads are borrowed, so calls to it count nothing.
 
 ## Goal
 
@@ -86,12 +86,13 @@ Every expression produces an **owned** reference (+1) that its consumer must use
   variable's **last use** on its path moves it; any earlier use `dup`s. A variable never
   used again is dropped where it goes out of scope, and a branch that doesn't use a
   variable the other branch moves drops it at its start.
-- **Function parameters** are owned by the callee (Perceus). A later stage can infer
-  *borrowed* parameters (Lean 4): ones only read and never stored, returned or captured,
-  where the caller keeps ownership and nothing is counted.
+- **Function parameters** are owned by the callee (Perceus), unless *borrowed* (Lean 4):
+  ones only read and never stored, returned or captured, where the caller keeps
+  ownership and nothing is counted (stage 6).
 - **Closure captures** are owned by the closure value. Creating a closure moves or
-  `dup`s each captured variable. Calling a closure **borrows** its captures struct: the
-  version's body `dup`s anything it moves out of it.
+  `dup`s each captured variable. Calling a closure borrows its captures struct when the
+  body only reads captures (the struct is the version's first parameter, so this is
+  borrowed-parameter inference); the body `dup`s anything it moves out of it.
 - **Loops:** the iterable is borrowed for the loop; each element is `dup`ed when bound
   (or borrowed, if the body never moves it). Outer variables used in the body are never
   a last use inside the body (it repeats), so they're `dup`ed there and dropped after the
@@ -110,7 +111,7 @@ How each operation treats its operands:
 | `xs.push(v)` | consumes `xs` (reused in place if unique and `len < cap`), consumes `v` | owned |
 | `o.field` | borrows `o`, `dup`s the field | owned |
 | array / object literal | consumes elements / fields | owned |
-| user function call | consumes arguments (until borrow inference) | owned |
+| user function call | consumes arguments for owned parameters, borrows them for borrowed ones | owned |
 
 ### The ownership pass
 
@@ -205,7 +206,20 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    (one allocation, `live` unchanged). `llvm_push_loop_grows_in_place` shows the push loop
    at 2 allocations and linear bytes (was quadratic), and
    `llvm_updates_leave_shared_values_alone` checks shared arrays and strings are copied.
-6. **Borrowed parameters** (optional). Infer read-only parameters and skip counting them.
+6. **Borrowed parameters.** Done. `infer_borrowed` (in `ownership.rs`) decides, for every
+   function version in the program at once, which counted parameters are borrowed: those
+   no use consumes (by the same operand roles the pass uses; returning a value or passing
+   it to a join consumes it). A parameter passed to a call consumes it only when the
+   callee's parameter is owned, so this is a fixpoint: start with every counted parameter
+   borrowed and mark one owned when a use consumes it, until nothing changes (recursion
+   settles this way). In the pass, a call borrows the arguments of borrowed parameters,
+   and a function's borrowed parameters count as live throughout, so it never drops them
+   (and would `dup` one for a consuming use, though by construction there are none). Every
+   call is a direct call to a known version (calls through function values included), so
+   the whole program is visible. Closure versions take their captures struct as their
+   first parameter, so a closure whose body only reads its captures borrows them, and
+   calling it no longer consumes the closure value (`ownership_of_a_closure_holding_a_string`).
+   `ownership_infers_borrowed_parameters` shows a recursive borrower and owned parameters.
 
 ## Testing
 
@@ -225,7 +239,5 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 
 ## Open questions
 
-- **Borrowed vs owned parameters by default:** owned is simpler and is what Perceus does;
-  borrowed avoids counting for read-only helpers. Start owned, infer borrowing later.
 - **Strings from `file::read` failing:** today they return a pointer to an empty literal
   on failure, which must become a static string so it's never freed.

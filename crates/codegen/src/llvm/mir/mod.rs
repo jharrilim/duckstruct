@@ -19,7 +19,7 @@ mod tests;
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
 pub(crate) use lower::lower_program;
-pub(crate) use ownership::insert_rc;
+pub(crate) use ownership::insert_rc_program;
 pub(crate) use verify::verify;
 
 use super::Kind;

@@ -33,7 +33,6 @@ bb5:
   drop v9
   jump bb3(v13)
 bb6:
-  drop v0
   jump bb4(v5)
 bb7:
   drop v9
@@ -45,6 +44,7 @@ bb0:
   v1: string = string "b"
   v2: array#0 = array#0 [v0, v1]
   v3: string = call f_join__a0(v2)
+  drop v2
   print v3
   drop v3
   v4: number = number 0

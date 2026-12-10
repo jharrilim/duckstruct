@@ -18,23 +18,115 @@
 //! - a field, element or global read only borrows the container, so its result is
 //!   `dup`ed to make it owned.
 //!
+//! A parameter its function never consumes is *borrowed* (`infer_borrowed`, Lean 4
+//! style): its caller keeps ownership, so the call only borrows the argument and the
+//! function never drops the parameter. Which parameters are borrowed is settled for the
+//! whole program at once, since a parameter passed on to another function is consumed
+//! only when that function's parameter is owned.
+//!
 //! Branches are first made simple: no branch passes block arguments, and every branch
 //! target has a single predecessor (a new block takes over the jump when needed), so each
 //! branch edge has a block of its own to put drops in.
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Block, BlockId, Function, Inst, Kind, Op, Target, Terminator, Var};
+use super::{Block, BlockId, Function, Inst, Kind, Op, Program, Target, Terminator, Var};
 
-/// Insert `dup`/`drop` into `func`. `is_counted` says which kinds of value are counted
-/// (need `dup` and `drop`).
-pub(crate) fn insert_rc(func: &mut Function, is_counted: impl Fn(Kind) -> bool) {
+/// For each function (by LLVM name), which of its parameters are borrowed.
+pub(crate) type Borrowed = HashMap<String, Vec<bool>>;
+
+/// Insert `dup`/`drop` into every function of `program`. `is_counted` says which kinds of
+/// value are counted (need `dup` and `drop`).
+pub(crate) fn insert_rc_program(program: &mut Program, is_counted: impl Fn(Kind) -> bool) {
+  let borrowed = infer_borrowed(&program.functions, &is_counted);
+  for f in program.functions.iter_mut().chain([&mut program.main]) {
+    insert_rc(f, &is_counted, &borrowed);
+  }
+}
+
+/// Which parameters of `functions` are borrowed: counted ones that no use consumes. Starts
+/// from every counted parameter borrowed and marks one owned when a use consumes it,
+/// until nothing changes (a parameter passed to another function's, or its own,
+/// borrowed parameter stays borrowed).
+pub(crate) fn infer_borrowed(
+  functions: &[Function],
+  is_counted: impl Fn(Kind) -> bool,
+) -> Borrowed {
+  let mut borrowed: Borrowed = functions
+    .iter()
+    .map(|f| {
+      let flags = f.params.iter().map(|p| is_counted(f.kind(*p))).collect();
+      (f.name.clone(), flags)
+    })
+    .collect();
+  let mut changed = true;
+  while changed {
+    changed = false;
+    for f in functions {
+      let consumed = consumed_vars(f, &borrowed);
+      let flags = borrowed.get_mut(&f.name).expect("every function has flags");
+      for (flag, p) in flags.iter_mut().zip(&f.params) {
+        if *flag && consumed.contains(p) {
+          *flag = false;
+          changed = true;
+        }
+      }
+    }
+  }
+  borrowed
+}
+
+/// The variables some use in `func` consumes.
+fn consumed_vars(func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
+  let mut out = HashSet::new();
+  for block in &func.blocks {
+    for i in &block.insts {
+      out.extend(roles(&i.op, borrowed).0);
+    }
+    match &block.term {
+      Terminator::Ret(v) => {
+        out.insert(*v);
+      }
+      term => {
+        for t in term.targets() {
+          out.extend(t.args.iter().copied());
+        }
+      }
+    }
+  }
+  out
+}
+
+/// Insert `dup`/`drop` into `func`, given which parameters of every function are
+/// borrowed.
+pub(crate) fn insert_rc(
+  func: &mut Function,
+  is_counted: impl Fn(Kind) -> bool,
+  borrowed: &Borrowed,
+) {
   split_branch_edges(func);
   let counted: Counted = (0..func.vars.len() as u32)
     .map(Var)
     .filter(|v| is_counted(func.kind(*v)))
     .collect();
-  let live_in = liveness(func, &counted);
+  // This function's borrowed parameters: its caller owns them, so they count as live
+  // throughout. Never dropped here, and `dup`ed for any use that would consume them.
+  let kept: HashSet<Var> = borrowed
+    .get(&func.name)
+    .map(|flags| {
+      func
+        .params
+        .iter()
+        .zip(flags)
+        .filter(|(_, b)| **b)
+        .map(|(p, _)| *p)
+        .collect()
+    })
+    .unwrap_or_default();
+  let mut live_in = liveness(func, &counted);
+  for live in live_in.iter_mut() {
+    live.extend(kept.iter().copied());
+  }
   let n = func.blocks.len();
 
   // Drops at the start of each branch target: what the branch had live but this side
@@ -72,7 +164,16 @@ pub(crate) fn insert_rc(func: &mut Function, is_counted: impl Fn(Kind) -> bool) 
     } else {
       func.blocks[b].params.clone()
     };
-    let block = rewrite_block(func, &counted, b, live_out, &params, &start_drops[b]);
+    let live_out: HashSet<Var> = live_out.union(&kept).copied().collect();
+    let block = rewrite_block(
+      func,
+      &counted,
+      borrowed,
+      b,
+      live_out,
+      &params,
+      &start_drops[b],
+    );
     func.blocks[b] = block;
   }
 }
@@ -80,10 +181,25 @@ pub(crate) fn insert_rc(func: &mut Function, is_counted: impl Fn(Kind) -> bool) 
 /// The variables holding counted values.
 type Counted = HashSet<Var>;
 
-/// What an operation does with its operands: those it consumes, and those it borrows.
-fn roles(op: &Op) -> (Vec<Var>, Vec<Var>) {
+/// What an operation does with its operands: those it consumes, and those it borrows. A
+/// call borrows the arguments its callee's borrowed parameters take.
+fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
   match op {
-    Op::Call { args, .. } => (args.clone(), Vec::new()),
+    Op::Call { func, args } => match borrowed.get(func) {
+      Some(flags) => {
+        let mut consumed = Vec::new();
+        let mut lent = Vec::new();
+        for (v, is_borrowed) in args.iter().zip(flags) {
+          if *is_borrowed {
+            lent.push(*v);
+          } else {
+            consumed.push(*v);
+          }
+        }
+        (consumed, lent)
+      }
+      None => (args.clone(), Vec::new()),
+    },
     Op::MakeObject { fields: vs, .. }
     | Op::MakeFunc { captures: vs, .. }
     | Op::MakeArray { elems: vs, .. } => (vs.clone(), Vec::new()),
@@ -104,9 +220,11 @@ fn result_is_borrowed(op: &Op) -> bool {
   )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn rewrite_block(
   func: &Function,
   counted: &Counted,
+  borrowed_params: &Borrowed,
   b: usize,
   live_out: HashSet<Var>,
   params: &[Var],
@@ -158,7 +276,7 @@ fn rewrite_block(
     // place or freed during the operation, so a borrowed one must not be that same
     // reference (`s + s` takes a copy of `s` to append to). One it keeps but doesn't need
     // afterwards is dropped after.
-    let (consumed, borrowed) = roles(&i.op);
+    let (consumed, borrowed) = roles(&i.op, borrowed_params);
     let borrowed: Vec<Var> = borrowed
       .into_iter()
       .filter(|v| counted.contains(v))

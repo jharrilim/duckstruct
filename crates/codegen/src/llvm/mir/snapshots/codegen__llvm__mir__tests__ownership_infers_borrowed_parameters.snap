@@ -1,0 +1,61 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: "mir_rc_for(\"f count(xs, n) { if n == 0 { 0 } else { xs.length() + count(xs, n - 1) } }\nf keep(s: string) { s }\nf grow(xs) { xs.push(\\\"!\\\") }\nf show(s: string, xs: [string], n: number) { print(count(xs, n)); print(keep(s)); print(grow(xs).length()) }\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_keep__s(v0 (s): string) -> string {
+bb0:
+  ret v0
+}
+
+fn f_count__a0n(v0 (xs): array#0, v1 (n): number) -> number {
+bb0:
+  v2: number = number 0
+  v3: bool = cmp.eq v1 v2
+  branch v3 bb1 bb2
+bb1:
+  v4: number = number 0
+  jump bb3(v4)
+bb2:
+  v5: int = len v0
+  v6: number = int_to_number v5
+  v7: number = number 1
+  v8: number = sub v1 v7
+  v9: number = call f_count__a0n(v0, v8)
+  v10: number = add v6 v9
+  jump bb3(v10)
+bb3(v11: number):
+  ret v11
+}
+
+fn f_grow__a0(v0 (xs): array#0) -> array#0 {
+bb0:
+  v1: string = string "!"
+  v2: array#0 = push v0 v1
+  ret v2
+}
+
+fn f_show__sa0n(v0 (s): string, v1 (xs): array#0, v2 (n): number) -> number {
+bb0:
+  v3: number = call f_count__a0n(v1, v2)
+  print v3
+  v4: number = number 0
+  v5: string = call f_keep__s(v0)
+  print v5
+  drop v5
+  v6: number = number 0
+  v7: array#0 = call f_grow__a0(v1)
+  v8: int = len v7
+  drop v7
+  v9: number = int_to_number v8
+  print v9
+  v10: number = number 0
+  ret v10
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

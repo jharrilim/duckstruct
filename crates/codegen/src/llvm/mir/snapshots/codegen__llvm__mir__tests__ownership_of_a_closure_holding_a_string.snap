@@ -9,7 +9,6 @@ fn f_lambda_impl5__k0(v0 (captures): func#0, v1 (n): number) -> string {
 bb0:
   v2 (s): string = field v0.0
   dup v2
-  drop v0
   v3: string = string "!"
   v4: string = concat v2 v3
   drop v3
@@ -20,13 +19,13 @@ fn f_show__s(v0 (s): string) -> number {
 bb0:
   v1: func#0 = func#0 [v0]
   v2: number = number 1
-  dup v1
   v3: string = call f_lambda_impl5__k0(v1, v2)
   print v3
   drop v3
   v4: number = number 0
   v5: number = number 2
   v6: string = call f_lambda_impl5__k0(v1, v5)
+  drop v1
   print v6
   drop v6
   v7: number = number 0

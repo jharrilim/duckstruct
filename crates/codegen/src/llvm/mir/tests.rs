@@ -292,8 +292,8 @@ fn mir_rc_for(source: &str) -> String {
   let generator = crate::llvm::LlvmGenerator::new(&tycheck)
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
-  for f in program.functions.iter_mut().chain([&mut program.main]) {
-    super::insert_rc(f, |k| generator.is_counted(k));
+  super::insert_rc_program(&mut program, |k| generator.is_counted(k));
+  for f in program.functions.iter().chain([&program.main]) {
     if let Err(errors) = super::verify(f) {
       panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
     }
@@ -303,12 +303,27 @@ fn mir_rc_for(source: &str) -> String {
 
 #[test]
 fn ownership_moves_last_uses_and_drops_borrowed_ones() {
-  // `g` is borrowed by `print` and by `+`, so it's dropped after its last use; `name` is
-  // consumed by the call to `greet` (its last use, so moved, no dup); the strings `+`
-  // builds are dropped once printed.
+  // `greet` only reads `name` (the right side of `+`), so it borrows it, and so does
+  // `show`, which only passes it to `greet`: neither drops it, its caller does. `g` is
+  // moved into the second `+` (its left side, updated in place); the strings `+` builds
+  // are dropped once printed.
   assert_snapshot!(mir_rc_for(
     "f greet(name: string) { \"hello \" + name }
 f show(name: string) { let g = greet(name); print(g); print(g + \"!\") }"
+  ));
+}
+
+#[test]
+fn ownership_infers_borrowed_parameters() {
+  // `count` only reads `xs` and passes it to itself, so it borrows it (the recursion is
+  // settled by a fixpoint). `keep` returns `s` and `grow` pushes onto `xs`, so they own
+  // theirs. `show` borrows `xs` for `count` and moves it into `grow` (its last use),
+  // so it owns `xs`; it moves `s` into `keep`, so it owns `s` too.
+  assert_snapshot!(mir_rc_for(
+    "f count(xs, n) { if n == 0 { 0 } else { xs.length() + count(xs, n - 1) } }
+f keep(s: string) { s }
+f grow(xs) { xs.push(\"!\") }
+f show(s: string, xs: [string], n: number) { print(count(xs, n)); print(keep(s)); print(grow(xs).length()) }"
   ));
 }
 
@@ -323,7 +338,8 @@ fn ownership_drops_on_the_branch_that_does_not_use_a_value() {
 
 #[test]
 fn ownership_in_a_loop() {
-  // The array is borrowed for the whole loop and dropped at its exit; each element read
+  // `join` only reads its array, so the parameter is borrowed: `show` keeps the array and
+  // drops it after the call. Inside, each element read
   // out of it is dup'ed; `+` only reads the accumulator and the element, so both are
   // dropped after it and the new string moves on to the next iteration; the side of
   // `where` that skips (a block of its own) drops the element.
@@ -336,10 +352,10 @@ f show(s: string) { print(join([s, \"b\"])) }"
 #[test]
 fn ownership_of_a_closure_holding_a_string() {
   // The closure is built once, moving `s` into it; each call goes through `greet`
-  // (the type checker records calls through variables holding computed function values)
-  // and consumes the closure, so the first call takes a dup and the last moves it. The
-  // closure's version takes the captures as its first parameter, dups `s` read out of it,
-  // and drops the captures.
+  // (the type checker records calls through variables holding computed function values).
+  // The closure's version takes the captures as its first parameter and only reads them
+  // (dup'ing `s` read out of them), so it borrows them: the calls neither dup nor consume
+  // the closure, and `show` drops it after the last one.
   assert_snapshot!(mir_rc_for(
     "f show(s: string) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }"
   ));
