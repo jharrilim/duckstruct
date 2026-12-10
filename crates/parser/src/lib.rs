@@ -824,6 +824,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_type_tests() {
+      // `is` binds like `==`; its right side is a type.
+      let code = "if x is number | string { 1 } else { x is Point && y is [number] }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_union_and_parenthesized_types() {
       // `|` binds loosest: `f(): number | string` returns the union; parentheses group.
       let code = "f show(x: number | string, xs: [number | boolean], g: (f(): number) | string): f(): number | string { x }";

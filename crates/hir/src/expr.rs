@@ -4,6 +4,12 @@ use crate::{pat::Pat, Stmt};
 
 #[derive(Debug, Clone)]
 pub enum Expr {
+  /// `subject is ty`: whether `subject` has that type.
+  Is {
+    subject: Idx<Self>,
+    ty: crate::ty::TypeExpr,
+    ast: ast::expr::IsExpr,
+  },
   Binary {
     op: BinaryOp,
     lhs: Idx<Self>,

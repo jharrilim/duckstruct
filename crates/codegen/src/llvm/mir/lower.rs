@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypedExpr, TypedStmt, UnaryOp},
+  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt, UnaryOp},
 };
 
 use super::{
@@ -397,6 +397,11 @@ impl Lowerer<'_, '_> {
         else_branch,
         ..
       } => {
+        // `if x is T`: which branch runs depends on the kind, so lower each branch only
+        // for the kinds that take it (the other was typed for other kinds).
+        if let TypedExpr::Is { subject, test, .. } = tycheck.ty_db.expr(condition) {
+          return self.narrowing_conditional(b, subject, test, then_branch, else_branch, scope);
+        }
         let cond = self.expr(b, condition, scope)?;
         if b.kind(cond) != Kind::Bool {
           return Err(format!(
@@ -551,6 +556,18 @@ impl Lowerer<'_, '_> {
         };
         self.for_loop(b, lp, scope)
       }
+      // `x is T` on its own: known from the kind, or from a union's tag.
+      TypedExpr::Is { subject, test, .. } => {
+        let v = self.expr(b, subject, scope)?;
+        if let Kind::Union(_) = b.kind(v) {
+          return self.switch_on_union(b, v, |lowerer, b, member, _| {
+            let passes = lowerer.kind_passes(b.kind(member), test);
+            Ok(b.emit(Kind::Bool, Op::Bool(passes)))
+          });
+        }
+        let passes = self.kind_passes(b.kind(v), test);
+        Ok(b.emit(Kind::Bool, Op::Bool(passes)))
+      }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
     }
@@ -656,6 +673,86 @@ impl Lowerer<'_, '_> {
         op, lk, rk
       )),
     }
+  }
+
+  /// Whether a value of `kind` passes type test `test`.
+  fn kind_passes(&self, kind: Kind, test: &TypeTest) -> bool {
+    let tycheck = self.generator.tycheck();
+    // The type key trait impls are registered under, and an object's own field names.
+    let (key, fields): (Option<String>, Vec<String>) = match kind {
+      Kind::Number => (Some("number".to_string()), Vec::new()),
+      Kind::Str => (Some("string".to_string()), Vec::new()),
+      Kind::Bool => (Some("boolean".to_string()), Vec::new()),
+      Kind::Object(shape) => {
+        let shape = self.generator.shape(shape);
+        (
+          shape.name,
+          shape.fields.into_iter().map(|(n, _)| n).collect(),
+        )
+      }
+      _ => (None, Vec::new()),
+    };
+    match test {
+      TypeTest::Number => kind == Kind::Number,
+      TypeTest::String => kind == Kind::Str,
+      TypeTest::Boolean => kind == Kind::Bool,
+      TypeTest::Array => matches!(kind, Kind::Array(_)),
+      TypeTest::Object => matches!(kind, Kind::Object(_)),
+      TypeTest::Struct(name) => matches!(kind, Kind::Object(_)) && key.as_deref() == Some(name),
+      TypeTest::Trait(name) => match (&key, kind) {
+        // A struct (or primitive) implements it through an impl; a plain object by having
+        // the trait's methods as fields.
+        (Some(key), _) => tycheck.has_impl(name, key),
+        (None, Kind::Object(_)) => tycheck
+          .trait_methods_by_name()
+          .into_iter()
+          .find(|(t, _)| t == name)
+          .is_some_and(|(_, methods)| methods.iter().all(|m| fields.contains(m))),
+        _ => false,
+      },
+    }
+  }
+
+  /// `if subject is test { then_branch } else { else_branch }`, lowering each branch only
+  /// for the kinds that take it. A union subject is switched on, and when it's a variable,
+  /// the variable is bound to the member in each case (the branches were typed with it
+  /// narrowed).
+  fn narrowing_conditional(
+    &mut self,
+    b: &mut FunctionBuilder,
+    subject: &TypedDatabaseIdx,
+    test: &TypeTest,
+    then_branch: &TypedDatabaseIdx,
+    else_branch: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let tycheck = self.generator.tycheck();
+    let v = self.expr(b, subject, scope)?;
+    let var_name = match tycheck.ty_db.expr(subject) {
+      TypedExpr::VariableRef { var, .. } => Some(var.clone()),
+      TypedExpr::FunctionParameter { name, .. } => Some(name.clone()),
+      _ => None,
+    };
+    if let Kind::Union(_) = b.kind(v) {
+      return self.switch_on_union(b, v, |lowerer, b, member, _| {
+        let mut scope = scope.clone();
+        if let Some(name) = &var_name {
+          scope.insert(name.clone(), member);
+        }
+        let branch = if lowerer.kind_passes(b.kind(member), test) {
+          then_branch
+        } else {
+          else_branch
+        };
+        lowerer.expr(b, branch, &scope)
+      });
+    }
+    let branch = if self.kind_passes(b.kind(v), test) {
+      then_branch
+    } else {
+      else_branch
+    };
+    self.expr(b, branch, scope)
   }
 
   /// `print(v)`, switching on a union's members. Produces 0, as `print` does.

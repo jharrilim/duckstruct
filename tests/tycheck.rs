@@ -2045,3 +2045,86 @@ mod trait_types {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
   }
 }
+
+mod narrowing {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|e| e.is_error())
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  fn ret_of(tycheck: &TyCheck, name: &str) -> Ty {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => *ret,
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  #[test]
+  fn each_branch_sees_its_part_of_the_union() {
+    // Without narrowing, `-x` on a `number | string` is an error; inside the number
+    // branch it's fine, and the else branch has the string.
+    let tycheck = check("f f1(x: number | string) { if x is number { -x } else { x + \"!\" } }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(
+      ret_of(&tycheck, "f1"),
+      Ty::union([Ty::Number(None), Ty::String(None)])
+    );
+    let wrong = check("f f2(x: number | string) { if x is number { x } else { -x } }");
+    assert!(!errors(&wrong).is_empty(), "the else branch holds a string");
+  }
+
+  #[test]
+  fn an_unknown_type_becomes_the_tested_type() {
+    let tycheck = check("f f3(x) { if x is string { x } else { \"other\" } }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "f3"), Ty::String(None));
+  }
+
+  #[test]
+  fn tests_known_from_the_type_are_decided() {
+    let tycheck = check("let a = 1 is number\nlet b = \"s\" is number\nlet c = [1] is array");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(ty("a"), Some(Ty::Boolean(Some(true))));
+    assert_eq!(ty("b"), Some(Ty::Boolean(Some(false))));
+    assert_eq!(ty("c"), Some(Ty::Boolean(Some(true))));
+  }
+
+  #[test]
+  fn structs_and_traits_can_be_tested() {
+    let tycheck = check(
+      "struct P { x: number }\n\
+       trait T { f t(v); }\n\
+       impl T for P { f t(p) { 1 } }\n\
+       f g(v: P | string) { if v is P { v.x } else { 0 } }\n\
+       f h(v) { if v is T { v.t() } else { 0 } }",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
+  fn some_types_cant_be_tested() {
+    let tycheck = check("f f4(x) { x is [number] }");
+    assert!(
+      errors(&tycheck)
+        .iter()
+        .any(|e| e.contains("can't be tested")),
+      "{:?}",
+      errors(&tycheck)
+    );
+  }
+}

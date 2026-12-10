@@ -26,6 +26,7 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::GreaterThanOrEqual) => InfixOp::Gte,
       Some(TokenKind::DoubleEquals) => InfixOp::Eq,
       Some(TokenKind::NotEquals) => InfixOp::Neq,
+      Some(TokenKind::Is) => InfixOp::Is,
       Some(TokenKind::And) => InfixOp::And,
       Some(TokenKind::Or) => InfixOp::Or,
       Some(TokenKind::LeftParenthesis) => InfixOp::LParen,
@@ -44,6 +45,12 @@ pub(super) fn expr_binding_power(
         let m = lhs.precede(p);
         parsers::argument_list(p);
         lhs = m.complete(p, SyntaxKind::FunctionCallExpression);
+      }
+      InfixOp::Is => {
+        let m = lhs.precede(p);
+        p.bump();
+        parsers::type_expr(p);
+        lhs = m.complete(p, SyntaxKind::IsExpression);
       }
       InfixOp::Dot => {
         let m = lhs.precede(p);

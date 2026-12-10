@@ -344,6 +344,11 @@ impl Database {
           })
         }
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
+        ast::Expr::Is(ast) => {
+          let subject = self.lower_expr(ast.subject());
+          let ty = crate::ty::TypeExpr::lower(ast.ty());
+          self.exprs.alloc(Expr::Is { subject, ty, ast })
+        }
       }
     } else {
       self.exprs.alloc(Expr::Missing)

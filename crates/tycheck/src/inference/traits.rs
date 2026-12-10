@@ -294,6 +294,24 @@ impl TyCheck {
     out
   }
 
+  /// Every trait and its method names, sorted, so output is stable.
+  pub fn trait_methods_by_name(&self) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = self
+      .trait_requirements
+      .iter()
+      .map(|(name, methods)| (name.clone(), methods.keys().cloned().collect()))
+      .collect();
+    out.sort();
+    out
+  }
+
+  /// Whether type key `for_type` (a struct name, `number`, ...) has an impl of `trait_name`.
+  pub fn has_impl(&self, trait_name: &str, for_type: &str) -> bool {
+    self
+      .impl_registry
+      .contains(&(trait_name.to_string(), for_type.to_string()))
+  }
+
   /// Whether some trait declares a method called `method`.
   pub fn is_trait_method(&self, method: &str) -> bool {
     self

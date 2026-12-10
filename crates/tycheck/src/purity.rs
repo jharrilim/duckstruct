@@ -30,6 +30,7 @@ impl TyCheck {
       TypedExpr::Array { vals, .. } => vals.iter().flatten().all(|v| self.is_pure(v)),
       TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),
+      TypedExpr::Is { subject, .. } => self.is_pure(subject),
       TypedExpr::Block { stmts, .. } => stmts.iter().all(|s| match s {
         TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => self.is_pure(e),
         _ => true,

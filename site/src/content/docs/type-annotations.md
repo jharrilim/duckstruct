@@ -106,6 +106,26 @@ Anything that works on every member works on the union: printing it, comparing i
 `==`, passing it where any of its types is accepted. Group a union inside another type
 with parentheses: `[(f(): number) | string]`.
 
+## Type tests and narrowing
+
+`x is T` asks whether a value has type `T`, where `T` is `number`, `string`, `boolean`,
+`array`, `object`, a struct name or a trait name. In an `if` testing a variable, the
+first branch sees the variable as the tested type and the `else` branch sees what's
+left:
+
+```duckstruct
+f describe(v: number | string | Point) {
+  if v is number { print(v + 1) }
+  else { if v is string { print(v + "!") } else { print(v.x) } }
+}
+
+f name(v) { if v is Named { v.name() } else { "unnamed" } }
+```
+
+A test that the type already answers, like `1 is number`, is decided when compiling.
+Types that would need a value's contents inspected (`[number]`, shapes, function types)
+can't be tested.
+
 ## Notes
 
 - Type names (`number`, `string`, ...) aren't reserved words, so

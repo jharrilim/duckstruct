@@ -1,0 +1,20 @@
+// Narrowing: `x is T` tests a type, and inside `if x is T { ... } else { ... }` `x` has
+// the part of its type that fits `T` in the first branch and the rest in the second.
+struct Point { x: number }
+trait Named { f name(v): string; }
+impl Named for Point { f name(p) { "point" } }
+f describe(v: number | string | Point) {
+  if v is number { print(v + 1) } else { if v is string { print(v + "!") } else { print(v.x) } }
+}
+f kind(v) { if v is Named { v.name() } else { "unnamed" } }
+f show(n) {
+  describe(n);
+  describe("a");
+  describe(new Point { x: 7 });
+  for v in [n, "b", new Point { x: 2 }] describe(v);
+  print(kind(new Point { x: 1 }));
+  print(kind(n));
+  print(n is array);
+  print([n] is array)
+}
+show(1)

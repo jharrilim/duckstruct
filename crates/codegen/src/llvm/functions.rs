@@ -31,6 +31,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         visit(rhs);
       }
       TypedExpr::Unary { expr, .. } => visit(expr),
+      TypedExpr::Is { subject, .. } => visit(subject),
       TypedExpr::Block { stmts, .. } => {
         for st in stmts {
           match st {

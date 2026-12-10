@@ -37,9 +37,16 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   their elements). An `if`/`else` whose branches have different types, and a mixed
   array's elements, have a union type. A union fits a type when every member does, and a
   value fits a union when it fits a member. An operation on a union applies to each
-  member and gives the union of the results. There's no narrowing (no way to test which
-  member a value is) yet.
+  member and gives the union of the results. `x is T` narrows it (below).
 - **Function types** mirror function declarations: `f(params): return`.
+- **Type tests** (`x is T`, an expression that binds like `==`) ask whether a value has a
+  type that can be told apart at runtime: `number`, `string`, `boolean`, `array`,
+  `object`, a struct name or a trait name. Element-typed arrays, shapes and function
+  types can't be tested. In `if x is T { a } else { b }` with `x` a variable, `x` has the
+  members of its type that fit `T` in `a` and the rest in `b`; a member whose type can't
+  decide (an unknown type) becomes `T` in `a` and stays in `b`. A test the type decides
+  folds to `true`/`false`. Narrowing through `&&`, `!` and early returns is left for
+  later.
 
 ## Where annotations go
 
@@ -113,3 +120,9 @@ struct Point {
     registers each impl, and sends calls on values of unknown type through
     `Duckstruct.Lib.Traits.call`, which picks the implementation by tag or `typeof`
     (`crates/std/src/js/traits.js`).
+  - **Type tests and narrowing: done** (`inference/narrowing.rs`). LLVM decides a test
+    from the value's kind; an `if` testing a union switches on its tag and lowers each
+    branch only for the members that take it, with the variable bound to the member.
+    JavaScript checks with `typeof`/`Array.isArray`, the struct tag (instances of any
+    struct named in an `is` test are tagged too) and `Traits.implements`, which looks up
+    impls or, for objects, the trait's method names (registered with `Traits.trait`).

@@ -21,6 +21,7 @@ pub enum Expr {
   ObjectFieldAccess(ObjectFieldAccess),
   Conditional(Conditional),
   ForExpression(ForExpression),
+  Is(IsExpr),
 }
 
 impl Expr {
@@ -46,6 +47,7 @@ impl Expr {
       SyntaxKind::StructLiteralExpression => Self::StructLiteral(StructLiteral(node)),
       SyntaxKind::ObjectFieldAccessExpression => Self::ObjectFieldAccess(ObjectFieldAccess(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
+      SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       _ => return None,
     };
 
@@ -71,7 +73,26 @@ impl Expr {
       Self::ObjectFieldAccess(expr) => expr.span(),
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
+      Self::Is(expr) => expr.0.text_range(),
     }
+  }
+}
+
+/// `subject is Type`.
+#[derive(Debug, Clone)]
+pub struct IsExpr(SyntaxNode);
+
+impl IsExpr {
+  pub fn subject(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self.0.children().find_map(crate::ty::TypeExpr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
   }
 }
 

@@ -1,0 +1,66 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "if x is number | string { 1 } else { x is Point && y is [number] }"
+---
+Root@0..66
+  ConditionalExpression@0..66
+    If@0..2 "if"
+    Whitespace@2..3 " "
+    ConditionalPredicate@3..24
+      IsExpression@3..24
+        VariableReference@3..5
+          Identifier@3..4 "x"
+          Whitespace@4..5 " "
+        Is@5..7 "is"
+        Whitespace@7..8 " "
+        UnionType@8..24
+          NamedType@8..15
+            Identifier@8..14 "number"
+            Whitespace@14..15 " "
+          Pipe@15..16 "|"
+          Whitespace@16..17 " "
+          NamedType@17..24
+            Identifier@17..23 "string"
+            Whitespace@23..24 " "
+    IfCondition@24..30
+      BlockExpression@24..30
+        LeftBrace@24..25 "{"
+        Whitespace@25..26 " "
+        Number@26..28
+          Number@26..27 "1"
+          Whitespace@27..28 " "
+        RightBrace@28..29 "}"
+        Whitespace@29..30 " "
+    Else@30..34 "else"
+    Whitespace@34..35 " "
+    ElseCondition@35..66
+      BlockExpression@35..66
+        LeftBrace@35..36 "{"
+        Whitespace@36..37 " "
+        InfixExpression@37..65
+          IsExpression@37..48
+            VariableReference@37..39
+              Identifier@37..38 "x"
+              Whitespace@38..39 " "
+            Is@39..41 "is"
+            Whitespace@41..42 " "
+            NamedType@42..48
+              Identifier@42..47 "Point"
+              Whitespace@47..48 " "
+          And@48..50 "&&"
+          Whitespace@50..51 " "
+          IsExpression@51..65
+            VariableReference@51..53
+              Identifier@51..52 "y"
+              Whitespace@52..53 " "
+            Is@53..55 "is"
+            Whitespace@55..56 " "
+            ArrayType@56..65
+              LeftBracket@56..57 "["
+              NamedType@57..63
+                Identifier@57..63 "number"
+              RightBracket@63..64 "]"
+              Whitespace@64..65 " "
+        RightBrace@65..66 "}"

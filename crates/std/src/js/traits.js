@@ -12,6 +12,8 @@ Duckstruct.Lib.Traits =
     var structType = Symbol("duckstruct.struct");
     // impls[type][method] = { fn, takesReceiver }
     var impls = {};
+    // traits[name] = the trait's method names
+    var traits = {};
 
     function typeKey(value) {
       switch (typeof value) {
@@ -36,6 +38,32 @@ Duckstruct.Lib.Traits =
       // `takesReceiver`: whether the value is passed as the first argument.
       impl: function (type, method, fn, takesReceiver) {
         (impls[type] = impls[type] || {})[method] = { fn: fn, takesReceiver: takesReceiver };
+      },
+      // Records trait `name`'s methods, for `implements`.
+      trait: function (name, methods) {
+        traits[name] = methods;
+      },
+      // `value is Name` for struct `Name`.
+      isStruct: function (value, name) {
+        return value != null && typeof value === "object" && value[structType] === name;
+      },
+      // `value is Trait`: its type implements every method of the trait (an object, by
+      // having them as its own methods).
+      implements: function (value, name) {
+        var methods = traits[name] || [];
+        var forType = impls[typeKey(value)];
+        if (forType) {
+          return methods.every(function (m) {
+            return m in forType;
+          });
+        }
+        return (
+          value != null &&
+          typeof value === "object" &&
+          methods.every(function (m) {
+            return typeof value[m] === "function";
+          })
+        );
       },
       // Calls `method` on `recv`: the implementation for its type, or else its own method.
       call: function (recv, method, args) {

@@ -50,8 +50,45 @@ impl TypedStmt {
   }
 }
 
+/// What `x is T` tests for: the types that can be told apart at runtime.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeTest {
+  Number,
+  String,
+  Boolean,
+  Array,
+  /// Any object, struct instances included.
+  Object,
+  /// An instance of this struct.
+  Struct(String),
+  /// A value whose type implements this trait.
+  Trait(String),
+}
+
+impl TypeTest {
+  /// The type a value has when the test passes.
+  pub fn ty(&self) -> Ty {
+    match self {
+      TypeTest::Number => Ty::Number(None),
+      TypeTest::String => Ty::String(None),
+      TypeTest::Boolean => Ty::Boolean(None),
+      TypeTest::Array => Ty::any_array(),
+      TypeTest::Object => Ty::Object(None),
+      TypeTest::Struct(name) => Ty::Instance(name.clone()),
+      TypeTest::Trait(name) => Ty::Trait(name.clone()),
+    }
+  }
+}
+
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
+  /// `subject is <test>`: a boolean, known at compile time when the subject's type
+  /// decides it.
+  Is {
+    subject: TypedDatabaseIdx,
+    test: TypeTest,
+    ty: Ty,
+  },
   Number {
     val: Option<f64>,
   },
@@ -165,6 +202,7 @@ impl TypedExpr {
       Self::ObjectFieldAccess { ty, .. } => ty.clone(),
       Self::DynamicMethodCall { ty, .. } => ty.clone(),
       Self::For { ty, .. } => ty.clone(),
+      Self::Is { ty, .. } => ty.clone(),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
         ret: Some(Box::new(Ty::Instance(name.clone()))),
@@ -184,6 +222,7 @@ impl TypedExpr {
       Self::Array { vals: _, ty } => ty,
       Self::Binary { ty, .. } => ty,
       Self::Unary { ty, .. } => ty,
+      Self::Is { ty, .. } => ty,
       Self::VariableRef { ty, .. } => ty,
       Self::Block { ty, .. } => ty,
       Self::FunctionDef(FunctionDef { ty, .. }) => ty,

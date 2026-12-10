@@ -21,6 +21,7 @@ pub enum SyntaxKind {
   New,
   In,
   Where,
+  Is,
   While,
   Use,
   As,
@@ -75,6 +76,8 @@ pub enum SyntaxKind {
   // Expressions
   PathExpression,
   InfixExpression,
+  /// `x is Type`.
+  IsExpression,
   ParenExpression,
   UnaryExpression,
   ConditionalExpression,
@@ -154,6 +157,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::New => Self::New,
       TokenKind::In => Self::In,
       TokenKind::Where => Self::Where,
+      TokenKind::Is => Self::Is,
       TokenKind::While => Self::While,
       TokenKind::Use => Self::Use,
       TokenKind::As => Self::As,

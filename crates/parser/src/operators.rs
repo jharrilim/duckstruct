@@ -10,6 +10,8 @@ pub(crate) enum InfixOp {
   Gte,
   Eq,
   Neq,
+  /// `x is Type`: its right side is a type.
+  Is,
   And,
   Or,
   LParen, // For function calls
@@ -28,7 +30,7 @@ impl InfixOp {
       // `(a == b) && (c == d)`.
       Self::Or => (1, 2),
       Self::And => (3, 4),
-      Self::Eq | Self::Neq => (5, 6),
+      Self::Eq | Self::Neq | Self::Is => (5, 6),
       Self::Lt | Self::Lte | Self::Gt | Self::Gte => (7, 8),
       Self::Add | Self::Sub => (9, 10),
       Self::Mul | Self::Div => (11, 12),

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind},
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt},
+  typed_hir::{ArrayTy, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt},
   TyCheck,
 };
 
@@ -193,8 +193,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   pub fn generate_js(&self) -> String {
     let mut stmts: Vec<String> = Vec::new();
-    // Trait method implementations, registered first so they're in place before anything
-    // runs: a call on a value whose type isn't known until then is dispatched to them.
+    // Traits and their implementations, registered first so they're in place before
+    // anything runs: a call on a value whose type isn't known until then is dispatched to
+    // them, and `x is Trait` checks against them.
+    for (trait_name, methods) in self.tycheck.trait_methods_by_name() {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      let methods: Vec<String> = methods.iter().map(|m| js_string(m, '"')).collect();
+      stmts.push(format!(
+        "{}.trait({}, [{}]);",
+        TRAITS,
+        js_string(&trait_name, '"'),
+        methods.join(", ")
+      ));
+    }
     for (for_type, method, fn_idx, takes_receiver) in self.tycheck.trait_impls() {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
       stmts.push(format!(
@@ -291,6 +302,28 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let expr = match expr_node {
       TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
       TypedExpr::FunctionParameter { name, ty } => name.to_string(),
+      // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
+      TypedExpr::Is { subject, test, .. } => {
+        let subject = self.generate_expr(subject);
+        match test {
+          TypeTest::Number => format!("(typeof ({}) === \"number\")", subject),
+          TypeTest::String => format!("(typeof ({}) === \"string\")", subject),
+          TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
+          TypeTest::Array => format!("Array.isArray({})", subject),
+          TypeTest::Object => format!(
+            "((__ds_v) => __ds_v !== null && typeof __ds_v === \"object\" && !Array.isArray(__ds_v))({})",
+            subject
+          ),
+          TypeTest::Struct(name) => {
+            self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+            format!("{}.isStruct({}, {})", TRAITS, subject, js_string(name, '"'))
+          }
+          TypeTest::Trait(name) => {
+            self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+            format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
+          }
+        }
+      }
       TypedExpr::FunctionCall {
         def,
         args,
@@ -496,7 +529,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         // An instance of a struct with trait impls carries its struct's name (not as a
         // field), so a trait method call on it can be dispatched at runtime.
-        if self.tycheck.has_trait_impls(name) {
+        if self.tycheck.has_trait_impls(name) || self.tycheck.tested_structs.contains(name) {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
           format!("{}.tag({{ {} }}, {})", TRAITS, fields, js_string(name, '"'))
         } else {

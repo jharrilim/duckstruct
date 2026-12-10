@@ -6,6 +6,7 @@ mod access;
 mod annotations;
 mod control;
 mod functions;
+mod narrowing;
 mod ops;
 mod patterns;
 mod primitives;
@@ -80,6 +81,9 @@ pub struct TyCheck {
   /// variable holds, which was built where that function's captures are in scope
   /// (`let m = maker(s); m()` with `maker` returning a closure over its locals).
   pub calls_through_variables: HashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
+  /// the test can be made at runtime.
+  pub tested_structs: HashSet<String>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -156,6 +160,7 @@ impl TyCheck {
       trait_signatures,
       inlining: Vec::new(),
       calls_through_variables: HashMap::default(),
+      tested_structs: HashSet::default(),
     }
   }
 
@@ -489,6 +494,7 @@ impl TyCheck {
       } => {
         return self.infer_conditional(scope, condition, then_branch, else_branch, ast, module_map)
       }
+      Expr::Is { subject, ty, ast } => return self.infer_is(scope, subject, ty, ast, module_map),
       Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)

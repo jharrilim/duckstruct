@@ -52,6 +52,10 @@ pub enum TokenKind {
   #[token("where")]
   Where,
 
+  /// `x is number`: a type test.
+  #[token("is")]
+  Is,
+
   #[token("while")]
   While,
 
@@ -201,6 +205,7 @@ impl fmt::Display for TokenKind {
       Self::New => "'new'",
       Self::In => "'in'",
       Self::Where => "'where'",
+      Self::Is => "'is'",
       Self::While => "'while'",
       Self::Use => "'use'",
       Self::As => "'as'",
