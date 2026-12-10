@@ -107,8 +107,10 @@ impl TyCheck {
       }),
     );
     if let Some((acc_n, idx_n)) = fold_params {
+      // The accumulator changes every iteration, so only its type carries over from the
+      // initializer, not the initial value (folding `acc` to it would be wrong).
       let acc_ty = acc_init_typed
-        .map(|t| self.ty_db.expr(t).ty().clone())
+        .map(|t| self.ty_db.expr(t).ty().deconst())
         .unwrap_or(Ty::Generic);
       scope.define(
         acc_n.clone(),

@@ -154,6 +154,21 @@ impl TyCheck {
       });
     }
     match scope.def(var) {
+      // A use of a `let` (or function, or loop binding) refers to the binding by name, with
+      // the definition's type, rather than being the defining expression itself: otherwise
+      // code generators re-run that expression (and its side effects) at every use. Its
+      // value is still in the type, so folding is unaffected. Call arguments (while
+      // following a call into its body) still resolve to the argument expression.
+      Some(t)
+        if scope.is_definition(var)
+          && !matches!(self.ty_db.expr(&t), TypedExpr::VariableRef { .. } | TypedExpr::Error) =>
+      {
+        let ty = self.ty_db.expr(&t).ty();
+        self.ty_db.alloc(TypedExpr::VariableRef {
+          var: var.to_string(),
+          ty,
+        })
+      }
       Some(t) => t,
       None => self.ty_db.alloc(TypedExpr::Error),
     }
@@ -269,16 +284,19 @@ impl TyCheck {
         object,
         field: inner_field,
         ..
-      } => match self.ty_db.expr(object) {
-        TypedExpr::Object { fields, .. } => {
+      } => {
+        // `a.b.c`: constrain field `c` of whatever `a.b` is. `a` may be the object literal
+        // itself or a reference to the `let` holding it.
+        let inner_object = match self.ty_db.expr(object) {
+          TypedExpr::VariableRef { var, .. } => scope.def(var).unwrap_or(*object),
+          _ => *object,
+        };
+        if let TypedExpr::Object { fields, .. } = self.ty_db.expr(&inner_object) {
           if let Some(field_expr) = fields.get(inner_field) {
             self.propogate_object_field_constraint(scope, &field_expr.clone(), field, field_ty, ast)
-          } else {
-            todo!("Doesn't seem possible?")
           }
         }
-        _ => todo!("Doesn't seem possible?"),
-      },
+      }
       TypedExpr::FunctionCall { ret, .. } => {
         self.propogate_object_field_constraint(scope, &ret.clone(), field, field_ty, ast)
       }

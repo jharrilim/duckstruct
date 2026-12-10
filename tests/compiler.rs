@@ -240,3 +240,36 @@ pub fn compile_keeps_calls_through_function_values() {
   assert!(output.contains("return (g)(x);"), "output:\n{}", output);
   assert!(output.contains("(g)((g)(x))"), "output:\n{}", output);
 }
+
+#[test]
+pub fn compile_let_references_do_not_rerun_the_definition() {
+  // `a` must refer to the binding; re-emitting `noisy(k)` at each use ran it three times.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("lets.ds");
+  fs::write(
+    &entry,
+    "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("lets.js")).expect("read output");
+  assert!(output.contains("const a = noisy(k);"), "output:\n{}", output);
+  assert!(!output.contains("console.log(noisy"), "output:\n{}", output);
+  assert_eq!(output.matches("console.log(a)").count(), 2, "output:\n{}", output);
+}
+
+#[test]
+pub fn compile_loop_accumulator_is_not_folded_to_its_initial_value() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("loop.ds");
+  fs::write(
+    &entry,
+    "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("loop.js")).expect("read output");
+  assert!(output.contains("acc = acc + x * n + i"), "output:\n{}", output);
+}

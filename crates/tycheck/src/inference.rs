@@ -741,10 +741,20 @@ impl TyCheck {
           }
           TypedExpr::VariableRef { var, ty } => match scope.def(var) {
             Some(def) => match self.ty_db.expr(&def) {
-              TypedExpr::Object { fields, ty: _ } => {
-                let field = *fields.get(&field).unwrap();
-                self.infer_function_call_impl(scope, &field, args, ast, module_map)
-              }
+              TypedExpr::Object { fields, ty: _ } => match fields.get(&field) {
+                Some(field_idx) => {
+                  let field_idx = *field_idx;
+                  self.infer_function_call_impl(scope, &field_idx, args, ast, module_map)
+                }
+                None => {
+                  self.diagnostics.push_error(
+                    "type::error",
+                    format!("Object does not have field `{}`", field),
+                    ast.span(),
+                  );
+                  self.ty_db.alloc(TypedExpr::Error)
+                }
+              },
               TypedExpr::Unresolved => self.make_dynamic_method_call(object, &field, args),
               TypedExpr::VariableRef { .. } => self.make_dynamic_method_call(object, &field, args),
               TypedExpr::FunctionParameter { .. } => {

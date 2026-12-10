@@ -576,6 +576,12 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_let_definition_runs_once() {
+    let source = "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)";
+    assert_eq!(run_program(source), "ran\n5\n5\n");
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -948,7 +954,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::Number { val: None } => {
         Ok(CompiledVal::Float(context.f64_type().const_float(0.0)))
       }
-      TypedExpr::VariableRef { var, .. } => {
+      TypedExpr::VariableRef { var, ty } => {
+        // A reference doesn't re-run the definition, so a known number is safe to inline.
+        if let Ty::Number(Some(v)) = ty {
+          return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
+        }
         if let Some(l) = locals.get(var) {
           return Ok(*l);
         }

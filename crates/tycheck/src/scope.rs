@@ -109,6 +109,25 @@ impl Scope {
     name
   }
 
+  /// True when `name` resolves to a definition (a `let`, function or loop binding) rather
+  /// than to a call's argument.
+  pub fn is_definition(&self, name: &str) -> bool {
+    self
+      .frames
+      .iter()
+      .rev()
+      .find_map(|frame| {
+        if frame.defs.contains_key(name) {
+          Some(true)
+        } else if frame.args.contains_key(name) {
+          Some(false)
+        } else {
+          None
+        }
+      })
+      .unwrap_or(false)
+  }
+
   pub fn define(&mut self, name: String, idx: TypedDatabaseIdx) {
     self.current_frame_mut().defs.insert(name, idx);
   }
