@@ -1,0 +1,10 @@
+---
+source: tests/compiler.rs
+expression: js
+info:
+  file: multiple_top_level_exprs.ds
+---
+console.log(1);
+console.log(2);
+const x = 3;
+console.log(3);

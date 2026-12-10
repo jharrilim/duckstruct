@@ -43,6 +43,22 @@ pub fn compile_factorial() {
 }
 
 #[test]
+pub fn compile_multiple_top_level_expressions() {
+  // Compiled as a file so the stdlib (`print`) is in scope.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("multiple_top_level_exprs.ds");
+  fs::copy(codestub("multiple_top_level_exprs.ds"), &entry).expect("copy codestub");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let js = fs::read_to_string(dir.path().join("multiple_top_level_exprs.js")).expect("read output");
+  insta::with_settings!({
+    info => &DebugInfo { file: "multiple_top_level_exprs.ds" },
+  }, {
+    insta::assert_snapshot!(js);
+  });
+}
+
+#[test]
 pub fn compile_lambda_calculus() {
   code_snapshot!("lambda_calculus.ds");
 }

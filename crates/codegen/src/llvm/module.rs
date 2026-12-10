@@ -76,8 +76,9 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
   let mut global_arrays: HashMap<String, (PointerValue, usize)> = HashMap::new();
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
-  let mut main_inits: Vec<(String, TypedDatabaseIdx)> = Vec::new();
-  let mut main_expr: Option<TypedDatabaseIdx> = None;
+  // What `main` runs, in source order: computed global initializers (`Some(name)`) and
+  // top-level expression statements (`None`).
+  let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
   let mut eager_functions: Vec<(String, TypedDatabaseIdx, Vec<Kind>)> = Vec::new();
 
   for (name, param_count) in external_functions.iter() {
@@ -155,7 +156,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           let global = module.add_global(i8_ptr_ty, None, &global_name);
           global.set_initializer(&i8_ptr_ty.const_null());
           global_string_ptrs.insert(name.clone(), global.as_pointer_value());
-          main_inits.push((name.clone(), *value));
+          main_steps.push((Some(name.clone()), *value));
           continue;
         }
         // Numbers, booleans and objects. Literals initialize the global directly; anything
@@ -180,7 +181,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         global.set_initializer(&init_const.unwrap_or_else(|| slot_ty.const_zero()));
         global_ptrs.insert(name.clone(), (global.as_pointer_value(), kind));
         if needs_runtime_init {
-          main_inits.push((name.clone(), *value));
+          main_steps.push((Some(name.clone()), *value));
         }
       }
       TypedStmt::StructDef { .. } => {}
@@ -206,7 +207,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         }
       }
       TypedStmt::Expr(expr) => {
-        main_expr = Some(*expr);
+        main_steps.push((None, *expr));
       }
     }
   }
@@ -238,7 +239,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   let entry = context.append_basic_block(main_fn, "entry");
   builder.position_at_end(entry);
   let empty_locals: HashMap<String, CompiledVal> = HashMap::new();
-  for (name, value_idx) in main_inits {
+  for (name, value_idx) in main_steps {
     let val = generator.compile_expr_with_locals(
       &value_idx,
       context,
@@ -251,6 +252,10 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &empty_locals,
       None,
     )?;
+    let Some(name) = name else {
+      // An expression statement: run for its effects, result discarded.
+      continue;
+    };
     if let Some((ptr, kind)) = global_ptrs.get(&name) {
       let slot_ty = generator.kind_type(*kind, context);
       let bv = match val.as_basic() {
@@ -264,20 +269,6 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
     } else {
       return Err(format!("global init slot for `{}` not found", name));
     }
-  }
-  if let Some(expr_idx) = main_expr {
-    let _ = generator.compile_expr_with_locals(
-      &expr_idx,
-      context,
-      &module,
-      &builder,
-      &global_ptrs,
-      &global_string_ptrs,
-      &global_arrays,
-      &functions,
-      &empty_locals,
-      None,
-    )?;
   }
   builder
     .build_return(Some(&i32_type.const_int(0, false)))

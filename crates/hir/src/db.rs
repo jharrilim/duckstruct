@@ -12,7 +12,10 @@ use syntax::{SyntaxKind, TextRange};
 #[derive(Debug, Default)]
 pub struct Database {
   exprs: Arena<Expr>,
-  defs: FxIndexMap<String, Stmt>,
+  /// Top-level statements in source order, keyed by name (`""` for expression statements).
+  stmts: Vec<(String, Stmt)>,
+  /// Index into `stmts` of each named definition, and of the last expression under `""`.
+  defs: FxIndexMap<String, usize>,
   /// Use statements (path segments, optional alias). Processed by tycheck with module map.
   pub uses: Vec<(Vec<String>, Option<String>)>,
   /// Spans of variable and path reference expressions for IDE hover (HIR use sites).
@@ -24,12 +27,24 @@ impl Database {
     &self.exprs[*idx]
   }
 
+  /// The definition named `name`. `""` gives the last top-level expression statement.
   pub fn get_def_by_name(&self, name: &str) -> Option<&Stmt> {
-    self.defs.get(name)
+    self.defs.get(name).map(|&i| &self.stmts[i].1)
   }
 
+  /// Every top-level statement in source order, expression statements included (named `""`).
   pub fn defs_iter(&self) -> Vec<(&String, &Stmt)> {
-    self.defs.iter().collect()
+    self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
+  }
+
+  /// Adds a named definition. Redefining a name replaces the earlier definition in place.
+  fn define(&mut self, name: String, stmt: Stmt) {
+    if let Some(&i) = self.defs.get(&name) {
+      self.stmts[i].1 = stmt;
+    } else {
+      self.defs.insert(name.clone(), self.stmts.len());
+      self.stmts.push((name, stmt));
+    }
   }
 
   /// Smallest registered variable/path reference span containing `byte_offset`, if any.
@@ -53,28 +68,28 @@ impl Database {
     for stmt in stmts.into_iter() {
       match &stmt {
         Stmt::VariableDef { name, .. } => {
-          self.defs.insert(name.clone(), stmt);
+          self.define(name.clone(), stmt);
         }
         Stmt::FunctionDef { name, .. } => {
-          self.defs.insert(name.clone(), stmt);
+          self.define(name.clone(), stmt);
         }
         Stmt::StructDef { name, .. } => {
-          self.defs.insert(name.clone(), stmt);
+          self.define(name.clone(), stmt);
         }
         Stmt::TraitDef { name, .. } => {
-          self.defs.insert(name.clone(), stmt);
+          self.define(name.clone(), stmt);
         }
         Stmt::ImplDef {
           trait_name,
           for_type,
           ..
         } => {
-          self
-            .defs
-            .insert(format!("impl::{trait_name}::{for_type}"), stmt);
+          self.define(format!("impl::{trait_name}::{for_type}"), stmt);
         }
         Stmt::Expr(expr) => {
-          self.defs.insert("".to_string(), Stmt::Expr(*expr));
+          // Expression statements have no name: keep every one, in order.
+          self.defs.insert(String::new(), self.stmts.len());
+          self.stmts.push((String::new(), Stmt::Expr(*expr)));
         }
         Stmt::Use { path, items } => {
           for item in items {

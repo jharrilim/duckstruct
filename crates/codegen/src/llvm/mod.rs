@@ -559,6 +559,19 @@ mod tests {
     let source = "f is_big(n) { n > 2 }\nf show(n) { print(is_big(n)) }\nshow(3)";
     assert_eq!(run_program(source), "true\n");
   }
+
+  #[test]
+  fn llvm_run_every_top_level_expression_in_order() {
+    assert_eq!(run_program("print(1)\nprint(2)"), "1.000000\n2.000000\n");
+    // Expressions run interleaved with computed globals, so each sees the lets before it.
+    let source = "f twice(s) { s + s }\n\
+                  let a = twice(\"a\")\n\
+                  print(a)\n\
+                  let b = twice(a)\n\
+                  print(b)\n\
+                  print(\"end\")";
+    assert_eq!(run_program(source), "aa\naaaa\nend\n");
+  }
 }
 
 impl<'tycheck> LlvmGenerator<'tycheck> {

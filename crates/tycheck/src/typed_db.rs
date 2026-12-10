@@ -3,13 +3,15 @@ use data_structures::arena::{Arena, Idx};
 use data_structures::FxIndexMap;
 
 pub type TypedDatabaseIdx = Idx<TypedExpr>;
-pub type TyContext = FxIndexMap<String, TypedStmt>;
 
 /// This is basically the same as the hir Database, but with types solved.
 #[derive(Debug, Default)]
 pub struct TypedDatabase {
   exprs: Arena<TypedExpr>,
-  defs: TyContext,
+  /// Top-level statements in source order, keyed by name (`""` for expression statements).
+  stmts: Vec<(String, TypedStmt)>,
+  /// Index into `stmts` of each named definition, and of the last expression under `""`.
+  defs: FxIndexMap<String, usize>,
 }
 
 impl TypedDatabase {
@@ -38,12 +40,22 @@ impl TypedDatabase {
     (&self.exprs[*idx1], &self.exprs[*idx2])
   }
 
+  /// Adds a top-level statement. Expression statements are always appended, so every one
+  /// is kept in source order; redefining a name replaces the earlier definition in place.
   pub fn define(&mut self, name: String, stmt: TypedStmt) {
-    self.defs.insert(name, stmt);
+    let is_expr = matches!(stmt, TypedStmt::Expr(_));
+    match self.defs.get(&name) {
+      Some(&i) if !is_expr => self.stmts[i].1 = stmt,
+      _ => {
+        self.defs.insert(name.clone(), self.stmts.len());
+        self.stmts.push((name, stmt));
+      }
+    }
   }
 
+  /// The definition named `name`. `""` gives the last top-level expression statement.
   pub fn definition(&self, name: &str) -> Option<&TypedStmt> {
-    self.defs.get(name)
+    self.defs.get(name).map(|&i| &self.stmts[i].1)
   }
 
   pub fn definition_expr(&self, name: &str) -> Option<&TypedExpr> {
@@ -51,9 +63,9 @@ impl TypedDatabase {
     def.map(|d| self.expr(d.value()))
   }
 
+  /// Every top-level statement in source order, expression statements included (named `""`).
   pub fn defs_iter(&self) -> Vec<(&String, &TypedStmt)> {
-    let vec: Vec<(&String, &TypedStmt)> = self.defs.iter().collect();
-    vec
+    self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
   }
 
   pub fn edit_ty(&mut self, idx: &TypedDatabaseIdx, mut edit_fn: impl FnMut(Ty) -> Ty) {
