@@ -86,6 +86,31 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self.used_runtime_ids.borrow().clone()
   }
 
+  /// `recv.method(args)` deciding at runtime whether `recv` is an array: if it is, the
+  /// built-in array method (duckstruct's `push` returns a new array, unlike JavaScript's),
+  /// otherwise the object's own method. Evaluates `recv` once. `None` if arrays have no
+  /// built-in `method`.
+  fn array_method_at_runtime(
+    &self,
+    recv: &str,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+  ) -> Option<String> {
+    let desc = self.lookup_primitive(&Ty::Array(None), method)?;
+    let emit = desc.js_call?;
+    if let Some(rt) = desc.js_runtime {
+      self.used_runtime_ids.borrow_mut().insert(rt.id);
+    }
+    let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+    Some(format!(
+      "((__ds_recv) => Array.isArray(__ds_recv) ? {} : __ds_recv.{}({}))({})",
+      emit("__ds_recv", &args_v),
+      method,
+      args_v.join(", "),
+      recv
+    ))
+  }
+
   fn lookup_primitive(
     &self,
     receiver_ty: &Ty,
@@ -245,27 +270,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
               return emit(&recv, &args_v);
             }
           }
-          // The checker didn't pin the receiver down (an array built in a loop, a
-          // parameter), but the method has a built-in array version: decide at runtime,
-          // evaluating the receiver once.
-          if !matches!(
-            recv_ty,
-            Ty::Array(_) | Ty::Object(Some(_)) | Ty::Instance(_)
-          ) {
-            if let Some(desc) = self.lookup_primitive(&Ty::Array(None), field.as_str()) {
-              if let Some(emit) = desc.js_call {
-                if let Some(rt) = desc.js_runtime {
-                  self.used_runtime_ids.borrow_mut().insert(rt.id);
-                }
-                let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-                return format!(
-                  "((__ds_recv) => Array.isArray(__ds_recv) ? {} : __ds_recv.{}({}))({})",
-                  emit("__ds_recv", &args_v),
-                  field,
-                  args_str,
-                  recv
-                );
-              }
+          // The receiver may be an array the checker didn't pin down (an array built in a
+          // loop, or a parameter: an array satisfies a parameter's duck type through its
+          // methods). A known object or struct instance can't be an array.
+          let is_parameter = matches!(
+            self.tycheck.ty_db.expr(object),
+            TypedExpr::FunctionParameter { .. }
+          );
+          let may_be_array = match recv_ty {
+            Ty::Array(_) | Ty::Instance(_) => false,
+            Ty::Object(Some(_)) => is_parameter,
+            _ => true,
+          };
+          if may_be_array {
+            if let Some(js) = self.array_method_at_runtime(&recv, field, args) {
+              return js;
             }
           }
           return format!("{}.{}({})", recv, field, args_str);
@@ -300,7 +319,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
         args,
         ..
       } => {
+        // The checker didn't know the receiver's type (a parameter, say), so it may be an
+        // array: an array satisfies a duck type through its built-in methods.
         let recv = self.generate_expr(receiver);
+        if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
+          return js;
+        }
         let args_str = args
           .iter()
           .map(|a| self.generate_expr(a))

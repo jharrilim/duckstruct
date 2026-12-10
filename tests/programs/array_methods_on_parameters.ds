@@ -1,0 +1,20 @@
+// An unannotated parameter's type is learned from use: `xs.push(9)` asks for something
+// with a `push` method, and arrays satisfy that through their built-in methods.
+f last(xs) { xs.push(9).length() }
+print(last([1, 2]))
+
+f show(xs) { print(xs.push(9).length()) }
+show([1, 2])
+
+// Recursion past the checker's inlining limit runs at runtime.
+f fill(xs, n) { if n < 1 { xs } else { fill(xs.push(n), n - 1) } }
+f grow(n: number) { print(fill([], n).length()) }
+grow(30)
+
+// An annotated shape is met the same way.
+f report(s: { length: f(): number }) { print(s.length()) }
+report([4, 5, 6, 7])
+
+// An object with its own `push` keeps it.
+f use_push(p) { print(p.push(21)) }
+use_push(new { push: f(x) = x * 2 })

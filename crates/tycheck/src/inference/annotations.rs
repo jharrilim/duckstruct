@@ -128,14 +128,26 @@ impl TyCheck {
       .any(|(_, for_type, m)| for_type == name && m == method)
   }
 
-  /// `ty`, with a struct instance shown as the object of its declared fields, so duck-typed
-  /// checks ("must provide `x`") see what the struct has. Other types are unchanged.
+  /// `ty` as the object of what it provides, so duck-typed checks ("must provide `x`") see
+  /// it: a struct instance shows its declared fields, and an array its built-in methods
+  /// (`length`, `push`) with their signatures, so `f last(xs) { xs.length() }` takes an
+  /// array. Other types are unchanged.
   pub(super) fn structural_view(&self, ty: &Ty, module_map: Option<&ModuleMap<'_>>) -> Ty {
     match ty {
       Ty::Instance(name) => match self.struct_fields_of(name, module_map) {
         Some(fields) => Ty::Object(Some(fields.into_iter().collect())),
         None => ty.clone(),
       },
+      Ty::Array(_) => {
+        let methods = self
+          .primitive_methods
+          .iter()
+          .flat_map(|all| all.iter())
+          .filter(|d| d.receiver == PrimitiveReceiverKind::Array)
+          .filter_map(|d| (d.signature)(ty).map(|sig| (d.name.to_string(), sig)))
+          .collect();
+        Ty::Object(Some(methods))
+      }
       _ => ty.clone(),
     }
   }

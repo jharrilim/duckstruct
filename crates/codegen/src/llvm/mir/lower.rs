@@ -30,8 +30,13 @@ struct Lowerer<'g, 't> {
   ret_kinds: HashMap<String, Kind>,
   /// Versions being lowered whose return kind isn't known yet.
   in_progress: HashSet<String>,
-  /// Versions a recursive call assumed to return a number while they were in progress.
-  assumed: HashSet<String>,
+  /// What recursive calls assumed versions in progress return: a number, unless a
+  /// conditional showed otherwise (see `provisional`).
+  assumed: HashMap<String, Kind>,
+  /// For each function being lowered (innermost last): the variables holding the result
+  /// of a recursive call whose kind was assumed, and the version called. A conditional
+  /// joining one with another kind gives it that kind, as the type checker does.
+  provisional: Vec<HashMap<Var, String>>,
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
@@ -45,7 +50,8 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     functions: Vec::new(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
-    assumed: HashSet::new(),
+    assumed: HashMap::new(),
+    provisional: Vec::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -138,6 +144,9 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
 impl Lowerer<'_, '_> {
   /// The version of `name` for `arg_kinds`, lowering it on first use. Returns its LLVM name
   /// and return kind.
+  /// Returns its LLVM name, its return kind, and whether that kind is only assumed (a
+  /// recursive call to a version still being lowered).
+  ///
   /// `closure` is the function shape of the value being called, if any: a closure that
   /// captured something gets its own versions, taking the captures as a first parameter.
   fn version(
@@ -147,7 +156,7 @@ impl Lowerer<'_, '_> {
     closure: Option<usize>,
     arg_kinds: &[Kind],
     ret_ty: &Ty,
-  ) -> Result<(String, Kind), String> {
+  ) -> Result<(String, Kind, bool), String> {
     if arg_kinds.len() != def.params.len() {
       return Err(format!(
         "LLVM backend: `{}` takes {} arguments but got {}",
@@ -159,12 +168,15 @@ impl Lowerer<'_, '_> {
     let closure = self.generator.capturing(closure);
     let llvm_name = self.generator.version_name(name, def, closure, arg_kinds);
     if let Some(kind) = self.ret_kinds.get(&llvm_name) {
-      return Ok((llvm_name, *kind));
+      return Ok((llvm_name, *kind, false));
     }
     if self.in_progress.contains(&llvm_name) {
       // A recursive call before the return kind is known.
-      self.assumed.insert(llvm_name.clone());
-      return Ok((llvm_name, Kind::Number));
+      let kind = *self
+        .assumed
+        .entry(llvm_name.clone())
+        .or_insert(Kind::Number);
+      return Ok((llvm_name, kind, true));
     }
 
     let declared = self.generator.kind_from_ty(ret_ty);
@@ -177,8 +189,8 @@ impl Lowerer<'_, '_> {
     self.in_progress.remove(&llvm_name);
     if declared.is_none() {
       if let Ok(f) = &func {
-        if self.assumed.remove(&llvm_name) && f.ret != Kind::Number {
-          // Recursive calls assumed a number; lower again with the real kind.
+        if self.assumed.remove(&llvm_name).is_some_and(|k| k != f.ret) {
+          // Recursive calls assumed another kind; lower again with the real one.
           self.ret_kinds.insert(llvm_name.clone(), f.ret);
           func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(f.ret));
         }
@@ -189,7 +201,7 @@ impl Lowerer<'_, '_> {
     self.ret_kinds.insert(llvm_name.clone(), func.ret);
     let ret = func.ret;
     self.functions.push(func);
-    Ok((llvm_name, ret))
+    Ok((llvm_name, ret, false))
   }
 
   fn lower_body(
@@ -216,7 +228,10 @@ impl Lowerer<'_, '_> {
         scope.insert(name.clone(), v);
       }
     }
-    let result = self.expr(&mut b, &def.body, &scope)?;
+    self.provisional.push(HashMap::new());
+    let result = self.expr(&mut b, &def.body, &scope);
+    self.provisional.pop();
+    let result = result?;
     let body_kind = b.kind(result);
     let ret = match declared {
       None => body_kind,
@@ -397,8 +412,7 @@ impl Lowerer<'_, '_> {
         let else_end = b.current();
 
         let kind = self
-          .generator
-          .join_kinds(b.kind(then_v), b.kind(else_v))
+          .join_branches(b, then_v, else_v)
           .ok_or_else(|| match b.kind(then_v) {
             Kind::Func(_) => "LLVM backend: both branches of a conditional must produce the same function; choosing between different functions at runtime isn't supported yet".to_string(),
             _ => "LLVM backend: conditional branches must both produce the same kind of value"
@@ -436,12 +450,9 @@ impl Lowerer<'_, '_> {
         args,
         ty,
       } => {
-        // The checker didn't know the receiver's type, but in this version its layout is
-        // known: read the field, then call the function value in it.
+        // The checker didn't know the receiver's type, but in this version it is known.
         let recv = self.expr(b, receiver, scope)?;
-        let (index, kind) = self.field(b.kind(recv), method)?;
-        let callee = b.emit(kind, Op::Field(recv, index));
-        self.call_value(b, callee, args, ty, scope)
+        self.method_call(b, recv, method, args, ty, scope)
       }
       TypedExpr::FunctionDef(fd) => {
         // A lambda captures the locals its body refers to (other than its parameters).
@@ -671,29 +682,12 @@ impl Lowerer<'_, '_> {
         _ => {}
       }
     }
+    // `recv.length()` / `recv.push(x)`: the built-in array method when the receiver is an
+    // array, otherwise a call to the object's own field of that name.
     if let TypedExpr::ObjectFieldAccess { object, field, .. } = callee {
-      match (field.as_str(), args) {
-        ("length", []) => {
-          let xs = self.expr(b, object, scope)?;
-          self.array_elem(b.kind(xs))?;
-          let len = b.emit(Kind::Int, Op::ArrayLen(xs));
-          return Ok(b.emit(Kind::Number, Op::IntToNumber(len)));
-        }
-        ("push", [arg]) => {
-          let xs = self.expr(b, object, scope)?;
-          let elem = self.array_elem(b.kind(xs))?;
-          let x = self.expr(b, arg, scope)?;
-          // Pushing onto `[]` decides the element kind; otherwise it must match.
-          if elem.is_some_and(|k| k != b.kind(x)) {
-            return Err(
-              "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
-                .to_string(),
-            );
-          }
-          let arr = self.generator.intern_array(Some(b.kind(x)));
-          return Ok(b.emit(Kind::Array(arr), Op::ArrayPush(xs, x)));
-        }
-        _ => {}
+      if matches!(field.as_str(), "length" | "push") {
+        let recv = self.expr(b, object, scope)?;
+        return self.method_call(b, recv, field, args, ty, scope);
       }
     }
     // Is the callee a function *value* (a parameter, a local holding a closure, a call
@@ -735,14 +729,50 @@ impl Lowerer<'_, '_> {
       arg_vars.push(self.expr(b, a, scope)?);
     }
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
-    let (func, ret) = self.version(name, fn_def, None, &kinds, ty)?;
-    Ok(b.emit(
-      ret,
-      Op::Call {
-        func,
-        args: arg_vars,
-      },
-    ))
+    let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
+    Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// `recv.method(args)` with the receiver already evaluated: an array's built-in method
+  /// (`length`, `push`), or else the function value in the object's field `method`.
+  fn method_call(
+    &mut self,
+    b: &mut FunctionBuilder,
+    recv: Var,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    if let Kind::Array(_) = b.kind(recv) {
+      let elem = self.array_elem(b.kind(recv))?;
+      return match (method, args) {
+        ("length", []) => {
+          let len = b.emit(Kind::Int, Op::ArrayLen(recv));
+          Ok(b.emit(Kind::Number, Op::IntToNumber(len)))
+        }
+        ("push", [arg]) => {
+          let x = self.expr(b, arg, scope)?;
+          // Pushing onto `[]` decides the element kind; otherwise it must match.
+          if elem.is_some_and(|k| k != b.kind(x)) {
+            return Err(
+              "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
+                .to_string(),
+            );
+          }
+          let arr = self.generator.intern_array(Some(b.kind(x)));
+          Ok(b.emit(Kind::Array(arr), Op::ArrayPush(recv, x)))
+        }
+        _ => Err(format!(
+          "LLVM backend: arrays have no method `{}` taking {} arguments",
+          method,
+          args.len()
+        )),
+      };
+    }
+    let (index, kind) = self.field(b.kind(recv), method)?;
+    let callee = b.emit(kind, Op::Field(recv, index));
+    self.call_value(b, callee, args, ty, scope)
   }
 
   /// Call function value `value`: a direct call to the version of its function for what
@@ -772,17 +802,60 @@ impl Lowerer<'_, '_> {
       return Err("LLVM backend: function value without a definition".to_string());
     };
     let name = shape.name.as_deref().unwrap_or("lambda");
-    let (func, ret) = self.version(name, fn_def, Some(shape_id), &kinds, ty)?;
+    let (func, ret, assumed) = self.version(name, fn_def, Some(shape_id), &kinds, ty)?;
     if !shape.captures.is_empty() {
       arg_vars.insert(0, value);
     }
-    Ok(b.emit(
+    Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// A call to version `func`, remembering its result as provisional if `ret` is assumed.
+  fn emit_call(
+    &mut self,
+    b: &mut FunctionBuilder,
+    func: String,
+    args: Vec<Var>,
+    ret: Kind,
+    assumed: bool,
+  ) -> Var {
+    let v = b.emit(
       ret,
       Op::Call {
-        func,
-        args: arg_vars,
+        func: func.clone(),
+        args,
       },
-    ))
+    );
+    if assumed {
+      if let Some(provisional) = self.provisional.last_mut() {
+        provisional.insert(v, func);
+      }
+    }
+    v
+  }
+
+  /// The kind `then_v` and `else_v` share at a join. If they can't share one but one of
+  /// them is a recursive call whose kind was only assumed, it takes the other's kind (a
+  /// recursive branch has the base case's kind), and the assumption is updated: the
+  /// version is lowered again if its real kind turns out different.
+  fn join_branches(&mut self, b: &mut FunctionBuilder, then_v: Var, else_v: Var) -> Option<Kind> {
+    let (a, c) = (b.kind(then_v), b.kind(else_v));
+    if let Some(k) = self.generator.join_kinds(a, c) {
+      return Some(k);
+    }
+    let provisional = self.provisional.last()?;
+    let (guess, other) = match (provisional.get(&then_v), provisional.get(&else_v)) {
+      (Some(func), None) => (func.clone(), c),
+      (None, Some(func)) => (func.clone(), a),
+      _ => return None,
+    };
+    let var = if provisional.contains_key(&then_v) {
+      then_v
+    } else {
+      else_v
+    };
+    b.set_kind(var, other);
+    self.assumed.insert(guess, other);
+    Some(other)
   }
 
   fn expect_kind(
