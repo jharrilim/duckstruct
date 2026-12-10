@@ -1,6 +1,7 @@
 # Automatic memory management for the LLVM backend
 
-Status: planned. The LLVM backend currently allocates with `malloc` and never frees.
+Status: planned, after the [mid-level IR](mid-level-ir.md). The LLVM backend currently
+allocates with `malloc` and never frees.
 
 ## Goal
 
@@ -127,12 +128,11 @@ the set of variables still live afterwards, the standard liveness formulation:
 - At the end of a block, its `let`s that aren't live afterwards are dropped (normally
   they were moved by their last use already).
 
-**Prerequisite:** uses must be distinguishable. `let` references are already separate
-`VariableRef` nodes per use, but every reference to a parameter returns the parameter's
-single `FunctionParameter` node (parameters are bound as call arguments,
-`tycheck/src/inference/functions.rs`), so "this use of `x` is its last" can't be recorded.
-Parameter references need their own node per use, carrying the parameter's type, without
-breaking parameter-type refinement (which edits the parameter node's type).
+It runs on the [mid-level IR](mid-level-ir.md), where every value is an SSA variable and
+control flow is explicit blocks, so liveness is the standard per-block analysis and every
+use is already distinct. (Run on the typed HIR, it would first have needed a separate node
+for each use of a parameter: every reference to a parameter shares one
+`FunctionParameter` node there.)
 
 ### Interactions to handle
 
@@ -154,8 +154,8 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    asserts every non-global allocation was freed. Expected to fail everywhere at first;
    it's the measuring stick for the next stages. Also a timing test for a large push
    loop, to show the O(n²) → O(n) change in stage 5.
-2. **Distinct parameter uses** in the type checker (the prerequisite above), with tests
-   that type refinement and folding still work.
+2. **The mid-level IR**, following [mid-level-ir.md](mid-level-ir.md): types and printer,
+   lowering and emission side by side with the current emitter, then switching over.
 3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Static
    string literals, counted `+`/`read` results and array buffers, generated per-kind
    functions, last-use and drop computation, owned parameters. Done when string- and
@@ -180,8 +180,6 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 
 ## Open questions
 
-- **How to make parameter uses distinct** (stage 2): a new reference node per use that
-  looks up the parameter's current type, or annotating uses by position in the tree.
 - **Borrowed vs owned parameters by default:** owned is simpler and is what Perceus does;
   borrowed avoids counting for read-only helpers. Start owned, infer borrowing later.
 - **Strings from `file::read` failing:** today they return a pointer to an empty literal
