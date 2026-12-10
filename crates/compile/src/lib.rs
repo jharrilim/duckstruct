@@ -84,7 +84,10 @@ impl From<manifest::Backend> for TargetLang {
   }
 }
 
-pub struct Compiler;
+pub struct Compiler {
+  /// LLVM only: generate through the mid-level IR. See `LlvmGenerator::with_mir`.
+  llvm_mir: bool,
+}
 
 /// Resolve the target (backend) from the project manifest. Use when compiling with a project root.
 pub fn target_from_manifest_dir(manifest_dir: &Path) -> Result<TargetLang, String> {
@@ -112,13 +115,20 @@ pub fn resolve_entry_and_project_root(
 
 impl Default for Compiler {
   fn default() -> Self {
-    Self
+    Self::new()
   }
 }
 
 impl Compiler {
   pub fn new() -> Self {
-    Self
+    Self { llvm_mir: false }
+  }
+
+  /// LLVM only: generate through the mid-level IR instead of directly (the side-by-side
+  /// stage of docs/design/mid-level-ir.md).
+  pub fn with_llvm_mir(mut self, llvm_mir: bool) -> Self {
+    self.llvm_mir = llvm_mir;
+    self
   }
 
   pub fn compile_js(&self, source: &str) -> Result<String, String> {
@@ -290,7 +300,9 @@ impl Compiler {
             }
             let external_fns_map: std::collections::HashMap<String, usize> =
               global_external_fns.into_iter().collect();
-            let generator = LlvmGenerator::new(&tycheck).with_external_functions(external_fns_map);
+            let generator = LlvmGenerator::new(&tycheck)
+              .with_external_functions(external_fns_map)
+              .with_mir(self.llvm_mir);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());
@@ -427,8 +439,9 @@ impl Compiler {
                 }
               }
             }
-            let generator =
-              LlvmGenerator::new(&entry_tycheck).with_external_functions(external_fns);
+            let generator = LlvmGenerator::new(&entry_tycheck)
+              .with_external_functions(external_fns)
+              .with_mir(self.llvm_mir);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());

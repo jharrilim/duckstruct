@@ -1,0 +1,38 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 236
+expression: "mir_for(\"let limit = 10\nlet label = \\\"n=\\\" + \\\"x\\\"\nf check(n: number) { n > 0 && n < limit }\nprint(check(5))\nprint(label)\")"
+---
+global PI: number = 3.141592653589793
+global limit: number = 10
+global label: string
+
+fn f_check(v0 (n): number) -> bool {
+bb0:
+  v1: number = number 0
+  v2: bool = cmp.gt v0 v1
+  branch v2 bb1 bb2(v2)
+bb1:
+  v4: number = number 10
+  v5: bool = cmp.lt v0 v4
+  jump bb2(v5)
+bb2(v3: bool):
+  ret v3
+}
+
+fn main() -> number {
+bb0:
+  v0: string = string "n="
+  v1: string = string "x"
+  v2: string = concat v0 v1
+  store_global label v2
+  v3: number = number 5
+  v4: bool = call f_check(v3)
+  print v4
+  v5: number = number 0
+  v6 (label): string = load_global label
+  print v6
+  v7: number = number 0
+  v8: number = number 0
+  ret v8
+}

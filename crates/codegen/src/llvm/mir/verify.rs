@@ -256,6 +256,7 @@ fn check_kinds(
     Op::Int(_) | Op::IntAdd(..) | Op::ArrayLen(_) => Some(Kind::Int),
     Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) => Some(Kind::Bool),
     Op::Str(_) | Op::Concat(..) | Op::ReadFile(_) => Some(Kind::Str),
+    Op::WriteFile(..) => Some(Kind::Number),
     _ => None,
   };
   if let (Some(want), Some(d)) = (result, dest) {

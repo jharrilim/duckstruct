@@ -54,6 +54,9 @@ pub struct LlvmGenerator<'tycheck> {
   /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
   /// empty array whose element kind isn't known (`[]`).
   arrays: RefCell<Vec<Option<Kind>>>,
+  /// Generate through the mid-level IR (lowering, then emission) instead of directly.
+  /// See docs/design/mid-level-ir.md; this is the side-by-side stage of the migration.
+  use_mir: bool,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -89,7 +92,38 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       probing: RefCell::new(Vec::new()),
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
+      use_mir: false,
     }
+  }
+
+  /// Generate through the mid-level IR instead of directly.
+  pub fn with_mir(mut self, use_mir: bool) -> Self {
+    self.use_mir = use_mir;
+    self
+  }
+
+  /// The program lowered to MIR, printed (for tests and debugging).
+  pub fn mir_text(&self) -> Result<String, String> {
+    let program = mir::lower_program(self)?;
+    Ok(program.to_string())
+  }
+
+  fn build_module<'ctx>(&self, context: &'ctx Context) -> Result<Module<'ctx>, String> {
+    if !self.use_mir {
+      return module::build_module(self, context);
+    }
+    let program = mir::lower_program(self)?;
+    for f in program.functions.iter().chain([&program.main]) {
+      if let Err(errors) = mir::verify(f) {
+        return Err(format!(
+          "MIR for {} is malformed:\n{}\n{}",
+          f.name,
+          errors.join("\n"),
+          f
+        ));
+      }
+    }
+    mir::build_module(self, context, &program)
   }
 
   /// Register external (e.g. stdlib) functions that should be declared in the module
@@ -112,7 +146,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   pub fn generate_llvm(&self) -> Result<String, String> {
     let context = Context::create();
-    let module = module::build_module(self, &context)?;
+    let module = self.build_module(&context)?;
     Ok(module.print_to_string().to_string())
   }
 
@@ -120,7 +154,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// Initializes the native target and writes `.o` to the given path.
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
-    let module = module::build_module(self, &context)?;
+    let module = self.build_module(&context)?;
     module::emit_object_file(&module, path)
   }
 
@@ -128,7 +162,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// Builds the module once and runs LLVM's backend for the object file.
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<(), String> {
     let context = Context::create();
-    let module = module::build_module(self, &context)?;
+    let module = self.build_module(&context)?;
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, obj_path)

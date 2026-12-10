@@ -55,69 +55,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       let f64_type = context.f64_type();
       if var == "print" && args.len() == 1 {
         let arg_v = self.compile_expr(&args[0], cx, locals)?;
-        match arg_v {
-          CompiledVal::Float(fv) => {
-            let print_fn = functions
-              .get("print")
-              .copied()
-              .ok_or_else(|| "LLVM backend: print builtin missing".to_string())?;
-            let _ = builder
-              .build_call(
-                print_fn,
-                &[BasicMetadataValueEnum::FloatValue(fv)],
-                "print_f",
-              )
-              .map_err(|e| e.to_string())?;
-            return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
-          }
-          CompiledVal::String(sp) => {
-            let printf_fn = module.get_function("printf").ok_or_else(|| {
-              "LLVM backend: printf not declared (include print in externals)".to_string()
-            })?;
-            let fmt = builder
-              .build_global_string_ptr("%s\n", "printf_s_fmt")
-              .map_err(|e| e.to_string())?;
-            let fmt_ptr = fmt.as_pointer_value();
-            let call_args: Vec<BasicMetadataValueEnum> = vec![fmt_ptr.into(), sp.into()];
-            let _ = builder
-              .build_call(printf_fn, &call_args, "printf_s")
-              .map_err(|e| e.to_string())?;
-            return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
-          }
-          CompiledVal::Bool(b) => {
-            let printf_fn = module.get_function("printf").ok_or_else(|| {
-              "LLVM backend: printf not declared (include print in externals)".to_string()
-            })?;
-            let fmt = builder
-              .build_global_string_ptr("%s\n", "printf_s_fmt")
-              .map_err(|e| e.to_string())?;
-            let true_str = builder
-              .build_global_string_ptr("true", "bool_true")
-              .map_err(|e| e.to_string())?;
-            let false_str = builder
-              .build_global_string_ptr("false", "bool_false")
-              .map_err(|e| e.to_string())?;
-            let text = builder
-              .build_select(
-                b,
-                true_str.as_pointer_value(),
-                false_str.as_pointer_value(),
-                "bool_str",
-              )
-              .map_err(|e| e.to_string())?;
-            let call_args: Vec<BasicMetadataValueEnum> =
-              vec![fmt.as_pointer_value().into(), text.into()];
-            let _ = builder
-              .build_call(printf_fn, &call_args, "printf_b")
-              .map_err(|e| e.to_string())?;
-            return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
-          }
-          CompiledVal::Array { .. } | CompiledVal::Object { .. } | CompiledVal::Func { .. } => {
-            return Err(
-              "LLVM backend: print expects a number, boolean or string argument".to_string(),
-            );
-          }
-        }
+        print_value(cx, arg_v)?;
+        return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
       }
       if var == "read" && args.len() == 1 {
         let path = self.compile_expr(&args[0], cx, locals)?.into_string()?;
@@ -323,4 +262,70 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
     self.call_function_value(callee, arg_vals, ty, cx)
   }
+}
+
+/// `print(value)` for a number, boolean or string.
+pub(crate) fn print_value<'ctx>(cx: &Cx<'_, 'ctx>, value: CompiledVal<'ctx>) -> Result<(), String> {
+  let Cx {
+    module,
+    builder,
+    functions,
+    ..
+  } = *cx;
+  let printf = || {
+    module
+      .get_function("printf")
+      .ok_or_else(|| "LLVM backend: printf not declared (include print in externals)".to_string())
+  };
+  match value {
+    CompiledVal::Float(fv) => {
+      let print_fn = functions
+        .get("print")
+        .copied()
+        .ok_or_else(|| "LLVM backend: print builtin missing".to_string())?;
+      builder
+        .build_call(
+          print_fn,
+          &[BasicMetadataValueEnum::FloatValue(fv)],
+          "print_f",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    CompiledVal::String(sp) => {
+      let fmt = builder
+        .build_global_string_ptr("%s\n", "printf_s_fmt")
+        .map_err(|e| e.to_string())?;
+      let call_args: Vec<BasicMetadataValueEnum> = vec![fmt.as_pointer_value().into(), sp.into()];
+      builder
+        .build_call(printf()?, &call_args, "printf_s")
+        .map_err(|e| e.to_string())?;
+    }
+    CompiledVal::Bool(b) => {
+      let fmt = builder
+        .build_global_string_ptr("%s\n", "printf_s_fmt")
+        .map_err(|e| e.to_string())?;
+      let true_str = builder
+        .build_global_string_ptr("true", "bool_true")
+        .map_err(|e| e.to_string())?;
+      let false_str = builder
+        .build_global_string_ptr("false", "bool_false")
+        .map_err(|e| e.to_string())?;
+      let text = builder
+        .build_select(
+          b,
+          true_str.as_pointer_value(),
+          false_str.as_pointer_value(),
+          "bool_str",
+        )
+        .map_err(|e| e.to_string())?;
+      let call_args: Vec<BasicMetadataValueEnum> = vec![fmt.as_pointer_value().into(), text.into()];
+      builder
+        .build_call(printf()?, &call_args, "printf_b")
+        .map_err(|e| e.to_string())?;
+    }
+    CompiledVal::Array { .. } | CompiledVal::Object { .. } | CompiledVal::Func { .. } => {
+      return Err("LLVM backend: print expects a number, boolean or string argument".to_string());
+    }
+  }
+  Ok(())
 }

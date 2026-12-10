@@ -11,6 +11,8 @@
 #![allow(dead_code, unused_imports)]
 
 mod builder;
+mod emit;
+mod lower;
 mod print;
 mod verify;
 
@@ -18,9 +20,38 @@ mod verify;
 mod tests;
 
 pub(crate) use builder::FunctionBuilder;
+pub(crate) use emit::build_module;
+pub(crate) use lower::{lower_program, UNSUPPORTED};
 pub(crate) use verify::verify;
 
 use super::Kind;
+
+/// A whole program: its globals, every function version it uses, and `main`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Program {
+  pub(crate) globals: Vec<Global>,
+  pub(crate) functions: Vec<Function>,
+  /// The program's top level: computes the globals that need it and runs the top-level
+  /// expressions, in source order. Declared to return a number, which is ignored (the
+  /// emitted `main` returns 0).
+  pub(crate) main: Function,
+}
+
+/// A top-level `let`. Literal numbers and booleans are its initial value; anything else
+/// starts zeroed (a null pointer, for strings) and `main` stores it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Global {
+  pub(crate) name: String,
+  pub(crate) kind: Kind,
+  pub(crate) init: GlobalInit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GlobalInit {
+  Number(f64),
+  Bool(bool),
+  Zero,
+}
 
 /// An SSA variable: an index into its function's [`Function::vars`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

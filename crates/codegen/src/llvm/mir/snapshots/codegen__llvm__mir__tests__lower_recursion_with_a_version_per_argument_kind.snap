@@ -1,0 +1,50 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 224
+expression: "mir_for(\"f fib(n: number) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nf show(x) { print(x) }\nshow(fib(10))\nshow(\\\"duck\\\")\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_fib(v0 (n): number) -> number {
+bb0:
+  v1: number = number 2
+  v2: bool = cmp.lt v0 v1
+  branch v2 bb1 bb2
+bb1:
+  jump bb3(v0)
+bb2:
+  v3: number = number 1
+  v4: number = sub v0 v3
+  v5: number = call f_fib(v4)
+  v6: number = number 2
+  v7: number = sub v0 v6
+  v8: number = call f_fib(v7)
+  v9: number = add v5 v8
+  jump bb3(v9)
+bb3(v10: number):
+  ret v10
+}
+
+fn f_show(v0 (x): number) -> number {
+bb0:
+  print v0
+  v1: number = number 0
+  ret v1
+}
+
+fn f_show__s(v0 (x): string) -> number {
+bb0:
+  print v0
+  v1: number = number 0
+  ret v1
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 55
+  v1: number = call f_show(v0)
+  v2: string = string "duck"
+  v3: number = call f_show__s(v2)
+  v4: number = number 0
+  ret v4
+}

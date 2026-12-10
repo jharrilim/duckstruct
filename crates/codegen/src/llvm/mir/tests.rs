@@ -184,3 +184,70 @@ fn verify_catches_operand_kinds() {
     errs
   );
 }
+
+/// `source` lowered to MIR, with the stdlib's externals (`print`, ...) available.
+fn mir_for(source: &str) -> String {
+  use duckstruct_std::{
+    external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
+  };
+
+  let parse = parser::parse(source);
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = ast::Root::cast(parse.syntax()).expect("cast root");
+  let mut tycheck = tycheck::TyCheck::new(hir::lower(ast));
+  tycheck.infer_with_modules(
+    None,
+    Some(&globals_for_backend(Backend::Llvm)),
+    Some(&external_signatures_for_backend(Backend::Llvm)),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  let generator = crate::llvm::LlvmGenerator::new(&tycheck)
+    .with_external_functions(external_functions_for_backend(Backend::Llvm));
+  let program = super::lower_program(&generator).expect("lowering");
+  for f in program.functions.iter().chain([&program.main]) {
+    if let Err(errors) = super::verify(f) {
+      panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
+    }
+  }
+  program.to_string()
+}
+
+#[test]
+fn lower_recursion_with_a_version_per_argument_kind() {
+  // Annotated parameters keep these from being evaluated at compile time. `fib(n - 1)`
+  // inside `fib` calls the version being lowered; `show` gets a version per argument kind.
+  assert_snapshot!(mir_for(
+    "f fib(n: number) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+f show(x) { print(x) }
+show(fib(10))
+show(\"duck\")"
+  ));
+}
+
+#[test]
+fn lower_short_circuits_and_globals() {
+  // `limit` is a literal global; `label` is computed in `main`. `&&` only evaluates its
+  // right side when the left is true: the join block takes whichever decided it.
+  assert_snapshot!(mir_for(
+    "let limit = 10
+let label = \"n=\" + \"x\"
+f check(n: number) { n > 0 && n < limit }
+print(check(5))
+print(label)"
+  ));
+}
+
+#[test]
+fn lower_a_recursive_string_function() {
+  // The recursive call is to the string version being lowered. (The call in `main` is
+  // evaluated at compile time.)
+  assert_snapshot!(mir_for(
+    "f repeat(s: string, n: number) { if n < 1 { \"\" } else { s + repeat(s, n - 1) } }
+print(repeat(\"ab\", 3))"
+  ));
+}

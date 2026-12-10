@@ -66,69 +66,16 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
 
   let f64_type = context.f64_type();
   let i32_type = context.i32_type();
-  let i64_type = context.i64_type();
-  // malloc — used for `.push` results (see `array::llvm_array_append`).
-  let i8_ptr_ty = context.i8_type().ptr_type(AddressSpace::default());
-  let malloc_fn_ty = i8_ptr_ty.fn_type(&[i64_type.into()], false);
-  let malloc_fn = module.add_function("malloc", malloc_fn_ty, None);
-  malloc_fn.set_linkage(inkwell::module::Linkage::External);
+  let i8_ptr_ty = context.ptr_type(AddressSpace::default());
+  let functions = declare_runtime(generator, context, &module, &builder)?;
 
   // Number and boolean globals: the slot and the LLVM type stored in it.
   let mut global_ptrs: HashMap<String, (PointerValue, Kind)> = HashMap::new();
   let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
-  let mut functions: HashMap<String, FunctionValue> = HashMap::new();
   // What `main` runs, in source order: computed global initializers (`Some(name)`) and
   // top-level expression statements (`None`).
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
   let mut eager_functions: Vec<(String, TypedDatabaseIdx, Vec<Kind>)> = Vec::new();
-
-  for (name, param_count) in external_functions.iter() {
-    let fn_name = format!("f_{}", name.replace("-", "_"));
-    match name.as_str() {
-      "read" => {
-        let fn_type = i8_ptr_ty.fn_type(&[i8_ptr_ty.into()], false);
-        let decl = module.add_function(&fn_name, fn_type, None);
-        functions.insert(name.clone(), decl);
-      }
-      "write" => {
-        let fn_type = f64_type.fn_type(&[i8_ptr_ty.into(), i8_ptr_ty.into()], false);
-        let decl = module.add_function(&fn_name, fn_type, None);
-        functions.insert(name.clone(), decl);
-      }
-      _ => {
-        let param_tys: Vec<_> = (0..*param_count).map(|_| f64_type.into()).collect();
-        let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
-        let decl = module.add_function(&fn_name, fn_type, None);
-        if name != "print" {
-          decl.set_linkage(inkwell::module::Linkage::External);
-        }
-        functions.insert(name.clone(), decl);
-      }
-    }
-  }
-
-  if external_functions.get("print") == Some(&1) {
-    let print_fn = functions
-      .get("print")
-      .copied()
-      .expect("print in external_functions");
-    crate::stdlib::add_print_implementation(context, &module, &builder, print_fn, f64_type)?;
-  }
-
-  if external_functions.contains_key("read") {
-    let read_fn = functions
-      .get("read")
-      .copied()
-      .expect("read in external_functions");
-    crate::stdlib::add_file_read_implementation(context, &module, &builder, read_fn)?;
-  }
-  if external_functions.contains_key("write") {
-    let write_fn = functions
-      .get("write")
-      .copied()
-      .expect("write in external_functions");
-    crate::stdlib::add_file_write_implementation(context, &module, &builder, write_fn, f64_type)?;
-  }
 
   for (name, stmt) in tycheck.ty_db.defs_iter() {
     match stmt {
@@ -260,4 +207,71 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
     .map_err(|e| e.to_string())?;
 
   Ok(module)
+}
+
+/// Declare `malloc` and the external (stdlib) functions, defining the ones implemented in
+/// the module (`print`, `read`, `write`). Returns the externals by source name.
+pub(crate) fn declare_runtime<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &inkwell::builder::Builder<'ctx>,
+) -> Result<HashMap<String, FunctionValue<'ctx>>, String> {
+  let external_functions = generator.external_functions();
+  let f64_type = context.f64_type();
+  let i64_type = context.i64_type();
+  // malloc — used for `.push` results (see `array::llvm_array_append`).
+  let i8_ptr_ty = context.ptr_type(AddressSpace::default());
+  let malloc_fn_ty = i8_ptr_ty.fn_type(&[i64_type.into()], false);
+  let malloc_fn = module.add_function("malloc", malloc_fn_ty, None);
+  malloc_fn.set_linkage(inkwell::module::Linkage::External);
+  let mut functions: HashMap<String, FunctionValue> = HashMap::new();
+
+  for (name, param_count) in external_functions.iter() {
+    let fn_name = format!("f_{}", name.replace("-", "_"));
+    match name.as_str() {
+      "read" => {
+        let fn_type = i8_ptr_ty.fn_type(&[i8_ptr_ty.into()], false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        functions.insert(name.clone(), decl);
+      }
+      "write" => {
+        let fn_type = f64_type.fn_type(&[i8_ptr_ty.into(), i8_ptr_ty.into()], false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        functions.insert(name.clone(), decl);
+      }
+      _ => {
+        let param_tys: Vec<_> = (0..*param_count).map(|_| f64_type.into()).collect();
+        let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
+        let decl = module.add_function(&fn_name, fn_type, None);
+        if name != "print" {
+          decl.set_linkage(inkwell::module::Linkage::External);
+        }
+        functions.insert(name.clone(), decl);
+      }
+    }
+  }
+
+  if external_functions.get("print") == Some(&1) {
+    let print_fn = functions
+      .get("print")
+      .copied()
+      .expect("print in external_functions");
+    crate::stdlib::add_print_implementation(context, module, builder, print_fn, f64_type)?;
+  }
+  if external_functions.contains_key("read") {
+    let read_fn = functions
+      .get("read")
+      .copied()
+      .expect("read in external_functions");
+    crate::stdlib::add_file_read_implementation(context, module, builder, read_fn)?;
+  }
+  if external_functions.contains_key("write") {
+    let write_fn = functions
+      .get("write")
+      .copied()
+      .expect("write in external_functions");
+    crate::stdlib::add_file_write_implementation(context, module, builder, write_fn, f64_type)?;
+  }
+  Ok(functions)
 }

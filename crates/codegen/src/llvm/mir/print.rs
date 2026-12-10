@@ -16,7 +16,7 @@
 
 use std::fmt::{self, Display, Formatter, Write};
 
-use super::{ArithOp, CmpOp, Function, Kind, Op, Target, Terminator, Var};
+use super::{ArithOp, CmpOp, Function, GlobalInit, Kind, Op, Program, Target, Terminator, Var};
 
 impl Display for Var {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -127,6 +127,25 @@ impl Display for Terminator {
       Terminator::Abort => write!(f, "abort"),
       Terminator::Unset => write!(f, "<unterminated>"),
     }
+  }
+}
+
+impl Display for Program {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    for g in &self.globals {
+      match g.init {
+        GlobalInit::Number(n) => writeln!(f, "global {}: {} = {}", g.name, g.kind, n)?,
+        GlobalInit::Bool(b) => writeln!(f, "global {}: {} = {}", g.name, g.kind, b)?,
+        GlobalInit::Zero => writeln!(f, "global {}: {}", g.name, g.kind)?,
+      }
+    }
+    if !self.globals.is_empty() {
+      writeln!(f)?;
+    }
+    for func in &self.functions {
+      writeln!(f, "{}\n", func)?;
+    }
+    write!(f, "{}", self.main)
   }
 }
 

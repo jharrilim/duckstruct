@@ -118,24 +118,62 @@ fn programs_javascript() {
   });
 }
 
+/// Compile `program` as a linked LLVM executable in `dir` and run it.
+#[cfg(feature = "llvm")]
+fn run_llvm(compiler: Compiler, program: &Program, dir: &Path) -> Result<String, String> {
+  fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+  fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
+  fs::write(
+    dir.join("duckstruct.toml"),
+    "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
+  )
+  .map_err(|e| e.to_string())?;
+  compiler
+    .compile_file(
+      dir.join("src/main.ds"),
+      Some(dir.to_path_buf()),
+      TargetLang::Llvm,
+    )
+    .map_err(|e| format!("compile error:\n{}", e))?;
+  run(&mut Command::new(dir.join("output/llvm/main")))
+}
+
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm() {
   check_all("llvm", |program, dir| {
-    fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
-    fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
-    fs::write(
-      dir.join("duckstruct.toml"),
-      "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
-    )
-    .map_err(|e| e.to_string())?;
-    Compiler::new()
-      .compile_file(
-        dir.join("src/main.ds"),
-        Some(dir.to_path_buf()),
-        TargetLang::Llvm,
-      )
-      .map_err(|e| format!("compile error:\n{}", e))?;
-    run(&mut Command::new(dir.join("output/llvm/main")))
+    run_llvm(Compiler::new(), program, dir)
   });
+}
+
+/// The same programs through the mid-level IR (the side-by-side stage of
+/// docs/design/mid-level-ir.md). Programs using what lowering doesn't handle yet are
+/// listed, not failed; everything that lowers must print the expected output.
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm_mir() {
+  let pending = std::cell::RefCell::new(Vec::new());
+  check_all("llvm", |program, dir| {
+    match run_llvm(Compiler::new().with_llvm_mir(true), program, dir) {
+      Err(e) if e.contains("MIR lowering doesn't support") => {
+        let reason = e
+          .lines()
+          .find(|l| l.contains("MIR lowering doesn't support"))
+          .unwrap_or_default()
+          .trim()
+          .to_string();
+        pending
+          .borrow_mut()
+          .push(format!("{}: {}", program.name, reason));
+        Ok(program.expected.clone())
+      }
+      other => other,
+    }
+  });
+  let pending = pending.into_inner();
+  eprintln!(
+    "MIR: {} programs not lowered yet:\n  {}",
+    pending.len(),
+    pending.join("\n  ")
+  );
 }

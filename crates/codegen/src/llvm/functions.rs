@@ -114,34 +114,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         arg_kinds.len()
       ));
     }
-    let mut base = format!("f_{}", name.replace('-', "_"));
-    // Trait impl methods aren't top-level definitions and can share a name with one (or
-    // with each other), so tell them apart by where they are defined.
-    let is_top_level = matches!(
-      self.tycheck.ty_db.definition_expr(name),
-      Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
-    );
-    if !is_top_level {
-      base = format!("{}_impl{}", base, u32::from(def.body.into_raw()));
-    }
     // A closure's version also depends on what it captured; its captures arrive as one
     // struct, the first LLVM parameter.
-    let captures = closure
-      .map(|id| self.func_shape(id).captures)
-      .filter(|c| !c.is_empty());
-    let closure = closure.filter(|_| captures.is_some());
-    if let Some(id) = closure {
-      base = format!("{}__k{}", base, id);
-    }
-    let llvm_name = if arg_kinds.iter().all(|k| *k == Kind::Number) {
-      base
-    } else {
-      format!(
-        "{}__{}",
-        base,
-        arg_kinds.iter().map(|k| k.code()).collect::<String>()
-      )
-    };
+    let closure = self.capturing(closure);
+    let llvm_name = self.version_name(name, def, closure, arg_kinds);
     // Already compiled, or being compiled further up (a recursive call).
     if let Some(f) = module.get_function(&llvm_name) {
       let kind = self
@@ -234,6 +210,45 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         name
       )),
       None => Err("LLVM backend: function body produced an array value".to_string()),
+    }
+  }
+
+  /// `closure`, if it captured anything (a closure that didn't is called like a plain
+  /// function).
+  pub(crate) fn capturing(&self, closure: Option<usize>) -> Option<usize> {
+    closure.filter(|id| !self.func_shape(*id).captures.is_empty())
+  }
+
+  /// The LLVM name of `name`'s version for `arg_kinds` (and, for a closure that captured
+  /// something, its function shape): `f_name`, `f_name__sn`, `f_name__k3__n`, ...
+  pub(crate) fn version_name(
+    &self,
+    name: &str,
+    def: &FunctionDef,
+    closure: Option<usize>,
+    arg_kinds: &[Kind],
+  ) -> String {
+    let mut base = format!("f_{}", name.replace('-', "_"));
+    // Trait impl methods aren't top-level definitions and can share a name with one (or
+    // with each other), so tell them apart by where they are defined.
+    let is_top_level = matches!(
+      self.tycheck.ty_db.definition_expr(name),
+      Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
+    );
+    if !is_top_level {
+      base = format!("{}_impl{}", base, u32::from(def.body.into_raw()));
+    }
+    if let Some(id) = closure {
+      base = format!("{}__k{}", base, id);
+    }
+    if arg_kinds.iter().all(|k| *k == Kind::Number) {
+      base
+    } else {
+      format!(
+        "{}__{}",
+        base,
+        arg_kinds.iter().map(|k| k.code()).collect::<String>()
+      )
     }
   }
 

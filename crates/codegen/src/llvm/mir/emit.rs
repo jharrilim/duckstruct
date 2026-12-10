@@ -1,0 +1,362 @@
+//! Emitting LLVM from MIR. Every decision was made in lowering, so this is a translation:
+//! one LLVM function per version, one LLVM block per MIR block, block parameters as phi
+//! nodes, and one or a few LLVM instructions per MIR instruction.
+
+use std::collections::HashMap;
+
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::values::{
+  BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue, PointerValue, ValueKind,
+};
+use inkwell::{FloatPredicate, IntPredicate};
+use tycheck::typed_hir::BinaryOp;
+
+use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
+use crate::llvm::array::CompiledVal;
+use crate::llvm::expr::print_value;
+use crate::llvm::strings::{compile_string_binary, llvm_nul_terminated_string_literal};
+use crate::llvm::{Cx, LlvmGenerator};
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+/// Build the LLVM module for `program`.
+pub(crate) fn build_module<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  program: &Program,
+) -> Result<Module<'ctx>, String> {
+  let module = context.create_module("main");
+  let builder = context.create_builder();
+  let externals = crate::llvm::module::declare_runtime(generator, context, &module, &builder)?;
+
+  let mut globals: HashMap<String, (PointerValue<'ctx>, Kind)> = HashMap::new();
+  for g in &program.globals {
+    let ty = generator.kind_type(g.kind, context);
+    let global = module.add_global(ty, None, &format!("g_{}", g.name.replace('-', "_")));
+    let init: BasicValueEnum = match g.init {
+      GlobalInit::Number(n) => context.f64_type().const_float(n).into(),
+      GlobalInit::Bool(v) => context.bool_type().const_int(u64::from(v), false).into(),
+      GlobalInit::Zero => ty.const_zero(),
+    };
+    global.set_initializer(&init);
+    globals.insert(g.name.clone(), (global.as_pointer_value(), g.kind));
+  }
+
+  // Declare every version first, so calls can refer to ones emitted later.
+  let mut functions: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
+  for f in &program.functions {
+    let params: Vec<BasicMetadataTypeEnum> = f
+      .params
+      .iter()
+      .map(|p| generator.kind_type(f.kind(*p), context).into())
+      .collect();
+    let ty = generator.kind_type(f.ret, context).fn_type(&params, false);
+    functions.insert(f.name.clone(), module.add_function(&f.name, ty, None));
+  }
+  let main = module.add_function("main", context.i32_type().fn_type(&[], false), None);
+
+  let cx = Cx {
+    context,
+    module: &module,
+    builder: &builder,
+    global_ptrs: &globals,
+    global_string_ptrs: &HashMap::new(),
+    functions: &externals,
+  };
+  let emitter = Emitter {
+    generator,
+    cx: &cx,
+    functions: &functions,
+  };
+  for f in &program.functions {
+    emitter.function(f, functions[&f.name], false)?;
+  }
+  emitter.function(&program.main, main, true)?;
+  Ok(module)
+}
+
+struct Emitter<'a, 'ctx> {
+  generator: &'a LlvmGenerator<'a>,
+  cx: &'a Cx<'a, 'ctx>,
+  functions: &'a HashMap<String, FunctionValue<'ctx>>,
+}
+
+/// Blocks reachable from the entry, each after every block that dominates it (reverse
+/// postorder), so definitions are emitted before their uses.
+fn reverse_postorder(func: &Function) -> Vec<BlockId> {
+  let mut seen = vec![false; func.blocks.len()];
+  let mut order = Vec::new();
+  // Iterative DFS: (block, next successor to visit).
+  let mut stack = vec![(BlockId(0), 0usize)];
+  seen[0] = true;
+  while let Some((block, i)) = stack.pop() {
+    let targets = func.block(block).term.targets();
+    if let Some(t) = targets.get(i) {
+      stack.push((block, i + 1));
+      let next = t.block;
+      if !seen[next.0 as usize] {
+        seen[next.0 as usize] = true;
+        stack.push((next, 0));
+      }
+    } else {
+      order.push(block);
+    }
+  }
+  order.reverse();
+  order
+}
+
+impl<'ctx> Emitter<'_, 'ctx> {
+  fn function(
+    &self,
+    func: &Function,
+    llvm: FunctionValue<'ctx>,
+    is_main: bool,
+  ) -> Result<(), String> {
+    let context = self.cx.context;
+    let builder = self.cx.builder;
+    let order = reverse_postorder(func);
+    let blocks: HashMap<BlockId, BasicBlock<'ctx>> = order
+      .iter()
+      .map(|id| {
+        (
+          *id,
+          context.append_basic_block(llvm, &format!("bb{}", id.0)),
+        )
+      })
+      .collect();
+
+    let mut values: HashMap<Var, BasicValueEnum<'ctx>> = HashMap::new();
+    for (i, p) in func.params.iter().enumerate() {
+      values.insert(
+        *p,
+        llvm.get_nth_param(i as u32).expect("declared parameter"),
+      );
+    }
+    // Block parameters become phis, filled in once every block is emitted.
+    let mut phis: HashMap<Var, PhiValue<'ctx>> = HashMap::new();
+    for id in &order {
+      builder.position_at_end(blocks[id]);
+      for p in &func.block(*id).params {
+        let ty = self.generator.kind_type(func.kind(*p), context);
+        let phi = e(builder.build_phi(ty, &format!("v{}", p.0)))?;
+        phis.insert(*p, phi);
+        values.insert(*p, phi.as_basic_value());
+      }
+    }
+
+    let mut incoming: Vec<(Var, BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
+    for id in &order {
+      let block = func.block(*id);
+      builder.position_at_end(blocks[id]);
+      for inst in &block.insts {
+        let v = self.op(func, &inst.op, &values)?;
+        if let (Some(dest), Some(v)) = (inst.dest, v) {
+          values.insert(dest, v);
+        }
+      }
+      // Ops such as string comparison don't add blocks, but stay safe if one does.
+      let end = builder.get_insert_block().expect("builder is positioned");
+      match &block.term {
+        Terminator::Ret(v) => {
+          if is_main {
+            e(builder.build_return(Some(&context.i32_type().const_zero())))?;
+          } else {
+            e(builder.build_return(Some(&values[v])))?;
+          }
+        }
+        Terminator::Jump(t) => {
+          for (param, arg) in func.block(t.block).params.iter().zip(&t.args) {
+            incoming.push((*param, values[arg], end));
+          }
+          e(builder.build_unconditional_branch(blocks[&t.block]))?;
+        }
+        Terminator::Branch {
+          cond,
+          then,
+          otherwise,
+        } => {
+          for t in [then, otherwise] {
+            for (param, arg) in func.block(t.block).params.iter().zip(&t.args) {
+              incoming.push((*param, values[arg], end));
+            }
+          }
+          e(builder.build_conditional_branch(
+            values[cond].into_int_value(),
+            blocks[&then.block],
+            blocks[&otherwise.block],
+          ))?;
+        }
+        Terminator::Abort => {
+          let module = self.cx.module;
+          let abort = module.get_function("abort").unwrap_or_else(|| {
+            let f = module.add_function("abort", context.void_type().fn_type(&[], false), None);
+            f.set_linkage(inkwell::module::Linkage::External);
+            f
+          });
+          e(builder.build_call(abort, &[], ""))?;
+          e(builder.build_unreachable())?;
+        }
+        Terminator::Unset => {
+          return Err(format!(
+            "MIR: block bb{} of {} has no terminator",
+            id.0, func.name
+          ))
+        }
+      }
+    }
+    for (param, value, from) in incoming {
+      phis[&param].add_incoming(&[(&value, from)]);
+    }
+    Ok(())
+  }
+
+  /// A MIR value as the direct emitter's value type, for the helpers both share.
+  fn compiled(&self, kind: Kind, v: BasicValueEnum<'ctx>) -> Result<CompiledVal<'ctx>, String> {
+    CompiledVal::from_basic_kind(v, kind)
+  }
+
+  fn op(
+    &self,
+    func: &Function,
+    op: &Op,
+    values: &HashMap<Var, BasicValueEnum<'ctx>>,
+  ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+    let Cx {
+      context,
+      module,
+      builder,
+      global_ptrs,
+      functions: externals,
+      ..
+    } = *self.cx;
+    let f = |v: &Var| values[v].into_float_value();
+    let value = |v: &Var| values[v];
+    let call = |callee: FunctionValue<'ctx>, args: &[BasicMetadataValueEnum<'ctx>]| {
+      let site = e(builder.build_call(callee, args, ""))?;
+      match site.try_as_basic_value() {
+        ValueKind::Basic(bv) => Ok(Some(bv)),
+        _ => Err(format!(
+          "LLVM backend: `{}` returned no value",
+          callee.get_name().to_string_lossy()
+        )),
+      }
+    };
+    let external = |name: &str| {
+      externals
+        .get(name)
+        .copied()
+        .ok_or_else(|| format!("LLVM backend: {} builtin missing", name))
+    };
+
+    Ok(match op {
+      Op::Number(n) => Some(context.f64_type().const_float(*n).into()),
+      Op::Bool(v) => Some(context.bool_type().const_int(u64::from(*v), false).into()),
+      Op::Int(n) => Some(context.i64_type().const_int(*n as u64, true).into()),
+      Op::Str(s) => llvm_nul_terminated_string_literal(context, module, builder, s)?.as_basic(),
+      Op::Arith(a, l, r) => Some(
+        e(match a {
+          ArithOp::Add => builder.build_float_add(f(l), f(r), ""),
+          ArithOp::Sub => builder.build_float_sub(f(l), f(r), ""),
+          ArithOp::Mul => builder.build_float_mul(f(l), f(r), ""),
+          ArithOp::Div => builder.build_float_div(f(l), f(r), ""),
+        })?
+        .into(),
+      ),
+      Op::Neg(v) => Some(e(builder.build_float_neg(f(v), ""))?.into()),
+      Op::Not(v) => Some(e(builder.build_not(values[v].into_int_value(), ""))?.into()),
+      Op::Compare(c, l, r) => match func.kind(*l) {
+        Kind::Number => {
+          let pred = match c {
+            CmpOp::Eq => FloatPredicate::OEQ,
+            CmpOp::Ne => FloatPredicate::ONE,
+            CmpOp::Lt => FloatPredicate::OLT,
+            CmpOp::Le => FloatPredicate::OLE,
+            CmpOp::Gt => FloatPredicate::OGT,
+            CmpOp::Ge => FloatPredicate::OGE,
+          };
+          Some(e(builder.build_float_compare(pred, f(l), f(r), ""))?.into())
+        }
+        Kind::Bool => {
+          let pred = match c {
+            CmpOp::Eq => IntPredicate::EQ,
+            CmpOp::Ne => IntPredicate::NE,
+            other => return Err(format!("MIR: `{}` on booleans", other)),
+          };
+          let (l, r) = (values[l].into_int_value(), values[r].into_int_value());
+          Some(e(builder.build_int_compare(pred, l, r, ""))?.into())
+        }
+        Kind::Str => {
+          let op = match c {
+            CmpOp::Eq => BinaryOp::Eq,
+            CmpOp::Ne => BinaryOp::Neq,
+            CmpOp::Lt => BinaryOp::Lt,
+            CmpOp::Le => BinaryOp::Lte,
+            CmpOp::Gt => BinaryOp::Gt,
+            CmpOp::Ge => BinaryOp::Gte,
+          };
+          let (l, r) = (
+            values[l].into_pointer_value(),
+            values[r].into_pointer_value(),
+          );
+          compile_string_binary(context, module, builder, &op, l, r)?.as_basic()
+        }
+        other => return Err(format!("MIR: comparing {}", other)),
+      },
+      Op::Concat(l, r) => {
+        let (l, r) = (
+          values[l].into_pointer_value(),
+          values[r].into_pointer_value(),
+        );
+        compile_string_binary(context, module, builder, &BinaryOp::Add, l, r)?.as_basic()
+      }
+      Op::Call { func: callee, args } => {
+        let callee = self
+          .functions
+          .get(callee)
+          .copied()
+          .ok_or_else(|| format!("MIR: call to unknown version {}", callee))?;
+        let args: Vec<BasicMetadataValueEnum> = args.iter().map(|a| value(a).into()).collect();
+        call(callee, &args)?
+      }
+      Op::Print(v) => {
+        print_value(self.cx, self.compiled(func.kind(*v), value(v))?)?;
+        None
+      }
+      Op::ReadFile(p) => call(external("read")?, &[value(p).into()])?,
+      Op::WriteFile(p, c) => call(external("write")?, &[value(p).into(), value(c).into()])?,
+      Op::LoadGlobal(name) => {
+        let (ptr, kind) = global_ptrs
+          .get(name)
+          .ok_or_else(|| format!("MIR: unknown global {}", name))?;
+        let ty = self.generator.kind_type(*kind, context);
+        Some(e(builder.build_load(ty, *ptr, name))?)
+      }
+      Op::StoreGlobal(name, v) => {
+        let (ptr, _) = global_ptrs
+          .get(name)
+          .ok_or_else(|| format!("MIR: unknown global {}", name))?;
+        e(builder.build_store(*ptr, value(v)))?;
+        None
+      }
+      Op::IntAdd(..)
+      | Op::IntLt(..)
+      | Op::IntToNumber(_)
+      | Op::MakeObject { .. }
+      | Op::Field(..)
+      | Op::MakeFunc { .. }
+      | Op::MakeArray { .. }
+      | Op::ArrayLen(_)
+      | Op::ArrayPush(..)
+      | Op::ArrayGet(..)
+      | Op::Dup(_)
+      | Op::Drop(_) => return Err(format!("MIR emission doesn't support `{}` yet", op)),
+    })
+  }
+}
