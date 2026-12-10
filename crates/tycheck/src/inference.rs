@@ -49,7 +49,14 @@ pub struct TyCheck {
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   struct_names: HashSet<String>,
+  /// Functions whose bodies are being re-inferred for a call right now, innermost last.
+  /// Used to stop inlining a recursive function whose recursion cannot be decided.
+  inlining: Vec<TypedDatabaseIdx>,
 }
+
+/// How deep calls to one function may be inlined when every argument is a known
+/// value (e.g. `fact(10)`), before falling back to an ordinary call of unknown result.
+const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
 
 impl TyCheck {
   pub fn new(hir_db: hir::Database) -> Self {
@@ -71,6 +78,7 @@ impl TyCheck {
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       struct_names,
+      inlining: Vec::new(),
     }
   }
 
@@ -614,6 +622,23 @@ impl TyCheck {
           }
         }
 
+        // Re-inferring the body for each call inlines it. For a recursive function that only
+        // terminates when its arguments are known values (`fact(5)`); with an unknown
+        // argument the base case can never be decided and inlining would never stop. So
+        // when this function is already being inlined further up, and either an argument is
+        // unknown or the recursion is already deep, emit a call whose result is unknown.
+        let depth = self.inlining.iter().filter(|idx| **idx == *lhs).count();
+        let all_args_known = args.iter().all(|a| self.ty_db.expr(a).ty().has_value());
+        if depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH) {
+          let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
+          return self.ty_db.alloc(TypedExpr::FunctionCall {
+            args: args.clone(),
+            def: *lhs,
+            ret: ret_idx,
+            ty: Ty::Generic,
+          });
+        }
+
         let scope = &mut closure_scope.extend_frames(scope);
 
         let params: FxIndexMap<String, TypedDatabaseIdx> = params
@@ -624,7 +649,9 @@ impl TyCheck {
 
         scope.push_frame();
         scope.define_args(&params);
+        self.inlining.push(*lhs);
         let body = self.infer_expr(scope, &body_hir, module_map);
+        self.inlining.pop();
         let expr = TypedExpr::FunctionCall {
           args: params.clone().values().copied().collect(),
           ty: self.ty_db.expr(&body).ty(),

@@ -1,0 +1,8 @@
+---
+source: tests/compiler.rs
+expression: "& output"
+info:
+  file: factorial.ds
+---
+function factorial(n) { return (() => { return n === 1 ? 1 : (() => { return factorial(n - 1) * n; })(); })(); }
+const a = 3628800;

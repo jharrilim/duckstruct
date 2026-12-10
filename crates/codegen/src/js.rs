@@ -301,14 +301,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{}{}", op, expr)
       }
       TypedExpr::Block { stmts, .. } => {
-        let stmts = stmts
-          .iter()
-          .map(|s| self.generate_stmt("", s))
-          .collect::<Vec<_>>();
-        // return last statment
-        let last = stmts.last().unwrap();
-        let stmts = stmts[..stmts.len() - 1].join("\n return ");
-        format!("(() => {{ {} }}())", stmts)
+        // An IIFE that runs the statements in order and returns the last one when it is an
+        // expression (a block's value is its last expression).
+        let mut parts = Vec::with_capacity(stmts.len());
+        for (i, stmt) in stmts.iter().enumerate() {
+          match stmt {
+            TypedStmt::Expr(e) if i + 1 == stmts.len() => {
+              parts.push(format!("return {};", self.generate_expr(e)));
+            }
+            TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. } => {
+              parts.push(self.generate_stmt(name, stmt));
+            }
+            _ => parts.push(self.generate_stmt("", stmt)),
+          }
+        }
+        format!("(() => {{ {} }})()", parts.join(" "))
       }
       TypedExpr::FunctionDef(FunctionDef {
         name,

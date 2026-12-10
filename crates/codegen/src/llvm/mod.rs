@@ -370,10 +370,13 @@ mod tests {
 
   #[test]
   fn llvm_run_recursive_factorial() {
-    // Called directly: calling `fact` from another function with an unknown argument
-    // currently sends the type checker into unbounded recursion.
-    let source = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nprint(fact(5))";
-    assert_eq!(run_program(source), "120.000000\n");
+    let direct = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nprint(fact(5))";
+    assert_eq!(run_program(direct), "120.000000\n");
+    // Through another function, so `fact` is called with an unknown argument at runtime.
+    let indirect = "f fact(n) { if n == 1 { 1 } else { fact(n - 1) * n } }\n\
+                    f show(n) { print(fact(n)) }\n\
+                    show(10)";
+    assert_eq!(run_program(indirect), "3628800.000000\n");
   }
 
   #[test]

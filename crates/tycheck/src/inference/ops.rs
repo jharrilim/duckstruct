@@ -186,7 +186,8 @@ impl TyCheck {
         (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),
         (Ty::Instance(a), Ty::Instance(b)) => Ty::Boolean(Some(a == b)),
-        (Ty::Generic, Ty::Generic) => Ty::Boolean(None),
+        // An unknown side might hold anything, so equality can't be decided yet.
+        (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(false)),
       },
       hir::BinaryOp::Neq => match (lhs_ty, rhs_ty) {
@@ -200,7 +201,7 @@ impl TyCheck {
         (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),
         (Ty::Instance(a), Ty::Instance(b)) => Ty::Boolean(Some(a != b)),
-        (Ty::Generic, Ty::Generic) => Ty::Boolean(None),
+        (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(true)),
       },
       hir::BinaryOp::Lt => match (lhs_ty, rhs_ty) {

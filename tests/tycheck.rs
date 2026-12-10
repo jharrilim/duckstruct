@@ -1153,3 +1153,40 @@ mod typecheck_diagnostics {
     );
   }
 }
+
+mod recursion {
+  use super::*;
+
+  #[test]
+  fn tycheck_recursive_function_called_with_known_argument() {
+    let code = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nlet a = fact(5)";
+    let tycheck = tycheck(code);
+
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(120.0)));
+  }
+
+  #[test]
+  fn tycheck_recursive_function_called_with_unknown_argument_terminates() {
+    // `n` is unknown inside `show`, so `n <= 1` can't be decided and inlining `fact`
+    // must stop instead of recursing forever.
+    let code = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\n\
+                f show(n) { fact(n) }\n\
+                let a = show(5)";
+    let tycheck = tycheck(code);
+
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(120.0)));
+  }
+
+  #[test]
+  fn tycheck_equality_with_unknown_side_is_undecided() {
+    // `n == 1` must not be decided as false just because `n`'s type isn't known yet,
+    // or the base case is dropped.
+    let code = "f is_one(n) { n == 1 }";
+    let tycheck = tycheck(code);
+
+    match tycheck.ty_db.definition_expr("is_one").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Boolean(None)),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+}
