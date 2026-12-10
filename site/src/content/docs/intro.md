@@ -13,5 +13,6 @@ using the CLI, and understanding language behavior.
 - Learning syntax? Read [Syntax Basics](../syntax-basics/)
 - Working with data? Read [Core Types and Collections](../core-types/)
 - Building reusable code? Read [Functions and Traits](../functions-and-traits/)
+- Want stricter, written-down types? Read [Type Annotations](../type-annotations/)
 - Splitting code across files? Read [Modules and Imports](../modules-and-imports/)
 - Using the tooling? Read [CLI Reference](../cli/)

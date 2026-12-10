@@ -18,7 +18,7 @@ A typical project contains:
 
 Imports use `use`:
 
-```duckstruct
+```duckstruct nocheck
 use helper::{ONE, double};
 ```
 
@@ -34,7 +34,7 @@ pub f double(x) { x + x }
 When compiling a project (a directory containing `duckstruct.toml`), you can
 import modules relative to the project root using `root::`:
 
-```duckstruct
+```duckstruct nocheck
 use root::lib::util::{VAL};
 ```
 

@@ -1,53 +1,135 @@
 ---
 title: Functions and Traits
-description: Functions, duck constraints and traits.
+description: Functions, closures, duck constraints, methods and traits.
 ---
 
 ## Functions
 
-Functions are introduced with `f`:
+Functions are introduced with `f`. The last expression in the body is the
+result; a function whose body is a single expression can use `=`:
 
 ```duckstruct
 f add(a, b) {
   a + b
 }
+
+f square(x) = x * x
+
+print(add(2, square(3)))   // 11
 ```
 
-The last expression in a block is typically the result.
+Functions can call themselves:
 
-## Duck constraints (structural requirements)
+```duckstruct
+f fact(n) {
+  if n <= 1 { 1 } else { n * fact(n - 1) }
+}
 
-When a function uses fields or methods on a parameter, Duckstruct infers what
-that parameter must support.
+print(fact(10))   // 3628800
+```
+
+## Functions as values and closures
+
+`f(params) = body` (or `f(params) { body }`) without a name is a function
+value. Functions can be passed to and returned from other functions, and a
+function value remembers the variables it uses from where it was created:
+
+```duckstruct
+f apply(g, x) { g(x) }
+f make_adder(n) { f(x) = x + n }
+f twice(g) { f(x) = g(g(x)) }
+
+let add5 = make_adder(5)
+print(add5(10))                       // 15
+print(apply(f(y) = y * 3, 4))         // 12
+print(twice(f(y) = y + 1)(10))        // 12
+```
+
+Named functions are values too: `apply(fact, 5)` passes `fact`.
+
+## Duck constraints
+
+When a function uses fields or methods on a parameter, Duckstruct works out what
+that parameter must provide, and checks every call against it:
 
 ```duckstruct
 f slope(coords) {
   coords.x / coords.y
 }
+
+print(slope(new { x: 10, y: 2 }))
+print(slope(new { x: 9, y: 3, label: "steep" }))
 ```
 
-Any value passed to `slope` must be able to provide `x` and `y` in a compatible
-way. This is structural typing: it is about capabilities, not declared class
-names.
+Any value with `x` and `y` will do, including a [struct](../core-types/#structs)
+instance. This is structural typing: it is about what a value has, not what it is
+called. Passing a value without `x` or `y` is a compile error that names the
+missing field.
+
+## Methods
+
+A field can hold a function, and calling it looks like a method call. Duck
+constraints cover methods too:
+
+```duckstruct
+f speak(animal) { animal.sound() }
+
+let dog = new { sound: f() = "woof" }
+let cat = new { sound: f() = "meow", lives: 9 }
+
+print(speak(dog))
+print(speak(cat))
+```
 
 ## Traits
 
-Traits describe a set of operations that a type can implement.
+A trait is a set of methods that types can implement. Implement one with
+`impl TraitName for TypeName { ... }`, for a struct or a primitive type
+(`number`, `string`, `boolean`). The method's first parameter is the value it's
+called on, and calls are resolved at compile time.
 
 ```duckstruct
-pub trait Renderable {
-  f render(x);
-  f name();
+trait Area {
+  f area(shape);
 }
+
+struct Rect {
+  w: number,
+  h: number,
+}
+
+impl Area for Rect {
+  f area(shape) { shape.w * shape.h }
+}
+
+impl Area for number {
+  f area(side) { side * side }
+}
+
+let r = new Rect { w: 3, h: 4 }
+print(r.area())   // 12
+let side = 5
+print(side.area())   // 25
 ```
 
-## Implementations
-
-Use `impl TraitName for TypeName { ... }` to provide trait methods:
+A trait's method signatures can carry [type annotations](../type-annotations/),
+which every implementation then follows:
 
 ```duckstruct
-impl Renderable for Foo {
-  f render(x) { x }
-  f name() { "foo" }
+trait Scale {
+  f scale(shape, factor: number): number;
 }
+
+struct Square {
+  side: number,
+}
+
+impl Scale for Square {
+  f scale(shape, factor) { shape.side * factor }
+}
+
+print(new Square { side: 2 }.scale(10))   // 20
 ```
+
+Traits can be shared between files with `pub trait` and imported like other
+items; see [Modules and Imports](../modules-and-imports/).

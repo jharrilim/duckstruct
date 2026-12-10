@@ -1,0 +1,102 @@
+//! Every ```duckstruct example in the docs site compiles (to JavaScript) and, when
+//! `node` is installed, runs without throwing. Keeps the docs honest as the language
+//! changes.
+//!
+//! Fence markers after the language:
+//! - ```duckstruct fails: the example shows an error, so it must not compile.
+//! - ```duckstruct nocheck: skipped (e.g. imports that need other files).
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use compile::{Compiler, TargetLang};
+
+struct Example {
+  location: String,
+  marker: String,
+  code: String,
+}
+
+fn examples() -> Vec<Example> {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/content/docs");
+  let mut pages: Vec<_> = fs::read_dir(&dir)
+    .expect("read docs")
+    .filter_map(|e| e.ok().map(|e| e.path()))
+    .filter(|p| p.extension().is_some_and(|x| x == "md" || x == "mdx"))
+    .collect();
+  pages.sort();
+  let mut examples = Vec::new();
+  for page in pages {
+    let text = fs::read_to_string(&page).expect("read page");
+    let name = page.file_name().unwrap().to_string_lossy().into_owned();
+    let mut lines = text.lines().enumerate();
+    while let Some((n, line)) = lines.next() {
+      let Some(rest) = line.trim_start().strip_prefix("```duckstruct") else {
+        continue;
+      };
+      let mut code = String::new();
+      for (_, l) in lines.by_ref() {
+        if l.trim_start().starts_with("```") {
+          break;
+        }
+        code.push_str(l);
+        code.push('\n');
+      }
+      examples.push(Example {
+        location: format!("{}:{}", name, n + 1),
+        marker: rest.trim().to_string(),
+        code,
+      });
+    }
+  }
+  assert!(!examples.is_empty(), "no examples found in {}", dir.display());
+  examples
+}
+
+#[test]
+fn docs_examples_compile_and_run() {
+  let has_node = Command::new("node").arg("--version").output().is_ok();
+  let mut failures = Vec::new();
+  for example in examples() {
+    if example.marker == "nocheck" {
+      continue;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    fs::write(&entry, &example.code).expect("write example");
+    let compiled = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+    match (example.marker.as_str(), compiled) {
+      ("fails", Ok(())) => failures.push(format!(
+        "{}: marked `fails` but compiled:\n{}",
+        example.location, example.code
+      )),
+      ("fails", Err(_)) => {}
+      (_, Err(e)) => failures.push(format!(
+        "{}: doesn't compile:\n{}\n{}",
+        example.location, example.code, e
+      )),
+      (_, Ok(())) if has_node => {
+        let out = Command::new("node")
+          .arg(dir.path().join("main.js"))
+          .output()
+          .expect("run node");
+        if !out.status.success() {
+          failures.push(format!(
+            "{}: throws when run:\n{}\n{}",
+            example.location,
+            example.code,
+            String::from_utf8_lossy(&out.stderr)
+          ));
+        }
+      }
+      (_, Ok(())) => {}
+    }
+  }
+  assert!(
+    failures.is_empty(),
+    "{} docs example(s) failed:\n\n{}",
+    failures.len(),
+    failures.join("\n\n")
+  );
+}

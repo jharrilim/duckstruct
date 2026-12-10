@@ -1,45 +1,98 @@
 ---
 title: Core Types and Collections
-description: Primitives, objects, arrays and literal types.
+description: Numbers, strings, booleans, arrays, objects, structs and literal types.
 ---
 
-Duckstruct is dynamically typed at the surface, but the compiler tracks precise
-information about values and shapes as it typechecks your program.
+You don't have to write types in Duckstruct: the compiler works out what every
+value is, and how every parameter is used, as it type-checks your program. (You
+can write them when you want to; see [Type Annotations](../type-annotations/).)
 
-## Primitive-ish values
+## Numbers, strings and booleans
 
-- Numbers
-- Strings
-- Booleans
-
-## Objects
-
-Objects are written with `{ key: value, ... }` syntax. Field access uses `.`.
+Numbers are 64-bit floating point, written as integers or decimals. Strings are
+written in double quotes, and booleans are `true` and `false`.
 
 ```duckstruct
-let point = { x: 3, y: 4 }
-point.x
+let half = 0.5
+let total = half * 7
+let name = "Duck" + "struct"
+let big = total > 3
+
+print(total)   // 3.5
+print(name)    // Duckstruct
+print(big)     // true
 ```
+
+Numbers print the way JavaScript prints them (`3.5`, `120`,
+`0.30000000000000004`), with either backend.
 
 ## Arrays
 
-Array literals use `[ ... ]`.
+Array literals use `[ ... ]`. Arrays are immutable: `push` returns a new array
+with the element added, and leaves the original alone.
 
 ```duckstruct
 let xs = [1, 2, 3]
+let more = xs.push(4)
+
+print(xs.length())     // 3
+print(more.length())   // 4
 ```
+
+Loop over an array with `for` (see [Syntax Basics](../syntax-basics/#loops)):
+
+```duckstruct
+let total = for x in [1, 2, 3] |0| |acc, i| acc + x
+print(total)   // 6
+```
+
+## Objects
+
+An object literal is written `new { key: value, ... }`. Fields are read with `.`,
+and fields can hold any value, including other objects and functions.
+
+```duckstruct
+let point = new { x: 3, y: 4 }
+let labeled = new { at: point, label: "home" }
+
+print(labeled.at.x)
+print(labeled.label)
+```
+
+## Structs
+
+A struct is a named set of fields, each with a type:
+
+```duckstruct
+struct Point {
+  x: number,
+  y: number,
+}
+
+let p = new Point { x: 3, y: 4 }
+print(p.x * p.y)
+```
+
+`new Point { ... }` must give exactly the declared fields, each of its declared
+type; a missing, extra or mistyped field is a compile error. A struct instance
+still works anywhere a function only needs its fields (see
+[duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
+implemented for structs (see [Traits](../functions-and-traits/#traits)).
 
 ## Functions
 
-Functions are first-class values. See [Functions and Traits](../functions-and-traits/).
+Functions are values: they can be stored in variables and fields, passed to other
+functions and returned from them. See
+[Functions and Traits](../functions-and-traits/).
 
 ## Literal types
 
-Duckstruct tracks many literals as *specific* values during typechecking (not
-just "string" vs "number"). This enables stronger checking and more precise
-inference in some cases.
+The compiler tracks values it can work out ahead of time, not just their kind:
+the type of `1 + 2` is `3`, and the type of `"a"` is `"a"`. That lets it check
+more precisely, and fold such expressions into their result when compiling
+(unless evaluating them has side effects, like printing).
 
-## Notes
-
-This section is intentionally high-level. As the language evolves, prefer the
-compiler's diagnostics as the source of truth for what is accepted.
+```duckstruct
+let answer = 6 * 7   // its type is 42
+print(answer)
+```

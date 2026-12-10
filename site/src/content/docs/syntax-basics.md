@@ -1,46 +1,144 @@
 ---
 title: Syntax Basics
-description: Variables, functions, object access, conditionals and loops.
+description: Variables, functions, operators, conditionals, objects, loops and destructuring.
 ---
 
-Duckstruct syntax is expression-oriented and keeps declarations lightweight.
+Duckstruct syntax is expression-oriented: blocks, conditionals and loops all
+produce values, and the last expression in a block is its result.
+
+## Comments and printing
+
+```duckstruct
+// A comment runs to the end of the line.
+print("hello") // prints: hello
+```
 
 ## Variables
 
+`let` binds a name to a value. Bindings can't be reassigned.
+
 ```duckstruct
-let x = 1
+let count = 3
+let price = 2.5
 let greeting = "hello"
+let ready = true
+print(count * price)
 ```
 
 ## Functions
+
+Functions are introduced with `f`. The body is a block whose last expression is
+the result, or a single expression after `=`:
 
 ```duckstruct
 f add(a, b) {
   a + b
 }
+
+f double(x) = x * 2
+
+print(add(1, double(4)))
 ```
 
-## Object access
+A function without a name is a value, so it can be stored, passed and returned.
+See [Functions and Traits](../functions-and-traits/) for closures.
 
 ```duckstruct
-let point = { x: 3, y: 4 }
-point.x
+let inc = f(x) = x + 1
+print(inc(41))
+```
+
+## Operators
+
+```duckstruct
+let n = 7
+print((n + 1) * 2 - n / 7)    // arithmetic: + - * /
+print(n >= 5 && n != 6)       // comparisons and && (short-circuit)
+print(n < 0 || !(n > 10))     // || and ! (short-circuit)
+print("duck" + "struct")      // + joins strings
+print("apple" < "banana")     // strings compare alphabetically
 ```
 
 ## Conditionals
 
+`if`/`else` is an expression, so it has a value:
+
 ```duckstruct
-if x > 0 {
-  "positive"
-} else {
-  "not positive"
+f describe(x) {
+  if x > 0 {
+    "positive"
+  } else {
+    "not positive"
+  }
 }
+
+print(describe(5))
 ```
+
+Without an `else`, an `if` is a statement: it runs its block or doesn't.
+
+```duckstruct
+f warn(level) {
+  if level > 3 {
+    print("too high")
+  }
+}
+
+warn(5)
+```
+
+## Objects
+
+Object literals are written with `new { key: value, ... }`, and fields are read
+with `.`:
+
+```duckstruct
+let point = new { x: 3, y: 4 }
+print(point.x + point.y)
+```
+
+To give an object a name and a fixed set of fields, declare a
+[struct](../core-types/#structs).
 
 ## Loops
 
+`for x in xs body` runs `body` for each element of the array `xs`:
+
 ```duckstruct
-for item in items {
-  item
+for item in ["a", "b", "c"] {
+  print(item)
 }
+```
+
+A loop is an expression too. Its value is the last value of the body, and two
+optional parts make it a filter or a fold:
+
+- `where condition` skips elements for which the condition is false.
+- `|init| |acc, i|` starts an accumulator `acc` at `init`; each iteration's body
+  value becomes the new `acc`, and `i` is the element's index.
+
+```duckstruct
+let xs = [1, 2, 3, 4, 5]
+let total = for x in xs |0| |acc, i| acc + x
+let small_total = for x in xs where x < 4 |0| |acc, i| acc + x
+let doubled = for x in xs |[]| |acc, i| acc.push(x * 2)
+
+print(total)              // 15
+print(small_total)        // 6
+print(doubled.length())   // 5
+```
+
+## Destructuring
+
+A `let` can take an object or array apart. `name: alias` binds a field to a
+different name, `_` skips an array element, and patterns nest:
+
+```duckstruct
+let { x, y: height } = new { x: 1, y: 2 }
+let [first, _, third] = ["a", "b", "c"]
+let { size: [w, h] } = new { size: [640, 480] }
+
+print(x + height)
+print(first + third)
+print(w * h)
 ```
