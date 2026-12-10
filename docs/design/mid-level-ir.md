@@ -86,14 +86,20 @@ Lowering is the only stage that reads the typed HIR.
    so their `dup`/`drop` never appear.
 2. **Reuse** (memory management stage 5): `array_push` and `concat` on a value whose count
    is 1 update in place.
-3. Later, if useful: borrowed-parameter inference, inlining small versions, escape
-   analysis.
+3. Later, if useful: borrowed-parameter inference, escape analysis.
+
+MIR passes are for what LLVM can't know: ownership, and reuse (which depends on reference
+counts). General optimization stays elsewhere. Calls with known arguments are already
+evaluated by the type checker (it re-checks a call's body with the argument values and
+folds pure calls into their result), calls are already direct thanks to per-kind
+versions, and inlining or propagating constants through runtime-only calls is LLVM's job
+(see Decisions).
 
 ## Emission (MIR → LLVM)
 
 One LLVM function per version, one LLVM block per MIR block, one or a few LLVM
 instructions per MIR instruction. Per-kind `dup`/`drop` become calls to generated
-per-kind functions, plus a small runtime (see Open questions).
+per-kind functions and a small generated runtime (see Decisions).
 
 ## Testing
 
@@ -112,12 +118,30 @@ per-kind functions, plus a small runtime (see Open questions).
    `functions.rs`).
 4. Memory management, on MIR, following its plan.
 
-## Open questions
+## Decisions
 
-- **Runtime helpers:** a small C runtime file (allocation with a header, `dup`/`drop`,
-  leak counters for tests) compiled and linked with the program, or generated LLVM IR
-  like today's `print`/`read`. Leaning C: readable, and easy to run under
-  AddressSanitizer. Per-kind drop functions are generated either way.
-- **Globals:** keep today's "zero-initialized global, computed at the start of `main`"
-  scheme, or lower top-level `let`s into `main` and pass them as needed.
-- **Where folding happens:** in lowering (as now), or as a MIR pass over constants.
+- **Runtime helpers are generated LLVM IR**, like today's `print` and `read`, in one
+  documented module (`llvm/runtime.rs`) with its emitted IR snapshot-tested. Allocation
+  with a header, increment, decrement and free are a handful of functions, and the
+  per-kind release functions must be generated anyway. This keeps `ds compile` output a
+  single self-contained object file, with no C compiler step. (A C runtime wouldn't make
+  AddressSanitizer more useful: it catches double and invalid frees, and LeakSanitizer
+  reports leaks, by intercepting `malloc`/`free`, whatever generated the code.) Leak
+  counters for tests are generated too: global counters checked at the end of `main`
+  when a test flag is set.
+- **Globals keep the current scheme:** zero-initialized globals, computed in order at the
+  start of `main` (lowering emits that sequence explicitly), read with loads. A global
+  holds its reference for the whole program and is never released; reading one is a
+  `dup`. `dup` and `drop` treat a null pointer as nothing to do, which covers a global
+  before it's set and `[]`'s null buffer.
+- **Folding stays in lowering.** It needs the types that carry known values and
+  `TyCheck::is_pure`, which only the typed HIR has. There's no plan for MIR inlining or
+  constant propagation (see Passes on MIR).
+- **Run LLVM's optimizer.** Today no LLVM optimization passes run over the generated IR
+  (the `OptimizationLevel` passed when emitting an object file only affects machine
+  code generation). Running the standard `default<O2>` pipeline before writing the object
+  gives inlining, constant propagation and dead code removal for runtime-only code, and
+  lets LLVM inline and simplify small generated `dup`/`drop` helpers.
+- **String and array buffers carry `{count, length, capacity}`** in their header. The
+  capacity is what makes in-place `+` and `.push` possible, and keeping the length means
+  `+` and comparisons no longer scan the whole string with `strlen`.
