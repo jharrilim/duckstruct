@@ -239,13 +239,23 @@ impl TyCheck {
 
   /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known
   /// left side can decide the result on its own: `false && x` is false, `true || x` true.
-  fn logical_ty(&mut self, op: &hir::BinaryOp, lhs_ty: &Ty, rhs_ty: &Ty, ast: &ast::expr::BinaryExpr) -> Ty {
+  fn logical_ty(
+    &mut self,
+    op: &hir::BinaryOp,
+    lhs_ty: &Ty,
+    rhs_ty: &Ty,
+    ast: &ast::expr::BinaryExpr,
+  ) -> Ty {
     let is_and = matches!(op, hir::BinaryOp::And);
     for side in [lhs_ty, rhs_ty] {
       if !matches!(side, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
         self.diagnostics.push_error(
           "type::error",
-          format!("`{}` needs boolean operands, but got `{}`", if is_and { "&&" } else { "||" }, side),
+          format!(
+            "`{}` needs boolean operands, but got `{}`",
+            if is_and { "&&" } else { "||" },
+            side
+          ),
           ast.span(),
         );
         return Ty::Error;

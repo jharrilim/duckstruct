@@ -11,22 +11,22 @@ use parser::parse;
 use tycheck::TyCheck;
 
 fn path_from_lsp_document_uri() -> Option<PathBuf> {
-  std::env::var("DUCKSTRUCT_LSP_DOCUMENT_URI").ok().and_then(|uri| {
-    let rest = uri.strip_prefix("file://")?;
-    let p = if cfg!(windows) {
-      PathBuf::from(rest.trim_start_matches('/'))
-    } else {
-      PathBuf::from(rest)
-    };
-    Some(p)
-  })
+  std::env::var("DUCKSTRUCT_LSP_DOCUMENT_URI")
+    .ok()
+    .and_then(|uri| {
+      let rest = uri.strip_prefix("file://")?;
+      let p = if cfg!(windows) {
+        PathBuf::from(rest.trim_start_matches('/'))
+      } else {
+        PathBuf::from(rest)
+      };
+      Some(p)
+    })
 }
 
 /// Manifest directory for prelude/backend selection: explicit `--file` path, or LSP document URI.
 fn manifest_context_path(cli_path: Option<&PathBuf>) -> Option<PathBuf> {
-  cli_path
-    .cloned()
-    .or_else(path_from_lsp_document_uri)
+  cli_path.cloned().or_else(path_from_lsp_document_uri)
 }
 
 fn std_backend_for_check(context: Option<&Path>) -> duckstruct_std::Backend {

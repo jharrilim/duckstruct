@@ -74,11 +74,7 @@ impl Manifest {
 
   /// When backend is llvm, whether to link the object file to an executable. Default: false.
   pub fn link_executable(&self) -> bool {
-    self
-      .target
-      .as_ref()
-      .and_then(|t| t.link)
-      .unwrap_or(false)
+    self.target.as_ref().and_then(|t| t.link).unwrap_or(false)
   }
 
   /// Name for the linked executable when backend is llvm and link is true. Default: "index".
@@ -153,8 +149,6 @@ pub fn find_manifest_dir(from: &Path) -> Result<PathBuf, String> {
     MAX_MANIFEST_SEARCH_DEPTH
   ))
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -262,8 +256,7 @@ name = "myapp"
   fn test_find_manifest_dir_from_file() {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path();
-    fs::write(root.join(MANIFEST_FILENAME), "entrypoint = \"main.ds\"\n")
-      .expect("write manifest");
+    fs::write(root.join(MANIFEST_FILENAME), "entrypoint = \"main.ds\"\n").expect("write manifest");
     let sub = root.join("src");
     fs::create_dir_all(&sub).expect("create src");
     let main_ds = sub.join("main.ds");
@@ -276,8 +269,7 @@ name = "myapp"
   fn test_find_manifest_dir_from_directory() {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path();
-    fs::write(root.join(MANIFEST_FILENAME), "entrypoint = \"main.ds\"\n")
-      .expect("write manifest");
+    fs::write(root.join(MANIFEST_FILENAME), "entrypoint = \"main.ds\"\n").expect("write manifest");
     let found = find_manifest_dir(root).expect("should find manifest");
     assert_eq!(found, root.to_path_buf());
   }

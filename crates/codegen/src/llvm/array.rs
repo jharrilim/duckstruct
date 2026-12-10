@@ -3,11 +3,11 @@
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::AddressSpace;
 use inkwell::values::{
   BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
   ValueKind,
 };
+use inkwell::AddressSpace;
 use tycheck::typed_hir::{Ty, TypedExpr};
 use tycheck::TyCheck;
 
@@ -39,15 +39,15 @@ impl<'ctx> CompiledVal<'ctx> {
       BasicValueEnum::FloatValue(f) => Ok(CompiledVal::Float(f)),
       BasicValueEnum::IntValue(i) if i.get_type().get_bit_width() == 1 => Ok(CompiledVal::Bool(i)),
       BasicValueEnum::PointerValue(p) => Ok(CompiledVal::String(p)),
-      other => Err(format!(
-        "LLVM backend: unexpected LLVM value {:?}",
-        other
-      )),
+      other => Err(format!("LLVM backend: unexpected LLVM value {:?}", other)),
     }
   }
 
   /// Like `from_basic`, but also handles objects, whose layout `kind` supplies.
-  pub(crate) fn from_basic_kind(value: BasicValueEnum<'ctx>, kind: super::Kind) -> Result<Self, String> {
+  pub(crate) fn from_basic_kind(
+    value: BasicValueEnum<'ctx>,
+    kind: super::Kind,
+  ) -> Result<Self, String> {
     match kind {
       super::Kind::Object(shape) => Ok(CompiledVal::Object {
         value: value.into_struct_value(),
@@ -112,12 +112,11 @@ impl<'ctx> CompiledVal<'ctx> {
 
 /// If `expr` is a constant array of literal numbers, or a constant-folded call like
 /// `[1,2].push(3)`, returns the element values for a global array initializer.
-pub(crate) fn const_f64_array_contents(
-  tycheck: &TyCheck,
-  expr: &TypedExpr,
-) -> Option<Vec<f64>> {
+pub(crate) fn const_f64_array_contents(tycheck: &TyCheck, expr: &TypedExpr) -> Option<Vec<f64>> {
   match expr {
-    TypedExpr::Array { vals: Some(idxs), .. } => {
+    TypedExpr::Array {
+      vals: Some(idxs), ..
+    } => {
       let mut v = Vec::new();
       for i in idxs {
         match tycheck.ty_db.expr(i) {
@@ -233,28 +232,24 @@ pub(crate) fn llvm_array_append<'ctx>(
     _ => return Err("malloc produced no value".to_string()),
   };
   let new_base = builder
-    .build_bit_cast(
-      raw,
-      f64_t.ptr_type(AddressSpace::default()),
-      "push_data",
-    )
+    .build_bit_cast(raw, f64_t.ptr_type(AddressSpace::default()), "push_data")
     .map_err(|e| e.to_string())?
     .into_pointer_value();
 
   for i in 0..old_len {
     let idx = i32_t.const_int(i as u64, false);
-    let src_gep =
-      unsafe { builder.build_gep(f64_t, old_data, &[idx], "push_src") }.map_err(|e| e.to_string())?;
+    let src_gep = unsafe { builder.build_gep(f64_t, old_data, &[idx], "push_src") }
+      .map_err(|e| e.to_string())?;
     let v = builder
       .build_load(f64_t, src_gep, "push_lv")
       .map_err(|e| e.to_string())?;
-    let dst_gep =
-      unsafe { builder.build_gep(f64_t, new_base, &[idx], "push_dst") }.map_err(|e| e.to_string())?;
+    let dst_gep = unsafe { builder.build_gep(f64_t, new_base, &[idx], "push_dst") }
+      .map_err(|e| e.to_string())?;
     builder.build_store(dst_gep, v).map_err(|e| e.to_string())?;
   }
   let last_idx = i32_t.const_int(old_len as u64, false);
-  let dst_last =
-    unsafe { builder.build_gep(f64_t, new_base, &[last_idx], "push_last") }.map_err(|e| e.to_string())?;
+  let dst_last = unsafe { builder.build_gep(f64_t, new_base, &[last_idx], "push_last") }
+    .map_err(|e| e.to_string())?;
   builder
     .build_store(dst_last, new_elt)
     .map_err(|e| e.to_string())?;

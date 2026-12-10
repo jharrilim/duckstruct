@@ -55,8 +55,16 @@ fn range_to_lsp(source: &str, span: TextRange) -> LspRange {
 }
 
 /// Convert diagnostics to LSP JSON structs. `uri` is used for `relatedInformation[].location.uri`.
-pub fn bundle_to_lsp_diagnostics(source: &str, uri: &str, bundle: &DiagnosticBundle) -> Vec<LspDiagnostic> {
-  bundle.items.iter().map(|d| diagnostic_to_lsp(source, uri, d)).collect()
+pub fn bundle_to_lsp_diagnostics(
+  source: &str,
+  uri: &str,
+  bundle: &DiagnosticBundle,
+) -> Vec<LspDiagnostic> {
+  bundle
+    .items
+    .iter()
+    .map(|d| diagnostic_to_lsp(source, uri, d))
+    .collect()
 }
 
 pub fn diagnostic_to_lsp(source: &str, uri: &str, d: &crate::Diagnostic) -> LspDiagnostic {
@@ -64,8 +72,7 @@ pub fn diagnostic_to_lsp(source: &str, uri: &str, d: &crate::Diagnostic) -> LspD
     None
   } else {
     Some(
-      d
-        .labels
+      d.labels
         .iter()
         .map(|label| RelatedInformation {
           location: RelatedLocation {

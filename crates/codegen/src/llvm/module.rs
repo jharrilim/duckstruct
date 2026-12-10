@@ -6,9 +6,9 @@ use std::path::Path;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
+use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{FunctionDef, Ty, TypedExpr, TypedStmt},
@@ -24,11 +24,13 @@ pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), Strin
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
 
   let triple = inkwell::targets::TargetMachine::get_default_triple();
-  let target = Target::from_triple(&triple)
-    .map_err(|e| format!("Failed to get target for triple: {}", e))?;
+  let target =
+    Target::from_triple(&triple).map_err(|e| format!("Failed to get target for triple: {}", e))?;
 
   let cpu = inkwell::targets::TargetMachine::get_host_cpu_name();
-  let cpu_str = cpu.to_str().map_err(|e| format!("Invalid host CPU name: {:?}", e))?;
+  let cpu_str = cpu
+    .to_str()
+    .map_err(|e| format!("Invalid host CPU name: {:?}", e))?;
   let features = inkwell::targets::TargetMachine::get_host_cpu_features();
   let features_str = features
     .to_str()
@@ -107,29 +109,26 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   }
 
   if external_functions.get("print") == Some(&1) {
-    let print_fn = functions.get("print").copied().expect("print in external_functions");
-    crate::stdlib::add_print_implementation(
-      context,
-      &module,
-      &builder,
-      print_fn,
-      f64_type,
-    )?;
+    let print_fn = functions
+      .get("print")
+      .copied()
+      .expect("print in external_functions");
+    crate::stdlib::add_print_implementation(context, &module, &builder, print_fn, f64_type)?;
   }
 
   if external_functions.contains_key("read") {
-    let read_fn = functions.get("read").copied().expect("read in external_functions");
+    let read_fn = functions
+      .get("read")
+      .copied()
+      .expect("read in external_functions");
     crate::stdlib::add_file_read_implementation(context, &module, &builder, read_fn)?;
   }
   if external_functions.contains_key("write") {
-    let write_fn = functions.get("write").copied().expect("write in external_functions");
-    crate::stdlib::add_file_write_implementation(
-      context,
-      &module,
-      &builder,
-      write_fn,
-      f64_type,
-    )?;
+    let write_fn = functions
+      .get("write")
+      .copied()
+      .expect("write in external_functions");
+    crate::stdlib::add_file_write_implementation(context, &module, &builder, write_fn, f64_type)?;
   }
 
   for (name, stmt) in tycheck.ty_db.defs_iter() {
@@ -144,10 +143,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           let n = elem_vals.len();
           let arr_ty = f64_type.array_type(n as u32);
           let global = module.add_global(arr_ty, None, &global_name);
-          let init_elems: Vec<_> = elem_vals
-            .iter()
-            .map(|x| f64_type.const_float(*x))
-            .collect();
+          let init_elems: Vec<_> = elem_vals.iter().map(|x| f64_type.const_float(*x)).collect();
           global.set_initializer(&f64_type.const_array(&init_elems));
           global_arrays.insert(name.clone(), (global.as_pointer_value(), n));
           continue;
@@ -167,11 +163,15 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
             TypedExpr::Number { val: Some(v) } => {
               (Kind::Number, Some(f64_type.const_float(*v).into()), false)
             }
-            TypedExpr::Boolean { val: Some(b) } => {
-              (Kind::Bool, Some(bool_type.const_int(u64::from(*b), false).into()), false)
-            }
+            TypedExpr::Boolean { val: Some(b) } => (
+              Kind::Bool,
+              Some(bool_type.const_int(u64::from(*b), false).into()),
+              false,
+            ),
             _ => (
-              generator.kind_from_ty(&expr_node.ty()).unwrap_or(Kind::Number),
+              generator
+                .kind_from_ty(&expr_node.ty())
+                .unwrap_or(Kind::Number),
               None,
               true,
             ),
@@ -260,7 +260,12 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       let slot_ty = generator.kind_type(*kind, context);
       let bv = match val.as_basic() {
         Some(bv) if bv.get_type() == slot_ty => bv,
-        _ => return Err(format!("LLVM backend: global `{}` has the wrong value type", name)),
+        _ => {
+          return Err(format!(
+            "LLVM backend: global `{}` has the wrong value type",
+            name
+          ))
+        }
       };
       builder.build_store(*ptr, bv).map_err(|e| e.to_string())?;
     } else if let Some(sptr) = global_string_ptrs.get(&name) {

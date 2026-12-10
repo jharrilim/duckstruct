@@ -16,10 +16,10 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use inkwell::AddressSpace;
 use inkwell::values::{
   AggregateValueEnum, BasicMetadataValueEnum, BasicValue, FunctionValue, PointerValue, ValueKind,
 };
+use inkwell::AddressSpace;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{BinaryOp, FunctionDef, Ty, TypedExpr, TypedStmt, UnaryOp},
@@ -59,15 +59,8 @@ fn llvm_nul_terminated_string_literal<'ctx>(
   global.set_initializer(&arr);
   global.set_linkage(inkwell::module::Linkage::Private);
   let z = i64_t.const_zero();
-  let ptr = unsafe {
-    builder.build_gep(
-      arr_ty,
-      global.as_pointer_value(),
-      &[z, z],
-      "cstr",
-    )
-  }
-  .map_err(|e| e.to_string())?;
+  let ptr = unsafe { builder.build_gep(arr_ty, global.as_pointer_value(), &[z, z], "cstr") }
+    .map_err(|e| e.to_string())?;
   Ok(CompiledVal::String(ptr))
 }
 
@@ -129,7 +122,9 @@ pub struct LlvmGenerator<'tycheck> {
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
   fn generate(&self) -> String {
-    self.generate_llvm().unwrap_or_else(|e| panic!("LLVM codegen: {}", e))
+    self
+      .generate_llvm()
+      .unwrap_or_else(|e| panic!("LLVM codegen: {}", e))
   }
 }
 
@@ -146,20 +141,11 @@ mod tests {
 
   fn llvm_for(source: &str) -> String {
     let parse = parse(source);
-    assert!(
-      parse.errors.is_empty(),
-      "parse errors: {:?}",
-      parse.errors
-    );
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
     let ast = Root::cast(parse.syntax()).expect("cast root");
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
-    tycheck.infer_with_modules(
-      None,
-      None,
-      None,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     assert!(
       !tycheck.diagnostics.has_errors(),
       "tycheck errors: {:?}",
@@ -184,16 +170,11 @@ mod tests {
     use std::collections::HashMap;
 
     use duckstruct_std::{
-      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
-      Backend,
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
     };
 
     let parse = parse(source);
-    assert!(
-      parse.errors.is_empty(),
-      "parse errors: {:?}",
-      parse.errors
-    );
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
     let ast = Root::cast(parse.syntax()).expect("cast root");
     let hir = lower(ast);
     let prelude = globals_for_backend(Backend::Llvm);
@@ -211,8 +192,9 @@ mod tests {
       tycheck.diagnostics.items()
     );
 
-    let mut ext: HashMap<String, usize> =
-      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+    let mut ext: HashMap<String, usize> = external_functions_for_backend(Backend::Llvm)
+      .into_iter()
+      .collect();
     ext.insert("read".to_string(), 1);
     ext.insert("write".to_string(), 2);
     LlvmGenerator::new(&tycheck)
@@ -242,12 +224,7 @@ mod tests {
     let ast = Root::cast(parse.syntax()).expect("cast root");
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
-    tycheck.infer_with_modules(
-      None,
-      None,
-      None,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     assert!(
       !tycheck.diagnostics.has_errors(),
       "tycheck errors: {:?}",
@@ -285,16 +262,11 @@ mod tests {
   #[test]
   fn llvm_ir_snapshot_print_string_literal() {
     use duckstruct_std::{
-      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
-      Backend,
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
     };
 
     let parse = parse("print(\"ab\")");
-    assert!(
-      parse.errors.is_empty(),
-      "parse errors: {:?}",
-      parse.errors
-    );
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
     let ast = Root::cast(parse.syntax()).expect("cast root");
     let hir = lower(ast);
     let prelude = globals_for_backend(Backend::Llvm);
@@ -312,23 +284,21 @@ mod tests {
       tycheck.diagnostics.items()
     );
     let ext: std::collections::HashMap<String, usize> =
-      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+      external_functions_for_backend(Backend::Llvm)
+        .into_iter()
+        .collect();
     let ir = LlvmGenerator::new(&tycheck)
       .with_external_functions(ext)
       .generate_llvm()
       .expect("llvm generation");
-    assert_snapshot!(
-      "llvm_ir_print_string_literal",
-      normalize_llvm_ir(&ir)
-    );
+    assert_snapshot!("llvm_ir_print_string_literal", normalize_llvm_ir(&ir));
   }
 
   /// Type-check `source` with the LLVM prelude (so `print` is available) and return a
   /// generator configured with the prelude's external functions.
   fn with_prelude_generator<R>(source: &str, f: impl FnOnce(LlvmGenerator) -> R) -> R {
     use duckstruct_std::{
-      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
-      Backend,
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
     };
 
     let parse = parse(source);
@@ -350,7 +320,9 @@ mod tests {
       tycheck.diagnostics.items()
     );
     let ext: std::collections::HashMap<String, usize> =
-      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+      external_functions_for_backend(Backend::Llvm)
+        .into_iter()
+        .collect();
     f(LlvmGenerator::new(&tycheck).with_external_functions(ext))
   }
 
@@ -364,7 +336,9 @@ mod tests {
     let dir = tempfile::tempdir().expect("temp dir");
     let obj = dir.path().join("prog.o");
     let exe = dir.path().join("prog");
-    with_prelude_generator(source, |g| g.compile_to_object_file(&obj).expect("emit object"));
+    with_prelude_generator(source, |g| {
+      g.compile_to_object_file(&obj).expect("emit object")
+    });
     let link = std::process::Command::new("cc")
       .arg(&obj)
       .arg("-o")
@@ -376,7 +350,9 @@ mod tests {
       "link failed: {}",
       String::from_utf8_lossy(&link.stderr)
     );
-    let run = std::process::Command::new(&exe).output().expect("run program");
+    let run = std::process::Command::new(&exe)
+      .output()
+      .expect("run program");
     assert!(run.status.success(), "program failed: {:?}", run.status);
     String::from_utf8(run.stdout).expect("utf-8 output")
   }
@@ -416,8 +392,14 @@ mod tests {
     assert_eq!(run_program("print(true)"), "true\n");
     assert_eq!(run_program("let flag = false\nprint(flag)"), "false\n");
     assert_eq!(run_program("f show(n) { print(n > 2) }\nshow(3)"), "true\n");
-    assert_eq!(run_program("f show(n) { print(!(n > 2)) }\nshow(3)"), "false\n");
-    assert_eq!(run_program("f show(n) { print((n > 2) == true) }\nshow(1)"), "false\n");
+    assert_eq!(
+      run_program("f show(n) { print(!(n > 2)) }\nshow(3)"),
+      "false\n"
+    );
+    assert_eq!(
+      run_program("f show(n) { print((n > 2) == true) }\nshow(1)"),
+      "false\n"
+    );
   }
 
   #[test]
@@ -439,8 +421,14 @@ mod tests {
 
   #[test]
   fn llvm_run_string_and_boolean_parameters() {
-    assert_eq!(run_program("f greet(name) { print(name) }\ngreet(\"Ada\")"), "Ada\n");
-    assert_eq!(run_program("f show(flag) { print(!flag) }\nshow(true)"), "false\n");
+    assert_eq!(
+      run_program("f greet(name) { print(name) }\ngreet(\"Ada\")"),
+      "Ada\n"
+    );
+    assert_eq!(
+      run_program("f show(flag) { print(!flag) }\nshow(true)"),
+      "false\n"
+    );
   }
 
   #[test]
@@ -451,14 +439,16 @@ mod tests {
 
   #[test]
   fn llvm_ir_versions_functions_by_argument_type() {
-    let ir = llvm_ir_with_prelude("f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\") }\nrun(1)");
+    let ir =
+      llvm_ir_with_prelude("f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\") }\nrun(1)");
     assert!(ir.contains("define double @f_show(double"), "ir:\n{}", ir);
     assert!(ir.contains("define double @f_show__s(ptr"), "ir:\n{}", ir);
   }
 
   #[test]
   fn llvm_run_string_comparisons() {
-    let source = "f show(a, b) { print(a == b); print(a != b); print(a < b) }\nshow(\"apple\", \"banana\")";
+    let source =
+      "f show(a, b) { print(a == b); print(a != b); print(a < b) }\nshow(\"apple\", \"banana\")";
     assert_eq!(run_program(source), "false\ntrue\ntrue\n");
     let same = "f show(a, b) { print(a == b) }\nshow(\"ok\", \"ok\")";
     assert_eq!(run_program(same), "true\n");
@@ -495,7 +485,8 @@ mod tests {
     assert_eq!(run_program(last), "30\n");
     let sum = "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)";
     assert_eq!(run_program(sum), "26\n");
-    let filtered = "f show(n) { print(for x in [1, 2, 3, 4] where x < n |0| |acc, i| acc + x) }\nshow(3)";
+    let filtered =
+      "f show(n) { print(for x in [1, 2, 3, 4] where x < n |0| |acc, i| acc + x) }\nshow(3)";
     assert_eq!(run_program(filtered), "3\n");
   }
 
@@ -680,7 +671,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .map(|(name, t)| self.kind_from_ty(t).map(|k| (name.clone(), k)))
           .collect::<Option<Vec<_>>>()?;
         kinds.sort_by(|a, b| a.0.cmp(&b.0));
-        Some(Kind::Object(self.intern_shape(Shape { name: None, fields: kinds })))
+        Some(Kind::Object(self.intern_shape(Shape {
+          name: None,
+          fields: kinds,
+        })))
       }
       Ty::Instance(name) => Some(Kind::Object(self.intern_shape(Shape {
         name: Some(name.clone()),
@@ -746,11 +740,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let llvm_name = if arg_kinds.iter().all(|k| *k == Kind::Number) {
       base
     } else {
-      format!("{}__{}", base, arg_kinds.iter().map(|k| k.code()).collect::<String>())
+      format!(
+        "{}__{}",
+        base,
+        arg_kinds.iter().map(|k| k.code()).collect::<String>()
+      )
     };
     // Already compiled, or being compiled further up (a recursive call).
     if let Some(f) = module.get_function(&llvm_name) {
-      let kind = self.ret_kinds.borrow().get(&llvm_name).copied().unwrap_or(Kind::Number);
+      let kind = self
+        .ret_kinds
+        .borrow()
+        .get(&llvm_name)
+        .copied()
+        .unwrap_or(Kind::Number);
       return Ok((f, kind));
     }
 
@@ -811,9 +814,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
           match probed?.0 {
             CompiledVal::Array { .. } => {
-              return Err(
-                "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
-              )
+              return Err("LLVM backend: functions cannot return arrays (only numbers)".to_string())
             }
             v => Kind::of(&v)?,
           }
@@ -821,10 +822,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       },
     };
     let ret_llvm = self.kind_type(ret_kind, context);
-    let param_tys: Vec<BasicMetadataTypeEnum> =
-      arg_kinds.iter().map(|k| self.kind_type(*k, context).into()).collect();
+    let param_tys: Vec<BasicMetadataTypeEnum> = arg_kinds
+      .iter()
+      .map(|k| self.kind_type(*k, context).into())
+      .collect();
     let func = module.add_function(&llvm_name, ret_llvm.fn_type(&param_tys, false), None);
-    self.ret_kinds.borrow_mut().insert(llvm_name.clone(), ret_kind);
+    self
+      .ret_kinds
+      .borrow_mut()
+      .insert(llvm_name.clone(), ret_kind);
 
     let (val, body_end) = self.compile_body_into(
       func,
@@ -881,7 +887,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let mut fn_locals: HashMap<String, CompiledVal<'ctx>> = HashMap::new();
     for (i, (param_name, _)) in def.params.iter().enumerate() {
       let param = func.get_nth_param(i as u32).expect("declared parameter");
-      fn_locals.insert(param_name.clone(), CompiledVal::from_basic_kind(param, arg_kinds[i])?);
+      fn_locals.insert(
+        param_name.clone(),
+        CompiledVal::from_basic_kind(param, arg_kinds[i])?,
+      );
     }
     let body = self.compile_expr_with_locals(
       &def.body,
@@ -922,8 +931,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let expr_idx = expr;
 
     match expr_node {
-      TypedExpr::Number { val: Some(v) } => Ok(CompiledVal::Float(context.f64_type().const_float(*v))),
-      TypedExpr::Number { val: None } => Ok(CompiledVal::Float(context.f64_type().const_float(0.0))),
+      TypedExpr::Number { val: Some(v) } => {
+        Ok(CompiledVal::Float(context.f64_type().const_float(*v)))
+      }
+      TypedExpr::Number { val: None } => {
+        Ok(CompiledVal::Float(context.f64_type().const_float(0.0)))
+      }
       TypedExpr::VariableRef { var, .. } => {
         if let Some(l) = locals.get(var) {
           return Ok(*l);
@@ -986,7 +999,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             .ok_or_else(|| "LLVM backend: `&&`/`||` outside of a function".to_string())?;
           let rhs_bb = context.append_basic_block(func, "logic_rhs");
           let merge_bb = context.append_basic_block(func, "logic_end");
-          let (on_true, on_false) = if is_and { (rhs_bb, merge_bb) } else { (merge_bb, rhs_bb) };
+          let (on_true, on_false) = if is_and {
+            (rhs_bb, merge_bb)
+          } else {
+            (merge_bb, rhs_bb)
+          };
           builder
             .build_conditional_branch(lhs_b, on_true, on_false)
             .map_err(|e| e.to_string())?;
@@ -1025,24 +1042,24 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         let rhs_val = self.compile_expr_with_locals(
           rhs,
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         if let (CompiledVal::String(l), CompiledVal::String(r)) = (lhs_val, rhs_val) {
           return strings::compile_string_binary(context, module, builder, op, l, r);
@@ -1065,9 +1082,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         let lhs_f = lhs_val.into_float()?;
         let rhs_f = rhs_val.into_float()?;
-        let arith = |r: Result<inkwell::values::FloatValue<'ctx>, inkwell::builder::BuilderError>| {
-          r.map(CompiledVal::Float).map_err(|e| e.to_string())
-        };
+        let arith = |r: Result<
+          inkwell::values::FloatValue<'ctx>,
+          inkwell::builder::BuilderError,
+        >| { r.map(CompiledVal::Float).map_err(|e| e.to_string()) };
         let compare = |pred: inkwell::FloatPredicate, name: &str| {
           builder
             .build_float_compare(pred, lhs_f, rhs_f, name)
@@ -1100,12 +1118,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         match (op, inner) {
           (UnaryOp::Neg, inner) => {
@@ -1122,7 +1140,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           (UnaryOp::Not, inner) => {
             let zero = context.f64_type().const_float(0.0);
             let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OEQ, inner.into_float()?, zero, "not")
+              .build_float_compare(
+                inkwell::FloatPredicate::OEQ,
+                inner.into_float()?,
+                zero,
+                "not",
+              )
               .map_err(|e| e.to_string())?;
             Ok(CompiledVal::Bool(cmp))
           }
@@ -1176,7 +1199,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 name
               ));
             }
-            TypedStmt::StructDef { .. } | TypedStmt::TraitDef { .. } | TypedStmt::ImplDef { .. } => {}
+            TypedStmt::StructDef { .. }
+            | TypedStmt::TraitDef { .. }
+            | TypedStmt::ImplDef { .. } => {}
           }
         }
         // A block that ends in a `let` (or has nothing) has no value; like `print`, it
@@ -1190,9 +1215,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         ty,
       } => {
         if matches!(ty, Ty::Array(_)) {
-          return Err(
-            "LLVM backend: conditional expressions cannot yield arrays".to_string(),
-          );
+          return Err("LLVM backend: conditional expressions cannot yield arrays".to_string());
         }
         // Replace with the compile-time value only when evaluating it does nothing else.
         if ty.has_value() && self.tycheck.is_pure(expr_idx) {
@@ -1205,12 +1228,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         let cond_bool = cond_val.into_bool()?;
 
@@ -1233,12 +1256,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         // A nested conditional moves the builder on, so the phi's incoming block is
         // wherever the branch ended, not necessarily `then_bb` / `else_bb`.
@@ -1253,12 +1276,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           context,
           module,
           builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
         )?;
         let else_end = builder.get_insert_block().expect("builder is positioned");
         builder
@@ -1297,13 +1320,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           {
             let vals: Vec<f64> = elems
               .iter()
-              .map(|e| {
-                if let Ty::Number(Some(n)) = e {
-                  *n
-                } else {
-                  0.0
-                }
-              })
+              .map(|e| if let Ty::Number(Some(n)) = e { *n } else { 0.0 })
               .collect();
             return array::build_stack_array_from_f64s(context, builder, &vals);
           }
@@ -1346,8 +1363,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                   .build_global_string_ptr("%s\n", "printf_s_fmt")
                   .map_err(|e| e.to_string())?;
                 let fmt_ptr = fmt.as_pointer_value();
-                let call_args: Vec<BasicMetadataValueEnum> =
-                  vec![fmt_ptr.into(), sp.into()];
+                let call_args: Vec<BasicMetadataValueEnum> = vec![fmt_ptr.into(), sp.into()];
                 let _ = builder
                   .build_call(printf_fn, &call_args, "printf_s")
                   .map_err(|e| e.to_string())?;
@@ -1551,20 +1567,21 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               .iter()
               .map(Kind::of)
               .collect::<Result<Vec<_>, _>>()?;
-            self.user_function(
-              name,
-              fn_def,
-              &kinds,
-              ty,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              global_arrays,
-              functions,
-            )
-            .map(|(f, k)| (f, Some(k)))?
+            self
+              .user_function(
+                name,
+                fn_def,
+                &kinds,
+                ty,
+                context,
+                module,
+                builder,
+                global_ptrs,
+                global_string_ptrs,
+                global_arrays,
+                functions,
+              )
+              .map(|(f, k)| (f, Some(k)))?
           }
         };
         let args_meta: Vec<BasicMetadataValueEnum> = match external {
@@ -1596,7 +1613,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           name: Some(name.clone()),
           fields: Vec::new(),
         });
-        let st = self.kind_type(Kind::Object(shape), context).into_struct_type();
+        let st = self
+          .kind_type(Kind::Object(shape), context)
+          .into_struct_type();
         Ok(CompiledVal::Object {
           value: st.const_zero(),
           shape,
@@ -1606,7 +1625,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",
         name, name
       )),
-      TypedExpr::FunctionDef(_) => Err("nested function definitions not supported in LLVM backend".to_string()),
+      TypedExpr::FunctionDef(_) => {
+        Err("nested function definitions not supported in LLVM backend".to_string())
+      }
       TypedExpr::FunctionParameter { name, .. } => locals
         .get(name)
         .copied()
@@ -1621,7 +1642,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::Boolean { val: None } => {
         Err("LLVM backend: boolean literal without a value".to_string())
       }
-      TypedExpr::Array { vals: Some(idxs), .. } => {
+      TypedExpr::Array {
+        vals: Some(idxs), ..
+      } => {
         let mut elems = Vec::with_capacity(idxs.len());
         for idx in idxs {
           let v = self.compile_expr_with_locals(
@@ -1629,12 +1652,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             context,
             module,
             builder,
-        global_ptrs,
-        global_string_ptrs,
-        global_arrays,
-        functions,
-        locals,
-        _current_fn,
+            global_ptrs,
+            global_string_ptrs,
+            global_arrays,
+            functions,
+            locals,
+            _current_fn,
           )?;
           elems.push(v.into_float()?);
         }
@@ -1665,17 +1688,30 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         let kinds = vals
           .iter()
           .map(|(n, v)| {
-            Kind::of(v)
-              .map(|k| (n.clone(), k))
-              .map_err(|_| format!("LLVM backend: object field `{}` can't hold {:?} values yet", n, v))
+            Kind::of(v).map(|k| (n.clone(), k)).map_err(|_| {
+              format!(
+                "LLVM backend: object field `{}` can't hold {:?} values yet",
+                n, v
+              )
+            })
           })
           .collect::<Result<Vec<_>, _>>()?;
-        let shape = self.intern_shape(Shape { name: None, fields: kinds });
-        let st = self.kind_type(Kind::Object(shape), context).into_struct_type();
+        let shape = self.intern_shape(Shape {
+          name: None,
+          fields: kinds,
+        });
+        let st = self
+          .kind_type(Kind::Object(shape), context)
+          .into_struct_type();
         let mut agg: AggregateValueEnum = st.get_undef().into();
         for (i, (field_name, v)) in vals.iter().enumerate() {
           agg = builder
-            .build_insert_value(agg, v.as_basic().expect("scalar field"), i as u32, field_name)
+            .build_insert_value(
+              agg,
+              v.as_basic().expect("scalar field"),
+              i as u32,
+              field_name,
+            )
             .map_err(|e| e.to_string())?;
         }
         Ok(CompiledVal::Object {
@@ -1789,7 +1825,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         builder
           .build_store(result_slot, init.as_basic().expect("scalar"))
           .map_err(|e| e.to_string())?;
-        let idx_slot = builder.build_alloca(i64_t, "for_idx").map_err(|e| e.to_string())?;
+        let idx_slot = builder
+          .build_alloca(i64_t, "for_idx")
+          .map_err(|e| e.to_string())?;
         builder
           .build_store(idx_slot, i64_t.const_zero())
           .map_err(|e| e.to_string())?;
@@ -1802,7 +1840,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         let body_bb = context.append_basic_block(func, "for_body");
         let step_bb = context.append_basic_block(func, "for_step");
         let end_bb = context.append_basic_block(func, "for_end");
-        builder.build_unconditional_branch(cond_bb).map_err(|e| e.to_string())?;
+        builder
+          .build_unconditional_branch(cond_bb)
+          .map_err(|e| e.to_string())?;
 
         builder.position_at_end(cond_bb);
         let idx = builder
@@ -1834,7 +1874,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           let acc = builder
             .build_load(result_ty, result_slot, acc_name)
             .map_err(|e| e.to_string())?;
-          scope.insert(acc_name.clone(), CompiledVal::from_basic_kind(acc, result_kind)?);
+          scope.insert(
+            acc_name.clone(),
+            CompiledVal::from_basic_kind(acc, result_kind)?,
+          );
         }
         if let Some(idx_name) = fold_index {
           let as_number = builder
@@ -1877,7 +1920,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         )?;
         match value.as_basic() {
           Some(bv) if bv.get_type() == result_ty => {
-            builder.build_store(result_slot, bv).map_err(|e| e.to_string())?;
+            builder
+              .build_store(result_slot, bv)
+              .map_err(|e| e.to_string())?;
           }
           _ => {
             return Err(
@@ -1886,14 +1931,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             )
           }
         }
-        builder.build_unconditional_branch(step_bb).map_err(|e| e.to_string())?;
+        builder
+          .build_unconditional_branch(step_bb)
+          .map_err(|e| e.to_string())?;
 
         builder.position_at_end(step_bb);
         let next = builder
           .build_int_add(idx, i64_t.const_int(1, false), "next")
           .map_err(|e| e.to_string())?;
-        builder.build_store(idx_slot, next).map_err(|e| e.to_string())?;
-        builder.build_unconditional_branch(cond_bb).map_err(|e| e.to_string())?;
+        builder
+          .build_store(idx_slot, next)
+          .map_err(|e| e.to_string())?;
+        builder
+          .build_unconditional_branch(cond_bb)
+          .map_err(|e| e.to_string())?;
 
         builder.position_at_end(end_bb);
         let result = builder

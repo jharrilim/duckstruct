@@ -11,9 +11,7 @@ impl TyCheck {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       _ => return None,
     };
-    slice
-      .iter()
-      .find(|d| d.receiver == kind && d.name == field)
+    slice.iter().find(|d| d.receiver == kind && d.name == field)
   }
 
   pub(super) fn is_primitive_builtin_field(

@@ -14,9 +14,7 @@ pub use lsp::{
   LspRange, RelatedInformation,
 };
 pub use parse_bridge::{bundle_from_parse_errors, diagnostic_from_parse_error};
-pub use position::{
-  byte_offset_to_line_character_utf16, line_character_utf16_to_byte_offset,
-};
+pub use position::{byte_offset_to_line_character_utf16, line_character_utf16_to_byte_offset};
 
 pub use syntax::TextRange;
 
@@ -117,10 +115,7 @@ impl DiagnosticBundle {
   }
 
   pub fn has_errors(&self) -> bool {
-    self
-      .items
-      .iter()
-      .any(|d| d.severity == Severity::Error)
+    self.items.iter().any(|d| d.severity == Severity::Error)
   }
 
   pub fn is_empty(&self) -> bool {
@@ -129,9 +124,6 @@ impl DiagnosticBundle {
 
   /// Diagnostics with severity `Error` (for tests and simple consumers).
   pub fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
-    self
-      .items
-      .iter()
-      .filter(|d| d.severity == Severity::Error)
+    self.items.iter().filter(|d| d.severity == Severity::Error)
   }
 }

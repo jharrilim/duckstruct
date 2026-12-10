@@ -67,10 +67,16 @@ pub fn compile_lambda_calculus() {
 pub fn compile_with_use_bundles_deps() {
   let dir = tempfile::tempdir().expect("temp dir");
   let root = dir.path();
-  fs::write(root.join("main_use.ds"), fs::read_to_string(codestub("main_use.ds")).unwrap())
-    .expect("write main_use.ds");
-  fs::write(root.join("helper.ds"), fs::read_to_string(codestub("helper.ds")).unwrap())
-    .expect("write helper.ds");
+  fs::write(
+    root.join("main_use.ds"),
+    fs::read_to_string(codestub("main_use.ds")).unwrap(),
+  )
+  .expect("write main_use.ds");
+  fs::write(
+    root.join("helper.ds"),
+    fs::read_to_string(codestub("helper.ds")).unwrap(),
+  )
+  .expect("write helper.ds");
   let entry = root.join("main_use.ds");
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
   assert!(result.is_ok(), "{:?}", result.err());
@@ -95,11 +101,7 @@ fn compile_project_with_manifest_and_root_import() {
   assert_eq!(entry_path, root.join("src").join("main.ds"));
   assert_eq!(project_root, Some(root.clone()));
 
-  let result = Compiler::new().compile_file(
-    entry_path,
-    project_root,
-    TargetLang::Javascript,
-  );
+  let result = Compiler::new().compile_file(entry_path, project_root, TargetLang::Javascript);
   assert!(result.is_ok(), "compile failed: {:?}", result.err());
   let js_path = root.join("output").join("js").join("index.js");
   let js = fs::read_to_string(&js_path).expect("read output");
@@ -122,19 +124,10 @@ output = "dist"
   )
   .expect("write manifest");
   fs::create_dir_all(root.join("src")).expect("create src");
-  fs::write(
-    root.join("src").join("main.ds"),
-    "let x = 1; x",
-  )
-  .expect("write main.ds");
+  fs::write(root.join("src").join("main.ds"), "let x = 1; x").expect("write main.ds");
 
-  let (entry_path, project_root) =
-    resolve_entry_and_project_root(root).expect("resolve");
-  let result = Compiler::new().compile_file(
-    entry_path,
-    project_root,
-    TargetLang::Javascript,
-  );
+  let (entry_path, project_root) = resolve_entry_and_project_root(root).expect("resolve");
+  let result = Compiler::new().compile_file(entry_path, project_root, TargetLang::Javascript);
   assert!(result.is_ok(), "compile failed: {:?}", result.err());
   let js_path = root.join("dist").join("js").join("index.js");
   assert!(js_path.is_file(), "output should be at dist/js/index.js");
@@ -154,18 +147,12 @@ backend = "js"
   )
   .expect("write manifest");
   fs::create_dir_all(root.join("src")).expect("create src");
-  fs::write(root.join("src").join("main.ds"), "let x = 1; x")
-    .expect("write main.ds");
+  fs::write(root.join("src").join("main.ds"), "let x = 1; x").expect("write main.ds");
 
   let target = target_from_manifest_dir(root).expect("load manifest");
   assert!(matches!(target, TargetLang::Javascript));
-  let (entry_path, project_root) =
-    resolve_entry_and_project_root(root).expect("resolve");
-  let result = Compiler::new().compile_file(
-    entry_path,
-    project_root,
-    target,
-  );
+  let (entry_path, project_root) = resolve_entry_and_project_root(root).expect("resolve");
+  let result = Compiler::new().compile_file(entry_path, project_root, target);
   assert!(result.is_ok(), "compile failed: {:?}", result.err());
   let js_path = root.join("output").join("js").join("index.js");
   assert!(js_path.is_file(), "output should be at output/js/index.js");
@@ -185,23 +172,21 @@ backend = "llvm"
   )
   .expect("write manifest");
   fs::create_dir_all(root.join("src")).expect("create src");
-  fs::write(
-    root.join("src").join("main.ds"),
-    "let x = 1 + 2; x",
-  )
-  .expect("write main.ds");
+  fs::write(root.join("src").join("main.ds"), "let x = 1 + 2; x").expect("write main.ds");
 
   let target = target_from_manifest_dir(root).expect("load manifest");
   assert!(matches!(target, TargetLang::Llvm));
-  let (entry_path, project_root) =
-    resolve_entry_and_project_root(root).expect("resolve");
+  let (entry_path, project_root) = resolve_entry_and_project_root(root).expect("resolve");
   let result = Compiler::new().compile_file(entry_path, project_root, target);
 
   #[cfg(feature = "llvm")]
   {
     assert!(result.is_ok(), "compile failed: {:?}", result.err());
     let ll_path = root.join("output").join("llvm").join("index.ll");
-    assert!(ll_path.is_file(), "output should be at output/llvm/index.ll");
+    assert!(
+      ll_path.is_file(),
+      "output should be at output/llvm/index.ll"
+    );
     let ir = fs::read_to_string(&ll_path).expect("read LLVM IR");
     assert!(
       ir.contains("define") || ir.contains("declare"),
@@ -230,6 +215,10 @@ pub fn compile_keeps_side_effects_of_calls_with_known_results() {
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("noisy.js")).expect("read output");
-  assert!(output.contains("console.log(noisy())"), "output:\n{}", output);
+  assert!(
+    output.contains("console.log(noisy())"),
+    "output:\n{}",
+    output
+  );
   assert!(output.contains("console.log('hi')"), "output:\n{}", output);
 }

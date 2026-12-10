@@ -94,7 +94,10 @@ pub fn add_print_implementation<'ctx>(
     "snprintf",
     i32_t.fn_type(&[ptr_t.into(), i64_t.into(), ptr_t.into()], true),
   );
-  let strtod_fn = libc("strtod", f64_type.fn_type(&[ptr_t.into(), ptr_t.into()], false));
+  let strtod_fn = libc(
+    "strtod",
+    f64_type.fn_type(&[ptr_t.into(), ptr_t.into()], false),
+  );
   fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
     r.map_err(|err| err.to_string())
   }
@@ -209,7 +212,11 @@ pub fn add_print_implementation<'ctx>(
     ],
     "snprintf",
   ))?;
-  let parsed = e(builder.build_call(strtod_fn, &[buf.into(), ptr_t.const_null().into()], "strtod"))?;
+  let parsed = e(builder.build_call(
+    strtod_fn,
+    &[buf.into(), ptr_t.const_null().into()],
+    "strtod",
+  ))?;
   let parsed = match parsed.try_as_basic_value() {
     ValueKind::Basic(bv) => bv.into_float_value(),
     _ => return Err("strtod returned no value".to_string()),
@@ -282,7 +289,12 @@ pub fn add_file_read_implementation<'ctx>(
     .build_ptr_to_int(fp, i64_t, "read_fp_i")
     .map_err(|e| e.to_string())?;
   let fopen_null = builder
-    .build_int_compare(IntPredicate::EQ, fp_as_i, i64_t.const_zero(), "read_fopen_null")
+    .build_int_compare(
+      IntPredicate::EQ,
+      fp_as_i,
+      i64_t.const_zero(),
+      "read_fopen_null",
+    )
     .map_err(|e| e.to_string())?;
   builder
     .build_conditional_branch(fopen_null, fail, have_fp)
@@ -315,7 +327,9 @@ pub fn add_file_read_implementation<'ctx>(
   let _ = builder
     .build_call(fclose, &[fp.into()], "read_fclose_bad_len")
     .map_err(|e| e.to_string())?;
-  builder.build_unconditional_branch(fail).map_err(|e| e.to_string())?;
+  builder
+    .build_unconditional_branch(fail)
+    .map_err(|e| e.to_string())?;
 
   builder.position_at_end(rewind_blk);
   let _ = builder
@@ -336,7 +350,12 @@ pub fn add_file_read_implementation<'ctx>(
     .build_ptr_to_int(buf, i64_t, "read_buf_i")
     .map_err(|e| e.to_string())?;
   let malloc_null = builder
-    .build_int_compare(IntPredicate::EQ, buf_as_i, i64_t.const_zero(), "read_malloc_null")
+    .build_int_compare(
+      IntPredicate::EQ,
+      buf_as_i,
+      i64_t.const_zero(),
+      "read_malloc_null",
+    )
     .map_err(|e| e.to_string())?;
   builder
     .build_conditional_branch(malloc_null, fail_close2, fread_blk)
@@ -346,7 +365,9 @@ pub fn add_file_read_implementation<'ctx>(
   let _ = builder
     .build_call(fclose, &[fp.into()], "read_fclose_malloc_fail")
     .map_err(|e| e.to_string())?;
-  builder.build_unconditional_branch(fail).map_err(|e| e.to_string())?;
+  builder
+    .build_unconditional_branch(fail)
+    .map_err(|e| e.to_string())?;
 
   builder.position_at_end(fread_blk);
   let _ = builder
@@ -359,19 +380,23 @@ pub fn add_file_read_implementation<'ctx>(
   let _ = builder
     .build_call(fclose, &[fp.into()], "read_fclose_done")
     .map_err(|e| e.to_string())?;
-  let nul_gep = unsafe { builder.build_gep(i8_t, buf, &[len], "read_nul_gep") }
-    .map_err(|e| e.to_string())?;
+  let nul_gep =
+    unsafe { builder.build_gep(i8_t, buf, &[len], "read_nul_gep") }.map_err(|e| e.to_string())?;
   builder
     .build_store(nul_gep, i8_t.const_int(0, false))
     .map_err(|e| e.to_string())?;
-  builder.build_return(Some(&buf)).map_err(|e| e.to_string())?;
+  builder
+    .build_return(Some(&buf))
+    .map_err(|e| e.to_string())?;
 
   builder.position_at_end(fail);
   let empty_str = builder
     .build_global_string_ptr("", "read_fail_empty")
     .map_err(|e| e.to_string())?
     .as_pointer_value();
-  builder.build_return(Some(&empty_str)).map_err(|e| e.to_string())?;
+  builder
+    .build_return(Some(&empty_str))
+    .map_err(|e| e.to_string())?;
 
   Ok(())
 }
@@ -405,11 +430,7 @@ pub fn add_file_write_implementation<'ctx>(
     .map_err(|e| e.to_string())?
     .as_pointer_value();
   let fp_call = builder
-    .build_call(
-      fopen,
-      &[path.into(), mode_wb.into()],
-      "write_fp",
-    )
+    .build_call(fopen, &[path.into(), mode_wb.into()], "write_fp")
     .map_err(|e| e.to_string())?;
   let fp = match fp_call.try_as_basic_value() {
     ValueKind::Basic(bv) => bv.into_pointer_value(),
@@ -419,7 +440,12 @@ pub fn add_file_write_implementation<'ctx>(
     .build_ptr_to_int(fp, i64_t, "write_fp_i")
     .map_err(|e| e.to_string())?;
   let fopen_null = builder
-    .build_int_compare(IntPredicate::EQ, fp_as_i, i64_t.const_zero(), "write_fopen_null")
+    .build_int_compare(
+      IntPredicate::EQ,
+      fp_as_i,
+      i64_t.const_zero(),
+      "write_fopen_null",
+    )
     .map_err(|e| e.to_string())?;
   builder
     .build_conditional_branch(fopen_null, fail, body)

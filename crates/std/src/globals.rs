@@ -54,7 +54,10 @@ pub fn external_functions_for_backend(backend: Backend) -> Vec<(String, usize)> 
     .filter_map(|(name, ty)| match ty {
       Ty::Function { params, .. } => Some((name, params.len())),
       _ => {
-        debug_assert!(false, "external signature for `{name}` must be Ty::Function");
+        debug_assert!(
+          false,
+          "external signature for `{name}` must be Ty::Function"
+        );
         None
       }
     })

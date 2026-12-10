@@ -83,7 +83,11 @@ pub fn emit_human(
   Ok(())
 }
 
-pub fn emit_human_string(source: &str, bundle: &DiagnosticBundle, config: &HumanEmitConfig) -> String {
+pub fn emit_human_string(
+  source: &str,
+  bundle: &DiagnosticBundle,
+  config: &HumanEmitConfig,
+) -> String {
   let mut buf = Vec::new();
   if emit_human(source, bundle, &mut buf, config).is_ok() {
     String::from_utf8_lossy(&buf).into_owned()

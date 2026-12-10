@@ -612,7 +612,10 @@ mod tests {
       let parsed = parse(code);
       let nl = code.find('\n').unwrap();
       let start: usize = parsed.errors[0].range.start().into();
-      assert!(start > nl, "error should be anchored past the first newline");
+      assert!(
+        start > nl,
+        "error should be anchored past the first newline"
+      );
     }
 
     #[test]
@@ -634,7 +637,10 @@ mod tests {
       let parsed = parse(src);
       assert_eq!(parsed.errors.len(), 1, "{:?}", parsed.errors);
       let after_let_line = src.find("let x = 1 + 2\n").expect("let line") + "let x = 1 + 2\n".len();
-      let paren = after_let_line + src[after_let_line..].find(')').expect("stray `)` on expr line");
+      let paren = after_let_line
+        + src[after_let_line..]
+          .find(')')
+          .expect("stray `)` on expr line");
       let start: usize = parsed.errors[0].range.start().into();
       assert_eq!(start, paren);
       let tree = parsed.debug_tree();

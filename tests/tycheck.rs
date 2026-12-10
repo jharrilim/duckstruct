@@ -940,7 +940,9 @@ mod typecheck_diagnostics {
       .find(|d| d.code == "type::parameter_constraint")
       .expect("expected type::parameter_constraint diagnostic");
     assert!(
-      err.message.contains("object anonymous must provide `moo()`"),
+      err
+        .message
+        .contains("object anonymous must provide `moo()`"),
       "expected object anonymous + moo() message, got {:?}",
       err.message
     );
@@ -1029,7 +1031,10 @@ mod typecheck_diagnostics {
     let code = "x()";
     let tycheck = tycheck(code);
 
-    assert!(tycheck.diagnostics.has_errors(), "expected type error for invalid code");
+    assert!(
+      tycheck.diagnostics.has_errors(),
+      "expected type error for invalid code"
+    );
     let first = tycheck.diagnostics.errors().next().unwrap();
     let msg = first.message();
     assert!(
@@ -1217,7 +1222,10 @@ mod logical {
   fn tycheck_and_rejects_numbers() {
     let tycheck = tycheck("let a = 1 && true");
     assert!(
-      tycheck.diagnostics.errors().any(|e| e.message().contains("needs boolean operands")),
+      tycheck
+        .diagnostics
+        .errors()
+        .any(|e| e.message().contains("needs boolean operands")),
       "expected a boolean operand error"
     );
   }
@@ -1235,7 +1243,10 @@ mod purity {
   #[test]
   fn arithmetic_and_pure_calls_are_pure() {
     assert!(value_is_pure("let a = 1 + 2", "a"));
-    assert!(value_is_pure("f double(x) { x * 2 }\nlet a = double(3)", "a"));
+    assert!(value_is_pure(
+      "f double(x) { x * 2 }\nlet a = double(3)",
+      "a"
+    ));
     // Array methods (`.push`, `.length`) need the std library's primitive methods, which
     // these tests don't load; the LLVM array snapshot covers them staying folded.
   }
@@ -1243,7 +1254,13 @@ mod purity {
   #[test]
   fn calls_that_print_are_impure() {
     // The result of `noisy()` is known (1), but calling it must still print.
-    assert!(!value_is_pure("f noisy() { print(\"hi\"); 1 }\nlet a = noisy()", "a"));
-    assert!(!value_is_pure("f outer() { noisy() }\nf noisy() { print(\"hi\"); 1 }\nlet a = outer()", "a"));
+    assert!(!value_is_pure(
+      "f noisy() { print(\"hi\"); 1 }\nlet a = noisy()",
+      "a"
+    ));
+    assert!(!value_is_pure(
+      "f outer() { noisy() }\nf noisy() { print(\"hi\"); 1 }\nlet a = outer()",
+      "a"
+    ));
   }
 }

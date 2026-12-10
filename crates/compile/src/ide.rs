@@ -710,10 +710,7 @@ fn preceding_trivia_docs_before_token(first: SyntaxToken) -> Option<String> {
         if let Some(rest) = text.strip_prefix("//") {
           lines.push(rest.trim().to_string());
         } else if text.starts_with("/*") {
-          let inner = text
-            .trim_start_matches("/*")
-            .trim_end_matches("*/")
-            .trim();
+          let inner = text.trim_start_matches("/*").trim_end_matches("*/").trim();
           if !inner.is_empty() {
             lines.push(inner.to_string());
           }
@@ -756,7 +753,11 @@ fn find_let_binding_name_at_offset(root: &Root, byte_offset: usize) -> Option<(S
   None
 }
 
-fn find_let_in_stmt(stmt: Stmt, byte_offset: usize, stmt_from_root: bool) -> Option<(String, bool)> {
+fn find_let_in_stmt(
+  stmt: Stmt,
+  byte_offset: usize,
+  stmt_from_root: bool,
+) -> Option<(String, bool)> {
   match stmt {
     Stmt::VariableDef(def) => {
       if let Some(nt) = def.name() {
@@ -788,8 +789,9 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
   match expr {
     Expr::ParenExpr(p) => find_let_in_expr(&p.expr()?, byte_offset),
     Expr::UnaryExpr(u) => find_let_in_expr(&u.expr()?, byte_offset),
-    Expr::BinaryExpr(b) => find_let_in_expr(&b.lhs()?, byte_offset)
-      .or_else(|| find_let_in_expr(&b.rhs()?, byte_offset)),
+    Expr::BinaryExpr(b) => {
+      find_let_in_expr(&b.lhs()?, byte_offset).or_else(|| find_let_in_expr(&b.rhs()?, byte_offset))
+    }
     Expr::FunctionCall(c) => {
       if let Some(f) = c.func() {
         if let Some(r) = find_let_in_expr(&f, byte_offset) {
@@ -879,8 +881,11 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
       }
       for_e.body().and_then(|b| find_let_in_expr(&b, byte_offset))
     }
-    Expr::VariableRef(_) | Expr::PathExpr(_) | Expr::NumberLit(_)
-    | Expr::StringLit(_) | Expr::BooleanLit(_) => None,
+    Expr::VariableRef(_)
+    | Expr::PathExpr(_)
+    | Expr::NumberLit(_)
+    | Expr::StringLit(_)
+    | Expr::BooleanLit(_) => None,
   }
 }
 
@@ -970,20 +975,8 @@ pub fn ide_query_at_position(
   };
 
   let module = duckstruct_module_display(file_path, project_root);
-  let definition = ide_goto_definition(
-    &root,
-    source,
-    file_path,
-    project_root,
-    byte_offset,
-  );
-  let doc = hover_documentation(
-    &root,
-    source,
-    file_path,
-    byte_offset,
-    definition.as_ref(),
-  );
+  let definition = ide_goto_definition(&root, source, file_path, project_root, byte_offset);
+  let doc = hover_documentation(&root, source, file_path, byte_offset, definition.as_ref());
   let hover = tycheck
     .hir_db
     .as_ref()
@@ -1128,8 +1121,7 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
     let dep_path = if duckstruct_std::is_stdlib_module(&dep.name) {
       continue;
     } else {
-      resolve_module_path(&entry_path, &dep.name, Some(project_root))
-        .map_err(|e| e.to_string())?
+      resolve_module_path(&entry_path, &dep.name, Some(project_root)).map_err(|e| e.to_string())?
     };
     let dep_src = std::fs::read_to_string(&dep_path)
       .map_err(|e| format!("Failed to read {}: {}", dep_path.display(), e))?;

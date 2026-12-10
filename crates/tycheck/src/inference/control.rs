@@ -50,9 +50,11 @@ impl TyCheck {
         self.ty_db.alloc(expr)
       }
       _ => {
-        self
-          .diagnostics
-          .push_error("type::error", "Condition must be a boolean".to_string(), ast.span());
+        self.diagnostics.push_error(
+          "type::error",
+          "Condition must be a boolean".to_string(),
+          ast.span(),
+        );
         let then_branch = self.ty_db.alloc(TypedExpr::Error);
         let else_branch = self.ty_db.alloc(TypedExpr::Error);
         self.ty_db.alloc(TypedExpr::Conditional {
@@ -146,9 +148,11 @@ impl TyCheck {
     let bind_name = match binding {
       Pat::Ident { name } => name.clone(),
       _ => {
-        self
-          .diagnostics
-          .push_error("type::error", "for-loop binding must be a simple name".to_string(), span);
+        self.diagnostics.push_error(
+          "type::error",
+          "for-loop binding must be a simple name".to_string(),
+          span,
+        );
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
@@ -164,10 +168,22 @@ impl TyCheck {
     let iterable_ty = self.ty_db.expr(&iterable_typed).ty().clone();
     let acc_init_typed = acc_init.map(|i| self.infer_expr(scope, i, module_map));
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
-      scope, &bind_name, &iterable_ty, fold_params, acc_init_typed.as_ref(), where_clause, body, module_map,
+      scope,
+      &bind_name,
+      &iterable_ty,
+      fold_params,
+      acc_init_typed.as_ref(),
+      where_clause,
+      body,
+      module_map,
     );
     let mut determinate_ty: Option<Ty> = None;
-    if let TypedExpr::Array { vals: Some(elem_idxs), ty: Ty::Array(Some(elem_tys)), .. } = self.ty_db.expr(&iterable_typed).clone() {
+    if let TypedExpr::Array {
+      vals: Some(elem_idxs),
+      ty: Ty::Array(Some(elem_tys)),
+      ..
+    } = self.ty_db.expr(&iterable_typed).clone()
+    {
       if elem_idxs.len() == elem_tys.len() {
         let mut determinate_ok = true;
         let mut running_acc = acc_init_typed;
@@ -178,7 +194,9 @@ impl TyCheck {
           if let Some((acc_n, idx_n)) = fold_params {
             let acc_val = running_acc.expect("fold requires initializer");
             scope.define(acc_n.clone(), acc_val);
-            let i_lit = self.ty_db.alloc(TypedExpr::Number { val: Some(k as f64) });
+            let i_lit = self.ty_db.alloc(TypedExpr::Number {
+              val: Some(k as f64),
+            });
             scope.define(idx_n.clone(), i_lit);
           }
           if let Some(widx) = where_clause {
@@ -195,7 +213,11 @@ impl TyCheck {
                 break;
               }
               _ => {
-                self.diagnostics.push_error("type::error", "where clause must be boolean".to_string(), span);
+                self.diagnostics.push_error(
+                  "type::error",
+                  "where clause must be boolean".to_string(),
+                  span,
+                );
                 determinate_ok = false;
                 scope.pop_frame();
                 break;
@@ -214,13 +236,21 @@ impl TyCheck {
         }
         if determinate_ok {
           determinate_ty = Some(if fold_params.is_some() {
-            running_acc.map(|idx| self.ty_db.expr(&idx).ty().clone())
-              .or_else(|| acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty().clone()))
+            running_acc
+              .map(|idx| self.ty_db.expr(&idx).ty().clone())
+              .or_else(|| {
+                acc_init_typed
+                  .as_ref()
+                  .map(|t| self.ty_db.expr(t).ty().clone())
+              })
               .unwrap_or(Ty::Generic)
           } else if let Some(lb) = last_body {
             self.ty_db.expr(&lb).ty().clone()
           } else {
-            acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty().clone()).unwrap_or(Ty::Generic)
+            acc_init_typed
+              .as_ref()
+              .map(|t| self.ty_db.expr(t).ty().clone())
+              .unwrap_or(Ty::Generic)
           });
         }
       }
@@ -235,7 +265,10 @@ impl TyCheck {
           if !init_ty.type_eq(&body_ty) {
             self.diagnostics.push_error(
               "type::error",
-              format!("Type mismatch in for-loop: initializer {} and body {}", init_ty, body_ty),
+              format!(
+                "Type mismatch in for-loop: initializer {} and body {}",
+                init_ty, body_ty
+              ),
               span,
             );
             Ty::Error

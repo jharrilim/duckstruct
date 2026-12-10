@@ -154,9 +154,7 @@ impl TyCheck {
                 TypedStmt::VariableDef { pub_vis, .. }
                 | TypedStmt::FunctionDef { pub_vis, .. }
                 | TypedStmt::StructDef { pub_vis, .. }
-                | TypedStmt::TraitDef { pub_vis, .. } => {
-                  *pub_vis
-                }
+                | TypedStmt::TraitDef { pub_vis, .. } => *pub_vis,
                 _ => false,
               };
               if is_pub {
@@ -197,7 +195,11 @@ impl TyCheck {
   ) -> TypedStmt {
     match stmt {
       Either::Left(stmt) => match stmt {
-        Stmt::VariableDef { name, value, pub_vis } => {
+        Stmt::VariableDef {
+          name,
+          value,
+          pub_vis,
+        } => {
           let value = self.infer_expr(scope, value, module_map);
           scope.define(name.clone(), value);
           TypedStmt::VariableDef {
@@ -206,13 +208,15 @@ impl TyCheck {
             pub_vis: *pub_vis,
           }
         }
-        Stmt::FunctionDef { name, value, pub_vis } => {
-          self.infer_function_def(scope, name, value, *pub_vis, module_map)
-        }
+        Stmt::FunctionDef {
+          name,
+          value,
+          pub_vis,
+        } => self.infer_function_def(scope, name, value, *pub_vis, module_map),
         Stmt::StructDef { name, pub_vis } => {
-          let ctor = self.ty_db.alloc(TypedExpr::StructConstructor {
-            name: name.clone(),
-          });
+          let ctor = self
+            .ty_db
+            .alloc(TypedExpr::StructConstructor { name: name.clone() });
           scope.define(name.clone(), ctor);
           TypedStmt::StructDef {
             name: name.clone(),
@@ -280,17 +284,10 @@ impl TyCheck {
       },
       Expr::Block { stmts, .. } => return self.infer_block(scope, stmts, module_map),
       Expr::Boolean { b, .. } => TypedExpr::Boolean { val: Some(*b) },
-      Expr::Binary {
-        op,
-        lhs,
-        rhs,
-        ast,
-      } => {
+      Expr::Binary { op, lhs, rhs, ast } => {
         return self.infer_binary(scope, op, lhs, rhs, ast, module_map)
       }
-      Expr::Unary { op, expr, ast } => {
-        return self.infer_unary(scope, op, expr, ast, module_map)
-      }
+      Expr::Unary { op, expr, ast } => return self.infer_unary(scope, op, expr, ast, module_map),
       Expr::Function {
         name,
         params,
@@ -306,14 +303,9 @@ impl TyCheck {
         then_branch,
         else_branch,
         ast,
-      } => return self.infer_conditional(
-        scope,
-        condition,
-        then_branch,
-        else_branch,
-        ast,
-        module_map,
-      ),
+      } => {
+        return self.infer_conditional(scope, condition, then_branch, else_branch, ast, module_map)
+      }
       Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
@@ -357,11 +349,6 @@ impl TyCheck {
     };
     self.ty_db.alloc(expr)
   }
-
-
-
-
-
 
   /// Name for diagnostics when an argument is an object (or wrapped in parens/unary); otherwise `"anonymous"`.
   fn argument_object_label(expr: &AstExpr) -> String {
@@ -430,10 +417,7 @@ impl TyCheck {
 
   /// Last path segment, for matching a `pub f name` export in a dependency.
   fn basename_for_module_lookup(callee_display: &str) -> &str {
-    callee_display
-      .rsplit("::")
-      .next()
-      .unwrap_or(callee_display)
+    callee_display.rsplit("::").next().unwrap_or(callee_display)
   }
 
   /// If a dependency module exports a public function with this basename, return `mod::name`.
@@ -488,7 +472,8 @@ impl TyCheck {
     match lhs_expr.clone() {
       TypedExpr::FunctionParameter { name: _, ty: _ } => *lhs,
       TypedExpr::StructConstructor { name } => {
-        self.diagnostics.push_error("type::error",
+        self.diagnostics.push_error(
+          "type::error",
           format!(
             "construct struct `{}` with a struct literal, e.g. `new {} {{ }}`",
             name, name
@@ -518,7 +503,8 @@ impl TyCheck {
             // Imported proxy (same idx): type the call from the variable's function type to avoid infinite recursion.
             if let Ty::Function { ret, params, .. } = ty {
               if args.len() != params.len() {
-                self.diagnostics.push_error("type::error",
+                self.diagnostics.push_error(
+                  "type::error",
                   format!(
                     "function expected {} arguments, but got {}",
                     params.len(),
@@ -528,10 +514,7 @@ impl TyCheck {
                 );
                 return self.ty_db.alloc(TypedExpr::Error);
               }
-              let ret_ty = ret
-                .as_ref()
-                .map(|t| (**t).clone())
-                .unwrap_or(Ty::Void);
+              let ret_ty = ret.as_ref().map(|t| (**t).clone()).unwrap_or(Ty::Void);
               let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
                 var: var.clone(),
                 ty: ret_ty.clone(),
@@ -548,9 +531,11 @@ impl TyCheck {
           }
           Some(def) => self.infer_function_call_impl(scope, &def, args, ast, module_map),
           None => {
-            self
-              .diagnostics
-              .push_error("type::error", format!("Undefined variable `{}`", var), ast.span());
+            self.diagnostics.push_error(
+              "type::error",
+              format!("Undefined variable `{}`", var),
+              ast.span(),
+            );
             self.ty_db.alloc(TypedExpr::Error)
           }
         }
@@ -591,7 +576,8 @@ impl TyCheck {
         closure_scope,
       }) => {
         if args.len() != params.len() {
-          self.diagnostics.push_error("type::error",
+          self.diagnostics.push_error(
+            "type::error",
             format!(
               "function `{}` expected {} arguments, but got {}",
               name.unwrap_or_default(),
@@ -603,10 +589,8 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         }
 
-        for (((_param_name, formal_param_idx), arg_idx), arg_ast) in params
-          .iter()
-          .zip(args.iter())
-          .zip(ast.args())
+        for (((_param_name, formal_param_idx), arg_idx), arg_ast) in
+          params.iter().zip(args.iter()).zip(ast.args())
         {
           let required = self.ty_db.expr(formal_param_idx).ty();
           let actual = self.ty_db.expr(arg_idx).ty();
@@ -614,11 +598,9 @@ impl TyCheck {
           if let Some(msg) =
             Ty::parameter_argument_constraint_message(&actual, &required, &object_label)
           {
-            self.diagnostics.push_error(
-              "type::parameter_constraint",
-              msg,
-              arg_ast.span(),
-            );
+            self
+              .diagnostics
+              .push_error("type::parameter_constraint", msg, arg_ast.span());
           }
         }
 
@@ -690,11 +672,9 @@ impl TyCheck {
                 if let Some(msg) =
                   Ty::parameter_argument_constraint_message(&actual, formal, &object_label)
                 {
-                  self.diagnostics.push_error(
-                    "type::parameter_constraint",
-                    msg,
-                    arg_ast.span(),
-                  );
+                  self
+                    .diagnostics
+                    .push_error("type::parameter_constraint", msg, arg_ast.span());
                 }
               }
               let mut ret_ty = ret.map(|b| *b).unwrap_or(Ty::Generic);
@@ -732,53 +712,55 @@ impl TyCheck {
         }
         match self.ty_db.expr(&object) {
           TypedExpr::FunctionParameter { .. } => {
-          if let Err(message) =
-            self.refine_function_parameter_method_from_call(&object, field.as_str(), args, ast)
-          {
-            self.diagnostics.push_error("type::error", message, ast.span());
-            return self.ty_db.alloc(TypedExpr::Error);
+            if let Err(message) =
+              self.refine_function_parameter_method_from_call(&object, field.as_str(), args, ast)
+            {
+              self
+                .diagnostics
+                .push_error("type::error", message, ast.span());
+              return self.ty_db.alloc(TypedExpr::Error);
+            }
+            self.make_dynamic_method_call(object, &field, args)
           }
-          self.make_dynamic_method_call(object, &field, args)
-        }
-        TypedExpr::VariableRef { var, ty } => match scope.def(var) {
-          Some(def) => match self.ty_db.expr(&def) {
-            TypedExpr::Object { fields, ty: _ } => {
-              let field = *fields.get(&field).unwrap();
+          TypedExpr::VariableRef { var, ty } => match scope.def(var) {
+            Some(def) => match self.ty_db.expr(&def) {
+              TypedExpr::Object { fields, ty: _ } => {
+                let field = *fields.get(&field).unwrap();
+                self.infer_function_call_impl(scope, &field, args, ast, module_map)
+              }
+              TypedExpr::Unresolved => self.make_dynamic_method_call(object, &field, args),
+              TypedExpr::VariableRef { .. } => self.make_dynamic_method_call(object, &field, args),
+              TypedExpr::FunctionParameter { .. } => {
+                self.make_dynamic_method_call(object, &field, args)
+              }
+              _ => {
+                self.diagnostics.push_error(
+                  "type::error",
+                  format!("Cannot call field `{}` on non-object type `{}`", field, ty),
+                  ast.span(),
+                );
+                self.ty_db.alloc(TypedExpr::Error)
+              }
+            },
+            None => self.make_dynamic_method_call(object, &field, args),
+          },
+          TypedExpr::Object { fields, ty: _ } => match fields.get(&field) {
+            Some(field) => {
+              let field = *field;
               self.infer_function_call_impl(scope, &field, args, ast, module_map)
             }
-            TypedExpr::Unresolved => self.make_dynamic_method_call(object, &field, args),
-            TypedExpr::VariableRef { .. } => self.make_dynamic_method_call(object, &field, args),
-            TypedExpr::FunctionParameter { .. } => {
-              self.make_dynamic_method_call(object, &field, args)
-            }
-            _ => {
-              self.diagnostics.push_error("type::error",
-                format!("Cannot call field `{}` on non-object type `{}`", field, ty),
+            None => {
+              self.diagnostics.push_error(
+                "type::error",
+                format!("Object does not have field `{}`", field),
                 ast.span(),
               );
               self.ty_db.alloc(TypedExpr::Error)
             }
           },
-          None => {
-            self.make_dynamic_method_call(object, &field, args)
-          }
-        },
-        TypedExpr::Object { fields, ty: _ } => match fields.get(&field) {
-          Some(field) => {
-            let field = *field;
-            self.infer_function_call_impl(scope, &field, args, ast, module_map)
-          }
-          None => {
-            self.diagnostics.push_error("type::error",
-              format!("Object does not have field `{}`", field),
-              ast.span(),
-            );
-            self.ty_db.alloc(TypedExpr::Error)
-          }
-        },
-        _ => self.make_dynamic_method_call(object, &field, args),
+          _ => self.make_dynamic_method_call(object, &field, args),
+        }
       }
-      },
       TypedExpr::Block { stmts, ty: _ } => {
         match stmts.last().map(|s| self.ty_db.expr(s.value()).ty()) {
           Some(Ty::Function { .. }) => self.infer_function_call_impl(
@@ -789,7 +771,8 @@ impl TyCheck {
             module_map,
           ),
           _ => {
-            self.diagnostics.push_error("type::error",
+            self.diagnostics.push_error(
+              "type::error",
               "Cannot call `block` that does not return a function".to_string(),
               ast.span(),
             );
@@ -816,6 +799,4 @@ impl TyCheck {
       }
     }
   }
-
-  
 }

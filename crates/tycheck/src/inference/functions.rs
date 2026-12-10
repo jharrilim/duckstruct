@@ -18,8 +18,14 @@ impl TyCheck {
       } => (params, body, ast),
       _ => unreachable!("Function definition must be a function"),
     };
-    let func_value =
-      self.infer_function(scope, &Some(name.to_string()), &params, &body, &ast, module_map);
+    let func_value = self.infer_function(
+      scope,
+      &Some(name.to_string()),
+      &params,
+      &body,
+      &ast,
+      module_map,
+    );
     scope.define(name.to_string(), func_value);
     TypedStmt::FunctionDef {
       name: name.to_string(),
@@ -47,8 +53,15 @@ impl TyCheck {
       Ty::Object(Some(fs)) => {
         let merged = match fs.get(method) {
           None | Some(Ty::Generic) => call_sig.clone(),
-          Some(Ty::Function { params: ep, ret: er }) => {
-            let Ty::Function { params: cp, ret: cr } = &call_sig else {
+          Some(Ty::Function {
+            params: ep,
+            ret: er,
+          }) => {
+            let Ty::Function {
+              params: cp,
+              ret: cr,
+            } = &call_sig
+            else {
               unreachable!()
             };
             if ep.len() != cp.len() {
@@ -82,7 +95,12 @@ impl TyCheck {
         fs.insert(method.to_string(), merged);
         Ty::Object(Some(fs))
       }
-      other => return Err(format!("Cannot call `{}()` on non-object parameter type `{}`", method, other)),
+      other => {
+        return Err(format!(
+          "Cannot call `{}()` on non-object parameter type `{}`",
+          method, other
+        ))
+      }
     };
     self.ty_db.expr_mut(param_idx).replace_ty(next);
     Ok(())
@@ -121,7 +139,10 @@ impl TyCheck {
     let body_ty = self.ty_db.expr(&body_idx).ty();
     let ty = Ty::Function {
       ret: Some(Box::new(body_ty)),
-      params: params.iter().map(|(_, v)| self.ty_db.expr(v).ty()).collect(),
+      params: params
+        .iter()
+        .map(|(_, v)| self.ty_db.expr(v).ty())
+        .collect(),
     };
     let expr = TypedExpr::FunctionDef(FunctionDef {
       name: name.clone(),

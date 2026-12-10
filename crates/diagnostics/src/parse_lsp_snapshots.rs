@@ -71,11 +71,7 @@ mod tests {
       TextSize::from((é_off + 'é'.len_utf8()) as u32),
     );
     let bundle = DiagnosticBundle {
-      items: vec![Diagnostic::error(
-        "test::synthetic",
-        "type mismatch",
-        span,
-      )],
+      items: vec![Diagnostic::error("test::synthetic", "type mismatch", span)],
     };
     let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
     assert_eq!(lsp[0].range.start.line, 1);
@@ -123,9 +119,19 @@ mod tests {
     let src = "let a = 123;\nlet b = )'(;\n";
     let bundle = bundle_from_parse_errors(&parse(src).errors);
     let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
-    assert_eq!(lsp.len(), 1, "same-line recovery should not cascade extra diagnostics");
-    assert_eq!(lsp[0].range.start.line, 1, "first diagnostic on second physical line");
-    assert_eq!(lsp[0].range.start.character, 8, "column at `)` after `let b = `");
+    assert_eq!(
+      lsp.len(),
+      1,
+      "same-line recovery should not cascade extra diagnostics"
+    );
+    assert_eq!(
+      lsp[0].range.start.line, 1,
+      "first diagnostic on second physical line"
+    );
+    assert_eq!(
+      lsp[0].range.start.character, 8,
+      "column at `)` after `let b = `"
+    );
     assert!(lsp[0].message.contains(')'), "{}", lsp[0].message);
     insta::assert_snapshot!(snapshot_lsp_json(src, &bundle));
   }

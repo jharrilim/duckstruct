@@ -13,18 +13,10 @@ pub fn run_query(file: PathBuf, line: u32, character: u32, project: Option<PathB
       eprintln!("{}", e);
       std::process::exit(1);
     });
-  let out = ide_query_at_position(
-    &source,
-    &file,
-    project.as_deref(),
-    line,
-    character,
-  );
+  let out = ide_query_at_position(&source, &file, project.as_deref(), line, character);
   println!(
     "{}",
-    serde_json::to_string(&out).unwrap_or_else(|e| {
-      format!("{{\"error\":\"serde: {}\"}}", e)
-    })
+    serde_json::to_string(&out).unwrap_or_else(|e| { format!("{{\"error\":\"serde: {}\"}}", e) })
   );
 }
 

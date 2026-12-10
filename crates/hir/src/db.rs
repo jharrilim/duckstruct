@@ -93,7 +93,11 @@ impl Database {
         }
         Stmt::Use { path, items } => {
           for item in items {
-            let use_path: Vec<String> = path.iter().cloned().chain(std::iter::once(item.clone())).collect();
+            let use_path: Vec<String> = path
+              .iter()
+              .cloned()
+              .chain(std::iter::once(item.clone()))
+              .collect();
             self.uses.push((use_path, None));
           }
         }
@@ -134,7 +138,10 @@ impl Database {
               .name()
               .map(|token| token.text().to_string())
               .unwrap_or_default(),
-            params: method.params().map(|param| param.text().to_string()).collect(),
+            params: method
+              .params()
+              .map(|param| param.text().to_string())
+              .collect(),
           })
           .collect(),
         pub_vis: ast.is_pub(),
@@ -231,7 +238,7 @@ impl Database {
             fields,
             ast: sl.clone(),
           })
-        },
+        }
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
       }
     } else {
@@ -243,9 +250,7 @@ impl Database {
     let iterable = self.lower_expr(ast.iterable());
     let body = self.lower_expr(ast.body());
     let binding = self.lower_pat(ast.binding_pattern());
-    let where_clause = ast
-      .where_clause()
-      .map(|e| self.lower_expr(Some(e)));
+    let where_clause = ast.where_clause().map(|e| self.lower_expr(Some(e)));
     let acc_init = ast.acc_init().map(|e| self.lower_expr(Some(e)));
     let fold_params = ast.fold_params();
     self.exprs.alloc(Expr::For {

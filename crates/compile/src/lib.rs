@@ -42,9 +42,7 @@ fn link_object_to_executable(obj_path: &Path, exe_path: &Path) -> Result<(), Str
       status.code()
     ));
   }
-  Err(
-    "No linker found (tried clang, cc). Install clang or gcc to link executables.".to_string(),
-  )
+  Err("No linker found (tried clang, cc). Install clang or gcc to link executables.".to_string())
 }
 
 pub enum TargetLang {
@@ -101,12 +99,8 @@ pub fn resolve_entry_and_project_root(
   path: &Path,
 ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), String> {
   if path.is_dir() {
-    let root = manifest::find_manifest_dir(path).map_err(|e| {
-      format!(
-        "{}. When compiling a directory, a manifest is required.",
-        e
-      )
-    })?;
+    let root = manifest::find_manifest_dir(path)
+      .map_err(|e| format!("{}. When compiling a directory, a manifest is required.", e))?;
     let m = manifest::load_manifest(&root)?;
     let entry = root.join(&m.entrypoint);
     Ok((entry, Some(root)))
@@ -138,17 +132,12 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
-    tycheck.infer_with_modules(
-      None,
-      None,
-      None,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
     }
-    let generator = JsGenerator::new(&tycheck)
-      .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS);
+    let generator =
+      JsGenerator::new(&tycheck).with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS);
     let body = generator.generate_js();
     let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
     Ok(prepend_runtime(&runtime, &body))
@@ -166,12 +155,7 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
-    tycheck.infer_with_modules(
-      None,
-      None,
-      None,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
     }
@@ -191,15 +175,14 @@ impl Compiler {
     let (output_path, link_executable, executable_name) = match &project_root {
       Some(root) => {
         let m = manifest::load_manifest(root)?;
-        let output_dir = m
-          .output
-          .as_deref()
-          .unwrap_or(manifest::DEFAULT_OUTPUT_DIR);
+        let output_dir = m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR);
         let exe_name = Some(m.executable_name().to_string());
         match target {
-          TargetLang::Javascript => {
-            (root.join(output_dir).join("js").join("index.js"), false, None)
-          }
+          TargetLang::Javascript => (
+            root.join(output_dir).join("js").join("index.js"),
+            false,
+            None,
+          ),
           TargetLang::Llvm => (
             root.join(output_dir).join("llvm").join("index.ll"),
             m.link_executable(),
@@ -213,8 +196,13 @@ impl Compiler {
       },
     };
     if let Some(parent) = output_path.parent() {
-      std::fs::create_dir_all(parent)
-        .map_err(|e| format!("Failed to create output directory {}: {}", parent.display(), e))?;
+      std::fs::create_dir_all(parent).map_err(|e| {
+        format!(
+          "Failed to create output directory {}: {}",
+          parent.display(),
+          e
+        )
+      })?;
     }
     println!("{} => {}", entry_path.display(), output_path.display());
     let source = match std::fs::read_to_string(&entry_path) {
@@ -229,8 +217,8 @@ impl Compiler {
         &parse.errors,
       ));
     }
-    let ast = Root::cast(parse.syntax())
-      .ok_or_else(|| "Failed to generate AST from source".to_string())?;
+    let ast =
+      Root::cast(parse.syntax()).ok_or_else(|| "Failed to generate AST from source".to_string())?;
 
     let std_backend = match target {
       TargetLang::Javascript => duckstruct_std::Backend::Js,
@@ -274,13 +262,15 @@ impl Compiler {
             .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS)
             .with_external_functions(ext_names);
           let body = generator.generate_js();
-          let runtime =
-            duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
+          let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
           (prepend_runtime(&runtime, &body), None::<std::path::PathBuf>)
         }
         TargetLang::Llvm => {
           #[cfg(not(feature = "llvm"))]
-          return Err("LLVM backend requires building with --features llvm and having LLVM installed".to_string());
+          return Err(
+            "LLVM backend requires building with --features llvm and having LLVM installed"
+              .to_string(),
+          );
           #[cfg(feature = "llvm")]
           {
             let hir = lower(ast.clone());
@@ -300,8 +290,7 @@ impl Compiler {
             }
             let external_fns_map: std::collections::HashMap<String, usize> =
               global_external_fns.into_iter().collect();
-            let generator = LlvmGenerator::new(&tycheck)
-              .with_external_functions(external_fns_map);
+            let generator = LlvmGenerator::new(&tycheck).with_external_functions(external_fns_map);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());
@@ -397,10 +386,8 @@ impl Compiler {
             })
             .collect();
 
-          let ext_names: std::collections::HashSet<String> = global_external_fns
-            .iter()
-            .map(|(n, _)| n.clone())
-            .collect();
+          let ext_names: std::collections::HashSet<String> =
+            global_external_fns.iter().map(|(n, _)| n.clone()).collect();
           let entry_generator = JsGenerator::new(&entry_tycheck)
             .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS)
             .with_import_map(import_map)
@@ -420,9 +407,8 @@ impl Compiler {
           return Err("LLVM backend requires building with --features llvm".to_string());
           #[cfg(feature = "llvm")]
           {
-            let mut external_fns: std::collections::HashMap<String, usize> = global_external_fns
-              .into_iter()
-              .collect();
+            let mut external_fns: std::collections::HashMap<String, usize> =
+              global_external_fns.into_iter().collect();
             for dep in &deps {
               for (name, stmt) in dep.tycheck.ty_db.defs_iter() {
                 if let tycheck::typed_hir::TypedStmt::FunctionDef {
@@ -441,8 +427,8 @@ impl Compiler {
                 }
               }
             }
-            let generator = LlvmGenerator::new(&entry_tycheck)
-              .with_external_functions(external_fns);
+            let generator =
+              LlvmGenerator::new(&entry_tycheck).with_external_functions(external_fns);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());
@@ -479,12 +465,7 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
-    tycheck.infer_with_modules(
-      None,
-      None,
-      None,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<eval>", &tycheck));
     }

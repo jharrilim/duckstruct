@@ -164,11 +164,11 @@ impl TyCheck {
       let Some(required_arity) = reqs.get(method) else {
         continue;
       };
-      let Some(fn_idx) = self.trait_impl_methods.get(&(
-        trait_name.clone(),
-        for_type.clone(),
-        method.to_string(),
-      )) else {
+      let Some(fn_idx) =
+        self
+          .trait_impl_methods
+          .get(&(trait_name.clone(), for_type.clone(), method.to_string()))
+      else {
         continue;
       };
       let include_receiver = *required_arity > 0;

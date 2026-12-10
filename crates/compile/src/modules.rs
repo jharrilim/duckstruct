@@ -30,9 +30,7 @@ pub fn resolve_module_path(
     };
     (root, &parts[1..])
   } else {
-    let base = current_file
-      .parent()
-      .unwrap_or_else(|| Path::new("."));
+    let base = current_file.parent().unwrap_or_else(|| Path::new("."));
     (base, parts.as_slice())
   };
 
@@ -111,8 +109,7 @@ pub fn load_module_tree(
       &HumanEmitConfig::from_env(entry_path.to_string_lossy().as_ref()),
     ));
   }
-  let ast = Root::cast(parse.syntax())
-    .ok_or_else(|| "Failed to build AST".to_string())?;
+  let ast = Root::cast(parse.syntax()).ok_or_else(|| "Failed to build AST".to_string())?;
 
   let mut loading = HashSet::new();
   let mut loaded_paths: HashSet<PathBuf> = HashSet::new();
@@ -252,7 +249,11 @@ pub let ONE = 1;
     .expect("write helper.ds");
 
     let result = load_module_tree(&main_ds, None, None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency");
     assert_eq!(deps[0].name, "helper");
@@ -297,7 +298,11 @@ pub let TWO = 2;
     .expect("write subdir/helper.ds");
 
     let result = load_module_tree(&main_ds, None, None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency");
     assert_eq!(deps[0].name, "subdir::helper");
@@ -342,7 +347,11 @@ pub let foo = 42;
     .expect("write foo.ds");
 
     let result = load_module_tree(&main_ds, None, None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency");
     assert_eq!(deps[0].name, "foo");
@@ -387,7 +396,11 @@ pub let THREE = 3;
     .expect("write lib/util.ds");
 
     let result = load_module_tree(&main_ds, Some(root), None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency");
     assert_eq!(deps[0].name, "root::lib::util");
@@ -420,7 +433,11 @@ read(0)
     .expect("write main.ds");
 
     let result = load_module_tree(&main_ds, None, None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency (file)");
     assert_eq!(deps[0].name, "file");
@@ -455,9 +472,16 @@ use helper::{Foo};
     .expect("write main.ds");
 
     let result = load_module_tree(&main_ds, None, None);
-    assert!(result.is_ok(), "load_module_tree failed: {:?}", result.err());
+    assert!(
+      result.is_ok(),
+      "load_module_tree failed: {:?}",
+      result.err()
+    );
     let (_entry_hir, deps) = result.unwrap();
-    let dep = deps.iter().find(|d| d.name == "helper").expect("helper dep");
+    let dep = deps
+      .iter()
+      .find(|d| d.name == "helper")
+      .expect("helper dep");
     let def = dep
       .tycheck
       .ty_db

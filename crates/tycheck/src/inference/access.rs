@@ -83,9 +83,11 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         };
         if path.len() < 2 {
-          self
-            .diagnostics
-            .push_error("type::error", "invalid struct literal type".to_string(), ast.span());
+          self.diagnostics.push_error(
+            "type::error",
+            "invalid struct literal type".to_string(),
+            ast.span(),
+          );
           return self.ty_db.alloc(TypedExpr::Error);
         }
         let mod_key = path[0..path.len() - 1].join("::");
@@ -99,9 +101,11 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         };
         let Some(typed_stmt) = dep.ty_db.definition(item_name) else {
-          self
-            .diagnostics
-            .push_error("type::error", format!("unknown item `{}`", item_name), ast.span());
+          self.diagnostics.push_error(
+            "type::error",
+            format!("unknown item `{}`", item_name),
+            ast.span(),
+          );
           return self.ty_db.alloc(TypedExpr::Error);
         };
         match typed_stmt {
@@ -129,13 +133,17 @@ impl TyCheck {
         }
       }
       _ => {
-        self
-          .diagnostics
-          .push_error("type::error", "invalid struct literal type".to_string(), ast.span());
+        self.diagnostics.push_error(
+          "type::error",
+          "invalid struct literal type".to_string(),
+          ast.span(),
+        );
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self.ty_db.alloc(TypedExpr::StructInstance { name: struct_name })
+    self
+      .ty_db
+      .alloc(TypedExpr::StructInstance { name: struct_name })
   }
 
   pub(super) fn infer_variable_ref(&mut self, scope: &mut Scope, var: &str) -> TypedDatabaseIdx {
@@ -287,32 +295,34 @@ impl TyCheck {
       }
       TypedExpr::FunctionParameter { name: var, .. } | TypedExpr::VariableRef { var, .. } => {
         if let Some(param_idx) = scope.def(var) {
-          self.ty_db.edit_ty(&param_idx, |original_ty| match original_ty {
-            Ty::Object(Some(fields)) => {
-              let mut fields = fields;
-              fields.insert(field.to_string(), field_ty.clone());
-              Ty::Object(Some(fields))
-            }
-            Ty::Object(None) => {
-              let fields = index_map!(field.to_string() => field_ty.clone());
-              Ty::Object(Some(fields))
-            }
-            Ty::Generic => {
-              let fields = index_map!(field.to_string() => field_ty.clone());
-              Ty::Object(Some(fields))
-            }
-            _ => {
-              self.diagnostics.push_error(
-                "type::error",
-                format!(
-                  "Cannot access field `{}` on non-object type. Type: {:?}",
-                  field, original_ty
-                ),
-                ast.span(),
-              );
-              Ty::Error
-            }
-          });
+          self
+            .ty_db
+            .edit_ty(&param_idx, |original_ty| match original_ty {
+              Ty::Object(Some(fields)) => {
+                let mut fields = fields;
+                fields.insert(field.to_string(), field_ty.clone());
+                Ty::Object(Some(fields))
+              }
+              Ty::Object(None) => {
+                let fields = index_map!(field.to_string() => field_ty.clone());
+                Ty::Object(Some(fields))
+              }
+              Ty::Generic => {
+                let fields = index_map!(field.to_string() => field_ty.clone());
+                Ty::Object(Some(fields))
+              }
+              _ => {
+                self.diagnostics.push_error(
+                  "type::error",
+                  format!(
+                    "Cannot access field `{}` on non-object type. Type: {:?}",
+                    field, original_ty
+                  ),
+                  ast.span(),
+                );
+                Ty::Error
+              }
+            });
         }
       }
       _ => {}

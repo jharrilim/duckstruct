@@ -75,10 +75,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   /// Provide the primitive method table to route calls like `arr.push(x)` through a custom
   /// runtime emitter when the method's descriptor sets `js_call`.
-  pub fn with_primitive_methods(
-    mut self,
-    methods: &'static [PrimitiveMethodDescriptor],
-  ) -> Self {
+  pub fn with_primitive_methods(mut self, methods: &'static [PrimitiveMethodDescriptor]) -> Self {
     self.primitive_methods = Some(methods);
     self
   }
@@ -105,20 +102,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   /// Skip emitting defs for these names (stdlib builtins like print; calls are special-cased in generate_expr).
-  pub fn with_external_functions(
-    mut self,
-    names: impl IntoIterator<Item = String>,
-  ) -> Self {
+  pub fn with_external_functions(mut self, names: impl IntoIterator<Item = String>) -> Self {
     self.external_functions = Some(names.into_iter().collect());
     self
   }
 
   /// Configure generator to emit a dependency module's pub defs with a prefix (for bundling).
-  pub fn with_prefix(
-    mut self,
-    prefix: &str,
-    pub_names: std::collections::HashSet<String>,
-  ) -> Self {
+  pub fn with_prefix(mut self, prefix: &str, pub_names: std::collections::HashSet<String>) -> Self {
     self.prefix = Some(prefix.to_string());
     self.module_pub_names = Some(pub_names);
     self
@@ -172,14 +162,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   pub fn generate_stmt(&self, name: &str, stmt: &TypedStmt) -> String {
     match stmt {
-      TypedStmt::VariableDef { value, pub_vis: _, .. } => {
+      TypedStmt::VariableDef {
+        value, pub_vis: _, ..
+      } => {
         let value = self.generate_expr(value);
         format!("const {} = {};", name, value)
       }
       TypedStmt::StructDef { .. } => String::new(),
       TypedStmt::TraitDef { .. } => String::new(),
       TypedStmt::ImplDef { .. } => String::new(),
-      TypedStmt::FunctionDef { value, pub_vis: _, .. } => {
+      TypedStmt::FunctionDef {
+        value, pub_vis: _, ..
+      } => {
         let (_stmt_name, params, body, _body_hir, _ty) = match self.tycheck.ty_db.expr(value) {
           TypedExpr::FunctionDef(FunctionDef {
             name: n,
@@ -215,7 +209,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let expr = match expr_node {
       TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
       TypedExpr::FunctionParameter { name, ty } => name.to_string(),
-      TypedExpr::FunctionCall { def, args, ty: _, ret: _ } => {
+      TypedExpr::FunctionCall {
+        def,
+        args,
+        ty: _,
+        ret: _,
+      } => {
         let args_str = args
           .iter()
           .map(|a| self.generate_expr(a))
@@ -230,8 +229,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
               if let Some(rt) = desc.js_runtime {
                 self.used_runtime_ids.borrow_mut().insert(rt.id);
               }
-              let args_v: Vec<String> =
-                args.iter().map(|a| self.generate_expr(a)).collect();
+              let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
               return emit(&recv, &args_v);
             }
           }
@@ -377,9 +375,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ..
       } => {
         let iter_e = self.generate_expr(iterable);
-        let idx_var = fold_index
-          .clone()
-          .unwrap_or_else(|| "__ds_k".to_string());
+        let idx_var = fold_index.clone().unwrap_or_else(|| "__ds_k".to_string());
         let where_guard = match where_clause.as_ref() {
           Some(w) => {
             let w_e = self.generate_expr(w);
@@ -393,10 +389,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .as_ref()
             .map(|i| self.generate_expr(i))
             .unwrap_or_else(|| "undefined".to_string());
-          (
-            format!("let {} = {};", acc_n, init_e),
-            acc_n.clone(),
-          )
+          (format!("let {} = {};", acc_n, init_e), acc_n.clone())
         } else {
           let setup_line = match acc_init.as_ref() {
             Some(i) => format!("let __ds_out = {};", self.generate_expr(i)),

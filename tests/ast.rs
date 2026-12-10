@@ -98,7 +98,6 @@ fn ast_object_field_access() {
   assert_eq!(field_access.field(), "a");
 }
 
-
 #[test]
 fn ast_function_span() {
   let ast = ast("f foo(x) { x }");
@@ -113,6 +112,10 @@ fn ast_function_span() {
   let expr = stmt.expr().unwrap();
 
   let span = expr.span();
-  assert_eq!(span.start(), 0.into(), "function expr span covers full node");
+  assert_eq!(
+    span.start(),
+    0.into(),
+    "function expr span covers full node"
+  );
   assert_eq!(span.end(), 14.into(), "f foo(x) {{ x }} is 14 bytes");
 }
