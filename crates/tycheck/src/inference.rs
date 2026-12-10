@@ -456,6 +456,18 @@ impl TyCheck {
     format!("Cannot call `{callee_display}`; it is not a function.")
   }
 
+  /// A call to `callee` whose target the checker can't follow into: kept as a call (so code
+  /// generators emit it with its arguments) with an unknown result.
+  fn opaque_call(&mut self, callee: &TypedDatabaseIdx, args: &[TypedDatabaseIdx]) -> TypedDatabaseIdx {
+    let ret = self.ty_db.alloc(TypedExpr::Unresolved);
+    self.ty_db.alloc(TypedExpr::FunctionCall {
+      args: args.to_vec(),
+      def: *callee,
+      ret,
+      ty: Ty::Generic,
+    })
+  }
+
   fn infer_function_call_impl(
     &mut self,
     scope: &mut Scope,
@@ -470,7 +482,9 @@ impl TyCheck {
     // to invoke. A function definition can be returned from a variable reference, the
     // result of a function call, the end of a block, or just the function definition itself.
     match lhs_expr.clone() {
-      TypedExpr::FunctionParameter { name: _, ty: _ } => *lhs,
+      // Calling a function value the checker can't see into (a parameter, say): keep the
+      // call, with a result that isn't known yet.
+      TypedExpr::FunctionParameter { name: _, ty: _ } => self.opaque_call(lhs, args),
       TypedExpr::StructConstructor { name } => {
         self.diagnostics.push_error(
           "type::error",
@@ -547,14 +561,15 @@ impl TyCheck {
         ty: _,
       } => {
         if let TypedExpr::FunctionDef(func) = self.ty_db.expr(&def) {
-          scope.push_frame();
-
+          // Calling the result of a call (`f(a)(b)`). With an argument that isn't known yet,
+          // the inner function can't be followed, so keep it as a call.
           if these_args
             .iter()
             .any(|arg| self.ty_db.expr(arg).ty() == Ty::Generic)
           {
-            return ret;
+            return self.opaque_call(lhs, args);
           }
+          scope.push_frame();
           let mut params = FxIndexMap::default();
           for ((param, _), arg) in func.params.iter().zip(these_args.iter()) {
             params.insert(param.clone(), *arg);
@@ -564,7 +579,9 @@ impl TyCheck {
           scope.pop_frame();
           result
         } else {
-          unreachable!()
+          // The outer call's target isn't a definition the checker followed (a parameter,
+          // say), so neither is its result.
+          self.opaque_call(lhs, args)
         }
       }
       TypedExpr::FunctionDef(FunctionDef {
@@ -643,7 +660,7 @@ impl TyCheck {
         scope.pop_frame();
         self.ty_db.alloc(expr)
       }
-      TypedExpr::Unresolved => *lhs,
+      TypedExpr::Unresolved => self.opaque_call(lhs, args),
       TypedExpr::ObjectFieldAccess {
         object,
         field,

@@ -1,11 +1,11 @@
 ---
 source: tests/compiler.rs
-expression: "&output"
+expression: "& output"
 info:
   file: lambda_calculus.ds
 ---
 const I = x => x;
 const TRUE = x => y => x;
 const FALSE = x => y => y;
-const IF = cond => x => y => cond;
+const IF = cond => x => y => ((cond)(x))(y);
 const hi = 'Hello world';

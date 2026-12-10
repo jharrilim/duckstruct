@@ -222,3 +222,21 @@ pub fn compile_keeps_side_effects_of_calls_with_known_results() {
   );
   assert!(output.contains("console.log('hi')"), "output:\n{}", output);
 }
+
+#[test]
+pub fn compile_keeps_calls_through_function_values() {
+  // `g(x)` calls a parameter; the checker can't see which function it is, but the call
+  // must stay (it used to compile to `return g;`).
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("apply.ds");
+  fs::write(
+    &entry,
+    "f apply(g, x) { g(x) }\nf twice(g) { f(x) = g(g(x)) }\nf show(k) { print(apply(f(y) = y * 2, k)) }\nshow(5)",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("apply.js")).expect("read output");
+  assert!(output.contains("return (g)(x);"), "output:\n{}", output);
+  assert!(output.contains("(g)((g)(x))"), "output:\n{}", output);
+}
