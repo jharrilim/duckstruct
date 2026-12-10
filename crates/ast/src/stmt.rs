@@ -132,6 +132,15 @@ impl UseList {
 pub struct StructDef(SyntaxNode);
 
 impl StructDef {
+  /// The declared fields, in order.
+  pub fn fields(&self) -> impl Iterator<Item = crate::ty::StructField> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::StructField)
+      .map(crate::ty::StructField)
+  }
+
   /// True if this definition is prefixed with `pub`.
   pub fn is_pub(&self) -> bool {
     self
@@ -173,6 +182,11 @@ impl VariableDef {
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
       .find(|token| token.kind() == SyntaxKind::Identifier)
+  }
+
+  /// The annotated type: `let x: number = ...`, `let { x, y }: Point = ...`.
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    crate::ty::annotation_of(&self.0)
   }
 
   pub fn pattern(&self) -> Option<Pat> {
@@ -247,6 +261,21 @@ impl ImplDef {
 pub struct TraitMethodSignature(SyntaxNode);
 
 impl TraitMethodSignature {
+  /// Each parameter's annotated type, lined up with [`TraitMethodSignature::params`].
+  pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ArgumentList)
+      .map(|list| crate::ty::param_types(&list))
+      .unwrap_or_default()
+  }
+
+  /// The annotated return type: `f area(s): number;`.
+  pub fn return_type(&self) -> Option<crate::ty::TypeExpr> {
+    crate::ty::annotation_of(&self.0)
+  }
+
   pub fn cast(node: SyntaxNode) -> Option<Self> {
     if node.kind() == SyntaxKind::TraitMethodSignature {
       Some(Self(node))
@@ -301,6 +330,21 @@ impl ImplMethod {
 pub struct FunctionDef(pub(crate) SyntaxNode);
 
 impl FunctionDef {
+  /// Each parameter's annotated type, lined up with [`FunctionDef::params`].
+  pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ArgumentList)
+      .map(|list| crate::ty::param_types(&list))
+      .unwrap_or_default()
+  }
+
+  /// The annotated return type: `f area(s): number { ... }`.
+  pub fn return_type(&self) -> Option<crate::ty::TypeExpr> {
+    crate::ty::annotation_of(&self.0)
+  }
+
   /// True if this definition is prefixed with `pub`.
   pub fn is_pub(&self) -> bool {
     self

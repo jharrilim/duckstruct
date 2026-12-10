@@ -5,6 +5,7 @@
 pub mod expr;
 pub mod pat;
 pub mod stmt;
+pub mod ty;
 
 pub use expr::Expr;
 pub use pat::Pat;

@@ -1,0 +1,142 @@
+//! Type annotations (`: Type`). See docs/design/type-annotations.md for the grammar.
+
+use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, TextRange};
+
+/// A type written in the source.
+#[derive(Debug, Clone)]
+pub enum TypeExpr {
+  /// `number`, `Point`, `shapes::Point`.
+  Named(NamedType),
+  /// `[Type]`.
+  Array(ArrayType),
+  /// `{ x: Type, ... }`.
+  Shape(ShapeType),
+  /// `f(Type, ...): Type`.
+  Function(FunctionType),
+}
+
+impl TypeExpr {
+  pub fn cast(node: SyntaxNode) -> Option<Self> {
+    match node.kind() {
+      SyntaxKind::NamedType => Some(Self::Named(NamedType(node))),
+      SyntaxKind::ArrayType => Some(Self::Array(ArrayType(node))),
+      SyntaxKind::ShapeType => Some(Self::Shape(ShapeType(node))),
+      SyntaxKind::FunctionType => Some(Self::Function(FunctionType(node))),
+      _ => None,
+    }
+  }
+
+  pub fn span(&self) -> TextRange {
+    match self {
+      Self::Named(t) => t.0.text_range(),
+      Self::Array(t) => t.0.text_range(),
+      Self::Shape(t) => t.0.text_range(),
+      Self::Function(t) => t.0.text_range(),
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct NamedType(SyntaxNode);
+
+impl NamedType {
+  /// `["shapes", "Point"]` for `shapes::Point`.
+  pub fn segments(&self) -> Vec<String> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .filter(|t| t.kind() == SyntaxKind::Identifier)
+      .map(|t| t.text().to_string())
+      .collect()
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct ArrayType(SyntaxNode);
+
+impl ArrayType {
+  pub fn element(&self) -> Option<TypeExpr> {
+    self.0.children().find_map(TypeExpr::cast)
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct ShapeType(SyntaxNode);
+
+impl ShapeType {
+  /// Each field's name and type (`None` if the type is missing, after a parse error).
+  pub fn fields(&self) -> impl Iterator<Item = (String, Option<TypeExpr>)> + '_ {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::ShapeTypeField)
+      .filter_map(|field| Some((first_identifier(&field)?, annotation_of(&field))))
+  }
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionType(SyntaxNode);
+
+impl FunctionType {
+  pub fn params(&self) -> impl Iterator<Item = TypeExpr> + '_ {
+    self.0.children().filter_map(TypeExpr::cast)
+  }
+
+  pub fn ret(&self) -> Option<TypeExpr> {
+    annotation_of(&self.0)
+  }
+}
+
+/// A `name: Type` field in `struct Name { ... }`.
+#[derive(Debug, Clone)]
+pub struct StructField(pub(crate) SyntaxNode);
+
+impl StructField {
+  pub fn name(&self) -> Option<String> {
+    first_identifier(&self.0)
+  }
+
+  pub fn ty(&self) -> Option<TypeExpr> {
+    annotation_of(&self.0)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+fn first_identifier(node: &SyntaxNode) -> Option<String> {
+  node
+    .children_with_tokens()
+    .filter_map(SyntaxElement::into_token)
+    .find(|t| t.kind() == SyntaxKind::Identifier)
+    .map(|t| t.text().to_string())
+}
+
+/// The type in `node`'s own `: Type` annotation (a direct child), if it has one.
+pub(crate) fn annotation_of(node: &SyntaxNode) -> Option<TypeExpr> {
+  node
+    .children()
+    .find(|c| c.kind() == SyntaxKind::TypeAnnotation)
+    .and_then(|a| a.children().find_map(TypeExpr::cast))
+}
+
+/// For a function's `ArgumentList`, each parameter's annotated type, in parameter order
+/// (`None` for an unannotated parameter). A parameter's annotation is the
+/// `TypeAnnotation` right after its `VariableReference`.
+pub(crate) fn param_types(arg_list: &SyntaxNode) -> Vec<Option<TypeExpr>> {
+  let mut types: Vec<Option<TypeExpr>> = Vec::new();
+  for child in arg_list.children() {
+    match child.kind() {
+      SyntaxKind::VariableReference => types.push(None),
+      SyntaxKind::TypeAnnotation => {
+        if let Some(last) = types.last_mut() {
+          *last = child.children().find_map(TypeExpr::cast);
+        }
+      }
+      _ => {}
+    }
+  }
+  types
+}

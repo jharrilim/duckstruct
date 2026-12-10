@@ -242,6 +242,21 @@ impl PathExpr {
 #[derive(Debug, Clone)]
 pub struct Function(pub(crate) SyntaxNode);
 impl Function {
+  /// Each parameter's annotated type, lined up with [`Function::params`].
+  pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ArgumentList)
+      .map(|list| crate::ty::param_types(&list))
+      .unwrap_or_default()
+  }
+
+  /// The annotated return type: `f(x): number = ...`.
+  pub fn return_type(&self) -> Option<crate::ty::TypeExpr> {
+    crate::ty::annotation_of(&self.0)
+  }
+
   pub fn name(&self) -> Option<SyntaxToken> {
     self
       .0

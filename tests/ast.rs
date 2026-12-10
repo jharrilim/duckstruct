@@ -119,3 +119,99 @@ fn ast_function_span() {
   );
   assert_eq!(span.end(), 14.into(), "f foo(x) {{ x }} is 14 bytes");
 }
+
+mod type_annotations {
+  use super::*;
+  use ast::ty::TypeExpr;
+  use ast::Stmt;
+
+  fn named(t: &Option<TypeExpr>) -> Vec<String> {
+    match t {
+      Some(TypeExpr::Named(n)) => n.segments(),
+      other => panic!("expected a named type, got {:?}", other),
+    }
+  }
+
+  #[test]
+  fn struct_fields_have_names_and_types() {
+    let root = ast("struct Line {\n  from: shapes::Point,\n  tags: [string]\n}");
+    let Some(Stmt::StructDef(def)) = root.stmts().next() else {
+      panic!("expected a struct definition");
+    };
+    let fields: Vec<_> = def.fields().collect();
+    assert_eq!(fields.len(), 2);
+    assert_eq!(fields[0].name().as_deref(), Some("from"));
+    assert_eq!(named(&fields[0].ty()), vec!["shapes", "Point"]);
+    assert_eq!(fields[1].name().as_deref(), Some("tags"));
+    match fields[1].ty() {
+      Some(TypeExpr::Array(a)) => assert_eq!(named(&a.element()), vec!["string"]),
+      other => panic!("expected an array type, got {:?}", other),
+    }
+  }
+
+  #[test]
+  fn parameter_types_line_up_with_parameters() {
+    let root = ast("f area(s: { w: number, h: number }, scale, unit: string): number { s.w }");
+    let Some(Stmt::FunctionDef(def)) = root.stmts().next() else {
+      panic!("expected a function definition");
+    };
+    let params: Vec<String> = def.params().map(|t| t.text().to_string()).collect();
+    assert_eq!(params, vec!["s", "scale", "unit"]);
+    let types = def.param_types();
+    assert_eq!(types.len(), 3);
+    match &types[0] {
+      Some(TypeExpr::Shape(shape)) => {
+        let fields: Vec<(String, Vec<String>)> =
+          shape.fields().map(|(n, t)| (n, named(&t))).collect();
+        assert_eq!(
+          fields,
+          vec![
+            ("w".to_string(), vec!["number".to_string()]),
+            ("h".to_string(), vec!["number".to_string()])
+          ]
+        );
+      }
+      other => panic!("expected a shape type, got {:?}", other),
+    }
+    assert!(types[1].is_none());
+    assert_eq!(named(&types[2]), vec!["string"]);
+    assert_eq!(named(&def.return_type()), vec!["number"]);
+  }
+
+  #[test]
+  fn let_and_lambda_annotations() {
+    let root = ast("let inc: f(number): number = f(x: number): number = x + 1");
+    let Some(Stmt::VariableDef(def)) = root.stmts().next() else {
+      panic!("expected a let");
+    };
+    match def.ty() {
+      Some(TypeExpr::Function(ft)) => {
+        let params: Vec<Vec<String>> = ft.params().map(|t| named(&Some(t))).collect();
+        assert_eq!(params, vec![vec!["number".to_string()]]);
+        assert_eq!(named(&ft.ret()), vec!["number"]);
+      }
+      other => panic!("expected a function type, got {:?}", other),
+    }
+    let Some(ast::Expr::Function(lambda)) = def.value() else {
+      panic!("expected a lambda");
+    };
+    assert_eq!(named(&lambda.param_types()[0]), vec!["number"]);
+    assert_eq!(named(&lambda.return_type()), vec!["number"]);
+  }
+
+  #[test]
+  fn unannotated_code_has_no_annotations() {
+    let root = ast("let x = 1\nf add(a, b) { a + b }");
+    let mut stmts = root.stmts();
+    let Some(Stmt::VariableDef(let_def)) = stmts.next() else {
+      panic!("expected a let");
+    };
+    assert!(let_def.ty().is_none());
+    let Some(Stmt::FunctionDef(f)) = stmts.next() else {
+      panic!("expected a function");
+    };
+    assert_eq!(f.param_types().len(), 2);
+    assert!(f.param_types().iter().all(Option::is_none));
+    assert!(f.return_type().is_none());
+  }
+}
