@@ -1,0 +1,186 @@
+# Automatic memory management for the LLVM backend
+
+Status: planned. The LLVM backend currently allocates with `malloc` and never frees.
+
+## Goal
+
+Free every heap allocation the LLVM backend makes, deterministically and without a
+garbage collector, and turn duckstruct's immutable updates (`.push`, string `+`) into
+in-place updates when nothing else can see the value.
+
+The approach is compile-time reference counting in the style of Perceus (Koka) and
+Lean 4: the compiler inserts reference-count increments (`dup`) and decrements (`drop`)
+where values are copied and last used, and generates type-specific release code.
+
+## Why this fits duckstruct
+
+- **No cycles.** The language has no mutation: `=` only appears in `let` and
+  `f name() = ...`, fields can't be reassigned, and `.push` returns a new array. A value
+  can only refer to values that existed before it, so reference cycles can't form and
+  plain reference counting frees everything. No cycle collector, no tracing pauses.
+- **Exact layouts at compile time.** Functions are compiled once per combination of
+  argument kinds, so every value in compiled code has a known kind (number, string,
+  `Array(elem)`, `Object(shape)`, `Func(shape)`). `dup`/`drop` can be generated per kind,
+  with no runtime type tags and no conservative scanning.
+- **Single-assignment, expression-shaped bodies.** `let`s are never reassigned and bodies
+  are expression trees, so where each value is last used can be computed statically.
+- **Reuse.** When a value's count is 1 at an update, no one else can observe it, so the
+  update can happen in place. `for x in xs |[]| |acc, i| acc.push(x)` is O(n²) today
+  (every push copies); with reuse it becomes amortized O(n), with immutable semantics
+  unchanged.
+
+## What is on the heap today
+
+| Value | Allocated by | Notes |
+|---|---|---|
+| String from `+` | `strings.rs` (`malloc`, `strcpy`, `strcat`) | |
+| String from `file::read` | `stdlib.rs` (`add_file_read_implementation`) | |
+| String literal | private global (`llvm_nul_terminated_string_literal`) | static, must never be freed |
+| Array buffer | `array.rs` (`build_array`, `array_push`) | `[]` has a null buffer |
+| Object, closure | not heap: by-value LLVM structs | contain heap pointers in fields/captures |
+
+Numbers and booleans are plain values.
+
+## Design
+
+### Runtime representation
+
+- **Heap header.** Every heap block starts with an `i64` reference count; pointers in
+  values point just past it, so strings stay valid C strings for `printf`/libc.
+  - Count `>= 1`: live, owned by that many references.
+  - A reserved value (e.g. `i64::MIN`): **static**. `dup`/`drop` leave it alone. String
+    literals become globals of `{ i64 STATIC, [N x i8] }`, and the value points at the
+    characters.
+- **Arrays** become `{ ptr data, i64 len, i64 cap }`; `data` points past the header of a
+  buffer with room for `cap` elements. `[]` keeps a null `data` (nothing to count).
+- **Objects and closures** stay by-value structs. They have no count of their own;
+  copying one means `dup`-ing its pointer fields (captures), dropping one means
+  `drop`-ing them.
+
+### `dup` and `drop` per kind
+
+Generated on demand, one LLVM function per kind (like function versions), called from
+compiled code. Numbers and booleans need nothing.
+
+| Kind | `dup` | `drop` |
+|---|---|---|
+| `Str` | count += 1 (unless static) | count -= 1; at 0, `free` |
+| `Array(elem)` | count += 1 on the buffer | count -= 1; at 0, `drop` each of `len` elements (if `elem` needs it), then `free` |
+| `Object(shape)` | `dup` each field that needs it | `drop` each field |
+| `Func(shape)` | `dup` each capture | `drop` each capture |
+
+Single-threaded, so counts are plain loads and stores.
+
+### Ownership rules
+
+Every expression produces an **owned** reference (+1) that its consumer must use up.
+
+- **Variables** (`let`, parameters, loop bindings) own their value. A use that is the
+  variable's **last use** on its path moves it; any earlier use `dup`s. A variable never
+  used again is dropped where it goes out of scope, and a branch that doesn't use a
+  variable the other branch moves drops it at its start.
+- **Function parameters** are owned by the callee (Perceus). A later stage can infer
+  *borrowed* parameters (Lean 4): ones only read and never stored, returned or captured,
+  where the caller keeps ownership and nothing is counted.
+- **Closure captures** are owned by the closure value. Creating a closure moves or
+  `dup`s each captured variable. Calling a closure **borrows** its captures struct: the
+  version's body `dup`s anything it moves out of it.
+- **Loops:** the iterable is borrowed for the loop; each element is `dup`ed when bound
+  (or borrowed, if the body never moves it). Outer variables used in the body are never
+  a last use inside the body (it repeats), so they're `dup`ed there and dropped after the
+  loop if this was their last use. The accumulator is moved into each iteration and the
+  body's result is moved back into the slot.
+- **Globals** are owned by the program and never dropped; reading one `dup`s it.
+
+How each operation treats its operands:
+
+| Operation | Operands | Result |
+|---|---|---|
+| `print(x)` | borrows | — |
+| string `==`, `<`, ... | borrow both | number/bool |
+| string `a + b` | consumes `a` (reused in place if unique and big enough), borrows `b` | owned |
+| `xs.length()` | borrows | number |
+| `xs.push(v)` | consumes `xs` (reused in place if unique and `len < cap`), consumes `v` | owned |
+| `o.field` | borrows `o`, `dup`s the field | owned |
+| array / object literal | consumes elements / fields | owned |
+| user function call | consumes arguments (until borrow inference) | owned |
+
+### The ownership pass
+
+A pass over a function's typed body, before codegen. Its results depend only on the
+body's shape, not on argument kinds, so they're computed once per function definition
+and shared by all its versions. Codegen then emits `dup`/`drop` for kinds that need them
+(no-ops for numbers and booleans).
+
+It computes, for each variable use, whether it's a last use, and for each branch, block
+end and loop exit, which variables to drop there. It walks the body backwards, keeping
+the set of variables still live afterwards, the standard liveness formulation:
+
+- A use is a last use if the variable isn't live after it.
+- In `if`/`else`, variables live into one branch but not the other are dropped at the
+  start of the other.
+- At the end of a block, its `let`s that aren't live afterwards are dropped (normally
+  they were moved by their last use already).
+
+**Prerequisite:** uses must be distinguishable. `let` references are already separate
+`VariableRef` nodes per use, but every reference to a parameter returns the parameter's
+single `FunctionParameter` node (parameters are bound as call arguments,
+`tycheck/src/inference/functions.rs`), so "this use of `x` is its last" can't be recorded.
+Parameter references need their own node per use, carrying the parameter's type, without
+breaking parameter-type refinement (which edits the parameter node's type).
+
+### Interactions to handle
+
+- **Constant folding** replaces pure expressions with literals: those are static, so
+  nothing to count.
+- **Probe compiles** (working out a function's return kind) generate `dup`/`drop` like
+  real compiles; the probe is deleted afterwards, so nothing leaks into the output.
+- **Short-circuit `&&`/`||`, `where`, and early-exit paths** each need their own drops,
+  like `if`/`else` branches.
+- **`main`'s top-level `let`s** are globals (never dropped); top-level expressions' results
+  are dropped after evaluation.
+
+## Stages
+
+Each stage ends with all host and Docker LLVM tests passing and adds its own tests.
+
+1. **Leak counting.** A debug build mode where allocation and free go through counters
+   printed (or checked) at exit, and a `run_program` variant in the LLVM tests that
+   asserts every non-global allocation was freed. Expected to fail everywhere at first;
+   it's the measuring stick for the next stages. Also a timing test for a large push
+   loop, to show the O(n²) → O(n) change in stage 5.
+2. **Distinct parameter uses** in the type checker (the prerequisite above), with tests
+   that type refinement and folding still work.
+3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Static
+   string literals, counted `+`/`read` results and array buffers, generated per-kind
+   functions, last-use and drop computation, owned parameters. Done when string- and
+   array-only programs (including loops, branches, `&&`/`||`) run with zero leaks.
+4. **Objects and closures.** Field and capture `dup`/`drop`, capture moves, borrowed
+   captures structs in calls, arrays of objects and closures. Done when every existing
+   LLVM test program runs with zero leaks.
+5. **Reuse.** In-place `.push` (with capacity growth) and string `+` when the count is 1.
+   Done when the push-loop timing test shows linear behaviour and leak counts stay zero.
+6. **Borrowed parameters** (optional). Infer read-only parameters and skip counting them.
+
+## Testing
+
+- **Leak checks:** every `run_program` test also asserts zero outstanding allocations
+  (stage 1's counters), so the whole existing suite checks memory once stages 3 and 4
+  land.
+- **Use-after-free and double-free:** link the test programs with AddressSanitizer
+  (`clang -fsanitize=address`) in the leak-checking mode, so a wrong `drop` fails loudly
+  instead of corrupting memory silently. The Docker test image has `clang-21`; check
+  whether its ASan runtime (compiler-rt) is installed, and add it if not.
+- **Reuse:** IR snapshot tests showing the in-place path, plus the timing test.
+
+## Open questions
+
+- **Header placement for arrays:** a header on the buffer (as above) or a count inside
+  the `{ ptr, len, cap }` value? On the buffer keeps arrays shareable by copying the
+  struct.
+- **How to make parameter uses distinct** (stage 2): a new reference node per use that
+  looks up the parameter's current type, or annotating uses by position in the tree.
+- **Borrowed vs owned parameters by default:** owned is simpler and is what Perceus does;
+  borrowed avoids counting for read-only helpers. Start owned, infer borrowing later.
+- **Strings from `file::read` failing:** today they return a pointer to an empty literal
+  on failure, which must become a static string so it's never freed.
