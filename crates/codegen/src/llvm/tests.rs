@@ -942,3 +942,34 @@ fn llvm_updates_leave_shared_values_alone() {
     assert_eq!(run_program(source), expected, "output of:\n{}", source);
   }
 }
+
+/// Calling a variable that holds a computed function value calls that value, built where
+/// its captures exist, rather than the function the type checker found by following the
+/// variable's definition.
+#[test]
+fn llvm_run_calls_through_variables_holding_closures() {
+  let programs = [
+    // A closure returned from a function, capturing that function's local.
+    (
+      "f maker(s) { let o = new { s: s }; f() = o.s + \"?\" }\n\
+       f show(s) { let m = maker(s + \"\"); print(m()); print(m()) }\n\
+       show(\"q\")",
+      "q?\nq?\n",
+    ),
+    // Curried: each step returns a closure over the arguments so far.
+    (
+      "f adder(a) { f(b) = f(c) = a + b + c }\n\
+       f show(n) { let add1 = adder(n); let add3 = add1(2); print(add3(3)) }\n\
+       show(1)",
+      "6\n",
+    ),
+    // A let-bound lambda called twice.
+    (
+      "f show(s) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }\nshow(\"hi\" + \"\")",
+      "hi!\nhi!\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
+  }
+}

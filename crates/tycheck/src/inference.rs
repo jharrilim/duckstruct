@@ -70,6 +70,13 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// Calls through a variable holding a computed function value (a call's result, a
+  /// lambda, a block), keyed by the call, with the variable reference to call through.
+  /// The call itself is typed by following the variable's definition, so its `def` is
+  /// the function found there; code generators should instead call the value the
+  /// variable holds, which was built where that function's captures are in scope
+  /// (`let m = maker(s); m()` with `maker` returning a closure over its locals).
+  pub calls_through_variables: HashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -104,6 +111,7 @@ impl TyCheck {
       annotated_params: HashSet::default(),
       trait_signatures: FxIndexMap::default(),
       inlining: Vec::new(),
+      calls_through_variables: HashMap::default(),
     }
   }
 
@@ -527,6 +535,10 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let source_name = match self.hir_db.get_expr(lhs) {
+      Expr::VariableRef { var, .. } => Some(var.clone()),
+      _ => None,
+    };
     let lhs = match self.hir_db.get_expr(lhs).clone() {
       Expr::VariableRef { var, .. } => {
         let t = self.infer_variable_ref(scope, &var);
@@ -541,7 +553,18 @@ impl TyCheck {
       .iter()
       .map(|arg| self.infer_expr(scope, arg, module_map))
       .collect::<Vec<_>>();
-    self.infer_function_call_impl(scope, &lhs, &args, ast, module_map)
+    let call = self.infer_function_call_impl(scope, &lhs, &args, ast, module_map);
+    // Call through a variable only where the source names it: a parameter stands for its
+    // argument while a call is inlined (`g(x)` in `twice(inc)` reaches `inc`), but the
+    // call is compiled where the parameter is in scope, not the argument's variable.
+    let named_here = matches!(
+      (self.ty_db.expr(&lhs), &source_name),
+      (TypedExpr::VariableRef { var, .. }, Some(name)) if var == name
+    );
+    if !named_here {
+      self.calls_through_variables.remove(&call);
+    }
+    call
   }
 
   /// Callee text for user-facing call errors, e.g. `foo` or `a::b`.
@@ -709,7 +732,19 @@ impl TyCheck {
           Some(def) if Self::is_runtime_function_value(self.ty_db.expr(&def)) => {
             self.opaque_call(lhs, args)
           }
-          Some(def) => self.infer_function_call_impl(scope, &def, args, ast, module_map),
+          Some(def) => {
+            let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
+            // A named function is called directly; a computed function value through the
+            // variable holding it (see `calls_through_variables`).
+            let named = matches!(
+              self.ty_db.expr(&def),
+              TypedExpr::FunctionDef(FunctionDef { name: Some(_), .. })
+            );
+            if !named && matches!(self.ty_db.expr(&call), TypedExpr::FunctionCall { .. }) {
+              self.calls_through_variables.insert(call, *lhs);
+            }
+            call
+          }
           None => {
             self.diagnostics.push_error(
               "type::error",

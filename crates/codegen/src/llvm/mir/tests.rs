@@ -335,11 +335,11 @@ f show(s: string) { print(join([s, \"b\"])) }"
 
 #[test]
 fn ownership_of_a_closure_holding_a_string() {
-  // The type checker puts the lambda itself in place of `greet` at each call, so each call
-  // builds its own closure value (the `let`-bound one is unused and dropped): each build
-  // takes a dup of `s` but the last, which moves it, and the call consumes the closure.
-  // The closure's version takes the captures as its first parameter, dups `s` read out of
-  // it, and drops the captures.
+  // The closure is built once, moving `s` into it; each call goes through `greet`
+  // (the type checker records calls through variables holding computed function values)
+  // and consumes the closure, so the first call takes a dup and the last moves it. The
+  // closure's version takes the captures as its first parameter, dups `s` read out of it,
+  // and drops the captures.
   assert_snapshot!(mir_rc_for(
     "f show(s: string) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }"
   ));

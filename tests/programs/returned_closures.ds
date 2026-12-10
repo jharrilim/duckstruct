@@ -1,0 +1,16 @@
+// Closures returned from functions, called through the variables holding them.
+f maker(s) { let o = new { s: s }; f() = o.s + "?" }
+f adder(a) { f(b) = f(c) = a + b + c }
+f twice(g) { f(x) = g(g(x)) }
+
+f show(s, n) {
+  let m = maker(s);
+  print(m());
+  let add1 = adder(n);
+  let add3 = add1(2);
+  print(add3(3));
+  let inc = f(y) = y + 1;
+  print(twice(inc)(n));
+  print(twice(twice(inc))(n))
+}
+show("q", 1)

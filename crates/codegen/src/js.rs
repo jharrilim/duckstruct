@@ -258,6 +258,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .collect::<Vec<_>>()
           .join(", ");
 
+        // A call through a variable holding a computed function value calls that value.
+        if let Some(var) = self.tycheck.calls_through_variables.get(expr) {
+          return format!("{}({})", self.generate_expr(var), args_str);
+        }
+
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
           let recv = self.generate_expr(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();

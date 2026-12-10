@@ -18,6 +18,7 @@ mixed_arrays: live=0 allocations=1 bytes=120
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 recursion: live=0 allocations=0 bytes=0
+returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 strings: live=0 allocations=2 bytes=78

@@ -413,7 +413,15 @@ impl Lowerer<'_, '_> {
         b.switch_to(join);
         Ok(result)
       }
-      TypedExpr::FunctionCall { def, args, ty, .. } => self.call(b, def, args, ty, scope),
+      TypedExpr::FunctionCall { def, args, ty, .. } => {
+        // A call through a variable holding a computed function value calls that value
+        // (built where its captures are in scope), not the function the checker found.
+        if let Some(var) = tycheck.calls_through_variables.get(idx) {
+          let value = self.expr(b, var, scope)?;
+          return self.call_value(b, value, args, ty, scope);
+        }
+        self.call(b, def, args, ty, scope)
+      }
       TypedExpr::StructConstructor { name } => Err(format!(
         "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",
         name, name

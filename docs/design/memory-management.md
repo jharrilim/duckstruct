@@ -189,9 +189,9 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
      rather than borrowing the captures struct as planned: simpler, at the cost of a
      `dup` when the closure is called again. Borrowing can come with borrowed parameters
      (stage 6).
-   - The type checker puts a `let`-bound lambda itself in place of the variable at each
-     call, so lowering builds a closure value per call and drops the unused `let` one.
-     Correct, but wasteful.
+   - A call through a variable holding a closure calls that closure value (the type
+     checker records such calls in `calls_through_variables`), so a closure is built
+     once however often it's called.
 5. **Reuse.** Done. `.push` and string `+` are generated helpers (`llvm/updates.rs`,
    `ds_push_<kind>` and `ds_concat`) that consume their receiver (the array, the left
    string) and take one of three paths: count 1 with room, write in place; count 1 and
