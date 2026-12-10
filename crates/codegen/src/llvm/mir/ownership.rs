@@ -1,6 +1,6 @@
-//! The ownership pass: inserts `dup` and `drop` so every counted value (string, array) is
-//! released exactly when its last owner is done with it (Perceus-style; see
-//! docs/design/memory-management.md).
+//! The ownership pass: inserts `dup` and `drop` so every counted value (a string, an array,
+//! or an object or function value holding one) is released exactly when its last owner is
+//! done with it (Perceus-style; see docs/design/memory-management.md).
 //!
 //! Every variable owns one reference. Each operation either *consumes* an operand (takes
 //! over the reference: a call's arguments, the values put into a literal, a pushed
@@ -21,12 +21,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Block, BlockId, Function, Inst, Op, Target, Terminator, Var};
+use super::{Block, BlockId, Function, Inst, Kind, Op, Target, Terminator, Var};
 
-/// Insert `dup`/`drop` into `func`.
-pub(crate) fn insert_rc(func: &mut Function) {
+/// Insert `dup`/`drop` into `func`. `is_counted` says which kinds of value are counted
+/// (need `dup` and `drop`).
+pub(crate) fn insert_rc(func: &mut Function, is_counted: impl Fn(Kind) -> bool) {
   split_branch_edges(func);
-  let live_in = liveness(func);
+  let counted: Counted = (0..func.vars.len() as u32)
+    .map(Var)
+    .filter(|v| is_counted(func.kind(*v)))
+    .collect();
+  let live_in = liveness(func, &counted);
   let n = func.blocks.len();
 
   // Drops at the start of each branch target: what the branch had live but this side
@@ -64,14 +69,13 @@ pub(crate) fn insert_rc(func: &mut Function) {
     } else {
       func.blocks[b].params.clone()
     };
-    let block = rewrite_block(func, b, live_out, &params, &start_drops[b]);
+    let block = rewrite_block(func, &counted, b, live_out, &params, &start_drops[b]);
     func.blocks[b] = block;
   }
 }
 
-fn counted(func: &Function, v: Var) -> bool {
-  func.kind(v).is_counted()
-}
+/// The variables holding counted values.
+type Counted = HashSet<Var>;
 
 /// What an operation does with its operands: those it consumes, and those it borrows.
 fn roles(op: &Op) -> (Vec<Var>, Vec<Var>) {
@@ -94,6 +98,7 @@ fn result_is_borrowed(op: &Op) -> bool {
 
 fn rewrite_block(
   func: &Function,
+  counted: &Counted,
   b: usize,
   live_out: HashSet<Var>,
   params: &[Var],
@@ -112,7 +117,7 @@ fn rewrite_block(
     _ => Vec::new(),
   };
   for v in consumed {
-    if !counted(func, v) {
+    if !counted.contains(&v) {
       continue;
     }
     if live.contains(&v) {
@@ -122,7 +127,7 @@ fn rewrite_block(
     }
   }
   for v in block.term.operands() {
-    if counted(func, v) {
+    if counted.contains(&v) {
       live.insert(v);
     }
   }
@@ -130,7 +135,7 @@ fn rewrite_block(
   for i in block.insts.iter().rev() {
     let mut before: Vec<Inst> = Vec::new();
     let mut after: Vec<Inst> = Vec::new();
-    if let Some(d) = i.dest.filter(|d| counted(func, *d)) {
+    if let Some(d) = i.dest.filter(|d| counted.contains(d)) {
       let borrowed_result = result_is_borrowed(&i.op);
       if live.remove(&d) {
         if borrowed_result {
@@ -141,14 +146,14 @@ fn rewrite_block(
       }
     }
     let (consumed, borrowed) = roles(&i.op);
-    for v in consumed.into_iter().filter(|v| counted(func, *v)) {
+    for v in consumed.into_iter().filter(|v| counted.contains(v)) {
       if live.contains(&v) {
         before.push(inst(Op::Dup(v)));
       } else {
         live.insert(v);
       }
     }
-    for v in borrowed.into_iter().filter(|v| counted(func, *v)) {
+    for v in borrowed.into_iter().filter(|v| counted.contains(v)) {
       if live.insert(v) {
         after.push(inst(Op::Drop(v)));
       }
@@ -160,7 +165,7 @@ fn rewrite_block(
 
   // At the start: parameters never used, and what the branch here didn't need.
   for p in params.iter().rev() {
-    if counted(func, *p) && !live.contains(p) {
+    if counted.contains(p) && !live.contains(p) {
       rev.push(inst(Op::Drop(*p)));
     }
   }
@@ -176,7 +181,7 @@ fn rewrite_block(
 }
 
 /// For each block, the counted variables live at its start.
-fn liveness(func: &Function) -> Vec<HashSet<Var>> {
+fn liveness(func: &Function, counted: &Counted) -> Vec<HashSet<Var>> {
   let n = func.blocks.len();
   let mut uses: Vec<HashSet<Var>> = vec![HashSet::new(); n];
   let mut defs: Vec<HashSet<Var>> = vec![HashSet::new(); n];
@@ -188,14 +193,14 @@ fn liveness(func: &Function) -> Vec<HashSet<Var>> {
     }
     for i in &block.insts {
       for v in i.op.operands() {
-        if counted(func, v) && !d.contains(&v) {
+        if counted.contains(&v) && !d.contains(&v) {
           u.insert(v);
         }
       }
       d.extend(i.dest);
     }
     for v in block.term.operands() {
-      if counted(func, v) && !d.contains(&v) {
+      if counted.contains(&v) && !d.contains(&v) {
         u.insert(v);
       }
     }

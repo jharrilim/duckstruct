@@ -1,0 +1,45 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 343
+expression: "mir_rc_for(\"f show(s: string) { let greet = f(n) = s + \\\"!\\\"; print(greet(1)); print(greet(2)) }\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_lambda_impl5__k0(v0 (captures): func#0, v1 (n): number) -> string {
+bb0:
+  v2 (s): string = field v0.0
+  dup v2
+  drop v0
+  v3: string = string "!"
+  v4: string = concat v2 v3
+  drop v2
+  drop v3
+  ret v4
+}
+
+fn f_show__s(v0 (s): string) -> number {
+bb0:
+  dup v0
+  v1: func#0 = func#0 [v0]
+  drop v1
+  dup v0
+  v2: func#0 = func#0 [v0]
+  v3: number = number 1
+  v4: string = call f_lambda_impl5__k0(v2, v3)
+  print v4
+  drop v4
+  v5: number = number 0
+  v6: func#0 = func#0 [v0]
+  v7: number = number 2
+  v8: string = call f_lambda_impl5__k0(v6, v7)
+  print v8
+  drop v8
+  v9: number = number 0
+  ret v9
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

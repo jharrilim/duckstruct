@@ -242,7 +242,11 @@ fn check_kinds(
       expect(*b, "an int", |k| k == Kind::Int);
     }
     Op::IntToNumber(v) => expect(*v, "an int", |k| k == Kind::Int),
-    Op::Dup(v) | Op::Drop(v) => expect(*v, "a counted value", |k| k.is_counted()),
+    // Which objects and function values are counted depends on the registries, which the
+    // verifier can't see; numbers, booleans and ints never are.
+    Op::Dup(v) | Op::Drop(v) => expect(*v, "a counted value", |k| {
+      !matches!(k, Kind::Number | Kind::Bool | Kind::Int)
+    }),
     Op::ArrayLen(v) | Op::ArrayPush(v, _) => {
       expect(*v, "an array", |k| matches!(k, Kind::Array(_)))
     }

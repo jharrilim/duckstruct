@@ -293,7 +293,7 @@ fn mir_rc_for(source: &str) -> String {
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
   for f in program.functions.iter_mut().chain([&mut program.main]) {
-    super::insert_rc(f);
+    super::insert_rc(f, |k| generator.is_counted(k));
     if let Err(errors) = super::verify(f) {
       panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
     }
@@ -330,5 +330,17 @@ fn ownership_in_a_loop() {
   assert_snapshot!(mir_rc_for(
     "f join(words) { for w in words where w != \"b\" |\"\"| |acc, i| acc + w }
 f show(s: string) { print(join([s, \"b\"])) }"
+  ));
+}
+
+#[test]
+fn ownership_of_a_closure_holding_a_string() {
+  // The type checker puts the lambda itself in place of `greet` at each call, so each call
+  // builds its own closure value (the `let`-bound one is unused and dropped): each build
+  // takes a dup of `s` but the last, which moves it, and the call consumes the closure.
+  // The closure's version takes the captures as its first parameter, dups `s` read out of
+  // it, and drops the captures.
+  assert_snapshot!(mir_rc_for(
+    "f show(s: string) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }"
   ));
 }

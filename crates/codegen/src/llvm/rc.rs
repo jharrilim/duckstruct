@@ -11,9 +11,10 @@
 //! | string | count += 1 | count -= 1; at 0, free |
 //! | array | count += 1 on the buffer | count -= 1; at 0, drop each element, then free |
 //!
-//! Numbers and booleans need nothing. Objects and function values aren't counted yet: the
-//! values they hold are `dup`ed when read out of them and never released, so they leak
-//! rather than being freed while still in use.
+//! | object / function value | `dup` each counted field / capture | `drop` each one |
+//!
+//! Objects and function values are by-value structs with no count of their own; they're
+//! counted when they hold something counted. Numbers and booleans need nothing.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -29,10 +30,44 @@ fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
 }
 
-impl Kind {
-  /// Whether values of this kind are reference counted, so need `dup` and `drop`.
-  pub(crate) fn is_counted(self) -> bool {
-    matches!(self, Kind::Str | Kind::Array(_))
+impl LlvmGenerator<'_> {
+  /// Whether values of `kind` need `dup` and `drop`: strings and arrays, and objects and
+  /// function values holding one (directly or further in).
+  pub(crate) fn is_counted(&self, kind: Kind) -> bool {
+    match kind {
+      Kind::Str | Kind::Array(_) => true,
+      Kind::Object(id) => self
+        .shape(id)
+        .fields
+        .iter()
+        .any(|(_, k)| self.is_counted(*k)),
+      Kind::Func(id) => self
+        .func_shape(id)
+        .captures
+        .iter()
+        .any(|(_, k)| self.is_counted(*k)),
+      Kind::Number | Kind::Bool | Kind::Int => false,
+    }
+  }
+
+  /// The counted parts of an object (fields) or function value (captures), by position.
+  fn counted_parts(&self, kind: Kind) -> Vec<(u32, Kind)> {
+    let parts: Vec<Kind> = match kind {
+      Kind::Object(id) => self.shape(id).fields.iter().map(|(_, k)| *k).collect(),
+      Kind::Func(id) => self
+        .func_shape(id)
+        .captures
+        .iter()
+        .map(|(_, k)| *k)
+        .collect(),
+      _ => Vec::new(),
+    };
+    parts
+      .into_iter()
+      .enumerate()
+      .filter(|(_, k)| self.is_counted(*k))
+      .map(|(i, k)| (i as u32, k))
+      .collect()
   }
 }
 
@@ -46,17 +81,24 @@ pub(crate) struct Rc<'a, 'ctx> {
 impl<'ctx> Rc<'_, 'ctx> {
   /// `dup` for `kind`: takes a value, returns nothing. `None` if the kind isn't counted.
   pub(crate) fn dup(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
+    if !self.generator.is_counted(kind) {
+      return Ok(None);
+    }
     match kind {
       Kind::Str => self.retain().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
-      _ => Ok(None),
+      // An object or function value has no count of its own: `dup` what it holds.
+      _ => self.each_part("ds_dup", kind, |rc, k| rc.dup(k)),
     }
   }
 
   /// `drop` for `kind`: takes a value, returns nothing. `None` if the kind isn't counted.
   pub(crate) fn drop(&self, kind: Kind) -> Result<Option<FunctionValue<'ctx>>, String> {
+    if !self.generator.is_counted(kind) {
+      return Ok(None);
+    }
     match kind {
       Kind::Str => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
         let p = f.get_nth_param(0).expect("value").into_pointer_value();
@@ -79,8 +121,29 @@ impl<'ctx> Rc<'_, 'ctx> {
           Ok(())
         })
       }),
-      _ => Ok(None),
+      // An object or function value has no count of its own: `drop` what it holds.
+      _ => self.each_part("ds_drop", kind, |rc, k| rc.drop(k)),
     }
+  }
+
+  /// A function `{prefix}_{code}` on an object or function value that calls `part_fn`'s
+  /// function on each counted field or capture.
+  fn each_part(
+    &self,
+    prefix: &str,
+    kind: Kind,
+    part_fn: impl Fn(&Self, Kind) -> Result<Option<FunctionValue<'ctx>>, String>,
+  ) -> Result<Option<FunctionValue<'ctx>>, String> {
+    let parts = self.generator.counted_parts(kind);
+    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
+      let value = f.get_nth_param(0).expect("value").into_struct_value();
+      for (index, part_kind) in parts {
+        let part = e(b.build_extract_value(value, index, "part"))?;
+        let callee = part_fn(rc, part_kind)?.expect("counted part");
+        e(b.build_call(callee, &[part.into()], ""))?;
+      }
+      Ok(())
+    })
   }
 
   /// `dup` each element of an array (taken by value): for `.push`, which copies the
@@ -89,7 +152,11 @@ impl<'ctx> Rc<'_, 'ctx> {
     let Kind::Array(arr) = kind else {
       return Ok(None);
     };
-    let Some(elem) = self.generator.array_elem(arr).filter(|k| k.is_counted()) else {
+    let Some(elem) = self
+      .generator
+      .array_elem(arr)
+      .filter(|k| self.generator.is_counted(*k))
+    else {
       return Ok(None);
     };
     self.array_fn("ds_dup_elements", kind, move |rc, b, f, data, len| {

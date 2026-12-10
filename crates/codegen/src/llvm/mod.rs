@@ -95,7 +95,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn mir_text(&self) -> Result<String, String> {
     let mut program = mir::lower_program(self)?;
     for f in program.functions.iter_mut().chain([&mut program.main]) {
-      mir::insert_rc(f);
+      mir::insert_rc(f, |k| self.is_counted(k));
     }
     Ok(program.to_string())
   }
@@ -104,7 +104,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   fn build_module<'ctx>(&self, context: &'ctx Context) -> Result<Module<'ctx>, String> {
     let mut program = mir::lower_program(self)?;
     for f in program.functions.iter_mut().chain([&mut program.main]) {
-      mir::insert_rc(f);
+      mir::insert_rc(f, |k| self.is_counted(k));
     }
     for f in program.functions.iter().chain([&program.main]) {
       if let Err(errors) = mir::verify(f) {

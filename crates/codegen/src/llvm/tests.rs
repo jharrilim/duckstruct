@@ -232,9 +232,17 @@ fn llvm_ir_with_prelude(source: &str) -> String {
 }
 
 /// Compile `source` to an object file, link it with the system C compiler and run it,
-/// returning what it printed.
+/// returning what it printed. Also checks it freed everything it allocated (globals are
+/// released before the check).
 fn run_program(source: &str) -> String {
-  run_program_reporting(source, false).0
+  let (stdout, counts) = run_program_with_memory_report(source);
+  assert!(
+    counts.starts_with("live=0 "),
+    "memory still in use at exit ({}) for:\n{}",
+    counts,
+    source
+  );
+  stdout
 }
 
 /// Like `run_program`, with the memory report on: also returns the report's counts
@@ -794,5 +802,44 @@ fn llvm_strings_and_arrays_are_freed() {
       counts,
       source
     );
+  }
+}
+
+/// Objects and closures release what they hold: these keep strings and arrays in fields
+/// and captures, copy them, pass them around and return them, and end with nothing live
+/// (`run_program` checks).
+#[test]
+fn llvm_objects_and_closures_release_what_they_hold() {
+  let programs = [
+    // A closure capturing a string, called several times, then dropped.
+    (
+      "f show(s) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }\nshow(\"hi\" + \"\")",
+      "hi!\nhi!\n",
+    ),
+    // An object holding a string and an array, read twice and passed on.
+    (
+      "f label(o) { o.name + \"#\" }\n\
+       f show(s) { let o = new { name: s + \"\", tags: [s, s + \"2\"] }; print(label(o)); print(o.tags.length()); print(o.name) }\n\
+       show(\"x\")",
+      "x#\n2\nx\n",
+    ),
+    // Arrays of objects holding strings, built in a loop.
+    (
+      "f show(s) {\n\
+         let people = for n in [1, 2, 3] |[]| |acc, i| acc.push(new { name: s + \"\", n: n });\n\
+         print(for p in people |\"\"| |acc, i| acc + p.name)\n\
+       }\n\
+       show(\"ab\")",
+      "ababab\n",
+    ),
+    // An object holding a closure that holds a string.
+    (
+      "f show(s) { let o = new { ask: f() = s + \"?\", n: 1 }; print(o.ask()); print(o.ask()) }\n\
+       show(\"q\" + \"\")",
+      "q?\nq?\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
   }
 }

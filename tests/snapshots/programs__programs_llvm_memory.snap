@@ -8,7 +8,7 @@ array_methods_on_parameters: live=0 allocations=103 bytes=42944
 arrays: live=0 allocations=8 bytes=318
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0
-destructuring: live=1 allocations=4 bytes=150
+destructuring: live=0 allocations=4 bytes=150
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0

@@ -1,8 +1,7 @@
 # Automatic memory management for the LLVM backend
 
-Status: in progress. Strings and arrays are reference counted and freed (stage 3);
-objects and closures don't release what they hold yet (stage 4), and nothing is updated
-in place yet (stage 5).
+Status: in progress. Everything the LLVM backend allocates is freed (stages 3 and 4);
+nothing is updated in place yet (stage 5).
 
 ## Goal
 
@@ -173,16 +172,25 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
      target has one predecessor, giving each edge a block to drop in.
    - Until reuse (stage 5), `+` borrows both operands and `.push` borrows the array
      (`dup`ing the elements it copies into the new buffer) instead of consuming them.
-   - Objects and function values aren't counted yet: reading a field or capture `dup`s
-     it, and dropping one does nothing. What they hold leaks instead of being freed while
-     still in use (`destructuring` in the baseline keeps an array held by an object).
+   - Objects and function values weren't counted yet in this stage: reading a field or
+     capture `dup`ed it, and dropping one did nothing, so what they held leaked instead of
+     being freed while still in use.
    - In memory-report mode, `main` drops the globals before reporting, so `live` counts
      only leaks. `llvm_strings_and_arrays_are_freed` checks string- and array-only
      programs (loops, branches, `&&`/`||`, `where`, destructuring, nested arrays) end
      with nothing live.
-4. **Objects and closures.** Field and capture `dup`/`drop`, capture moves, borrowed
-   captures structs in calls, arrays of objects and closures. Done when every existing
-   LLVM test program runs with zero leaks.
+4. **Objects and closures.** Done. An object or function value is counted when it holds
+   something counted (`LlvmGenerator::is_counted`); its `dup`/`drop` `dup`/`drop` each
+   counted field or capture. The ownership pass takes which kinds are counted from the
+   generator. Every LLVM test program (`run_program`) and every program in
+   `tests/programs` now must end with nothing live.
+   - Calling a closure *consumes* its value (the version drops its captures when done),
+     rather than borrowing the captures struct as planned: simpler, at the cost of a
+     `dup` when the closure is called again. Borrowing can come with borrowed parameters
+     (stage 6).
+   - The type checker puts a `let`-bound lambda itself in place of the variable at each
+     call, so lowering builds a closure value per call and drops the unused `let` one.
+     Correct, but wasteful.
 5. **Reuse.** In-place `.push` (with capacity growth) and string `+` when the count is 1.
    Done when the push-loop timing test shows linear behaviour and leak counts stay zero.
 6. **Borrowed parameters** (optional). Infer read-only parameters and skip counting them.

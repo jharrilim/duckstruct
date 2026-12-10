@@ -164,11 +164,10 @@ fn programs_llvm() {
   check_all("llvm", run_llvm);
 }
 
-/// How much each program allocates on LLVM, and how much of it is never freed: the
-/// measuring stick for memory management (docs/design/memory-management.md). Each line
-/// is `name: live=... allocations=... bytes=...`, where `live` counts allocations still
-/// held when the program exits (globals keep theirs). Each stage of memory management
-/// should bring `live` down in this snapshot, until it is 0 everywhere.
+/// How much each program allocates on LLVM, and that it frees all of it: every program
+/// must end with nothing live (globals are released before the count). Each line of the
+/// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are
+/// the measuring stick for reusing memory in place (docs/design/memory-management.md).
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm_memory() {
@@ -180,6 +179,9 @@ fn programs_llvm_memory() {
       .lines()
       .find_map(|l| l.strip_prefix("ds-memory: "))
       .ok_or_else(|| format!("no memory report on stderr:\n{}", stderr))?;
+    if !counts.starts_with("live=0 ") {
+      return Err(format!("memory still in use at exit: {}", counts));
+    }
     reports
       .borrow_mut()
       .push(format!("{}: {}", program.name, counts));
