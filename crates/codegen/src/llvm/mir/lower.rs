@@ -347,16 +347,7 @@ impl Lowerer<'_, '_> {
       TypedExpr::Binary { op, lhs, rhs, .. } => self.binary(b, op, lhs, rhs, scope),
       TypedExpr::Unary { op, expr, .. } => {
         let inner = self.expr(b, expr, scope)?;
-        match (op, b.kind(inner)) {
-          (UnaryOp::Neg, Kind::Number) => Ok(b.emit(Kind::Number, Op::Neg(inner))),
-          (UnaryOp::Not, Kind::Bool) => Ok(b.emit(Kind::Bool, Op::Not(inner))),
-          // `!n` on a number is true exactly when `n` is zero.
-          (UnaryOp::Not, Kind::Number) => {
-            let zero = b.emit(Kind::Number, Op::Number(0.0));
-            Ok(b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, inner, zero)))
-          }
-          (op, kind) => Err(format!("LLVM backend: `{:?}` doesn't work on {}", op, kind)),
-        }
+        self.unary_var(b, op, inner)
       }
       TypedExpr::Block { stmts, .. } => {
         let mut scope = scope.clone();
@@ -411,15 +402,9 @@ impl Lowerer<'_, '_> {
         let else_v = self.expr(b, else_branch, scope)?;
         let else_end = b.current();
 
-        let kind = self
-          .join_branches(b, then_v, else_v)
-          .ok_or_else(|| match b.kind(then_v) {
-            Kind::Func(_) => "LLVM backend: both branches of a conditional must produce the same function; choosing between different functions at runtime isn't supported yet".to_string(),
-            _ => "LLVM backend: conditional branches must both produce the same kind of value"
-              .to_string(),
-          })?;
+        let kind = self.join_or_union_branches(b, then_v, else_v);
         let result = b.block_param(join, kind, None);
-        // Each side becomes the joined kind (a union, for different functions).
+        // Each side becomes the joined kind (a union, if they differ).
         for (end, v) in [(then_end, then_v), (else_end, else_v)] {
           b.switch_to(end);
           let v = self.coerce(b, v, kind)?;
@@ -443,8 +428,7 @@ impl Lowerer<'_, '_> {
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
         let obj = self.expr(b, object, scope)?;
-        let (index, kind) = self.field(b.kind(obj), field)?;
-        Ok(b.emit(kind, Op::Field(obj, index)))
+        self.read_field(b, obj, field)
       }
       TypedExpr::DynamicMethodCall {
         receiver,
@@ -489,17 +473,15 @@ impl Lowerer<'_, '_> {
         for v in vals {
           elems.push(self.expr(b, v, scope)?);
         }
-        let mut elem: Option<Kind> = None;
-        for v in &elems {
-          match elem {
-            None => elem = Some(b.kind(*v)),
-            Some(k) if k == b.kind(*v) => {}
-            Some(_) => {
-              return Err(
-                "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
-                  .to_string(),
-              )
-            }
+        // Elements of different kinds (`[n, "a"]`) make a union element kind, and each
+        // element is put into it.
+        let elem = elems
+          .iter()
+          .map(|v| b.kind(*v))
+          .reduce(|a, k| self.generator.join_or_union(a, k));
+        if let Some(kind) = elem {
+          for v in elems.iter_mut() {
+            *v = self.coerce(b, *v, kind)?;
           }
         }
         let arr = self.generator.intern_array(elem);
@@ -582,6 +564,30 @@ impl Lowerer<'_, '_> {
 
     let l = self.expr(b, lhs, scope)?;
     let r = self.expr(b, rhs, scope)?;
+    self.binary_vars(b, op, l, r)
+  }
+
+  /// `l <op> r` on lowered operands. An operand that's a union is switched on, applying
+  /// `op` to each member it may hold.
+  fn binary_vars(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: &BinaryOp,
+    l: Var,
+    r: Var,
+  ) -> Result<Var, String> {
+    if let Kind::Union(_) = b.kind(l) {
+      // `x + x`: both sides are the same member, not every pairing of members.
+      let same = l == r;
+      return self.switch_on_union(b, l, |lowerer, b, member, _| {
+        lowerer.binary_vars(b, op, member, if same { member } else { r })
+      });
+    }
+    if let Kind::Union(_) = b.kind(r) {
+      return self.switch_on_union(b, r, |lowerer, b, member, _| {
+        lowerer.binary_vars(b, op, l, member)
+      });
+    }
     let cmp = match op {
       BinaryOp::Eq => Some(CmpOp::Eq),
       BinaryOp::Neq => Some(CmpOp::Ne),
@@ -618,10 +624,62 @@ impl Lowerer<'_, '_> {
           _ => unreachable!("`&&` and `||` are handled above"),
         }
       }
+      // Values of different kinds are never equal (like JavaScript's `===`, which the
+      // JavaScript backend emits).
+      (lk, rk) if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
+        Ok(b.emit(Kind::Bool, Op::Bool(matches!(cmp, Some(CmpOp::Ne)))))
+      }
       (lk, rk) => Err(format!(
         "LLVM backend: `{}` can't combine {} and {}",
         op, lk, rk
       )),
+    }
+  }
+
+  /// `print(v)`, switching on a union's members. Produces 0, as `print` does.
+  fn print(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    match b.kind(v) {
+      Kind::Union(_) => {
+        self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.print(b, member))
+      }
+      Kind::Number | Kind::Bool | Kind::Str => {
+        b.emit_void(Op::Print(v));
+        Ok(b.emit(Kind::Number, Op::Number(0.0)))
+      }
+      _ => Err("LLVM backend: print expects a number, boolean or string argument".to_string()),
+    }
+  }
+
+  /// `obj.field`, switching on a union's members.
+  fn read_field(&mut self, b: &mut FunctionBuilder, obj: Var, field: &str) -> Result<Var, String> {
+    if let Kind::Union(_) = b.kind(obj) {
+      return self.switch_on_union(b, obj, |lowerer, b, member, _| {
+        lowerer.read_field(b, member, field)
+      });
+    }
+    let (index, kind) = self.field(b.kind(obj), field)?;
+    Ok(b.emit(kind, Op::Field(obj, index)))
+  }
+
+  /// `<op> inner` on a lowered operand, switching on a union's members.
+  fn unary_var(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: &UnaryOp,
+    inner: Var,
+  ) -> Result<Var, String> {
+    match (op, b.kind(inner)) {
+      (_, Kind::Union(_)) => self.switch_on_union(b, inner, |lowerer, b, member, _| {
+        lowerer.unary_var(b, op, member)
+      }),
+      (UnaryOp::Neg, Kind::Number) => Ok(b.emit(Kind::Number, Op::Neg(inner))),
+      (UnaryOp::Not, Kind::Bool) => Ok(b.emit(Kind::Bool, Op::Not(inner))),
+      // `!n` on a number is true exactly when `n` is zero.
+      (UnaryOp::Not, Kind::Number) => {
+        let zero = b.emit(Kind::Number, Op::Number(0.0));
+        Ok(b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, inner, zero)))
+      }
+      (op, kind) => Err(format!("LLVM backend: `{:?}` doesn't work on {}", op, kind)),
     }
   }
 
@@ -658,13 +716,7 @@ impl Lowerer<'_, '_> {
       match (var.as_str(), args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
-          if !matches!(b.kind(v), Kind::Number | Kind::Bool | Kind::Str) {
-            return Err(
-              "LLVM backend: print expects a number, boolean or string argument".to_string(),
-            );
-          }
-          b.emit_void(Op::Print(v));
-          return Ok(b.emit(Kind::Number, Op::Number(0.0)));
+          return self.print(b, v);
         }
         ("read", [path]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
@@ -746,6 +798,11 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    if let Kind::Union(_) = b.kind(recv) {
+      return self.switch_on_union(b, recv, |lowerer, b, member, _| {
+        lowerer.method_call(b, member, method, args, ty, scope)
+      });
+    }
     if let Kind::Array(_) = b.kind(recv) {
       let elem = self.array_elem(b.kind(recv))?;
       return match (method, args) {
@@ -754,13 +811,21 @@ impl Lowerer<'_, '_> {
           Ok(b.emit(Kind::Number, Op::IntToNumber(len)))
         }
         ("push", [arg]) => {
-          let x = self.expr(b, arg, scope)?;
-          // Pushing onto `[]` decides the element kind; otherwise it must match.
-          if elem.is_some_and(|k| k != b.kind(x)) {
-            return Err(
-              "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
-                .to_string(),
-            );
+          let mut x = self.expr(b, arg, scope)?;
+          // Pushing onto `[]` decides the element kind. Onto a mixed array (union
+          // elements), a value of one of its kinds is put into the union. Otherwise it must
+          // match: the elements already there would need converting.
+          if let Some(k) = elem.filter(|k| *k != b.kind(x)) {
+            let fits =
+              matches!(k, Kind::Union(_)) && self.generator.join_or_union(k, b.kind(x)) == k;
+            if !fits {
+              return Err(format!(
+                "LLVM backend: can't push {} onto an array of {}; write a mixed array as a literal, like `[1, \"a\"]`",
+                b.kind(x),
+                k
+              ));
+            }
+            x = self.coerce(b, x, k)?;
           }
           let arr = self.generator.intern_array(Some(b.kind(x)));
           Ok(b.emit(Kind::Array(arr), Op::ArrayPush(recv, x)))
@@ -858,13 +923,12 @@ impl Lowerer<'_, '_> {
         b.switch_to(next);
       }
     }
-    let mut kind = b.kind(results[0].1);
-    for (_, v) in &results[1..] {
-      kind = self.generator.join_kinds(kind, b.kind(*v)).ok_or_else(|| {
-        "LLVM backend: the functions a value may hold must all produce the same kind of value"
-          .to_string()
-      })?;
-    }
+    // Members may give different kinds (`x + x` on a number or a string): a union of them.
+    let kind = results
+      .iter()
+      .map(|(_, v)| b.kind(*v))
+      .reduce(|a, k| self.generator.join_or_union(a, k))
+      .expect("a union has members");
     let join = b.block();
     let result = b.block_param(join, kind, None);
     for (end, v) in results {
@@ -954,6 +1018,15 @@ impl Lowerer<'_, '_> {
     b.set_kind(var, other);
     self.assumed.insert(guess, other);
     Some(other)
+  }
+
+  /// `join_branches`, or else a union of the two kinds (a branch reading a mixed array's
+  /// element joined with one that doesn't, say).
+  fn join_or_union_branches(&mut self, b: &mut FunctionBuilder, then_v: Var, else_v: Var) -> Kind {
+    let (a, c) = (b.kind(then_v), b.kind(else_v));
+    self
+      .join_branches(b, then_v, else_v)
+      .unwrap_or_else(|| Kind::Union(self.generator.intern_union(vec![a, c])))
   }
 
   fn expect_kind(

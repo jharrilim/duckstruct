@@ -320,12 +320,6 @@ fn sanitizer_linker() -> Option<&'static str> {
   })
 }
 
-/// Check that the LLVM backend rejects `source` with an error containing `expected`.
-fn assert_rejected(source: &str, expected: &str) {
-  let err = with_prelude_generator(source, |g| g.generate_llvm()).expect_err("must be rejected");
-  assert!(err.contains(expected), "{}", err);
-}
-
 #[test]
 fn llvm_ir_snapshot_print_booleans() {
   let ir = llvm_ir_with_prelude("f show(n) { print(n < 2) }\nshow(1)");
@@ -684,12 +678,41 @@ fn llvm_run_empty_arrays() {
   assert_eq!(run_program(source), "0\n1\n7\n");
 }
 
+/// Arrays may mix kinds of value: the elements are a union, and operations on them switch
+/// on which kind each one is.
 #[test]
-fn llvm_rejects_arrays_of_mixed_kinds() {
-  assert_rejected(
-    "f show(n) { let xs = [n, \"a\"]; print(xs.length()) }\nshow(1)",
-    "one kind",
-  );
+fn llvm_run_mixed_arrays() {
+  let programs = [
+    // Printed and compared; different kinds are never equal.
+    (
+      "f show(n) { for x in [n, \"a\", true] print(x); for x in [n, \"a\"] print(x != \"a\") }\nshow(2)",
+      "2\na\ntrue\ntrue\nfalse\n",
+    ),
+    // `x + x` is a number or a string, depending on the element.
+    (
+      "f show(n) { for x in [n, \"ab\"] print(x + x) }\nshow(3)",
+      "6\nabab\n",
+    ),
+    // Pushing a value of one of its kinds, and destructuring. (The type checker gives a
+    // mixed array its first element's type, so only that kind can be pushed.)
+    (
+      "f show(n) { let xs = [n, \"a\"].push(n * 2); print(xs.length()); let [a, b, c] = xs; print(b); print(c) }\nshow(5)",
+      "3\na\n10\n",
+    ),
+    // Objects of different shapes, read through the field they share.
+    (
+      "f show(n) { for p in [new { w: n }, new { w: 2, label: \"x\" }] print(p.w) }\nshow(1)",
+      "1\n2\n",
+    ),
+    // A mixed array as a global, passed to a function.
+    (
+      "let items = [1, \"two\", false]\nf count(xs) { xs.length() }\nf show(n) { print(count(items) + n); for x in items print(x) }\nshow(0)",
+      "3\n1\ntwo\nfalse\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
+  }
 }
 
 #[test]

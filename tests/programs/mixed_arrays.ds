@@ -1,0 +1,11 @@
+// An array may mix kinds of value. Values of different kinds are never equal.
+f show(n) {
+  let xs = [n, "a", true];
+  print(xs.length());
+  for x in xs print(x);
+  for x in xs print(x == "a");
+  for x in xs print(x == n);
+  let [first, second] = xs;
+  print(second)
+}
+show(1)

@@ -140,6 +140,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
   }
 
+  /// The kind a value of kind `a` or `b` has: their join, or else a union of them (the
+  /// elements of `[n, "a"]`, the result of an operation on a union whose members give
+  /// different kinds).
+  pub(crate) fn join_or_union(&self, a: Kind, b: Kind) -> Kind {
+    self
+      .join_kinds(a, b)
+      .unwrap_or_else(|| Kind::Union(self.intern_union(vec![a, b])))
+  }
+
   /// The id of the union of `members` (flattening unions among them), registering it the
   /// first time it's seen. Members are kept in a canonical order, so the same set is the
   /// same union.
@@ -186,12 +195,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           None => return Some(Kind::Array(self.intern_array(None))),
           Some(k) => k?,
         };
+        // Elements of different kinds make a union element kind.
+        let mut elem = first;
         for k in kinds {
-          if k? != first {
-            return None;
-          }
+          elem = self.join_or_union(elem, k?);
         }
-        Some(Kind::Array(self.intern_array(Some(first))))
+        Some(Kind::Array(self.intern_array(Some(elem))))
       }
       // A struct instance: its declared fields, sorted like an object literal's.
       Ty::Instance(name) => {
