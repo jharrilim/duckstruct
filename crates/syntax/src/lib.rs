@@ -111,6 +111,21 @@ pub enum SyntaxKind {
   ArrayPattern,
   RestPattern,
   ArgumentList,
+  // Type annotations (docs/design/type-annotations.md)
+  /// `: Type` after a parameter, `let` pattern, function signature or struct field name.
+  TypeAnnotation,
+  /// `number`, `Point`, `shapes::Point`.
+  NamedType,
+  /// `[Type]`.
+  ArrayType,
+  /// `{ x: number, y: number }`.
+  ShapeType,
+  /// `x: number` inside a shape type.
+  ShapeTypeField,
+  /// `f(number, string): boolean`.
+  FunctionType,
+  /// `x: number` inside `struct Name { ... }`.
+  StructField,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

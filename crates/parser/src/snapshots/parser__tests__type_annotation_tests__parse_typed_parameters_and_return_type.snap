@@ -1,0 +1,77 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f area(s: { w: number, h: number }, scale): number { s.w * s.h * scale }"
+---
+Root@0..72
+  NamedFunction@0..72
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..6 "area"
+    ArgumentList@6..42
+      LeftParenthesis@6..7 "("
+      VariableReference@7..8
+        Identifier@7..8 "s"
+      TypeAnnotation@8..34
+        Colon@8..9 ":"
+        Whitespace@9..10 " "
+        ShapeType@10..34
+          LeftBrace@10..11 "{"
+          Whitespace@11..12 " "
+          ShapeTypeField@12..21
+            Identifier@12..13 "w"
+            TypeAnnotation@13..21
+              Colon@13..14 ":"
+              Whitespace@14..15 " "
+              NamedType@15..21
+                Identifier@15..21 "number"
+          Comma@21..22 ","
+          Whitespace@22..23 " "
+          ShapeTypeField@23..33
+            Identifier@23..24 "h"
+            TypeAnnotation@24..33
+              Colon@24..25 ":"
+              Whitespace@25..26 " "
+              NamedType@26..33
+                Identifier@26..32 "number"
+                Whitespace@32..33 " "
+          RightBrace@33..34 "}"
+      Comma@34..35 ","
+      Whitespace@35..36 " "
+      VariableReference@36..41
+        Identifier@36..41 "scale"
+      RightParenthesis@41..42 ")"
+    TypeAnnotation@42..51
+      Colon@42..43 ":"
+      Whitespace@43..44 " "
+      NamedType@44..51
+        Identifier@44..50 "number"
+        Whitespace@50..51 " "
+    BlockExpression@51..72
+      LeftBrace@51..52 "{"
+      Whitespace@52..53 " "
+      InfixExpression@53..71
+        InfixExpression@53..63
+          ObjectFieldAccessExpression@53..57
+            VariableReference@53..54
+              Identifier@53..54 "s"
+            Period@54..55 "."
+            ObjectFieldKey@55..57
+              Identifier@55..56 "w"
+              Whitespace@56..57 " "
+          Asterisk@57..58 "*"
+          Whitespace@58..59 " "
+          ObjectFieldAccessExpression@59..63
+            VariableReference@59..60
+              Identifier@59..60 "s"
+            Period@60..61 "."
+            ObjectFieldKey@61..63
+              Identifier@61..62 "h"
+              Whitespace@62..63 " "
+        Asterisk@63..64 "*"
+        Whitespace@64..65 " "
+        VariableReference@65..71
+          Identifier@65..70 "scale"
+          Whitespace@70..71 " "
+      RightBrace@71..72 "}"

@@ -690,7 +690,7 @@ mod tests {
     }
 
     /// Parse on a worker thread and fail instead of hanging if the parser stops making progress.
-    fn parse_terminates(code: &'static str) -> Parse {
+    pub(super) fn parse_terminates(code: &'static str) -> Parse {
       let (tx, rx) = std::sync::mpsc::channel();
       std::thread::spawn(move || {
         let _ = tx.send(parse(code));
@@ -746,6 +746,109 @@ mod tests {
     fn parse_call_with_missing_comma() {
       let code = "add(1 2)";
       parse_snapshot!(code);
+    }
+  }
+
+  mod type_annotation_tests {
+    use super::error_tests::parse_terminates;
+    use super::*;
+
+    fn assert_no_errors(code: &str) {
+      let parse = parse(code);
+      assert!(
+        parse.errors.is_empty(),
+        "{:?}\n{}",
+        parse.errors,
+        parse.debug_tree()
+      );
+    }
+
+    #[test]
+    fn parse_struct_with_typed_fields() {
+      let code = "struct Point {\n  x: number,\n  y: number,\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_struct_fields_separated_by_newlines() {
+      assert_no_errors("struct Line {\n  from: Point\n  to: Point\n}");
+    }
+
+    #[test]
+    fn parse_typed_parameters_and_return_type() {
+      let code = "f area(s: { w: number, h: number }, scale): number { s.w * s.h * scale }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_typed_lambda() {
+      let code = "let inc = f(x: number): number = x + 1";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_typed_named_function_expression() {
+      assert_no_errors("f twice(x: number): number = x * 2");
+    }
+
+    #[test]
+    fn parse_typed_let() {
+      let code = "let total: number = 1";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_typed_destructuring() {
+      assert_no_errors("let { x, y }: Point = p");
+      assert_no_errors("let [a, b]: [number] = xs");
+      // A field alias in a pattern is still an alias, not a type.
+      assert_no_errors("let { x: number } = p");
+    }
+
+    #[test]
+    fn parse_typed_trait_signature() {
+      let code = "trait Shape {\n  f area(s: Shape): number;\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_function_and_qualified_types() {
+      let code = "f apply(g: f(number): number, p: shapes::Point, xs: [[string]]) { g(p.x) }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn unannotated_code_parses_as_before() {
+      // Same tree shape as before annotations existed: params are VariableReferences in
+      // an ArgumentList, nothing else.
+      assert_no_errors("f add(a, b) { a + b }\nlet x = add(1, 2)");
+    }
+
+    #[test]
+    fn struct_field_without_type_is_an_error() {
+      let parse = parse_terminates("struct Point { x, y }");
+      assert!(!parse.errors.is_empty());
+    }
+
+    #[test]
+    fn malformed_types_finish_with_errors() {
+      for code in [
+        "let x: = 1",
+        "let x: [number = 1",
+        "let x: { a number } = 1",
+        "f g(x: ) { x }",
+        "f g(x: f(number ) { x }",
+        "struct S { x: }",
+      ] {
+        let parse = parse_terminates(code);
+        assert!(!parse.errors.is_empty(), "expected errors for {:?}", code);
+      }
     }
   }
 }

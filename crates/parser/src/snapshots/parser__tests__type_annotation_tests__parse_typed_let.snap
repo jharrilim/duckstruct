@@ -1,0 +1,21 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let total: number = 1"
+---
+Root@0..21
+  LetStatement@0..21
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..9 "total"
+    TypeAnnotation@9..18
+      Colon@9..10 ":"
+      Whitespace@10..11 " "
+      NamedType@11..18
+        Identifier@11..17 "number"
+        Whitespace@17..18 " "
+    Equals@18..19 "="
+    Whitespace@19..20 " "
+    Number@20..21
+      Number@20..21 "1"

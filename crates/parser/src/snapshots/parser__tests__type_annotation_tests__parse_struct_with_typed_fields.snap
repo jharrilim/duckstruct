@@ -1,0 +1,33 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "struct Point {\n  x: number,\n  y: number,\n}"
+---
+Root@0..42
+  StructStatement@0..42
+    Struct@0..6 "struct"
+    Whitespace@6..7 " "
+    Identifier@7..12 "Point"
+    Whitespace@12..13 " "
+    LeftBrace@13..14 "{"
+    Whitespace@14..17 "\n  "
+    StructField@17..26
+      Identifier@17..18 "x"
+      TypeAnnotation@18..26
+        Colon@18..19 ":"
+        Whitespace@19..20 " "
+        NamedType@20..26
+          Identifier@20..26 "number"
+    Comma@26..27 ","
+    Whitespace@27..30 "\n  "
+    StructField@30..39
+      Identifier@30..31 "y"
+      TypeAnnotation@31..39
+        Colon@31..32 ":"
+        Whitespace@32..33 " "
+        NamedType@33..39
+          Identifier@33..39 "number"
+    Comma@39..40 ","
+    Whitespace@40..41 "\n"
+    RightBrace@41..42 "}"

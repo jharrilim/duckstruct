@@ -201,16 +201,191 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
         p.expected(TokenKind::RightBrace);
         break;
       }
+      Some(TokenKind::Identifier) => {
+        struct_field(p);
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        }
+      }
       _ => {
-        if !list_item_progressed(p, TokenKind::RightBrace, |p| {
-          statements::stmt(p);
-        }) {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
           break;
         }
       }
     }
   }
   m.complete(p, SyntaxKind::StructStatement)
+}
+
+/// `name: Type` inside `struct Name { ... }`.
+fn struct_field(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.expect(TokenKind::Identifier);
+  p.bump();
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  } else {
+    p.expected(TokenKind::Colon);
+  }
+  m.complete(p, SyntaxKind::StructField)
+}
+
+/// `: Type`.
+pub(crate) fn type_annotation(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.expect(TokenKind::Colon);
+  p.bump();
+  type_expr(p);
+  m.complete(p, SyntaxKind::TypeAnnotation)
+}
+
+/// A type: `number`, `shapes::Point`, `[Type]`, `{ x: Type, ... }` or `f(Type, ...): Type`.
+pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
+  match p.peek() {
+    Some(TokenKind::Identifier) => {
+      let m = p.start();
+      p.bump();
+      while p.at(TokenKind::DoubleColon) {
+        p.bump();
+        p.expect(TokenKind::Identifier);
+        p.bump();
+      }
+      Some(m.complete(p, SyntaxKind::NamedType))
+    }
+    Some(TokenKind::LeftBracket) => {
+      let m = p.start();
+      p.bump();
+      type_expr(p);
+      if p.at(TokenKind::RightBracket) {
+        p.bump();
+      } else {
+        p.expected(TokenKind::RightBracket);
+      }
+      Some(m.complete(p, SyntaxKind::ArrayType))
+    }
+    Some(TokenKind::LeftBrace) => {
+      let m = p.start();
+      p.bump();
+      loop {
+        match p.peek() {
+          Some(TokenKind::RightBrace) => {
+            p.bump();
+            break;
+          }
+          Some(TokenKind::Identifier) => {
+            let f = p.start();
+            p.bump();
+            if p.at(TokenKind::Colon) {
+              type_annotation(p);
+            } else {
+              p.expected(TokenKind::Colon);
+            }
+            f.complete(p, SyntaxKind::ShapeTypeField);
+            if p.at(TokenKind::Comma) {
+              p.bump();
+            }
+          }
+          None => {
+            p.expected(TokenKind::RightBrace);
+            break;
+          }
+          _ => {
+            p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
+            if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+              break;
+            }
+          }
+        }
+      }
+      Some(m.complete(p, SyntaxKind::ShapeType))
+    }
+    Some(TokenKind::Function) => {
+      let m = p.start();
+      p.bump();
+      if p.at(TokenKind::LeftParenthesis) {
+        p.bump();
+        loop {
+          match p.peek() {
+            Some(TokenKind::RightParenthesis) => {
+              p.bump();
+              break;
+            }
+            Some(TokenKind::Comma) => p.bump(),
+            None => {
+              p.expected(TokenKind::RightParenthesis);
+              break;
+            }
+            _ => {
+              if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
+                type_expr(p);
+              }) {
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        p.expected(TokenKind::LeftParenthesis);
+      }
+      if p.at(TokenKind::Colon) {
+        type_annotation(p);
+      }
+      Some(m.complete(p, SyntaxKind::FunctionType))
+    }
+    _ => {
+      p.error_expected_one_of(&[
+        TokenKind::Identifier,
+        TokenKind::LeftBracket,
+        TokenKind::LeftBrace,
+        TokenKind::Function,
+      ]);
+      None
+    }
+  }
+}
+
+/// A function definition's parameters: `(a, b: Type, ...)`. Produces the same
+/// `ArgumentList` of `VariableReference`s as an unannotated list always has, with a
+/// `TypeAnnotation` after each annotated parameter.
+pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
+  p.expect(TokenKind::LeftParenthesis);
+  let m = p.start();
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightParenthesis) => {
+        p.bump();
+        break m.complete(p, SyntaxKind::ArgumentList);
+      }
+      Some(TokenKind::Identifier) => {
+        let param = p.start();
+        p.bump();
+        param.complete(p, SyntaxKind::VariableReference);
+        if p.at(TokenKind::Colon) {
+          type_annotation(p);
+        }
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        } else if !p.at(TokenKind::RightParenthesis) {
+          p.error_expected_one_of(&[TokenKind::Comma, TokenKind::RightParenthesis]);
+          if p.at_end() {
+            break m.complete(p, SyntaxKind::ArgumentList);
+          }
+        }
+      }
+      None => {
+        p.expected(TokenKind::RightParenthesis);
+        break m.complete(p, SyntaxKind::ArgumentList);
+      }
+      _ => {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightParenthesis]);
+        if !list_item_progressed(p, TokenKind::RightParenthesis, |p| p.error()) {
+          break m.complete(p, SyntaxKind::ArgumentList);
+        }
+      }
+    }
+  }
 }
 
 /// `trait Name { f method(...) ; ... }` or `pub trait Name { ... }`.
@@ -240,7 +415,10 @@ pub(super) fn trait_definition(p: &mut Parser) -> CompletedMarker {
         p.bump();
         p.expect(TokenKind::Identifier);
         p.bump();
-        argument_list(p);
+        parameter_list(p);
+        if p.at(TokenKind::Colon) {
+          type_annotation(p);
+        }
         mm.complete(p, SyntaxKind::TraitMethodSignature);
         if p.at(TokenKind::Semicolon) {
           p.bump();
@@ -318,6 +496,10 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
         TokenKind::LeftBracket,
       ]);
     }
+  }
+
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
   }
 
   p.expect(TokenKind::Equals);
@@ -425,7 +607,10 @@ pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {
 fn named_f(p: &mut Parser, m: Marker) -> CompletedMarker {
   p.expect(TokenKind::Identifier);
   p.bump();
-  argument_list(p);
+  parameter_list(p);
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
   match p.peek() {
     Some(TokenKind::Equals) => {
       p.bump();
@@ -444,7 +629,10 @@ fn named_f(p: &mut Parser, m: Marker) -> CompletedMarker {
 }
 
 fn anonymous_f(p: &mut Parser, m: Marker) -> CompletedMarker {
-  argument_list(p);
+  parameter_list(p);
+  if p.at(TokenKind::Colon) {
+    type_annotation(p);
+  }
   match p.peek() {
     Some(TokenKind::Equals) => {
       p.bump();

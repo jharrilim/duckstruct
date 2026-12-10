@@ -1,0 +1,36 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "trait Shape {\n  f area(s: Shape): number;\n}"
+---
+Root@0..43
+  TraitStatement@0..43
+    Trait@0..5 "trait"
+    Whitespace@5..6 " "
+    Identifier@6..11 "Shape"
+    Whitespace@11..12 " "
+    LeftBrace@12..13 "{"
+    Whitespace@13..16 "\n  "
+    TraitMethodSignature@16..40
+      Function@16..17 "f"
+      Whitespace@17..18 " "
+      Identifier@18..22 "area"
+      ArgumentList@22..32
+        LeftParenthesis@22..23 "("
+        VariableReference@23..24
+          Identifier@23..24 "s"
+        TypeAnnotation@24..31
+          Colon@24..25 ":"
+          Whitespace@25..26 " "
+          NamedType@26..31
+            Identifier@26..31 "Shape"
+        RightParenthesis@31..32 ")"
+      TypeAnnotation@32..40
+        Colon@32..33 ":"
+        Whitespace@33..34 " "
+        NamedType@34..40
+          Identifier@34..40 "number"
+    Semicolon@40..41 ";"
+    Whitespace@41..42 "\n"
+    RightBrace@42..43 "}"
