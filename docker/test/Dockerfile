@@ -26,15 +26,10 @@ RUN set -eu; \
       && rm -rf /var/lib/apt/lists/* /tmp/llvm.sh; \
   fi
 
-COPY . .
-RUN cargo fetch
-# To cap RAM during image build: docker buildx build ... --memory=512m ...
-RUN cargo build --workspace --tests
-# Pre-compile LLVM backend so `compose run` (tight mem_limit) need not rerun rustc codegen.
-RUN set -eu; \
-  if [ "${WITH_LLVM}" = "1" ]; then \
-    cargo build -p codegen --features llvm --tests; \
-  fi
+# The image holds only the toolchain. The source is bind-mounted at run time and `target/`
+# and the cargo registry live in named volumes (see docker-compose.yml), so builds reuse
+# one shared target and the image only changes when this file does. The Runtfile compiles
+# in a roomier container first, so tests then run under the tight memory limit.
 
 # Override with e.g. `cargo test -p codegen --features llvm` when WITH_LLVM=1
 CMD ["cargo", "test", "--workspace"]

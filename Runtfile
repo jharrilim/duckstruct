@@ -41,12 +41,13 @@ Run things inside the resource-limited docker/test image.
 
 ### Test
 
-Build the test image from the current tree, remove the previous build's leftover untagged image, then run the tests in a container with hard memory and CPU limits. Swap is disabled, so going over the memory limit OOM-kills the container (exit 137). Pass a different command after `--`, e.g. `runt docker test -- cargo test -p parser`.
+Compile the tests in the docker/test image, then run them in a container with hard memory and CPU limits. The current tree is mounted into the container and build output is kept in a shared Docker volume, so only what changed is recompiled. Compiling gets its own, larger memory cap and all CPUs; the limits below apply to running the tests. Swap is disabled, so going over the memory limit OOM-kills the container (exit 137). Pass a different command after `--`, e.g. `runt docker test -- cargo test -p parser`.
 
-- `-m, --memory <limit>`: memory cap such as 256m or 2g (default 128m, or 2g with --llvm)
-- `-c, --cpus <cores = 1>`: CPU cap in cores, fractions allowed (e.g. 0.5)
-- `-j, --jobs <n: int = 1>`: cargo build jobs and test threads inside the container
-- `--llvm`: build the image with LLVM 21 and run the LLVM codegen tests
+- `-m, --memory <limit>`: memory cap for running the tests, such as 256m or 2g (default 128m, or 2g with --llvm)
+- `-c, --cpus <cores = 1>`: CPU cap in cores for running the tests, fractions allowed (e.g. 0.5)
+- `-j, --jobs <n: int = 1>`: test threads inside the container
+- `--build-memory <limit = 4g>`: memory cap for compiling
+- `--llvm`: use the image with LLVM 21 and run the LLVM codegen tests
 
 ```bash
 set -euo pipefail
@@ -55,30 +56,38 @@ compose=(docker compose -f docker/test/docker-compose.yml)
 if [[ -n "${runt_llvm:-}" ]]; then
   export WITH_LLVM=1
   default_mem=2g
+  build_cmd=(cargo build -p codegen --features llvm --tests)
   default_cmd=(cargo test -p codegen --features llvm)
 else
   export WITH_LLVM=0
   default_mem=128m
+  build_cmd=(cargo build --workspace --tests)
   default_cmd=(cargo test --workspace)
 fi
+
+if (( $# > 0 )); then cmd=("$@"); else cmd=("${default_cmd[@]}"); fi
+
+# The image only changes when docker/test/Dockerfile does, so this is usually a cache hit.
+"${compose[@]}" build test
+# A rebuild leaves the previous image untagged; remove only this project's.
+docker image prune -f --filter label=dev.duckstruct.test=true >/dev/null
+
+ncpu=$(docker info --format '{{.NCPU}}')
+echo "==> docker test: compiling with memory=$runt_build_memory cpus=$ncpu llvm=$WITH_LLVM" >&2
+TEST_MEM_LIMIT="$runt_build_memory" TEST_CPUS="$ncpu" CARGO_BUILD_JOBS="$ncpu" \
+  "${compose[@]}" run --rm test "${build_cmd[@]}"
 
 export TEST_MEM_LIMIT="${runt_memory:-$default_mem}"
 export TEST_CPUS="$runt_cpus"
 export CARGO_BUILD_JOBS="$runt_jobs"
 export RUST_TEST_THREADS="$runt_jobs"
-
-if (( $# > 0 )); then cmd=("$@"); else cmd=("${default_cmd[@]}"); fi
-
-echo "==> docker test: memory=$TEST_MEM_LIMIT cpus=$TEST_CPUS jobs=$CARGO_BUILD_JOBS llvm=$WITH_LLVM" >&2
-"${compose[@]}" build test
-# The rebuild leaves the previous image untagged; remove only this project's.
-docker image prune -f --filter label=dev.duckstruct.test=true >/dev/null
+echo "==> docker test: running with memory=$TEST_MEM_LIMIT cpus=$TEST_CPUS jobs=$RUST_TEST_THREADS" >&2
 "${compose[@]}" run --rm test "${cmd[@]}"
 ```
 
 ### Shell
 
-Open a bash shell in the test image with the same limits as `docker test`.
+Open a bash shell in the test image, with the current tree mounted and the shared build output volume.
 
 - `-m, --memory <limit = 512m>`: memory cap such as 256m or 2g
 - `-c, --cpus <cores = 1>`: CPU cap in cores

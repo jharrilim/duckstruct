@@ -1,19 +1,30 @@
 # Applies to `docker compose run`, not image build. Same value disables swap allowance in this cgroup.
 # Rust compilation usually needs hundreds of MiB—the default below is aggressively small for catch-OOM spikes.
 # If the container exits 137/OOMKill, raise: `TEST_MEM_LIMIT=512m docker compose … run …`.
+name: duckstruct-test
+
 services:
   test:
+    # One tag per variant, so switching between LLVM and non-LLVM runs doesn't rebuild.
+    image: "duckstruct-test:llvm-${WITH_LLVM:-0}"
     build:
-      context: ../..
-      dockerfile: docker/test/Dockerfile
+      # The image holds only the toolchain, so it needs nothing from the repo.
+      context: .
+      dockerfile: Dockerfile
       args:
-        # Set to "1" to compile LLVM codegen tests inside the image
+        # Set to "1" to install LLVM 21 for the codegen tests
         WITH_LLVM: "${WITH_LLVM:-0}"
       # Lets the Runtfile prune this image's old, untagged builds without touching
       # other projects' images.
       labels:
         dev.duckstruct.test: "true"
     working_dir: /usr/src/duckstruct
+    volumes:
+      # The repo itself, so tests see the current tree and insta snapshots land on the host.
+      - ../..:/usr/src/duckstruct
+      # Linux build output, shared by every run and kept apart from the host's `target/`.
+      - cargo-target:/usr/src/duckstruct/target
+      - cargo-registry:/usr/local/cargo/registry
     mem_limit: "${TEST_MEM_LIMIT:-128m}"
     memswap_limit: "${TEST_MEM_LIMIT:-128m}"
     # CPU cap (fractional cores allowed, e.g. 0.5). Raise with `TEST_CPUS=2`.
@@ -21,3 +32,7 @@ services:
     environment:
       CARGO_BUILD_JOBS: "${CARGO_BUILD_JOBS:-1}"
       RUST_TEST_THREADS: "${RUST_TEST_THREADS:-1}"
+
+volumes:
+  cargo-target:
+  cargo-registry:

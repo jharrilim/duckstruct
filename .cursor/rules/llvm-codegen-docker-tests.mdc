@@ -17,7 +17,7 @@ From the repo root, use the Runtfile's `docker test` command with `--llvm`:
 runt docker test --llvm
 ```
 
-It builds the test image with LLVM 21 from the current tree, then runs `cargo test -p codegen --features llvm` in a container capped at 2g of memory, 1 CPU and 1 test thread.
+It mounts the current tree into the LLVM 21 test image, compiles the codegen tests (4g memory cap, all CPUs; raise with `--build-memory`), then runs `cargo test -p codegen --features llvm` in a container capped at 2g of memory, 1 CPU and 1 test thread. Build output lives in a shared Docker volume, so later runs only recompile what changed, and insta snapshots are written straight to your checkout.
 
 - Raise the memory cap if the container is OOM-killed (exit 137): `runt docker test --llvm -m 4g`.
 - Run a different command in the LLVM image by passing it after `--`, e.g. `runt docker test --llvm -- cargo test -p codegen --features llvm array`.
