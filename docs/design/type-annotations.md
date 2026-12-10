@@ -1,8 +1,8 @@
 # Type annotations
 
-Status: grammar implemented through HIR lowering. Struct fields and `let` annotations
-are type-checked; parameters, returns and trait signatures still stop at a `todo!()` in
-the type checker.
+Status: grammar implemented through HIR lowering. Struct fields, `let`, parameter and
+return annotations are type-checked; trait signatures still stop at a `todo!()` in the
+type checker.
 
 ## Goal
 
@@ -83,4 +83,10 @@ struct Point {
     contain itself directly.
   - **`let`: done.** The value must fit the annotation (same rule as struct fields); the
     binding keeps the value's own, more precise type, so known values still fold.
-  - Parameter and return, and trait signature annotations still stop at a `todo!()`.
+  - **Parameters and returns: done.** An annotated parameter starts as (and keeps) its
+    written type instead of having one learned from the body: reading a field or calling
+    a method its type doesn't declare is an error. Calls check arguments against it (a
+    struct-typed parameter takes that struct; a shape-typed one any value with those
+    fields). A return annotation checks the body's type, and becomes the function's
+    return type when the body's isn't known.
+  - Trait signature annotations still stop at a `todo!()`.

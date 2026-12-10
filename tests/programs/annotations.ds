@@ -1,0 +1,17 @@
+struct Point {
+  x: number,
+  y: number,
+}
+
+f dist2(p: { x: number, y: number }): number { p.x * p.x + p.y * p.y }
+f label(name: string, n: number): string { name + "=" }
+let scale: f(number): number = f(x: number): number = x * 10
+
+f show(n: number) {
+  let p: Point = new Point { x: n, y: 4 };
+  print(dist2(p));
+  print(dist2(new { x: 1, y: n, z: 0 }));
+  print(label("n", n) + "ok");
+  print(scale(n))
+}
+show(3)

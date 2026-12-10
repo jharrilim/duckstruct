@@ -122,21 +122,30 @@ impl TyCheck {
     _ast: &ast::expr::Function,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    if param_types.iter().any(Option::is_some) || ret.is_some() {
-      todo!("type-check parameter and return type annotations (docs/design/type-annotations.md)");
-    }
     let params: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
-      .map(|name| {
-        (
-          name.clone(),
-          scope.def(name).unwrap_or_else(|| {
+      .enumerate()
+      .map(|(i, name)| {
+        // An annotated parameter starts as (and stays) its written type; an unannotated
+        // one starts unknown and its type is learned from how the body uses it.
+        let idx = match param_types.get(i).and_then(Option::as_ref) {
+          Some(annotation) => {
+            let ty = self.resolve_type(annotation, module_map);
+            let idx = self.ty_db.alloc(TypedExpr::FunctionParameter {
+              name: name.clone(),
+              ty,
+            });
+            self.annotated_params.insert(idx);
+            idx
+          }
+          None => scope.def(name).unwrap_or_else(|| {
             self.ty_db.alloc(TypedExpr::FunctionParameter {
               name: name.clone(),
               ty: Ty::Generic,
             })
           }),
-        )
+        };
+        (name.clone(), idx)
       })
       .collect();
     if let Some(name) = name {
@@ -146,7 +155,29 @@ impl TyCheck {
     }
     scope.define_args(&params);
     let body_idx = self.infer_expr(scope, body, module_map);
-    let body_ty = self.ty_db.expr(&body_idx).ty();
+    let mut body_ty = self.ty_db.expr(&body_idx).ty();
+    // `f name(...): Type`: the body must produce that type. When the body's type isn't
+    // known here, the function is taken to return the declared type.
+    if let Some(annotation) = ret {
+      let declared = self.resolve_type(annotation, module_map);
+      if !self.conforms(&body_ty, &declared, module_map) {
+        self.diagnostics.push_error(
+          "type::annotation",
+          format!(
+            "{} is declared to return `{}`, but returns `{}`",
+            name
+              .as_deref()
+              .map(|n| format!("`{}`", n))
+              .unwrap_or_else(|| "this function".to_string()),
+            declared,
+            body_ty
+          ),
+          self.type_span(annotation),
+        );
+      } else if matches!(body_ty, Ty::Generic) {
+        body_ty = declared;
+      }
+    }
     let ty = Ty::Function {
       ret: Some(Box::new(body_ty)),
       params: params

@@ -52,6 +52,9 @@ pub struct TyCheck {
   struct_names: HashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
+  /// Parameters with a type annotation: their type is what was written, not learned from
+  /// how the body uses them.
+  annotated_params: HashSet<TypedDatabaseIdx>,
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
@@ -82,6 +85,7 @@ impl TyCheck {
       trait_impl_methods: HashMap::default(),
       struct_names,
       struct_fields: FxIndexMap::default(),
+      annotated_params: HashSet::default(),
       inlining: Vec::new(),
     }
   }
@@ -694,7 +698,13 @@ impl TyCheck {
           params.iter().zip(args.iter()).zip(ast.args())
         {
           let required = self.ty_db.expr(formal_param_idx).ty();
-          let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
+          // A struct instance meets a shape (or learned duck type) through its fields, but
+          // a struct-typed parameter by name.
+          let actual = if matches!(required, Ty::Object(_)) {
+            self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map)
+          } else {
+            self.ty_db.expr(arg_idx).ty()
+          };
           let object_label = Self::argument_object_label(&arg_ast);
           if let Some(msg) =
             Ty::parameter_argument_constraint_message(&actual, &required, &object_label)
@@ -812,6 +822,23 @@ impl TyCheck {
           }
         }
         match self.ty_db.expr(&object) {
+          TypedExpr::FunctionParameter { name, ty } if self.annotated_params.contains(&object) => {
+            // An annotated parameter's methods are the function-typed fields its type
+            // declares; nothing is learned from the call.
+            let declares = matches!(&ty, Ty::Object(Some(fields)) if fields.contains_key(&field));
+            if !declares && !matches!(ty, Ty::Generic | Ty::Error) {
+              self.diagnostics.push_error(
+                "type::annotation",
+                format!(
+                  "parameter `{}` is declared `{}`, which has no method `{}`",
+                  name, ty, field
+                ),
+                ast.span(),
+              );
+              return self.ty_db.alloc(TypedExpr::Error);
+            }
+            self.make_dynamic_method_call(object, &field, args)
+          }
           TypedExpr::FunctionParameter { .. } => {
             if let Err(message) =
               self.refine_function_parameter_method_from_call(&object, field.as_str(), args, ast)

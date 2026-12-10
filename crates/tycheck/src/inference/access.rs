@@ -288,6 +288,30 @@ impl TyCheck {
           ty,
           Ty::Generic | Ty::Instance(_) | Ty::Number(_) | Ty::String(_) | Ty::Boolean(_)
         ) {
+          // A parameter declared `number`/`string`/`boolean` has no fields, only trait
+          // methods implemented for that type.
+          let primitive = match &ty {
+            Ty::Number(_) => Some("number"),
+            Ty::String(_) => Some("string"),
+            Ty::Boolean(_) => Some("boolean"),
+            _ => None,
+          };
+          if let Some(primitive) = primitive {
+            if self.annotated_params.contains(&typed_object)
+              && !self.struct_has_trait_method(primitive, field)
+            {
+              if let TypedExpr::FunctionParameter { name, .. } = self.ty_db.expr(&typed_object) {
+                self.diagnostics.push_error(
+                  "type::annotation",
+                  format!(
+                    "parameter `{}` is declared `{}`, which has no field `{}`",
+                    name, primitive, field
+                  ),
+                  ast.span(),
+                );
+              }
+            }
+          }
           return self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
             object: typed_object,
             field: field.to_string(),
@@ -344,6 +368,28 @@ impl TyCheck {
   ) {
     if self.is_primitive_builtin_field(object, field) {
       return;
+    }
+    // An annotated parameter keeps the type that was written: reading a field it doesn't
+    // declare is an error, not something to learn.
+    if let TypedExpr::FunctionParameter { name, ty } = self.ty_db.expr(object).clone() {
+      if self.annotated_params.contains(object) {
+        let declares = match &ty {
+          Ty::Object(Some(fields)) => fields.contains_key(field),
+          Ty::Instance(_) | Ty::Generic | Ty::Error | Ty::Object(None) => true,
+          _ => false,
+        };
+        if !declares {
+          self.diagnostics.push_error(
+            "type::annotation",
+            format!(
+              "parameter `{}` is declared `{}`, which has no field `{}`",
+              name, ty, field
+            ),
+            ast.span(),
+          );
+        }
+        return;
+      }
     }
     match self.ty_db.expr(object) {
       TypedExpr::ObjectFieldAccess {

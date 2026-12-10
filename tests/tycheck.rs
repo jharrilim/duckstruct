@@ -1433,3 +1433,108 @@ mod let_annotations {
     assert!(errors(code).is_empty(), "{:?}", errors(code));
   }
 }
+
+mod param_annotations {
+  use super::*;
+
+  const POINT: &str = "struct Point {\n  x: number,\n  y: number,\n}\n";
+
+  fn errors(code: &str) -> Vec<String> {
+    tycheck(code)
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  fn assert_error(code: &str, expected: &str) {
+    let errs = errors(code);
+    assert!(
+      errs.iter().any(|e| e.contains(expected)),
+      "expected an error containing {:?}, got {:?}",
+      expected,
+      errs
+    );
+  }
+
+  fn assert_ok(code: &str) {
+    let errs = errors(code);
+    assert!(errs.is_empty(), "unexpected errors: {:?}", errs);
+  }
+
+  #[test]
+  fn annotated_functions_still_fold() {
+    let tycheck = tycheck("f double(x: number): number { x * 2 }\nlet a = double(3)");
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(6.0)));
+    let tycheck = tycheck_lambda();
+    expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
+  }
+
+  fn tycheck_lambda() -> TyCheck {
+    tycheck("let inc = f(x: number): number = x + 1\nlet r = inc(2)")
+  }
+
+  #[test]
+  fn arguments_must_fit_parameter_types() {
+    assert_error(
+      "f double(x: number) { x * 2 }\nlet a = double(\"two\")",
+      "not assignable",
+    );
+    assert_error(
+      &format!(
+        "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new {{ x: 1, y: 2 }})",
+        POINT
+      ),
+      "not assignable",
+    );
+    assert_ok(&format!(
+      "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new Point {{ x: 1, y: 2 }})",
+      POINT
+    ));
+  }
+
+  #[test]
+  fn return_types_are_checked() {
+    assert_error(
+      "f label(x: number): string { x }",
+      "`label` is declared to return `string`, but returns `number`",
+    );
+    assert_ok("f label(x: number): string { \"n\" }");
+    // An unknown body type takes the declared return type.
+    let tycheck = tycheck("f id(x): number { x }");
+    match tycheck.ty_db.definition_expr("id").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn shape_parameters() {
+    let sum = "f sum(p: { x: number, y: number }) { p.x + p.y }\n";
+    assert_ok(&format!(
+      "{}{}let a = sum(new Point {{ x: 1, y: 2 }})",
+      POINT, sum
+    ));
+    assert_ok(&format!("{}let a = sum(new {{ x: 1, y: 2, z: 3 }})", sum));
+    assert_error(
+      &format!("{}let a = sum(new {{ x: 1 }})", sum),
+      "must provide `y`",
+    );
+    assert_error(
+      "f bad(p: { x: number }) { p.z }",
+      "parameter `p` is declared `new { x: number }`, which has no field `z`",
+    );
+  }
+
+  #[test]
+  fn methods_on_annotated_parameters() {
+    assert_ok("f speak(a: { sound: f(): string }) { a.sound() }\nlet s = speak(new { sound: f() = \"woof\" })");
+    assert_error(
+      "f speak(a: { sound: f(): string }) { a.other() }",
+      "which has no method `other`",
+    );
+    assert_error("f bad(n: number) { n.x }", "which has no field `x`");
+  }
+}
