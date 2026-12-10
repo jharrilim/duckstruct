@@ -1,0 +1,79 @@
+# Type annotations
+
+Status: grammar implemented through HIR lowering; type checking not yet (annotated
+programs stop with a `todo!()` in the type checker).
+
+## Goal
+
+Optional type annotations for when you want something strict, or want to say what you
+mean, instead of duckstruct's inferred, structural (duck) typing. Unannotated code keeps
+working exactly as before, and annotations can be added one position at a time.
+
+## Grammar
+
+```
+TypeAnnotation = ':' Type
+
+Type           = NamedType | ArrayType | ShapeType | FunctionType
+NamedType      = Identifier ('::' Identifier)*      // number, string, boolean, Point, shapes::Point
+ArrayType      = '[' Type ']'                       // [number], [[string]]
+ShapeType      = '{' (ShapeField ','?)* '}'         // { x: number, y: number }
+ShapeField     = Identifier TypeAnnotation
+FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string): boolean
+```
+
+- **Type names** are the same names trait impls already use (`impl Renderable for number`):
+  `number`, `string`, `boolean`, struct names (optionally module-qualified), plus `array`
+  and `object` for "any array" / "any object". They are ordinary identifiers, not
+  reserved words, so existing variables named `number` keep working.
+- **Shape types** describe a duck type: any value with these fields, structurally. A struct
+  instance with those fields satisfies one.
+- **Function types** mirror function declarations: `f(params): return`.
+
+## Where annotations go
+
+| Position | Syntax |
+|---|---|
+| Struct fields | `struct Point { x: number, y: number }` |
+| Function parameters | `f slope(c: { x: number, y: number }, scale)` |
+| Lambda parameters | `f(x: number) = x + 1` |
+| Return types | `f area(s): number { s.w * s.h }`, `f twice(x): number = x * 2` |
+| Lambda return types | `f(x): number = x + 1` |
+| Trait method signatures | `f render(x: number): string;` |
+| `let` | `let total: number = sum(xs)` |
+| Destructuring | `let { x, y }: Point = p`, `let [a, b]: [number] = xs` |
+
+Every annotation is optional except struct fields, which must be annotated (a struct field
+is only a name and a type).
+
+Struct fields are separated by commas or newlines; a trailing comma is allowed:
+
+```duckstruct
+struct Point {
+  x: number,
+  y: number,
+}
+```
+
+## Decisions
+
+- **`name: Type`**, the TypeScript/Rust convention. `:` already appears in object literal
+  fields (`new { x: 1 }`, a value) and destructuring aliases (`let { x: alias } = z`, a
+  name); annotations never appear in those positions.
+- **Destructuring is annotated as a whole** (`let { x, y }: Point = p`). `let { x: number }`
+  already means "bind field `x` to a variable named `number`", and keeps that meaning.
+- **`struct Point { x: number }` vs `new Point { x: number }`:** the first declares a type,
+  the second gives `x` the value of a variable named `number`. Same shape, different
+  position, as in TypeScript and Rust. Type names stay unreserved for now; reserving them
+  would make the second form an error but could break programs using those names.
+- **Impl targets are unchanged** (`impl Trait for Point`); they already name types.
+
+## Implementation status
+
+- Lexer, parser, AST and HIR: done. Unannotated code produces the same syntax trees as
+  before.
+- Type checker: annotations reach it in HIR but aren't checked yet. Any program that uses
+  one stops at a `todo!()`.
+- Next: resolve annotation types, check struct construction (exactly the declared fields,
+  each of its declared type), give field access the declared type, and check parameter,
+  return and `let` annotations.
