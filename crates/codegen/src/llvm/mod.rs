@@ -485,6 +485,24 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_for_loops() {
+    // Last body value, a fold with `|init| |acc, i|`, and a `where` filter. Each is called
+    // through `show(n)` so the loop runs at runtime instead of folding to a constant.
+    let last = "f show(n) { print(for x in [1, 2, 3] x * n) }\nshow(10)";
+    assert_eq!(run_program(last), "30.000000\n");
+    let sum = "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)";
+    assert_eq!(run_program(sum), "26.000000\n");
+    let filtered = "f show(n) { print(for x in [1, 2, 3, 4] where x < n |0| |acc, i| acc + x) }\nshow(3)";
+    assert_eq!(run_program(filtered), "3.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_for_loop_body_side_effects() {
+    let source = "f show(n) { for x in [1, 2, 3] where x != n print(x) }\nshow(2)";
+    assert_eq!(run_program(source), "1.000000\n3.000000\n");
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -1356,7 +1374,186 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::DynamicMethodCall { .. } => {
         Err("LLVM backend: dynamic method dispatch not yet supported".to_string())
       }
-      TypedExpr::For { .. } => Err("LLVM backend: for loops not yet supported".to_string()),
+      TypedExpr::For {
+        binding,
+        iterable,
+        where_clause,
+        acc_init,
+        fold_acc,
+        fold_index,
+        body,
+        ty,
+      } => {
+        // `for x in xs [where c] [|init|] [|acc, i|] body` evaluates to the last body value,
+        // or with `|acc, i|` to the accumulator, which each iteration replaces with the
+        // body's value. Lowered to a counted loop over the (fixed-length) array, with the
+        // result kept in a stack slot.
+        let (data_ptr, len) = match self.compile_expr_with_locals(
+          iterable,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
+        )? {
+          CompiledVal::Array { data_ptr, len } => (data_ptr, len),
+          other => {
+            return Err(format!(
+              "LLVM backend: `for` needs an array to loop over, but got {:?}",
+              ScalarKind::of(&other)
+            ))
+          }
+        };
+        let init = match acc_init {
+          Some(i) => self.compile_expr_with_locals(
+            i,
+            context,
+            module,
+            builder,
+            global_ptrs,
+            global_string_ptrs,
+            global_arrays,
+            functions,
+            locals,
+            _current_fn,
+          )?,
+          None => match ty {
+            Ty::Boolean(_) => CompiledVal::Bool(context.bool_type().const_zero()),
+            Ty::String(_) => llvm_nul_terminated_string_literal(context, module, builder, "")?,
+            Ty::Number(_) | Ty::Void => CompiledVal::Float(context.f64_type().const_zero()),
+            other => {
+              return Err(format!(
+                "LLVM backend: `for` loops producing `{}` are not supported",
+                other
+              ))
+            }
+          },
+        };
+        let result_ty = ScalarKind::of(&init)?.llvm_type(context);
+        let i64_t = context.i64_type();
+        let f64_t = context.f64_type();
+        let result_slot = builder
+          .build_alloca(result_ty, "for_result")
+          .map_err(|e| e.to_string())?;
+        builder
+          .build_store(result_slot, init.as_basic().expect("scalar"))
+          .map_err(|e| e.to_string())?;
+        let idx_slot = builder.build_alloca(i64_t, "for_idx").map_err(|e| e.to_string())?;
+        builder
+          .build_store(idx_slot, i64_t.const_zero())
+          .map_err(|e| e.to_string())?;
+
+        let func = builder
+          .get_insert_block()
+          .and_then(|bb| bb.get_parent())
+          .ok_or_else(|| "LLVM backend: `for` outside of a function".to_string())?;
+        let cond_bb = context.append_basic_block(func, "for_cond");
+        let body_bb = context.append_basic_block(func, "for_body");
+        let step_bb = context.append_basic_block(func, "for_step");
+        let end_bb = context.append_basic_block(func, "for_end");
+        builder.build_unconditional_branch(cond_bb).map_err(|e| e.to_string())?;
+
+        builder.position_at_end(cond_bb);
+        let idx = builder
+          .build_load(i64_t, idx_slot, "i")
+          .map_err(|e| e.to_string())?
+          .into_int_value();
+        let more = builder
+          .build_int_compare(
+            inkwell::IntPredicate::ULT,
+            idx,
+            i64_t.const_int(len as u64, false),
+            "more",
+          )
+          .map_err(|e| e.to_string())?;
+        builder
+          .build_conditional_branch(more, body_bb, end_bb)
+          .map_err(|e| e.to_string())?;
+
+        builder.position_at_end(body_bb);
+        let elem_ptr = unsafe { builder.build_gep(f64_t, data_ptr, &[idx], "elem_ptr") }
+          .map_err(|e| e.to_string())?;
+        let elem = builder
+          .build_load(f64_t, elem_ptr, binding)
+          .map_err(|e| e.to_string())?
+          .into_float_value();
+        let mut scope = locals.clone();
+        scope.insert(binding.clone(), CompiledVal::Float(elem));
+        if let Some(acc_name) = fold_acc {
+          let acc = builder
+            .build_load(result_ty, result_slot, acc_name)
+            .map_err(|e| e.to_string())?;
+          scope.insert(acc_name.clone(), CompiledVal::from_basic(acc)?);
+        }
+        if let Some(idx_name) = fold_index {
+          let as_number = builder
+            .build_unsigned_int_to_float(idx, f64_t, idx_name)
+            .map_err(|e| e.to_string())?;
+          scope.insert(idx_name.clone(), CompiledVal::Float(as_number));
+        }
+        if let Some(w) = where_clause {
+          let keep = self
+            .compile_expr_with_locals(
+              w,
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              global_arrays,
+              functions,
+              &scope,
+              _current_fn,
+            )?
+            .into_bool()?;
+          let kept_bb = context.append_basic_block(func, "for_kept");
+          builder
+            .build_conditional_branch(keep, kept_bb, step_bb)
+            .map_err(|e| e.to_string())?;
+          builder.position_at_end(kept_bb);
+        }
+        let value = self.compile_expr_with_locals(
+          body,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          &scope,
+          _current_fn,
+        )?;
+        match value.as_basic() {
+          Some(bv) if bv.get_type() == result_ty => {
+            builder.build_store(result_slot, bv).map_err(|e| e.to_string())?;
+          }
+          _ => {
+            return Err(
+              "LLVM backend: `for` body must produce the same kind of value as its initializer"
+                .to_string(),
+            )
+          }
+        }
+        builder.build_unconditional_branch(step_bb).map_err(|e| e.to_string())?;
+
+        builder.position_at_end(step_bb);
+        let next = builder
+          .build_int_add(idx, i64_t.const_int(1, false), "next")
+          .map_err(|e| e.to_string())?;
+        builder.build_store(idx_slot, next).map_err(|e| e.to_string())?;
+        builder.build_unconditional_branch(cond_bb).map_err(|e| e.to_string())?;
+
+        builder.position_at_end(end_bb);
+        let result = builder
+          .build_load(result_ty, result_slot, "for_value")
+          .map_err(|e| e.to_string())?;
+        CompiledVal::from_basic(result)
+      }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
     }
