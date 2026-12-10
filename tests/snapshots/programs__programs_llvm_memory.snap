@@ -21,6 +21,7 @@ recursion: live=0 allocations=0 bytes=0
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
+string_escapes: live=0 allocations=1 bytes=30
 strings: live=0 allocations=2 bytes=78
 structs: live=0 allocations=1 bytes=30
 traits: live=0 allocations=0 bytes=0

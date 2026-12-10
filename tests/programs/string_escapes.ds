@@ -1,0 +1,8 @@
+// Escapes in strings: newline, tab, quote, backslash; others stand for themselves.
+print("line one\nline two")
+print("a\tb")
+print("say \"hi\"")
+print("back\\slash")
+print("\q")
+f show(s) { print(s + "\t|"); print(s == "say \"hi\"") }
+show("x\"y")

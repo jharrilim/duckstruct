@@ -143,7 +143,9 @@ pub enum TokenKind {
   #[token("=")]
   Equals,
 
-  #[regex(r#""([^\\"]|\.)*""#)]
+  /// A string in double quotes. A backslash escapes the character after it (see
+  /// `ast::expr::Str::parse` for what the escapes mean), so `\"` doesn't end the string.
+  #[regex(r#""([^\\"]|\\.)*""#)]
   String,
 
   #[token(":")]
@@ -250,6 +252,13 @@ mod tests {
     let token = lexer.next().unwrap();
     assert_eq!(token.kind, kind);
     assert_eq!(token.text, input);
+  }
+
+  #[test]
+  fn lex_string_with_escapes() {
+    check(r#""a\"b""#, TokenKind::String);
+    check(r#""back\\slash""#, TokenKind::String);
+    check(r#""line\nbreak""#, TokenKind::String);
   }
 
   #[test]

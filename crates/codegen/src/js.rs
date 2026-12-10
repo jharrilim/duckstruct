@@ -15,9 +15,36 @@ use crate::CodeGenerator;
 
 /// Constant [`Ty`] as a JS literal. [`Ty::Display`] uses duckstruct surface syntax for objects (`new` + braces);
 /// JS object literals must use plain `{ ... }`, including when nested in arrays.
+/// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
+/// control characters escaped.
+fn js_string(s: &str, quote: char) -> String {
+  let mut out = String::with_capacity(s.len() + 2);
+  out.push(quote);
+  for c in s.chars() {
+    match c {
+      c if c == quote => {
+        out.push('\\');
+        out.push(c);
+      }
+      '\\' => out.push_str("\\\\"),
+      '\n' => out.push_str("\\n"),
+      '\r' => out.push_str("\\r"),
+      '\t' => out.push_str("\\t"),
+      c if (c as u32) < 0x20 || c == '\u{2028}' || c == '\u{2029}' => {
+        out.push_str(&format!("\\u{:04x}", c as u32))
+      }
+      c => out.push(c),
+    }
+  }
+  out.push(quote);
+  out
+}
+
 fn ty_as_js_literal(ty: &Ty) -> Option<String> {
   match ty {
-    Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
+    // Values worked out at compile time are written in single quotes, literals in double.
+    Ty::String(Some(s)) => Some(js_string(s, '\'')),
+    Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
     Ty::Array(Some(elts)) => {
       let mut parts = Vec::new();
       for t in elts {
@@ -340,10 +367,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Number { val: Some(val) } => val.to_string(),
       // A number whose value isn't known can't be a literal; only folding produces these.
       TypedExpr::Number { val: None } => "NaN".to_string(),
-      TypedExpr::String { val } => match val {
-        Some(s) => format!("\"{}\"", s),
-        None => "\"\"".to_string(),
-      },
+      TypedExpr::String { val } => js_string(val.as_deref().unwrap_or(""), '"'),
       TypedExpr::Boolean { val } => match val {
         Some(b) => b.to_string(),
         None => "undefined".to_string(),

@@ -131,17 +131,35 @@ impl Number {
 #[derive(Debug, Clone)]
 pub struct Str(SyntaxNode);
 impl Str {
+  /// The string's value: the text between the quotes, with its escapes replaced. `\n`, `\t`
+  /// and `\r` are a newline, a tab and a carriage return; `\\` and `\"` are a backslash and
+  /// a quote; any other escaped character stands for itself (`\q` is `q`, as in
+  /// JavaScript). There's no `\0`: the LLVM backend's strings are C strings, which a NUL
+  /// would cut short.
   pub fn parse(&self) -> String {
-    self
-      .0
-      .first_token()
-      .unwrap()
+    let token = self.0.first_token().unwrap();
+    let inner = token
       .text()
       .strip_prefix('"')
       .unwrap()
       .strip_suffix('"')
-      .unwrap()
-      .to_string()
+      .unwrap();
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+      if c != '\\' {
+        out.push(c);
+        continue;
+      }
+      match chars.next() {
+        Some('n') => out.push('\n'),
+        Some('t') => out.push('\t'),
+        Some('r') => out.push('\r'),
+        Some(other) => out.push(other),
+        None => {}
+      }
+    }
+    out
   }
 
   pub fn span(&self) -> TextRange {

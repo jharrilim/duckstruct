@@ -10,7 +10,8 @@ can write them when you want to; see [Type Annotations](../type-annotations/).)
 ## Numbers, strings and booleans
 
 Numbers are 64-bit floating point, written as integers or decimals. Strings are
-written in double quotes, and booleans are `true` and `false`.
+written in double quotes, with `\n` (newline), `\t` (tab), `\"` (a quote) and `\\` (a
+backslash) as escapes. Booleans are `true` and `false`.
 
 ```duckstruct
 let half = 0.5
