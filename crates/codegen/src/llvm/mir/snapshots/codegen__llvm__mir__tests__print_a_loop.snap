@@ -1,0 +1,23 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 92
+expression: f.to_string()
+---
+fn f_sum__a0(v0 (xs): array#0) -> number {
+bb0:
+  v1: int = len v0
+  v2: int = int 0
+  v3: number = number 0
+  jump bb1(v2, v3)
+bb1(v4 (i): int, v5 (acc): number):
+  v7: bool = int_lt v4 v1
+  branch v7 bb2 bb3(v5)
+bb2:
+  v8 (x): number = get v0[v4]
+  v9: number = add v5 v8
+  v10: int = int 1
+  v11: int = int_add v4 v10
+  jump bb1(v11, v9)
+bb3(v6: number):
+  ret v6
+}

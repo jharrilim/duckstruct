@@ -1,0 +1,250 @@
+//! The mid-level IR (MIR) between the typed HIR and LLVM. See
+//! docs/design/mid-level-ir.md.
+//!
+//! A [`Function`] is one function version: its values are SSA variables, each with a
+//! [`Kind`], and its body is a list of [`Block`]s. Every instruction defines at most one
+//! variable, and every block ends in one [`Terminator`]. Joins (the end of an `if`/`else`,
+//! a loop header) take their incoming values as block parameters rather than phi nodes.
+
+// Lowering and emission don't use the IR yet (migration step 1 of
+// docs/design/mid-level-ir.md), so most of it is only built by the tests.
+#![allow(dead_code, unused_imports)]
+
+mod builder;
+mod print;
+mod verify;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use builder::FunctionBuilder;
+pub(crate) use verify::verify;
+
+use super::Kind;
+
+/// An SSA variable: an index into its function's [`Function::vars`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Var(pub(crate) u32);
+
+/// A block: an index into its function's [`Function::blocks`]. `BlockId(0)` is the entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct BlockId(pub(crate) u32);
+
+/// What is known about a variable: its kind, and the source name it came from, if any
+/// (for printing and debugging only).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct VarInfo {
+  pub(crate) kind: Kind,
+  pub(crate) name: Option<String>,
+}
+
+/// One function version.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Function {
+  /// The LLVM-level name, e.g. `f_area__o0`.
+  pub(crate) name: String,
+  /// Parameters, in order. A closure version's captures struct, if any, comes first.
+  pub(crate) params: Vec<Var>,
+  pub(crate) ret: Kind,
+  pub(crate) vars: Vec<VarInfo>,
+  pub(crate) blocks: Vec<Block>,
+}
+
+impl Function {
+  pub(crate) fn kind(&self, var: Var) -> Kind {
+    self.vars[var.0 as usize].kind
+  }
+
+  pub(crate) fn block(&self, id: BlockId) -> &Block {
+    &self.blocks[id.0 as usize]
+  }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Block {
+  /// Values passed in by the jumps and branches that target this block.
+  pub(crate) params: Vec<Var>,
+  pub(crate) insts: Vec<Inst>,
+  pub(crate) term: Terminator,
+}
+
+/// One instruction, defining `dest` if it produces a value.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Inst {
+  pub(crate) dest: Option<Var>,
+  pub(crate) op: Op,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArithOp {
+  Add,
+  Sub,
+  Mul,
+  Div,
+}
+
+/// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CmpOp {
+  Eq,
+  Ne,
+  Lt,
+  Le,
+  Gt,
+  Ge,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Op {
+  // Constants. A string constant is static: never counted or freed.
+  Number(f64),
+  Bool(bool),
+  Str(String),
+
+  // Numbers and booleans.
+  Arith(ArithOp, Var, Var),
+  Neg(Var),
+  Not(Var),
+  /// Numbers, booleans or strings, by the operands' kind.
+  Compare(CmpOp, Var, Var),
+
+  // Strings.
+  /// `a + b` on strings.
+  Concat(Var, Var),
+
+  /// A call to a function version (by LLVM name), with any captures struct first.
+  Call {
+    func: String,
+    args: Vec<Var>,
+  },
+  /// The `print` builtin; its operand's kind decides how it prints.
+  Print(Var),
+  /// `file::read(path)`.
+  ReadFile(Var),
+  /// `file::write(path, contents)`.
+  WriteFile(Var, Var),
+
+  // Objects and function values (by-value structs; `shape` indexes the generator's
+  // object or function-shape registry).
+  MakeObject {
+    shape: usize,
+    fields: Vec<Var>,
+  },
+  /// Field `index` of an object, in its layout's order.
+  Field(Var, usize),
+  MakeFunc {
+    shape: usize,
+    captures: Vec<Var>,
+  },
+
+  // Machine integers (`Kind::Int`): lengths, loop counters, indices.
+  Int(i64),
+  IntAdd(Var, Var),
+  /// `a < b` on integers.
+  IntLt(Var, Var),
+  /// An integer as a language number (`.length()`, a loop's index).
+  IntToNumber(Var),
+
+  // Arrays (`arr` indexes the generator's array registry).
+  MakeArray {
+    arr: usize,
+    elems: Vec<Var>,
+  },
+  /// The length, as an integer.
+  ArrayLen(Var),
+  /// A new array: the old one's elements, then the value.
+  ArrayPush(Var, Var),
+  /// The element at an integer index, checked against the length (a short array aborts).
+  ArrayGet(Var, Var),
+
+  // Globals (by source name).
+  LoadGlobal(String),
+  StoreGlobal(String, Var),
+
+  // Reference counting, inserted by the ownership pass.
+  Dup(Var),
+  Drop(Var),
+}
+
+/// A jump target and the values passed to its parameters.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Target {
+  pub(crate) block: BlockId,
+  pub(crate) args: Vec<Var>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Terminator {
+  Ret(Var),
+  Jump(Target),
+  Branch {
+    cond: Var,
+    then: Target,
+    otherwise: Target,
+  },
+  /// Stop the program (a failed bounds check).
+  Abort,
+  /// A block still being built. Never valid in a finished function.
+  Unset,
+}
+
+impl Op {
+  /// The variables this operation reads, in order.
+  pub(crate) fn operands(&self) -> Vec<Var> {
+    match self {
+      Op::Number(_) | Op::Bool(_) | Op::Str(_) | Op::Int(_) | Op::LoadGlobal(_) => Vec::new(),
+      Op::Neg(v)
+      | Op::Not(v)
+      | Op::Print(v)
+      | Op::ReadFile(v)
+      | Op::Field(v, _)
+      | Op::ArrayLen(v)
+      | Op::IntToNumber(v)
+      | Op::StoreGlobal(_, v)
+      | Op::Dup(v)
+      | Op::Drop(v) => vec![*v],
+      Op::Arith(_, a, b)
+      | Op::Compare(_, a, b)
+      | Op::Concat(a, b)
+      | Op::WriteFile(a, b)
+      | Op::IntAdd(a, b)
+      | Op::IntLt(a, b)
+      | Op::ArrayGet(a, b)
+      | Op::ArrayPush(a, b) => vec![*a, *b],
+      Op::Call { args, .. } => args.clone(),
+      Op::MakeObject { fields: vs, .. }
+      | Op::MakeFunc { captures: vs, .. }
+      | Op::MakeArray { elems: vs, .. } => vs.clone(),
+    }
+  }
+}
+
+impl Terminator {
+  /// The variables this terminator reads (including values passed to blocks).
+  pub(crate) fn operands(&self) -> Vec<Var> {
+    match self {
+      Terminator::Ret(v) => vec![*v],
+      Terminator::Jump(t) => t.args.clone(),
+      Terminator::Branch {
+        cond,
+        then,
+        otherwise,
+      } => std::iter::once(*cond)
+        .chain(then.args.iter().copied())
+        .chain(otherwise.args.iter().copied())
+        .collect(),
+      Terminator::Abort | Terminator::Unset => Vec::new(),
+    }
+  }
+
+  /// The blocks this terminator can continue to.
+  pub(crate) fn targets(&self) -> Vec<&Target> {
+    match self {
+      Terminator::Jump(t) => vec![t],
+      Terminator::Branch {
+        then, otherwise, ..
+      } => vec![then, otherwise],
+      _ => Vec::new(),
+    }
+  }
+}

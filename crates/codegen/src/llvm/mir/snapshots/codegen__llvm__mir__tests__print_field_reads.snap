@@ -1,0 +1,12 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 78
+expression: f.to_string()
+---
+fn f_area__o0(v0 (s): object#0) -> number {
+bb0:
+  v1: number = field v0.0
+  v2: number = field v0.1
+  v3: number = mul v2 v1
+  ret v3
+}

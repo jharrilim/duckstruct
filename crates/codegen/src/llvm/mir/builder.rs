@@ -1,0 +1,145 @@
+//! Building a [`Function`] one instruction at a time, the way lowering does: create
+//! variables and blocks, append to the current block, end it with a terminator.
+
+use super::{Block, BlockId, Function, Inst, Kind, Op, Target, Terminator, Var, VarInfo};
+
+pub(crate) struct FunctionBuilder {
+  func: Function,
+  current: BlockId,
+}
+
+impl FunctionBuilder {
+  /// A function named `name` returning `ret`, positioned at its (empty) entry block.
+  pub(crate) fn new(name: impl Into<String>, ret: Kind) -> Self {
+    let func = Function {
+      name: name.into(),
+      params: Vec::new(),
+      ret,
+      vars: Vec::new(),
+      blocks: vec![Block {
+        params: Vec::new(),
+        insts: Vec::new(),
+        term: Terminator::Unset,
+      }],
+    };
+    Self {
+      func,
+      current: BlockId(0),
+    }
+  }
+
+  /// A new variable of `kind`, with an optional source name.
+  pub(crate) fn var(&mut self, kind: Kind, name: Option<&str>) -> Var {
+    self.func.vars.push(VarInfo {
+      kind,
+      name: name.map(str::to_string),
+    });
+    Var(self.func.vars.len() as u32 - 1)
+  }
+
+  /// Add a function parameter.
+  pub(crate) fn param(&mut self, kind: Kind, name: Option<&str>) -> Var {
+    let v = self.var(kind, name);
+    self.func.params.push(v);
+    v
+  }
+
+  /// A new, empty block (not yet current).
+  pub(crate) fn block(&mut self) -> BlockId {
+    self.func.blocks.push(Block {
+      params: Vec::new(),
+      insts: Vec::new(),
+      term: Terminator::Unset,
+    });
+    BlockId(self.func.blocks.len() as u32 - 1)
+  }
+
+  /// Add a parameter to `block`: a value its predecessors pass in.
+  pub(crate) fn block_param(&mut self, block: BlockId, kind: Kind, name: Option<&str>) -> Var {
+    let v = self.var(kind, name);
+    self.func.blocks[block.0 as usize].params.push(v);
+    v
+  }
+
+  /// Make `block` the one instructions are appended to.
+  pub(crate) fn switch_to(&mut self, block: BlockId) {
+    self.current = block;
+  }
+
+  pub(crate) fn current(&self) -> BlockId {
+    self.current
+  }
+
+  /// Whether the current block already has its terminator.
+  pub(crate) fn is_terminated(&self) -> bool {
+    !matches!(
+      self.func.blocks[self.current.0 as usize].term,
+      Terminator::Unset
+    )
+  }
+
+  /// Append `op`, defining a new variable of `kind`.
+  pub(crate) fn emit(&mut self, kind: Kind, op: Op) -> Var {
+    let dest = self.var(kind, None);
+    self.push(Some(dest), op);
+    dest
+  }
+
+  /// Append `op`, which produces no value.
+  pub(crate) fn emit_void(&mut self, op: Op) {
+    self.push(None, op);
+  }
+
+  fn push(&mut self, dest: Option<Var>, op: Op) {
+    debug_assert!(!self.is_terminated(), "appending to a terminated block");
+    self.func.blocks[self.current.0 as usize]
+      .insts
+      .push(Inst { dest, op });
+  }
+
+  /// Give `var` a source name (for printing).
+  pub(crate) fn name(&mut self, var: Var, name: &str) {
+    self.func.vars[var.0 as usize].name = Some(name.to_string());
+  }
+
+  pub(crate) fn kind(&self, var: Var) -> Kind {
+    self.func.kind(var)
+  }
+
+  /// End the current block.
+  pub(crate) fn terminate(&mut self, term: Terminator) {
+    debug_assert!(!self.is_terminated(), "block terminated twice");
+    self.func.blocks[self.current.0 as usize].term = term;
+  }
+
+  pub(crate) fn ret(&mut self, value: Var) {
+    self.terminate(Terminator::Ret(value));
+  }
+
+  pub(crate) fn jump(&mut self, block: BlockId, args: Vec<Var>) {
+    self.terminate(Terminator::Jump(Target { block, args }));
+  }
+
+  pub(crate) fn branch(
+    &mut self,
+    cond: Var,
+    then: (BlockId, Vec<Var>),
+    otherwise: (BlockId, Vec<Var>),
+  ) {
+    self.terminate(Terminator::Branch {
+      cond,
+      then: Target {
+        block: then.0,
+        args: then.1,
+      },
+      otherwise: Target {
+        block: otherwise.0,
+        args: otherwise.1,
+      },
+    });
+  }
+
+  pub(crate) fn finish(self) -> Function {
+    self.func
+  }
+}

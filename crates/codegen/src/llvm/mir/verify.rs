@@ -1,0 +1,268 @@
+//! Checking that a [`Function`] is well-formed, so lowering and passes can be tested
+//! mechanically: every block terminated, every variable defined once and before its uses
+//! (by dominance), jumps passing the right number and kinds of values, and operands of
+//! sensible kinds.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{BlockId, Function, Kind, Op, Terminator, Var};
+
+/// Two kinds a value can flow between: equal, or any two arrays (an empty array of
+/// unknown element kind joins with any array, and both have the same LLVM type; the
+/// verifier can't see the array registry to tell them apart).
+fn compatible(a: Kind, b: Kind) -> bool {
+  a == b || matches!((a, b), (Kind::Array(_), Kind::Array(_)))
+}
+
+/// All problems with `func`, or `Ok` if there are none.
+pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
+  let mut errors = Vec::new();
+  let n_blocks = func.blocks.len();
+  let block_name = |b: BlockId| format!("bb{}", b.0);
+
+  // Where each variable is defined: (block, position), position -1 for parameters.
+  let mut defined: HashMap<Var, (usize, isize)> = HashMap::new();
+  let mut define = |v: Var, at: (usize, isize), errors: &mut Vec<String>| {
+    if v.0 as usize >= func.vars.len() {
+      errors.push(format!("{} is not a variable of {}", v, func.name));
+    } else if defined.insert(v, at).is_some() {
+      errors.push(format!("{} is defined more than once", v));
+    }
+  };
+  for p in &func.params {
+    define(*p, (0, -1), &mut errors);
+  }
+  for (b, block) in func.blocks.iter().enumerate() {
+    for p in &block.params {
+      define(*p, (b, -1), &mut errors);
+    }
+    for (i, inst) in block.insts.iter().enumerate() {
+      if let Some(d) = inst.dest {
+        define(d, (b, i as isize), &mut errors);
+      }
+    }
+  }
+  if !func.blocks[0].params.is_empty() {
+    errors.push("the entry block bb0 can't have parameters".to_string());
+  }
+
+  // Dominators, iteratively: dom(entry) = {entry}; dom(b) = {b} ∪ ⋂ dom(preds).
+  let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n_blocks];
+  for (b, block) in func.blocks.iter().enumerate() {
+    for t in block.term.targets() {
+      if (t.block.0 as usize) < n_blocks {
+        preds[t.block.0 as usize].push(b);
+      }
+    }
+  }
+  let all: HashSet<usize> = (0..n_blocks).collect();
+  let mut dom: Vec<HashSet<usize>> = (0..n_blocks)
+    .map(|b| {
+      if b == 0 {
+        HashSet::from([0])
+      } else {
+        all.clone()
+      }
+    })
+    .collect();
+  let mut changed = true;
+  while changed {
+    changed = false;
+    for b in 1..n_blocks {
+      let mut new: HashSet<usize> = match preds[b].first() {
+        Some(p) => dom[*p].clone(),
+        None => HashSet::new(), // unreachable: dominated by nothing reachable
+      };
+      for p in preds[b].iter().skip(1) {
+        new = new.intersection(&dom[*p]).copied().collect();
+      }
+      new.insert(b);
+      if new != dom[b] {
+        dom[b] = new;
+        changed = true;
+      }
+    }
+  }
+
+  // A use at (block, position) is fine if its definition dominates it.
+  let check_use = |v: Var, at: (usize, isize), errors: &mut Vec<String>| match defined.get(&v) {
+    None => errors.push(format!(
+      "{} is used in {} but never defined",
+      v,
+      block_name(BlockId(at.0 as u32))
+    )),
+    Some(&(db, di)) => {
+      let ok = if db == at.0 {
+        di < at.1
+      } else {
+        dom[at.0].contains(&db)
+      };
+      if !ok {
+        errors.push(format!(
+          "{} is used in {} where its definition doesn't dominate the use",
+          v,
+          block_name(BlockId(at.0 as u32))
+        ));
+      }
+    }
+  };
+
+  let kind = |v: Var| func.vars.get(v.0 as usize).map(|i| i.kind);
+  for (b, block) in func.blocks.iter().enumerate() {
+    for (i, inst) in block.insts.iter().enumerate() {
+      for v in inst.op.operands() {
+        check_use(v, (b, i as isize), &mut errors);
+      }
+      check_kinds(&inst.op, inst.dest, &kind, &mut errors);
+    }
+    let end = block.insts.len() as isize;
+    for v in block.term.operands() {
+      check_use(v, (b, end), &mut errors);
+    }
+    match &block.term {
+      Terminator::Unset => errors.push(format!(
+        "{} has no terminator",
+        block_name(BlockId(b as u32))
+      )),
+      Terminator::Ret(v) => {
+        if let Some(k) = kind(*v) {
+          if !compatible(k, func.ret) {
+            errors.push(format!(
+              "{} returns {} from a function returning {}",
+              block_name(BlockId(b as u32)),
+              k,
+              func.ret
+            ));
+          }
+        }
+      }
+      Terminator::Branch { cond, .. } => {
+        if kind(*cond).is_some_and(|k| k != Kind::Bool) {
+          errors.push(format!(
+            "{} branches on {}, which isn't a bool",
+            block_name(BlockId(b as u32)),
+            cond
+          ));
+        }
+      }
+      _ => {}
+    }
+    for t in block.term.targets() {
+      let Some(target) = func.blocks.get(t.block.0 as usize) else {
+        errors.push(format!(
+          "{} jumps to missing block {}",
+          block_name(BlockId(b as u32)),
+          block_name(t.block)
+        ));
+        continue;
+      };
+      if t.block.0 == 0 {
+        errors.push(format!(
+          "{} jumps to the entry block",
+          block_name(BlockId(b as u32))
+        ));
+      }
+      if target.params.len() != t.args.len() {
+        errors.push(format!(
+          "{} passes {} values to {}, which takes {}",
+          block_name(BlockId(b as u32)),
+          t.args.len(),
+          block_name(t.block),
+          target.params.len()
+        ));
+      }
+      for (arg, param) in t.args.iter().zip(&target.params) {
+        if let (Some(a), Some(p)) = (kind(*arg), kind(*param)) {
+          if !compatible(a, p) {
+            errors.push(format!(
+              "{} passes {} ({}) to {}'s {} ({})",
+              block_name(BlockId(b as u32)),
+              arg,
+              a,
+              block_name(t.block),
+              param,
+              p
+            ));
+          }
+        }
+      }
+    }
+  }
+
+  if errors.is_empty() {
+    Ok(())
+  } else {
+    Err(errors)
+  }
+}
+
+fn check_kinds(
+  op: &Op,
+  dest: Option<Var>,
+  kind: &impl Fn(Var) -> Option<Kind>,
+  errors: &mut Vec<String>,
+) {
+  let mut expect = |v: Var, want: &str, ok: fn(Kind) -> bool| {
+    if let Some(k) = kind(v) {
+      if !ok(k) {
+        errors.push(format!(
+          "`{}` needs {} for {}, but it is {}",
+          op, want, v, k
+        ));
+      }
+    }
+  };
+  match op {
+    Op::Arith(_, a, b) => {
+      expect(*a, "a number", |k| k == Kind::Number);
+      expect(*b, "a number", |k| k == Kind::Number);
+    }
+    Op::Neg(v) => expect(*v, "a number", |k| k == Kind::Number),
+    Op::Not(v) => expect(*v, "a bool", |k| k == Kind::Bool),
+    Op::Concat(a, b) => {
+      expect(*a, "a string", |k| k == Kind::Str);
+      expect(*b, "a string", |k| k == Kind::Str);
+    }
+    Op::Compare(_, a, b) => {
+      if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
+        if ka != kb || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str) {
+          errors.push(format!("`{}` compares {} with {}", op, ka, kb));
+        }
+      }
+    }
+    Op::ReadFile(v) => expect(*v, "a string", |k| k == Kind::Str),
+    Op::WriteFile(a, b) => {
+      expect(*a, "a string", |k| k == Kind::Str);
+      expect(*b, "a string", |k| k == Kind::Str);
+    }
+    Op::Field(v, _) => expect(*v, "an object", |k| matches!(k, Kind::Object(_))),
+    Op::IntAdd(a, b) | Op::IntLt(a, b) => {
+      expect(*a, "an int", |k| k == Kind::Int);
+      expect(*b, "an int", |k| k == Kind::Int);
+    }
+    Op::IntToNumber(v) => expect(*v, "an int", |k| k == Kind::Int),
+    Op::ArrayLen(v) | Op::ArrayPush(v, _) => {
+      expect(*v, "an array", |k| matches!(k, Kind::Array(_)))
+    }
+    Op::ArrayGet(a, i) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*i, "an int index", |k| k == Kind::Int);
+    }
+    _ => {}
+  }
+  // Operations with a fixed result kind.
+  let result = match op {
+    Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::IntToNumber(_) => Some(Kind::Number),
+    Op::Int(_) | Op::IntAdd(..) | Op::ArrayLen(_) => Some(Kind::Int),
+    Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) => Some(Kind::Bool),
+    Op::Str(_) | Op::Concat(..) | Op::ReadFile(_) => Some(Kind::Str),
+    _ => None,
+  };
+  if let (Some(want), Some(d)) = (result, dest) {
+    if let Some(k) = kind(d) {
+      if k != want {
+        errors.push(format!("{} holds {} but `{}` produces {}", d, k, op, want));
+      }
+    }
+  }
+}

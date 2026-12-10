@@ -30,6 +30,7 @@ mod array;
 mod expr;
 mod functions;
 mod kinds;
+mod mir;
 mod module;
 mod strings;
 

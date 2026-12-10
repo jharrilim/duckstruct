@@ -1,0 +1,175 @@
+//! A readable text form of MIR, for tests and debugging:
+//!
+//! ```text
+//! fn f_area__o0(v0 (s): object#0) -> number {
+//! bb0:
+//!   v1: number = field v0.0
+//!   v2: number = field v0.1
+//!   v3: number = mul v1 v2
+//!   ret v3
+//! }
+//! ```
+//!
+//! Variables print as `vN`, with their source name in parentheses where they're defined.
+//! Kinds print as `number`, `bool`, `string`, or `object#N` / `func#N` / `array#N` for an
+//! entry in the generator's registries.
+
+use std::fmt::{self, Display, Formatter, Write};
+
+use super::{ArithOp, CmpOp, Function, Kind, Op, Target, Terminator, Var};
+
+impl Display for Var {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    write!(f, "v{}", self.0)
+  }
+}
+
+impl Display for Kind {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    match self {
+      Kind::Number => write!(f, "number"),
+      Kind::Bool => write!(f, "bool"),
+      Kind::Str => write!(f, "string"),
+      Kind::Object(id) => write!(f, "object#{}", id),
+      Kind::Func(id) => write!(f, "func#{}", id),
+      Kind::Array(id) => write!(f, "array#{}", id),
+      Kind::Int => write!(f, "int"),
+    }
+  }
+}
+
+impl Display for ArithOp {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    f.write_str(match self {
+      ArithOp::Add => "add",
+      ArithOp::Sub => "sub",
+      ArithOp::Mul => "mul",
+      ArithOp::Div => "div",
+    })
+  }
+}
+
+impl Display for CmpOp {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    f.write_str(match self {
+      CmpOp::Eq => "eq",
+      CmpOp::Ne => "ne",
+      CmpOp::Lt => "lt",
+      CmpOp::Le => "le",
+      CmpOp::Gt => "gt",
+      CmpOp::Ge => "ge",
+    })
+  }
+}
+
+fn list(vars: &[Var]) -> String {
+  vars
+    .iter()
+    .map(|v| v.to_string())
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+impl Display for Op {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    match self {
+      Op::Number(n) => write!(f, "number {}", n),
+      Op::Bool(b) => write!(f, "bool {}", b),
+      Op::Str(s) => write!(f, "string {:?}", s),
+      Op::Arith(op, a, b) => write!(f, "{} {} {}", op, a, b),
+      Op::Neg(v) => write!(f, "neg {}", v),
+      Op::Not(v) => write!(f, "not {}", v),
+      Op::Compare(op, a, b) => write!(f, "cmp.{} {} {}", op, a, b),
+      Op::Concat(a, b) => write!(f, "concat {} {}", a, b),
+      Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
+      Op::Print(v) => write!(f, "print {}", v),
+      Op::ReadFile(v) => write!(f, "read_file {}", v),
+      Op::WriteFile(a, b) => write!(f, "write_file {} {}", a, b),
+      Op::MakeObject { shape, fields } => write!(f, "object#{} {{ {} }}", shape, list(fields)),
+      Op::Field(v, i) => write!(f, "field {}.{}", v, i),
+      Op::MakeFunc { shape, captures } => write!(f, "func#{} [{}]", shape, list(captures)),
+      Op::MakeArray { arr, elems } => write!(f, "array#{} [{}]", arr, list(elems)),
+      Op::Int(n) => write!(f, "int {}", n),
+      Op::IntAdd(a, b) => write!(f, "int_add {} {}", a, b),
+      Op::IntLt(a, b) => write!(f, "int_lt {} {}", a, b),
+      Op::IntToNumber(v) => write!(f, "int_to_number {}", v),
+      Op::ArrayLen(v) => write!(f, "len {}", v),
+      Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),
+      Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),
+      Op::LoadGlobal(name) => write!(f, "load_global {}", name),
+      Op::StoreGlobal(name, v) => write!(f, "store_global {} {}", name, v),
+      Op::Dup(v) => write!(f, "dup {}", v),
+      Op::Drop(v) => write!(f, "drop {}", v),
+    }
+  }
+}
+
+impl Display for Target {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    if self.args.is_empty() {
+      write!(f, "bb{}", self.block.0)
+    } else {
+      write!(f, "bb{}({})", self.block.0, list(&self.args))
+    }
+  }
+}
+
+impl Display for Terminator {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    match self {
+      Terminator::Ret(v) => write!(f, "ret {}", v),
+      Terminator::Jump(t) => write!(f, "jump {}", t),
+      Terminator::Branch {
+        cond,
+        then,
+        otherwise,
+      } => write!(f, "branch {} {} {}", cond, then, otherwise),
+      Terminator::Abort => write!(f, "abort"),
+      Terminator::Unset => write!(f, "<unterminated>"),
+    }
+  }
+}
+
+impl Function {
+  /// `v3 (x): number`, as at a definition.
+  fn decl(&self, v: Var) -> String {
+    let info = &self.vars[v.0 as usize];
+    match &info.name {
+      Some(name) => format!("{} ({}): {}", v, name, info.kind),
+      None => format!("{}: {}", v, info.kind),
+    }
+  }
+}
+
+impl Display for Function {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    let params = self
+      .params
+      .iter()
+      .map(|p| self.decl(*p))
+      .collect::<Vec<_>>()
+      .join(", ");
+    writeln!(f, "fn {}({}) -> {} {{", self.name, params, self.ret)?;
+    for (i, block) in self.blocks.iter().enumerate() {
+      let mut header = format!("bb{}", i);
+      if !block.params.is_empty() {
+        let ps = block
+          .params
+          .iter()
+          .map(|p| self.decl(*p))
+          .collect::<Vec<_>>()
+          .join(", ");
+        write!(header, "({})", ps)?;
+      }
+      writeln!(f, "{}:", header)?;
+      for inst in &block.insts {
+        match inst.dest {
+          Some(d) => writeln!(f, "  {} = {}", self.decl(d), inst.op)?,
+          None => writeln!(f, "  {}", inst.op)?,
+        }
+      }
+      writeln!(f, "  {}", block.term)?;
+    }
+    write!(f, "}}")
+  }
+}

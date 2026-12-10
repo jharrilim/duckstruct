@@ -1,0 +1,18 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 85
+expression: f.to_string()
+---
+fn f_abs(v0 (x): number) -> number {
+bb0:
+  v1: number = number 0
+  v2: bool = cmp.lt v0 v1
+  branch v2 bb1 bb2
+bb1:
+  v4: number = sub v1 v0
+  jump bb3(v4)
+bb2:
+  jump bb3(v0)
+bb3(v3: number):
+  ret v3
+}

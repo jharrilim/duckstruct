@@ -24,6 +24,9 @@ pub(crate) enum Kind {
   Func(usize),
   /// An array: index into the generator's array registry, which records the element kind.
   Array(usize),
+  /// A machine integer (`i64`) for array lengths, loop counters and indices in MIR. Never
+  /// a language value: `.length()` and a loop's index are converted to numbers.
+  Int,
 }
 
 impl Kind {
@@ -46,6 +49,7 @@ impl Kind {
       Kind::Object(id) => format!("o{}", id),
       Kind::Func(id) => format!("c{}", id),
       Kind::Array(id) => format!("a{}", id),
+      Kind::Int => "i".to_string(),
     }
   }
 }
@@ -221,6 +225,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         context.struct_type(&fields, false).into()
       }
       Kind::Array(_) => array::array_type(context).into(),
+      Kind::Int => context.i64_type().into(),
       Kind::Func(id) => {
         let fields: Vec<BasicTypeEnum> = self
           .func_shape(id)
