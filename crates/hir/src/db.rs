@@ -23,6 +23,9 @@ pub struct Database {
   ref_expr_hir_idx_by_span: FxIndexMap<TextRange, DatabaseIdx>,
   /// Numbers the hidden variables destructuring `let`s are lowered through.
   destructure_count: usize,
+  /// While lowering a `match` case's pattern, its literal values (see
+  /// [`crate::expr::MatchCase::checks`]); `None` in a `let`, which can't have them.
+  pattern_checks: Option<Vec<(Idx<Expr>, Idx<Expr>)>>,
 }
 
 impl Database {
@@ -195,6 +198,23 @@ impl Database {
       }
       // Only meaningful inside an array pattern (above).
       ast::Pat::Rest(_) => {}
+      ast::Pat::Literal(lit) => {
+        let read = self.exprs.alloc(Expr::PatternRead {
+          temp: temp.to_string(),
+          steps,
+          span: lit.span(),
+        });
+        let value = self.lower_expr(lit.expr());
+        match &mut self.pattern_checks {
+          Some(checks) => checks.push((read, value)),
+          None => {
+            let bad = self
+              .exprs
+              .alloc(Expr::PatternValueInLet { span: lit.span() });
+            out.push(Stmt::Expr(bad));
+          }
+        }
+      }
     }
   }
 
@@ -293,6 +313,7 @@ impl Database {
             .collect(),
         },
         ast::Pat::Rest(ast) => Pat::Rest { name: ast.name },
+        ast::Pat::Literal(_) => Pat::None,
       }
     } else {
       Pat::None
@@ -366,12 +387,14 @@ impl Database {
                 matches!(&ty, crate::ty::TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_");
               // A pattern binds the value to a hidden name and reads its parts from it,
               // as a destructuring `let` does.
-              let (binding, lets, min_len) = match case.destructure() {
+              let (binding, lets, min_len, checks) = match case.destructure() {
                 Some(pat) => {
                   let temp = format!("__ds_match{}", self.destructure_count);
                   self.destructure_count += 1;
                   let mut lets = Vec::new();
+                  let outer = self.pattern_checks.replace(Vec::new());
                   self.bind_pattern(&temp, Vec::new(), &pat, case.span(), false, &mut lets);
+                  let checks = std::mem::replace(&mut self.pattern_checks, outer).unwrap_or_default();
                   // How many elements the pattern names (`...rest` can be empty).
                   let min_len = match &pat {
                     ast::Pat::Array(array) => Some(
@@ -383,9 +406,9 @@ impl Database {
                     ),
                     _ => None,
                   };
-                  (Some(temp), lets, min_len)
+                  (Some(temp), lets, min_len, checks)
                 }
-                None => (case.binding().map(|t| t.text().to_string()), Vec::new(), None),
+                None => (case.binding().map(|t| t.text().to_string()), Vec::new(), None, Vec::new()),
               };
               let guard = case.guard().map(|g| self.lower_expr(Some(g)));
               crate::expr::MatchCase {
@@ -394,6 +417,7 @@ impl Database {
                 lets,
                 min_len,
                 literal,
+                checks,
                 guard,
                 body: self.lower_expr(case.body()),
                 ast: case,

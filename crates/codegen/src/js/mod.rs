@@ -371,9 +371,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .collect();
           // A guard is checked after the names are bound; when false, the next case.
           let returned = format!("return {};", self.generate_expr(&case.body));
-          let returned = match &case.guard {
-            Some(g) => format!("if ({}) {{ {} }}", self.generate_expr(g), returned),
-            None => returned,
+          // A pattern's literal values, then the guard: all must hold.
+          let conds: Vec<String> = case
+            .checks
+            .iter()
+            .chain(&case.guard)
+            .map(|c| format!("({})", self.generate_expr(c)))
+            .collect();
+          let returned = if conds.is_empty() {
+            returned
+          } else {
+            format!("if ({}) {{ {} }}", conds.join(" && "), returned)
           };
           let value = format!("{}{}{}", binding, lets, returned);
           let mut tests: Vec<String> = Vec::new();

@@ -126,6 +126,7 @@ pub enum SyntaxKind {
   StructPattern,
   ArrayPattern,
   RestPattern,
+  LiteralPattern,
   ArgumentList,
   // Type annotations (docs/design/type-annotations.md)
   /// `: Type` after a parameter, `let` pattern, function signature or struct field name.

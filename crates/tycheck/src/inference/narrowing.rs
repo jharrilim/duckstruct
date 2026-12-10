@@ -194,6 +194,59 @@ impl TyCheck {
         .iter()
         .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))
         .collect();
+      // A pattern's literal values: each part must equal its literal. A check that may
+      // fail makes the case cover nothing, as a guard does.
+      let mut checks = Vec::new();
+      let mut checks_hold = true;
+      for (read_hir, lit_hir) in &case.checks {
+        let read = self.infer_expr(scope, read_hir, module_map);
+        let lit = self.infer_expr(scope, lit_hir, module_map);
+        let read_ty = self.ty_db.expr(&read).ty();
+        let lit_ty = self.ty_db.expr(&lit).ty();
+        let lit_span = self.hir_db.get_expr(lit_hir).span();
+        if !matches!(
+          lit_ty,
+          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
+        ) {
+          if !matches!(lit_ty, Ty::Error) {
+            self.diagnostics.push_labeled(
+              "type::type_test",
+              "a pattern's value must be a literal".to_string(),
+              lit_span,
+              "this isn't a number, string or boolean known when compiling".to_string(),
+            );
+          }
+          continue;
+        }
+        let known = match &read_ty {
+          Ty::Generic | Ty::Error => None,
+          _ => match Self::split_by_literal(&read_ty, &lit_ty) {
+            (None, _) => Some(false),
+            (Some(_), None) => Some(true),
+            _ => None,
+          },
+        };
+        if known == Some(false) {
+          self.diagnostics.push(
+            diagnostics::Diagnostic::warning(
+              "type::unreachable_case",
+              "`match` case that never matches".to_string(),
+              span,
+            )
+            .with_label(
+              lit_span,
+              format!("this part can only be `{}` here", read_ty.written()),
+            ),
+          );
+        }
+        checks_hold &= known == Some(true);
+        checks.push(self.ty_db.alloc(TypedExpr::Binary {
+          op: (&hir::BinaryOp::Eq).into(),
+          lhs: read,
+          rhs: lit,
+          ty: Ty::Boolean(known),
+        }));
+      }
       // `where condition`: checked with the case's names; a case whose guard may be false
       // covers nothing (the value goes on to the next case).
       let guard = case.guard.map(|g| {
@@ -210,6 +263,7 @@ impl TyCheck {
         (typed, matches!(guard_ty, Ty::Boolean(Some(true))))
       });
       let fails = match guard {
+        _ if !checks_hold => Some(remaining.clone()),
         Some((_, true)) | None => fails,
         Some((_, false)) => Some(remaining.clone()),
       };
@@ -226,6 +280,7 @@ impl TyCheck {
         lets,
         min_len: case.min_len.filter(|n| *n > 0),
         literal,
+        checks,
         guard: guard.map(|(g, _)| g),
         body,
       });

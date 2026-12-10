@@ -542,6 +542,40 @@ warning[type::unreachable_case]: `match` case that never matches
 warning: `main.ds` generated 1 warning
 
 
+==== value in a let pattern
+error[type::destructure]: a `let` pattern can't test values
+ --> main.ds:1:6
+  |
+1 | let [0, y] = [0, 1]
+  |      ^ a value here would have to be checked
+  |
+  = help: use `match` to check the value and handle the other cases
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== pattern value that never matches
+warning[type::unreachable_case]: `match` case that never matches
+ --> main.ds:1:30
+  |
+1 | f g(p: [number]) { match p { array ["a", y] => y, _ => 0 } }
+  |                              ^^^^^^^---^^^^^^^^^
+  |                                     |
+  |                                     this part can only be `number` here
+
+warning: `main.ds` generated 1 warning
+
+
+==== pattern value that isn't a literal
+error[type::type_test]: a pattern's value must be a literal
+ --> main.ds:1:48
+  |
+1 | f g(p: [number], n: number) { match p { array [1 + n, y] => y, _ => 0 } }
+  |                                                ^^^^^ this isn't a number, string or boolean known when compiling
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== match guard that isn't a boolean
 error[type::mismatch]: a `match` guard must be a boolean
  --> main.ds:1:43

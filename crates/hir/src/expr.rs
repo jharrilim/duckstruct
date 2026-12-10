@@ -17,6 +17,10 @@ pub struct MatchCase {
   pub min_len: Option<usize>,
   /// A literal case's value (`ty` is then `None`): the case matches a value equal to it.
   pub literal: Option<Idx<Expr>>,
+  /// A pattern's literal values: each pair is a part of the value (a `PatternRead`) and
+  /// the literal it must equal for the case to match; checked after the names are bound,
+  /// before the guard.
+  pub checks: Vec<(Idx<Expr>, Idx<Expr>)>,
   /// The case's `where` condition, checked after its names are bound.
   pub guard: Option<Idx<Expr>>,
   pub body: Idx<Expr>,
@@ -128,6 +132,10 @@ pub enum Expr {
     steps: Vec<PatternStep>,
     span: syntax::TextRange,
   },
+  /// A literal value in a `let` pattern, which can't test values (reported when checked).
+  PatternValueInLet {
+    span: syntax::TextRange,
+  },
   Missing,
 }
 
@@ -154,6 +162,7 @@ impl Expr {
       Expr::StructLiteral { ast, .. } => ast.span(),
       Expr::For { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } => *span,
+      Expr::PatternValueInLet { span } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }
   }

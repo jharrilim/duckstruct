@@ -726,7 +726,7 @@ mod tests {
         "impl T for S { let",
         "impl T for S { 1 }",
         "let { a, 1 } = 2",
-        "let [a, 1] = 2",
+        "let [a, *] = 2",
         "let { a",
         "let [a",
         "f g(0 .5) { 1 }",
@@ -828,6 +828,15 @@ mod tests {
       // Literal cases (numbers, negative numbers, strings, booleans) and `where` guards.
       let code =
         "match v { 0 => a, -1 => b, \"quit\" => c, true => d, number n where n > 0 => e, _ => g }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_literal_patterns() {
+      // Literal values as array elements and field values, nested and negative.
+      let code =
+        "match v { array [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }

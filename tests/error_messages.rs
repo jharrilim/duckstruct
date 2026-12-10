@@ -129,6 +129,15 @@ const MISTAKES: &[(&str, &str)] = &[
     "match case that never matches",
     "f g(v: number | string) { match v { number => 1, boolean => 2, string => 3 } }",
   ),
+  ("value in a let pattern", "let [0, y] = [0, 1]"),
+  (
+    "pattern value that never matches",
+    "f g(p: [number]) { match p { array [\"a\", y] => y, _ => 0 } }",
+  ),
+  (
+    "pattern value that isn't a literal",
+    "f g(p: [number], n: number) { match p { array [1 + n, y] => y, _ => 0 } }",
+  ),
   (
     "match guard that isn't a boolean",
     "f g(n: number) { match n { number m where m => 1, _ => 2 } }",

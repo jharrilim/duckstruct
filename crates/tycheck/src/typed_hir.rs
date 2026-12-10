@@ -94,6 +94,9 @@ pub struct TypedMatchCase {
   /// A literal case: the value must equal this (a number, string or boolean literal), and
   /// `tests` is empty.
   pub literal: Option<TypedDatabaseIdx>,
+  /// A pattern's literal values, each a boolean (`part == literal`) that must be true for
+  /// the case to match; evaluated after the names are bound, before the guard.
+  pub checks: Vec<TypedDatabaseIdx>,
   /// `where condition`, evaluated after the case's names are bound.
   pub guard: Option<TypedDatabaseIdx>,
   pub body: TypedDatabaseIdx,

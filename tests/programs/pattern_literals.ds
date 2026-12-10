@@ -1,0 +1,48 @@
+// Literal values inside `match` patterns: a case matches only when each part equals its
+// literal; otherwise the value goes on to the next case.
+struct Shape {
+  kind: string,
+  size: number,
+}
+
+f area(s: Shape) {
+  match s {
+    Shape { kind: "circle", size } => 3 * size * size,
+    Shape { kind: "square", size: side } => side * side,
+    _ => 0,
+  }
+}
+
+f axis(point: [number]) {
+  match point {
+    array [0, 0] => "origin",
+    array [0, y] => "on the y axis at " + y,
+    array [x, 0] => "on the x axis at " + x,
+    array [-1, ...rest] => "minus one, then " + rest.length(),
+    array [_, _] => "elsewhere",
+    _ => "not a point",
+  }
+}
+
+f flag(entry) {
+  match entry {
+    array [name, true] => name + " is on",
+    array [name, false] => name + " is off",
+    _ => "?",
+  }
+}
+
+f show(n) {
+  print(area(new Shape { kind: "circle", size: n }));
+  print(area(new Shape { kind: "square", size: n + 2 }));
+  print(area(new Shape { kind: "hexagon", size: n }));
+  print(axis([0, 0 * n]));
+  print(axis([0, n]));
+  print(axis([n + 4, 0]));
+  print(axis([-n, 5, 6]));
+  print(axis([n, n]));
+  print(axis([n]));
+  print(flag(["lamp" + n, true]));
+  print(flag(["fan" + n, n == 2]))
+}
+show(1)

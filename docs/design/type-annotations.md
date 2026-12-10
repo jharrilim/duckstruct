@@ -62,11 +62,20 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   `false` (`split_by_literal` keeps values rather than widening them), so `true` and
   `false` together cover `boolean`. A guarded case covers nothing. JavaScript tests
   `=== literal` and wraps the body in `if (guard)`; LLVM's case chain compares with the
-  literal and checks the guard, falling through to the next case at either. Literal
-  values inside patterns (`Point { x: 0 }`) are later work. An array pattern may end with
+  literal and checks the guard, falling through to the next case at either. A pattern
+  may hold literal values (`Shape { kind: "circle" }`, `array [0, y]`): each becomes a
+  check, a `PatternRead` of its part and the literal (`MatchCase::checks`), typed as a
+  boolean `==` and tested after the names are bound, before the guard. A case with a
+  check that may fail covers nothing, like a guarded one; a check that can't pass warns
+  that the case never matches. A `let` pattern can't hold values (`PatternValueInLet`,
+  an error when checked). An array pattern may end with
   `...name` (in `let` too): the elements after the ones named, as a new array
   (`PatternStep::Rest`, `TypedExpr::ArrayRest`; JavaScript `.slice(n)`, LLVM a generated
   `ds_rest_<kind>` that dups what it copies). It doesn't count toward a case's length test.
+  On LLVM, an element of a mixed array reads as a union; it's narrowed to the member its
+  checked type names when there is one, and an operator on a union aborts on a pairing of
+  members it doesn't take (the checker leaves those out as impossible) rather than
+  failing to compile.
   Warnings come only from checking a function's definition: the body checked again at
   each call, with that call's argument types, records errors but not warnings
   (`Diagnostics::quiet_warnings`).

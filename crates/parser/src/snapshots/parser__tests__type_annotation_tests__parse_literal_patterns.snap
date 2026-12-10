@@ -1,0 +1,99 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "match v { array [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }"
+---
+Root@0..82
+  MatchExpression@0..82
+    Match@0..5 "match"
+    Whitespace@5..6 " "
+    MatchSubject@6..8
+      VariableReference@6..8
+        Identifier@6..7 "v"
+        Whitespace@7..8 " "
+    LeftBrace@8..9 "{"
+    Whitespace@9..10 " "
+    MatchCase@10..47
+      MatchPattern@10..43
+        NamedType@10..16
+          Identifier@10..15 "array"
+          Whitespace@15..16 " "
+        ArrayPattern@16..43
+          LeftBracket@16..17 "["
+          LiteralPattern@17..18
+            Number@17..18
+              Number@17..18 "0"
+          Comma@18..19 ","
+          Whitespace@19..20 " "
+          LiteralPattern@20..22
+            UnaryExpression@20..22
+              Minus@20..21 "-"
+              Number@21..22
+                Number@21..22 "1"
+          Comma@22..23 ","
+          Whitespace@23..24 " "
+          LiteralPattern@24..27
+            String@24..27
+              String@24..27 "\"a\""
+          Comma@27..28 ","
+          Whitespace@28..29 " "
+          LiteralPattern@29..33
+            Boolean@29..33
+              Boolean@29..33 "true"
+          Comma@33..34 ","
+          Whitespace@34..35 " "
+          ArrayPattern@35..41
+            LeftBracket@35..36 "["
+            Identifier@36..37 "x"
+            Comma@37..38 ","
+            Whitespace@38..39 " "
+            LiteralPattern@39..40
+              Number@39..40
+                Number@39..40 "2"
+            RightBracket@40..41 "]"
+          RightBracket@41..42 "]"
+          Whitespace@42..43 " "
+      FatArrow@43..45 "=>"
+      Whitespace@45..46 " "
+      VariableReference@46..47
+        Identifier@46..47 "x"
+    Comma@47..48 ","
+    Whitespace@48..49 " "
+    MatchCase@49..72
+      MatchPattern@49..68
+        NamedType@49..51
+          Identifier@49..50 "P"
+          Whitespace@50..51 " "
+        StructPattern@51..68
+          LeftBrace@51..52 "{"
+          Whitespace@52..53 " "
+          Identifier@53..57 "kind"
+          Colon@57..58 ":"
+          Whitespace@58..59 " "
+          LiteralPattern@59..62
+            String@59..62
+              String@59..62 "\"c\""
+          Comma@62..63 ","
+          Whitespace@63..64 " "
+          Identifier@64..65 "r"
+          Whitespace@65..66 " "
+          RightBrace@66..67 "}"
+          Whitespace@67..68 " "
+      FatArrow@68..70 "=>"
+      Whitespace@70..71 " "
+      VariableReference@71..72
+        Identifier@71..72 "r"
+    Comma@72..73 ","
+    Whitespace@73..74 " "
+    MatchCase@74..81
+      MatchPattern@74..76
+        NamedType@74..76
+          Identifier@74..75 "_"
+          Whitespace@75..76 " "
+      FatArrow@76..78 "=>"
+      Whitespace@78..79 " "
+      Number@79..81
+        Number@79..80 "0"
+        Whitespace@80..81 " "
+    RightBrace@81..82 "}"

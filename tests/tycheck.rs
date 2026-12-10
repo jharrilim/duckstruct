@@ -2701,3 +2701,29 @@ mod rest_patterns {
     assert_eq!(warnings, Vec::<String>::new());
   }
 }
+
+mod pattern_literals {
+  use super::*;
+
+  fn warnings(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    assert!(!tycheck.diagnostics.has_errors());
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn a_case_with_values_doesnt_cover_its_type() {
+    // The second case is still reachable: `[0, y]` only takes arrays starting with 0.
+    assert_eq!(
+      warnings("f g(p: [number]) { match p { array [0, y] => y, array [x, y] => x, _ => 0 } }"),
+      Vec::<String>::new()
+    );
+  }
+}

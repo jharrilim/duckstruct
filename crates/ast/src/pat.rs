@@ -6,6 +6,7 @@ pub enum Pat {
   Array(Array),
   Object(Object),
   Rest(Rest),
+  Literal(Literal),
 }
 
 impl Pat {
@@ -27,6 +28,7 @@ impl Pat {
           })
           .collect(),
       }),
+      SyntaxKind::LiteralPattern => Self::Literal(Literal(node)),
       // `...name`: the name after the `...`.
       SyntaxKind::RestPattern => Self::Rest(Rest {
         name: node
@@ -96,6 +98,20 @@ pub struct Array {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Object {
   pub items: Vec<(String, Pat)>,
+}
+
+/// A literal value in a pattern (`[0, y]`, `{ kind: "circle" }`): the part must equal it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Literal(SyntaxNode);
+
+impl Literal {
+  pub fn expr(&self) -> Option<crate::expr::Expr> {
+    self.0.children().find_map(crate::expr::Expr::cast)
+  }
+
+  pub fn span(&self) -> syntax::TextRange {
+    self.0.text_range()
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

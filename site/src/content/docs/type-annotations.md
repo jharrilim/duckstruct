@@ -210,6 +210,35 @@ Literal cases never cover a whole type (there's always another number or string)
 `match` with them still needs a case for the type, or `_`; `true` and `false` together
 do cover `boolean`. A case with a guard doesn't cover anything either.
 
+Literal values can also go inside a pattern, where the part of the value there must
+equal them. Like a guard, they make the case match only some values of its type:
+
+```duckstruct
+struct Shape { kind: string, size: number }
+
+f area(s: Shape) {
+  match s {
+    Shape { kind: "circle", size } => 3 * size * size,
+    Shape { kind: "square", size } => size * size,
+    _ => 0,
+  }
+}
+
+f axis(point: [number]) {
+  match point {
+    array [0, y] => "on the y axis at " + y,
+    array [x, 0] => "on the x axis at " + x,
+    _ => "elsewhere",
+  }
+}
+
+print(area(new Shape { kind: "square", size: 3 }))
+print(axis([0, 4]))
+```
+
+A `let` can't check values, since it has no next case to go to: `let [0, y] = point` is
+an error. Use `match`.
+
 A test that the type already answers, like `1 is number`, is decided when compiling.
 Types that would need a value's contents inspected (`[number]`, shapes, function types)
 can't be tested.

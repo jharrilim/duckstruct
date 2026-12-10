@@ -564,7 +564,10 @@ fn function_definition_inner(p: &mut Parser, m: Marker) -> CompletedMarker {
 pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
+  // Whether the last token was a `:`, which a literal value must follow.
+  let mut after_colon = false;
   loop {
+    let at_colon = p.at(TokenKind::Colon);
     match p.peek() {
       Some(TokenKind::LeftBrace) => {
         struct_pattern(p); // A nested struct pattern
@@ -575,6 +578,14 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
       }
       Some(TokenKind::LeftBracket) => {
         array_pattern(p);
+      }
+      // A field's literal value (`kind: "circle"`): the field must equal it.
+      Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus)
+        if after_colon =>
+      {
+        let lit = p.start();
+        expr(p);
+        lit.complete(p, SyntaxKind::LiteralPattern);
       }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
@@ -590,6 +601,7 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
         break m.complete(p, SyntaxKind::StructPattern);
       }
     }
+    after_colon = at_colon;
   }
 }
 
@@ -607,6 +619,15 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
       }
       Some(TokenKind::LeftBrace) => {
         struct_pattern(p);
+      }
+      Some(TokenKind::LeftBracket) => {
+        array_pattern(p); // A nested array pattern
+      }
+      // A literal value (`0`, `"circle"`, `true`, `-1`): the part must equal it.
+      Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus) => {
+        let lit = p.start();
+        expr(p);
+        lit.complete(p, SyntaxKind::LiteralPattern);
       }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),

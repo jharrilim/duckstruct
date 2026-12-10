@@ -531,7 +531,7 @@ impl Lowerer<'_, '_> {
         let from = b.emit(Kind::Int, Op::Int(*from as i64));
         Ok(b.emit(b.kind(xs), Op::ArrayRest(xs, from)))
       }
-      TypedExpr::ArrayElement { array, index, .. } => {
+      TypedExpr::ArrayElement { array, index, ty } => {
         // Destructuring `let [a, b] = xs`: a short array aborts the program.
         let xs = self.expr(b, array, scope)?;
         let elem = self
@@ -546,7 +546,8 @@ impl Lowerer<'_, '_> {
         b.switch_to(short);
         b.terminate(super::Terminator::Abort);
         b.switch_to(ok);
-        Ok(b.emit(elem, Op::ArrayGet(xs, i)))
+        let got = b.emit(elem, Op::ArrayGet(xs, i));
+        self.narrow_to_ty(b, got, ty)
       }
       TypedExpr::For {
         binding,
@@ -686,8 +687,9 @@ impl Lowerer<'_, '_> {
           case_scope.insert(name.clone(), v);
         }
       }
-      if let Some(guard) = &case.guard {
-        let g = self.expect_bool(b, guard, &case_scope)?;
+      // A pattern's literal values, then the guard: each that's false sends the value on.
+      for check in case.checks.iter().chain(&case.guard) {
+        let g = self.expect_bool(b, check, &case_scope)?;
         let fails = b.emit(Kind::Bool, Op::Not(g));
         fall_through(b, fails);
       }
@@ -789,17 +791,29 @@ impl Lowerer<'_, '_> {
     l: Var,
     r: Var,
   ) -> Result<Var, String> {
+    // A pairing of members the operator doesn't take can't occur in a program the checker
+    // accepted (it leaves such pairings out of the result's type, as for an element of a
+    // mixed array read where only one member is possible), so it aborts. Only a pairing of
+    // two plain kinds is dropped this way: its error comes before anything is emitted.
+    let pairing = |lowerer: &mut Self, b: &mut FunctionBuilder, x: Var, y: Var| {
+      let plain = |v: Var| !matches!(b.kind(v), Kind::Union(_));
+      let both_plain = plain(x) && plain(y);
+      match lowerer.binary_vars(b, op, x, y) {
+        Ok(v) => Ok(Some(v)),
+        Err(_) if both_plain => Ok(None),
+        Err(e) => Err(e),
+      }
+    };
     if let Kind::Union(_) = b.kind(l) {
       // `x + x`: both sides are the same member, not every pairing of members.
       let same = l == r;
-      return self.switch_on_union(b, l, |lowerer, b, member, _| {
-        lowerer.binary_vars(b, op, member, if same { member } else { r })
+      return self.switch_on_union_partial(b, l, |lowerer, b, member, _| {
+        pairing(lowerer, b, member, if same { member } else { r })
       });
     }
     if let Kind::Union(_) = b.kind(r) {
-      return self.switch_on_union(b, r, |lowerer, b, member, _| {
-        lowerer.binary_vars(b, op, l, member)
-      });
+      return self
+        .switch_on_union_partial(b, r, |lowerer, b, member, _| pairing(lowerer, b, l, member));
     }
     let cmp = match op {
       BinaryOp::Eq => Some(CmpOp::Eq),
@@ -881,6 +895,37 @@ impl Lowerer<'_, '_> {
         op, lk, rk
       )),
     }
+  }
+
+  /// `v`, a union, as its one member of type `ty` when the checker knows the value has it
+  /// (an element of a mixed array whose position fixes its type): the union's other
+  /// members can't occur, so the program aborts on them. Anything else is `v` as it is.
+  fn narrow_to_ty(&mut self, b: &mut FunctionBuilder, v: Var, ty: &Ty) -> Result<Var, String> {
+    let Kind::Union(_) = b.kind(v) else {
+      return Ok(v);
+    };
+    let test = match ty {
+      Ty::Number(_) => TypeTest::Number,
+      Ty::String(_) => TypeTest::String,
+      Ty::Boolean(_) => TypeTest::Boolean,
+      _ => return Ok(v),
+    };
+    let members = self.generator.members(b.kind(v));
+    let fits: Vec<usize> = (0..members.len())
+      .filter(|i| self.kind_passes(members[*i], &test))
+      .collect();
+    let [i] = fits[..] else {
+      return Ok(v);
+    };
+    let tag = b.emit(Kind::Int, Op::UnionTag(v));
+    let index = b.emit(Kind::Int, Op::Int(i as i64));
+    let is_it = b.emit(Kind::Bool, Op::IntEq(tag, index));
+    let (it, other) = (b.block(), b.block());
+    b.branch(is_it, (it, vec![]), (other, vec![]));
+    b.switch_to(other);
+    b.terminate(super::Terminator::Abort);
+    b.switch_to(it);
+    Ok(b.emit(members[i], Op::UnionMember(v, i)))
   }
 
   /// Whether a value of `kind` passes type test `test`.
