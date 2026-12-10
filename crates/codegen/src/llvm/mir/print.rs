@@ -84,6 +84,10 @@ impl Display for Op {
       Op::Concat(a, b) => write!(f, "concat {} {}", a, b),
       Op::NumberToString(v) => write!(f, "number_to_string {}", v),
       Op::Equal(a, b) => write!(f, "equal {} {}", a, b),
+      Op::StrMethod { method, args } => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "str.{} {}", method.name(), args.join(" "))
+      }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),

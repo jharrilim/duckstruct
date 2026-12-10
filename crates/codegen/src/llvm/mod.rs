@@ -25,6 +25,7 @@ mod mir;
 mod module;
 mod rc;
 mod runtime;
+mod string_methods;
 mod strings;
 mod updates;
 mod values;

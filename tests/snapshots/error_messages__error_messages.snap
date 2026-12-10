@@ -176,12 +176,14 @@ error[type::unknown_field]: `{ x: number }` has no field `y`
 error: could not compile `main.ds` due to 1 error
 
 
-==== method on a string literal
-error[type::unknown_field]: `string` has no field or method `length`
+==== unknown method on a string literal
+error[type::unknown_field]: `string` has no field or method `size`
  --> main.ds:1:7
   |
-1 | print("abc".length())
-  |       ^^^^^^^^^^^^ this is a `string`
+1 | print("abc".size())
+  |       ^^^^^^^^^^ this is a `string`
+  |
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `repeat`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -278,12 +280,14 @@ error[type::argument]: this argument has no method `moo`
 error: could not compile `main.ds` due to 1 error
 
 
-==== method on a string
-error[type::unknown_field]: `string` has no field or method `length`
+==== unknown method on a string
+error[type::unknown_field]: `string` has no field or method `size`
  --> main.ds:2:7
   |
-2 | print(s.length())
-  |       ^^^^^^^^ `s` is a `string`
+2 | print(s.size())
+  |       ^^^^^^ `s` is a `string`
+  |
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `repeat`
 
 error: could not compile `main.ds` due to 1 error
 

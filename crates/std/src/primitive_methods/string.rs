@@ -1,0 +1,175 @@
+//! Strings' built-in methods. Positions and lengths count characters (Unicode code
+//! points), so no method splits one, and both backends agree on any text:
+//!
+//! | Method | Gives |
+//! |---|---|
+//! | `s.length()` | how many characters |
+//! | `s.slice(start, end)` | the characters from `start` up to `end` (positions rounded down and clamped to the string; `end` defaults to the end) |
+//! | `s.index_of(t)` | where `t` first starts, or `-1` |
+//! | `s.contains(t)`, `s.starts_with(t)`, `s.ends_with(t)` | whether it does |
+//! | `s.split(sep)` | the pieces between `sep`s (its characters when `sep` is `""`) |
+//! | `s.chars()` | its characters |
+//! | `s.trim()` | without ASCII whitespace (space, tab, newlines, form feed) at either end |
+//! | `s.repeat(n)` | `n` copies joined (`""` for `n` of 0 or less; `n` rounded down) |
+//!
+//! Each `*_evaluate` computes the result when the string and arguments are known, by the
+//! same rules the backends follow.
+
+use tycheck::typed_hir::Ty;
+
+fn method(recv: &Ty, params: Vec<Ty>, ret: Ty) -> Option<Ty> {
+  matches!(recv, Ty::String(_)).then(|| Ty::Function {
+    params,
+    ret: Some(Box::new(ret)),
+  })
+}
+
+fn known_str(ty: &Ty) -> Option<&str> {
+  match ty {
+    Ty::String(Some(s)) => Some(s),
+    _ => None,
+  }
+}
+
+fn known_num(ty: &Ty) -> Option<f64> {
+  match ty {
+    Ty::Number(Some(n)) => Some(*n),
+    _ => None,
+  }
+}
+
+fn string(s: impl Into<String>) -> Ty {
+  Ty::String(Some(s.into()))
+}
+
+fn strings(items: impl IntoIterator<Item = String>) -> Ty {
+  Ty::array_elements(items.into_iter().map(string).collect())
+}
+
+/// A position as the methods take it: rounded down, and clamped to `0..=len` (`NaN` is 0).
+pub fn clamp_position(x: f64, len: usize) -> usize {
+  if x.is_nan() || x <= 0.0 {
+    0
+  } else if x >= len as f64 {
+    len
+  } else {
+    x.floor() as usize
+  }
+}
+
+/// The whitespace `trim` removes.
+pub fn is_trimmed(c: char) -> bool {
+  matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+pub(super) fn length_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::Number(None))
+}
+
+pub(super) fn length_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(Ty::Number(Some(known_str(recv)?.chars().count() as f64)))
+}
+
+pub(super) fn slice_signature(recv: &Ty) -> Option<Ty> {
+  method(
+    recv,
+    vec![Ty::Number(None), Ty::Number(None)],
+    Ty::String(None),
+  )
+}
+
+pub(super) fn slice_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let chars: Vec<char> = known_str(recv)?.chars().collect();
+  let start = clamp_position(known_num(args.first()?)?, chars.len());
+  let end = match args.get(1) {
+    Some(end) => clamp_position(known_num(end)?, chars.len()),
+    None => chars.len(),
+  };
+  Some(string(
+    chars[start..end.max(start)].iter().collect::<String>(),
+  ))
+}
+
+pub(super) fn index_of_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![Ty::String(None)], Ty::Number(None))
+}
+
+pub(super) fn index_of_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let s = known_str(recv)?;
+  let found = s
+    .find(known_str(args.first()?)?)
+    .map(|byte| s[..byte].chars().count() as f64)
+    .unwrap_or(-1.0);
+  Some(Ty::Number(Some(found)))
+}
+
+pub(super) fn test_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![Ty::String(None)], Ty::Boolean(None))
+}
+
+pub(super) fn contains_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  Some(Ty::Boolean(Some(
+    known_str(recv)?.contains(known_str(args.first()?)?),
+  )))
+}
+
+pub(super) fn starts_with_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  Some(Ty::Boolean(Some(
+    known_str(recv)?.starts_with(known_str(args.first()?)?),
+  )))
+}
+
+pub(super) fn ends_with_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  Some(Ty::Boolean(Some(
+    known_str(recv)?.ends_with(known_str(args.first()?)?),
+  )))
+}
+
+pub(super) fn split_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![Ty::String(None)], Ty::array_of(Ty::String(None)))
+}
+
+pub(super) fn split_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let s = known_str(recv)?;
+  let sep = known_str(args.first()?)?;
+  Some(if sep.is_empty() {
+    strings(s.chars().map(String::from))
+  } else {
+    strings(s.split(sep).map(String::from))
+  })
+}
+
+pub(super) fn chars_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::array_of(Ty::String(None)))
+}
+
+pub(super) fn chars_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(strings(known_str(recv)?.chars().map(String::from)))
+}
+
+pub(super) fn trim_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::String(None))
+}
+
+pub(super) fn trim_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(string(known_str(recv)?.trim_matches(is_trimmed)))
+}
+
+pub(super) fn repeat_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![Ty::Number(None)], Ty::String(None))
+}
+
+pub(super) fn repeat_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let s = known_str(recv)?;
+  let n = known_num(args.first()?)?;
+  let times = if n.is_nan() || n <= 0.0 {
+    0
+  } else {
+    n.floor() as usize
+  };
+  // Only small results are worth building at compile time.
+  if s.len().saturating_mul(times) > 4096 {
+    return None;
+  }
+  Some(string(s.repeat(times)))
+}

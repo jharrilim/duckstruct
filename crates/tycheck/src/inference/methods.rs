@@ -11,6 +11,8 @@ pub(super) enum MethodTarget {
   /// signature, and computed at compile time when `evaluate` can.
   Builtin {
     params: Vec<Ty>,
+    /// How many of `params` are required (the rest may be left out).
+    required: usize,
     ret: Ty,
     evaluate: Option<EvaluateFn>,
   },
@@ -51,15 +53,14 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> MethodTarget {
     let object_ty = self.ty_db.expr(&object).ty();
-    if let Ty::Array(_) = &object_ty {
-      if let Some(desc) = self.lookup_primitive_descriptor(&object_ty, method) {
-        if let Some(Ty::Function { params, ret }) = (desc.signature)(&object_ty) {
-          return MethodTarget::Builtin {
-            params,
-            ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
-            evaluate: desc.evaluate,
-          };
-        }
+    if let Some(desc) = self.lookup_primitive_descriptor(&object_ty, method) {
+      if let Some(Ty::Function { params, ret }) = (desc.signature)(&object_ty) {
+        return MethodTarget::Builtin {
+          params,
+          required: desc.arity,
+          ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+          evaluate: desc.evaluate,
+        };
       }
     }
     if !matches!(object_ty, Ty::Object(_)) {
@@ -116,6 +117,11 @@ impl TyCheck {
           )
         }
       }
+      // A built-in's name (`s.length()`) teaches nothing: the parameter may be a string or
+      // an array, and the call is dispatched when the program runs.
+      TypedExpr::FunctionParameter { .. } if self.is_builtin_method_name(method) => {
+        MethodTarget::Dynamic
+      }
       TypedExpr::FunctionParameter { .. } => MethodTarget::Learned,
       TypedExpr::VariableRef { var, ty } => match scope.def(var).map(|d| self.ty_db.expr(&d)) {
         Some(TypedExpr::Object { fields, .. }) => object_fields(fields),
@@ -151,16 +157,17 @@ impl TyCheck {
     match target {
       MethodTarget::Builtin {
         params,
+        required,
         ret,
         evaluate,
       } => {
-        if args.len() != params.len() {
-          self.push_arity(
-            &format!("method `{}`", method),
-            params.len(),
-            args.len(),
-            ast.span(),
-          );
+        if args.len() < required || args.len() > params.len() {
+          let what = format!("method `{}`", method);
+          if required == params.len() {
+            self.push_arity(&what, params.len(), args.len(), ast.span());
+          } else {
+            self.push_arity_between(&what, required, params.len(), args.len(), ast.span());
+          }
           return self.ty_db.alloc(TypedExpr::Error);
         }
         for ((formal, arg_idx), arg_ast) in params.iter().zip(args.iter()).zip(ast.args()) {

@@ -1,0 +1,116 @@
+//! Built-in methods on primitive types: what each one is (its signature, and its result at
+//! compile time when the values are known). Add a method by writing a `signature` (and
+//! optionally an `evaluate`) and an entry in `PRIMITIVE_METHODS`, then implementing it in
+//! both backends (`tests/builtins.rs` checks they do).
+
+mod array;
+mod string;
+
+use tycheck::primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
+
+const fn method(
+  receiver: PrimitiveReceiverKind,
+  name: &'static str,
+  arity: usize,
+  signature: fn(&tycheck::typed_hir::Ty) -> Option<tycheck::typed_hir::Ty>,
+  evaluate: tycheck::primitive_methods::EvaluateFn,
+) -> PrimitiveMethodDescriptor {
+  PrimitiveMethodDescriptor {
+    receiver,
+    name,
+    arity,
+    signature,
+    evaluate: Some(evaluate),
+  }
+}
+
+use PrimitiveReceiverKind::{Array, String as Str};
+
+/// Table passed to `TyCheck::infer_with_modules(..., Some(PRIMITIVE_METHODS))`. `arity` is
+/// how many arguments are required; a signature's parameters after those are optional.
+pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
+  method(
+    Array,
+    "length",
+    0,
+    array::array_length_signature,
+    array::array_length_evaluate,
+  ),
+  method(
+    Array,
+    "push",
+    1,
+    array::array_push_signature,
+    array::array_push_evaluate,
+  ),
+  method(
+    Str,
+    "length",
+    0,
+    string::length_signature,
+    string::length_evaluate,
+  ),
+  method(
+    Str,
+    "slice",
+    1,
+    string::slice_signature,
+    string::slice_evaluate,
+  ),
+  method(
+    Str,
+    "index_of",
+    1,
+    string::index_of_signature,
+    string::index_of_evaluate,
+  ),
+  method(
+    Str,
+    "contains",
+    1,
+    string::test_signature,
+    string::contains_evaluate,
+  ),
+  method(
+    Str,
+    "starts_with",
+    1,
+    string::test_signature,
+    string::starts_with_evaluate,
+  ),
+  method(
+    Str,
+    "ends_with",
+    1,
+    string::test_signature,
+    string::ends_with_evaluate,
+  ),
+  method(
+    Str,
+    "split",
+    1,
+    string::split_signature,
+    string::split_evaluate,
+  ),
+  method(
+    Str,
+    "chars",
+    0,
+    string::chars_signature,
+    string::chars_evaluate,
+  ),
+  method(
+    Str,
+    "trim",
+    0,
+    string::trim_signature,
+    string::trim_evaluate,
+  ),
+  method(
+    Str,
+    "repeat",
+    1,
+    string::repeat_signature,
+    string::repeat_evaluate,
+  ),
+];

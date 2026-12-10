@@ -2532,3 +2532,67 @@ mod match_patterns {
     );
   }
 }
+
+mod string_methods {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn known_strings_are_computed_counting_characters() {
+    let tycheck = check(
+      "let a = \"héllo🦆\".length()\n\
+       let b = \"héllo\".slice(1, 3)\n\
+       let c = \"héllo\".index_of(\"l\")\n\
+       let d = \"  hi \\n\".trim()\n\
+       let e = \"a,b\".split(\",\")\n\
+       let g = \"ab\".repeat(2.9)",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(ty("a"), Some(Ty::Number(Some(6.0))));
+    assert_eq!(ty("b"), Some(Ty::String(Some("él".to_string()))));
+    assert_eq!(ty("c"), Some(Ty::Number(Some(2.0))));
+    assert_eq!(ty("d"), Some(Ty::String(Some("hi".to_string()))));
+    assert_eq!(
+      ty("e"),
+      Some(Ty::array_elements(vec![
+        Ty::String(Some("a".to_string())),
+        Ty::String(Some("b".to_string()))
+      ]))
+    );
+    assert_eq!(ty("g"), Some(Ty::String(Some("abab".to_string()))));
+  }
+
+  #[test]
+  fn arguments_are_checked() {
+    let tycheck = check("let a = \"x\".slice()\nlet b = \"x\".contains(1)");
+    let errs = errors(&tycheck);
+    assert!(
+      errs.iter().any(|e| e.contains("takes 1 or 2 arguments")),
+      "{:?}",
+      errs
+    );
+    assert!(errs.iter().any(|e| e.contains("doesn't fit")), "{:?}", errs);
+  }
+
+  #[test]
+  fn a_parameter_using_them_still_takes_strings() {
+    // Built-in names don't make a parameter an object: it may be a string.
+    let tycheck = check("f shout(s) { s.trim() + \"!\" }\nlet x = shout(\" hi \")");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+  }
+}

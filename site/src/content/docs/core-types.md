@@ -27,6 +27,39 @@ print(big)     // true
 Numbers print the way JavaScript prints them (`3.5`, `120`,
 `0.30000000000000004`), with either backend.
 
+## String methods
+
+Strings have methods for taking them apart. Lengths and positions count characters, so
+text beyond ASCII works as you'd expect:
+
+```duckstruct
+let word = "héllo🦆"
+
+print(word.length())            // 6
+print(word.slice(1, 4))         // éll
+print(word.slice(5))            // 🦆
+print(word.index_of("l"))       // 2
+print(word.contains("llo"))     // true
+print("a,b,c".split(",").length())   // 3
+print("  hi \n".trim())         // hi
+print("ab".repeat(3))           // ababab
+for c in "duck".chars() print(c)
+```
+
+| Method | Gives |
+|---|---|
+| `s.length()` | how many characters |
+| `s.slice(start, end)` | the characters from `start` up to `end`; `end` can be left out |
+| `s.index_of(t)` | where `t` first starts, or `-1` |
+| `s.contains(t)`, `s.starts_with(t)`, `s.ends_with(t)` | whether it does |
+| `s.split(sep)` | the pieces between each `sep` (the characters, when `sep` is `""`) |
+| `s.chars()` | the characters, as an array |
+| `s.trim()` | the string without spaces, tabs or newlines at either end |
+| `s.repeat(n)` | `n` copies joined together |
+
+Positions are rounded down and kept within the string, so `slice` never fails:
+`"abc".slice(1, 100)` is `"bc"`, and a negative position means the start.
+
 ## Arrays
 
 Array literals use `[ ... ]`. Arrays are immutable: `push` returns a new array

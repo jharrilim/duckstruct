@@ -18,6 +18,7 @@ use crate::typed_hir::Ty;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveReceiverKind {
   Array,
+  String,
 }
 
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a
@@ -25,6 +26,8 @@ pub enum PrimitiveReceiverKind {
 pub type EvaluateFn = fn(&Ty, &[Ty]) -> Option<Ty>;
 
 /// One built-in method on a primitive receiver. `name` and `arity` mirror the surface call
+/// (`arity` is how many arguments are required: a signature's parameters after those are
+/// optional).
 /// (`receiver.name(arg1, ..., argN)`); the receiver is not counted as a parameter.
 #[derive(Debug, Clone, Copy)]
 pub struct PrimitiveMethodDescriptor {

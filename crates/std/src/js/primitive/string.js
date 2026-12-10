@@ -1,0 +1,54 @@
+// Duckstruct string methods. Positions and lengths count characters (code points), not
+// JavaScript's UTF-16 units, so they agree with the LLVM backend on any text. Loaded only
+// when a program calls one at runtime. All assignments are idempotent so the same file may
+// be embedded multiple times.
+
+var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
+Duckstruct.Lib = Duckstruct.Lib || {};
+Duckstruct.Lib.Primitive = Duckstruct.Lib.Primitive || {};
+Duckstruct.Lib.Primitive.Str =
+  Duckstruct.Lib.Primitive.Str ||
+  (function () {
+    // A position: rounded down and clamped to 0..len (NaN is 0).
+    function position(x, len) {
+      if (!(x > 0)) return 0;
+      if (x >= len) return len;
+      return Math.floor(x);
+    }
+    function isTrimmed(c) {
+      return c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\v" || c === "\f";
+    }
+    return {
+      length: function (s) {
+        var n = 0;
+        for (var _ of s) n++;
+        return n;
+      },
+      slice: function (s, start, end) {
+        var chars = Array.from(s);
+        var a = position(start, chars.length);
+        var b = end === undefined ? chars.length : position(end, chars.length);
+        return b > a ? chars.slice(a, b).join("") : "";
+      },
+      index_of: function (s, t) {
+        var at = s.indexOf(t);
+        return at < 0 ? -1 : Array.from(s.slice(0, at)).length;
+      },
+      split: function (s, sep) {
+        return sep === "" ? Array.from(s) : s.split(sep);
+      },
+      chars: function (s) {
+        return Array.from(s);
+      },
+      trim: function (s) {
+        var a = 0;
+        var b = s.length;
+        while (a < b && isTrimmed(s[a])) a++;
+        while (b > a && isTrimmed(s[b - 1])) b--;
+        return s.slice(a, b);
+      },
+      repeat: function (s, n) {
+        return n > 0 ? s.repeat(Math.floor(n)) : "";
+      },
+    };
+  })();

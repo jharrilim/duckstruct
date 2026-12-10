@@ -229,6 +229,18 @@ fn check_kinds(
         }
       }
     }
+    Op::StrMethod { method, args } => {
+      if let Some(s) = args.first() {
+        expect(*s, "a string", |k| k == Kind::Str);
+      }
+      for a in args.iter().skip(1) {
+        if method.takes_numbers() {
+          expect(*a, "a number", |k| k == Kind::Number);
+        } else {
+          expect(*a, "a string", |k| k == Kind::Str);
+        }
+      }
+    }
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));

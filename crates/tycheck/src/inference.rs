@@ -750,6 +750,30 @@ impl TyCheck {
     );
   }
 
+  /// `what` takes between `min` and `max` arguments but was given `found`.
+  pub(super) fn push_arity_between(
+    &mut self,
+    what: &str,
+    min: usize,
+    max: usize,
+    found: usize,
+    span: TextRange,
+  ) {
+    self.diagnostics.push_labeled(
+      "type::arity",
+      format!(
+        "{} takes {} or {} arguments but {} {} given",
+        what,
+        min,
+        max,
+        found,
+        if found == 1 { "was" } else { "were" }
+      ),
+      span,
+      format!("expected {} or {} arguments, found {}", min, max, found),
+    );
+  }
+
   /// A label listing an object's fields, for "no such field/method" errors.
   fn fields_label<'k>(fields: impl Iterator<Item = &'k String>) -> String {
     let names: Vec<String> = fields.map(|f| format!("`{}`", f)).collect();

@@ -1,0 +1,809 @@
+//! Strings' built-in methods (`PRIMITIVE_METHODS` in the standard library says what each
+//! is), generated into the module as private functions the first time one is used.
+//!
+//! A string is a pointer to UTF-8 bytes ending in NUL, after a counted block's header whose
+//! length is the byte count. Positions and lengths count characters (code points): a
+//! character starts at each byte that isn't a continuation byte (`10xxxxxx`). Strings the
+//! methods make are new counted blocks, owned by the caller; the receiver and arguments
+//! are only read.
+
+use inkwell::builder::Builder;
+use inkwell::module::Linkage;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue, ValueKind};
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
+
+use super::rc::Rc;
+use super::runtime::ALLOC_RC;
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+fn returned(call: inkwell::values::CallSiteValue<'_>) -> Result<BasicValueEnum<'_>, String> {
+  match call.try_as_basic_value() {
+    ValueKind::Basic(v) => Ok(v),
+    _ => Err("LLVM backend: a call that should return a value didn't".to_string()),
+  }
+}
+
+/// A string method, as MIR's `StrMethod` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StrMethod {
+  Length,
+  Slice,
+  IndexOf,
+  Contains,
+  StartsWith,
+  EndsWith,
+  Split,
+  Chars,
+  Trim,
+  Repeat,
+}
+
+impl StrMethod {
+  pub(crate) const ALL: &'static [StrMethod] = &[
+    StrMethod::Length,
+    StrMethod::Slice,
+    StrMethod::IndexOf,
+    StrMethod::Contains,
+    StrMethod::StartsWith,
+    StrMethod::EndsWith,
+    StrMethod::Split,
+    StrMethod::Chars,
+    StrMethod::Trim,
+    StrMethod::Repeat,
+  ];
+
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      StrMethod::Length => "length",
+      StrMethod::Slice => "slice",
+      StrMethod::IndexOf => "index_of",
+      StrMethod::Contains => "contains",
+      StrMethod::StartsWith => "starts_with",
+      StrMethod::EndsWith => "ends_with",
+      StrMethod::Split => "split",
+      StrMethod::Chars => "chars",
+      StrMethod::Trim => "trim",
+      StrMethod::Repeat => "repeat",
+    }
+  }
+
+  pub(crate) fn from_name(name: &str) -> Option<StrMethod> {
+    StrMethod::ALL.iter().copied().find(|m| m.name() == name)
+  }
+
+  /// Whether its arguments (after the string) are numbers; otherwise they're strings.
+  pub(crate) fn takes_numbers(self) -> bool {
+    matches!(self, StrMethod::Slice | StrMethod::Repeat)
+  }
+}
+
+impl<'ctx> Rc<'_, 'ctx> {
+  /// `ds_str_<method>(s, args...)`: numbers are doubles, results a double (`length`,
+  /// `index_of`), a bool, a new string, or a new array of new strings (`split`, `chars`).
+  pub(crate) fn string_method(&self, method: StrMethod) -> Result<FunctionValue<'ctx>, String> {
+    let (ptr, f64_t, bool_t) = (
+      self.ptr_t(),
+      self.context.f64_type(),
+      self.context.bool_type(),
+    );
+    let array_t: BasicTypeEnum = super::array::array_type(self.context).into();
+    let name = format!("ds_str_{}", method.name());
+    match method {
+      StrMethod::Length => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        let n = rc.call_int(b, rc.count()?, &[s.into(), rc.byte_len(b, s)?.into()])?;
+        let r = e(b.build_signed_int_to_float(n, f64_t, "n"))?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::Slice => self.str_fn(
+        &name,
+        ptr.into(),
+        &[ptr.into(), f64_t.into(), f64_t.into()],
+        |rc, b, f| {
+          let s = param_ptr(f, 0);
+          let len = rc.byte_len(b, s)?;
+          let n = rc.call_int(b, rc.count()?, &[s.into(), len.into()])?;
+          let start = rc.call_int(
+            b,
+            rc.position()?,
+            &[f.get_nth_param(1).unwrap().into(), n.into()],
+          )?;
+          let end = rc.call_int(
+            b,
+            rc.position()?,
+            &[f.get_nth_param(2).unwrap().into(), n.into()],
+          )?;
+          let backwards = e(b.build_int_compare(IntPredicate::SLT, end, start, "backwards"))?;
+          let end = e(b.build_select(backwards, start, end, "end"))?.into_int_value();
+          let from = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), start.into()])?;
+          let to = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), end.into()])?;
+          let at = rc.byte_ptr(b, s, from)?;
+          let bytes = e(b.build_int_sub(to, from, "bytes"))?;
+          let r = rc.call_ptr(b, rc.str_from()?, &[at.into(), bytes.into()])?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
+      StrMethod::IndexOf => self.str_fn(
+        &name,
+        f64_t.into(),
+        &[ptr.into(), ptr.into()],
+        |rc, b, f| {
+          let (s, t) = (param_ptr(f, 0), param_ptr(f, 1));
+          let at = rc.call_ptr(b, rc.libc_strstr(), &[s.into(), t.into()])?;
+          let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(at, "found"))?)?;
+          b.position_at_end(missing);
+          e(b.build_return(Some(&f64_t.const_float(-1.0))))?;
+          b.position_at_end(found);
+          let bytes = rc.distance(b, s, at)?;
+          let n = rc.call_int(b, rc.count()?, &[s.into(), bytes.into()])?;
+          let r = e(b.build_signed_int_to_float(n, f64_t, "at"))?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
+      StrMethod::Contains => self.str_fn(
+        &name,
+        bool_t.into(),
+        &[ptr.into(), ptr.into()],
+        |rc, b, f| {
+          let at = rc.call_ptr(
+            b,
+            rc.libc_strstr(),
+            &[
+              f.get_nth_param(0).unwrap().into(),
+              f.get_nth_param(1).unwrap().into(),
+            ],
+          )?;
+          let r = e(b.build_is_not_null(at, "found"))?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
+      StrMethod::StartsWith | StrMethod::EndsWith => {
+        let at_end = method == StrMethod::EndsWith;
+        self.str_fn(
+          &name,
+          bool_t.into(),
+          &[ptr.into(), ptr.into()],
+          move |rc, b, f| {
+            let (s, t) = (param_ptr(f, 0), param_ptr(f, 1));
+            let (ls, lt) = (rc.byte_len(b, s)?, rc.byte_len(b, t)?);
+            let fits = e(b.build_int_compare(IntPredicate::ULE, lt, ls, "fits"))?;
+            let (compare, too_long) = rc.branch_on(b, f, fits)?;
+            b.position_at_end(too_long);
+            e(b.build_return(Some(&bool_t.const_zero())))?;
+            b.position_at_end(compare);
+            let from = if at_end {
+              let skip = e(b.build_int_sub(ls, lt, "skip"))?;
+              rc.byte_ptr(b, s, skip)?
+            } else {
+              s
+            };
+            let diff = rc.call_int(b, rc.libc_memcmp(), &[from.into(), t.into(), lt.into()])?;
+            let r =
+              e(b.build_int_compare(IntPredicate::EQ, diff, diff.get_type().const_zero(), "same"))?;
+            e(b.build_return(Some(&r))).map(|_| ())
+          },
+        )
+      }
+      StrMethod::Trim => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        let len = rc.byte_len(b, s)?;
+        let i64_t = rc.context.i64_type();
+        let one = i64_t.const_int(1, false);
+        // from the start: skip whitespace.
+        let entry = b.get_insert_block().unwrap();
+        let [lhead, lstep, ldone] =
+          rc.blocks(f, ["trim_start", "trim_start_step", "trim_start_done"]);
+        e(b.build_unconditional_branch(lhead))?;
+        b.position_at_end(lhead);
+        let a = e(b.build_phi(i64_t, "a"))?;
+        a.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        let av = a.as_basic_value().into_int_value();
+        let more = e(b.build_int_compare(IntPredicate::ULT, av, len, "more"))?;
+        let check = rc.context.append_basic_block(f, "trim_start_check");
+        e(b.build_conditional_branch(more, check, ldone))?;
+        b.position_at_end(check);
+        let space = rc.is_space(b, s, av)?;
+        e(b.build_conditional_branch(space, lstep, ldone))?;
+        b.position_at_end(lstep);
+        let next = e(b.build_int_add(av, one, "next"))?;
+        a.add_incoming(&[(&next, lstep)]);
+        e(b.build_unconditional_branch(lhead))?;
+        b.position_at_end(ldone);
+        let start = av;
+        // from the end: back over whitespace, not past `start`.
+        let [rhead, rcheck, rstep, rdone] = rc.blocks(
+          f,
+          [
+            "trim_end",
+            "trim_end_check",
+            "trim_end_step",
+            "trim_end_done",
+          ],
+        );
+        e(b.build_unconditional_branch(rhead))?;
+        b.position_at_end(rhead);
+        let z = e(b.build_phi(i64_t, "z"))?;
+        z.add_incoming(&[(&len, ldone)]);
+        let zv = z.as_basic_value().into_int_value();
+        let more = e(b.build_int_compare(IntPredicate::UGT, zv, start, "more"))?;
+        e(b.build_conditional_branch(more, rcheck, rdone))?;
+        b.position_at_end(rcheck);
+        let last = e(b.build_int_sub(zv, one, "last"))?;
+        let space = rc.is_space(b, s, last)?;
+        e(b.build_conditional_branch(space, rstep, rdone))?;
+        b.position_at_end(rstep);
+        z.add_incoming(&[(&last, rstep)]);
+        e(b.build_unconditional_branch(rhead))?;
+        b.position_at_end(rdone);
+        let at = rc.byte_ptr(b, s, start)?;
+        let bytes = e(b.build_int_sub(zv, start, "bytes"))?;
+        let r = rc.call_ptr(b, rc.str_from()?, &[at.into(), bytes.into()])?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::Repeat => self.str_fn(
+        &name,
+        ptr.into(),
+        &[ptr.into(), f64_t.into()],
+        |rc, b, f| {
+          let s = param_ptr(f, 0);
+          let len = rc.byte_len(b, s)?;
+          let i64_t = rc.context.i64_type();
+          // How many: rounded down, 0 for anything not above 0 (NaN included), and capped so
+          // the conversion stays defined.
+          let x = f.get_nth_param(1).unwrap().into_float_value();
+          let positive =
+            e(b.build_float_compare(FloatPredicate::OGT, x, f64_t.const_zero(), "positive"))?;
+          let capped = e(b.build_select(
+            e(b.build_float_compare(
+              FloatPredicate::OGT,
+              x,
+              f64_t.const_float(2147483648.0),
+              "huge",
+            ))?,
+            f64_t.const_float(2147483648.0),
+            x,
+            "capped",
+          ))?
+          .into_float_value();
+          let safe =
+            e(b.build_select(positive, capped, f64_t.const_zero(), "safe"))?.into_float_value();
+          let times = e(b.build_float_to_signed_int(safe, i64_t, "times"))?;
+          let total = e(b.build_int_mul(len, times, "total"))?;
+          let out = rc.new_string(b, total)?;
+          rc.each_index(b, f, times, |b, i| {
+            let offset = e(b.build_int_mul(i, len, "offset"))?;
+            let to = rc.byte_ptr(b, out, offset)?;
+            e(b.build_memcpy(to, 1, s, 1, len)).map(|_| ())
+          })?;
+          e(b.build_return(Some(&out))).map(|_| ())
+        },
+      ),
+      StrMethod::Chars => self.str_fn(&name, array_t, &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        let arr = rc.chars_of(b, f, s)?;
+        e(b.build_return(Some(&arr))).map(|_| ())
+      }),
+      StrMethod::Split => self.str_fn(&name, array_t, &[ptr.into(), ptr.into()], |rc, b, f| {
+        let (s, sep) = (param_ptr(f, 0), param_ptr(f, 1));
+        let i64_t = rc.context.i64_type();
+        let lsep = rc.byte_len(b, sep)?;
+        let empty = e(b.build_int_compare(IntPredicate::EQ, lsep, i64_t.const_zero(), "empty"))?;
+        let (by_char, by_sep) = rc.branch_on(b, f, empty)?;
+        // `split("")`: the characters.
+        b.position_at_end(by_char);
+        let arr = rc.chars_of(b, f, s)?;
+        e(b.build_return(Some(&arr)))?;
+        b.position_at_end(by_sep);
+        // First count the separators, then cut the pieces between them.
+        let pieces = {
+          let entry = b.get_insert_block().unwrap();
+          let [head, step, done] = rc.blocks(f, ["count", "count_step", "count_done"]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(head);
+          let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
+          let n = e(b.build_phi(i64_t, "n"))?;
+          cur.add_incoming(&[(&s, entry)]);
+          n.add_incoming(&[(&i64_t.const_int(1, false), entry)]);
+          let at = rc.call_ptr(
+            b,
+            rc.libc_strstr(),
+            &[cur.as_basic_value().into(), sep.into()],
+          )?;
+          let found = e(b.build_is_not_null(at, "found"))?;
+          e(b.build_conditional_branch(found, step, done))?;
+          b.position_at_end(step);
+          let after = rc.byte_ptr(b, at, lsep)?;
+          let more = e(b.build_int_add(
+            n.as_basic_value().into_int_value(),
+            i64_t.const_int(1, false),
+            "more",
+          ))?;
+          cur.add_incoming(&[(&after, step)]);
+          n.add_incoming(&[(&more, step)]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(done);
+          n.as_basic_value().into_int_value()
+        };
+        let data = rc.new_array(b, pieces)?;
+        let end = {
+          let len = rc.byte_len(b, s)?;
+          rc.byte_ptr(b, s, len)?
+        };
+        let entry = b.get_insert_block().unwrap();
+        let [head, step, last] = rc.blocks(f, ["cut", "cut_step", "cut_last"]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(head);
+        let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
+        let j = e(b.build_phi(i64_t, "j"))?;
+        cur.add_incoming(&[(&s, entry)]);
+        j.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        let (curv, jv) = (
+          cur.as_basic_value().into_pointer_value(),
+          j.as_basic_value().into_int_value(),
+        );
+        let at = rc.call_ptr(b, rc.libc_strstr(), &[curv.into(), sep.into()])?;
+        let found = e(b.build_is_not_null(at, "found"))?;
+        e(b.build_conditional_branch(found, step, last))?;
+        b.position_at_end(step);
+        let bytes = rc.distance(b, curv, at)?;
+        let piece = rc.call_ptr(b, rc.str_from()?, &[curv.into(), bytes.into()])?;
+        rc.store_string(b, data, jv, piece)?;
+        let after = rc.byte_ptr(b, at, lsep)?;
+        let next = e(b.build_int_add(jv, i64_t.const_int(1, false), "next"))?;
+        cur.add_incoming(&[(&after, step)]);
+        j.add_incoming(&[(&next, step)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(last);
+        let bytes = rc.distance(b, curv, end)?;
+        let piece = rc.call_ptr(b, rc.str_from()?, &[curv.into(), bytes.into()])?;
+        rc.store_string(b, data, jv, piece)?;
+        let arr = rc.array_value(b, data, pieces)?;
+        e(b.build_return(Some(&arr))).map(|_| ())
+      }),
+    }
+  }
+
+  // -- shared pieces ----------------------------------------------------------------------
+
+  fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
+    self.context.ptr_type(AddressSpace::default())
+  }
+
+  /// The private function `name`, defined with `body` the first time.
+  fn str_fn(
+    &self,
+    name: &str,
+    ret: BasicTypeEnum<'ctx>,
+    params: &[BasicMetadataTypeEnum<'ctx>],
+    body: impl FnOnce(&Self, &Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let f = self
+      .module
+      .add_function(name, ret.fn_type(params, false), None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    body(self, &b, f)?;
+    Ok(f)
+  }
+
+  fn blocks<const N: usize>(
+    &self,
+    f: FunctionValue<'ctx>,
+    names: [&str; N],
+  ) -> [inkwell::basic_block::BasicBlock<'ctx>; N] {
+    names.map(|n| self.context.append_basic_block(f, n))
+  }
+
+  /// Branch on `cond`: the blocks for true and false.
+  fn branch_on(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    cond: IntValue<'ctx>,
+  ) -> Result<
+    (
+      inkwell::basic_block::BasicBlock<'ctx>,
+      inkwell::basic_block::BasicBlock<'ctx>,
+    ),
+    String,
+  > {
+    let [yes, no] = self.blocks(f, ["yes", "no"]);
+    e(b.build_conditional_branch(cond, yes, no))?;
+    Ok((yes, no))
+  }
+
+  fn call_int(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+  ) -> Result<IntValue<'ctx>, String> {
+    Ok(returned(e(b.build_call(f, args, "r"))?)?.into_int_value())
+  }
+
+  fn call_ptr(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+  ) -> Result<PointerValue<'ctx>, String> {
+    Ok(returned(e(b.build_call(f, args, "r"))?)?.into_pointer_value())
+  }
+
+  /// A string's byte length, from its header.
+  fn byte_len(&self, b: &Builder<'ctx>, s: PointerValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+    self.header_field(b, s, 1)
+  }
+
+  fn byte_ptr(
+    &self,
+    b: &Builder<'ctx>,
+    s: PointerValue<'ctx>,
+    offset: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    unsafe { e(b.build_gep(self.context.i8_type(), s, &[offset], "at")) }
+  }
+
+  /// Bytes from `from` up to `to`.
+  fn distance(
+    &self,
+    b: &Builder<'ctx>,
+    from: PointerValue<'ctx>,
+    to: PointerValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let (f, t) = (
+      e(b.build_ptr_to_int(from, i64_t, "from"))?,
+      e(b.build_ptr_to_int(to, i64_t, "to"))?,
+    );
+    e(b.build_int_sub(t, f, "distance"))
+  }
+
+  /// Whether byte `i` of `s` is whitespace `trim` removes.
+  fn is_space(
+    &self,
+    b: &Builder<'ctx>,
+    s: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let i8_t = self.context.i8_type();
+    let c = e(b.build_load(i8_t, self.byte_ptr(b, s, i)?, "c"))?.into_int_value();
+    let mut any = self.context.bool_type().const_zero();
+    for ws in [b' ', b'\t', b'\n', b'\r', 0x0b, 0x0c] {
+      let is = e(b.build_int_compare(IntPredicate::EQ, c, i8_t.const_int(ws as u64, false), "ws"))?;
+      any = e(b.build_or(any, is, "space"))?;
+    }
+    Ok(any)
+  }
+
+  /// A loop running `body` with each `i` in `0..n`.
+  fn each_index(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    n: IntValue<'ctx>,
+    body: impl FnOnce(&Builder<'ctx>, IntValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    let i64_t = self.context.i64_type();
+    let entry = b.get_insert_block().unwrap();
+    let [head, step, done] = self.blocks(f, ["each", "each_step", "each_done"]);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(head);
+    let i = e(b.build_phi(i64_t, "i"))?;
+    i.add_incoming(&[(&i64_t.const_zero(), entry)]);
+    let iv = i.as_basic_value().into_int_value();
+    let more = e(b.build_int_compare(IntPredicate::ULT, iv, n, "more"))?;
+    e(b.build_conditional_branch(more, step, done))?;
+    b.position_at_end(step);
+    body(b, iv)?;
+    let next = e(b.build_int_add(iv, i64_t.const_int(1, false), "next"))?;
+    i.add_incoming(&[(&next, b.get_insert_block().unwrap())]);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(done);
+    Ok(())
+  }
+
+  fn alloc_block(&self) -> Result<FunctionValue<'ctx>, String> {
+    self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or_else(|| "the runtime's ds_alloc_rc isn't defined".to_string())
+  }
+
+  /// A new counted string of `len` bytes (and a NUL after them), to fill in.
+  fn new_string(
+    &self,
+    b: &Builder<'ctx>,
+    len: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let bytes = e(b.build_int_add(len, i64_t.const_int(1, false), "bytes"))?;
+    let out = self.call_ptr(
+      b,
+      self.alloc_block()?,
+      &[bytes.into(), len.into(), len.into()],
+    )?;
+    let end = self.byte_ptr(b, out, len)?;
+    e(b.build_store(end, self.context.i8_type().const_zero()))?;
+    Ok(out)
+  }
+
+  /// A new array buffer of `n` strings, to fill in.
+  fn new_array(&self, b: &Builder<'ctx>, n: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+    let size = self.ptr_t().size_of();
+    let bytes = e(b.build_int_mul(n, size, "bytes"))?;
+    self.call_ptr(b, self.alloc_block()?, &[bytes.into(), n.into(), n.into()])
+  }
+
+  fn store_string(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
+    value: PointerValue<'ctx>,
+  ) -> Result<(), String> {
+    let slot = unsafe { e(b.build_gep(self.ptr_t(), data, &[i], "slot"))? };
+    e(b.build_store(slot, value)).map(|_| ())
+  }
+
+  /// An array value: the buffer and its length.
+  fn array_value(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    len: IntValue<'ctx>,
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let t = super::array::array_type(self.context);
+    let v = e(b.build_insert_value(t.get_undef(), data, 0, "arr"))?;
+    let v = e(b.build_insert_value(v, len, 1, "arr"))?;
+    Ok(v.into_struct_value().into())
+  }
+
+  /// `s`'s characters, each a new string, in a new array.
+  fn chars_of(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    s: PointerValue<'ctx>,
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let (i64_t, i8_t) = (self.context.i64_type(), self.context.i8_type());
+    let len = self.byte_len(b, s)?;
+    let n = self.call_int(b, self.count()?, &[s.into(), len.into()])?;
+    let data = self.new_array(b, n)?;
+    let entry = b.get_insert_block().unwrap();
+    let [head, step, done] = self.blocks(f, ["char", "char_step", "char_done"]);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(head);
+    let j = e(b.build_phi(i64_t, "j"))?;
+    let at = e(b.build_phi(i64_t, "at"))?;
+    j.add_incoming(&[(&i64_t.const_zero(), entry)]);
+    at.add_incoming(&[(&i64_t.const_zero(), entry)]);
+    let (jv, atv) = (
+      j.as_basic_value().into_int_value(),
+      at.as_basic_value().into_int_value(),
+    );
+    let more = e(b.build_int_compare(IntPredicate::ULT, jv, n, "more"))?;
+    e(b.build_conditional_branch(more, step, done))?;
+    b.position_at_end(step);
+    // A character's width from its first byte (a stray continuation byte counts as one),
+    // kept within the string.
+    let c = e(b.build_load(i8_t, self.byte_ptr(b, s, atv)?, "c"))?.into_int_value();
+    let c = e(b.build_int_z_extend(c, i64_t, "c"))?;
+    let at_least = |limit: u64, name: &str| {
+      e(b.build_int_compare(IntPredicate::UGE, c, i64_t.const_int(limit, false), name))
+    };
+    let (w2, w3, w4) = (
+      at_least(0xC0, "w2")?,
+      at_least(0xE0, "w3")?,
+      at_least(0xF0, "w4")?,
+    );
+    let one = i64_t.const_int(1, false);
+    let width = e(b.build_select(w2, i64_t.const_int(2, false), one, "width"))?.into_int_value();
+    let width = e(b.build_select(w3, i64_t.const_int(3, false), width, "width"))?.into_int_value();
+    let width = e(b.build_select(w4, i64_t.const_int(4, false), width, "width"))?.into_int_value();
+    let left = e(b.build_int_sub(len, atv, "left"))?;
+    let over = e(b.build_int_compare(IntPredicate::UGT, width, left, "over"))?;
+    let width = e(b.build_select(over, left, width, "width"))?.into_int_value();
+    let from = self.byte_ptr(b, s, atv)?;
+    let piece = self.call_ptr(b, self.str_from()?, &[from.into(), width.into()])?;
+    self.store_string(b, data, jv, piece)?;
+    let next_j = e(b.build_int_add(jv, one, "next_j"))?;
+    let next_at = e(b.build_int_add(atv, width, "next_at"))?;
+    let end = b.get_insert_block().unwrap();
+    j.add_incoming(&[(&next_j, end)]);
+    at.add_incoming(&[(&next_at, end)]);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(done);
+    self.array_value(b, data, n)
+  }
+
+  /// `ds_str_from(p, n) -> string`: the `n` bytes at `p` as a new string.
+  fn str_from(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ptr = self.ptr_t();
+    let i64_t = self.context.i64_type();
+    self.str_fn(
+      "ds_str_from",
+      ptr.into(),
+      &[ptr.into(), i64_t.into()],
+      |rc, b, f| {
+        let (p, n) = (
+          param_ptr(f, 0),
+          f.get_nth_param(1).unwrap().into_int_value(),
+        );
+        let out = rc.new_string(b, n)?;
+        e(b.build_memcpy(out, 1, p, 1, n))?;
+        e(b.build_return(Some(&out))).map(|_| ())
+      },
+    )
+  }
+
+  /// `ds_str_count(p, n) -> i64`: how many characters start in the first `n` bytes at `p`.
+  fn count(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ptr = self.ptr_t();
+    let i64_t = self.context.i64_type();
+    self.str_fn(
+      "ds_str_count",
+      i64_t.into(),
+      &[ptr.into(), i64_t.into()],
+      |rc, b, f| {
+        let (p, n) = (
+          param_ptr(f, 0),
+          f.get_nth_param(1).unwrap().into_int_value(),
+        );
+        let entry = b.get_insert_block().unwrap();
+        let [head, step, done] = rc.blocks(f, ["count", "count_step", "count_done"]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(head);
+        let i = e(b.build_phi(i64_t, "i"))?;
+        let c = e(b.build_phi(i64_t, "c"))?;
+        i.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        c.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        let (iv, cv) = (
+          i.as_basic_value().into_int_value(),
+          c.as_basic_value().into_int_value(),
+        );
+        let more = e(b.build_int_compare(IntPredicate::ULT, iv, n, "more"))?;
+        e(b.build_conditional_branch(more, step, done))?;
+        b.position_at_end(step);
+        let starts = rc.starts_char(b, p, iv)?;
+        let add = e(b.build_int_z_extend(starts, i64_t, "add"))?;
+        let next_c = e(b.build_int_add(cv, add, "next_c"))?;
+        let next_i = e(b.build_int_add(iv, i64_t.const_int(1, false), "next_i"))?;
+        i.add_incoming(&[(&next_i, step)]);
+        c.add_incoming(&[(&next_c, step)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(done);
+        e(b.build_return(Some(&cv))).map(|_| ())
+      },
+    )
+  }
+
+  /// `ds_str_offset(p, n, k) -> i64`: the byte where character `k` starts (`n`, the end,
+  /// if there are no more than `k` characters).
+  fn offset(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ptr = self.ptr_t();
+    let i64_t = self.context.i64_type();
+    self.str_fn(
+      "ds_str_offset",
+      i64_t.into(),
+      &[ptr.into(), i64_t.into(), i64_t.into()],
+      |rc, b, f| {
+        let p = param_ptr(f, 0);
+        let (n, k) = (
+          f.get_nth_param(1).unwrap().into_int_value(),
+          f.get_nth_param(2).unwrap().into_int_value(),
+        );
+        let entry = b.get_insert_block().unwrap();
+        let [head, check, step, found, done] = rc.blocks(
+          f,
+          ["seek", "seek_check", "seek_step", "seek_found", "seek_done"],
+        );
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(head);
+        let i = e(b.build_phi(i64_t, "i"))?;
+        let c = e(b.build_phi(i64_t, "c"))?;
+        i.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        c.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        let (iv, cv) = (
+          i.as_basic_value().into_int_value(),
+          c.as_basic_value().into_int_value(),
+        );
+        let more = e(b.build_int_compare(IntPredicate::ULT, iv, n, "more"))?;
+        e(b.build_conditional_branch(more, check, done))?;
+        b.position_at_end(check);
+        let starts = rc.starts_char(b, p, iv)?;
+        let is_k = e(b.build_int_compare(IntPredicate::EQ, cv, k, "is_k"))?;
+        let here = e(b.build_and(starts, is_k, "here"))?;
+        e(b.build_conditional_branch(here, found, step))?;
+        b.position_at_end(found);
+        e(b.build_return(Some(&iv)))?;
+        b.position_at_end(step);
+        let add = e(b.build_int_z_extend(starts, i64_t, "add"))?;
+        let next_c = e(b.build_int_add(cv, add, "next_c"))?;
+        let next_i = e(b.build_int_add(iv, i64_t.const_int(1, false), "next_i"))?;
+        i.add_incoming(&[(&next_i, step)]);
+        c.add_incoming(&[(&next_c, step)]);
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(done);
+        e(b.build_return(Some(&n))).map(|_| ())
+      },
+    )
+  }
+
+  /// `ds_str_position(x, n) -> i64`: a position as the methods take it, rounded down and
+  /// clamped to `0..=n` (`NaN` is 0), without converting a value out of range.
+  fn position(&self) -> Result<FunctionValue<'ctx>, String> {
+    let f64_t = self.context.f64_type();
+    let i64_t = self.context.i64_type();
+    self.str_fn(
+      "ds_str_position",
+      i64_t.into(),
+      &[f64_t.into(), i64_t.into()],
+      |_, b, f| {
+        let x = f.get_nth_param(0).unwrap().into_float_value();
+        let n = f.get_nth_param(1).unwrap().into_int_value();
+        let nf = e(b.build_signed_int_to_float(n, f64_t, "nf"))?;
+        let positive =
+          e(b.build_float_compare(FloatPredicate::OGT, x, f64_t.const_zero(), "positive"))?;
+        let past = e(b.build_float_compare(FloatPredicate::OGE, x, nf, "past"))?;
+        let inside =
+          e(b.build_select(positive, x, f64_t.const_zero(), "inside"))?.into_float_value();
+        let inside =
+          e(b.build_select(past, f64_t.const_zero(), inside, "inside"))?.into_float_value();
+        let at = e(b.build_float_to_signed_int(inside, i64_t, "at"))?;
+        let r = e(b.build_select(past, n, at, "position"))?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      },
+    )
+  }
+
+  /// Whether byte `i` of `p` starts a character (isn't a continuation byte, `10xxxxxx`).
+  fn starts_char(
+    &self,
+    b: &Builder<'ctx>,
+    p: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let i8_t = self.context.i8_type();
+    let c = e(b.build_load(i8_t, self.byte_ptr(b, p, i)?, "c"))?.into_int_value();
+    let top = e(b.build_and(c, i8_t.const_int(0xC0, false), "top"))?;
+    e(b.build_int_compare(IntPredicate::NE, top, i8_t.const_int(0x80, false), "starts"))
+  }
+
+  fn libc(&self, name: &str, ty: inkwell::types::FunctionType<'ctx>) -> FunctionValue<'ctx> {
+    self.module.get_function(name).unwrap_or_else(|| {
+      let f = self.module.add_function(name, ty, None);
+      f.set_linkage(Linkage::External);
+      f
+    })
+  }
+
+  fn libc_strstr(&self) -> FunctionValue<'ctx> {
+    let ptr = self.ptr_t();
+    self.libc("strstr", ptr.fn_type(&[ptr.into(), ptr.into()], false))
+  }
+
+  fn libc_memcmp(&self) -> FunctionValue<'ctx> {
+    let ptr = self.ptr_t();
+    let i64_t = self.context.i64_type();
+    self.libc(
+      "memcmp",
+      self
+        .context
+        .i32_type()
+        .fn_type(&[ptr.into(), ptr.into(), i64_t.into()], false),
+    )
+  }
+}
+
+fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {
+  f.get_nth_param(i).expect("parameter").into_pointer_value()
+}

@@ -1,5 +1,6 @@
 //! Which built-in methods (`PRIMITIVE_METHODS` in the standard library) the LLVM backend
-//! implements. The implementations are in the MIR lowering (`method_call`).
+//! implements. Array methods are lowered in `method_call`; string methods are generated
+//! functions (`string_methods`).
 
 use tycheck::primitive_methods::PrimitiveReceiverKind;
 
@@ -10,5 +11,12 @@ pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push"];
 pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
   match receiver {
     PrimitiveReceiverKind::Array => ARRAY_METHODS.contains(&method),
+    PrimitiveReceiverKind::String => super::string_methods::StrMethod::from_name(method).is_some(),
   }
+}
+
+/// Whether some receiver has a built-in `method` (a call of it is lowered by kind).
+pub(crate) fn is_builtin_name(method: &str) -> bool {
+  implements(PrimitiveReceiverKind::Array, method)
+    || implements(PrimitiveReceiverKind::String, method)
 }

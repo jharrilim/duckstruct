@@ -390,6 +390,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },
+      Op::StrMethod { method, args } => {
+        let f = self.rc().string_method(*method)?;
+        let vals: Vec<_> = args.iter().map(|a| value(a).into()).collect();
+        let site = e(builder.build_call(f, &vals, method.name()))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err(format!("MIR: str.{} returned no value", method.name())),
+        }
+      }
       Op::Equal(l, r) => {
         let eq = self.rc().equal(func.kind(*l))?;
         let site = e(builder.build_call(eq, &[value(l).into(), value(r).into()], "equal"))?;

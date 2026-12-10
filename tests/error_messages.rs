@@ -36,7 +36,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "unknown field on an object literal",
     "let p = new { x: 1 }\nprint(p.y)",
   ),
-  ("method on a string literal", "print(\"abc\".length())"),
+  (
+    "unknown method on a string literal",
+    "print(\"abc\".size())",
+  ),
   // Calls.
   ("too few arguments", "f g(a, b) { a }\nprint(g(1))"),
   ("calling a number", "let x = 5\nx(1)"),
@@ -66,7 +69,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "f g(o) { o.moo() }\ng(new { bark: 1 })",
   ),
   // Fields and methods.
-  ("method on a string", "let s = \"abc\"\nprint(s.length())"),
+  (
+    "unknown method on a string",
+    "let s = \"abc\"\nprint(s.size())",
+  ),
   ("unknown array method", "print([1, 2].nope())"),
   ("array field read", "f g(xs) { xs.size }\nprint(g([1]))"),
   ("array method arity", "print([1, 2].push())"),

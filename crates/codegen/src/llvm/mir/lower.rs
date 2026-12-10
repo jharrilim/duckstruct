@@ -1163,7 +1163,7 @@ impl Lowerer<'_, '_> {
     // `recv.length()` / `recv.push(x)`: the built-in array method when the receiver is an
     // array, otherwise a call to the object's own field of that name.
     if let TypedExpr::ObjectFieldAccess { object, field, .. } = callee {
-      if crate::llvm::builtins::ARRAY_METHODS.contains(&field.as_str()) {
+      if crate::llvm::builtins::is_builtin_name(field) {
         let recv = self.expr(b, object, scope)?;
         return self.method_call(b, recv, field, args, ty, scope);
       }
@@ -1282,6 +1282,46 @@ impl Lowerer<'_, '_> {
           args.len()
         )),
       };
+    }
+    // A string's built-in method.
+    if let Kind::Str = b.kind(recv) {
+      if let Some(m) = crate::llvm::string_methods::StrMethod::from_name(method) {
+        let mut vars = vec![recv];
+        for a in args {
+          vars.push(self.expr(b, a, scope)?);
+        }
+        // `s.slice(start)`: to the end.
+        if m == crate::llvm::string_methods::StrMethod::Slice && args.len() == 1 {
+          vars.push(b.emit(Kind::Number, Op::Number(f64::INFINITY)));
+        }
+        let want = if m.takes_numbers() {
+          Kind::Number
+        } else {
+          Kind::Str
+        };
+        if let Some(bad) = vars.iter().skip(1).find(|v| b.kind(**v) != want) {
+          return Err(format!(
+            "LLVM backend: `{}` takes {}s, not {}",
+            method,
+            want,
+            b.kind(*bad)
+          ));
+        }
+        use crate::llvm::string_methods::StrMethod::*;
+        let kind = match m {
+          Length | IndexOf => Kind::Number,
+          Contains | StartsWith | EndsWith => Kind::Bool,
+          Slice | Trim | Repeat => Kind::Str,
+          Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
+        };
+        return Ok(b.emit(
+          kind,
+          Op::StrMethod {
+            method: m,
+            args: vars,
+          },
+        ));
+      }
     }
     // A trait method: in this version the receiver's type is known, so call its
     // implementation directly. (An object's own field of that name comes first.)

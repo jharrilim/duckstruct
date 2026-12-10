@@ -1,0 +1,24 @@
+// String methods count characters (code points), so text beyond ASCII works the same on
+// both backends. Positions are rounded down and clamped to the string.
+f show(s, n) {
+  print(s.length());
+  print(s.slice(1, 4));
+  print(s.slice(n));
+  print(s.slice(0 - 5, 100));
+  print("[" + s.slice(4, 2) + "]");
+  print(s.index_of("l"));
+  print(s.index_of("🦆"));
+  print(s.index_of("zz"));
+  print(s.contains("llo"));
+  print(s.starts_with("hé"));
+  print(s.ends_with("🦆"));
+  print(s.ends_with("x"));
+  for part in (s + ",x,,y").split(",") print("<" + part + ">");
+  for c in s.chars() print(c);
+  print(s.split("").length());
+  print("[" + ("  \t" + s + " \n").trim() + "]");
+  print(s.repeat(n));
+  print("[" + s.repeat(0) + "]");
+  print("ab".repeat(n + 0.9))
+}
+show("héllo🦆", 2)

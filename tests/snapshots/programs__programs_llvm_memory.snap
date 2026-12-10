@@ -30,6 +30,7 @@ runtime_function_choice: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 small_numbers: live=0 allocations=2 bytes=64
 string_escapes: live=0 allocations=1 bytes=30
+string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
 structs: live=0 allocations=1 bytes=30

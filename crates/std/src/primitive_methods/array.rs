@@ -1,9 +1,5 @@
-//! Built-in methods on primitive types: what each one is (its signature, and its result at
-//! compile time when the values are known). Add a method by writing a `signature` (and
-//! optionally an `evaluate`) and an entry in `PRIMITIVE_METHODS`, then implementing it in
-//! both backends (`tests/builtins.rs` checks they do).
+//! Arrays' built-in methods: `length` and `push`.
 
-use tycheck::primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 use tycheck::typed_hir::{ArrayTy, Ty};
 
 /// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
@@ -14,7 +10,7 @@ fn array_element_ty(recv: &Ty) -> Ty {
   }
 }
 
-fn array_length_signature(recv: &Ty) -> Option<Ty> {
+pub(super) fn array_length_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) {
     return None;
   }
@@ -26,14 +22,14 @@ fn array_length_signature(recv: &Ty) -> Option<Ty> {
 
 /// `[a, b, c].length()` collapses to the receiver's static element count even when the
 /// individual elements are non-constant (`elems.len()` is known regardless).
-fn array_length_evaluate(recv: &Ty, _args: &[Ty]) -> Option<Ty> {
+pub(super) fn array_length_evaluate(recv: &Ty, _args: &[Ty]) -> Option<Ty> {
   match recv {
     Ty::Array(ArrayTy::Elements(elems)) => Some(Ty::Number(Some(elems.len() as f64))),
     _ => None,
   }
 }
 
-fn array_push_signature(recv: &Ty) -> Option<Ty> {
+pub(super) fn array_push_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) {
     return None;
   }
@@ -49,7 +45,7 @@ fn array_push_signature(recv: &Ty) -> Option<Ty> {
 /// `[1, 2].push(3)` folds to the constant array `[1, 2, 3]` so codegen can emit a literal.
 /// Onto an array whose length isn't known, the result is an array of the elements' type,
 /// which pushing onto an array of unknown elements (a `[]` accumulator) decides.
-fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+pub(super) fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let pushed = args.first().cloned().unwrap_or(Ty::Generic);
   match recv {
     Ty::Array(ArrayTy::Elements(elems)) => {
@@ -61,21 +57,3 @@ fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
     _ => None,
   }
 }
-
-/// Table passed to `TyCheck::infer_with_modules(..., Some(PRIMITIVE_METHODS))`.
-pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
-  PrimitiveMethodDescriptor {
-    receiver: PrimitiveReceiverKind::Array,
-    name: "length",
-    arity: 0,
-    signature: array_length_signature,
-    evaluate: Some(array_length_evaluate),
-  },
-  PrimitiveMethodDescriptor {
-    receiver: PrimitiveReceiverKind::Array,
-    name: "push",
-    arity: 1,
-    signature: array_push_signature,
-    evaluate: Some(array_push_evaluate),
-  },
-];

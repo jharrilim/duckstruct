@@ -142,6 +142,11 @@ pub(crate) enum Op {
   Concat(Var, Var),
   /// A number as a new string, written as JavaScript writes it (`"count: " + 3`).
   NumberToString(Var),
+  /// A string's built-in method (`llvm::string_methods`): the string, then its arguments.
+  StrMethod {
+    method: crate::llvm::string_methods::StrMethod,
+    args: Vec<Var>,
+  },
   /// Deep equality of two arrays or objects of the same kind (`llvm::values`).
   Equal(Var, Var),
   /// A new array of the first array's elements, then the second's (`[1] + [2]`).
@@ -275,7 +280,7 @@ impl Op {
       | Op::IntEq(a, b)
       | Op::ArrayGet(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
-      Op::Call { args, .. } => args.clone(),
+      Op::Call { args, .. } | Op::StrMethod { args, .. } => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

@@ -129,10 +129,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self.used_runtime_ids.borrow().clone()
   }
 
-  /// `recv.method(args)` deciding at runtime whether `recv` is an array: if it is, the
-  /// built-in array method (duckstruct's `push` returns a new array, unlike JavaScript's),
-  /// otherwise the object's own method. Evaluates `recv` once. `None` if arrays have no
-  /// built-in `method`.
+  /// `recv.method(args)` deciding at runtime what `recv` is: an array or a string gets its
+  /// built-in `method`, anything else its own method. Evaluates `recv` once. `None` if
+  /// neither arrays nor strings have a built-in `method`.
   fn array_method_at_runtime(
     &self,
     recv: &str,
@@ -140,14 +139,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
     args: &[TypedDatabaseIdx],
   ) -> Option<String> {
     let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-    let builtin = self.builtin(&Ty::any_array(), method, "__ds_recv", &args_v)?;
-    Some(format!(
-      "((__ds_recv) => Array.isArray(__ds_recv) ? {} : __ds_recv.{}({}))({})",
-      builtin,
-      method,
-      args_v.join(", "),
-      recv
-    ))
+    let r = "__ds_recv";
+    let on_array = self.builtin(&Ty::any_array(), method, r, &args_v);
+    let on_string = self.builtin(&Ty::String(None), method, r, &args_v);
+    if on_array.is_none() && on_string.is_none() {
+      return None;
+    }
+    let own = format!("{}.{}({})", r, method, args_v.join(", "));
+    let otherwise = match on_string {
+      Some(js) => format!("typeof {} === \"string\" ? {} : {}", r, js, own),
+      None => own,
+    };
+    let body = match on_array {
+      Some(js) => format!("Array.isArray({}) ? {} : {}", r, js, otherwise),
+      None => otherwise,
+    };
+    Some(format!("(({}) => {})({})", r, body, recv))
   }
 
   /// The built-in `method` of a receiver of type `receiver_ty`, as JavaScript, recording
@@ -155,6 +162,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   fn builtin(&self, receiver_ty: &Ty, method: &str, recv: &str, args: &[String]) -> Option<String> {
     let receiver = match receiver_ty {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
+      Ty::String(_) => PrimitiveReceiverKind::String,
       _ => return None,
     };
     let (js, runtime) = builtins::call(receiver, method, recv, args)?;

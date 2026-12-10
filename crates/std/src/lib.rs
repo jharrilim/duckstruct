@@ -48,6 +48,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "primitive_list",
     source: include_str!("js/primitive/list.js"),
   },
+  // String methods counting characters (`Duckstruct.Lib.Primitive.Str`).
+  JsRuntimeAsset {
+    id: "primitive_string",
+    source: include_str!("js/primitive/string.js"),
+  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.

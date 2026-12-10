@@ -435,6 +435,14 @@ impl TyCheck {
             _ => None,
           };
           let mut access_ty = Ty::Generic;
+          // A built-in method (`s.length`): its function type.
+          if let Some(desc) = self.lookup_primitive_descriptor(&ty, field) {
+            return self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
+              object: typed_object,
+              field: field.to_string(),
+              ty: (desc.signature)(&ty).unwrap_or(Ty::Generic),
+            });
+          }
           // A number, string or boolean has no fields, only the methods trait impls for
           // its type provide.
           if let Some(primitive) = primitive {
@@ -448,12 +456,32 @@ impl TyCheck {
                   None => format!("this is a `{}`", primitive),
                 },
               };
-              self.diagnostics.push_labeled(
+              let mut d = Diagnostic::error(
                 "type::unknown_field",
                 format!("`{}` has no field or method `{}`", primitive, field),
                 span,
-                label,
-              );
+              )
+              .with_primary_label(label);
+              // The built-in methods it does have, if any.
+              let methods: Vec<String> = self
+                .primitive_methods
+                .unwrap_or_default()
+                .iter()
+                .filter(|d| {
+                  self
+                    .lookup_primitive_descriptor(&ty, d.name)
+                    .is_some_and(|found| std::ptr::eq(found, *d))
+                })
+                .map(|d| format!("`{}`", d.name))
+                .collect();
+              if !methods.is_empty() {
+                d = d.with_help(format!(
+                  "{}s have the methods {}",
+                  primitive,
+                  methods.join(", ")
+                ));
+              }
+              self.diagnostics.push(d);
               // Reported: a call of it reports nothing more.
               access_ty = Ty::Error;
             }
@@ -508,7 +536,9 @@ impl TyCheck {
       );
       // Reported: a call of it reports nothing more.
       field_ty = Ty::Error;
-    } else if !self.is_primitive_builtin_field(&typed_object, field) {
+    } else if !self.is_primitive_builtin_field(&typed_object, field)
+      && !(self.is_learned_parameter(&typed_object) && self.is_builtin_method_name(field))
+    {
       self.propogate_object_field_constraint(scope, &typed_object, field, &field_ty, span);
     }
     self.ty_db.alloc(TypedExpr::ObjectFieldAccess {

@@ -53,7 +53,10 @@ fn area__o0(v0: Object(0)) -> Number {
     `"count: " + n`);
     `equal` (deep equality of two arrays or objects, through a generated `ds_eq_<kind>`)
     and `array_join` (`[1] + [2]`, through `ds_join_<kind>`, `dup`ing counted elements
-    into the new array); both borrow their operands
+    into the new array); both borrow their operands;
+    `str.<method>` (a string's built-in method, through a generated `ds_str_<method>`
+    in `llvm/string_methods.rs`: UTF-8 bytes, positions counted in characters), which
+    borrows the string and its arguments and gives a new value
   - `call version(args)` and builtin calls (`print`, `read`, `write`)
   - objects: `make_object shape(fields)`, `field v.i`
   - function values: `make_func shape(captures)`; calls through them resolve to a version
