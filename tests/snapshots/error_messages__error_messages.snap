@@ -226,6 +226,26 @@ error[type::argument]: this argument has no field `x`
 error: could not compile `main.ds` due to 1 error
 
 
+==== argument missing a field the function only divides
+error[type::argument]: this argument has no field `y`
+ --> main.ds:2:13
+  |
+2 | print(slope(new { x: 10 }))
+  |             ^^^^^^^^^^^^^ the function uses `.y` on it
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct argument missing a field the function reads
+error[type::argument]: this `P` has no field `z`
+ --> main.ds:3:15
+  |
+3 | print(needs_z(new P { x: 1 }))
+  |               ^^^^^^^^^^^^^^ the function uses `.z` on it
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== argument with a field of the wrong type
 error[type::argument]: field `name` of this argument has the wrong type
  --> main.ds:2:3
@@ -269,13 +289,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== array field read
-error[type::unknown_method]: arrays have no field or method `size`
- --> main.ds:1:11
+error[type::argument]: this argument has no field `size`
+ --> main.ds:2:9
   |
-1 | f g(xs) { xs.size }
-  |           ^^^^^^^^ not part of arrays
-  |
-  = help: arrays have the methods `length`, `push`
+2 | print(g([1]))
+  |         ^^^ the function uses `.size` on it
 
 error: could not compile `main.ds` due to 1 error
 

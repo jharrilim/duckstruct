@@ -592,11 +592,13 @@ impl TyCheck {
         .as_ref()
         .map(Self::argument_object_label)
         .unwrap_or_else(|| "anonymous".to_string()),
+      // `new Point { ... }`: named by its struct, marked so it isn't taken for a variable.
       AstExpr::StructLiteral(sl) => sl
         .type_expr()
         .as_ref()
         .map(Self::argument_object_label)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && s != "anonymous")
+        .map(|name| format!("new {}", name))
         .unwrap_or_else(|| "anonymous".to_string()),
       _ => "anonymous".to_string(),
     }

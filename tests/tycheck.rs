@@ -1364,7 +1364,7 @@ mod struct_fields {
         "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(new Point {{ x: 1, y: 2 }})",
         POINT
       ),
-      "struct `Point` has no field `z`",
+      "this `Point` has no field `z`",
     );
   }
 
@@ -2384,6 +2384,42 @@ mod operand_rules {
     // A function may end in one: nothing uses its value.
     assert_eq!(
       messages(&check("f log(x) { print(x) }"), true),
+      Vec::<String>::new()
+    );
+  }
+}
+
+mod required_fields {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn every_field_the_function_reads_is_required() {
+    // `c.y` is only divided, so its type is never learned; it's still required.
+    assert_eq!(
+      errors("f slope(c) { c.x / c.y }\nlet s = slope(new { x: 10 })"),
+      vec!["this argument has no field `y`".to_string()]
+    );
+    // Read on one branch only: still required.
+    assert_eq!(
+      errors(
+        "f pick(o, first) { if first { o.a } else { o.b } }\nlet p = pick(new { a: 1 }, true)"
+      ),
+      vec!["this argument has no field `b`".to_string()]
+    );
+    // With every field there, nothing to report.
+    assert_eq!(
+      errors("f slope(c) { c.x / c.y }\nlet s = slope(new { x: 10, y: 2, label: \"steep\" })"),
       Vec::<String>::new()
     );
   }

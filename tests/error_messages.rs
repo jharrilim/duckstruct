@@ -46,6 +46,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "f g(v) { v.x }\nprint(g(1))",
   ),
   (
+    "argument missing a field the function only divides",
+    "f slope(c) { c.x / c.y }\nprint(slope(new { x: 10 }))",
+  ),
+  (
+    "struct argument missing a field the function reads",
+    "struct P { x: number }\nf needs_z(o) { o.z }\nprint(needs_z(new P { x: 1 }))",
+  ),
+  (
     "argument with a field of the wrong type",
     "f g(o) { o.name() }\ng(new { name: 1 })",
   ),

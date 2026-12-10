@@ -299,14 +299,12 @@ impl Ty {
       },
       (Ty::Object(req), Ty::Object(act)) => match (req, act) {
         (None, _) | (_, None) => true,
-        (Some(rf), Some(af)) => rf.iter().all(|(name, r_ty)| {
-          if matches!(r_ty, Ty::Generic) {
-            return true;
-          }
-          match af.get(name) {
-            Some(a_ty) => Self::assignable_from(a_ty, r_ty),
-            None => false,
-          }
+        // Every required field must be there; one whose type isn't known yet takes any
+        // value.
+        (Some(rf), Some(af)) => rf.iter().all(|(name, r_ty)| match af.get(name) {
+          Some(_) if matches!(r_ty, Ty::Generic) => true,
+          Some(a_ty) => Self::assignable_from(a_ty, r_ty),
+          None => false,
         }),
       },
       (
@@ -352,10 +350,12 @@ impl Ty {
     if Self::assignable_from(actual, required) {
       return None;
     }
-    let who = if object_label == "anonymous" {
-      "this argument".to_string()
-    } else {
-      format!("`{}`", object_label)
+    // A variable by its name, a struct literal (labeled `new Name`) by its struct, and
+    // anything else as "this argument".
+    let who = match object_label.strip_prefix("new ") {
+      _ if object_label == "anonymous" => "this argument".to_string(),
+      Some(name) => format!("this `{}`", name),
+      None => format!("`{}`", object_label),
     };
     // What the function does with a field: reads it, or calls it as a method.
     let uses = |name: &str, r_ty: &Ty| {
@@ -378,16 +378,14 @@ impl Ty {
     };
 
     if let Ty::Object(Some(req_fields)) = required {
-      let needed: Vec<(&String, &Ty)> = req_fields
-        .iter()
-        .filter(|(_, r)| !matches!(r, Ty::Generic))
-        .collect();
+      // Every field the function uses must be there, known type or not.
+      let needed: Vec<(&String, &Ty)> = req_fields.iter().collect();
       match actual {
         Ty::Object(Some(act_fields)) => {
           for (name, r_ty) in &needed {
             match act_fields.get(*name) {
               None => return Some(missing(name, r_ty)),
-              Some(a_ty) if !Self::assignable_from(a_ty, r_ty) => {
+              Some(a_ty) if !matches!(r_ty, Ty::Generic) && !Self::assignable_from(a_ty, r_ty) => {
                 let label = if matches!(r_ty, Ty::Function { .. }) {
                   format!(
                     "the function calls `.{}()`, but `{}` is a `{}`",
