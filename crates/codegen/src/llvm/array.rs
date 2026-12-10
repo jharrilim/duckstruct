@@ -5,15 +5,19 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::AddressSpace;
 use inkwell::values::{
-  BasicMetadataValueEnum, FloatValue, PointerValue, ValueKind,
+  BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue,
+  ValueKind,
 };
 use tycheck::typed_hir::{Ty, TypedExpr};
 use tycheck::TyCheck;
 
-/// LLVM value: scalar `f64`, NUL-terminated UTF-8 `i8*`, or a contiguous `f64` array.
+/// LLVM value: scalar `f64`, `i1` boolean, NUL-terminated UTF-8 `i8*`, or a contiguous
+/// `f64` array.
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum CompiledVal<'ctx> {
   Float(FloatValue<'ctx>),
+  /// An `i1`: `true` is 1, `false` is 0.
+  Bool(IntValue<'ctx>),
   /// Pointer to first byte; must be NUL-terminated for `printf` / libc string calls.
   String(PointerValue<'ctx>),
   Array {
@@ -23,28 +27,66 @@ pub(crate) enum CompiledVal<'ctx> {
 }
 
 impl<'ctx> CompiledVal<'ctx> {
+  /// Wrap a scalar LLVM value (a call result or a loaded global) by its LLVM type:
+  /// `double` is a number, `i1` a boolean and a pointer a string.
+  pub(crate) fn from_basic(value: BasicValueEnum<'ctx>) -> Result<Self, String> {
+    match value {
+      BasicValueEnum::FloatValue(f) => Ok(CompiledVal::Float(f)),
+      BasicValueEnum::IntValue(i) if i.get_type().get_bit_width() == 1 => Ok(CompiledVal::Bool(i)),
+      BasicValueEnum::PointerValue(p) => Ok(CompiledVal::String(p)),
+      other => Err(format!(
+        "LLVM backend: unexpected LLVM value {:?}",
+        other
+      )),
+    }
+  }
+
+  /// The scalar as an LLVM value, for returns, stores and phi nodes. Arrays have none.
+  pub(crate) fn as_basic(&self) -> Option<BasicValueEnum<'ctx>> {
+    match *self {
+      CompiledVal::Float(f) => Some(f.into()),
+      CompiledVal::Bool(b) => Some(b.into()),
+      CompiledVal::String(p) => Some(p.into()),
+      CompiledVal::Array { .. } => None,
+    }
+  }
+
+  fn kind(&self) -> &'static str {
+    match self {
+      CompiledVal::Float(_) => "a number",
+      CompiledVal::Bool(_) => "a boolean",
+      CompiledVal::String(_) => "a string",
+      CompiledVal::Array { .. } => "an array",
+    }
+  }
+
   pub(crate) fn into_float(self) -> Result<FloatValue<'ctx>, String> {
     match self {
       CompiledVal::Float(f) => Ok(f),
-      CompiledVal::String { .. } => Err(
-        "LLVM backend: this position expects a number, but a string value was produced".to_string(),
-      ),
-      CompiledVal::Array { .. } => Err(
-        "LLVM backend: this position expects a number, but an array value was produced"
-          .to_string(),
-      ),
+      other => Err(format!(
+        "LLVM backend: this position expects a number, but {} was produced",
+        other.kind()
+      )),
+    }
+  }
+
+  pub(crate) fn into_bool(self) -> Result<IntValue<'ctx>, String> {
+    match self {
+      CompiledVal::Bool(b) => Ok(b),
+      other => Err(format!(
+        "LLVM backend: this position expects a boolean, but {} was produced",
+        other.kind()
+      )),
     }
   }
 
   pub(crate) fn into_string(self) -> Result<PointerValue<'ctx>, String> {
     match self {
       CompiledVal::String(p) => Ok(p),
-      CompiledVal::Float { .. } => Err(
-        "LLVM backend: this position expects a string, but a number was produced".to_string(),
-      ),
-      CompiledVal::Array { .. } => Err(
-        "LLVM backend: this position expects a string, but an array was produced".to_string(),
-      ),
+      other => Err(format!(
+        "LLVM backend: this position expects a string, but {} was produced",
+        other.kind()
+      )),
     }
   }
 }

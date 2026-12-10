@@ -1,9 +1,10 @@
 //! Generate LLVM IR from the typed HIR.
-//! Supports a subset: numbers, functions, arithmetic, conditionals, blocks, and
-//! fixed-size arrays of numbers with `.length()` / `.push()` (duckstruct semantics:
-//! `push` returns the new array). Values are either `f64` scalars or array blobs
-//! (`pointer + length`); only scalars may appear in binops, `print`, or function
-//! parameters / returns — returning or passing arrays from user functions is rejected.
+//! Supports a subset: numbers, booleans, strings, functions, arithmetic, comparisons,
+//! conditionals, blocks, and fixed-size arrays of numbers with `.length()` / `.push()`
+//! (duckstruct semantics: `push` returns the new array). Values are `f64` numbers, `i1`
+//! booleans, `i8*` strings or array blobs (`pointer + length`). Comparisons and `!`
+//! produce booleans, and `if` branches only run the branch that is taken. Function
+//! parameters are always `f64`; returning or passing arrays from user functions is rejected.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 use inkwell::values::{
   BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind,
@@ -267,6 +269,118 @@ mod tests {
       normalize_llvm_ir(&ir)
     );
   }
+
+  /// Type-check `source` with the LLVM prelude (so `print` is available) and return a
+  /// generator configured with the prelude's external functions.
+  fn with_prelude_generator<R>(source: &str, f: impl FnOnce(LlvmGenerator) -> R) -> R {
+    use duckstruct_std::{
+      external_functions_for_backend, external_signatures_for_backend, globals_for_backend,
+      Backend,
+    };
+
+    let parse = parse(source);
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+    let ast = Root::cast(parse.syntax()).expect("cast root");
+    let hir = lower(ast);
+    let prelude = globals_for_backend(Backend::Llvm);
+    let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+    let mut tycheck = TyCheck::new(hir);
+    tycheck.infer_with_modules(
+      None,
+      Some(&prelude),
+      Some(&ext_sigs),
+      Some(duckstruct_std::PRIMITIVE_METHODS),
+    );
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "tycheck errors: {:?}",
+      tycheck.diagnostics.items()
+    );
+    let ext: std::collections::HashMap<String, usize> =
+      external_functions_for_backend(Backend::Llvm).into_iter().collect();
+    f(LlvmGenerator::new(&tycheck).with_external_functions(ext))
+  }
+
+  fn llvm_ir_with_prelude(source: &str) -> String {
+    with_prelude_generator(source, |g| g.generate_llvm().expect("llvm generation"))
+  }
+
+  /// Compile `source` to an object file, link it with the system C compiler and run it,
+  /// returning what it printed.
+  fn run_program(source: &str) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let obj = dir.path().join("prog.o");
+    let exe = dir.path().join("prog");
+    with_prelude_generator(source, |g| g.compile_to_object_file(&obj).expect("emit object"));
+    let link = std::process::Command::new("cc")
+      .arg(&obj)
+      .arg("-o")
+      .arg(&exe)
+      .output()
+      .expect("run cc");
+    assert!(
+      link.status.success(),
+      "link failed: {}",
+      String::from_utf8_lossy(&link.stderr)
+    );
+    let run = std::process::Command::new(&exe).output().expect("run program");
+    assert!(run.status.success(), "program failed: {:?}", run.status);
+    String::from_utf8(run.stdout).expect("utf-8 output")
+  }
+
+  #[test]
+  fn llvm_ir_snapshot_print_booleans() {
+    let ir = llvm_ir_with_prelude("f show(n) { print(n < 2) }\nshow(1)");
+    assert_snapshot!("llvm_ir_print_booleans", normalize_llvm_ir(&ir));
+  }
+
+  #[test]
+  fn llvm_ir_snapshot_conditional_branches() {
+    let ir = llvm_for("f sign(n) { if n < 0 { 0 - 1 } else { 1 } }\nsign(2)");
+    assert_snapshot!("llvm_ir_conditional_branches", normalize_llvm_ir(&ir));
+  }
+
+  #[test]
+  fn llvm_ir_recursive_function_calls_itself() {
+    let ir = llvm_for("f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nfact(5)");
+    assert!(ir.contains("define double @f_fact(double"), "ir:\n{}", ir);
+    assert!(ir.contains("call double @f_fact("), "ir:\n{}", ir);
+  }
+
+  #[test]
+  fn llvm_ir_boolean_function_returns_i1() {
+    let ir = llvm_for("f is_big(n) { n > 2 }\nis_big(3)");
+    assert!(ir.contains("define i1 @f_is_big(double"), "ir:\n{}", ir);
+  }
+
+  #[test]
+  fn llvm_run_prints_boolean_literals_and_comparisons() {
+    assert_eq!(run_program("print(true)"), "true\n");
+    assert_eq!(run_program("let flag = false\nprint(flag)"), "false\n");
+    assert_eq!(run_program("f show(n) { print(n > 2) }\nshow(3)"), "true\n");
+    assert_eq!(run_program("f show(n) { print(!(n > 2)) }\nshow(3)"), "false\n");
+    assert_eq!(run_program("f show(n) { print((n > 2) == true) }\nshow(1)"), "false\n");
+  }
+
+  #[test]
+  fn llvm_run_only_takes_one_branch() {
+    let source = "f show(n) { if n > 2 { print(\"big\") } else { print(\"small\") } }\nshow(3)";
+    assert_eq!(run_program(source), "big\n");
+  }
+
+  #[test]
+  fn llvm_run_recursive_factorial() {
+    // Called directly: calling `fact` from another function with an unknown argument
+    // currently sends the type checker into unbounded recursion.
+    let source = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nprint(fact(5))";
+    assert_eq!(run_program(source), "120.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_boolean_returning_function() {
+    let source = "f is_big(n) { n > 2 }\nf show(n) { print(is_big(n)) }\nshow(3)";
+    assert_eq!(run_program(source), "true\n");
+  }
 }
 
 impl<'tycheck> LlvmGenerator<'tycheck> {
@@ -327,7 +441,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     context: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, PointerValue<'ctx>>,
+    global_ptrs: &HashMap<String, (PointerValue<'ctx>, BasicTypeEnum<'ctx>)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
     global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
@@ -356,11 +470,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             len: *n,
           });
         }
-        if let Some(ptr) = global_ptrs.get(var) {
+        if let Some((ptr, slot_ty)) = global_ptrs.get(var) {
           let loaded = builder
-            .build_load(context.f64_type(), *ptr, var)
+            .build_load(*slot_ty, *ptr, var)
             .map_err(|e| e.to_string())?;
-          return Ok(CompiledVal::Float(loaded.into_float_value()));
+          return CompiledVal::from_basic(loaded);
         }
         if let Some(sptr) = global_string_ptrs.get(var) {
           let i8_ptr_ty = context.i8_type().ptr_type(AddressSpace::default());
@@ -401,81 +515,45 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
+        if let (CompiledVal::Bool(l), CompiledVal::Bool(r)) = (lhs_val, rhs_val) {
+          let pred = match op {
+            BinaryOp::Eq => inkwell::IntPredicate::EQ,
+            BinaryOp::Neq => inkwell::IntPredicate::NE,
+            _ => {
+              return Err(format!(
+                "LLVM backend: `{}` does not work on booleans (only == and != do)",
+                op
+              ))
+            }
+          };
+          let cmp = builder
+            .build_int_compare(pred, l, r, "bool_cmp")
+            .map_err(|e| e.to_string())?;
+          return Ok(CompiledVal::Bool(cmp));
+        }
         let lhs_f = lhs_val.into_float()?;
         let rhs_f = rhs_val.into_float()?;
-        let result = match op {
-          BinaryOp::Add => builder.build_float_add(lhs_f, rhs_f, "add").map_err(|e| e.to_string())?,
-          BinaryOp::Sub => builder.build_float_sub(lhs_f, rhs_f, "sub").map_err(|e| e.to_string())?,
-          BinaryOp::Mul => builder.build_float_mul(lhs_f, rhs_f, "mul").map_err(|e| e.to_string())?,
-          BinaryOp::Div => builder.build_float_div(lhs_f, rhs_f, "div").map_err(|e| e.to_string())?,
-          BinaryOp::Eq => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OEQ, lhs_f, rhs_f, "eq")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "eq_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
-          BinaryOp::Neq => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::ONE, lhs_f, rhs_f, "neq")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "neq_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
-          BinaryOp::Lt => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OLT, lhs_f, rhs_f, "lt")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "lt_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
-          BinaryOp::Lte => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OLE, lhs_f, rhs_f, "le")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "le_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
-          BinaryOp::Gt => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OGT, lhs_f, rhs_f, "gt")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "gt_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
-          BinaryOp::Gte => {
-            let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OGE, lhs_f, rhs_f, "ge")
-              .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            let zero = context.f64_type().const_float(0.0);
-            builder
-              .build_select(cmp, one, zero, "ge_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
-          }
+        let arith = |r: Result<inkwell::values::FloatValue<'ctx>, inkwell::builder::BuilderError>| {
+          r.map(CompiledVal::Float).map_err(|e| e.to_string())
         };
-        Ok(CompiledVal::Float(result))
+        let compare = |pred: inkwell::FloatPredicate, name: &str| {
+          builder
+            .build_float_compare(pred, lhs_f, rhs_f, name)
+            .map(CompiledVal::Bool)
+            .map_err(|e| e.to_string())
+        };
+        match op {
+          BinaryOp::Add => arith(builder.build_float_add(lhs_f, rhs_f, "add")),
+          BinaryOp::Sub => arith(builder.build_float_sub(lhs_f, rhs_f, "sub")),
+          BinaryOp::Mul => arith(builder.build_float_mul(lhs_f, rhs_f, "mul")),
+          BinaryOp::Div => arith(builder.build_float_div(lhs_f, rhs_f, "div")),
+          BinaryOp::Eq => compare(inkwell::FloatPredicate::OEQ, "eq"),
+          BinaryOp::Neq => compare(inkwell::FloatPredicate::ONE, "neq"),
+          BinaryOp::Lt => compare(inkwell::FloatPredicate::OLT, "lt"),
+          BinaryOp::Lte => compare(inkwell::FloatPredicate::OLE, "le"),
+          BinaryOp::Gt => compare(inkwell::FloatPredicate::OGT, "gt"),
+          BinaryOp::Gte => compare(inkwell::FloatPredicate::OGE, "ge"),
+        }
       }
       TypedExpr::Unary { op, expr, ty } => {
         if ty.has_value() {
@@ -495,22 +573,26 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
-        let inner_f = inner.into_float()?;
-        let result = match op {
-          UnaryOp::Neg => builder.build_float_neg(inner_f, "neg").map_err(|e| e.to_string())?,
-          UnaryOp::Not => {
+        match (op, inner) {
+          (UnaryOp::Neg, inner) => {
+            let f = builder
+              .build_float_neg(inner.into_float()?, "neg")
+              .map_err(|e| e.to_string())?;
+            Ok(CompiledVal::Float(f))
+          }
+          (UnaryOp::Not, CompiledVal::Bool(b)) => {
+            let not = builder.build_not(b, "not").map_err(|e| e.to_string())?;
+            Ok(CompiledVal::Bool(not))
+          }
+          // `!n` on a number is true exactly when `n` is zero.
+          (UnaryOp::Not, inner) => {
             let zero = context.f64_type().const_float(0.0);
             let cmp = builder
-              .build_float_compare(inkwell::FloatPredicate::OEQ, inner_f, zero, "not_cmp")
+              .build_float_compare(inkwell::FloatPredicate::OEQ, inner.into_float()?, zero, "not")
               .map_err(|e| e.to_string())?;
-            let one = context.f64_type().const_float(1.0);
-            builder
-              .build_select(cmp, one, zero, "not_sel")
-              .map_err(|e| e.to_string())?
-              .into_float_value()
+            Ok(CompiledVal::Bool(cmp))
           }
-        };
-        Ok(CompiledVal::Float(result))
+        }
       }
       TypedExpr::Block { stmts, ty } => {
         if ty.has_value() {
@@ -571,12 +653,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
-        let cond_f = cond_val.into_float()?;
-        let zero = context.f64_type().const_float(0.0);
-        let cond_bool = builder
-          .build_float_compare(inkwell::FloatPredicate::ONE, cond_f, zero, "cond")
+        let cond_bool = cond_val.into_bool()?;
+
+        // Only the branch that is taken runs: branch to `then` or `else`, and join the
+        // two results with a phi in `ifcont`.
+        let func = builder
+          .get_insert_block()
+          .and_then(|bb| bb.get_parent())
+          .ok_or_else(|| "LLVM backend: conditional outside of a function".to_string())?;
+        let then_bb = context.append_basic_block(func, "then");
+        let else_bb = context.append_basic_block(func, "else");
+        let merge_bb = context.append_basic_block(func, "ifcont");
+        builder
+          .build_conditional_branch(cond_bool, then_bb, else_bb)
           .map_err(|e| e.to_string())?;
 
+        builder.position_at_end(then_bb);
         let then_val = self.compile_expr_with_locals(
           then_branch,
           context,
@@ -589,6 +681,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
+        // A nested conditional moves the builder on, so the phi's incoming block is
+        // wherever the branch ended, not necessarily `then_bb` / `else_bb`.
+        let then_end = builder.get_insert_block().expect("builder is positioned");
+        builder
+          .build_unconditional_branch(merge_bb)
+          .map_err(|e| e.to_string())?;
+
+        builder.position_at_end(else_bb);
         let else_val = self.compile_expr_with_locals(
           else_branch,
           context,
@@ -601,17 +701,26 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
-        match (then_val, else_val) {
-          (CompiledVal::Float(then_f), CompiledVal::Float(else_f)) => {
-            let result = builder
-              .build_select(cond_bool, then_f, else_f, "select")
-              .map_err(|e| e.to_string())?;
-            Ok(CompiledVal::Float(result.into_float_value()))
+        let else_end = builder.get_insert_block().expect("builder is positioned");
+        builder
+          .build_unconditional_branch(merge_bb)
+          .map_err(|e| e.to_string())?;
+
+        builder.position_at_end(merge_bb);
+        let (then_bv, else_bv) = match (then_val.as_basic(), else_val.as_basic()) {
+          (Some(t), Some(e)) if t.get_type() == e.get_type() => (t, e),
+          _ => {
+            return Err(
+              "LLVM backend: conditional branches must both produce a number, both a boolean or both a string"
+                .to_string(),
+            )
           }
-          _ => Err(
-            "LLVM backend: conditional branches must both produce numbers".to_string(),
-          ),
-        }
+        };
+        let phi = builder
+          .build_phi(then_bv.get_type(), "iftmp")
+          .map_err(|e| e.to_string())?;
+        phi.add_incoming(&[(&then_bv, then_end), (&else_bv, else_end)]);
+        CompiledVal::from_basic(phi.as_basic_value())
       }
       TypedExpr::FunctionCall { def, args, ty, .. } => {
         if ty.has_value() {
@@ -685,9 +794,37 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                   .map_err(|e| e.to_string())?;
                 return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
               }
-              _ => {
+              CompiledVal::Bool(b) => {
+                let printf_fn = module.get_function("printf").ok_or_else(|| {
+                  "LLVM backend: printf not declared (include print in externals)".to_string()
+                })?;
+                let fmt = builder
+                  .build_global_string_ptr("%s\n", "printf_s_fmt")
+                  .map_err(|e| e.to_string())?;
+                let true_str = builder
+                  .build_global_string_ptr("true", "bool_true")
+                  .map_err(|e| e.to_string())?;
+                let false_str = builder
+                  .build_global_string_ptr("false", "bool_false")
+                  .map_err(|e| e.to_string())?;
+                let text = builder
+                  .build_select(
+                    b,
+                    true_str.as_pointer_value(),
+                    false_str.as_pointer_value(),
+                    "bool_str",
+                  )
+                  .map_err(|e| e.to_string())?;
+                let call_args: Vec<BasicMetadataValueEnum> =
+                  vec![fmt.as_pointer_value().into(), text.into()];
+                let _ = builder
+                  .build_call(printf_fn, &call_args, "printf_b")
+                  .map_err(|e| e.to_string())?;
+                return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
+              }
+              CompiledVal::Array { .. } => {
                 return Err(
-                  "LLVM backend: print expects a number or string argument".to_string(),
+                  "LLVM backend: print expects a number, boolean or string argument".to_string(),
                 );
               }
             }
@@ -857,18 +994,26 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           ValueKind::Basic(bv) => bv,
           _ => return Err("call must return a value".to_string()),
         };
-        Ok(CompiledVal::Float(result.into_float_value()))
+        CompiledVal::from_basic(result)
       }
       TypedExpr::StructConstructor { .. } | TypedExpr::StructInstance { .. } => {
         Err("LLVM backend: struct types not yet supported".to_string())
       }
       TypedExpr::FunctionDef(_) => Err("nested function definitions not supported in LLVM backend".to_string()),
-      TypedExpr::FunctionParameter { .. } => Err("parameter should be in locals".to_string()),
+      TypedExpr::FunctionParameter { name, .. } => locals
+        .get(name)
+        .copied()
+        .ok_or_else(|| format!("LLVM backend: parameter `{}` is not in scope", name)),
       TypedExpr::String { val, .. } => {
         let s = val.as_deref().unwrap_or("");
         llvm_nul_terminated_string_literal(context, module, builder, s)
       }
-      TypedExpr::Boolean { .. } => Err("LLVM backend: booleans not yet supported".to_string()),
+      TypedExpr::Boolean { val: Some(b) } => Ok(CompiledVal::Bool(
+        context.bool_type().const_int(u64::from(*b), false),
+      )),
+      TypedExpr::Boolean { val: None } => {
+        Err("LLVM backend: boolean literal without a value".to_string())
+      }
       TypedExpr::Array { vals: Some(idxs), .. } => {
         let mut elems = Vec::with_capacity(idxs.len());
         for idx in idxs {

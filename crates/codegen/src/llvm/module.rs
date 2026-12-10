@@ -8,7 +8,8 @@ use inkwell::module::Module;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
-use inkwell::values::{FunctionValue, PointerValue};
+use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{FunctionDef, Ty, TypedExpr, TypedStmt},
@@ -70,7 +71,8 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   let malloc_fn = module.add_function("malloc", malloc_fn_ty, None);
   malloc_fn.set_linkage(inkwell::module::Linkage::External);
 
-  let mut global_ptrs: HashMap<String, PointerValue> = HashMap::new();
+  // Number and boolean globals: the slot and the LLVM type stored in it.
+  let mut global_ptrs: HashMap<String, (PointerValue, BasicTypeEnum)> = HashMap::new();
   let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
   let mut global_arrays: HashMap<String, (PointerValue, usize)> = HashMap::new();
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
@@ -155,13 +157,23 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           main_inits.push((name.clone(), *value));
           continue;
         }
-        let (init_const, needs_runtime_init) = match expr_node {
-          TypedExpr::Number { val: Some(v) } => (context.f64_type().const_float(*v), false),
-          _ => (context.f64_type().const_float(0.0), true),
-        };
-        let global = module.add_global(f64_type, None, &global_name);
+        let bool_type = context.bool_type();
+        let (slot_ty, init_const, needs_runtime_init): (BasicTypeEnum, BasicValueEnum, bool) =
+          match expr_node {
+            TypedExpr::Number { val: Some(v) } => {
+              (f64_type.into(), f64_type.const_float(*v).into(), false)
+            }
+            TypedExpr::Boolean { val: Some(b) } => {
+              (bool_type.into(), bool_type.const_int(u64::from(*b), false).into(), false)
+            }
+            _ if matches!(expr_node.ty(), Ty::Boolean(_)) => {
+              (bool_type.into(), bool_type.const_zero().into(), true)
+            }
+            _ => (f64_type.into(), f64_type.const_float(0.0).into(), true),
+          };
+        let global = module.add_global(slot_ty, None, &global_name);
         global.set_initializer(&init_const);
-        global_ptrs.insert(name.clone(), global.as_pointer_value());
+        global_ptrs.insert(name.clone(), (global.as_pointer_value(), slot_ty));
         if needs_runtime_init {
           main_inits.push((name.clone(), *value));
         }
@@ -183,28 +195,25 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           ..
         }) = expr
         {
-          let ret_is_string = if let Ty::Function {
-            ret: Some(ret_ty),
-            ..
-          } = fn_ty
-          {
-            if matches!(ret_ty.as_ref(), Ty::Array(_)) {
-              return Err(
-                "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
-              );
-            }
-            matches!(ret_ty.as_ref(), Ty::String(_))
-          } else {
-            false
+          let ret_ty: BasicTypeEnum = match fn_ty {
+            Ty::Function { ret: Some(ret_ty), .. } => match ret_ty.as_ref() {
+              Ty::Array(_) => {
+                return Err(
+                  "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
+                );
+              }
+              Ty::String(_) => i8_ptr_ty.into(),
+              Ty::Boolean(_) => context.bool_type().into(),
+              _ => f64_type.into(),
+            },
+            _ => f64_type.into(),
           };
           let param_tys: Vec<_> = (0..params.len()).map(|_| f64_type.into()).collect();
-          let fn_type = if ret_is_string {
-            i8_ptr_ty.fn_type(param_tys.as_slice(), false)
-          } else {
-            f64_type.fn_type(param_tys.as_slice(), false)
-          };
+          let fn_type = ret_ty.fn_type(param_tys.as_slice(), false);
           let fn_name = format!("f_{}", name.replace("-", "_"));
           let func = module.add_function(&fn_name, fn_type, None);
+          // Register before compiling the body so recursive calls can find it.
+          functions.insert(name.clone(), func);
           let entry = context.append_basic_block(func, "entry");
           builder.position_at_end(entry);
 
@@ -240,18 +249,19 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
             &local_map,
             Some(func),
           )?;
-          match ret_val {
-            CompiledVal::Float(fv) => {
-              builder.build_return(Some(&fv)).map_err(|e| e.to_string())?;
+          let ret_bv = match ret_val.as_basic() {
+            Some(bv) if bv.get_type() == ret_ty => bv,
+            Some(_) => {
+              return Err(format!(
+                "LLVM backend: body of `{}` does not produce its declared return type",
+                name
+              ));
             }
-            CompiledVal::String(sv) => {
-              builder.build_return(Some(&sv)).map_err(|e| e.to_string())?;
-            }
-            CompiledVal::Array { .. } => {
+            None => {
               return Err("LLVM backend: function body produced an array value".to_string());
             }
-          }
-          functions.insert(name.clone(), func);
+          };
+          builder.build_return(Some(&ret_bv)).map_err(|e| e.to_string())?;
         }
       }
       TypedStmt::Expr(expr) => {
@@ -278,9 +288,12 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &empty_locals,
       None,
     )?;
-    if let Some(ptr) = global_ptrs.get(&name) {
-      let f = val.into_float()?;
-      builder.build_store(*ptr, f).map_err(|e| e.to_string())?;
+    if let Some((ptr, slot_ty)) = global_ptrs.get(&name) {
+      let bv = match val.as_basic() {
+        Some(bv) if bv.get_type() == *slot_ty => bv,
+        _ => return Err(format!("LLVM backend: global `{}` has the wrong value type", name)),
+      };
+      builder.build_store(*ptr, bv).map_err(|e| e.to_string())?;
     } else if let Some(sptr) = global_string_ptrs.get(&name) {
       let s = val.into_string()?;
       builder.build_store(*sptr, s).map_err(|e| e.to_string())?;

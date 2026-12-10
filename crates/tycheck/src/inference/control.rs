@@ -24,6 +24,12 @@ impl TyCheck {
         let else_branch = self.infer_expr(scope, else_branch, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
+        // A branch whose type is still unknown (e.g. a recursive call to the function
+        // being inferred) takes the other branch's type instead of being a mismatch.
+        let (then_ty, else_ty) = match (&then_ty, &else_ty) {
+          (Ty::Generic, other) | (other, Ty::Generic) => (other.clone(), other.clone()),
+          _ => (then_ty, else_ty),
+        };
         if !then_ty.type_eq(&else_ty) {
           self.diagnostics.push_error(
             "type::error",

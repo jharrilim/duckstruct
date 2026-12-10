@@ -491,7 +491,19 @@ impl TyCheck {
       }
       TypedExpr::VariableRef { var, ty } => {
         if scope.is_late_binding(&var) {
-          return *lhs;
+          // A recursive call from inside the function being inferred: its return type is
+          // not known yet, but keep it a call so code generators still emit it with its
+          // arguments.
+          let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
+            var: var.clone(),
+            ty: Ty::Generic,
+          });
+          return self.ty_db.alloc(TypedExpr::FunctionCall {
+            args: args.clone(),
+            def: *lhs,
+            ret: ret_idx,
+            ty: Ty::Generic,
+          });
         }
         match scope.def(&var) {
           Some(def) if def == *lhs => {
