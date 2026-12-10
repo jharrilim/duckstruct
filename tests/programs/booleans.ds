@@ -1,0 +1,7 @@
+f show(n) {
+  print(n > 2);
+  print(n == 3 && n != 4);
+  print(n < 0 || !(n > 5));
+  print(true == false)
+}
+show(3)

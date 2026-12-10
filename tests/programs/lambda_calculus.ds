@@ -1,0 +1,7 @@
+let TRUE = f(x) = f(y) = x
+let FALSE = f(x) = f(y) = y
+let IF = f(cond) = f(x) = f(y) = cond(x)(y)
+
+f show(c) { print(IF(c)("yes")("no")) }
+show(TRUE)
+show(FALSE)

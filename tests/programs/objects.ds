@@ -1,0 +1,10 @@
+f area(s) { s.w * s.h }
+
+f show(n) {
+  let r = new { w: n, h: 2 };
+  print(area(r));
+  print(area(new { h: 3, label: "sq", w: n }));
+  let line = new { from: new { x: 1 }, to: new { x: n } };
+  print(line.to.x - line.from.x)
+}
+show(5)

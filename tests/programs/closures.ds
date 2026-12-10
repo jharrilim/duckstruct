@@ -1,0 +1,15 @@
+f apply(g, x) { g(x) }
+f make_adder(n) { f(x) = x + n }
+f twice(g) { f(x) = g(g(x)) }
+f double(x) { x * 2 }
+
+f show(k) {
+  let add = make_adder(k);
+  print(add(10));
+  print(apply(add, 1));
+  print(apply(double, k));
+  print(apply(f(y) = y * 3, k));
+  let inc = f(y) = y + 1;
+  print(twice(twice(inc))(k))
+}
+show(5)

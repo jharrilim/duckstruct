@@ -1,0 +1,9 @@
+f greet(name) { "Hello, " + name + "!" }
+
+f show(a, b) {
+  print(greet(a));
+  print(a == b);
+  print(a < b);
+  print(a + b)
+}
+show("Ada", "Grace")

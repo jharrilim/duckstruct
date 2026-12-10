@@ -1,0 +1,15 @@
+trait Speak {
+  f speak(x);
+}
+
+struct Dog { }
+
+impl Speak for Dog {
+  f speak(x) { print("woof") }
+}
+
+f show(n) {
+  let d = new Dog { };
+  d.speak()
+}
+show(1)

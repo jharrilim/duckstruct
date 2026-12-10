@@ -1,0 +1,10 @@
+f noisy(k) { print("ran"); k }
+
+f show(k) {
+  let a = noisy(k);
+  print(a);
+  print(a);
+  if k > 2 { print("big") } else { print("small") };
+  print(noisy(1) + 1)
+}
+show(5)

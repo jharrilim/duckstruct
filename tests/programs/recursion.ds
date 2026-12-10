@@ -1,0 +1,9 @@
+f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }
+f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+
+f show(n) {
+  print(fact(n));
+  print(fib(n))
+}
+show(10)
+print(fact(5))

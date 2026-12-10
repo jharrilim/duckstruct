@@ -1,0 +1,7 @@
+f speak(a, times) { a.sound(times) }
+
+f show(n) {
+  print(speak(new { sound: f(t) = t * 2 }, n));
+  print(speak(new { legs: 4, sound: f(t) = t + n }, n))
+}
+show(3)

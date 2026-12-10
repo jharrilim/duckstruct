@@ -1,0 +1,10 @@
+// skip-llvm: choosing between different functions at runtime isn't supported yet
+f inc(x) { x + 1 }
+f dec(x) { x - 1 }
+
+f show(c) {
+  let g = if c { inc } else { dec };
+  print(g(1))
+}
+show(true)
+show(false)

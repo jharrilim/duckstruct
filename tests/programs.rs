@@ -1,0 +1,141 @@
+//! Runs every program in `tests/programs/` through each backend and compares what it
+//! prints with the expected output in the matching `.out` file. Both backends are checked
+//! against the same file, so they also check each other.
+//!
+//! - JavaScript: compiled with `ds`'s file path and run with `node` (skipped, with a
+//!   message, when `node` isn't installed).
+//! - LLVM: compiled as a linked executable through a temporary project, like `ds compile`
+//!   on a project with `link = true`. Only with `--features llvm` (run it with
+//!   `runt docker test --llvm`).
+//!
+//! A program can opt out of one backend for a known gap with a leading comment line:
+//! `// skip-llvm: reason` or `// skip-js: reason`.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use compile::{Compiler, TargetLang};
+
+struct Program {
+  name: String,
+
+  source: String,
+  expected: String,
+}
+
+fn programs() -> Vec<Program> {
+  let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs");
+  let mut programs: Vec<Program> = fs::read_dir(&dir)
+    .expect("read tests/programs")
+    .filter_map(|e| e.ok().map(|e| e.path()))
+    .filter(|p| p.extension().is_some_and(|x| x == "ds"))
+    .map(|path| {
+      let expected_path = path.with_extension("out");
+      Program {
+        name: path.file_stem().unwrap().to_string_lossy().into_owned(),
+        source: fs::read_to_string(&path).expect("read program"),
+        expected: fs::read_to_string(&expected_path)
+          .unwrap_or_else(|_| panic!("missing expected output {}", expected_path.display())),
+      }
+    })
+    .collect();
+  programs.sort_by(|a, b| a.name.cmp(&b.name));
+  assert!(!programs.is_empty(), "no programs in {}", dir.display());
+  programs
+}
+
+/// The reason a program skips `backend`, from a leading `// skip-<backend>: reason` line.
+fn skip_reason(program: &Program, backend: &str) -> Option<String> {
+  let marker = format!("// skip-{}:", backend);
+  program
+    .source
+    .lines()
+    .take_while(|l| l.starts_with("//"))
+    .find_map(|l| l.strip_prefix(&marker).map(|r| r.trim().to_string()))
+}
+
+/// Run `cmd` and return its stdout, or a description of what went wrong.
+fn run(cmd: &mut Command) -> Result<String, String> {
+  let out = cmd
+    .output()
+    .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
+  if !out.status.success() {
+    return Err(format!(
+      "exited with {}\nstdout:\n{}\nstderr:\n{}",
+      out.status,
+      String::from_utf8_lossy(&out.stdout),
+      String::from_utf8_lossy(&out.stderr)
+    ));
+  }
+  String::from_utf8(out.stdout).map_err(|e| format!("output isn't UTF-8: {}", e))
+}
+
+/// Run each program with `run_one` (which returns its output), comparing against the
+/// expected output, and fail with every mismatch at once.
+fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String>) {
+  let mut failures = Vec::new();
+  let mut checked = 0;
+  for program in programs() {
+    if let Some(reason) = skip_reason(&program, backend) {
+      eprintln!("skipping {} on {}: {}", program.name, backend, reason);
+      continue;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    checked += 1;
+    match run_one(&program, dir.path()) {
+      Ok(actual) if actual == program.expected => {}
+      Ok(actual) => failures.push(format!(
+        "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
+        program.name, backend, program.expected, actual
+      )),
+      Err(e) => failures.push(format!("{} ({}): {}", program.name, backend, e)),
+    }
+  }
+  assert!(
+    failures.is_empty(),
+    "{} of {} programs failed on {}:\n\n{}",
+    failures.len(),
+    checked,
+    backend,
+    failures.join("\n\n")
+  );
+}
+
+#[test]
+fn programs_javascript() {
+  if Command::new("node").arg("--version").output().is_err() {
+    eprintln!("skipping JavaScript programs: `node` isn't installed");
+    return;
+  }
+  check_all("js", |program, dir| {
+    let entry = dir.join("main.ds");
+    fs::write(&entry, &program.source).map_err(|e| e.to_string())?;
+    Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .map_err(|e| format!("compile error:\n{}", e))?;
+    run(Command::new("node").arg(dir.join("main.js")))
+  });
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm() {
+  check_all("llvm", |program, dir| {
+    fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+    fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
+    fs::write(
+      dir.join("duckstruct.toml"),
+      "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
+    )
+    .map_err(|e| e.to_string())?;
+    Compiler::new()
+      .compile_file(
+        dir.join("src/main.ds"),
+        Some(dir.to_path_buf()),
+        TargetLang::Llvm,
+      )
+      .map_err(|e| format!("compile error:\n{}", e))?;
+    run(&mut Command::new(dir.join("output/llvm/main")))
+  });
+}

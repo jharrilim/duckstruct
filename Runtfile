@@ -47,7 +47,7 @@ Compile the tests in the docker/test image, then run them in a container with ha
 - `-c, --cpus <cores = 1>`: CPU cap in cores for running the tests, fractions allowed (e.g. 0.5)
 - `-j, --jobs <n: int = 1>`: test threads inside the container
 - `--build-memory <limit = 4g>`: memory cap for compiling
-- `--llvm`: use the image with LLVM 21 and run the LLVM codegen tests
+- `--llvm`: use the image with LLVM 21 and run the LLVM codegen tests and the `tests/programs` set through the LLVM backend
 
 ```bash
 set -euo pipefail
@@ -60,8 +60,9 @@ compose=(docker compose -f docker/test/docker-compose.yml)
 if [[ -n "${runt_llvm:-}" ]]; then
   export WITH_LLVM=1
   default_mem=2g
-  build_cmd=(cargo build -p codegen --features llvm --tests)
-  default_cmd=(cargo test -p codegen --features llvm)
+  # The LLVM codegen tests, then every program in tests/programs through the LLVM backend.
+  build_cmd=(sh -c "cargo build -p codegen --features llvm --tests && cargo build --features llvm --test programs")
+  default_cmd=(sh -c "cargo test -p codegen --features llvm && cargo test --features llvm --test programs")
 else
   export WITH_LLVM=0
   default_mem=128m

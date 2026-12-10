@@ -1,0 +1,13 @@
+f total(xs) { for x in xs |0| |acc, i| acc + x }
+f scaled(xs, n) { for x in xs |[]| |acc, i| acc.push(x * n) }
+
+f show(n) {
+  let xs = [1, 2, 3];
+  let ys = scaled(xs, n);
+  print(ys.length());
+  print(total(ys));
+  print(total(ys.push(100)));
+  print(xs.length());
+  for s in ["a", "b"] print(s + "!")
+}
+show(10)
