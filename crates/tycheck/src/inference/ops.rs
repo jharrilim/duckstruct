@@ -80,6 +80,9 @@ impl TyCheck {
       hir::UnaryOp::Neg => match expr_ty {
         Ty::Number(Some(n)) => Ty::Number(Some(-n)),
         Ty::Number(None) => Ty::Number(None),
+        // Not known yet (a parameter called with an unknown argument): decided at runtime.
+        Ty::Generic => Ty::Generic,
+        Ty::Error => Ty::Error,
         Ty::Void => {
           self.diagnostics.push_error(
             "type::error",
@@ -142,8 +145,21 @@ impl TyCheck {
     ast: &ast::expr::BinaryExpr,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let lhs_hir = *lhs_idx;
     let lhs_idx = self.infer_expr(scope, lhs_idx, module_map);
-    let rhs_idx = self.infer_expr(scope, rhs_idx, module_map);
+    // `x is T && x ...`: the right side only runs when the left is true (false for `||`),
+    // so it sees the left side's narrowing.
+    let rhs_idx = match op {
+      hir::BinaryOp::And => {
+        let narrowed = self.narrowings(&lhs_hir, &lhs_idx).then;
+        self.infer_narrowed(scope, rhs_idx, &narrowed, module_map)
+      }
+      hir::BinaryOp::Or => {
+        let narrowed = self.narrowings(&lhs_hir, &lhs_idx).otherwise;
+        self.infer_narrowed(scope, rhs_idx, &narrowed, module_map)
+      }
+      _ => self.infer_expr(scope, rhs_idx, module_map),
+    };
     let (lhs, rhs) = self.ty_db.exprs2(&lhs_idx, &rhs_idx);
     let lhs_ty = lhs.ty();
     let rhs_ty = rhs.ty();

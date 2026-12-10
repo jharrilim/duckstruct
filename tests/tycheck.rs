@@ -2117,6 +2117,38 @@ mod narrowing {
   }
 
   #[test]
+  fn tests_combine_through_and_or_not() {
+    // `&&`'s right side sees the left's narrowing; `||`'s else branch sees both fail.
+    let tycheck = check(
+      "f a(x: number | string) { x is number && -x < 0 }\n\
+       f o(x: number | string | boolean) { if x is number || x is boolean { 1 } else { x + \"!\" } }\n\
+       f n(x: number | string) { if !(x is string) { -x } else { x + \"!\" } }",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(
+      ret_of(&tycheck, "o"),
+      Ty::union([Ty::Number(None), Ty::String(None)])
+    );
+    // `&&`'s else branch can't say which side failed.
+    let wrong = check("f w(x: number | string) { if x is number && x > 1 { 0 } else { -x } }");
+    assert!(!errors(&wrong).is_empty());
+  }
+
+  #[test]
+  fn an_annotated_parameter_keeps_its_type_for_unknown_arguments() {
+    // `n` is unknown, but `v` is still `number | string` inside `neg`.
+    let tycheck = check(
+      "f neg(v: number | string) { if v is string { v } else { -v } }\n\
+       f r(n) { neg(n) }",
+    );
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(
+      ret_of(&tycheck, "r"),
+      Ty::union([Ty::String(None), Ty::Number(None)])
+    );
+  }
+
+  #[test]
   fn some_types_cant_be_tested() {
     let tycheck = check("f f4(x) { x is [number] }");
     assert!(

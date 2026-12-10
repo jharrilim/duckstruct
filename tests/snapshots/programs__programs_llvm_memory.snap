@@ -16,7 +16,7 @@ lambda_calculus: live=0 allocations=0 bytes=0
 loops: live=0 allocations=4 bytes=208
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
-narrowing: live=0 allocations=4 bytes=206
+narrowing: live=0 allocations=6 bytes=260
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 recursion: live=0 allocations=0 bytes=0

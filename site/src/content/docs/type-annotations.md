@@ -114,12 +114,31 @@ first branch sees the variable as the tested type and the `else` branch sees wha
 left:
 
 ```duckstruct
+struct Point { x: number }
+trait Named { f name(v): string; }
+impl Named for Point { f name(p) { "point" } }
+
 f describe(v: number | string | Point) {
   if v is number { print(v + 1) }
   else { if v is string { print(v + "!") } else { print(v.x) } }
 }
 
-f name(v) { if v is Named { v.name() } else { "unnamed" } }
+f label(v) { if v is Named { v.name() } else { "unnamed" } }
+
+describe(new Point { x: 1 })
+print(label(new Point { x: 2 }))
+```
+
+Tests combine with `&&`, `||` and `!`. The right side of `&&` already sees the left
+side's narrowing, and an `if` sees what its whole condition says:
+
+```duckstruct
+f big(v: number | string) { v is number && v > 10 }
+f shout(v: number | string | boolean) {
+  if v is number || v is boolean { "not text" } else { v + "!" }
+}
+print(big(20))
+print(shout("hey"))
 ```
 
 A test that the type already answers, like `1 is number`, is decided when compiling.

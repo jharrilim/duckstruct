@@ -18,6 +18,10 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let subject = self.infer_expr(scope, subject, module_map);
     let resolved = self.resolve_type(ty, module_map);
+    if matches!(resolved, Ty::Error) {
+      // An unknown type name, already reported.
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     let Some(test) = self.type_test(&resolved) else {
       self.diagnostics.push_error(
         "type::type_test",
@@ -101,50 +105,132 @@ impl TyCheck {
     (Ty::union(passes), Ty::union(fails))
   }
 
-  /// If `condition` is `x is T` with `x` a variable: the variable's name, and its type in
-  /// each branch.
-  pub(super) fn narrowing_of(
+  /// What `condition` says about variables' types: in the branch taken when it's true,
+  /// and in the one taken when it's false. Type tests on variables combine through `!`,
+  /// `&&` and `||`.
+  pub(super) fn narrowings(
     &self,
     condition_hir: &DatabaseIdx,
     condition: &TypedDatabaseIdx,
-  ) -> Option<(String, Ty, Ty)> {
-    let Expr::Is { subject, .. } = self.hir_db.get_expr(condition_hir) else {
-      return None;
-    };
-    let Expr::VariableRef { var, .. } = self.hir_db.get_expr(subject) else {
-      return None;
-    };
-    let TypedExpr::Is {
-      subject: typed_subject,
-      test,
-      ..
-    } = self.ty_db.expr(condition)
-    else {
-      return None;
-    };
-    let (then_ty, else_ty) = self.narrow(&self.ty_db.expr(typed_subject).ty(), test);
-    Some((var.clone(), then_ty, else_ty))
+  ) -> Narrowings {
+    let hir_db = Rc::clone(&self.hir_db);
+    match (hir_db.get_expr(condition_hir), self.ty_db.expr(condition)) {
+      (
+        Expr::Is { subject, .. },
+        TypedExpr::Is {
+          subject: typed_subject,
+          test,
+          ..
+        },
+      ) => {
+        let Expr::VariableRef { var, .. } = hir_db.get_expr(subject) else {
+          return Narrowings::default();
+        };
+        let (passes, fails) = self.narrow(&self.ty_db.expr(typed_subject).ty(), test);
+        Narrowings {
+          then: vec![(var.clone(), passes)],
+          otherwise: vec![(var.clone(), fails)],
+        }
+      }
+      (
+        Expr::Unary {
+          op: hir::UnaryOp::Not,
+          expr,
+          ..
+        },
+        TypedExpr::Unary { expr: typed, .. },
+      ) => {
+        let inner = self.narrowings(expr, typed);
+        Narrowings {
+          then: inner.otherwise,
+          otherwise: inner.then,
+        }
+      }
+      (
+        Expr::Binary {
+          op: op @ (hir::BinaryOp::And | hir::BinaryOp::Or),
+          lhs,
+          rhs,
+          ..
+        },
+        TypedExpr::Binary {
+          lhs: typed_lhs,
+          rhs: typed_rhs,
+          ..
+        },
+      ) => {
+        let l = self.narrowings(lhs, typed_lhs);
+        let r = self.narrowings(rhs, typed_rhs);
+        // `a && b` is true when both are, so both sides' facts hold; it's false when
+        // either is, so only what both sides' failures allow. `||` is the reverse. The
+        // right side was checked with the left's facts, so its own come after them.
+        if matches!(op, hir::BinaryOp::And) {
+          Narrowings {
+            then: [l.then, r.then].concat(),
+            otherwise: either(&l.otherwise, &r.otherwise),
+          }
+        } else {
+          Narrowings {
+            then: either(&l.then, &r.then),
+            otherwise: [l.otherwise, r.otherwise].concat(),
+          }
+        }
+      }
+      _ => Narrowings::default(),
+    }
   }
 
-  /// Infer `branch` with `narrowed`, if any, binding its variable to its narrowed type.
-  pub(super) fn infer_narrowed_branch(
+  /// Infer `expr` with `bindings` (variables and their narrowed types) in scope.
+  pub(super) fn infer_narrowed(
     &mut self,
     scope: &mut Scope,
-    branch: &DatabaseIdx,
-    narrowed: Option<(&str, &Ty)>,
+    expr: &DatabaseIdx,
+    bindings: &[(String, Ty)],
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let Some((var, ty)) = narrowed else {
-      return self.infer_expr(scope, branch, module_map);
-    };
+    if bindings.is_empty() {
+      return self.infer_expr(scope, expr, module_map);
+    }
     scope.push_frame();
-    let binding = self.ty_db.alloc(TypedExpr::VariableRef {
-      var: var.to_string(),
-      ty: ty.clone(),
-    });
-    scope.define(var.to_string(), binding);
-    let typed = self.infer_expr(scope, branch, module_map);
+    for (var, ty) in bindings {
+      let binding = self.ty_db.alloc(TypedExpr::VariableRef {
+        var: var.clone(),
+        ty: ty.clone(),
+      });
+      scope.define(var.clone(), binding);
+    }
+    let typed = self.infer_expr(scope, expr, module_map);
     scope.pop_frame();
     typed
   }
+}
+
+/// Variables' types where a condition is true (`then`) and where it's false
+/// (`otherwise`). A variable may appear more than once; the last entry is the most
+/// precise.
+#[derive(Default)]
+pub(super) struct Narrowings {
+  pub then: Vec<(String, Ty)>,
+  pub otherwise: Vec<(String, Ty)>,
+}
+
+/// The variables narrowed in both `a` and `b`, each with what either allows.
+fn either(a: &[(String, Ty)], b: &[(String, Ty)]) -> Vec<(String, Ty)> {
+  let last = |facts: &[(String, Ty)], var: &str| {
+    facts
+      .iter()
+      .rev()
+      .find(|(v, _)| v == var)
+      .map(|(_, t)| t.clone())
+  };
+  let mut out: Vec<(String, Ty)> = Vec::new();
+  for (var, _) in a {
+    if out.iter().any(|(v, _)| v == var) {
+      continue;
+    }
+    if let (Some(x), Some(y)) = (last(a, var), last(b, var)) {
+      out.push((var.clone(), Ty::union([x, y])));
+    }
+  }
+  out
 }

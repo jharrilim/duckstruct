@@ -45,8 +45,10 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   types can't be tested. In `if x is T { a } else { b }` with `x` a variable, `x` has the
   members of its type that fit `T` in `a` and the rest in `b`; a member whose type can't
   decide (an unknown type) becomes `T` in `a` and stays in `b`. A test the type decides
-  folds to `true`/`false`. Narrowing through `&&`, `!` and early returns is left for
-  later.
+  folds to `true`/`false`. Tests combine through `!` (swapping the branches), `&&` (both
+  sides' facts hold when it's true; the right side is checked with the left's) and `||`
+  (the reverse). An annotated parameter keeps its written type when inlined at a call
+  whose argument's type is unknown.
 
 ## Where annotations go
 
@@ -123,6 +125,10 @@ struct Point {
   - **Type tests and narrowing: done** (`inference/narrowing.rs`). LLVM decides a test
     from the value's kind; an `if` testing a union switches on its tag and lowers each
     branch only for the members that take it, with the variable bound to the member.
+    `&&`/`||` switch on the variables their left side tests, so the right side is lowered
+    only for the kinds that reach it; under a switch every test is a known answer
+    (`static_truth`). A version whose body gives only some members of its declared union
+    return type wraps the value in that union.
     JavaScript checks with `typeof`/`Array.isArray`, the struct tag (instances of any
     struct named in an `is` test are tagged too) and `Traits.implements`, which looks up
     impls or, for objects, the trait's method names (registered with `Traits.trait`).

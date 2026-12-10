@@ -916,6 +916,20 @@ impl TyCheck {
 
         let scope = &mut closure_scope.extend_frames(scope);
 
+        // An annotated parameter given an argument of unknown type keeps its written
+        // type in the body, rather than becoming unknown.
+        let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
+          .iter()
+          .zip(args.iter().cloned())
+          .map(|((name, param), arg)| {
+            let unknown = matches!(self.ty_db.expr(&arg).ty(), Ty::Generic);
+            if unknown && self.annotated_params.contains(param) {
+              (name.clone(), *param)
+            } else {
+              (name.clone(), arg)
+            }
+          })
+          .collect();
         let params: FxIndexMap<String, TypedDatabaseIdx> = params
           .iter()
           .zip(args.iter().cloned())
@@ -923,7 +937,7 @@ impl TyCheck {
           .collect();
 
         scope.push_frame();
-        scope.define_args(&params);
+        scope.define_args(&bindings);
         self.inlining.push(*lhs);
         let body = self.infer_expr(scope, &body_hir, module_map);
         self.inlining.pop();

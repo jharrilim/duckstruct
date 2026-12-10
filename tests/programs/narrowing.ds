@@ -18,3 +18,21 @@ f show(n) {
   print([n] is array)
 }
 show(1)
+
+// Tests combine through `&&`, `||` and `!`: the right side of `&&` sees the left side's
+// narrowing, and each branch sees what the whole condition says.
+f big(v: number | string) { v is number && v > 10 }
+f text(v: number | string) { !(v is number) && v + "?" == "a?" }
+f size(v: number | string | boolean) {
+  if v is number || v is boolean { "not text" } else { v + "!" }
+}
+f neg(v: number | string) { if !(v is string) { -v } else { v } }
+f run(n) {
+  print(big(n)); print(big(20)); print(big("x"));
+  print(text("a")); print(text(n));
+  print(size(n)); print(size(true)); print(size("s"));
+  print(neg(n)); print(neg("s"))
+}
+run(3)
+let g = if 3 > 1 { 5 } else { "five" }
+print(if g is number && g > 4 { g * 2 } else { 0 })

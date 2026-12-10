@@ -14,22 +14,20 @@ impl TyCheck {
     let condition = self.infer_expr(scope, condition, module_map);
     // `if x is T`: `x` has the part of its type that fits `T` in the first branch, the
     // rest in the second.
-    let narrowed = self.narrowing_of(&condition_hir, &condition);
-    let then_narrowed = narrowed.as_ref().map(|(v, t, _)| (v.as_str(), t));
-    let else_narrowed = narrowed.as_ref().map(|(v, _, e)| (v.as_str(), e));
+    let narrowed = self.narrowings(&condition_hir, &condition);
     match self.ty_db.expr(&condition).ty() {
       Ty::Boolean(Some(boolean)) => {
         if boolean {
-          self.infer_narrowed_branch(scope, then_branch, then_narrowed, module_map)
+          self.infer_narrowed(scope, then_branch, &narrowed.then, module_map)
         } else {
-          self.infer_narrowed_branch(scope, else_branch, else_narrowed, module_map)
+          self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map)
         }
       }
       // A condition whose type isn't known yet (a parameter, say) may be a boolean at
       // runtime, so check both branches as for an unknown boolean.
       Ty::Boolean(None) | Ty::Generic => {
-        let then_branch = self.infer_narrowed_branch(scope, then_branch, then_narrowed, module_map);
-        let else_branch = self.infer_narrowed_branch(scope, else_branch, else_narrowed, module_map);
+        let then_branch = self.infer_narrowed(scope, then_branch, &narrowed.then, module_map);
+        let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
         // What a branch doesn't know yet (a recursive call to the function being inferred,

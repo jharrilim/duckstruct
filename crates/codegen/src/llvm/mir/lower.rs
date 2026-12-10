@@ -247,14 +247,34 @@ impl Lowerer<'_, '_> {
     self.provisional.pop();
     let result = result?;
     let body_kind = b.kind(result);
-    let ret = match declared {
-      None => body_kind,
-      Some(d) => self.generator.join_kinds(d, body_kind).ok_or_else(|| {
-        format!(
-          "LLVM backend: body of `{}` does not produce its declared return type",
-          llvm_name
-        )
-      })?,
+    let mismatch = || {
+      format!(
+        "LLVM backend: body of `{}` gives {}, not its declared return type {}",
+        llvm_name,
+        body_kind,
+        declared.map(|d| d.to_string()).unwrap_or_default()
+      )
+    };
+    let (result, ret) = match declared {
+      None => (result, body_kind),
+      Some(d) => match self.generator.join_kinds(d, body_kind) {
+        Some(k) => (result, k),
+        // Declared a union, but this version's body gives only some of its members (its
+        // argument kinds decided an `is` test): wrap the value in the union callers expect.
+        None if matches!(d, Kind::Union(_)) => {
+          let members = self.generator.members(d);
+          if !self
+            .generator
+            .members(body_kind)
+            .iter()
+            .all(|m| members.contains(m))
+          {
+            return Err(mismatch());
+          }
+          (self.coerce(&mut b, result, d)?, d)
+        }
+        None => return Err(mismatch()),
+      },
     };
     b.ret(result);
     let mut func = b.finish();
@@ -397,40 +417,16 @@ impl Lowerer<'_, '_> {
         else_branch,
         ..
       } => {
-        // `if x is T`: which branch runs depends on the kind, so lower each branch only
-        // for the kinds that take it (the other was typed for other kinds).
-        if let TypedExpr::Is { subject, test, .. } = tycheck.ty_db.expr(condition) {
-          return self.narrowing_conditional(b, subject, test, then_branch, else_branch, scope);
-        }
-        let cond = self.expr(b, condition, scope)?;
-        if b.kind(cond) != Kind::Bool {
-          return Err(format!(
-            "LLVM backend: this position expects a boolean, but {} was produced",
-            b.kind(cond)
-          ));
-        }
-        let then_bb = b.block();
-        let else_bb = b.block();
-        let join = b.block();
-        b.branch(cond, (then_bb, vec![]), (else_bb, vec![]));
-
-        b.switch_to(then_bb);
-        let then_v = self.expr(b, then_branch, scope)?;
-        let then_end = b.current();
-        b.switch_to(else_bb);
-        let else_v = self.expr(b, else_branch, scope)?;
-        let else_end = b.current();
-
-        let kind = self.join_or_union_branches(b, then_v, else_v);
-        let result = b.block_param(join, kind, None);
-        // Each side becomes the joined kind (a union, if they differ).
-        for (end, v) in [(then_end, then_v), (else_end, else_v)] {
-          b.switch_to(end);
-          let v = self.coerce(b, v, kind)?;
-          b.jump(join, vec![v]);
-        }
-        b.switch_to(join);
-        Ok(result)
+        // `if x is T ...`: which branch runs depends on `x`'s kind, so switch on it and
+        // lower each branch only for the kinds that can take it (a branch was typed with
+        // `x` narrowed, so it may not work for the others).
+        self.with_tested_members(b, condition, scope, &mut |lowerer, b, scope| match lowerer
+          .static_truth(b, condition, scope)
+        {
+          Some(true) => lowerer.expr(b, then_branch, scope),
+          Some(false) => lowerer.expr(b, else_branch, scope),
+          None => lowerer.conditional(b, condition, then_branch, else_branch, scope),
+        })
       }
       TypedExpr::FunctionCall { def, args, ty, .. } => {
         // A call through a variable holding a computed function value calls that value
@@ -582,8 +578,33 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     if matches!(op, BinaryOp::And | BinaryOp::Or) {
-      // Short-circuit: only evaluate the right side when the left doesn't decide it.
+      // `x is T && x ...`: the right side was typed with `x` narrowed, so switch on `x`
+      // and lower it only for the kinds that reach it.
       let is_and = matches!(op, BinaryOp::And);
+      return self.with_tested_members(b, lhs, scope, &mut |lowerer, b, scope| match lowerer
+        .static_truth(b, lhs, scope)
+      {
+        Some(l) if l != is_and => Ok(b.emit(Kind::Bool, Op::Bool(l))),
+        Some(_) => lowerer.expect_bool(b, rhs, scope),
+        None => lowerer.short_circuit(b, is_and, lhs, rhs, scope),
+      });
+    }
+
+    let l = self.expr(b, lhs, scope)?;
+    let r = self.expr(b, rhs, scope)?;
+    self.binary_vars(b, op, l, r)
+  }
+
+  /// `lhs && rhs` (or `||`): only evaluate the right side when the left doesn't decide it.
+  fn short_circuit(
+    &mut self,
+    b: &mut FunctionBuilder,
+    is_and: bool,
+    lhs: &TypedDatabaseIdx,
+    rhs: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    {
       let l = self.expect_bool(b, lhs, scope)?;
       let rhs_bb = b.block();
       let join = b.block();
@@ -598,12 +619,8 @@ impl Lowerer<'_, '_> {
       let r = self.expect_bool(b, rhs, scope)?;
       b.jump(join, vec![r]);
       b.switch_to(join);
-      return Ok(result);
+      Ok(result)
     }
-
-    let l = self.expr(b, lhs, scope)?;
-    let r = self.expr(b, rhs, scope)?;
-    self.binary_vars(b, op, l, r)
   }
 
   /// `l <op> r` on lowered operands. An operand that's a union is switched on, applying
@@ -713,46 +730,175 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// `if subject is test { then_branch } else { else_branch }`, lowering each branch only
-  /// for the kinds that take it. A union subject is switched on, and when it's a variable,
-  /// the variable is bound to the member in each case (the branches were typed with it
-  /// narrowed).
-  fn narrowing_conditional(
+  /// `if condition { then_branch } else { else_branch }`, deciding at runtime.
+  fn conditional(
     &mut self,
     b: &mut FunctionBuilder,
-    subject: &TypedDatabaseIdx,
-    test: &TypeTest,
+    condition: &TypedDatabaseIdx,
     then_branch: &TypedDatabaseIdx,
     else_branch: &TypedDatabaseIdx,
     scope: &Scope,
   ) -> Result<Var, String> {
-    let tycheck = self.generator.tycheck();
-    let v = self.expr(b, subject, scope)?;
-    let var_name = match tycheck.ty_db.expr(subject) {
-      TypedExpr::VariableRef { var, .. } => Some(var.clone()),
-      TypedExpr::FunctionParameter { name, .. } => Some(name.clone()),
-      _ => None,
-    };
-    if let Kind::Union(_) = b.kind(v) {
-      return self.switch_on_union(b, v, |lowerer, b, member, _| {
-        let mut scope = scope.clone();
-        if let Some(name) = &var_name {
-          scope.insert(name.clone(), member);
-        }
-        let branch = if lowerer.kind_passes(b.kind(member), test) {
-          then_branch
-        } else {
-          else_branch
-        };
-        lowerer.expr(b, branch, &scope)
-      });
+    let cond = self.expr(b, condition, scope)?;
+    if b.kind(cond) != Kind::Bool {
+      return Err(format!(
+        "LLVM backend: this position expects a boolean, but {} was produced",
+        b.kind(cond)
+      ));
     }
-    let branch = if self.kind_passes(b.kind(v), test) {
-      then_branch
-    } else {
-      else_branch
-    };
-    self.expr(b, branch, scope)
+    let then_bb = b.block();
+    let else_bb = b.block();
+    let join = b.block();
+    b.branch(cond, (then_bb, vec![]), (else_bb, vec![]));
+
+    b.switch_to(then_bb);
+    let then_v = self.expr(b, then_branch, scope)?;
+    let then_end = b.current();
+    b.switch_to(else_bb);
+    let else_v = self.expr(b, else_branch, scope)?;
+    let else_end = b.current();
+
+    let kind = self.join_or_union_branches(b, then_v, else_v);
+    let result = b.block_param(join, kind, None);
+    // Each side becomes the joined kind (a union, if they differ).
+    for (end, v) in [(then_end, then_v), (else_end, else_v)] {
+      b.switch_to(end);
+      let v = self.coerce(b, v, kind)?;
+      b.jump(join, vec![v]);
+    }
+    b.switch_to(join);
+    Ok(result)
+  }
+
+  /// The variables `condition` tests with `is`, through `!`, `&&` and `||`.
+  fn tested_variables(&self, condition: &TypedDatabaseIdx, out: &mut Vec<TypedDatabaseIdx>) {
+    let tycheck = self.generator.tycheck();
+    match tycheck.ty_db.expr(condition) {
+      TypedExpr::Is { subject, .. } => {
+        if matches!(
+          tycheck.ty_db.expr(subject),
+          TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }
+        ) {
+          out.push(*subject);
+        }
+      }
+      TypedExpr::Unary {
+        op: UnaryOp::Not,
+        expr,
+        ..
+      } => self.tested_variables(expr, out),
+      TypedExpr::Binary {
+        op: BinaryOp::And | BinaryOp::Or,
+        lhs,
+        rhs,
+        ..
+      } => {
+        self.tested_variables(lhs, out);
+        self.tested_variables(rhs, out);
+      }
+      _ => {}
+    }
+  }
+
+  /// Run `k` once per combination of members of the union-kinded variables `condition`
+  /// tests, with each variable bound to its member: under those bindings every test in
+  /// it is known (`static_truth`).
+  fn with_tested_members(
+    &mut self,
+    b: &mut FunctionBuilder,
+    condition: &TypedDatabaseIdx,
+    scope: &Scope,
+    k: &mut dyn FnMut(&mut Self, &mut FunctionBuilder, &Scope) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let tycheck = self.generator.tycheck();
+    let mut tested = Vec::new();
+    self.tested_variables(condition, &mut tested);
+    for subject in tested {
+      let name = match tycheck.ty_db.expr(&subject) {
+        TypedExpr::VariableRef { var, .. } => var.clone(),
+        TypedExpr::FunctionParameter { name, .. } => name.clone(),
+        _ => continue,
+      };
+      let v = self.expr(b, &subject, scope)?;
+      if let Kind::Union(_) = b.kind(v) {
+        return self.switch_on_union(b, v, |lowerer, b, member, _| {
+          let mut scope = scope.clone();
+          scope.insert(name.clone(), member);
+          lowerer.with_tested_members(b, condition, &scope, k)
+        });
+      }
+    }
+    k(self, b, scope)
+  }
+
+  /// `condition`'s value when the kinds in `scope` decide it: type tests on variables,
+  /// combined with `!`, `&&` and `||` (all free of side effects).
+  fn static_truth(
+    &self,
+    b: &FunctionBuilder,
+    condition: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Option<bool> {
+    let tycheck = self.generator.tycheck();
+    match tycheck.ty_db.expr(condition) {
+      TypedExpr::Is { subject, test, .. } => {
+        let name = match tycheck.ty_db.expr(subject) {
+          TypedExpr::VariableRef { var, .. } => var,
+          TypedExpr::FunctionParameter { name, .. } => name,
+          _ => return None,
+        };
+        let kind = b.kind(*scope.get(name)?);
+        (!matches!(kind, Kind::Union(_))).then(|| self.kind_passes(kind, test))
+      }
+      TypedExpr::Boolean { val } => *val,
+      TypedExpr::Unary {
+        op: UnaryOp::Not,
+        expr,
+        ..
+      } => self.static_truth(b, expr, scope).map(|t| !t),
+      TypedExpr::Binary {
+        op: op @ (BinaryOp::And | BinaryOp::Or),
+        lhs,
+        rhs,
+        ..
+      } => {
+        let is_and = matches!(op, BinaryOp::And);
+        match self.static_truth(b, lhs, scope) {
+          // The left side decides it: false for `&&`, true for `||`.
+          Some(l) if l != is_and => Some(l),
+          Some(_) => self.static_truth(b, rhs, scope),
+          None => match self.static_truth(b, rhs, scope) {
+            // `x && false`, `x || true`: decided, and `x` has no side effects only if
+            // it's itself a test; otherwise leave it to runtime.
+            Some(r) if r != is_and && self.is_test(lhs) => Some(r),
+            _ => None,
+          },
+        }
+      }
+      _ => None,
+    }
+  }
+
+  /// Whether `expr` is built only from type tests (so dropping it loses nothing).
+  fn is_test(&self, expr: &TypedDatabaseIdx) -> bool {
+    match self.generator.tycheck().ty_db.expr(expr) {
+      TypedExpr::Is { subject, .. } => matches!(
+        self.generator.tycheck().ty_db.expr(subject),
+        TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }
+      ),
+      TypedExpr::Unary {
+        op: UnaryOp::Not,
+        expr,
+        ..
+      } => self.is_test(expr),
+      TypedExpr::Binary {
+        op: BinaryOp::And | BinaryOp::Or,
+        lhs,
+        rhs,
+        ..
+      } => self.is_test(lhs) && self.is_test(rhs),
+      _ => false,
+    }
   }
 
   /// `print(v)`, switching on a union's members. Produces 0, as `print` does.
