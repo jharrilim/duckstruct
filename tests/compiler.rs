@@ -304,3 +304,20 @@ pub fn compile_calls_a_function_chosen_at_runtime() {
   assert!(output.contains("const g = c ?"), "output:\n{}", output);
   assert!(output.contains("console.log(g(1))"), "output:\n{}", output);
 }
+
+#[test]
+pub fn compile_field_access_on_elements_of_mixed_objects() {
+  // The elements' joined type is an object with unknown fields; reading one used to hit a
+  // todo!() in the type checker.
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("objarr.ds");
+  fs::write(
+    &entry,
+    "f show(n) { print(for p in [new { w: 1 }, new { w: n }] |0| |acc, i| acc + p.w) }\nshow(5)",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = fs::read_to_string(dir.path().join("objarr.js")).expect("read output");
+  assert!(output.contains("acc + p.w"), "output:\n{}", output);
+}

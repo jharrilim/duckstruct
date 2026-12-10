@@ -191,7 +191,9 @@ impl TyCheck {
         Some(ty) => ty.clone(),
         None => Ty::Generic,
       },
-      Ty::Object(None) => todo!("handle object with unknown fields"),
+      // An object whose fields aren't known (e.g. the elements of `[new { w: 1 }, new { w: n }]`
+      // joined into one type): the field's type isn't known either.
+      Ty::Object(None) => Ty::Generic,
       Ty::Generic => Ty::Generic,
       Ty::Array(_) => {
         let receiver_ty = self.ty_db.expr(&typed_object).ty().clone();
