@@ -612,8 +612,8 @@ fn llvm_run_functions_chosen_at_runtime() {
     ),
     // Three choices: a union of two widened to a union of three.
     (
-      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf twice(x) { x * 2 }\nf show(n) { let g = if n < 1 { inc } else { if n < 2 { dec } else { twice } }; print(g(3)) }\nshow(0)\nshow(1)\nshow(2)",
-      "4\n2\n6\n",
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf sq(x) { x * x }\nf show(n) { let g = if n < 1 { inc } else { if n < 2 { dec } else { sq } }; print(g(3)) }\nshow(0)\nshow(1)\nshow(2)",
+      "4\n2\n9\n",
     ),
   ];
   for (source, expected) in programs {

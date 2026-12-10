@@ -1738,3 +1738,38 @@ mod undefined_names {
     assert!(errs[0].contains("Cannot call `nope`"), "{:?}", errs);
   }
 }
+
+mod function_joins {
+  use super::*;
+
+  #[test]
+  fn functions_whose_return_types_are_partly_unknown_join() {
+    // `x - 1` returns a number, `x * x` something not known yet (`x` isn't): choosing
+    // between them is fine, and the result is a function returning a number.
+    let code = "f dec(x) { x - 1 }\nf sq(x) { x * x }\nf pick(c) { if c { dec } else { sq } }";
+    let tycheck = tycheck(code);
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "unexpected errors: {:?}",
+      tycheck.diagnostics.items()
+    );
+    match tycheck.ty_db.definition_expr("pick").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(
+        *ret,
+        Ty::Function {
+          params: vec![Ty::Generic],
+          ret: Some(Box::new(Ty::Number(None))),
+        }
+      ),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn functions_of_different_kinds_still_dont_join() {
+    // A function returning a number and one returning a string are a real mismatch.
+    let code = "f num(x) { x - 1 }\nf text(x) { \"a\" }\nf pick(c) { if c { num } else { text } }";
+    let tycheck = tycheck(code);
+    assert!(tycheck.diagnostics.has_errors());
+  }
+}

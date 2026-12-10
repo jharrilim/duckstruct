@@ -26,23 +26,23 @@ impl TyCheck {
         let else_branch = self.infer_expr(scope, else_branch, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
-        // A branch whose type is still unknown (e.g. a recursive call to the function
-        // being inferred) takes the other branch's type instead of being a mismatch.
-        let (then_ty, else_ty) = match (&then_ty, &else_ty) {
-          (Ty::Generic, other) | (other, Ty::Generic) => (other.clone(), other.clone()),
-          _ => (then_ty, else_ty),
+        // What a branch doesn't know yet (a recursive call to the function being inferred,
+        // the return type of `f(x) = x * x`) takes the other branch's type instead of being
+        // a mismatch.
+        let ty = match then_ty.join(&else_ty) {
+          Some(ty) => ty,
+          None => {
+            self.diagnostics.push_error(
+              "type::error",
+              format!(
+                "Type mismatch in conditional expression: {} and {}",
+                then_ty, else_ty
+              ),
+              ast.span(),
+            );
+            then_ty.deconst()
+          }
         };
-        if !then_ty.type_eq(&else_ty) {
-          self.diagnostics.push_error(
-            "type::error",
-            format!(
-              "Type mismatch in conditional expression: {} and {}",
-              then_ty, else_ty
-            ),
-            ast.span(),
-          );
-        }
-        let ty = then_ty.deconst();
         let expr = TypedExpr::Conditional {
           condition,
           then_branch,

@@ -71,6 +71,41 @@ impl Ty {
     }
   }
 
+  /// The type a value of type `self` or `other` has (the two branches of an `if`/`else`):
+  /// what's not known yet (`Generic`) takes the other side's type, also inside function
+  /// types, so `f(x) = x - 1` (returning a number) and `f(x) = x * x` (returning
+  /// something not known yet) join to a function returning a number. `None` if they
+  /// don't fit together. Values are dropped (`deconst`).
+  pub fn join(&self, other: &Ty) -> Option<Ty> {
+    match (self, other) {
+      (Ty::Generic, t) | (t, Ty::Generic) => Some(t.deconst()),
+      (
+        Ty::Function { params, ret },
+        Ty::Function {
+          params: other_params,
+          ret: other_ret,
+        },
+      ) => {
+        if params.len() != other_params.len() {
+          return None;
+        }
+        let params = params
+          .iter()
+          .zip(other_params)
+          .map(|(a, b)| a.join(b))
+          .collect::<Option<Vec<_>>>()?;
+        let ret = match (ret, other_ret) {
+          (Some(a), Some(b)) => Some(Box::new(a.join(b)?)),
+          (None, None) => None,
+          _ => return None,
+        };
+        Some(Ty::Function { params, ret })
+      }
+      _ if self.type_eq(other) => Some(self.deconst()),
+      _ => None,
+    }
+  }
+
   pub fn deconst(&self) -> Ty {
     match self {
       Ty::Number(_) => Ty::Number(None),
