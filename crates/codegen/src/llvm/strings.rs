@@ -2,6 +2,8 @@
 //! lower to libc calls: comparisons via `strcmp`, and `+` via `malloc` + `strcpy` +
 //! `strcat`. Concatenated strings are never freed.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
@@ -104,4 +106,34 @@ pub(crate) fn compile_string_binary<'ctx>(
     .build_int_compare(pred, order, i32_t.const_zero(), "str_cmp")
     .map_err(|e| e.to_string())?;
   Ok(CompiledVal::Bool(cmp))
+}
+
+static STRLIT_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn llvm_nul_terminated_string_literal<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  text: &str,
+) -> Result<CompiledVal<'ctx>, String> {
+  let i8_t = context.i8_type();
+  let i64_t = context.i64_type();
+  let mut elems: Vec<_> = text
+    .as_bytes()
+    .iter()
+    .map(|b| i8_t.const_int(*b as u64, false))
+    .collect();
+  elems.push(i8_t.const_int(0, false));
+  let n = elems.len() as u32;
+  let arr_ty = i8_t.array_type(n);
+  let arr = i8_t.const_array(&elems);
+  let id = STRLIT_SEQ.fetch_add(1, Ordering::SeqCst);
+  let name = format!("strlit_{id}");
+  let global = module.add_global(arr_ty, None, &name);
+  global.set_initializer(&arr);
+  global.set_linkage(inkwell::module::Linkage::Private);
+  let z = i64_t.const_zero();
+  let ptr = unsafe { builder.build_gep(arr_ty, global.as_pointer_value(), &[z, z], "cstr") }
+    .map_err(|e| e.to_string())?;
+  Ok(CompiledVal::String(ptr))
 }
