@@ -172,6 +172,8 @@ pub(crate) enum Op {
   IntAdd(Var, Var),
   /// `a < b` on integers.
   IntLt(Var, Var),
+  /// `a == b` on integers.
+  IntEq(Var, Var),
   /// An integer as a language number (`.length()`, a loop's index).
   IntToNumber(Var),
 
@@ -191,6 +193,18 @@ pub(crate) enum Op {
   /// The zero value of the destination's kind (0, false, a null string, an empty array,
   /// an object of zeros): what a `for` loop that never runs produces.
   Zero,
+
+  // Unions (`union` indexes the generator's union registry).
+  /// A union holding `value` as its member `member` (which must be `value`'s kind).
+  MakeUnion {
+    union: usize,
+    member: usize,
+    value: Var,
+  },
+  /// Which member a union holds, as an integer (its position among the members).
+  UnionTag(Var),
+  /// Member `index` of a union. Only meaningful when the tag says it's that one.
+  UnionMember(Var, usize),
 
   // Globals (by source name).
   LoadGlobal(String),
@@ -237,6 +251,9 @@ impl Op {
       | Op::Field(v, _)
       | Op::ArrayLen(v)
       | Op::IntToNumber(v)
+      | Op::UnionTag(v)
+      | Op::UnionMember(v, _)
+      | Op::MakeUnion { value: v, .. }
       | Op::StoreGlobal(_, v)
       | Op::Dup(v)
       | Op::Drop(v) => vec![*v],
@@ -246,6 +263,7 @@ impl Op {
       | Op::WriteFile(a, b)
       | Op::IntAdd(a, b)
       | Op::IntLt(a, b)
+      | Op::IntEq(a, b)
       | Op::ArrayGet(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Call { args, .. } => args.clone(),

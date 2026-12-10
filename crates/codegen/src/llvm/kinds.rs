@@ -27,6 +27,11 @@ pub(crate) enum Kind {
   /// A machine integer (`i64`) for array lengths, loop counters and indices in MIR. Never
   /// a language value: `.length()` and a loop's index are converted to numbers.
   Int,
+  /// A value that is one of several kinds, decided at runtime (choosing between two
+  /// functions with `if`/`else`, say): index into the generator's union registry, which
+  /// lists the member kinds. At runtime it's a tag saying which member, then a slot for
+  /// each member.
+  Union(usize),
 }
 
 impl Kind {
@@ -39,6 +44,7 @@ impl Kind {
       Kind::Func(id) => format!("c{}", id),
       Kind::Array(id) => format!("a{}", id),
       Kind::Int => "i".to_string(),
+      Kind::Union(id) => format!("u{}", id),
     }
   }
 }
@@ -116,6 +122,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The kind two values joining (if/else branches, loop iterations, a function's
   /// returns) can share: equal kinds, or an empty array of unknown element kind (`[]`)
   /// with any other array, which have the same LLVM type. `None` if they can't join.
+  ///
+  /// Different functions join into a union of them, chosen at runtime.
   pub(crate) fn join_kinds(&self, a: Kind, b: Kind) -> Option<Kind> {
     match (a, b) {
       _ if a == b => Some(a),
@@ -124,7 +132,34 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         (_, None) => Some(a),
         _ => None,
       },
+      (Kind::Func(_) | Kind::Union(_), Kind::Func(_) | Kind::Union(_)) => {
+        let members: Vec<Kind> = [a, b].iter().flat_map(|k| self.members(*k)).collect();
+        Some(Kind::Union(self.intern_union(members)))
+      }
       _ => None,
+    }
+  }
+
+  /// The id of the union of `members` (flattening unions among them), registering it the
+  /// first time it's seen. Members are kept in a canonical order, so the same set is the
+  /// same union.
+  pub(crate) fn intern_union(&self, members: Vec<Kind>) -> usize {
+    let mut flat: Vec<Kind> = members.into_iter().flat_map(|k| self.members(k)).collect();
+    flat.sort_by_key(|k| k.code());
+    flat.dedup();
+    let mut unions = self.unions.borrow_mut();
+    if let Some(i) = unions.iter().position(|u| *u == flat) {
+      return i;
+    }
+    unions.push(flat);
+    unions.len() - 1
+  }
+
+  /// The member kinds of a union, in its order; any other kind is its own only member.
+  pub(crate) fn members(&self, kind: Kind) -> Vec<Kind> {
+    match kind {
+      Kind::Union(id) => self.unions.borrow()[id].clone(),
+      other => vec![other],
     }
   }
 
@@ -196,6 +231,17 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
+      Kind::Union(_) => {
+        let parts: Vec<BasicTypeEnum> = std::iter::once(context.i64_type().into())
+          .chain(
+            self
+              .members(kind)
+              .into_iter()
+              .map(|k| self.kind_type(k, context)),
+          )
+          .collect();
+        context.struct_type(&parts, false).into()
+      }
       Kind::Func(id) => {
         let fields: Vec<BasicTypeEnum> = self
           .func_shape(id)

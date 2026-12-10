@@ -43,7 +43,8 @@ fn area__o0(v0: Object(0)) -> Number {
 ```
 
 - **Values** are SSA variables (`v0`, `v1`, ...), each with a `Kind` (the existing
-  `llvm::kinds::Kind`: number, boolean, string, object layout, function value, array).
+  `llvm::kinds::Kind`: number, boolean, string, object layout, function value, array,
+  union, and `int` for lengths and indices).
   Every intermediate result is a variable, so temporaries are explicit.
 - **Instructions** define at most one variable:
   - constants: number, boolean, string literal (static)
@@ -53,7 +54,13 @@ fn area__o0(v0: Object(0)) -> Number {
   - function values: `make_func shape(captures)`; calls through them resolve to a version
     at lowering time, so they're ordinary `call`s with the captures as the first argument
   - arrays: `make_array elem(values)`, `array_len`, `array_push`, `array_get v i`
-    (bounds-checked)
+    (unchecked: lowering branches to an `abort` block first where needed)
+  - unions, a value that is one of several kinds decided at runtime (choosing between two
+    functions with `if`/`else`): `make_union`, `tag v`, `member v.i`, and `int_eq` to test
+    the tag. A union is a tag and a slot per member kind. Joining different function
+    kinds makes one; calling it lowers to a switch on the tag with a direct `call` per
+    member. The representation is general, but so far only calls are supported on unions
+    (not `print`, comparisons, ...), and a loop accumulator can't widen to one.
   - globals: `load_global`, `store_global`
   - reference counting (added by the ownership pass): `dup v`, `drop v`
 - **Blocks** end in one terminator: `ret v`, `jump bb(args)`, `branch v bb_then(args)

@@ -90,7 +90,7 @@ fn roles(op: &Op) -> (Vec<Var>, Vec<Var>) {
     // `.push` and `+` update their receiver in place when they hold its only reference.
     Op::ArrayPush(xs, v) => (vec![*xs, *v], Vec::new()),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
-    Op::StoreGlobal(_, v) => (vec![*v], Vec::new()),
+    Op::StoreGlobal(_, v) | Op::MakeUnion { value: v, .. } => (vec![*v], Vec::new()),
     other => (Vec::new(), other.operands()),
   }
 }
@@ -98,7 +98,10 @@ fn roles(op: &Op) -> (Vec<Var>, Vec<Var>) {
 /// Operations whose result is read out of something that keeps it (a field, an element, a
 /// global): the result has to be `dup`ed to be owned.
 fn result_is_borrowed(op: &Op) -> bool {
-  matches!(op, Op::Field(..) | Op::ArrayGet(..) | Op::LoadGlobal(_))
+  matches!(
+    op,
+    Op::Field(..) | Op::ArrayGet(..) | Op::LoadGlobal(_) | Op::UnionMember(..)
+  )
 }
 
 fn rewrite_block(

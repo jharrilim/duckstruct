@@ -46,6 +46,7 @@ impl LlvmGenerator<'_> {
         .captures
         .iter()
         .any(|(_, k)| self.is_counted(*k)),
+      Kind::Union(_) => self.members(kind).into_iter().any(|k| self.is_counted(k)),
       Kind::Number | Kind::Bool | Kind::Int => false,
     }
   }
@@ -89,6 +90,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
+      Kind::Union(_) => self.live_member("ds_dup", kind, |rc, k| rc.dup(k)),
       // An object or function value has no count of its own: `dup` what it holds.
       _ => self.each_part("ds_dup", kind, |rc, k| rc.dup(k)),
     }
@@ -121,6 +123,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           Ok(())
         })
       }),
+      Kind::Union(_) => self.live_member("ds_drop", kind, |rc, k| rc.drop(k)),
       // An object or function value has no count of its own: `drop` what it holds.
       _ => self.each_part("ds_drop", kind, |rc, k| rc.drop(k)),
     }
@@ -141,6 +144,44 @@ impl<'ctx> Rc<'_, 'ctx> {
         let part = e(b.build_extract_value(value, index, "part"))?;
         let callee = part_fn(rc, part_kind)?.expect("counted part");
         e(b.build_call(callee, &[part.into()], ""))?;
+      }
+      Ok(())
+    })
+  }
+
+  /// A function `{prefix}_{code}` on a union that calls `member_fn`'s function on the
+  /// member the union holds (the only one its tag says is set).
+  fn live_member(
+    &self,
+    prefix: &str,
+    kind: Kind,
+    member_fn: impl Fn(&Self, Kind) -> Result<Option<FunctionValue<'ctx>>, String>,
+  ) -> Result<Option<FunctionValue<'ctx>>, String> {
+    let members = self.generator.members(kind);
+    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
+      let value = f.get_nth_param(0).expect("value").into_struct_value();
+      let tag = e(b.build_extract_value(value, 0, "tag"))?.into_int_value();
+      let i64_t = rc.context.i64_type();
+      for (i, member) in members.iter().enumerate() {
+        let Some(callee) = member_fn(rc, *member)? else {
+          continue;
+        };
+        let (this, next) = (
+          rc.context.append_basic_block(f, "member"),
+          rc.context.append_basic_block(f, "next"),
+        );
+        let is_this = e(b.build_int_compare(
+          IntPredicate::EQ,
+          tag,
+          i64_t.const_int(i as u64, false),
+          "is_this",
+        ))?;
+        e(b.build_conditional_branch(is_this, this, next))?;
+        b.position_at_end(this);
+        let part = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
+        e(b.build_call(callee, &[part.into()], ""))?;
+        e(b.build_unconditional_branch(next))?;
+        b.position_at_end(next);
       }
       Ok(())
     })

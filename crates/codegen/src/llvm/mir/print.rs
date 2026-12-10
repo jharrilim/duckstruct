@@ -34,6 +34,7 @@ impl Display for Kind {
       Kind::Func(id) => write!(f, "func#{}", id),
       Kind::Array(id) => write!(f, "array#{}", id),
       Kind::Int => write!(f, "int"),
+      Kind::Union(id) => write!(f, "union#{}", id),
     }
   }
 }
@@ -92,6 +93,14 @@ impl Display for Op {
       Op::Int(n) => write!(f, "int {}", n),
       Op::IntAdd(a, b) => write!(f, "int_add {} {}", a, b),
       Op::IntLt(a, b) => write!(f, "int_lt {} {}", a, b),
+      Op::IntEq(a, b) => write!(f, "int_eq {} {}", a, b),
+      Op::MakeUnion {
+        union,
+        member,
+        value,
+      } => write!(f, "union#{}.{} {}", union, member, value),
+      Op::UnionTag(v) => write!(f, "tag {}", v),
+      Op::UnionMember(v, i) => write!(f, "member {}.{}", v, i),
       Op::IntToNumber(v) => write!(f, "int_to_number {}", v),
       Op::ArrayLen(v) => write!(f, "len {}", v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),

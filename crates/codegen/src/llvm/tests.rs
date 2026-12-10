@@ -592,9 +592,39 @@ fn llvm_run_function_in_object_field() {
   assert_eq!(run_program(source), "6\n");
 }
 
+/// A value that may be one of several functions, chosen at runtime, is a union: calling it
+/// switches on which one it holds.
 #[test]
-fn llvm_rejects_choosing_between_functions_at_runtime() {
-  assert_rejected("f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c) { let g = if c { inc } else { dec }; print(g(1)) }\nshow(true)", "same function");
+fn llvm_run_functions_chosen_at_runtime() {
+  let programs = [
+    (
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c) { let g = if c { inc } else { dec }; print(g(1)) }\nshow(true)\nshow(false)",
+      "2\n0\n",
+    ),
+    // Closures with different captures, one holding a string.
+    (
+      "f show(c, s) { let t = s + \"#\"; let g = if c { f(x) = s + \"?\" } else { f(x) = t + \"!\" }; print(g(1)) }\nshow(true, \"hi\" + \"\")\nshow(false, \"hi\" + \"\")",
+      "hi?\nhi#!\n",
+    ),
+    // Stored in an object and passed to a function.
+    (
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf apply(o, n) { o.op(n) }\nf show(c) { print(apply(new { op: if c { inc } else { dec } }, 10)) }\nshow(true)\nshow(false)",
+      "11\n9\n",
+    ),
+    // Returned from a function.
+    (
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf pick(c) { if c { inc } else { dec } }\nf show(c) { let g = pick(c); print(g(5)) }\nshow(true)\nshow(false)",
+      "6\n4\n",
+    ),
+    // Three choices: a union of two widened to a union of three.
+    (
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf twice(x) { x * 2 }\nf show(n) { let g = if n < 1 { inc } else { if n < 2 { dec } else { twice } }; print(g(3)) }\nshow(0)\nshow(1)\nshow(2)",
+      "4\n2\n6\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
+  }
 }
 
 #[test]

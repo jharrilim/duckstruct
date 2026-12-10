@@ -41,6 +41,8 @@ pub struct LlvmGenerator<'tycheck> {
   /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
   /// empty array whose element kind isn't known (`[]`).
   arrays: RefCell<Vec<Option<Kind>>>,
+  /// Unions seen so far; `Kind::Union(i)` has the member kinds `unions[i]`.
+  unions: RefCell<Vec<Vec<Kind>>>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
@@ -66,6 +68,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       shapes: RefCell::new(Vec::new()),
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
+      unions: RefCell::new(Vec::new()),
       memory_report: false,
       address_sanitizer: false,
     }

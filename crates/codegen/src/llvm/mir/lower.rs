@@ -14,7 +14,7 @@ use tycheck::{
 };
 
 use super::{
-  ArithOp, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
+  ArithOp, BlockId, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -419,10 +419,12 @@ impl Lowerer<'_, '_> {
               .to_string(),
           })?;
         let result = b.block_param(join, kind, None);
-        b.switch_to(then_end);
-        b.jump(join, vec![then_v]);
-        b.switch_to(else_end);
-        b.jump(join, vec![else_v]);
+        // Each side becomes the joined kind (a union, for different functions).
+        for (end, v) in [(then_end, then_v), (else_end, else_v)] {
+          b.switch_to(end);
+          let v = self.coerce(b, v, kind)?;
+          b.jump(join, vec![v]);
+        }
         b.switch_to(join);
         Ok(result)
       }
@@ -785,16 +787,33 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    let mut arg_vars = Vec::with_capacity(args.len());
+    for a in args {
+      arg_vars.push(self.expr(b, a, scope)?);
+    }
+    self.call_with(b, value, arg_vars, ty)
+  }
+
+  /// Call function value `value` with already lowered arguments. A union of functions
+  /// becomes a switch on which one it holds, with a direct call in each case.
+  fn call_with(
+    &mut self,
+    b: &mut FunctionBuilder,
+    value: Var,
+    mut arg_vars: Vec<Var>,
+    ty: &Ty,
+  ) -> Result<Var, String> {
+    if let Kind::Union(_) = b.kind(value) {
+      return self.switch_on_union(b, value, |lowerer, b, member, _| {
+        lowerer.call_with(b, member, arg_vars.clone(), ty)
+      });
+    }
     let Kind::Func(shape_id) = b.kind(value) else {
       return Err(format!(
         "LLVM backend: can't call {}; it is not a function",
         b.kind(value)
       ));
     };
-    let mut arg_vars = Vec::with_capacity(args.len() + 1);
-    for a in args {
-      arg_vars.push(self.expr(b, a, scope)?);
-    }
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let shape = self.generator.func_shape(shape_id);
     let tycheck = self.generator.tycheck();
@@ -807,6 +826,85 @@ impl Lowerer<'_, '_> {
       arg_vars.insert(0, value);
     }
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// Branch on which member union `u` holds, run `case` with that member's value in a block
+  /// of its own, and join the results (as an `if`/`else` would). `u` is only read.
+  fn switch_on_union(
+    &mut self,
+    b: &mut FunctionBuilder,
+    u: Var,
+    mut case: impl FnMut(&mut Self, &mut FunctionBuilder, Var, usize) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let members = self.generator.members(b.kind(u));
+    let tag = b.emit(Kind::Int, Op::UnionTag(u));
+    let mut results: Vec<(BlockId, Var)> = Vec::with_capacity(members.len());
+    for (i, kind) in members.iter().enumerate() {
+      // The last member needs no check: it's what's left.
+      let next = if i + 1 < members.len() {
+        let index = b.emit(Kind::Int, Op::Int(i as i64));
+        let is_this = b.emit(Kind::Bool, Op::IntEq(tag, index));
+        let (this, next) = (b.block(), b.block());
+        b.branch(is_this, (this, vec![]), (next, vec![]));
+        b.switch_to(this);
+        Some(next)
+      } else {
+        None
+      };
+      let member = b.emit(*kind, Op::UnionMember(u, i));
+      let result = case(self, b, member, i)?;
+      results.push((b.current(), result));
+      if let Some(next) = next {
+        b.switch_to(next);
+      }
+    }
+    let mut kind = b.kind(results[0].1);
+    for (_, v) in &results[1..] {
+      kind = self.generator.join_kinds(kind, b.kind(*v)).ok_or_else(|| {
+        "LLVM backend: the functions a value may hold must all produce the same kind of value"
+          .to_string()
+      })?;
+    }
+    let join = b.block();
+    let result = b.block_param(join, kind, None);
+    for (end, v) in results {
+      b.switch_to(end);
+      let v = self.coerce(b, v, kind)?;
+      b.jump(join, vec![v]);
+    }
+    b.switch_to(join);
+    Ok(result)
+  }
+
+  /// `v` as a value of `kind`, which it must join with: unchanged, or put into a union.
+  fn coerce(&mut self, b: &mut FunctionBuilder, v: Var, kind: Kind) -> Result<Var, String> {
+    let from = b.kind(v);
+    let Kind::Union(union) = kind else {
+      return Ok(v);
+    };
+    if from == kind {
+      return Ok(v);
+    }
+    if let Kind::Union(_) = from {
+      // A smaller union: re-tag each member it may hold.
+      return self.switch_on_union(b, v, |lowerer, b, member, _| {
+        lowerer.coerce(b, member, kind)
+      });
+    }
+    let member = self
+      .generator
+      .members(kind)
+      .iter()
+      .position(|k| *k == from)
+      .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+    Ok(b.emit(
+      kind,
+      Op::MakeUnion {
+        union,
+        member,
+        value: v,
+      },
+    ))
   }
 
   /// A call to version `func`, remembering its result as provisional if `ret` is assumed.
@@ -1024,6 +1122,9 @@ impl Lowerer<'_, '_> {
     let final_kind = self
       .generator
       .join_kinds(acc_kind, b.kind(value))
+      // The accumulator's kind is fixed before the body is lowered, so it can't widen to a
+      // union of the functions the iterations produce.
+      .filter(|k| !matches!(k, Kind::Union(_)) || *k == acc_kind)
       .ok_or_else(|| {
         "LLVM backend: `for` body must produce the same kind of value as its initializer"
           .to_string()

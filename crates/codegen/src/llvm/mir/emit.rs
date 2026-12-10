@@ -432,6 +432,36 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .into(),
       ),
       Op::Zero => Some(dest_type()?.const_zero()),
+      Op::IntEq(a, b) => Some(
+        e(builder.build_int_compare(
+          IntPredicate::EQ,
+          values[a].into_int_value(),
+          values[b].into_int_value(),
+          "",
+        ))?
+        .into(),
+      ),
+      // The tag, then the member's slot; the other slots stay zero.
+      Op::MakeUnion {
+        member, value: v, ..
+      } => {
+        let ty = dest_type()?.into_struct_type();
+        let tag = context.i64_type().const_int(*member as u64, false);
+        let agg: AggregateValueEnum = ty.const_zero().into();
+        let agg = e(builder.build_insert_value(agg, tag, 0, "tag"))?;
+        let agg = e(builder.build_insert_value(agg, value(v), *member as u32 + 1, "member"))?;
+        Some(agg.into_struct_value().into())
+      }
+      Op::UnionTag(u) => Some(e(builder.build_extract_value(
+        values[u].into_struct_value(),
+        0,
+        "tag",
+      ))?),
+      Op::UnionMember(u, i) => Some(e(builder.build_extract_value(
+        values[u].into_struct_value(),
+        *i as u32 + 1,
+        "member",
+      ))?),
       Op::MakeObject { fields, .. } => {
         let mut agg: AggregateValueEnum = dest_type()?.into_struct_type().get_undef().into();
         for (i, v) in fields.iter().enumerate() {

@@ -344,3 +344,14 @@ fn ownership_of_a_closure_holding_a_string() {
     "f show(s: string) { let greet = f(n) = s + \"!\"; print(greet(1)); print(greet(2)) }"
   ));
 }
+
+#[test]
+fn lower_a_call_to_a_function_chosen_at_runtime() {
+  // `g` is a union of `inc` and `dec`: each side of the `if` is put into it, and calling it
+  // switches on the tag, with a direct call to each function's version.
+  assert_snapshot!(mir_rc_for(
+    "f inc(x) { x + 1 }
+f dec(x) { x - 1 }
+f show(c: boolean) { let g = if c { inc } else { dec }; print(g(1)) }"
+  ));
+}

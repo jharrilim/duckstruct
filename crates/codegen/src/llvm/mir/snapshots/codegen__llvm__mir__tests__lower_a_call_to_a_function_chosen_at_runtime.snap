@@ -1,0 +1,57 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 352
+expression: "mir_rc_for(\"f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c: boolean) { let g = if c { inc } else { dec }; print(g(1)) }\")"
+---
+global PI: number = 3.141592653589793
+
+fn f_inc(v0 (x): number) -> number {
+bb0:
+  v1: number = number 1
+  v2: number = add v0 v1
+  ret v2
+}
+
+fn f_dec(v0 (x): number) -> number {
+bb0:
+  v1: number = number 1
+  v2: number = sub v0 v1
+  ret v2
+}
+
+fn f_show__b(v0 (c): bool) -> number {
+bb0:
+  branch v0 bb1 bb2
+bb1:
+  v1: func#0 = func#0 []
+  v4: union#0 = union#0.0 v1
+  jump bb3(v4)
+bb2:
+  v2: func#1 = func#1 []
+  v5: union#0 = union#0.1 v2
+  jump bb3(v5)
+bb3(v3: union#0):
+  v6: number = number 1
+  v7: int = tag v3
+  v8: int = int 0
+  v9: bool = int_eq v7 v8
+  branch v9 bb4 bb5
+bb4:
+  v10: func#0 = member v3.0
+  v11: number = call f_inc(v6)
+  jump bb6(v11)
+bb5:
+  v12: func#1 = member v3.1
+  v13: number = call f_dec(v6)
+  jump bb6(v13)
+bb6(v14: number):
+  print v14
+  v15: number = number 0
+  ret v15
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}
