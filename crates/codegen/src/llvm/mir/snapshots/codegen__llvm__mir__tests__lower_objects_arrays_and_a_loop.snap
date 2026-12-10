@@ -6,14 +6,6 @@ expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc,
 global PI: number = 3.141592653589793
 global p: object#0
 
-fn f_corner__o0(v0 (p): object#0) -> number {
-bb0:
-  v1: number = field v0.0
-  v2: number = field v0.1
-  v3: number = add v1 v2
-  ret v3
-}
-
 fn f_total__a0(v0 (xs): array#0) -> number {
 bb0:
   v1: number = number 0
@@ -38,6 +30,14 @@ bb4(v7: number):
 bb5:
   v13: number = add v5 v9
   jump bb3(v13)
+}
+
+fn f_corner__o0(v0 (p): object#0) -> number {
+bb0:
+  v1: number = field v0.0
+  v2: number = field v0.1
+  v3: number = add v1 v2
+  ret v3
 }
 
 fn main() -> number {

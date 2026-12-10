@@ -64,9 +64,8 @@ fn area__o0(v0: Object(0)) -> Number {
     and joining the results, into a union if they differ. Values of different kinds are
     never equal, as with JavaScript's `===`. What a member can't do (`x + 1` when `x` may
     be a string) is a compile error. A loop accumulator can't widen to a union, and a
-    value of a new kind can't be pushed onto an array that isn't already mixed. (The
-    type checker gives a mixed array's elements the first element's type, so it only
-    lets that kind be pushed.)
+    value of a new kind can't be pushed onto an array that isn't already mixed, nor one
+    that isn't among a mixed array's kinds.
   - globals: `load_global`, `store_global`
   - reference counting (added by the ownership pass): `dup v`, `drop v`
 - **Blocks** end in one terminator: `ret v`, `jump bb(args)`, `branch v bb_then(args)

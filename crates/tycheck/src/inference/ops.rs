@@ -38,7 +38,7 @@ impl TyCheck {
       })
       .unzip();
 
-    let ty = Ty::Array(Some(tys));
+    let ty = Ty::array_elements(tys);
     let expr = TypedExpr::Array {
       vals: Some(vals),
       ty,
@@ -150,8 +150,12 @@ impl TyCheck {
         (Ty::String(_), Ty::Generic) => Ty::String(None),
         (Ty::Generic, Ty::String(_)) => Ty::String(None),
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
-        (Ty::Array(Some(lhs)), Ty::Array(Some(rhs))) => Ty::Array(Some([lhs, rhs].concat())),
-        (Ty::Array(_), Ty::Array(_)) => Ty::Array(None),
+        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+          Ty::array_elements([lhs, rhs].concat())
+        }
+        (Ty::Array(lhs), Ty::Array(rhs)) => Ty::array_of(
+          lhs.element().join(&rhs.element()).unwrap_or(Ty::Generic),
+        ),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Sub => match (lhs_ty, rhs_ty) {
@@ -181,7 +185,9 @@ impl TyCheck {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
-        (Ty::Array(Some(lhs)), Ty::Array(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
+        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+          Ty::Boolean(Some(lhs == rhs))
+        }
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
         (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),
@@ -196,7 +202,9 @@ impl TyCheck {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
-        (Ty::Array(Some(lhs)), Ty::Array(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
+        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+          Ty::Boolean(Some(lhs != rhs))
+        }
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
         (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),

@@ -46,7 +46,7 @@ print(inc(41))                     // 42
 | `array`, `object` | Any array, any object. |
 | `Point` | An instance of struct `Point` (from another module: `shapes::Point`). |
 | `{ x: number, y: number }` | A *shape*: any value with these fields. |
-| `[number]` | An array. (For now this means any array: the element type isn't checked yet.) |
+| `[number]` | An array whose every element is a number. |
 | `f(number, string): boolean` | A function with those parameter and return types. |
 
 ## What gets checked
@@ -59,6 +59,9 @@ print(inc(41))                     // 42
 - **An annotated parameter keeps its type.** Using a field or method its type
   doesn't declare is an error, instead of something the compiler learns about the
   parameter.
+- **Array types check every element.** A `[number]` parameter accepts `[1, 2]` and
+  `[]`, but not `[1, "a"]`. Inside, each element is a `number`, and pushing anything
+  else onto it is an error.
 - **Return types** check what the body produces.
 - **`let` annotations** check the value. The variable keeps the value's own, more
   precise type: in `let n: number = 1 + 2`, the compiler still knows `n` is `3`.
@@ -77,6 +80,7 @@ let p = new Point { x: 1 }                  // `new Point` is missing field `y`
 let q: Point = new { x: 1, y: 2 }           // `q` is declared `Point`
 f getx(p: { x: number }) { p.z }            // `p` has no field `z`
 f label(n: number): string { n }            // returns `number`, not `string`
+f grow(xs: [number]) { xs.push("a") }       // `xs` holds numbers
 ```
 
 ## Notes

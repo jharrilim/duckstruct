@@ -27,6 +27,7 @@ syntax = { path = "./crates/syntax" }
 tycheck = { path = "./crates/tycheck" }
 
 [dev-dependencies]
+duckstruct-std = { path = "./crates/std" }
 diagnostics = { path = "./crates/diagnostics" }
 insta = { version = "1.21.0", features = ["yaml", "serde"] }
 serde = { version = "1.0.145", features = ["derive"] }

@@ -5,22 +5,12 @@
 use tycheck::primitive_methods::{
   JsRuntimeAsset, PrimitiveMethodDescriptor, PrimitiveReceiverKind,
 };
-use tycheck::typed_hir::Ty;
+use tycheck::typed_hir::{ArrayTy, Ty};
 
-/// Joined element type for an array receiver. `Ty::Generic` for unknown / mixed contents.
+/// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
 fn array_element_ty(recv: &Ty) -> Ty {
   match recv {
-    Ty::Array(Some(elems)) if elems.is_empty() => Ty::Generic,
-    Ty::Array(Some(elems)) => {
-      let first = elems[0].clone();
-      for e in elems.iter().skip(1) {
-        if !first.type_eq(e) {
-          return first.deconst();
-        }
-      }
-      first.deconst()
-    }
-    Ty::Array(None) | Ty::Generic => Ty::Generic,
+    Ty::Array(a) => a.element(),
     _ => Ty::Generic,
   }
 }
@@ -39,7 +29,7 @@ fn array_length_signature(recv: &Ty) -> Option<Ty> {
 /// individual elements are non-constant (`elems.len()` is known regardless).
 fn array_length_evaluate(recv: &Ty, _args: &[Ty]) -> Option<Ty> {
   match recv {
-    Ty::Array(Some(elems)) => Some(Ty::Number(Some(elems.len() as f64))),
+    Ty::Array(ArrayTy::Elements(elems)) => Some(Ty::Number(Some(elems.len() as f64))),
     _ => None,
   }
 }
@@ -48,24 +38,27 @@ fn array_push_signature(recv: &Ty) -> Option<Ty> {
   if !matches!(recv, Ty::Array(_)) {
     return None;
   }
+  // The pushed value must fit the element type (anything, when that isn't known).
   let elem = array_element_ty(recv);
   Some(Ty::Function {
-    params: vec![elem],
+    params: vec![elem.clone()],
     // Duckstruct's `.push` returns the array (unlike JS-native `Array.prototype.push`).
-    ret: Some(Box::new(Ty::Array(None))),
+    ret: Some(Box::new(Ty::array_of(elem))),
   })
 }
 
-/// `[1, 2].push(3)` folds to the constant `Ty::Array(Some([1, 2, 3]))` so codegen can emit
-/// a literal. When the receiver is non-constant, return `None` and codegen routes to the
-/// runtime `Duckstruct.Lib.Primitive.List.push(arr, x)`.
+/// `[1, 2].push(3)` folds to the constant array `[1, 2, 3]` so codegen can emit a literal.
+/// Onto an array whose length isn't known, the result is an array of the elements' type,
+/// which pushing onto an array of unknown elements (a `[]` accumulator) decides.
 fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let pushed = args.first().cloned().unwrap_or(Ty::Generic);
   match recv {
-    Ty::Array(Some(elems)) => {
+    Ty::Array(ArrayTy::Elements(elems)) => {
       let mut out = elems.clone();
-      out.push(args.first().cloned().unwrap_or(Ty::Generic));
-      Some(Ty::Array(Some(out)))
+      out.push(pushed);
+      Some(Ty::array_elements(out))
     }
+    Ty::Array(ArrayTy::Of(elem)) => Some(Ty::array_of(elem.join(&pushed).unwrap_or(Ty::Generic))),
     _ => None,
   }
 }

@@ -69,11 +69,11 @@ mod literals {
     expect_type_for_definition(
       &tycheck,
       "",
-      Ty::Array(Some(vec![
+      Ty::array_elements(vec![
         Ty::Number(Some(1.0)),
         Ty::Number(Some(2.0)),
         Ty::Number(Some(3.0)),
-      ])),
+      ]),
     );
   }
 
@@ -194,7 +194,7 @@ mod expressions {
     let code = "[]";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Array(Some(vec![])));
+    expect_type_for_definition(&tycheck, "", Ty::array_elements(vec![]));
   }
 
   #[test]
@@ -205,11 +205,11 @@ mod expressions {
     expect_type_for_definition(
       &tycheck,
       "",
-      Ty::Array(Some(vec![
+      Ty::array_elements(vec![
         Ty::Number(Some(1.0)),
         Ty::Number(Some(2.0)),
         Ty::Number(Some(3.0)),
-      ])),
+      ]),
     );
   }
 
@@ -223,11 +223,11 @@ mod expressions {
       "",
       Ty::Function {
         params: vec![Ty::Generic],
-        ret: Some(Box::new(Ty::Array(Some(vec![
+        ret: Some(Box::new(Ty::array_elements(vec![
           Ty::Number(Some(1.0)),
           Ty::Number(Some(2.0)),
           Ty::Generic,
-        ])))),
+        ]))),
       },
     );
   }
@@ -1771,5 +1771,78 @@ mod function_joins {
     let code = "f num(x) { x - 1 }\nf text(x) { \"a\" }\nf pick(c) { if c { num } else { text } }";
     let tycheck = tycheck(code);
     assert!(tycheck.diagnostics.has_errors());
+  }
+}
+
+mod array_element_types {
+  use super::*;
+  use tycheck::typed_hir::ArrayTy;
+
+  /// Type-check `code` with the built-in array methods (`.push`, `.length()`).
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|e| e.is_error())
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  fn ret_of(tycheck: &TyCheck, name: &str) -> Ty {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => *ret,
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  #[test]
+  fn an_annotated_array_checks_its_elements() {
+    let ok =
+      check("f total(xs: [number]) { xs.length() }\nlet a = total([1, 2])\nlet b = total([])");
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check("f total(xs: [number]) { xs.length() }\nlet a = total([1, \"a\"])");
+    assert!(
+      !errors(&bad).is_empty(),
+      "a string in a [number] must be an error"
+    );
+  }
+
+  #[test]
+  fn elements_of_an_annotated_array_have_its_element_type() {
+    let tycheck = check("f sum(xs: [number]) { for x in xs |0| |acc, i| acc + x }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "sum"), Ty::Number(None));
+  }
+
+  #[test]
+  fn pushing_another_type_onto_a_typed_array_is_an_error() {
+    let tycheck = check("f add(xs: [number]) { xs.push(\"a\") }");
+    assert!(!errors(&tycheck).is_empty());
+  }
+
+  #[test]
+  fn a_loop_building_an_array_gives_it_an_element_type() {
+    // Over an array whose length isn't known (over a literal, the checker lists the
+    // result's elements one by one instead).
+    let tycheck = check("f build(xs: [number]) { for x in xs |[]| |acc, i| acc.push(x * 2) }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    assert_eq!(ret_of(&tycheck, "build"), Ty::array_of(Ty::Number(None)));
+  }
+
+  #[test]
+  fn a_mixed_arrays_elements_are_not_known_yet() {
+    // Not the first element's type: anything may be pushed, until union types.
+    let tycheck = check("f show(n: number) { let xs = [n, \"a\"].push(\"b\"); xs.length() }");
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+    let mixed = ArrayTy::Elements(vec![Ty::Number(None), Ty::String(None)]);
+    assert_eq!(mixed.element(), Ty::Generic);
   }
 }

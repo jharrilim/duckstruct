@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{BinaryOp, FunctionDef, Ty, TypedExpr, TypedStmt, UnaryOp},
+  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypedExpr, TypedStmt, UnaryOp},
 };
 
 use super::{
@@ -292,7 +292,7 @@ impl Lowerer<'_, '_> {
         }
       }
       // A pure call producing an array of known numbers builds that array directly.
-      if let (TypedExpr::FunctionCall { .. }, Ty::Array(Some(elems))) = (node, &ty) {
+      if let (TypedExpr::FunctionCall { .. }, Ty::Array(ArrayTy::Elements(elems))) = (node, &ty) {
         let numbers: Option<Vec<f64>> = elems
           .iter()
           .map(|e| match e {

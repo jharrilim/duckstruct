@@ -500,7 +500,7 @@ mod tests {
   use super::*;
 
   /// Constant-fold path: receiver and arg are both compile-time known, so the call's `Ty`
-  /// becomes `Ty::Array(Some([..]))` with full values and codegen emits a JS literal. The
+  /// becomes an array type listing its elements, with full values and codegen emits a JS literal. The
   /// list runtime must NOT be prepended because no `js_call` was invoked.
   #[test]
   fn js_push_constant_emits_array_literal_without_runtime() {

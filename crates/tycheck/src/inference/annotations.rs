@@ -18,7 +18,7 @@ impl TyCheck {
           "number" => Ty::Number(None),
           "string" => Ty::String(None),
           "boolean" => Ty::Boolean(None),
-          "array" => Ty::Array(None),
+          "array" => Ty::any_array(),
           "object" => Ty::Object(None),
           _ if self.struct_names.contains(name) => Ty::Instance(name.clone()),
           _ => {
@@ -54,10 +54,8 @@ impl TyCheck {
         }
         [] => Ty::Error,
       },
-      TypeExpr::Array(elem) => {
-        self.resolve_type(elem, module_map);
-        Ty::Array(None)
-      }
+      // `[T]`: an array whose every element is `T`.
+      TypeExpr::Array(elem) => Ty::array_of(self.resolve_type(elem, module_map)),
       TypeExpr::Shape(fields) => Ty::Object(Some(
         fields
           .iter()

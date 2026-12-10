@@ -222,16 +222,16 @@ mod tests {
     let v = tycheck.ty_db.definition("").expect("final expr").value();
     assert_eq!(
       tycheck.ty_db.expr(v).ty(),
-      Ty::Array(Some(vec![
+      Ty::array_elements(vec![
         Ty::Number(Some(1.0)),
         Ty::Number(Some(2.0)),
         Ty::Number(Some(3.0)),
-      ]))
+      ])
     );
   }
 
   /// Schematic signature: the function-pointer signature for `push` returns
-  /// `Ty::Array(None)`. Driving the descriptor directly proves the deferred path
+  /// `Ty::any_array()`. Driving the descriptor directly proves the deferred path
   /// (used when the evaluator returns `None`) yields an array, not a number.
   #[test]
   fn array_push_signature_falls_back_to_array_none() {
@@ -239,11 +239,11 @@ mod tests {
       .iter()
       .find(|d| d.name == "push")
       .expect("push descriptor");
-    let recv = Ty::Array(None);
+    let recv = Ty::any_array();
     let sig = (push_desc.signature)(&recv).expect("signature");
     match sig {
-      Ty::Function { ret: Some(ret), .. } => assert_eq!(*ret, Ty::Array(None)),
-      other => panic!("expected fn returning Array(None), got {:?}", other),
+      Ty::Function { ret: Some(ret), .. } => assert_eq!(*ret, Ty::any_array()),
+      other => panic!("expected fn returning any array, got {:?}", other),
     }
   }
 

@@ -4,7 +4,10 @@
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
-use tycheck::{typed_db::TypedDatabaseIdx, typed_hir::Ty};
+use tycheck::{
+  typed_db::TypedDatabaseIdx,
+  typed_hir::{ArrayTy, Ty},
+};
 
 use super::array;
 use super::LlvmGenerator;
@@ -189,7 +192,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           fields: kinds,
         })))
       }
-      Ty::Array(Some(elems)) => {
+      // `[T]`: an array whose elements have `T`'s kind (any array has no kind).
+      Ty::Array(ArrayTy::Of(elem)) => self
+        .kind_from_ty(elem)
+        .map(|k| Kind::Array(self.intern_array(Some(k)))),
+      Ty::Array(ArrayTy::Elements(elems)) => {
         let mut kinds = elems.iter().map(|t| self.kind_from_ty(t));
         let first = match kinds.next() {
           None => return Some(Kind::Array(self.intern_array(None))),

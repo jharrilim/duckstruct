@@ -19,7 +19,7 @@ use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
 use crate::scope::Scope;
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
-use crate::typed_hir::{FunctionDef, Ty, TypedExpr, TypedStmt};
+use crate::typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
 use data_structures::{index_map, FxIndexMap};
 use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};

@@ -693,11 +693,10 @@ fn llvm_run_mixed_arrays() {
       "f show(n) { for x in [n, \"ab\"] print(x + x) }\nshow(3)",
       "6\nabab\n",
     ),
-    // Pushing a value of one of its kinds, and destructuring. (The type checker gives a
-    // mixed array its first element's type, so only that kind can be pushed.)
+    // Pushing values of its kinds, and destructuring.
     (
-      "f show(n) { let xs = [n, \"a\"].push(n * 2); print(xs.length()); let [a, b, c] = xs; print(b); print(c) }\nshow(5)",
-      "3\na\n10\n",
+      "f show(n) { let xs = [n, \"a\"].push(n * 2).push(\"b\"); print(xs.length()); let [a, b, c, d] = xs; print(b); print(c); print(d) }\nshow(5)",
+      "4\na\n10\nb\n",
     ),
     // Objects of different shapes, read through the field they share.
     (

@@ -73,8 +73,9 @@ struct Point {
 - Lexer, parser, AST and HIR: done. Unannotated code produces the same syntax trees as
   before.
 - Type checker:
-  - **Struct fields: done.** Written types resolve to `Ty` (`[T]` becomes "any array" for
-    now: `Ty` can't say "every element is `T`"). `new Name { ... }` needs exactly the
+  - **Struct fields: done.** Written types resolve to `Ty`; `[T]` is an array whose every
+    element is `T` (`ArrayTy::Of`, next to `ArrayTy::Elements` for arrays whose elements
+    are known one by one). A mixed array's element type is unknown until union types. `new Name { ... }` needs exactly the
     declared fields, each of its declared type (a struct-typed field takes that struct; a
     shape-typed one any value with those fields). Reading a field gives its declared
     type, reading an undeclared one is an error (unless it's a trait method), and struct

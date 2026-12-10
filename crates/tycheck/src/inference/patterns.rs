@@ -65,7 +65,7 @@ impl TyCheck {
     span: TextRange,
   ) -> TypedDatabaseIdx {
     let ty = match self.ty_db.expr(&array).ty() {
-      Ty::Array(Some(elems)) => match elems.get(index) {
+      Ty::Array(ArrayTy::Elements(elems)) => match elems.get(index) {
         Some(t) => t.clone(),
         None => {
           self.diagnostics.push_error(
@@ -81,7 +81,9 @@ impl TyCheck {
           Ty::Error
         }
       },
-      Ty::Array(None) | Ty::Generic | Ty::Error => Ty::Generic,
+      // The length isn't known: the element's type is (a short array stops at runtime).
+      Ty::Array(ArrayTy::Of(elem)) => (*elem).clone(),
+      Ty::Generic | Ty::Error => Ty::Generic,
       other => {
         self.diagnostics.push_error(
           "type::destructure",

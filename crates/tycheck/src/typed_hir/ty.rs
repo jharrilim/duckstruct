@@ -2,12 +2,44 @@ use std::fmt::Display;
 
 use data_structures::FxIndexMap;
 
+/// What's known about an array's elements.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ArrayTy {
+  /// Each element, in order: a literal, or an array built from one at compile time
+  /// (`[1, 2].push(3)`). The length is known, and so are any values.
+  Elements(Vec<Ty>),
+  /// Every element has this type (`[number]`), for arrays whose length isn't known: an
+  /// annotation, an array built at runtime. `Of(Generic)` is any array.
+  Of(Box<Ty>),
+}
+
+impl ArrayTy {
+  /// The type every element has: the shared type of listed elements. `Generic` when there
+  /// are none, when one isn't known (`[n, "a"]` with `n` a parameter isn't an array of
+  /// strings), or when they differ (until union types).
+  pub fn element(&self) -> Ty {
+    match self {
+      ArrayTy::Of(t) => (**t).clone(),
+      ArrayTy::Elements(es) => {
+        if es.is_empty() || es.iter().any(|e| matches!(e, Ty::Generic)) {
+          return Ty::Generic;
+        }
+        let first = es[0].deconst();
+        es[1..]
+          .iter()
+          .try_fold(first, |acc, e| acc.join(e))
+          .unwrap_or(Ty::Generic)
+      }
+    }
+  }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
   Number(Option<f64>),
   String(Option<String>),
   Boolean(Option<bool>),
-  Array(Option<Vec<Ty>>),
+  Array(ArrayTy),
   Object(Option<FxIndexMap<String, Ty>>),
   Function {
     params: Vec<Ty>,
@@ -22,10 +54,25 @@ pub enum Ty {
 }
 
 impl Ty {
+  /// An array whose every element is `elem` (`[number]`).
+  pub fn array_of(elem: Ty) -> Ty {
+    Ty::Array(ArrayTy::Of(Box::new(elem)))
+  }
+
+  /// Any array: its elements aren't known.
+  pub fn any_array() -> Ty {
+    Ty::array_of(Ty::Generic)
+  }
+
+  /// The array with these elements, known one by one.
+  pub fn array_elements(elems: Vec<Ty>) -> Ty {
+    Ty::Array(ArrayTy::Elements(elems))
+  }
+
   pub fn has_value(&self) -> bool {
     matches!(self, |Ty::Number(Some(_))| Ty::String(Some(_))
       | Ty::Boolean(Some(_))
-      | Ty::Array(Some(_))
+      | Ty::Array(ArrayTy::Elements(_))
       | Ty::Function {
         params: _,
         ret: Some(_)
@@ -38,7 +85,11 @@ impl Ty {
       (Ty::Number(_), Ty::Number(_)) => true,
       (Ty::String(_), Ty::String(_)) => true,
       (Ty::Boolean(_), Ty::Boolean(_)) => true,
-      (Ty::Array(_), Ty::Array(_)) => true,
+      // Arrays are the same type when their elements could be (unknown fits anything).
+      (Ty::Array(a), Ty::Array(b)) => {
+        let (a, b) = (a.element(), b.element());
+        matches!(a, Ty::Generic) || matches!(b, Ty::Generic) || a.type_eq(&b)
+      }
       (Ty::Object(_), Ty::Object(_)) => true,
       (Ty::Instance(a), Ty::Instance(b)) => a == b,
       (Ty::Void, Ty::Void) => true,
@@ -101,6 +152,11 @@ impl Ty {
         };
         Some(Ty::Function { params, ret })
       }
+      // Arrays join to an array of their elements' joined type; elements that differ
+      // (`[1]` and `["a"]`) give an array of unknown elements, until union types.
+      (Ty::Array(a), Ty::Array(b)) => Some(Ty::array_of(
+        a.element().join(&b.element()).unwrap_or(Ty::Generic),
+      )),
       _ if self.type_eq(other) => Some(self.deconst()),
       _ => None,
     }
@@ -111,7 +167,8 @@ impl Ty {
       Ty::Number(_) => Ty::Number(None),
       Ty::String(_) => Ty::String(None),
       Ty::Boolean(_) => Ty::Boolean(None),
-      Ty::Array(_) => Ty::Array(None),
+      // Values and the length go; what every element is stays.
+      Ty::Array(a) => Ty::array_of(a.element().deconst()),
       Ty::Object(_) => Ty::Object(None),
       Ty::Function { params, ret } => Ty::Function {
         params: params.iter().map(|p| p.deconst()).collect(),
@@ -129,7 +186,7 @@ impl Ty {
       Ty::Number(Some(val)) => Truthiness::Known(*val != 0.0),
       Ty::String(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Boolean(Some(val)) => Truthiness::Known(*val),
-      Ty::Array(Some(val)) => Truthiness::Known(!val.is_empty()),
+      Ty::Array(ArrayTy::Elements(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Object(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Function { .. } => Truthiness::Known(true),
       Ty::Instance(_) => Truthiness::Unknown,
@@ -158,12 +215,19 @@ impl Ty {
         _ => true,
       },
       (Ty::Array(req), Ty::Array(act)) => match (req, act) {
-        (None, _) | (_, None) => true,
-        (Some(rv), Some(av)) if rv.len() == av.len() => rv
-          .iter()
-          .zip(av.iter())
-          .all(|(r, a)| Self::assignable_from(a, r)),
-        _ => false,
+        // Listed elements against listed elements: the same length, element by element.
+        (ArrayTy::Elements(rv), ArrayTy::Elements(av)) => {
+          rv.len() == av.len()
+            && rv
+              .iter()
+              .zip(av.iter())
+              .all(|(r, a)| Self::assignable_from(a, r))
+        }
+        // `[T]` takes an array whose every element fits `T`.
+        (ArrayTy::Of(r), ArrayTy::Elements(av)) => av.iter().all(|a| Self::assignable_from(a, r)),
+        (ArrayTy::Of(r), ArrayTy::Of(a)) => Self::assignable_from(a, r),
+        // Listed elements required, length unknown: only the element type can be checked.
+        (ArrayTy::Elements(rv), ArrayTy::Of(a)) => rv.iter().all(|r| Self::assignable_from(a, r)),
       },
       (Ty::Object(req), Ty::Object(act)) => match (req, act) {
         (None, _) | (_, None) => true,
@@ -284,7 +348,7 @@ impl Display for Ty {
       Ty::Number(Some(n)) => write!(f, "{}", n),
       Ty::String(Some(s)) => write!(f, "'{}'", s),
       Ty::Boolean(Some(b)) => write!(f, "{}", b),
-      Ty::Array(Some(a)) => {
+      Ty::Array(ArrayTy::Elements(a)) => {
         write!(f, "[")?;
         for (i, ty) in a.iter().enumerate() {
           write!(f, "{}", ty)?;
@@ -322,7 +386,8 @@ impl Display for Ty {
       Ty::Number(None) => write!(f, "number"),
       Ty::String(None) => write!(f, "string"),
       Ty::Boolean(None) => write!(f, "boolean"),
-      Ty::Array(None) => write!(f, "array"),
+      Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
+      Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
       Ty::Instance(name) => write!(f, "{}", name),
       Ty::Void => write!(f, "void"),

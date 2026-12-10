@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind},
   typed_db::TypedDatabaseIdx,
-  typed_hir::{FunctionDef, Ty, TypedExpr, TypedStmt},
+  typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt},
   TyCheck,
 };
 
@@ -45,7 +45,7 @@ fn ty_as_js_literal(ty: &Ty) -> Option<String> {
     // Values worked out at compile time are written in single quotes, literals in double.
     Ty::String(Some(s)) => Some(js_string(s, '\'')),
     Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
-    Ty::Array(Some(elts)) => {
+    Ty::Array(ArrayTy::Elements(elts)) => {
       let mut parts = Vec::new();
       for t in elts {
         parts.push(ty_as_js_literal(t)?);
@@ -123,7 +123,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     method: &str,
     args: &[TypedDatabaseIdx],
   ) -> Option<String> {
-    let desc = self.lookup_primitive(&Ty::Array(None), method)?;
+    let desc = self.lookup_primitive(&Ty::any_array(), method)?;
     let emit = desc.js_call?;
     if let Some(rt) = desc.js_runtime {
       self.used_runtime_ids.borrow_mut().insert(rt.id);

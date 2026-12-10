@@ -69,20 +69,10 @@ impl TyCheck {
     }
   }
 
+  /// The type each element of `ty` has, when looping over it.
   pub(super) fn join_element_types_for_iterable(ty: &Ty) -> Ty {
     match ty {
-      Ty::Array(Some(elems)) => {
-        if elems.is_empty() {
-          return Ty::Generic;
-        }
-        let first = elems[0].clone();
-        for e in elems.iter().skip(1) {
-          if !first.type_eq(e) {
-            return first.deconst();
-          }
-        }
-        first.deconst()
-      }
+      Ty::Array(a) => a.element(),
       _ => Ty::Generic,
     }
   }
@@ -184,7 +174,7 @@ impl TyCheck {
     let mut determinate_ty: Option<Ty> = None;
     if let TypedExpr::Array {
       vals: Some(elem_idxs),
-      ty: Ty::Array(Some(elem_tys)),
+      ty: Ty::Array(ArrayTy::Elements(elem_tys)),
       ..
     } = self.ty_db.expr(&iterable_typed).clone()
     {
