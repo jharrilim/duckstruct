@@ -9,19 +9,23 @@ impl TyCheck {
     pub_vis: bool,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedStmt {
-    let (params, body, ast) = match self.hir_db.get_expr(value).clone() {
+    let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(value).clone() {
       Expr::Function {
         name: _,
         params,
+        param_types,
+        ret,
         body,
         ast,
-      } => (params, body, ast),
+      } => (params, param_types, ret, body, ast),
       _ => unreachable!("Function definition must be a function"),
     };
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
       &params,
+      &param_types,
+      &ret,
       &body,
       &ast,
       module_map,
@@ -106,15 +110,21 @@ impl TyCheck {
     Ok(())
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(super) fn infer_function(
     &mut self,
     scope: &mut Scope,
     name: &Option<String>,
     params: &[String],
+    param_types: &[Option<hir::ty::TypeExpr>],
+    ret: &Option<hir::ty::TypeExpr>,
     body: &DatabaseIdx,
     _ast: &ast::expr::Function,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    if param_types.iter().any(Option::is_some) || ret.is_some() {
+      todo!("type-check parameter and return type annotations (docs/design/type-annotations.md)");
+    }
     let params: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
       .map(|name| {

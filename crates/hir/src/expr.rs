@@ -42,6 +42,10 @@ pub enum Expr {
   Function {
     name: Option<String>,
     params: Vec<String>,
+    /// Each parameter's annotated type, lined up with `params`.
+    param_types: Vec<Option<crate::ty::TypeExpr>>,
+    /// The annotated return type.
+    ret: Option<crate::ty::TypeExpr>,
     body: Idx<Self>,
     ast: ast::expr::Function,
   },

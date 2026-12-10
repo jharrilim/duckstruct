@@ -1,0 +1,49 @@
+//! Type annotations, lowered from the AST. See docs/design/type-annotations.md.
+
+use syntax::TextRange;
+
+/// A type written in the source.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeExpr {
+  /// `number`, `Point`, `shapes::Point`: the path segments, resolved by the type checker.
+  Named { path: Vec<String>, span: TextRange },
+  /// `[Type]`.
+  Array(Box<TypeExpr>),
+  /// `{ x: Type, ... }`, in source order.
+  Shape(Vec<(String, TypeExpr)>),
+  /// `f(Type, ...): Type`.
+  Function {
+    params: Vec<TypeExpr>,
+    ret: Option<Box<TypeExpr>>,
+  },
+  /// A type that failed to parse (the parser already reported it).
+  Missing,
+}
+
+impl TypeExpr {
+  pub(crate) fn lower(ast: Option<ast::ty::TypeExpr>) -> Self {
+    use ast::ty::TypeExpr as A;
+    match ast {
+      None => Self::Missing,
+      Some(A::Named(n)) => Self::Named {
+        path: n.segments(),
+        span: A::Named(n).span(),
+      },
+      Some(A::Array(a)) => Self::Array(Box::new(Self::lower(a.element()))),
+      Some(A::Shape(s)) => {
+        Self::Shape(s.fields().map(|(name, t)| (name, Self::lower(t))).collect())
+      }
+      Some(A::Function(f)) => Self::Function {
+        params: f.params().map(|t| Self::lower(Some(t))).collect(),
+        ret: f.ret().map(|t| Box::new(Self::lower(Some(t)))),
+      },
+    }
+  }
+}
+
+/// A `name: Type` field in `struct Name { ... }`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructField {
+  pub name: String,
+  pub ty: TypeExpr,
+}

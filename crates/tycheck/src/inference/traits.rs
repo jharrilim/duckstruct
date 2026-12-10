@@ -75,19 +75,24 @@ impl TyCheck {
     let mut impl_signatures = FxIndexMap::default();
     let mut impl_method_idxs = FxIndexMap::default();
     for method in methods {
-      let (params, body, ast) = match self.hir_db.get_expr(&method.value).clone() {
+      let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(&method.value).clone()
+      {
         Expr::Function {
           name: _,
           params,
+          param_types,
+          ret,
           body,
           ast,
-        } => (params, body, ast),
+        } => (params, param_types, ret, body, ast),
         _ => continue,
       };
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
         &params,
+        &param_types,
+        &ret,
         &body,
         &ast,
         module_map,

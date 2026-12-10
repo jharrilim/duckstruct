@@ -1,3 +1,4 @@
+use crate::ty::{StructField, TypeExpr};
 use crate::{
   expr::{BinaryOp, Expr, UnaryOp},
   pat::Pat,
@@ -111,6 +112,7 @@ impl Database {
         name: ast.name()?.text().to_string(),
         value: self.lower_expr(ast.value()),
         pub_vis: ast.is_pub(),
+        ty: ast.ty().map(|t| TypeExpr::lower(Some(t))),
       },
       ast::Stmt::FunctionDef(ast) => {
         let pub_vis = ast.is_pub();
@@ -128,6 +130,15 @@ impl Database {
       ast::Stmt::StructDef(ast) => Stmt::StructDef {
         name: ast.name()?.text().to_string(),
         pub_vis: ast.is_pub(),
+        fields: ast
+          .fields()
+          .filter_map(|field| {
+            Some(StructField {
+              name: field.name()?,
+              ty: TypeExpr::lower(field.ty()),
+            })
+          })
+          .collect(),
       },
       ast::Stmt::TraitDef(ast) => Stmt::TraitDef {
         name: ast.name()?.text().to_string(),
@@ -142,6 +153,12 @@ impl Database {
               .params()
               .map(|param| param.text().to_string())
               .collect(),
+            param_types: method
+              .param_types()
+              .into_iter()
+              .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+              .collect(),
+            ret: method.return_type().map(|t| TypeExpr::lower(Some(t))),
           })
           .collect(),
         pub_vis: ast.is_pub(),
@@ -336,6 +353,12 @@ impl Database {
       body: self.lower_expr(ast.body()),
       name,
       params: ast.params().map(|param| param.text().to_string()).collect(),
+      param_types: ast
+        .param_types()
+        .into_iter()
+        .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+        .collect(),
+      ret: ast.return_type().map(|t| TypeExpr::lower(Some(t))),
       ast,
     };
     self.exprs.alloc(expr)

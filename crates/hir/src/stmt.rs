@@ -1,9 +1,13 @@
+use crate::ty::{StructField, TypeExpr};
 use crate::DatabaseIdx;
 
 #[derive(Debug, Clone)]
 pub struct TraitMethodSig {
   pub name: String,
   pub params: Vec<String>,
+  /// Each parameter's annotated type, lined up with `params`.
+  pub param_types: Vec<Option<TypeExpr>>,
+  pub ret: Option<TypeExpr>,
 }
 
 #[derive(Debug, Clone)]
@@ -18,6 +22,8 @@ pub enum Stmt {
     name: String,
     value: DatabaseIdx,
     pub_vis: bool,
+    /// `let name: Type = ...`.
+    ty: Option<TypeExpr>,
   },
   FunctionDef {
     name: String,
@@ -27,6 +33,7 @@ pub enum Stmt {
   StructDef {
     name: String,
     pub_vis: bool,
+    fields: Vec<StructField>,
   },
   TraitDef {
     name: String,

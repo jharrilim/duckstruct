@@ -6,6 +6,7 @@ mod db;
 pub mod expr;
 pub mod pat;
 pub mod stmt;
+pub mod ty;
 
 pub type DatabaseIdx = data_structures::arena::Idx<Expr>;
 

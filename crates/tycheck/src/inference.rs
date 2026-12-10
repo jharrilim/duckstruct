@@ -199,7 +199,11 @@ impl TyCheck {
           name,
           value,
           pub_vis,
+          ty,
         } => {
+          if ty.is_some() {
+            todo!("type-check `let` annotations (docs/design/type-annotations.md)");
+          }
           let value = self.infer_expr(scope, value, module_map);
           scope.define(name.clone(), value);
           TypedStmt::VariableDef {
@@ -213,7 +217,14 @@ impl TyCheck {
           value,
           pub_vis,
         } => self.infer_function_def(scope, name, value, *pub_vis, module_map),
-        Stmt::StructDef { name, pub_vis } => {
+        Stmt::StructDef {
+          name,
+          pub_vis,
+          fields,
+        } => {
+          if !fields.is_empty() {
+            todo!("struct fields (docs/design/type-annotations.md)");
+          }
           let ctor = self
             .ty_db
             .alloc(TypedExpr::StructConstructor { name: name.clone() });
@@ -229,6 +240,12 @@ impl TyCheck {
           methods,
           pub_vis,
         } => {
+          if methods
+            .iter()
+            .any(|m| m.param_types.iter().any(Option::is_some) || m.ret.is_some())
+          {
+            todo!("type-check trait signature annotations (docs/design/type-annotations.md)");
+          }
           let requirements = methods
             .iter()
             .map(|method| (method.name.clone(), method.params.len()))
@@ -291,9 +308,13 @@ impl TyCheck {
       Expr::Function {
         name,
         params,
+        param_types,
+        ret,
         body,
         ast,
-      } => return self.infer_function(scope, name, params, body, ast, module_map),
+      } => {
+        return self.infer_function(scope, name, params, param_types, ret, body, ast, module_map)
+      }
       Expr::FunctionCall { args, func, ast } => {
         return self.infer_function_call(scope, func, args, ast, module_map)
       }
