@@ -28,6 +28,7 @@ use crate::CodeGenerator;
 
 mod array;
 mod module;
+mod strings;
 
 use array::CompiledVal;
 
@@ -453,6 +454,20 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_string_comparisons() {
+    let source = "f show(a, b) { print(a == b); print(a != b); print(a < b) }\nshow(\"apple\", \"banana\")";
+    assert_eq!(run_program(source), "false\ntrue\ntrue\n");
+    let same = "f show(a, b) { print(a == b) }\nshow(\"ok\", \"ok\")";
+    assert_eq!(run_program(same), "true\n");
+  }
+
+  #[test]
+  fn llvm_run_string_concatenation() {
+    let source = "f greet(name) { print(\"Hello, \" + name + \"!\") }\ngreet(\"Ada\")";
+    assert_eq!(run_program(source), "Hello, Ada!\n");
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -684,6 +699,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         locals,
         _current_fn,
         )?;
+        if let (CompiledVal::String(l), CompiledVal::String(r)) = (lhs_val, rhs_val) {
+          return strings::compile_string_binary(context, module, builder, op, l, r);
+        }
         if let (CompiledVal::Bool(l), CompiledVal::Bool(r)) = (lhs_val, rhs_val) {
           let pred = match op {
             BinaryOp::Eq => inkwell::IntPredicate::EQ,
