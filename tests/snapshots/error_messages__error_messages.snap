@@ -542,6 +542,28 @@ warning[type::unreachable_case]: `match` case that never matches
 warning: `main.ds` generated 1 warning
 
 
+==== two rests in one array pattern
+error[type::destructure]: an array pattern can have only one `...`
+ --> main.ds:1:15
+  |
+1 | let [a, ...b, ...c] = [1, 2, 3]
+  |               ^^^^ a second `...`
+  |
+  = note: with two, which elements each takes would be ambiguous
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== array too short for the names around a rest
+error[type::destructure]: the pattern takes 3 elements, but the array has 2
+ --> main.ds:1:1
+  |
+1 | let [a, ..., y, z] = [1, 2]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected an array of at least 3 elements, found one of 2
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== value in a let pattern
 error[type::destructure]: a `let` pattern can't test values
  --> main.ds:1:6

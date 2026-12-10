@@ -843,8 +843,8 @@ mod tests {
 
     #[test]
     fn parse_rest_patterns() {
-      // `...name` last in an array pattern, in `let` and in a `match` case.
-      let code = "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }";
+      // `...name` or a bare `...` anywhere in an array pattern, in `let` and in `match`.
+      let code = "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs";
       assert_no_errors(code);
       parse_snapshot!(code);
     }

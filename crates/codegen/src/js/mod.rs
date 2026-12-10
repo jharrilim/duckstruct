@@ -706,9 +706,24 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::ArrayElement { array, index, .. } => {
         format!("{}[{}]", self.generate_operand(array), index)
       }
-      TypedExpr::ArrayRest { array, from, .. } => {
-        format!("{}.slice({})", self.generate_operand(array), from)
+      TypedExpr::ArrayElementFromEnd { array, back, .. } => {
+        format!("{}.at(-{})", self.generate_operand(array), back)
       }
+      TypedExpr::ArrayRest {
+        array,
+        from,
+        trailing,
+        ..
+      } => match trailing {
+        0 => format!("{}.slice({})", self.generate_operand(array), from),
+        // Up to `trailing` from the end, and none when that's before `from`.
+        _ => format!(
+          "{}.slice({}, -{})",
+          self.generate_operand(array),
+          from,
+          trailing
+        ),
+      },
       TypedExpr::Unresolved => "undefined".to_string(),
       TypedExpr::Error => panic!(
         "internal compiler error: a type error reached JavaScript generation without being reported"

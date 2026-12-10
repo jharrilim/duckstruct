@@ -43,7 +43,10 @@ impl TyCheck {
           self.field_access(scope, current, field, span, None, module_map)
         }
         PatternStep::Element(index) => self.array_element(current, *index, span),
-        PatternStep::Rest(from) => self.array_rest(current, *from, span),
+        PatternStep::FromEnd { back, needs } => {
+          self.array_element_from_end(current, *back, *needs, span)
+        }
+        PatternStep::Rest { from, trailing } => self.array_rest(current, *from, *trailing, span),
       };
     }
     current
@@ -66,18 +69,25 @@ impl TyCheck {
     false
   }
 
-  /// `...rest` from index `from`: the elements after the ones the pattern names, as an
-  /// array (empty when there are none).
+  /// `...rest` from index `from` up to `trailing` from the end: the elements between the
+  /// ones the pattern names, as an array (empty when there are none).
   fn array_rest(
     &mut self,
     array: TypedDatabaseIdx,
     from: usize,
+    trailing: usize,
     span: TextRange,
   ) -> TypedDatabaseIdx {
     let ty = match self.ty_db.expr(&array).ty() {
-      Ty::Array(ArrayTy::Elements(elems)) => {
-        Ty::array_elements(elems.get(from..).map(<[Ty]>::to_vec).unwrap_or_default())
-      }
+      // Too short for the names around it is reported for those names.
+      Ty::Array(ArrayTy::Elements(elems)) => Ty::array_elements(
+        elems
+          .len()
+          .checked_sub(trailing)
+          .and_then(|end| elems.get(from..end))
+          .map(<[Ty]>::to_vec)
+          .unwrap_or_default(),
+      ),
       ty @ Ty::Array(ArrayTy::Of(_)) => ty,
       Ty::Generic | Ty::Error => Ty::any_array(),
       other => {
@@ -90,7 +100,64 @@ impl TyCheck {
         Ty::Error
       }
     };
-    self.ty_db.alloc(TypedExpr::ArrayRest { array, from, ty })
+    self.ty_db.alloc(TypedExpr::ArrayRest {
+      array,
+      from,
+      trailing,
+      ty,
+    })
+  }
+
+  /// A name `back` from the end, after `...`, in a pattern naming `needs` elements.
+  fn array_element_from_end(
+    &mut self,
+    array: TypedDatabaseIdx,
+    back: usize,
+    needs: usize,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let ty = match self.ty_db.expr(&array).ty() {
+      Ty::Array(ArrayTy::Elements(elems)) if elems.len() >= needs => {
+        elems[elems.len() - back].clone()
+      }
+      Ty::Array(ArrayTy::Elements(elems)) => {
+        // Once per pattern: for its last name.
+        if back == 1 {
+          self.diagnostics.push_labeled(
+            "type::destructure",
+            format!(
+              "the pattern takes {} elements, but the array has {}",
+              needs,
+              elems.len()
+            ),
+            span,
+            format!(
+              "expected an array of at least {} elements, found one of {}",
+              needs,
+              elems.len()
+            ),
+          );
+        }
+        Ty::Error
+      }
+      Ty::Array(ArrayTy::Of(elem)) => (*elem).clone(),
+      Ty::Generic | Ty::Error => Ty::Generic,
+      other => {
+        self.diagnostics.push_labeled(
+          "type::destructure",
+          format!("cannot destructure a `{}` as an array", other.written()),
+          span,
+          format!("expected an array, found `{}`", other.written()),
+        );
+        Ty::Error
+      }
+    };
+    self.ty_db.alloc(TypedExpr::ArrayElementFromEnd {
+      array,
+      back,
+      needs,
+      ty,
+    })
   }
 
   fn array_element(

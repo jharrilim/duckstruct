@@ -29,14 +29,14 @@ impl Pat {
           .collect(),
       }),
       SyntaxKind::LiteralPattern => Self::Literal(Literal(node)),
-      // `...name`: the name after the `...`.
+      // `...name`: the name after the `...` (none for a bare `...`).
       SyntaxKind::RestPattern => Self::Rest(Rest {
         name: node
           .children_with_tokens()
           .filter_map(SyntaxElement::into_token)
           .find(|t| t.kind() == SyntaxKind::Identifier)
-          .map(|t| t.text().to_string())
-          .unwrap_or_default(),
+          .map(|t| t.text().to_string()),
+        span: node.text_range(),
       }),
       SyntaxKind::StructPattern => {
         // `key` binds field `key` to a variable of the same name; `key: alias` to `alias`;
@@ -116,5 +116,7 @@ impl Literal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rest {
-  pub name: String,
+  /// `None` for a bare `...`, which binds nothing.
+  pub name: Option<String>,
+  pub span: syntax::TextRange,
 }

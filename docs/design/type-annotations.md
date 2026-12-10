@@ -67,11 +67,15 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   check, a `PatternRead` of its part and the literal (`MatchCase::checks`), typed as a
   boolean `==` and tested after the names are bound, before the guard. A case with a
   check that may fail covers nothing, like a guarded one; a check that can't pass warns
-  that the case never matches. A `let` pattern can't hold values (`PatternValueInLet`,
-  an error when checked). An array pattern may end with
-  `...name` (in `let` too): the elements after the ones named, as a new array
-  (`PatternStep::Rest`, `TypedExpr::ArrayRest`; JavaScript `.slice(n)`, LLVM a generated
-  `ds_rest_<kind>` that dups what it copies). It doesn't count toward a case's length test.
+  that the case never matches. A `let` pattern can't hold values (`Expr::BadPattern`,
+  an error when checked). An array pattern may hold one `...name` or bare `...`, anywhere
+  (in `let` too; a second is a `BadPattern`): names before it read from the start
+  (`PatternStep::Element`), names after it from the end (`FromEnd`, typed
+  `ArrayElementFromEnd`: JavaScript `.at(-k)`, LLVM `len - k` with an abort when the
+  array is shorter than the pattern's names), and the rest is the elements between, as a
+  new array (`PatternStep::Rest`, `TypedExpr::ArrayRest`; JavaScript `.slice(a, -b)`,
+  LLVM a generated `ds_rest_<kind>` that dups what it copies). It doesn't count toward a
+  case's length test.
   On LLVM, an element of a mixed array reads as a union; it's narrowed to the member its
   checked type names when there is one, and an operator on a union aborts on a pairing of
   members it doesn't take (the checker leaves those out as impossible) rather than

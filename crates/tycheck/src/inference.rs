@@ -552,16 +552,24 @@ impl TyCheck {
       Expr::PatternRead { temp, steps, span } => {
         return self.infer_pattern_read(scope, temp, steps, *span, module_map)
       }
-      Expr::PatternValueInLet { span } => {
-        self.diagnostics.push(
-          diagnostics::Diagnostic::error(
+      Expr::BadPattern { span, problem } => {
+        let d = match problem {
+          hir::expr::PatternProblem::ValueInLet => diagnostics::Diagnostic::error(
             "type::destructure",
             "a `let` pattern can't test values".to_string(),
             *span,
           )
           .with_primary_label("a value here would have to be checked".to_string())
           .with_help("use `match` to check the value and handle the other cases".to_string()),
-        );
+          hir::expr::PatternProblem::SecondRest => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "an array pattern can have only one `...`".to_string(),
+            *span,
+          )
+          .with_primary_label("a second `...`".to_string())
+          .with_note("with two, which elements each takes would be ambiguous".to_string()),
+        };
+        self.diagnostics.push(d);
         TypedExpr::Error
       }
       // A missing expression: the `else` of an `if` that has none (or code the parser

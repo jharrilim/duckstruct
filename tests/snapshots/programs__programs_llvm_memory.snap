@@ -28,6 +28,7 @@ numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 pattern_literals: live=0 allocations=23 bytes=869
 recursion: live=0 allocations=0 bytes=0
+rest_anywhere: live=0 allocations=32 bytes=1255
 rest_patterns: live=0 allocations=26 bytes=882
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0

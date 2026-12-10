@@ -89,7 +89,7 @@ impl Display for Op {
         write!(f, "str.{} {}", method.name(), args.join(" "))
       }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
-      Op::ArrayRest(a, from) => write!(f, "array_rest {} {}", a, from),
+      Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
       Op::ReadFile(v) => write!(f, "read_file {}", v),
@@ -100,6 +100,7 @@ impl Display for Op {
       Op::MakeArray { arr, elems } => write!(f, "array#{} [{}]", arr, list(elems)),
       Op::Int(n) => write!(f, "int {}", n),
       Op::IntAdd(a, b) => write!(f, "int_add {} {}", a, b),
+      Op::IntSub(a, b) => write!(f, "int_sub {} {}", a, b),
       Op::IntLt(a, b) => write!(f, "int_lt {} {}", a, b),
       Op::IntEq(a, b) => write!(f, "int_eq {} {}", a, b),
       Op::MakeUnion {

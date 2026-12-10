@@ -407,9 +407,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: equal returned no value".to_string()),
         }
       }
-      Op::ArrayRest(arr, from) => {
+      Op::ArrayRest(arr, from, trailing) => {
         let rest = self.rc().array_rest(func.kind(*arr))?;
-        let site = e(builder.build_call(rest, &[value(arr).into(), value(from).into()], "rest"))?;
+        let site = e(builder.build_call(
+          rest,
+          &[
+            value(arr).into(),
+            value(from).into(),
+            value(trailing).into(),
+          ],
+          "rest",
+        ))?;
         match site.try_as_basic_value() {
           ValueKind::Basic(v) => Some(v),
           _ => return Err("MIR: array_rest returned no value".to_string()),
@@ -476,6 +484,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       Op::IntAdd(a, b) => Some(
         e(builder.build_int_add(values[a].into_int_value(), values[b].into_int_value(), ""))?
+          .into(),
+      ),
+      Op::IntSub(a, b) => Some(
+        e(builder.build_int_sub(values[a].into_int_value(), values[b].into_int_value(), ""))?
           .into(),
       ),
       Op::IntLt(a, b) => Some(

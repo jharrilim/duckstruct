@@ -165,13 +165,3 @@ error[parse::unknown_character]: unknown character `@`
   |           ^ not part of the language
 
 error: could not compile `main.ds` due to 1 error
-
-
-==== rest pattern that isn't last
-error[parse::expected]: expected `]`, found `last`
- --> main.ds:1:15
-  |
-1 | let [...rest, last] = [1, 2]
-  |               ^^^^ unexpected `last`
-
-error: could not compile `main.ds` due to 1 error

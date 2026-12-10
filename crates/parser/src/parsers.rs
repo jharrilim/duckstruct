@@ -632,22 +632,15 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
       // `...rest`: the elements after the ones before it. It comes last.
+      // `...rest` (or a bare `...`): the elements between the ones before and after it.
+      // A second one is reported when checked.
       Some(TokenKind::Ellipsis) => {
         let rest = p.start();
         p.bump();
         if p.at(TokenKind::Identifier) {
           p.bump();
-        } else {
-          p.expected(TokenKind::Identifier);
         }
         rest.complete(p, SyntaxKind::RestPattern);
-        if p.at(TokenKind::Comma) {
-          p.bump();
-        }
-        if !p.at(TokenKind::RightBracket) {
-          p.expected(TokenKind::RightBracket);
-          break m.complete(p, SyntaxKind::ArrayPattern);
-        }
       }
       Some(_) => {
         p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBracket]);

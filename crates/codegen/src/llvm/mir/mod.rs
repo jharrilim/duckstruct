@@ -151,8 +151,9 @@ pub(crate) enum Op {
   Equal(Var, Var),
   /// A new array of the first array's elements, then the second's (`[1] + [2]`).
   ArrayJoin(Var, Var),
-  /// A new array of an array's elements from an integer index on (`...rest`).
-  ArrayRest(Var, Var),
+  /// A new array of an array's elements from an integer index up to an integer count from
+  /// the end (`...rest`).
+  ArrayRest(Var, Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -183,6 +184,8 @@ pub(crate) enum Op {
   // Machine integers (`Kind::Int`): lengths, loop counters, indices.
   Int(i64),
   IntAdd(Var, Var),
+  /// `a - b` on integers.
+  IntSub(Var, Var),
   /// `a < b` on integers.
   IntLt(Var, Var),
   /// `a == b` on integers.
@@ -276,13 +279,14 @@ impl Op {
       | Op::Concat(a, b)
       | Op::Equal(a, b)
       | Op::ArrayJoin(a, b)
-      | Op::ArrayRest(a, b)
       | Op::WriteFile(a, b)
       | Op::IntAdd(a, b)
+      | Op::IntSub(a, b)
       | Op::IntLt(a, b)
       | Op::IntEq(a, b)
       | Op::ArrayGet(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
+      Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
       Op::Call { args, .. } | Op::StrMethod { args, .. } => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }

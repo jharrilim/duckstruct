@@ -206,10 +206,20 @@ pub enum TypedExpr {
     index: usize,
     ty: Ty,
   },
-  /// The elements of `array` from index `from` on, as a new array (`let [a, ...rest] = xs`).
+  /// Element `back` from the end of `array` (`1` is the last), which must have at least
+  /// `needs` elements: a name after `...` (`let [a, ..., z] = xs`).
+  ArrayElementFromEnd {
+    array: TypedDatabaseIdx,
+    back: usize,
+    needs: usize,
+    ty: Ty,
+  },
+  /// The elements of `array` from index `from` up to `trailing` from the end, as a new
+  /// array (`let [a, ...rest, z] = xs`; empty when there are none).
   ArrayRest {
     array: TypedDatabaseIdx,
     from: usize,
+    trailing: usize,
     ty: Ty,
   },
   /// `new Name { field: value, ... }`, fields in the order they were written.
@@ -249,6 +259,7 @@ impl TypedExpr {
       Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
+      Self::ArrayElementFromEnd { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
     }
@@ -276,6 +287,7 @@ impl TypedExpr {
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
+      Self::ArrayElementFromEnd { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),
       Self::Unresolved => unimplemented!(),

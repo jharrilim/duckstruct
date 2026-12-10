@@ -1,0 +1,39 @@
+// `...` can go anywhere in an array pattern: names before it count from the start,
+// names after it from the end, and `...rest` takes what's between (a bare `...` takes
+// it without a name).
+f ends(xs: [number]) {
+  match xs {
+    array [first, ..., last] => first + " to " + last,
+    array [only] => "just " + only,
+    array => "none",
+  }
+}
+
+f middle(words: [string]) {
+  match words {
+    array [a, ...inner, z] => a + "(" + inner.length() + ")" + z,
+    _ => "short",
+  }
+}
+
+f show(n) {
+  print(ends([n, 2, 3, 4]));
+  print(ends([n, 9]));
+  print(ends([n]));
+  print(ends([]));
+  print(middle(["<" + n, "a", "b", ">"]));
+  print(middle(["<" + n, ">"]));
+  print(middle(["<" + n]));
+  let [...init, last] = [n, 20, 30];
+  print(init.length());
+  print(last);
+  let [head, ..., second_last, tail] = ["h" + n, "x", "y", "s", "t"];
+  print(head + second_last + tail);
+  let [p, ...] = [n, 5];
+  print(p);
+  // Mixed types: each position keeps its own.
+  let [word, ...stuff, flag] = ["w" + n, 1, "two", true];
+  if flag print(word + " " + stuff.length());
+  for s in init print(s)
+}
+show(1)

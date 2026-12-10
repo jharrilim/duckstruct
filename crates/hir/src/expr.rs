@@ -132,9 +132,10 @@ pub enum Expr {
     steps: Vec<PatternStep>,
     span: syntax::TextRange,
   },
-  /// A literal value in a `let` pattern, which can't test values (reported when checked).
-  PatternValueInLet {
+  /// A pattern that can't be (reported when checked).
+  BadPattern {
     span: syntax::TextRange,
+    problem: PatternProblem,
   },
   Missing,
 }
@@ -162,7 +163,7 @@ impl Expr {
       Expr::StructLiteral { ast, .. } => ast.span(),
       Expr::For { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } => *span,
-      Expr::PatternValueInLet { span } => *span,
+      Expr::BadPattern { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }
   }
@@ -197,6 +198,25 @@ pub enum UnaryOp {
 pub enum PatternStep {
   Field(String),
   Element(usize),
-  /// The elements from this index on, as an array (`...rest`).
-  Rest(usize),
+  /// The element `back` from the end (`1` is the last): a name after `...rest`, in a
+  /// pattern naming `needs` elements in all (which the array must have).
+  FromEnd {
+    back: usize,
+    needs: usize,
+  },
+  /// The elements from index `from` up to `trailing` from the end, as an array
+  /// (`...rest`, with `trailing` names after it).
+  Rest {
+    from: usize,
+    trailing: usize,
+  },
+}
+
+/// Why a pattern can't be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternProblem {
+  /// A literal value in a `let` pattern, which has no next case to go to.
+  ValueInLet,
+  /// A second `...rest` in one array pattern: where the elements split is ambiguous.
+  SecondRest,
 }

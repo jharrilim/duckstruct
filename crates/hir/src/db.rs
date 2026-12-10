@@ -1,6 +1,6 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
-  expr::{BinaryOp, Expr, PatternStep, UnaryOp},
+  expr::{BinaryOp, Expr, PatternProblem, PatternStep, UnaryOp},
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
   DatabaseIdx,
@@ -177,17 +177,38 @@ impl Database {
           self.bind_pattern(temp, steps, sub, span, pub_vis, out);
         }
       }
+      // Names before a `...rest` count from the start, names after it from the end, and
+      // the rest is what's between.
       ast::Pat::Array(array) => {
-        for (i, sub) in array.items.iter().enumerate() {
+        let items = &array.items;
+        let rest_at = items.iter().position(|i| matches!(i, ast::Pat::Rest(_)));
+        for (i, sub) in items.iter().enumerate() {
           let mut steps = steps.clone();
-          match sub {
-            // `...name`: the rest of the array (the parser only allows it last).
-            ast::Pat::Rest(rest) => {
-              steps.push(PatternStep::Rest(i));
-              let name = ast::pat::Ident {
-                name: rest.name.clone(),
-              };
-              self.bind_pattern(temp, steps, &ast::Pat::Ident(name), span, pub_vis, out);
+          match (sub, rest_at) {
+            (ast::Pat::Rest(rest), Some(at)) if i == at => {
+              steps.push(PatternStep::Rest {
+                from: i,
+                trailing: items.len() - i - 1,
+              });
+              // A bare `...` (or `..._`) binds nothing.
+              if let Some(name) = &rest.name {
+                let name = ast::pat::Ident { name: name.clone() };
+                self.bind_pattern(temp, steps, &ast::Pat::Ident(name), span, pub_vis, out);
+              }
+            }
+            (ast::Pat::Rest(rest), _) => {
+              let bad = self.exprs.alloc(Expr::BadPattern {
+                span: rest.span,
+                problem: PatternProblem::SecondRest,
+              });
+              out.push(Stmt::Expr(bad));
+            }
+            (_, Some(at)) if i > at => {
+              steps.push(PatternStep::FromEnd {
+                back: items.len() - i,
+                needs: items.len() - 1,
+              });
+              self.bind_pattern(temp, steps, sub, span, pub_vis, out);
             }
             _ => {
               steps.push(PatternStep::Element(i));
@@ -208,9 +229,10 @@ impl Database {
         match &mut self.pattern_checks {
           Some(checks) => checks.push((read, value)),
           None => {
-            let bad = self
-              .exprs
-              .alloc(Expr::PatternValueInLet { span: lit.span() });
+            let bad = self.exprs.alloc(Expr::BadPattern {
+              span: lit.span(),
+              problem: PatternProblem::ValueInLet,
+            });
             out.push(Stmt::Expr(bad));
           }
         }
@@ -312,7 +334,9 @@ impl Database {
             .map(|(k, p)| (k.clone(), self.lower_pat(Some(p.clone()))))
             .collect(),
         },
-        ast::Pat::Rest(ast) => Pat::Rest { name: ast.name },
+        ast::Pat::Rest(ast) => Pat::Rest {
+          name: ast.name.unwrap_or_default(),
+        },
         ast::Pat::Literal(_) => Pat::None,
       }
     } else {

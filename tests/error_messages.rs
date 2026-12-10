@@ -129,6 +129,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "match case that never matches",
     "f g(v: number | string) { match v { number => 1, boolean => 2, string => 3 } }",
   ),
+  (
+    "two rests in one array pattern",
+    "let [a, ...b, ...c] = [1, 2, 3]",
+  ),
+  (
+    "array too short for the names around a rest",
+    "let [a, ..., y, z] = [1, 2]",
+  ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
     "pattern value that never matches",
@@ -229,10 +237,6 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("unterminated string", "let s = \"abc"),
   ("unknown character", "let x = 1 @ 2"),
-  (
-    "rest pattern that isn't last",
-    "let [...rest, last] = [1, 2]",
-  ),
 ];
 
 #[test]

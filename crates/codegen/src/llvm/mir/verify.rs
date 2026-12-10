@@ -241,9 +241,10 @@ fn check_kinds(
         }
       }
     }
-    Op::ArrayRest(a, from) => {
+    Op::ArrayRest(a, from, trailing) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*from, "an int index", |k| k == Kind::Int);
+      expect(*trailing, "an int count", |k| k == Kind::Int);
     }
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
@@ -268,7 +269,7 @@ fn check_kinds(
     Op::UnionTag(v) | Op::UnionMember(v, _) => {
       expect(*v, "a union", |k| matches!(k, Kind::Union(_)))
     }
-    Op::IntAdd(a, b) | Op::IntLt(a, b) | Op::IntEq(a, b) => {
+    Op::IntAdd(a, b) | Op::IntSub(a, b) | Op::IntLt(a, b) | Op::IntEq(a, b) => {
       expect(*a, "an int", |k| k == Kind::Int);
       expect(*b, "an int", |k| k == Kind::Int);
     }
@@ -290,7 +291,9 @@ fn check_kinds(
   // Operations with a fixed result kind.
   let result = match op {
     Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::IntToNumber(_) => Some(Kind::Number),
-    Op::Int(_) | Op::IntAdd(..) | Op::ArrayLen(_) | Op::UnionTag(_) => Some(Kind::Int),
+    Op::Int(_) | Op::IntAdd(..) | Op::IntSub(..) | Op::ArrayLen(_) | Op::UnionTag(_) => {
+      Some(Kind::Int)
+    }
     Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) | Op::IntEq(..) | Op::Equal(..) => {
       Some(Kind::Bool)
     }

@@ -354,8 +354,9 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
-  /// `ds_rest_<kind>(arr, from) -> array`: `arr`'s elements from index `from` on (none
-  /// when it has no more), in a new array; counted elements are `dup`ed into it.
+  /// `ds_rest_<kind>(arr, from, trailing) -> array`: `arr`'s elements from index `from` up
+  /// to `trailing` from the end (none when that leaves none), in a new array; counted
+  /// elements are `dup`ed into it.
   pub(crate) fn array_rest(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
     let name = format!("ds_rest_{}", kind.code());
     if let Some(f) = self.module.get_function(&name) {
@@ -367,14 +368,17 @@ impl<'ctx> Rc<'_, 'ctx> {
     let context = self.context;
     let i64_t = context.i64_type();
     let ty = self.generator.kind_type(kind, context);
-    let f = self
-      .module
-      .add_function(&name, ty.fn_type(&[ty.into(), i64_t.into()], false), None);
+    let f = self.module.add_function(
+      &name,
+      ty.fn_type(&[ty.into(), i64_t.into(), i64_t.into()], false),
+      None,
+    );
     f.set_linkage(Linkage::Private);
     let b = context.create_builder();
     b.position_at_end(context.append_basic_block(f, "entry"));
     let a = f.get_nth_param(0).expect("array").into_struct_value();
     let from = f.get_nth_param(1).expect("from").into_int_value();
+    let trailing = f.get_nth_param(2).expect("trailing").into_int_value();
     let Some(elem) = self.generator.array_elem(arr) else {
       // `[]`: nothing to take.
       e(b.build_return(Some(&a)))?;
@@ -383,10 +387,13 @@ impl<'ctx> Rc<'_, 'ctx> {
     let elem_ty = self.generator.kind_type(elem, context);
     let size = elem_ty.size_of().expect("sized element");
     let len = e(b.build_extract_value(a, 1, "len"))?.into_int_value();
-    // From no further than the end.
-    let past = e(b.build_int_compare(IntPredicate::UGT, from, len, "past"))?;
-    let from = e(b.build_select(past, len, from, "from"))?.into_int_value();
-    let n = e(b.build_int_sub(len, from, "n"))?;
+    // Up to `trailing` from the end (or the start), from no further than that.
+    let short = e(b.build_int_compare(IntPredicate::UGT, trailing, len, "short"))?;
+    let back = e(b.build_int_sub(len, trailing, "back"))?;
+    let end = e(b.build_select(short, i64_t.const_zero(), back, "end"))?.into_int_value();
+    let past = e(b.build_int_compare(IntPredicate::UGT, from, end, "past"))?;
+    let from = e(b.build_select(past, end, from, "from"))?.into_int_value();
+    let n = e(b.build_int_sub(end, from, "n"))?;
     let bytes = e(b.build_int_mul(n, size, "bytes"))?;
     let alloc = self
       .module

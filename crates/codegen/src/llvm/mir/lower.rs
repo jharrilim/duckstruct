@@ -526,10 +526,41 @@ impl Lowerer<'_, '_> {
         Err("LLVM backend: incomplete array literal".to_string())
       }
       // `...rest`: a new array of the elements from `from` on.
-      TypedExpr::ArrayRest { array, from, .. } => {
+      TypedExpr::ArrayRest {
+        array,
+        from,
+        trailing,
+        ..
+      } => {
         let xs = self.expr(b, array, scope)?;
         let from = b.emit(Kind::Int, Op::Int(*from as i64));
-        Ok(b.emit(b.kind(xs), Op::ArrayRest(xs, from)))
+        let trailing = b.emit(Kind::Int, Op::Int(*trailing as i64));
+        Ok(b.emit(b.kind(xs), Op::ArrayRest(xs, from, trailing)))
+      }
+      // A name after `...`: element `len - back`; an array shorter than the pattern's
+      // names aborts the program.
+      TypedExpr::ArrayElementFromEnd {
+        array,
+        back,
+        needs,
+        ty,
+      } => {
+        let xs = self.expr(b, array, scope)?;
+        let elem = self
+          .array_elem(b.kind(xs))?
+          .ok_or_else(|| "LLVM backend: can't destructure an empty array".to_string())?;
+        let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+        let needs = b.emit(Kind::Int, Op::Int(*needs as i64));
+        let short = b.emit(Kind::Bool, Op::IntLt(len, needs));
+        let (ok, abort) = (b.block(), b.block());
+        b.branch(short, (abort, vec![]), (ok, vec![]));
+        b.switch_to(abort);
+        b.terminate(super::Terminator::Abort);
+        b.switch_to(ok);
+        let back = b.emit(Kind::Int, Op::Int(*back as i64));
+        let i = b.emit(Kind::Int, Op::IntSub(len, back));
+        let got = b.emit(elem, Op::ArrayGet(xs, i));
+        self.narrow_to_ty(b, got, ty)
       }
       TypedExpr::ArrayElement { array, index, ty } => {
         // Destructuring `let [a, b] = xs`: a short array aborts the program.

@@ -48,7 +48,9 @@ impl TyCheck {
         fields.values().all(|v| self.is_pure(v))
       }
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_pure(object),
-      TypedExpr::ArrayElement { array, .. } | TypedExpr::ArrayRest { array, .. } => {
+      TypedExpr::ArrayElement { array, .. }
+      | TypedExpr::ArrayElementFromEnd { array, .. }
+      | TypedExpr::ArrayRest { array, .. } => {
         self.is_pure(array)
       }
       TypedExpr::For {

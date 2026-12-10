@@ -169,8 +169,9 @@ the program stops with an error.
 
 A case can also take the value apart with a pattern after its type, the way `let` does.
 An array pattern matches only arrays with at least as many elements as it names, so a
-shorter array goes on to the next case; `...rest` at its end binds the elements after
-them:
+shorter array goes on to the next case. `...rest` binds the elements between the names
+before and after it (and a bare `...` skips them), so `[first, ..., last]` matches any
+array of at least two:
 
 ```duckstruct
 struct Point { x: number, y: number }
@@ -178,7 +179,7 @@ struct Point { x: number, y: number }
 f summary(v: Point | [number]) {
   match v {
     Point { x, y: height } => "point " + x + "," + height,
-    array [first, second, ...more] => "starts " + first + " then " + second,
+    array [first, ...middle, last] => first + " to " + last + " via " + middle.length(),
     array [only] => "just " + only,
     array => "empty",
   }

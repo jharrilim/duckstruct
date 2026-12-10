@@ -2,9 +2,9 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }"
+  code: "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs"
 ---
-Root@0..69
+Root@0..115
   LetStatement@0..26
     Let@0..3 "let"
     Whitespace@3..4 " "
@@ -23,7 +23,7 @@ Root@0..69
     VariableReference@23..26
       Identifier@23..25 "xs"
       Whitespace@25..26 "\n"
-  MatchExpression@26..69
+  MatchExpression@26..70
     Match@26..31 "match"
     Whitespace@31..32 " "
     MatchSubject@32..34
@@ -64,3 +64,41 @@ Root@0..69
         Number@66..67 "0"
         Whitespace@67..68 " "
     RightBrace@68..69 "}"
+    Whitespace@69..70 "\n"
+  LetStatement@70..91
+    Let@70..73 "let"
+    Whitespace@73..74 " "
+    ArrayPattern@74..86
+      LeftBracket@74..75 "["
+      Identifier@75..76 "x"
+      Comma@76..77 ","
+      Whitespace@77..78 " "
+      RestPattern@78..81
+        Ellipsis@78..81 "..."
+      Comma@81..82 ","
+      Whitespace@82..83 " "
+      Identifier@83..84 "y"
+      RightBracket@84..85 "]"
+      Whitespace@85..86 " "
+    Equals@86..87 "="
+    Whitespace@87..88 " "
+    VariableReference@88..91
+      Identifier@88..90 "xs"
+      Whitespace@90..91 "\n"
+  LetStatement@91..115
+    Let@91..94 "let"
+    Whitespace@94..95 " "
+    ArrayPattern@95..111
+      LeftBracket@95..96 "["
+      RestPattern@96..103
+        Ellipsis@96..99 "..."
+        Identifier@99..103 "init"
+      Comma@103..104 ","
+      Whitespace@104..105 " "
+      Identifier@105..109 "last"
+      RightBracket@109..110 "]"
+      Whitespace@110..111 " "
+    Equals@111..112 "="
+    Whitespace@112..113 " "
+    VariableReference@113..115
+      Identifier@113..115 "xs"
