@@ -650,6 +650,18 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_duck_typed_method_calls() {
+    // `speak` gets a version per object layout; each calls its own `sound` method, and a
+    // method can capture variables from where the object was built.
+    let source = "f speak(a, times) { a.sound(times) }\n\
+                  f show(n) {\n\
+                  print(speak(new { sound: f(t) = t * 2 }, n));\n\
+                  print(speak(new { legs: 4, sound: f(t) = t + n }, n))\n\
+                  }\nshow(3)";
+    assert_eq!(run_program(source), "6\n6\n");
+  }
+
+  #[test]
   fn llvm_run_let_definition_runs_once() {
     let source = "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)";
     assert_eq!(run_program(source), "ran\n5\n5\n");
@@ -2162,8 +2174,75 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .map_err(|e| e.to_string())?;
         CompiledVal::from_basic_kind(v, kind)
       }
-      TypedExpr::DynamicMethodCall { .. } => {
-        Err("LLVM backend: dynamic method dispatch not yet supported".to_string())
+      // `receiver.method(args)` where the checker didn't know the receiver's type (a
+      // parameter, say). In this version of the function the receiver's layout is known,
+      // so this is: read the field, then call the function value in it.
+      TypedExpr::DynamicMethodCall {
+        receiver,
+        method,
+        args,
+        ty,
+      } => {
+        let recv = self.compile_expr_with_locals(
+          receiver,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
+        )?;
+        let (value, shape) = match recv {
+          CompiledVal::Object { value, shape } => (value, self.shape(shape)),
+          other => {
+            return Err(format!(
+              "LLVM backend: can't call method `{}` on {:?}",
+              method,
+              Kind::of(&other)
+            ))
+          }
+        };
+        let (index, kind) = shape
+          .fields
+          .iter()
+          .enumerate()
+          .find(|(_, (name, _))| name == method)
+          .map(|(i, (_, k))| (i, *k))
+          .ok_or_else(|| format!("LLVM backend: object has no method `{}`", method))?;
+        let field = builder
+          .build_extract_value(value, index as u32, method)
+          .map_err(|e| e.to_string())?;
+        let callee = CompiledVal::from_basic_kind(field, kind)?;
+        let mut arg_vals = Vec::with_capacity(args.len());
+        for a in args {
+          arg_vals.push(self.compile_expr_with_locals(
+            a,
+            context,
+            module,
+            builder,
+            global_ptrs,
+            global_string_ptrs,
+            global_arrays,
+            functions,
+            locals,
+            _current_fn,
+          )?);
+        }
+        self.call_function_value(
+          callee,
+          arg_vals,
+          ty,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+        )
       }
       TypedExpr::For {
         binding,
