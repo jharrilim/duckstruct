@@ -550,6 +550,24 @@ mod tests {
   }
 
   #[test]
+  fn js_prints_decimal_literals() {
+    // `compile_file` brings in the std prelude, which is where `print` comes from.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let main_ds = dir.path().join("main.ds");
+    std::fs::write(&main_ds, "print(0.5)\nlet a = 0.1 + 0.2\nprint(a)\n").unwrap();
+    Compiler::new()
+      .compile_file(main_ds.clone(), None, TargetLang::Javascript)
+      .expect("compile ok");
+    let out = std::fs::read_to_string(main_ds.with_extension("js")).unwrap();
+    assert!(out.contains("console.log(0.5);"), "got: {}", out);
+    assert!(
+      out.contains("console.log(0.30000000000000004);"),
+      "got: {}",
+      out
+    );
+  }
+
+  #[test]
   fn js_compile_accepts_trait_and_impl_declarations() {
     let out = Compiler::new().compile_js(
       "trait Renderable { f render(x); } struct Foo { } impl Renderable for Foo { f render(x) { x } } let v = 1; v",

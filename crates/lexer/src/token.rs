@@ -94,7 +94,9 @@ pub enum TokenKind {
   #[token(",")]
   Comma,
 
-  #[regex(r"[0-9]+")]
+  /// Decimal literals like `12` or `0.5`. A fraction needs digits on both sides of the
+  /// `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a method call.
+  #[regex(r"[0-9]+(\.[0-9]+)?")]
   Number,
 
   // infix ops
@@ -308,6 +310,69 @@ mod tests {
   #[test]
   fn lex_number() {
     check("123456", TokenKind::Number);
+  }
+
+  #[test]
+  fn lex_decimal_number() {
+    check("0.5", TokenKind::Number);
+    check("12.75", TokenKind::Number);
+    check("3.0", TokenKind::Number);
+  }
+
+  fn kinds(input: &str) -> Vec<(TokenKind, &str)> {
+    Lexer::new(input).map(|t| (t.kind, t.text)).collect()
+  }
+
+  #[test]
+  fn lex_method_call_on_integer_is_not_a_decimal() {
+    assert_eq!(
+      kinds("1.inc"),
+      vec![
+        (TokenKind::Number, "1"),
+        (TokenKind::Period, "."),
+        (TokenKind::Identifier, "inc"),
+      ]
+    );
+  }
+
+  #[test]
+  fn lex_method_call_on_decimal() {
+    assert_eq!(
+      kinds("1.5.inc"),
+      vec![
+        (TokenKind::Number, "1.5"),
+        (TokenKind::Period, "."),
+        (TokenKind::Identifier, "inc"),
+      ]
+    );
+  }
+
+  #[test]
+  fn lex_trailing_period_is_not_part_of_number() {
+    assert_eq!(
+      kinds("1."),
+      vec![(TokenKind::Number, "1"), (TokenKind::Period, ".")]
+    );
+  }
+
+  #[test]
+  fn lex_leading_period_is_not_part_of_number() {
+    assert_eq!(
+      kinds(".5"),
+      vec![(TokenKind::Period, "."), (TokenKind::Number, "5")]
+    );
+  }
+
+  #[test]
+  fn lex_field_access_is_not_a_decimal() {
+    assert_eq!(
+      kinds("x.y"),
+      vec![
+        (TokenKind::Identifier, "x"),
+        (TokenKind::Period, "."),
+        (TokenKind::Identifier, "y"),
+      ]
+    );
   }
 
   #[test]

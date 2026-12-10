@@ -403,6 +403,17 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_prints_decimal_literals() {
+    // Compare values rather than text so this holds however `print` formats numbers.
+    let out = run_program("print(0.5)\nprint(12.75)\nlet a = 0.1 + 0.2\nprint(a > 0.3)");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "output:\n{}", out);
+    assert_eq!(lines[0].parse::<f64>().unwrap(), 0.5, "output:\n{}", out);
+    assert_eq!(lines[1].parse::<f64>().unwrap(), 12.75, "output:\n{}", out);
+    assert_eq!(lines[2], "true", "output:\n{}", out);
+  }
+
+  #[test]
   fn llvm_run_only_takes_one_branch() {
     let source = "f show(n) { if n > 2 { print(\"big\") } else { print(\"small\") } }\nshow(3)";
     assert_eq!(run_program(source), "big\n");

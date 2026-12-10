@@ -1,0 +1,17 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: 1.inc()
+---
+Root@0..7
+  FunctionCallExpression@0..7
+    ObjectFieldAccessExpression@0..5
+      Number@0..1
+        Number@0..1 "1"
+      Period@1..2 "."
+      ObjectFieldKey@2..5
+        Identifier@2..5 "inc"
+    ArgumentList@5..7
+      LeftParenthesis@5..6 "("
+      RightParenthesis@6..7 ")"

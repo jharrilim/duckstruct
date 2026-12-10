@@ -1,0 +1,15 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: 0.1 + 0.2
+---
+Root@0..9
+  InfixExpression@0..9
+    Number@0..4
+      Number@0..3 "0.1"
+      Whitespace@3..4 " "
+    Plus@4..5 "+"
+    Whitespace@5..6 " "
+    Number@6..9
+      Number@6..9 "0.2"

@@ -1,0 +1,9 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "12.75"
+---
+Root@0..5
+  Number@0..5
+    Number@0..5 "12.75"

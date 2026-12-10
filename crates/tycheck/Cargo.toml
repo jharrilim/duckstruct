@@ -12,3 +12,6 @@ diagnostics = { path = "../diagnostics" }
 hir = { path = "../hir" }
 syntax = { path = "../syntax" }
 distance = "0.4.0"
+
+[dev-dependencies]
+parser = { path = "../parser" }

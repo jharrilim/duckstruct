@@ -8,3 +8,38 @@ pub mod typed_hir;
 
 pub use inference::TyCheck;
 pub use primitive_methods::{JsRuntimeAsset, PrimitiveMethodDescriptor, PrimitiveReceiverKind};
+
+#[cfg(test)]
+mod tests {
+  use crate::typed_hir::Ty;
+  use crate::TyCheck;
+
+  /// Type-checks `source` and returns the type of the top-level `let` named `name`.
+  fn let_ty(source: &str, name: &str) -> Ty {
+    let parse = parser::parse(source);
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+    let root = ast::Root::cast(parse.syntax()).expect("root");
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer();
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .unwrap_or_else(|| panic!("no definition named {}", name))
+      .ty()
+  }
+
+  #[test]
+  fn decimal_literal_folds_to_its_value() {
+    assert_eq!(let_ty("let a = 0.5", "a"), Ty::Number(Some(0.5)));
+    assert_eq!(let_ty("let a = 12.75", "a"), Ty::Number(Some(12.75)));
+    assert_eq!(let_ty("let a = 3.0", "a"), Ty::Number(Some(3.0)));
+  }
+
+  #[test]
+  fn decimal_addition_uses_f64_arithmetic() {
+    assert_eq!(
+      let_ty("let a = 0.1 + 0.2", "a"),
+      Ty::Number(Some(0.30000000000000004))
+    );
+  }
+}

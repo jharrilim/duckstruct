@@ -58,6 +58,30 @@ mod tests {
   }
 
   #[test]
+  fn parse_decimal_number() {
+    let code = "12.75";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_decimal_addition() {
+    let code = "0.1 + 0.2";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_method_call_on_integer_literal() {
+    let code = "1.inc()";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_method_call_on_decimal_literal() {
+    let code = "1.5.inc()";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_variable_ref() {
     let code = "aVariableName";
     parse_snapshot!(code);
