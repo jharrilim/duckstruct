@@ -235,7 +235,10 @@ fn check_kinds(
       expect(*a, "a string", |k| k == Kind::Str);
       expect(*b, "a string", |k| k == Kind::Str);
     }
-    Op::Field(v, _) => expect(*v, "an object", |k| matches!(k, Kind::Object(_))),
+    // A closure version reads its captures from its function value the same way.
+    Op::Field(v, _) => expect(*v, "an object", |k| {
+      matches!(k, Kind::Object(_) | Kind::Func(_))
+    }),
     Op::IntAdd(a, b) | Op::IntLt(a, b) => {
       expect(*a, "an int", |k| k == Kind::Int);
       expect(*b, "an int", |k| k == Kind::Int);

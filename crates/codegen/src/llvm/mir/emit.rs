@@ -425,9 +425,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
           values[i].into_int_value(),
         )?)
       }
-      Op::MakeFunc { .. } | Op::Dup(_) | Op::Drop(_) => {
-        return Err(format!("MIR emission doesn't support `{}` yet", op))
+      // A function value is the struct of what it captured.
+      Op::MakeFunc { captures, .. } => {
+        let mut agg: AggregateValueEnum = dest_type()?.into_struct_type().get_undef().into();
+        for (i, v) in captures.iter().enumerate() {
+          agg = e(builder.build_insert_value(agg, value(v), i as u32, ""))?;
+        }
+        Some(agg.into_struct_value().into())
       }
+      Op::Dup(_) | Op::Drop(_) => return Err(format!("MIR emission doesn't support `{}` yet", op)),
     })
   }
 }

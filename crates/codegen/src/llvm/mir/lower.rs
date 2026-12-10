@@ -16,7 +16,7 @@ use tycheck::{
 use super::{
   ArithOp, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
 };
-use crate::llvm::{LlvmGenerator, Shape};
+use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
 /// Errors for constructs lowering doesn't handle yet start with this, so the side-by-side
 /// tests can tell gaps from failures.
@@ -114,7 +114,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
         Ty::Function { ret: Some(ret), .. } => (**ret).clone(),
         _ => Ty::Void,
       };
-      lowerer.version(name, def, kinds, &ret_ty)?;
+      lowerer.version(name, def, None, kinds, &ret_ty)?;
     }
   }
 
@@ -146,10 +146,13 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
 impl Lowerer<'_, '_> {
   /// The version of `name` for `arg_kinds`, lowering it on first use. Returns its LLVM name
   /// and return kind.
+  /// `closure` is the function shape of the value being called, if any: a closure that
+  /// captured something gets its own versions, taking the captures as a first parameter.
   fn version(
     &mut self,
     name: &str,
     def: &FunctionDef,
+    closure: Option<usize>,
     arg_kinds: &[Kind],
     ret_ty: &Ty,
   ) -> Result<(String, Kind), String> {
@@ -161,7 +164,8 @@ impl Lowerer<'_, '_> {
         arg_kinds.len()
       ));
     }
-    let llvm_name = self.generator.version_name(name, def, None, arg_kinds);
+    let closure = self.generator.capturing(closure);
+    let llvm_name = self.generator.version_name(name, def, closure, arg_kinds);
     if let Some(kind) = self.ret_kinds.get(&llvm_name) {
       return Ok((llvm_name, *kind));
     }
@@ -177,14 +181,14 @@ impl Lowerer<'_, '_> {
     } else {
       self.in_progress.insert(llvm_name.clone());
     }
-    let mut func = self.lower_body(&llvm_name, def, arg_kinds, declared);
+    let mut func = self.lower_body(&llvm_name, def, closure, arg_kinds, declared);
     self.in_progress.remove(&llvm_name);
     if declared.is_none() {
       if let Ok(f) = &func {
         if self.assumed.remove(&llvm_name) && f.ret != Kind::Number {
           // Recursive calls assumed a number; lower again with the real kind.
           self.ret_kinds.insert(llvm_name.clone(), f.ret);
-          func = self.lower_body(&llvm_name, def, arg_kinds, Some(f.ret));
+          func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(f.ret));
         }
       }
     }
@@ -200,15 +204,25 @@ impl Lowerer<'_, '_> {
     &mut self,
     llvm_name: &str,
     def: &FunctionDef,
+    closure: Option<usize>,
     arg_kinds: &[Kind],
     declared: Option<Kind>,
   ) -> Result<Function, String> {
     // The return kind is filled in once the body's is known.
     let mut b = FunctionBuilder::new(llvm_name, declared.unwrap_or(Kind::Number));
     let mut scope = Scope::new();
+    // A closure's captures come first, as one value; unpack them into locals.
+    let env = closure.map(|id| (id, b.param(Kind::Func(id), Some("captures"))));
     for ((param, _), kind) in def.params.iter().zip(arg_kinds) {
       let v = b.param(*kind, Some(param));
       scope.insert(param.clone(), v);
+    }
+    if let Some((id, env)) = env {
+      for (i, (name, kind)) in self.generator.func_shape(id).captures.iter().enumerate() {
+        let v = b.emit(*kind, Op::Field(env, i));
+        b.name(v, name);
+        scope.insert(name.clone(), v);
+      }
     }
     let result = self.expr(&mut b, &def.body, &scope)?;
     let body_kind = b.kind(result);
@@ -301,8 +315,20 @@ impl Lowerer<'_, '_> {
           return Ok(v);
         }
         if let Some(stmt) = tycheck.ty_db.definition(var) {
+          // A top-level function used as a value captures nothing.
           if let TypedExpr::FunctionDef(_) = tycheck.ty_db.expr(stmt.value()) {
-            return unsupported("functions as values");
+            let shape = self.generator.intern_func(FuncShape {
+              def: *stmt.value(),
+              name: Some(var.clone()),
+              captures: Vec::new(),
+            })?;
+            return Ok(b.emit(
+              Kind::Func(shape),
+              Op::MakeFunc {
+                shape,
+                captures: Vec::new(),
+              },
+            ));
           }
         }
         Err(format!("unknown variable: {}", var))
@@ -381,9 +407,10 @@ impl Lowerer<'_, '_> {
         let kind = self
           .generator
           .join_kinds(b.kind(then_v), b.kind(else_v))
-          .ok_or_else(|| {
-            "LLVM backend: conditional branches must both produce the same kind of value"
-              .to_string()
+          .ok_or_else(|| match b.kind(then_v) {
+            Kind::Func(_) => "LLVM backend: both branches of a conditional must produce the same function; choosing between different functions at runtime isn't supported yet".to_string(),
+            _ => "LLVM backend: conditional branches must both produce the same kind of value"
+              .to_string(),
           })?;
         let result = b.block_param(join, kind, None);
         b.switch_to(then_end);
@@ -411,8 +438,45 @@ impl Lowerer<'_, '_> {
         let (index, kind) = self.field(b.kind(obj), field)?;
         Ok(b.emit(kind, Op::Field(obj, index)))
       }
-      TypedExpr::DynamicMethodCall { .. } => unsupported("calls through function values"),
-      TypedExpr::FunctionDef(_) => unsupported("lambdas"),
+      TypedExpr::DynamicMethodCall {
+        receiver,
+        method,
+        args,
+        ty,
+      } => {
+        // The checker didn't know the receiver's type, but in this version its layout is
+        // known: read the field, then call the function value in it.
+        let recv = self.expr(b, receiver, scope)?;
+        let (index, kind) = self.field(b.kind(recv), method)?;
+        let callee = b.emit(kind, Op::Field(recv, index));
+        self.call_value(b, callee, args, ty, scope)
+      }
+      TypedExpr::FunctionDef(fd) => {
+        // A lambda captures the locals its body refers to (other than its parameters).
+        let mut names = HashSet::new();
+        self.generator.referenced_names(&fd.body, &mut names);
+        let mut captured: Vec<(String, Var)> = names
+          .into_iter()
+          .filter(|n| !fd.params.contains_key(n))
+          .filter_map(|n| scope.get(&n).map(|v| (n, *v)))
+          .collect();
+        captured.sort_by(|a, b| a.0.cmp(&b.0));
+        let shape = self.generator.intern_func(FuncShape {
+          def: *idx,
+          name: fd.name.clone(),
+          captures: captured
+            .iter()
+            .map(|(n, v)| (n.clone(), b.kind(*v)))
+            .collect(),
+        })?;
+        Ok(b.emit(
+          Kind::Func(shape),
+          Op::MakeFunc {
+            shape,
+            captures: captured.into_iter().map(|(_, v)| v).collect(),
+          },
+        ))
+      }
       TypedExpr::Array {
         vals: Some(vals), ..
       } => {
@@ -635,8 +699,25 @@ impl Lowerer<'_, '_> {
         _ => {}
       }
     }
-    // A callee that is a function *value* (a parameter, a local, a lambda written in
-    // place, ...) needs function values.
+    // Is the callee a function *value* (a parameter, a local holding a closure, a call
+    // returning one, an object field, a lambda written in place)? Evaluate it first, as
+    // JavaScript does. Named functions are called directly instead.
+    let is_value = match callee {
+      TypedExpr::FunctionParameter { .. } => true,
+      TypedExpr::VariableRef { var, .. } => {
+        scope.contains_key(var) || self.globals.contains_key(var)
+      }
+      TypedExpr::FunctionDef(FunctionDef { name: None, .. })
+      | TypedExpr::FunctionCall { .. }
+      | TypedExpr::Block { .. }
+      | TypedExpr::Conditional { .. }
+      | TypedExpr::ObjectFieldAccess { .. } => true,
+      _ => false,
+    };
+    if is_value {
+      let value = self.expr(b, def, scope)?;
+      return self.call_value(b, value, args, ty, scope);
+    }
     let named = match callee {
       TypedExpr::VariableRef { var, .. }
         if !scope.contains_key(var) && !self.globals.contains_key(var) =>
@@ -650,14 +731,54 @@ impl Lowerer<'_, '_> {
       _ => None,
     };
     let Some((name, fn_def)) = named else {
-      return unsupported("calls through function values");
+      return Err("call target must be a named function".to_string());
     };
     let mut arg_vars = Vec::with_capacity(args.len());
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
     }
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
-    let (func, ret) = self.version(name, fn_def, &kinds, ty)?;
+    let (func, ret) = self.version(name, fn_def, None, &kinds, ty)?;
+    Ok(b.emit(
+      ret,
+      Op::Call {
+        func,
+        args: arg_vars,
+      },
+    ))
+  }
+
+  /// Call function value `value`: a direct call to the version of its function for what
+  /// it captured and the argument kinds, passing the captures first.
+  fn call_value(
+    &mut self,
+    b: &mut FunctionBuilder,
+    value: Var,
+    args: &[TypedDatabaseIdx],
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let Kind::Func(shape_id) = b.kind(value) else {
+      return Err(format!(
+        "LLVM backend: can't call {}; it is not a function",
+        b.kind(value)
+      ));
+    };
+    let mut arg_vars = Vec::with_capacity(args.len() + 1);
+    for a in args {
+      arg_vars.push(self.expr(b, a, scope)?);
+    }
+    let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
+    let shape = self.generator.func_shape(shape_id);
+    let tycheck = self.generator.tycheck();
+    let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(&shape.def) else {
+      return Err("LLVM backend: function value without a definition".to_string());
+    };
+    let name = shape.name.as_deref().unwrap_or("lambda");
+    let (func, ret) = self.version(name, fn_def, Some(shape_id), &kinds, ty)?;
+    if !shape.captures.is_empty() {
+      arg_vars.insert(0, value);
+    }
     Ok(b.emit(
       ret,
       Op::Call {

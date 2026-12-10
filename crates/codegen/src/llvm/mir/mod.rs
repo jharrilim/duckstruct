@@ -161,7 +161,8 @@ pub(crate) enum Op {
     shape: usize,
     fields: Vec<Var>,
   },
-  /// Field `index` of an object, in its layout's order.
+  /// Field `index` of an object, in its layout's order, or capture `index` of a function
+  /// value.
   Field(Var, usize),
   MakeFunc {
     shape: usize,

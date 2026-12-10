@@ -264,3 +264,13 @@ print(total([1, 2, 3].push(4)))
 print(corner(p))"
   ));
 }
+
+#[test]
+fn lower_a_closure() {
+  // `add` captures `n`: the function value holds it, and the closure's version takes it as
+  // a first parameter and reads it back out.
+  assert_snapshot!(mir_for(
+    "f apply(g, x: number) { g(x) }
+f show(n: number) { let add = f(x) = x + n; print(apply(add, 1)) }"
+  ));
+}
