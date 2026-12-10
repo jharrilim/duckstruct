@@ -229,6 +229,28 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let typed_object = self.infer_expr(scope, object, module_map);
+    let object_name = self.query_object_name(object).map(str::to_string);
+    self.field_access(
+      scope,
+      typed_object,
+      field,
+      ast.span(),
+      object_name,
+      module_map,
+    )
+  }
+
+  /// Reading `field` of the already-typed `typed_object`. `object_name` names the object
+  /// in messages when it is a variable; `span` is where to report problems.
+  pub(super) fn field_access(
+    &mut self,
+    scope: &mut Scope,
+    typed_object: TypedDatabaseIdx,
+    field: &str,
+    span: TextRange,
+    object_name: Option<String>,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
     let field_ty = match self.ty_db.expr(&typed_object).ty() {
       Ty::Object(Some(fields)) => match fields.get(field) {
         Some(ty) => ty.clone(),
@@ -250,7 +272,7 @@ impl TyCheck {
           self.diagnostics.push_error(
             "type::struct_field",
             format!("struct `{}` has no field `{}`", name, field),
-            ast.span(),
+            span,
           );
           Ty::Error
         }
@@ -266,7 +288,7 @@ impl TyCheck {
                 "built-in method `{}` is not valid for receiver type {}",
                 field, receiver_ty
               ),
-              ast.span(),
+              span,
             );
             Ty::Error
           })
@@ -279,7 +301,7 @@ impl TyCheck {
           } else {
             format!("Unknown method `{}` on array", field)
           };
-          self.diagnostics.push_error("type::error", msg, ast.span());
+          self.diagnostics.push_error("type::error", msg, span);
           Ty::Error
         }
       }
@@ -307,7 +329,7 @@ impl TyCheck {
                     "parameter `{}` is declared `{}`, which has no field `{}`",
                     name, primitive, field
                   ),
-                  ast.span(),
+                  span,
                 );
               }
             }
@@ -318,7 +340,7 @@ impl TyCheck {
             ty: Ty::Generic,
           });
         }
-        match self.query_object_name(object) {
+        match object_name.as_deref() {
           Some(name) => {
             if let Some(similar_name) = scope.def_name_similar_to(name) {
               self.diagnostics.push_error(
@@ -327,13 +349,13 @@ impl TyCheck {
                   "Cannot access field `{}` on {}. Did you mean `{}`?",
                   field, name, similar_name
                 ),
-                ast.span(),
+                span,
               );
             } else {
               self.diagnostics.push_error(
                 "type::error",
                 format!("Cannot access field `{}` on {}.", field, name),
-                ast.span(),
+                span,
               );
             }
           }
@@ -341,7 +363,7 @@ impl TyCheck {
             self.diagnostics.push_error(
               "type::error",
               format!("Cannot access field `{}` on {}.", field, ty),
-              ast.span(),
+              span,
             );
           }
         }
@@ -349,7 +371,7 @@ impl TyCheck {
       }
     };
     if !self.is_primitive_builtin_field(&typed_object, field) {
-      self.propogate_object_field_constraint(scope, &typed_object, field, &field_ty, ast);
+      self.propogate_object_field_constraint(scope, &typed_object, field, &field_ty, span);
     }
     self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
       object: typed_object,
@@ -364,7 +386,7 @@ impl TyCheck {
     object: &TypedDatabaseIdx,
     field: &str,
     field_ty: &Ty,
-    ast: &ast::expr::ObjectFieldAccess,
+    span: TextRange,
   ) {
     if self.is_primitive_builtin_field(object, field) {
       return;
@@ -385,7 +407,7 @@ impl TyCheck {
               "parameter `{}` is declared `{}`, which has no field `{}`",
               name, ty, field
             ),
-            ast.span(),
+            span,
           );
         }
         return;
@@ -405,12 +427,18 @@ impl TyCheck {
         };
         if let TypedExpr::Object { fields, .. } = self.ty_db.expr(&inner_object) {
           if let Some(field_expr) = fields.get(inner_field) {
-            self.propogate_object_field_constraint(scope, &field_expr.clone(), field, field_ty, ast)
+            self.propogate_object_field_constraint(
+              scope,
+              &field_expr.clone(),
+              field,
+              field_ty,
+              span,
+            )
           }
         }
       }
       TypedExpr::FunctionCall { ret, .. } => {
-        self.propogate_object_field_constraint(scope, &ret.clone(), field, field_ty, ast)
+        self.propogate_object_field_constraint(scope, &ret.clone(), field, field_ty, span)
       }
       TypedExpr::Block { stmts, .. } => {
         if let Some(last_typed_stmt) = stmts.last() {
@@ -419,7 +447,7 @@ impl TyCheck {
             &last_typed_stmt.value().clone(),
             field,
             field_ty,
-            ast,
+            span,
           );
         }
       }
@@ -453,7 +481,7 @@ impl TyCheck {
                     "Cannot access field `{}` on non-object type. Type: {:?}",
                     field, original_ty
                   ),
-                  ast.span(),
+                  span,
                 );
                 Ty::Error
               }
