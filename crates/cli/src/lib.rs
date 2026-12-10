@@ -104,7 +104,9 @@ pub fn run() -> Result<()> {
   }
 
   if let Some(Command::Compile { path }) = args.command {
-    commands::compile::run(path);
+    if !commands::compile::run(path) {
+      std::process::exit(1);
+    }
     return Ok(());
   }
 

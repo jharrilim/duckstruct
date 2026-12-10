@@ -233,7 +233,6 @@ impl Compiler {
         )
       })?;
     }
-    println!("{} => {}", entry_path.display(), output_path.display());
     let source = match std::fs::read_to_string(&entry_path) {
       Ok(source) => source,
       Err(e) => return Err(format!("Failed to read file: {}", e)),
@@ -324,6 +323,7 @@ impl Compiler {
               .with_memory_report(self.memory_report);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
+            println!("{} => {}", entry_path.display(), output_path.display());
             println!("{} => {}", entry_path.display(), obj_path.display());
             if link_executable {
               let exe_path = output_path
@@ -461,6 +461,7 @@ impl Compiler {
               .with_memory_report(self.memory_report);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
+            println!("{} => {}", entry_path.display(), output_path.display());
             println!("{} => {}", entry_path.display(), obj_path.display());
             if link_executable {
               let exe_path = output_path
@@ -477,9 +478,10 @@ impl Compiler {
     };
 
     if llvm_object_path.is_none() {
-      if let Err(err) = std::fs::write(output_path, code) {
+      if let Err(err) = std::fs::write(&output_path, code) {
         return Err(format!("Failed to write to file: {}", err));
       }
+      println!("{} => {}", entry_path.display(), output_path.display());
     }
     Ok(())
   }

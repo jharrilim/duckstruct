@@ -4,19 +4,25 @@ use std::path::PathBuf;
 
 use compile::{Compiler, TargetLang};
 
-/// Run the compile command. Compiles the file or project at the given path.
-pub fn run(path: PathBuf) {
-  match compile::resolve_entry_and_project_root(&path) {
+/// Run the compile command. Compiles the file or project at the given path, printing any
+/// failure's diagnostics to stderr. Returns whether the compile succeeded.
+pub fn run(path: PathBuf) -> bool {
+  let result = match compile::resolve_entry_and_project_root(&path) {
     Ok((entry_path, project_root)) => {
       let target = match &project_root {
         Some(root) => compile::target_from_manifest_dir(root).unwrap_or(TargetLang::Javascript),
         None => TargetLang::Javascript,
       };
-      if let Err(err) = Compiler::new().compile_file(entry_path, project_root, target) {
-        report(&err);
-      }
+      Compiler::new().compile_file(entry_path, project_root, target)
     }
-    Err(err) => report(&err),
+    Err(err) => Err(err),
+  };
+  match result {
+    Ok(()) => true,
+    Err(err) => {
+      report(&err);
+      false
+    }
   }
 }
 
