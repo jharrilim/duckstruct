@@ -207,25 +207,21 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
     }
   }
 
+  let cx = super::Cx {
+    context,
+    module: &module,
+    builder: &builder,
+    global_ptrs: &global_ptrs,
+    global_string_ptrs: &global_string_ptrs,
+    functions: &functions,
+  };
   for (name, value, kinds) in &eager_functions {
     if let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(value) {
       let ret_ty = match &def.ty {
         Ty::Function { ret: Some(ret), .. } => (**ret).clone(),
         _ => Ty::Void,
       };
-      generator.user_function(
-        name,
-        def,
-        None,
-        kinds,
-        &ret_ty,
-        context,
-        &module,
-        &builder,
-        &global_ptrs,
-        &global_string_ptrs,
-        &functions,
-      )?;
+      generator.user_function(name, def, None, kinds, &ret_ty, &cx)?;
     }
   }
 
@@ -235,17 +231,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   builder.position_at_end(entry);
   let empty_locals: HashMap<String, CompiledVal> = HashMap::new();
   for (name, value_idx) in main_steps {
-    let val = generator.compile_expr_with_locals(
-      &value_idx,
-      context,
-      &module,
-      &builder,
-      &global_ptrs,
-      &global_string_ptrs,
-      &functions,
-      &empty_locals,
-      None,
-    )?;
+    let val = generator.compile_expr(&value_idx, &cx, &empty_locals)?;
     let Some(name) = name else {
       // An expression statement: run for its effects, result discarded.
       continue;

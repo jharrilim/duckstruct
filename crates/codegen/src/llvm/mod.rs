@@ -66,6 +66,18 @@ impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
 #[cfg(test)]
 mod tests;
 
+/// What every part of code generation for one module shares: the LLVM context, module and
+/// builder, the module's globals, and its declared (stdlib) functions.
+#[derive(Clone, Copy)]
+pub(crate) struct Cx<'a, 'ctx> {
+  pub(crate) context: &'ctx Context,
+  pub(crate) module: &'a Module<'ctx>,
+  pub(crate) builder: &'a Builder<'ctx>,
+  pub(crate) global_ptrs: &'a HashMap<String, (PointerValue<'ctx>, Kind)>,
+  pub(crate) global_string_ptrs: &'a HashMap<String, PointerValue<'ctx>>,
+  pub(crate) functions: &'a HashMap<String, FunctionValue<'ctx>>,
+}
+
 impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn new(tycheck: &'tycheck TyCheck) -> Self {
     Self {
@@ -195,13 +207,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     closure: Option<usize>,
     arg_kinds: &[Kind],
     ret_ty: &Ty,
-    context: &'ctx Context,
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
-    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    functions: &HashMap<String, FunctionValue<'ctx>>,
+    cx: &Cx<'_, 'ctx>,
   ) -> Result<(FunctionValue<'ctx>, Kind), String> {
+    let Cx {
+      context,
+      module,
+      builder,
+      ..
+    } = *cx;
     if arg_kinds.len() != def.params.len() {
       return Err(format!(
         "LLVM backend: `{}` takes {} arguments but got {}",
@@ -271,18 +284,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             ),
             None,
           );
-          let probed = self.compile_body_into(
-            probe,
-            def,
-            closure,
-            arg_kinds,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-          );
+          let probed = self.compile_body_into(probe, def, closure, arg_kinds, cx);
           self.probing.borrow_mut().pop();
           // SAFETY: nothing refers to the probe; it was only built to learn the body's kind.
           unsafe { probe.delete() };
@@ -310,18 +312,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .borrow_mut()
       .insert(llvm_name.clone(), ret_kind);
 
-    let (val, body_end) = self.compile_body_into(
-      func,
-      def,
-      closure,
-      arg_kinds,
-      context,
-      module,
-      builder,
-      global_ptrs,
-      global_string_ptrs,
-      functions,
-    )?;
+    let (val, body_end) = self.compile_body_into(func, def, closure, arg_kinds, cx)?;
     match val.as_basic() {
       Some(bv)
         if Kind::of(&val)
@@ -363,13 +354,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     value: CompiledVal<'ctx>,
     args: Vec<CompiledVal<'ctx>>,
     ret_ty: &Ty,
-    context: &'ctx Context,
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
-    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    functions: &HashMap<String, FunctionValue<'ctx>>,
+    cx: &Cx<'_, 'ctx>,
   ) -> Result<CompiledVal<'ctx>, String> {
+    let Cx { builder, .. } = *cx;
     let (env, shape_id) = match value {
       CompiledVal::Func { env, shape } => (env, shape),
       other => {
@@ -386,19 +373,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     };
     let kinds = args.iter().map(Kind::of).collect::<Result<Vec<_>, _>>()?;
     let name = shape.name.as_deref().unwrap_or("lambda");
-    let (func, ret_kind) = self.user_function(
-      name,
-      fn_def,
-      Some(shape_id),
-      &kinds,
-      ret_ty,
-      context,
-      module,
-      builder,
-      global_ptrs,
-      global_string_ptrs,
-      functions,
-    )?;
+    let (func, ret_kind) = self.user_function(name, fn_def, Some(shape_id), &kinds, ret_ty, cx)?;
     let mut call_args: Vec<BasicMetadataValueEnum> = Vec::with_capacity(args.len() + 1);
     if !shape.captures.is_empty() {
       call_args.push(env.into());
@@ -471,13 +446,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     def: &FunctionDef,
     closure: Option<usize>,
     arg_kinds: &[Kind],
-    context: &'ctx Context,
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
-    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    functions: &HashMap<String, FunctionValue<'ctx>>,
+    cx: &Cx<'_, 'ctx>,
   ) -> Result<(CompiledVal<'ctx>, BasicBlock<'ctx>), String> {
+    let Cx {
+      context, builder, ..
+    } = *cx;
     let saved_block = builder.get_insert_block();
     let entry = context.append_basic_block(func, "entry");
     builder.position_at_end(entry);
@@ -510,17 +483,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         CompiledVal::from_basic_kind(param, arg_kinds[i])?,
       );
     }
-    let body = self.compile_expr_with_locals(
-      &def.body,
-      context,
-      module,
-      builder,
-      global_ptrs,
-      global_string_ptrs,
-      functions,
-      &fn_locals,
-      Some(func),
-    );
+    let body = self.compile_expr(&def.body, cx, &fn_locals);
     let end = builder.get_insert_block().expect("builder is positioned");
     if let Some(bb) = saved_block {
       builder.position_at_end(bb);
@@ -530,18 +493,21 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   #[allow(clippy::too_many_arguments)]
   #[allow(clippy::only_used_in_recursion)]
-  pub(crate) fn compile_expr_with_locals<'ctx>(
+  pub(crate) fn compile_expr<'ctx>(
     &self,
     expr: &TypedDatabaseIdx,
-    context: &'ctx Context,
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
-    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    functions: &HashMap<String, FunctionValue<'ctx>>,
+    cx: &Cx<'_, 'ctx>,
     locals: &HashMap<String, CompiledVal<'ctx>>,
-    _current_fn: Option<FunctionValue<'ctx>>,
   ) -> Result<CompiledVal<'ctx>, String> {
+    let Cx {
+      context,
+      module,
+      builder,
+      global_ptrs,
+      global_string_ptrs,
+      functions,
+      ..
+    } = *cx;
     let expr_node = self.tycheck.ty_db.expr(expr);
     // Some arms bind a field named `expr`; keep this node's own index reachable.
     let expr_idx = expr;
@@ -598,19 +564,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
           // Short-circuit: only evaluate the right side when the left doesn't decide it.
           let is_and = matches!(op, BinaryOp::And);
-          let lhs_b = self
-            .compile_expr_with_locals(
-              lhs,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?
-            .into_bool()?;
+          let lhs_b = self.compile_expr(lhs, cx, locals)?.into_bool()?;
           let lhs_end = builder.get_insert_block().expect("builder is positioned");
           let func = lhs_end
             .get_parent()
@@ -627,19 +581,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             .map_err(|e| e.to_string())?;
 
           builder.position_at_end(rhs_bb);
-          let rhs_b = self
-            .compile_expr_with_locals(
-              rhs,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?
-            .into_bool()?;
+          let rhs_b = self.compile_expr(rhs, cx, locals)?.into_bool()?;
           let rhs_end = builder.get_insert_block().expect("builder is positioned");
           builder
             .build_unconditional_branch(merge_bb)
@@ -654,28 +596,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           phi.add_incoming(&[(&decided, lhs_end), (&rhs_b, rhs_end)]);
           return Ok(CompiledVal::Bool(phi.as_basic_value().into_int_value()));
         }
-        let lhs_val = self.compile_expr_with_locals(
-          lhs,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
-        let rhs_val = self.compile_expr_with_locals(
-          rhs,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let lhs_val = self.compile_expr(lhs, cx, locals)?;
+        let rhs_val = self.compile_expr(rhs, cx, locals)?;
         if let (CompiledVal::String(l), CompiledVal::String(r)) = (lhs_val, rhs_val) {
           return strings::compile_string_binary(context, module, builder, op, l, r);
         }
@@ -728,17 +650,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
         }
-        let inner = self.compile_expr_with_locals(
-          expr,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let inner = self.compile_expr(expr, cx, locals)?;
         match (op, inner) {
           (UnaryOp::Neg, inner) => {
             let f = builder
@@ -778,30 +690,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         for stmt in stmts {
           match stmt {
             TypedStmt::Expr(e) => {
-              last = Some(self.compile_expr_with_locals(
-                e,
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-                &scope,
-                _current_fn,
-              )?);
+              last = Some(self.compile_expr(e, cx, &scope)?);
             }
             TypedStmt::VariableDef { name, value, .. } => {
-              let v = self.compile_expr_with_locals(
-                value,
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-                &scope,
-                _current_fn,
-              )?;
+              let v = self.compile_expr(value, cx, &scope)?;
               scope.insert(name.clone(), v);
               last = None;
             }
@@ -832,17 +724,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
         }
-        let cond_val = self.compile_expr_with_locals(
-          condition,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let cond_val = self.compile_expr(condition, cx, locals)?;
         let cond_bool = cond_val.into_bool()?;
 
         // Only the branch that is taken runs: branch to `then` or `else`, and join the
@@ -859,17 +741,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .map_err(|e| e.to_string())?;
 
         builder.position_at_end(then_bb);
-        let then_val = self.compile_expr_with_locals(
-          then_branch,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let then_val = self.compile_expr(then_branch, cx, locals)?;
         // A nested conditional moves the builder on, so the phi's incoming block is
         // wherever the branch ended, not necessarily `then_bb` / `else_bb`.
         let then_end = builder.get_insert_block().expect("builder is positioned");
@@ -878,17 +750,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .map_err(|e| e.to_string())?;
 
         builder.position_at_end(else_bb);
-        let else_val = self.compile_expr_with_locals(
-          else_branch,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let else_val = self.compile_expr(else_branch, cx, locals)?;
         let else_end = builder.get_insert_block().expect("builder is positioned");
         builder
           .build_unconditional_branch(merge_bb)
@@ -959,17 +821,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         if let TypedExpr::VariableRef { var, .. } = self.tycheck.ty_db.expr(def) {
           let f64_type = context.f64_type();
           if var == "print" && args.len() == 1 {
-            let arg_v = self.compile_expr_with_locals(
-              &args[0],
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?;
+            let arg_v = self.compile_expr(&args[0], cx, locals)?;
             match arg_v {
               CompiledVal::Float(fv) => {
                 let print_fn = functions
@@ -1035,19 +887,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             }
           }
           if var == "read" && args.len() == 1 {
-            let path = self
-              .compile_expr_with_locals(
-                &args[0],
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-                locals,
-                _current_fn,
-              )?
-              .into_string()?;
+            let path = self.compile_expr(&args[0], cx, locals)?.into_string()?;
             let read_fn = functions
               .get("read")
               .copied()
@@ -1062,32 +902,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return Ok(CompiledVal::String(pv));
           }
           if var == "write" && args.len() == 2 {
-            let p = self
-              .compile_expr_with_locals(
-                &args[0],
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-                locals,
-                _current_fn,
-              )?
-              .into_string()?;
-            let c = self
-              .compile_expr_with_locals(
-                &args[1],
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-                locals,
-                _current_fn,
-              )?
-              .into_string()?;
+            let p = self.compile_expr(&args[0], cx, locals)?.into_string()?;
+            let c = self.compile_expr(&args[1], cx, locals)?.into_string()?;
             let write_fn = functions
               .get("write")
               .copied()
@@ -1104,17 +920,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
           if field == "length" && args.is_empty() {
-            let arr = self.compile_expr_with_locals(
-              object,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?;
+            let arr = self.compile_expr(object, cx, locals)?;
             return match arr {
               CompiledVal::Array { value, .. } => {
                 let (_, len) = array::array_parts(builder, value)?;
@@ -1127,28 +933,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             };
           }
           if field == "push" && args.len() == 1 {
-            let arr = self.compile_expr_with_locals(
-              object,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?;
-            let arg = self.compile_expr_with_locals(
-              &args[0],
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?;
+            let arr = self.compile_expr(object, cx, locals)?;
+            let arg = self.compile_expr(&args[0], cx, locals)?;
             return match arr {
               CompiledVal::Array { value, arr } => {
                 // Pushing onto `[]` decides the element kind; otherwise it must match.
@@ -1192,48 +978,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           TypedExpr::VariableRef { var, .. }
             if locals.contains_key(var) || global_ptrs.contains_key(var) =>
           {
-            Some(self.compile_expr_with_locals(
-              def,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              locals,
-              _current_fn,
-            )?)
+            Some(self.compile_expr(def, cx, locals)?)
           }
           TypedExpr::FunctionDef(FunctionDef { name: None, .. })
           | TypedExpr::FunctionCall { .. }
           | TypedExpr::Block { .. }
           | TypedExpr::Conditional { .. }
-          | TypedExpr::ObjectFieldAccess { .. } => Some(self.compile_expr_with_locals(
-            def,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?),
+          | TypedExpr::ObjectFieldAccess { .. } => Some(self.compile_expr(def, cx, locals)?),
           _ => None,
         };
         let mut arg_vals = Vec::with_capacity(args.len());
         for a in args {
-          arg_vals.push(self.compile_expr_with_locals(
-            a,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?);
+          arg_vals.push(self.compile_expr(a, cx, locals)?);
         }
         // Externals (stdlib builtins) take numbers. User functions get a version per
         // combination of argument types, compiled the first time it is called.
@@ -1242,17 +998,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           _ => None,
         };
         if let Some(value) = callee_value {
-          return self.call_function_value(
-            value,
-            arg_vals,
-            ty,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-          );
+          return self.call_function_value(value, arg_vals, ty, cx);
         }
         let (callee, ret_kind) = match external {
           Some(f) => (f, None),
@@ -1270,19 +1016,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               .map(Kind::of)
               .collect::<Result<Vec<_>, _>>()?;
             self
-              .user_function(
-                name,
-                fn_def,
-                None,
-                &kinds,
-                ty,
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                functions,
-              )
+              .user_function(name, fn_def, None, &kinds, ty, cx)
               .map(|(f, k)| (f, Some(k)))?
           }
         };
@@ -1316,17 +1050,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::StructInstance { name, fields } => {
         let mut vals = Vec::with_capacity(fields.len());
         for (field_name, field_idx) in fields {
-          let v = self.compile_expr_with_locals(
-            field_idx,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?;
+          let v = self.compile_expr(field_idx, cx, locals)?;
           vals.push((field_name.clone(), v));
         }
         vals.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1367,17 +1091,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // Element `index` of an array (destructuring `let [a, b] = xs`), checked against the
       // runtime length: a short array aborts the program.
       TypedExpr::ArrayElement { array, index, .. } => {
-        let (value, arr) = match self.compile_expr_with_locals(
-          array,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )? {
+        let (value, arr) = match self.compile_expr(array, cx, locals)? {
           CompiledVal::Array { value, arr } => (value, arr),
           other => {
             return Err(format!(
@@ -1468,17 +1182,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       } => {
         let mut elems = Vec::with_capacity(idxs.len());
         for idx in idxs {
-          let v = self.compile_expr_with_locals(
-            idx,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?;
+          let v = self.compile_expr(idx, cx, locals)?;
           elems.push(v);
         }
         let arr = self.array_kind_of(&elems)?;
@@ -1496,17 +1200,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::Object { fields, .. } => {
         let mut vals = Vec::with_capacity(fields.len());
         for (field_name, field_idx) in fields {
-          let v = self.compile_expr_with_locals(
-            field_idx,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?;
+          let v = self.compile_expr(field_idx, cx, locals)?;
           vals.push((field_name.clone(), v));
         }
         // Same field order as the shape, so equal layouts get equal LLVM types.
@@ -1546,17 +1240,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         })
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
-        let obj = self.compile_expr_with_locals(
-          object,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let obj = self.compile_expr(object, cx, locals)?;
         let (value, shape) = match obj {
           CompiledVal::Object { value, shape } => (value, self.shape(shape)),
           other => {
@@ -1587,17 +1271,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         args,
         ty,
       } => {
-        let recv = self.compile_expr_with_locals(
-          receiver,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )?;
+        let recv = self.compile_expr(receiver, cx, locals)?;
         let (value, shape) = match recv {
           CompiledVal::Object { value, shape } => (value, self.shape(shape)),
           other => {
@@ -1621,29 +1295,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         let callee = CompiledVal::from_basic_kind(field, kind)?;
         let mut arg_vals = Vec::with_capacity(args.len());
         for a in args {
-          arg_vals.push(self.compile_expr_with_locals(
-            a,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?);
+          arg_vals.push(self.compile_expr(a, cx, locals)?);
         }
-        self.call_function_value(
-          callee,
-          arg_vals,
-          ty,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-        )
+        self.call_function_value(callee, arg_vals, ty, cx)
       }
       TypedExpr::For {
         binding,
@@ -1659,17 +1313,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         // or with `|acc, i|` to the accumulator, which each iteration replaces with the
         // body's value. Lowered to a counted loop over the (fixed-length) array, with the
         // result kept in a stack slot.
-        let (array_value, arr) = match self.compile_expr_with_locals(
-          iterable,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          locals,
-          _current_fn,
-        )? {
+        let (array_value, arr) = match self.compile_expr(iterable, cx, locals)? {
           CompiledVal::Array { value, arr } => (value, arr),
           other => {
             return Err(format!(
@@ -1679,17 +1323,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
         };
         let init = match acc_init {
-          Some(i) => self.compile_expr_with_locals(
-            i,
-            context,
-            module,
-            builder,
-            global_ptrs,
-            global_string_ptrs,
-            functions,
-            locals,
-            _current_fn,
-          )?,
+          Some(i) => self.compile_expr(i, cx, locals)?,
           // Without `|init|`, the loop's value starts as a zero value of its kind (the
           // result of a loop that never runs).
           None => match ty {
@@ -1780,36 +1414,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           scope.insert(idx_name.clone(), CompiledVal::Float(as_number));
         }
         if let Some(w) = where_clause {
-          let keep = self
-            .compile_expr_with_locals(
-              w,
-              context,
-              module,
-              builder,
-              global_ptrs,
-              global_string_ptrs,
-              functions,
-              &scope,
-              _current_fn,
-            )?
-            .into_bool()?;
+          let keep = self.compile_expr(w, cx, &scope)?.into_bool()?;
           let kept_bb = context.append_basic_block(func, "for_kept");
           builder
             .build_conditional_branch(keep, kept_bb, step_bb)
             .map_err(|e| e.to_string())?;
           builder.position_at_end(kept_bb);
         }
-        let value = self.compile_expr_with_locals(
-          body,
-          context,
-          module,
-          builder,
-          global_ptrs,
-          global_string_ptrs,
-          functions,
-          &scope,
-          _current_fn,
-        )?;
+        let value = self.compile_expr(body, cx, &scope)?;
         match value.as_basic() {
           Some(bv)
             if Kind::of(&value)
