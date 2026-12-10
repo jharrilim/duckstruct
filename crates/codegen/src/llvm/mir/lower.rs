@@ -859,9 +859,61 @@ impl Lowerer<'_, '_> {
         )),
       };
     }
+    // A trait method: in this version the receiver's type is known, so call its
+    // implementation directly. (An object's own field of that name comes first.)
+    if let Some(trait_call) = self.trait_method_call(b, recv, method, args, ty, scope)? {
+      return Ok(trait_call);
+    }
     let (index, kind) = self.field(b.kind(recv), method)?;
     let callee = b.emit(kind, Op::Field(recv, index));
     self.call_value(b, callee, args, ty, scope)
+  }
+
+  /// `recv.method(args)` as a direct call to the trait implementation for `recv`'s type
+  /// (a struct, `number`, `string` or `boolean`), if there is one and `recv` has no field
+  /// of that name.
+  fn trait_method_call(
+    &mut self,
+    b: &mut FunctionBuilder,
+    recv: Var,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Option<Var>, String> {
+    let type_key = match b.kind(recv) {
+      Kind::Object(shape) => {
+        let shape = self.generator.shape(shape);
+        if shape.fields.iter().any(|(name, _)| name == method) {
+          return Ok(None);
+        }
+        match shape.name {
+          Some(name) => name,
+          None => return Ok(None),
+        }
+      }
+      Kind::Number => "number".to_string(),
+      Kind::Str => "string".to_string(),
+      Kind::Bool => "boolean".to_string(),
+      _ => return Ok(None),
+    };
+    let tycheck = self.generator.tycheck();
+    let Some((fn_idx, takes_receiver)) = tycheck.trait_impl_for(&type_key, method) else {
+      return Ok(None);
+    };
+    let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(&fn_idx) else {
+      return Ok(None);
+    };
+    let mut arg_vars = Vec::with_capacity(args.len() + 1);
+    if takes_receiver {
+      arg_vars.push(recv);
+    }
+    for a in args {
+      arg_vars.push(self.expr(b, a, scope)?);
+    }
+    let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
+    let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
+    Ok(Some(self.emit_call(b, func, arg_vars, ret, assumed)))
   }
 
   /// Call function value `value`: a direct call to the version of its function for what

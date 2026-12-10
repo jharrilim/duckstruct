@@ -15,6 +15,11 @@ use crate::CodeGenerator;
 
 /// Constant [`Ty`] as a JS literal. [`Ty::Display`] uses duckstruct surface syntax for objects (`new` + braces);
 /// JS object literals must use plain `{ ... }`, including when nested in arrays.
+/// The JavaScript trait runtime (`duckstruct_std::TRAIT_RUNTIME`): its id, and the object
+/// programs call.
+const TRAIT_RUNTIME_ID: &str = "traits";
+const TRAITS: &str = "Duckstruct.Lib.Traits";
+
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
 /// control characters escaped.
 fn js_string(s: &str, quote: char) -> String {
@@ -188,6 +193,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   pub fn generate_js(&self) -> String {
     let mut stmts: Vec<String> = Vec::new();
+    // Trait method implementations, registered first so they're in place before anything
+    // runs: a call on a value whose type isn't known until then is dispatched to them.
+    for (for_type, method, fn_idx, takes_receiver) in self.tycheck.trait_impls() {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      stmts.push(format!(
+        "{}.impl({}, {}, {}, {});",
+        TRAITS,
+        js_string(&for_type, '"'),
+        js_string(&method, '"'),
+        self.generate_expr(&fn_idx),
+        takes_receiver
+      ));
+    }
     let defs = self.tycheck.ty_db.defs_iter();
     for (name, stmt) in defs {
       if self
@@ -357,6 +375,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
           return js;
         }
+        // A trait method: the implementation for the value's type, found when the program
+        // runs (or else the value's own method).
+        if self.tycheck.is_trait_method(method) {
+          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+          let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          return format!(
+            "{}.call({}, {}, [{}])",
+            TRAITS,
+            recv,
+            js_string(method, '"'),
+            args_v.join(", ")
+          );
+        }
         let args_str = args
           .iter()
           .map(|a| self.generate_expr(a))
@@ -457,13 +488,20 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::StructConstructor { name } => name.clone(),
       // A plain object with the fields given; trait methods are resolved statically, so
       // the struct's name isn't needed at runtime.
-      TypedExpr::StructInstance { fields, .. } => {
+      TypedExpr::StructInstance { name, fields } => {
         let fields = fields
           .iter()
           .map(|(k, v)| format!("{}: {}", k, self.generate_expr(v)))
           .collect::<Vec<_>>()
           .join(", ");
-        format!("({{ {} }})", fields)
+        // An instance of a struct with trait impls carries its struct's name (not as a
+        // field), so a trait method call on it can be dispatched at runtime.
+        if self.tycheck.has_trait_impls(name) {
+          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+          format!("{}.tag({{ {} }}, {})", TRAITS, fields, js_string(name, '"'))
+        } else {
+          format!("({{ {} }})", fields)
+        }
       }
       TypedExpr::For {
         binding,

@@ -1959,3 +1959,89 @@ mod union_types {
     );
   }
 }
+
+mod trait_types {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|e| e.is_error())
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  const AREA: &str = "trait Area { f area(shape): number; }\n\
+                      struct Sq { side: number }\n\
+                      impl Area for Sq { f area(s) { s.side * s.side } }\n\
+                      impl Area for number { f area(n) { n * n } }\n";
+
+  #[test]
+  fn a_trait_type_takes_values_whose_type_implements_it() {
+    let ok = check(&format!(
+      "{AREA}f describe(shape: Area) {{ shape.area() }}\nlet a = describe(new Sq {{ side: 2 }})\nlet b = describe(3)"
+    ));
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check(&format!(
+      "{AREA}f describe(shape: Area) {{ shape.area() }}\nlet a = describe(\"x\")"
+    ));
+    assert!(
+      errors(&bad)
+        .iter()
+        .any(|e| e.contains("doesn't implement `Area`")),
+      "{:?}",
+      errors(&bad)
+    );
+  }
+
+  #[test]
+  fn a_trait_type_comes_before_its_trait_in_the_file() {
+    let ok = check(
+      "f describe(shape: Area) { shape.area() }\n\
+       trait Area { f area(shape); }\n\
+       impl Area for number { f area(n) { n * n } }\n\
+       let a = describe(3)",
+    );
+    assert_eq!(errors(&ok), Vec::<String>::new());
+  }
+
+  #[test]
+  fn only_the_traits_methods_can_be_called() {
+    let tycheck = check(&format!(
+      "{AREA}f describe(shape: Area) {{ shape.perimeter() }}"
+    ));
+    assert!(
+      errors(&tycheck)
+        .iter()
+        .any(|e| e.contains("has no method `perimeter`")),
+      "{:?}",
+      errors(&tycheck)
+    );
+  }
+
+  #[test]
+  fn a_trait_methods_return_type_comes_from_its_signature() {
+    let tycheck = check(&format!("{AREA}f describe(shape: Area) {{ shape.area() }}"));
+    match tycheck.ty_db.definition_expr("describe").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn a_union_of_implementors_fits_the_trait() {
+    let tycheck = check(&format!(
+      "{AREA}f describe(shape: Area) {{ shape.area() }}\nf pick(c: boolean) {{ describe(if c {{ new Sq {{ side: 1 }} }} else {{ 2 }}) }}"
+    ));
+    assert_eq!(errors(&tycheck), Vec::<String>::new());
+  }
+}

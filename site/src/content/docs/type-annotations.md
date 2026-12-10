@@ -48,6 +48,7 @@ print(inc(41))                     // 42
 | `{ x: number, y: number }` | A *shape*: any value with these fields. |
 | `[number]` | An array whose every element is a number. |
 | `number \| string` | A value that's either: a number or a string (a *union*). |
+| `Area` | Any value whose type implements trait `Area` (see [traits as types](../functions-and-traits/#traits-as-types)). |
 | `f(number, string): boolean` | A function with those parameter and return types. |
 
 ## What gets checked
@@ -109,4 +110,5 @@ with parentheses: `[(f(): number) | string]`.
 
 - Type names (`number`, `string`, ...) aren't reserved words, so
   `new Point { x: number }` gives `x` the value of a variable named `number`.
-- A trait name isn't a type yet: "any value implementing `Area`" is future work.
+- A trait type checks that a struct or primitive value has an `impl` of the trait;
+  objects are duck-typed and fit when they have its methods.

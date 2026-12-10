@@ -278,6 +278,16 @@ impl TyCheck {
         }
       },
       Ty::Generic => Ty::Generic,
+      // A trait-typed value has the trait's methods (their calls are checked against the
+      // trait); it has no fields.
+      Ty::Trait(name)
+        if self
+          .trait_requirements
+          .get(&name)
+          .is_some_and(|methods| methods.contains_key(field)) =>
+      {
+        Ty::Generic
+      }
       // A field of a union: the field of each member, joined into a union (unknown when a
       // member's field type isn't known).
       Ty::Union(members) => {
@@ -418,6 +428,11 @@ impl TyCheck {
       if self.annotated_params.contains(object) {
         let declares = match &ty {
           Ty::Object(Some(fields)) => fields.contains_key(field),
+          // A trait's methods (called; the call is checked against the trait).
+          Ty::Trait(name) => self
+            .trait_requirements
+            .get(name)
+            .is_some_and(|methods| methods.contains_key(field)),
           Ty::Instance(_) | Ty::Generic | Ty::Error | Ty::Object(None) => true,
           _ => false,
         };
@@ -473,9 +488,12 @@ impl TyCheck {
         }
       }
       TypedExpr::FunctionParameter { name: var, .. } | TypedExpr::VariableRef { var, .. } => {
-        // A struct instance's fields are declared, and reading one is checked where it's
-        // read; there's no constraint to learn.
-        if matches!(self.ty_db.expr(object).ty(), Ty::Instance(_)) {
+        // A struct instance's fields are declared, and a union's or trait-typed value's
+        // were checked where they're read: there's no constraint to learn.
+        if matches!(
+          self.ty_db.expr(object).ty(),
+          Ty::Instance(_) | Ty::Union(_) | Ty::Trait(_)
+        ) {
           return;
         }
         if let Some(param_idx) = scope.def(var) {

@@ -21,6 +21,10 @@ impl TyCheck {
           "array" => Ty::any_array(),
           "object" => Ty::Object(None),
           _ if self.struct_names.contains(name) => Ty::Instance(name.clone()),
+          // A trait: any value whose type implements it.
+          _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
+            Ty::Trait(name.clone())
+          }
           _ => {
             self.diagnostics.push_error(
               "type::unknown_type",
@@ -115,9 +119,124 @@ impl TyCheck {
     declared: &Ty,
     module_map: Option<&ModuleMap<'_>>,
   ) -> bool {
+    if Self::mentions_trait(declared) {
+      return self.fits(actual, declared);
+    }
     Ty::assignable_from(actual, declared)
       || (matches!(declared, Ty::Object(_))
         && Ty::assignable_from(&self.structural_view(actual, module_map), declared))
+  }
+
+  /// The trait methods implemented for type key `for_type` (a struct name, `number`, ...),
+  /// as function types of the right arity.
+  fn implemented_methods(&self, for_type: &str) -> Vec<(String, Ty)> {
+    let mut methods: Vec<(String, Ty)> = self
+      .trait_impl_methods
+      .keys()
+      .filter(|(_, t, _)| t == for_type)
+      .map(|(trait_name, _, method)| {
+        let arity = self
+          .trait_requirements
+          .get(trait_name)
+          .and_then(|m| m.get(method))
+          .copied()
+          .unwrap_or(1);
+        (method.clone(), Self::loose_method_ty(arity))
+      })
+      .collect();
+    methods.sort_by(|a, b| a.0.cmp(&b.0));
+    methods
+  }
+
+  /// A method of `arity` parameters (the receiver among them) as a function type of
+  /// unknown parameter and return types, for duck-typed checks.
+  fn loose_method_ty(arity: usize) -> Ty {
+    Ty::Function {
+      params: vec![Ty::Generic; arity.saturating_sub(1)],
+      ret: Some(Box::new(Ty::Generic)),
+    }
+  }
+
+  /// Whether `ty` has a trait type in it (directly, in a union or as an array element),
+  /// so checking against it needs `fits`.
+  pub(super) fn mentions_trait(ty: &Ty) -> bool {
+    match ty {
+      Ty::Trait(_) => true,
+      Ty::Union(ms) => ms.iter().any(Self::mentions_trait),
+      Ty::Array(ArrayTy::Of(elem)) => Self::mentions_trait(elem),
+      _ => false,
+    }
+  }
+
+  /// Whether `ty`'s type implements trait `name`: a struct or primitive (`number`,
+  /// `string`, `boolean`) needs an `impl` of it; a union, every member; a value of that
+  /// trait type does. Objects are duck-typed, as everywhere: an object type fits (its own
+  /// methods are called), since the checker can't tell an object literal from the type it
+  /// has learned for a duck-typed parameter, whose real type is checked at each call.
+  pub(super) fn implements(&self, ty: &Ty, name: &str) -> bool {
+    match ty {
+      Ty::Generic | Ty::Error | Ty::Object(_) => true,
+      Ty::Trait(t) => t == name,
+      Ty::Union(ms) => ms.iter().all(|m| self.implements(m, name)),
+      other => Self::receiver_type_key(other)
+        .is_some_and(|key| self.impl_registry.contains(&(name.to_string(), key))),
+    }
+  }
+
+  /// Whether a value of type `actual` fits `required` when `required` may have trait types
+  /// in it: `Ty::assignable_from`, with trait types checked against the impls.
+  pub(super) fn fits(&self, actual: &Ty, required: &Ty) -> bool {
+    match (required, actual) {
+      (_, Ty::Generic | Ty::Error) => true,
+      (Ty::Trait(name), a) => self.implements(a, name),
+      (r, Ty::Union(ams)) => ams.iter().all(|a| self.fits(a, r)),
+      (Ty::Union(rs), a) => rs.iter().any(|r| self.fits(a, r)),
+      (Ty::Array(ArrayTy::Of(r)), Ty::Array(a)) => match a {
+        ArrayTy::Elements(es) => es.iter().all(|e| self.fits(e, r)),
+        ArrayTy::Of(e) => self.fits(e, r),
+      },
+      _ => Ty::assignable_from(actual, required),
+    }
+  }
+
+  /// The methods of trait `name` as function types (parameters after the receiver, and
+  /// the return type, from the trait's annotations where it has them).
+  pub(super) fn trait_methods(
+    &mut self,
+    name: &str,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Vec<(String, Ty)> {
+    let arities = self
+      .trait_requirements
+      .get(name)
+      .cloned()
+      .unwrap_or_default();
+    let sigs = self.trait_signatures.get(name).cloned().unwrap_or_default();
+    arities
+      .into_iter()
+      .map(|(method, arity)| {
+        let sig = sigs.get(&method);
+        let params = (1..arity)
+          .map(|i| {
+            sig
+              .and_then(|s| s.param_types.get(i).cloned().flatten())
+              .map(|t| self.resolve_type(&t, module_map))
+              .unwrap_or(Ty::Generic)
+          })
+          .collect();
+        let ret = sig
+          .and_then(|s| s.ret.clone())
+          .map(|t| self.resolve_type(&t, module_map))
+          .unwrap_or(Ty::Generic);
+        (
+          method,
+          Ty::Function {
+            params,
+            ret: Some(Box::new(ret)),
+          },
+        )
+      })
+      .collect()
   }
 
   /// Where to report a problem with an annotation: its span, when the type has one.
@@ -139,10 +258,38 @@ impl TyCheck {
   /// array. Other types are unchanged.
   pub(super) fn structural_view(&self, ty: &Ty, module_map: Option<&ModuleMap<'_>>) -> Ty {
     match ty {
+      // A struct's fields, plus the trait methods it implements.
       Ty::Instance(name) => match self.struct_fields_of(name, module_map) {
-        Some(fields) => Ty::Object(Some(fields.into_iter().collect())),
+        Some(fields) => {
+          let mut all: FxIndexMap<String, Ty> = fields.into_iter().collect();
+          all.extend(self.implemented_methods(name));
+          Ty::Object(Some(all))
+        }
         None => ty.clone(),
       },
+      // A primitive with trait impls: its trait methods.
+      Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) => {
+        let key = Self::receiver_type_key(ty).expect("a primitive has a key");
+        let methods = self.implemented_methods(&key);
+        if methods.is_empty() {
+          ty.clone()
+        } else {
+          Ty::Object(Some(methods.into_iter().collect()))
+        }
+      }
+      // A trait-typed value: its trait's methods.
+      Ty::Trait(name) => Ty::Object(Some(
+        self
+          .trait_requirements
+          .get(name)
+          .map(|methods| {
+            methods
+              .iter()
+              .map(|(m, arity)| (m.clone(), Self::loose_method_ty(*arity)))
+              .collect()
+          })
+          .unwrap_or_default(),
+      )),
       Ty::Array(_) => {
         let methods = self
           .primitive_methods

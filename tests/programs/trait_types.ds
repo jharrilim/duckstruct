@@ -1,0 +1,46 @@
+// A trait name is a type: any value whose type implements the trait. Calls of its
+// methods go to the implementation for the value's type.
+trait Area {
+  f area(shape): number;
+  f scaled(shape, factor: number): number;
+}
+
+struct Sq {
+  side: number,
+}
+
+struct Rect {
+  w: number,
+  h: number,
+}
+
+impl Area for Sq {
+  f area(s) { s.side * s.side }
+  f scaled(s, factor) { s.side * s.side * factor }
+}
+
+impl Area for Rect {
+  f area(r) { r.w * r.h }
+  f scaled(r, factor) { r.w * r.h * factor }
+}
+
+impl Area for number {
+  f area(n) { n * n }
+  f scaled(n, factor) { n * n * factor }
+}
+
+// Annotated with the trait.
+f describe(shape: Area) { print(shape.area()) }
+
+// Not annotated: works the same for anything with an `area` method.
+f doubled(shape) { shape.scaled(2) }
+
+f show(n) {
+  describe(new Sq { side: n });
+  describe(new Rect { w: n, h: 2 });
+  describe(n + 1);
+  print(doubled(new Sq { side: n }));
+  print(doubled(n));
+  for s in [new Sq { side: 1 }, new Rect { w: 2, h: 3 }, n] describe(s)
+}
+show(3)

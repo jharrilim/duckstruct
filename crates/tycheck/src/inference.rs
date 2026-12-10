@@ -59,6 +59,9 @@ pub struct TyCheck {
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   struct_names: HashSet<String>,
+  /// The traits this module defines, known before their definitions are checked, so a
+  /// trait name can be a type anywhere in the file.
+  trait_names: HashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
   /// Each trait's method signatures as written (parameter and return annotations), which
@@ -97,19 +100,60 @@ impl TyCheck {
         _ => None,
       })
       .collect();
+    let trait_names = hir_db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(_, stmt)| match stmt {
+        Stmt::TraitDef { name, .. } => Some(name.clone()),
+        _ => None,
+      })
+      .collect();
+    // Each trait's methods and signatures, up front, so code before a trait's definition
+    // can use it as a type. (Its definition registers them again, reporting bad types.)
+    let mut trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>> =
+      FxIndexMap::default();
+    let mut trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>> =
+      FxIndexMap::default();
+    for (_, stmt) in hir_db.defs_iter() {
+      if let Stmt::TraitDef { name, methods, .. } = stmt {
+        trait_requirements.insert(
+          name.clone(),
+          methods
+            .iter()
+            .map(|m| (m.name.clone(), m.params.len()))
+            .collect(),
+        );
+        trait_signatures.insert(
+          name.clone(),
+          methods
+            .iter()
+            .map(|m| {
+              (
+                m.name.clone(),
+                TraitSignature {
+                  param_types: m.param_types.clone(),
+                  ret: m.ret.clone(),
+                },
+              )
+            })
+            .collect(),
+        );
+      }
+    }
     Self {
       hir_db: Rc::new(hir_db),
       ty_db: TypedDatabase::default(),
       diagnostics: Diagnostics::default(),
       expr_ty_at_use_site: FxIndexMap::default(),
       primitive_methods: None,
-      trait_requirements: FxIndexMap::default(),
+      trait_requirements,
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       struct_names,
+      trait_names,
       struct_fields: FxIndexMap::default(),
       annotated_params: HashSet::default(),
-      trait_signatures: FxIndexMap::default(),
+      trait_signatures,
       inlining: Vec::new(),
       calls_through_variables: HashMap::default(),
     }
@@ -818,6 +862,18 @@ impl TyCheck {
           .zip(ast.args())
         {
           let required = self.ty_db.expr(formal_param_idx).ty();
+          // A trait-typed parameter takes values whose type implements the trait.
+          if Self::mentions_trait(&required) {
+            let actual = self.ty_db.expr(arg_idx).ty();
+            if !self.fits(&actual, &required) {
+              self.diagnostics.push_error(
+                "type::parameter_constraint",
+                format!("`{}` doesn't implement `{}`", actual, required),
+                arg_ast.span(),
+              );
+            }
+            continue;
+          }
           // A struct instance meets a shape (or learned duck type) through its fields, but
           // a struct-typed parameter by name.
           let actual = if matches!(required, Ty::Object(_)) {
@@ -939,6 +995,50 @@ impl TyCheck {
             }
             call_args.extend(args.iter().copied());
             return self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map);
+          }
+        }
+        // A trait-typed parameter: the trait's methods, typed by its signature, dispatched on
+        // the value's type when the program runs.
+        if let TypedExpr::FunctionParameter {
+          name,
+          ty: Ty::Trait(trait_name),
+        } = self.ty_db.expr(&object).clone()
+        {
+          if self.annotated_params.contains(&object) {
+            let methods = self.trait_methods(&trait_name, module_map);
+            let Some((_, Ty::Function { params, ret })) =
+              methods.into_iter().find(|(m, _)| *m == field)
+            else {
+              self.diagnostics.push_error(
+                "type::annotation",
+                format!(
+                  "parameter `{}` is declared `{}`, which has no method `{}`",
+                  name, trait_name, field
+                ),
+                ast.span(),
+              );
+              return self.ty_db.alloc(TypedExpr::Error);
+            };
+            if params.len() != args.len() {
+              self.diagnostics.push_error(
+                "type::error",
+                format!(
+                  "method `{}` of `{}` takes {} arguments, but got {}",
+                  field,
+                  trait_name,
+                  params.len(),
+                  args.len()
+                ),
+                ast.span(),
+              );
+              return self.ty_db.alloc(TypedExpr::Error);
+            }
+            let call = self.make_dynamic_method_call(object, &field, args);
+            let ret_ty = ret.map(|r| *r).unwrap_or(Ty::Generic);
+            if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
+              *ty = ret_ty;
+            }
+            return call;
           }
         }
         match self.ty_db.expr(&object) {

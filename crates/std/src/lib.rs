@@ -23,11 +23,23 @@ pub use globals::{
 pub use primitive_methods::PRIMITIVE_METHODS;
 pub use registry::Backend;
 
+/// The JavaScript runtime for trait method calls dispatched on a value's type
+/// (`Duckstruct.Lib.Traits`). The JS generator records its id when a program has trait
+/// impls.
+pub static TRAIT_RUNTIME: tycheck::primitive_methods::JsRuntimeAsset =
+  tycheck::primitive_methods::JsRuntimeAsset {
+    id: "traits",
+    source: include_str!("js/traits.js"),
+  };
+
 /// Concatenate JS runtime sources for the given ids (collected from `JsGenerator::used_runtime_ids`).
 /// Multiple descriptors may share the same `id`; the same source is emitted at most once.
 pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> String {
   let mut seen: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
   let mut out = String::new();
+  if ids.contains(TRAIT_RUNTIME.id) && seen.insert(TRAIT_RUNTIME.id) {
+    out.push_str(TRAIT_RUNTIME.source);
+  }
   for d in PRIMITIVE_METHODS {
     if let Some(rt) = d.js_runtime {
       if ids.contains(rt.id) && seen.insert(rt.id) {

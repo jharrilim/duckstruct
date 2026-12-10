@@ -43,6 +43,10 @@ pub enum Ty {
   },
   /// Nominal instance of a struct (displayed as the struct name).
   Instance(String),
+  /// A value of any type implementing this trait (`f describe(shape: Area)`): its methods
+  /// can be called, and the call is dispatched on the value's type. Which types implement
+  /// it is the checker's to say (`TyCheck::fits`); here, any value is assignable to one.
+  Trait(String),
   /// A value of any of these types (`number | string`): two or more members, none of them
   /// a union, none joining with another, without values. Build with `Ty::union`.
   Union(Vec<Ty>),
@@ -140,6 +144,7 @@ impl Ty {
       }
       (Ty::Object(_), Ty::Object(_)) => true,
       (Ty::Instance(a), Ty::Instance(b)) => a == b,
+      (Ty::Trait(a), Ty::Trait(b)) => a == b,
       (Ty::Void, Ty::Void) => true,
       // Two types not known yet (e.g. the parameters of `f(x) = x + 1` and `f(x) = x - 1`).
       (Ty::Generic, Ty::Generic) => true,
@@ -233,6 +238,7 @@ impl Ty {
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
       },
       Ty::Instance(name) => Ty::Instance(name.clone()),
+      Ty::Trait(name) => Ty::Trait(name.clone()),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
       Ty::Generic => Ty::Generic,
@@ -328,6 +334,9 @@ impl Ty {
         params_ok && ret_ok
       }
       (Ty::Instance(r), Ty::Instance(a)) => r == a,
+      // Whether a type implements the trait needs the checker's impls (`TyCheck::fits`).
+      (Ty::Trait(r), Ty::Trait(a)) => r == a,
+      (Ty::Trait(_), _) => true,
       (Ty::Void, Ty::Void) => true,
       _ => false,
     }
@@ -452,6 +461,7 @@ impl Display for Ty {
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
       Ty::Instance(name) => write!(f, "{}", name),
+      Ty::Trait(name) => write!(f, "{}", name),
       Ty::Union(ms) => {
         for (i, m) in ms.iter().enumerate() {
           if i > 0 {

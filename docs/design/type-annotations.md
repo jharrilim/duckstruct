@@ -102,5 +102,14 @@ struct Point {
     return type when the body's isn't known.
   - **Trait signatures: done.** An impl method inherits its trait's annotations wherever
     it doesn't write its own, and is then checked like any annotated function; where both
-    annotate, they must agree. A trait name isn't a type yet (`f area(s: Shape)` with
-    `Shape` a trait is "unknown type"): "any value implementing a trait" is future work.
+    annotate, they must agree. A trait name is a type (`Ty::Trait`): a value fits when its type has an `impl` of
+    the trait (struct instances and primitives) or it's an object (duck-typed; the
+    checker can't tell an object literal from a duck-typed parameter's learned type).
+    Only the trait's methods can be called on it, typed by the trait's signatures.
+    Traits are registered before any statement is checked, so a trait type can come
+    before its trait. Dispatch: LLVM lowering resolves a trait method call per function
+    version, from the receiver's kind (`TyCheck::trait_impl_for`); the JavaScript backend
+    tags instances of structs with trait impls (under a non-enumerable `Symbol`),
+    registers each impl, and sends calls on values of unknown type through
+    `Duckstruct.Lib.Traits.call`, which picks the implementation by tag or `typeof`
+    (`crates/std/src/js/traits.js`).

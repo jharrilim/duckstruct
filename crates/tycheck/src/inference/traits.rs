@@ -268,3 +268,57 @@ impl TyCheck {
     }
   }
 }
+
+/// What code generators need to know about traits: which implementations exist, so a call
+/// on a value whose type is only known at runtime (or per function version) can be sent to
+/// the right one.
+impl TyCheck {
+  /// Every trait method implementation: (type key, method, the impl function, whether the
+  /// receiver is passed as its first argument). Type keys are struct names, `number`,
+  /// `string` and `boolean`. Sorted, so output is stable.
+  pub fn trait_impls(&self) -> Vec<(String, String, TypedDatabaseIdx, bool)> {
+    let mut out: Vec<(String, String, TypedDatabaseIdx, bool)> = self
+      .trait_impl_methods
+      .iter()
+      .map(|((trait_name, for_type, method), fn_idx)| {
+        let arity = self
+          .trait_requirements
+          .get(trait_name)
+          .and_then(|m| m.get(method))
+          .copied()
+          .unwrap_or(0);
+        (for_type.clone(), method.clone(), *fn_idx, arity > 0)
+      })
+      .collect();
+    out.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    out
+  }
+
+  /// Whether some trait declares a method called `method`.
+  pub fn is_trait_method(&self, method: &str) -> bool {
+    self
+      .trait_requirements
+      .values()
+      .any(|methods| methods.contains_key(method))
+  }
+
+  /// Whether type key `for_type` (a struct name, `number`, ...) implements any trait.
+  pub fn has_trait_impls(&self, for_type: &str) -> bool {
+    self.impl_registry.iter().any(|(_, t)| t == for_type)
+  }
+
+  /// The implementation of `method` for type key `for_type`, and whether the receiver is
+  /// passed as its first argument. `None` when there's none, or more than one trait
+  /// provides it.
+  pub fn trait_impl_for(&self, for_type: &str, method: &str) -> Option<(TypedDatabaseIdx, bool)> {
+    let mut found = self
+      .trait_impls()
+      .into_iter()
+      .filter(|(t, m, _, _)| t == for_type && m == method);
+    let first = found.next()?;
+    if found.next().is_some() {
+      return None;
+    }
+    Some((first.2, first.3))
+  }
+}

@@ -86,7 +86,8 @@ print(speak(cat))
 A trait is a set of methods that types can implement. Implement one with
 `impl TraitName for TypeName { ... }`, for a struct or a primitive type
 (`number`, `string`, `boolean`). The method's first parameter is the value it's
-called on, and calls are resolved at compile time.
+called on. When the value's type is known, the call goes straight to that type's
+implementation.
 
 ```duckstruct
 trait Area {
@@ -130,6 +131,40 @@ impl Scale for Square {
 
 print(new Square { side: 2 }.scale(10))   // 20
 ```
+
+### Traits as types
+
+A trait name can be used as a type: a parameter typed `Area` accepts any value
+whose type implements `Area`, and only the trait's methods can be called on it.
+One function then works for every implementation:
+
+```duckstruct
+trait Area {
+  f area(shape): number;
+}
+
+struct Square {
+  side: number,
+}
+
+impl Area for Square {
+  f area(s) { s.side * s.side }
+}
+
+impl Area for number {
+  f area(n) { n * n }
+}
+
+f describe(shape: Area) { print(shape.area()) }
+
+describe(new Square { side: 3 })   // 9
+describe(4)                        // 16
+```
+
+Each call runs the implementation for the value it's given. A parameter without an
+annotation works the same way, as long as everything passed to it has the method.
+Struct and primitive values need an `impl` to count as the trait; objects are
+duck-typed, so an object with the trait's methods works too.
 
 Traits can be shared between files with `pub trait` and imported like other
 items; see [Modules and Imports](../modules-and-imports/).
