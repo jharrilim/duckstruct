@@ -1,7 +1,8 @@
 # A mid-level IR for the LLVM backend
 
-Status: planned. Today the LLVM backend goes straight from the typed HIR to LLVM IR
-(`crates/codegen/src/llvm/`).
+Status: in use. The LLVM backend lowers to MIR and emits LLVM from it
+(`crates/codegen/src/llvm/mir/`). The passes for memory management come next (see
+[memory-management.md](memory-management.md)).
 
 ## Goal
 
@@ -65,15 +66,17 @@ fn area__o0(v0: Object(0)) -> Number {
 
 ## Lowering (typed HIR → MIR)
 
-Lowering takes over what `compile_expr` decides today:
+Lowering (`mir/lower.rs`) makes every decision about the program:
 
 - **Kinds and versions:** each user function is lowered once per argument-kind
-  combination, on first use, exactly as `user_function` does now.
-- **Probing a return kind** becomes lowering the body to see its kind, with no LLVM
-  function to create and delete.
+  combination (and, for a closure that captured something, per function shape), on
+  first use.
+- **Return kinds the type checker didn't pin down** are learned by lowering the body: a
+  recursive call met along the way assumes a number, and if the body returns something
+  else it is lowered again knowing that.
 - **Closure capture**, **constant folding** (only pure expressions, via `TyCheck::is_pure`)
-  and **joining kinds** at branches and loops (`join_kinds`) move here unchanged.
-- **Short-circuit `&&`/`||`**, `if`/`else` and loops become explicit blocks.
+  and **joining kinds** at branches and loops (`join_kinds`).
+- **Short-circuit `&&`/`||`**, `if`/`else`, loops and bounds checks are explicit blocks.
 
 Lowering is the only stage that reads the typed HIR.
 
@@ -111,11 +114,10 @@ per-kind functions and a small generated runtime (see Decisions).
 
 ## Migration
 
-1. MIR types and the printer (`llvm/mir/`).
-2. Lowering and emission for the whole language, side by side with the current emitter:
-   a switch picks the path, and the tests run both until the new one matches.
-3. Make the new path the default and delete the old emitter (`llvm/expr/`, most of
-   `functions.rs`).
+1. Done: MIR types, builder, printer and verifier (`llvm/mir/`).
+2. Done: lowering and emission for the whole language, side by side with the direct
+   emitter until every program and LLVM test printed the same through both.
+3. Done: MIR is the only path; the direct emitter is deleted.
 4. Memory management, on MIR, following its plan.
 
 ## Decisions

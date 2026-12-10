@@ -14,13 +14,11 @@ use inkwell::values::{
   PointerValue, ValueKind,
 };
 use inkwell::{FloatPredicate, IntPredicate};
-use tycheck::typed_hir::BinaryOp;
 
 use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
-use crate::llvm::array::{self, CompiledVal};
-use crate::llvm::expr::print_value;
-use crate::llvm::strings::{compile_string_binary, llvm_nul_terminated_string_literal};
-use crate::llvm::{Cx, LlvmGenerator};
+use crate::llvm::array;
+use crate::llvm::strings;
+use crate::llvm::LlvmGenerator;
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
@@ -62,17 +60,13 @@ pub(crate) fn build_module<'ctx>(
   }
   let main = module.add_function("main", context.i32_type().fn_type(&[], false), None);
 
-  let cx = Cx {
+  let emitter = Emitter {
+    generator,
     context,
     module: &module,
     builder: &builder,
-    global_ptrs: &globals,
-    global_string_ptrs: &HashMap::new(),
-    functions: &externals,
-  };
-  let emitter = Emitter {
-    generator,
-    cx: &cx,
+    globals: &globals,
+    externals: &externals,
     functions: &functions,
   };
   for f in &program.functions {
@@ -84,7 +78,13 @@ pub(crate) fn build_module<'ctx>(
 
 struct Emitter<'a, 'ctx> {
   generator: &'a LlvmGenerator<'a>,
-  cx: &'a Cx<'a, 'ctx>,
+  context: &'ctx Context,
+  module: &'a Module<'ctx>,
+  builder: &'a Builder<'ctx>,
+  globals: &'a HashMap<String, (PointerValue<'ctx>, Kind)>,
+  /// The stdlib functions (`print`, `read`, `write`), by source name.
+  externals: &'a HashMap<String, FunctionValue<'ctx>>,
+  /// Every function version, by LLVM name.
   functions: &'a HashMap<String, FunctionValue<'ctx>>,
 }
 
@@ -120,8 +120,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
     llvm: FunctionValue<'ctx>,
     is_main: bool,
   ) -> Result<(), String> {
-    let context = self.cx.context;
-    let builder = self.cx.builder;
+    let context = self.context;
+    let builder = self.builder;
     let order = reverse_postorder(func);
     let blocks: HashMap<BlockId, BasicBlock<'ctx>> = order
       .iter()
@@ -195,7 +195,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ))?;
         }
         Terminator::Abort => {
-          let module = self.cx.module;
+          let module = self.module;
           let abort = module.get_function("abort").unwrap_or_else(|| {
             let f = module.add_function("abort", context.void_type().fn_type(&[], false), None);
             f.set_linkage(inkwell::module::Linkage::External);
@@ -218,9 +218,46 @@ impl<'ctx> Emitter<'_, 'ctx> {
     Ok(())
   }
 
-  /// A MIR value as the direct emitter's value type, for the helpers both share.
-  fn compiled(&self, kind: Kind, v: BasicValueEnum<'ctx>) -> Result<CompiledVal<'ctx>, String> {
-    CompiledVal::from_basic_kind(v, kind)
+  /// `print(value)` for a number, boolean or string, each followed by a newline.
+  fn print(&self, kind: Kind, value: BasicValueEnum<'ctx>) -> Result<(), String> {
+    let builder = self.builder;
+    let printf = || {
+      self
+        .module
+        .get_function("printf")
+        .ok_or_else(|| "LLVM backend: printf not declared (include print in externals)".to_string())
+    };
+    let line_fmt =
+      || e(builder.build_global_string_ptr("%s\n", "printf_s_fmt")).map(|g| g.as_pointer_value());
+    match kind {
+      // Numbers print like JavaScript (`3`, `0.5`), which the stdlib's print does.
+      Kind::Number => {
+        let print = self
+          .externals
+          .get("print")
+          .copied()
+          .ok_or_else(|| "LLVM backend: print builtin missing".to_string())?;
+        e(builder.build_call(print, &[value.into()], ""))?;
+      }
+      Kind::Str => {
+        e(builder.build_call(printf()?, &[line_fmt()?.into(), value.into()], ""))?;
+      }
+      Kind::Bool => {
+        let true_str = e(builder.build_global_string_ptr("true", "bool_true"))?;
+        let false_str = e(builder.build_global_string_ptr("false", "bool_false"))?;
+        let text = e(builder.build_select(
+          value.into_int_value(),
+          true_str.as_pointer_value(),
+          false_str.as_pointer_value(),
+          "bool_str",
+        ))?;
+        e(builder.build_call(printf()?, &[line_fmt()?.into(), text.into()], ""))?;
+      }
+      _ => {
+        return Err("LLVM backend: print expects a number, boolean or string argument".to_string())
+      }
+    }
+    Ok(())
   }
 
   fn op(
@@ -232,23 +269,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
   ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
     let dest_type = || {
       let d = dest.ok_or_else(|| format!("MIR: `{}` without a destination", op))?;
-      Ok::<_, String>(self.generator.kind_type(func.kind(d), self.cx.context))
+      Ok::<_, String>(self.generator.kind_type(func.kind(d), self.context))
     };
     let elem_type = |array: &Var| match func.kind(*array) {
       Kind::Array(arr) => self
         .generator
         .array_elem(arr)
-        .map(|k| self.generator.kind_type(k, self.cx.context)),
+        .map(|k| self.generator.kind_type(k, self.context)),
       _ => None,
     };
-    let Cx {
-      context,
-      module,
-      builder,
-      global_ptrs,
-      functions: externals,
-      ..
-    } = *self.cx;
+    let (context, module, builder) = (self.context, self.module, self.builder);
+    let (global_ptrs, externals) = (self.globals, self.externals);
     let f = |v: &Var| values[v].into_float_value();
     let value = |v: &Var| values[v];
     let call = |callee: FunctionValue<'ctx>, args: &[BasicMetadataValueEnum<'ctx>]| {
@@ -272,7 +303,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Op::Number(n) => Some(context.f64_type().const_float(*n).into()),
       Op::Bool(v) => Some(context.bool_type().const_int(u64::from(*v), false).into()),
       Op::Int(n) => Some(context.i64_type().const_int(*n as u64, true).into()),
-      Op::Str(s) => llvm_nul_terminated_string_literal(context, module, builder, s)?.as_basic(),
+      Op::Str(s) => Some(strings::string_literal(context, module, builder, s)?.into()),
       Op::Arith(a, l, r) => Some(
         e(match a {
           ArithOp::Add => builder.build_float_add(f(l), f(r), ""),
@@ -306,19 +337,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
           Some(e(builder.build_int_compare(pred, l, r, ""))?.into())
         }
         Kind::Str => {
-          let op = match c {
-            CmpOp::Eq => BinaryOp::Eq,
-            CmpOp::Ne => BinaryOp::Neq,
-            CmpOp::Lt => BinaryOp::Lt,
-            CmpOp::Le => BinaryOp::Lte,
-            CmpOp::Gt => BinaryOp::Gt,
-            CmpOp::Ge => BinaryOp::Gte,
-          };
           let (l, r) = (
             values[l].into_pointer_value(),
             values[r].into_pointer_value(),
           );
-          compile_string_binary(context, module, builder, &op, l, r)?.as_basic()
+          Some(strings::compare(context, module, builder, *c, l, r)?.into())
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },
@@ -327,7 +350,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           values[l].into_pointer_value(),
           values[r].into_pointer_value(),
         );
-        compile_string_binary(context, module, builder, &BinaryOp::Add, l, r)?.as_basic()
+        Some(strings::concat(context, module, builder, l, r)?.into())
       }
       Op::Call { func: callee, args } => {
         let callee = self
@@ -339,7 +362,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         call(callee, &args)?
       }
       Op::Print(v) => {
-        print_value(self.cx, self.compiled(func.kind(*v), value(v))?)?;
+        self.print(func.kind(*v), value(v))?;
         None
       }
       Op::ReadFile(p) => call(external("read")?, &[value(p).into()])?,

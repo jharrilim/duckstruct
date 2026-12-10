@@ -6,7 +6,7 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 use tycheck::{typed_db::TypedDatabaseIdx, typed_hir::Ty};
 
-use super::array::{self, CompiledVal};
+use super::array;
 use super::LlvmGenerator;
 
 /// What a value is at the LLVM level. User functions get one LLVM function per combination
@@ -30,17 +30,6 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-  pub(crate) fn of(val: &CompiledVal<'_>) -> Result<Self, String> {
-    match val {
-      CompiledVal::Float(_) => Ok(Kind::Number),
-      CompiledVal::Bool(_) => Ok(Kind::Bool),
-      CompiledVal::String(_) => Ok(Kind::Str),
-      CompiledVal::Object { shape, .. } => Ok(Kind::Object(*shape)),
-      CompiledVal::Func { shape, .. } => Ok(Kind::Func(*shape)),
-      CompiledVal::Array { arr, .. } => Ok(Kind::Array(*arr)),
-    }
-  }
-
   pub(crate) fn code(self) -> String {
     match self {
       Kind::Number => "n".to_string(),
@@ -137,25 +126,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       },
       _ => None,
     }
-  }
-
-  /// The array kind for elements `elems`, which must all be of one kind.
-  pub(crate) fn array_kind_of(&self, elems: &[CompiledVal<'_>]) -> Result<usize, String> {
-    let mut elem: Option<Kind> = None;
-    for v in elems {
-      let k = Kind::of(v)?;
-      match elem {
-        None => elem = Some(k),
-        Some(e) if e == k => {}
-        Some(_) => {
-          return Err(
-            "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
-              .to_string(),
-          )
-        }
-      }
-    }
-    Ok(self.intern_array(elem))
   }
 
   /// The kind for a type the checker has pinned down, if the backend can represent it.

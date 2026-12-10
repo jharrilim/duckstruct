@@ -1,8 +1,8 @@
 //! Lowering the typed HIR to MIR: deciding every value's kind, which function versions
 //! exist, and what folds to a constant. Emission then only translates.
 //!
-//! Function versions are lowered on first use, one per combination of argument kinds, as
-//! in the direct emitter. A version whose return kind the type checker didn't pin down is
+//! Function versions are lowered on first use, one per combination of argument kinds
+//! (and, for closures, per function shape). A version whose return kind the type checker didn't pin down is
 //! lowered to find out: a recursive call met along the way assumes a number, and if the
 //! body turns out to return something else, it is lowered again knowing that.
 
@@ -17,14 +17,6 @@ use super::{
   ArithOp, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
-
-/// Errors for constructs lowering doesn't handle yet start with this, so the side-by-side
-/// tests can tell gaps from failures.
-pub(crate) const UNSUPPORTED: &str = "MIR lowering doesn't support";
-
-fn unsupported<T>(what: &str) -> Result<T, String> {
-  Err(format!("{} {} yet", UNSUPPORTED, what))
-}
 
 /// Local variables in scope: name to SSA variable. Blocks clone it, so `let`s are only
 /// visible after them in their own block.
@@ -43,7 +35,7 @@ struct Lowerer<'g, 't> {
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
-/// (as the direct emitter compiles them eagerly), and `main`.
+/// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
   let tycheck = generator.tycheck();
   let externals = generator.external_functions();
@@ -670,7 +662,12 @@ impl Lowerer<'_, '_> {
           let c = self.expect_kind(b, contents, scope, Kind::Str)?;
           return Ok(b.emit(Kind::Number, Op::WriteFile(p, c)));
         }
-        _ if is_external => return unsupported("this builtin"),
+        _ if is_external => {
+          return Err(format!(
+            "LLVM backend: the builtin `{}` isn't supported",
+            var
+          ))
+        }
         _ => {}
       }
     }

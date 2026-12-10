@@ -1,5 +1,6 @@
 ---
-source: crates/codegen/src/llvm/mod.rs
+source: crates/codegen/src/llvm/tests.rs
+assertion_line: 118
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -8,6 +9,6 @@ source_filename = "main"
 declare ptr @malloc(i64)
 
 define i32 @main() {
-entry:
+bb0:
   ret i32 0
 }

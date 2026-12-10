@@ -197,26 +197,14 @@ fn llvm_ir_with_prelude(source: &str) -> String {
 }
 
 /// Compile `source` to an object file, link it with the system C compiler and run it,
-/// returning what it printed. Runs it through both the direct emitter and the mid-level IR,
-/// which must print the same.
+/// returning what it printed.
 fn run_program(source: &str) -> String {
-  let direct = run_program_with(source, false);
-  let mir = run_program_with(source, true);
-  assert_eq!(
-    direct, mir,
-    "the direct emitter and MIR print different output"
-  );
-  direct
-}
-
-fn run_program_with(source: &str, use_mir: bool) -> String {
   let dir = tempfile::tempdir().expect("temp dir");
   let obj = dir.path().join("prog.o");
   let exe = dir.path().join("prog");
   with_prelude_generator(source, |g| {
-    g.with_mir(use_mir)
-      .compile_to_object_file(&obj)
-      .unwrap_or_else(|e| panic!("emit object (mir: {}): {}", use_mir, e))
+    g.compile_to_object_file(&obj)
+      .unwrap_or_else(|e| panic!("emit object: {}", e))
   });
   let link = std::process::Command::new("cc")
     .arg(&obj)
@@ -232,25 +220,14 @@ fn run_program_with(source: &str, use_mir: bool) -> String {
   let run = std::process::Command::new(&exe)
     .output()
     .expect("run program");
-  assert!(
-    run.status.success(),
-    "program failed (mir: {}): {:?}",
-    use_mir,
-    run.status
-  );
+  assert!(run.status.success(), "program failed: {:?}", run.status);
   String::from_utf8(run.stdout).expect("utf-8 output")
 }
 
-/// Check that both the direct emitter and the mid-level IR reject `source` with an error
-/// containing `expected`.
+/// Check that the LLVM backend rejects `source` with an error containing `expected`.
 fn assert_rejected(source: &str, expected: &str) {
-  let direct = with_prelude_generator(source, |g| g.generate_llvm())
-    .expect_err("the direct emitter must reject this");
-  let mir = with_prelude_generator(source, |g| g.with_mir(true).generate_llvm())
-    .expect_err("MIR must reject this");
-  for err in [direct, mir] {
-    assert!(err.contains(expected), "{}", err);
-  }
+  let err = with_prelude_generator(source, |g| g.generate_llvm()).expect_err("must be rejected");
+  assert!(err.contains(expected), "{}", err);
 }
 
 #[test]

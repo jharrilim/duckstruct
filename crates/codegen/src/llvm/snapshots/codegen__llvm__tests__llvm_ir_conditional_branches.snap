@@ -1,5 +1,6 @@
 ---
-source: crates/codegen/src/llvm/mod.rs
+source: crates/codegen/src/llvm/tests.rs
+assertion_line: 245
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -83,31 +84,31 @@ declare i32 @snprintf(ptr, i64, ptr, ...)
 
 declare double @strtod(ptr, ptr)
 
-define i32 @main() {
-entry:
-  %call = call double @f_show(double 2.000000e+00)
-  ret i32 0
-}
-
 define double @f_sign(double %0) {
-entry:
-  %lt = fcmp olt double %0, 0.000000e+00
-  br i1 %lt, label %then, label %else
+bb0:
+  %1 = fcmp olt double %0, 0.000000e+00
+  br i1 %1, label %bb1, label %bb2
 
-then:                                             ; preds = %entry
-  br label %ifcont
+bb2:                                              ; preds = %bb0
+  br label %bb3
 
-else:                                             ; preds = %entry
-  br label %ifcont
+bb1:                                              ; preds = %bb0
+  br label %bb3
 
-ifcont:                                           ; preds = %else, %then
-  %iftmp = phi double [ -1.000000e+00, %then ], [ 1.000000e+00, %else ]
-  ret double %iftmp
+bb3:                                              ; preds = %bb1, %bb2
+  %v5 = phi double [ 1.000000e+00, %bb2 ], [ -1.000000e+00, %bb1 ]
+  ret double %v5
 }
 
 define double @f_show(double %0) {
-entry:
-  %call = call double @f_sign(double %0)
-  %print_f = call double @f_print(double %call)
+bb0:
+  %1 = call double @f_sign(double %0)
+  %2 = call double @f_print(double %1)
   ret double 0.000000e+00
+}
+
+define i32 @main() {
+bb0:
+  %0 = call double @f_show(double 2.000000e+00)
+  ret i32 0
 }

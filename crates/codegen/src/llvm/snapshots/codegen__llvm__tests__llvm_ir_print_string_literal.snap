@@ -1,5 +1,6 @@
 ---
-source: crates/codegen/src/llvm/mod.rs
+source: crates/codegen/src/llvm/tests.rs
+assertion_line: 161
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -86,7 +87,7 @@ declare i32 @snprintf(ptr, i64, ptr, ...)
 declare double @strtod(ptr, ptr)
 
 define i32 @main() {
-entry:
-  %printf_s = call i32 (ptr, ...) @printf(ptr @printf_s_fmt, ptr @strlit_0)
+bb0:
+  %0 = call i32 (ptr, ...) @printf(ptr @printf_s_fmt, ptr @strlit_0)
   ret i32 0
 }

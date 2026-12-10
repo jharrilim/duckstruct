@@ -1,4 +1,4 @@
-//! Values in the LLVM backend, and array lowering.
+//! Arrays in the LLVM backend.
 //!
 //! An array is a `{ ptr data, i64 len }` struct whose elements all have one kind (the
 //! generator's array registry says which). Literals and `.push` allocate their elements
@@ -10,127 +10,9 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
-  BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
-  ValueKind,
+  BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue, StructValue, ValueKind,
 };
 use inkwell::AddressSpace;
-
-/// A compiled value: `f64` number, `i1` boolean, NUL-terminated `i8*` string, or a struct
-/// for objects, function values and arrays.
-#[derive(Debug, Copy, Clone)]
-pub(crate) enum CompiledVal<'ctx> {
-  Float(FloatValue<'ctx>),
-  /// An `i1`: `true` is 1, `false` is 0.
-  Bool(IntValue<'ctx>),
-  /// Pointer to first byte; must be NUL-terminated for `printf` / libc string calls.
-  String(PointerValue<'ctx>),
-  /// An object, as an LLVM struct value laid out by the generator's shape `shape`.
-  Object {
-    value: StructValue<'ctx>,
-    shape: usize,
-  },
-  /// A function value: the struct of what it captured, plus which function it is
-  /// (the generator's function shape `shape`).
-  Func {
-    env: StructValue<'ctx>,
-    shape: usize,
-  },
-  /// An array: a `{ ptr, i64 }` struct; `arr` is its entry in the generator's array
-  /// registry, which records the element kind.
-  Array {
-    value: StructValue<'ctx>,
-    arr: usize,
-  },
-}
-
-impl<'ctx> CompiledVal<'ctx> {
-  /// Wrap a scalar LLVM value (a call result or a loaded global) by its LLVM type:
-  /// `double` is a number, `i1` a boolean and a pointer a string.
-  pub(crate) fn from_basic(value: BasicValueEnum<'ctx>) -> Result<Self, String> {
-    match value {
-      BasicValueEnum::FloatValue(f) => Ok(CompiledVal::Float(f)),
-      BasicValueEnum::IntValue(i) if i.get_type().get_bit_width() == 1 => Ok(CompiledVal::Bool(i)),
-      BasicValueEnum::PointerValue(p) => Ok(CompiledVal::String(p)),
-      other => Err(format!("LLVM backend: unexpected LLVM value {:?}", other)),
-    }
-  }
-
-  /// Like `from_basic`, but also handles objects, whose layout `kind` supplies.
-  pub(crate) fn from_basic_kind(
-    value: BasicValueEnum<'ctx>,
-    kind: super::Kind,
-  ) -> Result<Self, String> {
-    match kind {
-      super::Kind::Object(shape) => Ok(CompiledVal::Object {
-        value: value.into_struct_value(),
-        shape,
-      }),
-      super::Kind::Func(shape) => Ok(CompiledVal::Func {
-        env: value.into_struct_value(),
-        shape,
-      }),
-      super::Kind::Array(arr) => Ok(CompiledVal::Array {
-        value: value.into_struct_value(),
-        arr,
-      }),
-      _ => Self::from_basic(value),
-    }
-  }
-
-  /// The value as an LLVM value, for arguments, returns, stores and phi nodes. Arrays have
-  /// none.
-  pub(crate) fn as_basic(&self) -> Option<BasicValueEnum<'ctx>> {
-    match *self {
-      CompiledVal::Float(f) => Some(f.into()),
-      CompiledVal::Bool(b) => Some(b.into()),
-      CompiledVal::String(p) => Some(p.into()),
-      CompiledVal::Object { value, .. } => Some(value.into()),
-      CompiledVal::Func { env, .. } => Some(env.into()),
-      CompiledVal::Array { value, .. } => Some(value.into()),
-    }
-  }
-
-  fn kind(&self) -> &'static str {
-    match self {
-      CompiledVal::Float(_) => "a number",
-      CompiledVal::Bool(_) => "a boolean",
-      CompiledVal::String(_) => "a string",
-      CompiledVal::Object { .. } => "an object",
-      CompiledVal::Func { .. } => "a function",
-      CompiledVal::Array { .. } => "an array",
-    }
-  }
-
-  pub(crate) fn into_float(self) -> Result<FloatValue<'ctx>, String> {
-    match self {
-      CompiledVal::Float(f) => Ok(f),
-      other => Err(format!(
-        "LLVM backend: this position expects a number, but {} was produced",
-        other.kind()
-      )),
-    }
-  }
-
-  pub(crate) fn into_bool(self) -> Result<IntValue<'ctx>, String> {
-    match self {
-      CompiledVal::Bool(b) => Ok(b),
-      other => Err(format!(
-        "LLVM backend: this position expects a boolean, but {} was produced",
-        other.kind()
-      )),
-    }
-  }
-
-  pub(crate) fn into_string(self) -> Result<PointerValue<'ctx>, String> {
-    match self {
-      CompiledVal::String(p) => Ok(p),
-      other => Err(format!(
-        "LLVM backend: this position expects a string, but {} was produced",
-        other.kind()
-      )),
-    }
-  }
-}
 
 /// The LLVM type of every array: `{ ptr data, i64 len }`.
 pub(crate) fn array_type<'ctx>(context: &'ctx Context) -> StructType<'ctx> {

@@ -6,10 +6,6 @@
 //! variable, and every block ends in one [`Terminator`]. Joins (the end of an `if`/`else`,
 //! a loop header) take their incoming values as block parameters rather than phi nodes.
 
-// Lowering and emission don't use the IR yet (migration step 1 of
-// docs/design/mid-level-ir.md), so most of it is only built by the tests.
-#![allow(dead_code, unused_imports)]
-
 mod builder;
 mod emit;
 mod lower;
@@ -21,7 +17,7 @@ mod tests;
 
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
-pub(crate) use lower::{lower_program, UNSUPPORTED};
+pub(crate) use lower::lower_program;
 pub(crate) use verify::verify;
 
 use super::Kind;
@@ -199,7 +195,10 @@ pub(crate) enum Op {
   StoreGlobal(String, Var),
 
   // Reference counting, inserted by the ownership pass.
+  // (Nothing inserts them yet: see docs/design/memory-management.md.)
+  #[allow(dead_code)]
   Dup(Var),
+  #[allow(dead_code)]
   Drop(Var),
 }
 

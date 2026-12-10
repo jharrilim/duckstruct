@@ -1,7 +1,7 @@
 # Automatic memory management for the LLVM backend
 
-Status: planned, after the [mid-level IR](mid-level-ir.md). The LLVM backend currently
-allocates with `malloc` and never frees.
+Status: planned; the [mid-level IR](mid-level-ir.md) it builds on is in place. The LLVM
+backend currently allocates with `malloc` and never frees.
 
 ## Goal
 
@@ -138,8 +138,9 @@ for each use of a parameter: every reference to a parameter shares one
 
 - **Constant folding** replaces pure expressions with literals: those are static, so
   nothing to count.
-- **Probe compiles** (working out a function's return kind) generate `dup`/`drop` like
-  real compiles; the probe is deleted afterwards, so nothing leaks into the output.
+- **Versions lowered twice** (a recursive function whose return kind is learned from its
+  body) get their `dup`/`drop` from the ownership pass, which runs on the final lowering
+  only.
 - **Short-circuit `&&`/`||`, `where`, and early-exit paths** each need their own drops,
   like `if`/`else` branches.
 - **`main`'s top-level `let`s** are globals (never dropped); top-level expressions' results
@@ -154,8 +155,8 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    asserts every non-global allocation was freed. Expected to fail everywhere at first;
    it's the measuring stick for the next stages. Also a timing test for a large push
    loop, to show the O(n²) → O(n) change in stage 5.
-2. **The mid-level IR**, following [mid-level-ir.md](mid-level-ir.md): types and printer,
-   lowering and emission side by side with the current emitter, then switching over.
+2. **The mid-level IR**, following [mid-level-ir.md](mid-level-ir.md). Done: the LLVM
+   backend goes through it.
 3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Static
    string literals, counted `+`/`read` results and array buffers, generated per-kind
    functions, last-use and drop computation, owned parameters. Done when string- and
