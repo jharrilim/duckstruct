@@ -16,6 +16,10 @@ impl Diagnostics {
     self.bundle.push(Diagnostic::error(code, message, span));
   }
 
+  pub fn push_warning(&mut self, code: &str, message: String, span: TextRange) {
+    self.bundle.push(Diagnostic::warning(code, message, span));
+  }
+
   pub fn push(&mut self, diagnostic: Diagnostic) {
     self.bundle.push(diagnostic);
   }

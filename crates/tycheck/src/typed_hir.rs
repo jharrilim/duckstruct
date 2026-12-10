@@ -80,8 +80,28 @@ impl TypeTest {
   }
 }
 
+/// A `match` case that can be reached.
+#[derive(Debug, Clone)]
+pub struct TypedMatchCase {
+  /// The value matches when it passes any of these; none means it always matches (`_`).
+  pub tests: Vec<TypeTest>,
+  /// The name the case binds the value to, if any.
+  pub binding: Option<String>,
+  pub body: TypedDatabaseIdx,
+}
+
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
+  /// `match subject { cases }`. `subject_var` is the subject's name when it's a variable
+  /// (narrowed in each case). `fallback` is set when no case may match at runtime (the
+  /// subject's type wasn't known), which then fails.
+  Match {
+    subject: TypedDatabaseIdx,
+    subject_var: Option<String>,
+    cases: Vec<TypedMatchCase>,
+    fallback: bool,
+    ty: Ty,
+  },
   /// `subject is <test>`: a boolean, known at compile time when the subject's type
   /// decides it.
   Is {
@@ -203,6 +223,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty.clone(),
       Self::For { ty, .. } => ty.clone(),
       Self::Is { ty, .. } => ty.clone(),
+      Self::Match { ty, .. } => ty.clone(),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
         ret: Some(Box::new(Ty::Instance(name.clone()))),
@@ -223,6 +244,7 @@ impl TypedExpr {
       Self::Binary { ty, .. } => ty,
       Self::Unary { ty, .. } => ty,
       Self::Is { ty, .. } => ty,
+      Self::Match { ty, .. } => ty,
       Self::VariableRef { ty, .. } => ty,
       Self::Block { ty, .. } => ty,
       Self::FunctionDef(FunctionDef { ty, .. }) => ty,

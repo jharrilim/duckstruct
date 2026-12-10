@@ -22,6 +22,7 @@ pub enum Expr {
   Conditional(Conditional),
   ForExpression(ForExpression),
   Is(IsExpr),
+  Match(MatchExpr),
 }
 
 impl Expr {
@@ -48,6 +49,7 @@ impl Expr {
       SyntaxKind::ObjectFieldAccessExpression => Self::ObjectFieldAccess(ObjectFieldAccess(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
+      SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
       _ => return None,
     };
 
@@ -74,7 +76,73 @@ impl Expr {
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
+      Self::Match(expr) => expr.0.text_range(),
     }
+  }
+}
+
+/// `match subject { case, ... }`.
+#[derive(Debug, Clone)]
+pub struct MatchExpr(SyntaxNode);
+
+impl MatchExpr {
+  pub fn subject(&self) -> Option<Expr> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchSubject)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  pub fn cases(&self) -> impl Iterator<Item = MatchCase> {
+    self
+      .0
+      .children()
+      .filter(|n| n.kind() == SyntaxKind::MatchCase)
+      .map(MatchCase)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `Type name => value` in a `match`.
+#[derive(Debug, Clone)]
+pub struct MatchCase(SyntaxNode);
+
+impl MatchCase {
+  fn pattern(&self) -> Option<SyntaxNode> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchPattern)
+  }
+
+  /// The case's type; `_` is a named type the HIR treats as matching anything.
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self
+      .pattern()?
+      .children()
+      .find_map(crate::ty::TypeExpr::cast)
+  }
+
+  /// The name the case binds the matched value to, if any.
+  pub fn binding(&self) -> Option<SyntaxToken> {
+    self
+      .pattern()?
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  pub fn body(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
   }
 }
 

@@ -765,6 +765,72 @@ pub(crate) fn conditional_expr(p: &mut Parser) -> CompletedMarker {
   conditional_expr_marker.complete(p, SyntaxKind::ConditionalExpression)
 }
 
+/// `match subject { Type name => value, _ => value }`: cases separated by commas (a
+/// trailing one allowed).
+pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  {
+    let s = p.start();
+    expr(p);
+    s.complete(p, SyntaxKind::MatchSubject);
+  }
+  if !p.at(TokenKind::LeftBrace) {
+    p.expected(TokenKind::LeftBrace);
+    return m.complete(p, SyntaxKind::MatchExpression);
+  }
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightBrace) => {
+        p.bump();
+        break;
+      }
+      None | Some(TokenKind::Let) => {
+        p.expected(TokenKind::RightBrace);
+        break;
+      }
+      Some(
+        TokenKind::Identifier
+        | TokenKind::LeftParenthesis
+        | TokenKind::LeftBracket
+        | TokenKind::LeftBrace
+        | TokenKind::Function,
+      ) => {
+        match_case(p);
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        } else if !p.at(TokenKind::RightBrace) {
+          p.expected(TokenKind::Comma);
+        }
+      }
+      // Not the start of a case: reported, and skipped (`error` consumes it).
+      _ => p.error_expected_one_of(&[TokenKind::Identifier, TokenKind::RightBrace]),
+    }
+  }
+  m.complete(p, SyntaxKind::MatchExpression)
+}
+
+/// `Type name => value`, the name optional; `_` as the type matches anything.
+fn match_case(p: &mut Parser) {
+  let m = p.start();
+  {
+    let pattern = p.start();
+    type_expr(p);
+    if p.peek() == Some(TokenKind::Identifier) {
+      p.bump();
+    }
+    pattern.complete(p, SyntaxKind::MatchPattern);
+  }
+  if p.at(TokenKind::FatArrow) {
+    p.bump();
+    expr(p);
+  } else {
+    p.expected(TokenKind::FatArrow);
+  }
+  m.complete(p, SyntaxKind::MatchCase);
+}
+
 pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftBracket);
   let m = p.start();

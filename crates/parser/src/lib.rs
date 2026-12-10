@@ -824,6 +824,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_match() {
+      // Cases are a type (a union, or `_`) with an optional name, `=>`, and a value.
+      let code = "match get(x) { number | boolean n => n, Point => 1, _ => { 2 }, }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_type_tests() {
       // `is` binds like `==`; its right side is a type.
       let code = "if x is number | string { 1 } else { x is Point && y is [number] }";

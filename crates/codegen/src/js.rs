@@ -177,6 +177,28 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self
   }
 
+  /// The runtime check that `subject` (JavaScript) passes `test`, for `is` and `match`.
+  fn type_test(&self, subject: &str, test: &TypeTest) -> String {
+    match test {
+      TypeTest::Number => format!("(typeof ({}) === \"number\")", subject),
+      TypeTest::String => format!("(typeof ({}) === \"string\")", subject),
+      TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
+      TypeTest::Array => format!("Array.isArray({})", subject),
+      TypeTest::Object => format!(
+        "((__ds_v) => __ds_v !== null && typeof __ds_v === \"object\" && !Array.isArray(__ds_v))({})",
+        subject
+      ),
+      TypeTest::Struct(name) => {
+        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+        format!("{}.isStruct({}, {})", TRAITS, subject, js_string(name, '"'))
+      }
+      TypeTest::Trait(name) => {
+        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+        format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
+      }
+    }
+  }
+
   fn prefixed_var(&self, var: &str) -> String {
     if let Some(map) = &self.import_map {
       if let Some((mod_name, export)) = map.get(var) {
@@ -305,24 +327,43 @@ impl<'tycheck> JsGenerator<'tycheck> {
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
       TypedExpr::Is { subject, test, .. } => {
         let subject = self.generate_expr(subject);
-        match test {
-          TypeTest::Number => format!("(typeof ({}) === \"number\")", subject),
-          TypeTest::String => format!("(typeof ({}) === \"string\")", subject),
-          TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
-          TypeTest::Array => format!("Array.isArray({})", subject),
-          TypeTest::Object => format!(
-            "((__ds_v) => __ds_v !== null && typeof __ds_v === \"object\" && !Array.isArray(__ds_v))({})",
-            subject
-          ),
-          TypeTest::Struct(name) => {
-            self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-            format!("{}.isStruct({}, {})", TRAITS, subject, js_string(name, '"'))
-          }
-          TypeTest::Trait(name) => {
-            self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-            format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
+        self.type_test(&subject, test)
+      }
+      // A function of the value, so it's evaluated once: the first case whose tests it
+      // passes gives the result, binding its name, if any, to the value.
+      TypedExpr::Match {
+        subject,
+        cases,
+        fallback,
+        ..
+      } => {
+        let mut body = String::new();
+        for case in cases {
+          let binding = case
+            .binding
+            .as_ref()
+            .map(|name| format!("const {} = __ds_m; ", self.prefixed_var(name)))
+            .unwrap_or_default();
+          let value = format!("{}return {};", binding, self.generate_expr(&case.body));
+          if case.tests.is_empty() {
+            body.push_str(&format!("{{ {} }}", value));
+          } else {
+            let tests: Vec<String> = case
+              .tests
+              .iter()
+              .map(|t| self.type_test("__ds_m", t))
+              .collect();
+            body.push_str(&format!("if ({}) {{ {} }} ", tests.join(" || "), value));
           }
         }
+        if *fallback {
+          body.push_str("throw new Error(\"no case of this `match` matches the value\");");
+        }
+        format!(
+          "((__ds_m) => {{ {} }})({})",
+          body,
+          self.generate_expr(subject)
+        )
       }
       TypedExpr::FunctionCall {
         def,

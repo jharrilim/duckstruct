@@ -2,8 +2,25 @@ use data_structures::{arena::Idx, FxIndexMap};
 
 use crate::{pat::Pat, Stmt};
 
+/// One case of a `match`.
+#[derive(Debug, Clone)]
+pub struct MatchCase {
+  /// The type the case matches; `None` for `_`, which matches anything.
+  pub ty: Option<crate::ty::TypeExpr>,
+  /// The name the matched value is bound to in `body`, if any.
+  pub binding: Option<String>,
+  pub body: Idx<Expr>,
+  pub ast: ast::expr::MatchCase,
+}
+
 #[derive(Debug, Clone)]
 pub enum Expr {
+  /// `match subject { cases }`: the first case whose type the value has.
+  Match {
+    subject: Idx<Self>,
+    cases: Vec<MatchCase>,
+    ast: ast::expr::MatchExpr,
+  },
   /// `subject is ty`: whether `subject` has that type.
   Is {
     subject: Idx<Self>,

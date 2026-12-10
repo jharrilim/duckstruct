@@ -141,6 +141,32 @@ print(big(20))
 print(shout("hey"))
 ```
 
+`match` is an expression that picks the first case whose type the value has. Each case
+is a type (or several, joined by `|`), optionally followed by a name for the value, then
+`=>` and the case's value; `_` matches anything:
+
+```duckstruct
+struct Point { x: number }
+
+f describe(v: number | string | Point) {
+  match v {
+    number => v * 2,
+    string s => s + "!",
+    Point p => p.x,
+  }
+}
+
+print(describe(21))
+print(describe("hi"))
+print(describe(new Point { x: 3 }))
+```
+
+When the matched value is a variable, each case sees it narrowed, as with `is`. The
+cases must cover every type the value can have (add `_` for the rest): a missing one is
+an error, and a case that can never match, or comes after cases that match everything,
+is a warning. When the value's type isn't known until runtime and no case matches it,
+the program stops with an error.
+
 A test that the type already answers, like `1 is number`, is decided when compiling.
 Types that would need a value's contents inspected (`[number]`, shapes, function types)
 can't be tested.

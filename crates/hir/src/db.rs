@@ -344,6 +344,28 @@ impl Database {
           })
         }
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
+        ast::Expr::Match(ast) => {
+          let subject = self.lower_expr(ast.subject());
+          let cases = ast
+            .cases()
+            .map(|case| {
+              let ty = crate::ty::TypeExpr::lower(case.ty());
+              let wildcard =
+                matches!(&ty, crate::ty::TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_");
+              crate::expr::MatchCase {
+                ty: (!wildcard).then_some(ty),
+                binding: case.binding().map(|t| t.text().to_string()),
+                body: self.lower_expr(case.body()),
+                ast: case,
+              }
+            })
+            .collect();
+          self.exprs.alloc(Expr::Match {
+            subject,
+            cases,
+            ast,
+          })
+        }
         ast::Expr::Is(ast) => {
           let subject = self.lower_expr(ast.subject());
           let ty = crate::ty::TypeExpr::lower(ast.ty());

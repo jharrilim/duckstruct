@@ -56,6 +56,10 @@ pub enum TokenKind {
   #[token("is")]
   Is,
 
+  /// `match v { number => ..., _ => ... }`.
+  #[token("match")]
+  Match,
+
   #[token("while")]
   While,
 
@@ -147,6 +151,10 @@ pub enum TokenKind {
   #[token("=")]
   Equals,
 
+  /// Between a `match` case's pattern and its value.
+  #[token("=>")]
+  FatArrow,
+
   /// A string in double quotes. A backslash escapes the character after it (see
   /// `ast::expr::Str::parse` for what the escapes mean), so `\"` doesn't end the string.
   #[regex(r#""([^\\"]|\\.)*""#)]
@@ -206,6 +214,7 @@ impl fmt::Display for TokenKind {
       Self::In => "'in'",
       Self::Where => "'where'",
       Self::Is => "'is'",
+      Self::Match => "'match'",
       Self::While => "'while'",
       Self::Use => "'use'",
       Self::As => "'as'",
@@ -232,6 +241,7 @@ impl fmt::Display for TokenKind {
       Self::Or => "'||'",
       Self::Bang => "'!'",
       Self::Equals => "'='",
+      Self::FatArrow => "'=>'",
       Self::LeftParenthesis => "'('",
       Self::RightParenthesis => "')'",
       Self::LeftBrace => "'{'",

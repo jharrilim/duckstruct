@@ -2160,3 +2160,106 @@ mod narrowing {
     );
   }
 }
+
+mod matching {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn messages(tycheck: &TyCheck, errors: bool) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|e| e.is_error() == errors)
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  fn ret_of(tycheck: &TyCheck, name: &str) -> Ty {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => *ret,
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  #[test]
+  fn each_case_sees_its_type_and_the_result_is_their_union() {
+    let tycheck =
+      check("f m(v: number | string) { match v { number => -v, string s => s + \"!\" } }");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    assert_eq!(
+      ret_of(&tycheck, "m"),
+      Ty::union([Ty::Number(None), Ty::String(None)])
+    );
+  }
+
+  #[test]
+  fn a_member_no_case_covers_is_an_error() {
+    let tycheck =
+      check("f m(v: number | string | boolean) { match v { number => 1, string => 2 } }");
+    assert_eq!(
+      messages(&tycheck, true),
+      vec!["`match` doesn't cover `boolean`: add a case for it, or `_`".to_string()]
+    );
+    let covered = check("f m(v: number | string | boolean) { match v { number => 1, _ => 2 } }");
+    assert_eq!(messages(&covered, true), Vec::<String>::new());
+  }
+
+  #[test]
+  fn cases_that_cant_match_are_warnings() {
+    let tycheck = check(
+      "f m(v: number | string) { match v { number => 1, boolean => 2, string => 3, _ => 4 } }",
+    );
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    let warnings = messages(&tycheck, false);
+    assert!(
+      warnings.iter().any(|w| w.contains("never matches")),
+      "{:?}",
+      warnings
+    );
+    assert!(
+      warnings.iter().any(|w| w.contains("never reached")),
+      "{:?}",
+      warnings
+    );
+  }
+
+  #[test]
+  fn an_unknown_subject_falls_back_at_runtime() {
+    // No case for strings, but `v`'s type isn't known: not an error, checked at runtime.
+    let tycheck = check("f m(v) { match v { number => 1 } }");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    use tycheck::typed_hir::TypedExpr;
+    let Some(TypedExpr::FunctionDef(def)) = tycheck.ty_db.definition_expr("m") else {
+      panic!("`m` isn't a function");
+    };
+    // The body is a block whose one statement is the `match`.
+    let TypedExpr::Block { stmts, .. } = tycheck.ty_db.expr(&def.body) else {
+      panic!("the body isn't a block");
+    };
+    let Some(tycheck::typed_hir::TypedStmt::Expr(m)) = stmts.last() else {
+      panic!("the body doesn't end in an expression");
+    };
+    assert!(matches!(
+      tycheck.ty_db.expr(m),
+      TypedExpr::Match { fallback: true, .. }
+    ));
+  }
+
+  #[test]
+  fn a_conditional_with_an_unknown_branch_is_unknown() {
+    // `n` may be anything, so `pick(n)` isn't known to be a string: both cases stay.
+    let tycheck = check(
+      "f pick(n) { if n > 1 { n } else { \"few\" } }\n\
+       f m(n) { match pick(n) { number c => c * 10, string w => w } }",
+    );
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    assert_eq!(messages(&tycheck, false), Vec::<String>::new());
+  }
+}

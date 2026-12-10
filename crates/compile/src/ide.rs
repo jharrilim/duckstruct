@@ -751,6 +751,13 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
     Expr::ParenExpr(p) => find_let_in_expr(&p.expr()?, byte_offset),
     Expr::UnaryExpr(u) => find_let_in_expr(&u.expr()?, byte_offset),
     Expr::Is(i) => find_let_in_expr(&i.subject()?, byte_offset),
+    Expr::Match(m) => m
+      .subject()
+      .and_then(|s| find_let_in_expr(&s, byte_offset))
+      .or_else(|| {
+        m.cases()
+          .find_map(|c| find_let_in_expr(&c.body()?, byte_offset))
+      }),
     Expr::BinaryExpr(b) => {
       find_let_in_expr(&b.lhs()?, byte_offset).or_else(|| find_let_in_expr(&b.rhs()?, byte_offset))
     }

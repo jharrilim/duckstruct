@@ -39,6 +39,17 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   value fits a union when it fits a member. An operation on a union applies to each
   member and gives the union of the results. `x is T` narrows it (below).
 - **Function types** mirror function declarations: `f(params): return`.
+- **`match`** (an expression): `match subject { T name => value, _ => value }`. A case's
+  type is anything `is` can test, or a union of them (any one matches); the name is
+  optional and binds the value narrowed to the case; `_` matches anything. Commas
+  separate cases (a trailing one is allowed). The subject is evaluated once; a variable
+  subject is narrowed in each case, to what's left that the case matches. Known members
+  no case covers are an error ("doesn't cover"); a case that can't match anything left,
+  or follows cases that cover everything, is a warning and dropped. A subject of unknown
+  type with no `_` fails at runtime when nothing matches (`fallback`: JavaScript throws;
+  LLVM aborts, through `switch_on_union_partial`, or reports a compile error when the
+  subject isn't a union and no case fits its kind). Destructuring in cases (`Point { x }`)
+  comes next; literal cases and guards later.
 - **Type tests** (`x is T`, an expression that binds like `==`) ask whether a value has a
   type that can be told apart at runtime: `number`, `string`, `boolean`, `array`,
   `object`, a struct name or a trait name. Element-typed arrays, shapes and function
@@ -122,6 +133,11 @@ struct Point {
     registers each impl, and sends calls on values of unknown type through
     `Duckstruct.Lib.Traits.call`, which picks the implementation by tag or `typeof`
     (`crates/std/src/js/traits.js`).
+  - **`match`: done** (`infer_match` in `inference/narrowing.rs`, without destructuring
+    cases yet). LLVM switches on a union subject's tag and lowers each member's first
+    matching case; JavaScript calls a function of the value that tests each case in turn.
+    An `if`/`else` with a branch of unknown type is itself unknown (it used to take the
+    other branch's type, which decided type tests on it wrongly).
   - **Type tests and narrowing: done** (`inference/narrowing.rs`). LLVM decides a test
     from the value's kind; an `if` testing a union switches on its tag and lowers each
     branch only for the members that take it, with the variable bound to the member.

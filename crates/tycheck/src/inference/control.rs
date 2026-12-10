@@ -30,10 +30,17 @@ impl TyCheck {
         let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();
         let else_ty = self.ty_db.expr(&else_branch).ty();
-        // What a branch doesn't know yet (a recursive call to the function being inferred,
-        // the return type of `f(x) = x * x`) takes the other branch's type; branches of
-        // different types make a union (`if c { 1 } else { "a" }` is `number | string`).
-        let ty = then_ty.union_of(&else_ty);
+        // Branches of different types make a union (`if c { 1 } else { "a" }` is
+        // `number | string`). A branch whose type isn't known (a recursive call to the
+        // function being inferred, a parameter) makes the result unknown: it may be
+        // anything, so taking the other branch's type would claim more than is known, and
+        // a type test on the result would be decided wrongly. (A function type with
+        // unknown parts still joins with another, through `union_of`.)
+        let ty = if matches!(then_ty, Ty::Generic) || matches!(else_ty, Ty::Generic) {
+          Ty::Generic
+        } else {
+          then_ty.union_of(&else_ty)
+        };
         let expr = TypedExpr::Conditional {
           condition,
           then_branch,

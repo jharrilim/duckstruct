@@ -495,6 +495,11 @@ impl TyCheck {
         return self.infer_conditional(scope, condition, then_branch, else_branch, ast, module_map)
       }
       Expr::Is { subject, ty, ast } => return self.infer_is(scope, subject, ty, ast, module_map),
+      Expr::Match {
+        subject,
+        cases,
+        ast,
+      } => return self.infer_match(scope, subject, cases, ast, module_map),
       Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)

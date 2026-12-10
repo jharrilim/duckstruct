@@ -31,6 +31,9 @@ impl TyCheck {
       TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
+      TypedExpr::Match { subject, cases, .. } => {
+        self.is_pure(subject) && cases.iter().all(|c| self.is_pure(&c.body))
+      }
       TypedExpr::Block { stmts, .. } => stmts.iter().all(|s| match s {
         TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => self.is_pure(e),
         _ => true,

@@ -564,6 +564,51 @@ impl Lowerer<'_, '_> {
         let passes = self.kind_passes(b.kind(v), test);
         Ok(b.emit(Kind::Bool, Op::Bool(passes)))
       }
+      // The case each member kind of the subject takes, decided at compile time.
+      TypedExpr::Match {
+        subject,
+        subject_var,
+        cases,
+        ..
+      } => {
+        let v = self.expr(b, subject, scope)?;
+        let case_for = |lowerer: &Self, kind: Kind| {
+          cases
+            .iter()
+            .find(|c| c.tests.is_empty() || c.tests.iter().any(|t| lowerer.kind_passes(kind, t)))
+        };
+        let bind = |scope: &Scope, case: &tycheck::typed_hir::TypedMatchCase, value: Var| {
+          let mut scope = scope.clone();
+          if let Some(name) = subject_var {
+            scope.insert(name.clone(), value);
+          }
+          if let Some(name) = &case.binding {
+            scope.insert(name.clone(), value);
+          }
+          scope
+        };
+        if let Kind::Union(_) = b.kind(v) {
+          return self.switch_on_union_partial(b, v, |lowerer, b, member, _| {
+            match case_for(lowerer, b.kind(member)) {
+              Some(case) => {
+                let scope = bind(scope, case, member);
+                lowerer.expr(b, &case.body, &scope).map(Some)
+              }
+              None => Ok(None),
+            }
+          });
+        }
+        match case_for(self, b.kind(v)) {
+          Some(case) => {
+            let scope = bind(scope, case, v);
+            self.expr(b, &case.body, &scope)
+          }
+          None => Err(format!(
+            "LLVM backend: no case of this `match` matches a {}",
+            b.kind(v)
+          )),
+        }
+      }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
     }
@@ -1218,6 +1263,19 @@ impl Lowerer<'_, '_> {
     u: Var,
     mut case: impl FnMut(&mut Self, &mut FunctionBuilder, Var, usize) -> Result<Var, String>,
   ) -> Result<Var, String> {
+    self.switch_on_union_partial(b, u, |lowerer, b, member, i| {
+      case(lowerer, b, member, i).map(Some)
+    })
+  }
+
+  /// `switch_on_union`, where a case may give no value: the program aborts for that
+  /// member (a `match` with no case for it).
+  fn switch_on_union_partial(
+    &mut self,
+    b: &mut FunctionBuilder,
+    u: Var,
+    mut case: impl FnMut(&mut Self, &mut FunctionBuilder, Var, usize) -> Result<Option<Var>, String>,
+  ) -> Result<Var, String> {
     let members = self.generator.members(b.kind(u));
     let tag = b.emit(Kind::Int, Op::UnionTag(u));
     let mut results: Vec<(BlockId, Var)> = Vec::with_capacity(members.len());
@@ -1234,8 +1292,10 @@ impl Lowerer<'_, '_> {
         None
       };
       let member = b.emit(*kind, Op::UnionMember(u, i));
-      let result = case(self, b, member, i)?;
-      results.push((b.current(), result));
+      match case(self, b, member, i)? {
+        Some(result) => results.push((b.current(), result)),
+        None => b.terminate(super::Terminator::Abort),
+      }
       if let Some(next) = next {
         b.switch_to(next);
       }
@@ -1245,7 +1305,9 @@ impl Lowerer<'_, '_> {
       .iter()
       .map(|(_, v)| b.kind(*v))
       .reduce(|a, k| self.generator.join_or_union(a, k))
-      .expect("a union has members");
+      .ok_or_else(|| {
+        "LLVM backend: no case of this `match` matches any of its kinds".to_string()
+      })?;
     let join = b.block();
     let result = b.block_param(join, kind, None);
     for (end, v) in results {

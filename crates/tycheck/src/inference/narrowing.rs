@@ -4,7 +4,7 @@
 use hir::ty::TypeExpr;
 
 use super::*;
-use crate::typed_hir::TypeTest;
+use crate::typed_hir::{TypeTest, TypedMatchCase};
 
 impl TyCheck {
   /// `subject is ty`.
@@ -50,6 +50,171 @@ impl TyCheck {
       self.tested_structs.insert(name.clone());
     }
     self.ty_db.alloc(TypedExpr::Is { subject, test, ty })
+  }
+
+  /// `match subject { cases }`: like a chain of `if subject is T`, each case seeing the
+  /// subject narrowed to what's left that it matches.
+  pub(super) fn infer_match(
+    &mut self,
+    scope: &mut Scope,
+    subject: &DatabaseIdx,
+    cases: &[hir::expr::MatchCase],
+    ast: &ast::expr::MatchExpr,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let subject_var = match self.hir_db.get_expr(subject) {
+      Expr::VariableRef { var, .. } => Some(var.clone()),
+      _ => None,
+    };
+    let subject = self.infer_expr(scope, subject, module_map);
+    // What the value can still be, given the cases before.
+    let mut remaining = self.ty_db.expr(&subject).ty();
+    let mut covered = false;
+    let mut typed_cases = Vec::new();
+    let mut ty: Option<Ty> = None;
+    for case in cases {
+      let span = case.ast.span();
+      if covered {
+        self.diagnostics.push_warning(
+          "type::unreachable_case",
+          "this case is never reached: the cases before it match everything".to_string(),
+          span,
+        );
+        continue;
+      }
+      let tests = match &case.ty {
+        None => Vec::new(),
+        Some(written) => {
+          let resolved = self.resolve_type(written, module_map);
+          if matches!(resolved, Ty::Error) {
+            continue; // An unknown type name, already reported.
+          }
+          let mut tests = Vec::new();
+          for member in resolved.members() {
+            match self.type_test(&member) {
+              Some(test) => {
+                if let TypeTest::Struct(name) = &test {
+                  self.tested_structs.insert(name.clone());
+                }
+                tests.push(test)
+              }
+              None => {
+                self.diagnostics.push_error(
+                  "type::type_test",
+                  format!(
+                    "`{}` can't be a `match` case: match number, string, boolean, array, object, a struct, a trait or `_`",
+                    member
+                  ),
+                  span,
+                );
+              }
+            }
+          }
+          if tests.is_empty() {
+            continue;
+          }
+          tests
+        }
+      };
+      let (passes, fails) = if tests.is_empty() {
+        (remaining.clone(), None)
+      } else {
+        let (passes, fails) = self.narrow_any(&remaining, &tests);
+        let Some(passes) = passes else {
+          self.diagnostics.push_warning(
+            "type::unreachable_case",
+            format!(
+              "this case never matches: the value is `{}` here",
+              remaining.deconst()
+            ),
+            span,
+          );
+          continue;
+        };
+        (passes, fails)
+      };
+      let mut bindings = Vec::new();
+      if let Some(var) = &subject_var {
+        bindings.push((var.clone(), passes.clone()));
+      }
+      if let Some(name) = &case.binding {
+        bindings.push((name.clone(), passes.clone()));
+      }
+      let body = self.infer_narrowed(scope, &case.body, &bindings, module_map);
+      let body_ty = self.ty_db.expr(&body).ty();
+      ty = Some(match ty {
+        None => body_ty,
+        Some(t) => t.union_of(&body_ty),
+      });
+      typed_cases.push(TypedMatchCase {
+        tests,
+        binding: case.binding.clone(),
+        body,
+      });
+      match fails {
+        Some(rest) => remaining = rest,
+        None => covered = true,
+      }
+    }
+    let mut fallback = false;
+    if !covered {
+      // Members whose type is known must be covered; an unknown one is checked at runtime.
+      let (unknown, known): (Vec<Ty>, Vec<Ty>) = remaining
+        .members()
+        .into_iter()
+        .partition(|m| matches!(m, Ty::Generic | Ty::Error));
+      if !known.is_empty() {
+        self.diagnostics.push_error(
+          "type::match_not_exhaustive",
+          format!(
+            "`match` doesn't cover `{}`: add a case for it, or `_`",
+            Ty::union(known)
+          ),
+          ast.span(),
+        );
+      }
+      fallback = !unknown.is_empty();
+    }
+    let Some(ty) = ty else {
+      self.diagnostics.push_error(
+        "type::match_not_exhaustive",
+        "`match` has no case that can match".to_string(),
+        ast.span(),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    self.ty_db.alloc(TypedExpr::Match {
+      subject,
+      subject_var,
+      cases: typed_cases,
+      fallback,
+      ty,
+    })
+  }
+
+  /// `ty` split by whether it passes any of `tests`: what it can be when it does (`None`
+  /// if it never can), and when it doesn't (`None` if it always does).
+  fn narrow_any(&self, ty: &Ty, tests: &[TypeTest]) -> (Option<Ty>, Option<Ty>) {
+    let mut passes = Vec::new();
+    let mut fails = Vec::new();
+    for m in ty.members() {
+      let answers: Vec<Option<bool>> = tests.iter().map(|t| self.test_member(&m, t)).collect();
+      if answers.contains(&Some(true)) {
+        passes.push(m);
+      } else if answers.iter().all(|a| *a == Some(false)) {
+        fails.push(m);
+      } else {
+        // Only the value can tell: it may be any of the undecided tests' types.
+        for (t, a) in tests.iter().zip(&answers) {
+          if a.is_none() {
+            passes.push(t.ty());
+          }
+        }
+        fails.push(m);
+      }
+    }
+    let some = |v: Vec<Ty>| (!v.is_empty()).then(|| Ty::union(v));
+    (some(passes), some(fails))
   }
 
   /// The test a written type stands for, if it can be checked at runtime.

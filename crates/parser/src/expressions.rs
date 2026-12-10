@@ -90,6 +90,7 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Bang) => parsers::not_expr(p),
     Some(TokenKind::LeftParenthesis) => parsers::paren_expr(p),
     Some(TokenKind::If) => parsers::conditional_expr(p),
+    Some(TokenKind::Match) => parsers::match_expr(p),
     Some(TokenKind::Function) => parsers::function_definition(p),
     Some(TokenKind::For) => parsers::for_expr(p),
     Some(TokenKind::New) => parsers::new_expr(p),
