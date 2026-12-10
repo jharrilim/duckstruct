@@ -45,14 +45,19 @@ Numbers and booleans are plain values.
 
 ### Runtime representation
 
-- **Heap header.** Every heap block starts with an `i64` reference count; pointers in
-  values point just past it, so strings stay valid C strings for `printf`/libc.
+- **Heap header.** Every string and array buffer starts with a header
+  `{ i64 count, i64 length, i64 capacity }`; pointers in values point just past it, so
+  strings stay valid C strings for `printf`/libc. (Decided in
+  [mid-level-ir.md](mid-level-ir.md#decisions): the capacity enables in-place updates,
+  and the length saves scanning strings with `strlen`.)
   - Count `>= 1`: live, owned by that many references.
   - A reserved value (e.g. `i64::MIN`): **static**. `dup`/`drop` leave it alone. String
-    literals become globals of `{ i64 STATIC, [N x i8] }`, and the value points at the
-    characters.
-- **Arrays** become `{ ptr data, i64 len, i64 cap }`; `data` points past the header of a
-  buffer with room for `cap` elements. `[]` keeps a null `data` (nothing to count).
+    literals become globals with a static header followed by the characters, and the
+    value points at the characters.
+  - `dup`/`drop` of a null pointer do nothing (a global before it's set, `[]`).
+- **Arrays** stay `{ ptr data, i64 len }` values; `data` points past the header of a
+  buffer with room for `capacity` elements. Copying an array value shares the buffer, so
+  the count lives on the buffer. `[]` keeps a null `data` (nothing to count).
 - **Objects and closures** stay by-value structs. They have no count of their own;
   copying one means `dup`-ing its pointer fields (captures), dropping one means
   `drop`-ing them.
@@ -175,9 +180,6 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 
 ## Open questions
 
-- **Header placement for arrays:** a header on the buffer (as above) or a count inside
-  the `{ ptr, len, cap }` value? On the buffer keeps arrays shareable by copying the
-  struct.
 - **How to make parameter uses distinct** (stage 2): a new reference node per use that
   looks up the parameter's current type, or annotating uses by position in the tree.
 - **Borrowed vs owned parameters by default:** owned is simpler and is what Perceus does;
