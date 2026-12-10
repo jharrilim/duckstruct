@@ -139,6 +139,23 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
+    "task used for its value",
+    "f later(x) = await x\nlet n = later(1) + 2",
+  ),
+  (
+    "method on a task",
+    "f later(s) = await s\nlet n = later(\"a\").length()",
+  ),
+  ("await on something that isn't a task", "let n = await 5"),
+  (
+    "sync on something that isn't a call",
+    "let n = 3\nlet m = sync n",
+  ),
+  (
+    "sync on a call that isn't async",
+    "f g(x) = x + 1\nlet n = sync g(1)",
+  ),
+  (
     "pattern value that never matches",
     "f g(p: [number]) { match p { array [\"a\", y] => y, _ => 0 } }",
   ),

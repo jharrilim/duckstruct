@@ -833,6 +833,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_await_and_sync() {
+      // Prefix keywords binding like `!`: calls and fields bind tighter, `+` looser.
+      let code = "let a = await read(p).trim()\nlet b = await x + 1\nlet c = sync load(p)";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_literal_patterns() {
       // Literal values as array elements and field values, nested and negative.
       let code =

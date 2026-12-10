@@ -1,6 +1,9 @@
 use super::*;
 use diagnostics::Diagnostic;
 
+/// Help for a task used where its value is needed.
+const AWAIT_HELP: &str = "this is a `Task`: add `await` to wait for its value";
+
 impl TyCheck {
   pub(super) fn infer_path_ref(
     &mut self,
@@ -512,15 +515,23 @@ impl TyCheck {
             {
               d = d.with_help(format!("did you mean `{}`?", similar_name));
             }
+            if matches!(ty, Ty::Task(_)) {
+              d = d.with_help(AWAIT_HELP.to_string());
+            }
             self.diagnostics.push(d);
           }
           None => {
-            self.diagnostics.push_labeled(
+            let mut d = Diagnostic::error(
               "type::unknown_field",
               format!("`{}` has no field `{}`", ty.written(), field),
               span,
-              format!("this is a `{}`", ty.written()),
-            );
+            )
+            .with_primary_label(format!("this is a `{}`", ty.written()));
+            // `read(p).trim()`: the method is on the task's value.
+            if matches!(ty, Ty::Task(_)) {
+              d = d.with_help(AWAIT_HELP.to_string());
+            }
+            self.diagnostics.push(d);
           }
         }
         Ty::Error

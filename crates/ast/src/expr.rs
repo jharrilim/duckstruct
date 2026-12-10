@@ -23,6 +23,33 @@ pub enum Expr {
   ForExpression(ForExpression),
   Is(IsExpr),
   Match(MatchExpr),
+  Await(PrefixKeyword),
+  Sync(PrefixKeyword),
+}
+
+/// `await e` or `sync e`.
+#[derive(Debug, Clone)]
+pub struct PrefixKeyword(SyntaxNode);
+
+impl PrefixKeyword {
+  pub fn expr(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
+  /// The `await` or `sync` keyword.
+  pub fn keyword_span(&self) -> TextRange {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| matches!(t.kind(), SyntaxKind::Await | SyntaxKind::Sync))
+      .map(|t| t.text_range())
+      .unwrap_or_else(|| self.0.text_range())
+  }
 }
 
 impl Expr {
@@ -34,6 +61,8 @@ impl Expr {
       SyntaxKind::Boolean => Self::BooleanLit(Boolean(node)),
       SyntaxKind::ParenExpression => Self::ParenExpr(ParenExpr(node)),
       SyntaxKind::UnaryExpression => Self::UnaryExpr(UnaryExpr(node)),
+      SyntaxKind::AwaitExpression => Self::Await(PrefixKeyword(node)),
+      SyntaxKind::SyncExpression => Self::Sync(PrefixKeyword(node)),
       SyntaxKind::VariableReference => Self::VariableRef(VariableRef(node)),
       SyntaxKind::PathExpression => Self::PathExpr(PathExpr(node)),
       SyntaxKind::AnonymousFunction => Self::Function(Function(node)),
@@ -77,6 +106,7 @@ impl Expr {
       Self::ForExpression(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
+      Self::Await(expr) | Self::Sync(expr) => expr.span(),
     }
   }
 }

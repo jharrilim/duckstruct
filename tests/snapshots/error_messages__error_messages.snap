@@ -576,6 +576,62 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== task used for its value
+error[type::operand]: cannot add a `number` to a `Task<number>`
+ --> main.ds:2:9
+  |
+2 | let n = later(1) + 2
+  |         ^^^^^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+  |
+  = help: this is a `Task`: add `await` to wait for its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method on a task
+error[type::unknown_field]: `Task<string>` has no field `length`
+ --> main.ds:2:9
+  |
+2 | let n = later("a").length()
+  |         ^^^^^^^^^^^^^^^^^ this is a `Task<string>`
+  |
+  = help: this is a `Task`: add `await` to wait for its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== await on something that isn't a task
+warning[type::not_a_task]: this isn't a `Task`; `await` does nothing here
+ --> main.ds:1:9
+  |
+1 | let n = await 5
+  |         ^^^^^ - this is a `number`
+
+warning: `main.ds` generated 1 warning
+
+
+==== sync on something that isn't a call
+error[type::sync]: `sync` runs a call
+ --> main.ds:2:14
+  |
+2 | let m = sync n
+  |              ^ this isn't a function call
+  |
+  = help: write `sync f(...)` to run an async function blocking
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sync on a call that isn't async
+warning[type::not_a_task]: this call isn't async; `sync` does nothing here
+ --> main.ds:2:9
+  |
+2 | let n = sync g(1)
+  |         ^^^^ ---- this gives a `number`, not a `Task`
+
+warning: `main.ds` generated 1 warning
+
+
 ==== pattern value that never matches
 warning[type::unreachable_case]: `match` case that never matches
  --> main.ds:1:30

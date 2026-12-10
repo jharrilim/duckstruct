@@ -68,6 +68,16 @@ pub enum Expr {
     expr: Idx<Self>,
     ast: ast::expr::UnaryExpr,
   },
+  /// `await expr`: the value of a task (or of each task in an array or object).
+  Await {
+    expr: Idx<Self>,
+    ast: ast::expr::PrefixKeyword,
+  },
+  /// `sync call`: an async call run to completion, blocking.
+  Sync {
+    expr: Idx<Self>,
+    ast: ast::expr::PrefixKeyword,
+  },
   VariableRef {
     var: String,
     ast: ast::expr::VariableRef,
@@ -152,6 +162,7 @@ impl Expr {
       Expr::Boolean { ast, .. } => ast.span(),
       Expr::Block { ast, .. } => ast.span(),
       Expr::Unary { ast, .. } => ast.span(),
+      Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::VariableRef { ast, .. } => ast.span(),
       Expr::PathRef { ast, .. } => ast.span(),
       Expr::Function { ast, .. } => ast.span(),

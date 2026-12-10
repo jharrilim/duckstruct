@@ -222,6 +222,17 @@ pub enum TypedExpr {
     trailing: usize,
     ty: Ty,
   },
+  /// `await expr`: the value of a task, or of each task in an array or object (others
+  /// pass through).
+  Await {
+    expr: TypedDatabaseIdx,
+    ty: Ty,
+  },
+  /// `sync call`: an async call run to completion, blocking; the call's value.
+  Sync {
+    expr: TypedDatabaseIdx,
+    ty: Ty,
+  },
   /// `new Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
@@ -232,6 +243,82 @@ pub enum TypedExpr {
 }
 
 impl TypedExpr {
+  /// The expressions this one evaluates as part of it. A function definition has none
+  /// (its body runs when called), and a call doesn't include the callee's body.
+  pub fn children(&self) -> Vec<TypedDatabaseIdx> {
+    let stmt_value = |s: &TypedStmt| match s {
+      TypedStmt::VariableDef { value, .. }
+      | TypedStmt::FunctionDef { value, .. }
+      | TypedStmt::Expr(value) => Some(*value),
+      _ => None,
+    };
+    match self {
+      Self::Match { subject, cases, .. } => {
+        let mut out = vec![*subject];
+        for case in cases {
+          out.extend(case.literal);
+          out.extend(case.lets.iter().filter_map(stmt_value));
+          out.extend(case.checks.iter().copied());
+          out.extend(case.guard);
+          out.push(case.body);
+        }
+        out
+      }
+      Self::Is { subject, .. } => vec![*subject],
+      Self::Array { vals, .. } => vals.clone().unwrap_or_default(),
+      Self::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
+      Self::Unary { expr, .. } | Self::Await { expr, .. } | Self::Sync { expr, .. } => {
+        vec![*expr]
+      }
+      Self::Block { stmts, .. } => stmts.iter().filter_map(stmt_value).collect(),
+      Self::FunctionCall { args, def, .. } => {
+        let mut out = vec![*def];
+        out.extend(args.iter().copied());
+        out
+      }
+      Self::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => vec![*condition, *then_branch, *else_branch],
+      Self::Object { fields, .. } | Self::StructInstance { fields, .. } => {
+        fields.values().copied().collect()
+      }
+      Self::ObjectFieldAccess { object, .. } => vec![*object],
+      Self::DynamicMethodCall { receiver, args, .. } => {
+        let mut out = vec![*receiver];
+        out.extend(args.iter().copied());
+        out
+      }
+      Self::For {
+        iterable,
+        where_clause,
+        acc_init,
+        body,
+        ..
+      } => {
+        let mut out = vec![*iterable];
+        out.extend(*where_clause);
+        out.extend(*acc_init);
+        out.push(*body);
+        out
+      }
+      Self::ArrayElement { array, .. }
+      | Self::ArrayElementFromEnd { array, .. }
+      | Self::ArrayRest { array, .. } => vec![*array],
+      Self::Number { .. }
+      | Self::String { .. }
+      | Self::Boolean { .. }
+      | Self::VariableRef { .. }
+      | Self::FunctionDef(_)
+      | Self::FunctionParameter { .. }
+      | Self::StructConstructor { .. }
+      | Self::Unresolved
+      | Self::Error => Vec::new(),
+    }
+  }
+
   pub fn ty(&self) -> Ty {
     match self {
       Self::Number { val } => Ty::Number(*val),
@@ -259,6 +346,7 @@ impl TypedExpr {
       Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
+      Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
       Self::ArrayElementFromEnd { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
@@ -287,6 +375,7 @@ impl TypedExpr {
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
+      Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
       Self::ArrayElementFromEnd { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),

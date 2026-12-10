@@ -1,0 +1,71 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let a = await read(p).trim()\nlet b = await x + 1\nlet c = sync load(p)"
+---
+Root@0..69
+  LetStatement@0..29
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "a"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    AwaitExpression@8..29
+      Await@8..13 "await"
+      Whitespace@13..14 " "
+      FunctionCallExpression@14..29
+        ObjectFieldAccessExpression@14..26
+          FunctionCallExpression@14..21
+            VariableReference@14..18
+              Identifier@14..18 "read"
+            ArgumentList@18..21
+              LeftParenthesis@18..19 "("
+              VariableReference@19..20
+                Identifier@19..20 "p"
+              RightParenthesis@20..21 ")"
+          Period@21..22 "."
+          ObjectFieldKey@22..26
+            Identifier@22..26 "trim"
+        ArgumentList@26..29
+          LeftParenthesis@26..27 "("
+          RightParenthesis@27..28 ")"
+          Whitespace@28..29 "\n"
+  LetStatement@29..49
+    Let@29..32 "let"
+    Whitespace@32..33 " "
+    Identifier@33..34 "b"
+    Whitespace@34..35 " "
+    Equals@35..36 "="
+    Whitespace@36..37 " "
+    InfixExpression@37..49
+      AwaitExpression@37..45
+        Await@37..42 "await"
+        Whitespace@42..43 " "
+        VariableReference@43..45
+          Identifier@43..44 "x"
+          Whitespace@44..45 " "
+      Plus@45..46 "+"
+      Whitespace@46..47 " "
+      Number@47..49
+        Number@47..48 "1"
+        Whitespace@48..49 "\n"
+  LetStatement@49..69
+    Let@49..52 "let"
+    Whitespace@52..53 " "
+    Identifier@53..54 "c"
+    Whitespace@54..55 " "
+    Equals@55..56 "="
+    Whitespace@56..57 " "
+    SyncExpression@57..69
+      Sync@57..61 "sync"
+      Whitespace@61..62 " "
+      FunctionCallExpression@62..69
+        VariableReference@62..66
+          Identifier@62..66 "load"
+        ArgumentList@66..69
+          LeftParenthesis@66..67 "("
+          VariableReference@67..68
+            Identifier@67..68 "p"
+          RightParenthesis@68..69 ")"

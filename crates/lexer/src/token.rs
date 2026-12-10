@@ -55,6 +55,14 @@ pub enum TokenKind {
   #[token("match")]
   Match,
 
+  /// `await task`: pause until a task's value is ready.
+  #[token("await")]
+  Await,
+
+  /// `sync call()`: run an async call to completion, blocking.
+  #[token("sync")]
+  Sync,
+
   #[token("while")]
   While,
 
@@ -209,6 +217,8 @@ impl fmt::Display for TokenKind {
       Self::Where => "`where`",
       Self::Is => "`is`",
       Self::Match => "`match`",
+      Self::Await => "`await`",
+      Self::Sync => "`sync`",
       Self::While => "`while`",
       Self::Use => "`use`",
       Self::As => "`as`",

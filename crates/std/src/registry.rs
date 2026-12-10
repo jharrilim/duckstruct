@@ -56,7 +56,9 @@ impl BackendSet {
 
 /// Describes an importable stdlib module (e.g. `file`). The `source` is parsed and
 /// type-checked on demand to produce the `TyCheck` that the compiler links against.
-/// `globals`/`externals` let a module contribute its own prelude items; usually empty.
+/// `globals` let a module contribute prelude items; usually empty. `externals` are
+/// built-in functions only the module's own source can call (backends implement them by
+/// name), such as `file`'s `__io_read`.
 #[derive(Debug)]
 pub struct ModuleDescriptor {
   pub name: &'static str,
@@ -97,7 +99,11 @@ impl std::fmt::Debug for ExternalDescriptor {
 
 /// Parse + lower + typecheck the source for a stdlib module. Shared by every
 /// module so per-module files only carry data, not boilerplate.
-pub(crate) fn build_module_tycheck(name: &str, source: &str) -> Result<TyCheck, String> {
+pub(crate) fn build_module_tycheck(
+  name: &str,
+  source: &str,
+  externals: &[ExternalDescriptor],
+) -> Result<TyCheck, String> {
   let parse = parse(source);
   if !parse.errors.is_empty() {
     return Err(format!(
@@ -109,6 +115,22 @@ pub(crate) fn build_module_tycheck(name: &str, source: &str) -> Result<TyCheck, 
     .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", name))?;
   let hir = hir::lower(ast);
   let mut tycheck = TyCheck::new(hir);
-  tycheck.infer();
+  let externals: Vec<(String, Ty)> = externals
+    .iter()
+    .map(|e| (e.name.to_string(), (e.signature)()))
+    .collect();
+  tycheck.infer_with_modules(None, None, Some(&externals), Some(crate::PRIMITIVE_METHODS));
+  if tycheck.diagnostics.has_errors() {
+    return Err(format!(
+      "stdlib module `{}` has type errors: {:?}",
+      name,
+      tycheck
+        .diagnostics
+        .items()
+        .iter()
+        .map(|d| d.message().to_string())
+        .collect::<Vec<_>>()
+    ));
+  }
   Ok(tycheck)
 }

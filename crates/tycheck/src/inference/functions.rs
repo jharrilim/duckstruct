@@ -194,6 +194,10 @@ impl TyCheck {
         body_ty = declared;
       }
     }
+    // An async function (its body contains `await`) gives a task of its body's value.
+    if self.ty_db.contains_await(&body_idx) {
+      body_ty = Ty::Task(Box::new(body_ty));
+    }
     let ty = Ty::Function {
       ret: Some(Box::new(body_ty)),
       params: params

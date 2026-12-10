@@ -1,0 +1,16 @@
+// skip-llvm: until LLVM has its own scheduler, it runs a task to completion when it starts
+// Calling an async function without `await` starts it and goes on; the program ends
+// only when every task has finished.
+use file::{ read, write }
+
+f note(path, text) {
+  await write(path, text);
+  print("wrote " + path)
+}
+
+note("n.txt", "later")
+print("started")
+let job = note("m.txt", "kept")
+print("still going")
+await job
+print(await read("m.txt"))

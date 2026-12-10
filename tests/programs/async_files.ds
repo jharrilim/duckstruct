@@ -1,0 +1,34 @@
+// Async file I/O: `await` pauses for a task's value, an array or object of tasks is
+// awaited all at once, and `sync` runs any async call blocking.
+use file::{ read, write }
+
+f load(path) {
+  let text = await read(path);
+  text.trim()
+}
+
+f lengths(paths) = for p in paths |[]| |acc, i| acc.push((await read(p)).length())
+
+f kind(path) {
+  match await load(path) {
+    "" => "empty",
+    string s where s.starts_with("#") => "comment",
+    _ => "text",
+  }
+}
+
+await write("a.txt", "  hello  ")
+await write("b.txt", "# note")
+print(await load("a.txt"))
+let [a, b] = await [read("a.txt"), read("b.txt")]
+print(a.length() + b.length())
+let both = await new { first: load("a.txt"), second: load("b.txt") }
+print(both.first + " / " + both.second)
+let [la, lb] = await lengths(["a.txt", "b.txt"])
+print(la + " and " + lb)
+print(await kind("b.txt"))
+print(await kind("missing.txt"))
+print(sync load("b.txt"))
+print((sync read("missing.txt")).length())
+let shout = f (path) = (await load(path)) + "!"
+print(await shout("a.txt"))

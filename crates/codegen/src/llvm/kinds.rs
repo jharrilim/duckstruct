@@ -217,6 +217,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         Some(Kind::Array(self.intern_array(Some(elem))))
       }
+      // For now a task is run to completion when it's started, so it's its value (see
+      // docs/design/async.md; LLVM's own tasks come later).
+      Ty::Task(t) => self.kind_from_ty(t),
       // A struct instance: its declared fields, sorted like an object literal's.
       Ty::Instance(name) => {
         let declared = self

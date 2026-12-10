@@ -30,7 +30,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         visit(lhs);
         visit(rhs);
       }
-      TypedExpr::Unary { expr, .. } => visit(expr),
+      TypedExpr::Unary { expr, .. }
+      | TypedExpr::Await { expr, .. }
+      | TypedExpr::Sync { expr, .. } => visit(expr),
       TypedExpr::Is { subject, .. } => visit(subject),
       TypedExpr::Match { subject, cases, .. } => {
         visit(subject);

@@ -3,7 +3,7 @@
 pub mod builtins;
 
 /// Generate javascript code from the typed hir
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use tycheck::{
@@ -103,6 +103,12 @@ pub struct JsGenerator<'tycheck> {
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
+  /// Generating a blocking version of a function (`name__sync`, for `sync`): `await` is
+  /// direct, and calls to async functions call their blocking versions.
+  sync_mode: Cell<bool>,
+  /// Top-level functions whose blocking versions the generated code calls, in the order
+  /// first needed; each is emitted once.
+  sync_wanted: RefCell<Vec<String>>,
 }
 
 impl<'tycheck> CodeGenerator for JsGenerator<'tycheck> {
@@ -120,6 +126,109 @@ impl<'tycheck> JsGenerator<'tycheck> {
       import_map: None,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
+      sync_mode: Cell::new(false),
+      sync_wanted: RefCell::new(Vec::new()),
+    }
+  }
+
+  /// Whether evaluating `idx` pauses, in the code being generated: never in a blocking
+  /// version.
+  fn awaits(&self, idx: &TypedDatabaseIdx) -> bool {
+    !self.sync_mode.get() && self.tycheck.ty_db.contains_await(idx)
+  }
+
+  /// `((params) => body)(args)`, the immediately-called function expressions use to
+  /// evaluate statements inside an expression; async and awaited when `body` pauses.
+  fn iife(&self, awaits: bool, params: &str, body: &str, args: &str) -> String {
+    if awaits {
+      format!("(await (async ({}) => {{ {} }})({}))", params, body, args)
+    } else {
+      format!("(({}) => {{ {} }})({})", params, body, args)
+    }
+  }
+
+  /// `await e`: a task's value; for an array (or object) of tasks, each one's value in
+  /// the same shape. In a blocking version, values are already there.
+  fn generate_await(&self, expr: &TypedDatabaseIdx) -> String {
+    let inner = self.generate_expr(expr);
+    if self.sync_mode.get() {
+      return inner;
+    }
+    match self.tycheck.ty_db.expr(expr).ty() {
+      Ty::Array(_) => format!("(await Promise.all({}))", inner),
+      Ty::Object(Some(_)) => format!(
+        "(await ((o) => Promise.all(Object.values(o)).then((vs) => Object.fromEntries(Object.keys(o).map((k, i) => [k, vs[i]]))))({}))",
+        inner
+      ),
+      _ => format!("(await {})", inner),
+    }
+  }
+
+  /// The built-in file leaves `__io_read(path)` and `__io_write(path, contents)`: waiting
+  /// (a promise), or blocking in a blocking version. A failed read gives `""` and a write
+  /// `0`, as on LLVM.
+  fn io_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
+    let fs = "require(\"fs\")";
+    Some(match (callee, blocking) {
+      ("__io_read", false) => format!(
+        "{}.promises.readFile({}, \"utf8\").catch(() => \"\")",
+        fs, args[0]
+      ),
+      ("__io_read", true) => format!(
+        "((p) => {{ try {{ return {}.readFileSync(p, \"utf8\"); }} catch (e) {{ return \"\"; }} }})({})",
+        fs, args[0]
+      ),
+      ("__io_write", false) => format!(
+        "{}.promises.writeFile({}, {}).then(() => 0, () => 0)",
+        fs, args[0], args[1]
+      ),
+      ("__io_write", true) => format!(
+        "((p, c) => {{ try {{ {}.writeFileSync(p, c); }} catch (e) {{}} return 0; }})({}, {})",
+        fs, args[0], args[1]
+      ),
+      _ => return None,
+    })
+  }
+
+  /// A call to `def`'s blocking version (`name__sync`), queued to be emitted. Only a
+  /// named top-level function has one; calling another async function value blocking
+  /// fails when the program runs.
+  fn blocking_call(&self, def: &TypedDatabaseIdx, args_str: &str) -> String {
+    let name = match self.tycheck.ty_db.expr(def) {
+      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. })
+        if self.tycheck.ty_db.definition(n).is_some() =>
+      {
+        Some(n.clone())
+      }
+      TypedExpr::VariableRef { var, .. } if self.tycheck.ty_db.definition(var).is_some() => {
+        Some(var.clone())
+      }
+      TypedExpr::VariableRef { var, .. }
+        if self
+          .import_map
+          .as_ref()
+          .is_some_and(|m| m.contains_key(var)) =>
+      {
+        Some(var.clone())
+      }
+      _ => None,
+    };
+    match name {
+      Some(n) => {
+        let is_local = self.tycheck.ty_db.definition(&n).is_some()
+          && !self.import_map.as_ref().is_some_and(|m| m.contains_key(&n));
+        if is_local && !self.sync_wanted.borrow().contains(&n) {
+          self.sync_wanted.borrow_mut().push(n.clone());
+        }
+        format!("{}__sync({})", self.prefixed_var(&n), args_str)
+      }
+      None => format!(
+        "(() => {{ throw new Error({}); }})()",
+        js_string(
+          "`sync` can only run a named function blocking, not a function value",
+          '"'
+        )
+      ),
     }
   }
 
@@ -154,7 +263,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       Some(js) => format!("Array.isArray({}) ? {} : {}", r, js, otherwise),
       None => otherwise,
     };
-    Some(format!("(({}) => {})({})", r, body, recv))
+    // The arguments are evaluated inside; when one pauses, the function must be async.
+    let awaits = args.iter().any(|a| self.awaits(a));
+    Some(self.iife(awaits, r, &format!("return {};", body), recv))
   }
 
   /// The built-in `method` of a receiver of type `receiver_ty`, as JavaScript, recording
@@ -254,6 +365,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
       ));
     }
     let defs = self.tycheck.ty_db.defs_iter();
+    // The program's own statements: run inside an async function when one pauses at the
+    // top level (`await` there).
+    let mut body: Vec<String> = Vec::new();
+    let mut top_level_awaits = false;
     for (name, stmt) in defs {
       if self
         .external_functions
@@ -272,9 +387,62 @@ impl<'tycheck> JsGenerator<'tycheck> {
       } else {
         name.clone()
       };
-      stmts.push(self.generate_stmt(&emit_name, stmt));
+      if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
+        top_level_awaits |= self.tycheck.ty_db.contains_await(value);
+      }
+      body.push(self.generate_stmt(&emit_name, stmt));
+      // A module's async functions get blocking versions, for `sync` in the modules that
+      // use it.
+      if self.prefix.is_some() {
+        if let TypedStmt::FunctionDef { value, .. } = stmt {
+          if self.is_async_def(value) {
+            body.push(self.generate_blocking_fn(&emit_name, value));
+          }
+        }
+      }
+    }
+    // Blocking versions of this module's functions that `sync` (or another blocking
+    // version) calls; emitting one may need more.
+    let mut i = 0;
+    while i < self.sync_wanted.borrow().len() {
+      let name = self.sync_wanted.borrow()[i].clone();
+      if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(&name) {
+        body.push(self.generate_blocking_fn(&self.prefixed_var(&name), value));
+      }
+      i += 1;
+    }
+    if top_level_awaits {
+      stmts.push(format!("(async () => {{\n{}\n}})();", body.join("\n")));
+    } else {
+      stmts.extend(body);
     }
     stmts.join("\n")
+  }
+
+  /// Whether `def` (a function definition) is async: its body contains `await`.
+  fn is_async_def(&self, def: &TypedDatabaseIdx) -> bool {
+    match self.tycheck.ty_db.expr(def) {
+      TypedExpr::FunctionDef(FunctionDef { body, .. }) => self.tycheck.ty_db.contains_await(body),
+      _ => false,
+    }
+  }
+
+  /// `function name__sync(params) { ... }`: `def`'s blocking version.
+  fn generate_blocking_fn(&self, emit_name: &str, def: &TypedDatabaseIdx) -> String {
+    let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(def)
+    else {
+      return String::new();
+    };
+    let was = self.sync_mode.replace(true);
+    let body = self.generate_expr(body);
+    self.sync_mode.set(was);
+    let params: Vec<&str> = params.keys().map(String::as_str).collect();
+    format!(
+      "function {}__sync({}) {{ return {}; }}",
+      emit_name,
+      params.join(", "),
+      body
+    )
   }
 
   pub fn generate_stmt(&self, name: &str, stmt: &TypedStmt) -> String {
@@ -300,8 +468,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
         };
         let params: Vec<String> = params.iter().map(|(k, _v)| k.clone()).collect();
         let params = params.join(", ");
+        let is_async = self.awaits(body);
         let body = self.generate_expr(body);
-        format!("function {}({}) {{ return {}; }}", name, params, body)
+        format!(
+          "{}function {}({}) {{ return {}; }}",
+          if is_async { "async " } else { "" },
+          name,
+          params,
+          body
+        )
       }
       TypedStmt::Expr(expr) => {
         let expr = self.generate_expr(expr);
@@ -327,6 +502,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   pub fn generate_expr(&self, expr: &TypedDatabaseIdx) -> String {
+    let expr_idx = expr;
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
     // Replace with the compile-time value only when evaluating it does nothing else.
@@ -410,10 +586,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if *fallback {
           body.push_str("throw new Error(\"no case of this `match` matches the value\");");
         }
-        format!(
-          "((__ds_m) => {{ {} }})({})",
-          body,
-          self.generate_expr(subject)
+        self.iife(
+          self.awaits(expr_idx),
+          "__ds_m",
+          &body,
+          &self.generate_expr(subject),
         )
       }
       TypedExpr::FunctionCall {
@@ -422,11 +599,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ty: _,
         ret: _,
       } => {
-        let args_str = args
-          .iter()
-          .map(|a| self.generate_expr(a))
-          .collect::<Vec<_>>()
-          .join(", ");
+        let arg_list: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+        let args_str = arg_list.join(", ");
 
         // A call through a variable holding a computed function value calls that value.
         if let Some(var) = self.tycheck.calls_through_variables.get(expr) {
@@ -469,14 +643,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         if callee == "print" {
           format!("console.log({})", args_str)
+        } else if let Some(js) = self.io_call(callee, &arg_list, self.sync_mode.get()) {
+          js
+        } else if self.sync_mode.get()
+          && matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Task(_))
+        {
+          // In a blocking version, an async call runs to completion.
+          self.blocking_call(def, &args_str)
         } else {
           let lhs = match self.tycheck.ty_db.expr(def) {
             TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. })
               if self.tycheck.ty_db.definition(n).is_some() =>
             {
-              n.clone()
+              self.prefixed_var(n)
             }
-            TypedExpr::VariableRef { var, .. } => var.clone(),
+            TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
             TypedExpr::StructConstructor { name } => name.clone(),
             _ => format!("({})", self.generate_expr(def)),
           };
@@ -588,7 +769,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
             _ => parts.push(self.generate_stmt("", stmt)),
           }
         }
-        format!("(() => {{ {} }})()", parts.join(" "))
+        self.iife(self.awaits(expr_idx), "", &parts.join(" "), "")
       }
       TypedExpr::FunctionDef(FunctionDef {
         name,
@@ -604,7 +785,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else {
           format!("({})", params.join(", "))
         };
-        // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise.
+        // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
+        // when the body pauses.
+        let params_str = if self.awaits(body) {
+          format!("async {}", params_str)
+        } else {
+          params_str
+        };
         let body_str = self.generate_expr(body);
 
         if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
@@ -687,8 +874,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
           (setup_line, "__ds_out".to_string())
         };
-        format!(
-          "(((__ds_iter) => {{\n        {}\n        for (let {} = 0; {} < __ds_iter.length; {}++) {{\n          const {} = __ds_iter[{}];\n          {}{} = {};\n        }}\n        return {};\n      }})({}))",
+        let loop_body = format!(
+          "\n        {}\n        for (let {} = 0; {} < __ds_iter.length; {}++) {{\n          const {} = __ds_iter[{}];\n          {}{} = {};\n        }}\n        return {};\n      ",
           setup,
           idx_var,
           idx_var,
@@ -699,9 +886,32 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ret_name,
           body_e,
           ret_name,
-          iter_e
-        )
+        );
+        self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
+      TypedExpr::Await { expr, .. } => self.generate_await(expr),
+      // `sync f(...)`: `f`'s blocking version.
+      TypedExpr::Sync { expr, .. } => match self.tycheck.ty_db.expr(expr) {
+        TypedExpr::FunctionCall {
+          def,
+          args,
+          ty: Ty::Task(_),
+          ..
+        } => {
+          let arg_list: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          let args_str = arg_list.join(", ");
+          let callee = match self.tycheck.ty_db.expr(def) {
+            TypedExpr::VariableRef { var, .. } => var.as_str(),
+            TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => n.as_str(),
+            _ => "",
+          };
+          match self.io_call(callee, &arg_list, true) {
+            Some(js) => js,
+            None => self.blocking_call(def, &args_str),
+          }
+        }
+        _ => self.generate_expr(expr),
+      },
       // `xs[i]`, from destructuring `let [a, b] = xs`.
       TypedExpr::ArrayElement { array, index, .. } => {
         format!("{}[{}]", self.generate_operand(array), index)

@@ -23,6 +23,15 @@ impl TypedDatabase {
     &self.exprs[*idx]
   }
 
+  /// Whether evaluating `idx` pauses: it contains an `await` outside any function defined
+  /// in it. A function whose body does is async.
+  pub fn contains_await(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.expr(idx) {
+      TypedExpr::Await { .. } => true,
+      e => e.children().iter().any(|c| self.contains_await(c)),
+    }
+  }
+
   pub fn expr_mut(&mut self, idx: &TypedDatabaseIdx) -> &mut TypedExpr {
     &mut self.exprs[*idx]
   }

@@ -26,7 +26,8 @@ impl TyCheck {
       | TypedExpr::StructConstructor { .. }
       // Defining a function runs nothing.
       | TypedExpr::FunctionDef(_) => true,
-      TypedExpr::Unresolved | TypedExpr::Error => false,
+      // Waiting on work, or doing it: never folded away.
+      TypedExpr::Unresolved | TypedExpr::Error | TypedExpr::Await { .. } | TypedExpr::Sync { .. } => false,
       TypedExpr::Array { vals, .. } => vals.iter().flatten().all(|v| self.is_pure(v)),
       TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),

@@ -8,6 +8,8 @@
 //!   on a project with `link = true`. Only with `--features llvm` (run it with
 //!   `runt docker test --llvm`).
 //!
+//! Each program runs in its own temporary directory, so it can write and read files.
+//!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`.
 
@@ -120,7 +122,11 @@ fn programs_javascript() {
     Compiler::new()
       .compile_file(entry, None, TargetLang::Javascript)
       .map_err(|e| format!("compile error:\n{}", e))?;
-    run(Command::new("node").arg(dir.join("main.js")))
+    run(
+      Command::new("node")
+        .arg(dir.join("main.js"))
+        .current_dir(dir),
+    )
   });
 }
 
@@ -151,11 +157,7 @@ fn build_llvm(
 
 #[cfg(feature = "llvm")]
 fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
-  run(&mut Command::new(build_llvm(
-    Compiler::new(),
-    program,
-    dir,
-  )?))
+  run(Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir))
 }
 
 #[cfg(feature = "llvm")]
@@ -174,7 +176,7 @@ fn programs_llvm_memory() {
   let reports = std::cell::RefCell::new(Vec::new());
   check_all("llvm", |program, dir| {
     let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
-    let (stdout, stderr) = run_with_stderr(&mut Command::new(exe))?;
+    let (stdout, stderr) = run_with_stderr(Command::new(exe).current_dir(dir))?;
     let counts = stderr
       .lines()
       .find_map(|l| l.strip_prefix("ds-memory: "))

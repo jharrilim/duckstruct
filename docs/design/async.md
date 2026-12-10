@@ -1,6 +1,10 @@
 # Async: tasks, `await` and `sync`
 
-Status: design, not started.
+Status: phase 1 in progress. Done: syntax, the checker (`Task`, inferred async-ness,
+`await` on arrays and objects, `sync`), JavaScript (async functions, blocking
+`name__sync` versions, `fs/promises`), and the `file` module on both backends. Until
+LLVM has state machines and a scheduler, it runs a task to completion when it starts:
+`Task<T>` is `T`'s kind, and `await` and `sync` give the value as it is.
 
 ## Goal
 
@@ -105,7 +109,13 @@ separate design.
   today `read` is a stub returning `""`, and `use file::{ read }` emits a call to an
   undefined `read`.
 - The blocking variant of a function is a second emitted function (`name__sync`) when a
-  program uses `sync` on it.
+  program uses `sync` on it (a module emits one for each of its async functions). Only a
+  named top-level function has one: running an async function *value* (a parameter, a
+  closure) blocking throws when the program runs.
+- An immediately-called function the output uses to evaluate statements inside an
+  expression (a block, `match`, `for`) is `async` and awaited when its body pauses.
+- The file leaves are module-private built-ins of `file` (`__io_read`, `__io_write`),
+  which `read` and `write` await; backends implement them by name.
 
 ## LLVM
 

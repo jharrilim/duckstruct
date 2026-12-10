@@ -88,6 +88,8 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Identifier) => parsers::path_or_variable_ref(p),
     Some(TokenKind::Minus) => parsers::negation_expr(p),
     Some(TokenKind::Bang) => parsers::not_expr(p),
+    Some(TokenKind::Await) => parsers::prefix_keyword_expr(p, SyntaxKind::AwaitExpression),
+    Some(TokenKind::Sync) => parsers::prefix_keyword_expr(p, SyntaxKind::SyncExpression),
     Some(TokenKind::LeftParenthesis) => parsers::paren_expr(p),
     Some(TokenKind::If) => parsers::conditional_expr(p),
     Some(TokenKind::Match) => parsers::match_expr(p),

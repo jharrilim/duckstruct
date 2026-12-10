@@ -50,6 +50,9 @@ pub enum Ty {
   /// A value of any of these types (`number | string`): two or more members, none of them
   /// a union, none joining with another, without values. Build with `Ty::union`.
   Union(Vec<Ty>),
+  /// A running piece of work that will produce this value: what calling an async
+  /// function (one whose body contains `await`) gives. Written `Task<string>`.
+  Task(Box<Ty>),
   /// No meaningful value (e.g. result of `print(...)`).
   Void,
   Generic,
@@ -145,6 +148,7 @@ impl Ty {
       (Ty::Object(_), Ty::Object(_)) => true,
       (Ty::Instance(a), Ty::Instance(b)) => a == b,
       (Ty::Trait(a), Ty::Trait(b)) => a == b,
+      (Ty::Task(a), Ty::Task(b)) => a.type_eq(b),
       (Ty::Void, Ty::Void) => true,
       // Two types not known yet (e.g. the parameters of `f(x) = x + 1` and `f(x) = x - 1`).
       (Ty::Generic, Ty::Generic) => true,
@@ -239,6 +243,7 @@ impl Ty {
       },
       Ty::Instance(name) => Ty::Instance(name.clone()),
       Ty::Trait(name) => Ty::Trait(name.clone()),
+      Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
       Ty::Generic => Ty::Generic,
@@ -332,6 +337,7 @@ impl Ty {
         params_ok && ret_ok
       }
       (Ty::Instance(r), Ty::Instance(a)) => r == a,
+      (Ty::Task(r), Ty::Task(a)) => Self::assignable_from(r, a),
       // Whether a type implements the trait needs the checker's impls (`TyCheck::fits`).
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
       (Ty::Trait(_), _) => true,
@@ -511,6 +517,7 @@ impl Display for Written<'_> {
         }
       }
       Ty::Instance(name) | Ty::Trait(name) => write!(f, "{}", name),
+      Ty::Task(t) => write!(f, "Task<{}>", t.written()),
       Ty::Union(members) => {
         for (i, m) in members.iter().enumerate() {
           if i > 0 {
@@ -579,6 +586,7 @@ impl Display for Ty {
       Ty::Object(None) => write!(f, "object"),
       Ty::Instance(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
+      Ty::Task(t) => write!(f, "Task<{}>", t),
       Ty::Union(ms) => {
         for (i, m) in ms.iter().enumerate() {
           if i > 0 {

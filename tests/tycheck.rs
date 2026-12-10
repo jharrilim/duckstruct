@@ -2727,3 +2727,60 @@ mod pattern_literals {
     );
   }
 }
+
+mod tasks {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn ty(tycheck: &TyCheck, name: &str) -> Option<Ty> {
+    tycheck.ty_db.definition_expr(name).map(|e| e.ty())
+  }
+
+  #[test]
+  fn a_function_that_awaits_gives_a_task() {
+    // `inner` pauses, so calling it gives a task; `outer` awaits it, so it's async too;
+    // `plain` doesn't await, so it gives its value even though it calls `inner`.
+    let tycheck = check(
+      "f inner(x) = await x\n\
+       f outer(x) = (await inner(x)) + 1\n\
+       f plain(x) = inner(x)\n\
+       let a = inner(1)\n\
+       let b = outer(1)\n\
+       let c = await outer(1)\n\
+       let d = sync outer(1)",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    let task = |t: Ty| Some(Ty::Task(Box::new(t)));
+    assert_eq!(ty(&tycheck, "a"), task(Ty::Number(Some(1.0))));
+    assert_eq!(ty(&tycheck, "b"), task(Ty::Number(Some(2.0))));
+    assert_eq!(ty(&tycheck, "c"), Some(Ty::Number(Some(2.0))));
+    assert_eq!(ty(&tycheck, "d"), Some(Ty::Number(Some(2.0))));
+  }
+
+  #[test]
+  fn awaiting_an_array_or_object_of_tasks_keeps_its_shape() {
+    let tycheck = check(
+      "f later(x) = await x\n\
+       let xs = await [later(1), \"a\"]\n\
+       let o = await new { n: later(2), s: later(\"b\") }",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    assert_eq!(
+      ty(&tycheck, "xs"),
+      Some(Ty::array_elements(vec![
+        Ty::Number(Some(1.0)),
+        Ty::String(Some("a".to_string()))
+      ]))
+    );
+    assert_eq!(
+      ty(&tycheck, "o").map(|t| t.written().to_string()),
+      Some("{ n: number, s: string }".to_string())
+    );
+  }
+}

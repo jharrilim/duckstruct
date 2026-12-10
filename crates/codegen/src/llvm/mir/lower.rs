@@ -389,6 +389,9 @@ impl Lowerer<'_, '_> {
         .copied()
         .ok_or_else(|| format!("LLVM backend: parameter `{}` is not in scope", name)),
       TypedExpr::Binary { op, lhs, rhs, .. } => self.binary(b, op, lhs, rhs, scope),
+      // Until LLVM has its own tasks, calling an async function runs it to completion, so
+      // a task is already its value: `await` and `sync` give it as it is.
+      TypedExpr::Await { expr, .. } | TypedExpr::Sync { expr, .. } => self.expr(b, expr, scope),
       TypedExpr::Unary { op, expr, .. } => {
         let inner = self.expr(b, expr, scope)?;
         self.unary_var(b, op, inner)

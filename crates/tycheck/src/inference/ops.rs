@@ -379,6 +379,7 @@ impl TyCheck {
       Ty::Array(_) => "array",
       Ty::Object(_) | Ty::Instance(_) => "object",
       Ty::Function { .. } => "function",
+      Ty::Task(_) => "task",
       Ty::Void => "nothing",
       Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) => return None,
     })
@@ -495,9 +496,13 @@ impl TyCheck {
         )
       }
     };
-    self
-      .diagnostics
-      .push_labeled("type::operand", title, ast.span(), label);
+    let mut d =
+      diagnostics::Diagnostic::error("type::operand", title, ast.span()).with_primary_label(label);
+    // `read(p) + "!"`: a task used for its value.
+    if matches!(lhs, Ty::Task(_)) || matches!(rhs, Ty::Task(_)) {
+      d = d.with_help("this is a `Task`: add `await` to wait for its value".to_string());
+    }
+    self.diagnostics.push(d);
   }
 
   /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known

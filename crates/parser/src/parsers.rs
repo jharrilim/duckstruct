@@ -106,6 +106,17 @@ pub(super) fn not_expr(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UnaryExpression)
 }
 
+/// `await e` or `sync e`: binds like `!`, so `await read(p).trim()` awaits the result of
+/// `read(p).trim()` (calls and field reads bind tighter), and `await a + b` is
+/// `(await a) + b`.
+pub(super) fn prefix_keyword_expr(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
+  let m = p.start();
+  let ((), right_binding_power) = PrefixOp::Not.binding_power();
+  p.bump();
+  expr_binding_power(p, right_binding_power);
+  m.complete(p, kind)
+}
+
 pub(super) fn paren_expr(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftParenthesis);
 

@@ -180,7 +180,7 @@ pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
     .iter()
     .find(|m| m.name == name)
     .ok_or_else(|| format!("unknown stdlib module: {}", name))?;
-  let tycheck = build_module_tycheck(descriptor.name, descriptor.source)?;
+  let tycheck = build_module_tycheck(descriptor.name, descriptor.source, descriptor.externals)?;
   Ok(StdlibModule {
     name: descriptor.name.to_string(),
     tycheck,

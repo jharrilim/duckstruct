@@ -11,6 +11,7 @@ mod narrowing;
 mod ops;
 mod patterns;
 mod primitives;
+mod tasks;
 mod traits;
 
 use diagnostics::Diagnostic;
@@ -505,6 +506,8 @@ impl TyCheck {
         return self.infer_binary(scope, op, lhs, rhs, ast, module_map)
       }
       Expr::Unary { op, expr, ast } => return self.infer_unary(scope, op, expr, ast, module_map),
+      Expr::Await { expr, ast } => return self.infer_await(scope, expr, ast, module_map),
+      Expr::Sync { expr, ast } => return self.infer_sync(scope, expr, ast, module_map),
       Expr::Function {
         name,
         params,
@@ -1092,9 +1095,15 @@ impl TyCheck {
         let body = self.infer_expr(scope, &body_hir, module_map);
         self.inlining.pop();
         self.diagnostics.quiet_warnings -= 1;
+        // Calling an async function starts it and gives its task.
+        let body_ty = self.ty_db.expr(&body).ty();
         let expr = TypedExpr::FunctionCall {
           args: params.clone().values().copied().collect(),
-          ty: self.ty_db.expr(&body).ty(),
+          ty: if self.ty_db.contains_await(&body) {
+            Ty::Task(Box::new(body_ty))
+          } else {
+            body_ty
+          },
           ret: body,
           def: *lhs,
         };

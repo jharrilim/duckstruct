@@ -333,6 +333,7 @@ fn walk_expr(
     }
     Expr::ParenExpr(p) => walk_expr(&p.expr()?, ctx, entry_source, entry_path),
     Expr::UnaryExpr(u) => walk_expr(&u.expr()?, ctx, entry_source, entry_path),
+    Expr::Await(k) | Expr::Sync(k) => walk_expr(&k.expr()?, ctx, entry_source, entry_path),
     Expr::BinaryExpr(b) => walk_expr(&b.lhs()?, ctx, entry_source, entry_path)
       .or_else(|| walk_expr(&b.rhs()?, ctx, entry_source, entry_path)),
     Expr::FunctionCall(c) => {
@@ -750,6 +751,7 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
   match expr {
     Expr::ParenExpr(p) => find_let_in_expr(&p.expr()?, byte_offset),
     Expr::UnaryExpr(u) => find_let_in_expr(&u.expr()?, byte_offset),
+    Expr::Await(k) | Expr::Sync(k) => find_let_in_expr(&k.expr()?, byte_offset),
     Expr::Is(i) => find_let_in_expr(&i.subject()?, byte_offset),
     Expr::Match(m) => m
       .subject()

@@ -81,8 +81,10 @@ fn docs_examples_compile_and_run() {
         example.location, example.code, e
       )),
       (_, Ok(())) if has_node => {
+        // In the example's own directory, so ones that write files leave nothing behind.
         let out = Command::new("node")
           .arg(dir.path().join("main.js"))
+          .current_dir(dir.path())
           .output()
           .expect("run node");
         if !out.status.success() {

@@ -380,6 +380,14 @@ impl Database {
         ast::Expr::BinaryExpr(ast) => self.lower_binary(ast),
         ast::Expr::ParenExpr(ast) => self.lower_expr(ast.expr()),
         ast::Expr::UnaryExpr(ast) => self.lower_unary(ast),
+        ast::Expr::Await(ast) => {
+          let expr = self.lower_expr(ast.expr());
+          self.exprs.alloc(Expr::Await { expr, ast })
+        }
+        ast::Expr::Sync(ast) => {
+          let expr = self.lower_expr(ast.expr());
+          self.exprs.alloc(Expr::Sync { expr, ast })
+        }
         ast::Expr::Function(ast) => self.lower_function(ast),
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),
         ast::Expr::Block(ast) => self.lower_block(ast),

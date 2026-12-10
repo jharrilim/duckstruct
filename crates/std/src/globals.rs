@@ -34,13 +34,7 @@ pub fn external_signatures_for_backend(backend: Backend) -> Vec<(String, Ty)> {
       out.push((e.name.to_string(), (e.signature)()));
     }
   }
-  for m in MODULES.iter() {
-    for e in m.externals.iter() {
-      if e.backends.contains(backend) {
-        out.push((e.name.to_string(), (e.signature)()));
-      }
-    }
-  }
+  // A module's own externals are visible only inside its source (`build_module_tycheck`).
   out
 }
 
