@@ -5,7 +5,7 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::AddressSpace;
 use inkwell::values::{
-  BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue,
+  BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
   ValueKind,
 };
 use tycheck::typed_hir::{Ty, TypedExpr};
@@ -20,6 +20,11 @@ pub(crate) enum CompiledVal<'ctx> {
   Bool(IntValue<'ctx>),
   /// Pointer to first byte; must be NUL-terminated for `printf` / libc string calls.
   String(PointerValue<'ctx>),
+  /// An object, as an LLVM struct value laid out by the generator's shape `shape`.
+  Object {
+    value: StructValue<'ctx>,
+    shape: usize,
+  },
   Array {
     data_ptr: PointerValue<'ctx>,
     len: usize,
@@ -41,12 +46,25 @@ impl<'ctx> CompiledVal<'ctx> {
     }
   }
 
-  /// The scalar as an LLVM value, for returns, stores and phi nodes. Arrays have none.
+  /// Like `from_basic`, but also handles objects, whose layout `kind` supplies.
+  pub(crate) fn from_basic_kind(value: BasicValueEnum<'ctx>, kind: super::Kind) -> Result<Self, String> {
+    match kind {
+      super::Kind::Object(shape) => Ok(CompiledVal::Object {
+        value: value.into_struct_value(),
+        shape,
+      }),
+      _ => Self::from_basic(value),
+    }
+  }
+
+  /// The value as an LLVM value, for arguments, returns, stores and phi nodes. Arrays have
+  /// none.
   pub(crate) fn as_basic(&self) -> Option<BasicValueEnum<'ctx>> {
     match *self {
       CompiledVal::Float(f) => Some(f.into()),
       CompiledVal::Bool(b) => Some(b.into()),
       CompiledVal::String(p) => Some(p.into()),
+      CompiledVal::Object { value, .. } => Some(value.into()),
       CompiledVal::Array { .. } => None,
     }
   }
@@ -56,6 +74,7 @@ impl<'ctx> CompiledVal<'ctx> {
       CompiledVal::Float(_) => "a number",
       CompiledVal::Bool(_) => "a boolean",
       CompiledVal::String(_) => "a string",
+      CompiledVal::Object { .. } => "an object",
       CompiledVal::Array { .. } => "an array",
     }
   }

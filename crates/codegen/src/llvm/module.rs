@@ -8,7 +8,6 @@ use inkwell::module::Module;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
-use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
@@ -17,7 +16,7 @@ use tycheck::{
 };
 
 use super::array::CompiledVal;
-use super::ScalarKind;
+use super::Kind;
 use super::LlvmGenerator;
 
 pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {
@@ -73,13 +72,13 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   malloc_fn.set_linkage(inkwell::module::Linkage::External);
 
   // Number and boolean globals: the slot and the LLVM type stored in it.
-  let mut global_ptrs: HashMap<String, (PointerValue, BasicTypeEnum)> = HashMap::new();
+  let mut global_ptrs: HashMap<String, (PointerValue, Kind)> = HashMap::new();
   let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
   let mut global_arrays: HashMap<String, (PointerValue, usize)> = HashMap::new();
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
   let mut main_inits: Vec<(String, TypedDatabaseIdx)> = Vec::new();
   let mut main_expr: Option<TypedDatabaseIdx> = None;
-  let mut eager_functions: Vec<(String, TypedDatabaseIdx, Vec<ScalarKind>)> = Vec::new();
+  let mut eager_functions: Vec<(String, TypedDatabaseIdx, Vec<Kind>)> = Vec::new();
 
   for (name, param_count) in external_functions.iter() {
     let fn_name = format!("f_{}", name.replace("-", "_"));
@@ -159,23 +158,27 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
           main_inits.push((name.clone(), *value));
           continue;
         }
+        // Numbers, booleans and objects. Literals initialize the global directly; anything
+        // else starts zeroed and is computed at the start of `main`.
         let bool_type = context.bool_type();
-        let (slot_ty, init_const, needs_runtime_init): (BasicTypeEnum, BasicValueEnum, bool) =
+        let (kind, init_const, needs_runtime_init): (Kind, Option<BasicValueEnum>, bool) =
           match expr_node {
             TypedExpr::Number { val: Some(v) } => {
-              (f64_type.into(), f64_type.const_float(*v).into(), false)
+              (Kind::Number, Some(f64_type.const_float(*v).into()), false)
             }
             TypedExpr::Boolean { val: Some(b) } => {
-              (bool_type.into(), bool_type.const_int(u64::from(*b), false).into(), false)
+              (Kind::Bool, Some(bool_type.const_int(u64::from(*b), false).into()), false)
             }
-            _ if matches!(expr_node.ty(), Ty::Boolean(_)) => {
-              (bool_type.into(), bool_type.const_zero().into(), true)
-            }
-            _ => (f64_type.into(), f64_type.const_float(0.0).into(), true),
+            _ => (
+              generator.kind_from_ty(&expr_node.ty()).unwrap_or(Kind::Number),
+              None,
+              true,
+            ),
           };
+        let slot_ty = generator.kind_type(kind, context);
         let global = module.add_global(slot_ty, None, &global_name);
-        global.set_initializer(&init_const);
-        global_ptrs.insert(name.clone(), (global.as_pointer_value(), slot_ty));
+        global.set_initializer(&init_const.unwrap_or_else(|| slot_ty.const_zero()));
+        global_ptrs.insert(name.clone(), (global.as_pointer_value(), kind));
         if needs_runtime_init {
           main_inits.push((name.clone(), *value));
         }
@@ -193,9 +196,9 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         // (e.g. a parameter used only as `print(x)`) get a version per argument type the
         // first time they are called.
         if let TypedExpr::FunctionDef(FunctionDef { params, .. }) = tycheck.ty_db.expr(value) {
-          let kinds: Option<Vec<ScalarKind>> = params
+          let kinds: Option<Vec<Kind>> = params
             .values()
-            .map(|p| ScalarKind::from_ty(&tycheck.ty_db.expr(p).ty()))
+            .map(|p| generator.kind_from_ty(&tycheck.ty_db.expr(p).ty()))
             .collect();
           if let Some(kinds) = kinds {
             eager_functions.push((name.clone(), *value, kinds));
@@ -248,9 +251,10 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &empty_locals,
       None,
     )?;
-    if let Some((ptr, slot_ty)) = global_ptrs.get(&name) {
+    if let Some((ptr, kind)) = global_ptrs.get(&name) {
+      let slot_ty = generator.kind_type(*kind, context);
       let bv = match val.as_basic() {
-        Some(bv) if bv.get_type() == *slot_ty => bv,
+        Some(bv) if bv.get_type() == slot_ty => bv,
         _ => return Err(format!("LLVM backend: global `{}` has the wrong value type", name)),
       };
       builder.build_store(*ptr, bv).map_err(|e| e.to_string())?;

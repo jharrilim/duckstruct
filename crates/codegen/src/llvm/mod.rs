@@ -6,17 +6,19 @@
 //! produce booleans, and `if` branches only run the branch that is taken. Function
 //! parameters are always `f64`; returning or passing arrays from user functions is rejected.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::AddressSpace;
 use inkwell::values::{
-  BasicMetadataValueEnum, FunctionValue, PointerValue, ValueKind,
+  AggregateValueEnum, BasicMetadataValueEnum, BasicValue, FunctionValue, PointerValue, ValueKind,
 };
 use tycheck::{
   typed_db::TypedDatabaseIdx,
@@ -69,59 +71,60 @@ fn llvm_nul_terminated_string_literal<'ctx>(
   Ok(CompiledVal::String(ptr))
 }
 
-/// The LLVM type of a scalar value. User functions get one LLVM function per combination
+/// What a value is at the LLVM level. User functions get one LLVM function per combination
 /// of argument kinds (`f_greet__s` for a string argument); all-number versions keep the
 /// plain name (`f_greet`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ScalarKind {
+pub(crate) enum Kind {
   Number,
   Bool,
   Str,
+  /// An object or struct instance: index into the generator's shape registry.
+  Object(usize),
 }
 
-impl ScalarKind {
+impl Kind {
   pub(crate) fn of(val: &CompiledVal<'_>) -> Result<Self, String> {
     match val {
-      CompiledVal::Float(_) => Ok(ScalarKind::Number),
-      CompiledVal::Bool(_) => Ok(ScalarKind::Bool),
-      CompiledVal::String(_) => Ok(ScalarKind::Str),
+      CompiledVal::Float(_) => Ok(Kind::Number),
+      CompiledVal::Bool(_) => Ok(Kind::Bool),
+      CompiledVal::String(_) => Ok(Kind::Str),
+      CompiledVal::Object { shape, .. } => Ok(Kind::Object(*shape)),
       CompiledVal::Array { .. } => {
         Err("LLVM backend: arrays can't be passed to functions yet".to_string())
       }
     }
   }
 
-  /// The kind for a type the checker has pinned down, if it is a scalar.
-  pub(crate) fn from_ty(ty: &Ty) -> Option<Self> {
-    match ty {
-      Ty::Number(_) => Some(ScalarKind::Number),
-      Ty::Boolean(_) => Some(ScalarKind::Bool),
-      Ty::String(_) => Some(ScalarKind::Str),
-      _ => None,
-    }
-  }
-
-  pub(crate) fn llvm_type<'ctx>(self, context: &'ctx Context) -> BasicTypeEnum<'ctx> {
+  fn code(self) -> String {
     match self {
-      ScalarKind::Number => context.f64_type().into(),
-      ScalarKind::Bool => context.bool_type().into(),
-      ScalarKind::Str => context.ptr_type(AddressSpace::default()).into(),
+      Kind::Number => "n".to_string(),
+      Kind::Bool => "b".to_string(),
+      Kind::Str => "s".to_string(),
+      Kind::Object(id) => format!("o{}", id),
     }
   }
+}
 
-  fn code(self) -> char {
-    match self {
-      ScalarKind::Number => 'n',
-      ScalarKind::Bool => 'b',
-      ScalarKind::Str => 's',
-    }
-  }
+/// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
+/// one layout), plus the struct name for `new Name { }` instances. Lowered to an LLVM
+/// struct with the fields in this order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shape {
+  pub(crate) name: Option<String>,
+  pub(crate) fields: Vec<(String, Kind)>,
 }
 
 pub struct LlvmGenerator<'tycheck> {
   tycheck: &'tycheck TyCheck,
   /// External (stdlib) function names -> param count. These get declared, not defined.
   external_functions: HashMap<String, usize>,
+  /// Object layouts seen so far; `Kind::Object(i)` refers to `shapes[i]`.
+  shapes: RefCell<Vec<Shape>>,
+  /// The return kind of each compiled user function version, by LLVM name.
+  ret_kinds: RefCell<HashMap<String, Kind>>,
+  /// Versions whose return kind is being worked out by compiling a throwaway copy.
+  probing: RefCell<Vec<String>>,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -503,6 +506,47 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_object_literal_and_fields() {
+    let source = "f show(n) { let p = new { x: n, y: n * 2, name: \"pt\" }; print(p.y); print(p.name) }\nshow(3)";
+    assert_eq!(run_program(source), "6.000000\npt\n");
+  }
+
+  #[test]
+  fn llvm_run_duck_typed_object_parameter() {
+    // `area` gets one version per object layout; field order in the literal doesn't matter.
+    let source = "f area(s) { s.w * s.h }\n\
+                  f show(n) { print(area(new { w: n, h: 2 })); print(area(new { h: 3, label: \"x\", w: n })) }\n\
+                  show(5)";
+    assert_eq!(run_program(source), "10.000000\n15.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_function_returning_object() {
+    let source = "f make(n) { let p = new { x: n, y: n + 1 }; p }\n\
+                  f show(n) { let p = make(n); print(p.x + p.y) }\n\
+                  show(4)";
+    assert_eq!(run_program(source), "9.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_nested_objects_and_globals() {
+    let source = "let origin = new { x: 1, y: 2 }\n\
+                  f show(n) { let line = new { from: origin, to: new { x: n, y: n } }; print(line.to.x - line.from.x) }\n\
+                  show(10)";
+    assert_eq!(run_program(source), "9.000000\n");
+  }
+
+  #[test]
+  fn llvm_run_struct_instance_with_trait_method() {
+    let source = "trait Speak {\n  f speak(x);\n}\n\
+                  struct Dog { }\n\
+                  impl Speak for Dog {\n  f speak(x) { print(\"woof\") }\n}\n\
+                  f show(n) { let d = new Dog { }; d.speak() }\n\
+                  show(1)";
+    assert_eq!(run_program(source), "woof\n");
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -522,6 +566,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     Self {
       tycheck,
       external_functions: HashMap::new(),
+      shapes: RefCell::new(Vec::new()),
+      ret_kinds: RefCell::new(HashMap::new()),
+      probing: RefCell::new(Vec::new()),
     }
   }
 
@@ -567,6 +614,59 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     module::emit_object_file(&module, obj_path)
   }
 
+  /// The id of `shape`, registering it the first time it is seen.
+  pub(crate) fn intern_shape(&self, shape: Shape) -> usize {
+    let mut shapes = self.shapes.borrow_mut();
+    if let Some(i) = shapes.iter().position(|s| *s == shape) {
+      return i;
+    }
+    shapes.push(shape);
+    shapes.len() - 1
+  }
+
+  pub(crate) fn shape(&self, id: usize) -> Shape {
+    self.shapes.borrow()[id].clone()
+  }
+
+  /// The kind for a type the checker has pinned down, if the backend can represent it.
+  pub(crate) fn kind_from_ty(&self, ty: &Ty) -> Option<Kind> {
+    match ty {
+      Ty::Number(_) => Some(Kind::Number),
+      Ty::Boolean(_) => Some(Kind::Bool),
+      Ty::String(_) => Some(Kind::Str),
+      Ty::Object(Some(fields)) => {
+        let mut kinds = fields
+          .iter()
+          .map(|(name, t)| self.kind_from_ty(t).map(|k| (name.clone(), k)))
+          .collect::<Option<Vec<_>>>()?;
+        kinds.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(Kind::Object(self.intern_shape(Shape { name: None, fields: kinds })))
+      }
+      Ty::Instance(name) => Some(Kind::Object(self.intern_shape(Shape {
+        name: Some(name.clone()),
+        fields: Vec::new(),
+      }))),
+      _ => None,
+    }
+  }
+
+  pub(crate) fn kind_type<'ctx>(&self, kind: Kind, context: &'ctx Context) -> BasicTypeEnum<'ctx> {
+    match kind {
+      Kind::Number => context.f64_type().into(),
+      Kind::Bool => context.bool_type().into(),
+      Kind::Str => context.ptr_type(AddressSpace::default()).into(),
+      Kind::Object(id) => {
+        let fields: Vec<BasicTypeEnum> = self
+          .shape(id)
+          .fields
+          .iter()
+          .map(|(_, k)| self.kind_type(*k, context))
+          .collect();
+        context.struct_type(&fields, false).into()
+      }
+    }
+  }
+
   /// The LLVM function for user function `name` called with arguments of `arg_kinds`,
   /// compiling it on first use. `ret_ty` is the call's type from the type checker, which
   /// decides the LLVM return type (`Void` and unknown types return a number).
@@ -575,16 +675,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     &self,
     name: &str,
     def: &FunctionDef,
-    arg_kinds: &[ScalarKind],
+    arg_kinds: &[Kind],
     ret_ty: &Ty,
     context: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, BasicTypeEnum<'ctx>)>,
+    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
     global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
-  ) -> Result<FunctionValue<'ctx>, String> {
+  ) -> Result<(FunctionValue<'ctx>, Kind), String> {
     if arg_kinds.len() != def.params.len() {
       return Err(format!(
         "LLVM backend: `{}` takes {} arguments but got {}",
@@ -593,35 +693,155 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         arg_kinds.len()
       ));
     }
-    let base = format!("f_{}", name.replace('-', "_"));
-    let llvm_name = if arg_kinds.iter().all(|k| *k == ScalarKind::Number) {
+    let mut base = format!("f_{}", name.replace('-', "_"));
+    // Trait impl methods aren't top-level definitions and can share a name with one (or
+    // with each other), so tell them apart by where they are defined.
+    let is_top_level = matches!(
+      self.tycheck.ty_db.definition_expr(name),
+      Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
+    );
+    if !is_top_level {
+      base = format!("{}_impl{}", base, u32::from(def.body.into_raw()));
+    }
+    let llvm_name = if arg_kinds.iter().all(|k| *k == Kind::Number) {
       base
     } else {
       format!("{}__{}", base, arg_kinds.iter().map(|k| k.code()).collect::<String>())
     };
     // Already compiled, or being compiled further up (a recursive call).
     if let Some(f) = module.get_function(&llvm_name) {
-      return Ok(f);
+      let kind = self.ret_kinds.borrow().get(&llvm_name).copied().unwrap_or(Kind::Number);
+      return Ok((f, kind));
     }
 
     let ret_kind = match ret_ty {
       Ty::Array(_) => {
         return Err("LLVM backend: functions cannot return arrays (only numbers)".to_string())
       }
-      other => ScalarKind::from_ty(other).unwrap_or(ScalarKind::Number),
+      other => match self.kind_from_ty(other) {
+        Some(kind) => kind,
+        // The type checker couldn't pin the result down (e.g. an object whose fields
+        // depend on a parameter, or a `print` body): compile the body once in a throwaway
+        // function to see what it produces. A recursive call while doing so falls back to
+        // a number.
+        None if self.probing.borrow().contains(&llvm_name) => Kind::Number,
+        None => {
+          self.probing.borrow_mut().push(llvm_name.clone());
+          let globals_before: Vec<String> = module
+            .get_globals()
+            .map(|g| g.get_name().to_string_lossy().into_owned())
+            .collect();
+          let probe = module.add_function(
+            &format!("{}.probe", llvm_name),
+            context.void_type().fn_type(
+              &arg_kinds
+                .iter()
+                .map(|k| self.kind_type(*k, context).into())
+                .collect::<Vec<BasicMetadataTypeEnum>>(),
+              false,
+            ),
+            None,
+          );
+          let probed = self.compile_body_into(
+            probe,
+            def,
+            arg_kinds,
+            context,
+            module,
+            builder,
+            global_ptrs,
+            global_string_ptrs,
+            global_arrays,
+            functions,
+          );
+          self.probing.borrow_mut().pop();
+          // SAFETY: nothing refers to the probe; it was only built to learn the body's kind.
+          unsafe { probe.delete() };
+          // Drop constants (string literals, printf formats) only the probe used, so the
+          // real compile doesn't leave unused copies behind.
+          let mut global = module.get_first_global();
+          while let Some(g) = global {
+            global = g.get_next_global();
+            if !globals_before.contains(&g.get_name().to_string_lossy().into_owned())
+              && g.as_pointer_value().get_first_use().is_none()
+            {
+              // SAFETY: the global has no uses left.
+              unsafe { g.delete() };
+            }
+          }
+          match probed?.0 {
+            CompiledVal::Array { .. } => {
+              return Err(
+                "LLVM backend: functions cannot return arrays (only numbers)".to_string(),
+              )
+            }
+            v => Kind::of(&v)?,
+          }
+        }
+      },
     };
-    let ret_llvm = ret_kind.llvm_type(context);
+    let ret_llvm = self.kind_type(ret_kind, context);
     let param_tys: Vec<BasicMetadataTypeEnum> =
-      arg_kinds.iter().map(|k| k.llvm_type(context).into()).collect();
+      arg_kinds.iter().map(|k| self.kind_type(*k, context).into()).collect();
     let func = module.add_function(&llvm_name, ret_llvm.fn_type(&param_tys, false), None);
+    self.ret_kinds.borrow_mut().insert(llvm_name.clone(), ret_kind);
 
+    let (val, body_end) = self.compile_body_into(
+      func,
+      def,
+      arg_kinds,
+      context,
+      module,
+      builder,
+      global_ptrs,
+      global_string_ptrs,
+      global_arrays,
+      functions,
+    )?;
+    match val.as_basic() {
+      Some(bv) if bv.get_type() == ret_llvm => {
+        // `compile_body_into` restored the caller's position; return from where the body
+        // ended.
+        let saved_block = builder.get_insert_block();
+        builder.position_at_end(body_end);
+        builder.build_return(Some(&bv)).map_err(|e| e.to_string())?;
+        if let Some(bb) = saved_block {
+          builder.position_at_end(bb);
+        }
+        Ok((func, ret_kind))
+      }
+      Some(_) => Err(format!(
+        "LLVM backend: body of `{}` does not produce its declared return type",
+        name
+      )),
+      None => Err("LLVM backend: function body produced an array value".to_string()),
+    }
+  }
+
+  /// Compile `def`'s body into `func`'s new entry block with its parameters bound by
+  /// `arg_kinds`, returning the body's value and the block it ended in. Leaves the builder
+  /// where it was.
+  #[allow(clippy::too_many_arguments)]
+  fn compile_body_into<'ctx>(
+    &self,
+    func: FunctionValue<'ctx>,
+    def: &FunctionDef,
+    arg_kinds: &[Kind],
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
+    global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
+    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
+    functions: &HashMap<String, FunctionValue<'ctx>>,
+  ) -> Result<(CompiledVal<'ctx>, BasicBlock<'ctx>), String> {
     let saved_block = builder.get_insert_block();
     let entry = context.append_basic_block(func, "entry");
     builder.position_at_end(entry);
     let mut fn_locals: HashMap<String, CompiledVal<'ctx>> = HashMap::new();
     for (i, (param_name, _)) in def.params.iter().enumerate() {
       let param = func.get_nth_param(i as u32).expect("declared parameter");
-      fn_locals.insert(param_name.clone(), CompiledVal::from_basic(param)?);
+      fn_locals.insert(param_name.clone(), CompiledVal::from_basic_kind(param, arg_kinds[i])?);
     }
     let body = self.compile_expr_with_locals(
       &def.body,
@@ -635,21 +855,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       &fn_locals,
       Some(func),
     );
-    let result = body.and_then(|val| match val.as_basic() {
-      Some(bv) if bv.get_type() == ret_llvm => {
-        builder.build_return(Some(&bv)).map_err(|e| e.to_string())?;
-        Ok(())
-      }
-      Some(_) => Err(format!(
-        "LLVM backend: body of `{}` does not produce its declared return type",
-        name
-      )),
-      None => Err("LLVM backend: function body produced an array value".to_string()),
-    });
+    let end = builder.get_insert_block().expect("builder is positioned");
     if let Some(bb) = saved_block {
       builder.position_at_end(bb);
     }
-    result.map(|()| func)
+    body.map(|v| (v, end))
   }
 
   #[allow(clippy::too_many_arguments)]
@@ -660,7 +870,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     context: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
-    global_ptrs: &HashMap<String, (PointerValue<'ctx>, BasicTypeEnum<'ctx>)>,
+    global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
     global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
@@ -689,11 +899,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             len: *n,
           });
         }
-        if let Some((ptr, slot_ty)) = global_ptrs.get(var) {
+        if let Some((ptr, kind)) = global_ptrs.get(var) {
           let loaded = builder
-            .build_load(*slot_ty, *ptr, var)
+            .build_load(self.kind_type(*kind, context), *ptr, var)
             .map_err(|e| e.to_string())?;
-          return CompiledVal::from_basic(loaded);
+          return CompiledVal::from_basic_kind(loaded, *kind);
         }
         if let Some(sptr) = global_string_ptrs.get(var) {
           let i8_ptr_ty = context.i8_type().ptr_type(AddressSpace::default());
@@ -1023,7 +1233,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .build_phi(then_bv.get_type(), "iftmp")
           .map_err(|e| e.to_string())?;
         phi.add_incoming(&[(&then_bv, then_end), (&else_bv, else_end)]);
-        CompiledVal::from_basic(phi.as_basic_value())
+        CompiledVal::from_basic_kind(phi.as_basic_value(), Kind::of(&then_val)?)
       }
       TypedExpr::FunctionCall { def, args, ty, .. } => {
         if ty.has_value() {
@@ -1125,7 +1335,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                   .map_err(|e| e.to_string())?;
                 return Ok(CompiledVal::Float(f64_type.const_float(0.0)));
               }
-              CompiledVal::Array { .. } => {
+              CompiledVal::Array { .. } | CompiledVal::Object { .. } => {
                 return Err(
                   "LLVM backend: print expects a number, boolean or string argument".to_string(),
                 );
@@ -1280,8 +1490,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           TypedExpr::VariableRef { var, .. } => functions.get(var.as_str()).copied(),
           _ => None,
         };
-        let callee = match external {
-          Some(f) => f,
+        let (callee, ret_kind) = match external {
+          Some(f) => (f, None),
           None => {
             let (name, fn_def) = match self.tycheck.ty_db.expr(def) {
               TypedExpr::FunctionDef(fd @ FunctionDef { name: Some(n), .. }) => (n.as_str(), fd),
@@ -1293,7 +1503,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             };
             let kinds = arg_vals
               .iter()
-              .map(ScalarKind::of)
+              .map(Kind::of)
               .collect::<Result<Vec<_>, _>>()?;
             self.user_function(
               name,
@@ -1307,7 +1517,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               global_string_ptrs,
               global_arrays,
               functions,
-            )?
+            )
+            .map(|(f, k)| (f, Some(k)))?
           }
         };
         let args_meta: Vec<BasicMetadataValueEnum> = match external {
@@ -1327,11 +1538,28 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           ValueKind::Basic(bv) => bv,
           _ => return Err("call must return a value".to_string()),
         };
-        CompiledVal::from_basic(result)
+        match ret_kind {
+          Some(kind) => CompiledVal::from_basic_kind(result, kind),
+          None => CompiledVal::from_basic(result),
+        }
       }
-      TypedExpr::StructConstructor { .. } | TypedExpr::StructInstance { .. } => {
-        Err("LLVM backend: struct types not yet supported".to_string())
+      // `new Name { }`: structs have no fields yet, so an instance is an empty struct whose
+      // layout carries the name (trait methods are resolved statically on it).
+      TypedExpr::StructInstance { name } => {
+        let shape = self.intern_shape(Shape {
+          name: Some(name.clone()),
+          fields: Vec::new(),
+        });
+        let st = self.kind_type(Kind::Object(shape), context).into_struct_type();
+        Ok(CompiledVal::Object {
+          value: st.const_zero(),
+          shape,
+        })
       }
+      TypedExpr::StructConstructor { name } => Err(format!(
+        "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",
+        name, name
+      )),
       TypedExpr::FunctionDef(_) => Err("nested function definitions not supported in LLVM backend".to_string()),
       TypedExpr::FunctionParameter { name, .. } => locals
         .get(name)
@@ -1369,8 +1597,80 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       TypedExpr::Array { vals: None, .. } => {
         Err("LLVM backend: incomplete array literal".to_string())
       }
-      TypedExpr::Object { .. } => Err("LLVM backend: objects not yet supported".to_string()),
-      TypedExpr::ObjectFieldAccess { .. } => Err("LLVM backend: object field access not yet supported".to_string()),
+      TypedExpr::Object { fields, .. } => {
+        let mut vals = Vec::with_capacity(fields.len());
+        for (field_name, field_idx) in fields {
+          let v = self.compile_expr_with_locals(
+            field_idx,
+            context,
+            module,
+            builder,
+            global_ptrs,
+            global_string_ptrs,
+            global_arrays,
+            functions,
+            locals,
+            _current_fn,
+          )?;
+          vals.push((field_name.clone(), v));
+        }
+        // Same field order as the shape, so equal layouts get equal LLVM types.
+        vals.sort_by(|a, b| a.0.cmp(&b.0));
+        let kinds = vals
+          .iter()
+          .map(|(n, v)| {
+            Kind::of(v)
+              .map(|k| (n.clone(), k))
+              .map_err(|_| format!("LLVM backend: object field `{}` can't hold {:?} values yet", n, v))
+          })
+          .collect::<Result<Vec<_>, _>>()?;
+        let shape = self.intern_shape(Shape { name: None, fields: kinds });
+        let st = self.kind_type(Kind::Object(shape), context).into_struct_type();
+        let mut agg: AggregateValueEnum = st.get_undef().into();
+        for (i, (field_name, v)) in vals.iter().enumerate() {
+          agg = builder
+            .build_insert_value(agg, v.as_basic().expect("scalar field"), i as u32, field_name)
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(CompiledVal::Object {
+          value: agg.into_struct_value(),
+          shape,
+        })
+      }
+      TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        let obj = self.compile_expr_with_locals(
+          object,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          global_arrays,
+          functions,
+          locals,
+          _current_fn,
+        )?;
+        let (value, shape) = match obj {
+          CompiledVal::Object { value, shape } => (value, self.shape(shape)),
+          other => {
+            return Err(format!(
+              "LLVM backend: can't read field `{}` of {:?}",
+              field, other
+            ))
+          }
+        };
+        let (index, kind) = shape
+          .fields
+          .iter()
+          .enumerate()
+          .find(|(_, (name, _))| name == field)
+          .map(|(i, (_, k))| (i, *k))
+          .ok_or_else(|| format!("LLVM backend: object has no field `{}`", field))?;
+        let v = builder
+          .build_extract_value(value, index as u32, field)
+          .map_err(|e| e.to_string())?;
+        CompiledVal::from_basic_kind(v, kind)
+      }
       TypedExpr::DynamicMethodCall { .. } => {
         Err("LLVM backend: dynamic method dispatch not yet supported".to_string())
       }
@@ -1404,7 +1704,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           other => {
             return Err(format!(
               "LLVM backend: `for` needs an array to loop over, but got {:?}",
-              ScalarKind::of(&other)
+              Kind::of(&other)
             ))
           }
         };
@@ -1433,7 +1733,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             }
           },
         };
-        let result_ty = ScalarKind::of(&init)?.llvm_type(context);
+        let result_kind = Kind::of(&init)?;
+        let result_ty = self.kind_type(result_kind, context);
         let i64_t = context.i64_type();
         let f64_t = context.f64_type();
         let result_slot = builder
@@ -1487,7 +1788,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           let acc = builder
             .build_load(result_ty, result_slot, acc_name)
             .map_err(|e| e.to_string())?;
-          scope.insert(acc_name.clone(), CompiledVal::from_basic(acc)?);
+          scope.insert(acc_name.clone(), CompiledVal::from_basic_kind(acc, result_kind)?);
         }
         if let Some(idx_name) = fold_index {
           let as_number = builder
@@ -1552,7 +1853,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         let result = builder
           .build_load(result_ty, result_slot, "for_value")
           .map_err(|e| e.to_string())?;
-        CompiledVal::from_basic(result)
+        CompiledVal::from_basic_kind(result, result_kind)
       }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
