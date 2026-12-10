@@ -18,6 +18,10 @@ pub enum PrimitiveReceiverKind {
   Array,
 }
 
+/// A primitive method's partial evaluator: the receiver's and arguments' types in, a
+/// concrete result type out (see [`PrimitiveMethodDescriptor::evaluate`]).
+pub type EvaluateFn = fn(&Ty, &[Ty]) -> Option<Ty>;
+
 /// JS runtime source needed at link time when a method's `js_call` is invoked. Multiple
 /// descriptors may share the same `id` to deduplicate when several methods live in the
 /// same runtime file (e.g. all list methods in `primitive/list.js`).
@@ -40,7 +44,7 @@ pub struct PrimitiveMethodDescriptor {
   /// Partial evaluator; `Some(fn)` runs at type-check time when receiver/args may be
   /// constant. Returns `Some(ty)` to override the call's result with a concrete `Ty`,
   /// `None` to keep the schematic return type from `signature`.
-  pub evaluate: Option<fn(&Ty, &[Ty]) -> Option<Ty>>,
+  pub evaluate: Option<EvaluateFn>,
   /// JS code emitter. When set, JS codegen routes `recv.method(args)` through this fn
   /// instead of emitting the literal `recv.method(args)` form. Used for methods whose
   /// runtime semantics differ from JS-native (e.g. duckstruct's `push` returns the array).

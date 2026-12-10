@@ -243,8 +243,7 @@ impl ImplDef {
       .0
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
-      .filter(|token| token.kind() == SyntaxKind::Identifier)
-      .next()
+      .find(|token| token.kind() == SyntaxKind::Identifier)
   }
 
   pub fn target_type(&self) -> Option<SyntaxToken> {

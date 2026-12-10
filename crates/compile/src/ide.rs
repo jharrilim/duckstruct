@@ -179,44 +179,19 @@ fn resolve_path_goto(
 }
 
 fn pub_def_binding_site(root: &Root, name: &str, file: &Path) -> Option<BindingSite> {
-  for stmt in root.stmts() {
-    match stmt {
-      Stmt::VariableDef(def) if def.is_pub() => {
-        if def.name()?.text() == name {
-          return Some(BindingSite {
-            file: file.to_path_buf(),
-            range: def.name()?.text_range(),
-          });
-        }
-      }
-      Stmt::FunctionDef(def) if def.is_pub() => {
-        if def.name()?.text() == name {
-          return Some(BindingSite {
-            file: file.to_path_buf(),
-            range: def.name()?.text_range(),
-          });
-        }
-      }
-      Stmt::StructDef(def) if def.is_pub() => {
-        if def.name()?.text() == name {
-          return Some(BindingSite {
-            file: file.to_path_buf(),
-            range: def.name()?.text_range(),
-          });
-        }
-      }
-      Stmt::TraitDef(def) if def.is_pub() => {
-        if def.name()?.text() == name {
-          return Some(BindingSite {
-            file: file.to_path_buf(),
-            range: def.name()?.text_range(),
-          });
-        }
-      }
-      _ => {}
-    }
-  }
-  None
+  root.stmts().find_map(|stmt| {
+    let token = match &stmt {
+      Stmt::VariableDef(def) if def.is_pub() => def.name(),
+      Stmt::FunctionDef(def) if def.is_pub() => def.name(),
+      Stmt::StructDef(def) if def.is_pub() => def.name(),
+      Stmt::TraitDef(def) if def.is_pub() => def.name(),
+      _ => None,
+    }?;
+    (token.text() == name).then(|| BindingSite {
+      file: file.to_path_buf(),
+      range: token.text_range(),
+    })
+  })
 }
 
 fn walk_stmts(
@@ -495,25 +470,10 @@ fn bind_pat_from_for(for_e: &ForExpression, ctx: &mut GotoCtx<'_>) {
           );
         }
       }
-      Pat::Array(a) => {
-        for p in &a.items {
-          bind_pat_nested(p, ctx);
-        }
-      }
-      Pat::Object(_) | Pat::Rest(_) => {}
+      // Names inside a destructuring pattern aren't bound: patterns don't record where
+      // their names are in the source, so there's no location to jump to.
+      Pat::Array(_) | Pat::Object(_) | Pat::Rest(_) => {}
     }
-  }
-}
-
-fn bind_pat_nested(pat: &Pat, ctx: &mut GotoCtx<'_>) {
-  match pat {
-    Pat::Ident(_) => {}
-    Pat::Array(a) => {
-      for p in &a.items {
-        bind_pat_nested(p, ctx);
-      }
-    }
-    Pat::Object(_) | Pat::Rest(_) => {}
   }
 }
 
@@ -538,12 +498,13 @@ fn std_backend_from_manifest_dir(project_root: Option<&Path>) -> ManifestBackend
     .unwrap_or(ManifestBackend::Js)
 }
 
-fn prelude_and_externals(
-  backend: ManifestBackend,
-) -> (
+/// The stdlib prelude's globals and the external functions' signatures for a backend.
+type PreludeAndExternals = (
   Vec<(String, tycheck::typed_hir::TypedExpr)>,
   Vec<(String, tycheck::typed_hir::Ty)>,
-) {
+);
+
+fn prelude_and_externals(backend: ManifestBackend) -> PreludeAndExternals {
   let std_backend = match backend {
     ManifestBackend::Js => duckstruct_std::Backend::Js,
     ManifestBackend::Llvm => duckstruct_std::Backend::Llvm,

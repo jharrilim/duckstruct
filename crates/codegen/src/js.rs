@@ -162,18 +162,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   pub fn generate_stmt(&self, name: &str, stmt: &TypedStmt) -> String {
     match stmt {
-      TypedStmt::VariableDef {
-        value, pub_vis: _, ..
-      } => {
+      TypedStmt::VariableDef { value, .. } => {
         let value = self.generate_expr(value);
         format!("const {} = {};", name, value)
       }
       TypedStmt::StructDef { .. } => String::new(),
       TypedStmt::TraitDef { .. } => String::new(),
       TypedStmt::ImplDef { .. } => String::new(),
-      TypedStmt::FunctionDef {
-        value, pub_vis: _, ..
-      } => {
+      TypedStmt::FunctionDef { value, .. } => {
         let (_stmt_name, params, body, _body_hir, _ty) = match self.tycheck.ty_db.expr(value) {
           TypedExpr::FunctionDef(FunctionDef {
             name: n,

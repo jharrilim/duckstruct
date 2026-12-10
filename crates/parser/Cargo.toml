@@ -9,7 +9,6 @@ edition = "2018"
 lexer = { path = "../lexer" }
 syntax = { path = "../syntax" }
 drop_bomb = "0.1.5"
-project-root = "0.2.2"
 rowan = "0.15.4"
 num-derive = "0.4.2"
 num-traits = "0.2.14"

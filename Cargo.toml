@@ -25,7 +25,6 @@ lexer = { path = "./crates/lexer" }
 parser = { path = "./crates/parser" }
 syntax = { path = "./crates/syntax" }
 tycheck = { path = "./crates/tycheck" }
-project-root = "0.2.2"
 
 [dev-dependencies]
 diagnostics = { path = "./crates/diagnostics" }
