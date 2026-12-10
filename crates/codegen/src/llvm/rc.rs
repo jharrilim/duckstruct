@@ -171,7 +171,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// The function `name` taking one value of `kind` and returning nothing, defining it with
   /// `body` the first time.
-  fn defined(
+  pub(super) fn defined(
     &self,
     name: &str,
     kind: Kind,
@@ -217,7 +217,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// Field `index` of the header before payload `data` (0 count, 1 length, 2 capacity).
-  fn header_field(
+  pub(super) fn header_field(
     &self,
     b: &Builder<'ctx>,
     data: PointerValue<'ctx>,
@@ -227,7 +227,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(e(b.build_load(self.context.i64_type(), ptr, "header"))?.into_int_value())
   }
 
-  fn header_ptr(
+  pub(super) fn header_ptr(
     &self,
     b: &Builder<'ctx>,
     data: PointerValue<'ctx>,
@@ -246,7 +246,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// `ds_retain(ptr)`: count += 1 on a counted block's payload, unless null or static.
-  fn retain(&self) -> Result<FunctionValue<'ctx>, String> {
+  pub(super) fn retain(&self) -> Result<FunctionValue<'ctx>, String> {
     let name = "ds_retain";
     if let Some(f) = self.module.get_function(name) {
       return Ok(f);
@@ -340,7 +340,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// A loop running `body` with a pointer to each of `len` elements of type `elem_ty` at
   /// `data`.
-  fn for_each(
+  pub(super) fn for_each(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,

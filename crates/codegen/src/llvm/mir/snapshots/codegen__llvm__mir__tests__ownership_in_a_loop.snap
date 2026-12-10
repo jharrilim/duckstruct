@@ -1,6 +1,6 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 329
+assertion_line: 330
 expression: "mir_rc_for(\"f join(words) { for w in words where w != \\\"b\\\" |\\\"\\\"| |acc, i| acc + w }\nf show(s: string) { print(join([s, \\\"b\\\"])) }\")"
 ---
 global PI: number = 3.141592653589793
@@ -30,7 +30,6 @@ bb4(v7: string):
   ret v7
 bb5:
   v13: string = concat v5 v9
-  drop v5
   drop v9
   jump bb3(v13)
 bb6:

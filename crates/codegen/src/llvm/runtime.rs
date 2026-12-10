@@ -25,6 +25,9 @@ use inkwell::AddressSpace;
 pub(crate) const ALLOC: &str = "ds_alloc";
 /// The runtime's free function: `ds_free(ptr)`, which ignores a null pointer.
 pub(crate) const FREE: &str = "ds_free";
+/// Grows a block, moving it if needed: `ds_realloc(ptr block, i64 old_size, i64 new_size)
+/// -> ptr`. The memory report counts the growth in `bytes`; it stays one allocation.
+pub(crate) const REALLOC: &str = "ds_realloc";
 /// With the memory report on, `main` calls this last: `ds_memory_report()`.
 pub(crate) const REPORT: &str = "ds_memory_report";
 /// Allocates a counted block (a string or an array buffer) with a header:
@@ -148,6 +151,42 @@ pub(crate) fn define<'ctx>(
   }
   let data = unsafe { e(builder.build_gep(context.i8_type(), block, &[header_bytes], "data"))? };
   e(builder.build_return(Some(&data)))?;
+
+  // ds_realloc(block, old_size, new_size): grow a block (moving it if needed). Counted as
+  // `new_size - old_size` more bytes; it's still one allocation.
+  let realloc = libc(
+    module,
+    "realloc",
+    ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
+  );
+  let realloc_fn = module.add_function(
+    REALLOC,
+    ptr_t.fn_type(&[ptr_t.into(), i64_t.into(), i64_t.into()], false),
+    None,
+  );
+  realloc_fn.set_linkage(Linkage::Private);
+  builder.position_at_end(context.append_basic_block(realloc_fn, "entry"));
+  let block = realloc_fn
+    .get_nth_param(0)
+    .expect("block")
+    .into_pointer_value();
+  let old_size = realloc_fn
+    .get_nth_param(1)
+    .expect("old size")
+    .into_int_value();
+  let new_size = realloc_fn
+    .get_nth_param(2)
+    .expect("new size")
+    .into_int_value();
+  if let Some((_, _, bytes)) = counters {
+    let grown = e(builder.build_int_sub(new_size, old_size, "grown"))?;
+    add_to(context, builder, bytes, grown)?;
+  }
+  let call = e(builder.build_call(realloc, &[block.into(), new_size.into()], "moved"))?;
+  let ValueKind::Basic(moved) = call.try_as_basic_value() else {
+    return Err("realloc returned no value".to_string());
+  };
+  e(builder.build_return(Some(&moved)))?;
 
   // ds_free(ptr): nothing for null; otherwise count, then free.
   let free_fn = module.add_function(FREE, void_t.fn_type(&[ptr_t.into()], false), None);

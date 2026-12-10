@@ -377,11 +377,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
         other => return Err(format!("MIR: comparing {}", other)),
       },
       Op::Concat(l, r) => {
-        let (l, r) = (
-          values[l].into_pointer_value(),
-          values[r].into_pointer_value(),
-        );
-        Some(strings::concat(context, module, builder, l, r)?.into())
+        // In place when nothing else holds the left string (see `updates`).
+        let concat = self.rc().concat()?;
+        let site = e(builder.build_call(concat, &[value(l).into(), value(r).into()], "joined"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: concat returned no value".to_string()),
+        }
       }
       Op::Call { func: callee, args } => {
         let callee = self
@@ -456,23 +458,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
         "len",
       ))?),
       Op::ArrayPush(xs, x) => {
-        // The new array gets copies of the old one's elements, so counted elements gain an
-        // owner. (`xs` itself is only read; the pushed value moves in.)
-        if let Some(dup_elements) = self.rc().dup_elements(func.kind(*xs))? {
-          e(builder.build_call(dup_elements, &[value(xs).into()], ""))?;
+        // In place when nothing else holds the array (see `updates`).
+        let result = dest.ok_or_else(|| "MIR: `push` without a destination".to_string())?;
+        let push = self.rc().push(func.kind(result))?;
+        let site = e(builder.build_call(push, &[value(xs).into(), value(x).into()], "pushed"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: push returned no value".to_string()),
         }
-        let elem_ty = self.generator.kind_type(func.kind(*x), context);
-        Some(
-          array::array_push(
-            context,
-            module,
-            builder,
-            values[xs].into_struct_value(),
-            elem_ty,
-            value(x),
-          )?
-          .into(),
-        )
       }
       Op::ArrayGet(xs, i) => {
         let elem_ty = elem_type(xs).ok_or_else(|| "MIR: element of an empty array".to_string())?;

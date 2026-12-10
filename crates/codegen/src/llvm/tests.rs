@@ -707,11 +707,11 @@ fn llvm_run_every_top_level_expression_in_order() {
 }
 
 #[test]
-fn llvm_push_loop_copies_the_whole_array_each_time() {
-  // `.push` returns a new array, so a loop pushing n numbers allocates arrays of 1, 2, ...,
-  // n elements: 8 * n(n + 1) / 2 bytes, quadratic in n (plus 8n for the literal it loops
-  // over). Reusing the array in place when nothing else holds it (memory management,
-  // stage 5) should make this linear. Loops run at runtime, not in the type checker.
+fn llvm_push_loop_grows_in_place() {
+  // `.push` returns a new array, but the loop's accumulator is the only reference to its
+  // buffer, so each push writes in place, doubling the buffer when it's full: one
+  // allocation however long the loop, and bytes linear in n (the final buffer plus the
+  // literal looped over). Copying each time would be 8 * n(n + 1) / 2 bytes.
   let rows: Vec<String> = [100, 200, 400]
     .iter()
     .map(|n| {
@@ -837,6 +837,52 @@ fn llvm_objects_and_closures_release_what_they_hold() {
       "f show(s) { let o = new { ask: f() = s + \"?\", n: 1 }; print(o.ask()); print(o.ask()) }\n\
        show(\"q\" + \"\")",
       "q?\nq?\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
+  }
+}
+
+/// Updating in place must never change a value someone else still holds: when the array
+/// or string is shared, `.push` and `+` copy.
+#[test]
+fn llvm_updates_leave_shared_values_alone() {
+  let programs = [
+    // `xs` is used after pushing onto it, so the push copies.
+    (
+      "f show(n) { let xs = [n, n]; let ys = xs.push(3); print(xs.length()); print(ys.length()) }\nshow(1)",
+      "2\n3\n",
+    ),
+    // Two pushes onto the same array, each its own result.
+    (
+      "f show(n) { let xs = [n]; let a = xs.push(2); let b = xs.push(3); print(a.length() + b.length()); print(xs.length()) }\nshow(1)",
+      "4\n1\n",
+    ),
+    // An array held by an object, pushed onto through a field read.
+    (
+      "f show(n) { let o = new { xs: [n] }; let ys = o.xs.push(5); print(ys.length()); print(o.xs.length()) }\nshow(1)",
+      "2\n1\n",
+    ),
+    // Strings: the left side is still used, so `+` copies.
+    (
+      "f show(s) { let a = s + \"x\"; let b = a + \"y\"; print(a); print(b) }\nshow(\"s\" + \"\")",
+      "sx\nsxy\n",
+    ),
+    // A string appended to itself.
+    (
+      "f show(s) { let a = s + \"\"; print(a + a); print(a) }\nshow(\"ab\")",
+      "abab\nab\n",
+    ),
+    // A literal is never updated in place.
+    (
+      "f show(n) { let a = \"lit\" + \"!\"; let b = \"lit\" + \"?\"; print(a); print(b) }\nshow(1)",
+      "lit!\nlit?\n",
+    ),
+    // An unshared string grows in place across a loop.
+    (
+      "f show(n) { print(for w in [\"a\", \"b\", \"c\", \"d\", \"e\"] |\"\" + \"\"| |acc, i| acc + w) }\nshow(1)",
+      "abcde\n",
     ),
   ];
   for (source, expected) in programs {

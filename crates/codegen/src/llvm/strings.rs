@@ -1,6 +1,6 @@
 //! String operations for the LLVM backend. Strings are NUL-terminated byte pointers into
-//! counted blocks (see `rc`), so these are libc calls: comparisons via `strcmp`, and `+`
-//! via `ds_alloc_rc` + `strcpy` + `strcat`. Literals are static blocks, never freed.
+//! counted blocks (see `rc`): comparisons via `strcmp`, and literals as static blocks,
+//! never freed. `+` is in `updates`.
 
 use super::mir::CmpOp;
 use inkwell::builder::Builder;
@@ -35,51 +35,6 @@ fn call_returning<'ctx>(
       f.get_name().to_string_lossy()
     )),
   }
-}
-
-/// `lhs + rhs`: a new counted string holding both (the operands are only read).
-pub(crate) fn concat<'ctx>(
-  context: &'ctx Context,
-  module: &Module<'ctx>,
-  builder: &Builder<'ctx>,
-  lhs: PointerValue<'ctx>,
-  rhs: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, String> {
-  let ptr_t = context.ptr_type(AddressSpace::default());
-  let i64_t = context.i64_type();
-  let strlen = libc_fn(module, "strlen", i64_t.fn_type(&[ptr_t.into()], false));
-  let alloc_rc = module
-    .get_function(super::runtime::ALLOC_RC)
-    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
-  let strcpy = libc_fn(
-    module,
-    "strcpy",
-    ptr_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
-  );
-  let strcat = libc_fn(
-    module,
-    "strcat",
-    ptr_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
-  );
-
-  let l_len = call_returning(builder, strlen, &[lhs.into()], "lhs_len")?.into_int_value();
-  let r_len = call_returning(builder, strlen, &[rhs.into()], "rhs_len")?.into_int_value();
-  let total = builder
-    .build_int_add(l_len, r_len, "cat_len")
-    .map_err(|e| e.to_string())?;
-  let size = builder
-    .build_int_add(total, i64_t.const_int(1, false), "cat_size")
-    .map_err(|e| e.to_string())?;
-  let buf = call_returning(
-    builder,
-    alloc_rc,
-    &[size.into(), total.into(), total.into()],
-    "cat_buf",
-  )?
-  .into_pointer_value();
-  call_returning(builder, strcpy, &[buf.into(), lhs.into()], "cat_cpy")?;
-  call_returning(builder, strcat, &[buf.into(), rhs.into()], "cat_cat")?;
-  Ok(buf)
 }
 
 /// Compare two strings byte by byte, like `strcmp`.

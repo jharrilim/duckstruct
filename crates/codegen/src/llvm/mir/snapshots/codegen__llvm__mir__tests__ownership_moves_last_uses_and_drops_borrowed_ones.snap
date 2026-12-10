@@ -9,7 +9,6 @@ fn f_greet__s(v0 (name): string) -> string {
 bb0:
   v1: string = string "hello "
   v2: string = concat v1 v0
-  drop v1
   drop v0
   ret v2
 }
@@ -21,7 +20,6 @@ bb0:
   v2: number = number 0
   v3: string = string "!"
   v4: string = concat v1 v3
-  drop v1
   drop v3
   print v4
   drop v4

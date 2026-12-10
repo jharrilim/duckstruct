@@ -1,6 +1,6 @@
 ---
 source: crates/codegen/src/llvm/tests.rs
-assertion_line: 300
+assertion_line: 341
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -36,6 +36,14 @@ entry:
   store i64 %2, ptr %header2, align 4
   %data = getelementptr i8, ptr %block, i64 24
   ret ptr %data
+}
+
+declare ptr @realloc(ptr, i64)
+
+define private ptr @ds_realloc(ptr %0, i64 %1, i64 %2) {
+entry:
+  %moved = call ptr @realloc(ptr %0, i64 %2)
+  ret ptr %moved
 }
 
 define private void @ds_free(ptr %0) {

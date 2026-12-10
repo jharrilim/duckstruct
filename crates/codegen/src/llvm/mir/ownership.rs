@@ -3,10 +3,13 @@
 //! done with it (Perceus-style; see docs/design/memory-management.md).
 //!
 //! Every variable owns one reference. Each operation either *consumes* an operand (takes
-//! over the reference: a call's arguments, the values put into a literal, a pushed
-//! element, a stored global, a block argument, the returned value) or *borrows* it (only
-//! reads it: `print`, comparisons, `+`, `.length()`, the array pushed onto, a field or
-//! element read). Then, with liveness:
+//! over the reference: a call's arguments, the values put into a literal, the array
+//! pushed onto and the pushed element, the left side of `+`, a stored global, a block
+//! argument, the returned value) or *borrows* it (only reads it: `print`, comparisons, the
+//! right side of `+`, `.length()`, a field or element read). `.push` and `+` update their
+//! receiver in place when it's the only reference, so the reuse falls out of this: a
+//! receiver still used afterwards is `dup`ed first, and the update copies instead. Then,
+//! with liveness:
 //!
 //! - a consumed use that isn't the variable's last needs a `dup` before it;
 //! - a variable whose last use borrows it is `drop`ped right after;
@@ -84,7 +87,9 @@ fn roles(op: &Op) -> (Vec<Var>, Vec<Var>) {
     Op::MakeObject { fields: vs, .. }
     | Op::MakeFunc { captures: vs, .. }
     | Op::MakeArray { elems: vs, .. } => (vs.clone(), Vec::new()),
-    Op::ArrayPush(xs, v) => (vec![*v], vec![*xs]),
+    // `.push` and `+` update their receiver in place when they hold its only reference.
+    Op::ArrayPush(xs, v) => (vec![*xs, *v], Vec::new()),
+    Op::Concat(left, right) => (vec![*left], vec![*right]),
     Op::StoreGlobal(_, v) => (vec![*v], Vec::new()),
     other => (Vec::new(), other.operands()),
   }
@@ -145,19 +150,30 @@ fn rewrite_block(
         after.push(inst(Op::Drop(d)));
       }
     }
+    // Each consumed occurrence takes a reference. The variable keeps one of its own if it's
+    // used later, or if the operation also borrows it: a consumed operand may be updated in
+    // place or freed during the operation, so a borrowed one must not be that same
+    // reference (`s + s` takes a copy of `s` to append to). One it keeps but doesn't need
+    // afterwards is dropped after.
     let (consumed, borrowed) = roles(&i.op);
+    let borrowed: Vec<Var> = borrowed
+      .into_iter()
+      .filter(|v| counted.contains(v))
+      .collect();
+    let mut seen: Vec<Var> = Vec::new();
     for v in consumed.into_iter().filter(|v| counted.contains(v)) {
-      if live.contains(&v) {
+      if live.contains(&v) || borrowed.contains(&v) || seen.contains(&v) {
         before.push(inst(Op::Dup(v)));
-      } else {
-        live.insert(v);
+      }
+      seen.push(v);
+    }
+    for v in borrowed.iter().chain(seen.iter()) {
+      if borrowed.contains(v) && !live.contains(v) && !after.contains(&inst(Op::Drop(*v))) {
+        after.push(inst(Op::Drop(*v)));
       }
     }
-    for v in borrowed.into_iter().filter(|v| counted.contains(v)) {
-      if live.insert(v) {
-        after.push(inst(Op::Drop(v)));
-      }
-    }
+    live.extend(seen);
+    live.extend(borrowed);
     rev.extend(after.into_iter().rev());
     rev.push(i.clone());
     rev.extend(before.into_iter().rev());

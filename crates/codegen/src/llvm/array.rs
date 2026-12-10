@@ -1,9 +1,10 @@
 //! Arrays in the LLVM backend.
 //!
 //! An array is a `{ ptr data, i64 len }` struct whose elements all have one kind (the
-//! generator's array registry says which). Literals and `.push` put their elements in a
-//! counted buffer from `ds_alloc_rc`, shared by copies of the array value and freed when its
-//! count reaches zero (see `rc`). Arrays are immutable: `.push` returns a new array.
+//! generator's array registry says which). Literals put their elements in a counted
+//! buffer from `ds_alloc_rc`, shared by copies of the array value and freed when its count
+//! reaches zero (see `rc`). `.push` is in `updates`: it returns a new array, reusing the
+//! buffer in place when nothing else holds it.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -139,38 +140,4 @@ pub(crate) fn load_element<'ctx>(
   builder
     .build_load(elem_ty, slot, "elem")
     .map_err(|e| e.to_string())
-}
-
-/// A new array: `array`'s elements followed by `new_elem` (duckstruct's `push`).
-pub(crate) fn array_push<'ctx>(
-  context: &'ctx Context,
-  module: &Module<'ctx>,
-  builder: &Builder<'ctx>,
-  array: StructValue<'ctx>,
-  elem_ty: BasicTypeEnum<'ctx>,
-  new_elem: BasicValueEnum<'ctx>,
-) -> Result<StructValue<'ctx>, String> {
-  let i64_t = context.i64_type();
-  let (old_data, old_len) = array_parts(builder, array)?;
-  let new_len = builder
-    .build_int_add(old_len, i64_t.const_int(1, false), "push_len")
-    .map_err(|e| e.to_string())?;
-  let new_data = malloc_elements(context, module, builder, elem_ty, new_len)?;
-  let elem_size = elem_ty
-    .size_of()
-    .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;
-  let elem_size = builder
-    .build_int_cast(elem_size, i64_t, "elem_size")
-    .map_err(|e| e.to_string())?;
-  let old_bytes = builder
-    .build_int_mul(old_len, elem_size, "push_bytes")
-    .map_err(|e| e.to_string())?;
-  builder
-    .build_memcpy(new_data, 8, old_data, 8, old_bytes)
-    .map_err(|e| e.to_string())?;
-  let last = element_ptr(builder, elem_ty, new_data, old_len)?;
-  builder
-    .build_store(last, new_elem)
-    .map_err(|e| e.to_string())?;
-  make_array(context, builder, new_data, new_len)
 }

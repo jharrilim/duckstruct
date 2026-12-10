@@ -32,6 +32,14 @@ entry:
   ret ptr %data
 }
 
+declare ptr @realloc(ptr, i64)
+
+define private ptr @ds_realloc(ptr %0, i64 %1, i64 %2) {
+entry:
+  %moved = call ptr @realloc(ptr %0, i64 %2)
+  ret ptr %moved
+}
+
 define private void @ds_free(ptr %0) {
 entry:
   %is_null = icmp eq ptr %0, null

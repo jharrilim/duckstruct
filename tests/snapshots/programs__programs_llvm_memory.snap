@@ -1,14 +1,14 @@
 ---
 source: tests/programs.rs
-assertion_line: 188
+assertion_line: 190
 expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=1 bytes=29
-array_methods_on_parameters: live=0 allocations=103 bytes=42944
-arrays: live=0 allocations=8 bytes=318
+array_methods_on_parameters: live=0 allocations=3 bytes=1160
+arrays: live=0 allocations=5 bytes=198
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0
-destructuring: live=0 allocations=4 bytes=150
+destructuring: live=0 allocations=3 bytes=121
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
@@ -18,7 +18,7 @@ numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 recursion: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
-strings: live=0 allocations=3 bytes=104
+strings: live=0 allocations=2 bytes=78
 structs: live=0 allocations=1 bytes=30
 traits: live=0 allocations=0 bytes=0
 typed_traits: live=0 allocations=0 bytes=0

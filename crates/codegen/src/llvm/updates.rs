@@ -1,0 +1,383 @@
+//! `.push` and string `+`, updating in place when they can (stage 5 of
+//! docs/design/memory-management.md).
+//!
+//! Both consume their receiver (the array, the left string). When its count is 1, nothing
+//! else can see it, so the update happens in its own block: written in place if there's
+//! room, otherwise after growing the block to double its capacity (`ds_realloc`, which
+//! may move it). When it's shared (or a static literal, or null), the result is a copy,
+//! and the receiver's reference is given up (`drop`, which can't free it, as others
+//! still hold it). Either way the old value isn't seen again, so duckstruct's immutable
+//! semantics hold.
+
+use inkwell::builder::Builder;
+use inkwell::module::Linkage;
+use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue, ValueKind};
+use inkwell::{AddressSpace, IntPredicate};
+
+use super::rc::Rc;
+use super::runtime::{ALLOC_RC, HEADER_BYTES, REALLOC};
+use super::Kind;
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+/// A new `[]` gets room for this many elements on its first push.
+const FIRST_CAPACITY: u64 = 4;
+
+impl<'ctx> Rc<'_, 'ctx> {
+  /// `ds_push_{code}(array, value) -> array`, for arrays of kind `result` (the kind after
+  /// the push). Consumes both.
+  pub(crate) fn push(&self, result: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let Kind::Array(arr) = result else {
+      return Err(format!(
+        "LLVM backend: `.push` makes {}, not an array",
+        result
+      ));
+    };
+    let elem = self
+      .generator
+      .array_elem(arr)
+      .ok_or_else(|| "LLVM backend: `.push` result without an element kind".to_string())?;
+    let name = format!("ds_push_{}", result.code());
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let (context, i64_t) = (self.context, self.context.i64_type());
+    let arr_ty = super::array::array_type(context);
+    let elem_ty = self.generator.kind_type(elem, context);
+    let f = self.module.add_function(
+      &name,
+      arr_ty.fn_type(&[arr_ty.into(), elem_ty.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let block = |n: &str| context.append_basic_block(f, n);
+    let (entry, check, unique, grow, write, fresh, shared) = (
+      block("entry"),
+      block("check"),
+      block("unique"),
+      block("grow"),
+      block("write"),
+      block("fresh"),
+      block("shared"),
+    );
+
+    b.position_at_end(entry);
+    let xs = f.get_nth_param(0).expect("array").into_struct_value();
+    let v = f.get_nth_param(1).expect("value");
+    let data = e(b.build_extract_value(xs, 0, "data"))?.into_pointer_value();
+    let len = e(b.build_extract_value(xs, 1, "len"))?.into_int_value();
+    let one = i64_t.const_int(1, false);
+    let new_len = e(b.build_int_add(len, one, "new_len"))?;
+    let size = self.elem_size(&b, elem_ty)?;
+    let is_null = e(b.build_is_null(data, "is_null"))?;
+    e(b.build_conditional_branch(is_null, fresh, check))?;
+
+    // Unique: in place, growing first if it's full.
+    b.position_at_end(check);
+    let count = self.header_field(&b, data, 0)?;
+    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    e(b.build_conditional_branch(is_unique, unique, shared))?;
+    b.position_at_end(unique);
+    let capacity = self.header_field(&b, data, 2)?;
+    let has_room = e(b.build_int_compare(IntPredicate::ULT, len, capacity, "has_room"))?;
+    e(b.build_conditional_branch(has_room, write, grow))?;
+    b.position_at_end(grow);
+    let doubled = e(b.build_int_mul(capacity, i64_t.const_int(2, false), "doubled"))?;
+    let grown = self.grow(&b, data, size, capacity, doubled)?;
+    e(b.build_unconditional_branch(write))?;
+    b.position_at_end(write);
+    let at = e(b.build_phi(data.get_type(), "at"))?;
+    at.add_incoming(&[(&data, unique), (&grown, grow)]);
+    let at = at.as_basic_value().into_pointer_value();
+    self.store_element(&b, elem_ty, at, len, v)?;
+    e(b.build_store(self.header_ptr(&b, at, 1)?, new_len))?;
+    self.return_array(&b, at, new_len)?;
+
+    // `[]`: a new buffer.
+    b.position_at_end(fresh);
+    let first = i64_t.const_int(FIRST_CAPACITY, false);
+    let buffer = self.alloc_rc(&b, size, first, one)?;
+    self.store_element(&b, elem_ty, buffer, len, v)?;
+    self.return_array(&b, buffer, new_len)?;
+
+    // Shared: a copy with the elements (which gain an owner), then give up this
+    // reference to the old buffer.
+    b.position_at_end(shared);
+    let buffer = self.alloc_rc(&b, size, new_len, new_len)?;
+    let bytes = e(b.build_int_mul(len, size, "bytes"))?;
+    e(b.build_memcpy(buffer, 1, data, 1, bytes))?;
+    if let Some(dup_elements) = self.dup_elements(result)? {
+      e(b.build_call(dup_elements, &[xs.into()], ""))?;
+    }
+    let drop = self.drop(result)?.expect("arrays are counted");
+    e(b.build_call(drop, &[xs.into()], ""))?;
+    self.store_element(&b, elem_ty, buffer, len, v)?;
+    self.return_array(&b, buffer, new_len)?;
+    Ok(f)
+  }
+
+  /// `ds_concat(left, right) -> string`: consumes `left`, reads `right`. (The ownership
+  /// pass never passes the same unique string as both.)
+  pub(crate) fn concat(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_concat";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let (context, i64_t) = (self.context, self.context.i64_type());
+    let ptr_t = context.ptr_type(AddressSpace::default());
+    let f = self.module.add_function(
+      name,
+      ptr_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let block = |n: &str| context.append_basic_block(f, n);
+    let (entry, check, unique, grow, write, copy) = (
+      block("entry"),
+      block("check"),
+      block("unique"),
+      block("grow"),
+      block("write"),
+      block("copy"),
+    );
+
+    b.position_at_end(entry);
+    let left = f.get_nth_param(0).expect("left").into_pointer_value();
+    let right = f.get_nth_param(1).expect("right").into_pointer_value();
+    let str_len = self.str_len()?;
+    let call_len = |p: PointerValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+      let site = e(b.build_call(str_len, &[p.into()], "len"))?;
+      match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Ok(v.into_int_value()),
+        _ => Err("ds_str_len returned no value".to_string()),
+      }
+    };
+    let left_len = call_len(left)?;
+    let right_len = call_len(right)?;
+    let total = e(b.build_int_add(left_len, right_len, "total"))?;
+    let one = i64_t.const_int(1, false);
+    let is_null = e(b.build_is_null(left, "is_null"))?;
+    e(b.build_conditional_branch(is_null, copy, check))?;
+
+    // Unique: append in place, growing first if it doesn't fit. (A static literal's count
+    // is never 1.)
+    b.position_at_end(check);
+    let count = self.header_field(&b, left, 0)?;
+    let is_unique = e(b.build_int_compare(IntPredicate::EQ, count, one, "is_unique"))?;
+    e(b.build_conditional_branch(is_unique, unique, copy))?;
+    b.position_at_end(unique);
+    let capacity = self.header_field(&b, left, 2)?;
+    let fits = e(b.build_int_compare(IntPredicate::ULE, total, capacity, "fits"))?;
+    e(b.build_conditional_branch(fits, write, grow))?;
+    b.position_at_end(grow);
+    let doubled = e(b.build_int_mul(capacity, i64_t.const_int(2, false), "doubled"))?;
+    let enough = e(b.build_int_compare(IntPredicate::UGE, doubled, total, "enough"))?;
+    let new_capacity = e(b.build_select(enough, doubled, total, "new_capacity"))?.into_int_value();
+    // Capacities count characters; the block also holds the NUL.
+    let grown = self.grow_bytes(
+      &b,
+      left,
+      e(b.build_int_add(capacity, one, "old_bytes"))?,
+      e(b.build_int_add(new_capacity, one, "new_bytes"))?,
+    )?;
+    e(b.build_store(self.header_ptr(&b, grown, 2)?, new_capacity))?;
+    e(b.build_unconditional_branch(write))?;
+    b.position_at_end(write);
+    let at = e(b.build_phi(ptr_t, "at"))?;
+    at.add_incoming(&[(&left, unique), (&grown, grow)]);
+    let at = at.as_basic_value().into_pointer_value();
+    self.append(&b, at, left_len, right, right_len, total)?;
+    e(b.build_store(self.header_ptr(&b, at, 1)?, total))?;
+    e(b.build_return(Some(&at)))?;
+
+    // Shared, static or null: a new string, then give up this reference to the left one.
+    b.position_at_end(copy);
+    // Room for `total` characters (the capacity) and the NUL.
+    let bytes = e(b.build_int_add(total, one, "bytes"))?;
+    let alloc_rc = self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
+    let site = e(b.build_call(
+      alloc_rc,
+      &[bytes.into(), total.into(), total.into()],
+      "buffer",
+    ))?;
+    let ValueKind::Basic(buffer) = site.try_as_basic_value() else {
+      return Err("ds_alloc_rc returned no value".to_string());
+    };
+    let buffer = buffer.into_pointer_value();
+    let _ = e(b.build_memcpy(buffer, 1, left, 1, left_len))?;
+    self.append(&b, buffer, left_len, right, right_len, total)?;
+    let drop = self.drop(Kind::Str)?.expect("strings are counted");
+    e(b.build_call(drop, &[left.into()], ""))?;
+    e(b.build_return(Some(&buffer)))?;
+    Ok(f)
+  }
+
+  /// `ds_str_len(string) -> i64`: the length in the header (0 for null).
+  fn str_len(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_str_len";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let (context, i64_t) = (self.context, self.context.i64_type());
+    let ptr_t = context.ptr_type(AddressSpace::default());
+    let f = self
+      .module
+      .add_function(name, i64_t.fn_type(&[ptr_t.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let (entry, read) = (
+      context.append_basic_block(f, "entry"),
+      context.append_basic_block(f, "read"),
+    );
+    let none = context.append_basic_block(f, "none");
+    b.position_at_end(entry);
+    let p = f.get_nth_param(0).expect("string").into_pointer_value();
+    let is_null = e(b.build_is_null(p, "is_null"))?;
+    e(b.build_conditional_branch(is_null, none, read))?;
+    b.position_at_end(none);
+    e(b.build_return(Some(&i64_t.const_zero())))?;
+    b.position_at_end(read);
+    let len = self.header_field(&b, p, 1)?;
+    e(b.build_return(Some(&len)))?;
+    Ok(f)
+  }
+
+  /// Copy `right` (`right_len` characters) to `at + at_len`, then the NUL at `at + total`.
+  fn append(
+    &self,
+    b: &Builder<'ctx>,
+    at: PointerValue<'ctx>,
+    at_len: IntValue<'ctx>,
+    right: PointerValue<'ctx>,
+    right_len: IntValue<'ctx>,
+    total: IntValue<'ctx>,
+  ) -> Result<(), String> {
+    let i8_t = self.context.i8_type();
+    let end = unsafe { e(b.build_gep(i8_t, at, &[at_len], "end"))? };
+    e(b.build_memcpy(end, 1, right, 1, right_len))?;
+    let nul = unsafe { e(b.build_gep(i8_t, at, &[total], "nul"))? };
+    e(b.build_store(nul, i8_t.const_zero()))?;
+    Ok(())
+  }
+
+  /// The size of one element, as an `i64`.
+  fn elem_size(
+    &self,
+    b: &Builder<'ctx>,
+    elem_ty: BasicTypeEnum<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let size = elem_ty
+      .size_of()
+      .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;
+    e(b.build_int_cast(size, self.context.i64_type(), "elem_size"))
+  }
+
+  /// A new counted block for `capacity` items of `size` bytes, holding `length` of them.
+  fn alloc_rc(
+    &self,
+    b: &Builder<'ctx>,
+    size: IntValue<'ctx>,
+    capacity: IntValue<'ctx>,
+    length: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let alloc_rc = self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc_rc".to_string())?;
+    let bytes = e(b.build_int_mul(capacity, size, "bytes"))?;
+    let site = e(b.build_call(
+      alloc_rc,
+      &[bytes.into(), length.into(), capacity.into()],
+      "buffer",
+    ))?;
+    match site.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v.into_pointer_value()),
+      _ => Err("ds_alloc_rc returned no value".to_string()),
+    }
+  }
+
+  /// Grow the array buffer at `data` from `capacity` to `new_capacity` items of `size`
+  /// bytes, returning where its payload is now, with the new capacity in its header.
+  fn grow(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    size: IntValue<'ctx>,
+    capacity: IntValue<'ctx>,
+    new_capacity: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let old_bytes = e(b.build_int_mul(capacity, size, "old_bytes"))?;
+    let new_bytes = e(b.build_int_mul(new_capacity, size, "new_bytes"))?;
+    let moved = self.grow_bytes(b, data, old_bytes, new_bytes)?;
+    e(b.build_store(self.header_ptr(b, moved, 2)?, new_capacity))?;
+    Ok(moved)
+  }
+
+  /// Grow the block whose payload is at `data` from `old_bytes` to `new_bytes` of payload,
+  /// returning where its payload is now.
+  fn grow_bytes(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    old_bytes: IntValue<'ctx>,
+    new_bytes: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let header = i64_t.const_int(HEADER_BYTES, false);
+    let realloc = self
+      .module
+      .get_function(REALLOC)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_realloc".to_string())?;
+    let block = self.header_ptr(b, data, 0)?;
+    let old_size = e(b.build_int_add(header, old_bytes, "old_size"))?;
+    let new_size = e(b.build_int_add(header, new_bytes, "new_size"))?;
+    let site = e(b.build_call(
+      realloc,
+      &[block.into(), old_size.into(), new_size.into()],
+      "moved",
+    ))?;
+    let ValueKind::Basic(moved) = site.try_as_basic_value() else {
+      return Err("ds_realloc returned no value".to_string());
+    };
+    unsafe {
+      e(b.build_gep(
+        self.context.i8_type(),
+        moved.into_pointer_value(),
+        &[header],
+        "data",
+      ))
+    }
+  }
+
+  fn store_element(
+    &self,
+    b: &Builder<'ctx>,
+    elem_ty: BasicTypeEnum<'ctx>,
+    data: PointerValue<'ctx>,
+    index: IntValue<'ctx>,
+    v: BasicValueEnum<'ctx>,
+  ) -> Result<(), String> {
+    let slot = unsafe { e(b.build_gep(elem_ty, data, &[index], "slot"))? };
+    e(b.build_store(slot, v)).map(|_| ())
+  }
+
+  fn return_array(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    len: IntValue<'ctx>,
+  ) -> Result<(), String> {
+    let arr_ty = super::array::array_type(self.context);
+    let v = e(b.build_insert_value(arr_ty.get_undef(), data, 0, "arr"))?;
+    let v = e(b.build_insert_value(v, len, 1, "arr"))?;
+    e(b.build_return(Some(&v.into_struct_value()))).map(|_| ())
+  }
+}

@@ -1,7 +1,8 @@
 # Automatic memory management for the LLVM backend
 
-Status: in progress. Everything the LLVM backend allocates is freed (stages 3 and 4);
-nothing is updated in place yet (stage 5).
+Status: done through stage 5. Everything the LLVM backend allocates is freed, and `.push`
+and string `+` update in place when nothing else holds the value. Borrowed parameters
+(stage 6) are optional and not started.
 
 ## Goal
 
@@ -191,8 +192,19 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    - The type checker puts a `let`-bound lambda itself in place of the variable at each
      call, so lowering builds a closure value per call and drops the unused `let` one.
      Correct, but wasteful.
-5. **Reuse.** In-place `.push` (with capacity growth) and string `+` when the count is 1.
-   Done when the push-loop timing test shows linear behaviour and leak counts stay zero.
+5. **Reuse.** Done. `.push` and string `+` are generated helpers (`llvm/updates.rs`,
+   `ds_push_<kind>` and `ds_concat`) that consume their receiver (the array, the left
+   string) and take one of three paths: count 1 with room, write in place; count 1 and
+   full, grow the block to double its capacity with the runtime's `ds_realloc` (which may
+   move it), then write; shared, static or null, copy (`dup`ing copied elements) and give
+   up the receiver's reference. A new `[]` gets room for 4 elements on its first push. In
+   the ownership pass both now consume the receiver, so a receiver still used afterwards is
+   `dup`ed first and the update copies; an operand both consumed and borrowed by one
+   operation (`s + s`) is `dup`ed too, so the update never changes what it reads. String
+   lengths come from the header, not `strlen`. The memory report counts growth in `bytes`
+   (one allocation, `live` unchanged). `llvm_push_loop_grows_in_place` shows the push loop
+   at 2 allocations and linear bytes (was quadratic), and
+   `llvm_updates_leave_shared_values_alone` checks shared arrays and strings are copied.
 6. **Borrowed parameters** (optional). Infer read-only parameters and skip counting them.
 
 ## Testing
@@ -208,7 +220,8 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
   memory report counts leaks. (`llvm_address_sanitizer_instruments_objects` checks the
   instrumentation is there; deliberately dropping borrowed values too early makes the
   tests fail with heap-use-after-free.) The `tests/programs` set doesn't run under it.
-- **Reuse:** IR snapshot tests showing the in-place path, plus the timing test.
+- **Reuse:** the push-loop snapshot (allocations and bytes, which are deterministic, rather
+  than a timing test) and tests that shared arrays and strings are copied, not updated.
 
 ## Open questions
 

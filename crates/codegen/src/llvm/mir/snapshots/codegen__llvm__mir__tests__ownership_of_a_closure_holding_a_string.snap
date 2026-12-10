@@ -12,7 +12,6 @@ bb0:
   drop v0
   v3: string = string "!"
   v4: string = concat v2 v3
-  drop v2
   drop v3
   ret v4
 }
