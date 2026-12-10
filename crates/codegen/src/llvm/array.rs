@@ -25,6 +25,12 @@ pub(crate) enum CompiledVal<'ctx> {
     value: StructValue<'ctx>,
     shape: usize,
   },
+  /// A function value: the struct of what it captured, plus which function it is
+  /// (the generator's function shape `shape`).
+  Func {
+    env: StructValue<'ctx>,
+    shape: usize,
+  },
   Array {
     data_ptr: PointerValue<'ctx>,
     len: usize,
@@ -53,6 +59,10 @@ impl<'ctx> CompiledVal<'ctx> {
         value: value.into_struct_value(),
         shape,
       }),
+      super::Kind::Func(shape) => Ok(CompiledVal::Func {
+        env: value.into_struct_value(),
+        shape,
+      }),
       _ => Self::from_basic(value),
     }
   }
@@ -65,6 +75,7 @@ impl<'ctx> CompiledVal<'ctx> {
       CompiledVal::Bool(b) => Some(b.into()),
       CompiledVal::String(p) => Some(p.into()),
       CompiledVal::Object { value, .. } => Some(value.into()),
+      CompiledVal::Func { env, .. } => Some(env.into()),
       CompiledVal::Array { .. } => None,
     }
   }
@@ -75,6 +86,7 @@ impl<'ctx> CompiledVal<'ctx> {
       CompiledVal::Bool(_) => "a boolean",
       CompiledVal::String(_) => "a string",
       CompiledVal::Object { .. } => "an object",
+      CompiledVal::Func { .. } => "a function",
       CompiledVal::Array { .. } => "an array",
     }
   }

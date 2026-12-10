@@ -139,6 +139,11 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         }
         let global_name = format!("g_{}", name.replace("-", "_"));
         let expr_node = tycheck.ty_db.expr(value);
+        // `let f = f(x) = ...` defines a function: references to `f` become function values
+        // and calls to it call it directly, so it needs no global.
+        if matches!(expr_node, TypedExpr::FunctionDef(_)) {
+          continue;
+        }
         if let Some(elem_vals) = super::array::const_f64_array_contents(tycheck, expr_node) {
           let n = elem_vals.len();
           let arr_ty = f64_type.array_type(n as u32);
@@ -221,6 +226,7 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       generator.user_function(
         name,
         def,
+        None,
         kinds,
         &ret_ty,
         context,
