@@ -7,8 +7,14 @@ use crate::{pat::Pat, Stmt};
 pub struct MatchCase {
   /// The type the case matches; `None` for `_`, which matches anything.
   pub ty: Option<crate::ty::TypeExpr>,
-  /// The name the matched value is bound to in `body`, if any.
+  /// The name the matched value is bound to in `body`, if any (a hidden one, when the
+  /// case has a pattern).
   pub binding: Option<String>,
+  /// A pattern's names, each a `let` reading its part of the value, before `body`.
+  pub lets: Vec<crate::Stmt>,
+  /// An array pattern's length: the case matches only arrays with at least this many
+  /// elements.
+  pub min_len: Option<usize>,
   pub body: Idx<Expr>,
   pub ast: ast::expr::MatchCase,
 }

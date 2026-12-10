@@ -364,16 +364,40 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .as_ref()
             .map(|name| format!("const {} = __ds_m; ", self.prefixed_var(name)))
             .unwrap_or_default();
-          let value = format!("{}return {};", binding, self.generate_expr(&case.body));
-          if case.tests.is_empty() {
-            body.push_str(&format!("{{ {} }}", value));
-          } else {
-            let tests: Vec<String> = case
+          // A pattern's names, read from the value.
+          let lets: String = case
+            .lets
+            .iter()
+            .map(|stmt| match stmt {
+              TypedStmt::VariableDef { name, .. } => {
+                format!("{} ", self.generate_stmt(name, stmt))
+              }
+              _ => String::new(),
+            })
+            .collect();
+          let value = format!(
+            "{}{}return {};",
+            binding,
+            lets,
+            self.generate_expr(&case.body)
+          );
+          let mut tests: Vec<String> = Vec::new();
+          if !case.tests.is_empty() {
+            let any: Vec<String> = case
               .tests
               .iter()
               .map(|t| self.type_test("__ds_m", t))
               .collect();
-            body.push_str(&format!("if ({}) {{ {} }} ", tests.join(" || "), value));
+            tests.push(format!("({})", any.join(" || ")));
+          }
+          // An array pattern matches only arrays with at least that many elements.
+          if let Some(n) = case.min_len {
+            tests.push(format!("__ds_m.length >= {}", n));
+          }
+          if tests.is_empty() {
+            body.push_str(&format!("{{ {} }}", value));
+          } else {
+            body.push_str(&format!("if ({}) {{ {} }} ", tests.join(" && "), value));
           }
         }
         if *fallback {

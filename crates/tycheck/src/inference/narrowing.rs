@@ -128,10 +128,16 @@ impl TyCheck {
           tests
         }
       };
-      let (passes, fails) = if tests.is_empty() {
+      let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
         (remaining.clone(), None)
       } else {
-        let (passes, fails) = self.narrow_any(&remaining, &tests);
+        // An array pattern also needs that many elements: an array of known length
+        // decides it here; any other array may or may not, so it stays for later cases.
+        let (passes, fails) = match case.min_len {
+          Some(n) if n > 0 => self.split_by_length(&remaining, &tests, n),
+          _ if tests.is_empty() => (Some(remaining.clone()), None),
+          _ => self.narrow_any(&remaining, &tests),
+        };
         let Some(passes) = passes else {
           self.diagnostics.push(
             diagnostics::Diagnostic::warning(
@@ -155,7 +161,22 @@ impl TyCheck {
       if let Some(name) = &case.binding {
         bindings.push((name.clone(), passes.clone()));
       }
-      let body = self.infer_narrowed(scope, &case.body, &bindings, module_map);
+      // The case's scope: the narrowed bindings, then a pattern's names, then the body.
+      scope.push_frame();
+      for (var, ty) in &bindings {
+        let binding = self.ty_db.alloc(TypedExpr::VariableRef {
+          var: var.clone(),
+          ty: ty.clone(),
+        });
+        scope.define(var.clone(), binding);
+      }
+      let lets: Vec<TypedStmt> = case
+        .lets
+        .iter()
+        .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))
+        .collect();
+      let body = self.infer_expr(scope, &case.body, module_map);
+      scope.pop_frame();
       let body_ty = self.ty_db.expr(&body).ty();
       ty = Some(match ty {
         None => body_ty,
@@ -164,6 +185,8 @@ impl TyCheck {
       typed_cases.push(TypedMatchCase {
         tests,
         binding: case.binding.clone(),
+        lets,
+        min_len: case.min_len.filter(|n| *n > 0),
         body,
       });
       match fails {
@@ -214,6 +237,32 @@ impl TyCheck {
       fallback,
       ty,
     })
+  }
+
+  /// `ty` split by a case's type `tests` and an array pattern's length `n`: an array whose
+  /// length is known passes or fails outright; any other array (or a value of unknown
+  /// type) may pass, and also stays in what's left for later cases.
+  fn split_by_length(&self, ty: &Ty, tests: &[TypeTest], n: usize) -> (Option<Ty>, Option<Ty>) {
+    let mut pass = Vec::new();
+    let mut fail: Vec<Ty> = Vec::new();
+    // Each member as it is (its length still known), split by the type tests first.
+    for m in ty.members() {
+      let answers: Vec<Option<bool>> = tests.iter().map(|t| self.test_member(&m, t)).collect();
+      if !tests.is_empty() && answers.iter().all(|a| *a == Some(false)) {
+        fail.push(m);
+        continue;
+      }
+      match &m {
+        Ty::Array(ArrayTy::Elements(elems)) if elems.len() >= n => pass.push(m),
+        Ty::Array(ArrayTy::Elements(_)) => fail.push(m),
+        _ => {
+          pass.push(m.clone());
+          fail.push(m);
+        }
+      }
+    }
+    let some = |v: Vec<Ty>| (!v.is_empty()).then(|| Ty::union(v));
+    (some(pass), some(fail))
   }
 
   /// `ty` split by whether it passes any of `tests`: what it can be when it does (`None`

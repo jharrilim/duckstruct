@@ -814,14 +814,22 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::MatchExpression)
 }
 
-/// `Type name => value`, the name optional; `_` as the type matches anything.
+/// `Type name => value` or `Type <pattern> => value` (`Point { x, y }`, `array [a, b]`),
+/// the name or pattern optional; `_` as the type matches anything.
 fn match_case(p: &mut Parser) {
   let m = p.start();
   {
     let pattern = p.start();
     type_expr(p);
-    if p.peek() == Some(TokenKind::Identifier) {
-      p.bump();
+    match p.peek() {
+      Some(TokenKind::Identifier) => p.bump(),
+      Some(TokenKind::LeftBrace) => {
+        struct_pattern(p);
+      }
+      Some(TokenKind::LeftBracket) => {
+        array_pattern(p);
+      }
+      _ => {}
     }
     pattern.complete(p, SyntaxKind::MatchPattern);
   }

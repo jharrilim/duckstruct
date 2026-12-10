@@ -167,6 +167,27 @@ an error, and a case that can never match, or comes after cases that match every
 is a warning. When the value's type isn't known until runtime and no case matches it,
 the program stops with an error.
 
+A case can also take the value apart with a pattern after its type, the way `let` does.
+An array pattern matches only arrays with at least as many elements as it names, so a
+shorter array goes on to the next case:
+
+```duckstruct
+struct Point { x: number, y: number }
+
+f summary(v: Point | [number]) {
+  match v {
+    Point { x, y: height } => "point " + x + "," + height,
+    array [first, second] => "starts " + first + " then " + second,
+    array [only] => "just " + only,
+    array => "empty",
+  }
+}
+
+print(summary(new Point { x: 1, y: 2 }))
+print(summary([7]))
+print(summary([]))
+```
+
 A test that the type already answers, like `1 is number`, is decided when compiling.
 Types that would need a value's contents inspected (`[number]`, shapes, function types)
 can't be tested.

@@ -128,6 +128,11 @@ impl MatchCase {
       .find_map(crate::ty::TypeExpr::cast)
   }
 
+  /// The pattern taking the matched value apart (`Point { x, y }`, `array [a, b]`), if any.
+  pub fn destructure(&self) -> Option<crate::pat::Pat> {
+    self.pattern()?.children().find_map(crate::pat::Pat::cast)
+  }
+
   /// The name the case binds the matched value to, if any.
   pub fn binding(&self) -> Option<SyntaxToken> {
     self

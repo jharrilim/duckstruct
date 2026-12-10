@@ -2481,3 +2481,54 @@ mod later_functions {
     );
   }
 }
+
+mod match_patterns {
+  use super::*;
+
+  fn check(code: &str) -> (Vec<String>, Vec<String>) {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let of = |errors: bool| {
+      tycheck
+        .diagnostics
+        .items()
+        .iter()
+        .filter(|d| d.is_error() == errors)
+        .map(|d| d.message().to_string())
+        .collect::<Vec<_>>()
+    };
+    (of(true), of(false))
+  }
+
+  #[test]
+  fn an_array_pattern_doesnt_cover_shorter_arrays() {
+    let (errors, _) = check("f g(xs: [number]) { match xs { array [a] => a } }");
+    assert_eq!(errors, vec!["`match` doesn't cover `[number]`".to_string()]);
+    let (errors, _) = check("f g(xs: [number]) { match xs { array [a] => a, array => 0 } }");
+    assert_eq!(errors, Vec::<String>::new());
+  }
+
+  #[test]
+  fn an_array_of_known_length_decides_the_case() {
+    // Two elements: `[a, b, c]` can never match; `[a, b]` always does, so nothing else
+    // is needed.
+    let (errors, warnings) =
+      check("let r = match [1, 2] { array [a, b, c] => a, array [a, b] => a + b }");
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(
+      warnings,
+      vec!["`match` case that never matches".to_string()]
+    );
+  }
+
+  #[test]
+  fn a_patterns_fields_are_checked() {
+    let (errors, _) = check("struct P { x: number }\nf g(p: P) { match p { P { z } => z } }");
+    assert!(
+      errors.iter().any(|e| e.contains("has no field `z`")),
+      "{:?}",
+      errors
+    );
+  }
+}

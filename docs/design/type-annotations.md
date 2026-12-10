@@ -48,8 +48,14 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   or follows cases that cover everything, is a warning and dropped. A subject of unknown
   type with no `_` fails at runtime when nothing matches (`fallback`: JavaScript throws;
   LLVM aborts, through `switch_on_union_partial`, or reports a compile error when the
-  subject isn't a union and no case fits its kind). Destructuring in cases (`Point { x }`)
-  comes next; literal cases and guards later.
+  subject isn't a union and no case fits its kind). A case may take the value apart with
+  a pattern after its type (`Point { x, y: h }`, `array [a, _]`): the HIR binds the value
+  to a hidden name and reads each part with a `let`, as destructuring `let` does. A
+  top-level array pattern also tests length: it matches arrays with at least as many
+  elements (`min_len`), so it covers only arrays of known, long enough length; others
+  stay for later cases, and a shorter array falls through at runtime (LLVM chains the
+  cases a kind fits in `match_cases`). Nested patterns only bind. Literal cases, guards
+  and rest patterns (`[first, ...rest]`, not in `let` either) are later work.
 - **Type tests** (`x is T`, an expression that binds like `==`) ask whether a value has a
   type that can be told apart at runtime: `number`, `string`, `boolean`, `array`,
   `object`, a struct name or a trait name. Element-typed arrays, shapes and function

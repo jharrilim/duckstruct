@@ -824,6 +824,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_match_patterns() {
+      // A pattern after a case's type: object (struct) patterns, and array patterns.
+      let code = "match v { Point { x, y: h } => x, array [a, _] => a, array => 0 }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_match() {
       // Cases are a type (a union, or `_`) with an optional name, `=>`, and a value.
       let code = "match get(x) { number | boolean n => n, Point => 1, _ => { 2 }, }";

@@ -572,46 +572,114 @@ impl Lowerer<'_, '_> {
         ..
       } => {
         let v = self.expr(b, subject, scope)?;
-        let case_for = |lowerer: &Self, kind: Kind| {
-          cases
-            .iter()
-            .find(|c| c.tests.is_empty() || c.tests.iter().any(|t| lowerer.kind_passes(kind, t)))
-        };
-        let bind = |scope: &Scope, case: &tycheck::typed_hir::TypedMatchCase, value: Var| {
-          let mut scope = scope.clone();
-          if let Some(name) = subject_var {
-            scope.insert(name.clone(), value);
-          }
-          if let Some(name) = &case.binding {
-            scope.insert(name.clone(), value);
-          }
-          scope
-        };
         if let Kind::Union(_) = b.kind(v) {
           return self.switch_on_union_partial(b, v, |lowerer, b, member, _| {
-            match case_for(lowerer, b.kind(member)) {
-              Some(case) => {
-                let scope = bind(scope, case, member);
-                lowerer.expr(b, &case.body, &scope).map(Some)
-              }
-              None => Ok(None),
-            }
+            lowerer.match_cases(b, member, cases, subject_var.as_deref(), scope)
           });
         }
-        match case_for(self, b.kind(v)) {
-          Some(case) => {
-            let scope = bind(scope, case, v);
-            self.expr(b, &case.body, &scope)
-          }
-          None => Err(format!(
-            "LLVM backend: no case of this `match` matches a {}",
-            b.kind(v)
-          )),
-        }
+        self
+          .match_cases(b, v, cases, subject_var.as_deref(), scope)?
+          .ok_or_else(|| {
+            format!(
+              "LLVM backend: no case of this `match` matches a {}",
+              b.kind(v)
+            )
+          })
       }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
     }
+  }
+
+  /// The cases of a `match` that `value` (not a union) may take, in order: the first
+  /// whose type it has, unless that case has an array pattern, which also needs enough
+  /// elements and otherwise falls through to the next. `None` if no case fits its kind;
+  /// when the cases that do fit may all fall through, the program aborts there.
+  fn match_cases(
+    &mut self,
+    b: &mut FunctionBuilder,
+    value: Var,
+    cases: &[tycheck::typed_hir::TypedMatchCase],
+    subject_var: Option<&str>,
+    scope: &Scope,
+  ) -> Result<Option<Var>, String> {
+    let kind = b.kind(value);
+    // `[]`'s kind has no elements: a case needing some never matches it.
+    let empty = matches!(kind, Kind::Array(id) if self.generator.array_elem(id).is_none());
+    let fitting: Vec<_> = cases
+      .iter()
+      .filter(|c| c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t)))
+      .filter(|c| !(empty && c.min_len.is_some_and(|n| n > 0)))
+      .collect();
+    if fitting.is_empty() {
+      return Ok(None);
+    }
+    let mut results: Vec<(BlockId, Var)> = Vec::new();
+    let mut exhaustive = false;
+    for case in fitting {
+      // A length test: arrays only (the checker rejects patterns on anything else).
+      let min_len = case.min_len.filter(|_| matches!(kind, Kind::Array(_)));
+      let next = match min_len {
+        Some(n) => {
+          let len = b.emit(Kind::Int, Op::ArrayLen(value));
+          let need = b.emit(Kind::Int, Op::Int(n as i64));
+          let short = b.emit(Kind::Bool, Op::IntLt(len, need));
+          let (this, next) = (b.block(), b.block());
+          b.branch(short, (next, vec![]), (this, vec![]));
+          b.switch_to(this);
+          Some(next)
+        }
+        None => None,
+      };
+      let mut case_scope = scope.clone();
+      if let Some(name) = subject_var {
+        case_scope.insert(name.to_string(), value);
+      }
+      if let Some(name) = &case.binding {
+        case_scope.insert(name.clone(), value);
+      }
+      for stmt in &case.lets {
+        if let TypedStmt::VariableDef {
+          name, value: read, ..
+        } = stmt
+        {
+          let v = self.expr(b, read, &case_scope)?;
+          case_scope.insert(name.clone(), v);
+        }
+      }
+      let result = self.expr(b, &case.body, &case_scope)?;
+      results.push((b.current(), result));
+      match next {
+        Some(next) => b.switch_to(next),
+        None => {
+          exhaustive = true;
+          break;
+        }
+      }
+    }
+    // Every fitting case needed more elements than the array has.
+    if !exhaustive {
+      b.terminate(super::Terminator::Abort);
+    }
+    if let [(_, only)] = results.as_slice() {
+      if exhaustive {
+        return Ok(Some(*only));
+      }
+    }
+    let kind = results
+      .iter()
+      .map(|(_, v)| b.kind(*v))
+      .reduce(|a, k| self.generator.join_or_union(a, k))
+      .expect("a fitting case");
+    let join = b.block();
+    let result = b.block_param(join, kind, None);
+    for (end, v) in results {
+      b.switch_to(end);
+      let v = self.coerce(b, v, kind)?;
+      b.jump(join, vec![v]);
+    }
+    b.switch_to(join);
+    Ok(Some(result))
   }
 
   fn binary(

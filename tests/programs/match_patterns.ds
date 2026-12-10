@@ -1,0 +1,32 @@
+// A `match` case can take its value apart with a pattern, as `let` does. An array
+// pattern matches only arrays with at least that many elements; shorter ones fall through
+// to the next case.
+struct Point { x: number, y: number }
+struct Line { from: Point, to: Point }
+
+f describe(v: number | Point | [number]) {
+  match v {
+    number => "a number",
+    Point { x, y: height } => "a point at " + x + "," + height,
+    array [first, second] => "starts " + first + ", " + second,
+    array [only] => "just " + only,
+    array => "empty",
+  }
+}
+
+f length2(l: Line) {
+  match l {
+    Line { from: { x: x1, y: y1 }, to: { x: x2, y: y2 } } =>
+      (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
+  }
+}
+
+f show(n) {
+  print(describe(n));
+  print(describe(new Point { x: n, y: 2 }));
+  print(describe([n, 5, 6]));
+  print(describe([n]));
+  print(describe([]));
+  print(length2(new Line { from: new Point { x: 0, y: 0 }, to: new Point { x: n * 3, y: 4 } }))
+}
+show(1)

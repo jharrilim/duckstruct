@@ -87,6 +87,10 @@ pub struct TypedMatchCase {
   pub tests: Vec<TypeTest>,
   /// The name the case binds the value to, if any.
   pub binding: Option<String>,
+  /// A pattern's names, read from the value before `body`.
+  pub lets: Vec<TypedStmt>,
+  /// The case matches only arrays with at least this many elements (an array pattern).
+  pub min_len: Option<usize>,
   pub body: TypedDatabaseIdx,
 }
 
