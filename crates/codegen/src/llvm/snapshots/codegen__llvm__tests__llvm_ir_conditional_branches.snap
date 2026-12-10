@@ -5,18 +5,83 @@ expression: normalize_llvm_ir(&ir)
 ; ModuleID = 'main'
 source_filename = "main"
 
-@print_fmt = private unnamed_addr constant [4 x i8] c"%f\0A\00", align 1
+@print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
+@nan_str = private unnamed_addr constant [4 x i8] c"NaN\00", align 1
+@inf_str = private unnamed_addr constant [9 x i8] c"Infinity\00", align 1
+@neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
+@print_whole_fmt = private unnamed_addr constant [6 x i8] c"%.0f\0A\00", align 1
+@print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
 @g_PI = global double 0x400921FB54442D18
 
 declare ptr @malloc(i64)
 
 define double @f_print(double %0) {
 entry:
-  %printf_call = call i32 (ptr, ...) @printf(ptr @print_fmt, double %0)
+  %num_buf = alloca [32 x i8], align 1
+  %is_nan = fcmp uno double %0, %0
+  br i1 %is_nan, label %nan, label %finite_check
+
+nan:                                              ; preds = %entry
+  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr @nan_str)
+  br label %done
+
+finite_check:                                     ; preds = %entry
+  %is_neg = fcmp olt double %0, 0.000000e+00
+  %neg_x = fneg double %0
+  %abs_x = select i1 %is_neg, double %neg_x, double %0
+  %is_inf = fcmp oeq double %abs_x, 0x7FF0000000000000
+  br i1 %is_inf, label %inf, label %int_check
+
+inf:                                              ; preds = %finite_check
+  %inf_text = select i1 %is_neg, ptr @neg_inf_str, ptr @inf_str
+  %printf1 = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %inf_text)
+  br label %done
+
+int_check:                                        ; preds = %finite_check
+  %below_2_53 = fcmp olt double %abs_x, 0x4340000000000000
+  br i1 %below_2_53, label %small, label %whole
+
+small:                                            ; preds = %int_check
+  %as_int = fptosi double %0 to i64
+  %back = sitofp i64 %as_int to double
+  %is_whole = fcmp oeq double %back, %0
+  br i1 %is_whole, label %whole, label %shortest
+
+whole:                                            ; preds = %small, %int_check
+  %below_1e21 = fcmp olt double %abs_x, 1.000000e+21
+  br i1 %below_1e21, label %whole_print, label %shortest
+
+shortest:                                         ; preds = %whole, %small
+  br label %try_digits
+
+try_digits:                                       ; preds = %try_digits, %shortest
+  %digits = phi i32 [ 1, %shortest ], [ %next_digits, %try_digits ]
+  %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %num_buf, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
+  %strtod = call double @strtod(ptr %num_buf, ptr null)
+  %exact = fcmp oeq double %strtod, %0
+  %at_max = icmp uge i32 %digits, 17
+  %stop = or i1 %exact, %at_max
+  %next_digits = add i32 %digits, 1
+  br i1 %stop, label %found, label %try_digits
+
+found:                                            ; preds = %try_digits
+  %printf2 = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %num_buf)
+  br label %done
+
+done:                                             ; preds = %found, %whole_print, %inf, %nan
   ret double 0.000000e+00
+
+whole_print:                                      ; preds = %whole
+  %no_neg_zero = fadd double %0, 0.000000e+00
+  %printf_whole = call i32 (ptr, ...) @printf(ptr @print_whole_fmt, double %no_neg_zero)
+  br label %done
 }
 
 declare i32 @printf(ptr, ...)
+
+declare i32 @snprintf(ptr, i64, ptr, ...)
+
+declare double @strtod(ptr, ptr)
 
 define i32 @main() {
 entry:

@@ -429,12 +429,12 @@ mod tests {
   #[test]
   fn llvm_run_recursive_factorial() {
     let direct = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nprint(fact(5))";
-    assert_eq!(run_program(direct), "120.000000\n");
+    assert_eq!(run_program(direct), "120\n");
     // Through another function, so `fact` is called with an unknown argument at runtime.
     let indirect = "f fact(n) { if n == 1 { 1 } else { fact(n - 1) * n } }\n\
                     f show(n) { print(fact(n)) }\n\
                     show(10)";
-    assert_eq!(run_program(indirect), "3628800.000000\n");
+    assert_eq!(run_program(indirect), "3628800\n");
   }
 
   #[test]
@@ -446,7 +446,7 @@ mod tests {
   #[test]
   fn llvm_run_one_function_called_with_different_argument_types() {
     let source = "f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\"); show(n > 0) }\nrun(1)";
-    assert_eq!(run_program(source), "1.000000\nhi\ntrue\n");
+    assert_eq!(run_program(source), "1\nhi\ntrue\n");
   }
 
   #[test]
@@ -492,23 +492,23 @@ mod tests {
     // Last body value, a fold with `|init| |acc, i|`, and a `where` filter. Each is called
     // through `show(n)` so the loop runs at runtime instead of folding to a constant.
     let last = "f show(n) { print(for x in [1, 2, 3] x * n) }\nshow(10)";
-    assert_eq!(run_program(last), "30.000000\n");
+    assert_eq!(run_program(last), "30\n");
     let sum = "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)";
-    assert_eq!(run_program(sum), "26.000000\n");
+    assert_eq!(run_program(sum), "26\n");
     let filtered = "f show(n) { print(for x in [1, 2, 3, 4] where x < n |0| |acc, i| acc + x) }\nshow(3)";
-    assert_eq!(run_program(filtered), "3.000000\n");
+    assert_eq!(run_program(filtered), "3\n");
   }
 
   #[test]
   fn llvm_run_for_loop_body_side_effects() {
     let source = "f show(n) { for x in [1, 2, 3] where x != n print(x) }\nshow(2)";
-    assert_eq!(run_program(source), "1.000000\n3.000000\n");
+    assert_eq!(run_program(source), "1\n3\n");
   }
 
   #[test]
   fn llvm_run_object_literal_and_fields() {
     let source = "f show(n) { let p = new { x: n, y: n * 2, name: \"pt\" }; print(p.y); print(p.name) }\nshow(3)";
-    assert_eq!(run_program(source), "6.000000\npt\n");
+    assert_eq!(run_program(source), "6\npt\n");
   }
 
   #[test]
@@ -517,7 +517,7 @@ mod tests {
     let source = "f area(s) { s.w * s.h }\n\
                   f show(n) { print(area(new { w: n, h: 2 })); print(area(new { h: 3, label: \"x\", w: n })) }\n\
                   show(5)";
-    assert_eq!(run_program(source), "10.000000\n15.000000\n");
+    assert_eq!(run_program(source), "10\n15\n");
   }
 
   #[test]
@@ -525,7 +525,7 @@ mod tests {
     let source = "f make(n) { let p = new { x: n, y: n + 1 }; p }\n\
                   f show(n) { let p = make(n); print(p.x + p.y) }\n\
                   show(4)";
-    assert_eq!(run_program(source), "9.000000\n");
+    assert_eq!(run_program(source), "9\n");
   }
 
   #[test]
@@ -533,7 +533,7 @@ mod tests {
     let source = "let origin = new { x: 1, y: 2 }\n\
                   f show(n) { let line = new { from: origin, to: new { x: n, y: n } }; print(line.to.x - line.from.x) }\n\
                   show(10)";
-    assert_eq!(run_program(source), "9.000000\n");
+    assert_eq!(run_program(source), "9\n");
   }
 
   #[test]
@@ -549,7 +549,7 @@ mod tests {
   #[test]
   fn llvm_run_keeps_side_effects_of_calls_with_known_results() {
     let source = "f noisy() { print(\"hi\"); 1 }\nprint(noisy())";
-    assert_eq!(run_program(source), "hi\n1.000000\n");
+    assert_eq!(run_program(source), "hi\n1\n");
   }
 
   #[test]
@@ -559,11 +559,26 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_prints_numbers_like_javascript() {
+    let source = "f show(n) {\n\
+                  print(n * 120); print(n / 3); print(n / 10 + n / 5); print(0 - n * 5 / 2)\n\
+                  print(n / 0); print(0 - n / 0); print((n - n) / (n - n)); print(0 * (0 - n))\n\
+                  print(n * 1000000000000000000000); print(n * 100000000000000000000)\n\
+                  }\nshow(1)";
+    assert_eq!(
+      run_program(source),
+      "120\n0.3333333333333333\n0.30000000000000004\n-2.5\n\
+       Infinity\n-Infinity\nNaN\n0\n\
+       1e+21\n100000000000000000000\n"
+    );
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
                   show(4)";
-    assert_eq!(run_program(source), "9.000000\n");
+    assert_eq!(run_program(source), "9\n");
   }
 
   #[test]
@@ -574,7 +589,7 @@ mod tests {
 
   #[test]
   fn llvm_run_every_top_level_expression_in_order() {
-    assert_eq!(run_program("print(1)\nprint(2)"), "1.000000\n2.000000\n");
+    assert_eq!(run_program("print(1)\nprint(2)"), "1\n2\n");
     // Expressions run interleaved with computed globals, so each sees the lets before it.
     let source = "f twice(s) { s + s }\n\
                   let a = twice(\"a\")\n\

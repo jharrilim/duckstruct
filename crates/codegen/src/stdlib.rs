@@ -5,7 +5,7 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Linkage;
 use inkwell::module::Module;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{FunctionValue, ValueKind};
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 
@@ -66,7 +66,12 @@ pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>)
 
 /// Adds the body of the `print` function to the module.
 /// `print_fn` must be the already-declared function (e.g. `f_print(double) -> double`).
-/// Implements print by calling printf from libc with format "%f\n".
+///
+/// Prints the number the way JavaScript's `console.log` does, so both backends agree:
+/// `NaN`, `Infinity` / `-Infinity`; whole numbers below 1e21 without decimals (`120`, and
+/// `-0` as `0`); anything else as the shortest `%g` form that reads back as the same number
+/// (`0.30000000000000004`, `1e+21`). One known difference: `%g` switches to an exponent
+/// below 1e-4 and writes it as `1e-05`, where JavaScript prints `0.00001`.
 pub fn add_print_implementation<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -74,30 +79,158 @@ pub fn add_print_implementation<'ctx>(
   print_fn: FunctionValue<'ctx>,
   f64_type: inkwell::types::FloatType<'ctx>,
 ) -> Result<(), String> {
-  let i8_ptr = context.i8_type().ptr_type(AddressSpace::default());
-  let i32_type = context.i32_type();
-  let printf_ty = i32_type.fn_type(&[i8_ptr.into()], true);
-  let printf_fn = match module.get_function("printf") {
-    Some(f) => f,
-    None => {
-      let f = module.add_function("printf", printf_ty, None);
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let i32_t = context.i32_type();
+  let i64_t = context.i64_type();
+  let libc = |name: &str, ty: inkwell::types::FunctionType<'ctx>| {
+    module.get_function(name).unwrap_or_else(|| {
+      let f = module.add_function(name, ty, None);
       f.set_linkage(Linkage::External);
       f
-    }
+    })
   };
+  let printf_fn = libc("printf", i32_t.fn_type(&[ptr_t.into()], true));
+  let snprintf_fn = libc(
+    "snprintf",
+    i32_t.fn_type(&[ptr_t.into(), i64_t.into(), ptr_t.into()], true),
+  );
+  let strtod_fn = libc("strtod", f64_type.fn_type(&[ptr_t.into(), ptr_t.into()], false));
+  fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+    r.map_err(|err| err.to_string())
+  }
 
   let entry = context.append_basic_block(print_fn, "entry");
+  let nan_bb = context.append_basic_block(print_fn, "nan");
+  let finite_check_bb = context.append_basic_block(print_fn, "finite_check");
+  let inf_bb = context.append_basic_block(print_fn, "inf");
+  let int_check_bb = context.append_basic_block(print_fn, "int_check");
+  let small_bb = context.append_basic_block(print_fn, "small");
+  let whole_bb = context.append_basic_block(print_fn, "whole");
+  let shortest_bb = context.append_basic_block(print_fn, "shortest");
+  let loop_bb = context.append_basic_block(print_fn, "try_digits");
+  let found_bb = context.append_basic_block(print_fn, "found");
+  let done_bb = context.append_basic_block(print_fn, "done");
+
+  let x = print_fn.get_nth_param(0).unwrap().into_float_value();
+  let zero = f64_type.const_zero();
+  // entry: NaN?
   builder.position_at_end(entry);
-  let format_str = builder
-    .build_global_string_ptr("%f\n", "print_fmt")
-    .map_err(|e| e.to_string())?;
-  let format_ptr = format_str.as_pointer_value();
-  let arg = print_fn.get_nth_param(0).unwrap().into_float_value();
-  let args: Vec<BasicMetadataValueEnum> = vec![format_ptr.into(), arg.into()];
-  let _ = builder.build_call(printf_fn, &args, "printf_call");
-  builder
-    .build_return(Some(&f64_type.const_float(0.0)))
-    .map_err(|e| e.to_string())?;
+  let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
+  let print_str = |text: inkwell::values::PointerValue<'ctx>| -> Result<(), String> {
+    e(builder.build_call(printf_fn, &[line_fmt.into(), text.into()], "printf"))?;
+    e(builder.build_unconditional_branch(done_bb))?;
+    Ok(())
+  };
+  let buf = e(builder.build_alloca(context.i8_type().array_type(32), "num_buf"))?;
+  let is_nan = e(builder.build_float_compare(inkwell::FloatPredicate::UNO, x, x, "is_nan"))?;
+  e(builder.build_conditional_branch(is_nan, nan_bb, finite_check_bb))?;
+
+  builder.position_at_end(nan_bb);
+  let nan_str = e(builder.build_global_string_ptr("NaN", "nan_str"))?;
+  print_str(nan_str.as_pointer_value())?;
+
+  // finite_check: |x| == infinity?
+  builder.position_at_end(finite_check_bb);
+  let is_neg = e(builder.build_float_compare(inkwell::FloatPredicate::OLT, x, zero, "is_neg"))?;
+  let neg_x = e(builder.build_float_neg(x, "neg_x"))?;
+  let abs_x = e(builder.build_select(is_neg, neg_x, x, "abs_x"))?.into_float_value();
+  let is_inf = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OEQ,
+    abs_x,
+    f64_type.const_float(f64::INFINITY),
+    "is_inf",
+  ))?;
+  e(builder.build_conditional_branch(is_inf, inf_bb, int_check_bb))?;
+
+  builder.position_at_end(inf_bb);
+  let pos_inf = e(builder.build_global_string_ptr("Infinity", "inf_str"))?;
+  let neg_inf = e(builder.build_global_string_ptr("-Infinity", "neg_inf_str"))?;
+  let inf_text = e(builder.build_select(
+    is_neg,
+    neg_inf.as_pointer_value(),
+    pos_inf.as_pointer_value(),
+    "inf_text",
+  ))?;
+  print_str(inf_text.into_pointer_value())?;
+
+  // int_check: every double >= 2^53 is whole; below that, round-trip through i64.
+  builder.position_at_end(int_check_bb);
+  let below_2_53 = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(9007199254740992.0),
+    "below_2_53",
+  ))?;
+  e(builder.build_conditional_branch(below_2_53, small_bb, whole_bb))?;
+
+  builder.position_at_end(small_bb);
+  let as_int = e(builder.build_float_to_signed_int(x, i64_t, "as_int"))?;
+  let back = e(builder.build_signed_int_to_float(as_int, f64_type, "back"))?;
+  let is_whole = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, back, x, "is_whole"))?;
+  e(builder.build_conditional_branch(is_whole, whole_bb, shortest_bb))?;
+
+  // whole: below 1e21, print without decimals (adding +0.0 turns -0 into 0). JavaScript
+  // switches to exponent form from 1e21, which the shortest-%g path below produces.
+  builder.position_at_end(whole_bb);
+  let below_1e21 = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(1e21),
+    "below_1e21",
+  ))?;
+  let whole_print_bb = context.append_basic_block(print_fn, "whole_print");
+  e(builder.build_conditional_branch(below_1e21, whole_print_bb, shortest_bb))?;
+  builder.position_at_end(whole_print_bb);
+  let no_neg_zero = e(builder.build_float_add(x, zero, "no_neg_zero"))?;
+  let whole_fmt = e(builder.build_global_string_ptr("%.0f\n", "print_whole_fmt"))?;
+  e(builder.build_call(
+    printf_fn,
+    &[whole_fmt.as_pointer_value().into(), no_neg_zero.into()],
+    "printf_whole",
+  ))?;
+  e(builder.build_unconditional_branch(done_bb))?;
+
+  // shortest: try 1..=17 significant digits until the text parses back to x.
+  builder.position_at_end(shortest_bb);
+  e(builder.build_unconditional_branch(loop_bb))?;
+  builder.position_at_end(loop_bb);
+  let digits = e(builder.build_phi(i32_t, "digits"))?;
+  digits.add_incoming(&[(&i32_t.const_int(1, false), shortest_bb)]);
+  let digits_v = digits.as_basic_value().into_int_value();
+  let g_fmt = e(builder.build_global_string_ptr("%.*g", "print_g_fmt"))?;
+  e(builder.build_call(
+    snprintf_fn,
+    &[
+      buf.into(),
+      i64_t.const_int(32, false).into(),
+      g_fmt.as_pointer_value().into(),
+      digits_v.into(),
+      x.into(),
+    ],
+    "snprintf",
+  ))?;
+  let parsed = e(builder.build_call(strtod_fn, &[buf.into(), ptr_t.const_null().into()], "strtod"))?;
+  let parsed = match parsed.try_as_basic_value() {
+    ValueKind::Basic(bv) => bv.into_float_value(),
+    _ => return Err("strtod returned no value".to_string()),
+  };
+  let exact = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, parsed, x, "exact"))?;
+  let at_max = e(builder.build_int_compare(
+    IntPredicate::UGE,
+    digits_v,
+    i32_t.const_int(17, false),
+    "at_max",
+  ))?;
+  let stop = e(builder.build_or(exact, at_max, "stop"))?;
+  let next = e(builder.build_int_add(digits_v, i32_t.const_int(1, false), "next_digits"))?;
+  digits.add_incoming(&[(&next, loop_bb)]);
+  e(builder.build_conditional_branch(stop, found_bb, loop_bb))?;
+
+  builder.position_at_end(found_bb);
+  print_str(buf)?;
+
+  builder.position_at_end(done_bb);
+  e(builder.build_return(Some(&f64_type.const_float(0.0))))?;
   Ok(())
 }
 
