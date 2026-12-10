@@ -11,8 +11,7 @@ use inkwell::IntPredicate;
 
 /// Declares libc symbols used by `f_read` / `f_write` (no-op if already present).
 pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
-  let i8_t = context.i8_type();
-  let i8_ptr = i8_t.ptr_type(AddressSpace::default());
+  let i8_ptr = context.ptr_type(AddressSpace::default());
   let i32_t = context.i32_type();
   let i64_t = context.i64_type();
 

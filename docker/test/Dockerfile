@@ -7,6 +7,10 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 
+# Clippy, to lint the LLVM backend, which the host can't build without LLVM installed:
+# `runt docker test --llvm -- cargo clippy -p codegen --features llvm --tests`.
+RUN rustup component add clippy
+
 # Optional LLVM 21 for `cargo test -p codegen --features llvm`. Build with: --build-arg WITH_LLVM=1
 ARG WITH_LLVM=0
 ENV LLVM_CONFIG_PATH=/usr/bin/llvm-config-21 \

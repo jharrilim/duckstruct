@@ -136,14 +136,12 @@ pub(crate) fn verify(func: &Function) -> Result<(), Vec<String>> {
           }
         }
       }
-      Terminator::Branch { cond, .. } => {
-        if kind(*cond).is_some_and(|k| k != Kind::Bool) {
-          errors.push(format!(
-            "{} branches on {}, which isn't a bool",
-            block_name(BlockId(b as u32)),
-            cond
-          ));
-        }
+      Terminator::Branch { cond, .. } if kind(*cond).is_some_and(|k| k != Kind::Bool) => {
+        errors.push(format!(
+          "{} branches on {}, which isn't a bool",
+          block_name(BlockId(b as u32)),
+          cond
+        ));
       }
       _ => {}
     }
