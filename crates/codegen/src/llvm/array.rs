@@ -1,18 +1,22 @@
-//! Array / list lowering for the LLVM backend: stack literals, `malloc` + copy for `.push`.
+//! Values in the LLVM backend, and array lowering.
+//!
+//! An array is a `{ ptr data, i64 len }` struct whose elements all have one kind (the
+//! generator's array registry says which). Literals and `.push` allocate their elements
+//! with `malloc`, so arrays can be returned, stored and captured; like strings they are
+//! never freed. Arrays are immutable: `.push` returns a new array.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::types::{BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
   BasicMetadataValueEnum, BasicValueEnum, FloatValue, IntValue, PointerValue, StructValue,
   ValueKind,
 };
 use inkwell::AddressSpace;
-use tycheck::typed_hir::{Ty, TypedExpr};
-use tycheck::TyCheck;
 
-/// LLVM value: scalar `f64`, `i1` boolean, NUL-terminated UTF-8 `i8*`, or a contiguous
-/// `f64` array.
+/// A compiled value: `f64` number, `i1` boolean, NUL-terminated `i8*` string, or a struct
+/// for objects, function values and arrays.
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum CompiledVal<'ctx> {
   Float(FloatValue<'ctx>),
@@ -31,9 +35,11 @@ pub(crate) enum CompiledVal<'ctx> {
     env: StructValue<'ctx>,
     shape: usize,
   },
+  /// An array: a `{ ptr, i64 }` struct; `arr` is its entry in the generator's array
+  /// registry, which records the element kind.
   Array {
-    data_ptr: PointerValue<'ctx>,
-    len: usize,
+    value: StructValue<'ctx>,
+    arr: usize,
   },
 }
 
@@ -63,6 +69,10 @@ impl<'ctx> CompiledVal<'ctx> {
         env: value.into_struct_value(),
         shape,
       }),
+      super::Kind::Array(arr) => Ok(CompiledVal::Array {
+        value: value.into_struct_value(),
+        arr,
+      }),
       _ => Self::from_basic(value),
     }
   }
@@ -76,7 +86,7 @@ impl<'ctx> CompiledVal<'ctx> {
       CompiledVal::String(p) => Some(p.into()),
       CompiledVal::Object { value, .. } => Some(value.into()),
       CompiledVal::Func { env, .. } => Some(env.into()),
-      CompiledVal::Array { .. } => None,
+      CompiledVal::Array { value, .. } => Some(value.into()),
     }
   }
 
@@ -122,152 +132,158 @@ impl<'ctx> CompiledVal<'ctx> {
   }
 }
 
-/// If `expr` is a constant array of literal numbers, or a constant-folded call like
-/// `[1,2].push(3)`, returns the element values for a global array initializer.
-pub(crate) fn const_f64_array_contents(tycheck: &TyCheck, expr: &TypedExpr) -> Option<Vec<f64>> {
-  match expr {
-    TypedExpr::Array {
-      vals: Some(idxs), ..
-    } => {
-      let mut v = Vec::new();
-      for i in idxs {
-        match tycheck.ty_db.expr(i) {
-          TypedExpr::Number { val: Some(n) } => v.push(*n),
-          _ => return None,
-        }
-      }
-      Some(v)
-    }
-    TypedExpr::FunctionCall { ty, .. } => {
-      if let Ty::Array(Some(elems)) = ty {
-        let mut v = Vec::new();
-        for e in elems {
-          if let Ty::Number(Some(n)) = e {
-            v.push(*n);
-          } else {
-            return None;
-          }
-        }
-        Some(v)
-      } else {
-        None
-      }
-    }
-    _ => None,
-  }
+/// The LLVM type of every array: `{ ptr data, i64 len }`.
+pub(crate) fn array_type<'ctx>(context: &'ctx Context) -> StructType<'ctx> {
+  context.struct_type(
+    &[
+      context.ptr_type(AddressSpace::default()).into(),
+      context.i64_type().into(),
+    ],
+    false,
+  )
 }
 
-pub(crate) fn ge_ptr_to_first_double<'ctx>(
+/// The data pointer and length of an array value.
+pub(crate) fn array_parts<'ctx>(
   builder: &Builder<'ctx>,
-  f64_t: inkwell::types::FloatType<'ctx>,
-  i32_t: inkwell::types::IntType<'ctx>,
-  array_storage_ptr: PointerValue<'ctx>,
-  n: usize,
-) -> Result<PointerValue<'ctx>, String> {
-  let arr_ty = f64_t.array_type(n as u32);
-  let zero = i32_t.const_int(0, false);
-  unsafe { builder.build_gep(arr_ty, array_storage_ptr, &[zero, zero], "arr_data") }
-    .map_err(|e| e.to_string())
+  array: StructValue<'ctx>,
+) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), String> {
+  let data = builder
+    .build_extract_value(array, 0, "arr_data")
+    .map_err(|e| e.to_string())?
+    .into_pointer_value();
+  let len = builder
+    .build_extract_value(array, 1, "arr_len")
+    .map_err(|e| e.to_string())?
+    .into_int_value();
+  Ok((data, len))
 }
 
-pub(crate) fn build_stack_array_from_float_vals<'ctx>(
+fn make_array<'ctx>(
   context: &'ctx Context,
   builder: &Builder<'ctx>,
-  elems: &[FloatValue<'ctx>],
-) -> Result<CompiledVal<'ctx>, String> {
-  let n = elems.len();
-  let f64_t = context.f64_type();
-  let i32_t = context.i32_type();
-  if n == 0 {
-    return Err("LLVM backend: empty array literals are not supported".to_string());
-  }
-  let arr_ty = f64_t.array_type(n as u32);
-  let arr_storage = builder
-    .build_alloca(arr_ty, "lit_arr")
+  data: PointerValue<'ctx>,
+  len: IntValue<'ctx>,
+) -> Result<StructValue<'ctx>, String> {
+  let v = builder
+    .build_insert_value(array_type(context).get_undef(), data, 0, "arr")
     .map_err(|e| e.to_string())?;
-  for (i, fv) in elems.iter().enumerate() {
-    let elem_ptr = unsafe {
-      builder.build_gep(
-        arr_ty,
-        arr_storage,
-        &[i32_t.const_int(0, false), i32_t.const_int(i as u64, false)],
-        "lit_elem",
-      )
-    }
+  let v = builder
+    .build_insert_value(v, len, 1, "arr")
     .map_err(|e| e.to_string())?;
-    builder
-      .build_store(elem_ptr, *fv)
-      .map_err(|e| e.to_string())?;
-  }
-  let data = ge_ptr_to_first_double(builder, f64_t, i32_t, arr_storage, n)?;
-  Ok(CompiledVal::Array {
-    data_ptr: data,
-    len: n,
-  })
+  Ok(v.into_struct_value())
 }
 
-pub(crate) fn build_stack_array_from_f64s<'ctx>(
-  context: &'ctx Context,
-  builder: &Builder<'ctx>,
-  floats: &[f64],
-) -> Result<CompiledVal<'ctx>, String> {
-  let f64_t = context.f64_type();
-  let elems: Vec<FloatValue<'ctx>> = floats.iter().map(|x| f64_t.const_float(*x)).collect();
-  build_stack_array_from_float_vals(context, builder, &elems)
-}
-
-pub(crate) fn llvm_array_append<'ctx>(
+/// `malloc(count * sizeof(elem_ty))`.
+fn malloc_elements<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
-  old_data: PointerValue<'ctx>,
-  old_len: usize,
-  new_elt: FloatValue<'ctx>,
-) -> Result<CompiledVal<'ctx>, String> {
-  let f64_t = context.f64_type();
-  let i32_t = context.i32_type();
-  let i64_t = context.i64_type();
+  elem_ty: BasicTypeEnum<'ctx>,
+  count: IntValue<'ctx>,
+) -> Result<PointerValue<'ctx>, String> {
   let malloc_fn = module
     .get_function("malloc")
     .ok_or_else(|| "LLVM module missing malloc declaration".to_string())?;
-  let new_len = old_len + 1;
-  let nbytes = i64_t.const_int((new_len * core::mem::size_of::<f64>()) as u64, false);
+  let elem_size = elem_ty
+    .size_of()
+    .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;
+  let elem_size = builder
+    .build_int_cast(elem_size, context.i64_type(), "elem_size")
+    .map_err(|e| e.to_string())?;
+  let bytes = builder
+    .build_int_mul(count, elem_size, "arr_bytes")
+    .map_err(|e| e.to_string())?;
   let call = builder
     .build_call(
       malloc_fn,
-      &[BasicMetadataValueEnum::IntValue(nbytes)],
-      "malloc_push",
+      &[BasicMetadataValueEnum::IntValue(bytes)],
+      "arr_alloc",
     )
     .map_err(|e| e.to_string())?;
-  let raw = match call.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_pointer_value(),
-    _ => return Err("malloc produced no value".to_string()),
-  };
-  let new_base = builder
-    .build_bit_cast(raw, f64_t.ptr_type(AddressSpace::default()), "push_data")
-    .map_err(|e| e.to_string())?
-    .into_pointer_value();
-
-  for i in 0..old_len {
-    let idx = i32_t.const_int(i as u64, false);
-    let src_gep = unsafe { builder.build_gep(f64_t, old_data, &[idx], "push_src") }
-      .map_err(|e| e.to_string())?;
-    let v = builder
-      .build_load(f64_t, src_gep, "push_lv")
-      .map_err(|e| e.to_string())?;
-    let dst_gep = unsafe { builder.build_gep(f64_t, new_base, &[idx], "push_dst") }
-      .map_err(|e| e.to_string())?;
-    builder.build_store(dst_gep, v).map_err(|e| e.to_string())?;
+  match call.try_as_basic_value() {
+    ValueKind::Basic(bv) => Ok(bv.into_pointer_value()),
+    _ => Err("malloc produced no value".to_string()),
   }
-  let last_idx = i32_t.const_int(old_len as u64, false);
-  let dst_last = unsafe { builder.build_gep(f64_t, new_base, &[last_idx], "push_last") }
+}
+
+/// A new array holding `elems`, each of type `elem_ty` (`None` for an empty array whose
+/// element kind isn't known).
+pub(crate) fn build_array<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  elem_ty: Option<BasicTypeEnum<'ctx>>,
+  elems: &[BasicValueEnum<'ctx>],
+) -> Result<StructValue<'ctx>, String> {
+  let i64_t = context.i64_type();
+  let len = i64_t.const_int(elems.len() as u64, false);
+  let data = match elem_ty {
+    Some(elem_ty) if !elems.is_empty() => {
+      let data = malloc_elements(context, module, builder, elem_ty, len)?;
+      for (i, v) in elems.iter().enumerate() {
+        let slot = element_ptr(builder, elem_ty, data, i64_t.const_int(i as u64, false))?;
+        builder.build_store(slot, *v).map_err(|e| e.to_string())?;
+      }
+      data
+    }
+    _ => context.ptr_type(AddressSpace::default()).const_null(),
+  };
+  make_array(context, builder, data, len)
+}
+
+fn element_ptr<'ctx>(
+  builder: &Builder<'ctx>,
+  elem_ty: BasicTypeEnum<'ctx>,
+  data: PointerValue<'ctx>,
+  index: IntValue<'ctx>,
+) -> Result<PointerValue<'ctx>, String> {
+  unsafe { builder.build_gep(elem_ty, data, &[index], "elem_ptr") }.map_err(|e| e.to_string())
+}
+
+/// Element `index` of the array whose data starts at `data`.
+pub(crate) fn load_element<'ctx>(
+  builder: &Builder<'ctx>,
+  elem_ty: BasicTypeEnum<'ctx>,
+  data: PointerValue<'ctx>,
+  index: IntValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, String> {
+  let slot = element_ptr(builder, elem_ty, data, index)?;
+  builder
+    .build_load(elem_ty, slot, "elem")
+    .map_err(|e| e.to_string())
+}
+
+/// A new array: `array`'s elements followed by `new_elem` (duckstruct's `push`).
+pub(crate) fn array_push<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  array: StructValue<'ctx>,
+  elem_ty: BasicTypeEnum<'ctx>,
+  new_elem: BasicValueEnum<'ctx>,
+) -> Result<StructValue<'ctx>, String> {
+  let i64_t = context.i64_type();
+  let (old_data, old_len) = array_parts(builder, array)?;
+  let new_len = builder
+    .build_int_add(old_len, i64_t.const_int(1, false), "push_len")
+    .map_err(|e| e.to_string())?;
+  let new_data = malloc_elements(context, module, builder, elem_ty, new_len)?;
+  let elem_size = elem_ty
+    .size_of()
+    .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;
+  let elem_size = builder
+    .build_int_cast(elem_size, i64_t, "elem_size")
+    .map_err(|e| e.to_string())?;
+  let old_bytes = builder
+    .build_int_mul(old_len, elem_size, "push_bytes")
     .map_err(|e| e.to_string())?;
   builder
-    .build_store(dst_last, new_elt)
+    .build_memcpy(new_data, 8, old_data, 8, old_bytes)
     .map_err(|e| e.to_string())?;
-
-  Ok(CompiledVal::Array {
-    data_ptr: new_base,
-    len: new_len,
-  })
+  let last = element_ptr(builder, elem_ty, new_data, old_len)?;
+  builder
+    .build_store(last, new_elem)
+    .map_err(|e| e.to_string())?;
+  make_array(context, builder, new_data, new_len)
 }

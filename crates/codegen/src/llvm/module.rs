@@ -76,7 +76,6 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
   // Number and boolean globals: the slot and the LLVM type stored in it.
   let mut global_ptrs: HashMap<String, (PointerValue, Kind)> = HashMap::new();
   let mut global_string_ptrs: HashMap<String, PointerValue> = HashMap::new();
-  let mut global_arrays: HashMap<String, (PointerValue, usize)> = HashMap::new();
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
   // What `main` runs, in source order: computed global initializers (`Some(name)`) and
   // top-level expression statements (`None`).
@@ -142,15 +141,6 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         // `let f = f(x) = ...` defines a function: references to `f` become function values
         // and calls to it call it directly, so it needs no global.
         if matches!(expr_node, TypedExpr::FunctionDef(_)) {
-          continue;
-        }
-        if let Some(elem_vals) = super::array::const_f64_array_contents(tycheck, expr_node) {
-          let n = elem_vals.len();
-          let arr_ty = f64_type.array_type(n as u32);
-          let global = module.add_global(arr_ty, None, &global_name);
-          let init_elems: Vec<_> = elem_vals.iter().map(|x| f64_type.const_float(*x)).collect();
-          global.set_initializer(&f64_type.const_array(&init_elems));
-          global_arrays.insert(name.clone(), (global.as_pointer_value(), n));
           continue;
         }
         if matches!(expr_node.ty(), Ty::String(_)) {
@@ -234,7 +224,6 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
         &builder,
         &global_ptrs,
         &global_string_ptrs,
-        &global_arrays,
         &functions,
       )?;
     }
@@ -253,7 +242,6 @@ pub(crate) fn build_module<'tycheck, 'ctx>(
       &builder,
       &global_ptrs,
       &global_string_ptrs,
-      &global_arrays,
       &functions,
       &empty_locals,
       None,

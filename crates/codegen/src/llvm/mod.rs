@@ -17,7 +17,8 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
-  AggregateValueEnum, BasicMetadataValueEnum, BasicValue, FunctionValue, PointerValue, ValueKind,
+  AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue,
+  PointerValue, ValueKind,
 };
 use inkwell::AddressSpace;
 use tycheck::{
@@ -77,6 +78,8 @@ pub(crate) enum Kind {
   /// A function value: index into the generator's function-shape registry, which says
   /// which definition it is and what it captured.
   Func(usize),
+  /// An array: index into the generator's array registry, which records the element kind.
+  Array(usize),
 }
 
 impl Kind {
@@ -87,9 +90,7 @@ impl Kind {
       CompiledVal::String(_) => Ok(Kind::Str),
       CompiledVal::Object { shape, .. } => Ok(Kind::Object(*shape)),
       CompiledVal::Func { shape, .. } => Ok(Kind::Func(*shape)),
-      CompiledVal::Array { .. } => {
-        Err("LLVM backend: arrays can't be passed to functions yet".to_string())
-      }
+      CompiledVal::Array { arr, .. } => Ok(Kind::Array(*arr)),
     }
   }
 
@@ -100,6 +101,7 @@ impl Kind {
       Kind::Str => "s".to_string(),
       Kind::Object(id) => format!("o{}", id),
       Kind::Func(id) => format!("c{}", id),
+      Kind::Array(id) => format!("a{}", id),
     }
   }
 }
@@ -136,6 +138,9 @@ pub struct LlvmGenerator<'tycheck> {
   probing: RefCell<Vec<String>>,
   /// Function values seen so far; `Kind::Func(i)` refers to `func_shapes[i]`.
   func_shapes: RefCell<Vec<FuncShape>>,
+  /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
+  /// empty array whose element kind isn't known (`[]`).
+  arrays: RefCell<Vec<Option<Kind>>>,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -663,6 +668,61 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_arrays_passed_and_returned() {
+    let source = "f total(xs) { for x in xs |0| |acc, i| acc + x }\n\
+                  f make(n) { [n, n * 2, n * 3] }\n\
+                  f show(n) { let xs = make(n); print(total(xs)); print(xs.length()); print(total(xs.push(100))) }\n\
+                  show(2)";
+    assert_eq!(run_program(source), "12\n3\n112\n");
+  }
+
+  #[test]
+  fn llvm_run_array_built_at_runtime() {
+    // Starts from `[]` (element kind unknown) and pushes numbers in a loop.
+    let source = "f scaled(n) { for x in [1, 2, 3, 4] |[]| |acc, i| acc.push(x * n) }\n\
+                  f show(n) { let ys = scaled(n); print(ys.length()); for y in ys print(y) }\n\
+                  show(10)";
+    assert_eq!(run_program(source), "4\n10\n20\n30\n40\n");
+  }
+
+  #[test]
+  fn llvm_run_arrays_of_strings_and_objects() {
+    let source = "f show(n) {\n\
+                  for s in [\"a\", \"b\"] print(s + \"!\");\n\
+                  print(for p in [new { w: 1 }, new { w: n }] |0| |acc, i| acc + p.w)\n\
+                  }\nshow(5)";
+    assert_eq!(run_program(source), "a!\nb!\n6\n");
+  }
+
+  #[test]
+  fn llvm_run_arrays_in_objects_closures_and_globals() {
+    let source = "let base = [1, 2, 3]\n\
+                  f show(n) {\n\
+                  let o = new { xs: base.push(n) };\n\
+                  let count = f() = o.xs.length() * n;\n\
+                  print(o.xs.length()); print(count());\n\
+                  print(for x in base |0| |acc, i| acc + x * n)\n\
+                  }\nshow(2)";
+    assert_eq!(run_program(source), "4\n8\n12\n");
+  }
+
+  #[test]
+  fn llvm_run_empty_arrays() {
+    let source = "f show(n) { let e = []; print(e.length()); print(e.push(n).length()); print(for x in e |7| |acc, i| acc + x) }\nshow(3)";
+    assert_eq!(run_program(source), "0\n1\n7\n");
+  }
+
+  #[test]
+  fn llvm_rejects_arrays_of_mixed_kinds() {
+    let err = with_prelude_generator(
+      "f show(n) { let xs = [n, \"a\"]; print(xs.length()) }\nshow(1)",
+      |g| g.generate_llvm(),
+    )
+    .expect_err("mixed arrays aren't supported");
+    assert!(err.contains("one kind"), "{}", err);
+  }
+
+  #[test]
   fn llvm_run_let_definition_runs_once() {
     let source = "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)";
     assert_eq!(run_program(source), "ran\n5\n5\n");
@@ -705,6 +765,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       ret_kinds: RefCell::new(HashMap::new()),
       probing: RefCell::new(Vec::new()),
       func_shapes: RefCell::new(Vec::new()),
+      arrays: RefCell::new(Vec::new()),
     }
   }
 
@@ -783,6 +844,54 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   pub(crate) fn func_shape(&self, id: usize) -> FuncShape {
     self.func_shapes.borrow()[id].clone()
+  }
+
+  /// The id of arrays whose elements are `elem` (`None`: no elements, kind unknown).
+  pub(crate) fn intern_array(&self, elem: Option<Kind>) -> usize {
+    let mut arrays = self.arrays.borrow_mut();
+    if let Some(i) = arrays.iter().position(|e| *e == elem) {
+      return i;
+    }
+    arrays.push(elem);
+    arrays.len() - 1
+  }
+
+  pub(crate) fn array_elem(&self, id: usize) -> Option<Kind> {
+    self.arrays.borrow()[id]
+  }
+
+  /// The kind two values joining (if/else branches, loop iterations, a function's
+  /// returns) can share: equal kinds, or an empty array of unknown element kind (`[]`)
+  /// with any other array, which have the same LLVM type. `None` if they can't join.
+  fn join_kinds(&self, a: Kind, b: Kind) -> Option<Kind> {
+    match (a, b) {
+      _ if a == b => Some(a),
+      (Kind::Array(x), Kind::Array(y)) => match (self.array_elem(x), self.array_elem(y)) {
+        (None, _) => Some(b),
+        (_, None) => Some(a),
+        _ => None,
+      },
+      _ => None,
+    }
+  }
+
+  /// The array kind for elements `elems`, which must all be of one kind.
+  fn array_kind_of(&self, elems: &[CompiledVal<'_>]) -> Result<usize, String> {
+    let mut elem: Option<Kind> = None;
+    for v in elems {
+      let k = Kind::of(v)?;
+      match elem {
+        None => elem = Some(k),
+        Some(e) if e == k => {}
+        Some(_) => {
+          return Err(
+            "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
+              .to_string(),
+          )
+        }
+      }
+    }
+    Ok(self.intern_array(elem))
   }
 
   /// Names a function body refers to (variables, parameters), including inside nested
@@ -864,6 +973,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           fields: kinds,
         })))
       }
+      Ty::Array(Some(elems)) => {
+        let mut kinds = elems.iter().map(|t| self.kind_from_ty(t));
+        let first = match kinds.next() {
+          None => return Some(Kind::Array(self.intern_array(None))),
+          Some(k) => k?,
+        };
+        for k in kinds {
+          if k? != first {
+            return None;
+          }
+        }
+        Some(Kind::Array(self.intern_array(Some(first))))
+      }
       Ty::Instance(name) => Some(Kind::Object(self.intern_shape(Shape {
         name: Some(name.clone()),
         fields: Vec::new(),
@@ -886,6 +1008,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .collect();
         context.struct_type(&fields, false).into()
       }
+      Kind::Array(_) => array::array_type(context).into(),
       Kind::Func(id) => {
         let fields: Vec<BasicTypeEnum> = self
           .func_shape(id)
@@ -914,7 +1037,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     builder: &Builder<'ctx>,
     global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
   ) -> Result<(FunctionValue<'ctx>, Kind), String> {
     if arg_kinds.len() != def.params.len() {
@@ -965,9 +1087,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
 
     let ret_kind = match ret_ty {
-      Ty::Array(_) => {
-        return Err("LLVM backend: functions cannot return arrays (only numbers)".to_string())
-      }
       other => match self.kind_from_ty(other) {
         Some(kind) => kind,
         // The type checker couldn't pin the result down (e.g. an object whose fields
@@ -999,7 +1118,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
           );
           self.probing.borrow_mut().pop();
@@ -1017,12 +1135,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               unsafe { g.delete() };
             }
           }
-          match probed?.0 {
-            CompiledVal::Array { .. } => {
-              return Err("LLVM backend: functions cannot return arrays (only numbers)".to_string())
-            }
-            v => Kind::of(&v)?,
-          }
+          Kind::of(&probed?.0)?
         }
       },
     };
@@ -1044,11 +1157,23 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       builder,
       global_ptrs,
       global_string_ptrs,
-      global_arrays,
       functions,
     )?;
     match val.as_basic() {
-      Some(bv) if Kind::of(&val).ok() == Some(ret_kind) => {
+      Some(bv)
+        if Kind::of(&val)
+          .ok()
+          .and_then(|k| self.join_kinds(ret_kind, k))
+          .is_some() =>
+      {
+        // A function declared to return `[]` may return an array with elements.
+        let ret_kind = self
+          .join_kinds(ret_kind, Kind::of(&val)?)
+          .expect("kinds joined");
+        self
+          .ret_kinds
+          .borrow_mut()
+          .insert(llvm_name.clone(), ret_kind);
         // `compile_body_into` restored the caller's position; return from where the body
         // ended.
         let saved_block = builder.get_insert_block();
@@ -1080,7 +1205,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     builder: &Builder<'ctx>,
     global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
   ) -> Result<CompiledVal<'ctx>, String> {
     let (env, shape_id) = match value {
@@ -1110,7 +1234,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       builder,
       global_ptrs,
       global_string_ptrs,
-      global_arrays,
       functions,
     )?;
     let mut call_args: Vec<BasicMetadataValueEnum> = Vec::with_capacity(args.len() + 1);
@@ -1190,7 +1313,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     builder: &Builder<'ctx>,
     global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
   ) -> Result<(CompiledVal<'ctx>, BasicBlock<'ctx>), String> {
     let saved_block = builder.get_insert_block();
@@ -1232,7 +1354,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       builder,
       global_ptrs,
       global_string_ptrs,
-      global_arrays,
       functions,
       &fn_locals,
       Some(func),
@@ -1254,7 +1375,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     builder: &Builder<'ctx>,
     global_ptrs: &HashMap<String, (PointerValue<'ctx>, Kind)>,
     global_string_ptrs: &HashMap<String, PointerValue<'ctx>>,
-    global_arrays: &HashMap<String, (PointerValue<'ctx>, usize)>,
     functions: &HashMap<String, FunctionValue<'ctx>>,
     locals: &HashMap<String, CompiledVal<'ctx>>,
     _current_fn: Option<FunctionValue<'ctx>>,
@@ -1277,19 +1397,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         if let Some(l) = locals.get(var) {
           return Ok(*l);
-        }
-        if let Some((storage_ptr, n)) = global_arrays.get(var) {
-          let data = array::ge_ptr_to_first_double(
-            builder,
-            context.f64_type(),
-            context.i32_type(),
-            *storage_ptr,
-            *n,
-          )?;
-          return Ok(CompiledVal::Array {
-            data_ptr: data,
-            len: *n,
-          });
         }
         if let Some((ptr, kind)) = global_ptrs.get(var) {
           let loaded = builder
@@ -1336,7 +1443,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
@@ -1366,7 +1472,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
@@ -1393,7 +1498,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1405,7 +1509,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1469,7 +1572,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1520,7 +1622,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
                 &scope,
                 _current_fn,
@@ -1534,7 +1635,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
                 &scope,
                 _current_fn,
@@ -1563,9 +1663,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         else_branch,
         ty,
       } => {
-        if matches!(ty, Ty::Array(_)) {
-          return Err("LLVM backend: conditional expressions cannot yield arrays".to_string());
-        }
         // Replace with the compile-time value only when evaluating it does nothing else.
         if ty.has_value() && self.tycheck.is_pure(expr_idx) {
           if let Ty::Number(Some(v)) = ty {
@@ -1579,7 +1676,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1607,7 +1703,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1627,7 +1722,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -1641,8 +1735,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         // Compare kinds, not just LLVM types: two different functions (or object layouts)
         // can share an LLVM type, and a function value's kind is what says which code a
         // later call runs.
-        let same_kind =
-          matches!((Kind::of(&then_val), Kind::of(&else_val)), (Ok(a), Ok(b)) if a == b);
+        let joined = match (Kind::of(&then_val), Kind::of(&else_val)) {
+          (Ok(a), Ok(b)) => self.join_kinds(a, b),
+          _ => None,
+        };
+        let same_kind = joined.is_some();
         let (then_bv, else_bv) = match (then_val.as_basic(), else_val.as_basic()) {
           (Some(t), Some(e)) if same_kind => (t, e),
           _ if matches!(then_val, CompiledVal::Func { .. }) => {
@@ -1662,7 +1759,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .build_phi(then_bv.get_type(), "iftmp")
           .map_err(|e| e.to_string())?;
         phi.add_incoming(&[(&then_bv, then_end), (&else_bv, else_end)]);
-        CompiledVal::from_basic_kind(phi.as_basic_value(), Kind::of(&then_val)?)
+        CompiledVal::from_basic_kind(phi.as_basic_value(), joined.expect("kinds joined"))
       }
       TypedExpr::FunctionCall { def, args, ty, .. } => {
         // Replace with the compile-time value only when evaluating it does nothing else.
@@ -1678,11 +1775,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           if self.tycheck.is_pure(expr_idx)
             && elems.iter().all(|e| matches!(e, Ty::Number(Some(_))))
           {
-            let vals: Vec<f64> = elems
+            let f64_t = context.f64_type();
+            let vals: Vec<BasicValueEnum> = elems
               .iter()
-              .map(|e| if let Ty::Number(Some(n)) = e { *n } else { 0.0 })
+              .map(|e| {
+                f64_t
+                  .const_float(if let Ty::Number(Some(n)) = e { *n } else { 0.0 })
+                  .into()
+              })
               .collect();
-            return array::build_stack_array_from_f64s(context, builder, &vals);
+            let value = array::build_array(context, module, builder, Some(f64_t.into()), &vals)?;
+            let arr = self.intern_array(if vals.is_empty() {
+              None
+            } else {
+              Some(Kind::Number)
+            });
+            return Ok(CompiledVal::Array { value, arr });
           }
         }
         if let TypedExpr::VariableRef { var, .. } = self.tycheck.ty_db.expr(def) {
@@ -1695,7 +1803,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
@@ -1773,7 +1880,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
                 locals,
                 _current_fn,
@@ -1801,7 +1907,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
                 locals,
                 _current_fn,
@@ -1815,7 +1920,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
                 locals,
                 _current_fn,
@@ -1844,15 +1948,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
             )?;
             return match arr {
-              CompiledVal::Array { len, .. } => Ok(CompiledVal::Float(
-                context.f64_type().const_float(len as f64),
-              )),
+              CompiledVal::Array { value, .. } => {
+                let (_, len) = array::array_parts(builder, value)?;
+                let n = builder
+                  .build_unsigned_int_to_float(len, context.f64_type(), "length")
+                  .map_err(|e| e.to_string())?;
+                Ok(CompiledVal::Float(n))
+              }
               _ => Err("LLVM backend: `.length` requires an array receiver".to_string()),
             };
           }
@@ -1864,28 +1971,47 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
             )?;
-            let arg = self
-              .compile_expr_with_locals(
-                &args[0],
-                context,
-                module,
-                builder,
-                global_ptrs,
-                global_string_ptrs,
-                global_arrays,
-                functions,
-                locals,
-                _current_fn,
-              )?
-              .into_float()?;
+            let arg = self.compile_expr_with_locals(
+              &args[0],
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              functions,
+              locals,
+              _current_fn,
+            )?;
             return match arr {
-              CompiledVal::Array { data_ptr, len } => {
-                array::llvm_array_append(context, module, builder, data_ptr, len, arg)
+              CompiledVal::Array { value, arr } => {
+                // Pushing onto `[]` decides the element kind; otherwise it must match.
+                let arg_kind = Kind::of(&arg)?;
+                match self.array_elem(arr) {
+                  Some(elem) if elem != arg_kind => {
+                    return Err(
+                      "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
+                        .to_string(),
+                    )
+                  }
+                  _ => {}
+                }
+                let elem_ty = self.kind_type(arg_kind, context);
+                let pushed = array::array_push(
+                  context,
+                  module,
+                  builder,
+                  value,
+                  elem_ty,
+                  arg.as_basic().expect("array element"),
+                )?;
+                Ok(CompiledVal::Array {
+                  value: pushed,
+                  arr: self.intern_array(Some(arg_kind)),
+                })
               }
               _ => Err("LLVM backend: `.push` requires an array receiver".to_string()),
             };
@@ -1910,7 +2036,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               locals,
               _current_fn,
@@ -1927,7 +2052,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
@@ -1943,7 +2067,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
@@ -1965,7 +2088,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
           );
         }
@@ -1996,7 +2118,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
                 builder,
                 global_ptrs,
                 global_string_ptrs,
-                global_arrays,
                 functions,
               )
               .map(|(f, k)| (f, Some(k)))?
@@ -2095,14 +2216,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
           )?;
-          elems.push(v.into_float()?);
+          elems.push(v);
         }
-        array::build_stack_array_from_float_vals(context, builder, &elems)
+        let arr = self.array_kind_of(&elems)?;
+        let elem_ty = self.array_elem(arr).map(|k| self.kind_type(k, context));
+        let vals: Vec<BasicValueEnum> = elems
+          .iter()
+          .map(|v| v.as_basic().expect("array element"))
+          .collect();
+        let value = array::build_array(context, module, builder, elem_ty, &vals)?;
+        Ok(CompiledVal::Array { value, arr })
       }
       TypedExpr::Array { vals: None, .. } => {
         Err("LLVM backend: incomplete array literal".to_string())
@@ -2117,7 +2244,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
@@ -2168,7 +2294,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -2210,7 +2335,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
@@ -2245,7 +2369,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
@@ -2260,7 +2383,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
         )
       }
@@ -2278,19 +2400,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         // or with `|acc, i|` to the accumulator, which each iteration replaces with the
         // body's value. Lowered to a counted loop over the (fixed-length) array, with the
         // result kept in a stack slot.
-        let (data_ptr, len) = match self.compile_expr_with_locals(
+        let (array_value, arr) = match self.compile_expr_with_locals(
           iterable,
           context,
           module,
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           locals,
           _current_fn,
         )? {
-          CompiledVal::Array { data_ptr, len } => (data_ptr, len),
+          CompiledVal::Array { value, arr } => (value, arr),
           other => {
             return Err(format!(
               "LLVM backend: `for` needs an array to loop over, but got {:?}",
@@ -2306,24 +2427,37 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             builder,
             global_ptrs,
             global_string_ptrs,
-            global_arrays,
             functions,
             locals,
             _current_fn,
           )?,
+          // Without `|init|`, the loop's value starts as a zero value of its kind (the
+          // result of a loop that never runs).
           None => match ty {
-            Ty::Boolean(_) => CompiledVal::Bool(context.bool_type().const_zero()),
             Ty::String(_) => llvm_nul_terminated_string_literal(context, module, builder, "")?,
-            Ty::Number(_) | Ty::Void => CompiledVal::Float(context.f64_type().const_zero()),
-            other => {
-              return Err(format!(
-                "LLVM backend: `for` loops producing `{}` are not supported",
-                other
-              ))
-            }
+            Ty::Void => CompiledVal::Float(context.f64_type().const_zero()),
+            other => match self.kind_from_ty(other) {
+              Some(kind) => {
+                CompiledVal::from_basic_kind(self.kind_type(kind, context).const_zero(), kind)?
+              }
+              None => {
+                return Err(format!(
+                  "LLVM backend: `for` loops producing `{}` are not supported",
+                  other
+                ))
+              }
+            },
           },
         };
+        // An empty array whose element kind isn't known never runs the body.
+        let elem_kind = match self.array_elem(arr) {
+          Some(k) => k,
+          None => return Ok(init),
+        };
+        let elem_ty = self.kind_type(elem_kind, context);
+        let (data_ptr, len) = array::array_parts(builder, array_value)?;
         let result_kind = Kind::of(&init)?;
+        let mut final_kind = result_kind;
         let result_ty = self.kind_type(result_kind, context);
         let i64_t = context.i64_type();
         let f64_t = context.f64_type();
@@ -2358,26 +2492,19 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .map_err(|e| e.to_string())?
           .into_int_value();
         let more = builder
-          .build_int_compare(
-            inkwell::IntPredicate::ULT,
-            idx,
-            i64_t.const_int(len as u64, false),
-            "more",
-          )
+          .build_int_compare(inkwell::IntPredicate::ULT, idx, len, "more")
           .map_err(|e| e.to_string())?;
         builder
           .build_conditional_branch(more, body_bb, end_bb)
           .map_err(|e| e.to_string())?;
 
         builder.position_at_end(body_bb);
-        let elem_ptr = unsafe { builder.build_gep(f64_t, data_ptr, &[idx], "elem_ptr") }
-          .map_err(|e| e.to_string())?;
-        let elem = builder
-          .build_load(f64_t, elem_ptr, binding)
-          .map_err(|e| e.to_string())?
-          .into_float_value();
+        let elem = array::load_element(builder, elem_ty, data_ptr, idx)?;
         let mut scope = locals.clone();
-        scope.insert(binding.clone(), CompiledVal::Float(elem));
+        scope.insert(
+          binding.clone(),
+          CompiledVal::from_basic_kind(elem, elem_kind)?,
+        );
         if let Some(acc_name) = fold_acc {
           let acc = builder
             .build_load(result_ty, result_slot, acc_name)
@@ -2402,7 +2529,6 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               builder,
               global_ptrs,
               global_string_ptrs,
-              global_arrays,
               functions,
               &scope,
               _current_fn,
@@ -2421,13 +2547,21 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           builder,
           global_ptrs,
           global_string_ptrs,
-          global_arrays,
           functions,
           &scope,
           _current_fn,
         )?;
         match value.as_basic() {
-          Some(bv) if Kind::of(&value).ok() == Some(result_kind) => {
+          Some(bv)
+            if Kind::of(&value)
+              .ok()
+              .and_then(|k| self.join_kinds(result_kind, k))
+              .is_some() =>
+          {
+            // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
+            final_kind = self
+              .join_kinds(result_kind, Kind::of(&value)?)
+              .expect("kinds joined");
             builder
               .build_store(result_slot, bv)
               .map_err(|e| e.to_string())?;
@@ -2458,7 +2592,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         let result = builder
           .build_load(result_ty, result_slot, "for_value")
           .map_err(|e| e.to_string())?;
-        CompiledVal::from_basic_kind(result, result_kind)
+        CompiledVal::from_basic_kind(result, final_kind)
       }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
