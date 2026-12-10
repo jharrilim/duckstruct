@@ -22,6 +22,7 @@ mod functions;
 mod kinds;
 mod mir;
 mod module;
+mod runtime;
 mod strings;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
@@ -37,6 +38,8 @@ pub struct LlvmGenerator<'tycheck> {
   /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
   /// empty array whose element kind isn't known (`[]`).
   arrays: RefCell<Vec<Option<Kind>>>,
+  /// Count allocations and print them at exit (see `runtime`).
+  memory_report: bool,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -58,7 +61,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       shapes: RefCell::new(Vec::new()),
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
+      memory_report: false,
     }
+  }
+
+  /// Make the program count its allocations and frees and print the counts to stderr
+  /// when it exits: `ds-memory: live=... allocations=... bytes=...` (see `runtime`). For
+  /// tests and debugging memory use.
+  pub fn with_memory_report(mut self, memory_report: bool) -> Self {
+    self.memory_report = memory_report;
+    self
+  }
+
+  pub(crate) fn memory_report(&self) -> bool {
+    self.memory_report
   }
 
   /// The program lowered to MIR, printed (for tests and debugging).

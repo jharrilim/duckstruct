@@ -1,4 +1,4 @@
-//! The runtime every module declares (`malloc`, the stdlib externals), optimization, and
+//! The runtime every module declares (memory, the stdlib externals), optimization, and
 //! object-file emission.
 
 use std::collections::HashMap;
@@ -66,8 +66,8 @@ pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), Strin
     .map_err(|e| format!("Failed to write object file: {}", e))
 }
 
-/// Declare `malloc` and the external (stdlib) functions, defining the ones implemented in
-/// the module (`print`, `read`, `write`). Returns the externals by source name.
+/// Define the memory runtime (`ds_alloc`, `ds_free`) and declare the external (stdlib)
+/// functions, defining the ones implemented in the module (`print`, `read`, `write`). Returns the externals by source name.
 pub(crate) fn declare_runtime<'ctx>(
   generator: &LlvmGenerator<'_>,
   context: &'ctx Context,
@@ -76,12 +76,9 @@ pub(crate) fn declare_runtime<'ctx>(
 ) -> Result<HashMap<String, FunctionValue<'ctx>>, String> {
   let external_functions = generator.external_functions();
   let f64_type = context.f64_type();
-  let i64_type = context.i64_type();
-  // malloc — used for `.push` results (see `array::llvm_array_append`).
   let i8_ptr_ty = context.ptr_type(AddressSpace::default());
-  let malloc_fn_ty = i8_ptr_ty.fn_type(&[i64_type.into()], false);
-  let malloc_fn = module.add_function("malloc", malloc_fn_ty, None);
-  malloc_fn.set_linkage(inkwell::module::Linkage::External);
+  // Every allocation goes through the runtime's `ds_alloc`.
+  super::runtime::define(context, module, builder, generator.memory_report())?;
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
 
   for (name, param_count) in external_functions.iter() {

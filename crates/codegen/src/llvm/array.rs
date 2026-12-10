@@ -2,7 +2,7 @@
 //!
 //! An array is a `{ ptr data, i64 len }` struct whose elements all have one kind (the
 //! generator's array registry says which). Literals and `.push` allocate their elements
-//! with `malloc`, so arrays can be returned, stored and captured; like strings they are
+//! with `ds_alloc`, so arrays can be returned, stored and captured; like strings they are
 //! never freed. Arrays are immutable: `.push` returns a new array.
 
 use inkwell::builder::Builder;
@@ -56,7 +56,7 @@ fn make_array<'ctx>(
   Ok(v.into_struct_value())
 }
 
-/// `malloc(count * sizeof(elem_ty))`.
+/// `ds_alloc(count * sizeof(elem_ty))`.
 fn malloc_elements<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -65,8 +65,8 @@ fn malloc_elements<'ctx>(
   count: IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, String> {
   let malloc_fn = module
-    .get_function("malloc")
-    .ok_or_else(|| "LLVM module missing malloc declaration".to_string())?;
+    .get_function(super::runtime::ALLOC)
+    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc".to_string())?;
   let elem_size = elem_ty
     .size_of()
     .ok_or_else(|| "LLVM backend: array element has no size".to_string())?;

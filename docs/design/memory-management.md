@@ -150,11 +150,17 @@ for each use of a parameter: every reference to a parameter shares one
 
 Each stage ends with all host and Docker LLVM tests passing and adds its own tests.
 
-1. **Leak counting.** A debug build mode where allocation and free go through counters
-   printed (or checked) at exit, and a `run_program` variant in the LLVM tests that
-   asserts every non-global allocation was freed. Expected to fail everywhere at first;
-   it's the measuring stick for the next stages. Also a timing test for a large push
-   loop, to show the O(n²) → O(n) change in stage 5.
+1. **Leak counting.** Done. Every allocation goes through the runtime's `ds_alloc` (and
+   every free will go through `ds_free`), generated in `llvm/runtime.rs`. With the memory
+   report on (`LlvmGenerator::with_memory_report`, `Compiler::with_memory_report`), they
+   count, and the program prints `ds-memory: live=... allocations=... bytes=...` to stderr
+   at exit. The measuring sticks, as snapshots rather than tests expected to fail:
+   - `programs_llvm_memory` (`tests/programs.rs`) records every program's counts. Today
+     nothing is freed, so `live` equals `allocations` everywhere; each later stage should
+     lower `live` in this snapshot, until it's 0.
+   - `llvm_push_loop_copies_the_whole_array_each_time` records the bytes a loop pushing n
+     numbers allocates (bytes rather than time, which is deterministic): quadratic today,
+     linear after stage 5.
 2. **The mid-level IR**, following [mid-level-ir.md](mid-level-ir.md). Done: the LLVM
    backend goes through it.
 3. **Headers, `dup`/`drop` and the ownership pass for strings and arrays.** Static
@@ -170,9 +176,9 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 
 ## Testing
 
-- **Leak checks:** every `run_program` test also asserts zero outstanding allocations
-  (stage 1's counters), so the whole existing suite checks memory once stages 3 and 4
-  land.
+- **Leak checks:** the `programs_llvm_memory` snapshot tracks outstanding allocations
+  per program. Once stages 3 and 4 bring them to zero, every `run_program` test also
+  asserts zero outstanding allocations, so the whole existing suite checks memory.
 - **Use-after-free and double-free:** link the test programs with AddressSanitizer
   (`clang -fsanitize=address`) in the leak-checking mode, so a wrong `drop` fails loudly
   instead of corrupting memory silently. The Docker test image has `clang-21`; check

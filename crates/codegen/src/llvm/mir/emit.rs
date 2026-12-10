@@ -167,6 +167,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
       match &block.term {
         Terminator::Ret(v) => {
           if is_main {
+            if let Some(report) = self.module.get_function(crate::llvm::runtime::REPORT) {
+              e(builder.build_call(report, &[], ""))?;
+            }
             e(builder.build_return(Some(&context.i32_type().const_zero())))?;
           } else {
             e(builder.build_return(Some(&values[v])))?;

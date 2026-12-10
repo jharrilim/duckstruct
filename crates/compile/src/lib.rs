@@ -84,7 +84,11 @@ impl From<manifest::Backend> for TargetLang {
   }
 }
 
-pub struct Compiler;
+pub struct Compiler {
+  /// LLVM only: make programs report their allocations at exit. See
+  /// `LlvmGenerator::with_memory_report`.
+  memory_report: bool,
+}
 
 /// Resolve the target (backend) from the project manifest. Use when compiling with a project root.
 pub fn target_from_manifest_dir(manifest_dir: &Path) -> Result<TargetLang, String> {
@@ -112,13 +116,23 @@ pub fn resolve_entry_and_project_root(
 
 impl Default for Compiler {
   fn default() -> Self {
-    Self
+    Self::new()
   }
 }
 
 impl Compiler {
   pub fn new() -> Self {
-    Self
+    Self {
+      memory_report: false,
+    }
+  }
+
+  /// LLVM only: make compiled programs count their allocations and print the counts to
+  /// stderr when they exit (`ds-memory: live=... allocations=... bytes=...`). For tests
+  /// and debugging memory use.
+  pub fn with_memory_report(mut self, memory_report: bool) -> Self {
+    self.memory_report = memory_report;
+    self
   }
 
   pub fn compile_js(&self, source: &str) -> Result<String, String> {
@@ -290,7 +304,9 @@ impl Compiler {
             }
             let external_fns_map: std::collections::HashMap<String, usize> =
               global_external_fns.into_iter().collect();
-            let generator = LlvmGenerator::new(&tycheck).with_external_functions(external_fns_map);
+            let generator = LlvmGenerator::new(&tycheck)
+              .with_external_functions(external_fns_map)
+              .with_memory_report(self.memory_report);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());
@@ -427,8 +443,9 @@ impl Compiler {
                 }
               }
             }
-            let generator =
-              LlvmGenerator::new(&entry_tycheck).with_external_functions(external_fns);
+            let generator = LlvmGenerator::new(&entry_tycheck)
+              .with_external_functions(external_fns)
+              .with_memory_report(self.memory_report);
             let obj_path = output_path.with_extension("o");
             generator.compile_to_files(&output_path, &obj_path)?;
             println!("{} => {}", entry_path.display(), obj_path.display());

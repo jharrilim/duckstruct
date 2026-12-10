@@ -234,11 +234,28 @@ fn llvm_ir_with_prelude(source: &str) -> String {
 /// Compile `source` to an object file, link it with the system C compiler and run it,
 /// returning what it printed.
 fn run_program(source: &str) -> String {
+  run_program_reporting(source, false).0
+}
+
+/// Like `run_program`, with the memory report on: also returns the report's counts
+/// (`live=... allocations=... bytes=...`).
+fn run_program_with_memory_report(source: &str) -> (String, String) {
+  let (stdout, stderr) = run_program_reporting(source, true);
+  let counts = stderr
+    .lines()
+    .find_map(|l| l.strip_prefix("ds-memory: "))
+    .unwrap_or_else(|| panic!("no memory report on stderr:\n{}", stderr))
+    .to_string();
+  (stdout, counts)
+}
+
+fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) {
   let dir = tempfile::tempdir().expect("temp dir");
   let obj = dir.path().join("prog.o");
   let exe = dir.path().join("prog");
   with_prelude_generator(source, |g| {
-    g.compile_to_object_file(&obj)
+    g.with_memory_report(memory_report)
+      .compile_to_object_file(&obj)
       .unwrap_or_else(|e| panic!("emit object: {}", e))
   });
   let link = std::process::Command::new("cc")
@@ -256,7 +273,10 @@ fn run_program(source: &str) -> String {
     .output()
     .expect("run program");
   assert!(run.status.success(), "program failed: {:?}", run.status);
-  String::from_utf8(run.stdout).expect("utf-8 output")
+  (
+    String::from_utf8(run.stdout).expect("utf-8 output"),
+    String::from_utf8(run.stderr).expect("utf-8 output"),
+  )
 }
 
 /// Check that the LLVM backend rejects `source` with an error containing `expected`.
@@ -643,4 +663,26 @@ fn llvm_run_every_top_level_expression_in_order() {
                 print(b)\n\
                 print(\"end\")";
   assert_eq!(run_program(source), "aa\naaaa\nend\n");
+}
+
+#[test]
+fn llvm_push_loop_copies_the_whole_array_each_time() {
+  // `.push` returns a new array, so a loop pushing n numbers allocates arrays of 1, 2, ...,
+  // n elements: 8 * n(n + 1) / 2 bytes, quadratic in n (plus 8n for the literal it loops
+  // over). Reusing the array in place when nothing else holds it (memory management,
+  // stage 5) should make this linear. Loops run at runtime, not in the type checker.
+  let rows: Vec<String> = [100, 200, 400]
+    .iter()
+    .map(|n| {
+      let ones = vec!["1"; *n].join(", ");
+      let source = format!(
+        "f grow(xs) {{ let ys = for x in xs |[]| |acc, i| acc.push(x); print(ys.length()) }}\ngrow([{}])",
+        ones
+      );
+      let (stdout, counts) = run_program_with_memory_report(&source);
+      assert_eq!(stdout, format!("{}\n", n));
+      format!("n={}: {}", n, counts)
+    })
+    .collect();
+  assert_snapshot!(rows.join("\n"));
 }

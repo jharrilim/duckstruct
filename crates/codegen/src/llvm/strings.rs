@@ -1,5 +1,5 @@
 //! String operations for the LLVM backend. Strings are NUL-terminated byte pointers, so
-//! these are libc calls: comparisons via `strcmp`, and `+` via `malloc` + `strcpy` +
+//! these are libc calls: comparisons via `strcmp`, and `+` via `ds_alloc` + `strcpy` +
 //! `strcat`. Concatenated strings are never freed (yet: see
 //! docs/design/memory-management.md).
 
@@ -51,7 +51,9 @@ pub(crate) fn concat<'ctx>(
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
   let strlen = libc_fn(module, "strlen", i64_t.fn_type(&[ptr_t.into()], false));
-  let malloc = libc_fn(module, "malloc", ptr_t.fn_type(&[i64_t.into()], false));
+  let malloc = module
+    .get_function(super::runtime::ALLOC)
+    .ok_or_else(|| "LLVM module is missing the runtime's ds_alloc".to_string())?;
   let strcpy = libc_fn(
     module,
     "strcpy",

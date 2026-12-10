@@ -1,0 +1,8 @@
+---
+source: crates/codegen/src/llvm/tests.rs
+assertion_line: 687
+expression: "rows.join(\"\\n\")"
+---
+n=100: live=101 allocations=101 bytes=41200
+n=200: live=201 allocations=201 bytes=162400
+n=400: live=401 allocations=401 bytes=644800

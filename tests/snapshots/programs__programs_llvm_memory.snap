@@ -1,0 +1,23 @@
+---
+source: tests/programs.rs
+assertion_line: 188
+expression: "reports.into_inner().join(\"\\n\")"
+---
+annotations: live=1 allocations=1 bytes=5
+arrays: live=8 allocations=8 bytes=126
+booleans: live=0 allocations=0 bytes=0
+closures: live=0 allocations=0 bytes=0
+destructuring: live=4 allocations=4 bytes=54
+if_without_else: live=0 allocations=0 bytes=0
+lambda_arity: live=0 allocations=0 bytes=0
+lambda_calculus: live=0 allocations=0 bytes=0
+loops: live=4 allocations=4 bytes=112
+methods: live=0 allocations=0 bytes=0
+numbers: live=0 allocations=0 bytes=0
+objects: live=0 allocations=0 bytes=0
+recursion: live=0 allocations=0 bytes=0
+side_effects: live=0 allocations=0 bytes=0
+strings: live=3 allocations=3 bytes=32
+structs: live=1 allocations=1 bytes=6
+traits: live=0 allocations=0 bytes=0
+typed_traits: live=0 allocations=0 bytes=0

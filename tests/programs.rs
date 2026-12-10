@@ -57,6 +57,11 @@ fn skip_reason(program: &Program, backend: &str) -> Option<String> {
 
 /// Run `cmd` and return its stdout, or a description of what went wrong.
 fn run(cmd: &mut Command) -> Result<String, String> {
+  run_with_stderr(cmd).map(|(stdout, _)| stdout)
+}
+
+/// Run `cmd` and return its stdout and stderr, or a description of what went wrong.
+fn run_with_stderr(cmd: &mut Command) -> Result<(String, String), String> {
   let out = cmd
     .output()
     .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
@@ -68,7 +73,8 @@ fn run(cmd: &mut Command) -> Result<String, String> {
       String::from_utf8_lossy(&out.stderr)
     ));
   }
-  String::from_utf8(out.stdout).map_err(|e| format!("output isn't UTF-8: {}", e))
+  let text = |b: Vec<u8>| String::from_utf8(b).map_err(|e| format!("output isn't UTF-8: {}", e));
+  Ok((text(out.stdout)?, text(out.stderr)?))
 }
 
 /// Run each program with `run_one` (which returns its output), comparing against the
@@ -118,9 +124,14 @@ fn programs_javascript() {
   });
 }
 
-/// Compile `program` as a linked LLVM executable in `dir` and run it.
+/// Compile `program` with `compiler` as a linked LLVM executable in `dir`, returning its
+/// path.
 #[cfg(feature = "llvm")]
-fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
+fn build_llvm(
+  compiler: Compiler,
+  program: &Program,
+  dir: &Path,
+) -> Result<std::path::PathBuf, String> {
   fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
   fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
   fs::write(
@@ -128,18 +139,51 @@ fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
     "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",
   )
   .map_err(|e| e.to_string())?;
-  Compiler::new()
+  compiler
     .compile_file(
       dir.join("src/main.ds"),
       Some(dir.to_path_buf()),
       TargetLang::Llvm,
     )
     .map_err(|e| format!("compile error:\n{}", e))?;
-  run(&mut Command::new(dir.join("output/llvm/main")))
+  Ok(dir.join("output/llvm/main"))
+}
+
+#[cfg(feature = "llvm")]
+fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
+  run(&mut Command::new(build_llvm(
+    Compiler::new(),
+    program,
+    dir,
+  )?))
 }
 
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm() {
   check_all("llvm", run_llvm);
+}
+
+/// How much each program allocates on LLVM, and how much of it is never freed: the
+/// measuring stick for memory management (docs/design/memory-management.md). Each line
+/// is `name: live=... allocations=... bytes=...`, where `live` counts allocations still
+/// held when the program exits (globals keep theirs). Each stage of memory management
+/// should bring `live` down in this snapshot, until it is 0 everywhere.
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm_memory() {
+  let reports = std::cell::RefCell::new(Vec::new());
+  check_all("llvm", |program, dir| {
+    let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
+    let (stdout, stderr) = run_with_stderr(&mut Command::new(exe))?;
+    let counts = stderr
+      .lines()
+      .find_map(|l| l.strip_prefix("ds-memory: "))
+      .ok_or_else(|| format!("no memory report on stderr:\n{}", stderr))?;
+    reports
+      .borrow_mut()
+      .push(format!("{}: {}", program.name, counts));
+    Ok(stdout)
+  });
+  insta::assert_snapshot!(reports.into_inner().join("\n"));
 }

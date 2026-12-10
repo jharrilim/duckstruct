@@ -1,6 +1,6 @@
 ---
 source: crates/codegen/src/llvm/tests.rs
-assertion_line: 245
+assertion_line: 280
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -15,6 +15,27 @@ source_filename = "main"
 @g_PI = global double 0x400921FB54442D18
 
 declare ptr @malloc(i64)
+
+declare void @free(ptr)
+
+define private ptr @ds_alloc(i64 %0) {
+entry:
+  %mem = call ptr @malloc(i64 %0)
+  ret ptr %mem
+}
+
+define private void @ds_free(ptr %0) {
+entry:
+  %is_null = icmp eq ptr %0, null
+  br i1 %is_null, label %done, label %release
+
+release:                                          ; preds = %entry
+  call void @free(ptr %0)
+  br label %done
+
+done:                                             ; preds = %release, %entry
+  ret void
+}
 
 define double @f_print(double %0) {
 entry:

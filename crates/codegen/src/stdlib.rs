@@ -261,7 +261,10 @@ pub fn add_file_read_implementation<'ctx>(
   let ftell = module.get_function("ftell").expect("ftell");
   let rewind = module.get_function("rewind").expect("rewind");
   let fread = module.get_function("fread").expect("fread");
-  let malloc = module.get_function("malloc").expect("malloc");
+  // Allocations go through the runtime (see `llvm::runtime`), so they're counted.
+  let malloc = module
+    .get_function("ds_alloc")
+    .expect("the runtime's ds_alloc");
 
   let entry = context.append_basic_block(read_fn, "entry");
   let have_fp = context.append_basic_block(read_fn, "read_have_fp");
