@@ -525,6 +525,12 @@ impl Lowerer<'_, '_> {
       TypedExpr::Array { vals: None, .. } => {
         Err("LLVM backend: incomplete array literal".to_string())
       }
+      // `...rest`: a new array of the elements from `from` on.
+      TypedExpr::ArrayRest { array, from, .. } => {
+        let xs = self.expr(b, array, scope)?;
+        let from = b.emit(Kind::Int, Op::Int(*from as i64));
+        Ok(b.emit(b.kind(xs), Op::ArrayRest(xs, from)))
+      }
       TypedExpr::ArrayElement { array, index, .. } => {
         // Destructuring `let [a, b] = xs`: a short array aborts the program.
         let xs = self.expr(b, array, scope)?;

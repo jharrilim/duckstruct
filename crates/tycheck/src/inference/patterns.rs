@@ -43,6 +43,7 @@ impl TyCheck {
           self.field_access(scope, current, field, span, None, module_map)
         }
         PatternStep::Element(index) => self.array_element(current, *index, span),
+        PatternStep::Rest(from) => self.array_rest(current, *from, span),
       };
     }
     current
@@ -63,6 +64,33 @@ impl TyCheck {
       }
     }
     false
+  }
+
+  /// `...rest` from index `from`: the elements after the ones the pattern names, as an
+  /// array (empty when there are none).
+  fn array_rest(
+    &mut self,
+    array: TypedDatabaseIdx,
+    from: usize,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let ty = match self.ty_db.expr(&array).ty() {
+      Ty::Array(ArrayTy::Elements(elems)) => {
+        Ty::array_elements(elems.get(from..).map(<[Ty]>::to_vec).unwrap_or_default())
+      }
+      ty @ Ty::Array(ArrayTy::Of(_)) => ty,
+      Ty::Generic | Ty::Error => Ty::any_array(),
+      other => {
+        self.diagnostics.push_labeled(
+          "type::destructure",
+          format!("cannot destructure a `{}` as an array", other.written()),
+          span,
+          format!("expected an array, found `{}`", other.written()),
+        );
+        Ty::Error
+      }
+    };
+    self.ty_db.alloc(TypedExpr::ArrayRest { array, from, ty })
   }
 
   fn array_element(

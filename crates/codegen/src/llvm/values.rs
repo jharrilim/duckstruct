@@ -354,6 +354,63 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
+  /// `ds_rest_<kind>(arr, from) -> array`: `arr`'s elements from index `from` on (none
+  /// when it has no more), in a new array; counted elements are `dup`ed into it.
+  pub(crate) fn array_rest(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let name = format!("ds_rest_{}", kind.code());
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let Kind::Array(arr) = kind else {
+      return Err(format!("LLVM backend: the rest of {}", kind));
+    };
+    let context = self.context;
+    let i64_t = context.i64_type();
+    let ty = self.generator.kind_type(kind, context);
+    let f = self
+      .module
+      .add_function(&name, ty.fn_type(&[ty.into(), i64_t.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    b.position_at_end(context.append_basic_block(f, "entry"));
+    let a = f.get_nth_param(0).expect("array").into_struct_value();
+    let from = f.get_nth_param(1).expect("from").into_int_value();
+    let Some(elem) = self.generator.array_elem(arr) else {
+      // `[]`: nothing to take.
+      e(b.build_return(Some(&a)))?;
+      return Ok(f);
+    };
+    let elem_ty = self.generator.kind_type(elem, context);
+    let size = elem_ty.size_of().expect("sized element");
+    let len = e(b.build_extract_value(a, 1, "len"))?.into_int_value();
+    // From no further than the end.
+    let past = e(b.build_int_compare(IntPredicate::UGT, from, len, "past"))?;
+    let from = e(b.build_select(past, len, from, "from"))?.into_int_value();
+    let n = e(b.build_int_sub(len, from, "n"))?;
+    let bytes = e(b.build_int_mul(n, size, "bytes"))?;
+    let alloc = self
+      .module
+      .get_function(ALLOC_RC)
+      .ok_or("the runtime's ds_alloc_rc isn't defined")?;
+    let data = returned(e(b.build_call(
+      alloc,
+      &[bytes.into(), n.into(), n.into()],
+      "data",
+    ))?)?
+    .into_pointer_value();
+    let src = e(b.build_extract_value(a, 0, "src"))?.into_pointer_value();
+    let start = unsafe { e(b.build_gep(elem_ty, src, &[from], "start"))? };
+    e(b.build_memcpy(data, 1, start, 1, bytes))?;
+    let out = e(b.build_insert_value(ty.into_struct_type().get_undef(), data, 0, "out"))?;
+    let out = e(b.build_insert_value(out, n, 1, "out"))?.into_struct_value();
+    // The new array holds its own reference to each counted element.
+    if let Some(dup_elements) = self.dup_elements(kind)? {
+      e(b.build_call(dup_elements, &[out.into()], ""))?;
+    }
+    e(b.build_return(Some(&out)))?;
+    Ok(f)
+  }
+
   /// `ds_join_<kind>(a, b) -> array`: `a`'s elements, then `b`'s, in a new array.
   pub(crate) fn join_arrays(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
     let name = format!("ds_join_{}", kind.code());

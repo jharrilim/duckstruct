@@ -188,4 +188,6 @@ pub enum UnaryOp {
 pub enum PatternStep {
   Field(String),
   Element(usize),
+  /// The elements from this index on, as an array (`...rest`).
+  Rest(usize),
 }

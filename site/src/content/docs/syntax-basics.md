@@ -162,12 +162,14 @@ print(doubled.length())   // 5
 ## Destructuring
 
 A `let` can take an object or array apart. `name: alias` binds a field to a
-different name, `_` skips an array element, and patterns nest:
+different name, `_` skips an array element, `...name` (last in an array pattern) binds
+the elements after the ones named, and patterns nest:
 
 ```duckstruct
 let { x, y: height } = new { x: 1, y: 2 }
 let [first, _, third] = ["a", "b", "c"]
 let { size: [w, h] } = new { size: [640, 480] }
+let [head, ...tail] = [1, 2, 3]   // tail is [2, 3]
 
 print(x + height)
 print(first + third)

@@ -833,6 +833,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_rest_patterns() {
+      // `...name` last in an array pattern, in `let` and in a `match` case.
+      let code = "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_match_patterns() {
       // A pattern after a case's type: object (struct) patterns, and array patterns.
       let code = "match v { Point { x, y: h } => x, array [a, _] => a, array => 0 }";

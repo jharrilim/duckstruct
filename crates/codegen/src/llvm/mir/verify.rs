@@ -241,6 +241,10 @@ fn check_kinds(
         }
       }
     }
+    Op::ArrayRest(a, from) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*from, "an int index", |k| k == Kind::Int);
+    }
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));

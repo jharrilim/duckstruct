@@ -27,6 +27,15 @@ impl Pat {
           })
           .collect(),
       }),
+      // `...name`: the name after the `...`.
+      SyntaxKind::RestPattern => Self::Rest(Rest {
+        name: node
+          .children_with_tokens()
+          .filter_map(SyntaxElement::into_token)
+          .find(|t| t.kind() == SyntaxKind::Identifier)
+          .map(|t| t.text().to_string())
+          .unwrap_or_default(),
+      }),
       SyntaxKind::StructPattern => {
         // `key` binds field `key` to a variable of the same name; `key: alias` to `alias`;
         // `key: <pattern>` destructures the field further.

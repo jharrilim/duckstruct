@@ -220,6 +220,10 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("unterminated string", "let s = \"abc"),
   ("unknown character", "let x = 1 @ 2"),
+  (
+    "rest pattern that isn't last",
+    "let [...rest, last] = [1, 2]",
+  ),
 ];
 
 #[test]

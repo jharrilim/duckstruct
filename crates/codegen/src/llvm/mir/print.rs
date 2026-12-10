@@ -89,6 +89,7 @@ impl Display for Op {
         write!(f, "str.{} {}", method.name(), args.join(" "))
       }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
+      Op::ArrayRest(a, from) => write!(f, "array_rest {} {}", a, from),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
       Op::ReadFile(v) => write!(f, "read_file {}", v),

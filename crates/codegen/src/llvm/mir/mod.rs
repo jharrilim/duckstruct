@@ -151,6 +151,8 @@ pub(crate) enum Op {
   Equal(Var, Var),
   /// A new array of the first array's elements, then the second's (`[1] + [2]`).
   ArrayJoin(Var, Var),
+  /// A new array of an array's elements from an integer index on (`...rest`).
+  ArrayRest(Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -274,6 +276,7 @@ impl Op {
       | Op::Concat(a, b)
       | Op::Equal(a, b)
       | Op::ArrayJoin(a, b)
+      | Op::ArrayRest(a, b)
       | Op::WriteFile(a, b)
       | Op::IntAdd(a, b)
       | Op::IntLt(a, b)

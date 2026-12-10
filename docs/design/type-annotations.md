@@ -63,8 +63,13 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   `false` together cover `boolean`. A guarded case covers nothing. JavaScript tests
   `=== literal` and wraps the body in `if (guard)`; LLVM's case chain compares with the
   literal and checks the guard, falling through to the next case at either. Literal
-  values inside patterns (`Point { x: 0 }`) and rest patterns (`[first, ...rest]`, not in
-  `let` either) are later work.
+  values inside patterns (`Point { x: 0 }`) are later work. An array pattern may end with
+  `...name` (in `let` too): the elements after the ones named, as a new array
+  (`PatternStep::Rest`, `TypedExpr::ArrayRest`; JavaScript `.slice(n)`, LLVM a generated
+  `ds_rest_<kind>` that dups what it copies). It doesn't count toward a case's length test.
+  Warnings come only from checking a function's definition: the body checked again at
+  each call, with that call's argument types, records errors but not warnings
+  (`Diagnostics::quiet_warnings`).
 - **Type tests** (`x is T`, an expression that binds like `==`) ask whether a value has a
   type that can be told apart at runtime: `number`, `string`, `boolean`, `array`,
   `object`, a struct name or a trait name. Element-typed arrays, shapes and function

@@ -2657,3 +2657,47 @@ mod match_literals {
     );
   }
 }
+
+mod rest_patterns {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  #[test]
+  fn the_rest_of_a_known_array_is_known() {
+    let tycheck = check("let [a, ...rest] = [1, 2, 3]\nlet [b, ...none] = [4]");
+    assert!(!tycheck.diagnostics.has_errors());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(
+      ty("rest"),
+      Some(Ty::array_elements(vec![
+        Ty::Number(Some(2.0)),
+        Ty::Number(Some(3.0))
+      ]))
+    );
+    assert_eq!(ty("none"), Some(Ty::array_elements(vec![])));
+  }
+
+  #[test]
+  fn a_call_doesnt_warn_about_what_only_it_rules_out() {
+    // At this call `xs` has three elements, so the last case can't be reached; but the
+    // function is for any array, and its definition doesn't warn.
+    let tycheck = check(
+      "f sum(xs: [number]) { match xs { array [first, ...rest] => first + sum(rest), array => 0 } }\n\
+       let total = sum([1, 2, 3])",
+    );
+    let warnings: Vec<_> = tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| !d.is_error())
+      .map(|d| d.message().to_string())
+      .collect();
+    assert_eq!(warnings, Vec::<String>::new());
+  }
+}

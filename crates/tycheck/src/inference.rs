@@ -1067,8 +1067,11 @@ impl TyCheck {
         scope.push_frame();
         scope.define_args(&bindings);
         self.inlining.push(*lhs);
+        // Warnings come from checking the definition, not this call's version of it.
+        self.diagnostics.quiet_warnings += 1;
         let body = self.infer_expr(scope, &body_hir, module_map);
         self.inlining.pop();
+        self.diagnostics.quiet_warnings -= 1;
         let expr = TypedExpr::FunctionCall {
           args: params.clone().values().copied().collect(),
           ty: self.ty_db.expr(&body).ty(),

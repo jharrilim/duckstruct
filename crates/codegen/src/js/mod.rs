@@ -698,6 +698,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::ArrayElement { array, index, .. } => {
         format!("{}[{}]", self.generate_operand(array), index)
       }
+      TypedExpr::ArrayRest { array, from, .. } => {
+        format!("{}.slice({})", self.generate_operand(array), from)
+      }
       TypedExpr::Unresolved => "undefined".to_string(),
       TypedExpr::Error => panic!(
         "internal compiler error: a type error reached JavaScript generation without being reported"

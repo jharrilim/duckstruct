@@ -203,6 +203,12 @@ pub enum TypedExpr {
     index: usize,
     ty: Ty,
   },
+  /// The elements of `array` from index `from` on, as a new array (`let [a, ...rest] = xs`).
+  ArrayRest {
+    array: TypedDatabaseIdx,
+    from: usize,
+    ty: Ty,
+  },
   /// `new Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
@@ -239,6 +245,7 @@ impl TypedExpr {
       },
       Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
+      Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
     }
@@ -265,6 +272,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
+      Self::ArrayRest { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),
       Self::Unresolved => unimplemented!(),

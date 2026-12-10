@@ -4,6 +4,10 @@ use diagnostics::{emit_human_string, Diagnostic, DiagnosticBundle, HumanEmitConf
 #[derive(Debug, Default)]
 pub struct Diagnostics {
   pub bundle: DiagnosticBundle,
+  /// While above 0, warnings aren't recorded: a function's body being checked again at a
+  /// call, with that call's argument types, would warn about what's true of that call (a
+  /// case it doesn't reach) rather than of the code.
+  pub quiet_warnings: usize,
 }
 
 impl Diagnostics {
@@ -29,6 +33,9 @@ impl Diagnostics {
   /// there: a function's body is checked again at each call, and the same mistake in it
   /// is one error.
   fn add(&mut self, diagnostic: Diagnostic) {
+    if self.quiet_warnings > 0 && diagnostic.severity == diagnostics::Severity::Warning {
+      return;
+    }
     let seen = self
       .bundle
       .items

@@ -15,7 +15,10 @@ fn a_successful_compile_shows_its_warnings() {
     .unwrap();
   let stderr = String::from_utf8_lossy(&out.stderr);
   assert!(out.status.success(), "{}", stderr);
-  assert!(dir.path().join("main.js").exists(), "the program was compiled");
+  assert!(
+    dir.path().join("main.js").exists(),
+    "the program was compiled"
+  );
   assert!(
     stderr.contains("warning[type::never_equal]: this comparison is always false"),
     "{}",

@@ -150,6 +150,10 @@ pub enum TokenKind {
   #[token("=>")]
   FatArrow,
 
+  /// `...rest` in an array pattern.
+  #[token("...")]
+  Ellipsis,
+
   /// A string in double quotes. A backslash escapes the character after it (see
   /// `ast::expr::Str::parse` for what the escapes mean), so `\"` doesn't end the string.
   #[regex(r#""([^\\"]|\\.)*""#)]
@@ -232,6 +236,7 @@ impl fmt::Display for TokenKind {
       Self::Bang => "`!`",
       Self::Equals => "`=`",
       Self::FatArrow => "`=>`",
+      Self::Ellipsis => "`...`",
       Self::LeftParenthesis => "`(`",
       Self::RightParenthesis => "`)`",
       Self::LeftBrace => "`{`",

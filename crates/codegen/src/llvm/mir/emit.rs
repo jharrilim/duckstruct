@@ -407,6 +407,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: equal returned no value".to_string()),
         }
       }
+      Op::ArrayRest(arr, from) => {
+        let rest = self.rc().array_rest(func.kind(*arr))?;
+        let site = e(builder.build_call(rest, &[value(arr).into(), value(from).into()], "rest"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: array_rest returned no value".to_string()),
+        }
+      }
       Op::ArrayJoin(l, r) => {
         let join = self
           .rc()

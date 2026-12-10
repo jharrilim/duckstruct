@@ -1,0 +1,31 @@
+// `...rest` in an array pattern binds the elements after the ones it names, as an array
+// (empty when there are none), in `let` and in `match`.
+f sum(xs: [number]) {
+  match xs {
+    array [first, ...rest] => first + sum(rest),
+    array => 0,
+  }
+}
+
+f describe(words: [string]) {
+  match words {
+    array [a, b, ...more] => a + " and " + b + " and " + more.length() + " more",
+    array [a] => "just " + a,
+    array => "nothing",
+  }
+}
+
+f show(n) {
+  print(sum([n, 2, 3]));
+  let [head, ...tail] = ["a" + n, "b", "c"];
+  print(head);
+  print(tail.length());
+  for t in tail print(t);
+  let [only, ...none] = [n];
+  print(only + none.length());
+  print(describe(["x" + n, "y", "z", "w"]));
+  print(describe(["x" + n, "y"]));
+  print(describe(["x" + n]));
+  print(describe([]))
+}
+show(1)

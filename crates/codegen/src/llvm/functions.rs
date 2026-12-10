@@ -70,7 +70,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       TypedExpr::Object { fields, .. } => fields.values().for_each(visit),
       TypedExpr::ObjectFieldAccess { object, .. } => visit(object),
-      TypedExpr::ArrayElement { array, .. } => visit(array),
+      TypedExpr::ArrayElement { array, .. } | TypedExpr::ArrayRest { array, .. } => visit(array),
       TypedExpr::DynamicMethodCall { receiver, args, .. } => {
         visit(receiver);
         args.iter().for_each(visit);

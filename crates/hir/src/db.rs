@@ -177,11 +177,23 @@ impl Database {
       ast::Pat::Array(array) => {
         for (i, sub) in array.items.iter().enumerate() {
           let mut steps = steps.clone();
-          steps.push(PatternStep::Element(i));
-          self.bind_pattern(temp, steps, sub, span, pub_vis, out);
+          match sub {
+            // `...name`: the rest of the array (the parser only allows it last).
+            ast::Pat::Rest(rest) => {
+              steps.push(PatternStep::Rest(i));
+              let name = ast::pat::Ident {
+                name: rest.name.clone(),
+              };
+              self.bind_pattern(temp, steps, &ast::Pat::Ident(name), span, pub_vis, out);
+            }
+            _ => {
+              steps.push(PatternStep::Element(i));
+              self.bind_pattern(temp, steps, sub, span, pub_vis, out);
+            }
+          }
         }
       }
-      // The parser doesn't produce rest patterns.
+      // Only meaningful inside an array pattern (above).
       ast::Pat::Rest(_) => {}
     }
   }
@@ -360,8 +372,15 @@ impl Database {
                   self.destructure_count += 1;
                   let mut lets = Vec::new();
                   self.bind_pattern(&temp, Vec::new(), &pat, case.span(), false, &mut lets);
+                  // How many elements the pattern names (`...rest` can be empty).
                   let min_len = match &pat {
-                    ast::Pat::Array(array) => Some(array.items.len()),
+                    ast::Pat::Array(array) => Some(
+                      array
+                        .items
+                        .iter()
+                        .filter(|i| !matches!(i, ast::Pat::Rest(_)))
+                        .count(),
+                    ),
                     _ => None,
                   };
                   (Some(temp), lets, min_len)
