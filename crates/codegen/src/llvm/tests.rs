@@ -973,3 +973,29 @@ fn llvm_run_calls_through_variables_holding_closures() {
     assert_eq!(run_program(source), expected, "output of:\n{}", source);
   }
 }
+
+/// Globals whose type has no kind (function values, objects holding them) get the kind of
+/// the value they're computed to.
+#[test]
+fn llvm_run_globals_holding_functions() {
+  let programs = [
+    // An object with a function field.
+    (
+      "let o = new { double: f(x) = x * 2, label: \"d\" }\nf show(n) { print(o.double(n)); print(o.label) }\nshow(21)",
+      "42\nd\n",
+    ),
+    // A closure computed at the top level, capturing a value.
+    (
+      "f adder(a) { f(b) = a + b }\nlet add5 = adder(5)\nf show(n) { print(add5(n)) }\nshow(1)\nshow(2)",
+      "6\n7\n",
+    ),
+    // A closure capturing a string, stored in a global and released at exit.
+    (
+      "f greeter(s) { f(name) = s + name }\nlet hello = greeter(\"hello \" + \"\")\nf show(n) { print(hello(n)) }\nshow(\"duck\")",
+      "hello duck\n",
+    ),
+  ];
+  for (source, expected) in programs {
+    assert_eq!(run_program(source), expected, "output of:\n{}", source);
+  }
+}

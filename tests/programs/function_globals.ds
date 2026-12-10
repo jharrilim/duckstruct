@@ -1,0 +1,17 @@
+// Globals holding functions: an object with a function field, and closures computed at
+// the top level.
+let o = new { double: f(x) = x * 2, label: "d" }
+
+f adder(a) { f(b) = a + b }
+let add5 = adder(5)
+
+f greeter(s) { f(name) = s + name }
+let hello = greeter("hello ")
+
+f show(n) {
+  print(o.double(n));
+  print(o.label);
+  print(add5(n));
+  print(hello("duck"))
+}
+show(21)

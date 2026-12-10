@@ -74,7 +74,13 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
           other => {
             let kind = match other.ty() {
               Ty::String(_) => Kind::Str,
-              ty => generator.kind_from_ty(&ty).unwrap_or(Kind::Number),
+              ty => match generator.kind_from_ty(&ty) {
+                Some(kind) => kind,
+                // The type doesn't say (a function value, an object holding one): lower
+                // the value once, in a builder that's then thrown away, to see what it is.
+                // `main` computes it for real. Earlier globals' kinds are known by now.
+                None => lowerer.probe_kind(value).unwrap_or(Kind::Number),
+              },
             };
             main_steps.push((Some(name.clone()), *value));
             (kind, GlobalInit::Zero)
@@ -142,6 +148,14 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
 }
 
 impl Lowerer<'_, '_> {
+  /// The kind `value` evaluates to, found by lowering it into a builder that's then
+  /// discarded (function versions it needs are kept: `main` needs them too).
+  fn probe_kind(&mut self, value: &TypedDatabaseIdx) -> Result<Kind, String> {
+    let mut b = FunctionBuilder::new("probe", Kind::Number);
+    let v = self.expr(&mut b, value, &Scope::new())?;
+    Ok(b.kind(v))
+  }
+
   /// The version of `name` for `arg_kinds`, lowering it on first use. Returns its LLVM name
   /// and return kind.
   /// Returns its LLVM name, its return kind, and whether that kind is only assumed (a
