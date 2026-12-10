@@ -773,7 +773,7 @@ mod structs {
     assert!(tycheck.diagnostics.has_errors());
     let first = tycheck.diagnostics.errors().next().unwrap();
     assert!(
-      first.message().contains("new"),
+      first.help.iter().any(|h| h.contains("new Foo")),
       "expected hint to use `new` struct syntax, got: {}",
       first.message()
     );
@@ -832,8 +832,8 @@ mod traits {
       tycheck
         .diagnostics
         .errors()
-        .any(|e| e.code == "type::trait_missing_method"),
-      "expected type::trait_missing_method diagnostic"
+        .any(|e| e.code == "type::missing_method"),
+      "expected type::missing_method diagnostic"
     );
   }
 
@@ -856,8 +856,8 @@ mod traits {
       tycheck
         .diagnostics
         .errors()
-        .any(|e| e.code == "type::trait_method_mismatch"),
-      "expected type::trait_method_mismatch diagnostic"
+        .any(|e| e.code == "type::arity"),
+      "expected type::arity diagnostic"
     );
   }
 
@@ -937,12 +937,10 @@ mod typecheck_diagnostics {
       .diagnostics
       .items()
       .iter()
-      .find(|d| d.code == "type::parameter_constraint")
-      .expect("expected type::parameter_constraint diagnostic");
+      .find(|d| d.code == "type::argument")
+      .expect("expected type::argument diagnostic");
     assert!(
-      err
-        .message
-        .contains("object anonymous must provide `moo()`"),
+      err.message.contains("this argument has no method `moo`"),
       "expected object anonymous + moo() message, got {:?}",
       err.message
     );
@@ -964,10 +962,10 @@ mod typecheck_diagnostics {
       .diagnostics
       .items()
       .iter()
-      .find(|d| d.code == "type::parameter_constraint")
-      .expect("expected type::parameter_constraint diagnostic");
+      .find(|d| d.code == "type::argument")
+      .expect("expected type::argument diagnostic");
     assert!(
-      err.message.contains("object pet must provide `moo()`"),
+      err.message.contains("`pet` has no method `moo`"),
       "expected object pet in message, got {:?}",
       err.message
     );
@@ -990,10 +988,10 @@ mod typecheck_diagnostics {
       .diagnostics
       .items()
       .iter()
-      .find(|d| d.code == "type::parameter_constraint")
-      .expect("expected type::parameter_constraint diagnostic");
+      .find(|d| d.code == "type::argument")
+      .expect("expected type::argument diagnostic");
     assert!(
-      err.message.contains("object Cow must provide `moo()`"),
+      err.message.contains("has no method `moo`"),
       "expected struct type name Cow in message, got {:?}",
       err.message
     );
@@ -1008,12 +1006,10 @@ mod typecheck_diagnostics {
     // Snapshot only this diagnostic: re-inferring the body after substitution can emit
     // additional errors that are redundant with the caller-side constraint report.
     let mut bundle = tycheck.diagnostics.bundle.clone();
-    bundle
-      .items
-      .retain(|d| d.code == "type::parameter_constraint");
+    bundle.items.retain(|d| d.code == "type::argument");
     assert!(
       !bundle.items.is_empty(),
-      "expected type::parameter_constraint diagnostic"
+      "expected type::argument diagnostic"
     );
     let output = diag_emit::emit_human_string(
       code,
@@ -1021,6 +1017,7 @@ mod typecheck_diagnostics {
       &diag_emit::HumanEmitConfig {
         colors: false,
         file_label: "test.ds".into(),
+        summary: true,
       },
     );
     insta::assert_snapshot!(output);
@@ -1038,7 +1035,7 @@ mod typecheck_diagnostics {
     let first = tycheck.diagnostics.errors().next().unwrap();
     let msg = first.message();
     assert!(
-      msg.contains("Cannot call `x`") && msg.contains("it doesn't exist"),
+      msg.contains("cannot find function `x` in this scope"),
       "expected cannot-call message, got: {}",
       msg
     );
@@ -1061,11 +1058,14 @@ mod typecheck_diagnostics {
     let mut entry_tc = TyCheck::new(hir_entry);
     entry_tc.infer_with_modules(Some(&map), None, None, None);
 
-    let msg = entry_tc.diagnostics.errors().next().unwrap().message();
+    let err = entry_tc.diagnostics.errors().next().unwrap();
     assert!(
-      msg.contains("Did you mean `helper::hello`"),
-      "expected import hint, got: {}",
-      msg
+      err
+        .help
+        .iter()
+        .any(|h| h.contains("did you mean `helper::hello`?")),
+      "expected import hint, got: {:?}",
+      err
     );
   }
 
@@ -1073,11 +1073,7 @@ mod typecheck_diagnostics {
   fn cannot_call_non_function_value_shows_not_a_function() {
     let tycheck = tycheck("let x = 1\nx()");
     let msg = tycheck.diagnostics.errors().next().unwrap().message();
-    assert!(
-      msg.contains("Cannot call `x`") && msg.contains("it is not a function"),
-      "got: {}",
-      msg
-    );
+    assert!(msg.contains("`x` is not a function"), "got: {}", msg);
   }
 
   #[test]
@@ -1092,6 +1088,7 @@ mod typecheck_diagnostics {
       &diag_emit::HumanEmitConfig {
         colors: false,
         file_label: "test.ds".into(),
+        summary: true,
       },
     );
     assert!(
@@ -1132,7 +1129,7 @@ mod typecheck_diagnostics {
       entry_tc_missing_use
         .diagnostics
         .errors()
-        .any(|e| e.code == "type::trait_unknown"),
+        .any(|e| e.code == "type::undefined" && e.message().contains("trait")),
       "expected unknown trait when trait is not imported into scope"
     );
 
@@ -1244,7 +1241,7 @@ mod logical {
       tycheck
         .diagnostics
         .errors()
-        .any(|e| e.message().contains("needs boolean operands")),
+        .any(|e| e.message().contains("`&&` needs booleans")),
       "expected a boolean operand error"
     );
   }
@@ -1330,14 +1327,17 @@ mod struct_fields {
     );
     assert_error(
       &format!("{}let p = new Point {{ x: \"one\", y: 2 }}", POINT),
-      "field `x` of `Point` must be `number`",
+      "field `x` of `Point` has the wrong type",
     );
   }
 
   #[test]
   fn declarations_are_checked() {
-    assert_error("struct A {\n  b: Nope,\n}", "unknown type `Nope`");
-    assert_error("struct A {\n  a: A,\n}", "can't contain itself");
+    assert_error(
+      "struct A {\n  b: Nope,\n}",
+      "cannot find type `Nope` in this scope",
+    );
+    assert_error("struct A {\n  a: A,\n}", "struct `A` contains itself");
     assert_error(
       "struct A {\n  x: number,\n  x: string,\n}",
       "declares field `x` twice",
@@ -1380,7 +1380,7 @@ mod struct_fields {
         "{}struct Line {{\n  from: Point,\n}}\nlet l = new Line {{ from: 1 }}",
         POINT
       ),
-      "field `from` of `Line` must be `Point`",
+      "field `from` of `Line` has the wrong type",
     );
   }
 }
@@ -1411,13 +1411,13 @@ mod let_annotations {
     assert!(
       errs
         .iter()
-        .any(|e| e.contains("`n` is declared `number`, but its value is")),
+        .any(|e| e.contains("the value of `n` doesn't match its declared type")),
       "{:?}",
       errs
     );
     assert!(errors("let n: Nope = 1")
       .iter()
-      .any(|e| e.contains("unknown type `Nope`")));
+      .any(|e| e.contains("cannot find type `Nope` in this scope")));
   }
 
   #[test]
@@ -1432,14 +1432,18 @@ mod let_annotations {
     // An object literal doesn't fit a struct type: structs are nominal.
     let errs = errors(&format!("{}let p: Point = new {{ x: 1, y: 2 }}", point));
     assert!(
-      errs.iter().any(|e| e.contains("`p` is declared `Point`")),
+      errs
+        .iter()
+        .any(|e| e.contains("the value of `p` doesn't match its declared type")),
       "{:?}",
       errs
     );
     // A shape needs its fields.
     let errs = errors("let o: { x: number } = new { y: 1 }");
     assert!(
-      errs.iter().any(|e| e.contains("`o` is declared")),
+      errs
+        .iter()
+        .any(|e| e.contains("the value of `o` doesn't match its declared type")),
       "{:?}",
       errs
     );
@@ -1499,14 +1503,14 @@ mod param_annotations {
   fn arguments_must_fit_parameter_types() {
     assert_error(
       "f double(x: number) { x * 2 }\nlet a = double(\"two\")",
-      "not assignable",
+      "doesn't fit this parameter",
     );
     assert_error(
       &format!(
         "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new {{ x: 1, y: 2 }})",
         POINT
       ),
-      "not assignable",
+      "doesn't fit this parameter",
     );
     assert_ok(&format!(
       "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new Point {{ x: 1, y: 2 }})",
@@ -1518,7 +1522,7 @@ mod param_annotations {
   fn return_types_are_checked() {
     assert_error(
       "f label(x: number): string { x }",
-      "`label` is declared to return `string`, but returns `number`",
+      "`label` returns the wrong type",
     );
     assert_ok("f label(x: number): string { \"n\" }");
     // An unknown body type takes the declared return type.
@@ -1539,11 +1543,11 @@ mod param_annotations {
     assert_ok(&format!("{}let a = sum(new {{ x: 1, y: 2, z: 3 }})", sum));
     assert_error(
       &format!("{}let a = sum(new {{ x: 1 }})", sum),
-      "must provide `y`",
+      "has no field `y`",
     );
     assert_error(
       "f bad(p: { x: number }) { p.z }",
-      "parameter `p` is declared `new { x: number }`, which has no field `z`",
+      "`{ x: number }` has no field or method `z`",
     );
   }
 
@@ -1552,9 +1556,12 @@ mod param_annotations {
     assert_ok("f speak(a: { sound: f(): string }) { a.sound() }\nlet s = speak(new { sound: f() = \"woof\" })");
     assert_error(
       "f speak(a: { sound: f(): string }) { a.other() }",
-      "which has no method `other`",
+      "has no field or method `other`",
     );
-    assert_error("f bad(n: number) { n.x }", "which has no field `x`");
+    assert_error(
+      "f bad(n: number) { n.x }",
+      "`number` has no field or method `x`",
+    );
   }
 }
 
@@ -1597,7 +1604,7 @@ mod trait_signature_annotations {
         "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = new Sq {{ side: 2 }}.area(\"big\")",
         AREA
       ),
-      "not assignable",
+      "doesn't fit this parameter",
     );
     // ...and the body must return a number.
     assert_error(
@@ -1605,7 +1612,7 @@ mod trait_signature_annotations {
         "{}impl Area for Sq {{\n  f area(s, scale) {{ \"big\" }}\n}}",
         AREA
       ),
-      "declared to return `number`",
+      "`area` returns the wrong type",
     );
   }
 
@@ -1616,13 +1623,16 @@ mod trait_signature_annotations {
         "{}impl Area for Sq {{\n  f area(s, scale: string) {{ 1 }}\n}}",
         AREA
       ),
-      "parameter `scale` of `area` is `string` here, but trait `Area` declares `number`",
+      "parameter `scale` of `area` doesn't match trait `Area`",
     );
   }
 
   #[test]
   fn unknown_types_in_signatures() {
-    assert_error("trait T {\n  f m(x: Nope);\n}", "unknown type `Nope`");
+    assert_error(
+      "trait T {\n  f m(x: Nope);\n}",
+      "cannot find type `Nope` in this scope",
+    );
   }
 }
 
@@ -1674,11 +1684,11 @@ mod destructuring {
   fn missing_parts_are_errors() {
     assert_error(
       "let { x, z } = new { x: 1, y: 2 }",
-      "can't destructure field `z`",
+      "the destructured value has no field `z`",
     );
     assert_error(
       "let [a, b, c] = [1, 2]",
-      "can't destructure element 3: the array has 2 elements",
+      "the pattern takes element 3, but the array has 2 elements",
     );
     assert_error("let [a] = 5", "as an array");
     assert_error(
@@ -1696,7 +1706,7 @@ mod destructuring {
     assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
     assert_error(
       &format!("{}let {{ x }}: Point = new {{ x: 1 }}", POINT),
-      "the destructured value is declared `Point`",
+      "the destructured value doesn't match its declared type",
     );
   }
 
@@ -1727,7 +1737,7 @@ mod undefined_names {
     // Used to produce no diagnostic, and crash code generation later.
     assert_eq!(
       errors("let y = x + 1"),
-      vec!["undefined variable `x`".to_string()]
+      vec!["cannot find `x` in this scope".to_string()]
     );
   }
 
@@ -1735,7 +1745,11 @@ mod undefined_names {
   fn calling_an_undefined_function_is_reported_once() {
     let errs = errors("nope(1)");
     assert_eq!(errs.len(), 1, "{:?}", errs);
-    assert!(errs[0].contains("Cannot call `nope`"), "{:?}", errs);
+    assert!(
+      errs[0].contains("cannot find function `nope`"),
+      "{:?}",
+      errs
+    );
   }
 }
 
@@ -2022,7 +2036,7 @@ mod trait_types {
     assert!(
       errors(&tycheck)
         .iter()
-        .any(|e| e.contains("has no method `perimeter`")),
+        .any(|e| e.contains("has no field or method `perimeter`")),
       "{:?}",
       errors(&tycheck)
     );
@@ -2205,7 +2219,7 @@ mod matching {
       check("f m(v: number | string | boolean) { match v { number => 1, string => 2 } }");
     assert_eq!(
       messages(&tycheck, true),
-      vec!["`match` doesn't cover `boolean`: add a case for it, or `_`".to_string()]
+      vec!["`match` doesn't cover `boolean`".to_string()]
     );
     let covered = check("f m(v: number | string | boolean) { match v { number => 1, _ => 2 } }");
     assert_eq!(messages(&covered, true), Vec::<String>::new());
@@ -2224,7 +2238,7 @@ mod matching {
       warnings
     );
     assert!(
-      warnings.iter().any(|w| w.contains("never reached")),
+      warnings.iter().any(|w| w.contains("unreachable")),
       "{:?}",
       warnings
     );

@@ -1,7 +1,7 @@
 # Diagnostics: how errors look and how to write them
 
-Status: the format and renderer are done (step 1). Rewriting the type checker's messages
-to these rules (step 2) and parse errors (step 3) come next.
+Status: the format, the renderer and the type checker's messages are done (steps 1 and
+2). Parse errors (step 3) come next.
 
 ## Goal
 
@@ -49,10 +49,11 @@ warning` when there are only warnings).
 - **Labels** are short phrases about their spot: `expected `number`, found `string``,
   `declared here`, `this branch is a `string``.
 - **Mismatches** say `expected `X`, found `Y``.
-- **Types are written as in source**: `number`, `string`, `[number]`, `number | string`,
-  `{ x: number }`, `f(number): string`, struct and trait names. Never a value as a type
-  (`'a'`), and never internal names (`generic`, `Error`, `() => generic`). A type the
-  checker doesn't know reads as "a value of unknown type".
+- **Types are written as in source** (`Ty::written`): `number`, `string`, `[number]`,
+  `number | string`, `{ x: number }`, `f(number): string`, struct and trait names. Never a
+  value as a type (`'a'`), and never internal names (`generic`, `Error`,
+  `() => generic`). A part the checker doesn't know is `_` (`f(_): number`); the result
+  of `print` is "no value".
 - **Names and code go in backticks**: `` `x` ``, `` `new P { ... }` ``.
 - **One mistake, one error**: an expression whose type is already an error reports
   nothing more.
@@ -61,11 +62,37 @@ warning` when there are only warnings).
 
 ## Codes
 
-Readable names, `phase::name`: `type::mismatch`, `type::arity`, `type::not_callable`,
-`type::unknown_field`, `type::unknown_method`, `type::non_exhaustive`, `parse::expected`,
-and so on. Each code names one kind of mistake, so it can be looked up and filtered; the
-catch-all `type::error` goes away in step 2. A `ds explain <code>` command could come
-later.
+Readable names, `phase::name`. Each names one kind of mistake, so it can be looked up and
+filtered. A `ds explain <code>` command could come later. The type checker's:
+
+| Code | Mistake |
+|---|---|
+| `type::undefined` | A name, function, struct, trait or module that doesn't exist. |
+| `type::unknown_type` | A type name in an annotation that isn't a type. |
+| `type::mismatch` | A value of the wrong type: an annotation, a struct field, a return type, a condition. |
+| `type::argument` | An argument without what the function uses from it. |
+| `type::trait_bound` | An argument whose type doesn't implement the parameter's trait. |
+| `type::arity` | A call (or an impl method) with the wrong number of arguments. |
+| `type::not_callable` | Calling something that isn't a function. |
+| `type::operand` | An operator on the wrong kind of value (`-"a"`, `1 && true`). |
+| `type::no_value` | Using the result of `print` (and the like) as a value. |
+| `type::unknown_field` | Reading a field the value doesn't have. |
+| `type::unknown_method` | Calling a method the value doesn't have. |
+| `type::missing_field` | `new Struct { ... }` without one of its fields. |
+| `type::duplicate_field` | A struct declaring a field twice. |
+| `type::recursive_struct` | A struct that contains itself. |
+| `type::not_a_struct` | `new` on something that isn't a struct. |
+| `type::private` | A private struct used from another module. |
+| `type::destructure` | A pattern the value doesn't have the parts for. |
+| `type::loop_binding`, `type::loop_fold` | A `for` loop binding a pattern; a fold without a starting value. |
+| `type::type_test` | `is` or a `match` case with a type that can't be checked at runtime. |
+| `type::non_exhaustive` | A `match` that doesn't cover every type the value can have. |
+| `type::unreachable_case` | (warning) A `match` case that can never be taken. |
+| `type::missing_method`, `type::duplicate_impl`, `type::impl_target` | An impl without a trait's method; a second impl; an impl for something that isn't a struct or primitive. |
+
+Each mistake reports once. An argument that doesn't fit its parameter stops the call from
+being checked further, and a field read already reported doesn't report again when
+called.
 
 ## Rendering
 
@@ -81,6 +108,9 @@ on lines of their own in the message, and secondary labels as `relatedInformatio
 
 1. **Format and renderer.** Done: `annotate-snippets` replaces `ariadne`; the model gains
    a primary label and help; the summary line; `render_failure` in the CLI.
-2. **The type checker's messages** rewritten to these rules, with specific codes,
-   secondary labels where there's a declaration to point at, and no follow-on errors.
+2. **The type checker's messages.** Done: rewritten to these rules, with the codes above,
+   secondary labels where a declaration is at hand (the annotation, the first declaration
+   of a field, the case that covers everything), and no follow-on errors.
+   `tests/error_messages.rs` renders 42 common mistakes into one snapshot, the reference
+   for how errors read.
 3. **Parse errors** in the same style.

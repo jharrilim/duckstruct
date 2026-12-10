@@ -121,6 +121,34 @@ pub enum Expr {
   Missing,
 }
 
+impl Expr {
+  /// Where the expression is in the source (empty for a missing one).
+  pub fn span(&self) -> syntax::TextRange {
+    match self {
+      Expr::Match { ast, .. } => ast.span(),
+      Expr::Is { ast, .. } => ast.span(),
+      Expr::Binary { ast, .. } => ast.span(),
+      Expr::Number { ast, .. } => ast.span(),
+      Expr::String { ast, .. } => ast.span(),
+      Expr::Boolean { ast, .. } => ast.span(),
+      Expr::Block { ast, .. } => ast.span(),
+      Expr::Unary { ast, .. } => ast.span(),
+      Expr::VariableRef { ast, .. } => ast.span(),
+      Expr::PathRef { ast, .. } => ast.span(),
+      Expr::Function { ast, .. } => ast.span(),
+      Expr::FunctionCall { ast, .. } => ast.span(),
+      Expr::Array { ast, .. } => ast.span(),
+      Expr::Conditional { ast, .. } => ast.span(),
+      Expr::Object { ast, .. } => ast.span(),
+      Expr::ObjectFieldAccess { ast, .. } => ast.span(),
+      Expr::StructLiteral { ast, .. } => ast.span(),
+      Expr::For { ast, .. } => ast.span(),
+      Expr::PatternRead { span, .. } => *span,
+      Expr::Missing => syntax::TextRange::default(),
+    }
+  }
+}
+
 #[derive(Debug, Clone)]
 pub enum BinaryOp {
   Add,

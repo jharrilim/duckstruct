@@ -342,75 +342,194 @@ impl Ty {
     }
   }
 
-  /// Human-oriented explanation when a call argument does not meet a formal parameter's inferred constraint.
-  ///
-  /// `object_label` names the argument value in diagnostics (e.g. a variable name, or `"anonymous"`).
+  /// When a call's argument doesn't meet what its parameter needs: an error title and the
+  /// label under the argument. `object_label` is the argument's name, or `anonymous`.
   pub fn parameter_argument_constraint_message(
     actual: &Ty,
     required: &Ty,
     object_label: &str,
-  ) -> Option<String> {
+  ) -> Option<(String, String)> {
     if Self::assignable_from(actual, required) {
       return None;
     }
+    let who = if object_label == "anonymous" {
+      "this argument".to_string()
+    } else {
+      format!("`{}`", object_label)
+    };
+    // What the function does with a field: reads it, or calls it as a method.
+    let uses = |name: &str, r_ty: &Ty| {
+      if matches!(r_ty, Ty::Function { .. }) {
+        format!("`.{}()`", name)
+      } else {
+        format!("`.{}`", name)
+      }
+    };
+    let missing = |name: &str, r_ty: &Ty| {
+      let kind = if matches!(r_ty, Ty::Function { .. }) {
+        "method"
+      } else {
+        "field"
+      };
+      (
+        format!("{} has no {} `{}`", who, kind, name),
+        format!("the function uses {} on it", uses(name, r_ty)),
+      )
+    };
 
     if let Ty::Object(Some(req_fields)) = required {
-      let missing_field_msg = |name: &str, r_ty: &Ty| {
-        if matches!(r_ty, Ty::Function { .. }) {
-          format!("object {object_label} must provide `{name}()`")
-        } else {
-          format!("object {object_label} must provide `{name}`")
-        }
-      };
-
+      let needed: Vec<(&String, &Ty)> = req_fields
+        .iter()
+        .filter(|(_, r)| !matches!(r, Ty::Generic))
+        .collect();
       match actual {
         Ty::Object(Some(act_fields)) => {
-          for (name, r_ty) in req_fields.iter() {
-            if matches!(r_ty, Ty::Generic) {
-              continue;
-            }
-            match act_fields.get(name) {
-              None => return Some(missing_field_msg(name, r_ty)),
+          for (name, r_ty) in &needed {
+            match act_fields.get(*name) {
+              None => return Some(missing(name, r_ty)),
               Some(a_ty) if !Self::assignable_from(a_ty, r_ty) => {
-                return Some(format!(
-                  "object {object_label}: field `{name}` has incompatible type (expected {r_ty}, found {a_ty})"
+                let label = if matches!(r_ty, Ty::Function { .. }) {
+                  format!(
+                    "the function calls `.{}()`, but `{}` is a `{}`",
+                    name,
+                    name,
+                    a_ty.written()
+                  )
+                } else {
+                  format!("expected `{}`, found `{}`", r_ty.written(), a_ty.written())
+                };
+                return Some((
+                  format!("field `{}` of {} has the wrong type", name, who),
+                  label,
                 ));
               }
               _ => {}
             }
           }
         }
-        // Nominal struct instance: this representation has no open field map, so treat
-        // every required (non-generic) field as subject to the same missing-field messages.
+        // A struct instance has no open field map: a required field it lacks is missing.
         Ty::Instance(_) => {
-          for (name, r_ty) in req_fields.iter() {
-            if matches!(r_ty, Ty::Generic) {
-              continue;
-            }
-            return Some(missing_field_msg(name, r_ty));
+          if let Some((name, r_ty)) = needed.first() {
+            return Some(missing(name, r_ty));
           }
         }
+        Ty::Generic | Ty::Error => {}
         _ => {
-          if !matches!(actual, Ty::Generic) {
-            return Some(format!(
-              "object {object_label} does not match the parameter constraint (expected an object with required fields, found `{}`)",
-              actual
-            ));
-          }
+          // Every field the function uses, known type or not.
+          let list: Vec<String> = req_fields.iter().map(|(n, r)| uses(n, r)).collect();
+          let first = req_fields.iter().next();
+          let title = match first {
+            Some((name, Ty::Function { .. })) => {
+              format!("{} has no method `{}`", who, name)
+            }
+            Some((name, _)) => format!("{} has no field `{}`", who, name),
+            None => format!("{} isn't an object", who),
+          };
+          return Some((
+            title,
+            format!(
+              "the function uses {}, but this is a `{}`",
+              english_list(&list),
+              actual.written()
+            ),
+          ));
         }
       }
     }
 
-    Some(format!(
-      "object {object_label}: type `{}` is not assignable to parameter constraint `{}`",
-      actual, required
+    Some((
+      format!("{} doesn't fit this parameter", who),
+      format!(
+        "expected `{}`, found `{}`",
+        required.written(),
+        actual.written()
+      ),
     ))
+  }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn english_list(items: &[String]) -> String {
+  match items {
+    [] => String::new(),
+    [one] => one.clone(),
+    [rest @ .., last] => format!("{} and {}", rest.join(", "), last),
   }
 }
 
 pub enum Truthiness {
   Known(bool),
   Unknown,
+}
+
+/// A type as it's written in source, for messages: see [`Ty::written`].
+pub struct Written<'a>(&'a Ty);
+
+impl Ty {
+  /// This type as it's written in source, for error messages: a known value as its type
+  /// (`string`, not `'a'`), an array literal as `[number | string]`, an object as
+  /// `{ x: number }`, a function as `f(number): string`, and a part not known yet as `_`.
+  pub fn written(&self) -> Written<'_> {
+    Written(self)
+  }
+}
+
+impl Display for Written<'_> {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self.0 {
+      Ty::Number(_) => write!(f, "number"),
+      Ty::String(_) => write!(f, "string"),
+      Ty::Boolean(_) => write!(f, "boolean"),
+      Ty::Array(ArrayTy::Elements(elems)) if elems.is_empty() => write!(f, "[]"),
+      Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
+      Ty::Array(a) => match a.element() {
+        // A function type's return type would take the rest of the brackets' union.
+        e @ Ty::Union(_) => write!(f, "[{}]", e.written()),
+        e => write!(f, "[{}]", e.written()),
+      },
+      Ty::Object(Some(fields)) => {
+        write!(f, "{{ ")?;
+        for (i, (name, ty)) in fields.iter().enumerate() {
+          if i > 0 {
+            write!(f, ", ")?;
+          }
+          write!(f, "{}: {}", name, ty.written())?;
+        }
+        write!(f, " }}")
+      }
+      Ty::Object(None) => write!(f, "object"),
+      Ty::Function { params, ret } => {
+        write!(f, "f(")?;
+        for (i, p) in params.iter().enumerate() {
+          if i > 0 {
+            write!(f, ", ")?;
+          }
+          write!(f, "{}", p.written())?;
+        }
+        write!(f, ")")?;
+        match ret.as_deref() {
+          Some(Ty::Void) | None => Ok(()),
+          Some(r) => write!(f, ": {}", r.written()),
+        }
+      }
+      Ty::Instance(name) | Ty::Trait(name) => write!(f, "{}", name),
+      Ty::Union(members) => {
+        for (i, m) in members.iter().enumerate() {
+          if i > 0 {
+            write!(f, " | ")?;
+          }
+          if matches!(m, Ty::Function { .. }) {
+            write!(f, "({})", m.written())?;
+          } else {
+            write!(f, "{}", m.written())?;
+          }
+        }
+        Ok(())
+      }
+      Ty::Void => write!(f, "no value"),
+      Ty::Generic | Ty::Error => write!(f, "_"),
+    }
+  }
 }
 
 impl Display for Ty {

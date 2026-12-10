@@ -1,4 +1,5 @@
 use super::*;
+use diagnostics::Diagnostic;
 
 impl TyCheck {
   pub(super) fn infer_function_def(
@@ -70,10 +71,11 @@ impl TyCheck {
             };
             if ep.len() != cp.len() {
               return Err(format!(
-                "method `{}` was previously called with {} arguments but here with {}",
+                "`.{}()` is called with {} argument{} here, but with {} before",
                 method,
-                ep.len(),
-                cp.len()
+                cp.len(),
+                if cp.len() == 1 { "" } else { "s" },
+                ep.len()
               ));
             }
             Ty::Function {
@@ -90,8 +92,10 @@ impl TyCheck {
           }
           Some(bad) => {
             return Err(format!(
-              "cannot call `{}()`; parameter already has field `{}` of type `{}`",
-              method, method, bad
+              "`.{}()` is called, but this parameter's `{}` is used as a `{}`",
+              method,
+              method,
+              bad.written()
             ));
           }
         };
@@ -101,8 +105,9 @@ impl TyCheck {
       }
       other => {
         return Err(format!(
-          "Cannot call `{}()` on non-object parameter type `{}`",
-          method, other
+          "`.{}()` is called on a parameter used as a `{}`",
+          method,
+          other.written()
         ))
       }
     };
@@ -160,19 +165,30 @@ impl TyCheck {
     // known here, the function is taken to return the declared type.
     if let Some(annotation) = ret {
       let declared = self.resolve_type(annotation, module_map);
-      if !self.conforms(&body_ty, &declared, module_map) {
-        self.diagnostics.push_error(
-          "type::annotation",
-          format!(
-            "{} is declared to return `{}`, but returns `{}`",
-            name
-              .as_deref()
-              .map(|n| format!("`{}`", n))
-              .unwrap_or_else(|| "this function".to_string()),
-            declared,
-            body_ty
+      if !self.conforms(&body_ty, &declared, module_map) && !matches!(body_ty, Ty::Error) {
+        let what = name
+          .as_deref()
+          .map(|n| format!("`{}`", n))
+          .unwrap_or_else(|| "this function".to_string());
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::mismatch",
+            format!("{} returns the wrong type", what),
+            self.hir_db.get_expr(body).span(),
+          )
+          .with_primary_label(format!(
+            "expected `{}`, found `{}`",
+            declared.written(),
+            body_ty.written()
+          ))
+          .with_label(
+            self.type_span(annotation),
+            format!(
+              "{} is declared to return `{}` here",
+              what,
+              declared.written()
+            ),
           ),
-          self.type_span(annotation),
         );
       } else if matches!(body_ty, Ty::Generic) {
         body_ty = declared;

@@ -61,6 +61,18 @@ print(slope(new { x: 10, y: 2 }))
 print(slope(new { x: 9, y: 3, label: "steep" }))
 ```
 
+Passing something that doesn't have them stops the compile, at the call:
+
+```text
+error[type::argument]: this argument has no field `x`
+ --> main.ds:5:13
+  |
+5 | print(slope(5))
+  |             ^ the function uses `.x` and `.y`, but this is a `number`
+
+error: could not compile `main.ds` due to 1 error
+```
+
 Any value with `x` and `y` will do, including a [struct](../core-types/#structs)
 instance. This is structural typing: it is about what a value has, not what it is
 called. Passing a value without `x` or `y` is a compile error that names the

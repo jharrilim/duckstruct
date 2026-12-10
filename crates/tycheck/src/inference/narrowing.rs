@@ -23,13 +23,17 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let Some(test) = self.type_test(&resolved) else {
-      self.diagnostics.push_error(
-        "type::type_test",
-        format!(
-          "`{}` can't be tested with `is`: test for number, string, boolean, array, object, a struct or a trait",
-          resolved
+      self.diagnostics.push(
+        diagnostics::Diagnostic::error(
+          "type::type_test",
+          format!("`{}` can't be tested with `is`", resolved.written()),
+          ast.span(),
+        )
+        .with_primary_label("not something a value can be checked for at runtime".to_string())
+        .with_help(
+          "test for `number`, `string`, `boolean`, `array`, `object`, a struct or a trait"
+            .to_string(),
         ),
-        ast.span(),
       );
       return self.ty_db.alloc(TypedExpr::Error);
     };
@@ -70,16 +74,23 @@ impl TyCheck {
     // What the value can still be, given the cases before.
     let mut remaining = self.ty_db.expr(&subject).ty();
     let mut covered = false;
+    // The case that left nothing for later cases, for pointing at it.
+    let mut covered_by = None;
     let mut typed_cases = Vec::new();
     let mut ty: Option<Ty> = None;
     for case in cases {
       let span = case.ast.span();
       if covered {
-        self.diagnostics.push_warning(
+        let mut d = diagnostics::Diagnostic::warning(
           "type::unreachable_case",
-          "this case is never reached: the cases before it match everything".to_string(),
+          "unreachable `match` case".to_string(),
           span,
-        );
+        )
+        .with_primary_label("never reached".to_string());
+        if let Some(by) = covered_by {
+          d = d.with_label(by, "this case matches every value left".to_string());
+        }
+        self.diagnostics.push(d);
         continue;
       }
       let tests = match &case.ty {
@@ -99,13 +110,14 @@ impl TyCheck {
                 tests.push(test)
               }
               None => {
-                self.diagnostics.push_error(
-                  "type::type_test",
-                  format!(
-                    "`{}` can't be a `match` case: match number, string, boolean, array, object, a struct, a trait or `_`",
-                    member
-                  ),
-                  span,
+                self.diagnostics.push(
+                  diagnostics::Diagnostic::error(
+                    "type::type_test",
+                    format!("`{}` can't be a `match` case", member.written()),
+                    span,
+                  )
+                  .with_primary_label("not something a value can be checked for at runtime".to_string())
+                  .with_help("match `number`, `string`, `boolean`, `array`, `object`, a struct, a trait or `_`".to_string()),
                 );
               }
             }
@@ -121,13 +133,16 @@ impl TyCheck {
       } else {
         let (passes, fails) = self.narrow_any(&remaining, &tests);
         let Some(passes) = passes else {
-          self.diagnostics.push_warning(
-            "type::unreachable_case",
-            format!(
-              "this case never matches: the value is `{}` here",
-              remaining.deconst()
-            ),
-            span,
+          self.diagnostics.push(
+            diagnostics::Diagnostic::warning(
+              "type::unreachable_case",
+              "`match` case that never matches".to_string(),
+              span,
+            )
+            .with_primary_label(format!(
+              "the value can only be `{}` here",
+              remaining.written()
+            )),
           );
           continue;
         };
@@ -153,7 +168,10 @@ impl TyCheck {
       });
       match fails {
         Some(rest) => remaining = rest,
-        None => covered = true,
+        None => {
+          covered = true;
+          covered_by = Some(span);
+        }
       }
     }
     let mut fallback = false;
@@ -164,22 +182,28 @@ impl TyCheck {
         .into_iter()
         .partition(|m| matches!(m, Ty::Generic | Ty::Error));
       if !known.is_empty() {
-        self.diagnostics.push_error(
-          "type::match_not_exhaustive",
-          format!(
-            "`match` doesn't cover `{}`: add a case for it, or `_`",
-            Ty::union(known)
-          ),
-          ast.span(),
+        let missing = Ty::union(known);
+        self.diagnostics.push(
+          diagnostics::Diagnostic::error(
+            "type::non_exhaustive",
+            format!("`match` doesn't cover `{}`", missing.written()),
+            ast.span(),
+          )
+          .with_primary_label(format!("`{}` not covered", missing.written()))
+          .with_help(format!(
+            "add a case for `{}`, or `_` for everything else",
+            missing.written()
+          )),
         );
       }
       fallback = !unknown.is_empty();
     }
     let Some(ty) = ty else {
-      self.diagnostics.push_error(
-        "type::match_not_exhaustive",
+      self.diagnostics.push_labeled(
+        "type::non_exhaustive",
         "`match` has no case that can match".to_string(),
         ast.span(),
+        "no case here can match the value".to_string(),
       );
       return self.ty_db.alloc(TypedExpr::Error);
     };

@@ -82,12 +82,11 @@ impl Database {
         Stmt::TraitDef { name, .. } => {
           self.define(name.clone(), stmt);
         }
-        Stmt::ImplDef {
-          trait_name,
-          for_type,
-          ..
-        } => {
-          self.define(format!("impl::{trait_name}::{for_type}"), stmt);
+        // Keep every impl, in order, even a second one of the same trait for the same
+        // type: the type checker reports that as a duplicate (replacing the first, as a
+        // redefinition does, would hide it).
+        Stmt::ImplDef { .. } => {
+          self.stmts.push((String::new(), stmt));
         }
         Stmt::Expr(expr) => {
           // Expression statements have no name: keep every one, in order.

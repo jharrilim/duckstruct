@@ -20,6 +20,13 @@ impl Diagnostics {
     self.bundle.push(Diagnostic::warning(code, message, span));
   }
 
+  /// An error whose primary label says the specific fact at `span`.
+  pub fn push_labeled(&mut self, code: &str, title: String, span: TextRange, label: String) {
+    self
+      .bundle
+      .push(Diagnostic::error(code, title, span).with_primary_label(label));
+  }
+
   pub fn push(&mut self, diagnostic: Diagnostic) {
     self.bundle.push(diagnostic);
   }
@@ -48,6 +55,8 @@ impl Diagnostics {
     let cfg = HumanEmitConfig {
       colors: std::env::var_os("NO_COLOR").is_none(),
       file_label: file_label.to_string(),
+      // Only the REPL prints this way: no summary line.
+      summary: false,
     };
     let out = emit_human_string(source, &self.bundle, &cfg);
     eprint!("{}", out);

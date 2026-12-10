@@ -84,18 +84,15 @@ impl TyCheck {
         Ty::Generic => Ty::Generic,
         Ty::Error => Ty::Error,
         Ty::Void => {
-          self.diagnostics.push_error(
-            "type::error",
-            "cannot apply unary operator `-` to void".to_string(),
-            ast.span(),
-          );
+          self.push_no_value(ast.span());
           Ty::Error
         }
         _ => {
-          self.diagnostics.push_error(
-            "type::error",
-            format!("cannot apply unary operator `-` to type `{}`", expr_ty),
+          self.diagnostics.push_labeled(
+            "type::operand",
+            format!("cannot negate a `{}`", expr_ty.written()),
             ast.span(),
+            "`-` needs a `number`".to_string(),
           );
           Ty::Error
         }
@@ -111,19 +108,17 @@ impl TyCheck {
         Ty::Object(_) => Ty::Boolean(Some(false)),
         Ty::Instance(_) => Ty::Boolean(None),
         Ty::Generic => Ty::Boolean(None),
+        Ty::Error => Ty::Error,
         Ty::Void => {
-          self.diagnostics.push_error(
-            "type::error",
-            "cannot apply unary operator `!` to void".to_string(),
-            ast.span(),
-          );
+          self.push_no_value(ast.span());
           Ty::Error
         }
         _ => {
-          self.diagnostics.push_error(
-            "type::error",
-            format!("cannot apply unary operator `!` to type `{}`", expr_ty),
+          self.diagnostics.push_labeled(
+            "type::operand",
+            format!("cannot apply `!` to a `{}`", expr_ty.written()),
             ast.span(),
+            format!("this is a `{}`", expr_ty.written()),
           );
           Ty::Error
         }
@@ -164,15 +159,25 @@ impl TyCheck {
     let lhs_ty = lhs.ty();
     let rhs_ty = rhs.ty();
     if matches!(lhs_ty, Ty::Void) || matches!(rhs_ty, Ty::Void) {
-      self.diagnostics.push_error(
-        "type::error",
-        "cannot use void result (e.g. from `print(...)`) as a value".to_string(),
-        ast.span(),
-      );
+      let side = if matches!(lhs_ty, Ty::Void) { ast.lhs() } else { ast.rhs() };
+      self.push_no_value(side.map(|e| e.span()).unwrap_or_else(|| ast.span()));
       return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
     }
     let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
+  }
+
+  /// A value that doesn't exist used as one: the result of `print` and similar.
+  fn push_no_value(&mut self, span: TextRange) {
+    self.diagnostics.push(
+      diagnostics::Diagnostic::error(
+        "type::no_value",
+        "this expression has no value".to_string(),
+        span,
+      )
+      .with_primary_label("this gives no value to use".to_string())
+      .with_note("`print(...)` and calls to functions that end in it give no value".to_string()),
+    );
   }
 
   /// The type of `lhs <op> rhs` given the operands' types. A union operand is split: the
@@ -312,16 +317,13 @@ impl TyCheck {
     ast: &ast::expr::BinaryExpr,
   ) -> Ty {
     let is_and = matches!(op, hir::BinaryOp::And);
-    for side in [lhs_ty, rhs_ty] {
+    for (side, side_ast) in [(lhs_ty, ast.lhs()), (rhs_ty, ast.rhs())] {
       if !matches!(side, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
-        self.diagnostics.push_error(
-          "type::error",
-          format!(
-            "`{}` needs boolean operands, but got `{}`",
-            if is_and { "&&" } else { "||" },
-            side
-          ),
-          ast.span(),
+        self.diagnostics.push_labeled(
+          "type::operand",
+          format!("`{}` needs booleans", if is_and { "&&" } else { "||" }),
+          side_ast.map(|e| e.span()).unwrap_or_else(|| ast.span()),
+          format!("expected `boolean`, found `{}`", side.written()),
         );
         return Ty::Error;
       }

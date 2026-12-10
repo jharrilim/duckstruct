@@ -1,4 +1,5 @@
 use super::*;
+use diagnostics::Diagnostic;
 
 impl TyCheck {
   pub(super) fn infer_path_ref(
@@ -50,18 +51,22 @@ impl TyCheck {
     let struct_name = match hir_db.get_expr(type_expr) {
       Expr::VariableRef { var, .. } => {
         let Some(def) = scope.def(var) else {
-          self
-            .diagnostics
-            .push_error("type::error", format!("undefined `{}`", var), ast.span());
+          self.diagnostics.push_labeled(
+            "type::undefined",
+            format!("cannot find struct `{}` in this scope", var),
+            ast.span(),
+            "not found in this scope".to_string(),
+          );
           return self.ty_db.alloc(TypedExpr::Error);
         };
         match self.ty_db.expr(&def) {
           TypedExpr::StructConstructor { name } => name.clone(),
           _ => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!("`{}` is not a struct type", var),
+            self.diagnostics.push_labeled(
+              "type::not_a_struct",
+              format!("`{}` is not a struct", var),
               ast.span(),
+              format!("`new` needs a struct name, but `{}` is a value", var),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }
@@ -69,34 +74,40 @@ impl TyCheck {
       }
       Expr::PathRef { path, .. } => {
         let Some(map) = module_map else {
-          self
-            .diagnostics
-            .push_error("type::error", "unknown module path".to_string(), ast.span());
+          self.diagnostics.push_labeled(
+            "type::undefined",
+            "cannot find this module".to_string(),
+            ast.span(),
+            "no modules are loaded here".to_string(),
+          );
           return self.ty_db.alloc(TypedExpr::Error);
         };
         if path.len() < 2 {
-          self.diagnostics.push_error(
-            "type::error",
-            "invalid struct literal type".to_string(),
+          self.diagnostics.push_labeled(
+            "type::not_a_struct",
+            "this is not a struct name".to_string(),
             ast.span(),
+            "`new` needs a struct name".to_string(),
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
         let mod_key = path[0..path.len() - 1].join("::");
         let item_name = path.last().unwrap();
         let Some(dep) = map.get(&mod_key) else {
-          self.diagnostics.push_error(
-            "type::error",
-            format!("unknown module `{}`", mod_key),
+          self.diagnostics.push_labeled(
+            "type::undefined",
+            format!("cannot find module `{}`", mod_key),
             ast.span(),
+            "not found".to_string(),
           );
           return self.ty_db.alloc(TypedExpr::Error);
         };
         let Some(typed_stmt) = dep.ty_db.definition(item_name) else {
-          self.diagnostics.push_error(
-            "type::error",
-            format!("unknown item `{}`", item_name),
+          self.diagnostics.push_labeled(
+            "type::undefined",
+            format!("module `{}` has no `{}`", mod_key, item_name),
             ast.span(),
+            "not found in the module".to_string(),
           );
           return self.ty_db.alloc(TypedExpr::Error);
         };
@@ -107,28 +118,37 @@ impl TyCheck {
             ..
           } => name.clone(),
           TypedStmt::StructDef { pub_vis: false, .. } => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!("struct `{}` is not public", item_name),
-              ast.span(),
+            self.diagnostics.push(
+              Diagnostic::error(
+                "type::private",
+                format!("struct `{}` is private", item_name),
+                ast.span(),
+              )
+              .with_primary_label(format!("`{}` isn't visible outside its module", item_name))
+              .with_help(format!(
+                "declare it `pub struct {}` to use it here",
+                item_name
+              )),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }
           _ => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!("`{}` is not a struct in this module", item_name),
+            self.diagnostics.push_labeled(
+              "type::not_a_struct",
+              format!("`{}` is not a struct", item_name),
               ast.span(),
+              "`new` needs a struct name".to_string(),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }
         }
       }
       _ => {
-        self.diagnostics.push_error(
-          "type::error",
-          "invalid struct literal type".to_string(),
+        self.diagnostics.push_labeled(
+          "type::not_a_struct",
+          "this is not a struct name".to_string(),
           ast.span(),
+          "`new` needs a struct name".to_string(),
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }
@@ -139,23 +159,30 @@ impl TyCheck {
       .unwrap_or_default();
     let mut typed_fields = FxIndexMap::default();
     for (field, value) in fields {
+      let value_span = self.hir_db.get_expr(value).span();
       let typed = self.infer_expr(scope, value, module_map);
       match declared.iter().find(|(n, _)| n == field) {
-        None => self.diagnostics.push_error(
-          "type::struct_field",
-          format!("struct `{}` has no field `{}`", struct_name, field),
-          ast.span(),
+        None => self.diagnostics.push(
+          Diagnostic::error(
+            "type::unknown_field",
+            format!("struct `{}` has no field `{}`", struct_name, field),
+            value_span,
+          )
+          .with_primary_label("unknown field".to_string())
+          .with_help(Self::fields_help(&struct_name, &declared)),
         ),
         Some((_, declared_ty)) => {
           let actual = self.ty_db.expr(&typed).ty();
-          if !self.conforms(&actual, declared_ty, module_map) {
-            self.diagnostics.push_error(
-              "type::struct_field",
+          if !self.conforms(&actual, declared_ty, module_map) && !matches!(actual, Ty::Error) {
+            self.diagnostics.push_labeled(
+              "type::mismatch",
+              format!("field `{}` of `{}` has the wrong type", field, struct_name),
+              value_span,
               format!(
-                "field `{}` of `{}` must be `{}`, but this is `{}`",
-                field, struct_name, declared_ty, actual
+                "expected `{}`, found `{}`",
+                declared_ty.written(),
+                actual.written()
               ),
-              ast.span(),
             );
           }
         }
@@ -168,25 +195,50 @@ impl TyCheck {
       .map(|(n, _)| n.as_str())
       .collect();
     if !missing.is_empty() {
-      self.diagnostics.push_error(
-        "type::struct_field",
-        format!(
-          "`new {}` is missing field{} {}",
+      let names = missing
+        .iter()
+        .map(|n| format!("`{}`", n))
+        .collect::<Vec<_>>()
+        .join(", ");
+      let plural = if missing.len() == 1 { "" } else { "s" };
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::missing_field",
+          format!("missing field{} {} in `new {}`", plural, names, struct_name),
+          ast.span(),
+        )
+        .with_primary_label(format!("missing {}", names))
+        .with_help(format!(
+          "every field of `{}` needs a value: add {}",
           struct_name,
-          if missing.len() == 1 { "" } else { "s" },
           missing
             .iter()
-            .map(|n| format!("`{}`", n))
+            .map(|n| format!("`{}: ...`", n))
             .collect::<Vec<_>>()
             .join(", ")
-        ),
-        ast.span(),
+        )),
       );
     }
     self.ty_db.alloc(TypedExpr::StructInstance {
       name: struct_name,
       fields: typed_fields,
     })
+  }
+
+  /// Help listing a struct's fields, for "no such field" errors.
+  fn fields_help(name: &str, declared: &[(String, Ty)]) -> String {
+    match declared.len() {
+      0 => format!("`{}` has no fields", name),
+      _ => format!(
+        "`{}` has {}",
+        name,
+        declared
+          .iter()
+          .map(|(n, t)| format!("`{}: {}`", n, t.written()))
+          .collect::<Vec<_>>()
+          .join(", ")
+      ),
+    }
   }
 
   pub(super) fn infer_variable_ref(&mut self, scope: &mut Scope, var: &str) -> TypedDatabaseIdx {
@@ -269,10 +321,15 @@ impl TyCheck {
         // resolves it.
         None if self.struct_has_trait_method(&name, field) => Ty::Generic,
         None => {
-          self.diagnostics.push_error(
-            "type::struct_field",
-            format!("struct `{}` has no field `{}`", name, field),
-            span,
+          let declared = self.struct_fields_of(&name, module_map).unwrap_or_default();
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::unknown_field",
+              format!("struct `{}` has no field `{}`", name, field),
+              span,
+            )
+            .with_primary_label("unknown field".to_string())
+            .with_help(Self::fields_help(&name, &declared)),
           );
           Ty::Error
         }
@@ -313,26 +370,32 @@ impl TyCheck {
         let receiver_ty = self.ty_db.expr(&typed_object).ty().clone();
         if let Some(desc) = self.lookup_primitive_descriptor(&receiver_ty, field) {
           (desc.signature)(&receiver_ty).unwrap_or_else(|| {
-            self.diagnostics.push_error(
-              "type::error",
-              format!(
-                "built-in method `{}` is not valid for receiver type {}",
-                field, receiver_ty
-              ),
+            self.diagnostics.push_labeled(
+              "type::unknown_method",
+              format!("`{}` has no method `{}`", receiver_ty.written(), field),
               span,
+              format!("this is a `{}`", receiver_ty.written()),
             );
             Ty::Error
           })
         } else {
-          let msg = if self.primitive_methods.is_none() {
-            format!(
-              "Unknown method `{}` on array (built-in array methods need the compiler stdlib table)",
-              field
-            )
-          } else {
-            format!("Unknown method `{}` on array", field)
-          };
-          self.diagnostics.push_error("type::error", msg, span);
+          let methods: Vec<String> = self
+            .primitive_methods
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| d.receiver == crate::primitive_methods::PrimitiveReceiverKind::Array)
+            .map(|d| format!("`{}`", d.name))
+            .collect();
+          let mut d = Diagnostic::error(
+            "type::unknown_method",
+            format!("arrays have no field or method `{}`", field),
+            span,
+          )
+          .with_primary_label("not part of arrays".to_string());
+          if !methods.is_empty() {
+            d = d.with_help(format!("arrays have the methods {}", methods.join(", ")));
+          }
+          self.diagnostics.push(d);
           Ty::Error
         }
       }
@@ -349,59 +412,74 @@ impl TyCheck {
             Ty::Boolean(_) => Some("boolean"),
             _ => None,
           };
+          let mut access_ty = Ty::Generic;
           if let Some(primitive) = primitive {
             if self.annotated_params.contains(&typed_object)
               && !self.struct_has_trait_method(primitive, field)
             {
               if let TypedExpr::FunctionParameter { name, .. } = self.ty_db.expr(&typed_object) {
-                self.diagnostics.push_error(
-                  "type::annotation",
-                  format!(
-                    "parameter `{}` is declared `{}`, which has no field `{}`",
-                    name, primitive, field
-                  ),
+                self.diagnostics.push_labeled(
+                  "type::unknown_field",
+                  format!("`{}` has no field or method `{}`", primitive, field),
                   span,
+                  format!("`{}` is declared `{}`", name, primitive),
                 );
+                // Reported: a call of it reports nothing more.
+                access_ty = Ty::Error;
               }
             }
           }
           return self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
             object: typed_object,
             field: field.to_string(),
-            ty: Ty::Generic,
+            ty: access_ty,
           });
         }
         match object_name.as_deref() {
+          // Already an error (an undefined name, say): reported where it happened.
+          _ if matches!(ty, Ty::Error) => {}
+          // An annotated parameter: reported below, with what it's declared as.
+          _ if self
+            .undeclared_on_annotated_param(&typed_object, field)
+            .is_some() => {}
           Some(name) => {
-            if let Some(similar_name) = scope.def_name_similar_to(name) {
-              self.diagnostics.push_error(
-                "type::error",
-                format!(
-                  "Cannot access field `{}` on {}. Did you mean `{}`?",
-                  field, name, similar_name
-                ),
-                span,
-              );
-            } else {
-              self.diagnostics.push_error(
-                "type::error",
-                format!("Cannot access field `{}` on {}.", field, name),
-                span,
-              );
+            let mut d = Diagnostic::error(
+              "type::unknown_field",
+              format!("`{}` has no field `{}`", ty.written(), field),
+              span,
+            )
+            .with_primary_label(format!("`{}` is a `{}`", name, ty.written()));
+            if let Some(similar_name) = scope
+              .def_name_similar_to(name)
+              .filter(|similar| similar != name)
+            {
+              d = d.with_help(format!("did you mean `{}`?", similar_name));
             }
+            self.diagnostics.push(d);
           }
           None => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!("Cannot access field `{}` on {}.", field, ty),
+            self.diagnostics.push_labeled(
+              "type::unknown_field",
+              format!("`{}` has no field `{}`", ty.written(), field),
               span,
+              format!("this is a `{}`", ty.written()),
             );
           }
         }
         Ty::Error
       }
     };
-    if !self.is_primitive_builtin_field(&typed_object, field) {
+    let mut field_ty = field_ty;
+    if let Some((name, ty)) = self.undeclared_on_annotated_param(&typed_object, field) {
+      self.diagnostics.push_labeled(
+        "type::unknown_field",
+        format!("`{}` has no field or method `{}`", ty.written(), field),
+        span,
+        format!("`{}` is declared `{}`", name, ty.written()),
+      );
+      // Reported: a call of it reports nothing more.
+      field_ty = Ty::Error;
+    } else if !self.is_primitive_builtin_field(&typed_object, field) {
       self.propogate_object_field_constraint(scope, &typed_object, field, &field_ty, span);
     }
     self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
@@ -409,6 +487,40 @@ impl TyCheck {
       field: field.to_string(),
       ty: field_ty,
     })
+  }
+
+  /// If `object` is an annotated parameter whose declared type has no `field`: its name
+  /// and type. (Its type was written, so a field it doesn't declare is an error, not
+  /// something to learn.)
+  fn undeclared_on_annotated_param(
+    &self,
+    object: &TypedDatabaseIdx,
+    field: &str,
+  ) -> Option<(String, Ty)> {
+    if self.is_primitive_builtin_field(object, field) || !self.annotated_params.contains(object) {
+      return None;
+    }
+    let TypedExpr::FunctionParameter { name, ty } = self.ty_db.expr(object) else {
+      return None;
+    };
+    let declares = match ty {
+      Ty::Object(Some(fields)) => fields.contains_key(field),
+      // A trait's methods (called; the call is checked against the trait).
+      Ty::Trait(trait_name) => self
+        .trait_requirements
+        .get(trait_name)
+        .is_some_and(|methods| methods.contains_key(field)),
+      // Primitives are checked where their fields are read.
+      Ty::Instance(_)
+      | Ty::Generic
+      | Ty::Error
+      | Ty::Object(None)
+      | Ty::Number(_)
+      | Ty::String(_)
+      | Ty::Boolean(_) => true,
+      _ => false,
+    };
+    (!declares).then(|| (name.clone(), ty.clone()))
   }
 
   pub(super) fn propogate_object_field_constraint(
@@ -422,30 +534,10 @@ impl TyCheck {
     if self.is_primitive_builtin_field(object, field) {
       return;
     }
-    // An annotated parameter keeps the type that was written: reading a field it doesn't
-    // declare is an error, not something to learn.
-    if let TypedExpr::FunctionParameter { name, ty } = self.ty_db.expr(object).clone() {
+    // An annotated parameter keeps the type that was written: nothing to learn (a field
+    // it doesn't declare was reported where it was read).
+    if let TypedExpr::FunctionParameter { .. } = self.ty_db.expr(object) {
       if self.annotated_params.contains(object) {
-        let declares = match &ty {
-          Ty::Object(Some(fields)) => fields.contains_key(field),
-          // A trait's methods (called; the call is checked against the trait).
-          Ty::Trait(name) => self
-            .trait_requirements
-            .get(name)
-            .is_some_and(|methods| methods.contains_key(field)),
-          Ty::Instance(_) | Ty::Generic | Ty::Error | Ty::Object(None) => true,
-          _ => false,
-        };
-        if !declares {
-          self.diagnostics.push_error(
-            "type::annotation",
-            format!(
-              "parameter `{}` is declared `{}`, which has no field `{}`",
-              name, ty, field
-            ),
-            span,
-          );
-        }
         return;
       }
     }
@@ -514,14 +606,14 @@ impl TyCheck {
                 Ty::Object(Some(fields))
               }
               _ => {
-                self.diagnostics.push_error(
-                  "type::error",
-                  format!(
-                    "Cannot access field `{}` on non-object type. Type: {:?}",
-                    field, original_ty
-                  ),
-                  span,
-                );
+                if !matches!(original_ty, Ty::Error) {
+                  self.diagnostics.push_labeled(
+                    "type::unknown_field",
+                    format!("`{}` has no field `{}`", original_ty.written(), field),
+                    span,
+                    format!("this is a `{}`", original_ty.written()),
+                  );
+                }
                 Ty::Error
               }
             });

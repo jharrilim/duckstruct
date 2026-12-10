@@ -2,6 +2,7 @@
 //! the value and one `let` per name, each a `PatternRead` of the hidden variable; this
 //! types those reads.
 
+use diagnostics::Diagnostic;
 use hir::expr::PatternStep;
 
 use super::*;
@@ -23,13 +24,19 @@ impl TyCheck {
           // A parameter's fields are still being learned, so reading one teaches it.
           if let Ty::Object(Some(fields)) = self.ty_db.expr(&current).ty() {
             if !fields.contains_key(field) && !self.is_learned_object(scope, &current) {
-              self.diagnostics.push_error(
-                "type::destructure",
-                format!(
-                  "can't destructure field `{}`: the value has no such field",
-                  field
-                ),
-                span,
+              let names: Vec<String> = fields.keys().map(|k| format!("`{}`", k)).collect();
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::destructure",
+                  format!("the destructured value has no field `{}`", field),
+                  span,
+                )
+                .with_primary_label(format!("`{}` isn't one of its fields", field))
+                .with_help(if names.is_empty() {
+                  "the value has no fields".to_string()
+                } else {
+                  format!("its fields are {}", names.join(", "))
+                }),
               );
             }
           }
@@ -68,15 +75,20 @@ impl TyCheck {
       Ty::Array(ArrayTy::Elements(elems)) => match elems.get(index) {
         Some(t) => t.clone(),
         None => {
-          self.diagnostics.push_error(
+          self.diagnostics.push_labeled(
             "type::destructure",
             format!(
-              "can't destructure element {}: the array has {} element{}",
+              "the pattern takes element {}, but the array has {} element{}",
               index + 1,
               elems.len(),
               if elems.len() == 1 { "" } else { "s" }
             ),
             span,
+            format!(
+              "expected an array of at least {} elements, found one of {}",
+              index + 1,
+              elems.len()
+            ),
           );
           Ty::Error
         }
@@ -85,10 +97,11 @@ impl TyCheck {
       Ty::Array(ArrayTy::Of(elem)) => (*elem).clone(),
       Ty::Generic | Ty::Error => Ty::Generic,
       other => {
-        self.diagnostics.push_error(
+        self.diagnostics.push_labeled(
           "type::destructure",
-          format!("can't destructure `{}` as an array", other),
+          format!("cannot destructure a `{}` as an array", other.written()),
           span,
+          format!("expected an array, found `{}`", other.written()),
         );
         Ty::Error
       }

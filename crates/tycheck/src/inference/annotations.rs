@@ -26,10 +26,11 @@ impl TyCheck {
             Ty::Trait(name.clone())
           }
           _ => {
-            self.diagnostics.push_error(
+            self.diagnostics.push_labeled(
               "type::unknown_type",
-              format!("unknown type `{}`", name),
+              format!("cannot find type `{}` in this scope", name),
               *span,
+              "not a type, struct or trait name".to_string(),
             );
             Ty::Error
           }
@@ -39,18 +40,20 @@ impl TyCheck {
           match module_map.and_then(|m| m.get(&mod_key)) {
             Some(dep) if dep.struct_fields.contains_key(name) => Ty::Instance(name.clone()),
             Some(_) => {
-              self.diagnostics.push_error(
+              self.diagnostics.push_labeled(
                 "type::unknown_type",
                 format!("module `{}` has no struct `{}`", mod_key, name),
                 *span,
+                "not found in the module".to_string(),
               );
               Ty::Error
             }
             None => {
-              self.diagnostics.push_error(
-                "type::unknown_type",
-                format!("unknown module `{}`", mod_key),
+              self.diagnostics.push_labeled(
+                "type::undefined",
+                format!("cannot find module `{}`", mod_key),
                 *span,
+                "not found".to_string(),
               );
               Ty::Error
             }

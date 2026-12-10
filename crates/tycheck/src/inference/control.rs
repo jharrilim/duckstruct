@@ -1,4 +1,5 @@
 use super::*;
+use diagnostics::Diagnostic;
 
 impl TyCheck {
   pub(super) fn infer_conditional(
@@ -49,12 +50,18 @@ impl TyCheck {
         };
         self.ty_db.alloc(expr)
       }
-      _ => {
-        self.diagnostics.push_error(
-          "type::error",
-          "Condition must be a boolean".to_string(),
-          ast.span(),
-        );
+      cond_ty => {
+        if !matches!(cond_ty, Ty::Error) {
+          let at = Some(self.hir_db.get_expr(&condition_hir).span())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| ast.span());
+          self.diagnostics.push_labeled(
+            "type::mismatch",
+            "an `if` condition must be a boolean".to_string(),
+            at,
+            format!("expected `boolean`, found `{}`", cond_ty.written()),
+          );
+        }
         let then_branch = self.ty_db.alloc(TypedExpr::Error);
         let else_branch = self.ty_db.alloc(TypedExpr::Error);
         self.ty_db.alloc(TypedExpr::Conditional {
@@ -140,19 +147,32 @@ impl TyCheck {
     let bind_name = match binding {
       Pat::Ident { name } => name.clone(),
       _ => {
-        self.diagnostics.push_error(
-          "type::error",
-          "for-loop binding must be a simple name".to_string(),
-          span,
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::loop_binding",
+            "a `for` loop binds one name".to_string(),
+            span,
+          )
+          .with_primary_label("this loop's binding is a pattern".to_string())
+          .with_help(
+            "bind a name, then destructure it inside: `for item in xs { let [a, b] = item; ... }`"
+              .to_string(),
+          ),
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
     if fold_params.is_some() && acc_init.is_none() {
-      self.diagnostics.push_error(
-        "type::error",
-        "fold parameters `|acc, i|` require an accumulator initializer `| expr |`".to_string(),
-        span,
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::loop_fold",
+          "this fold has no starting value".to_string(),
+          span,
+        )
+        .with_primary_label("`|acc, i|` needs a starting value before it".to_string())
+        .with_help(
+          "give the accumulator a starting value: `for x in xs |0| |acc, i| acc + x`".to_string(),
+        ),
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
@@ -204,12 +224,18 @@ impl TyCheck {
                 scope.pop_frame();
                 break;
               }
-              _ => {
-                self.diagnostics.push_error(
-                  "type::error",
-                  "where clause must be boolean".to_string(),
-                  span,
-                );
+              other => {
+                if !matches!(other, Ty::Error) {
+                  let at = where_clause
+                    .map(|w| self.hir_db.get_expr(w).span())
+                    .unwrap_or(span);
+                  self.diagnostics.push_labeled(
+                    "type::mismatch",
+                    "a `where` clause must be a boolean".to_string(),
+                    at,
+                    format!("expected `boolean`, found `{}`", other.written()),
+                  );
+                }
                 determinate_ok = false;
                 scope.pop_frame();
                 break;
@@ -255,13 +281,18 @@ impl TyCheck {
         Some(init_idx) => {
           let init_ty = self.ty_db.expr(init_idx).ty().clone();
           if !init_ty.type_eq(&body_ty) {
-            self.diagnostics.push_error(
-              "type::error",
-              format!(
-                "Type mismatch in for-loop: initializer {} and body {}",
-                init_ty, body_ty
-              ),
-              span,
+            self.diagnostics.push(
+              Diagnostic::error(
+                "type::mismatch",
+                "this fold's body and starting value have different types".to_string(),
+                self.hir_db.get_expr(body).span(),
+                )
+              .with_primary_label(format!(
+                "the body gives `{}`, but the starting value is `{}`",
+                body_ty.written(),
+                init_ty.written()
+              ))
+              .with_note("each step's result becomes the next step's accumulator, so they must have one type".to_string()),
             );
             Ty::Error
           } else {

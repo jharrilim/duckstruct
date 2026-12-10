@@ -17,6 +17,7 @@ mod tests {
     let cfg = HumanEmitConfig {
       colors: false,
       file_label: "test.ds".into(),
+      summary: true,
     };
     emit_human_string(src, bundle, &cfg)
   }

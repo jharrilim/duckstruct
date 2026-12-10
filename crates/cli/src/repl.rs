@@ -56,7 +56,11 @@ impl ReplSession {
     let parse = parse(&lines);
     if !parse.errors.is_empty() {
       let b = bundle_from_parse_errors(&parse.errors);
-      let msg = emit_human_string(&lines, &b, &HumanEmitConfig::from_env("REPL"));
+      let msg = emit_human_string(
+        &lines,
+        &b,
+        &HumanEmitConfig::from_env("REPL").without_summary(),
+      );
       eprint!("{}", msg);
       if line
         .as_ref()

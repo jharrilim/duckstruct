@@ -12,6 +12,7 @@ mod patterns;
 mod primitives;
 mod traits;
 
+use diagnostics::Diagnostic;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -288,27 +289,37 @@ impl TyCheck {
           pub_vis,
           ty,
         } => {
+          let value_span = self.hir_db.get_expr(value).span();
           let value = self.infer_expr(scope, value, module_map);
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
           if let Some(annotation) = ty {
             let declared = self.resolve_type(annotation, module_map);
             let actual = self.ty_db.expr(&value).ty();
-            if !self.conforms(&actual, &declared, module_map) {
-              self.diagnostics.push_error(
-                "type::annotation",
-                format!(
-                  "{} is declared `{}`, but its value is `{}`",
-                  // A destructuring `let` is lowered through a hidden variable.
-                  if name.starts_with("__ds_destructure") {
-                    "the destructured value".to_string()
-                  } else {
-                    format!("`{}`", name)
-                  },
-                  declared,
-                  actual
-                ),
-                self.type_span(annotation),
+            if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
+              // A destructuring `let` is lowered through a hidden variable.
+              let (what, title) = if name.starts_with("__ds_destructure") {
+                (
+                  "the destructured value".to_string(),
+                  "the destructured value doesn't match its declared type".to_string(),
+                )
+              } else {
+                (
+                  format!("`{}`", name),
+                  format!("the value of `{}` doesn't match its declared type", name),
+                )
+              };
+              self.diagnostics.push(
+                Diagnostic::error("type::mismatch", title, value_span)
+                  .with_primary_label(format!(
+                    "expected `{}`, found `{}`",
+                    declared.written(),
+                    actual.written()
+                  ))
+                  .with_label(
+                    self.type_span(annotation),
+                    format!("{} is declared `{}` here", what, declared.written()),
+                  ),
               );
             }
           }
@@ -330,15 +341,19 @@ impl TyCheck {
           fields,
         } => {
           let mut declared = Vec::with_capacity(fields.len());
-          for field in fields {
-            if declared
-              .iter()
-              .any(|(n, _): &(String, Ty)| n == &field.name)
-            {
-              self.diagnostics.push_error(
-                "type::struct_field",
-                format!("struct `{}` declares field `{}` twice", name, field.name),
-                self.struct_field_span(&field.ty),
+          for (i, field) in fields.iter().enumerate() {
+            if let Some(first) = fields[..i].iter().find(|f| f.name == field.name) {
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::duplicate_field",
+                  format!("struct `{}` declares field `{}` twice", name, field.name),
+                  self.struct_field_span(&field.ty),
+                )
+                .with_primary_label(format!("`{}` declared again here", field.name))
+                .with_label(
+                  self.struct_field_span(&first.ty),
+                  format!("`{}` first declared here", field.name),
+                ),
               );
               continue;
             }
@@ -346,13 +361,17 @@ impl TyCheck {
             // A struct can't hold itself directly: with no mutation and no "nothing" value,
             // no instance of it could ever be built.
             if matches!(&ty, Ty::Instance(n) if n == name) {
-              self.diagnostics.push_error(
-                "type::struct_field",
-                format!(
-                  "struct `{}` can't contain itself (field `{}`)",
-                  name, field.name
-                ),
-                self.struct_field_span(&field.ty),
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::recursive_struct",
+                  format!("struct `{}` contains itself", name),
+                  self.struct_field_span(&field.ty),
+                )
+                .with_primary_label(format!("`{}` holds a `{}`", field.name, name))
+                .with_note(format!(
+                  "every `{}` would need another `{}` inside it, so none could ever be built",
+                  name, name
+                )),
               );
             }
             declared.push((field.name.clone(), ty));
@@ -451,10 +470,11 @@ impl TyCheck {
         // An undefined name. (A call's callee is looked up without this, so calling an
         // undefined function reports the call's own error, with its suggestions.)
         if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
-          self.diagnostics.push_error(
+          self.diagnostics.push_labeled(
             "type::undefined",
-            format!("undefined variable `{}`", var),
+            format!("cannot find `{}` in this scope", var),
             ast.span(),
+            "not found in this scope".to_string(),
           );
         }
         self
@@ -664,20 +684,31 @@ impl TyCheck {
     None
   }
 
-  fn message_cannot_call_undefined(
-    module_map: Option<&ModuleMap<'_>>,
-    callee_display: &str,
-  ) -> String {
-    let base = Self::basename_for_module_lookup(callee_display);
-    if let Some(suggested) = Self::suggest_module_path_for_function(module_map, base) {
-      format!("Cannot call `{callee_display}`; Did you mean `{suggested}`?")
-    } else {
-      format!("Cannot call `{callee_display}`; it doesn't exist.")
-    }
+  /// `what` takes `expected` arguments but was given `found`.
+  fn push_arity(&mut self, what: &str, expected: usize, found: usize, span: TextRange) {
+    let n = |k: usize| format!("{} argument{}", k, if k == 1 { "" } else { "s" });
+    self.diagnostics.push_labeled(
+      "type::arity",
+      format!(
+        "{} takes {} but {} {} given",
+        what,
+        n(expected),
+        found,
+        if found == 1 { "was" } else { "were" }
+      ),
+      span,
+      format!("expected {}, found {}", n(expected), found),
+    );
   }
 
-  fn message_cannot_call_non_function(callee_display: &str) -> String {
-    format!("Cannot call `{callee_display}`; it is not a function.")
+  /// A label listing an object's fields, for "no such field/method" errors.
+  fn fields_label<'k>(fields: impl Iterator<Item = &'k String>) -> String {
+    let names: Vec<String> = fields.map(|f| format!("`{}`", f)).collect();
+    match names.len() {
+      0 => "this object has no fields".to_string(),
+      1 => format!("its only field is {}", names[0]),
+      _ => format!("its fields are {}", names.join(", ")),
+    }
   }
 
   /// An expression whose value is a function only known at runtime, like an if/else whose
@@ -724,13 +755,14 @@ impl TyCheck {
       // call, with a result that isn't known yet.
       TypedExpr::FunctionParameter { name: _, ty: _ } => self.opaque_call(lhs, args),
       TypedExpr::StructConstructor { name } => {
-        self.diagnostics.push_error(
-          "type::error",
-          format!(
-            "construct struct `{}` with a struct literal, e.g. `new {} {{ }}`",
-            name, name
-          ),
-          ast.span(),
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::not_callable",
+            format!("`{}` is a struct, not a function", name),
+            ast.span(),
+          )
+          .with_primary_label("called like a function".to_string())
+          .with_help(format!("build a `{}` with `new {} {{ ... }}`", name, name)),
         );
         self.ty_db.alloc(TypedExpr::Error)
       }
@@ -755,15 +787,7 @@ impl TyCheck {
             // Imported proxy (same idx): type the call from the variable's function type to avoid infinite recursion.
             if let Ty::Function { ret, params, .. } = ty {
               if args.len() != params.len() {
-                self.diagnostics.push_error(
-                  "type::error",
-                  format!(
-                    "function expected {} arguments, but got {}",
-                    params.len(),
-                    args.len()
-                  ),
-                  ast.span(),
-                );
+                self.push_arity("this function", params.len(), args.len(), ast.span());
                 return self.ty_db.alloc(TypedExpr::Error);
               }
               let ret_ty = ret.as_ref().map(|t| (**t).clone()).unwrap_or(Ty::Void);
@@ -801,10 +825,11 @@ impl TyCheck {
             call
           }
           None => {
-            self.diagnostics.push_error(
-              "type::error",
-              format!("Undefined variable `{}`", var),
+            self.diagnostics.push_labeled(
+              "type::undefined",
+              format!("cannot find `{}` in this scope", var),
               ast.span(),
+              "not found in this scope".to_string(),
             );
             self.ty_db.alloc(TypedExpr::Error)
           }
@@ -849,16 +874,11 @@ impl TyCheck {
         closure_scope,
       }) => {
         if args.len() != params.len() {
-          self.diagnostics.push_error(
-            "type::error",
-            format!(
-              "function `{}` expected {} arguments, but got {}",
-              name.unwrap_or_default(),
-              params.len(),
-              args.len()
-            ),
-            ast.span(),
-          );
+          let what = match &name {
+            Some(n) => format!("`{}`", n),
+            None => "this function".to_string(),
+          };
+          self.push_arity(&what, params.len(), args.len(), ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
 
@@ -866,6 +886,9 @@ impl TyCheck {
         // first argument, which isn't among the call's written arguments: line the rest up
         // with what was written.
         let receivers = args.len().saturating_sub(ast.args().count());
+        // An argument that doesn't fit its parameter is reported here; checking the body
+        // with it would only report the same mistake again from inside.
+        let mut misfit = false;
         for (((_param_name, formal_param_idx), arg_idx), arg_ast) in params
           .iter()
           .zip(args.iter())
@@ -876,12 +899,35 @@ impl TyCheck {
           // A trait-typed parameter takes values whose type implements the trait.
           if Self::mentions_trait(&required) {
             let actual = self.ty_db.expr(arg_idx).ty();
-            if !self.fits(&actual, &required) {
-              self.diagnostics.push_error(
-                "type::parameter_constraint",
-                format!("`{}` doesn't implement `{}`", actual, required),
+            if !self.fits(&actual, &required) && !matches!(actual, Ty::Error) {
+              misfit = true;
+              let mut d = Diagnostic::error(
+                "type::trait_bound",
+                format!(
+                  "`{}` doesn't implement `{}`",
+                  actual.written(),
+                  required.written()
+                ),
                 arg_ast.span(),
-              );
+              )
+              .with_primary_label(format!(
+                "expected a value implementing `{}`, found `{}`",
+                required.written(),
+                actual.written()
+              ));
+              if let Ty::Trait(t) = &required {
+                if matches!(
+                  actual,
+                  Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Instance(_)
+                ) {
+                  d = d.with_help(format!(
+                    "add `impl {} for {} {{ ... }}`, or pass a value whose type has one",
+                    t,
+                    actual.written()
+                  ));
+                }
+              }
+              self.diagnostics.push(d);
             }
             continue;
           }
@@ -893,13 +939,17 @@ impl TyCheck {
             self.ty_db.expr(arg_idx).ty()
           };
           let object_label = Self::argument_object_label(&arg_ast);
-          if let Some(msg) =
+          if let Some((title, label)) =
             Ty::parameter_argument_constraint_message(&actual, &required, &object_label)
           {
+            misfit = true;
             self
               .diagnostics
-              .push_error("type::parameter_constraint", msg, arg_ast.span());
+              .push_labeled("type::argument", title, arg_ast.span(), label);
           }
+        }
+        if misfit {
+          return self.ty_db.alloc(TypedExpr::Error);
         }
 
         // Re-inferring the body for each call inlines it. For a recursive function that only
@@ -959,21 +1009,21 @@ impl TyCheck {
       TypedExpr::ObjectFieldAccess {
         object,
         field,
-        ty: _,
+        ty: access_ty,
       } => {
+        // Reading the method already failed, and was reported.
+        if matches!(access_ty, Ty::Error) {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
         let object_ty = self.ty_db.expr(&object).ty();
         if let Ty::Array(_) = &object_ty {
           if let Some(desc) = self.lookup_primitive_descriptor(&object_ty, field.as_str()) {
             if let Some(Ty::Function { params, ret }) = (desc.signature)(&object_ty) {
               if args.len() != params.len() {
-                self.diagnostics.push_error(
-                  "type::error",
-                  format!(
-                    "method `{}` expects {} arguments, got {}",
-                    field,
-                    params.len(),
-                    args.len()
-                  ),
+                self.push_arity(
+                  &format!("method `{}`", field),
+                  params.len(),
+                  args.len(),
                   ast.span(),
                 );
                 return self.ty_db.alloc(TypedExpr::Error);
@@ -981,12 +1031,12 @@ impl TyCheck {
               for ((formal, arg_idx), arg_ast) in params.iter().zip(args.iter()).zip(ast.args()) {
                 let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
                 let object_label = Self::argument_object_label(&arg_ast);
-                if let Some(msg) =
+                if let Some((title, label)) =
                   Ty::parameter_argument_constraint_message(&actual, formal, &object_label)
                 {
                   self
                     .diagnostics
-                    .push_error("type::parameter_constraint", msg, arg_ast.span());
+                    .push_labeled("type::argument", title, arg_ast.span(), label);
                 }
               }
               let mut ret_ty = ret.map(|b| *b).unwrap_or(Ty::Generic);
@@ -1034,26 +1084,19 @@ impl TyCheck {
             let Some((_, Ty::Function { params, ret })) =
               methods.into_iter().find(|(m, _)| *m == field)
             else {
-              self.diagnostics.push_error(
-                "type::annotation",
-                format!(
-                  "parameter `{}` is declared `{}`, which has no method `{}`",
-                  name, trait_name, field
-                ),
+              self.diagnostics.push_labeled(
+                "type::unknown_method",
+                format!("`{}` has no method `{}`", trait_name, field),
                 ast.span(),
+                format!("`{}` is declared `{}`", name, trait_name),
               );
               return self.ty_db.alloc(TypedExpr::Error);
             };
             if params.len() != args.len() {
-              self.diagnostics.push_error(
-                "type::error",
-                format!(
-                  "method `{}` of `{}` takes {} arguments, but got {}",
-                  field,
-                  trait_name,
-                  params.len(),
-                  args.len()
-                ),
+              self.push_arity(
+                &format!("method `{}` of `{}`", field, trait_name),
+                params.len(),
+                args.len(),
                 ast.span(),
               );
               return self.ty_db.alloc(TypedExpr::Error);
@@ -1072,13 +1115,11 @@ impl TyCheck {
             // declares; nothing is learned from the call.
             let declares = matches!(&ty, Ty::Object(Some(fields)) if fields.contains_key(&field));
             if !declares && !matches!(ty, Ty::Generic | Ty::Error) {
-              self.diagnostics.push_error(
-                "type::annotation",
-                format!(
-                  "parameter `{}` is declared `{}`, which has no method `{}`",
-                  name, ty, field
-                ),
+              self.diagnostics.push_labeled(
+                "type::unknown_method",
+                format!("`{}` has no method `{}`", ty.written(), field),
                 ast.span(),
+                format!("`{}` is declared `{}`", name, ty.written()),
               );
               return self.ty_db.alloc(TypedExpr::Error);
             }
@@ -1090,7 +1131,7 @@ impl TyCheck {
             {
               self
                 .diagnostics
-                .push_error("type::error", message, ast.span());
+                .push_error("type::arity", message, ast.span());
               return self.ty_db.alloc(TypedExpr::Error);
             }
             self.make_dynamic_method_call(object, &field, args)
@@ -1103,10 +1144,12 @@ impl TyCheck {
                   self.infer_function_call_impl(scope, &field_idx, args, ast, module_map)
                 }
                 None => {
-                  self.diagnostics.push_error(
-                    "type::error",
-                    format!("Object does not have field `{}`", field),
+                  let label = Self::fields_label(fields.keys());
+                  self.diagnostics.push_labeled(
+                    "type::unknown_method",
+                    format!("this object has no method `{}`", field),
                     ast.span(),
+                    label,
                   );
                   self.ty_db.alloc(TypedExpr::Error)
                 }
@@ -1117,10 +1160,11 @@ impl TyCheck {
                 self.make_dynamic_method_call(object, &field, args)
               }
               _ => {
-                self.diagnostics.push_error(
-                  "type::error",
-                  format!("Cannot call field `{}` on non-object type `{}`", field, ty),
+                self.diagnostics.push_labeled(
+                  "type::unknown_method",
+                  format!("`{}` has no method `{}`", ty.written(), field),
                   ast.span(),
+                  format!("`{}` is a `{}`", var, ty.written()),
                 );
                 self.ty_db.alloc(TypedExpr::Error)
               }
@@ -1133,10 +1177,12 @@ impl TyCheck {
               self.infer_function_call_impl(scope, &field, args, ast, module_map)
             }
             None => {
-              self.diagnostics.push_error(
-                "type::error",
-                format!("Object does not have field `{}`", field),
+              let label = Self::fields_label(fields.keys());
+              self.diagnostics.push_labeled(
+                "type::unknown_method",
+                format!("this object has no method `{}`", field),
                 ast.span(),
+                label,
               );
               self.ty_db.alloc(TypedExpr::Error)
             }
@@ -1153,11 +1199,16 @@ impl TyCheck {
             ast,
             module_map,
           ),
-          _ => {
-            self.diagnostics.push_error(
-              "type::error",
-              "Cannot call `block` that does not return a function".to_string(),
+          other => {
+            let label = match other {
+              Some(t) => format!("the block's value is a `{}`", t.written()),
+              None => "the block has no value".to_string(),
+            };
+            self.diagnostics.push_labeled(
+              "type::not_callable",
+              "this block doesn't give a function".to_string(),
               ast.span(),
+              label,
             );
             self.ty_db.alloc(TypedExpr::Error)
           }
@@ -1166,19 +1217,37 @@ impl TyCheck {
       expr if Self::is_runtime_function_value(&expr) => self.opaque_call(lhs, args),
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
-        let msg = match Self::function_call_callee_display_name(ast) {
-          Some(name) => Self::message_cannot_call_undefined(module_map, &name),
-          None => "Cannot call this expression; it doesn't exist.".to_string(),
-        };
-        self.diagnostics.push_error("type::error", msg, ast.span());
+        // A name that isn't defined; anything else in error was reported already.
+        if let Some(name) = Self::function_call_callee_display_name(ast) {
+          let mut d = Diagnostic::error(
+            "type::undefined",
+            format!("cannot find function `{}` in this scope", name),
+            ast.span(),
+          )
+          .with_primary_label("not found in this scope".to_string());
+          let base = Self::basename_for_module_lookup(&name);
+          if let Some(suggested) = Self::suggest_module_path_for_function(module_map, base) {
+            d = d.with_help(format!("did you mean `{}`?", suggested));
+          }
+          self.diagnostics.push(d);
+        }
         self.ty_db.alloc(TypedExpr::Error)
       }
-      _ => {
-        let msg = match Self::function_call_callee_display_name(ast) {
-          Some(name) => Self::message_cannot_call_non_function(&name),
-          None => "Cannot call this expression; it is not a function.".to_string(),
+      other => {
+        let found = other.ty();
+        let (title, label) = match Self::function_call_callee_display_name(ast) {
+          Some(name) => (
+            format!("`{}` is not a function", name),
+            format!("`{}` is a `{}`", name, found.written()),
+          ),
+          None => (
+            "this is not a function".to_string(),
+            format!("this is a `{}`", found.written()),
+          ),
         };
-        self.diagnostics.push_error("type::error", msg, ast.span());
+        self
+          .diagnostics
+          .push_labeled("type::not_callable", title, ast.span(), label);
         self.ty_db.alloc(TypedExpr::Error)
       }
     }

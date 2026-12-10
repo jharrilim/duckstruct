@@ -1,4 +1,5 @@
 use super::*;
+use diagnostics::Diagnostic;
 
 impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
@@ -43,36 +44,41 @@ impl TyCheck {
       .unwrap_or_else(|| TextRange::empty(TextSize::from(0)));
     let impl_key = (trait_name.to_string(), for_type.to_string());
     if self.impl_registry.contains(&impl_key) {
-      self.diagnostics.push_error(
-        "type::trait_duplicate_impl",
-        format!("duplicate impl of trait `{trait_name}` for type `{for_type}`"),
+      self.diagnostics.push_labeled(
+        "type::duplicate_impl",
+        format!("`{for_type}` already implements `{trait_name}`"),
         fallback_span,
+        "a second implementation".to_string(),
       );
       return;
     }
     self.impl_registry.insert(impl_key);
 
     if !self.is_allowed_trait_impl_target(scope, for_type) {
-      self.diagnostics.push_error(
-        "type::trait_invalid_target",
-        format!(
-          "trait impl target `{for_type}` is invalid; only structs and primitives are allowed"
-        ),
-        fallback_span,
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::impl_target",
+          format!("cannot implement `{trait_name}` for `{for_type}`"),
+          fallback_span,
+        )
+        .with_primary_label(format!("`{for_type}` is not a struct or a primitive type"))
+        .with_help("implement traits for structs, `number`, `string` or `boolean`".to_string()),
       );
       return;
     }
 
     let Some(required_methods) = self.trait_requirements.get(trait_name).cloned() else {
-      self.diagnostics.push_error(
-        "type::trait_unknown",
-        format!("unknown trait `{trait_name}`"),
+      self.diagnostics.push_labeled(
+        "type::undefined",
+        format!("cannot find trait `{trait_name}` in this scope"),
         fallback_span,
+        "in this impl".to_string(),
       );
       return;
     };
 
     let mut impl_signatures = FxIndexMap::default();
+    let mut method_spans: FxIndexMap<String, TextRange> = FxIndexMap::default();
     let mut impl_method_idxs = FxIndexMap::default();
     for method in methods {
       let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(&method.value).clone()
@@ -102,6 +108,7 @@ impl TyCheck {
         module_map,
       );
       impl_signatures.insert(method.name.clone(), params.len());
+      method_spans.insert(method.name.clone(), ast.span());
       impl_method_idxs.insert(method.name.clone(), fn_idx);
     }
 
@@ -112,22 +119,32 @@ impl TyCheck {
           valid_for_dispatch = true;
         }
         Some(arity) => {
-          self.diagnostics.push_error(
-            "type::trait_method_mismatch",
+          let n = |k: usize| format!("{} parameter{}", k, if k == 1 { "" } else { "s" });
+          self.diagnostics.push_labeled(
+            "type::arity",
             format!(
-              "impl method `{required_name}` for trait `{trait_name}` has {} params, expected {}",
-              arity, required_arity
+              "method `{required_name}` takes {}, but `{trait_name}` declares it with {}",
+              n(*arity),
+              n(required_arity)
             ),
-            fallback_span,
+            method_spans
+              .get(&required_name)
+              .copied()
+              .unwrap_or(fallback_span),
+            format!("expected {}, found {}", n(required_arity), arity),
           );
         }
         None => {
-          self.diagnostics.push_error(
-            "type::trait_missing_method",
-            format!(
-              "impl for `{for_type}` is missing required method `{required_name}` from trait `{trait_name}`"
-            ),
-            fallback_span,
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::missing_method",
+              format!("the impl of `{trait_name}` for `{for_type}` is missing `{required_name}`"),
+              fallback_span,
+            )
+            .with_primary_label(format!("`{required_name}` isn't defined in this impl"))
+            .with_help(format!(
+              "`{trait_name}` requires `{required_name}`: add `f {required_name}(...) {{ ... }}`"
+            )),
           );
         }
       }
@@ -253,13 +270,15 @@ impl TyCheck {
         let own_ty = self.resolve_type(&own, None);
         let declared_ty = self.resolve_type(&declared, None);
         if own_ty != declared_ty {
-          self.diagnostics.push_error(
-            "type::annotation",
-            format!(
-              "{} is `{}` here, but trait `{}` declares `{}`",
-              what, own_ty, trait_name, declared_ty
-            ),
+          self.diagnostics.push_labeled(
+            "type::mismatch",
+            format!("{} doesn't match trait `{}`", what, trait_name),
             ast.span(),
+            format!(
+              "expected `{}`, found `{}`",
+              declared_ty.written(),
+              own_ty.written()
+            ),
           );
         }
         Some(own)

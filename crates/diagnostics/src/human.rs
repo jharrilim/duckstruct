@@ -8,6 +8,9 @@ pub struct HumanEmitConfig {
   pub colors: bool,
   /// Label shown in the margin (file path or `"<stdin>"`).
   pub file_label: String,
+  /// Whether to end with the "could not compile" summary line (not in the REPL, where
+  /// nothing is being compiled as a whole).
+  pub summary: bool,
 }
 
 impl HumanEmitConfig {
@@ -15,7 +18,14 @@ impl HumanEmitConfig {
     Self {
       colors: std::env::var_os("NO_COLOR").is_none(),
       file_label: file_label.into(),
+      summary: true,
     }
+  }
+
+  /// Leave out the summary line.
+  pub fn without_summary(mut self) -> Self {
+    self.summary = false;
+    self
   }
 }
 
@@ -111,7 +121,7 @@ pub fn emit_human(
   for d in items {
     writeln!(writer, "{}\n", renderer.render(&[report(source, file, d)]))?;
   }
-  if let Some((level, line)) = summary(bundle, file) {
+  if let Some((level, line)) = summary(bundle, file).filter(|_| config.summary) {
     writeln!(
       writer,
       "{}",
@@ -170,6 +180,7 @@ mod tests {
     let cfg = HumanEmitConfig {
       colors: false,
       file_label: "test.ds".into(),
+      summary: true,
     };
     let out = emit_human_string(source, &bundle, &cfg);
     insta::assert_snapshot!(out);
@@ -183,17 +194,26 @@ mod tests {
     let at = |s: u32, e: u32| TextRange::new(TextSize::from(s), TextSize::from(e));
     let bundle = DiagnosticBundle {
       items: vec![
-        Diagnostic::error("type::mismatch", "field `x` of `P` has the wrong type", at(34, 37))
-          .with_primary_label("expected `number`, found `string`")
-          .with_label(at(11, 20), "`x` is declared here")
-          .with_note("struct fields keep the type they're declared with")
-          .with_help("give `x` a number, like `x: 1`"),
-        Diagnostic::warning("type::unreachable_case", "this case never matches", at(23, 28)),
+        Diagnostic::error(
+          "type::mismatch",
+          "field `x` of `P` has the wrong type",
+          at(34, 37),
+        )
+        .with_primary_label("expected `number`, found `string`")
+        .with_label(at(11, 20), "`x` is declared here")
+        .with_note("struct fields keep the type they're declared with")
+        .with_help("give `x` a number, like `x: 1`"),
+        Diagnostic::warning(
+          "type::unreachable_case",
+          "this case never matches",
+          at(23, 28),
+        ),
       ],
     };
     let cfg = HumanEmitConfig {
       colors: false,
       file_label: "main.ds".into(),
+      summary: true,
     };
     insta::assert_snapshot!(emit_human_string(source, &bundle, &cfg));
   }
@@ -206,4 +226,3 @@ mod tests {
     );
   }
 }
-
