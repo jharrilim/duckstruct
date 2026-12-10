@@ -70,6 +70,11 @@ fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   }
 }
 
+/// `xs.length()` when the length isn't known at compile time (an array built at runtime).
+fn array_length_js_call(recv: &str, _args: &[String]) -> String {
+  format!("{}.length", recv)
+}
+
 fn array_push_js_call(recv: &str, args: &[String]) -> String {
   format!(
     "Duckstruct.Lib.Primitive.List.push({}, {})",
@@ -91,7 +96,7 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     arity: 0,
     signature: array_length_signature,
     evaluate: Some(array_length_evaluate),
-    js_call: None,
+    js_call: Some(array_length_js_call),
     js_runtime: None,
   },
   PrimitiveMethodDescriptor {

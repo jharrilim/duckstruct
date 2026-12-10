@@ -197,6 +197,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
+  /// An operand of a binary or unary operator, parenthesized when it is itself an
+  /// operation, so `(n + 1) * 2` and `!(n > 5)` keep their grouping. Also when it starts
+  /// with `-` (a negative literal), so `- -3` doesn't become `--3`.
+  fn generate_operand(&self, expr: &TypedDatabaseIdx) -> String {
+    let s = self.generate_expr(expr);
+    let nested = matches!(
+      self.tycheck.ty_db.expr(expr),
+      TypedExpr::Binary { .. } | TypedExpr::Unary { .. } | TypedExpr::Conditional { .. }
+    );
+    if nested || s.starts_with('-') {
+      format!("({})", s)
+    } else {
+      s
+    }
+  }
+
   pub fn generate_expr(&self, expr: &TypedDatabaseIdx) -> String {
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
@@ -231,6 +247,29 @@ impl<'tycheck> JsGenerator<'tycheck> {
               }
               let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
               return emit(&recv, &args_v);
+            }
+          }
+          // The checker didn't pin the receiver down (an array built in a loop, a
+          // parameter), but the method has a built-in array version: decide at runtime,
+          // evaluating the receiver once.
+          if !matches!(
+            recv_ty,
+            Ty::Array(_) | Ty::Object(Some(_)) | Ty::Instance(_)
+          ) {
+            if let Some(desc) = self.lookup_primitive(&Ty::Array(None), field.as_str()) {
+              if let Some(emit) = desc.js_call {
+                if let Some(rt) = desc.js_runtime {
+                  self.used_runtime_ids.borrow_mut().insert(rt.id);
+                }
+                let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+                return format!(
+                  "((__ds_recv) => Array.isArray(__ds_recv) ? {} : __ds_recv.{}({}))({})",
+                  emit("__ds_recv", &args_v),
+                  field,
+                  args_str,
+                  recv
+                );
+              }
             }
           }
           return format!("{}.{}({})", recv, field, args_str);
@@ -291,12 +330,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("[{}]", vals)
       }
       TypedExpr::Binary { op, lhs, rhs, .. } => {
-        let lhs = self.generate_expr(lhs);
-        let rhs = self.generate_expr(rhs);
+        let lhs = self.generate_operand(lhs);
+        let rhs = self.generate_operand(rhs);
         format!("{} {} {}", lhs, op, rhs)
       }
       TypedExpr::Unary { op, expr, .. } => {
-        let expr = self.generate_expr(expr);
+        let expr = self.generate_operand(expr);
         format!("{}{}", op, expr)
       }
       TypedExpr::Block { stmts, .. } => {

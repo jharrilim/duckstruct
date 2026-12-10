@@ -281,7 +281,7 @@ pub fn compile_loop_accumulator_is_not_folded_to_its_initial_value() {
   assert!(result.is_ok(), "{:?}", result.err());
   let output = fs::read_to_string(dir.path().join("loop.js")).expect("read output");
   assert!(
-    output.contains("acc = acc + x * n + i"),
+    output.contains("acc = (acc + (x * n)) + i"),
     "output:\n{}",
     output
   );
