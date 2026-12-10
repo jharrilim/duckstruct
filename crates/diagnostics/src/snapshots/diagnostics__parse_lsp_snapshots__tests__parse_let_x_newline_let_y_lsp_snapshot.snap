@@ -14,8 +14,8 @@ expression: "snapshot_lsp_json(src, &bundle)"
         "character": 3
       }
     },
-    "message": "expected expression, found 'let'",
+    "message": "expected an expression, found `let`\nunexpected `let`",
     "severity": 1,
-    "code": "parse::syntax"
+    "code": "parse::expected"
   }
 ]

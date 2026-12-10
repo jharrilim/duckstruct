@@ -1,7 +1,6 @@
 # Diagnostics: how errors look and how to write them
 
-Status: the format, the renderer and the type checker's messages are done (steps 1 and
-2). Parse errors (step 3) come next.
+Status: done. Parse errors and the type checker's errors both follow the format below.
 
 ## Goal
 
@@ -94,6 +93,20 @@ Each mistake reports once. An argument that doesn't fit its parameter stops the 
 being checked further, and a field read already reported doesn't report again when
 called.
 
+The parser's (`ParseError::code`, `message_body`, `label`, `help`):
+
+| Code | Mistake |
+|---|---|
+| `parse::expected` | Something other than what can come next: `expected `)`, found end of file`. Expected lists name each token once, without `::` and `|` (which only continue a type) when there are others. |
+| `parse::unmatched_delimiter` | A closing `)`, `]` or `}` that closes nothing. |
+| `parse::unterminated_string` | A string missing its closing `"`. |
+| `parse::unknown_character` | A character the language doesn't use, like `@`. |
+
+Tokens are named as written (`` `let` ``, `` `)` ``, `` `1` ``), and running out of input
+is "end of file". Only the first parse error on each line is reported: the parser
+recovers by skipping ahead, and what it finds after that on the same line is usually the
+same mistake again.
+
 ## Rendering
 
 `emit_human` renders with `annotate-snippets` (rust-lang's crate for rustc-style
@@ -113,4 +126,7 @@ on lines of their own in the message, and secondary labels as `relatedInformatio
    of a field, the case that covers everything), and no follow-on errors.
    `tests/error_messages.rs` renders 42 common mistakes into one snapshot, the reference
    for how errors read.
-3. **Parse errors** in the same style.
+3. **Parse errors.** Done: codes, titles naming tokens as written, a label on every error,
+   help for an unterminated string, one error per line. `tests/error_messages.rs` has a
+   second snapshot of 16 common syntax mistakes. (A dangling `else` with nothing after
+   it is now an error; it used to pass silently.)

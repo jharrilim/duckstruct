@@ -759,7 +759,10 @@ pub(crate) fn conditional_expr(p: &mut Parser) -> CompletedMarker {
   if p.peek() == Some(TokenKind::Else) {
     p.bump();
     let m = p.start();
-    expr(p);
+    // `else` with nothing after it.
+    if expr(p).is_none() && p.at_end() {
+      p.error();
+    }
     m.complete(p, SyntaxKind::ElseCondition);
   }
   conditional_expr_marker.complete(p, SyntaxKind::ConditionalExpression)

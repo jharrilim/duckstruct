@@ -3,7 +3,7 @@
 //! review. See docs/design/diagnostics.md for the rules these follow.
 
 use ast::Root;
-use diagnostics::{emit_human_string, HumanEmitConfig};
+use diagnostics::{bundle_from_parse_errors, emit_human_string, HumanEmitConfig};
 use duckstruct_std::{external_signatures_for_backend, globals_for_backend, Backend};
 use parser::parse;
 use tycheck::TyCheck;
@@ -148,6 +148,48 @@ fn error_messages() {
   let mut out = String::new();
   for (name, code) in MISTAKES {
     out.push_str(&format!("==== {}\n{}\n\n", name, render(code)));
+  }
+  insta::assert_snapshot!(out);
+}
+
+/// Syntax mistakes, named, with a program that makes each.
+const SYNTAX_MISTAKES: &[(&str, &str)] = &[
+  ("let with no value", "let x ="),
+  ("let with no name", "let = 5"),
+  ("stray closing parenthesis", "let x = )"),
+  ("extra closing parenthesis", "print(1))"),
+  ("unclosed call", "print(1, 2"),
+  ("unclosed array", "let xs = [1, 2"),
+  ("unclosed block", "if true { 1 } else { 2"),
+  ("else with nothing after it", "if true { 1 } else"),
+  ("two values in a row", "let x = 1 2"),
+  ("missing comma between parameters", "f g(a b) { a }"),
+  (
+    "missing comma between fields",
+    "struct P { x: number }\nnew P { x: 1 y: 2 }",
+  ),
+  ("missing colon in a struct field", "struct P { x number }"),
+  ("missing => in a match case", "match v { number 1 }"),
+  ("trait method without a semicolon", "trait T { f t(v) }"),
+  ("unterminated string", "let s = \"abc"),
+  ("unknown character", "let x = 1 @ 2"),
+];
+
+#[test]
+fn syntax_error_messages() {
+  let mut out = String::new();
+  for (name, code) in SYNTAX_MISTAKES {
+    let bundle = bundle_from_parse_errors(&parse(code).errors);
+    let rendered = emit_human_string(
+      code,
+      &bundle,
+      &HumanEmitConfig {
+        colors: false,
+        file_label: "main.ds".into(),
+        summary: true,
+      },
+    );
+    out.push_str(&format!("==== {}\n{}\n\n", name, rendered));
   }
   insta::assert_snapshot!(out);
 }

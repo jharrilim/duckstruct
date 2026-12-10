@@ -74,4 +74,9 @@ impl<'l, 'input> Source<'l, 'input> {
   pub(crate) fn last_token_range(&self) -> Option<TextRange> {
     self.tokens.last().map(|Token { range, .. }| *range)
   }
+
+  /// The line of the last token, for errors at the end of the input.
+  pub(crate) fn last_token_line(&self) -> usize {
+    self.tokens.last().map(|t| t.line).unwrap_or(0)
+  }
 }

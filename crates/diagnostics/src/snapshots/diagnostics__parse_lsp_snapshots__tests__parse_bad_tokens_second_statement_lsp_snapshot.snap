@@ -1,6 +1,5 @@
 ---
 source: crates/diagnostics/src/parse_lsp_snapshots.rs
-assertion_line: 130
 expression: "snapshot_lsp_json(src, &bundle)"
 ---
 [
@@ -15,8 +14,8 @@ expression: "snapshot_lsp_json(src, &bundle)"
         "character": 9
       }
     },
-    "message": "expected expression, found ')'",
+    "message": "unexpected closing `)`\nno `(` before this is still open",
     "severity": 1,
-    "code": "parse::syntax"
+    "code": "parse::unmatched_delimiter"
   }
 ]

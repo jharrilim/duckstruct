@@ -1,0 +1,143 @@
+---
+source: tests/error_messages.rs
+expression: out
+---
+==== let with no value
+error[parse::expected]: expected an expression, found end of file
+ --> main.ds:1:8
+  |
+1 | let x =
+  |        ^ the file ends here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== let with no name
+error[parse::expected]: expected one of a name, `{` or `[`, found `=`
+ --> main.ds:1:5
+  |
+1 | let = 5
+  |     ^ unexpected `=`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== stray closing parenthesis
+error[parse::unmatched_delimiter]: unexpected closing `)`
+ --> main.ds:1:9
+  |
+1 | let x = )
+  |         ^ no `(` before this is still open
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== extra closing parenthesis
+error[parse::unmatched_delimiter]: unexpected closing `)`
+ --> main.ds:1:9
+  |
+1 | print(1))
+  |         ^ no `(` before this is still open
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unclosed call
+error[parse::expected]: expected `)`, found end of file
+ --> main.ds:1:11
+  |
+1 | print(1, 2
+  |           ^ the file ends here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unclosed array
+error[parse::expected]: expected `]`, found end of file
+ --> main.ds:1:15
+  |
+1 | let xs = [1, 2
+  |               ^ the file ends here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unclosed block
+error[parse::expected]: expected one of `;` or `}`, found end of file
+ --> main.ds:1:23
+  |
+1 | if true { 1 } else { 2
+  |                       ^ the file ends here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== else with nothing after it
+error[parse::expected]: expected an expression, found end of file
+ --> main.ds:1:19
+  |
+1 | if true { 1 } else
+  |                   ^ the file ends here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== two values in a row
+
+
+==== missing comma between parameters
+error[parse::expected]: expected one of `:`, `,` or `)`, found `b`
+ --> main.ds:1:7
+  |
+1 | f g(a b) { a }
+  |       ^ unexpected `b`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== missing comma between fields
+
+
+==== missing colon in a struct field
+error[parse::expected]: expected `:`, found `number`
+ --> main.ds:1:14
+  |
+1 | struct P { x number }
+  |              ^^^^^^ unexpected `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== missing => in a match case
+error[parse::expected]: expected `=>`, found `1`
+ --> main.ds:1:18
+  |
+1 | match v { number 1 }
+  |                  ^ unexpected `1`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== trait method without a semicolon
+
+
+==== unterminated string
+error[parse::unterminated_string]: unterminated string
+ --> main.ds:1:9
+  |
+1 | let s = "abc
+  |         ^^^^ this string is never closed
+  |
+  = help: end the string with `"`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown character
+error[parse::unknown_character]: unknown character `@`
+ --> main.ds:1:11
+  |
+1 | let x = 1 @ 2
+  |           ^ not part of the language
+
+error: could not compile `main.ds` due to 1 error

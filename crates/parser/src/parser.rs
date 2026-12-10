@@ -1,4 +1,5 @@
 use lexer::{token::TokenKind, Token};
+use text_size::TextRange;
 
 use syntax::{SyntaxKind, SyntaxNode};
 
@@ -57,21 +58,30 @@ impl<'l, 'input> Parser<'l, 'input> {
   pub(crate) fn error(&mut self) {
     let current_token = self.source.peek_token();
 
-    let (found, range, line) = if let Some(Token {
-      kind, range, line, ..
+    let (found, found_text, range, line) = if let Some(Token {
+      kind,
+      text,
+      range,
+      line,
     }) = current_token
     {
-      (Some(*kind), *range, *line)
+      (Some(*kind), Some(text.to_string()), *range, *line)
     } else {
-      // If we’re at the end of the input we use the range of the very last token in the
-      // input.
-      (None, self.source.last_token_range().unwrap(), 0)
+      // At the end of the input: the very last token's range, just past it.
+      let last = self.source.last_token_range().unwrap();
+      (
+        None,
+        None,
+        TextRange::empty(last.end()),
+        self.source.last_token_line(),
+      )
     };
 
     if !self.expected_kinds.is_empty() {
       self.events.push(Event::Error(ParseError {
         expected: Expectations::Tokens(std::mem::take(&mut self.expected_kinds)),
         found,
+        found_text: found_text.clone(),
         range,
         line,
       }));
@@ -80,6 +90,7 @@ impl<'l, 'input> Parser<'l, 'input> {
       self.events.push(Event::Error(ParseError {
         expected: Expectations::Expression,
         found,
+        found_text,
         range,
         line,
       }));

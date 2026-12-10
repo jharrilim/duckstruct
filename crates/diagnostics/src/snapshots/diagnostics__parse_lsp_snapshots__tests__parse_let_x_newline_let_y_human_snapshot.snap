@@ -2,10 +2,10 @@
 source: crates/diagnostics/src/parse_lsp_snapshots.rs
 expression: "snapshot_human(src, &bundle)"
 ---
-error[parse::syntax]: expected expression, found 'let'
+error[parse::expected]: expected an expression, found `let`
  --> test.ds:2:1
   |
 2 | let y = 1
-  | ^^^
+  | ^^^ unexpected `let`
 
 error: could not compile `test.ds` due to 1 error

@@ -5,22 +5,27 @@ use crate::{Diagnostic, Severity};
 /// Build a [`Diagnostic`] from a parser [`ParseError`] (primary span is `err.range`).
 pub fn diagnostic_from_parse_error(err: &ParseError) -> Diagnostic {
   Diagnostic {
-    code: "parse::syntax".to_string(),
+    code: err.code().to_string(),
     severity: Severity::Error,
     message: err.message_body(),
     span: err.range,
-    label: None,
+    label: Some(err.label()),
     labels: Vec::new(),
     notes: Vec::new(),
-    help: Vec::new(),
+    help: err.help().into_iter().collect(),
   }
 }
 
-/// Convert all parse errors to a bundle.
+/// Convert parse errors to a bundle: the first on each line. The parser recovers by
+/// skipping ahead, and what it reports after that on the same line is usually the same
+/// mistake seen again.
 pub fn bundle_from_parse_errors(errors: &[ParseError]) -> crate::DiagnosticBundle {
   let mut b = crate::DiagnosticBundle::default();
+  let mut lines = std::collections::HashSet::new();
   for e in errors {
-    b.push(diagnostic_from_parse_error(e));
+    if lines.insert(e.line) {
+      b.push(diagnostic_from_parse_error(e));
+    }
   }
   b
 }
@@ -34,9 +39,9 @@ mod tests {
     let parsed = parser::parse("let x =");
     assert!(!parsed.errors.is_empty());
     let b = bundle_from_parse_errors(&parsed.errors);
-    assert_eq!(b.items.len(), parsed.errors.len());
+    assert!(!b.items.is_empty() && b.items.len() <= parsed.errors.len());
     assert!(!b.items[0].message.is_empty());
-    assert_eq!(b.items[0].code, "parse::syntax");
+    assert_eq!(b.items[0].code, "parse::expected");
   }
 
   #[test]
