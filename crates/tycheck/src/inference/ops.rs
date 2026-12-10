@@ -225,6 +225,7 @@ impl TyCheck {
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
       },
+      hir::BinaryOp::And | hir::BinaryOp::Or => self.logical_ty(op, &lhs_ty, &rhs_ty, ast),
       hir::BinaryOp::Gte => match (lhs_ty, rhs_ty) {
         (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs >= rhs)),
         (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
@@ -234,5 +235,26 @@ impl TyCheck {
       },
     };
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
+  }
+
+  /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known
+  /// left side can decide the result on its own: `false && x` is false, `true || x` true.
+  fn logical_ty(&mut self, op: &hir::BinaryOp, lhs_ty: &Ty, rhs_ty: &Ty, ast: &ast::expr::BinaryExpr) -> Ty {
+    let is_and = matches!(op, hir::BinaryOp::And);
+    for side in [lhs_ty, rhs_ty] {
+      if !matches!(side, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
+        self.diagnostics.push_error(
+          "type::error",
+          format!("`{}` needs boolean operands, but got `{}`", if is_and { "&&" } else { "||" }, side),
+          ast.span(),
+        );
+        return Ty::Error;
+      }
+    }
+    match (lhs_ty, rhs_ty) {
+      (Ty::Boolean(Some(l)), _) if *l != is_and => Ty::Boolean(Some(*l)),
+      (Ty::Boolean(Some(_)), Ty::Boolean(Some(r))) => Ty::Boolean(Some(*r)),
+      _ => Ty::Boolean(None),
+    }
   }
 }

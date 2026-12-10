@@ -1190,3 +1190,35 @@ mod recursion {
     }
   }
 }
+
+mod logical {
+  use super::*;
+
+  #[test]
+  fn tycheck_and_or_bind_looser_than_equality() {
+    // Parses as `(1 == 1) && (2 == 3)`; with `&&` binding tighter it would be a type error.
+    let tycheck = tycheck("let a = 1 == 1 && 2 == 3");
+    expect_type_for_definition(&tycheck, "a", Ty::Boolean(Some(false)));
+
+    let tycheck = super::tycheck("let a = 1 == 2 || 3 == 3");
+    expect_type_for_definition(&tycheck, "a", Ty::Boolean(Some(true)));
+  }
+
+  #[test]
+  fn tycheck_and_or_with_unknown_operand() {
+    let tycheck = tycheck("f both(a, b) { a && b }");
+    match tycheck.ty_db.definition_expr("both").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Boolean(None)),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn tycheck_and_rejects_numbers() {
+    let tycheck = tycheck("let a = 1 && true");
+    assert!(
+      tycheck.diagnostics.errors().any(|e| e.message().contains("needs boolean operands")),
+      "expected a boolean operand error"
+    );
+  }
+}

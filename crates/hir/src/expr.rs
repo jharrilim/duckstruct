@@ -99,6 +99,9 @@ pub enum BinaryOp {
   Lte,
   Gt,
   Gte,
+
+  And,
+  Or,
 }
 
 #[derive(Debug, Clone)]

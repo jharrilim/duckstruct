@@ -24,13 +24,16 @@ impl InfixOp {
   /// that means you want it to be more "nested" in the parse tree.
   pub fn binding_power(&self) -> (u8, u8) {
     match self {
-      Self::Eq | Self::Neq => (1, 2),
-      Self::And | Self::Or => (3, 4),
-      Self::Lt | Self::Lte | Self::Gt | Self::Gte => (5, 6),
-      Self::Add | Self::Sub => (7, 8),
-      Self::Mul | Self::Div => (9, 10),
-      Self::LParen => (11, 11),
-      Self::Dot => (12, 13),
+      // `||` binds loosest, then `&&`, so `a == b && c == d` groups as
+      // `(a == b) && (c == d)`.
+      Self::Or => (1, 2),
+      Self::And => (3, 4),
+      Self::Eq | Self::Neq => (5, 6),
+      Self::Lt | Self::Lte | Self::Gt | Self::Gte => (7, 8),
+      Self::Add | Self::Sub => (9, 10),
+      Self::Mul | Self::Div => (11, 12),
+      Self::LParen => (13, 13),
+      Self::Dot => (14, 15),
     }
   }
 }

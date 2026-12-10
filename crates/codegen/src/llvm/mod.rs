@@ -468,6 +468,23 @@ mod tests {
   }
 
   #[test]
+  fn llvm_run_and_or() {
+    let source = "f check(a, b) { a > 1 && b == 2 || a == 0 }\n\
+                  f show(a, b) { print(check(a, b)); print(!check(a, b) || a > 100) }\n\
+                  show(5, 2)";
+    assert_eq!(run_program(source), "true\nfalse\n");
+  }
+
+  #[test]
+  fn llvm_run_and_or_short_circuit() {
+    // The right side must not run when the left side decides the result.
+    let source = "f loud(x) { print(\"ran\"); x }\n\
+                  f show(a) { print(a > 1 && loud(a > 2)); print(a > 1 || loud(a > 2)) }\n\
+                  show(0)";
+    assert_eq!(run_program(source), "false\nran\nfalse\n");
+  }
+
+  #[test]
   fn llvm_run_local_let_in_function_body() {
     let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
                   f show(x) { print(calc(x)) }\n\
@@ -675,6 +692,63 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             return Ok(CompiledVal::Float(context.f64_type().const_float(*v)));
           }
         }
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+          // Short-circuit: only evaluate the right side when the left doesn't decide it.
+          let is_and = matches!(op, BinaryOp::And);
+          let lhs_b = self
+            .compile_expr_with_locals(
+              lhs,
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              global_arrays,
+              functions,
+              locals,
+              _current_fn,
+            )?
+            .into_bool()?;
+          let lhs_end = builder.get_insert_block().expect("builder is positioned");
+          let func = lhs_end
+            .get_parent()
+            .ok_or_else(|| "LLVM backend: `&&`/`||` outside of a function".to_string())?;
+          let rhs_bb = context.append_basic_block(func, "logic_rhs");
+          let merge_bb = context.append_basic_block(func, "logic_end");
+          let (on_true, on_false) = if is_and { (rhs_bb, merge_bb) } else { (merge_bb, rhs_bb) };
+          builder
+            .build_conditional_branch(lhs_b, on_true, on_false)
+            .map_err(|e| e.to_string())?;
+
+          builder.position_at_end(rhs_bb);
+          let rhs_b = self
+            .compile_expr_with_locals(
+              rhs,
+              context,
+              module,
+              builder,
+              global_ptrs,
+              global_string_ptrs,
+              global_arrays,
+              functions,
+              locals,
+              _current_fn,
+            )?
+            .into_bool()?;
+          let rhs_end = builder.get_insert_block().expect("builder is positioned");
+          builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| e.to_string())?;
+
+          builder.position_at_end(merge_bb);
+          let phi = builder
+            .build_phi(context.bool_type(), "logic")
+            .map_err(|e| e.to_string())?;
+          // Skipping the right side means the left decided it: false for &&, true for ||.
+          let decided = context.bool_type().const_int(u64::from(!is_and), false);
+          phi.add_incoming(&[(&decided, lhs_end), (&rhs_b, rhs_end)]);
+          return Ok(CompiledVal::Bool(phi.as_basic_value().into_int_value()));
+        }
         let lhs_val = self.compile_expr_with_locals(
           lhs,
           context,
@@ -740,6 +814,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           BinaryOp::Lte => compare(inkwell::FloatPredicate::OLE, "le"),
           BinaryOp::Gt => compare(inkwell::FloatPredicate::OGT, "gt"),
           BinaryOp::Gte => compare(inkwell::FloatPredicate::OGE, "ge"),
+          BinaryOp::And | BinaryOp::Or => unreachable!("handled above"),
         }
       }
       TypedExpr::Unary { op, expr, ty } => {

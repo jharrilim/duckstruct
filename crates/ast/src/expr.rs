@@ -105,6 +105,8 @@ impl BinaryExpr {
           | SyntaxKind::GreaterThan
           | SyntaxKind::LessThanOrEqual
           | SyntaxKind::GreaterThanOrEqual
+          | SyntaxKind::And
+          | SyntaxKind::Or
         )
       })
   }

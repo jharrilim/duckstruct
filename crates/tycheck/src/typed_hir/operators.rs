@@ -13,6 +13,9 @@ pub enum BinaryOp {
   Lte,
   Gt,
   Gte,
+
+  And,
+  Or,
 }
 
 impl Display for BinaryOp {
@@ -28,6 +31,8 @@ impl Display for BinaryOp {
       BinaryOp::Lte => write!(f, "<="),
       BinaryOp::Gt => write!(f, ">"),
       BinaryOp::Gte => write!(f, ">="),
+      BinaryOp::And => write!(f, "&&"),
+      BinaryOp::Or => write!(f, "||"),
     }
   }
 }
@@ -45,6 +50,8 @@ impl From<&hir::BinaryOp> for BinaryOp {
       hir::BinaryOp::Lte => Self::Lte,
       hir::BinaryOp::Gt => Self::Gt,
       hir::BinaryOp::Gte => Self::Gte,
+      hir::BinaryOp::And => Self::And,
+      hir::BinaryOp::Or => Self::Or,
     }
   }
 }

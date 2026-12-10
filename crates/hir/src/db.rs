@@ -333,6 +333,8 @@ impl Database {
       SyntaxKind::LessThanOrEqual => BinaryOp::Lte,
       SyntaxKind::GreaterThan => BinaryOp::Gt,
       SyntaxKind::GreaterThanOrEqual => BinaryOp::Gte,
+      SyntaxKind::And => BinaryOp::And,
+      SyntaxKind::Or => BinaryOp::Or,
       _ => unreachable!(),
     };
     let lhs = self.lower_expr(ast.lhs());
