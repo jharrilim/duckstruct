@@ -402,7 +402,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{}.{}", object, field)
       }
       TypedExpr::StructConstructor { name } => name.clone(),
-      TypedExpr::StructInstance { .. } => "({})".to_string(),
+      // A plain object with the fields given; trait methods are resolved statically, so
+      // the struct's name isn't needed at runtime.
+      TypedExpr::StructInstance { fields, .. } => {
+        let fields = fields
+          .iter()
+          .map(|(k, v)| format!("{}: {}", k, self.generate_expr(v)))
+          .collect::<Vec<_>>()
+          .join(", ");
+        format!("({{ {} }})", fields)
+      }
       TypedExpr::For {
         binding,
         iterable,

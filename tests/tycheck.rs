@@ -1264,3 +1264,104 @@ mod purity {
     ));
   }
 }
+
+mod struct_fields {
+  use super::*;
+
+  const POINT: &str = "struct Point {\n  x: number,\n  y: number,\n}\n";
+
+  fn errors(code: &str) -> Vec<String> {
+    let tycheck = tycheck(code);
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  fn assert_error(code: &str, expected: &str) {
+    let errs = errors(code);
+    assert!(
+      errs.iter().any(|e| e.contains(expected)),
+      "expected an error containing {:?}, got {:?}",
+      expected,
+      errs
+    );
+  }
+
+  #[test]
+  fn field_access_has_the_declared_type() {
+    let code = format!("{}let p = new Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
+    let tycheck = tycheck(&code);
+    expect_type_for_definition(&tycheck, "a", Ty::Number(None));
+    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".to_string()));
+  }
+
+  #[test]
+  fn construction_needs_exactly_the_declared_fields() {
+    assert_error(
+      &format!("{}let p = new Point {{ x: 1 }}", POINT),
+      "missing field `y`",
+    );
+    assert_error(
+      &format!("{}let p = new Point {{ x: 1, y: 2, z: 3 }}", POINT),
+      "has no field `z`",
+    );
+    assert_error(
+      &format!("{}let p = new Point {{ x: \"one\", y: 2 }}", POINT),
+      "field `x` of `Point` must be `number`",
+    );
+  }
+
+  #[test]
+  fn declarations_are_checked() {
+    assert_error("struct A {\n  b: Nope,\n}", "unknown type `Nope`");
+    assert_error("struct A {\n  a: A,\n}", "can't contain itself");
+    assert_error(
+      "struct A {\n  x: number,\n  x: string,\n}",
+      "declares field `x` twice",
+    );
+  }
+
+  #[test]
+  fn reading_an_undeclared_field_is_an_error() {
+    assert_error(
+      &format!("{}let p = new Point {{ x: 1, y: 2 }}\nlet z = p.z", POINT),
+      "struct `Point` has no field `z`",
+    );
+  }
+
+  #[test]
+  fn instances_satisfy_duck_typed_parameters_by_their_fields() {
+    let ok = format!(
+      "{}f sum(o) {{ o.x + o.y }}\nlet s = sum(new Point {{ x: 1, y: 2 }})",
+      POINT
+    );
+    assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
+    assert_error(
+      &format!(
+        "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(new Point {{ x: 1, y: 2 }})",
+        POINT
+      ),
+      "struct `Point` has no field `z`",
+    );
+  }
+
+  #[test]
+  fn nested_struct_fields() {
+    let code = format!(
+      "{}struct Line {{\n  from: Point,\n  to: Point,\n}}\nlet l = new Line {{ from: new Point {{ x: 0, y: 0 }}, to: new Point {{ x: 3, y: 4 }} }}\nlet y = l.to.y",
+      POINT
+    );
+    assert!(errors(&code).is_empty(), "{:?}", errors(&code));
+    assert_error(
+      &format!(
+        "{}struct Line {{\n  from: Point,\n}}\nlet l = new Line {{ from: 1 }}",
+        POINT
+      ),
+      "field `from` of `Line` must be `Point`",
+    );
+  }
+}

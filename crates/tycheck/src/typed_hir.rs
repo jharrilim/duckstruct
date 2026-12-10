@@ -131,8 +131,10 @@ pub enum TypedExpr {
   StructConstructor {
     name: String,
   },
+  /// `new Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
+    fields: FxIndexMap<String, TypedDatabaseIdx>,
   },
   Unresolved,
   Error,
@@ -161,7 +163,7 @@ impl TypedExpr {
         params: vec![],
         ret: Some(Box::new(Ty::Instance(name.clone()))),
       },
-      Self::StructInstance { name } => Ty::Instance(name.clone()),
+      Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
     }

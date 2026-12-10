@@ -1,7 +1,8 @@
 # Type annotations
 
-Status: grammar implemented through HIR lowering; type checking not yet (annotated
-programs stop with a `todo!()` in the type checker).
+Status: grammar implemented through HIR lowering. Struct fields are type-checked and
+compiled by both backends; the other positions still stop at a `todo!()` in the type
+checker.
 
 ## Goal
 
@@ -72,8 +73,13 @@ struct Point {
 
 - Lexer, parser, AST and HIR: done. Unannotated code produces the same syntax trees as
   before.
-- Type checker: annotations reach it in HIR but aren't checked yet. Any program that uses
-  one stops at a `todo!()`.
-- Next: resolve annotation types, check struct construction (exactly the declared fields,
-  each of its declared type), give field access the declared type, and check parameter,
-  return and `let` annotations.
+- Type checker:
+  - **Struct fields: done.** Written types resolve to `Ty` (`[T]` becomes "any array" for
+    now: `Ty` can't say "every element is `T`"). `new Name { ... }` needs exactly the
+    declared fields, each of its declared type (a struct-typed field takes that struct; a
+    shape-typed one any value with those fields). Reading a field gives its declared
+    type, reading an undeclared one is an error (unless it's a trait method), and struct
+    instances satisfy duck-typed parameters through their declared fields. A struct can't
+    contain itself directly.
+  - `let`, parameter and return, and trait signature annotations still stop at a
+    `todo!()`.

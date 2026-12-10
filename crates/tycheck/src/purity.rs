@@ -24,7 +24,6 @@ impl TyCheck {
       | TypedExpr::VariableRef { .. }
       | TypedExpr::FunctionParameter { .. }
       | TypedExpr::StructConstructor { .. }
-      | TypedExpr::StructInstance { .. }
       // Defining a function runs nothing.
       | TypedExpr::FunctionDef(_) => true,
       TypedExpr::Unresolved | TypedExpr::Error => false,
@@ -41,7 +40,9 @@ impl TyCheck {
         else_branch,
         ..
       } => self.is_pure(condition) && self.is_pure(then_branch) && self.is_pure(else_branch),
-      TypedExpr::Object { fields, .. } => fields.values().all(|v| self.is_pure(v)),
+      TypedExpr::Object { fields, .. } | TypedExpr::StructInstance { fields, .. } => {
+        fields.values().all(|v| self.is_pure(v))
+      }
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_pure(object),
       TypedExpr::For {
         iterable,

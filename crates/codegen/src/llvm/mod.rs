@@ -986,10 +986,24 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         Some(Kind::Array(self.intern_array(Some(first))))
       }
-      Ty::Instance(name) => Some(Kind::Object(self.intern_shape(Shape {
-        name: Some(name.clone()),
-        fields: Vec::new(),
-      }))),
+      // A struct instance: its declared fields, sorted like an object literal's.
+      Ty::Instance(name) => {
+        let declared = self
+          .tycheck
+          .struct_fields
+          .get(name)
+          .cloned()
+          .unwrap_or_default();
+        let mut fields = declared
+          .iter()
+          .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
+          .collect::<Option<Vec<_>>>()?;
+        fields.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(Kind::Object(self.intern_shape(Shape {
+          name: Some(name.clone()),
+          fields,
+        })))
+      }
       _ => None,
     }
   }
@@ -2147,16 +2161,57 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       // `new Name { }`: structs have no fields yet, so an instance is an empty struct whose
       // layout carries the name (trait methods are resolved statically on it).
-      TypedExpr::StructInstance { name } => {
+      // `new Name { field: value, ... }`: an object whose layout carries the struct's name
+      // (so trait methods and function versions can tell structs apart), with the fields
+      // sorted like any object's.
+      TypedExpr::StructInstance { name, fields } => {
+        let mut vals = Vec::with_capacity(fields.len());
+        for (field_name, field_idx) in fields {
+          let v = self.compile_expr_with_locals(
+            field_idx,
+            context,
+            module,
+            builder,
+            global_ptrs,
+            global_string_ptrs,
+            functions,
+            locals,
+            _current_fn,
+          )?;
+          vals.push((field_name.clone(), v));
+        }
+        vals.sort_by(|a, b| a.0.cmp(&b.0));
+        let kinds = vals
+          .iter()
+          .map(|(n, v)| {
+            Kind::of(v).map(|k| (n.clone(), k)).map_err(|_| {
+              format!(
+                "LLVM backend: struct field `{}` can't hold {:?} values yet",
+                n, v
+              )
+            })
+          })
+          .collect::<Result<Vec<_>, _>>()?;
         let shape = self.intern_shape(Shape {
           name: Some(name.clone()),
-          fields: Vec::new(),
+          fields: kinds,
         });
         let st = self
           .kind_type(Kind::Object(shape), context)
           .into_struct_type();
+        let mut agg: AggregateValueEnum = st.get_undef().into();
+        for (i, (field_name, v)) in vals.iter().enumerate() {
+          agg = builder
+            .build_insert_value(
+              agg,
+              v.as_basic().expect("field value"),
+              i as u32,
+              field_name,
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(CompiledVal::Object {
-          value: st.const_zero(),
+          value: agg.into_struct_value(),
           shape,
         })
       }

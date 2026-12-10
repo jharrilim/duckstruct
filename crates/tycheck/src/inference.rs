@@ -3,6 +3,7 @@
 //! It also has the ability to refine parameter types based on the context of the function call.
 
 mod access;
+mod annotations;
 mod control;
 mod functions;
 mod ops;
@@ -49,6 +50,8 @@ pub struct TyCheck {
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   struct_names: HashSet<String>,
+  /// Each struct's declared fields and their types, in declaration order.
+  pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
@@ -78,6 +81,7 @@ impl TyCheck {
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       struct_names,
+      struct_fields: FxIndexMap::default(),
       inlining: Vec::new(),
     }
   }
@@ -222,9 +226,35 @@ impl TyCheck {
           pub_vis,
           fields,
         } => {
-          if !fields.is_empty() {
-            todo!("struct fields (docs/design/type-annotations.md)");
+          let mut declared = Vec::with_capacity(fields.len());
+          for field in fields {
+            if declared
+              .iter()
+              .any(|(n, _): &(String, Ty)| n == &field.name)
+            {
+              self.diagnostics.push_error(
+                "type::struct_field",
+                format!("struct `{}` declares field `{}` twice", name, field.name),
+                self.struct_field_span(&field.ty),
+              );
+              continue;
+            }
+            let ty = self.resolve_type(&field.ty, module_map);
+            // A struct can't hold itself directly: with no mutation and no "nothing" value,
+            // no instance of it could ever be built.
+            if matches!(&ty, Ty::Instance(n) if n == name) {
+              self.diagnostics.push_error(
+                "type::struct_field",
+                format!(
+                  "struct `{}` can't contain itself (field `{}`)",
+                  name, field.name
+                ),
+                self.struct_field_span(&field.ty),
+              );
+            }
+            declared.push((field.name.clone(), ty));
           }
+          self.struct_fields.insert(name.clone(), declared);
           let ctor = self
             .ty_db
             .alloc(TypedExpr::StructConstructor { name: name.clone() });
@@ -651,7 +681,7 @@ impl TyCheck {
           params.iter().zip(args.iter()).zip(ast.args())
         {
           let required = self.ty_db.expr(formal_param_idx).ty();
-          let actual = self.ty_db.expr(arg_idx).ty();
+          let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
           let object_label = Self::argument_object_label(&arg_ast);
           if let Some(msg) =
             Ty::parameter_argument_constraint_message(&actual, &required, &object_label)
@@ -725,7 +755,7 @@ impl TyCheck {
                 return self.ty_db.alloc(TypedExpr::Error);
               }
               for ((formal, arg_idx), arg_ast) in params.iter().zip(args.iter()).zip(ast.args()) {
-                let actual = self.ty_db.expr(arg_idx).ty();
+                let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
                 let object_label = Self::argument_object_label(&arg_ast);
                 if let Some(msg) =
                   Ty::parameter_argument_constraint_message(&actual, formal, &object_label)

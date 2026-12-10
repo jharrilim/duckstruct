@@ -46,14 +46,6 @@ impl TyCheck {
     ast: &ast::expr::StructLiteral,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    if !fields.is_empty() {
-      self.diagnostics.push_error(
-        "type::error",
-        "struct literals with fields are not yet supported".to_string(),
-        ast.span(),
-      );
-      return self.ty_db.alloc(TypedExpr::Error);
-    }
     let hir_db = Rc::clone(&self.hir_db);
     let struct_name = match hir_db.get_expr(type_expr) {
       Expr::VariableRef { var, .. } => {
@@ -141,9 +133,65 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
-    self
-      .ty_db
-      .alloc(TypedExpr::StructInstance { name: struct_name })
+    // Exactly the declared fields, each of its declared type.
+    let declared = self
+      .struct_fields_of(&struct_name, module_map)
+      .unwrap_or_default();
+    let mut typed_fields = FxIndexMap::default();
+    for (field, value) in fields {
+      let typed = self.infer_expr(scope, value, module_map);
+      match declared.iter().find(|(n, _)| n == field) {
+        None => self.diagnostics.push_error(
+          "type::struct_field",
+          format!("struct `{}` has no field `{}`", struct_name, field),
+          ast.span(),
+        ),
+        Some((_, declared_ty)) => {
+          let actual = self.ty_db.expr(&typed).ty();
+          // A struct-typed field takes that struct (by name); a shape-typed field takes any
+          // value with those fields, struct instances included.
+          let conforms = Ty::assignable_from(&actual, declared_ty)
+            || (matches!(declared_ty, Ty::Object(_))
+              && Ty::assignable_from(&self.structural_view(&actual, module_map), declared_ty));
+          if !conforms {
+            self.diagnostics.push_error(
+              "type::struct_field",
+              format!(
+                "field `{}` of `{}` must be `{}`, but this is `{}`",
+                field, struct_name, declared_ty, actual
+              ),
+              ast.span(),
+            );
+          }
+        }
+      }
+      typed_fields.insert(field.clone(), typed);
+    }
+    let missing: Vec<&str> = declared
+      .iter()
+      .filter(|(n, _)| !fields.contains_key(n))
+      .map(|(n, _)| n.as_str())
+      .collect();
+    if !missing.is_empty() {
+      self.diagnostics.push_error(
+        "type::struct_field",
+        format!(
+          "`new {}` is missing field{} {}",
+          struct_name,
+          if missing.len() == 1 { "" } else { "s" },
+          missing
+            .iter()
+            .map(|n| format!("`{}`", n))
+            .collect::<Vec<_>>()
+            .join(", ")
+        ),
+        ast.span(),
+      );
+    }
+    self.ty_db.alloc(TypedExpr::StructInstance {
+      name: struct_name,
+      fields: typed_fields,
+    })
   }
 
   pub(super) fn infer_variable_ref(&mut self, scope: &mut Scope, var: &str) -> TypedDatabaseIdx {
@@ -194,6 +242,24 @@ impl TyCheck {
       // An object whose fields aren't known (e.g. the elements of `[new { w: 1 }, new { w: n }]`
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
+      // A struct instance's field has its declared type.
+      Ty::Instance(name) => match self
+        .struct_fields_of(&name, module_map)
+        .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
+      {
+        Some((_, ty)) => ty,
+        // Not a field, but a trait method on this struct (`p.area()`): call dispatch
+        // resolves it.
+        None if self.struct_has_trait_method(&name, field) => Ty::Generic,
+        None => {
+          self.diagnostics.push_error(
+            "type::struct_field",
+            format!("struct `{}` has no field `{}`", name, field),
+            ast.span(),
+          );
+          Ty::Error
+        }
+      },
       Ty::Generic => Ty::Generic,
       Ty::Array(_) => {
         let receiver_ty = self.ty_db.expr(&typed_object).ty().clone();
@@ -317,6 +383,11 @@ impl TyCheck {
         }
       }
       TypedExpr::FunctionParameter { name: var, .. } | TypedExpr::VariableRef { var, .. } => {
+        // A struct instance's fields are declared, and reading one is checked where it's
+        // read; there's no constraint to learn.
+        if matches!(self.ty_db.expr(object).ty(), Ty::Instance(_)) {
+          return;
+        }
         if let Some(param_idx) = scope.def(var) {
           self
             .ty_db
