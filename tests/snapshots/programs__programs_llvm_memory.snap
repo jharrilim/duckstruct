@@ -4,7 +4,7 @@ assertion_line: 188
 expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=1 allocations=1 bytes=5
-array_methods_on_parameters: live=33 allocations=33 bytes=3792
+array_methods_on_parameters: live=103 allocations=103 bytes=40472
 arrays: live=8 allocations=8 bytes=126
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0

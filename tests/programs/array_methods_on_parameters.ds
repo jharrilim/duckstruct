@@ -9,7 +9,7 @@ show([1, 2])
 // Recursion past the checker's inlining limit runs at runtime.
 f fill(xs, n) { if n < 1 { xs } else { fill(xs.push(n), n - 1) } }
 f grow(n: number) { print(fill([], n).length()) }
-grow(30)
+grow(100)
 
 // An annotated shape is met the same way.
 f report(s: { length: f(): number }) { print(s.length()) }

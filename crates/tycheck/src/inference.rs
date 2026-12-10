@@ -75,6 +75,10 @@ pub struct TyCheck {
 /// How deep calls to one function may be inlined when every argument is a known
 /// value (e.g. `fact(10)`), before falling back to an ordinary call of unknown result.
 const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
+/// Stack to keep free before inferring an expression; with less, `infer_expr` moves to a
+/// new segment of `STACK_SEGMENT` bytes.
+const RED_ZONE: usize = 256 * 1024;
+const STACK_SEGMENT: usize = 4 * 1024 * 1024;
 
 impl TyCheck {
   pub fn new(hir_db: hir::Database) -> Self {
@@ -361,6 +365,21 @@ impl TyCheck {
   }
 
   pub fn infer_expr(
+    &mut self,
+    scope: &mut Scope,
+    expr_idx: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    // Inference recurses as deeply as expressions nest, and inlining calls nests deeper
+    // still (a recursive call is followed up to `MAX_CONSTANT_INLINE_DEPTH` levels). When
+    // the stack runs low, continue on a newly allocated segment instead of overflowing:
+    // threads other than the main one get as little as 2 MiB.
+    stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
+      self.infer_expr_on_stack(scope, expr_idx, module_map)
+    })
+  }
+
+  fn infer_expr_on_stack(
     &mut self,
     scope: &mut Scope,
     expr_idx: &DatabaseIdx,
