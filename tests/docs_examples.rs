@@ -50,7 +50,11 @@ fn examples() -> Vec<Example> {
       });
     }
   }
-  assert!(!examples.is_empty(), "no examples found in {}", dir.display());
+  assert!(
+    !examples.is_empty(),
+    "no examples found in {}",
+    dir.display()
+  );
   examples
 }
 

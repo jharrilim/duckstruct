@@ -1706,7 +1706,10 @@ mod undefined_names {
   #[test]
   fn an_undefined_variable_is_reported() {
     // Used to produce no diagnostic, and crash code generation later.
-    assert_eq!(errors("let y = x + 1"), vec!["undefined variable `x`".to_string()]);
+    assert_eq!(
+      errors("let y = x + 1"),
+      vec!["undefined variable `x`".to_string()]
+    );
   }
 
   #[test]
