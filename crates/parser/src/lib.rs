@@ -702,7 +702,9 @@ mod tests {
     #[test]
     fn malformed_lists_finish_with_errors() {
       for code in [
-        "print(0.5)",
+        // `0 .5` is a field access with a number for the field name (what `0.5` lexed as
+        // before decimal literals), which used to hang the argument list.
+        "print(0 .5)",
         "f(1 2)",
         "add(1 2)",
         "f(1 2",
@@ -727,7 +729,7 @@ mod tests {
         "let [a, 1] = 2",
         "let { a",
         "let [a",
-        "f g(0.5) { 1 }",
+        "f g(0 .5) { 1 }",
       ] {
         let parsed = parse_terminates(code);
         assert!(!parsed.errors.is_empty(), "expected errors for {:?}", code);
@@ -735,8 +737,8 @@ mod tests {
     }
 
     #[test]
-    fn parse_call_with_decimal_argument() {
-      let code = "print(0.5)";
+    fn parse_call_with_number_after_dot_argument() {
+      let code = "print(0 .5)";
       parse_snapshot!(code);
     }
 
