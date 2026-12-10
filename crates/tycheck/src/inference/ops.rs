@@ -294,13 +294,21 @@ impl TyCheck {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
-        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+        // Arrays are equal when their elements are: decided here only when every
+        // element's value is known.
+        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
+          if lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
+        {
           Ty::Boolean(Some(lhs == rhs))
         }
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
-        (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs == rhs)),
-        (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),
-        (Ty::Instance(a), Ty::Instance(b)) => Ty::Boolean(Some(a == b)),
+        // Functions, and instances of one struct, are compared when the program runs.
+        (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
+        (Ty::Instance(a), Ty::Instance(b)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(_), Ty::Instance(_)) => Ty::Boolean(Some(false)),
+        // Objects (and a trait-typed value, which may be anything implementing it) too.
+        (Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_)) => Ty::Boolean(None),
+        (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         // An unknown side might hold anything, so equality can't be decided yet.
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(false)),
@@ -311,13 +319,21 @@ impl TyCheck {
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
-        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
+        // Arrays are equal when their elements are: decided here only when every
+        // element's value is known.
+        (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
+          if lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
+        {
           Ty::Boolean(Some(lhs != rhs))
         }
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
-        (Ty::Function { ret: Some(lhs), .. }, Ty::Function { ret: Some(rhs), .. }) => Ty::Boolean(Some(lhs != rhs)),
-        (Ty::Function { ret: None, .. }, Ty::Function { ret: None, .. }) => Ty::Boolean(None),
-        (Ty::Instance(a), Ty::Instance(b)) => Ty::Boolean(Some(a != b)),
+        // Functions, and instances of one struct, are compared when the program runs.
+        (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
+        (Ty::Instance(a), Ty::Instance(b)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(_), Ty::Instance(_)) => Ty::Boolean(Some(true)),
+        // Objects (and a trait-typed value, which may be anything implementing it) too.
+        (Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_)) => Ty::Boolean(None),
+        (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(true)),
       },

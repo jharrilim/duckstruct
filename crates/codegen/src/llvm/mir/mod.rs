@@ -142,6 +142,10 @@ pub(crate) enum Op {
   Concat(Var, Var),
   /// A number as a new string, written as JavaScript writes it (`"count: " + 3`).
   NumberToString(Var),
+  /// Deep equality of two arrays or objects of the same kind (`llvm::values`).
+  Equal(Var, Var),
+  /// A new array of the first array's elements, then the second's (`[1] + [2]`).
+  ArrayJoin(Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -263,6 +267,8 @@ impl Op {
       Op::Arith(_, a, b)
       | Op::Compare(_, a, b)
       | Op::Concat(a, b)
+      | Op::Equal(a, b)
+      | Op::ArrayJoin(a, b)
       | Op::WriteFile(a, b)
       | Op::IntAdd(a, b)
       | Op::IntLt(a, b)

@@ -76,11 +76,15 @@ Each operator takes particular types, and using one on others is a compile error
 
 | Operator | Takes |
 |---|---|
-| `+` | two numbers, two strings, or a string and a number (in either order) |
+| `+` | two numbers, two strings, a string and a number (in either order), or two arrays |
 | `-` `*` `/` | two numbers |
 | `<` `>` `<=` `>=` | two numbers, or two strings |
 | `==` `!=` | any two values |
 | `&&` `\|\|` `!` | booleans |
+
+`==` compares what values hold: `[1, 2] == [1, 2]` is `true`, and so are two objects or
+two instances of the same struct with equal fields. `+` on two arrays makes a new array
+of both: `[1] + [2, 3]` is `[1, 2, 3]`.
 
 So `1 - "a"` and `1 + true` don't compile. `==` between values that can never be equal,
 like `1 == "a"`, compiles with a warning, since it's always `false`. A number joined to

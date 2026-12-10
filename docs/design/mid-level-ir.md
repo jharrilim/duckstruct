@@ -50,7 +50,10 @@ fn area__o0(v0: Object(0)) -> Number {
   - constants: number, boolean, string literal (static)
   - arithmetic, comparisons, `not`, `neg`; string `concat` and `strcmp`;
     `number_to_string` (a new string, written as JavaScript writes the number, for
-    `"count: " + n`)
+    `"count: " + n`);
+    `equal` (deep equality of two arrays or objects, through a generated `ds_eq_<kind>`)
+    and `array_join` (`[1] + [2]`, through `ds_join_<kind>`, `dup`ing counted elements
+    into the new array); both borrow their operands
   - `call version(args)` and builtin calls (`print`, `read`, `write`)
   - objects: `make_object shape(fields)`, `field v.i`
   - function values: `make_func shape(captures)`; calls through them resolve to a version

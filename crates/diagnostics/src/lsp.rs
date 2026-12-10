@@ -38,8 +38,7 @@ pub struct RelatedLocation {
 }
 
 fn range_to_lsp(source: &str, span: TextRange) -> LspRange {
-  let start: usize = span.start().into();
-  let end: usize = span.end().into();
+  let std::ops::Range { start, end } = crate::trim_span(source, span);
   let (sl, sc) = byte_offset_to_line_character_utf16(source, start);
   let (el, ec) = byte_offset_to_line_character_utf16(source, end);
   LspRange {

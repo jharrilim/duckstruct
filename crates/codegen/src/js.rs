@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind},
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt},
+  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt},
   TyCheck,
 };
 
@@ -19,8 +19,28 @@ use crate::CodeGenerator;
 /// programs call.
 const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
+const VALUES_RUNTIME_ID: &str = "values";
+const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
+/// Whether a value of type `ty` may be one `pred` holds for: a union by any member, and a
+/// type not known yet (a parameter's) always.
+fn may_be(ty: &Ty, pred: fn(&Ty) -> bool) -> bool {
+  match ty {
+    Ty::Union(members) => members.iter().any(|m| may_be(m, pred)),
+    Ty::Generic | Ty::Error | Ty::Trait(_) => true,
+    t => pred(t),
+  }
+}
+
+fn is_compound(ty: &Ty) -> bool {
+  matches!(ty, Ty::Array(_) | Ty::Object(_) | Ty::Instance(_))
+}
+
+fn is_array(ty: &Ty) -> bool {
+  matches!(ty, Ty::Array(_))
+}
+
 /// control characters escaped.
 fn js_string(s: &str, quote: char) -> String {
   let mut out = String::with_capacity(s.len() + 2);
@@ -488,6 +508,37 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("[{}]", vals)
       }
       TypedExpr::Binary { op, lhs, rhs, .. } => {
+        let (lhs_ty, rhs_ty) = (
+          self.tycheck.ty_db.expr(lhs).ty(),
+          self.tycheck.ty_db.expr(rhs).ty(),
+        );
+        // `==` on arrays and objects compares their contents, and `+` joins two arrays:
+        // JavaScript's own operators would compare identity and join strings.
+        let helper = match op {
+          // When either side is a number, string or boolean, `===` gives the same answer.
+          BinaryOp::Eq | BinaryOp::Neq
+            if may_be(&lhs_ty, is_compound) && may_be(&rhs_ty, is_compound) =>
+          {
+            Some("equals")
+          }
+          BinaryOp::Add if may_be(&lhs_ty, is_array) && may_be(&rhs_ty, is_array) => Some("add"),
+          _ => None,
+        };
+        if let Some(helper) = helper {
+          self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+          let call = format!(
+            "{}.{}({}, {})",
+            VALUES,
+            helper,
+            self.generate_expr(lhs),
+            self.generate_expr(rhs)
+          );
+          return if matches!(op, BinaryOp::Neq) {
+            format!("!{}", call)
+          } else {
+            call
+          };
+        }
         let lhs = self.generate_operand(lhs);
         let rhs = self.generate_operand(rhs);
         format!("{} {} {}", lhs, op, rhs)

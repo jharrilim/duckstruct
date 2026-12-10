@@ -18,6 +18,22 @@ pub use position::{byte_offset_to_line_character_utf16, line_character_utf16_to_
 
 pub use syntax::TextRange;
 
+#[cfg(test)]
+mod trim_tests {
+  use super::*;
+  use text_size::TextSize;
+
+  #[test]
+  fn spans_lose_trailing_whitespace_only() {
+    let src = "let n: string = \"http://x\"  \n}";
+    let at = |s: u32, e: u32| TextRange::new(TextSize::from(s), TextSize::from(e));
+    // `string ` (the annotation with the space after it) becomes `string`.
+    assert_eq!(&src[trim_span(src, at(7, 14))], "string");
+    // A string with `//` in it keeps all of it; the spaces and newline after it go.
+    assert_eq!(&src[trim_span(src, at(16, 29))], "\"http://x\"");
+  }
+}
+
 /// Severity of a diagnostic (maps to LSP `DiagnosticSeverity`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -134,6 +150,20 @@ impl Diagnostic {
 
   pub fn is_error(&self) -> bool {
     matches!(self.severity, Severity::Error)
+  }
+}
+
+/// `span` without the whitespace after it in `source`: a syntax node carries what
+/// follows it up to the next token, which a diagnostic shouldn't underline. A span that's
+/// all whitespace is left as it is.
+pub fn trim_span(source: &str, span: TextRange) -> std::ops::Range<usize> {
+  let start = usize::from(span.start()).min(source.len());
+  let end = usize::from(span.end()).min(source.len());
+  let kept = source.get(start..end).unwrap_or("").trim_end();
+  if kept.is_empty() {
+    start..end
+  } else {
+    start..start + kept.len()
   }
 }
 

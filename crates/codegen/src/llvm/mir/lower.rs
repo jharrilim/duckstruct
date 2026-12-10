@@ -725,6 +725,32 @@ impl Lowerer<'_, '_> {
           _ => unreachable!("`&&` and `||` are handled above"),
         }
       }
+      // `[1] + [2]`: a new array of both arrays' elements. An empty array (`[]`, whose
+      // element kind isn't known) joins with any array, taking its kind.
+      (Kind::Array(x), Kind::Array(y)) if matches!(op, BinaryOp::Add) => {
+        let kind = match (self.generator.array_elem(x), self.generator.array_elem(y)) {
+          (Some(a), Some(c)) if a != c => {
+            return Err(
+              "LLVM backend: joining arrays with different kinds of elements isn't supported yet"
+                .to_string(),
+            )
+          }
+          (None, Some(_)) => b.kind(r),
+          _ => b.kind(l),
+        };
+        Ok(b.emit(kind, Op::ArrayJoin(l, r)))
+      }
+      // `==` on arrays and objects compares what they hold.
+      (lk @ (Kind::Array(_) | Kind::Object(_)), rk)
+        if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
+      {
+        let eq = b.emit(Kind::Bool, Op::Equal(l, r));
+        Ok(if matches!(cmp, Some(CmpOp::Ne)) {
+          b.emit(Kind::Bool, Op::Not(eq))
+        } else {
+          eq
+        })
+      }
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
       (Kind::Str, Kind::Number) if matches!(op, BinaryOp::Add) => {
         let text = b.emit(Kind::Str, Op::NumberToString(r));

@@ -39,7 +39,7 @@ error[type::no_value]: this expression has no value
  --> main.ds:1:9
   |
 1 | let x = print(1) + 1
-  |         ^^^^^^^^^ this gives no value to use
+  |         ^^^^^^^^ this gives no value to use
   |
   = note: `print(...)` and calls to functions that end in it give no value
 
@@ -51,7 +51,7 @@ error[type::operand]: `&&` needs booleans
  --> main.ds:1:7
   |
 1 | print(1 && true)
-  |       ^^ expected `boolean`, found `number`
+  |       ^ expected `boolean`, found `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -61,7 +61,7 @@ error[type::mismatch]: an `if` condition must be a boolean
  --> main.ds:1:4
   |
 1 | if 1 { 2 } else { 3 }
-  |    ^^ expected `boolean`, found `number`
+  |    ^ expected `boolean`, found `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -91,7 +91,7 @@ error[type::operand]: cannot subtract a `string`
  --> main.ds:1:10
   |
 1 | f g(a) { a - "a" }
-  |          ^^^^^^^^ `-` needs two numbers
+  |          ^^^^^^^ `-` needs two numbers
 
 error: could not compile `main.ds` due to 1 error
 
@@ -145,7 +145,7 @@ error[type::not_iterable]: cannot loop over a `number`
  --> main.ds:1:10
   |
 1 | for x in 5 print(x)
-  |          ^^ this is a `number`
+  |          ^ this is a `number`
   |
   = help: a `for` loop goes over the elements of an array
 
@@ -313,7 +313,7 @@ error[type::mismatch]: field `x` of `P` has the wrong type
  --> main.ds:2:12
   |
 2 | new P { x: "a" }
-  |            ^^^^ expected `number`, found `string`
+  |            ^^^ expected `number`, found `string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -335,7 +335,7 @@ error[type::unknown_field]: struct `P` has no field `y`
  --> main.ds:2:18
   |
 2 | new P { x: 1, y: 2 }
-  |                  ^^ unknown field
+  |                  ^ unknown field
   |
   = help: `P` has `x: number`
 
@@ -359,7 +359,7 @@ error[type::duplicate_field]: struct `P` declares field `x` twice
  --> main.ds:1:26
   |
 1 | struct P { x: number, x: string }
-  |               ------     ^^^^^^^ `x` declared again here
+  |               ------     ^^^^^^ `x` declared again here
   |               |
   |               `x` first declared here
 
@@ -371,7 +371,7 @@ error[type::recursive_struct]: struct `P` contains itself
  --> main.ds:1:19
   |
 1 | struct P { inner: P }
-  |                   ^^ `inner` holds a `P`
+  |                   ^ `inner` holds a `P`
   |
   = note: every `P` would need another `P` inside it, so none could ever be built
 
@@ -393,7 +393,7 @@ error[type::mismatch]: the value of `n` doesn't match its declared type
  --> main.ds:1:17
   |
 1 | let n: string = 1
-  |        -------  ^ expected `string`, found `number`
+  |        ------   ^ expected `string`, found `number`
   |        |
   |        `n` is declared `string` here
 
@@ -405,7 +405,7 @@ error[type::mismatch]: `g` returns the wrong type
  --> main.ds:1:24
   |
 1 | f g(x: number): string { x }
-  |                 -------^^^^^ expected `string`, found `number`
+  |                 ------ ^^^^^ expected `string`, found `number`
   |                 |
   |                 `g` is declared to return `string` here
 
@@ -417,7 +417,7 @@ error[type::unknown_type]: cannot find type `Nope` in this scope
  --> main.ds:1:8
   |
 1 | let n: Nope = 1
-  |        ^^^^^ not a type, struct or trait name
+  |        ^^^^ not a type, struct or trait name
 
 error: could not compile `main.ds` due to 1 error
 
@@ -427,7 +427,7 @@ error[type::unknown_field]: `{ x: number }` has no field or method `y`
  --> main.ds:1:25
   |
 1 | f g(p: { x: number }) { p.y }
-  |                         ^^^^ `p` is declared `{ x: number }`
+  |                         ^^^ `p` is declared `{ x: number }`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -447,7 +447,7 @@ error[type::mismatch]: a `where` clause must be a boolean
  --> main.ds:1:23
   |
 1 | for x in [1, 2] where x print(x)
-  |                       ^^ expected `boolean`, found `number`
+  |                       ^ expected `boolean`, found `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -497,7 +497,7 @@ error[type::type_test]: `[number]` can't be tested with `is`
  --> main.ds:1:10
   |
 1 | f g(x) { x is [number] }
-  |          ^^^^^^^^^^^^^^ not something a value can be checked for at runtime
+  |          ^^^^^^^^^^^^^ not something a value can be checked for at runtime
   |
   = help: test for `number`, `string`, `boolean`, `array`, `object`, a struct or a trait
 
@@ -509,7 +509,7 @@ error[type::non_exhaustive]: `match` doesn't cover `boolean`
  --> main.ds:1:37
   |
 1 | f g(v: number | string | boolean) { match v { number => 1, string => 2 } }
-  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `boolean` not covered
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `boolean` not covered
   |
   = help: add a case for `boolean`, or `_` for everything else
 
@@ -531,7 +531,7 @@ warning[type::unreachable_case]: unreachable `match` case
  --> main.ds:1:45
   |
 1 | f g(v: number | string) { match v { _ => 1, number => 2 } }
-  |                                     ------  ^^^^^^^^^^^^ never reached
+  |                                     ------  ^^^^^^^^^^^ never reached
   |                                     |
   |                                     this case matches every value left
 
@@ -543,7 +543,7 @@ error[type::missing_method]: the impl of `T` for `number` is missing `t`
  --> main.ds:2:21
   |
 2 | impl T for number { f u(n) { 1 } }
-  |                     ^^^^^^^^^^^^^ `t` isn't defined in this impl
+  |                     ^^^^^^^^^^^^ `t` isn't defined in this impl
   |
   = help: `T` requires `t`: add `f t(...) { ... }`
 
@@ -555,7 +555,7 @@ error[type::undefined]: cannot find trait `Nope` in this scope
  --> main.ds:1:24
   |
 1 | impl Nope for number { f t(n) { 1 } }
-  |                        ^^^^^^^^^^^^^ in this impl
+  |                        ^^^^^^^^^^^^ in this impl
 
 error: could not compile `main.ds` due to 1 error
 
@@ -565,7 +565,7 @@ error[type::arity]: method `t` takes 2 parameters, but `T` declares it with 1 pa
  --> main.ds:2:21
   |
 2 | impl T for number { f t(n, m) { 1 } }
-  |                     ^^^^^^^^^^^^^^^^ expected 1 parameter, found 2
+  |                     ^^^^^^^^^^^^^^^ expected 1 parameter, found 2
 
 error: could not compile `main.ds` due to 1 error
 
@@ -575,7 +575,7 @@ error[type::duplicate_impl]: `number` already implements `T`
  --> main.ds:3:21
   |
 3 | impl T for number { f t(n) { 2 } }
-  |                     ^^^^^^^^^^^^^ a second implementation
+  |                     ^^^^^^^^^^^^ a second implementation
 
 error: could not compile `main.ds` due to 1 error
 

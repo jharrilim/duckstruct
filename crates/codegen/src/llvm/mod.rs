@@ -26,6 +26,7 @@ mod rc;
 mod runtime;
 mod strings;
 mod updates;
+mod values;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
 pub(crate) use strings::string_literal;

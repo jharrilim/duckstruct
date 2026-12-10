@@ -222,6 +222,17 @@ fn check_kinds(
       expect(*b, "a string", |k| k == Kind::Str);
     }
     Op::NumberToString(v) => expect(*v, "a number", |k| k == Kind::Number),
+    Op::Equal(a, b) => {
+      if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
+        if ka != kb {
+          errors.push(format!("`{}` compares {} with {}", op, ka, kb));
+        }
+      }
+    }
+    Op::ArrayJoin(a, b) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*b, "an array", |k| matches!(k, Kind::Array(_)));
+    }
     Op::Compare(_, a, b) => {
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
         if ka != kb || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str) {
@@ -264,7 +275,9 @@ fn check_kinds(
   let result = match op {
     Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::IntToNumber(_) => Some(Kind::Number),
     Op::Int(_) | Op::IntAdd(..) | Op::ArrayLen(_) | Op::UnionTag(_) => Some(Kind::Int),
-    Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) | Op::IntEq(..) => Some(Kind::Bool),
+    Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) | Op::IntEq(..) | Op::Equal(..) => {
+      Some(Kind::Bool)
+    }
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
     Op::Str(_) | Op::Concat(..) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
     Op::WriteFile(..) => Some(Kind::Number),

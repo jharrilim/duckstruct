@@ -83,6 +83,8 @@ impl Display for Op {
       Op::Compare(op, a, b) => write!(f, "cmp.{} {} {}", op, a, b),
       Op::Concat(a, b) => write!(f, "concat {} {}", a, b),
       Op::NumberToString(v) => write!(f, "number_to_string {}", v),
+      Op::Equal(a, b) => write!(f, "equal {} {}", a, b),
+      Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
       Op::ReadFile(v) => write!(f, "read_file {}", v),

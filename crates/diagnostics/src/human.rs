@@ -47,11 +47,7 @@ fn level(sev: Severity) -> Level<'static> {
 /// One diagnostic as an annotate-snippets report: the title with its code, the source with
 /// the primary and secondary labels, then notes and help.
 fn report<'a>(source: &'a str, file: &'a str, d: &'a Diagnostic) -> Group<'a> {
-  let range = |span: crate::TextRange| -> std::ops::Range<usize> {
-    let start: usize = span.start().into();
-    let end: usize = span.end().into();
-    start.min(source.len())..end.min(source.len())
-  };
+  let range = |span: crate::TextRange| crate::trim_span(source, span);
   let mut primary = AnnotationKind::Primary.span(range(d.span));
   if let Some(label) = &d.label {
     primary = primary.label(label.as_str());

@@ -311,6 +311,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
       let d = dest.ok_or_else(|| format!("MIR: `{}` without a destination", op))?;
       Ok::<_, String>(self.generator.kind_type(func.kind(d), self.context))
     };
+    let dest_kind = || {
+      dest
+        .map(|d| func.kind(d))
+        .ok_or_else(|| format!("MIR: `{}` without a destination", op))
+    };
     let elem_type = |array: &Var| match func.kind(*array) {
       Kind::Array(arr) => self
         .generator
@@ -385,6 +390,22 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },
+      Op::Equal(l, r) => {
+        let eq = self.rc().equal(func.kind(*l))?;
+        let site = e(builder.build_call(eq, &[value(l).into(), value(r).into()], "equal"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: equal returned no value".to_string()),
+        }
+      }
+      Op::ArrayJoin(l, r) => {
+        let join = self.rc().join_arrays(dest_kind()?)?;
+        let site = e(builder.build_call(join, &[value(l).into(), value(r).into()], "joined"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: array_join returned no value".to_string()),
+        }
+      }
       Op::NumberToString(v) => {
         let to_string = self
           .module

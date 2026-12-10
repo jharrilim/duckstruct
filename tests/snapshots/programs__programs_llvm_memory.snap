@@ -9,6 +9,7 @@ arrays: live=0 allocations=5 bytes=198
 booleans: live=0 allocations=0 bytes=0
 closures: live=0 allocations=0 bytes=0
 destructuring: live=0 allocations=3 bytes=121
+equality: live=0 allocations=13 bytes=461
 function_globals: live=0 allocations=0 bytes=0
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
