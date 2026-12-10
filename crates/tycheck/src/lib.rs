@@ -7,7 +7,7 @@ pub mod typed_db;
 pub mod typed_hir;
 
 pub use inference::TyCheck;
-pub use primitive_methods::{JsRuntimeAsset, PrimitiveMethodDescriptor, PrimitiveReceiverKind};
+pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 
 #[cfg(test)]
 mod tests {

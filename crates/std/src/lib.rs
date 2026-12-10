@@ -23,41 +23,40 @@ pub use globals::{
 pub use primitive_methods::PRIMITIVE_METHODS;
 pub use registry::Backend;
 
-/// The JavaScript runtime for trait method calls dispatched on a value's type
-/// (`Duckstruct.Lib.Traits`). The JS generator records its id when a program has trait
-/// impls.
-pub static TRAIT_RUNTIME: tycheck::primitive_methods::JsRuntimeAsset =
-  tycheck::primitive_methods::JsRuntimeAsset {
+/// A JavaScript runtime file, bundled into a program that calls into it (by `id`).
+#[derive(Debug, Clone, Copy)]
+pub struct JsRuntimeAsset {
+  pub id: &'static str,
+  pub source: &'static str,
+}
+
+/// Every JavaScript runtime file, in the order they're bundled. The JavaScript generator
+/// records the ids a program uses.
+pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
+  // Trait method calls dispatched on a value's type (`Duckstruct.Lib.Traits`).
+  JsRuntimeAsset {
     id: "traits",
     source: include_str!("js/traits.js"),
-  };
-
-/// The JavaScript runtime for `==` and `+` on values that may be arrays or objects
-/// (`Duckstruct.Lib.Values`): deep equality, and arrays joined by `+`.
-pub static VALUES_RUNTIME: tycheck::primitive_methods::JsRuntimeAsset =
-  tycheck::primitive_methods::JsRuntimeAsset {
+  },
+  // `==` and `+` on values that may be arrays or objects (`Duckstruct.Lib.Values`).
+  JsRuntimeAsset {
     id: "values",
     source: include_str!("js/values.js"),
-  };
+  },
+  // Array methods whose meaning differs from JavaScript's (`Duckstruct.Lib.Primitive.List`).
+  JsRuntimeAsset {
+    id: "primitive_list",
+    source: include_str!("js/primitive/list.js"),
+  },
+];
 
-/// Concatenate JS runtime sources for the given ids (collected from `JsGenerator::used_runtime_ids`).
-/// Multiple descriptors may share the same `id`; the same source is emitted at most once.
+/// The runtime files with these ids, concatenated in bundling order, each once.
 pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> String {
-  let mut seen: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
   let mut out = String::new();
-  for rt in [&TRAIT_RUNTIME, &VALUES_RUNTIME] {
-    if ids.contains(rt.id) && seen.insert(rt.id) {
-      out.push_str(rt.source);
-    }
-  }
-  for d in PRIMITIVE_METHODS {
-    if let Some(rt) = d.js_runtime {
-      if ids.contains(rt.id) && seen.insert(rt.id) {
-        out.push_str(rt.source);
-        if !rt.source.ends_with('\n') {
-          out.push('\n');
-        }
-      }
+  for rt in JS_RUNTIMES.iter().filter(|rt| ids.contains(rt.id)) {
+    out.push_str(rt.source);
+    if !rt.source.ends_with('\n') {
+      out.push('\n');
     }
   }
   out

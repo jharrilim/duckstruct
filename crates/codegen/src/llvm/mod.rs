@@ -18,6 +18,7 @@ use tycheck::TyCheck;
 use crate::CodeGenerator;
 
 mod array;
+pub mod builtins;
 mod functions;
 mod kinds;
 mod mir;

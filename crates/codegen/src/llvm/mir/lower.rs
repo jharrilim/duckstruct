@@ -1163,7 +1163,7 @@ impl Lowerer<'_, '_> {
     // `recv.length()` / `recv.push(x)`: the built-in array method when the receiver is an
     // array, otherwise a call to the object's own field of that name.
     if let TypedExpr::ObjectFieldAccess { object, field, .. } = callee {
-      if matches!(field.as_str(), "length" | "push") {
+      if crate::llvm::builtins::ARRAY_METHODS.contains(&field.as_str()) {
         let recv = self.expr(b, object, scope)?;
         return self.method_call(b, recv, field, args, ty, scope);
       }

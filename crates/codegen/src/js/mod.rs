@@ -1,11 +1,13 @@
 #![allow(dead_code, unused)]
 
+pub mod builtins;
+
 /// Generate javascript code from the typed hir
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use tycheck::{
-  primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind},
+  primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
   typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt},
   TyCheck,
@@ -15,7 +17,7 @@ use crate::CodeGenerator;
 
 /// Constant [`Ty`] as a JS literal. [`Ty::Display`] uses duckstruct surface syntax for objects (`new` + braces);
 /// JS object literals must use plain `{ ... }`, including when nested in arrays.
-/// The JavaScript trait runtime (`duckstruct_std::TRAIT_RUNTIME`): its id, and the object
+/// The JavaScript trait runtime (in `duckstruct_std::JS_RUNTIMES`): its id, and the object
 /// programs call.
 const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
@@ -98,10 +100,7 @@ pub struct JsGenerator<'tycheck> {
   import_map: Option<HashMap<String, (String, String)>>,
   /// Builtin names (e.g. print) that are not emitted as defs; calls are emitted as console.log etc.
   external_functions: Option<std::collections::HashSet<String>>,
-  /// Primitive method table consulted when emitting `recv.method(args)` calls; methods with a
-  /// `js_call` are routed through it instead of the literal `recv.method(args)` form.
-  primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
-  /// Runtime asset ids recorded whenever a `js_call`-bearing primitive method is emitted.
+  /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
 }
@@ -120,16 +119,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       module_pub_names: None,
       import_map: None,
       external_functions: None,
-      primitive_methods: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
     }
-  }
-
-  /// Provide the primitive method table to route calls like `arr.push(x)` through a custom
-  /// runtime emitter when the method's descriptor sets `js_call`.
-  pub fn with_primitive_methods(mut self, methods: &'static [PrimitiveMethodDescriptor]) -> Self {
-    self.primitive_methods = Some(methods);
-    self
   }
 
   /// Snapshot of the runtime ids recorded during this generator's `generate_js`. Stable
@@ -148,34 +139,29 @@ impl<'tycheck> JsGenerator<'tycheck> {
     method: &str,
     args: &[TypedDatabaseIdx],
   ) -> Option<String> {
-    let desc = self.lookup_primitive(&Ty::any_array(), method)?;
-    let emit = desc.js_call?;
-    if let Some(rt) = desc.js_runtime {
-      self.used_runtime_ids.borrow_mut().insert(rt.id);
-    }
     let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+    let builtin = self.builtin(&Ty::any_array(), method, "__ds_recv", &args_v)?;
     Some(format!(
       "((__ds_recv) => Array.isArray(__ds_recv) ? {} : __ds_recv.{}({}))({})",
-      emit("__ds_recv", &args_v),
+      builtin,
       method,
       args_v.join(", "),
       recv
     ))
   }
 
-  fn lookup_primitive(
-    &self,
-    receiver_ty: &Ty,
-    name: &str,
-  ) -> Option<&'static PrimitiveMethodDescriptor> {
-    let methods = self.primitive_methods?;
-    let kind = match receiver_ty {
+  /// The built-in `method` of a receiver of type `receiver_ty`, as JavaScript, recording
+  /// the runtime file it needs. `None` if the type has no such built-in.
+  fn builtin(&self, receiver_ty: &Ty, method: &str, recv: &str, args: &[String]) -> Option<String> {
+    let receiver = match receiver_ty {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       _ => return None,
     };
-    methods
-      .iter()
-      .find(|d| d.receiver == kind && d.name == name)
+    let (js, runtime) = builtins::call(receiver, method, recv, args)?;
+    if let Some(id) = runtime {
+      self.used_runtime_ids.borrow_mut().insert(id);
+    }
+    Some(js)
   }
 
   /// Skip emitting defs for these names (stdlib builtins like print; calls are special-cased in generate_expr).
@@ -429,14 +415,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
           let recv = self.generate_expr(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
-          if let Some(desc) = self.lookup_primitive(&recv_ty, field.as_str()) {
-            if let Some(emit) = desc.js_call {
-              if let Some(rt) = desc.js_runtime {
-                self.used_runtime_ids.borrow_mut().insert(rt.id);
-              }
-              let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-              return emit(&recv, &args_v);
-            }
+          let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          if let Some(js) = self.builtin(&recv_ty, field, &recv, &args_v) {
+            return js;
           }
           // The receiver may be an array the checker didn't pin down (an array built in a
           // loop, or a parameter: an array satisfies a parameter's duck type through its

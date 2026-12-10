@@ -1,0 +1,245 @@
+//! Method calls, `receiver.name(args)`: first *resolving* what `name` is on the receiver
+//! (a built-in, a trait method, a field holding a function, ...), then checking and
+//! typing the call the way that kind of method needs.
+
+use super::*;
+use crate::primitive_methods::EvaluateFn;
+
+/// What a method call calls.
+pub(super) enum MethodTarget {
+  /// A built-in method of a primitive receiver (an array's `push`): checked against its
+  /// signature, and computed at compile time when `evaluate` can.
+  Builtin {
+    params: Vec<Ty>,
+    ret: Ty,
+    evaluate: Option<EvaluateFn>,
+  },
+  /// A trait impl found from the receiver's type, called with the receiver as its first
+  /// argument when `include_receiver`.
+  StaticTrait {
+    impl_fn: TypedDatabaseIdx,
+    include_receiver: bool,
+  },
+  /// A method of a trait-typed parameter, typed by the trait's signature and dispatched on
+  /// the value's type when the program runs.
+  TraitSignature {
+    trait_name: String,
+    params: Vec<Ty>,
+    ret: Ty,
+  },
+  /// A field holding a function, which the call follows into.
+  Field(TypedDatabaseIdx),
+  /// A method of a parameter whose type is being learned: the call teaches it.
+  Learned,
+  /// Known only when the program runs.
+  Dynamic,
+  /// No such method.
+  Missing { title: String, label: String },
+}
+
+impl TyCheck {
+  /// What `object.method(...)` calls, with `arg_count` arguments. In order: a built-in
+  /// method, a trait impl for the receiver's type, a trait-typed parameter's method, then
+  /// what the receiver expression is (an annotated or learned parameter, a variable holding
+  /// an object, an object literal).
+  pub(super) fn resolve_method(
+    &mut self,
+    scope: &Scope,
+    object: TypedDatabaseIdx,
+    method: &str,
+    arg_count: usize,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> MethodTarget {
+    let object_ty = self.ty_db.expr(&object).ty();
+    if let Ty::Array(_) = &object_ty {
+      if let Some(desc) = self.lookup_primitive_descriptor(&object_ty, method) {
+        if let Some(Ty::Function { params, ret }) = (desc.signature)(&object_ty) {
+          return MethodTarget::Builtin {
+            params,
+            ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+            evaluate: desc.evaluate,
+          };
+        }
+      }
+    }
+    if !matches!(object_ty, Ty::Object(_)) {
+      if let Some((impl_fn, include_receiver)) =
+        self.lookup_static_trait_method(&object_ty, method, arg_count)
+      {
+        return MethodTarget::StaticTrait {
+          impl_fn,
+          include_receiver,
+        };
+      }
+    }
+    let unknown = |title: String, label: String| MethodTarget::Missing { title, label };
+    let object_fields = |fields: &FxIndexMap<String, TypedDatabaseIdx>| match fields.get(method) {
+      Some(field) => MethodTarget::Field(*field),
+      None => unknown(
+        format!("this object has no method `{}`", method),
+        Self::fields_label(fields.keys()),
+      ),
+    };
+    let receiver = self.ty_db.expr(&object).clone();
+    match &receiver {
+      // A trait-typed parameter: only the trait's methods.
+      TypedExpr::FunctionParameter {
+        name,
+        ty: Ty::Trait(trait_name),
+      } if self.annotated_params.contains(&object) => {
+        match self
+          .trait_methods(trait_name, module_map)
+          .into_iter()
+          .find(|(m, _)| m == method)
+        {
+          Some((_, Ty::Function { params, ret })) => MethodTarget::TraitSignature {
+            trait_name: trait_name.clone(),
+            params,
+            ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+          },
+          _ => unknown(
+            format!("`{}` has no method `{}`", trait_name, method),
+            format!("`{}` is declared `{}`", name, trait_name),
+          ),
+        }
+      }
+      // An annotated parameter's methods are the function-typed fields its type declares;
+      // nothing is learned from the call.
+      TypedExpr::FunctionParameter { name, ty } if self.annotated_params.contains(&object) => {
+        let declares = matches!(ty, Ty::Object(Some(fields)) if fields.contains_key(method));
+        if declares || matches!(ty, Ty::Generic | Ty::Error) {
+          MethodTarget::Dynamic
+        } else {
+          unknown(
+            format!("`{}` has no method `{}`", ty.written(), method),
+            format!("`{}` is declared `{}`", name, ty.written()),
+          )
+        }
+      }
+      TypedExpr::FunctionParameter { .. } => MethodTarget::Learned,
+      TypedExpr::VariableRef { var, ty } => match scope.def(var).map(|d| self.ty_db.expr(&d)) {
+        Some(TypedExpr::Object { fields, .. }) => object_fields(fields),
+        Some(
+          TypedExpr::Unresolved
+          | TypedExpr::VariableRef { .. }
+          | TypedExpr::FunctionParameter { .. },
+        )
+        | None => MethodTarget::Dynamic,
+        Some(_) => unknown(
+          format!("`{}` has no method `{}`", ty.written(), method),
+          format!("`{}` is a `{}`", var, ty.written()),
+        ),
+      },
+      TypedExpr::Object { fields, .. } => object_fields(fields),
+      _ => MethodTarget::Dynamic,
+    }
+  }
+
+  /// `object.method(args)` (the callee `callee`, an `ObjectFieldAccess`), calling `target`.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn call_method(
+    &mut self,
+    scope: &mut Scope,
+    callee: &TypedDatabaseIdx,
+    object: TypedDatabaseIdx,
+    method: &str,
+    target: MethodTarget,
+    args: &Vec<TypedDatabaseIdx>,
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    match target {
+      MethodTarget::Builtin {
+        params,
+        ret,
+        evaluate,
+      } => {
+        if args.len() != params.len() {
+          self.push_arity(
+            &format!("method `{}`", method),
+            params.len(),
+            args.len(),
+            ast.span(),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        for ((formal, arg_idx), arg_ast) in params.iter().zip(args.iter()).zip(ast.args()) {
+          let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
+          let object_label = Self::argument_object_label(&arg_ast);
+          if let Some((title, label)) =
+            Ty::parameter_argument_constraint_message(&actual, formal, &object_label)
+          {
+            self
+              .diagnostics
+              .push_labeled("type::argument", title, arg_ast.span(), label);
+          }
+        }
+        // Computed now when the receiver and arguments are known.
+        let object_ty = self.ty_db.expr(&object).ty();
+        let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+        let ty = evaluate
+          .and_then(|eval| eval(&object_ty, &arg_tys))
+          .unwrap_or(ret);
+        let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
+        self.ty_db.alloc(TypedExpr::FunctionCall {
+          args: args.clone(),
+          def: *callee,
+          ret: ret_idx,
+          ty,
+        })
+      }
+      MethodTarget::StaticTrait {
+        impl_fn,
+        include_receiver,
+      } => {
+        let mut call_args = Vec::with_capacity(args.len() + usize::from(include_receiver));
+        if include_receiver {
+          call_args.push(object);
+        }
+        call_args.extend(args.iter().copied());
+        self.infer_function_call_impl(scope, &impl_fn, &call_args, ast, module_map)
+      }
+      MethodTarget::TraitSignature {
+        trait_name,
+        params,
+        ret,
+      } => {
+        if params.len() != args.len() {
+          self.push_arity(
+            &format!("method `{}` of `{}`", method, trait_name),
+            params.len(),
+            args.len(),
+            ast.span(),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        let call = self.make_dynamic_method_call(object, method, args);
+        if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
+          *ty = ret;
+        }
+        call
+      }
+      MethodTarget::Field(field) => {
+        self.infer_function_call_impl(scope, &field, args, ast, module_map)
+      }
+      MethodTarget::Learned => {
+        if let Err(message) =
+          self.refine_function_parameter_method_from_call(&object, method, args, ast)
+        {
+          self
+            .diagnostics
+            .push_error("type::arity", message, ast.span());
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        self.make_dynamic_method_call(object, method, args)
+      }
+      MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args),
+      MethodTarget::Missing { title, label } => {
+        self
+          .diagnostics
+          .push_labeled("type::unknown_method", title, ast.span(), label);
+        self.ty_db.alloc(TypedExpr::Error)
+      }
+    }
+  }
+}

@@ -1,10 +1,9 @@
-//! Built-in methods on primitive types: signatures, partial evaluators, and JS runtime
-//! routing. Add a method by writing a `signature` (and optionally `evaluate` / `js_call`)
-//! function and adding one entry to `PRIMITIVE_METHODS`.
+//! Built-in methods on primitive types: what each one is (its signature, and its result at
+//! compile time when the values are known). Add a method by writing a `signature` (and
+//! optionally an `evaluate`) and an entry in `PRIMITIVE_METHODS`, then implementing it in
+//! both backends (`tests/builtins.rs` checks they do).
 
-use tycheck::primitive_methods::{
-  JsRuntimeAsset, PrimitiveMethodDescriptor, PrimitiveReceiverKind,
-};
+use tycheck::primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 use tycheck::typed_hir::{ArrayTy, Ty};
 
 /// The type every element of an array receiver has (`Ty::Generic` when unknown or mixed).
@@ -63,24 +62,6 @@ fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   }
 }
 
-/// `xs.length()` when the length isn't known at compile time (an array built at runtime).
-fn array_length_js_call(recv: &str, _args: &[String]) -> String {
-  format!("{}.length", recv)
-}
-
-fn array_push_js_call(recv: &str, args: &[String]) -> String {
-  format!(
-    "Duckstruct.Lib.Primitive.List.push({}, {})",
-    recv,
-    args.join(", ")
-  )
-}
-
-const LIST_RUNTIME: JsRuntimeAsset = JsRuntimeAsset {
-  id: "primitive_list",
-  source: include_str!("js/primitive/list.js"),
-};
-
 /// Table passed to `TyCheck::infer_with_modules(..., Some(PRIMITIVE_METHODS))`.
 pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   PrimitiveMethodDescriptor {
@@ -89,8 +70,6 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     arity: 0,
     signature: array_length_signature,
     evaluate: Some(array_length_evaluate),
-    js_call: Some(array_length_js_call),
-    js_runtime: None,
   },
   PrimitiveMethodDescriptor {
     receiver: PrimitiveReceiverKind::Array,
@@ -98,7 +77,5 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     arity: 1,
     signature: array_push_signature,
     evaluate: Some(array_push_evaluate),
-    js_call: Some(array_push_js_call),
-    js_runtime: Some(LIST_RUNTIME),
   },
 ];

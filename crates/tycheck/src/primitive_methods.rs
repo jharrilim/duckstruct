@@ -8,7 +8,9 @@
 //!   values, the evaluator returns the constant result `Ty` so callers like `let a = xs.length()`
 //!   resolve to `Ty::Number(Some(3.0))`. Returning `None` falls back to `signature`'s `ret`.
 //!
-//! Implementations live in `duckstruct-std`; this crate only defines the contract.
+//! What each method *is* lives in `duckstruct-std`; each backend implements them by name
+//! (`codegen::js::builtins`, and the LLVM lowering), and a test checks every method in the
+//! table has both. This crate only defines the contract.
 
 use crate::typed_hir::Ty;
 
@@ -21,15 +23,6 @@ pub enum PrimitiveReceiverKind {
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a
 /// concrete result type out (see [`PrimitiveMethodDescriptor::evaluate`]).
 pub type EvaluateFn = fn(&Ty, &[Ty]) -> Option<Ty>;
-
-/// JS runtime source needed at link time when a method's `js_call` is invoked. Multiple
-/// descriptors may share the same `id` to deduplicate when several methods live in the
-/// same runtime file (e.g. all list methods in `primitive/list.js`).
-#[derive(Debug, Clone, Copy)]
-pub struct JsRuntimeAsset {
-  pub id: &'static str,
-  pub source: &'static str,
-}
 
 /// One built-in method on a primitive receiver. `name` and `arity` mirror the surface call
 /// (`receiver.name(arg1, ..., argN)`); the receiver is not counted as a parameter.
@@ -45,11 +38,4 @@ pub struct PrimitiveMethodDescriptor {
   /// constant. Returns `Some(ty)` to override the call's result with a concrete `Ty`,
   /// `None` to keep the schematic return type from `signature`.
   pub evaluate: Option<EvaluateFn>,
-  /// JS code emitter. When set, JS codegen routes `recv.method(args)` through this fn
-  /// instead of emitting the literal `recv.method(args)` form. Used for methods whose
-  /// runtime semantics differ from JS-native (e.g. duckstruct's `push` returns the array).
-  pub js_call: Option<fn(receiver_js: &str, args_js: &[String]) -> String>,
-  /// JS runtime asset bundled when `js_call` is invoked. Driver dedupes by `id` and
-  /// prepends the sources to the final bundle.
-  pub js_runtime: Option<JsRuntimeAsset>,
 }

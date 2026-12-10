@@ -150,8 +150,7 @@ impl Compiler {
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
     }
-    let generator =
-      JsGenerator::new(&tycheck).with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS);
+    let generator = JsGenerator::new(&tycheck);
     let body = generator.generate_js();
     let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
     Ok(prepend_runtime(&runtime, &body))
@@ -272,9 +271,7 @@ impl Compiler {
           }
           let ext_names: std::collections::HashSet<String> =
             global_external_fns.iter().map(|(n, _)| n.clone()).collect();
-          let generator = JsGenerator::new(&tycheck)
-            .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS)
-            .with_external_functions(ext_names);
+          let generator = JsGenerator::new(&tycheck).with_external_functions(ext_names);
           let body = generator.generate_js();
           let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
           (prepend_runtime(&runtime, &body), None::<std::path::PathBuf>)
@@ -377,9 +374,7 @@ impl Compiler {
               })
               .collect();
             let prefix = format!("__{}__", dep.name.replace("::", "__"));
-            let dep_generator = JsGenerator::new(&dep.tycheck)
-              .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS)
-              .with_prefix(&prefix, pub_names);
+            let dep_generator = JsGenerator::new(&dep.tycheck).with_prefix(&prefix, pub_names);
             let dep_js = dep_generator.generate_js();
             combined_runtime_ids.extend(dep_generator.used_runtime_ids());
             if !dep_js.is_empty() {
@@ -405,7 +400,6 @@ impl Compiler {
           let ext_names: std::collections::HashSet<String> =
             global_external_fns.iter().map(|(n, _)| n.clone()).collect();
           let entry_generator = JsGenerator::new(&entry_tycheck)
-            .with_primitive_methods(duckstruct_std::PRIMITIVE_METHODS)
             .with_import_map(import_map)
             .with_external_functions(ext_names);
           let entry_js = entry_generator.generate_js();
@@ -501,7 +495,7 @@ mod tests {
 
   /// Constant-fold path: receiver and arg are both compile-time known, so the call's `Ty`
   /// becomes an array type listing its elements, with full values and codegen emits a JS literal. The
-  /// list runtime must NOT be prepended because no `js_call` was invoked.
+  /// list runtime must NOT be prepended because nothing called into it.
   #[test]
   fn js_push_constant_emits_array_literal_without_runtime() {
     let out = Compiler::new()
