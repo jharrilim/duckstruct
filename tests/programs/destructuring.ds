@@ -1,0 +1,23 @@
+struct Point {
+  x: number,
+  y: number,
+}
+
+f sum(p) {
+  let { x, y } = p;
+  x + y
+}
+
+f show(n) {
+  let { x, y: why } = new { x: n, y: 2 };
+  print(x + why);
+  let [a, _, c] = [n, 10, 20];
+  print(a + c);
+  let { at: { x: px }, tags: [first, second] } = new { at: new Point { x: n, y: 0 }, tags: ["red", "blue"] };
+  print(px);
+  print(first + "/" + second);
+  let { x: tx, y: ty }: Point = new Point { x: 7, y: n };
+  print(tx * ty);
+  print(sum(new { x: 1, y: n }))
+}
+show(5)

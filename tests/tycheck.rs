@@ -1606,3 +1606,86 @@ mod trait_signature_annotations {
     assert_error("trait T {\n  f m(x: Nope);\n}", "unknown type `Nope`");
   }
 }
+
+mod destructuring {
+  use super::*;
+
+  const POINT: &str = "struct Point {\n  x: number,\n  y: number,\n}\n";
+
+  fn errors(code: &str) -> Vec<String> {
+    tycheck(code)
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  fn assert_error(code: &str, expected: &str) {
+    let errs = errors(code);
+    assert!(
+      errs.iter().any(|e| e.contains(expected)),
+      "expected an error containing {:?}, got {:?}",
+      expected,
+      errs
+    );
+  }
+
+  #[test]
+  fn bindings_get_their_parts_types() {
+    let tycheck =
+      tycheck("let { x, y: label } = new { x: 1, y: \"s\" }\nlet [a, _, c] = [1, 2, 3]");
+    expect_type_for_definition(&tycheck, "x", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "label", Ty::String(Some("s".to_string())));
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "c", Ty::Number(Some(3.0)));
+    // `_` binds nothing.
+    assert!(tycheck.ty_db.definition_expr("_").is_none());
+  }
+
+  #[test]
+  fn nested_patterns() {
+    let tycheck = tycheck("let { a: [first, { b }] } = new { a: [1, new { b: \"deep\" }] }");
+    expect_type_for_definition(&tycheck, "first", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "b", Ty::String(Some("deep".to_string())));
+  }
+
+  #[test]
+  fn missing_parts_are_errors() {
+    assert_error(
+      "let { x, z } = new { x: 1, y: 2 }",
+      "can't destructure field `z`",
+    );
+    assert_error(
+      "let [a, b, c] = [1, 2]",
+      "can't destructure element 3: the array has 2 elements",
+    );
+    assert_error("let [a] = 5", "as an array");
+    assert_error(
+      &format!("{}let {{ z }} = new Point {{ x: 1, y: 2 }}", POINT),
+      "struct `Point` has no field `z`",
+    );
+  }
+
+  #[test]
+  fn whole_pattern_annotations() {
+    let ok = format!(
+      "{}let {{ x, y }}: Point = new Point {{ x: 1, y: 2 }}",
+      POINT
+    );
+    assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
+    assert_error(
+      &format!("{}let {{ x }}: Point = new {{ x: 1 }}", POINT),
+      "the destructured value is declared `Point`",
+    );
+  }
+
+  #[test]
+  fn destructuring_a_parameter_learns_its_fields() {
+    let code = "f g(p) { let { x } = p; x }\nlet r = g(new { x: 3 })";
+    assert!(errors(code).is_empty(), "{:?}", errors(code));
+    let tycheck = tycheck(code);
+    expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
+  }
+}

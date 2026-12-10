@@ -2,7 +2,7 @@ use crate::{
   expr::{Expr, Function},
   pat::Pat,
 };
-use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
+use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
 #[derive(Debug)]
 pub enum Stmt {
@@ -165,6 +165,10 @@ impl StructDef {
 pub struct VariableDef(SyntaxNode);
 
 impl VariableDef {
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
   /// True if this definition is prefixed with `pub`.
   pub fn is_pub(&self) -> bool {
     self

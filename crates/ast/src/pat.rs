@@ -1,4 +1,4 @@
-use syntax::{SyntaxKind, SyntaxNode};
+use syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pat {
@@ -9,28 +9,64 @@ pub enum Pat {
 }
 
 impl Pat {
+  /// A pattern node: `{ x, y: alias, z: { ... } }` or `[a, _, [b]]`. Names in a pattern
+  /// are tokens, nested patterns are child nodes, so this walks both in order.
   pub fn cast(node: SyntaxNode) -> Option<Self> {
     let result = match node.kind() {
-      SyntaxKind::Identifier => Self::Ident(Ident {
-        name: node.text().to_string(),
-      }),
       SyntaxKind::ArrayPattern => Self::Array(Array {
-        items: node.children().filter_map(Pat::cast).collect(),
-      }),
-      SyntaxKind::StructPattern => Self::Object(Object {
         items: node
-          .children()
-          .filter_map(|node| {
-            let mut children = node.children();
-            let key = children.next()?;
-            let value = children.next()?;
-            Some((key.text().to_string(), Pat::cast(value)?))
+          .children_with_tokens()
+          .filter_map(|el| match el {
+            SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
+              Some(Pat::Ident(Ident {
+                name: t.text().to_string(),
+              }))
+            }
+            SyntaxElement::Node(n) => Pat::cast(n),
+            _ => None,
           })
           .collect(),
       }),
-      SyntaxKind::RestPattern => Self::Rest(Rest {
-        name: node.text().to_string(),
-      }),
+      SyntaxKind::StructPattern => {
+        // `key` binds field `key` to a variable of the same name; `key: alias` to `alias`;
+        // `key: <pattern>` destructures the field further.
+        let mut items = Vec::new();
+        let mut key: Option<String> = None;
+        let mut after_colon = false;
+        for el in node.children_with_tokens() {
+          match el {
+            SyntaxElement::Token(t) => match t.kind() {
+              SyntaxKind::Identifier => {
+                let name = t.text().to_string();
+                match key.take() {
+                  Some(k) if after_colon => items.push((k, Pat::Ident(Ident { name }))),
+                  Some(k) => {
+                    items.push((k.clone(), Pat::Ident(Ident { name: k })));
+                    key = Some(name);
+                  }
+                  None => key = Some(name),
+                }
+                after_colon = false;
+              }
+              SyntaxKind::Colon => after_colon = true,
+              SyntaxKind::Comma | SyntaxKind::RightBrace => {
+                if let Some(k) = key.take() {
+                  items.push((k.clone(), Pat::Ident(Ident { name: k })));
+                }
+                after_colon = false;
+              }
+              _ => {}
+            },
+            SyntaxElement::Node(n) => {
+              if let (Some(k), true, Some(p)) = (key.take(), after_colon, Pat::cast(n)) {
+                items.push((k, p));
+              }
+              after_colon = false;
+            }
+          }
+        }
+        Self::Object(Object { items })
+      }
       _ => return None,
     };
 

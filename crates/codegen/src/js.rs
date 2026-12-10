@@ -313,12 +313,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{}.{}({})", recv, method, args_str)
       }
       TypedExpr::Number { val: Some(val) } => val.to_string(),
-      TypedExpr::Number { val } => todo!(),
+      // A number whose value isn't known can't be a literal; only folding produces these.
+      TypedExpr::Number { val: None } => "NaN".to_string(),
       TypedExpr::String { val } => match val {
         Some(s) => format!("\"{}\"", s),
         None => "\"\"".to_string(),
       },
-      TypedExpr::Boolean { val } => todo!(),
+      TypedExpr::Boolean { val } => match val {
+        Some(b) => b.to_string(),
+        None => "undefined".to_string(),
+      },
       TypedExpr::Array { vals, .. } => {
         let vals = vals
           .as_ref()
@@ -460,8 +464,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
           iter_e
         )
       }
-      TypedExpr::Unresolved => todo!(),
-      TypedExpr::Error => todo!("typedexpr errorrrr"),
+      // `xs[i]`, from destructuring `let [a, b] = xs`.
+      TypedExpr::ArrayElement { array, index, .. } => {
+        format!("{}[{}]", self.generate_operand(array), index)
+      }
+      TypedExpr::Unresolved => "undefined".to_string(),
+      TypedExpr::Error => panic!(
+        "internal compiler error: a type error reached JavaScript generation without being reported"
+      ),
     };
     expr
   }

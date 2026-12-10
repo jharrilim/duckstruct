@@ -1,6 +1,6 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
-  expr::{BinaryOp, Expr, UnaryOp},
+  expr::{BinaryOp, Expr, PatternStep, UnaryOp},
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
   DatabaseIdx,
@@ -21,6 +21,8 @@ pub struct Database {
   pub uses: Vec<(Vec<String>, Option<String>)>,
   /// Spans of variable and path reference expressions for IDE hover (HIR use sites).
   ref_expr_hir_idx_by_span: FxIndexMap<TextRange, DatabaseIdx>,
+  /// Numbers the hidden variables destructuring `let`s are lowered through.
+  destructure_count: usize,
 }
 
 impl Database {
@@ -64,7 +66,7 @@ impl Database {
     // Suggestion doesn't work due to https://doc.rust-lang.org/error-index.html#E0501
     let stmts: Vec<Stmt> = ast
       .stmts()
-      .filter_map(|stmt| self.lower_stmt(stmt))
+      .flat_map(|stmt| self.lower_stmts(stmt))
       .collect();
     for stmt in stmts.into_iter() {
       match &stmt {
@@ -103,6 +105,85 @@ impl Database {
           }
         }
       }
+    }
+  }
+
+  /// A statement as HIR statements: usually one (none if it couldn't be lowered), but a
+  /// destructuring `let` becomes several.
+  pub(crate) fn lower_stmts(&mut self, ast: ast::Stmt) -> Vec<Stmt> {
+    if let ast::Stmt::VariableDef(def) = &ast {
+      if def.name().is_none() {
+        if let Some(pat) = def.pattern() {
+          return self.lower_destructuring(def, pat);
+        }
+      }
+    }
+    self.lower_stmt(ast).into_iter().collect()
+  }
+
+  /// `let <pattern>(: Type) = value` becomes a hidden `let` holding the value (with the
+  /// annotation, which describes the whole value) and a `let` per name in the pattern,
+  /// each reading its part of the hidden variable.
+  fn lower_destructuring(&mut self, def: &ast::stmt::VariableDef, pat: ast::Pat) -> Vec<Stmt> {
+    let temp = format!("__ds_destructure{}", self.destructure_count);
+    self.destructure_count += 1;
+    let mut stmts = vec![Stmt::VariableDef {
+      name: temp.clone(),
+      value: self.lower_expr(def.value()),
+      pub_vis: false,
+      ty: def.ty().map(|t| TypeExpr::lower(Some(t))),
+    }];
+    self.bind_pattern(
+      &temp,
+      Vec::new(),
+      &pat,
+      def.span(),
+      def.is_pub(),
+      &mut stmts,
+    );
+    stmts
+  }
+
+  fn bind_pattern(
+    &mut self,
+    temp: &str,
+    steps: Vec<PatternStep>,
+    pat: &ast::Pat,
+    span: TextRange,
+    pub_vis: bool,
+    out: &mut Vec<Stmt>,
+  ) {
+    match pat {
+      ast::Pat::Ident(ident) if ident.name == "_" => {}
+      ast::Pat::Ident(ident) => {
+        let value = self.exprs.alloc(Expr::PatternRead {
+          temp: temp.to_string(),
+          steps,
+          span,
+        });
+        out.push(Stmt::VariableDef {
+          name: ident.name.clone(),
+          value,
+          pub_vis,
+          ty: None,
+        });
+      }
+      ast::Pat::Object(object) => {
+        for (field, sub) in &object.items {
+          let mut steps = steps.clone();
+          steps.push(PatternStep::Field(field.clone()));
+          self.bind_pattern(temp, steps, sub, span, pub_vis, out);
+        }
+      }
+      ast::Pat::Array(array) => {
+        for (i, sub) in array.items.iter().enumerate() {
+          let mut steps = steps.clone();
+          steps.push(PatternStep::Element(i));
+          self.bind_pattern(temp, steps, sub, span, pub_vis, out);
+        }
+      }
+      // The parser doesn't produce rest patterns.
+      ast::Pat::Rest(_) => {}
     }
   }
 
@@ -193,8 +274,14 @@ impl Database {
             .map(|p| self.lower_pat(Some(p.clone())))
             .collect(),
         },
-        ast::Pat::Object(_ast) => todo!("object pattern"),
-        ast::Pat::Rest(_ast) => todo!("rest pattern"),
+        ast::Pat::Object(ast) => Pat::Object {
+          items: ast
+            .items
+            .iter()
+            .map(|(k, p)| (k.clone(), self.lower_pat(Some(p.clone()))))
+            .collect(),
+        },
+        ast::Pat::Rest(ast) => Pat::Rest { name: ast.name },
       }
     } else {
       Pat::None
@@ -322,7 +409,7 @@ impl Database {
   fn lower_block(&mut self, ast: ast::expr::Block) -> DatabaseIdx {
     let stmts: Vec<Stmt> = ast
       .stmts()
-      .filter_map(|stmt| self.lower_stmt(stmt))
+      .flat_map(|stmt| self.lower_stmts(stmt))
       .collect();
     self.exprs.alloc(Expr::Block { stmts, ast })
   }

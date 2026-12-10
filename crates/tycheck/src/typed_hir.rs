@@ -131,6 +131,12 @@ pub enum TypedExpr {
   StructConstructor {
     name: String,
   },
+  /// Element `index` of `array` (destructuring `let [a, b] = xs`).
+  ArrayElement {
+    array: TypedDatabaseIdx,
+    index: usize,
+    ty: Ty,
+  },
   /// `new Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
@@ -164,6 +170,7 @@ impl TypedExpr {
         ret: Some(Box::new(Ty::Instance(name.clone()))),
       },
       Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
+      Self::ArrayElement { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
     }
@@ -187,6 +194,7 @@ impl TypedExpr {
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } => ty,
+      Self::ArrayElement { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),
       Self::Unresolved => unimplemented!(),

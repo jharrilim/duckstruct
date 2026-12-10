@@ -7,6 +7,7 @@ mod annotations;
 mod control;
 mod functions;
 mod ops;
+mod patterns;
 mod primitives;
 mod traits;
 
@@ -236,8 +237,15 @@ impl TyCheck {
               self.diagnostics.push_error(
                 "type::annotation",
                 format!(
-                  "`{}` is declared `{}`, but its value is `{}`",
-                  name, declared, actual
+                  "{} is declared `{}`, but its value is `{}`",
+                  // A destructuring `let` is lowered through a hidden variable.
+                  if name.starts_with("__ds_destructure") {
+                    "the destructured value".to_string()
+                  } else {
+                    format!("`{}`", name)
+                  },
+                  declared,
+                  actual
                 ),
                 self.type_span(annotation),
               );
@@ -416,6 +424,9 @@ impl TyCheck {
           .expr_ty_at_use_site
           .insert(*expr_idx, self.ty_db.expr(&t).ty().clone());
         return t;
+      }
+      Expr::PatternRead { temp, steps, span } => {
+        return self.infer_pattern_read(scope, temp, steps, *span, module_map)
       }
       Expr::Missing => {
         todo!("Handle expression missing: {:?}", expr);

@@ -723,6 +723,16 @@ mod tests {
   }
 
   #[test]
+  fn llvm_ir_destructured_array_elements_are_bounds_checked() {
+    // `xs` is only known at runtime here, so a too-short array must stop the program
+    // instead of reading past its end.
+    let ir = llvm_ir_with_prelude(
+      "f second(xs) { let [a, b] = xs; b }\nf show(n) { print(second([n, n + 1])) }\nshow(1)",
+    );
+    assert!(ir.contains("call void @abort()"), "ir:\n{}", ir);
+  }
+
+  #[test]
   fn llvm_run_let_definition_runs_once() {
     let source = "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)";
     assert_eq!(run_program(source), "ran\n5\n5\n");
@@ -936,6 +946,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       TypedExpr::Object { fields, .. } => fields.values().for_each(visit),
       TypedExpr::ObjectFieldAccess { object, .. } => visit(object),
+      TypedExpr::ArrayElement { array, .. } => visit(array),
       TypedExpr::DynamicMethodCall { receiver, args, .. } => {
         visit(receiver);
         args.iter().for_each(visit);
@@ -2214,6 +2225,61 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           value: agg.into_struct_value(),
           shape,
         })
+      }
+      // Element `index` of an array (destructuring `let [a, b] = xs`), checked against the
+      // runtime length: a short array aborts the program.
+      TypedExpr::ArrayElement { array, index, .. } => {
+        let (value, arr) = match self.compile_expr_with_locals(
+          array,
+          context,
+          module,
+          builder,
+          global_ptrs,
+          global_string_ptrs,
+          functions,
+          locals,
+          _current_fn,
+        )? {
+          CompiledVal::Array { value, arr } => (value, arr),
+          other => {
+            return Err(format!(
+              "LLVM backend: can't destructure {:?} as an array",
+              Kind::of(&other)
+            ))
+          }
+        };
+        let elem_kind = self
+          .array_elem(arr)
+          .ok_or_else(|| "LLVM backend: can't destructure an empty array".to_string())?;
+        let elem_ty = self.kind_type(elem_kind, context);
+        let (data, len) = array::array_parts(builder, value)?;
+        let i64_t = context.i64_type();
+        let idx = i64_t.const_int(*index as u64, false);
+        let in_bounds = builder
+          .build_int_compare(inkwell::IntPredicate::ULT, idx, len, "in_bounds")
+          .map_err(|e| e.to_string())?;
+        let func = builder
+          .get_insert_block()
+          .and_then(|bb| bb.get_parent())
+          .ok_or_else(|| "LLVM backend: array element outside of a function".to_string())?;
+        let ok_bb = context.append_basic_block(func, "elem_ok");
+        let short_bb = context.append_basic_block(func, "elem_short");
+        builder
+          .build_conditional_branch(in_bounds, ok_bb, short_bb)
+          .map_err(|e| e.to_string())?;
+        builder.position_at_end(short_bb);
+        let abort = module.get_function("abort").unwrap_or_else(|| {
+          let f = module.add_function("abort", context.void_type().fn_type(&[], false), None);
+          f.set_linkage(inkwell::module::Linkage::External);
+          f
+        });
+        builder
+          .build_call(abort, &[], "")
+          .map_err(|e| e.to_string())?;
+        builder.build_unreachable().map_err(|e| e.to_string())?;
+        builder.position_at_end(ok_bb);
+        let elem = array::load_element(builder, elem_ty, data, idx)?;
+        CompiledVal::from_basic_kind(elem, elem_kind)
       }
       TypedExpr::StructConstructor { name } => Err(format!(
         "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",

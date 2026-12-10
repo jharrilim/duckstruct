@@ -1,0 +1,98 @@
+//! Destructuring `let`s. HIR lowers `let <pattern> = value` into a hidden variable holding
+//! the value and one `let` per name, each a `PatternRead` of the hidden variable; this
+//! types those reads.
+
+use hir::expr::PatternStep;
+
+use super::*;
+
+impl TyCheck {
+  pub(super) fn infer_pattern_read(
+    &mut self,
+    scope: &mut Scope,
+    temp: &str,
+    steps: &[PatternStep],
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let mut current = self.infer_variable_ref(scope, temp);
+    for step in steps {
+      current = match step {
+        PatternStep::Field(field) => {
+          // A value whose fields are all known (an object literal) must have the field.
+          // A parameter's fields are still being learned, so reading one teaches it.
+          if let Ty::Object(Some(fields)) = self.ty_db.expr(&current).ty() {
+            if !fields.contains_key(field) && !self.is_learned_object(scope, &current) {
+              self.diagnostics.push_error(
+                "type::destructure",
+                format!(
+                  "can't destructure field `{}`: the value has no such field",
+                  field
+                ),
+                span,
+              );
+            }
+          }
+          self.field_access(scope, current, field, span, None, module_map)
+        }
+        PatternStep::Element(index) => self.array_element(current, *index, span),
+      };
+    }
+    current
+  }
+
+  /// Whether `idx`'s type is being learned from use (it refers, possibly through `let`s,
+  /// to an unannotated function parameter) rather than fully known.
+  fn is_learned_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+    let mut idx = *idx;
+    for _ in 0..32 {
+      match self.ty_db.expr(&idx) {
+        TypedExpr::FunctionParameter { .. } => return !self.annotated_params.contains(&idx),
+        TypedExpr::VariableRef { var, .. } => match scope.def(var) {
+          Some(def) if def != idx => idx = def,
+          _ => return false,
+        },
+        _ => return false,
+      }
+    }
+    false
+  }
+
+  fn array_element(
+    &mut self,
+    array: TypedDatabaseIdx,
+    index: usize,
+    span: TextRange,
+  ) -> TypedDatabaseIdx {
+    let ty = match self.ty_db.expr(&array).ty() {
+      Ty::Array(Some(elems)) => match elems.get(index) {
+        Some(t) => t.clone(),
+        None => {
+          self.diagnostics.push_error(
+            "type::destructure",
+            format!(
+              "can't destructure element {}: the array has {} element{}",
+              index + 1,
+              elems.len(),
+              if elems.len() == 1 { "" } else { "s" }
+            ),
+            span,
+          );
+          Ty::Error
+        }
+      },
+      Ty::Array(None) | Ty::Generic | Ty::Error => Ty::Generic,
+      other => {
+        self.diagnostics.push_error(
+          "type::destructure",
+          format!("can't destructure `{}` as an array", other),
+          span,
+        );
+        Ty::Error
+      }
+    };
+    self
+      .ty_db
+      .alloc(TypedExpr::ArrayElement { array, index, ty })
+  }
+}

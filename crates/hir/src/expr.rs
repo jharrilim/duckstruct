@@ -87,6 +87,14 @@ pub enum Expr {
     body: Idx<Self>,
     ast: ast::expr::ForExpression,
   },
+  /// One binding of a destructuring `let`: read the hidden variable `temp` holding the
+  /// destructured value, then follow `steps` (`let { a: [_, b] } = v` reads `b` as field
+  /// `a`, then element 1).
+  PatternRead {
+    temp: String,
+    steps: Vec<PatternStep>,
+    span: syntax::TextRange,
+  },
   Missing,
 }
 
@@ -112,4 +120,11 @@ pub enum BinaryOp {
 pub enum UnaryOp {
   Neg,
   Not,
+}
+
+/// A step from a destructured value to one of its parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PatternStep {
+  Field(String),
+  Element(usize),
 }
