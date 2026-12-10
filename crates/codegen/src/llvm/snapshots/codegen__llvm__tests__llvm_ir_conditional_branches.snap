@@ -1,17 +1,17 @@
 ---
 source: crates/codegen/src/llvm/tests.rs
-assertion_line: 341
+assertion_line: 335
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
 source_filename = "main"
 
-@print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @nan_str = private unnamed_addr constant [4 x i8] c"NaN\00", align 1
 @inf_str = private unnamed_addr constant [9 x i8] c"Infinity\00", align 1
 @neg_inf_str = private unnamed_addr constant [10 x i8] c"-Infinity\00", align 1
-@print_whole_fmt = private unnamed_addr constant [6 x i8] c"%.0f\0A\00", align 1
+@print_whole_fmt = private unnamed_addr constant [5 x i8] c"%.0f\00", align 1
 @print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
+@print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @g_PI = global double 0x400921FB54442D18
 
 declare ptr @malloc(i64)
@@ -62,12 +62,18 @@ done:                                             ; preds = %release, %entry
 define double @f_print(double %0) {
 entry:
   %num_buf = alloca [32 x i8], align 1
+  %text = call ptr @ds_format_number(double %0, ptr %num_buf)
+  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %text)
+  ret double 0.000000e+00
+}
+
+define ptr @ds_format_number(double %0, ptr %1) {
+entry:
   %is_nan = fcmp uno double %0, %0
   br i1 %is_nan, label %nan, label %finite_check
 
 nan:                                              ; preds = %entry
-  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr @nan_str)
-  br label %done
+  ret ptr @nan_str
 
 finite_check:                                     ; preds = %entry
   %is_neg = fcmp olt double %0, 0.000000e+00
@@ -78,8 +84,7 @@ finite_check:                                     ; preds = %entry
 
 inf:                                              ; preds = %finite_check
   %inf_text = select i1 %is_neg, ptr @neg_inf_str, ptr @inf_str
-  %printf1 = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %inf_text)
-  br label %done
+  ret ptr %inf_text
 
 int_check:                                        ; preds = %finite_check
   %below_2_53 = fcmp olt double %abs_x, 0x4340000000000000
@@ -100,8 +105,8 @@ shortest:                                         ; preds = %whole, %small
 
 try_digits:                                       ; preds = %try_digits, %shortest
   %digits = phi i32 [ 1, %shortest ], [ %next_digits, %try_digits ]
-  %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %num_buf, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
-  %strtod = call double @strtod(ptr %num_buf, ptr null)
+  %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
+  %strtod = call double @strtod(ptr %1, ptr null)
   %exact = fcmp oeq double %strtod, %0
   %at_max = icmp uge i32 %digits, 17
   %stop = or i1 %exact, %at_max
@@ -109,23 +114,19 @@ try_digits:                                       ; preds = %try_digits, %shorte
   br i1 %stop, label %found, label %try_digits
 
 found:                                            ; preds = %try_digits
-  %printf2 = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %num_buf)
-  br label %done
-
-done:                                             ; preds = %found, %whole_print, %inf, %nan
-  ret double 0.000000e+00
+  ret ptr %1
 
 whole_print:                                      ; preds = %whole
   %no_neg_zero = fadd double %0, 0.000000e+00
-  %printf_whole = call i32 (ptr, ...) @printf(ptr @print_whole_fmt, double %no_neg_zero)
-  br label %done
+  %snprintf_whole = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_whole_fmt, double %no_neg_zero)
+  ret ptr %1
 }
-
-declare i32 @printf(ptr, ...)
 
 declare i32 @snprintf(ptr, i64, ptr, ...)
 
 declare double @strtod(ptr, ptr)
+
+declare i32 @printf(ptr, ...)
 
 define double @f_sign(double %0) {
 bb0:

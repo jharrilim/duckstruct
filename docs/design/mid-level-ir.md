@@ -48,7 +48,9 @@ fn area__o0(v0: Object(0)) -> Number {
   Every intermediate result is a variable, so temporaries are explicit.
 - **Instructions** define at most one variable:
   - constants: number, boolean, string literal (static)
-  - arithmetic, comparisons, `not`, `neg`; string `concat` and `strcmp`
+  - arithmetic, comparisons, `not`, `neg`; string `concat` and `strcmp`;
+    `number_to_string` (a new string, written as JavaScript writes the number, for
+    `"count: " + n`)
   - `call version(args)` and builtin calls (`print`, `read`, `write`)
   - objects: `make_object shape(fields)`, `field v.i`
   - function values: `make_func shape(captures)`; calls through them resolve to a version

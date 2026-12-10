@@ -140,6 +140,8 @@ pub(crate) enum Op {
   // Strings.
   /// `a + b` on strings.
   Concat(Var, Var),
+  /// A number as a new string, written as JavaScript writes it (`"count: " + 3`).
+  NumberToString(Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -251,6 +253,7 @@ impl Op {
       | Op::Field(v, _)
       | Op::ArrayLen(v)
       | Op::IntToNumber(v)
+      | Op::NumberToString(v)
       | Op::UnionTag(v)
       | Op::UnionMember(v, _)
       | Op::MakeUnion { value: v, .. }

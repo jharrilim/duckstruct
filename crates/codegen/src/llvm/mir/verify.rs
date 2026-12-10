@@ -221,6 +221,7 @@ fn check_kinds(
       expect(*a, "a string", |k| k == Kind::Str);
       expect(*b, "a string", |k| k == Kind::Str);
     }
+    Op::NumberToString(v) => expect(*v, "a number", |k| k == Kind::Number),
     Op::Compare(_, a, b) => {
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
         if ka != kb || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str) {
@@ -265,7 +266,7 @@ fn check_kinds(
     Op::Int(_) | Op::IntAdd(..) | Op::ArrayLen(_) | Op::UnionTag(_) => Some(Kind::Int),
     Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) | Op::IntEq(..) => Some(Kind::Bool),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
-    Op::Str(_) | Op::Concat(..) | Op::ReadFile(_) => Some(Kind::Str),
+    Op::Str(_) | Op::Concat(..) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
     Op::WriteFile(..) => Some(Kind::Number),
     _ => None,
   };

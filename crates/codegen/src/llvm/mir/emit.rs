@@ -32,7 +32,16 @@ pub(crate) fn build_module<'ctx>(
 ) -> Result<Module<'ctx>, String> {
   let module = context.create_module("main");
   let builder = context.create_builder();
-  let externals = crate::llvm::module::declare_runtime(generator, context, &module, &builder)?;
+  // `"count: " + n` needs numbers as strings.
+  let number_text = program
+    .functions
+    .iter()
+    .chain([&program.main])
+    .flat_map(|f| f.blocks.iter())
+    .flat_map(|b| b.insts.iter())
+    .any(|i| matches!(i.op, Op::NumberToString(_)));
+  let externals =
+    crate::llvm::module::declare_runtime(generator, context, &module, &builder, number_text)?;
 
   let mut globals: HashMap<String, (PointerValue<'ctx>, Kind)> = HashMap::new();
   for g in &program.globals {
@@ -376,6 +385,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },
+      Op::NumberToString(v) => {
+        let to_string = self
+          .module
+          .get_function(crate::stdlib::NUMBER_TO_STRING)
+          .ok_or("MIR: number formatting isn't defined")?;
+        let site = e(builder.build_call(to_string, &[value(v).into()], "text"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: number_to_string returned no value".to_string()),
+        }
+      }
       Op::Concat(l, r) => {
         // In place when nothing else holds the left string (see `updates`).
         let concat = self.rc().concat()?;

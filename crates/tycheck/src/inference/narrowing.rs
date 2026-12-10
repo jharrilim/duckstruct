@@ -70,7 +70,7 @@ impl TyCheck {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
     };
-    let subject = self.infer_expr(scope, subject, module_map);
+    let subject = self.infer_value(scope, subject, module_map);
     // What the value can still be, given the cases before.
     let mut remaining = self.ty_db.expr(&subject).ty();
     let mut covered = false;

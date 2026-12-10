@@ -17,6 +17,22 @@ const MISTAKES: &[(&str, &str)] = &[
   ("void used as a value", "let x = print(1) + 1"),
   ("&& on a number", "print(1 && true)"),
   ("condition not a boolean", "if 1 { 2 } else { 3 }"),
+  ("subtracting a string", "print(1 - \"a\")"),
+  ("adding a boolean", "print(1 + true)"),
+  (
+    "subtracting a string from a parameter",
+    "f g(a) { a - \"a\" }\nprint(g(2))",
+  ),
+  ("comparing a number with a string", "print(1 < \"a\")"),
+  ("equality that's always false", "print(1 == \"a\")"),
+  ("no value as an argument", "print(print(1))"),
+  ("no value in a let", "let x = print(1)"),
+  ("looping over a number", "for x in 5 print(x)"),
+  (
+    "unknown field on an object literal",
+    "let p = new { x: 1 }\nprint(p.y)",
+  ),
+  ("method on a string literal", "print(\"abc\".length())"),
   // Calls.
   ("too few arguments", "f g(a, b) { a }\nprint(g(1))"),
   ("calling a number", "let x = 5\nx(1)"),

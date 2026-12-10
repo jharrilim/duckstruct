@@ -73,9 +73,11 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::trait_bound` | An argument whose type doesn't implement the parameter's trait. |
 | `type::arity` | A call (or an impl method) with the wrong number of arguments. |
 | `type::not_callable` | Calling something that isn't a function. |
-| `type::operand` | An operator on the wrong kind of value (`-"a"`, `1 && true`). |
-| `type::no_value` | Using the result of `print` (and the like) as a value. |
-| `type::unknown_field` | Reading a field the value doesn't have. |
+| `type::operand` | An operator on values it doesn't take (`1 - "a"`, `1 + true`, `-"a"`, `1 && true`). |
+| `type::never_equal` | (warning) `==` or `!=` between values that can never be equal. |
+| `type::not_iterable` | A `for` loop over something that isn't an array. |
+| `type::no_value` | Using the result of `print` (and the like) as a value: an argument, a `let` value, a literal's contents, a `match` subject, an operand. |
+| `type::unknown_field` | Reading a field the value doesn't have: a struct, an object literal, a number, string or boolean (which have only trait methods). |
 | `type::unknown_method` | Calling a method the value doesn't have. |
 | `type::missing_field` | `new Struct { ... }` without one of its fields. |
 | `type::duplicate_field` | A struct declaring a field twice. |

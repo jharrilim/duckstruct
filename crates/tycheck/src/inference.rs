@@ -290,7 +290,7 @@ impl TyCheck {
           ty,
         } => {
           let value_span = self.hir_db.get_expr(value).span();
-          let value = self.infer_expr(scope, value, module_map);
+          let value = self.infer_value(scope, value, module_map);
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
           if let Some(annotation) = ty {
@@ -626,7 +626,7 @@ impl TyCheck {
     };
     let args = args
       .iter()
-      .map(|arg| self.infer_expr(scope, arg, module_map))
+      .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
     let call = self.infer_function_call_impl(scope, &lhs, &args, ast, module_map);
     // Call through a variable only where the source names it: a parameter stands for its

@@ -725,6 +725,15 @@ impl Lowerer<'_, '_> {
           _ => unreachable!("`&&` and `||` are handled above"),
         }
       }
+      // `"count: " + 3`: the number written as text, as JavaScript writes it.
+      (Kind::Str, Kind::Number) if matches!(op, BinaryOp::Add) => {
+        let text = b.emit(Kind::Str, Op::NumberToString(r));
+        Ok(b.emit(Kind::Str, Op::Concat(l, text)))
+      }
+      (Kind::Number, Kind::Str) if matches!(op, BinaryOp::Add) => {
+        let text = b.emit(Kind::Str, Op::NumberToString(l));
+        Ok(b.emit(Kind::Str, Op::Concat(text, r)))
+      }
       // Values of different kinds are never equal (like JavaScript's `===`, which the
       // JavaScript backend emits).
       (lk, rk) if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {

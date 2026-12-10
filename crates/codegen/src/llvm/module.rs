@@ -94,6 +94,7 @@ pub(crate) fn declare_runtime<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &inkwell::builder::Builder<'ctx>,
+  number_text: bool,
 ) -> Result<HashMap<String, FunctionValue<'ctx>>, String> {
   let external_functions = generator.external_functions();
   let f64_type = context.f64_type();
@@ -127,7 +128,12 @@ pub(crate) fn declare_runtime<'ctx>(
     }
   }
 
-  if external_functions.get("print") == Some(&1) {
+  // Numbers as text: for `print`, and for `"count: " + n` (`number_text`).
+  let prints = external_functions.get("print") == Some(&1);
+  if prints || number_text {
+    crate::stdlib::add_number_formatting(context, module, builder, f64_type, number_text)?;
+  }
+  if prints {
     let print_fn = functions
       .get("print")
       .copied()

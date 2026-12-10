@@ -1,0 +1,13 @@
+// `+` joins a string and a number, writing the number as JavaScript does.
+f show(n) {
+  print("count: " + n);
+  print(n / 2 + " halves");
+  print("sum " + (n / 10 + n / 5));
+  print("negative " + (0 - n));
+  print("too big " + n / 0);
+  print("not a number " + (n - n) / (n - n));
+  print("huge " + n * 1000000000000000000000);
+  let label = "item " + n;
+  print(label + "!")
+}
+show(3)

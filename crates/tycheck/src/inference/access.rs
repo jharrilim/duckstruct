@@ -160,7 +160,7 @@ impl TyCheck {
     let mut typed_fields = FxIndexMap::default();
     for (field, value) in fields {
       let value_span = self.hir_db.get_expr(value).span();
-      let typed = self.infer_expr(scope, value, module_map);
+      let typed = self.infer_value(scope, value, module_map);
       match declared.iter().find(|(n, _)| n == field) {
         None => self.diagnostics.push(
           Diagnostic::error(
@@ -306,6 +306,26 @@ impl TyCheck {
     let field_ty = match self.ty_db.expr(&typed_object).ty() {
       Ty::Object(Some(fields)) => match fields.get(field) {
         Some(ty) => ty.clone(),
+        // An object literal's fields are all known: one it doesn't have is an error.
+        None if self.is_literal_object(scope, &typed_object) => {
+          let names: Vec<String> = fields.keys().map(|k| format!("`{}`", k)).collect();
+          let ty = Ty::Object(Some(fields.clone()));
+          self.diagnostics.push(
+            diagnostics::Diagnostic::error(
+              "type::unknown_field",
+              format!("`{}` has no field `{}`", ty.written(), field),
+              span,
+            )
+            .with_primary_label("unknown field".to_string())
+            .with_help(if names.is_empty() {
+              "the object has no fields".to_string()
+            } else {
+              format!("its fields are {}", names.join(", "))
+            }),
+          );
+          Ty::Error
+        }
+        // A type still being learned (a parameter's): reading the field teaches it.
         None => Ty::Generic,
       },
       // An object whose fields aren't known (e.g. the elements of `[new { w: 1 }, new { w: n }]`
@@ -413,20 +433,27 @@ impl TyCheck {
             _ => None,
           };
           let mut access_ty = Ty::Generic;
+          // A number, string or boolean has no fields, only the methods trait impls for
+          // its type provide.
           if let Some(primitive) = primitive {
-            if self.annotated_params.contains(&typed_object)
-              && !self.struct_has_trait_method(primitive, field)
-            {
-              if let TypedExpr::FunctionParameter { name, .. } = self.ty_db.expr(&typed_object) {
-                self.diagnostics.push_labeled(
-                  "type::unknown_field",
-                  format!("`{}` has no field or method `{}`", primitive, field),
-                  span,
-                  format!("`{}` is declared `{}`", name, primitive),
-                );
-                // Reported: a call of it reports nothing more.
-                access_ty = Ty::Error;
-              }
+            if !self.struct_has_trait_method(primitive, field) {
+              let label = match self.ty_db.expr(&typed_object) {
+                TypedExpr::FunctionParameter { name, .. } => {
+                  format!("`{}` is declared `{}`", name, primitive)
+                }
+                _ => match &object_name {
+                  Some(name) => format!("`{}` is a `{}`", name, primitive),
+                  None => format!("this is a `{}`", primitive),
+                },
+              };
+              self.diagnostics.push_labeled(
+                "type::unknown_field",
+                format!("`{}` has no field or method `{}`", primitive, field),
+                span,
+                label,
+              );
+              // Reported: a call of it reports nothing more.
+              access_ty = Ty::Error;
             }
           }
           return self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
@@ -487,6 +514,23 @@ impl TyCheck {
       field: field.to_string(),
       ty: field_ty,
     })
+  }
+
+  /// Whether `idx` is an object literal, directly or through `let`s holding one: an
+  /// object whose fields are all known.
+  fn is_literal_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+    let mut idx = *idx;
+    for _ in 0..32 {
+      match self.ty_db.expr(&idx) {
+        TypedExpr::Object { .. } => return true,
+        TypedExpr::VariableRef { var, .. } => match scope.def(var) {
+          Some(def) if def != idx => idx = def,
+          _ => return false,
+        },
+        _ => return false,
+      }
+    }
+    false
   }
 
   /// If `object` is an annotated parameter whose declared type has no `field`: its name

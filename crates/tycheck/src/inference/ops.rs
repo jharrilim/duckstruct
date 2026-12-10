@@ -1,6 +1,22 @@
 use super::*;
 
 impl TyCheck {
+  /// Infer `expr` where its value is used (an argument, a field, an element, a `let`'s
+  /// value): something like `print(...)`, which gives no value, is an error there.
+  pub(super) fn infer_value(
+    &mut self,
+    scope: &mut Scope,
+    expr: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let span = self.hir_db.get_expr(expr).span();
+    let typed = self.infer_expr(scope, expr, module_map);
+    if matches!(self.ty_db.expr(&typed).ty(), Ty::Void) {
+      self.push_no_value(span);
+    }
+    typed
+  }
+
   pub(super) fn infer_object(
     &mut self,
     scope: &mut Scope,
@@ -11,7 +27,7 @@ impl TyCheck {
     let mut typed_fields: FxIndexMap<String, TypedDatabaseIdx> = FxIndexMap::default();
 
     for (field, expr) in fields.iter() {
-      let expr = self.infer_expr(scope, expr, module_map);
+      let expr = self.infer_value(scope, expr, module_map);
       let ty = self.ty_db.expr(&expr).ty();
 
       tys.insert(field.clone(), ty);
@@ -32,7 +48,7 @@ impl TyCheck {
     let (vals, tys): (Vec<TypedDatabaseIdx>, Vec<Ty>) = vals
       .iter()
       .map(|val| {
-        let val = self.infer_expr(scope, val, module_map);
+        let val = self.infer_value(scope, val, module_map);
         let val_ty = self.ty_db.expr(&val).ty();
         (val, val_ty)
       })
@@ -163,12 +179,36 @@ impl TyCheck {
       self.push_no_value(side.map(|e| e.span()).unwrap_or_else(|| ast.span()));
       return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
     }
+    if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
+      if !Self::operands_fit(op, &lhs_ty, &rhs_ty) {
+        self.push_operand_error(op, &lhs_ty, &rhs_ty, ast);
+        return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
+      }
+      if matches!(op, hir::BinaryOp::Eq | hir::BinaryOp::Neq) && Self::never_equal(&lhs_ty, &rhs_ty) {
+        let is_eq = matches!(op, hir::BinaryOp::Eq);
+        self.diagnostics.push(
+          diagnostics::Diagnostic::warning(
+            "type::never_equal",
+            format!(
+              "this comparison is always {}",
+              if is_eq { "false" } else { "true" }
+            ),
+            ast.span(),
+          )
+          .with_primary_label(format!(
+            "a `{}` is never equal to a `{}`",
+            lhs_ty.written(),
+            rhs_ty.written()
+          )),
+        );
+      }
+    }
     let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
   }
 
   /// A value that doesn't exist used as one: the result of `print` and similar.
-  fn push_no_value(&mut self, span: TextRange) {
+  pub(super) fn push_no_value(&mut self, span: TextRange) {
     self.diagnostics.push(
       diagnostics::Diagnostic::error(
         "type::no_value",
@@ -195,7 +235,11 @@ impl TyCheck {
       let mut results = Vec::new();
       for l in lhs_ty.members() {
         for r in rhs_ty.members() {
-          results.push(self.binary_ty(op, l.clone(), r, ast));
+          // A pairing the operator doesn't take can't happen when the program runs
+          // correctly, so it adds nothing to the result.
+          if Self::operands_fit(op, &l, &r) {
+            results.push(self.binary_ty(op, l.clone(), r, ast));
+          }
         }
       }
       if results.iter().any(|t| matches!(t, Ty::Generic)) {
@@ -213,6 +257,8 @@ impl TyCheck {
         (Ty::String(_), Ty::Generic) => Ty::String(None),
         (Ty::Generic, Ty::String(_)) => Ty::String(None),
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
+        // `"count: " + 3`: the number written as text.
+        (Ty::String(_), Ty::Number(_)) | (Ty::Number(_), Ty::String(_)) => Ty::String(None),
         (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
           Ty::array_elements([lhs, rhs].concat())
         }
@@ -305,6 +351,137 @@ impl TyCheck {
         _ => Ty::Boolean(None),
       },
     }
+  }
+
+  /// What kind of value a type is, for checking operators: `None` when it isn't known
+  /// (a value of unknown type, a trait-typed one, an error).
+  fn operand_kind(ty: &Ty) -> Option<&'static str> {
+    Some(match ty {
+      Ty::Number(_) => "number",
+      Ty::String(_) => "string",
+      Ty::Boolean(_) => "boolean",
+      Ty::Array(_) => "array",
+      Ty::Object(_) | Ty::Instance(_) => "object",
+      Ty::Function { .. } => "function",
+      Ty::Void => "nothing",
+      Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) => return None,
+    })
+  }
+
+  /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
+  /// a string and a number, or two arrays; `-`, `*`, `/` two numbers; `<`, `>`, `<=`, `>=`
+  /// two numbers or two strings; `==`, `!=` anything. A union fits when any pairing of
+  /// its members does; a side whose type isn't known fits anything the other side could
+  /// go with.
+  pub(super) fn operands_fit(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> bool {
+    if matches!(lhs, Ty::Union(_)) || matches!(rhs, Ty::Union(_)) {
+      return lhs
+        .members()
+        .iter()
+        .any(|l| rhs.members().iter().any(|r| Self::operands_fit(op, l, r)));
+    }
+    let takes: &[(&str, &str)] = match op {
+      hir::BinaryOp::Add => &[
+        ("number", "number"),
+        ("string", "string"),
+        ("string", "number"),
+        ("number", "string"),
+        ("array", "array"),
+      ],
+      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div => &[("number", "number")],
+      hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => {
+        &[("number", "number"), ("string", "string")]
+      }
+      hir::BinaryOp::Eq | hir::BinaryOp::Neq | hir::BinaryOp::And | hir::BinaryOp::Or => {
+        return true
+      }
+    };
+    match (Self::operand_kind(lhs), Self::operand_kind(rhs)) {
+      (Some(l), Some(r)) => takes.contains(&(l, r)),
+      (Some(l), None) => takes.iter().any(|(a, _)| *a == l),
+      (None, Some(r)) => takes.iter().any(|(_, b)| *b == r),
+      (None, None) => true,
+    }
+  }
+
+  /// Whether `==` between these is always false: both kinds are known and no pairing of
+  /// them is the same kind of value.
+  fn never_equal(lhs: &Ty, rhs: &Ty) -> bool {
+    let kinds = |t: &Ty| -> Option<Vec<&'static str>> {
+      t.members().iter().map(Self::operand_kind).collect()
+    };
+    match (kinds(lhs), kinds(rhs)) {
+      (Some(l), Some(r)) => !l.iter().any(|k| r.contains(k)),
+      _ => false,
+    }
+  }
+
+  /// `lhs <op> rhs` with operands the operator doesn't take.
+  fn push_operand_error(
+    &mut self,
+    op: &hir::BinaryOp,
+    lhs: &Ty,
+    rhs: &Ty,
+    ast: &ast::expr::BinaryExpr,
+  ) {
+    // A side whose type isn't known is left out of the title.
+    let known = |t: &Ty| Self::operand_kind(t).map(|_| t.written().to_string());
+    let (l, r) = (known(lhs), known(rhs));
+    let (title, label) = match op {
+      hir::BinaryOp::Add => (
+        match (&l, &r) {
+          (Some(l), Some(r)) => format!("cannot add a `{}` to a `{}`", r, l),
+          (Some(k), None) | (None, Some(k)) => format!("cannot add a `{}`", k),
+          (None, None) => "cannot add these".to_string(),
+        },
+        "`+` adds numbers, joins strings, or joins a string and a number".to_string(),
+      ),
+      hir::BinaryOp::Sub => (
+        match (&l, &r) {
+          (Some(l), Some(r)) => format!("cannot subtract a `{}` from a `{}`", r, l),
+          (None, Some(r)) => format!("cannot subtract a `{}`", r),
+          (Some(l), None) => format!("cannot subtract from a `{}`", l),
+          (None, None) => "cannot subtract these".to_string(),
+        },
+        "`-` needs two numbers".to_string(),
+      ),
+      hir::BinaryOp::Mul => (
+        match (&l, &r) {
+          (Some(l), Some(r)) => format!("cannot multiply a `{}` by a `{}`", l, r),
+          (Some(k), None) | (None, Some(k)) => format!("cannot multiply a `{}`", k),
+          (None, None) => "cannot multiply these".to_string(),
+        },
+        "`*` needs two numbers".to_string(),
+      ),
+      hir::BinaryOp::Div => (
+        match (&l, &r) {
+          (Some(l), Some(r)) => format!("cannot divide a `{}` by a `{}`", l, r),
+          (None, Some(r)) => format!("cannot divide by a `{}`", r),
+          (Some(l), None) => format!("cannot divide a `{}`", l),
+          (None, None) => "cannot divide these".to_string(),
+        },
+        "`/` needs two numbers".to_string(),
+      ),
+      cmp => {
+        let sym = match cmp {
+          hir::BinaryOp::Lt => "<",
+          hir::BinaryOp::Lte => "<=",
+          hir::BinaryOp::Gt => ">",
+          _ => ">=",
+        };
+        (
+          match (&l, &r) {
+            (Some(l), Some(r)) => format!("cannot compare a `{}` with a `{}`", l, r),
+            (Some(k), None) | (None, Some(k)) => format!("cannot compare a `{}` with `{}`", k, sym),
+            (None, None) => "cannot compare these".to_string(),
+          },
+          format!("`{}` compares two numbers or two strings", sym),
+        )
+      }
+    };
+    self
+      .diagnostics
+      .push_labeled("type::operand", title, ast.span(), label);
   }
 
   /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known

@@ -178,6 +178,20 @@ impl TyCheck {
     }
     let iterable_typed = self.infer_expr(scope, iterable, module_map);
     let iterable_ty = self.ty_db.expr(&iterable_typed).ty().clone();
+    // Only arrays can be looped over (a union with an array member might be one).
+    let loopable = |t: &Ty| matches!(t, Ty::Array(_) | Ty::Generic | Ty::Error | Ty::Trait(_));
+    if !iterable_ty.members().iter().any(loopable) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::not_iterable",
+          format!("cannot loop over a `{}`", iterable_ty.written()),
+          self.hir_db.get_expr(iterable).span(),
+        )
+        .with_primary_label(format!("this is a `{}`", iterable_ty.written()))
+        .with_help("a `for` loop goes over the elements of an array".to_string()),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     let acc_init_typed = acc_init.map(|i| self.infer_expr(scope, i, module_map));
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
       scope,

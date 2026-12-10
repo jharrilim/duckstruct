@@ -13,22 +13,34 @@ impl Diagnostics {
 
   /// Stable error code + message + primary span.
   pub fn push_error(&mut self, code: &str, message: String, span: TextRange) {
-    self.bundle.push(Diagnostic::error(code, message, span));
+    self.add(Diagnostic::error(code, message, span));
   }
 
   pub fn push_warning(&mut self, code: &str, message: String, span: TextRange) {
-    self.bundle.push(Diagnostic::warning(code, message, span));
+    self.add(Diagnostic::warning(code, message, span));
   }
 
   /// An error whose primary label says the specific fact at `span`.
   pub fn push_labeled(&mut self, code: &str, title: String, span: TextRange, label: String) {
-    self
+    self.add(Diagnostic::error(code, title, span).with_primary_label(label));
+  }
+
+  /// Records `diagnostic`, unless one with the same code at the same spot is already
+  /// there: a function's body is checked again at each call, and the same mistake in it
+  /// is one error.
+  fn add(&mut self, diagnostic: Diagnostic) {
+    let seen = self
       .bundle
-      .push(Diagnostic::error(code, title, span).with_primary_label(label));
+      .items
+      .iter()
+      .any(|d| d.code == diagnostic.code && d.span == diagnostic.span);
+    if !seen {
+      self.bundle.push(diagnostic);
+    }
   }
 
   pub fn push(&mut self, diagnostic: Diagnostic) {
-    self.bundle.push(diagnostic);
+    self.add(diagnostic);
   }
 
   /// All diagnostics with severity [`diagnostics::Severity::Error`].

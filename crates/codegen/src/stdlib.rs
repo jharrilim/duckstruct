@@ -63,21 +63,21 @@ pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>)
   }
 }
 
-/// Adds the body of the `print` function to the module.
-/// `print_fn` must be the already-declared function (e.g. `f_print(double) -> double`).
+/// The function that writes a number as text, [`FORMAT_NUMBER`]:
+/// `ds_format_number(double x, i8* buf) -> i8*`, with `buf` at least 32 bytes. Returns the
+/// text: `buf`, or a constant (`NaN`, `Infinity`).
 ///
-/// Prints the number the way JavaScript's `console.log` does, so both backends agree:
+/// Writes the number the way JavaScript does, so both backends agree:
 /// `NaN`, `Infinity` / `-Infinity`; whole numbers below 1e21 without decimals (`120`, and
 /// `-0` as `0`); anything else as the shortest `%g` form that reads back as the same number
 /// (`0.30000000000000004`, `1e+21`). One known difference: `%g` switches to an exponent
 /// below 1e-4 and writes it as `1e-05`, where JavaScript prints `0.00001`.
-pub fn add_print_implementation<'ctx>(
+fn add_format_number<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
-  print_fn: FunctionValue<'ctx>,
   f64_type: inkwell::types::FloatType<'ctx>,
-) -> Result<(), String> {
+) -> Result<FunctionValue<'ctx>, String> {
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i32_t = context.i32_type();
   let i64_t = context.i64_type();
@@ -88,7 +88,11 @@ pub fn add_print_implementation<'ctx>(
       f
     })
   };
-  let printf_fn = libc("printf", i32_t.fn_type(&[ptr_t.into()], true));
+  let print_fn = module.add_function(
+    FORMAT_NUMBER,
+    ptr_t.fn_type(&[f64_type.into(), ptr_t.into()], false),
+    None,
+  );
   let snprintf_fn = libc(
     "snprintf",
     i32_t.fn_type(&[ptr_t.into(), i64_t.into(), ptr_t.into()], true),
@@ -111,19 +115,17 @@ pub fn add_print_implementation<'ctx>(
   let shortest_bb = context.append_basic_block(print_fn, "shortest");
   let loop_bb = context.append_basic_block(print_fn, "try_digits");
   let found_bb = context.append_basic_block(print_fn, "found");
-  let done_bb = context.append_basic_block(print_fn, "done");
 
   let x = print_fn.get_nth_param(0).unwrap().into_float_value();
   let zero = f64_type.const_zero();
   // entry: NaN?
   builder.position_at_end(entry);
-  let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
+  // Each path returns its text.
   let print_str = |text: inkwell::values::PointerValue<'ctx>| -> Result<(), String> {
-    e(builder.build_call(printf_fn, &[line_fmt.into(), text.into()], "printf"))?;
-    e(builder.build_unconditional_branch(done_bb))?;
+    e(builder.build_return(Some(&text)))?;
     Ok(())
   };
-  let buf = e(builder.build_alloca(context.i8_type().array_type(32), "num_buf"))?;
+  let buf = print_fn.get_nth_param(1).unwrap().into_pointer_value();
   let is_nan = e(builder.build_float_compare(inkwell::FloatPredicate::UNO, x, x, "is_nan"))?;
   e(builder.build_conditional_branch(is_nan, nan_bb, finite_check_bb))?;
 
@@ -184,13 +186,18 @@ pub fn add_print_implementation<'ctx>(
   e(builder.build_conditional_branch(below_1e21, whole_print_bb, shortest_bb))?;
   builder.position_at_end(whole_print_bb);
   let no_neg_zero = e(builder.build_float_add(x, zero, "no_neg_zero"))?;
-  let whole_fmt = e(builder.build_global_string_ptr("%.0f\n", "print_whole_fmt"))?;
+  let whole_fmt = e(builder.build_global_string_ptr("%.0f", "print_whole_fmt"))?;
   e(builder.build_call(
-    printf_fn,
-    &[whole_fmt.as_pointer_value().into(), no_neg_zero.into()],
-    "printf_whole",
+    snprintf_fn,
+    &[
+      buf.into(),
+      i64_t.const_int(32, false).into(),
+      whole_fmt.as_pointer_value().into(),
+      no_neg_zero.into(),
+    ],
+    "snprintf_whole",
   ))?;
-  e(builder.build_unconditional_branch(done_bb))?;
+  print_str(buf)?;
 
   // shortest: try 1..=17 significant digits until the text parses back to x.
   builder.position_at_end(shortest_bb);
@@ -234,8 +241,117 @@ pub fn add_print_implementation<'ctx>(
 
   builder.position_at_end(found_bb);
   print_str(buf)?;
+  Ok(print_fn)
+}
 
-  builder.position_at_end(done_bb);
+/// Writes a number as text (see [`add_format_number`]).
+pub const FORMAT_NUMBER: &str = "ds_format_number";
+/// A number as a new counted string, for `"count: " + n`:
+/// `ds_number_to_string(double) -> i8*`.
+pub const NUMBER_TO_STRING: &str = "ds_number_to_string";
+
+/// Adds [`FORMAT_NUMBER`] to the module, and [`NUMBER_TO_STRING`] when `to_string` (a
+/// program that joins strings and numbers). The runtime's `ds_alloc_rc` must already be
+/// defined.
+pub fn add_number_formatting<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  f64_type: inkwell::types::FloatType<'ctx>,
+  to_string: bool,
+) -> Result<(), String> {
+  fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+    r.map_err(|err| err.to_string())
+  }
+  let format = add_format_number(context, module, builder, f64_type)?;
+  if !to_string {
+    return Ok(());
+  }
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let i64_t = context.i64_type();
+  let strlen = module.get_function("strlen").unwrap_or_else(|| {
+    let f = module.add_function("strlen", i64_t.fn_type(&[ptr_t.into()], false), None);
+    f.set_linkage(Linkage::External);
+    f
+  });
+  let alloc_rc = module
+    .get_function("ds_alloc_rc")
+    .ok_or("the runtime's ds_alloc_rc isn't defined yet")?;
+  let to_string = module.add_function(
+    NUMBER_TO_STRING,
+    ptr_t.fn_type(&[f64_type.into()], false),
+    None,
+  );
+  builder.position_at_end(context.append_basic_block(to_string, "entry"));
+  let x = to_string.get_nth_param(0).unwrap();
+  let buf = e(builder.build_alloca(context.i8_type().array_type(32), "num_buf"))?;
+  let text = call_value(e(builder.build_call(
+    format,
+    &[x.into(), buf.into()],
+    "text",
+  ))?)?
+  .into_pointer_value();
+  let len = call_value(e(builder.build_call(strlen, &[text.into()], "len"))?)?.into_int_value();
+  // The bytes and the terminating NUL; length and capacity count the bytes.
+  let bytes = e(builder.build_int_add(len, i64_t.const_int(1, false), "bytes"))?;
+  let out = call_value(e(builder.build_call(
+    alloc_rc,
+    &[bytes.into(), len.into(), len.into()],
+    "out",
+  ))?)?
+  .into_pointer_value();
+  e(builder.build_memcpy(out, 1, text, 1, bytes))?;
+  e(builder.build_return(Some(&out)))?;
+  Ok(())
+}
+
+/// The value a call returns.
+fn call_value<'ctx>(
+  call: inkwell::values::CallSiteValue<'ctx>,
+) -> Result<inkwell::values::BasicValueEnum<'ctx>, String> {
+  match call.try_as_basic_value() {
+    ValueKind::Basic(v) => Ok(v),
+    _ => Err("a call that should return a value didn't".to_string()),
+  }
+}
+
+/// Adds the body of the `print` function to the module: the number as
+/// [`add_format_number`] writes it, then a newline. `print_fn` must be the
+/// already-declared function (`f_print(double) -> double`), and [`add_number_formatting`]
+/// must have run.
+pub fn add_print_implementation<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  print_fn: FunctionValue<'ctx>,
+  f64_type: inkwell::types::FloatType<'ctx>,
+) -> Result<(), String> {
+  fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+    r.map_err(|err| err.to_string())
+  }
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let printf_fn = module.get_function("printf").unwrap_or_else(|| {
+    let f = module.add_function(
+      "printf",
+      context.i32_type().fn_type(&[ptr_t.into()], true),
+      None,
+    );
+    f.set_linkage(Linkage::External);
+    f
+  });
+  let format = module
+    .get_function(FORMAT_NUMBER)
+    .ok_or("number formatting isn't defined yet")?;
+  builder.position_at_end(context.append_basic_block(print_fn, "entry"));
+  let x = print_fn.get_nth_param(0).unwrap();
+  let buf = e(builder.build_alloca(context.i8_type().array_type(32), "num_buf"))?;
+  let text = call_value(e(builder.build_call(
+    format,
+    &[x.into(), buf.into()],
+    "text",
+  ))?)?;
+  let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
+  e(builder.build_call(printf_fn, &[line_fmt.into(), text.into()], "printf"))?;
   e(builder.build_return(Some(&f64_type.const_float(0.0))))?;
   Ok(())
 }

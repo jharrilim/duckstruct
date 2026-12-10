@@ -1,6 +1,5 @@
 ---
 source: tests/error_messages.rs
-assertion_line: 151
 expression: out
 ---
 ==== undefined variable
@@ -63,6 +62,114 @@ error[type::mismatch]: an `if` condition must be a boolean
   |
 1 | if 1 { 2 } else { 3 }
   |    ^^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== subtracting a string
+error[type::operand]: cannot subtract a `string` from a `number`
+ --> main.ds:1:7
+  |
+1 | print(1 - "a")
+  |       ^^^^^^^ `-` needs two numbers
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== adding a boolean
+error[type::operand]: cannot add a `boolean` to a `number`
+ --> main.ds:1:7
+  |
+1 | print(1 + true)
+  |       ^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== subtracting a string from a parameter
+error[type::operand]: cannot subtract a `string`
+ --> main.ds:1:10
+  |
+1 | f g(a) { a - "a" }
+  |          ^^^^^^^^ `-` needs two numbers
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== comparing a number with a string
+error[type::operand]: cannot compare a `number` with a `string`
+ --> main.ds:1:7
+  |
+1 | print(1 < "a")
+  |       ^^^^^^^ `<` compares two numbers or two strings
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== equality that's always false
+warning[type::never_equal]: this comparison is always false
+ --> main.ds:1:7
+  |
+1 | print(1 == "a")
+  |       ^^^^^^^^ a `number` is never equal to a `string`
+
+warning: `main.ds` generated 1 warning
+
+
+==== no value as an argument
+error[type::no_value]: this expression has no value
+ --> main.ds:1:7
+  |
+1 | print(print(1))
+  |       ^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== no value in a let
+error[type::no_value]: this expression has no value
+ --> main.ds:1:9
+  |
+1 | let x = print(1)
+  |         ^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== looping over a number
+error[type::not_iterable]: cannot loop over a `number`
+ --> main.ds:1:10
+  |
+1 | for x in 5 print(x)
+  |          ^^ this is a `number`
+  |
+  = help: a `for` loop goes over the elements of an array
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown field on an object literal
+error[type::unknown_field]: `{ x: number }` has no field `y`
+ --> main.ds:2:7
+  |
+2 | print(p.y)
+  |       ^^^ unknown field
+  |
+  = help: its fields are `x`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method on a string literal
+error[type::unknown_field]: `string` has no field or method `length`
+ --> main.ds:1:7
+  |
+1 | print("abc".length())
+  |       ^^^^^^^^^^^^ this is a `string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -140,11 +247,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== method on a string
-error[type::unknown_method]: `string` has no method `length`
+error[type::unknown_field]: `string` has no field or method `length`
  --> main.ds:2:7
   |
 2 | print(s.length())
-  |       ^^^^^^^^^^ `s` is a `string`
+  |       ^^^^^^^^ `s` is a `string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -346,7 +453,15 @@ error[type::destructure]: the destructured value has no field `y`
   |
   = help: its fields are `x`
 
-error: could not compile `main.ds` due to 1 error
+error[type::unknown_field]: `{ x: number }` has no field `y`
+ --> main.ds:1:1
+  |
+1 | let { y } = new { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+  |
+  = help: its fields are `x`
+
+error: could not compile `main.ds` due to 2 errors
 
 
 ==== destructuring a number as an array

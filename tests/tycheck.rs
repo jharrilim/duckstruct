@@ -2277,3 +2277,114 @@ mod matching {
     assert_eq!(messages(&tycheck, false), Vec::<String>::new());
   }
 }
+
+mod operand_rules {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    // With `print` and the other built-ins, as the compiler gives a JavaScript program.
+    use duckstruct_std::{external_signatures_for_backend, globals_for_backend, Backend};
+    tycheck.infer_with_modules(
+      None,
+      Some(&globals_for_backend(Backend::Js)),
+      Some(&external_signatures_for_backend(Backend::Js)),
+      Some(duckstruct_std::PRIMITIVE_METHODS),
+    );
+    tycheck
+  }
+
+  fn messages(tycheck: &TyCheck, errors: bool) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error() == errors)
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn a_string_and_a_number_join_into_a_string() {
+    let tycheck = check("let a = \"n: \" + 3\nlet b = 0.5 + \"x\"");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(ty("a"), Some(Ty::String(None)));
+    assert_eq!(ty("b"), Some(Ty::String(None)));
+  }
+
+  #[test]
+  fn operators_reject_operands_they_dont_take() {
+    for code in [
+      "let a = 1 - \"a\"",
+      "let a = 1 + true",
+      "let a = \"a\" * 2",
+      "let a = true < false",
+      "let a = [1] - [2]",
+    ] {
+      assert!(
+        !messages(&check(code), true).is_empty(),
+        "{} should be an error",
+        code
+      );
+    }
+  }
+
+  #[test]
+  fn a_union_or_an_unknown_operand_passes_when_some_pairing_works() {
+    let tycheck = check(
+      "f a(x: number | boolean) { x + 1 }\n\
+       f b(y) { y * 2 }\n\
+       f c(z) { z + \"!\" }",
+    );
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    // Only the number member takes `+ 1`: the result is a number, not a union.
+    match tycheck.ty_db.definition_expr("a").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      other => panic!("unexpected type: {:?}", other),
+    }
+  }
+
+  #[test]
+  fn equality_of_different_types_is_a_warning() {
+    let tycheck = check("let a = 1 == \"a\"\nf b(v: number | string) { v == \"x\" }");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    // Only the first: `v` might be a string.
+    assert_eq!(
+      messages(&tycheck, false),
+      vec!["this comparison is always false".to_string()]
+    );
+  }
+
+  #[test]
+  fn a_parameters_fields_are_still_learned() {
+    // Reading `o.b` after `o.a` teaches `o` another field; only object literals are
+    // complete.
+    let tycheck = check("f g(o) { o.a + o.b }\nlet p = new { x: 1 }\nlet q = p.x");
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+  }
+
+  #[test]
+  fn values_that_arent_there_cant_be_used() {
+    for code in [
+      "let x = print(1)",
+      "let xs = [print(1)]",
+      "let o = new { v: print(1) }",
+      "f g(a) { a }\nlet y = g(print(1))",
+    ] {
+      let errs = messages(&check(code), true);
+      assert!(
+        errs.iter().any(|e| e == "this expression has no value"),
+        "{}: {:?}",
+        code,
+        errs
+      );
+    }
+    // A function may end in one: nothing uses its value.
+    assert_eq!(
+      messages(&check("f log(x) { print(x) }"), true),
+      Vec::<String>::new()
+    );
+  }
+}
