@@ -86,16 +86,13 @@ impl Scope {
     self.frames.pop()
   }
 
+  /// This scope's frames with `other`'s on top, so names `other` defines take precedence.
+  ///
+  /// Each frame is added once. (Adding `other`'s frames twice, as this used to, doubled the
+  /// frame count at every level of an inlined recursive call, so type-checking recursion
+  /// 20 calls deep took tens of seconds, and 100 deep ran out of memory.)
   pub fn extend_frames(&self, other: &Scope) -> Scope {
     let mut scope = self.clone();
-    for frame in other.frames.iter().rev() {
-      let new_frame = scope.new_frame();
-      scope.frames.push(Frame {
-        debug_name: new_frame.debug_name,
-        id: new_frame.id,
-        ..frame.clone()
-      });
-    }
     scope.frames.extend(other.frames.iter().cloned());
     scope
   }

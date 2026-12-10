@@ -1183,6 +1183,25 @@ mod recursion {
   }
 
   #[test]
+  fn tycheck_deep_recursion_with_known_arguments_is_fast() {
+    // Each inlined call used to copy its caller's scope frames twice, doubling them at
+    // every level, so 30 levels deep effectively never finished. Now it folds to the value
+    // right away. Checked on its own thread so a regression fails here instead of hanging.
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+      let code = "f count(n) { if n < 1 { 0 } else { 1 + count(n - 1) } }\nlet a = count(30)";
+      let tycheck = tycheck(code);
+      let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
+      let _ = done.send((ty, tycheck.diagnostics.has_errors()));
+    });
+    let (ty, has_errors) = result
+      .recv_timeout(std::time::Duration::from_secs(10))
+      .expect("type-checking 30 levels of recursion took over 10 seconds");
+    assert!(!has_errors);
+    assert_eq!(ty, Some(Ty::Number(Some(30.0))));
+  }
+
+  #[test]
   fn tycheck_equality_with_unknown_side_is_undecided() {
     // `n == 1` must not be decided as false just because `n`'s type isn't known yet,
     // or the base case is dropped.
