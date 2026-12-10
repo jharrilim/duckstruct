@@ -1,0 +1,611 @@
+use super::LlvmGenerator;
+
+use ast::Root;
+use hir::lower;
+use insta::assert_snapshot;
+use parser::parse;
+use tempfile::NamedTempFile;
+use tycheck::TyCheck;
+
+fn llvm_for(source: &str) -> String {
+  let parse = parse(source);
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = Root::cast(parse.syntax()).expect("cast root");
+  let hir = lower(ast);
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  LlvmGenerator::new(&tycheck)
+    .generate_llvm()
+    .expect("llvm generation")
+}
+
+/// Make snapshots stable across small formatter/whitespace shifts.
+fn normalize_llvm_ir(ir: &str) -> String {
+  let mut out = String::new();
+  for line in ir.lines() {
+    out.push_str(line.trim_end());
+    out.push('\n');
+  }
+  out
+}
+
+fn llvm_ir_with_file_module(source: &str) -> String {
+  use std::collections::HashMap;
+
+  use duckstruct_std::{
+    external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
+  };
+
+  let parse = parse(source);
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = Root::cast(parse.syntax()).expect("cast root");
+  let hir = lower(ast);
+  let prelude = globals_for_backend(Backend::Llvm);
+  let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.infer_with_modules(
+    None,
+    Some(&prelude),
+    Some(&ext_sigs),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+
+  let mut ext: HashMap<String, usize> = external_functions_for_backend(Backend::Llvm)
+    .into_iter()
+    .collect();
+  ext.insert("read".to_string(), 1);
+  ext.insert("write".to_string(), 2);
+  LlvmGenerator::new(&tycheck)
+    .with_external_functions(ext)
+    .generate_llvm()
+    .expect("llvm generation")
+}
+
+#[test]
+fn llvm_ir_contains_main_and_user_function() {
+  let ir = llvm_for("f forty_two() { 40 + 2 }\nforty_two()");
+  assert!(ir.contains("define i32 @main()"), "ir:\n{}", ir);
+  assert!(ir.contains("define double @f_forty_two()"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_ir_array_push_length_has_malloc_declaration() {
+  // `wrap(2)` folds to 2 at compile time, so only the malloc declaration remains.
+  let ir = llvm_for("f wrap(x) { let ys = [x].push(1); ys.length() }\nwrap(2)");
+  assert!(ir.contains("@malloc"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_can_emit_object_file_smoke() {
+  let parse = parse("40 + 2");
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = Root::cast(parse.syntax()).expect("cast root");
+  let hir = lower(ast);
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  let file = NamedTempFile::new().expect("tmp file");
+  LlvmGenerator::new(&tycheck)
+    .compile_to_object_file(file.path())
+    .expect("emit object");
+  let md = std::fs::metadata(file.path()).expect("metadata");
+  assert!(md.len() > 0, "object file is empty");
+}
+
+#[test]
+fn llvm_ir_snapshot_constant_add() {
+  let ir = llvm_for("let v = 1 + 2\nv");
+  assert_snapshot!("llvm_ir_constant_add", normalize_llvm_ir(&ir));
+}
+
+#[test]
+fn llvm_ir_snapshot_array_push_length_path() {
+  let ir = llvm_for("f wrap(x) { let ys = [x].push(1); ys.length() }\nwrap(2)");
+  assert_snapshot!("llvm_ir_array_push_length_path", normalize_llvm_ir(&ir));
+}
+
+#[test]
+fn llvm_ir_file_module_defines_read_write_and_libc() {
+  let ir = llvm_ir_with_file_module("40 + 2");
+  assert!(ir.contains("define ptr @f_read"), "ir:\n{}", ir);
+  assert!(ir.contains("define double @f_write"), "ir:\n{}", ir);
+  assert!(ir.contains("declare ptr @fopen"), "ir:\n{}", ir);
+  assert!(ir.contains("declare i64 @fread"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_ir_snapshot_print_string_literal() {
+  use duckstruct_std::{
+    external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
+  };
+
+  let parse = parse("print(\"ab\")");
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = Root::cast(parse.syntax()).expect("cast root");
+  let hir = lower(ast);
+  let prelude = globals_for_backend(Backend::Llvm);
+  let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.infer_with_modules(
+    None,
+    Some(&prelude),
+    Some(&ext_sigs),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  let ext: std::collections::HashMap<String, usize> = external_functions_for_backend(Backend::Llvm)
+    .into_iter()
+    .collect();
+  let ir = LlvmGenerator::new(&tycheck)
+    .with_external_functions(ext)
+    .generate_llvm()
+    .expect("llvm generation");
+  assert_snapshot!("llvm_ir_print_string_literal", normalize_llvm_ir(&ir));
+}
+
+/// Type-check `source` with the LLVM prelude (so `print` is available) and return a
+/// generator configured with the prelude's external functions.
+fn with_prelude_generator<R>(source: &str, f: impl FnOnce(LlvmGenerator) -> R) -> R {
+  use duckstruct_std::{
+    external_functions_for_backend, external_signatures_for_backend, globals_for_backend, Backend,
+  };
+
+  let parse = parse(source);
+  assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+  let ast = Root::cast(parse.syntax()).expect("cast root");
+  let hir = lower(ast);
+  let prelude = globals_for_backend(Backend::Llvm);
+  let ext_sigs = external_signatures_for_backend(Backend::Llvm);
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.infer_with_modules(
+    None,
+    Some(&prelude),
+    Some(&ext_sigs),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  assert!(
+    !tycheck.diagnostics.has_errors(),
+    "tycheck errors: {:?}",
+    tycheck.diagnostics.items()
+  );
+  let ext: std::collections::HashMap<String, usize> = external_functions_for_backend(Backend::Llvm)
+    .into_iter()
+    .collect();
+  f(LlvmGenerator::new(&tycheck).with_external_functions(ext))
+}
+
+fn llvm_ir_with_prelude(source: &str) -> String {
+  with_prelude_generator(source, |g| g.generate_llvm().expect("llvm generation"))
+}
+
+/// Compile `source` to an object file, link it with the system C compiler and run it,
+/// returning what it printed.
+fn run_program(source: &str) -> String {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let obj = dir.path().join("prog.o");
+  let exe = dir.path().join("prog");
+  with_prelude_generator(source, |g| {
+    g.compile_to_object_file(&obj).expect("emit object")
+  });
+  let link = std::process::Command::new("cc")
+    .arg(&obj)
+    .arg("-o")
+    .arg(&exe)
+    .output()
+    .expect("run cc");
+  assert!(
+    link.status.success(),
+    "link failed: {}",
+    String::from_utf8_lossy(&link.stderr)
+  );
+  let run = std::process::Command::new(&exe)
+    .output()
+    .expect("run program");
+  assert!(run.status.success(), "program failed: {:?}", run.status);
+  String::from_utf8(run.stdout).expect("utf-8 output")
+}
+
+#[test]
+fn llvm_ir_snapshot_print_booleans() {
+  let ir = llvm_ir_with_prelude("f show(n) { print(n < 2) }\nshow(1)");
+  assert_snapshot!("llvm_ir_print_booleans", normalize_llvm_ir(&ir));
+}
+
+#[test]
+fn llvm_ir_snapshot_conditional_branches() {
+  // Called through `show` so `sign` runs at runtime instead of folding to a constant.
+  let ir = llvm_ir_with_prelude(
+    "f sign(n) { if n < 0 { 0 - 1 } else { 1 } }\nf show(n) { print(sign(n)) }\nshow(2)",
+  );
+  assert_snapshot!("llvm_ir_conditional_branches", normalize_llvm_ir(&ir));
+}
+
+#[test]
+fn llvm_ir_recursive_function_calls_itself() {
+  let ir = llvm_ir_with_prelude(
+    "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nf show(n) { print(fact(n)) }\nshow(5)",
+  );
+  assert!(ir.contains("define double @f_fact(double"), "ir:\n{}", ir);
+  assert!(ir.contains("call double @f_fact("), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_ir_boolean_function_returns_i1() {
+  let ir = llvm_for("f is_big(n) { n > 2 }\nis_big(3)");
+  assert!(ir.contains("define i1 @f_is_big(double"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_run_prints_boolean_literals_and_comparisons() {
+  assert_eq!(run_program("print(true)"), "true\n");
+  assert_eq!(run_program("let flag = false\nprint(flag)"), "false\n");
+  assert_eq!(run_program("f show(n) { print(n > 2) }\nshow(3)"), "true\n");
+  assert_eq!(
+    run_program("f show(n) { print(!(n > 2)) }\nshow(3)"),
+    "false\n"
+  );
+  assert_eq!(
+    run_program("f show(n) { print((n > 2) == true) }\nshow(1)"),
+    "false\n"
+  );
+}
+
+#[test]
+fn llvm_run_prints_decimal_literals() {
+  // Compare values rather than text so this holds however `print` formats numbers.
+  let out = run_program("print(0.5)\nprint(12.75)\nlet a = 0.1 + 0.2\nprint(a > 0.3)");
+  let lines: Vec<&str> = out.lines().collect();
+  assert_eq!(lines.len(), 3, "output:\n{}", out);
+  assert_eq!(lines[0].parse::<f64>().unwrap(), 0.5, "output:\n{}", out);
+  assert_eq!(lines[1].parse::<f64>().unwrap(), 12.75, "output:\n{}", out);
+  assert_eq!(lines[2], "true", "output:\n{}", out);
+}
+
+#[test]
+fn llvm_run_only_takes_one_branch() {
+  let source = "f show(n) { if n > 2 { print(\"big\") } else { print(\"small\") } }\nshow(3)";
+  assert_eq!(run_program(source), "big\n");
+}
+
+#[test]
+fn llvm_run_recursive_factorial() {
+  let direct = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nprint(fact(5))";
+  assert_eq!(run_program(direct), "120\n");
+  // Through another function, so `fact` is called with an unknown argument at runtime.
+  let indirect = "f fact(n) { if n == 1 { 1 } else { fact(n - 1) * n } }\n\
+                  f show(n) { print(fact(n)) }\n\
+                  show(10)";
+  assert_eq!(run_program(indirect), "3628800\n");
+}
+
+#[test]
+fn llvm_run_string_and_boolean_parameters() {
+  assert_eq!(
+    run_program("f greet(name) { print(name) }\ngreet(\"Ada\")"),
+    "Ada\n"
+  );
+  assert_eq!(
+    run_program("f show(flag) { print(!flag) }\nshow(true)"),
+    "false\n"
+  );
+}
+
+#[test]
+fn llvm_run_one_function_called_with_different_argument_types() {
+  let source = "f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\"); show(n > 0) }\nrun(1)";
+  assert_eq!(run_program(source), "1\nhi\ntrue\n");
+}
+
+#[test]
+fn llvm_ir_versions_functions_by_argument_type() {
+  let ir =
+    llvm_ir_with_prelude("f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\") }\nrun(1)");
+  assert!(ir.contains("define double @f_show(double"), "ir:\n{}", ir);
+  assert!(ir.contains("define double @f_show__s(ptr"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_run_string_comparisons() {
+  let source =
+    "f show(a, b) { print(a == b); print(a != b); print(a < b) }\nshow(\"apple\", \"banana\")";
+  assert_eq!(run_program(source), "false\ntrue\ntrue\n");
+  let same = "f show(a, b) { print(a == b) }\nshow(\"ok\", \"ok\")";
+  assert_eq!(run_program(same), "true\n");
+}
+
+#[test]
+fn llvm_run_string_concatenation() {
+  let source = "f greet(name) { print(\"Hello, \" + name + \"!\") }\ngreet(\"Ada\")";
+  assert_eq!(run_program(source), "Hello, Ada!\n");
+}
+
+#[test]
+fn llvm_run_and_or() {
+  let source = "f check(a, b) { a > 1 && b == 2 || a == 0 }\n\
+                f show(a, b) { print(check(a, b)); print(!check(a, b) || a > 100) }\n\
+                show(5, 2)";
+  assert_eq!(run_program(source), "true\nfalse\n");
+}
+
+#[test]
+fn llvm_run_and_or_short_circuit() {
+  // The right side must not run when the left side decides the result.
+  let source = "f loud(x) { print(\"ran\"); x }\n\
+                f show(a) { print(a > 1 && loud(a > 2)); print(a > 1 || loud(a > 2)) }\n\
+                show(0)";
+  assert_eq!(run_program(source), "false\nran\nfalse\n");
+}
+
+#[test]
+fn llvm_run_for_loops() {
+  // Last body value, a fold with `|init| |acc, i|`, and a `where` filter. Each is called
+  // through `show(n)` so the loop runs at runtime instead of folding to a constant.
+  let last = "f show(n) { print(for x in [1, 2, 3] x * n) }\nshow(10)";
+  assert_eq!(run_program(last), "30\n");
+  let sum = "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)";
+  assert_eq!(run_program(sum), "26\n");
+  let filtered =
+    "f show(n) { print(for x in [1, 2, 3, 4] where x < n |0| |acc, i| acc + x) }\nshow(3)";
+  assert_eq!(run_program(filtered), "3\n");
+}
+
+#[test]
+fn llvm_run_for_loop_body_side_effects() {
+  let source = "f show(n) { for x in [1, 2, 3] where x != n print(x) }\nshow(2)";
+  assert_eq!(run_program(source), "1\n3\n");
+}
+
+#[test]
+fn llvm_run_object_literal_and_fields() {
+  let source = "f show(n) { let p = new { x: n, y: n * 2, name: \"pt\" }; print(p.y); print(p.name) }\nshow(3)";
+  assert_eq!(run_program(source), "6\npt\n");
+}
+
+#[test]
+fn llvm_run_duck_typed_object_parameter() {
+  // `area` gets one version per object layout; field order in the literal doesn't matter.
+  let source = "f area(s) { s.w * s.h }\n\
+                f show(n) { print(area(new { w: n, h: 2 })); print(area(new { h: 3, label: \"x\", w: n })) }\n\
+                show(5)";
+  assert_eq!(run_program(source), "10\n15\n");
+}
+
+#[test]
+fn llvm_run_function_returning_object() {
+  let source = "f make(n) { let p = new { x: n, y: n + 1 }; p }\n\
+                f show(n) { let p = make(n); print(p.x + p.y) }\n\
+                show(4)";
+  assert_eq!(run_program(source), "9\n");
+}
+
+#[test]
+fn llvm_run_nested_objects_and_globals() {
+  let source = "let origin = new { x: 1, y: 2 }\n\
+                f show(n) { let line = new { from: origin, to: new { x: n, y: n } }; print(line.to.x - line.from.x) }\n\
+                show(10)";
+  assert_eq!(run_program(source), "9\n");
+}
+
+#[test]
+fn llvm_run_struct_instance_with_trait_method() {
+  let source = "trait Speak {\n  f speak(x);\n}\n\
+                struct Dog { }\n\
+                impl Speak for Dog {\n  f speak(x) { print(\"woof\") }\n}\n\
+                f show(n) { let d = new Dog { }; d.speak() }\n\
+                show(1)";
+  assert_eq!(run_program(source), "woof\n");
+}
+
+#[test]
+fn llvm_run_keeps_side_effects_of_calls_with_known_results() {
+  let source = "f noisy() { print(\"hi\"); 1 }\nprint(noisy())";
+  assert_eq!(run_program(source), "hi\n1\n");
+}
+
+#[test]
+fn llvm_ir_still_folds_pure_expressions() {
+  let ir = llvm_ir_with_prelude("f double(x) { x * 2 }\nprint(double(3) + 1)");
+  assert!(ir.contains("@f_print(double 7.000000e+00)"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_run_prints_numbers_like_javascript() {
+  let source = "f show(n) {\n\
+                print(n * 120); print(n / 3); print(n / 10 + n / 5); print(0 - n * 5 / 2)\n\
+                print(n / 0); print(0 - n / 0); print((n - n) / (n - n)); print(0 * (0 - n))\n\
+                print(n * 1000000000000000000000); print(n * 100000000000000000000)\n\
+                }\nshow(1)";
+  assert_eq!(
+    run_program(source),
+    "120\n0.3333333333333333\n0.30000000000000004\n-2.5\n\
+     Infinity\n-Infinity\nNaN\n0\n\
+     1e+21\n100000000000000000000\n"
+  );
+}
+
+#[test]
+fn llvm_run_lambda_passed_to_higher_order_function() {
+  let source = "f apply(g, x) { g(x) }\nf show(k) { print(apply(f(y) = y * 2, k)) }\nshow(5)";
+  assert_eq!(run_program(source), "10\n");
+}
+
+#[test]
+fn llvm_run_closure_captures_variables() {
+  let source = "f apply(g, x) { g(x) }\n\
+                f make_adder(n) { f(x) = x + n }\n\
+                f show(k) { let add = make_adder(k); print(add(10)); print(apply(add, 1)) }\n\
+                show(5)";
+  assert_eq!(run_program(source), "15\n6\n");
+}
+
+#[test]
+fn llvm_run_named_function_as_value() {
+  let source =
+    "f apply(g, x) { g(x) }\nf double(x) { x * 2 }\nf show(k) { print(apply(double, k)) }\nshow(5)";
+  assert_eq!(run_program(source), "10\n");
+}
+
+#[test]
+fn llvm_run_lambda_calculus_booleans() {
+  let source = "let TRUE = f(x) = f(y) = x\n\
+                let FALSE = f(x) = f(y) = y\n\
+                let IF = f(cond) = f(x) = f(y) = cond(x)(y)\n\
+                f show(c) { print(IF(c)(\"yes\")(\"no\")) }\n\
+                show(TRUE)\n\
+                show(FALSE)";
+  assert_eq!(run_program(source), "yes\nno\n");
+}
+
+#[test]
+fn llvm_run_closure_returning_closure() {
+  let source = "f twice(g) { f(x) = g(g(x)) }\n\
+                f show(k) { let inc = f(y) = y + 1; print(twice(inc)(k)); print(twice(twice(inc))(k)) }\n\
+                show(10)";
+  assert_eq!(run_program(source), "12\n14\n");
+}
+
+#[test]
+fn llvm_run_function_in_object_field() {
+  let source =
+    "f show(k) { let o = new { scale: f(x) = x * k, label: \"x\" }; print(o.scale(3)) }\nshow(2)";
+  assert_eq!(run_program(source), "6\n");
+}
+
+#[test]
+fn llvm_rejects_choosing_between_functions_at_runtime() {
+  let err = with_prelude_generator(
+    "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c) { let g = if c { inc } else { dec }; print(g(1)) }\nshow(true)",
+    |g| g.generate_llvm(),
+  )
+  .expect_err("must not silently pick one function");
+  assert!(err.contains("same function"), "{}", err);
+}
+
+#[test]
+fn llvm_run_duck_typed_method_calls() {
+  // `speak` gets a version per object layout; each calls its own `sound` method, and a
+  // method can capture variables from where the object was built.
+  let source = "f speak(a, times) { a.sound(times) }\n\
+                f show(n) {\n\
+                print(speak(new { sound: f(t) = t * 2 }, n));\n\
+                print(speak(new { legs: 4, sound: f(t) = t + n }, n))\n\
+                }\nshow(3)";
+  assert_eq!(run_program(source), "6\n6\n");
+}
+
+#[test]
+fn llvm_run_arrays_passed_and_returned() {
+  let source = "f total(xs) { for x in xs |0| |acc, i| acc + x }\n\
+                f make(n) { [n, n * 2, n * 3] }\n\
+                f show(n) { let xs = make(n); print(total(xs)); print(xs.length()); print(total(xs.push(100))) }\n\
+                show(2)";
+  assert_eq!(run_program(source), "12\n3\n112\n");
+}
+
+#[test]
+fn llvm_run_array_built_at_runtime() {
+  // Starts from `[]` (element kind unknown) and pushes numbers in a loop.
+  let source = "f scaled(n) { for x in [1, 2, 3, 4] |[]| |acc, i| acc.push(x * n) }\n\
+                f show(n) { let ys = scaled(n); print(ys.length()); for y in ys print(y) }\n\
+                show(10)";
+  assert_eq!(run_program(source), "4\n10\n20\n30\n40\n");
+}
+
+#[test]
+fn llvm_run_arrays_of_strings_and_objects() {
+  let source = "f show(n) {\n\
+                for s in [\"a\", \"b\"] print(s + \"!\");\n\
+                print(for p in [new { w: 1 }, new { w: n }] |0| |acc, i| acc + p.w)\n\
+                }\nshow(5)";
+  assert_eq!(run_program(source), "a!\nb!\n6\n");
+}
+
+#[test]
+fn llvm_run_arrays_in_objects_closures_and_globals() {
+  let source = "let base = [1, 2, 3]\n\
+                f show(n) {\n\
+                let o = new { xs: base.push(n) };\n\
+                let count = f() = o.xs.length() * n;\n\
+                print(o.xs.length()); print(count());\n\
+                print(for x in base |0| |acc, i| acc + x * n)\n\
+                }\nshow(2)";
+  assert_eq!(run_program(source), "4\n8\n12\n");
+}
+
+#[test]
+fn llvm_run_empty_arrays() {
+  let source = "f show(n) { let e = []; print(e.length()); print(e.push(n).length()); print(for x in e |7| |acc, i| acc + x) }\nshow(3)";
+  assert_eq!(run_program(source), "0\n1\n7\n");
+}
+
+#[test]
+fn llvm_rejects_arrays_of_mixed_kinds() {
+  let err = with_prelude_generator(
+    "f show(n) { let xs = [n, \"a\"]; print(xs.length()) }\nshow(1)",
+    |g| g.generate_llvm(),
+  )
+  .expect_err("mixed arrays aren't supported");
+  assert!(err.contains("one kind"), "{}", err);
+}
+
+#[test]
+fn llvm_ir_destructured_array_elements_are_bounds_checked() {
+  // `xs` is only known at runtime here, so a too-short array must stop the program
+  // instead of reading past its end.
+  let ir = llvm_ir_with_prelude(
+    "f second(xs) { let [a, b] = xs; b }\nf show(n) { print(second([n, n + 1])) }\nshow(1)",
+  );
+  assert!(ir.contains("call void @abort()"), "ir:\n{}", ir);
+}
+
+#[test]
+fn llvm_run_let_definition_runs_once() {
+  let source =
+    "f noisy(k) { print(\"ran\"); k }\nf show(k) { let a = noisy(k); print(a); print(a) }\nshow(5)";
+  assert_eq!(run_program(source), "ran\n5\n5\n");
+}
+
+#[test]
+fn llvm_run_local_let_in_function_body() {
+  let source = "f calc(x) { let y = x * 2; let z = y + 1; z }\n\
+                f show(x) { print(calc(x)) }\n\
+                show(4)";
+  assert_eq!(run_program(source), "9\n");
+}
+
+#[test]
+fn llvm_run_boolean_returning_function() {
+  let source = "f is_big(n) { n > 2 }\nf show(n) { print(is_big(n)) }\nshow(3)";
+  assert_eq!(run_program(source), "true\n");
+}
+
+#[test]
+fn llvm_run_every_top_level_expression_in_order() {
+  assert_eq!(run_program("print(1)\nprint(2)"), "1\n2\n");
+  // Expressions run interleaved with computed globals, so each sees the lets before it.
+  let source = "f twice(s) { s + s }\n\
+                let a = twice(\"a\")\n\
+                print(a)\n\
+                let b = twice(a)\n\
+                print(b)\n\
+                print(\"end\")";
+  assert_eq!(run_program(source), "aa\naaaa\nend\n");
+}
