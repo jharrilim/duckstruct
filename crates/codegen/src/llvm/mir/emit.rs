@@ -10,13 +10,14 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::{
-  BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue, PointerValue, ValueKind,
+  AggregateValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue,
+  PointerValue, ValueKind,
 };
 use inkwell::{FloatPredicate, IntPredicate};
 use tycheck::typed_hir::BinaryOp;
 
 use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
-use crate::llvm::array::CompiledVal;
+use crate::llvm::array::{self, CompiledVal};
 use crate::llvm::expr::print_value;
 use crate::llvm::strings::{compile_string_binary, llvm_nul_terminated_string_literal};
 use crate::llvm::{Cx, LlvmGenerator};
@@ -156,7 +157,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
       let block = func.block(*id);
       builder.position_at_end(blocks[id]);
       for inst in &block.insts {
-        let v = self.op(func, &inst.op, &values)?;
+        let v = self.op(func, &inst.op, inst.dest, &values)?;
         if let (Some(dest), Some(v)) = (inst.dest, v) {
           values.insert(dest, v);
         }
@@ -226,8 +227,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
     &self,
     func: &Function,
     op: &Op,
+    dest: Option<Var>,
     values: &HashMap<Var, BasicValueEnum<'ctx>>,
   ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+    let dest_type = || {
+      let d = dest.ok_or_else(|| format!("MIR: `{}` without a destination", op))?;
+      Ok::<_, String>(self.generator.kind_type(func.kind(d), self.cx.context))
+    };
+    let elem_type = |array: &Var| match func.kind(*array) {
+      Kind::Array(arr) => self
+        .generator
+        .array_elem(arr)
+        .map(|k| self.generator.kind_type(k, self.cx.context)),
+      _ => None,
+    };
     let Cx {
       context,
       module,
@@ -345,18 +358,76 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_store(*ptr, value(v)))?;
         None
       }
-      Op::IntAdd(..)
-      | Op::IntLt(..)
-      | Op::IntToNumber(_)
-      | Op::MakeObject { .. }
-      | Op::Field(..)
-      | Op::MakeFunc { .. }
-      | Op::MakeArray { .. }
-      | Op::ArrayLen(_)
-      | Op::ArrayPush(..)
-      | Op::ArrayGet(..)
-      | Op::Dup(_)
-      | Op::Drop(_) => return Err(format!("MIR emission doesn't support `{}` yet", op)),
+      Op::IntAdd(a, b) => Some(
+        e(builder.build_int_add(values[a].into_int_value(), values[b].into_int_value(), ""))?
+          .into(),
+      ),
+      Op::IntLt(a, b) => Some(
+        e(builder.build_int_compare(
+          IntPredicate::SLT,
+          values[a].into_int_value(),
+          values[b].into_int_value(),
+          "",
+        ))?
+        .into(),
+      ),
+      Op::IntToNumber(v) => Some(
+        e(builder.build_signed_int_to_float(values[v].into_int_value(), context.f64_type(), ""))?
+          .into(),
+      ),
+      Op::Zero => Some(dest_type()?.const_zero()),
+      Op::MakeObject { fields, .. } => {
+        let mut agg: AggregateValueEnum = dest_type()?.into_struct_type().get_undef().into();
+        for (i, v) in fields.iter().enumerate() {
+          agg = e(builder.build_insert_value(agg, value(v), i as u32, ""))?;
+        }
+        Some(agg.into_struct_value().into())
+      }
+      Op::Field(obj, index) => Some(e(builder.build_extract_value(
+        values[obj].into_struct_value(),
+        *index as u32,
+        "",
+      ))?),
+      Op::MakeArray { arr, elems } => {
+        let elem_ty = self
+          .generator
+          .array_elem(*arr)
+          .map(|k| self.generator.kind_type(k, context));
+        let vals: Vec<BasicValueEnum> = elems.iter().map(value).collect();
+        Some(array::build_array(context, module, builder, elem_ty, &vals)?.into())
+      }
+      Op::ArrayLen(xs) => Some(e(builder.build_extract_value(
+        values[xs].into_struct_value(),
+        1,
+        "len",
+      ))?),
+      Op::ArrayPush(xs, x) => {
+        let elem_ty = self.generator.kind_type(func.kind(*x), context);
+        Some(
+          array::array_push(
+            context,
+            module,
+            builder,
+            values[xs].into_struct_value(),
+            elem_ty,
+            value(x),
+          )?
+          .into(),
+        )
+      }
+      Op::ArrayGet(xs, i) => {
+        let elem_ty = elem_type(xs).ok_or_else(|| "MIR: element of an empty array".to_string())?;
+        let (data, _) = array::array_parts(builder, values[xs].into_struct_value())?;
+        Some(array::load_element(
+          builder,
+          elem_ty,
+          data,
+          values[i].into_int_value(),
+        )?)
+      }
+      Op::MakeFunc { .. } | Op::Dup(_) | Op::Drop(_) => {
+        return Err(format!("MIR emission doesn't support `{}` yet", op))
+      }
     })
   }
 }

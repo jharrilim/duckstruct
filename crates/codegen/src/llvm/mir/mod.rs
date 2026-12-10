@@ -185,8 +185,13 @@ pub(crate) enum Op {
   ArrayLen(Var),
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
-  /// The element at an integer index, checked against the length (a short array aborts).
+  /// The element at an integer index. Not checked: lowering branches to an `abort` block
+  /// first where the index might be out of range.
   ArrayGet(Var, Var),
+
+  /// The zero value of the destination's kind (0, false, a null string, an empty array,
+  /// an object of zeros): what a `for` loop that never runs produces.
+  Zero,
 
   // Globals (by source name).
   LoadGlobal(String),
@@ -223,7 +228,9 @@ impl Op {
   /// The variables this operation reads, in order.
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
-      Op::Number(_) | Op::Bool(_) | Op::Str(_) | Op::Int(_) | Op::LoadGlobal(_) => Vec::new(),
+      Op::Number(_) | Op::Bool(_) | Op::Str(_) | Op::Int(_) | Op::LoadGlobal(_) | Op::Zero => {
+        Vec::new()
+      }
       Op::Neg(v)
       | Op::Not(v)
       | Op::Print(v)

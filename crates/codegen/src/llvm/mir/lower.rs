@@ -16,7 +16,7 @@ use tycheck::{
 use super::{
   ArithOp, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
 };
-use crate::llvm::LlvmGenerator;
+use crate::llvm::{LlvmGenerator, Shape};
 
 /// Errors for constructs lowering doesn't handle yet start with this, so the side-by-side
 /// tests can tell gaps from failures.
@@ -256,6 +256,26 @@ impl Lowerer<'_, '_> {
           _ => {}
         }
       }
+      // A pure call producing an array of known numbers builds that array directly.
+      if let (TypedExpr::FunctionCall { .. }, Ty::Array(Some(elems))) = (node, &ty) {
+        let numbers: Option<Vec<f64>> = elems
+          .iter()
+          .map(|e| match e {
+            Ty::Number(Some(n)) => Some(*n),
+            _ => None,
+          })
+          .collect();
+        if let (Some(numbers), true) = (numbers, tycheck.is_pure(idx)) {
+          let elems: Vec<Var> = numbers
+            .iter()
+            .map(|n| b.emit(Kind::Number, Op::Number(*n)))
+            .collect();
+          let arr = self
+            .generator
+            .intern_array((!elems.is_empty()).then_some(Kind::Number));
+          return Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }));
+        }
+      }
     }
 
     match node {
@@ -378,13 +398,86 @@ impl Lowerer<'_, '_> {
         "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",
         name, name
       )),
-      TypedExpr::StructInstance { .. } | TypedExpr::Object { .. } => unsupported("objects"),
-      TypedExpr::ObjectFieldAccess { .. } | TypedExpr::DynamicMethodCall { .. } => {
-        unsupported("objects")
+      TypedExpr::Object { fields, .. } => {
+        let fields: Vec<_> = fields.iter().collect();
+        self.object(b, None, &fields, scope)
       }
+      TypedExpr::StructInstance { name, fields } => {
+        let fields: Vec<_> = fields.iter().map(|(n, v)| (n, v)).collect();
+        self.object(b, Some(name), &fields, scope)
+      }
+      TypedExpr::ObjectFieldAccess { object, field, .. } => {
+        let obj = self.expr(b, object, scope)?;
+        let (index, kind) = self.field(b.kind(obj), field)?;
+        Ok(b.emit(kind, Op::Field(obj, index)))
+      }
+      TypedExpr::DynamicMethodCall { .. } => unsupported("calls through function values"),
       TypedExpr::FunctionDef(_) => unsupported("lambdas"),
-      TypedExpr::Array { .. } | TypedExpr::ArrayElement { .. } => unsupported("arrays"),
-      TypedExpr::For { .. } => unsupported("`for` loops"),
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } => {
+        let mut elems = Vec::with_capacity(vals.len());
+        for v in vals {
+          elems.push(self.expr(b, v, scope)?);
+        }
+        let mut elem: Option<Kind> = None;
+        for v in &elems {
+          match elem {
+            None => elem = Some(b.kind(*v)),
+            Some(k) if k == b.kind(*v) => {}
+            Some(_) => {
+              return Err(
+                "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
+                  .to_string(),
+              )
+            }
+          }
+        }
+        let arr = self.generator.intern_array(elem);
+        Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+      }
+      TypedExpr::Array { vals: None, .. } => {
+        Err("LLVM backend: incomplete array literal".to_string())
+      }
+      TypedExpr::ArrayElement { array, index, .. } => {
+        // Destructuring `let [a, b] = xs`: a short array aborts the program.
+        let xs = self.expr(b, array, scope)?;
+        let elem = self
+          .array_elem(b.kind(xs))?
+          .ok_or_else(|| "LLVM backend: can't destructure an empty array".to_string())?;
+        let i = b.emit(Kind::Int, Op::Int(*index as i64));
+        let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+        let in_bounds = b.emit(Kind::Bool, Op::IntLt(i, len));
+        let ok = b.block();
+        let short = b.block();
+        b.branch(in_bounds, (ok, vec![]), (short, vec![]));
+        b.switch_to(short);
+        b.terminate(super::Terminator::Abort);
+        b.switch_to(ok);
+        Ok(b.emit(elem, Op::ArrayGet(xs, i)))
+      }
+      TypedExpr::For {
+        binding,
+        iterable,
+        where_clause,
+        acc_init,
+        fold_acc,
+        fold_index,
+        body,
+        ty,
+      } => {
+        let lp = Loop {
+          binding,
+          iterable,
+          where_clause: where_clause.as_ref(),
+          acc_init: acc_init.as_ref(),
+          fold_acc: fold_acc.as_deref(),
+          fold_index: fold_index.as_deref(),
+          body,
+          ty,
+        };
+        self.for_loop(b, lp, scope)
+      }
       TypedExpr::Unresolved => Err("LLVM backend: unresolved expression".to_string()),
       TypedExpr::Error => Err("LLVM backend: typed expression error".to_string()),
     }
@@ -517,9 +610,29 @@ impl Lowerer<'_, '_> {
         _ => {}
       }
     }
-    if let TypedExpr::ObjectFieldAccess { field, .. } = callee {
-      if field == "length" || field == "push" {
-        return unsupported("arrays");
+    if let TypedExpr::ObjectFieldAccess { object, field, .. } = callee {
+      match (field.as_str(), args) {
+        ("length", []) => {
+          let xs = self.expr(b, object, scope)?;
+          self.array_elem(b.kind(xs))?;
+          let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+          return Ok(b.emit(Kind::Number, Op::IntToNumber(len)));
+        }
+        ("push", [arg]) => {
+          let xs = self.expr(b, object, scope)?;
+          let elem = self.array_elem(b.kind(xs))?;
+          let x = self.expr(b, arg, scope)?;
+          // Pushing onto `[]` decides the element kind; otherwise it must match.
+          if elem.is_some_and(|k| k != b.kind(x)) {
+            return Err(
+              "LLVM backend: arrays must hold one kind of value (all numbers, all strings, ...)"
+                .to_string(),
+            );
+          }
+          let arr = self.generator.intern_array(Some(b.kind(x)));
+          return Ok(b.emit(Kind::Array(arr), Op::ArrayPush(xs, x)));
+        }
+        _ => {}
       }
     }
     // A callee that is a function *value* (a parameter, a local, a lambda written in
@@ -572,4 +685,179 @@ impl Lowerer<'_, '_> {
       ))
     }
   }
+
+  /// An object literal or struct instance: fields evaluated in source order, laid out
+  /// sorted by name.
+  fn object(
+    &mut self,
+    b: &mut FunctionBuilder,
+    struct_name: Option<&String>,
+    fields: &[(&String, &TypedDatabaseIdx)],
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let mut vals = Vec::with_capacity(fields.len());
+    for (name, value) in fields {
+      vals.push(((*name).clone(), self.expr(b, value, scope)?));
+    }
+    vals.sort_by(|a, b| a.0.cmp(&b.0));
+    let shape = self.generator.intern_shape(Shape {
+      name: struct_name.cloned(),
+      fields: vals.iter().map(|(n, v)| (n.clone(), b.kind(*v))).collect(),
+    });
+    Ok(b.emit(
+      Kind::Object(shape),
+      Op::MakeObject {
+        shape,
+        fields: vals.into_iter().map(|(_, v)| v).collect(),
+      },
+    ))
+  }
+
+  /// The position and kind of `field` in objects of `kind`.
+  fn field(&self, kind: Kind, field: &str) -> Result<(usize, Kind), String> {
+    let Kind::Object(shape) = kind else {
+      return Err(format!(
+        "LLVM backend: can't read field `{}` of {}",
+        field, kind
+      ));
+    };
+    self
+      .generator
+      .shape(shape)
+      .fields
+      .iter()
+      .enumerate()
+      .find(|(_, (name, _))| name == field)
+      .map(|(i, (_, k))| (i, *k))
+      .ok_or_else(|| format!("LLVM backend: object has no field `{}`", field))
+  }
+
+  /// The element kind of arrays of `kind` (`None` for `[]`), or an error if it isn't an
+  /// array.
+  fn array_elem(&self, kind: Kind) -> Result<Option<Kind>, String> {
+    match kind {
+      Kind::Array(arr) => Ok(self.generator.array_elem(arr)),
+      other => Err(format!(
+        "LLVM backend: expected an array, but got {}",
+        other
+      )),
+    }
+  }
+
+  /// `for x in xs [where c] [|init|] [|acc, i|] body`: the last body value, or with
+  /// `|acc, i|` the accumulator, which each iteration replaces with the body's value.
+  ///
+  /// ```text
+  ///   entry:   len = len xs; jump header(0, init)
+  ///   header(i, acc): branch i < len body exit(acc)
+  ///   body:    x = get xs[i]; [branch c kept step(acc)]; v = body; jump step(v)
+  ///   step(next): jump header(i + 1, next)
+  ///   exit(result)
+  /// ```
+  fn for_loop(
+    &mut self,
+    b: &mut FunctionBuilder,
+    lp: Loop<'_>,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let xs = self.expr(b, lp.iterable, scope)?;
+    let elem = match b.kind(xs) {
+      Kind::Array(arr) => self.generator.array_elem(arr),
+      other => {
+        return Err(format!(
+          "LLVM backend: `for` needs an array to loop over, but got {}",
+          other
+        ))
+      }
+    };
+    let init = match lp.acc_init {
+      Some(i) => self.expr(b, i, scope)?,
+      // Without `|init|`, the loop's value starts as a zero value of its kind (the result
+      // of a loop that never runs).
+      None => match lp.ty {
+        Ty::String(_) => b.emit(Kind::Str, Op::Str(String::new())),
+        Ty::Void => b.emit(Kind::Number, Op::Number(0.0)),
+        other => match self.generator.kind_from_ty(other) {
+          Some(kind) => b.emit(kind, Op::Zero),
+          None => {
+            return Err(format!(
+              "LLVM backend: `for` loops producing `{}` are not supported",
+              other
+            ))
+          }
+        },
+      },
+    };
+    // An empty array whose element kind isn't known never runs the body.
+    let Some(elem) = elem else {
+      return Ok(init);
+    };
+    let acc_kind = b.kind(init);
+    let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+    let start = b.emit(Kind::Int, Op::Int(0));
+    let header = b.block();
+    let body_bb = b.block();
+    let step = b.block();
+    let exit = b.block();
+    let i = b.block_param(header, Kind::Int, Some("i"));
+    let acc = b.block_param(header, acc_kind, lp.fold_acc);
+    let next = b.block_param(step, acc_kind, None);
+    let result = b.block_param(exit, acc_kind, None);
+    b.jump(header, vec![start, init]);
+
+    b.switch_to(header);
+    let more = b.emit(Kind::Bool, Op::IntLt(i, len));
+    b.branch(more, (body_bb, vec![]), (exit, vec![acc]));
+
+    b.switch_to(body_bb);
+    let x = b.emit(elem, Op::ArrayGet(xs, i));
+    b.name(x, lp.binding);
+    let mut scope = scope.clone();
+    scope.insert(lp.binding.to_string(), x);
+    if let Some(name) = lp.fold_acc {
+      scope.insert(name.to_string(), acc);
+    }
+    if let Some(name) = lp.fold_index {
+      let n = b.emit(Kind::Number, Op::IntToNumber(i));
+      b.name(n, name);
+      scope.insert(name.to_string(), n);
+    }
+    if let Some(w) = lp.where_clause {
+      let keep = self.expect_bool(b, w, &scope)?;
+      let kept = b.block();
+      b.branch(keep, (kept, vec![]), (step, vec![acc]));
+      b.switch_to(kept);
+    }
+    let value = self.expr(b, lp.body, &scope)?;
+    // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
+    let final_kind = self
+      .generator
+      .join_kinds(acc_kind, b.kind(value))
+      .ok_or_else(|| {
+        "LLVM backend: `for` body must produce the same kind of value as its initializer"
+          .to_string()
+      })?;
+    b.jump(step, vec![value]);
+
+    b.switch_to(step);
+    let one = b.emit(Kind::Int, Op::Int(1));
+    let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
+    b.jump(header, vec![i_next, next]);
+
+    b.switch_to(exit);
+    b.set_kind(result, final_kind);
+    Ok(result)
+  }
+}
+
+/// The parts of a `for` expression.
+struct Loop<'a> {
+  binding: &'a str,
+  iterable: &'a TypedDatabaseIdx,
+  where_clause: Option<&'a TypedDatabaseIdx>,
+  acc_init: Option<&'a TypedDatabaseIdx>,
+  fold_acc: Option<&'a str>,
+  fold_index: Option<&'a str>,
+  body: &'a TypedDatabaseIdx,
+  ty: &'a Ty,
 }

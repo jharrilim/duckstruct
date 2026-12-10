@@ -102,6 +102,12 @@ impl FunctionBuilder {
     self.func.vars[var.0 as usize].name = Some(name.to_string());
   }
 
+  /// Change `var`'s kind: a loop's result, once its body shows what an empty array
+  /// accumulator becomes.
+  pub(crate) fn set_kind(&mut self, var: Var, kind: Kind) {
+    self.func.vars[var.0 as usize].kind = kind;
+  }
+
   pub(crate) fn kind(&self, var: Var) -> Kind {
     self.func.kind(var)
   }

@@ -1,0 +1,62 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 259
+expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }\nf corner(p: { x: number, y: number }) { p.x + p.y }\nlet p = new { y: 2, x: 1 }\nprint(total([1, 2, 3].push(4)))\nprint(corner(p))\")"
+---
+global PI: number = 3.141592653589793
+global p: object#0
+
+fn f_corner__o0(v0 (p): object#0) -> number {
+bb0:
+  v1: number = field v0.0
+  v2: number = field v0.1
+  v3: number = add v1 v2
+  ret v3
+}
+
+fn f_total__a0(v0 (xs): array#0) -> number {
+bb0:
+  v1: number = number 0
+  v2: int = len v0
+  v3: int = int 0
+  jump bb1(v3, v1)
+bb1(v4 (i): int, v5 (acc): number):
+  v8: bool = int_lt v4 v2
+  branch v8 bb2 bb4(v5)
+bb2:
+  v9 (x): number = get v0[v4]
+  v10 (i): number = int_to_number v4
+  v11: number = number 1
+  v12: bool = cmp.gt v9 v11
+  branch v12 bb5 bb3(v5)
+bb3(v6: number):
+  v14: int = int 1
+  v15: int = int_add v4 v14
+  jump bb1(v15, v6)
+bb4(v7: number):
+  ret v7
+bb5:
+  v13: number = add v5 v9
+  jump bb3(v13)
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 2
+  v1: number = number 1
+  v2: object#0 = object#0 { v1, v0 }
+  store_global p v2
+  v3: number = number 1
+  v4: number = number 2
+  v5: number = number 3
+  v6: number = number 4
+  v7: array#0 = array#0 [v3, v4, v5, v6]
+  v8: number = call f_total__a0(v7)
+  print v8
+  v9: number = number 0
+  v10: number = number 3
+  print v10
+  v11: number = number 0
+  v12: number = number 0
+  ret v12
+}

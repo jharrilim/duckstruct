@@ -98,6 +98,7 @@ impl Display for Op {
       Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),
       Op::LoadGlobal(name) => write!(f, "load_global {}", name),
       Op::StoreGlobal(name, v) => write!(f, "store_global {} {}", name, v),
+      Op::Zero => write!(f, "zero"),
       Op::Dup(v) => write!(f, "dup {}", v),
       Op::Drop(v) => write!(f, "drop {}", v),
     }
