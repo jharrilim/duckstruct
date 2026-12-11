@@ -1,0 +1,653 @@
+//! Tasks and the scheduler that runs them (see docs/design/async.md), generated as LLVM IR
+//! into modules that use them.
+//!
+//! A task is a counted block (`runtime::ALLOC_RC`) whose payload is `{ i64 done, ptr
+//! waiters, <result> }`: whether it has finished, the suspended coroutines waiting on it (a
+//! list of `{ ptr handle, ptr next }` nodes), and its result once done. `dup` and `drop` are
+//! the usual count updates; at 0 the result is dropped too (`Rc::release_task_result`).
+//!
+//! An async function version is an LLVM coroutine (switched-resume lowering): calling it
+//! creates its task and runs the body until its first `await`, then returns the task. The
+//! coroutine holds a reference to its own task until it finishes, so a task nothing else
+//! holds (fire-and-forget) still completes. `await` always gives other tasks a turn, as
+//! JavaScript's does: the coroutine registers on the task (or, when it's already done,
+//! queues itself) and suspends.
+//!
+//! The scheduler is a queue of coroutine handles ready to resume. `main` runs the top
+//! level, then the queue until it's empty (`ds_run`); `sync` on a task that isn't done runs
+//! the queue until it is (`ds_run_until`).
+//!
+//! Inkwell can't represent LLVM's `token` values, which the coroutine intrinsics pass
+//! between each other, so those calls go through the C API (`inkwell::llvm_sys`).
+
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::intrinsics::Intrinsic;
+use inkwell::llvm_sys;
+use inkwell::llvm_sys::prelude::LLVMValueRef;
+use inkwell::module::{Linkage, Module};
+use inkwell::types::StructType;
+use inkwell::values::{AsValueRef, FunctionValue, IntValue, PointerValue};
+use inkwell::{AddressSpace, IntPredicate};
+
+use super::rc::Rc;
+use super::runtime::{ALLOC, ALLOC_RC, FREE};
+use super::{Kind, LlvmGenerator};
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+/// Creates a task: `ds_task_new(i64 payload_bytes) -> ptr`, not done, nothing waiting,
+/// count 1.
+pub(crate) const TASK_NEW: &str = "ds_task_new";
+/// Marks a task done and queues what waits on it: `ds_task_finish(ptr task)`.
+pub(crate) const TASK_FINISH: &str = "ds_task_finish";
+/// Registers a suspending coroutine on a task, or queues it if the task is done:
+/// `ds_task_await(ptr task, ptr handle)`.
+pub(crate) const TASK_AWAIT: &str = "ds_task_await";
+/// Runs ready coroutines until none are left: `ds_run()`.
+pub(crate) const RUN: &str = "ds_run";
+/// Runs ready coroutines until a task is done: `ds_run_until(ptr task)`. Aborts if nothing
+/// is left to run first (it could never finish).
+pub(crate) const RUN_UNTIL: &str = "ds_run_until";
+
+const READY_HEAD: &str = "ds_ready_head";
+const READY_TAIL: &str = "ds_ready_tail";
+const READY_PUSH: &str = "ds_ready_push";
+const RUN_ONE: &str = "ds_run_one";
+
+impl LlvmGenerator<'_> {
+  /// A task's payload for a result of kind `result`: `{ i64 done, ptr waiters, result }`.
+  pub(crate) fn task_payload_type<'ctx>(
+    &self,
+    result: Kind,
+    context: &'ctx Context,
+  ) -> StructType<'ctx> {
+    context.struct_type(
+      &[
+        context.i64_type().into(),
+        context.ptr_type(AddressSpace::default()).into(),
+        self.kind_type(result, context),
+      ],
+      false,
+    )
+  }
+}
+
+impl<'ctx> Rc<'_, 'ctx> {
+  /// When a task's count reaches 0: its result, if it has one, is released too.
+  pub(crate) fn release_task_result(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    task: PointerValue<'ctx>,
+    result: Kind,
+  ) -> Result<(), String> {
+    let Some(drop) = self.drop(result)? else {
+      return Ok(());
+    };
+    let payload = self.generator.task_payload_type(result, self.context);
+    let done_ptr = e(b.build_struct_gep(payload, task, 0, "done_ptr"))?;
+    let done = e(b.build_load(self.context.i64_type(), done_ptr, "done"))?.into_int_value();
+    let is_done = e(b.build_int_compare(
+      IntPredicate::NE,
+      done,
+      self.context.i64_type().const_zero(),
+      "is_done",
+    ))?;
+    let (yes, after) = (
+      self.context.append_basic_block(f, "result"),
+      self.context.append_basic_block(f, "no_result"),
+    );
+    e(b.build_conditional_branch(is_done, yes, after))?;
+    b.position_at_end(yes);
+    let slot = e(b.build_struct_gep(payload, task, 2, "result_ptr"))?;
+    let ty = self.generator.kind_type(result, self.context);
+    let v = e(b.build_load(ty, slot, "result"))?;
+    e(b.build_call(drop, &[v.into()], ""))?;
+    e(b.build_unconditional_branch(after))?;
+    b.position_at_end(after);
+    Ok(())
+  }
+}
+
+/// Generates the task runtime into one module.
+pub(crate) struct Tasks<'a, 'ctx> {
+  pub(crate) context: &'ctx Context,
+  pub(crate) module: &'a Module<'ctx>,
+}
+
+impl<'ctx> Tasks<'_, 'ctx> {
+  fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
+    self.context.ptr_type(AddressSpace::default())
+  }
+
+  fn runtime(&self, name: &str) -> Result<FunctionValue<'ctx>, String> {
+    self
+      .module
+      .get_function(name)
+      .ok_or_else(|| format!("the runtime's {} isn't defined", name))
+  }
+
+  /// The private function `name`, defined with `body` the first time.
+  fn defined(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+    body: impl FnOnce(&Self, &Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let f = self.module.add_function(name, ty, None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    body(self, &b, f)?;
+    Ok(f)
+  }
+
+  fn global(&self, name: &str) -> PointerValue<'ctx> {
+    let g = self.module.get_global(name).unwrap_or_else(|| {
+      let g = self.module.add_global(self.ptr_t(), None, name);
+      g.set_initializer(&self.ptr_t().const_null());
+      g.set_linkage(Linkage::Private);
+      g
+    });
+    g.as_pointer_value()
+  }
+
+  /// A `{ ptr handle, ptr next }` node holding `handle`, with no next.
+  fn node(
+    &self,
+    b: &Builder<'ctx>,
+    handle: PointerValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let mem = e(b.build_call(
+      self.runtime(ALLOC)?,
+      &[i64_t.const_int(16, false).into()],
+      "node",
+    ))?;
+    let node = returned_ptr(mem)?;
+    let node_t = self.node_type();
+    e(b.build_store(
+      e(b.build_struct_gep(node_t, node, 0, "handle_ptr"))?,
+      handle,
+    ))?;
+    e(b.build_store(
+      e(b.build_struct_gep(node_t, node, 1, "next_ptr"))?,
+      self.ptr_t().const_null(),
+    ))?;
+    Ok(node)
+  }
+
+  fn node_type(&self) -> StructType<'ctx> {
+    self
+      .context
+      .struct_type(&[self.ptr_t().into(), self.ptr_t().into()], false)
+  }
+
+  /// `ds_ready_push(ptr handle)`: queue a coroutine to resume.
+  fn ready_push(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into()], false);
+    self.defined(READY_PUSH, ty, |t, b, f| {
+      let handle = f.get_nth_param(0).expect("handle").into_pointer_value();
+      let node = t.node(b, handle)?;
+      let (head, tail) = (t.global(READY_HEAD), t.global(READY_TAIL));
+      let last = e(b.build_load(t.ptr_t(), tail, "last"))?.into_pointer_value();
+      let empty = e(b.build_is_null(last, "empty"))?;
+      let (first_bb, after_bb, done_bb) = (
+        t.context.append_basic_block(f, "first"),
+        t.context.append_basic_block(f, "after"),
+        t.context.append_basic_block(f, "done"),
+      );
+      e(b.build_conditional_branch(empty, first_bb, after_bb))?;
+      b.position_at_end(first_bb);
+      e(b.build_store(head, node))?;
+      e(b.build_unconditional_branch(done_bb))?;
+      b.position_at_end(after_bb);
+      e(b.build_store(
+        e(b.build_struct_gep(t.node_type(), last, 1, "next_ptr"))?,
+        node,
+      ))?;
+      e(b.build_unconditional_branch(done_bb))?;
+      b.position_at_end(done_bb);
+      e(b.build_store(tail, node))?;
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_run_one() -> i1`: resume the next ready coroutine; false if there was none.
+  fn run_one(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self.context.bool_type().fn_type(&[], false);
+    self.defined(RUN_ONE, ty, |t, b, f| {
+      let bool_t = t.context.bool_type();
+      let (head, tail) = (t.global(READY_HEAD), t.global(READY_TAIL));
+      let node = e(b.build_load(t.ptr_t(), head, "node"))?.into_pointer_value();
+      let empty = e(b.build_is_null(node, "empty"))?;
+      let (none_bb, some_bb) = (
+        t.context.append_basic_block(f, "none"),
+        t.context.append_basic_block(f, "some"),
+      );
+      e(b.build_conditional_branch(empty, none_bb, some_bb))?;
+      b.position_at_end(none_bb);
+      e(b.build_return(Some(&bool_t.const_zero())))?;
+      b.position_at_end(some_bb);
+      let node_t = t.node_type();
+      let next = e(b.build_load(
+        t.ptr_t(),
+        e(b.build_struct_gep(node_t, node, 1, "next_ptr"))?,
+        "next",
+      ))?
+      .into_pointer_value();
+      e(b.build_store(head, next))?;
+      let last = e(b.build_is_null(next, "last"))?;
+      let cleared = e(b.build_select(
+        last,
+        t.ptr_t().const_null(),
+        e(b.build_load(t.ptr_t(), tail, "tail"))?.into_pointer_value(),
+        "tail",
+      ))?;
+      e(b.build_store(tail, cleared))?;
+      let handle = e(b.build_load(
+        t.ptr_t(),
+        e(b.build_struct_gep(node_t, node, 0, "handle_ptr"))?,
+        "handle",
+      ))?
+      .into_pointer_value();
+      e(b.build_call(t.runtime(FREE)?, &[node.into()], ""))?;
+      let resume = intrinsic(t.module, "llvm.coro.resume", &[])?;
+      e(b.build_call(resume, &[handle.into()], ""))?;
+      e(b.build_return(Some(&bool_t.const_int(1, false)))).map(|_| ())
+    })
+  }
+
+  /// `ds_run()`: resume ready coroutines until none are left.
+  pub(crate) fn run(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self.context.void_type().fn_type(&[], false);
+    let run_one = self.run_one()?;
+    self.defined(RUN, ty, |t, b, f| {
+      let (again, done) = (
+        t.context.append_basic_block(f, "again"),
+        t.context.append_basic_block(f, "done"),
+      );
+      e(b.build_unconditional_branch(again))?;
+      b.position_at_end(again);
+      let ran = e(b.build_call(run_one, &[], "ran"))?;
+      let ran = returned_int(ran)?;
+      e(b.build_conditional_branch(ran, again, done))?;
+      b.position_at_end(done);
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_run_until(ptr task)`: resume ready coroutines until `task` is done.
+  pub(crate) fn run_until(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into()], false);
+    let run_one = self.run_one()?;
+    self.defined(RUN_UNTIL, ty, |t, b, f| {
+      let task = f.get_nth_param(0).expect("task").into_pointer_value();
+      let i64_t = t.context.i64_type();
+      let (check, step, stuck, done) = (
+        t.context.append_basic_block(f, "check"),
+        t.context.append_basic_block(f, "step"),
+        t.context.append_basic_block(f, "stuck"),
+        t.context.append_basic_block(f, "done"),
+      );
+      e(b.build_unconditional_branch(check))?;
+      b.position_at_end(check);
+      let finished = e(b.build_load(i64_t, task, "done"))?.into_int_value();
+      let finished =
+        e(b.build_int_compare(IntPredicate::NE, finished, i64_t.const_zero(), "finished"))?;
+      e(b.build_conditional_branch(finished, done, step))?;
+      b.position_at_end(step);
+      let ran = returned_int(e(b.build_call(run_one, &[], "ran"))?)?;
+      e(b.build_conditional_branch(ran, check, stuck))?;
+      // Nothing left to run, so the task can never finish.
+      b.position_at_end(stuck);
+      let abort = t.module.get_function("abort").unwrap_or_else(|| {
+        let a = t
+          .module
+          .add_function("abort", t.context.void_type().fn_type(&[], false), None);
+        a.set_linkage(Linkage::External);
+        a
+      });
+      e(b.build_call(abort, &[], ""))?;
+      e(b.build_unreachable())?;
+      b.position_at_end(done);
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_task_new(i64 payload_bytes) -> ptr`.
+  pub(crate) fn task_new(&self) -> Result<FunctionValue<'ctx>, String> {
+    let i64_t = self.context.i64_type();
+    let ty = self.ptr_t().fn_type(&[i64_t.into()], false);
+    self.defined(TASK_NEW, ty, |t, b, f| {
+      let bytes = f.get_nth_param(0).expect("bytes").into_int_value();
+      let zero = i64_t.const_zero();
+      let task = returned_ptr(e(b.build_call(
+        t.runtime(ALLOC_RC)?,
+        &[bytes.into(), zero.into(), zero.into()],
+        "task",
+      ))?)?;
+      e(b.build_store(task, zero))?;
+      let waiters =
+        unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters"))? };
+      e(b.build_store(waiters, t.ptr_t().const_null()))?;
+      e(b.build_return(Some(&task))).map(|_| ())
+    })
+  }
+
+  /// `ds_task_finish(ptr task)`: done, and everything waiting on it is queued.
+  pub(crate) fn task_finish(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into()], false);
+    let push = self.ready_push()?;
+    self.defined(TASK_FINISH, ty, |t, b, f| {
+      let i64_t = t.context.i64_type();
+      let task = f.get_nth_param(0).expect("task").into_pointer_value();
+      e(b.build_store(task, i64_t.const_int(1, false)))?;
+      let waiters_ptr =
+        unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters_ptr"))? };
+      let first = e(b.build_load(t.ptr_t(), waiters_ptr, "first"))?.into_pointer_value();
+      e(b.build_store(waiters_ptr, t.ptr_t().const_null()))?;
+      let entry = b.get_insert_block().expect("positioned");
+      let (head, body, done) = (
+        t.context.append_basic_block(f, "head"),
+        t.context.append_basic_block(f, "wake"),
+        t.context.append_basic_block(f, "done"),
+      );
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(head);
+      let node = e(b.build_phi(t.ptr_t(), "node"))?;
+      node.add_incoming(&[(&first, entry)]);
+      let nv = node.as_basic_value().into_pointer_value();
+      let end = e(b.build_is_null(nv, "end"))?;
+      e(b.build_conditional_branch(end, done, body))?;
+      b.position_at_end(body);
+      let node_t = t.node_type();
+      let handle = e(b.build_load(
+        t.ptr_t(),
+        e(b.build_struct_gep(node_t, nv, 0, "h"))?,
+        "handle",
+      ))?;
+      let next = e(b.build_load(
+        t.ptr_t(),
+        e(b.build_struct_gep(node_t, nv, 1, "n"))?,
+        "next",
+      ))?;
+      e(b.build_call(push, &[handle.into()], ""))?;
+      e(b.build_call(t.runtime(FREE)?, &[nv.into()], ""))?;
+      node.add_incoming(&[(&next, body)]);
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(done);
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_task_await(ptr task, ptr handle)`: the coroutine `handle`, about to suspend, waits
+  /// on `task`: registered on it, or queued straight away if it's already done.
+  pub(crate) fn task_await(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into(), self.ptr_t().into()], false);
+    let push = self.ready_push()?;
+    self.defined(TASK_AWAIT, ty, |t, b, f| {
+      let i64_t = t.context.i64_type();
+      let task = f.get_nth_param(0).expect("task").into_pointer_value();
+      let handle = f.get_nth_param(1).expect("handle").into_pointer_value();
+      let done = e(b.build_load(i64_t, task, "done"))?.into_int_value();
+      let done = e(b.build_int_compare(IntPredicate::NE, done, i64_t.const_zero(), "is_done"))?;
+      let (ready, wait) = (
+        t.context.append_basic_block(f, "ready"),
+        t.context.append_basic_block(f, "wait"),
+      );
+      e(b.build_conditional_branch(done, ready, wait))?;
+      b.position_at_end(ready);
+      e(b.build_call(push, &[handle.into()], ""))?;
+      e(b.build_return(None))?;
+      b.position_at_end(wait);
+      let node = t.node(b, handle)?;
+      let waiters_ptr =
+        unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters_ptr"))? };
+      let first = e(b.build_load(t.ptr_t(), waiters_ptr, "first"))?;
+      e(b.build_store(
+        e(b.build_struct_gep(t.node_type(), node, 1, "next_ptr"))?,
+        first,
+      ))?;
+      e(b.build_store(waiters_ptr, node))?;
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+}
+
+fn returned_ptr(call: inkwell::values::CallSiteValue<'_>) -> Result<PointerValue<'_>, String> {
+  match call.try_as_basic_value() {
+    inkwell::values::ValueKind::Basic(v) => Ok(v.into_pointer_value()),
+    _ => Err("a runtime call returned no value".to_string()),
+  }
+}
+
+fn returned_int(call: inkwell::values::CallSiteValue<'_>) -> Result<IntValue<'_>, String> {
+  match call.try_as_basic_value() {
+    inkwell::values::ValueKind::Basic(v) => Ok(v.into_int_value()),
+    _ => Err("a runtime call returned no value".to_string()),
+  }
+}
+
+/// The declaration of LLVM intrinsic `name` (with overload types `types`).
+pub(crate) fn intrinsic<'ctx>(
+  module: &Module<'ctx>,
+  name: &str,
+  types: &[inkwell::types::BasicTypeEnum<'ctx>],
+) -> Result<FunctionValue<'ctx>, String> {
+  Intrinsic::find(name)
+    .and_then(|i| i.get_declaration(module, types))
+    .ok_or_else(|| format!("LLVM has no intrinsic {}", name))
+}
+
+/// A call to `f` through the C API, for intrinsics taking or giving `token`s.
+fn raw_call(b: &Builder<'_>, f: FunctionValue<'_>, args: &[LLVMValueRef]) -> LLVMValueRef {
+  let mut args = args.to_vec();
+  unsafe {
+    let ty = llvm_sys::core::LLVMGlobalGetValueType(f.as_value_ref());
+    llvm_sys::core::LLVMBuildCall2(
+      b.as_mut_ptr(),
+      ty,
+      f.as_value_ref(),
+      args.as_mut_ptr(),
+      args.len() as u32,
+      c"".as_ptr(),
+    )
+  }
+}
+
+/// What a coroutine's code needs from its start: its handle, its task, and the
+/// blocks that end it (freeing the frame) and that return to whoever resumed it.
+#[derive(Clone, Copy)]
+pub(crate) struct Coroutine<'ctx> {
+  pub(crate) handle: PointerValue<'ctx>,
+  pub(crate) task: PointerValue<'ctx>,
+  pub(crate) result: Kind,
+  pub(crate) cleanup: inkwell::basic_block::BasicBlock<'ctx>,
+  pub(crate) suspend: inkwell::basic_block::BasicBlock<'ctx>,
+}
+
+/// Starts coroutine `f` in its (empty) entry block: marks it a coroutine, creates its task
+/// (one reference for the caller, one the coroutine keeps until it finishes) and its frame,
+/// and adds the blocks that end it. Leaves the builder at the end of the entry block.
+pub(crate) fn begin_coroutine<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  b: &Builder<'ctx>,
+  f: FunctionValue<'ctx>,
+  result: Kind,
+) -> Result<Coroutine<'ctx>, String> {
+  let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("presplitcoroutine");
+  f.add_attribute(
+    inkwell::attributes::AttributeLoc::Function,
+    context.create_enum_attribute(kind, 0),
+  );
+  let tasks = Tasks { context, module };
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let i64_t = context.i64_type();
+  let i32_t = context.i32_type();
+  let payload = generator.task_payload_type(result, context);
+  let bytes = payload.size_of().expect("sized payload");
+  let task = returned_ptr(e(b.build_call(tasks.task_new()?, &[bytes.into()], "task"))?)?;
+  let rc = Rc {
+    generator,
+    context,
+    module,
+  };
+  e(b.build_call(rc.retain()?, &[task.into()], ""))?;
+  // The task is the coroutine's promise: a slot in its frame, which LLVM treats as
+  // reachable from outside. Without that, the task would only escape on the path that
+  // returns it, and on the path that resumes LLVM would assume nothing else changed it (and
+  // never see the coroutines that started waiting on it).
+  let promise = e(b.build_alloca(ptr_t, "promise"))?;
+  e(b.build_store(promise, task))?;
+  let null = ptr_t.const_null().as_value_ref();
+  let id = raw_call(
+    b,
+    intrinsic(module, "llvm.coro.id", &[])?,
+    &[
+      i32_t.const_int(8, false).as_value_ref(),
+      promise.as_value_ref(),
+      null,
+      null,
+    ],
+  );
+  let size = raw_call(
+    b,
+    intrinsic(module, "llvm.coro.size", &[i64_t.into()])?,
+    &[],
+  );
+  let mem = returned_ptr(e(b.build_call(
+    tasks.runtime(ALLOC)?,
+    &[unsafe { IntValue::new(size) }.into()],
+    "frame",
+  ))?)?;
+  let handle = raw_call(
+    b,
+    intrinsic(module, "llvm.coro.begin", &[])?,
+    &[id, mem.as_value_ref()],
+  );
+  let handle = unsafe { PointerValue::new(handle) };
+  let cleanup = context.append_basic_block(f, "coro_cleanup");
+  let suspend = context.append_basic_block(f, "coro_suspend");
+  let at = b.get_insert_block().expect("positioned");
+  b.position_at_end(cleanup);
+  let mem = raw_call(
+    b,
+    intrinsic(module, "llvm.coro.free", &[])?,
+    &[id, handle.as_value_ref()],
+  );
+  e(b.build_call(
+    tasks.runtime(FREE)?,
+    &[unsafe { PointerValue::new(mem) }.into()],
+    "",
+  ))?;
+  e(b.build_unconditional_branch(suspend))?;
+  b.position_at_end(suspend);
+  let none =
+    unsafe { llvm_sys::core::LLVMConstNull(llvm_sys::core::LLVMTokenTypeInContext(context.raw())) };
+  raw_call(
+    b,
+    intrinsic(module, "llvm.coro.end", &[])?,
+    &[
+      handle.as_value_ref(),
+      context.bool_type().const_zero().as_value_ref(),
+      none,
+    ],
+  );
+  e(b.build_return(Some(&task)))?;
+  b.position_at_end(at);
+  Ok(Coroutine {
+    handle,
+    task,
+    result,
+    cleanup,
+    suspend,
+  })
+}
+
+/// `await task` in coroutine `co`: register on `task` (or queue to resume at once if it's
+/// done), suspend, and once resumed read its result (borrowed: the ownership pass `dup`s
+/// it). Leaves the builder in the block after the resume.
+pub(crate) fn emit_await<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  b: &Builder<'ctx>,
+  co: &Coroutine<'ctx>,
+  task: PointerValue<'ctx>,
+  result: Kind,
+) -> Result<inkwell::values::BasicValueEnum<'ctx>, String> {
+  let f = b
+    .get_insert_block()
+    .and_then(|bb| bb.get_parent())
+    .ok_or("`await` outside a function")?;
+  let tasks = Tasks { context, module };
+  e(b.build_call(tasks.task_await()?, &[task.into(), co.handle.into()], ""))?;
+  let none =
+    unsafe { llvm_sys::core::LLVMConstNull(llvm_sys::core::LLVMTokenTypeInContext(context.raw())) };
+  let state = raw_call(
+    b,
+    intrinsic(module, "llvm.coro.suspend", &[])?,
+    &[none, context.bool_type().const_zero().as_value_ref()],
+  );
+  let state = unsafe { IntValue::new(state) };
+  let resumed = context.append_basic_block(f, "resumed");
+  let i8_t = context.i8_type();
+  e(b.build_switch(
+    state,
+    co.suspend,
+    &[
+      (i8_t.const_zero(), resumed),
+      (i8_t.const_int(1, false), co.cleanup),
+    ],
+  ))?;
+  b.position_at_end(resumed);
+  read_result(generator, context, b, task, result)
+}
+
+/// `task`'s result (once it's done).
+pub(crate) fn read_result<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  b: &Builder<'ctx>,
+  task: PointerValue<'ctx>,
+  result: Kind,
+) -> Result<inkwell::values::BasicValueEnum<'ctx>, String> {
+  let payload = generator.task_payload_type(result, context);
+  let slot = e(b.build_struct_gep(payload, task, 2, "result_ptr"))?;
+  e(b.build_load(generator.kind_type(result, context), slot, "result"))
+}
+
+/// Stores `value` as `task`'s result.
+pub(crate) fn write_result<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  b: &Builder<'ctx>,
+  task: PointerValue<'ctx>,
+  result: Kind,
+  value: inkwell::values::BasicValueEnum<'ctx>,
+) -> Result<(), String> {
+  let payload = generator.task_payload_type(result, context);
+  let slot = e(b.build_struct_gep(payload, task, 2, "result_ptr"))?;
+  e(b.build_store(slot, value)).map(|_| ())
+}

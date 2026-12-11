@@ -97,5 +97,5 @@ print(config)
 | `write(path, contents)` | a `Task` that finishes once the file is written |
 
 Tasks run one at a time on a single thread, taking turns while they wait, so they never
-run in parallel and can't interfere with each other. On the LLVM backend, for now, a task
-runs to completion as soon as it starts.
+run in parallel and can't interfere with each other. On the LLVM backend, for now,
+reading and writing a file blocks while it happens.

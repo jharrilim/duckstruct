@@ -35,6 +35,10 @@ pub(crate) enum Kind {
   /// lists the member kinds. At runtime it's a tag saying which member, then a slot for
   /// each member.
   Union(usize),
+  /// A task: a pointer to a counted block holding whether it's done, the tasks waiting on
+  /// it, and its result (see `tasks`). Index into the generator's task registry, which
+  /// records the result's kind.
+  Task(usize),
 }
 
 impl Kind {
@@ -48,6 +52,7 @@ impl Kind {
       Kind::Array(id) => format!("a{}", id),
       Kind::Int => "i".to_string(),
       Kind::Union(id) => format!("u{}", id),
+      Kind::Task(id) => format!("t{}", id),
     }
   }
 }
@@ -120,6 +125,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   pub(crate) fn array_elem(&self, id: usize) -> Option<Kind> {
     self.arrays.borrow()[id]
+  }
+
+  /// The id of tasks whose result is `result`.
+  pub(crate) fn intern_task(&self, result: Kind) -> usize {
+    let mut tasks = self.tasks.borrow_mut();
+    if let Some(i) = tasks.iter().position(|k| *k == result) {
+      return i;
+    }
+    tasks.push(result);
+    tasks.len() - 1
+  }
+
+  pub(crate) fn task_result(&self, id: usize) -> Kind {
+    self.tasks.borrow()[id]
   }
 
   /// The kind two values joining (if/else branches, loop iterations, a function's
@@ -217,9 +236,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         }
         Some(Kind::Array(self.intern_array(Some(elem))))
       }
-      // For now a task is run to completion when it's started, so it's its value (see
-      // docs/design/async.md; LLVM's own tasks come later).
-      Ty::Task(t) => self.kind_from_ty(t),
+      Ty::Task(t) => self
+        .kind_from_ty(t)
+        .map(|k| Kind::Task(self.intern_task(k))),
       // A struct instance: its declared fields, sorted like an object literal's.
       Ty::Instance(name) => {
         let declared = self
@@ -258,6 +277,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
+      Kind::Task(_) => context.ptr_type(AddressSpace::default()).into(),
       Kind::Union(_) => {
         let parts: Vec<BasicTypeEnum> = std::iter::once(context.i64_type().into())
           .chain(

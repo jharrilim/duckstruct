@@ -35,7 +35,7 @@ impl LlvmGenerator<'_> {
   /// function values holding one (directly or further in).
   pub(crate) fn is_counted(&self, kind: Kind) -> bool {
     match kind {
-      Kind::Str | Kind::Array(_) => true,
+      Kind::Str | Kind::Array(_) | Kind::Task(_) => true,
       Kind::Object(id) => self
         .shape(id)
         .fields
@@ -86,7 +86,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str => self.retain().map(Some),
+      Kind::Str | Kind::Task(_) => self.retain().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -124,6 +124,12 @@ impl<'ctx> Rc<'_, 'ctx> {
         })
       }),
       Kind::Union(_) => self.live_member("ds_drop", kind, |rc, k| rc.drop(k)),
+      // At 0, the result (when there is one yet) goes too.
+      Kind::Task(id) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
+        let p = f.get_nth_param(0).expect("value").into_pointer_value();
+        let result = rc.generator.task_result(id);
+        rc.release_then(b, f, p, |b, f| rc.release_task_result(b, f, p, result))
+      }),
       // An object or function value has no count of its own: `drop` what it holds.
       _ => self.each_part("ds_drop", kind, |rc, k| rc.drop(k)),
     }

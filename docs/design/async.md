@@ -2,9 +2,9 @@
 
 Status: phase 1 in progress. Done: syntax, the checker (`Task`, inferred async-ness,
 `await` on arrays and objects, `sync`), JavaScript (async functions, blocking
-`name__sync` versions, `fs/promises`), and the `file` module on both backends. Until
-LLVM has state machines and a scheduler, it runs a task to completion when it starts:
-`Task<T>` is `T`'s kind, and `await` and `sync` give the value as it is.
+`name__sync` versions, `fs/promises`), the `file` module, and on LLVM, tasks: async
+functions as coroutines, the scheduler, and blocking versions for `sync`. Left: LLVM's
+file helper thread (its reads and writes still block, giving tasks already done).
 
 ## Goal
 
@@ -119,30 +119,41 @@ separate design.
 
 ## LLVM
 
-### Async functions as state machines
+### Async functions as coroutines
 
-An async function version is lowered in MIR to:
+An async function version is an **LLVM coroutine** (`llvm.coro.*`, switched-resume
+lowering, as C++20 coroutines and Swift use), marked in MIR (`Function::coroutine`). LLVM's
+coroutine passes, part of the optimization pipeline, do the state-machine transform: a
+heap frame holding what lives across each suspension, and a resume function that switches
+on the suspension point. MIR stays straight-line code, so the ownership pass needs only
+two rules: a coroutine owns its parameters (its caller carries on once it first suspends),
+and `await`'s result is read out of the task, so it's `dup`ed like a field.
 
-- a **frame**: a counted heap block holding its state number, its parameters, and every
-  variable live across an `await`;
-- a **resume function** `(frame) -> poll`: it switches on the state number to continue
-  after the last `await`, runs to the next `await` or the end, and either records the new
-  state and returns "pending", or stores the result and returns "done".
-
-The transform runs on MIR after lowering: `await` becomes a terminator that splits the
-block; liveness (already computed for the ownership pass) says which variables move into
-the frame. The frame is reference counted like any other value, and its fields are
-`dup`ed and `drop`ped by kind, so the ownership pass covers tasks without special cases.
+- **Calling** a coroutine creates its task (count 2: one for the caller, one the
+  coroutine keeps until it finishes, so fire-and-forget work completes), runs the body to
+  its first suspension, and returns the task. The task is also the coroutine's *promise*
+  (a frame slot LLVM treats as escaping); otherwise LLVM would assume, on the path that
+  resumes, that nothing else could have changed it.
+- **`await t`** (`Op::Await`) always gives other tasks a turn, as JavaScript's does: it
+  registers the coroutine on `t`, or queues it at once if `t` is done, and suspends. Once
+  resumed it reads `t`'s result. This also makes output order match JavaScript.
+- **Finishing**: the body's value is stored in the task, which is marked done, its
+  waiters are queued, and the coroutine releases its reference and frees its frame.
+- `await` on an array or object written out awaits each element; an array of tasks that
+  isn't written out isn't supported yet.
 
 ### Tasks and the scheduler
 
-- A `Task` is a counted block: its frame, a done flag, its result, and the tasks waiting
-  on it.
-- A built-in **scheduler** (generated into the program, no external dependency) keeps a
-  queue of ready tasks. `main` runs the top-level task, then loops: run ready tasks, and
-  when none are ready, wait for I/O to complete. It exits when no tasks remain.
-- `await t` on a finished task continues immediately; otherwise the current task
-  registers itself on `t` and returns pending; finishing `t` makes its waiters ready.
+- A `Task` (`Kind::Task`) is a counted block whose payload is `{ done, waiters, result }`;
+  dropping the last reference drops the result (`llvm::tasks`).
+- A built-in **scheduler** (generated into the program, no external dependency) is a
+  queue of coroutine handles ready to resume. A top level that awaits is itself a
+  coroutine (`ds_top`); `main` starts it, then runs the queue until it's empty (`ds_run`),
+  so the program ends when every task has.
+- **`sync`** calls the blocking version of an async function (`name__sync`), lowered with
+  `await` taking values directly, as on JavaScript. A task that reaches blocking code
+  anyway (from a non-async function that returns one) is waited for by running the queue
+  until it's done (`ds_run_until`).
 
 ### File I/O
 
@@ -152,7 +163,9 @@ posts the result back to the scheduler's queue (a pipe the scheduler waits on). 
 helper's own buffers cross threads; reference counts are only touched on the scheduler's
 thread.
 
-The blocking variants call the C library directly, as `file::read` does today.
+The blocking variants call the C library directly. Until the helper thread exists,
+`file::read` and `file::write` also call it directly in async code, giving a task that's
+already done (`Op::TaskDone`).
 
 ## Phases
 

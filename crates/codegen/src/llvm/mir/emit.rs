@@ -2,6 +2,7 @@
 //! one LLVM function per version, one LLVM block per MIR block, block parameters as phi
 //! nodes, and one or a few LLVM instructions per MIR instruction.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use inkwell::basic_block::BasicBlock;
@@ -18,6 +19,7 @@ use inkwell::{FloatPredicate, IntPredicate};
 use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
 use crate::llvm::array;
 use crate::llvm::strings;
+use crate::llvm::tasks::{self, Coroutine, Tasks};
 use crate::llvm::LlvmGenerator;
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
@@ -64,10 +66,32 @@ pub(crate) fn build_module<'ctx>(
       .iter()
       .map(|p| generator.kind_type(f.kind(*p), context).into())
       .collect();
-    let ty = generator.kind_type(f.ret, context).fn_type(&params, false);
-    functions.insert(f.name.clone(), module.add_function(&f.name, ty, None));
+    // A coroutine gives its task.
+    let ret = if f.coroutine {
+      context.ptr_type(inkwell::AddressSpace::default()).into()
+    } else {
+      generator.kind_type(f.ret, context)
+    };
+    functions.insert(
+      f.name.clone(),
+      module.add_function(&f.name, ret.fn_type(&params, false), None),
+    );
   }
   let main = module.add_function("main", context.i32_type().fn_type(&[], false), None);
+  // A top level that awaits is a coroutine of its own, which `main` starts.
+  let top = program.main.coroutine.then(|| {
+    let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
+    module.add_function("ds_top", ptr_t.fn_type(&[], false), None)
+  });
+  // Tasks are run by the scheduler, which `main` runs once the top level is done.
+  let uses_tasks = program.functions.iter().chain([&program.main]).any(|f| {
+    f.coroutine
+      || f
+        .blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .any(|i| matches!(i.op, Op::TaskDone(_)))
+  });
 
   let emitter = Emitter {
     generator,
@@ -77,11 +101,19 @@ pub(crate) fn build_module<'ctx>(
     globals: &globals,
     externals: &externals,
     functions: &functions,
+    coroutine: RefCell::new(None),
+    uses_tasks,
   };
   for f in &program.functions {
     emitter.function(f, functions[&f.name], false)?;
   }
-  emitter.function(&program.main, main, true)?;
+  match top {
+    Some(top) => {
+      emitter.function(&program.main, top, false)?;
+      emitter.main_starting(top, &program.main, main)?;
+    }
+    None => emitter.function(&program.main, main, true)?,
+  }
   Ok(module)
 }
 
@@ -95,6 +127,10 @@ struct Emitter<'a, 'ctx> {
   externals: &'a HashMap<String, FunctionValue<'ctx>>,
   /// Every function version, by LLVM name.
   functions: &'a HashMap<String, FunctionValue<'ctx>>,
+  /// The coroutine being emitted, if the function is one.
+  coroutine: RefCell<Option<Coroutine<'ctx>>>,
+  /// Whether the program has tasks, so `main` runs the scheduler at the end.
+  uses_tasks: bool,
 }
 
 /// Blocks reachable from the entry, each after every block that dominates it (reverse
@@ -132,6 +168,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
     let context = self.context;
     let builder = self.builder;
     let order = reverse_postorder(func);
+    // A coroutine starts in a block of its own: its task and frame, then the body.
+    let coro_entry = func
+      .coroutine
+      .then(|| context.append_basic_block(llvm, "coro_entry"));
     let blocks: HashMap<BlockId, BasicBlock<'ctx>> = order
       .iter()
       .map(|id| {
@@ -142,6 +182,22 @@ impl<'ctx> Emitter<'_, 'ctx> {
       })
       .collect();
 
+    *self.coroutine.borrow_mut() = match coro_entry {
+      Some(entry) => {
+        builder.position_at_end(entry);
+        let co = tasks::begin_coroutine(
+          self.generator,
+          context,
+          self.module,
+          builder,
+          llvm,
+          func.ret,
+        )?;
+        e(builder.build_unconditional_branch(blocks[&BlockId(0)]))?;
+        Some(co)
+      }
+      None => None,
+    };
     let mut values: HashMap<Var, BasicValueEnum<'ctx>> = HashMap::new();
     for (i, p) in func.params.iter().enumerate() {
       values.insert(
@@ -174,21 +230,33 @@ impl<'ctx> Emitter<'_, 'ctx> {
       // Ops such as string comparison don't add blocks, but stay safe if one does.
       let end = builder.get_insert_block().expect("builder is positioned");
       match &block.term {
+        Terminator::Ret(v) if func.coroutine => {
+          // Done: the result goes into the task, whatever waits on it is queued, and the
+          // coroutine lets go of its own reference to it.
+          let co = self.coroutine.borrow().expect("a coroutine");
+          tasks::write_result(
+            self.generator,
+            context,
+            builder,
+            co.task,
+            co.result,
+            values[v],
+          )?;
+          let finish = Tasks {
+            context,
+            module: self.module,
+          }
+          .task_finish()?;
+          e(builder.build_call(finish, &[co.task.into()], ""))?;
+          let task_kind = Kind::Task(self.generator.intern_task(co.result));
+          if let Some(drop) = self.rc().drop(task_kind)? {
+            e(builder.build_call(drop, &[co.task.into()], ""))?;
+          }
+          e(builder.build_unconditional_branch(co.cleanup))?;
+        }
         Terminator::Ret(v) => {
           if is_main {
-            if let Some(report) = self.module.get_function(crate::llvm::runtime::REPORT) {
-              // Globals keep their values for the whole run; release them so the report's
-              // `live` counts only what leaked.
-              for (name, (ptr, kind)) in self.globals_in_order() {
-                if let Some(drop) = self.rc().drop(kind)? {
-                  let ty = self.generator.kind_type(kind, context);
-                  let v = e(builder.build_load(ty, ptr, name))?;
-                  e(builder.build_call(drop, &[v.into()], ""))?;
-                }
-              }
-              e(builder.build_call(report, &[], ""))?;
-            }
-            e(builder.build_return(Some(&context.i32_type().const_zero())))?;
+            self.finish_main()?;
           } else {
             e(builder.build_return(Some(&values[v])))?;
           }
@@ -237,6 +305,54 @@ impl<'ctx> Emitter<'_, 'ctx> {
       phis[&param].add_incoming(&[(&value, from)]);
     }
     Ok(())
+  }
+
+  /// The end of `main`: run the tasks still to finish, release the globals (so the memory
+  /// report's `live` counts only what leaked), report, and return 0.
+  fn finish_main(&self) -> Result<(), String> {
+    let (context, builder) = (self.context, self.builder);
+    if self.uses_tasks {
+      let run = Tasks {
+        context,
+        module: self.module,
+      }
+      .run()?;
+      e(builder.build_call(run, &[], ""))?;
+    }
+    if let Some(report) = self.module.get_function(crate::llvm::runtime::REPORT) {
+      for (name, (ptr, kind)) in self.globals_in_order() {
+        if let Some(drop) = self.rc().drop(kind)? {
+          let ty = self.generator.kind_type(kind, context);
+          let v = e(builder.build_load(ty, ptr, name))?;
+          e(builder.build_call(drop, &[v.into()], ""))?;
+        }
+      }
+      e(builder.build_call(report, &[], ""))?;
+    }
+    e(builder.build_return(Some(&context.i32_type().const_zero())))?;
+    Ok(())
+  }
+
+  /// `main` for a top level that awaits: start `top` (the top level, a coroutine), let go
+  /// of its task, and finish as `main` does.
+  fn main_starting(
+    &self,
+    top: FunctionValue<'ctx>,
+    top_mir: &Function,
+    main: FunctionValue<'ctx>,
+  ) -> Result<(), String> {
+    let builder = self.builder;
+    builder.position_at_end(self.context.append_basic_block(main, "entry"));
+    let task = e(builder.build_call(top, &[], "top"))?;
+    let task = match task.try_as_basic_value() {
+      ValueKind::Basic(v) => v,
+      _ => return Err("LLVM backend: the top level gave no task".to_string()),
+    };
+    let task_kind = Kind::Task(self.generator.intern_task(top_mir.ret));
+    if let Some(drop) = self.rc().drop(task_kind)? {
+      e(builder.build_call(drop, &[task.into()], ""))?;
+    }
+    self.finish_main()
   }
 
   fn rc(&self) -> crate::llvm::rc::Rc<'_, 'ctx> {
@@ -467,6 +583,51 @@ impl<'ctx> Emitter<'_, 'ctx> {
         None
       }
       Op::ReadFile(p) => call(external("read")?, &[value(p).into()])?,
+      Op::Await(t) => {
+        let co = self
+          .coroutine
+          .borrow()
+          .ok_or("MIR: `await` outside a coroutine")?;
+        let Kind::Task(id) = func.kind(*t) else {
+          return Err("MIR: `await` on something that isn't a task".to_string());
+        };
+        Some(tasks::emit_await(
+          self.generator,
+          context,
+          module,
+          builder,
+          &co,
+          value(t).into_pointer_value(),
+          self.generator.task_result(id),
+        )?)
+      }
+      Op::AwaitBlocking(t) => {
+        let Kind::Task(id) = func.kind(*t) else {
+          return Err("MIR: `await` on something that isn't a task".to_string());
+        };
+        let task = value(t).into_pointer_value();
+        let run_until = Tasks { context, module }.run_until()?;
+        e(builder.build_call(run_until, &[task.into()], ""))?;
+        Some(tasks::read_result(
+          self.generator,
+          context,
+          builder,
+          task,
+          self.generator.task_result(id),
+        )?)
+      }
+      Op::TaskDone(v) => {
+        let result = func.kind(*v);
+        let payload = self.generator.task_payload_type(result, context);
+        let bytes = payload.size_of().expect("sized payload");
+        let t = Tasks { context, module };
+        let task = call(t.task_new()?, &[bytes.into()])?
+          .expect("a task")
+          .into_pointer_value();
+        tasks::write_result(self.generator, context, builder, task, result, value(v))?;
+        e(builder.build_call(t.task_finish()?, &[task.into()], ""))?;
+        Some(task.into())
+      }
       Op::WriteFile(p, c) => call(external("write")?, &[value(p).into(), value(c).into()])?,
       Op::LoadGlobal(name) => {
         let (ptr, kind) = global_ptrs

@@ -35,6 +35,7 @@ impl Display for Kind {
       Kind::Array(id) => write!(f, "array#{}", id),
       Kind::Int => write!(f, "int"),
       Kind::Union(id) => write!(f, "union#{}", id),
+      Kind::Task(id) => write!(f, "task#{}", id),
     }
   }
 }
@@ -89,6 +90,9 @@ impl Display for Op {
         write!(f, "str.{} {}", method.name(), args.join(" "))
       }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
+      Op::Await(t) => write!(f, "await {}", t),
+      Op::AwaitBlocking(t) => write!(f, "await_blocking {}", t),
+      Op::TaskDone(v) => write!(f, "task_done {}", v),
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
@@ -187,7 +191,12 @@ impl Display for Function {
       .map(|p| self.decl(*p))
       .collect::<Vec<_>>()
       .join(", ");
-    writeln!(f, "fn {}({}) -> {} {{", self.name, params, self.ret)?;
+    let coroutine = if self.coroutine { "async " } else { "" };
+    writeln!(
+      f,
+      "{}fn {}({}) -> {} {{",
+      coroutine, self.name, params, self.ret
+    )?;
     for (i, block) in self.blocks.iter().enumerate() {
       let mut header = format!("bb{}", i);
       if !block.params.is_empty() {

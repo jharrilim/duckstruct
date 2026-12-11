@@ -1,12 +1,13 @@
 ---
 source: tests/programs.rs
-assertion_line: 188
+assertion_line: 192
 expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=1 bytes=29
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
 arrays: live=0 allocations=5 bytes=198
-async_files: live=0 allocations=23 bytes=778
+async_files: live=0 allocations=89 bytes=3050
+async_fire_and_forget: live=0 allocations=17 bytes=621
 booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0

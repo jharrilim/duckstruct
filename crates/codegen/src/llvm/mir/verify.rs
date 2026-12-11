@@ -246,6 +246,10 @@ fn check_kinds(
       expect(*from, "an int index", |k| k == Kind::Int);
       expect(*trailing, "an int count", |k| k == Kind::Int);
     }
+    Op::Await(t) | Op::AwaitBlocking(t) => {
+      expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
+    }
+    Op::TaskDone(_) => {}
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));

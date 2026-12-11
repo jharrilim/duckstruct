@@ -21,6 +21,7 @@ impl FunctionBuilder {
         insts: Vec::new(),
         term: Terminator::Unset,
       }],
+      coroutine: false,
     };
     Self {
       func,
@@ -143,6 +144,15 @@ impl FunctionBuilder {
         args: otherwise.1,
       },
     });
+  }
+
+  /// Make this function a coroutine (it contains `await`).
+  pub(crate) fn set_coroutine(&mut self) {
+    self.func.coroutine = true;
+  }
+
+  pub(crate) fn is_coroutine(&self) -> bool {
+    self.func.coroutine
   }
 
   pub(crate) fn finish(self) -> Function {

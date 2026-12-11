@@ -40,6 +40,9 @@ struct Lowerer<'g, 't> {
   /// Functions defined with `f name(...)` inside a block (by name): a call to one from its
   /// own body (recursion) when it captures nothing, so has no closure value to call.
   local_functions: HashMap<String, TypedDatabaseIdx>,
+  /// Lowering a blocking version (for `sync`): calls to async functions call their
+  /// blocking versions, which give values rather than tasks.
+  blocking: bool,
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
@@ -56,6 +59,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     assumed: HashMap::new(),
     provisional: Vec::new(),
     local_functions: HashMap::new(),
+    blocking: false,
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -127,6 +131,13 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   }
 
   let mut b = FunctionBuilder::new("main", Kind::Number);
+  // A top level that awaits is a coroutine (`main` starts it, then runs the scheduler).
+  if main_steps
+    .iter()
+    .any(|(_, value)| tycheck.ty_db.contains_await(value))
+  {
+    b.set_coroutine();
+  }
   let scope = Scope::new();
   for (name, value) in main_steps {
     let v = lowerer.expr(&mut b, &value, &scope)?;
@@ -184,9 +195,28 @@ impl Lowerer<'_, '_> {
       ));
     }
     let closure = self.generator.capturing(closure);
-    let llvm_name = self.generator.version_name(name, def, closure, arg_kinds);
+    let mut llvm_name = self.generator.version_name(name, def, closure, arg_kinds);
+    // An async function (its body awaits) is a coroutine, whose call gives its task; under
+    // `sync`, a blocking version instead, whose call gives the value.
+    let is_async = self.generator.tycheck().ty_db.contains_await(&def.body);
+    let blocking = is_async && self.blocking;
+    let coroutine = is_async && !self.blocking;
+    if blocking {
+      llvm_name.push_str("__sync");
+    }
+    let ret_ty = match ret_ty {
+      Ty::Task(t) if is_async => t.as_ref(),
+      other => other,
+    };
+    let gives = |generator: &LlvmGenerator<'_>, kind: Kind| {
+      if coroutine {
+        Kind::Task(generator.intern_task(kind))
+      } else {
+        kind
+      }
+    };
     if let Some(kind) = self.ret_kinds.get(&llvm_name) {
-      return Ok((llvm_name, *kind, false));
+      return Ok((llvm_name, gives(self.generator, *kind), false));
     }
     if self.in_progress.contains(&llvm_name) {
       // A recursive call before the return kind is known.
@@ -194,23 +224,40 @@ impl Lowerer<'_, '_> {
         .assumed
         .entry(llvm_name.clone())
         .or_insert(Kind::Number);
-      return Ok((llvm_name, kind, true));
+      return Ok((llvm_name, gives(self.generator, kind), true));
     }
+    let outer_blocking = std::mem::replace(&mut self.blocking, blocking);
+    let result = self.lower_version(&llvm_name, def, closure, arg_kinds, ret_ty, coroutine);
+    self.blocking = outer_blocking;
+    let (llvm_name, ret, assumed) = result?;
+    Ok((llvm_name, gives(self.generator, ret), assumed))
+  }
 
+  /// `version`, once it's decided which version: lower it, learning its return kind.
+  fn lower_version(
+    &mut self,
+    llvm_name: &str,
+    def: &FunctionDef,
+    closure: Option<usize>,
+    arg_kinds: &[Kind],
+    ret_ty: &Ty,
+    coroutine: bool,
+  ) -> Result<(String, Kind, bool), String> {
+    let llvm_name = llvm_name.to_string();
     let declared = self.generator.kind_from_ty(ret_ty);
     if let Some(kind) = declared {
       self.ret_kinds.insert(llvm_name.clone(), kind);
     } else {
       self.in_progress.insert(llvm_name.clone());
     }
-    let mut func = self.lower_body(&llvm_name, def, closure, arg_kinds, declared);
+    let mut func = self.lower_body(&llvm_name, def, closure, arg_kinds, declared, coroutine);
     self.in_progress.remove(&llvm_name);
     if declared.is_none() {
       if let Ok(f) = &func {
         if self.assumed.remove(&llvm_name).is_some_and(|k| k != f.ret) {
           // Recursive calls assumed another kind; lower again with the real one.
           self.ret_kinds.insert(llvm_name.clone(), f.ret);
-          func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(f.ret));
+          func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine);
         }
       }
     }
@@ -229,9 +276,13 @@ impl Lowerer<'_, '_> {
     closure: Option<usize>,
     arg_kinds: &[Kind],
     declared: Option<Kind>,
+    coroutine: bool,
   ) -> Result<Function, String> {
     // The return kind is filled in once the body's is known.
     let mut b = FunctionBuilder::new(llvm_name, declared.unwrap_or(Kind::Number));
+    if coroutine {
+      b.set_coroutine();
+    }
     let mut scope = Scope::new();
     // A closure's captures come first, as one value; unpack them into locals.
     let env = closure.map(|id| (id, b.param(Kind::Func(id), Some("captures"))));
@@ -290,6 +341,100 @@ impl Lowerer<'_, '_> {
     let mut func = b.finish();
     func.ret = ret;
     Ok(func)
+  }
+
+  /// `value` as a task already done, unless in a blocking version, where it's the value.
+  fn as_task(&mut self, b: &mut FunctionBuilder, value: Var) -> Var {
+    if self.blocking {
+      return value;
+    }
+    let kind = Kind::Task(self.generator.intern_task(b.kind(value)));
+    b.emit(kind, Op::TaskDone(value))
+  }
+
+  /// `await expr`: a task's value (suspending a coroutine, or running the scheduler in a
+  /// blocking version); for an array or object written out, each task's value in the same
+  /// shape. Anything that isn't a task is its own value.
+  fn lower_await(
+    &mut self,
+    b: &mut FunctionBuilder,
+    expr: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let tycheck = self.generator.tycheck();
+    match tycheck.ty_db.expr(expr) {
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } => {
+        let mut elems = Vec::with_capacity(vals.len());
+        for v in vals {
+          let v = self.expr(b, v, scope)?;
+          elems.push(self.await_var(b, v));
+        }
+        self.make_array(b, elems)
+      }
+      TypedExpr::Object { fields, .. } => {
+        let mut vals = Vec::with_capacity(fields.len());
+        for (name, value) in fields {
+          let v = self.expr(b, value, scope)?;
+          vals.push((name.clone(), self.await_var(b, v)));
+        }
+        vals.sort_by(|x, y| x.0.cmp(&y.0));
+        let shape = self.generator.intern_shape(Shape {
+          name: None,
+          fields: vals.iter().map(|(n, v)| (n.clone(), b.kind(*v))).collect(),
+        });
+        Ok(b.emit(
+          Kind::Object(shape),
+          Op::MakeObject {
+            shape,
+            fields: vals.into_iter().map(|(_, v)| v).collect(),
+          },
+        ))
+      }
+      _ => {
+        let v = self.expr(b, expr, scope)?;
+        match b.kind(v) {
+          Kind::Array(arr)
+            if matches!(self.generator.array_elem(arr), Some(Kind::Task(_))) =>
+          {
+            Err("LLVM backend: `await` on an array of tasks needs the array written out (`await [a, b]`) for now".to_string())
+          }
+          _ => Ok(self.await_var(b, v)),
+        }
+      }
+    }
+  }
+
+  /// A new array of `elems`. Elements of different kinds (`[n, "a"]`) make a union
+  /// element kind, and each element is put into it.
+  fn make_array(&mut self, b: &mut FunctionBuilder, mut elems: Vec<Var>) -> Result<Var, String> {
+    let elem = elems
+      .iter()
+      .map(|v| b.kind(*v))
+      .reduce(|a, k| self.generator.join_or_union(a, k));
+    if let Some(kind) = elem {
+      for v in elems.iter_mut() {
+        *v = self.coerce(b, *v, kind)?;
+      }
+    }
+    let arr = self.generator.intern_array(elem);
+    Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+  }
+
+  /// `await` on one value: a task's result, or the value itself.
+  fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Var {
+    match b.kind(v) {
+      Kind::Task(id) => {
+        let result = self.generator.task_result(id);
+        if b.is_coroutine() {
+          b.emit(result, Op::Await(v))
+        } else {
+          b.emit(result, Op::AwaitBlocking(v))
+        }
+      }
+      _ => v,
+    }
   }
 
   /// Lower `idx` in the current block, returning the variable holding its value.
@@ -389,9 +534,18 @@ impl Lowerer<'_, '_> {
         .copied()
         .ok_or_else(|| format!("LLVM backend: parameter `{}` is not in scope", name)),
       TypedExpr::Binary { op, lhs, rhs, .. } => self.binary(b, op, lhs, rhs, scope),
-      // Until LLVM has its own tasks, calling an async function runs it to completion, so
-      // a task is already its value: `await` and `sync` give it as it is.
-      TypedExpr::Await { expr, .. } | TypedExpr::Sync { expr, .. } => self.expr(b, expr, scope),
+      TypedExpr::Await { expr, .. } => self.lower_await(b, expr, scope),
+      // `sync call`: the call's blocking version, which gives its value.
+      TypedExpr::Sync { expr, .. } => {
+        let outer = std::mem::replace(&mut self.blocking, true);
+        let v = self.expr(b, expr, scope);
+        self.blocking = outer;
+        let v = v?;
+        Ok(match b.kind(v) {
+          Kind::Task(id) => b.emit(self.generator.task_result(id), Op::AwaitBlocking(v)),
+          _ => v,
+        })
+      }
       TypedExpr::Unary { op, expr, .. } => {
         let inner = self.expr(b, expr, scope)?;
         self.unary_var(b, op, inner)
@@ -511,19 +665,7 @@ impl Lowerer<'_, '_> {
         for v in vals {
           elems.push(self.expr(b, v, scope)?);
         }
-        // Elements of different kinds (`[n, "a"]`) make a union element kind, and each
-        // element is put into it.
-        let elem = elems
-          .iter()
-          .map(|v| b.kind(*v))
-          .reduce(|a, k| self.generator.join_or_union(a, k));
-        if let Some(kind) = elem {
-          for v in elems.iter_mut() {
-            *v = self.coerce(b, *v, kind)?;
-          }
-        }
-        let arr = self.generator.intern_array(elem);
-        Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+        self.make_array(b, elems)
       }
       TypedExpr::Array { vals: None, .. } => {
         Err("LLVM backend: incomplete array literal".to_string())
@@ -1253,14 +1395,18 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
+        // `file::read` and `file::write` give tasks, done as soon as they're made (the
+        // reading happens first); blocking versions take the value itself.
         ("read", [path]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
-          return Ok(b.emit(Kind::Str, Op::ReadFile(p)));
+          let text = b.emit(Kind::Str, Op::ReadFile(p));
+          return Ok(self.as_task(b, text));
         }
         ("write", [path, contents]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
           let c = self.expect_kind(b, contents, scope, Kind::Str)?;
-          return Ok(b.emit(Kind::Number, Op::WriteFile(p, c)));
+          let n = b.emit(Kind::Number, Op::WriteFile(p, c));
+          return Ok(self.as_task(b, n));
         }
         _ if is_external => {
           return Err(format!(

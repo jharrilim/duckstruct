@@ -74,9 +74,14 @@ pub(crate) struct Function {
   pub(crate) name: String,
   /// Parameters, in order. A closure version's captures struct, if any, comes first.
   pub(crate) params: Vec<Var>,
+  /// What the body returns. For a coroutine, what its task holds: calling it gives the
+  /// task (`Kind::Task`).
   pub(crate) ret: Kind,
   pub(crate) vars: Vec<VarInfo>,
   pub(crate) blocks: Vec<Block>,
+  /// An async function version, emitted as an LLVM coroutine (see `llvm::tasks`): calling
+  /// it starts it and gives its task, and `Op::Await` suspends it.
+  pub(crate) coroutine: bool,
 }
 
 impl Function {
@@ -166,6 +171,16 @@ pub(crate) enum Op {
   ReadFile(Var),
   /// `file::write(path, contents)`.
   WriteFile(Var, Var),
+
+  // Tasks (`llvm::tasks`).
+  /// `await task` in a coroutine: suspends until the task is done (always giving other
+  /// tasks a turn), then its result.
+  Await(Var),
+  /// `await task` outside a coroutine (in a blocking version, for `sync`): runs the
+  /// scheduler until the task is done, then its result.
+  AwaitBlocking(Var),
+  /// A task already done, holding a value (`file::read` until reads run in the background).
+  TaskDone(Var),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -273,7 +288,10 @@ impl Op {
       | Op::MakeUnion { value: v, .. }
       | Op::StoreGlobal(_, v)
       | Op::Dup(v)
-      | Op::Drop(v) => vec![*v],
+      | Op::Drop(v)
+      | Op::Await(v)
+      | Op::AwaitBlocking(v)
+      | Op::TaskDone(v) => vec![*v],
       Op::Arith(_, a, b)
       | Op::Compare(_, a, b)
       | Op::Concat(a, b)

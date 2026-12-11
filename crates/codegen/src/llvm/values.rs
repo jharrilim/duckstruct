@@ -42,6 +42,12 @@ impl<'ctx> Rc<'_, 'ctx> {
     if let Kind::Func(_) = kind {
       return Err("LLVM backend: functions can't be compared with `==`".to_string());
     }
+    if let Kind::Task(_) = kind {
+      return Err(
+        "LLVM backend: tasks can't be compared with `==` (compare their values, with `await`)"
+          .to_string(),
+      );
+    }
     let context = self.context;
     let ty = self.generator.kind_type(kind, context);
     let bool_t = context.bool_type();
@@ -178,7 +184,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         i.add_incoming(&[(&next_i, body_end)]);
         e(b.build_conditional_branch(r.into_int_value(), head, differ))?;
       }
-      Kind::Func(_) => unreachable!("rejected above"),
+      Kind::Func(_) | Kind::Task(_) => unreachable!("rejected above"),
     }
     Ok(f)
   }

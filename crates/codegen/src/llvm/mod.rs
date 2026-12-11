@@ -27,6 +27,7 @@ mod rc;
 mod runtime;
 mod string_methods;
 mod strings;
+mod tasks;
 mod updates;
 mod values;
 
@@ -46,6 +47,8 @@ pub struct LlvmGenerator<'tycheck> {
   arrays: RefCell<Vec<Option<Kind>>>,
   /// Unions seen so far; `Kind::Union(i)` has the member kinds `unions[i]`.
   unions: RefCell<Vec<Vec<Kind>>>,
+  /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
+  tasks: RefCell<Vec<Kind>>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
@@ -72,6 +75,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
       unions: RefCell::new(Vec::new()),
+      tasks: RefCell::new(Vec::new()),
       memory_report: false,
       address_sanitizer: false,
     }
