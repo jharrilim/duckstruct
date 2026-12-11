@@ -179,8 +179,10 @@ pub(crate) enum Op {
   /// `await task` outside a coroutine (in a blocking version, for `sync`): runs the
   /// scheduler until the task is done, then its result.
   AwaitBlocking(Var),
-  /// A task already done, holding a value (`file::read` until reads run in the background).
-  TaskDone(Var),
+  /// `file::read(path)` in async code: a task for a read the file helper thread does.
+  ReadFileAsync(Var),
+  /// `file::write(path, contents)` in async code: a task for a write the helper does.
+  WriteFileAsync(Var, Var),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -291,13 +293,14 @@ impl Op {
       | Op::Drop(v)
       | Op::Await(v)
       | Op::AwaitBlocking(v)
-      | Op::TaskDone(v) => vec![*v],
+      | Op::ReadFileAsync(v) => vec![*v],
       Op::Arith(_, a, b)
       | Op::Compare(_, a, b)
       | Op::Concat(a, b)
       | Op::Equal(a, b)
       | Op::ArrayJoin(a, b)
       | Op::WriteFile(a, b)
+      | Op::WriteFileAsync(a, b)
       | Op::IntAdd(a, b)
       | Op::IntSub(a, b)
       | Op::IntLt(a, b)

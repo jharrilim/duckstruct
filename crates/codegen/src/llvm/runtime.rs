@@ -66,17 +66,19 @@ fn counter<'ctx>(context: &'ctx Context, module: &Module<'ctx>, name: &str) -> G
   g
 }
 
-/// `*global += amount`.
+/// `*global += amount`, atomically: the file helper thread (`llvm::io`) allocates too.
 fn add_to<'ctx>(
-  context: &'ctx Context,
+  _context: &'ctx Context,
   builder: &Builder<'ctx>,
   global: GlobalValue<'ctx>,
   amount: IntValue<'ctx>,
 ) -> Result<(), String> {
-  let ptr = global.as_pointer_value();
-  let old = e(builder.build_load(context.i64_type(), ptr, ""))?.into_int_value();
-  let new = e(builder.build_int_add(old, amount, ""))?;
-  e(builder.build_store(ptr, new))?;
+  e(builder.build_atomicrmw(
+    inkwell::AtomicRMWBinOp::Add,
+    global.as_pointer_value(),
+    amount,
+    inkwell::AtomicOrdering::Monotonic,
+  ))?;
   Ok(())
 }
 

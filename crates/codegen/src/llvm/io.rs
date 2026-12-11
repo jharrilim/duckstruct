@@ -1,0 +1,534 @@
+//! File reads and writes in the background (see docs/design/async.md): `file::read` and
+//! `file::write` in async code hand a job to a helper thread and give a task that finishes
+//! when the job does. Operating systems can't wait on regular files (`epoll` reports them
+//! always ready), so, as libuv does, a thread makes the blocking call.
+//!
+//! - A job is `{ i64 kind, ptr path, ptr contents, ptr task, ptr text, double number, ptr
+//!   next }` (`kind` 0 reads, 1 writes). The main thread takes a reference to the path,
+//!   contents and task for it, and releases them when the job is done, so reference counts
+//!   are only ever changed on the main thread.
+//! - The helper thread (started by the first job) waits for jobs, runs the stdlib's
+//!   blocking `f_read`/`f_write` (the read allocates its string; the memory report's
+//!   counters are atomic for that), and puts each finished job on the done list.
+//! - When nothing is ready to run, the scheduler waits for finished jobs (`ds_io_wait`):
+//!   each one's result goes into its task, which finishes, waking what waits on it.
+//!
+//! One mutex guards both lists; the helper waits on `work`, the main thread on `done`.
+
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+use inkwell::types::StructType;
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::{AddressSpace, IntPredicate};
+
+use super::rc::Rc;
+use super::runtime::{ALLOC, FREE};
+use super::tasks::Tasks;
+use super::{Kind, LlvmGenerator};
+
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+/// Hands a job to the helper thread: `ds_io_submit(i64 kind, ptr path, ptr contents, ptr
+/// task)`. The caller has already taken the references the job keeps.
+pub(crate) const SUBMIT: &str = "ds_io_submit";
+/// Waits for at least one job to finish and completes the finished ones: `ds_io_wait()`.
+pub(crate) const WAIT: &str = "ds_io_wait";
+/// Jobs handed over and not yet completed: an `i64` the scheduler checks.
+pub(crate) const PENDING: &str = "ds_io_pending";
+
+const WORKER: &str = "ds_io_worker";
+const STARTED: &str = "ds_io_started";
+const MUTEX: &str = "ds_io_mutex";
+const WORK: &str = "ds_io_work";
+const DONE: &str = "ds_io_done";
+const WORK_HEAD: &str = "ds_io_work_head";
+const WORK_TAIL: &str = "ds_io_work_tail";
+const DONE_HEAD: &str = "ds_io_done_head";
+
+/// Bytes for a `pthread_mutex_t` or `pthread_cond_t`: more than any platform uses (macOS's
+/// mutex is 64).
+const SYNC_BYTES: u64 = 128;
+
+const READ: u64 = 0;
+const WRITE: u64 = 1;
+
+/// Generates the I/O runtime into one module.
+pub(crate) struct Io<'a, 'ctx> {
+  pub(crate) generator: &'a LlvmGenerator<'a>,
+  pub(crate) context: &'ctx Context,
+  pub(crate) module: &'a Module<'ctx>,
+}
+
+impl<'ctx> Io<'_, 'ctx> {
+  fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
+    self.context.ptr_type(AddressSpace::default())
+  }
+
+  fn job_type(&self) -> StructType<'ctx> {
+    let (i64_t, ptr_t) = (self.context.i64_type(), self.ptr_t());
+    self.context.struct_type(
+      &[
+        i64_t.into(),
+        ptr_t.into(),
+        ptr_t.into(),
+        ptr_t.into(),
+        ptr_t.into(),
+        self.context.f64_type().into(),
+        ptr_t.into(),
+      ],
+      false,
+    )
+  }
+
+  fn libc(&self, name: &str, ty: inkwell::types::FunctionType<'ctx>) -> FunctionValue<'ctx> {
+    self.module.get_function(name).unwrap_or_else(|| {
+      let f = self.module.add_function(name, ty, None);
+      f.set_linkage(Linkage::External);
+      f
+    })
+  }
+
+  fn global(&self, name: &str, ty: inkwell::types::BasicTypeEnum<'ctx>) -> PointerValue<'ctx> {
+    let g = self.module.get_global(name).unwrap_or_else(|| {
+      let g = self.module.add_global(ty, None, name);
+      g.set_initializer(&ty.const_zero());
+      g.set_linkage(Linkage::Private);
+      g
+    });
+    g.as_pointer_value()
+  }
+
+  fn ptr_global(&self, name: &str) -> PointerValue<'ctx> {
+    self.global(name, self.ptr_t().into())
+  }
+
+  fn defined(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+    body: impl FnOnce(&Self, &Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<FunctionValue<'ctx>, String> {
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let f = self.module.add_function(name, ty, None);
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    body(self, &b, f)?;
+    Ok(f)
+  }
+
+  fn call(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    args: &[BasicMetadataValueEnum<'ctx>],
+  ) -> Result<Option<inkwell::values::BasicValueEnum<'ctx>>, String> {
+    let site = e(b.build_call(f, args, ""))?;
+    Ok(match site.try_as_basic_value() {
+      inkwell::values::ValueKind::Basic(v) => Some(v),
+      _ => None,
+    })
+  }
+
+  fn lock(&self, b: &Builder<'ctx>) -> Result<PointerValue<'ctx>, String> {
+    let i32_t = self.context.i32_type();
+    let mutex =
+      e(b.build_load(self.ptr_t(), self.ptr_global(MUTEX), "mutex"))?.into_pointer_value();
+    let lock = self.libc(
+      "pthread_mutex_lock",
+      i32_t.fn_type(&[self.ptr_t().into()], false),
+    );
+    self.call(b, lock, &[mutex.into()])?;
+    Ok(mutex)
+  }
+
+  fn unlock(&self, b: &Builder<'ctx>, mutex: PointerValue<'ctx>) -> Result<(), String> {
+    let i32_t = self.context.i32_type();
+    let unlock = self.libc(
+      "pthread_mutex_unlock",
+      i32_t.fn_type(&[self.ptr_t().into()], false),
+    );
+    self.call(b, unlock, &[mutex.into()]).map(|_| ())
+  }
+
+  /// `pthread_cond_wait(cond, mutex)` on the condition variable in global `cond`.
+  fn wait_on(
+    &self,
+    b: &Builder<'ctx>,
+    cond: &str,
+    mutex: PointerValue<'ctx>,
+  ) -> Result<(), String> {
+    let i32_t = self.context.i32_type();
+    let c = e(b.build_load(self.ptr_t(), self.ptr_global(cond), "cond"))?;
+    let wait = self.libc(
+      "pthread_cond_wait",
+      i32_t.fn_type(&[self.ptr_t().into(), self.ptr_t().into()], false),
+    );
+    self.call(b, wait, &[c.into(), mutex.into()]).map(|_| ())
+  }
+
+  fn signal(&self, b: &Builder<'ctx>, cond: &str) -> Result<(), String> {
+    let i32_t = self.context.i32_type();
+    let c = e(b.build_load(self.ptr_t(), self.ptr_global(cond), "cond"))?;
+    let signal = self.libc(
+      "pthread_cond_signal",
+      i32_t.fn_type(&[self.ptr_t().into()], false),
+    );
+    self.call(b, signal, &[c.into()]).map(|_| ())
+  }
+
+  fn field(
+    &self,
+    b: &Builder<'ctx>,
+    job: PointerValue<'ctx>,
+    i: u32,
+  ) -> Result<PointerValue<'ctx>, String> {
+    e(b.build_struct_gep(self.job_type(), job, i, "job_field"))
+  }
+
+  /// `ds_io_worker(ptr) -> ptr`: the helper thread. Forever: take the next job (waiting
+  /// for one), run it, and put it on the done list.
+  fn worker(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self.ptr_t().fn_type(&[self.ptr_t().into()], false);
+    self.defined(WORKER, ty, |io, b, f| {
+      let ptr_t = io.ptr_t();
+      let ctx = io.context;
+      let [take, wait, got] = ["take", "wait", "got"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_unconditional_branch(take))?;
+      // Take a job, waiting while there's none.
+      b.position_at_end(take);
+      let mutex = io.lock(b)?;
+      let head = io.ptr_global(WORK_HEAD);
+      let job = e(b.build_load(ptr_t, head, "job"))?.into_pointer_value();
+      let none = e(b.build_is_null(job, "none"))?;
+      e(b.build_conditional_branch(none, wait, got))?;
+      b.position_at_end(wait);
+      io.wait_on(b, WORK, mutex)?;
+      io.unlock(b, mutex)?;
+      e(b.build_unconditional_branch(take))?;
+      b.position_at_end(got);
+      let next_ptr = io.field(b, job, 6)?;
+      let next = e(b.build_load(ptr_t, next_ptr, "next"))?.into_pointer_value();
+      e(b.build_store(head, next))?;
+      let last = e(b.build_is_null(next, "last"))?;
+      let tail = io.ptr_global(WORK_TAIL);
+      let old_tail = e(b.build_load(ptr_t, tail, "tail"))?.into_pointer_value();
+      let new_tail = e(b.build_select(last, ptr_t.const_null(), old_tail, "new_tail"))?;
+      e(b.build_store(tail, new_tail))?;
+      io.unlock(b, mutex)?;
+      // Run it.
+      let kind = e(b.build_load(ctx.i64_type(), io.field(b, job, 0)?, "kind"))?.into_int_value();
+      let path = e(b.build_load(ptr_t, io.field(b, job, 1)?, "path"))?;
+      let is_read = e(b.build_int_compare(
+        IntPredicate::EQ,
+        kind,
+        ctx.i64_type().const_int(READ, false),
+        "is_read",
+      ))?;
+      let [read, write, ran] = ["read", "write", "ran"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_conditional_branch(is_read, read, write))?;
+      b.position_at_end(read);
+      let f_read = io
+        .module
+        .get_function("f_read")
+        .ok_or("the stdlib's f_read isn't defined")?;
+      let text = io
+        .call(b, f_read, &[path.into()])?
+        .ok_or("f_read gave no value")?;
+      e(b.build_store(io.field(b, job, 4)?, text))?;
+      e(b.build_unconditional_branch(ran))?;
+      b.position_at_end(write);
+      let f_write = io
+        .module
+        .get_function("f_write")
+        .ok_or("the stdlib's f_write isn't defined")?;
+      let contents = e(b.build_load(ptr_t, io.field(b, job, 2)?, "contents"))?;
+      let n = io
+        .call(b, f_write, &[path.into(), contents.into()])?
+        .ok_or("f_write gave no value")?;
+      e(b.build_store(io.field(b, job, 5)?, n))?;
+      e(b.build_unconditional_branch(ran))?;
+      // Done: onto the done list (in any order), and tell the main thread.
+      b.position_at_end(ran);
+      let mutex = io.lock(b)?;
+      let done_head = io.ptr_global(DONE_HEAD);
+      let first = e(b.build_load(ptr_t, done_head, "first"))?;
+      e(b.build_store(io.field(b, job, 6)?, first))?;
+      e(b.build_store(done_head, job))?;
+      io.signal(b, DONE)?;
+      io.unlock(b, mutex)?;
+      e(b.build_unconditional_branch(take)).map(|_| ())
+    })
+  }
+
+  /// `ds_io_start()`: the first time, set up the lists' mutex and condition variables and
+  /// start the helper thread.
+  fn start(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self.context.void_type().fn_type(&[], false);
+    let worker = self.worker()?;
+    self.defined("ds_io_start", ty, |io, b, f| {
+      let ctx = io.context;
+      let (i64_t, i32_t, ptr_t) = (ctx.i64_type(), ctx.i32_type(), io.ptr_t());
+      let started = io.global(STARTED, i64_t.into());
+      let was = e(b.build_load(i64_t, started, "was"))?.into_int_value();
+      let fresh = e(b.build_int_compare(IntPredicate::EQ, was, i64_t.const_zero(), "fresh"))?;
+      let [go, done] = ["go", "done"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_conditional_branch(fresh, go, done))?;
+      b.position_at_end(go);
+      e(b.build_store(started, i64_t.const_int(1, false)))?;
+      // Plain `malloc`: these last for the whole run, outside the memory report.
+      let malloc = io.libc("malloc", ptr_t.fn_type(&[i64_t.into()], false));
+      let sync = |name: &str, init: &str| -> Result<(), String> {
+        let mem = io
+          .call(b, malloc, &[i64_t.const_int(SYNC_BYTES, false).into()])?
+          .ok_or("malloc gave no value")?;
+        e(b.build_store(io.ptr_global(name), mem))?;
+        let init = io.libc(init, i32_t.fn_type(&[ptr_t.into(), ptr_t.into()], false));
+        io.call(b, init, &[mem.into(), ptr_t.const_null().into()])
+          .map(|_| ())
+      };
+      sync(MUTEX, "pthread_mutex_init")?;
+      sync(WORK, "pthread_cond_init")?;
+      sync(DONE, "pthread_cond_init")?;
+      let thread = e(b.build_alloca(i64_t, "thread"))?;
+      let create = io.libc(
+        "pthread_create",
+        i32_t.fn_type(
+          &[ptr_t.into(), ptr_t.into(), ptr_t.into(), ptr_t.into()],
+          false,
+        ),
+      );
+      io.call(
+        b,
+        create,
+        &[
+          thread.into(),
+          ptr_t.const_null().into(),
+          worker.as_global_value().as_pointer_value().into(),
+          ptr_t.const_null().into(),
+        ],
+      )?;
+      let id = e(b.build_load(i64_t, thread, "id"))?;
+      let detach = io.libc("pthread_detach", i32_t.fn_type(&[i64_t.into()], false));
+      io.call(b, detach, &[id.into()])?;
+      e(b.build_unconditional_branch(done))?;
+      b.position_at_end(done);
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_io_submit(i64 kind, ptr path, ptr contents, ptr task)`.
+  pub(crate) fn submit(&self) -> Result<FunctionValue<'ctx>, String> {
+    let (i64_t, ptr_t) = (self.context.i64_type(), self.ptr_t());
+    let ty = self.context.void_type().fn_type(
+      &[i64_t.into(), ptr_t.into(), ptr_t.into(), ptr_t.into()],
+      false,
+    );
+    let start = self.start()?;
+    self.defined(SUBMIT, ty, |io, b, f| {
+      let ctx = io.context;
+      io.call(b, start, &[])?;
+      let alloc = io
+        .module
+        .get_function(ALLOC)
+        .ok_or("ds_alloc isn't defined")?;
+      let size = io.job_type().size_of().expect("sized job");
+      let job = io
+        .call(b, alloc, &[size.into()])?
+        .ok_or("ds_alloc gave no value")?
+        .into_pointer_value();
+      for i in 0..4u32 {
+        let v = f.get_nth_param(i).expect("parameter");
+        e(b.build_store(io.field(b, job, i)?, v))?;
+      }
+      e(b.build_store(io.field(b, job, 4)?, ptr_t.const_null()))?;
+      e(b.build_store(io.field(b, job, 6)?, ptr_t.const_null()))?;
+      let pending = io.global(PENDING, i64_t.into());
+      let n = e(b.build_load(i64_t, pending, "pending"))?.into_int_value();
+      let n = e(b.build_int_add(n, i64_t.const_int(1, false), "pending"))?;
+      e(b.build_store(pending, n))?;
+      // Onto the end of the work list.
+      let mutex = io.lock(b)?;
+      let tail = io.ptr_global(WORK_TAIL);
+      let last = e(b.build_load(ptr_t, tail, "last"))?.into_pointer_value();
+      let empty = e(b.build_is_null(last, "empty"))?;
+      let [first_bb, after_bb, linked] =
+        ["first", "after", "linked"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_conditional_branch(empty, first_bb, after_bb))?;
+      b.position_at_end(first_bb);
+      e(b.build_store(io.ptr_global(WORK_HEAD), job))?;
+      e(b.build_unconditional_branch(linked))?;
+      b.position_at_end(after_bb);
+      e(b.build_store(io.field(b, last, 6)?, job))?;
+      e(b.build_unconditional_branch(linked))?;
+      b.position_at_end(linked);
+      e(b.build_store(tail, job))?;
+      io.signal(b, WORK)?;
+      io.unlock(b, mutex)?;
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_io_wait()`: wait until a job has finished, then complete every finished one:
+  /// its result into its task, which finishes, and the job's references released.
+  pub(crate) fn wait(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self.context.void_type().fn_type(&[], false);
+    self.defined(WAIT, ty, |io, b, f| {
+      let ctx = io.context;
+      let (i64_t, ptr_t) = (ctx.i64_type(), io.ptr_t());
+      let [check, sleep, take] = ["check", "sleep", "take"].map(|n| ctx.append_basic_block(f, n));
+      let mutex = io.lock(b)?;
+      e(b.build_unconditional_branch(check))?;
+      b.position_at_end(check);
+      let done_head = io.ptr_global(DONE_HEAD);
+      let first = e(b.build_load(ptr_t, done_head, "first"))?.into_pointer_value();
+      let none = e(b.build_is_null(first, "none"))?;
+      e(b.build_conditional_branch(none, sleep, take))?;
+      b.position_at_end(sleep);
+      io.wait_on(b, DONE, mutex)?;
+      e(b.build_unconditional_branch(check))?;
+      b.position_at_end(take);
+      e(b.build_store(done_head, ptr_t.const_null()))?;
+      io.unlock(b, mutex)?;
+      // Each finished job.
+      let [head, body, end] = ["each", "complete", "end"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(head);
+      let job = e(b.build_phi(ptr_t, "job"))?;
+      job.add_incoming(&[(&first, take)]);
+      let jv = job.as_basic_value().into_pointer_value();
+      let finished = e(b.build_is_null(jv, "finished"))?;
+      e(b.build_conditional_branch(finished, end, body))?;
+      b.position_at_end(body);
+      let next = e(b.build_load(ptr_t, io.field(b, jv, 6)?, "next"))?;
+      io.complete(b, f, jv)?;
+      let free = io
+        .module
+        .get_function(FREE)
+        .ok_or("ds_free isn't defined")?;
+      io.call(b, free, &[jv.into()])?;
+      let pending = io.global(PENDING, i64_t.into());
+      let n = e(b.build_load(i64_t, pending, "pending"))?.into_int_value();
+      let n = e(b.build_int_sub(n, i64_t.const_int(1, false), "pending"))?;
+      e(b.build_store(pending, n))?;
+      let at = b.get_insert_block().expect("positioned");
+      job.add_incoming(&[(&next, at)]);
+      e(b.build_unconditional_branch(head))?;
+      b.position_at_end(end);
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// A finished job's result into its task, which finishes; then the references the job
+  /// held are released.
+  fn complete(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    job: PointerValue<'ctx>,
+  ) -> Result<(), String> {
+    let ctx = self.context;
+    let (i64_t, ptr_t) = (ctx.i64_type(), self.ptr_t());
+    let rc = Rc {
+      generator: self.generator,
+      context: ctx,
+      module: self.module,
+    };
+    let tasks = Tasks {
+      context: ctx,
+      module: self.module,
+    };
+    let kind = e(b.build_load(i64_t, self.field(b, job, 0)?, "kind"))?.into_int_value();
+    let task = e(b.build_load(ptr_t, self.field(b, job, 3)?, "task"))?.into_pointer_value();
+    let path = e(b.build_load(ptr_t, self.field(b, job, 1)?, "path"))?;
+    let is_read = e(b.build_int_compare(
+      IntPredicate::EQ,
+      kind,
+      i64_t.const_int(READ, false),
+      "is_read",
+    ))?;
+    let [read, write, after] =
+      ["read_done", "write_done", "released"].map(|n| ctx.append_basic_block(f, n));
+    e(b.build_conditional_branch(is_read, read, write))?;
+    let drop_str = rc.drop(Kind::Str)?.ok_or("strings are counted")?;
+    for (bb, result, slot) in [(read, Kind::Str, 4), (write, Kind::Number, 5)] {
+      b.position_at_end(bb);
+      let ty = self.generator.kind_type(result, ctx);
+      let value = e(b.build_load(ty, self.field(b, job, slot)?, "result"))?;
+      super::tasks::write_result(self.generator, ctx, b, task, result, value)?;
+      self.call(b, tasks.task_finish()?, &[task.into()])?;
+      let task_kind = Kind::Task(self.generator.intern_task(result));
+      if let Some(drop) = rc.drop(task_kind)? {
+        self.call(b, drop, &[task.into()])?;
+      }
+      if result == Kind::Number {
+        let contents = e(b.build_load(ptr_t, self.field(b, job, 2)?, "contents"))?;
+        self.call(b, drop_str, &[contents.into()])?;
+      }
+      e(b.build_unconditional_branch(after))?;
+    }
+    b.position_at_end(after);
+    self.call(b, drop_str, &[path.into()]).map(|_| ())
+  }
+}
+
+/// `file::read(path)` or `file::write(path, contents)` in the background: a new task
+/// (one reference for the caller, one the job keeps), handed to the helper thread with
+/// references to the path and contents. `contents` is `None` for a read.
+pub(crate) fn submit_job<'ctx>(
+  generator: &LlvmGenerator<'_>,
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  b: &Builder<'ctx>,
+  path: PointerValue<'ctx>,
+  contents: Option<PointerValue<'ctx>>,
+) -> Result<PointerValue<'ctx>, String> {
+  let io = Io {
+    generator,
+    context,
+    module,
+  };
+  let rc = Rc {
+    generator,
+    context,
+    module,
+  };
+  let tasks = Tasks { context, module };
+  let result = if contents.is_some() {
+    Kind::Number
+  } else {
+    Kind::Str
+  };
+  let payload = generator.task_payload_type(result, context);
+  let bytes = payload.size_of().expect("sized payload");
+  let task = io
+    .call(b, tasks.task_new()?, &[bytes.into()])?
+    .ok_or("ds_task_new gave no value")?
+    .into_pointer_value();
+  let retain = rc.retain()?;
+  io.call(b, retain, &[task.into()])?;
+  io.call(b, retain, &[path.into()])?;
+  if let Some(c) = contents {
+    io.call(b, retain, &[c.into()])?;
+  }
+  let kind: IntValue = context
+    .i64_type()
+    .const_int(if contents.is_some() { WRITE } else { READ }, false);
+  let null = context.ptr_type(AddressSpace::default()).const_null();
+  io.call(
+    b,
+    io.submit()?,
+    &[
+      kind.into(),
+      path.into(),
+      contents.unwrap_or(null).into(),
+      task.into(),
+    ],
+  )?;
+  Ok(task)
+}

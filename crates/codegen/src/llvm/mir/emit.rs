@@ -83,15 +83,31 @@ pub(crate) fn build_module<'ctx>(
     let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
     module.add_function("ds_top", ptr_t.fn_type(&[], false), None)
   });
+  // Background file I/O (`llvm::io`): its runtime is defined first, so the scheduler
+  // (`ds_run`, `ds_run_until`) knows to wait for it.
+  let uses_io = program
+    .functions
+    .iter()
+    .chain([&program.main])
+    .flat_map(|f| f.blocks.iter())
+    .flat_map(|b| b.insts.iter())
+    .any(|i| matches!(i.op, Op::ReadFileAsync(_) | Op::WriteFileAsync(..)));
+  if uses_io {
+    let io = crate::llvm::io::Io {
+      generator,
+      context,
+      module: &module,
+    };
+    io.submit()?;
+    io.wait()?;
+  }
   // Tasks are run by the scheduler, which `main` runs once the top level is done.
-  let uses_tasks = program.functions.iter().chain([&program.main]).any(|f| {
-    f.coroutine
-      || f
-        .blocks
-        .iter()
-        .flat_map(|b| &b.insts)
-        .any(|i| matches!(i.op, Op::TaskDone(_)))
-  });
+  let uses_tasks = uses_io
+    || program
+      .functions
+      .iter()
+      .chain([&program.main])
+      .any(|f| f.coroutine);
 
   let emitter = Emitter {
     generator,
@@ -616,18 +632,28 @@ impl<'ctx> Emitter<'_, 'ctx> {
           self.generator.task_result(id),
         )?)
       }
-      Op::TaskDone(v) => {
-        let result = func.kind(*v);
-        let payload = self.generator.task_payload_type(result, context);
-        let bytes = payload.size_of().expect("sized payload");
-        let t = Tasks { context, module };
-        let task = call(t.task_new()?, &[bytes.into()])?
-          .expect("a task")
-          .into_pointer_value();
-        tasks::write_result(self.generator, context, builder, task, result, value(v))?;
-        e(builder.build_call(t.task_finish()?, &[task.into()], ""))?;
-        Some(task.into())
-      }
+      Op::ReadFileAsync(p) => Some(
+        crate::llvm::io::submit_job(
+          self.generator,
+          context,
+          module,
+          builder,
+          value(p).into_pointer_value(),
+          None,
+        )?
+        .into(),
+      ),
+      Op::WriteFileAsync(p, c) => Some(
+        crate::llvm::io::submit_job(
+          self.generator,
+          context,
+          module,
+          builder,
+          value(p).into_pointer_value(),
+          Some(value(c).into_pointer_value()),
+        )?
+        .into(),
+      ),
       Op::WriteFile(p, c) => call(external("write")?, &[value(p).into(), value(c).into()])?,
       Op::LoadGlobal(name) => {
         let (ptr, kind) = global_ptrs

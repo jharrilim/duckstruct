@@ -249,7 +249,11 @@ fn check_kinds(
     Op::Await(t) | Op::AwaitBlocking(t) => {
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
     }
-    Op::TaskDone(_) => {}
+    Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
+    Op::WriteFileAsync(p, c) => {
+      expect(*p, "a string path", |k| k == Kind::Str);
+      expect(*c, "string contents", |k| k == Kind::Str);
+    }
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*b, "an array", |k| matches!(k, Kind::Array(_)));

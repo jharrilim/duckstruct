@@ -343,15 +343,6 @@ impl Lowerer<'_, '_> {
     Ok(func)
   }
 
-  /// `value` as a task already done, unless in a blocking version, where it's the value.
-  fn as_task(&mut self, b: &mut FunctionBuilder, value: Var) -> Var {
-    if self.blocking {
-      return value;
-    }
-    let kind = Kind::Task(self.generator.intern_task(b.kind(value)));
-    b.emit(kind, Op::TaskDone(value))
-  }
-
   /// `await expr`: a task's value (suspending a coroutine, or running the scheduler in a
   /// blocking version); for an array or object written out, each task's value in the same
   /// shape. Anything that isn't a task is its own value.
@@ -1395,18 +1386,24 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
-        // `file::read` and `file::write` give tasks, done as soon as they're made (the
-        // reading happens first); blocking versions take the value itself.
+        // `file::read` and `file::write` give tasks for work the file helper thread
+        // does; blocking versions read and write themselves, giving the value.
         ("read", [path]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
-          let text = b.emit(Kind::Str, Op::ReadFile(p));
-          return Ok(self.as_task(b, text));
+          if self.blocking {
+            return Ok(b.emit(Kind::Str, Op::ReadFile(p)));
+          }
+          let kind = Kind::Task(self.generator.intern_task(Kind::Str));
+          return Ok(b.emit(kind, Op::ReadFileAsync(p)));
         }
         ("write", [path, contents]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
           let c = self.expect_kind(b, contents, scope, Kind::Str)?;
-          let n = b.emit(Kind::Number, Op::WriteFile(p, c));
-          return Ok(self.as_task(b, n));
+          if self.blocking {
+            return Ok(b.emit(Kind::Number, Op::WriteFile(p, c)));
+          }
+          let kind = Kind::Task(self.generator.intern_task(Kind::Number));
+          return Ok(b.emit(kind, Op::WriteFileAsync(p, c)));
         }
         _ if is_external => {
           return Err(format!(

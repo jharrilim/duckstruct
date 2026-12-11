@@ -1,10 +1,10 @@
 # Async: tasks, `await` and `sync`
 
-Status: phase 1 in progress. Done: syntax, the checker (`Task`, inferred async-ness,
-`await` on arrays and objects, `sync`), JavaScript (async functions, blocking
-`name__sync` versions, `fs/promises`), the `file` module, and on LLVM, tasks: async
-functions as coroutines, the scheduler, and blocking versions for `sync`. Left: LLVM's
-file helper thread (its reads and writes still block, giving tasks already done).
+Status: phase 1 (files) done on both backends: syntax, the checker (`Task`, inferred
+async-ness, `await` on arrays and objects, `sync`), JavaScript (async functions, blocking
+`name__sync` versions, `fs/promises`), and on LLVM, async functions as coroutines, the
+scheduler, blocking versions for `sync`, and file reads and writes on a helper thread.
+Next: phase 2 (network).
 
 ## Goal
 
@@ -158,14 +158,21 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
 ### File I/O
 
 Operating systems can't wait on regular files (`epoll` always reports them ready), so,
-as libuv does, file operations go to a **helper thread** that does the blocking call and
-posts the result back to the scheduler's queue (a pipe the scheduler waits on). Only the
-helper's own buffers cross threads; reference counts are only touched on the scheduler's
-thread.
+as libuv does, file operations go to a **helper thread** that does the blocking call
+(`llvm::io`). In async code, `file::read`/`file::write` (`Op::ReadFileAsync`,
+`Op::WriteFileAsync`) create a task and hand the helper a job holding the path, contents
+and task. The helper starts with the first job (`pthread_create`) and runs the stdlib's
+blocking `f_read`/`f_write`; a mutex guards the job lists, and condition variables wake
+the helper (work to do) and the main thread (work done). When nothing is ready to run,
+the scheduler waits for finished jobs (`ds_io_wait`), puts each result in its task and
+finishes it, waking what waits on it.
 
-The blocking variants call the C library directly. Until the helper thread exists,
-`file::read` and `file::write` also call it directly in async code, giving a task that's
-already done (`Op::TaskDone`).
+Reference counts are only changed on the main thread: it takes references to the path,
+contents and task for a job and releases them when the job is done, so the helper only
+reads (and the strings, held twice, are never updated in place). The helper's read
+allocates its string; the memory report's counters are atomic for that.
+
+The blocking variants (for `sync`) call the C library directly.
 
 ## Phases
 

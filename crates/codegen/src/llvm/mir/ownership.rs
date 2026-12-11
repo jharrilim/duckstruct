@@ -212,9 +212,7 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     // `.push` and `+` update their receiver in place when they hold its only reference.
     Op::ArrayPush(xs, v) => (vec![*xs, *v], Vec::new()),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
-    Op::StoreGlobal(_, v) | Op::MakeUnion { value: v, .. } | Op::TaskDone(v) => {
-      (vec![*v], Vec::new())
-    }
+    Op::StoreGlobal(_, v) | Op::MakeUnion { value: v, .. } => (vec![*v], Vec::new()),
     other => (Vec::new(), other.operands()),
   }
 }

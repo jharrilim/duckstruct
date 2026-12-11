@@ -280,7 +280,11 @@ impl<'ctx> Tasks<'_, 'ctx> {
       b.position_at_end(again);
       let ran = e(b.build_call(run_one, &[], "ran"))?;
       let ran = returned_int(ran)?;
-      e(b.build_conditional_branch(ran, again, done))?;
+      // Nothing ready: wait for file work still going, if any.
+      let idle = t.context.append_basic_block(f, "idle");
+      e(b.build_conditional_branch(ran, again, idle))?;
+      b.position_at_end(idle);
+      t.wait_for_io(b, again, done)?;
       b.position_at_end(done);
       e(b.build_return(None)).map(|_| ())
     })
@@ -310,7 +314,10 @@ impl<'ctx> Tasks<'_, 'ctx> {
       e(b.build_conditional_branch(finished, done, step))?;
       b.position_at_end(step);
       let ran = returned_int(e(b.build_call(run_one, &[], "ran"))?)?;
-      e(b.build_conditional_branch(ran, check, stuck))?;
+      let idle = t.context.append_basic_block(f, "idle");
+      e(b.build_conditional_branch(ran, check, idle))?;
+      b.position_at_end(idle);
+      t.wait_for_io(b, check, stuck)?;
       // Nothing left to run, so the task can never finish.
       b.position_at_end(stuck);
       let abort = t.module.get_function("abort").unwrap_or_else(|| {
@@ -325,6 +332,34 @@ impl<'ctx> Tasks<'_, 'ctx> {
       b.position_at_end(done);
       e(b.build_return(None)).map(|_| ())
     })
+  }
+
+  /// With file work still going (`llvm::io`), wait for some of it to finish and go on to
+  /// `more`; with none (or no file work in the program), go to `none`.
+  fn wait_for_io(
+    &self,
+    b: &Builder<'ctx>,
+    more: inkwell::basic_block::BasicBlock<'ctx>,
+    none: inkwell::basic_block::BasicBlock<'ctx>,
+  ) -> Result<(), String> {
+    let (Some(wait), Some(pending)) = (
+      self.module.get_function(super::io::WAIT),
+      self.module.get_global(super::io::PENDING),
+    ) else {
+      return e(b.build_unconditional_branch(none)).map(|_| ());
+    };
+    let i64_t = self.context.i64_type();
+    let n = e(b.build_load(i64_t, pending.as_pointer_value(), "pending"))?.into_int_value();
+    let busy = e(b.build_int_compare(IntPredicate::NE, n, i64_t.const_zero(), "busy"))?;
+    let f = b
+      .get_insert_block()
+      .and_then(|bb| bb.get_parent())
+      .expect("positioned");
+    let waiting = self.context.append_basic_block(f, "wait_io");
+    e(b.build_conditional_branch(busy, waiting, none))?;
+    b.position_at_end(waiting);
+    e(b.build_call(wait, &[], ""))?;
+    e(b.build_unconditional_branch(more)).map(|_| ())
   }
 
   /// `ds_task_new(i64 payload_bytes) -> ptr`.
