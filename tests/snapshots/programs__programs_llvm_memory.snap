@@ -7,7 +7,7 @@ annotations: live=0 allocations=1 bytes=29
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
 arrays: live=0 allocations=5 bytes=198
 async_files: live=0 allocations=113 bytes=3930
-async_fire_and_forget: live=0 allocations=23 bytes=853
+async_fire_and_forget: live=0 allocations=24 bytes=893
 booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0

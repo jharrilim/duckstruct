@@ -1,15 +1,17 @@
-// Calling an async function without `await` starts it and goes on; the program ends
-// only when every task has finished.
+// Calling an async function without `await` starts it at once and goes on; the program
+// ends only when every task has finished. (Writes can finish in any order, so this only
+// prints what happens in a fixed order.)
 use file::{ read, write }
 
 f note(path, text) {
+  print("writing " + path);
   await write(path, text);
-  print("wrote " + path)
+  path
 }
 
 note("n.txt", "later")
 print("started")
 let job = note("m.txt", "kept")
 print("still going")
-await job
+print("done: " + await job)
 print(await read("m.txt"))
