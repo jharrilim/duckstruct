@@ -72,8 +72,8 @@ f slope(coords) {
   coords.x / coords.y
 }
 
-print(slope(new { x: 10, y: 2 }))
-print(slope(new { x: 9, y: 3, label: "steep" }))
+print(slope({ x: 10, y: 2 }))
+print(slope({ x: 9, y: 3, label: "steep" }))
 ```
 
 Passing something that doesn't have them stops the compile, at the call:
@@ -101,8 +101,8 @@ constraints cover methods too:
 ```duckstruct
 f speak(animal) { animal.sound() }
 
-let dog = new { sound: f() = "woof" }
-let cat = new { sound: f() = "meow", lives: 9 }
+let dog = { sound: f() = "woof" }
+let cat = { sound: f() = "meow", lives: 9 }
 
 print(speak(dog))
 print(speak(cat))
@@ -134,7 +134,7 @@ impl Area for number {
   f area(side) { side * side }
 }
 
-let r = new Rect { w: 3, h: 4 }
+let r = Rect { w: 3, h: 4 }
 print(r.area())   // 12
 let side = 5
 print(side.area())   // 25
@@ -156,7 +156,7 @@ impl Scale for Square {
   f scale(shape, factor) { shape.side * factor }
 }
 
-print(new Square { side: 2 }.scale(10))   // 20
+print(Square { side: 2 }.scale(10))   // 20
 ```
 
 ### Traits as types
@@ -184,7 +184,7 @@ impl Area for number {
 
 f describe(shape: Area) { print(shape.area()) }
 
-describe(new Square { side: 3 })   // 9
+describe(Square { side: 3 })   // 9
 describe(4)                        // 16
 ```
 

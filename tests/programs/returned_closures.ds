@@ -1,5 +1,5 @@
 // Closures returned from functions, called through the variables holding them.
-f maker(s) { let o = new { s: s }; f() = o.s + "?" }
+f maker(s) { let o = { s: s }; f() = o.s + "?" }
 f adder(a) { f(b) = f(c) = a + b + c }
 f twice(g) { f(x) = g(g(x)) }
 

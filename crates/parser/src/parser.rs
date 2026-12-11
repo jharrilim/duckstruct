@@ -22,6 +22,9 @@ pub struct Parser<'l, 'input> {
   pub(crate) parse_errors_emitted: usize,
   /// The line of the last token consumed, to tell whether the next is on the same line.
   last_line: Option<usize>,
+  /// In the header of an `if`, `match` or `for` (or a `for`'s `where`), a `{` after a name
+  /// starts the body, not a struct literal (as in Rust). Brackets lift it.
+  no_struct_literal: bool,
 }
 
 impl<'l, 'input> Parser<'l, 'input> {
@@ -32,7 +35,55 @@ impl<'l, 'input> Parser<'l, 'input> {
       expected_kinds: Vec::new(),
       parse_errors_emitted: 0,
       last_line: None,
+      no_struct_literal: false,
     }
+  }
+
+  /// Run `f` with struct literals after a name allowed (`true`) or not (`false`), then
+  /// restore what was in force.
+  pub(crate) fn struct_literals<T>(&mut self, allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = std::mem::replace(&mut self.no_struct_literal, !allowed);
+    let out = f(self);
+    self.no_struct_literal = outer;
+    out
+  }
+
+  pub(crate) fn struct_literals_allowed(&self) -> bool {
+    !self.no_struct_literal
+  }
+
+  /// Whether a `{` here starts an object (`{ name: ...` or `{ name, ...`) rather than a
+  /// block.
+  pub(crate) fn at_object_start(&self) -> bool {
+    self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
+      && self.source.peek_nth_kind(1) == Some(TokenKind::Identifier)
+      && matches!(
+        self.source.peek_nth_kind(2),
+        Some(TokenKind::Colon | TokenKind::Comma)
+      )
+  }
+
+  /// Reports a mistake at the current token with its own message (`expected`), consuming
+  /// nothing.
+  pub(crate) fn report(&mut self, expected: Expectations) {
+    let Some(Token {
+      kind,
+      text,
+      range,
+      line,
+    }) = self.source.peek_token()
+    else {
+      return;
+    };
+    let error = ParseError {
+      expected,
+      found: Some(*kind),
+      found_text: Some(text.to_string()),
+      range: *range,
+      line: *line,
+    };
+    self.events.push(Event::Error(error));
+    self.parse_errors_emitted += 1;
   }
 
   pub(crate) fn parse(mut self) -> Vec<Event> {

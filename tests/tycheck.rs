@@ -79,7 +79,7 @@ mod literals {
 
   #[test]
   fn tycheck_object_literal() {
-    let code = "new { a: 1, b: 2 }";
+    let code = "{ a: 1, b: 2 }";
     let tycheck = tycheck(code);
 
     expect_type_for_definition(
@@ -159,7 +159,7 @@ mod expressions {
   #[test]
   fn tycheck_object_property_accessor() {
     let code = "
-      let obj = new { a: 1, b: 2 };
+      let obj = { a: 1, b: 2 };
       obj.b
     ";
     let tycheck = tycheck(code);
@@ -170,7 +170,7 @@ mod expressions {
   #[test]
   fn tycheck_object_property_accessor_function_call() {
     let code = "
-      let obj = new { a: 1, b: f() = 2 };
+      let obj = { a: 1, b: f() = 2 };
       obj.b()
     ";
     let tycheck = tycheck(code);
@@ -181,7 +181,7 @@ mod expressions {
   #[test]
   fn tycheck_object_property_accessor_function_call_with_argument() {
     let code = "
-      let obj = new { a: 1, b: f(x) = x };
+      let obj = { a: 1, b: f(x) = x };
       obj.b(2)
     ";
     let tycheck = tycheck(code);
@@ -250,7 +250,7 @@ mod expressions {
   #[test]
   fn tycheck_function_named_finger() {
     let code = "
-      f finger() { new {} }
+      f finger() { { tip: 1 } }
     ";
     let tycheck = tycheck(code);
 
@@ -259,7 +259,9 @@ mod expressions {
       "finger",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Object(Some(index_map! {})))),
+        ret: Some(Box::new(Ty::Object(Some(
+          index_map! { "tip".to_string() => Ty::Number(Some(1.0)) },
+        )))),
       },
     );
   }
@@ -482,7 +484,7 @@ mod expressions {
   fn tycheck_function_with_object_argument() {
     let code = "
       let a = f(x) = x.a;
-      a(new { a: 1 })
+      a({ a: 1 })
     ";
     let tycheck = tycheck(code);
 
@@ -492,8 +494,8 @@ mod expressions {
   #[test]
   fn tycheck_function_with_object_argument_returning_new_object() {
     let code = "
-      let a = f(x) = new { a: x.a };
-      a(new { a: 1 })
+      let a = f(x) = { a: x.a };
+      a({ a: 1 })
     ";
     let tycheck = tycheck(code);
 
@@ -509,8 +511,8 @@ mod expressions {
   #[test]
   fn tycheck_curried_function_with_object_arguments_returning_new_object() {
     let code = "
-      let b = f(x) = f(y) = new { asd: x.a + y.b };
-      b(new { a: 1 })(new { b: 2 })
+      let b = f(x) = f(y) = { asd: x.a + y.b };
+      b({ a: 1 })({ b: 2 })
     ";
 
     let tycheck = tycheck(code);
@@ -531,7 +533,7 @@ mod expressions {
         x.a
       };
 
-      a(new { a: \"nice\" })
+      a({ a: \"nice\" })
     ";
     let tycheck = tycheck(code);
 
@@ -543,7 +545,7 @@ mod expressions {
     let code = "
     let a = f(x) = x.a;
 
-    a(new { a: \"nice\" })
+    a({ a: \"nice\" })
   ";
     let tycheck = tycheck(code);
 
@@ -584,7 +586,7 @@ mod expressions {
   #[test]
   fn tycheck_object_literal_immediate_property_access() {
     let code = "
-      let a = new { a: 1 }.a;
+      let a = { a: 1 }.a;
     ";
     let tycheck = tycheck(code);
 
@@ -594,7 +596,7 @@ mod expressions {
   #[test]
   fn tycheck_object_literal_nested_property_access() {
     let code = "
-      let a = new { a: new { b: 1 } }.a.b;
+      let a = { a: { b: 1 } }.a.b;
     ";
     let tycheck = tycheck(code);
 
@@ -610,7 +612,7 @@ mod expressions {
         a + b
       };
 
-      a(new { a: 1, b: 2 })
+      a({ a: 1, b: 2 })
     ";
     let tycheck = tycheck(code);
 
@@ -737,7 +739,7 @@ mod structs {
   fn tycheck_function_returning_struct_instance() {
     let code = "
       struct Foo { }
-      let a = f() = new Foo { }
+      let a = f() = Foo { }
     ";
     let tycheck = tycheck(code);
 
@@ -755,7 +757,7 @@ mod structs {
   fn tycheck_struct_literal_empty() {
     let code = "
       struct Foo { }
-      let x = new Foo { }
+      let x = Foo { }
     ";
     let tycheck = tycheck(code);
 
@@ -773,8 +775,8 @@ mod structs {
     assert!(tycheck.diagnostics.has_errors());
     let first = tycheck.diagnostics.errors().next().unwrap();
     assert!(
-      first.help.iter().any(|h| h.contains("new Foo")),
-      "expected hint to use `new` struct syntax, got: {}",
+      first.help.iter().any(|h| h.contains("Foo { ... }")),
+      "expected hint to use struct literal syntax, got: {}",
       first.message()
     );
   }
@@ -891,7 +893,7 @@ mod traits {
         f ping(receiver) { 1 }
       }
 
-      let obj = new Foo { };
+      let obj = Foo { };
       let x = obj.ping()
     ";
     let tycheck = tycheck(code);
@@ -909,7 +911,7 @@ mod traits {
         f hello(target) { \"trait\" }
       }
 
-      let o = new { hello: f() = \"direct\" };
+      let o = { hello: f() = \"direct\" };
       let x = o.hello()
     ";
     let tycheck = tycheck(code);
@@ -929,7 +931,7 @@ mod typecheck_diagnostics {
         animal.moo()
       };
 
-      moo(new { bark: f() = \"bark\" })
+      moo({ bark: f() = \"bark\" })
     ";
     let tycheck = tycheck(code);
     assert!(tycheck.diagnostics.has_errors());
@@ -953,7 +955,7 @@ mod typecheck_diagnostics {
         animal.moo()
       };
 
-      let pet = new { bark: f() = \"bark\" };
+      let pet = { bark: f() = \"bark\" };
       moo(pet)
     ";
     let tycheck = tycheck(code);
@@ -980,7 +982,7 @@ mod typecheck_diagnostics {
         animal.moo()
       };
 
-      moo(new Cow { })
+      moo(Cow { })
     ";
     let tycheck = tycheck(code);
     assert!(tycheck.diagnostics.has_errors());
@@ -1000,7 +1002,7 @@ mod typecheck_diagnostics {
   /// Full ariadne-style human output for a parameter object missing a required method.
   #[test]
   fn parameter_constraint_missing_method_human_snapshot() {
-    let code = "let moo = f(animal) {\n  animal.moo()\n};\n\nmoo(new { bark: f() = \"bark\" })\n";
+    let code = "let moo = f(animal) {\n  animal.moo()\n};\n\nmoo({ bark: f() = \"bark\" })\n";
     let tycheck = tycheck(code);
     assert!(tycheck.diagnostics.has_errors());
     // Snapshot only this diagnostic: re-inferring the body after substitution can emit
@@ -1309,7 +1311,7 @@ mod struct_fields {
 
   #[test]
   fn field_access_has_the_declared_type() {
-    let code = format!("{}let p = new Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
+    let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
     let tycheck = tycheck(&code);
     expect_type_for_definition(&tycheck, "a", Ty::Number(None));
     expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".to_string()));
@@ -1318,15 +1320,15 @@ mod struct_fields {
   #[test]
   fn construction_needs_exactly_the_declared_fields() {
     assert_error(
-      &format!("{}let p = new Point {{ x: 1 }}", POINT),
+      &format!("{}let p = Point {{ x: 1 }}", POINT),
       "missing field `y`",
     );
     assert_error(
-      &format!("{}let p = new Point {{ x: 1, y: 2, z: 3 }}", POINT),
+      &format!("{}let p = Point {{ x: 1, y: 2, z: 3 }}", POINT),
       "has no field `z`",
     );
     assert_error(
-      &format!("{}let p = new Point {{ x: \"one\", y: 2 }}", POINT),
+      &format!("{}let p = Point {{ x: \"one\", y: 2 }}", POINT),
       "field `x` of `Point` has the wrong type",
     );
   }
@@ -1347,7 +1349,7 @@ mod struct_fields {
   #[test]
   fn reading_an_undeclared_field_is_an_error() {
     assert_error(
-      &format!("{}let p = new Point {{ x: 1, y: 2 }}\nlet z = p.z", POINT),
+      &format!("{}let p = Point {{ x: 1, y: 2 }}\nlet z = p.z", POINT),
       "struct `Point` has no field `z`",
     );
   }
@@ -1355,13 +1357,13 @@ mod struct_fields {
   #[test]
   fn instances_satisfy_duck_typed_parameters_by_their_fields() {
     let ok = format!(
-      "{}f sum(o) {{ o.x + o.y }}\nlet s = sum(new Point {{ x: 1, y: 2 }})",
+      "{}f sum(o) {{ o.x + o.y }}\nlet s = sum(Point {{ x: 1, y: 2 }})",
       POINT
     );
     assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
     assert_error(
       &format!(
-        "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(new Point {{ x: 1, y: 2 }})",
+        "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(Point {{ x: 1, y: 2 }})",
         POINT
       ),
       "this `Point` has no field `z`",
@@ -1371,13 +1373,13 @@ mod struct_fields {
   #[test]
   fn nested_struct_fields() {
     let code = format!(
-      "{}struct Line {{\n  from: Point,\n  to: Point,\n}}\nlet l = new Line {{ from: new Point {{ x: 0, y: 0 }}, to: new Point {{ x: 3, y: 4 }} }}\nlet y = l.to.y",
+      "{}struct Line {{\n  from: Point,\n  to: Point,\n}}\nlet l = Line {{ from: Point {{ x: 0, y: 0 }}, to: Point {{ x: 3, y: 4 }} }}\nlet y = l.to.y",
       POINT
     );
     assert!(errors(&code).is_empty(), "{:?}", errors(&code));
     assert_error(
       &format!(
-        "{}struct Line {{\n  from: Point,\n}}\nlet l = new Line {{ from: 1 }}",
+        "{}struct Line {{\n  from: Point,\n}}\nlet l = Line {{ from: 1 }}",
         POINT
       ),
       "field `from` of `Line` has the wrong type",
@@ -1424,13 +1426,10 @@ mod let_annotations {
   fn shapes_and_structs() {
     let point = "struct Point {\n  x: number,\n  y: number,\n}\n";
     // A struct instance fits a shape with (some of) its fields.
-    let ok = format!(
-      "{}let p: {{ x: number }} = new Point {{ x: 1, y: 2 }}",
-      point
-    );
+    let ok = format!("{}let p: {{ x: number }} = Point {{ x: 1, y: 2 }}", point);
     assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
     // An object literal doesn't fit a struct type: structs are nominal.
-    let errs = errors(&format!("{}let p: Point = new {{ x: 1, y: 2 }}", point));
+    let errs = errors(&format!("{}let p: Point = {{ x: 1, y: 2 }}", point));
     assert!(
       errs
         .iter()
@@ -1439,7 +1438,7 @@ mod let_annotations {
       errs
     );
     // A shape needs its fields.
-    let errs = errors("let o: { x: number } = new { y: 1 }");
+    let errs = errors("let o: { x: number } = { y: 1 }");
     assert!(
       errs
         .iter()
@@ -1507,13 +1506,13 @@ mod param_annotations {
     );
     assert_error(
       &format!(
-        "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new {{ x: 1, y: 2 }})",
+        "{}f getx(p: Point) {{ p.x }}\nlet a = getx({{ x: 1, y: 2 }})",
         POINT
       ),
       "doesn't fit this parameter",
     );
     assert_ok(&format!(
-      "{}f getx(p: Point) {{ p.x }}\nlet a = getx(new Point {{ x: 1, y: 2 }})",
+      "{}f getx(p: Point) {{ p.x }}\nlet a = getx(Point {{ x: 1, y: 2 }})",
       POINT
     ));
   }
@@ -1537,12 +1536,12 @@ mod param_annotations {
   fn shape_parameters() {
     let sum = "f sum(p: { x: number, y: number }) { p.x + p.y }\n";
     assert_ok(&format!(
-      "{}{}let a = sum(new Point {{ x: 1, y: 2 }})",
+      "{}{}let a = sum(Point {{ x: 1, y: 2 }})",
       POINT, sum
     ));
-    assert_ok(&format!("{}let a = sum(new {{ x: 1, y: 2, z: 3 }})", sum));
+    assert_ok(&format!("{}let a = sum({{ x: 1, y: 2, z: 3 }})", sum));
     assert_error(
-      &format!("{}let a = sum(new {{ x: 1 }})", sum),
+      &format!("{}let a = sum({{ x: 1 }})", sum),
       "has no field `y`",
     );
     assert_error(
@@ -1553,7 +1552,9 @@ mod param_annotations {
 
   #[test]
   fn methods_on_annotated_parameters() {
-    assert_ok("f speak(a: { sound: f(): string }) { a.sound() }\nlet s = speak(new { sound: f() = \"woof\" })");
+    assert_ok(
+      "f speak(a: { sound: f(): string }) { a.sound() }\nlet s = speak({ sound: f() = \"woof\" })",
+    );
     assert_error(
       "f speak(a: { sound: f(): string }) { a.other() }",
       "has no field or method `other`",
@@ -1594,14 +1595,14 @@ mod trait_signature_annotations {
   #[test]
   fn impls_inherit_the_trait_types() {
     let ok = format!(
-      "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = new Sq {{ side: 2 }}.area(3)",
+      "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = Sq {{ side: 2 }}.area(3)",
       AREA
     );
     assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
     // `scale` is a number through the trait, so a string argument doesn't fit...
     assert_error(
       &format!(
-        "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = new Sq {{ side: 2 }}.area(\"big\")",
+        "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = Sq {{ side: 2 }}.area(\"big\")",
         AREA
       ),
       "doesn't fit this parameter",
@@ -1663,8 +1664,7 @@ mod destructuring {
 
   #[test]
   fn bindings_get_their_parts_types() {
-    let tycheck =
-      tycheck("let { x, y: label } = new { x: 1, y: \"s\" }\nlet [a, _, c] = [1, 2, 3]");
+    let tycheck = tycheck("let { x, y: label } = { x: 1, y: \"s\" }\nlet [a, _, c] = [1, 2, 3]");
     expect_type_for_definition(&tycheck, "x", Ty::Number(Some(1.0)));
     expect_type_for_definition(&tycheck, "label", Ty::String(Some("s".to_string())));
     expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
@@ -1675,7 +1675,7 @@ mod destructuring {
 
   #[test]
   fn nested_patterns() {
-    let tycheck = tycheck("let { a: [first, { b }] } = new { a: [1, new { b: \"deep\" }] }");
+    let tycheck = tycheck("let { a: [first, { b }] } = { a: [1, { b: \"deep\" }] }");
     expect_type_for_definition(&tycheck, "first", Ty::Number(Some(1.0)));
     expect_type_for_definition(&tycheck, "b", Ty::String(Some("deep".to_string())));
   }
@@ -1683,7 +1683,7 @@ mod destructuring {
   #[test]
   fn missing_parts_are_errors() {
     assert_error(
-      "let { x, z } = new { x: 1, y: 2 }",
+      "let { x, z } = { x: 1, y: 2 }",
       "the destructured value has no field `z`",
     );
     assert_error(
@@ -1692,27 +1692,24 @@ mod destructuring {
     );
     assert_error("let [a] = 5", "as an array");
     assert_error(
-      &format!("{}let {{ z }} = new Point {{ x: 1, y: 2 }}", POINT),
+      &format!("{}let {{ z }} = Point {{ x: 1, y: 2 }}", POINT),
       "struct `Point` has no field `z`",
     );
   }
 
   #[test]
   fn whole_pattern_annotations() {
-    let ok = format!(
-      "{}let {{ x, y }}: Point = new Point {{ x: 1, y: 2 }}",
-      POINT
-    );
+    let ok = format!("{}let {{ x, y }}: Point = Point {{ x: 1, y: 2 }}", POINT);
     assert!(errors(&ok).is_empty(), "{:?}", errors(&ok));
     assert_error(
-      &format!("{}let {{ x }}: Point = new {{ x: 1 }}", POINT),
+      &format!("{}let {{ x }}: Point = {{ x: 1 }}", POINT),
       "the destructured value doesn't match its declared type",
     );
   }
 
   #[test]
   fn destructuring_a_parameter_learns_its_fields() {
-    let code = "f g(p) { let { x } = p; x }\nlet r = g(new { x: 3 })";
+    let code = "f g(p) { let { x } = p; x }\nlet r = g({ x: 3 })";
     assert!(errors(code).is_empty(), "{:?}", errors(code));
     let tycheck = tycheck(code);
     expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
@@ -2002,7 +1999,7 @@ mod trait_types {
   #[test]
   fn a_trait_type_takes_values_whose_type_implements_it() {
     let ok = check(&format!(
-      "{AREA}f describe(shape: Area) {{ shape.area() }}\nlet a = describe(new Sq {{ side: 2 }})\nlet b = describe(3)"
+      "{AREA}f describe(shape: Area) {{ shape.area() }}\nlet a = describe(Sq {{ side: 2 }})\nlet b = describe(3)"
     ));
     assert_eq!(errors(&ok), Vec::<String>::new());
     let bad = check(&format!(
@@ -2054,7 +2051,7 @@ mod trait_types {
   #[test]
   fn a_union_of_implementors_fits_the_trait() {
     let tycheck = check(&format!(
-      "{AREA}f describe(shape: Area) {{ shape.area() }}\nf pick(c: boolean) {{ describe(if c {{ new Sq {{ side: 1 }} }} else {{ 2 }}) }}"
+      "{AREA}f describe(shape: Area) {{ shape.area() }}\nf pick(c: boolean) {{ describe(if c {{ Sq {{ side: 1 }} }} else {{ 2 }}) }}"
     ));
     assert_eq!(errors(&tycheck), Vec::<String>::new());
   }
@@ -2361,7 +2358,7 @@ mod operand_rules {
   fn a_parameters_fields_are_still_learned() {
     // Reading `o.b` after `o.a` teaches `o` another field; only object literals are
     // complete.
-    let tycheck = check("f g(o) { o.a + o.b }\nlet p = new { x: 1 }\nlet q = p.x");
+    let tycheck = check("f g(o) { o.a + o.b }\nlet p = { x: 1 }\nlet q = p.x");
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
   }
 
@@ -2370,7 +2367,7 @@ mod operand_rules {
     for code in [
       "let x = print(1)",
       "let xs = [print(1)]",
-      "let o = new { v: print(1) }",
+      "let o = { v: print(1) }",
       "f g(a) { a }\nlet y = g(print(1))",
     ] {
       let errs = messages(&check(code), true);
@@ -2407,19 +2404,17 @@ mod required_fields {
   fn every_field_the_function_reads_is_required() {
     // `c.y` is only divided, so its type is never learned; it's still required.
     assert_eq!(
-      errors("f slope(c) { c.x / c.y }\nlet s = slope(new { x: 10 })"),
+      errors("f slope(c) { c.x / c.y }\nlet s = slope({ x: 10 })"),
       vec!["this argument has no field `y`".to_string()]
     );
     // Read on one branch only: still required.
     assert_eq!(
-      errors(
-        "f pick(o, first) { if first { o.a } else { o.b } }\nlet p = pick(new { a: 1 }, true)"
-      ),
+      errors("f pick(o, first) { if first { o.a } else { o.b } }\nlet p = pick({ a: 1 }, true)"),
       vec!["this argument has no field `b`".to_string()]
     );
     // With every field there, nothing to report.
     assert_eq!(
-      errors("f slope(c) { c.x / c.y }\nlet s = slope(new { x: 10, y: 2, label: \"steep\" })"),
+      errors("f slope(c) { c.x / c.y }\nlet s = slope({ x: 10, y: 2, label: \"steep\" })"),
       Vec::<String>::new()
     );
   }
@@ -2775,7 +2770,7 @@ mod tasks {
     let tycheck = check(
       "f later(x) = await x\n\
        let xs = await [later(1), \"a\"]\n\
-       let o = await new { n: later(2), s: later(\"b\") }",
+       let o = await { n: later(2), s: later(\"b\") }",
     );
     assert!(!tycheck.diagnostics.has_errors());
     assert_eq!(

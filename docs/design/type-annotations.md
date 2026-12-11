@@ -122,11 +122,11 @@ struct Point {
 ## Decisions
 
 - **`name: Type`**, the TypeScript/Rust convention. `:` already appears in object literal
-  fields (`new { x: 1 }`, a value) and destructuring aliases (`let { x: alias } = z`, a
+  fields (`{ x: 1 }`, a value) and destructuring aliases (`let { x: alias } = z`, a
   name); annotations never appear in those positions.
 - **Destructuring is annotated as a whole** (`let { x, y }: Point = p`). `let { x: number }`
   already means "bind field `x` to a variable named `number`", and keeps that meaning.
-- **`struct Point { x: number }` vs `new Point { x: number }`:** the first declares a type,
+- **`struct Point { x: number }` vs `Point { x: number }`:** the first declares a type,
   the second gives `x` the value of a variable named `number`. Same shape, different
   position, as in TypeScript and Rust. Type names stay unreserved for now; reserving them
   would make the second form an error but could break programs using those names.
@@ -139,7 +139,7 @@ struct Point {
 - Type checker:
   - **Struct fields: done.** Written types resolve to `Ty`; `[T]` is an array whose every
     element is `T` (`ArrayTy::Of`, next to `ArrayTy::Elements` for arrays whose elements
-    are known one by one). A mixed array's elements have a union type (`[1, "a"]` holds `number | string`). `new Name { ... }` needs exactly the
+    are known one by one). A mixed array's elements have a union type (`[1, "a"]` holds `number | string`). `Name { ... }` needs exactly the
     declared fields, each of its declared type (a struct-typed field takes that struct; a
     shape-typed one any value with those fields). Reading a field gives its declared
     type, reading an undeclared one is an error (unless it's a trait method), and struct

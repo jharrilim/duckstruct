@@ -17,4 +17,4 @@ report([4, 5, 6, 7])
 
 // An object with its own `push` keeps it.
 f use_push(p) { print(p.push(21)) }
-use_push(new { push: f(x) = x * 2 })
+use_push({ push: f(x) = x * 2 })

@@ -22,7 +22,7 @@ await write("b.txt", "# note")
 print(await load("a.txt"))
 let [a, b] = await [read("a.txt"), read("b.txt")]
 print(a.length() + b.length())
-let both = await new { first: load("a.txt"), second: load("b.txt") }
+let both = await { first: load("a.txt"), second: load("b.txt") }
 print(both.first + " / " + both.second)
 let [la, lb] = await lengths(["a.txt", "b.txt"])
 print(la + " and " + lb)
@@ -37,7 +37,7 @@ let jobs = for p in ["a.txt", "b.txt", "a.txt"] |[]| |acc, i| acc.push(load(p))
 let texts = await jobs
 let [t1, t2, ...] = texts
 print(texts.length() + ": " + t1 + ", " + t2)
-let pair = new { one: read("a.txt"), two: read("b.txt") }
+let pair = { one: read("a.txt"), two: read("b.txt") }
 let got = await pair
 print(got.two)
 f trimmed(x) {

@@ -259,7 +259,7 @@ fn lower_objects_arrays_and_a_loop() {
   assert_snapshot!(mir_for(
     "f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }
 f corner(p: { x: number, y: number }) { p.x + p.y }
-let p = new { y: 2, x: 1 }
+let p = { y: 2, x: 1 }
 print(total([1, 2, 3].push(4)))
 print(corner(p))"
   ));

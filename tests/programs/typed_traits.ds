@@ -11,7 +11,7 @@ impl Area for Sq {
 }
 
 f show(n) {
-  let sq = new Sq { side: n };
+  let sq = Sq { side: n };
   print(sq.area(2))
 }
 show(3)

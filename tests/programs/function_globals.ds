@@ -1,6 +1,6 @@
 // Globals holding functions: an object with a function field, and closures computed at
 // the top level.
-let o = new { double: f(x) = x * 2, label: "d" }
+let o = { double: f(x) = x * 2, label: "d" }
 
 f adder(a) { f(b) = a + b }
 let add5 = adder(5)

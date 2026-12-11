@@ -5,7 +5,7 @@ expression: output
 error[type::argument]: this argument has no method `moo`
  --> test.ds:5:5
   |
-5 | moo(new { bark: f() = "bark" })
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ the function uses `.moo()` on it
+5 | moo({ bark: f() = "bark" })
+  |     ^^^^^^^^^^^^^^^^^^^^^^ the function uses `.moo()` on it
 
 error: could not compile `test.ds` due to 1 error

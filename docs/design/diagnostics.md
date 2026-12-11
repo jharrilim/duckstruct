@@ -13,7 +13,7 @@ error[type::mismatch]: field `x` of `P` has the wrong type
   |
 1 | struct P { x: number }
   |            --------- `x` is declared here
-2 | new P { x: "a" }
+2 | P { x: "a" }
   |            ^^^ expected `number`, found `string`
   |
   = note: struct fields keep the type they're declared with
@@ -53,7 +53,7 @@ warning` when there are only warnings).
   value as a type (`'a'`), and never internal names (`generic`, `Error`,
   `() => generic`). A part the checker doesn't know is `_` (`f(_): number`); the result
   of `print` is "no value".
-- **Names and code go in backticks**: `` `x` ``, `` `new P { ... }` ``.
+- **Names and code go in backticks**: `` `x` ``, `` `P { ... }` ``.
 - **One mistake, one error**: an expression whose type is already an error reports
   nothing more.
 - **Help says what to do**, concretely where possible: `add a case for `boolean`, or `_``.
@@ -80,10 +80,10 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::no_value` | Using the result of `print` (and the like) as a value: an argument, a `let` value, a literal's contents, a `match` subject, an operand. |
 | `type::unknown_field` | Reading a field the value doesn't have: a struct, an object literal, a number, string or boolean (which have only trait methods). |
 | `type::unknown_method` | Calling a method the value doesn't have. |
-| `type::missing_field` | `new Struct { ... }` without one of its fields. |
+| `type::missing_field` | `Struct { ... }` without one of its fields. |
 | `type::duplicate_field` | A struct declaring a field twice. |
 | `type::recursive_struct` | A struct that contains itself. |
-| `type::not_a_struct` | `new` on something that isn't a struct. |
+| `type::not_a_struct` | A struct literal (`Name { ... }`) whose name isn't a struct. |
 | `type::private` | A private struct used from another module. |
 | `type::destructure` | A pattern the value doesn't have the parts for. |
 | `type::loop_binding`, `type::loop_fold` | A `for` loop binding a pattern; a fold without a starting value. |

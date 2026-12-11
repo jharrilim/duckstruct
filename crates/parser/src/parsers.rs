@@ -126,7 +126,7 @@ pub(super) fn paren_expr(p: &mut Parser) -> CompletedMarker {
 
   let op = PrefixOp::LParen;
   let ((), right_binding_power) = op.binding_power();
-  expr_binding_power(p, right_binding_power);
+  p.struct_literals(true, |p| expr_binding_power(p, right_binding_power));
 
   p.expect(TokenKind::RightParenthesis);
   p.bump();
@@ -750,7 +750,7 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
         }
         on_expr = true;
         if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
-          expr(p);
+          p.struct_literals(true, expr);
         }) {
           break m.complete(p, SyntaxKind::ArgumentList);
         }
@@ -776,7 +776,7 @@ pub(crate) fn block_expr(p: &mut Parser) -> CompletedMarker {
       }
       _ => {
         if !list_item_progressed(p, TokenKind::RightBrace, |p| {
-          statements::stmt(p);
+          p.struct_literals(true, statements::stmt);
         }) {
           return m.complete(p, SyntaxKind::BlockExpression);
         }
@@ -791,7 +791,7 @@ pub(crate) fn conditional_expr(p: &mut Parser) -> CompletedMarker {
   p.bump();
   {
     let m = p.start();
-    expr(p);
+    p.struct_literals(false, expr);
     m.complete(p, SyntaxKind::ConditionalPredicate);
   }
 
@@ -818,7 +818,7 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
   p.bump();
   {
     let s = p.start();
-    expr(p);
+    p.struct_literals(false, expr);
     s.complete(p, SyntaxKind::MatchSubject);
   }
   if !p.at(TokenKind::LeftBrace) {
@@ -865,6 +865,10 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
 /// the name or pattern optional; `_` as the type matches anything. Or a literal case
 /// (`0 => value`, `"quit" => value`). Either may have a guard: `... where condition =>`.
 fn match_case(p: &mut Parser) {
+  p.struct_literals(true, match_case_inner);
+}
+
+fn match_case_inner(p: &mut Parser) {
   let m = p.start();
   if matches!(
     p.peek(),
@@ -923,7 +927,7 @@ pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
       }
       _ => {
         if !list_item_progressed(p, TokenKind::RightBracket, |p| {
-          expr(p);
+          p.struct_literals(true, expr);
         }) {
           break m.complete(p, SyntaxKind::ArrayExpression);
         }
@@ -958,7 +962,36 @@ pub(crate) fn parse_object_literal_fields(p: &mut Parser) {
   }
 }
 
-/// `new { field: expr, ... }` anonymous object or `new TypeName { ... }` struct construction.
+/// `{ field: expr, ... }`: an anonymous object (`at_object_start` decided it isn't a
+/// block).
+pub(crate) fn object_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  p.struct_literals(true, parse_object_literal_fields);
+  m.complete(p, SyntaxKind::ObjectExpression)
+}
+
+/// After the name (or path) `name`: `Name { field: expr, ... }`, a struct literal, when a
+/// `{` follows on the same line. In a header, where that `{` starts the body, only one that
+/// looks like a struct literal is read as one, after reporting that it needs brackets.
+pub(crate) fn maybe_struct_literal(p: &mut Parser, name: CompletedMarker) -> CompletedMarker {
+  if p.peek() != Some(TokenKind::LeftBrace) || !p.next_on_same_line() {
+    return name;
+  }
+  if !p.struct_literals_allowed() {
+    if !p.at_object_start() {
+      return name;
+    }
+    p.report(crate::parse_error::Expectations::StructLiteralInHeader);
+  }
+  let m = name.precede(p);
+  p.bump();
+  p.struct_literals(true, parse_object_literal_fields);
+  m.complete(p, SyntaxKind::StructLiteralExpression)
+}
+
+/// `new { field: expr, ... }` anonymous object or `new TypeName { ... }` struct construction:
+/// the old form, reported as a mistake (`new` isn't written any more) and read as before.
 pub(crate) fn new_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.expect(TokenKind::New);
@@ -978,6 +1011,18 @@ pub(crate) fn new_expr(p: &mut Parser) -> CompletedMarker {
 pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Identifier);
   let m = p.start();
+  // Shorthand `x`: the variable `x` as field `x`.
+  if p.at(TokenKind::Identifier)
+    && matches!(
+      p.source.peek_next_kind(),
+      Some(TokenKind::Comma | TokenKind::RightBrace)
+    )
+  {
+    let v = p.start();
+    path_or_variable_ref(p);
+    v.complete(p, SyntaxKind::ObjectFieldValue);
+    return m.complete(p, SyntaxKind::ObjectField);
+  }
   {
     let m = p.start();
     p.bump();
@@ -1009,14 +1054,14 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
   {
     let m = p.start();
     p.bump();
-    expr(p);
+    p.struct_literals(false, expr);
     m.complete(p, SyntaxKind::ForInExpression);
   }
 
   if p.at(TokenKind::Where) {
     let m = p.start();
     p.bump();
-    expr(p);
+    p.struct_literals(false, expr);
     m.complete(p, SyntaxKind::ForWhereCondition);
   }
 

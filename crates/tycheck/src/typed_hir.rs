@@ -196,7 +196,7 @@ pub enum TypedExpr {
     body: TypedDatabaseIdx,
     ty: Ty,
   },
-  /// Struct name in scope; construct values with `new Name { }`, not `Name(...)`.
+  /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
     name: String,
   },
@@ -233,7 +233,7 @@ pub enum TypedExpr {
     expr: TypedDatabaseIdx,
     ty: Ty,
   },
-  /// `new Name { field: value, ... }`, fields in the order they were written.
+  /// `Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
     fields: FxIndexMap<String, TypedDatabaseIdx>,

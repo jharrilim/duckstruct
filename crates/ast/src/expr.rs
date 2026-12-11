@@ -538,7 +538,24 @@ impl Conditional {
   }
 }
 
-/// `new TypeName { field: expr, ... }` struct construction.
+/// A field's name: its key (`x: 1`), or for a shorthand field (`{ x, }`) the name of the
+/// variable that is its value.
+fn object_field_key(field: &SyntaxNode) -> String {
+  field
+    .children()
+    .find(|c| c.kind() == SyntaxKind::ObjectFieldKey)
+    .or_else(|| {
+      field
+        .children()
+        .find(|c| c.kind() == SyntaxKind::ObjectFieldValue)
+        .and_then(|v| v.first_child())
+    })
+    .and_then(|n| n.first_token())
+    .map(|t| t.text().to_string())
+    .unwrap_or_default()
+}
+
+/// `TypeName { field: expr, ... }` struct construction.
 #[derive(Debug, Clone)]
 pub struct StructLiteral(pub(crate) SyntaxNode);
 impl StructLiteral {
@@ -555,14 +572,7 @@ impl StructLiteral {
   }
 
   fn field_key(field_node: &SyntaxNode) -> String {
-    field_node
-      .children()
-      .find(|c| c.kind() == SyntaxKind::ObjectFieldKey)
-      .unwrap()
-      .first_token()
-      .unwrap()
-      .text()
-      .to_string()
+    object_field_key(field_node)
   }
 
   fn field_value(field_node: &SyntaxNode) -> Option<Expr> {
@@ -578,7 +588,7 @@ impl StructLiteral {
   }
 }
 
-/// Anonymous object literal: `new { key: expr, ... }`.
+/// Anonymous object literal: `{ key: expr, ... }`.
 #[derive(Debug, Clone)]
 pub struct Object(SyntaxNode);
 impl Object {
@@ -595,14 +605,7 @@ impl Object {
   }
 
   fn key(&self, object_field_node: &SyntaxNode) -> String {
-    object_field_node
-      .children()
-      .find(|c| c.kind() == SyntaxKind::ObjectFieldKey)
-      .unwrap()
-      .first_token()
-      .unwrap()
-      .text()
-      .to_string()
+    object_field_key(object_field_node)
   }
 
   fn value(&self, object_field_node: &SyntaxNode) -> Option<Expr> {

@@ -9,7 +9,7 @@ impl Speak for Dog {
 }
 
 f show(n) {
-  let d = new Dog { };
+  let d = Dog { };
   d.speak()
 }
 show(1)

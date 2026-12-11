@@ -12,7 +12,7 @@ struct Story {
   body() => "my life got flipped, turned upside down";
 
   read() {
-    let p = new Printer {
+    let p = Printer {
       text: header + " " + body(),
     };
     p.write()
@@ -20,7 +20,7 @@ struct Story {
 }
 
 f main() {
-  let p = new Printer { };
+  let p = Printer { };
   p.write("Hello world");
-  new Story { }.read();
+  Story { }.read();
 }

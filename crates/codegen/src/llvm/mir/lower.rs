@@ -658,7 +658,7 @@ impl Lowerer<'_, '_> {
         self.call(b, def, args, ty, scope)
       }
       TypedExpr::StructConstructor { name } => Err(format!(
-        "LLVM backend: `{}` is a struct type, not a value; construct it with `new {} {{ }}`",
+        "LLVM backend: `{}` is a struct type, not a value; construct it with `{} {{ }}`",
         name, name
       )),
       TypedExpr::Object { fields, .. } => {

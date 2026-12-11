@@ -1,4 +1,4 @@
-let Person = f(name) = new {
+let Person = f(name) = {
   name: name,
 };
 

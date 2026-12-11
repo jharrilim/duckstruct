@@ -8,6 +8,11 @@ pub enum Expectations {
   Tokens(Vec<TokenKind>),
   /// A `;` between two statements on one line.
   StatementSeparator,
+  /// `new` before an object or struct literal, which isn't written any more.
+  NoNew,
+  /// A struct literal right in the header of an `if`, `match` or `for`, where its `{`
+  /// would start the body: it needs brackets.
+  StructLiteralInHeader,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -26,8 +31,11 @@ pub struct ParseError {
 impl ParseError {
   /// The diagnostic code: what kind of syntax mistake this is.
   pub fn code(&self) -> &'static str {
-    if self.expected == Expectations::StatementSeparator {
-      return "parse::missing_semicolon";
+    match self.expected {
+      Expectations::StatementSeparator => return "parse::missing_semicolon",
+      Expectations::NoNew => return "parse::new",
+      Expectations::StructLiteralInHeader => return "parse::struct_literal_in_header",
+      _ => {}
     }
     if self.stray_closer().is_some() {
       return "parse::unmatched_delimiter";
@@ -41,8 +49,15 @@ impl ParseError {
 
   /// The error's title, like `expected `)`, found `;``.
   pub fn message_body(&self) -> String {
-    if self.expected == Expectations::StatementSeparator {
-      return "expected `;` between two statements on one line".to_string();
+    match self.expected {
+      Expectations::StatementSeparator => {
+        return "expected `;` between two statements on one line".to_string()
+      }
+      Expectations::NoNew => return "`new` isn't needed".to_string(),
+      Expectations::StructLiteralInHeader => {
+        return "a struct literal here needs brackets".to_string()
+      }
+      _ => {}
     }
     match self.unrecognized() {
       Some(Unrecognized::String) => return "unterminated string".to_string(),
@@ -55,6 +70,7 @@ impl ParseError {
     let expected = match &self.expected {
       Expectations::Expression => "an expression".to_string(),
       Expectations::StatementSeparator => "`;`".to_string(),
+      Expectations::NoNew | Expectations::StructLiteralInHeader => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -72,8 +88,11 @@ impl ParseError {
 
   /// What to write under the spot.
   pub fn label(&self) -> String {
-    if self.expected == Expectations::StatementSeparator {
-      return "a second statement starts here".to_string();
+    match self.expected {
+      Expectations::StatementSeparator => return "a second statement starts here".to_string(),
+      Expectations::NoNew => return "remove this".to_string(),
+      Expectations::StructLiteralInHeader => return "this `{` would start the body".to_string(),
+      _ => {}
     }
     if let Some(closer) = self.stray_closer() {
       let opener = match closer {
@@ -95,10 +114,19 @@ impl ParseError {
 
   /// What to do about it, when there's something specific to say.
   pub fn help(&self) -> Option<String> {
-    if self.expected == Expectations::StatementSeparator {
-      return Some(
-        "end the statement before it with `;`, or start this one on a new line".to_string(),
-      );
+    match self.expected {
+      Expectations::StatementSeparator => {
+        return Some(
+          "end the statement before it with `;`, or start this one on a new line".to_string(),
+        )
+      }
+      Expectations::NoNew => {
+        return Some("write a struct as `Point { x: 1 }` and an object as `{ x: 1 }`".to_string())
+      }
+      Expectations::StructLiteralInHeader => {
+        return Some("put the struct literal in brackets: `(Point { x: 0 })`".to_string())
+      }
+      _ => {}
     }
     match self.unrecognized() {
       Some(Unrecognized::String) => Some("end the string with `\"`".to_string()),
@@ -149,7 +177,10 @@ impl ParseError {
     };
     let expected = match &self.expected {
       Expectations::Tokens(tokens) => tokens.contains(&self.found?),
-      Expectations::Expression | Expectations::StatementSeparator => false,
+      Expectations::Expression
+      | Expectations::StatementSeparator
+      | Expectations::NoNew
+      | Expectations::StructLiteralInHeader => false,
     };
     (!expected).then_some(closer)
   }

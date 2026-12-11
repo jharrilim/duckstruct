@@ -165,3 +165,27 @@ error[parse::unknown_character]: unknown character `@`
   |           ^ not part of the language
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== `new` before a struct literal
+error[parse::new]: `new` isn't needed
+ --> main.ds:2:9
+  |
+2 | let p = new P { x: 1 }
+  |         ^^^ remove this
+  |
+  = help: write a struct as `Point { x: 1 }` and an object as `{ x: 1 }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct literal in an if header
+error[parse::struct_literal_in_header]: a struct literal here needs brackets
+ --> main.ds:3:11
+  |
+3 | if p == P { x: 1 } { print(1) }
+  |           ^ this `{` would start the body
+  |
+  = help: put the struct literal in brackets: `(Point { x: 0 })`
+
+error: could not compile `main.ds` due to 1 error

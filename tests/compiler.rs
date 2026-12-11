@@ -313,7 +313,7 @@ pub fn compile_field_access_on_elements_of_mixed_objects() {
   let entry = dir.path().join("objarr.ds");
   fs::write(
     &entry,
-    "f show(n) { print(for p in [new { w: 1 }, new { w: n }] |0| |acc, i| acc + p.w) }\nshow(5)",
+    "f show(n) { print(for p in [{ w: 1 }, { w: n }] |0| |acc, i| acc + p.w) }\nshow(5)",
   )
   .expect("write source");
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);

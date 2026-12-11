@@ -1,0 +1,150 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let o = { a: 1, b }\nlet s = { x, }\nlet blk = { x }\nlet p = P { x: 1 }\nif p == (P { x: 1 }) { p }\nfor q in qs { q }"
+---
+Root@0..114
+  LetStatement@0..20
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "o"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    ObjectExpression@8..20
+      LeftBrace@8..9 "{"
+      Whitespace@9..10 " "
+      ObjectField@10..14
+        ObjectFieldKey@10..11
+          Identifier@10..11 "a"
+        Colon@11..12 ":"
+        Whitespace@12..13 " "
+        ObjectFieldValue@13..14
+          Number@13..14
+            Number@13..14 "1"
+      Comma@14..15 ","
+      Whitespace@15..16 " "
+      ObjectField@16..18
+        ObjectFieldValue@16..18
+          VariableReference@16..18
+            Identifier@16..17 "b"
+            Whitespace@17..18 " "
+      RightBrace@18..19 "}"
+      Whitespace@19..20 "\n"
+  LetStatement@20..35
+    Let@20..23 "let"
+    Whitespace@23..24 " "
+    Identifier@24..25 "s"
+    Whitespace@25..26 " "
+    Equals@26..27 "="
+    Whitespace@27..28 " "
+    ObjectExpression@28..35
+      LeftBrace@28..29 "{"
+      Whitespace@29..30 " "
+      ObjectField@30..31
+        ObjectFieldValue@30..31
+          VariableReference@30..31
+            Identifier@30..31 "x"
+      Comma@31..32 ","
+      Whitespace@32..33 " "
+      RightBrace@33..34 "}"
+      Whitespace@34..35 "\n"
+  LetStatement@35..51
+    Let@35..38 "let"
+    Whitespace@38..39 " "
+    Identifier@39..42 "blk"
+    Whitespace@42..43 " "
+    Equals@43..44 "="
+    Whitespace@44..45 " "
+    BlockExpression@45..51
+      LeftBrace@45..46 "{"
+      Whitespace@46..47 " "
+      VariableReference@47..49
+        Identifier@47..48 "x"
+        Whitespace@48..49 " "
+      RightBrace@49..50 "}"
+      Whitespace@50..51 "\n"
+  LetStatement@51..70
+    Let@51..54 "let"
+    Whitespace@54..55 " "
+    Identifier@55..56 "p"
+    Whitespace@56..57 " "
+    Equals@57..58 "="
+    Whitespace@58..59 " "
+    StructLiteralExpression@59..70
+      VariableReference@59..61
+        Identifier@59..60 "P"
+        Whitespace@60..61 " "
+      LeftBrace@61..62 "{"
+      Whitespace@62..63 " "
+      ObjectField@63..68
+        ObjectFieldKey@63..64
+          Identifier@63..64 "x"
+        Colon@64..65 ":"
+        Whitespace@65..66 " "
+        ObjectFieldValue@66..68
+          Number@66..68
+            Number@66..67 "1"
+            Whitespace@67..68 " "
+      RightBrace@68..69 "}"
+      Whitespace@69..70 "\n"
+  ConditionalExpression@70..97
+    If@70..72 "if"
+    Whitespace@72..73 " "
+    ConditionalPredicate@73..91
+      InfixExpression@73..91
+        VariableReference@73..75
+          Identifier@73..74 "p"
+          Whitespace@74..75 " "
+        DoubleEquals@75..77 "=="
+        Whitespace@77..78 " "
+        ParenExpression@78..91
+          LeftParenthesis@78..79 "("
+          StructLiteralExpression@79..89
+            VariableReference@79..81
+              Identifier@79..80 "P"
+              Whitespace@80..81 " "
+            LeftBrace@81..82 "{"
+            Whitespace@82..83 " "
+            ObjectField@83..88
+              ObjectFieldKey@83..84
+                Identifier@83..84 "x"
+              Colon@84..85 ":"
+              Whitespace@85..86 " "
+              ObjectFieldValue@86..88
+                Number@86..88
+                  Number@86..87 "1"
+                  Whitespace@87..88 " "
+            RightBrace@88..89 "}"
+          RightParenthesis@89..90 ")"
+          Whitespace@90..91 " "
+    IfCondition@91..97
+      BlockExpression@91..97
+        LeftBrace@91..92 "{"
+        Whitespace@92..93 " "
+        VariableReference@93..95
+          Identifier@93..94 "p"
+          Whitespace@94..95 " "
+        RightBrace@95..96 "}"
+        Whitespace@96..97 "\n"
+  ForExpression@97..114
+    For@97..100 "for"
+    Whitespace@100..101 " "
+    ForPattern@101..103
+      Identifier@101..102 "q"
+      Whitespace@102..103 " "
+    ForInExpression@103..109
+      In@103..105 "in"
+      Whitespace@105..106 " "
+      VariableReference@106..109
+        Identifier@106..108 "qs"
+        Whitespace@108..109 " "
+    ForBody@109..114
+      BlockExpression@109..114
+        LeftBrace@109..110 "{"
+        Whitespace@110..111 " "
+        VariableReference@111..113
+          Identifier@111..112 "q"
+          Whitespace@112..113 " "
+        RightBrace@113..114 "}"

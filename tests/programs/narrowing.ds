@@ -10,9 +10,9 @@ f kind(v) { if v is Named { v.name() } else { "unnamed" } }
 f show(n) {
   describe(n);
   describe("a");
-  describe(new Point { x: 7 });
-  for v in [n, "b", new Point { x: 2 }] describe(v);
-  print(kind(new Point { x: 1 }));
+  describe(Point { x: 7 });
+  for v in [n, "b", Point { x: 2 }] describe(v);
+  print(kind(Point { x: 1 }));
   print(kind(n));
   print(n is array);
   print([n] is array)

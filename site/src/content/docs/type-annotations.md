@@ -20,11 +20,11 @@ f dist2(p: { x: number, y: number }): number {
   p.x * p.x + p.y * p.y
 }
 
-let origin: Point = new Point { x: 0, y: 0 }
+let origin: Point = Point { x: 0, y: 0 }
 let inc: f(number): number = f(x: number): number = x + 1
-let { x, y }: Point = new Point { x: 3, y: 4 }
+let { x, y }: Point = Point { x: 3, y: 4 }
 
-print(dist2(new Point { x: x, y: y }))   // 25
+print(dist2(Point { x: x, y: y }))   // 25
 print(inc(41))                     // 42
 ```
 
@@ -54,7 +54,7 @@ print(inc(41))                     // 42
 ## What gets checked
 
 - **A struct type takes that struct.** A `Point` parameter accepts
-  `new Point { ... }`, not an object that merely has `x` and `y`. Structs are
+  `Point { ... }`, not an object that merely has `x` and `y`. Structs are
   nominal.
 - **A shape type takes anything with those fields**, struct instances included.
   Shapes are structural, like duck constraints, but written down.
@@ -81,8 +81,8 @@ struct Point {
   y: number,
 }
 
-let p = new Point { x: 1 }                  // `new Point` is missing field `y`
-let q: Point = new { x: 1, y: 2 }           // `q` is declared `Point`
+let p = Point { x: 1 }                  // missing field `y` in `Point`
+let q: Point = { x: 1, y: 2 }           // `q` is declared `Point`
 f getx(p: { x: number }) { p.z }            // `p` has no field `z`
 f label(n: number): string { n }            // returns `number`, not `string`
 f grow(xs: [number]) { xs.push("a") }       // `xs` holds numbers
@@ -125,8 +125,8 @@ f describe(v: number | string | Point) {
 
 f label(v) { if v is Named { v.name() } else { "unnamed" } }
 
-describe(new Point { x: 1 })
-print(label(new Point { x: 2 }))
+describe(Point { x: 1 })
+print(label(Point { x: 2 }))
 ```
 
 Tests combine with `&&`, `||` and `!`. The right side of `&&` already sees the left
@@ -158,7 +158,7 @@ f describe(v: number | string | Point) {
 
 print(describe(21))
 print(describe("hi"))
-print(describe(new Point { x: 3 }))
+print(describe(Point { x: 3 }))
 ```
 
 When the matched value is a variable, each case sees it narrowed, as with `is`. The
@@ -185,7 +185,7 @@ f summary(v: Point | [number]) {
   }
 }
 
-print(summary(new Point { x: 1, y: 2 }))
+print(summary(Point { x: 1, y: 2 }))
 print(summary([7]))
 print(summary([]))
 ```
@@ -233,7 +233,7 @@ f axis(point: [number]) {
   }
 }
 
-print(area(new Shape { kind: "square", size: 3 }))
+print(area(Shape { kind: "square", size: 3 }))
 print(axis([0, 4]))
 ```
 
@@ -247,6 +247,6 @@ can't be tested.
 ## Notes
 
 - Type names (`number`, `string`, ...) aren't reserved words, so
-  `new Point { x: number }` gives `x` the value of a variable named `number`.
+  `Point { x: number }` gives `x` the value of a variable named `number`.
 - A trait type checks that a struct or primitive value has an `impl` of the trait;
   objects are duck-typed and fit when they have its methods.

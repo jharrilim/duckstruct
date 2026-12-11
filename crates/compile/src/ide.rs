@@ -1198,7 +1198,7 @@ mod tests {
   fn ide_hover_on_let_p_binding_shows_structured_object() {
     let dir = tempdir().unwrap();
     let main_ds = dir.path().join("main.ds");
-    let src = "let Person = f(name) = new {\n  name: name,\n};\n\nlet p = Person(\"duck\");\n";
+    let src = "let Person = f(name) = {\n  name: name,\n};\n\nlet p = Person(\"duck\");\n";
     fs::write(&main_ds, src).unwrap();
     let p_name_offset = src.find("let p =").expect("let p") + 4;
     let (line, col) = byte_offset_to_line_character_utf16(src, p_name_offset);

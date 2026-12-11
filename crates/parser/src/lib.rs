@@ -379,7 +379,7 @@ mod tests {
   #[test]
   fn parse_object_literal() {
     let code = r#"
-      new {
+      {
         x: 1,
         y: "yes",
         z: f(x) = x + 1,
@@ -391,11 +391,11 @@ mod tests {
   #[test]
   fn parse_nested_object_literal() {
     let code = r#"
-      new {
+      {
         x: 1,
         y: "yes",
         z: f(x) = x + 1,
-        a: new {
+        a: {
           b: [2],
           c: "no",
         }
@@ -550,7 +550,7 @@ mod tests {
 
   #[test]
   fn parse_new_struct_literal_empty() {
-    let code = "let x = new Foo { };";
+    let code = "let x = Foo { };";
     parse_snapshot!(code);
   }
 
@@ -717,9 +717,9 @@ mod tests {
         "[let",
         "{",
         "{ 1",
-        "new { a: 1",
-        "new { let",
-        "new { 1 }",
+        "{ a: 1",
+        "{ let",
+        "{ a: }",
         "struct S { let",
         "trait T { let",
         "trait T { 1 }",
@@ -828,6 +828,15 @@ mod tests {
       // Literal cases (numbers, negative numbers, strings, booleans) and `where` guards.
       let code =
         "match v { 0 => a, -1 => b, \"quit\" => c, true => d, number n where n > 0 => e, _ => g }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_braces_by_what_follows() {
+      // `{ name: ...` and `{ name, ...` are objects, other braces blocks; `Name {` on one
+      // line is a struct literal, except in a header, where the `{` starts the body.
+      let code = "let o = { a: 1, b }\nlet s = { x, }\nlet blk = { x }\nlet p = P { x: 1 }\nif p == (P { x: 1 }) { p }\nfor q in qs { q }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }

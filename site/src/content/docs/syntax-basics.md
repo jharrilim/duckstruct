@@ -120,13 +120,23 @@ warn(5)
 
 ## Objects
 
-Object literals are written with `new { key: value, ... }`, and fields are read
-with `.`:
+Object literals are written with `{ key: value, ... }`, and fields are read
+with `.`. A field named like the variable holding its value can be written just
+once:
 
 ```duckstruct
-let point = new { x: 3, y: 4 }
+let point = { x: 3, y: 4 }
 print(point.x + point.y)
+
+let x = 1
+let y = 2
+let shorthand = { x, y }
+print(shorthand.x)
 ```
+
+Braces make an object when the first thing inside is a field (`name:` or
+`name,`); otherwise they're a block. So a one-field shorthand needs a comma,
+`{ x, }`, and `{ x }` is a block giving `x`.
 
 To give an object a name and a fixed set of fields, declare a
 [struct](../core-types/#structs).
@@ -167,9 +177,9 @@ different name, `_` skips an array element, and patterns nest. In an array patte
 a bare `...` skips them:
 
 ```duckstruct
-let { x, y: height } = new { x: 1, y: 2 }
+let { x, y: height } = { x: 1, y: 2 }
 let [first, _, third] = ["a", "b", "c"]
-let { size: [w, h] } = new { size: [640, 480] }
+let { size: [w, h] } = { size: [640, 480] }
 let [head, ...tail] = [1, 2, 3]   // tail is [2, 3]
 let [start, ..., end] = [1, 2, 3]  // 1 and 3
 

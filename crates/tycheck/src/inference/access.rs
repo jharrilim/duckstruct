@@ -207,7 +207,7 @@ impl TyCheck {
       self.diagnostics.push(
         Diagnostic::error(
           "type::missing_field",
-          format!("missing field{} {} in `new {}`", plural, names, struct_name),
+          format!("missing field{} {} in `{}`", plural, names, struct_name),
           ast.span(),
         )
         .with_primary_label(format!("missing {}", names))
@@ -333,7 +333,7 @@ impl TyCheck {
         // A type still being learned (a parameter's): reading the field teaches it.
         None => Ty::Generic,
       },
-      // An object whose fields aren't known (e.g. the elements of `[new { w: 1 }, new { w: n }]`
+      // An object whose fields aren't known (e.g. the elements of `[{ w: 1 }, { w: n }]`
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
       // A struct instance's field has its declared type.

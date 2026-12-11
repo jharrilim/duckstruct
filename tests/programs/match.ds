@@ -25,9 +25,9 @@ f pick(n) { if n > 1 { n } else { "few" } }
 f run(n) {
   print(describe(n));
   print(describe("a"));
-  print(describe(new Point { x: 7 }));
-  for v in [n, "b", new Point { x: 2 }] print(describe(v));
-  print(kind(n)); print(kind(true)); print(kind(new Point { x: 1 })); print(kind("s"));
+  print(describe(Point { x: 7 }));
+  for v in [n, "b", Point { x: 2 }] print(describe(v));
+  print(kind(n)); print(kind(true)); print(kind(Point { x: 1 })); print(kind("s"));
   let label = match pick(n) { number count => count * 10, string word => word };
   print(label);
   print(match pick(0) { number count => count * 10, string word => word })

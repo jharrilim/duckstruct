@@ -89,12 +89,12 @@ print(total)   // 6
 
 ## Objects
 
-An object literal is written `new { key: value, ... }`. Fields are read with `.`,
+An object literal is written `{ key: value, ... }`. Fields are read with `.`,
 and fields can hold any value, including other objects and functions.
 
 ```duckstruct
-let point = new { x: 3, y: 4 }
-let labeled = new { at: point, label: "home" }
+let point = { x: 3, y: 4 }
+let labeled = { at: point, label: "home" }
 
 print(labeled.at.x)
 print(labeled.label)
@@ -110,12 +110,14 @@ struct Point {
   y: number,
 }
 
-let p = new Point { x: 3, y: 4 }
+let p = Point { x: 3, y: 4 }
 print(p.x * p.y)
 ```
 
-`new Point { ... }` must give exactly the declared fields, each of its declared
-type; a missing, extra or mistyped field is a compile error. A struct instance
+`Point { ... }` must give exactly the declared fields, each of its declared
+type; a missing, extra or mistyped field is a compile error. Right after `if`,
+`match` or `for ... in`, the `{` starts the body, so a struct literal there needs
+brackets: `if p == (Point { x: 3, y: 4 }) { ... }`. A struct instance
 still works anywhere a function only needs its fields (see
 [duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
 implemented for structs (see [Traits](../functions-and-traits/#traits)).

@@ -5,7 +5,7 @@
 //
 // # Person
 // This is a person.
-let Person = f(name) = new {
+let Person = f(name) = {
   name: name,
 };
 

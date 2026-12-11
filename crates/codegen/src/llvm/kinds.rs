@@ -58,7 +58,7 @@ impl Kind {
 }
 
 /// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
-/// one layout), plus the struct name for `new Name { }` instances. Lowered to an LLVM
+/// one layout), plus the struct name for `Name { }` instances. Lowered to an LLVM
 /// struct with the fields in this order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Shape {

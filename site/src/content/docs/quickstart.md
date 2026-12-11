@@ -23,7 +23,7 @@ f slope(coords) {
   coords.x / coords.y
 }
 
-print(slope(new { x: 10, y: 2 }))
+print(slope({ x: 10, y: 2 }))
 ```
 
 Duckstruct infers that `coords` must provide `x` and `y`, and checks the call

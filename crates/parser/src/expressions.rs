@@ -83,9 +83,14 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Number) => parsers::number_literal(p),
     Some(TokenKind::Boolean) => parsers::boolean_literal(p),
     Some(TokenKind::String) => parsers::string_literal(p),
+    // `{ name: ...` or `{ name, ...`: an object; any other `{`, a block.
+    Some(TokenKind::LeftBrace) if p.at_object_start() => parsers::object_expr(p),
     Some(TokenKind::LeftBrace) => parsers::block_expr(p),
     Some(TokenKind::LeftBracket) => parsers::array_literal(p),
-    Some(TokenKind::Identifier) => parsers::path_or_variable_ref(p),
+    Some(TokenKind::Identifier) => {
+      let name = parsers::path_or_variable_ref(p);
+      parsers::maybe_struct_literal(p, name)
+    }
     Some(TokenKind::Minus) => parsers::negation_expr(p),
     Some(TokenKind::Bang) => parsers::not_expr(p),
     Some(TokenKind::Await) => parsers::prefix_keyword_expr(p, SyntaxKind::AwaitExpression),
@@ -95,7 +100,11 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Match) => parsers::match_expr(p),
     Some(TokenKind::Function) => parsers::function_definition(p),
     Some(TokenKind::For) => parsers::for_expr(p),
-    Some(TokenKind::New) => parsers::new_expr(p),
+    // No longer written: reported, then read as before.
+    Some(TokenKind::New) => {
+      p.report(crate::parse_error::Expectations::NoNew);
+      parsers::new_expr(p)
+    }
     None => return None,
     Some(TokenKind::Let) => return None, // handled in a parslet
     _ => {

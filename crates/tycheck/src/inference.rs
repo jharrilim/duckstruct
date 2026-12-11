@@ -628,13 +628,14 @@ impl TyCheck {
         .as_ref()
         .map(Self::argument_object_label)
         .unwrap_or_else(|| "anonymous".to_string()),
-      // `new Point { ... }`: named by its struct, marked so it isn't taken for a variable.
+      // `Point { ... }`: named by its struct, tagged so it isn't taken for a variable (only
+      // `parameter_argument_constraint_message` reads the tag).
       AstExpr::StructLiteral(sl) => sl
         .type_expr()
         .as_ref()
         .map(Self::argument_object_label)
         .filter(|s| !s.is_empty() && s != "anonymous")
-        .map(|name| format!("new {}", name))
+        .map(|name| format!("struct literal {}", name))
         .unwrap_or_else(|| "anonymous".to_string()),
       _ => "anonymous".to_string(),
     }
@@ -858,7 +859,7 @@ impl TyCheck {
             ast.span(),
           )
           .with_primary_label("called like a function".to_string())
-          .with_help(format!("build a `{}` with `new {} {{ ... }}`", name, name)),
+          .with_help(format!("build a `{}` with `{} {{ ... }}`", name, name)),
         );
         self.ty_db.alloc(TypedExpr::Error)
       }

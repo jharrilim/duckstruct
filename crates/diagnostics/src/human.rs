@@ -186,7 +186,7 @@ mod tests {
   fn every_part_of_a_diagnostic() {
     // A title with its code, the primary label, a secondary label at a declaration, a
     // note and help; then a warning; then the summary line counting both.
-    let source = "struct P { x: number }\nnew P { x: \"a\" }\n";
+    let source = "struct P { x: number }\nP { x: \"a\" }\n";
     let at = |s: u32, e: u32| TextRange::new(TextSize::from(s), TextSize::from(e));
     let bundle = DiagnosticBundle {
       items: vec![

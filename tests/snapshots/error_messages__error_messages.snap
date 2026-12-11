@@ -225,7 +225,7 @@ error[type::not_callable]: `P` is a struct, not a function
 2 | P(1)
   | ^^^^ called like a function
   |
-  = help: build a `P` with `new P { ... }`
+  = help: build a `P` with `P { ... }`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -244,8 +244,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::argument]: this argument has no field `y`
  --> main.ds:2:13
   |
-2 | print(slope(new { x: 10 }))
-  |             ^^^^^^^^^^^^^ the function uses `.y` on it
+2 | print(slope({ x: 10 }))
+  |             ^^^^^^^^^ the function uses `.y` on it
 
 error: could not compile `main.ds` due to 1 error
 
@@ -254,8 +254,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::argument]: this `P` has no field `z`
  --> main.ds:3:15
   |
-3 | print(needs_z(new P { x: 1 }))
-  |               ^^^^^^^^^^^^^^ the function uses `.z` on it
+3 | print(needs_z(P { x: 1 }))
+  |               ^^^^^^^^^^ the function uses `.z` on it
 
 error: could not compile `main.ds` due to 1 error
 
@@ -264,8 +264,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::argument]: field `name` of this argument has the wrong type
  --> main.ds:2:3
   |
-2 | g(new { name: 1 })
-  |   ^^^^^^^^^^^^^^^ the function calls `.name()`, but `name` is a `number`
+2 | g({ name: 1 })
+  |   ^^^^^^^^^^^ the function calls `.name()`, but `name` is a `number`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -274,8 +274,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::argument]: this argument has no method `moo`
  --> main.ds:2:3
   |
-2 | g(new { bark: 1 })
-  |   ^^^^^^^^^^^^^^^ the function uses `.moo()` on it
+2 | g({ bark: 1 })
+  |   ^^^^^^^^^^^ the function uses `.moo()` on it
 
 error: could not compile `main.ds` due to 1 error
 
@@ -326,20 +326,20 @@ error: could not compile `main.ds` due to 1 error
 
 ==== struct field of the wrong type
 error[type::mismatch]: field `x` of `P` has the wrong type
- --> main.ds:2:12
+ --> main.ds:2:8
   |
-2 | new P { x: "a" }
-  |            ^^^ expected `number`, found `string`
+2 | P { x: "a" }
+  |        ^^^ expected `number`, found `string`
 
 error: could not compile `main.ds` due to 1 error
 
 
 ==== struct field missing
-error[type::missing_field]: missing field `x` in `new P`
+error[type::missing_field]: missing field `x` in `P`
  --> main.ds:2:1
   |
-2 | new P { }
-  | ^^^^^^^^^ missing `x`
+2 | P { }
+  | ^^^^^ missing `x`
   |
   = help: every field of `P` needs a value: add `x: ...`
 
@@ -348,10 +348,10 @@ error: could not compile `main.ds` due to 1 error
 
 ==== unknown struct field written
 error[type::unknown_field]: struct `P` has no field `y`
- --> main.ds:2:18
+ --> main.ds:2:14
   |
-2 | new P { x: 1, y: 2 }
-  |                  ^ unknown field
+2 | P { x: 1, y: 2 }
+  |              ^ unknown field
   |
   = help: `P` has `x: number`
 
@@ -398,8 +398,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::not_a_struct]: `n` is not a struct
  --> main.ds:2:1
   |
-2 | new n { }
-  | ^^^^^^^^^ `new` needs a struct name, but `n` is a value
+2 | n { }
+  | ^^^^^ `new` needs a struct name, but `n` is a value
 
 error: could not compile `main.ds` due to 1 error
 
@@ -482,16 +482,16 @@ error: could not compile `main.ds` due to 1 error
 error[type::destructure]: the destructured value has no field `y`
  --> main.ds:1:1
   |
-1 | let { y } = new { x: 1 }
-  | ^^^^^^^^^^^^^^^^^^^^^^^^ `y` isn't one of its fields
+1 | let { y } = { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^ `y` isn't one of its fields
   |
   = help: its fields are `x`
 
 error[type::unknown_field]: `{ x: number }` has no field `y`
  --> main.ds:1:1
   |
-1 | let { y } = new { x: 1 }
-  | ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+1 | let { y } = { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^ unknown field
   |
   = help: its fields are `x`
 

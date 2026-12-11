@@ -33,9 +33,9 @@ f flag(entry) {
 }
 
 f show(n) {
-  print(area(new Shape { kind: "circle", size: n }));
-  print(area(new Shape { kind: "square", size: n + 2 }));
-  print(area(new Shape { kind: "hexagon", size: n }));
+  print(area(Shape { kind: "circle", size: n }));
+  print(area(Shape { kind: "square", size: n + 2 }));
+  print(area(Shape { kind: "hexagon", size: n }));
   print(axis([0, 0 * n]));
   print(axis([0, n]));
   print(axis([n + 4, 0]));

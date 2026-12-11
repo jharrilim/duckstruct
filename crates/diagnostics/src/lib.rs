@@ -55,7 +55,7 @@ impl Severity {
 /// error[type::mismatch]: field `x` of `P` has the wrong type    <- code, message (the title)
 ///  --> main.ds:1:35
 ///   |
-/// 1 | struct P { x: number } new P { x: "a" }
+/// 1 | struct P { x: number } P { x: "a" }
 ///   |               ------              ^^^ expected `number`, found `string`   <- span, label
 ///   |               |
 ///   |               `x` is declared here                         <- labels (secondary)

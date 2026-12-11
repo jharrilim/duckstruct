@@ -34,7 +34,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ("looping over a number", "for x in 5 print(x)"),
   (
     "unknown field on an object literal",
-    "let p = new { x: 1 }\nprint(p.y)",
+    "let p = { x: 1 }\nprint(p.y)",
   ),
   (
     "unknown method on a string literal",
@@ -54,19 +54,19 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "argument missing a field the function only divides",
-    "f slope(c) { c.x / c.y }\nprint(slope(new { x: 10 }))",
+    "f slope(c) { c.x / c.y }\nprint(slope({ x: 10 }))",
   ),
   (
     "struct argument missing a field the function reads",
-    "struct P { x: number }\nf needs_z(o) { o.z }\nprint(needs_z(new P { x: 1 }))",
+    "struct P { x: number }\nf needs_z(o) { o.z }\nprint(needs_z(P { x: 1 }))",
   ),
   (
     "argument with a field of the wrong type",
-    "f g(o) { o.name() }\ng(new { name: 1 })",
+    "f g(o) { o.name() }\ng({ name: 1 })",
   ),
   (
     "argument without a method the function calls",
-    "f g(o) { o.moo() }\ng(new { bark: 1 })",
+    "f g(o) { o.moo() }\ng({ bark: 1 })",
   ),
   // Fields and methods.
   (
@@ -79,26 +79,23 @@ const MISTAKES: &[(&str, &str)] = &[
   // Structs.
   (
     "struct field of the wrong type",
-    "struct P { x: number }\nnew P { x: \"a\" }",
+    "struct P { x: number }\nP { x: \"a\" }",
   ),
-  ("struct field missing", "struct P { x: number }\nnew P { }"),
+  ("struct field missing", "struct P { x: number }\nP { }"),
   (
     "unknown struct field written",
-    "struct P { x: number }\nnew P { x: 1, y: 2 }",
+    "struct P { x: number }\nP { x: 1, y: 2 }",
   ),
   (
     "unknown struct field read",
-    "struct P { x: number }\nlet p = new P { x: 1 }\nprint(p.y)",
+    "struct P { x: number }\nlet p = P { x: 1 }\nprint(p.y)",
   ),
   (
     "struct declares a field twice",
     "struct P { x: number, x: string }",
   ),
   ("struct contains itself", "struct P { inner: P }"),
-  (
-    "new on something that isn't a struct",
-    "let n = 1\nnew n { }",
-  ),
+  ("new on something that isn't a struct", "let n = 1\nn { }"),
   // Annotations.
   ("let annotation mismatch", "let n: string = 1"),
   ("return annotation mismatch", "f g(x: number): string { x }"),
@@ -117,7 +114,7 @@ const MISTAKES: &[(&str, &str)] = &[
     "for x in [1, 2] where x print(x)",
   ),
   ("destructuring too many elements", "let [a, b, c] = [1, 2]"),
-  ("destructuring a missing field", "let { y } = new { x: 1 }"),
+  ("destructuring a missing field", "let { y } = { x: 1 }"),
   ("destructuring a number as an array", "let [a] = 1"),
   // Type tests and match.
   ("is with an untestable type", "f g(x) { x is [number] }"),
@@ -247,13 +244,21 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("missing comma between parameters", "f g(a b) { a }"),
   (
     "missing comma between fields",
-    "struct P { x: number }\nnew P { x: 1 y: 2 }",
+    "struct P { x: number }\nP { x: 1 y: 2 }",
   ),
   ("missing colon in a struct field", "struct P { x number }"),
   ("missing => in a match case", "match v { number 1 }"),
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("unterminated string", "let s = \"abc"),
   ("unknown character", "let x = 1 @ 2"),
+  (
+    "`new` before a struct literal",
+    "struct P { x: number }\nlet p = new P { x: 1 }",
+  ),
+  (
+    "struct literal in an if header",
+    "struct P { x: number }\nlet p = P { x: 1 }\nif p == P { x: 1 } { print(1) }",
+  ),
 ];
 
 #[test]

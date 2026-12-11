@@ -472,7 +472,8 @@ fn llvm_run_for_loop_body_side_effects() {
 
 #[test]
 fn llvm_run_object_literal_and_fields() {
-  let source = "f show(n) { let p = new { x: n, y: n * 2, name: \"pt\" }; print(p.y); print(p.name) }\nshow(3)";
+  let source =
+    "f show(n) { let p = { x: n, y: n * 2, name: \"pt\" }; print(p.y); print(p.name) }\nshow(3)";
   assert_eq!(run_program(source), "6\npt\n");
 }
 
@@ -480,14 +481,14 @@ fn llvm_run_object_literal_and_fields() {
 fn llvm_run_duck_typed_object_parameter() {
   // `area` gets one version per object layout; field order in the literal doesn't matter.
   let source = "f area(s) { s.w * s.h }\n\
-                f show(n) { print(area(new { w: n, h: 2 })); print(area(new { h: 3, label: \"x\", w: n })) }\n\
+                f show(n) { print(area({ w: n, h: 2 })); print(area({ h: 3, label: \"x\", w: n })) }\n\
                 show(5)";
   assert_eq!(run_program(source), "10\n15\n");
 }
 
 #[test]
 fn llvm_run_function_returning_object() {
-  let source = "f make(n) { let p = new { x: n, y: n + 1 }; p }\n\
+  let source = "f make(n) { let p = { x: n, y: n + 1 }; p }\n\
                 f show(n) { let p = make(n); print(p.x + p.y) }\n\
                 show(4)";
   assert_eq!(run_program(source), "9\n");
@@ -495,8 +496,8 @@ fn llvm_run_function_returning_object() {
 
 #[test]
 fn llvm_run_nested_objects_and_globals() {
-  let source = "let origin = new { x: 1, y: 2 }\n\
-                f show(n) { let line = new { from: origin, to: new { x: n, y: n } }; print(line.to.x - line.from.x) }\n\
+  let source = "let origin = { x: 1, y: 2 }\n\
+                f show(n) { let line = { from: origin, to: { x: n, y: n } }; print(line.to.x - line.from.x) }\n\
                 show(10)";
   assert_eq!(run_program(source), "9\n");
 }
@@ -506,7 +507,7 @@ fn llvm_run_struct_instance_with_trait_method() {
   let source = "trait Speak {\n  f speak(x);\n}\n\
                 struct Dog { }\n\
                 impl Speak for Dog {\n  f speak(x) { print(\"woof\") }\n}\n\
-                f show(n) { let d = new Dog { }; d.speak() }\n\
+                f show(n) { let d = Dog { }; d.speak() }\n\
                 show(1)";
   assert_eq!(run_program(source), "woof\n");
 }
@@ -582,7 +583,7 @@ fn llvm_run_closure_returning_closure() {
 #[test]
 fn llvm_run_function_in_object_field() {
   let source =
-    "f show(k) { let o = new { scale: f(x) = x * k, label: \"x\" }; print(o.scale(3)) }\nshow(2)";
+    "f show(k) { let o = { scale: f(x) = x * k, label: \"x\" }; print(o.scale(3)) }\nshow(2)";
   assert_eq!(run_program(source), "6\n");
 }
 
@@ -602,7 +603,7 @@ fn llvm_run_functions_chosen_at_runtime() {
     ),
     // Stored in an object and passed to a function.
     (
-      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf apply(o, n) { o.op(n) }\nf show(c) { print(apply(new { op: if c { inc } else { dec } }, 10)) }\nshow(true)\nshow(false)",
+      "f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf apply(o, n) { o.op(n) }\nf show(c) { print(apply({ op: if c { inc } else { dec } }, 10)) }\nshow(true)\nshow(false)",
       "11\n9\n",
     ),
     // Returned from a function.
@@ -627,8 +628,8 @@ fn llvm_run_duck_typed_method_calls() {
   // method can capture variables from where the object was built.
   let source = "f speak(a, times) { a.sound(times) }\n\
                 f show(n) {\n\
-                print(speak(new { sound: f(t) = t * 2 }, n));\n\
-                print(speak(new { legs: 4, sound: f(t) = t + n }, n))\n\
+                print(speak({ sound: f(t) = t * 2 }, n));\n\
+                print(speak({ legs: 4, sound: f(t) = t + n }, n))\n\
                 }\nshow(3)";
   assert_eq!(run_program(source), "6\n6\n");
 }
@@ -655,7 +656,7 @@ fn llvm_run_array_built_at_runtime() {
 fn llvm_run_arrays_of_strings_and_objects() {
   let source = "f show(n) {\n\
                 for s in [\"a\", \"b\"] print(s + \"!\");\n\
-                print(for p in [new { w: 1 }, new { w: n }] |0| |acc, i| acc + p.w)\n\
+                print(for p in [{ w: 1 }, { w: n }] |0| |acc, i| acc + p.w)\n\
                 }\nshow(5)";
   assert_eq!(run_program(source), "a!\nb!\n6\n");
 }
@@ -664,7 +665,7 @@ fn llvm_run_arrays_of_strings_and_objects() {
 fn llvm_run_arrays_in_objects_closures_and_globals() {
   let source = "let base = [1, 2, 3]\n\
                 f show(n) {\n\
-                let o = new { xs: base.push(n) };\n\
+                let o = { xs: base.push(n) };\n\
                 let count = f() = o.xs.length() * n;\n\
                 print(o.xs.length()); print(count());\n\
                 print(for x in base |0| |acc, i| acc + x * n)\n\
@@ -700,7 +701,7 @@ fn llvm_run_mixed_arrays() {
     ),
     // Objects of different shapes, read through the field they share.
     (
-      "f show(n) { for p in [new { w: n }, new { w: 2, label: \"x\" }] print(p.w) }\nshow(1)",
+      "f show(n) { for p in [{ w: n }, { w: 2, label: \"x\" }] print(p.w) }\nshow(1)",
       "1\n2\n",
     ),
     // A mixed array as a global, passed to a function.
@@ -871,14 +872,14 @@ fn llvm_objects_and_closures_release_what_they_hold() {
     // An object holding a string and an array, read twice and passed on.
     (
       "f label(o) { o.name + \"#\" }\n\
-       f show(s) { let o = new { name: s + \"\", tags: [s, s + \"2\"] }; print(label(o)); print(o.tags.length()); print(o.name) }\n\
+       f show(s) { let o = { name: s + \"\", tags: [s, s + \"2\"] }; print(label(o)); print(o.tags.length()); print(o.name) }\n\
        show(\"x\")",
       "x#\n2\nx\n",
     ),
     // Arrays of objects holding strings, built in a loop.
     (
       "f show(s) {\n\
-         let people = for n in [1, 2, 3] |[]| |acc, i| acc.push(new { name: s + \"\", n: n });\n\
+         let people = for n in [1, 2, 3] |[]| |acc, i| acc.push({ name: s + \"\", n: n });\n\
          print(for p in people |\"\"| |acc, i| acc + p.name)\n\
        }\n\
        show(\"ab\")",
@@ -886,7 +887,7 @@ fn llvm_objects_and_closures_release_what_they_hold() {
     ),
     // An object holding a closure that holds a string.
     (
-      "f show(s) { let o = new { ask: f() = s + \"?\", n: 1 }; print(o.ask()); print(o.ask()) }\n\
+      "f show(s) { let o = { ask: f() = s + \"?\", n: 1 }; print(o.ask()); print(o.ask()) }\n\
        show(\"q\" + \"\")",
       "q?\nq?\n",
     ),
@@ -913,7 +914,7 @@ fn llvm_updates_leave_shared_values_alone() {
     ),
     // An array held by an object, pushed onto through a field read.
     (
-      "f show(n) { let o = new { xs: [n] }; let ys = o.xs.push(5); print(ys.length()); print(o.xs.length()) }\nshow(1)",
+      "f show(n) { let o = { xs: [n] }; let ys = o.xs.push(5); print(ys.length()); print(o.xs.length()) }\nshow(1)",
       "2\n1\n",
     ),
     // Strings: the left side is still used, so `+` copies.
@@ -950,7 +951,7 @@ fn llvm_run_calls_through_variables_holding_closures() {
   let programs = [
     // A closure returned from a function, capturing that function's local.
     (
-      "f maker(s) { let o = new { s: s }; f() = o.s + \"?\" }\n\
+      "f maker(s) { let o = { s: s }; f() = o.s + \"?\" }\n\
        f show(s) { let m = maker(s + \"\"); print(m()); print(m()) }\n\
        show(\"q\")",
       "q?\nq?\n",
@@ -980,7 +981,7 @@ fn llvm_run_globals_holding_functions() {
   let programs = [
     // An object with a function field.
     (
-      "let o = new { double: f(x) = x * 2, label: \"d\" }\nf show(n) { print(o.double(n)); print(o.label) }\nshow(21)",
+      "let o = { double: f(x) = x * 2, label: \"d\" }\nf show(n) { print(o.double(n)); print(o.label) }\nshow(21)",
       "42\nd\n",
     ),
     // A closure computed at the top level, capturing a value.

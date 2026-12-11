@@ -20,11 +20,11 @@ f dist2(p) { p.x * p.x + p.y * p.y }
 f describe(l) { l.label + "!" }
 
 f show(n) {
-  let p = new Point { x: n, y: 4 };
+  let p = Point { x: n, y: 4 };
   print(p.x + p.y);
   print(dist2(p));
   print(p.area());
-  let l = new Labeled { label: "home", at: p };
+  let l = Labeled { label: "home", at: p };
   print(describe(l));
   print(l.at.y)
 }

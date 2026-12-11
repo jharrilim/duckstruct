@@ -356,9 +356,9 @@ impl Ty {
     if Self::assignable_from(actual, required) {
       return None;
     }
-    // A variable by its name, a struct literal (labeled `new Name`) by its struct, and
-    // anything else as "this argument".
-    let who = match object_label.strip_prefix("new ") {
+    // A variable by its name, a struct literal (labeled `struct literal Name`) by its
+    // struct, and anything else as "this argument".
+    let who = match object_label.strip_prefix("struct literal ") {
       _ if object_label == "anonymous" => "this argument".to_string(),
       Some(name) => format!("this `{}`", name),
       None => format!("`{}`", object_label),
@@ -554,7 +554,7 @@ impl Display for Ty {
         write!(f, "]")
       }
       Ty::Object(Some(o)) => {
-        write!(f, "new {{ ")?;
+        write!(f, "{{ ")?;
         for (i, (key, ty)) in o.iter().enumerate() {
           write!(f, "{}: {}", key, ty)?;
           if i < o.len() - 1 {

@@ -35,15 +35,18 @@ impl<'l, 'input> Source<'l, 'input> {
   /// Peek the next token kind after the current one, skipping trivia.
   /// Used e.g. to distinguish `pub let` from `pub f` without consuming.
   pub(crate) fn peek_next_kind(&self) -> Option<TokenKind> {
-    let mut i = self.cursor + 1;
-    while let Some(t) = self.tokens.get(i) {
-      if t.kind.is_trivia() {
-        i += 1;
-      } else {
-        return Some(t.kind);
-      }
-    }
-    None
+    self.peek_nth_kind(1)
+  }
+
+  /// The kind of the `n`th token from here, skipping trivia (`0` is the current one).
+  pub(crate) fn peek_nth_kind(&self, n: usize) -> Option<TokenKind> {
+    self
+      .tokens
+      .iter()
+      .skip(self.cursor)
+      .filter(|t| !t.kind.is_trivia())
+      .nth(n)
+      .map(|t| t.kind)
   }
 
   /// Index of the next non-trivia token. Used to check that a parse step consumed something.

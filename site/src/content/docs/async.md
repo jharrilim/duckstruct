@@ -54,7 +54,7 @@ use file::{ read, write }
 await write("a.txt", "first")
 await write("b.txt", "second")
 let [a, b] = await [read("a.txt"), read("b.txt")]
-let both = await new { a: read("a.txt"), b: read("b.txt") }
+let both = await { a: read("a.txt"), b: read("b.txt") }
 print(a + " " + b + " " + both.b)
 ```
 
