@@ -32,3 +32,16 @@ print(sync load("b.txt"))
 print((sync read("missing.txt")).length())
 let shout = f (path) = (await load(path)) + "!"
 print(await shout("a.txt"))
+// Arrays and objects of tasks that aren't written out where they're awaited.
+let jobs = for p in ["a.txt", "b.txt", "a.txt"] |[]| |acc, i| acc.push(load(p))
+let texts = await jobs
+let [t1, t2, ...] = texts
+print(texts.length() + ": " + t1 + ", " + t2)
+let pair = new { one: read("a.txt"), two: read("b.txt") }
+let got = await pair
+print(got.two)
+f trimmed(x) {
+  let y = await x;
+  y.trim()
+}
+print("[" + await trimmed(read("a.txt")) + "]")

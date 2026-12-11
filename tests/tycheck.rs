@@ -2764,6 +2764,13 @@ mod tasks {
   }
 
   #[test]
+  fn methods_on_an_awaited_parameter_are_dispatched_when_running() {
+    // `x` is untyped, so `await x` isn't known: `y` may well have `trim`.
+    let tycheck = check("f trimmed(x) {\n  let y = await x;\n  y.trim()\n}");
+    assert!(!tycheck.diagnostics.has_errors());
+  }
+
+  #[test]
   fn awaiting_an_array_or_object_of_tasks_keeps_its_shape() {
     let tycheck = check(
       "f later(x) = await x\n\

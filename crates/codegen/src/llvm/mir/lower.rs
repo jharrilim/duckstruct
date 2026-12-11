@@ -386,10 +386,35 @@ impl Lowerer<'_, '_> {
       _ => {
         let v = self.expr(b, expr, scope)?;
         match b.kind(v) {
-          Kind::Array(arr)
-            if matches!(self.generator.array_elem(arr), Some(Kind::Task(_))) =>
-          {
-            Err("LLVM backend: `await` on an array of tasks needs the array written out (`await [a, b]`) for now".to_string())
+          Kind::Array(arr) => match self.generator.array_elem(arr) {
+            Some(Kind::Task(id)) => Ok(self.await_array(b, v, id)),
+            Some(Kind::Union(u)) if self.generator.members(Kind::Union(u)).iter().any(|k| matches!(k, Kind::Task(_))) => {
+              Err("LLVM backend: `await` on an array mixing tasks and other values isn't supported yet".to_string())
+            }
+            _ => Ok(v),
+          },
+          Kind::Object(shape) => {
+            let fields = self.generator.shape(shape).fields;
+            if !fields.iter().any(|(_, k)| matches!(k, Kind::Task(_))) {
+              return Ok(v);
+            }
+            // Each field's value, awaited, into an object of the results.
+            let mut vals = Vec::with_capacity(fields.len());
+            for (i, (name, kind)) in fields.iter().enumerate() {
+              let field = b.emit(*kind, Op::Field(v, i));
+              vals.push((name.clone(), self.await_var(b, field)));
+            }
+            let shape = self.generator.intern_shape(Shape {
+              name: None,
+              fields: vals.iter().map(|(n, x)| (n.clone(), b.kind(*x))).collect(),
+            });
+            Ok(b.emit(
+              Kind::Object(shape),
+              Op::MakeObject {
+                shape,
+                fields: vals.into_iter().map(|(_, x)| x).collect(),
+              },
+            ))
           }
           _ => Ok(self.await_var(b, v)),
         }
@@ -411,6 +436,41 @@ impl Lowerer<'_, '_> {
     }
     let arr = self.generator.intern_array(elem);
     Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+  }
+
+  /// `await tasks` for an array of tasks `xs` (results of kind `task_result(task)`): a
+  /// new array of each one's result, in order, awaiting them one after another.
+  fn await_array(&mut self, b: &mut FunctionBuilder, xs: Var, task: usize) -> Var {
+    let result = self.generator.task_result(task);
+    let out = self.generator.intern_array(Some(result));
+    let out_kind = Kind::Array(out);
+    let init = b.emit(
+      out_kind,
+      Op::MakeArray {
+        arr: out,
+        elems: Vec::new(),
+      },
+    );
+    let task_kind = Kind::Task(task);
+    let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+    let start = b.emit(Kind::Int, Op::Int(0));
+    let (header, body, exit) = (b.block(), b.block(), b.block());
+    let i = b.block_param(header, Kind::Int, Some("i"));
+    let acc = b.block_param(header, out_kind, None);
+    let done = b.block_param(exit, out_kind, None);
+    b.jump(header, vec![start, init]);
+    b.switch_to(header);
+    let more = b.emit(Kind::Bool, Op::IntLt(i, len));
+    b.branch(more, (body, vec![]), (exit, vec![acc]));
+    b.switch_to(body);
+    let t = b.emit(task_kind, Op::ArrayGet(xs, i));
+    let value = self.await_var(b, t);
+    let pushed = b.emit(out_kind, Op::ArrayPush(acc, value));
+    let one = b.emit(Kind::Int, Op::Int(1));
+    let next = b.emit(Kind::Int, Op::IntAdd(i, one));
+    b.jump(header, vec![next, pushed]);
+    b.switch_to(exit);
+    done
   }
 
   /// `await` on one value: a task's result, or the value itself.

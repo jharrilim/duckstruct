@@ -139,8 +139,9 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
   resumed it reads `t`'s result. This also makes output order match JavaScript.
 - **Finishing**: the body's value is stored in the task, which is marked done, its
   waiters are queued, and the coroutine releases its reference and frees its frame.
-- `await` on an array or object written out awaits each element; an array of tasks that
-  isn't written out isn't supported yet.
+- `await` on an array or object awaits each task in it, one after another (a loop over an
+  array of tasks; each field of an object). An array mixing tasks with other values isn't
+  supported yet.
 
 ### Tasks and the scheduler
 

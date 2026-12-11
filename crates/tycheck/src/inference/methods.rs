@@ -131,6 +131,9 @@ impl TyCheck {
           | TypedExpr::FunctionParameter { .. },
         )
         | None => MethodTarget::Dynamic,
+        // Its type isn't known (`let y = await x` with `x` an unannotated parameter): it
+        // may have the method, so the call is dispatched when the program runs.
+        Some(_) if matches!(ty, Ty::Generic) => MethodTarget::Dynamic,
         Some(_) => unknown(
           format!("`{}` has no method `{}`", ty.written(), method),
           format!("`{}` is a `{}`", var, ty.written()),
