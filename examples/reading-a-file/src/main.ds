@@ -1,6 +1,8 @@
-use file::{read};
+use file::{ read }
 
-f main() {
-  let content = read("a.txt");
-  print(content);
-}
+// `read` is async: `await` waits for the file's contents.
+let content = await read("a.txt")
+print(content)
+
+// `sync` runs the same call to completion, blocking, for when that's simpler.
+print(sync read("a.txt"))
