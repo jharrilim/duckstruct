@@ -996,6 +996,35 @@ mod tests {
     }
 
     #[test]
+    fn parse_let_else() {
+      // Any `match` pattern: a variant, a typed part, a literal; and a plain name.
+      let code = "f g(x) {\n  let Option::Some { value } = x else { 0 }\n  let number n = value else { 1 }\n  let 0 = n - 1 else { 2 }\n  let y = n else { 3 }\n  let [a, b] = [y, y] else { 4 }\n  a + b\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_guard() {
+      let code = "f g(n) {\n  guard n > 0 else { \"negative\" }\n  guard n.is_even() && n < 10 else { \"big\" }\n  \"small\"\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_guard_after_a_value_ending_in_a_block() {
+      // The `if`'s `else` is its own; the next one, the guard's, needs the `if` in brackets.
+      for code in [
+        "f g(c) {\n  let x = if c { 1 } else { 2 } else { 3 }\n  x\n}",
+        "f g(c) {\n  guard match c { _ => true } else { 3 }\n  1\n}",
+      ] {
+        let errors = parse(code).errors;
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code(), "parse::block_before_else");
+      }
+      assert_no_errors("f g(c) {\n  let x = (if c { 1 } else { 2 }) else { 3 }\n  x\n}");
+    }
+
+    #[test]
     fn parse_postfix_await() {
       // `x.await` in a chain: each `.await` applies to what's before it.
       let code = "let t = read(p).await.trim()\nlet n = a.b().await.await.length()";

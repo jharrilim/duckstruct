@@ -1,6 +1,9 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
-  expr::{BinaryOp, BreakProblem, CaseStep, Expr, PatternProblem, PatternStep, UnaryOp},
+  expr::{
+    BinaryOp, BreakProblem, CaseStep, Expr, Guard, GuardProblem, PatternProblem, PatternStep,
+    UnaryOp,
+  },
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
   DatabaseIdx,
@@ -30,6 +33,18 @@ pub struct Database {
   /// Where the expression being lowered is: in which loops' bodies or heads, and which
   /// functions. A `break`'s problem, if any, is decided from it.
   break_context: Vec<BreakContext>,
+  /// Set while lowering a function whose body is a block, until that block takes it: a
+  /// guard can be in that block's statements.
+  function_body_next: bool,
+}
+
+/// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
+struct CasePattern {
+  ty: Option<TypeExpr>,
+  binding: Option<String>,
+  steps: Vec<CaseStep>,
+  min_len: Option<usize>,
+  literal: Option<DatabaseIdx>,
 }
 
 /// One level of what's around the expression being lowered, for `break`.
@@ -213,6 +228,45 @@ impl Database {
   /// destructuring `let` becomes several.
   pub(crate) fn lower_stmts(&mut self, ast: ast::Stmt) -> Vec<Stmt> {
     if let ast::Stmt::VariableDef(def) = &ast {
+      if let Some((span, literal)) = def.case_pattern() {
+        // Reported; its names are still bound, to the parts they'd read, so their uses
+        // aren't reported too.
+        let bad = self.exprs.alloc(Expr::BadPattern {
+          span,
+          problem: if literal {
+            PatternProblem::ValueInLet
+          } else {
+            PatternProblem::CanFailInLet
+          },
+        });
+        let def = def.as_let_else();
+        let pattern = self.lower_case_pattern(
+          def.literal(),
+          def.ty().map(Some),
+          def.destructure(),
+          def.binding(),
+          span,
+        );
+        let value = self.lower_expr(def.value());
+        let mut stmts = vec![Stmt::Expr(bad)];
+        match pattern.binding {
+          Some(name) => stmts.push(Stmt::VariableDef {
+            name,
+            value,
+            pub_vis: false,
+            ty: None,
+          }),
+          None => {
+            self.discarded.insert(value);
+            stmts.push(Stmt::Expr(value));
+          }
+        }
+        stmts.extend(pattern.steps.into_iter().filter_map(|step| match step {
+          CaseStep::Let(stmt) => Some(stmt),
+          _ => None,
+        }));
+        return stmts;
+      }
       if def.name().is_none() {
         if let Some(pat) = def.pattern() {
           return self.lower_destructuring(def, pat);
@@ -426,6 +480,12 @@ impl Database {
         let items = ast.items();
         Stmt::Use { path, items }
       }
+      // Blocks take theirs apart (`lower_block_stmts`); one here is among a program's
+      // top-level statements, which have no value to give.
+      stmt @ (ast::Stmt::LetElse(_) | ast::Stmt::Guard(_)) => {
+        let end = TextRange::default().end();
+        Stmt::Expr(self.lower_guard(stmt, Some(GuardProblem::TopLevel), Vec::new(), false, end))
+      }
       // Only at the top level (`lower_stmts`).
       ast::Stmt::EnumDef(_) => return None,
       ast::Stmt::StructDef(ast) => Stmt::StructDef {
@@ -594,50 +654,23 @@ impl Database {
           let cases = ast
             .cases()
             .map(|case| {
-              let literal = case.literal().map(|l| self.lower_expr(Some(l)));
-              let ty = crate::ty::TypeExpr::lower(case.ty());
-              let wildcard = literal.is_some() ||
-                matches!(&ty, crate::ty::TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_");
-              // A pattern binds the value to a hidden name and reads its parts from it,
-              // as a destructuring `let` does.
-              let (binding, steps, min_len) = match case.destructure() {
-                Some(pat) => {
-                  let temp = format!("__ds_match{}", self.destructure_count);
-                  self.destructure_count += 1;
-                  let mut steps = Vec::new();
-                  self.bind_pattern(&temp, Vec::new(), &pat, case.span(), false, &mut steps);
-                  // How many elements the pattern names (`...rest` can be empty).
-                  let min_len = match &pat {
-                    ast::Pat::Array(array) => Some(
-                      array
-                        .items
-                        .iter()
-                        .filter(|i| !matches!(i, ast::Pat::Rest(_)))
-                        .count(),
-                    ),
-                    _ => None,
-                  };
-                  (Some(temp), steps, min_len)
-                }
-                None => (case.binding().map(|t| t.text().to_string()), Vec::new(), None),
-              };
+              let pattern = self.lower_case_pattern(
+                case.literal(),
+                Some(case.ty()),
+                case.destructure(),
+                case.binding(),
+                case.span(),
+              );
               let guard = case.guard().map(|g| self.lower_expr(Some(g)));
-              crate::expr::MatchCase {
-                ty: (!wildcard).then_some(ty),
-                binding,
-                steps,
-                min_len,
-                literal,
-                guard,
-                body: self.lower_expr(case.body()),
-                ast: case,
-              }
+              let body = self.lower_expr(case.body());
+              Self::match_case(pattern, guard, body, case.span())
             })
             .collect();
           self.exprs.alloc(Expr::Match {
             subject,
             cases,
-            ast,
+            span: ast.span(),
+            guard: None,
           })
         }
         ast::Expr::Is(ast) => {
@@ -700,8 +733,75 @@ impl Database {
       condition,
       then_branch,
       else_branch,
-      ast,
+      span: ast.span(),
+      guard: None,
     })
+  }
+
+  /// A `match` case's pattern: a literal (`0`), or a type (`written_ty`, `None` when there's
+  /// no place for one, as in `let x = ... else`) with a name or a pattern taking the value
+  /// apart (`number n`, `Option::Some { value }`). `_` and a literal have no type to test.
+  fn lower_case_pattern(
+    &mut self,
+    literal: Option<ast::Expr>,
+    written_ty: Option<Option<ast::ty::TypeExpr>>,
+    destructure: Option<ast::Pat>,
+    binding: Option<syntax::SyntaxToken>,
+    span: TextRange,
+  ) -> CasePattern {
+    let literal = literal.map(|l| self.lower_expr(Some(l)));
+    let ty = written_ty.map(TypeExpr::lower).filter(|ty| {
+      literal.is_none()
+        && !matches!(ty, TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_")
+    });
+    // A pattern binds the value to a hidden name and reads its parts from it, as a
+    // destructuring `let` does.
+    let (binding, steps, min_len) = match destructure {
+      Some(pat) => {
+        let temp = format!("__ds_match{}", self.destructure_count);
+        self.destructure_count += 1;
+        let mut steps = Vec::new();
+        self.bind_pattern(&temp, Vec::new(), &pat, span, false, &mut steps);
+        // How many elements the pattern names (`...rest` can be empty).
+        let min_len = match &pat {
+          ast::Pat::Array(array) => Some(
+            array
+              .items
+              .iter()
+              .filter(|i| !matches!(i, ast::Pat::Rest(_)))
+              .count(),
+          ),
+          _ => None,
+        };
+        (Some(temp), steps, min_len)
+      }
+      None => (binding.map(|t| t.text().to_string()), Vec::new(), None),
+    };
+    CasePattern {
+      ty,
+      binding,
+      steps,
+      min_len,
+      literal,
+    }
+  }
+
+  fn match_case(
+    pattern: CasePattern,
+    guard: Option<DatabaseIdx>,
+    body: DatabaseIdx,
+    span: TextRange,
+  ) -> crate::expr::MatchCase {
+    crate::expr::MatchCase {
+      ty: pattern.ty,
+      binding: pattern.binding,
+      steps: pattern.steps,
+      min_len: pattern.min_len,
+      literal: pattern.literal,
+      guard,
+      body,
+      span,
+    }
   }
 
   fn lower_array(&mut self, ast: ast::expr::Array) -> DatabaseIdx {
@@ -713,11 +813,143 @@ impl Database {
   }
 
   fn lower_block(&mut self, ast: ast::expr::Block) -> DatabaseIdx {
-    let stmts: Vec<Stmt> = ast
-      .stmts()
-      .flat_map(|stmt| self.lower_stmts(stmt))
-      .collect();
-    self.exprs.alloc(Expr::Block { stmts, ast })
+    let function_body = std::mem::take(&mut self.function_body_next);
+    let span = ast.span();
+    let stmts = self.lower_block_stmts(ast.stmts().collect(), function_body, span.end());
+    self.exprs.alloc(Expr::Block { stmts, span })
+  }
+
+  /// A block's statements, up to one ending at `end`. A guard takes the statements after
+  /// it as the case where it holds (docs/design/guards.md), so it's the block's last.
+  fn lower_block_stmts(
+    &mut self,
+    stmts: Vec<ast::Stmt>,
+    function_body: bool,
+    end: syntax::TextSize,
+  ) -> Vec<Stmt> {
+    let mut out = Vec::new();
+    let mut stmts = stmts.into_iter();
+    while let Some(stmt) = stmts.next() {
+      if !matches!(stmt, ast::Stmt::LetElse(_) | ast::Stmt::Guard(_)) {
+        out.extend(self.lower_stmts(stmt));
+        continue;
+      }
+      let problem = (!function_body).then(|| match self.break_context.last() {
+        Some(BreakContext::LoopBody) => GuardProblem::InLoop,
+        _ => GuardProblem::InBlock,
+      });
+      let rest = stmts.collect::<Vec<_>>();
+      out.push(Stmt::Expr(self.lower_guard(
+        stmt,
+        problem,
+        rest,
+        function_body,
+        end,
+      )));
+      break;
+    }
+    out
+  }
+
+  /// A `let ... else` as `match value { pattern => { rest }, _ => else }`, or a
+  /// `guard ... else` as `if condition { rest } else { else }`: `rest` is the statements
+  /// after it, to `end` (none for one where it can't be, at the top level).
+  fn lower_guard(
+    &mut self,
+    stmt: ast::Stmt,
+    problem: Option<GuardProblem>,
+    rest: Vec<ast::Stmt>,
+    function_body: bool,
+    end: syntax::TextSize,
+  ) -> DatabaseIdx {
+    match stmt {
+      ast::Stmt::Guard(ast) => {
+        let condition = self.lower_expr(ast.condition());
+        let then_branch = self.lower_rest(rest, function_body, ast.span().end(), end);
+        let (else_branch, else_span) = self.lower_else(ast.else_block(), ast.span());
+        self.exprs.alloc(Expr::Conditional {
+          condition,
+          then_branch,
+          else_branch,
+          span: ast.head_span(),
+          guard: Some(Guard {
+            span: ast.head_span(),
+            else_span,
+            problem,
+            annotation: None,
+          }),
+        })
+      }
+      ast::Stmt::LetElse(ast) => {
+        let subject = self.lower_expr(ast.value());
+        let pattern = self.lower_case_pattern(
+          ast.literal(),
+          ast.ty().map(Some),
+          ast.destructure(),
+          ast.binding(),
+          ast.pattern_span(),
+        );
+        let body = self.lower_rest(rest, function_body, ast.span().end(), end);
+        let (else_branch, else_span) = self.lower_else(ast.else_block(), ast.span());
+        let otherwise = CasePattern {
+          ty: None,
+          binding: None,
+          steps: Vec::new(),
+          min_len: None,
+          literal: None,
+        };
+        let cases = vec![
+          Self::match_case(pattern, None, body, ast.pattern_span()),
+          Self::match_case(otherwise, None, else_branch, else_span),
+        ];
+        self.exprs.alloc(Expr::Match {
+          subject,
+          cases,
+          span: ast.head_span(),
+          guard: Some(Guard {
+            span: ast.head_span(),
+            else_span,
+            problem,
+            annotation: ast.annotation(),
+          }),
+        })
+      }
+      _ => unreachable!("only guards are lowered as guards"),
+    }
+  }
+
+  /// The statements after a guard, from `start` to `end`, as a block (nothing, like an
+  /// `if`'s missing `else`, when there are none).
+  fn lower_rest(
+    &mut self,
+    rest: Vec<ast::Stmt>,
+    function_body: bool,
+    start: syntax::TextSize,
+    end: syntax::TextSize,
+  ) -> DatabaseIdx {
+    if rest.is_empty() {
+      return self.exprs.alloc(Expr::Missing);
+    }
+    let stmts = self.lower_block_stmts(rest, function_body, end);
+    self.exprs.alloc(Expr::Block {
+      stmts,
+      span: TextRange::new(start, end.max(start)),
+    })
+  }
+
+  /// A guard's `else` block, and where it is (the guard, when it has none).
+  fn lower_else(
+    &mut self,
+    block: Option<ast::expr::Block>,
+    guard_span: TextRange,
+  ) -> (DatabaseIdx, TextRange) {
+    match block {
+      Some(block) => {
+        let span = block.span();
+        (self.lower_block(block), span)
+      }
+      None => (self.exprs.alloc(Expr::Missing), guard_span),
+    }
   }
 
   fn lower_function_call(&mut self, ast: ast::expr::FunctionCall) -> DatabaseIdx {
@@ -756,7 +988,10 @@ impl Database {
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
     let name = ast.name().map(|name| name.text().to_string());
     self.break_context.push(BreakContext::Function);
-    let body = self.lower_expr(ast.body());
+    let body = ast.body();
+    self.function_body_next = matches!(body, Some(ast::Expr::Block(_)));
+    let body = self.lower_expr(body);
+    self.function_body_next = false;
     self.break_context.pop();
     let expr = Expr::Function {
       body,

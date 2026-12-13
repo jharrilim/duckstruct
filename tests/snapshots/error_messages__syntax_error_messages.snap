@@ -189,3 +189,15 @@ error[parse::struct_literal_in_header]: a struct literal here needs brackets
   = help: put the struct literal in brackets: `(Point { x: 0 })`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== let-else value ending in a block
+error[parse::block_before_else]: a value ending in a block needs brackets before a guard's `else`
+ --> main.ds:2:33
+  |
+2 |   let x = if c { 1 } else { 2 } else { 3 }
+  |                                 ^^^^ this `else` comes right after the value's block
+  |
+  = help: put the value in brackets: `let x = (if c { a } else { b }) else { ... }`
+
+error: could not compile `main.ds` due to 1 error

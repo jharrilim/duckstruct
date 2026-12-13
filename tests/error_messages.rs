@@ -41,6 +41,32 @@ const MISTAKES: &[(&str, &str)] = &[
     "`break` in a loop's array",
     "let x = for n in [1, 2] { for m in (break [3]) { m } }",
   ),
+  // Guards.
+  (
+    "guard in a block",
+    "f g(x) {\n  if x > 0 {\n    guard x > 5 else { 0 }\n    1\n  } else { 2 }\n}\nprint(g(1))",
+  ),
+  (
+    "guard in a loop",
+    "f g(xs) = for x in xs |0| |acc, i| {\n  guard x > 0 else { acc }\n  acc + x\n}\nprint(g([1]))",
+  ),
+  ("guard at the top level", "guard 1 > 0 else { 3 }"),
+  (
+    "guard condition not a boolean",
+    "f g(x) {\n  guard \"no\" else { 0 }\n  x\n}\nprint(g(1))",
+  ),
+  (
+    "let-else that always matches",
+    "f g(n: number) {\n  let number m = n else { 0 }\n  m\n}\nprint(g(1))",
+  ),
+  (
+    "let-else with a type annotation",
+    "f g(x) {\n  let y: number = x else { 0 }\n  y\n}\nprint(g(1))",
+  ),
+  (
+    "plain let with a variant pattern",
+    "f g(x) {\n  let Option::Some { value } = x\n  value\n}\nprint(g(Option::Some { value: 1 }))",
+  ),
   (
     "unknown field on an object literal",
     "let p = { x: 1 }\nprint(p.y)",
@@ -336,6 +362,10 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   (
     "struct literal in an if header",
     "struct P { x: number }\nlet p = P { x: 1 }\nif p == P { x: 1 } { print(1) }",
+  ),
+  (
+    "let-else value ending in a block",
+    "f g(c) {\n  let x = if c { 1 } else { 2 } else { 3 }\n  x\n}",
   ),
 ];
 

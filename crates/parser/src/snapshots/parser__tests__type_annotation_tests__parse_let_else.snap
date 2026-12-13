@@ -1,0 +1,166 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f g(x) {\n  let Option::Some { value } = x else { 0 }\n  let number n = value else { 1 }\n  let 0 = n - 1 else { 2 }\n  let y = n else { 3 }\n  let [a, b] = [y, y] else { 4 }\n  a + b\n}"
+---
+Root@0..179
+  NamedFunction@0..179
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..3 "g"
+    ArgumentList@3..7
+      LeftParenthesis@3..4 "("
+      VariableReference@4..5
+        Identifier@4..5 "x"
+      RightParenthesis@5..6 ")"
+      Whitespace@6..7 " "
+    BlockExpression@7..179
+      LeftBrace@7..8 "{"
+      Whitespace@8..11 "\n  "
+      LetElseStatement@11..55
+        Let@11..14 "let"
+        Whitespace@14..15 " "
+        MatchPattern@15..38
+          NamedType@15..28
+            Identifier@15..21 "Option"
+            DoubleColon@21..23 "::"
+            Identifier@23..27 "Some"
+            Whitespace@27..28 " "
+          StructPattern@28..38
+            LeftBrace@28..29 "{"
+            Whitespace@29..30 " "
+            Identifier@30..35 "value"
+            Whitespace@35..36 " "
+            RightBrace@36..37 "}"
+            Whitespace@37..38 " "
+        Equals@38..39 "="
+        Whitespace@39..40 " "
+        VariableReference@40..42
+          Identifier@40..41 "x"
+          Whitespace@41..42 " "
+        Else@42..46 "else"
+        Whitespace@46..47 " "
+        BlockExpression@47..55
+          LeftBrace@47..48 "{"
+          Whitespace@48..49 " "
+          Number@49..51
+            Number@49..50 "0"
+            Whitespace@50..51 " "
+          RightBrace@51..52 "}"
+          Whitespace@52..55 "\n  "
+      LetElseStatement@55..89
+        Let@55..58 "let"
+        Whitespace@58..59 " "
+        MatchPattern@59..68
+          NamedType@59..66
+            Identifier@59..65 "number"
+            Whitespace@65..66 " "
+          Identifier@66..67 "n"
+          Whitespace@67..68 " "
+        Equals@68..69 "="
+        Whitespace@69..70 " "
+        VariableReference@70..76
+          Identifier@70..75 "value"
+          Whitespace@75..76 " "
+        Else@76..80 "else"
+        Whitespace@80..81 " "
+        BlockExpression@81..89
+          LeftBrace@81..82 "{"
+          Whitespace@82..83 " "
+          Number@83..85
+            Number@83..84 "1"
+            Whitespace@84..85 " "
+          RightBrace@85..86 "}"
+          Whitespace@86..89 "\n  "
+      LetElseStatement@89..116
+        Let@89..92 "let"
+        Whitespace@92..93 " "
+        MatchLiteral@93..95
+          Number@93..95
+            Number@93..94 "0"
+            Whitespace@94..95 " "
+        Equals@95..96 "="
+        Whitespace@96..97 " "
+        InfixExpression@97..103
+          VariableReference@97..99
+            Identifier@97..98 "n"
+            Whitespace@98..99 " "
+          Minus@99..100 "-"
+          Whitespace@100..101 " "
+          Number@101..103
+            Number@101..102 "1"
+            Whitespace@102..103 " "
+        Else@103..107 "else"
+        Whitespace@107..108 " "
+        BlockExpression@108..116
+          LeftBrace@108..109 "{"
+          Whitespace@109..110 " "
+          Number@110..112
+            Number@110..111 "2"
+            Whitespace@111..112 " "
+          RightBrace@112..113 "}"
+          Whitespace@113..116 "\n  "
+      LetElseStatement@116..139
+        Let@116..119 "let"
+        Whitespace@119..120 " "
+        Identifier@120..121 "y"
+        Whitespace@121..122 " "
+        Equals@122..123 "="
+        Whitespace@123..124 " "
+        VariableReference@124..126
+          Identifier@124..125 "n"
+          Whitespace@125..126 " "
+        Else@126..130 "else"
+        Whitespace@130..131 " "
+        BlockExpression@131..139
+          LeftBrace@131..132 "{"
+          Whitespace@132..133 " "
+          Number@133..135
+            Number@133..134 "3"
+            Whitespace@134..135 " "
+          RightBrace@135..136 "}"
+          Whitespace@136..139 "\n  "
+      LetElseStatement@139..172
+        Let@139..142 "let"
+        Whitespace@142..143 " "
+        ArrayPattern@143..150
+          LeftBracket@143..144 "["
+          Identifier@144..145 "a"
+          Comma@145..146 ","
+          Whitespace@146..147 " "
+          Identifier@147..148 "b"
+          RightBracket@148..149 "]"
+          Whitespace@149..150 " "
+        Equals@150..151 "="
+        Whitespace@151..152 " "
+        ArrayExpression@152..159
+          LeftBracket@152..153 "["
+          VariableReference@153..154
+            Identifier@153..154 "y"
+          Comma@154..155 ","
+          Whitespace@155..156 " "
+          VariableReference@156..157
+            Identifier@156..157 "y"
+          RightBracket@157..158 "]"
+          Whitespace@158..159 " "
+        Else@159..163 "else"
+        Whitespace@163..164 " "
+        BlockExpression@164..172
+          LeftBrace@164..165 "{"
+          Whitespace@165..166 " "
+          Number@166..168
+            Number@166..167 "4"
+            Whitespace@167..168 " "
+          RightBrace@168..169 "}"
+          Whitespace@169..172 "\n  "
+      InfixExpression@172..178
+        VariableReference@172..174
+          Identifier@172..173 "a"
+          Whitespace@173..174 " "
+        Plus@174..175 "+"
+        Whitespace@175..176 " "
+        VariableReference@176..178
+          Identifier@176..177 "b"
+          Whitespace@177..178 "\n"
+      RightBrace@178..179 "}"

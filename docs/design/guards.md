@@ -78,7 +78,26 @@ don't reduce nesting, and spread a function's duck constraints over several clau
    value ends with `}` (`if`, `match`, a block, a `for` with a block body) is a parse
    error, with help to put the value in parentheses. `guard`'s condition is the same.
 
+## Notes from building it
+
+- The statements after a guard are a block of their own in HIR, with the span from the
+  guard's end to the body's. A function defined after a guard is in scope only after it:
+  one defined before it can't call it.
+- A guard where it can't be is lowered the same way and reported, so the rest of the
+  block is still checked. At the top level, it has no rest.
+- A `let ... else`'s plain pattern is a name, `{ ... }` or `[ ... ]` (`let x = v else`
+  always matches, and warns). A plain `let` with a pattern only `let ... else` can have
+  is reported, and its names are still bound, so their uses aren't reported too.
+- The warnings for an `else` that never runs come from checking the function's
+  definition, not a call's version of it, as for `match` cases.
+- Building it found a bug in the LLVM lowering of `break`: the values a `break` leaves
+  behind were kept by number for the whole program, but numbers restart in each function,
+  so an unrelated branch elsewhere could be taken for one and made to abort. They're now
+  kept per function.
+
 ## Questions to settle
+
+Built as recommended: no `where`, and nothing after a guard is allowed.
 
 - **A `where` on `let ... else`?** `let Some { value } = x where value > 0 else { 0 }`
   would save a line, but `guard value > 0 else { 0 }` on the next line says the same.

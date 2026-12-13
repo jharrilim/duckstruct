@@ -3402,3 +3402,116 @@ mod array_search {
     assert_eq!(errors(&t), vec!["arrays have no field or method `find`"]);
   }
 }
+
+/// `let ... else` and `guard ... else` (docs/design/guards.md): the statements after one
+/// are the case where it holds, its `else` block the other.
+mod guards {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn written(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+      .unwrap_or_default()
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn messages(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn the_result_is_the_rest_or_the_else() {
+    let t = check("f g(x: number) {\n  guard x > 0 else { \"none\" }\n  x * 2\n}");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(written(&t, "g"), "f(number): number | string");
+  }
+
+  #[test]
+  fn the_pattern_narrows_the_rest() {
+    // `value` is the `Some`'s: a number, so `value * 2` is one.
+    let t = check("f g(xs: [number]) {\n  let Option::Some { value } = xs.find(f(x) = x > 1) else { 0 }\n  value * 2\n}");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(written(&t, "g"), "f([number]): number");
+  }
+
+  #[test]
+  fn a_call_with_constants_is_worked_out() {
+    let t =
+      check("f g(x) {\n  guard x > 0 else { \"none\" }\n  x * 2\n}\nlet a = g(4)\nlet b = g(-1)");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "a"), "8");
+    assert_eq!(display(&t, "b"), "'none'");
+  }
+
+  #[test]
+  fn a_declared_result_checks_the_else() {
+    let t = check("f g(x: number): number {\n  guard x > 0 else { \"none\" }\n  x\n}");
+    assert_eq!(t.diagnostics.errors().count(), 1, "{:?}", messages(&t));
+  }
+
+  #[test]
+  fn a_guard_is_only_at_the_top_of_a_function_body() {
+    for code in [
+      "f g(x) {\n  if x > 0 {\n    guard x > 5 else { 0 }\n    1\n  } else { 2 }\n}\nlet r = g(1)",
+      "f g(xs) = for x in xs |0| |acc, i| {\n  guard x > 0 else { acc }\n  acc + x\n}\nlet r = g([1])",
+      "guard 1 > 0 else { 3 }",
+      "f g(x) {\n  let h = f() {\n    1\n  }\n  { guard x > 0 else { 0 }; 1 }\n}",
+    ] {
+      let t = check(code);
+      assert_eq!(
+        messages(&t),
+        ["a guard can only be at the top of a function's body"],
+        "{}",
+        code
+      );
+    }
+    // A function value's body is a function's body.
+    let t = check("let h = f(x) {\n  guard x > 0 else { 0 }\n  x\n}\nlet r = h(1)");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+  }
+
+  #[test]
+  fn an_else_that_never_runs_is_a_warning_from_the_definition_only() {
+    let t =
+      check("f g(n: number) {\n  let number m = n else { 0 }\n  guard true else { 1 }\n  m\n}");
+    assert_eq!(
+      messages(&t),
+      ["this `else` never runs", "this `else` never runs"]
+    );
+    // Its call with `4` makes `x > 0` always true there, but not in the definition.
+    let t = check("f g(x) {\n  guard x > 0 else { 0 }\n  x\n}\nlet r = g(4)");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+  }
+
+  #[test]
+  fn a_plain_let_cant_have_a_pattern_that_may_not_match() {
+    let t = check("f g(x) {\n  let Option::Some { value } = x\n  value\n}\nlet r = g(Option::Some { value: 1 })");
+    assert_eq!(
+      messages(&t),
+      ["a `let` pattern can't check the value's type"]
+    );
+    let t = check("f g(x) {\n  let 0 = x\n  x\n}\nlet r = g(0)");
+    assert_eq!(messages(&t), ["a `let` pattern can't test values"]);
+  }
+}

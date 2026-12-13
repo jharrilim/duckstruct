@@ -215,6 +215,29 @@ fn walk_stmt(
   entry_path: &Path,
 ) -> Option<IdeLocationJson> {
   match stmt {
+    // The `else` first: the pattern's name is only for the statements after it.
+    Stmt::LetElse(def) => {
+      for e in [def.value(), def.else_block().map(Expr::Block)]
+        .into_iter()
+        .flatten()
+      {
+        if let Some(loc) = walk_expr(&e, ctx, entry_source, entry_path) {
+          return Some(loc);
+        }
+      }
+      if let Some(name_tok) = def.binding() {
+        let site = BindingSite {
+          file: ctx.current_file.to_path_buf(),
+          range: name_tok.text_range(),
+        };
+        ctx.define(name_tok.text().to_string(), site);
+      }
+      None
+    }
+    Stmt::Guard(guard) => [guard.condition(), guard.else_block().map(Expr::Block)]
+      .into_iter()
+      .flatten()
+      .find_map(|e| walk_expr(&e, ctx, entry_source, entry_path)),
     Stmt::VariableDef(def) => {
       if let Some(val) = def.value() {
         if let Some(loc) = walk_expr(&val, ctx, entry_source, entry_path) {
@@ -771,6 +794,21 @@ fn find_let_in_stmt(
     Stmt::StructDef(_) | Stmt::EnumDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => {
       None
     }
+    Stmt::LetElse(def) => {
+      if let Some(nt) = def.binding() {
+        if byte_in_text_range(byte_offset, nt.text_range()) {
+          return Some((nt.text().to_string(), false));
+        }
+      }
+      [def.value(), def.else_block().map(Expr::Block)]
+        .into_iter()
+        .flatten()
+        .find_map(|e| find_let_in_expr(&e, byte_offset))
+    }
+    Stmt::Guard(guard) => [guard.condition(), guard.else_block().map(Expr::Block)]
+      .into_iter()
+      .flatten()
+      .find_map(|e| find_let_in_expr(&e, byte_offset)),
     Stmt::Expr(e) => find_let_in_expr(&e, byte_offset),
   }
 }

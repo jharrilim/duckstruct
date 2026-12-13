@@ -20,7 +20,8 @@ pub struct MatchCase {
   /// The case's `where` condition, checked after its names are bound.
   pub guard: Option<Idx<Expr>>,
   pub body: Idx<Expr>,
-  pub ast: ast::expr::MatchCase,
+  /// Where the case is written (a `let ... else`'s pattern, or its `else` block).
+  pub span: syntax::TextRange,
 }
 
 /// A step in taking a `match` case's value apart. Run in order: a test that fails sends
@@ -47,7 +48,9 @@ pub enum Expr {
   Match {
     subject: Idx<Self>,
     cases: Vec<MatchCase>,
-    ast: ast::expr::MatchExpr,
+    span: syntax::TextRange,
+    /// The `let ... else` it was written as, if any: its last case is the `else`.
+    guard: Option<Guard>,
   },
   /// `subject is ty`: whether `subject` has that type.
   Is {
@@ -75,7 +78,8 @@ pub enum Expr {
   },
   Block {
     stmts: Vec<Stmt>,
-    ast: ast::expr::Block,
+    /// Where it's written: a block, or the statements after a guard.
+    span: syntax::TextRange,
   },
   Unary {
     op: UnaryOp,
@@ -138,7 +142,9 @@ pub enum Expr {
     condition: Idx<Self>,
     then_branch: Idx<Self>,
     else_branch: Idx<Self>,
-    ast: ast::expr::Conditional,
+    span: syntax::TextRange,
+    /// The `guard ... else` it was written as, if any: `else_branch` is the `else`.
+    guard: Option<Guard>,
   },
   Object {
     fields: FxIndexMap<String, Idx<Self>>,
@@ -183,13 +189,13 @@ impl Expr {
   /// Where the expression is in the source (empty for a missing one).
   pub fn span(&self) -> syntax::TextRange {
     match self {
-      Expr::Match { ast, .. } => ast.span(),
+      Expr::Match { span, .. } => *span,
       Expr::Is { ast, .. } => ast.span(),
       Expr::Binary { ast, .. } => ast.span(),
       Expr::Number { ast, .. } => ast.span(),
       Expr::String { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
-      Expr::Block { ast, .. } => ast.span(),
+      Expr::Block { span, .. } => *span,
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::Try { ast, .. } => ast.span(),
@@ -199,7 +205,7 @@ impl Expr {
       Expr::Function { ast, .. } => ast.span(),
       Expr::FunctionCall { ast, .. } => ast.span(),
       Expr::Array { ast, .. } => ast.span(),
-      Expr::Conditional { ast, .. } => ast.span(),
+      Expr::Conditional { span, .. } => *span,
       Expr::Object { ast, .. } => ast.span(),
       Expr::ObjectFieldAccess { ast, .. } => ast.span(),
       Expr::StructLiteral { ast, .. } => ast.span(),
@@ -265,6 +271,31 @@ pub enum BreakProblem {
   InLoopHead,
 }
 
+/// A `let ... else` or `guard ... else`, lowered to the `match` or `if` it means: the
+/// statements after it are the case where it holds, and its `else` block the other.
+#[derive(Debug, Clone)]
+pub struct Guard {
+  /// From the guard's start to its `else`.
+  pub span: syntax::TextRange,
+  /// Its `else` block.
+  pub else_span: syntax::TextRange,
+  /// Why it can't be where it's written (`None` at the top of a function's body).
+  pub problem: Option<GuardProblem>,
+  /// A type annotation on a `let ... else`, which it can't have.
+  pub annotation: Option<syntax::TextRange>,
+}
+
+/// Why a guard can't be where it's written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardProblem {
+  /// In a block in a function's body (an `if` branch, a `match` case, a block).
+  InBlock,
+  /// In a loop's body.
+  InLoop,
+  /// Among a program's top-level statements.
+  TopLevel,
+}
+
 /// Why a pattern can't be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatternProblem {
@@ -272,4 +303,7 @@ pub enum PatternProblem {
   ValueInLet,
   /// A second `...rest` in one array pattern: where the elements split is ambiguous.
   SecondRest,
+  /// A pattern a value may not match (`Option::Some { value }`, `number n`) in a plain
+  /// `let`, which has no `else` for the values it doesn't.
+  CanFailInLet,
 }

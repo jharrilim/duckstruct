@@ -13,6 +13,10 @@ pub enum Stmt {
   TraitDef(TraitDef),
   ImplDef(ImplDef),
   Use(UseStatement),
+  /// `let <pattern> = <value> else { <block> }`.
+  LetElse(LetElse),
+  /// `guard <condition> else { <block> }`.
+  Guard(Guard),
   Expr(Expr),
 }
 
@@ -27,6 +31,8 @@ impl Stmt {
       SyntaxKind::TraitStatement => Self::TraitDef(TraitDef(node)),
       SyntaxKind::ImplStatement => Self::ImplDef(ImplDef(node)),
       SyntaxKind::UseStatement => Self::Use(UseStatement(node)),
+      SyntaxKind::LetElseStatement => Self::LetElse(LetElse(node)),
+      SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
       _ => Self::Expr(Expr::cast(node)?),
     };
 
@@ -41,6 +47,8 @@ impl Stmt {
       Stmt::TraitDef(_) => None,
       Stmt::ImplDef(_) => None,
       Stmt::Use(_) => None,
+      Stmt::LetElse(def) => def.value(),
+      Stmt::Guard(guard) => guard.condition(),
       Stmt::Expr(expr) => Some(expr.clone()),
     }
   }
@@ -267,6 +275,27 @@ impl VariableDef {
     self.0.children().find_map(Pat::cast)
   }
 
+  /// The `let` read as a `let ... else` without its `else`, for its pattern's parts when
+  /// it has one only a `let ... else` can (`case_pattern`).
+  pub fn as_let_else(&self) -> LetElse {
+    LetElse(self.0.clone())
+  }
+
+  /// A pattern only a `let ... else` (or a `match`) can have, which a value may not match:
+  /// a type (`Option::Some { value }`, `number n`), or a literal (`true` when it is one).
+  pub fn case_pattern(&self) -> Option<(TextRange, bool)> {
+    self
+      .0
+      .children()
+      .find(|n| {
+        matches!(
+          n.kind(),
+          SyntaxKind::MatchPattern | SyntaxKind::MatchLiteral
+        )
+      })
+      .map(|n| (n.text_range(), n.kind() == SyntaxKind::MatchLiteral))
+  }
+
   pub fn value(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }
@@ -462,5 +491,142 @@ impl FunctionDef {
 impl From<Function> for FunctionDef {
   fn from(f: Function) -> Self {
     Self(f.0)
+  }
+}
+
+/// The block after a guard's `else`.
+fn else_block(node: &SyntaxNode) -> Option<crate::expr::Block> {
+  node
+    .children_with_tokens()
+    .skip_while(|el| el.kind() != SyntaxKind::Else)
+    .find_map(|el| match crate::expr::Expr::cast(el.into_node()?)? {
+      crate::expr::Expr::Block(block) => Some(block),
+      _ => None,
+    })
+}
+
+/// The span from a guard's start to its `else` (the part saying what's checked).
+fn head_span(node: &SyntaxNode) -> TextRange {
+  let start = node.text_range().start();
+  node
+    .children_with_tokens()
+    .find(|el| el.kind() == SyntaxKind::Else)
+    .map(|el| TextRange::new(start, el.text_range().end()))
+    .unwrap_or_else(|| node.text_range())
+}
+
+/// `let <pattern> = <value> else { <block> }`: the pattern is a `match` case's, or a plain
+/// `let`'s name, `{ ... }` or `[ ... ]`.
+#[derive(Debug, Clone)]
+pub struct LetElse(SyntaxNode);
+
+impl LetElse {
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
+  /// From `let` to `else`.
+  pub fn head_span(&self) -> TextRange {
+    head_span(&self.0)
+  }
+
+  fn case_pattern(&self) -> Option<SyntaxNode> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchPattern)
+  }
+
+  /// Where the pattern is.
+  pub fn pattern_span(&self) -> TextRange {
+    self
+      .0
+      .children_with_tokens()
+      .find(|el| !matches!(el.kind(), SyntaxKind::Let | SyntaxKind::Whitespace))
+      .map(|el| el.text_range())
+      .unwrap_or_else(|| self.span())
+  }
+
+  /// The pattern's type, as a `match` case has one (`Option::Some { value }`, `number n`).
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self
+      .case_pattern()?
+      .children()
+      .find_map(crate::ty::TypeExpr::cast)
+  }
+
+  /// The pattern taking the value apart, if any.
+  pub fn destructure(&self) -> Option<Pat> {
+    match self.case_pattern() {
+      Some(pattern) => pattern.children().find_map(Pat::cast),
+      None => self.0.children().find_map(Pat::cast),
+    }
+  }
+
+  /// The name the value is bound to, if any (`let number n`, `let x`).
+  pub fn binding(&self) -> Option<SyntaxToken> {
+    let node = self.case_pattern().unwrap_or_else(|| self.0.clone());
+    node
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  /// A literal pattern's value (`let 0 = n else { ... }`).
+  pub fn literal(&self) -> Option<Expr> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchLiteral)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  /// A type annotation (`let x: number = ...`), which a `let ... else` can't have.
+  pub fn annotation(&self) -> Option<TextRange> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::TypeAnnotation)
+      .map(|n| n.text_range())
+  }
+
+  pub fn value(&self) -> Option<Expr> {
+    self
+      .0
+      .children_with_tokens()
+      .take_while(|el| el.kind() != SyntaxKind::Else)
+      .find_map(|el| Expr::cast(el.into_node()?))
+  }
+
+  pub fn else_block(&self) -> Option<crate::expr::Block> {
+    else_block(&self.0)
+  }
+}
+
+/// `guard <condition> else { <block> }`.
+#[derive(Debug, Clone)]
+pub struct Guard(SyntaxNode);
+
+impl Guard {
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
+  /// From `guard` to `else`.
+  pub fn head_span(&self) -> TextRange {
+    head_span(&self.0)
+  }
+
+  pub fn condition(&self) -> Option<Expr> {
+    self
+      .0
+      .children_with_tokens()
+      .take_while(|el| el.kind() != SyntaxKind::Else)
+      .find_map(|el| Expr::cast(el.into_node()?))
+  }
+
+  pub fn else_block(&self) -> Option<crate::expr::Block> {
+    else_block(&self.0)
   }
 }

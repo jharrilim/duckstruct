@@ -40,6 +40,14 @@ pub(super) struct CompletedMarker {
 }
 
 impl CompletedMarker {
+  /// The kind of node it completed.
+  pub(super) fn kind(&self, p: &Parser) -> Option<SyntaxKind> {
+    match &p.events[self.pos] {
+      Event::StartNode { kind, .. } => Some(*kind),
+      _ => None,
+    }
+  }
+
   pub(super) fn precede(self, p: &mut Parser) -> Marker {
     let new_m = p.start();
 

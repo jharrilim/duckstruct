@@ -19,6 +19,7 @@ file_errors: live=0 allocations=67 bytes=3091
 function_globals: live=0 allocations=0 bytes=0
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
+guards: live=0 allocations=56 bytes=2457
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0

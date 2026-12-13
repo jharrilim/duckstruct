@@ -73,6 +73,9 @@ pub enum TokenKind {
   #[token("break")]
   Break,
 
+  #[token("guard")]
+  Guard,
+
   #[token("use")]
   Use,
 
@@ -233,6 +236,7 @@ impl fmt::Display for TokenKind {
       Self::Sync => "`sync`",
       Self::While => "`while`",
       Self::Break => "`break`",
+      Self::Guard => "`guard`",
       Self::Use => "`use`",
       Self::As => "`as`",
       Self::Pub => "`pub`",
@@ -333,6 +337,11 @@ mod tests {
   #[test]
   fn lex_break_keyword() {
     check("break", TokenKind::Break);
+  }
+
+  #[test]
+  fn lex_guard_keyword() {
+    check("guard", TokenKind::Guard);
   }
 
   #[test]

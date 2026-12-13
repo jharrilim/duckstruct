@@ -68,6 +68,10 @@ second kind of error it would be `Result<number, ParseError | TooBig>`.
 On an `Option`, `?` gives the `Some` value or returns `None`, and the function gives an
 `Option`. One function can't use `?` on both.
 
+`?` is a guard for errors: it gives up when there's an error to pass on. To give up
+with an ordinary value instead, use a [guard](../syntax/#guards):
+`let Result::Ok { value } = parse(input) else { 0 }`.
+
 ## Error messages
 
 The built-in `Error` trait gives an error a message:

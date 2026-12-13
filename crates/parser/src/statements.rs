@@ -30,6 +30,8 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
         | TokenKind::LeftParenthesis
         | TokenKind::Minus
         | TokenKind::Bang
+        | TokenKind::Break
+        | TokenKind::Guard
     )
   )
 }
@@ -54,6 +56,7 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Enum) => Some(parsers::enum_definition(p)),
     Some(TokenKind::Trait) => Some(parsers::trait_definition(p)),
     Some(TokenKind::Impl) => Some(parsers::impl_definition(p)),
+    Some(TokenKind::Guard) => Some(parsers::guard_stmt(p)),
     _ => expr(p),
   };
 

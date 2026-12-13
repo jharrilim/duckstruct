@@ -28,6 +28,7 @@ pub enum SyntaxKind {
   Sync,
   While,
   Break,
+  Guard,
   Use,
   As,
   Pub,
@@ -140,6 +141,10 @@ pub enum SyntaxKind {
   TryExpression,
   SyncExpression,
   BreakExpression,
+  /// `let <pattern> = <value> else { <block> }`.
+  LetElseStatement,
+  /// `guard <condition> else { <block> }`.
+  GuardStatement,
   LiteralPattern,
   /// A type, then a name or a pattern, as a part of a pattern
   /// (`error: FileError::NotFound { path }`): the part must have that type.
@@ -195,6 +200,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::Sync => Self::Sync,
       TokenKind::While => Self::While,
       TokenKind::Break => Self::Break,
+      TokenKind::Guard => Self::Guard,
       TokenKind::Use => Self::Use,
       TokenKind::As => Self::As,
       TokenKind::Pub => Self::Pub,

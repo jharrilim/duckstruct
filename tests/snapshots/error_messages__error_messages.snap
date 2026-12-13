@@ -198,6 +198,91 @@ error[type::break]: a `break` can only be in a loop's body
 error: could not compile `main.ds` due to 1 error
 
 
+==== guard in a block
+error[type::guard]: a guard can only be at the top of a function's body
+ --> main.ds:3:5
+  |
+3 |     guard x > 5 else { 0 }
+  |     ^^^^^^^^^^^^^^^^ this is in a block inside the function's body
+  |
+  = note: its `else` gives the function's value, ending the function
+  = help: give the block's value with a `match` or an `if`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== guard in a loop
+error[type::guard]: a guard can only be at the top of a function's body
+ --> main.ds:2:3
+  |
+2 |   guard x > 0 else { acc }
+  |   ^^^^^^^^^^^^^^^^ this is in a loop's body
+  |
+  = note: its `else` gives the function's value, ending the function
+  = help: skip an element with `where`, or end the loop with `break`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== guard at the top level
+error[type::guard]: a guard can only be at the top of a function's body
+ --> main.ds:1:1
+  |
+1 | guard 1 > 0 else { 3 }
+  | ^^^^^^^^^^^^^^^^ this is among the program's statements, which give no value
+  |
+  = note: its `else` gives the function's value, ending the function
+  = help: put it in a function
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== guard condition not a boolean
+error[type::mismatch]: a `guard` condition must be a boolean
+ --> main.ds:2:9
+  |
+2 |   guard "no" else { 0 }
+  |         ^^^^ expected `boolean`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== let-else that always matches
+warning[type::unreachable_case]: this `else` never runs
+ --> main.ds:2:25
+  |
+2 |   let number m = n else { 0 }
+  |       --------          ^^^^^ never reached
+  |       |
+  |       this pattern matches every value
+
+warning: `main.ds` generated 1 warning
+
+
+==== let-else with a type annotation
+error[type::guard]: a `let ... else` can't have a type annotation
+ --> main.ds:2:8
+  |
+2 |   let y: number = x else { 0 }
+  |        ^^^^^^^^ not checked here
+  |
+  = help: write the type in the pattern: `let number n = value else { ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== plain let with a variant pattern
+error[type::destructure]: a `let` pattern can't check the value's type
+ --> main.ds:2:7
+  |
+2 |   let Option::Some { value } = x
+  |       ^^^^^^^^^^^^^^^^^^^^^^ a value may not match this
+  |
+  = help: add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unknown field on an object literal
 error[type::unknown_field]: `{ x: number }` has no field `y`
  --> main.ds:2:7
@@ -605,7 +690,7 @@ error[type::destructure]: a `let` pattern can't test values
 1 | let [0, y] = [0, 1]
   |      ^ a value here would have to be checked
   |
-  = help: use `match` to check the value and handle the other cases
+  = help: add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -665,7 +750,7 @@ error[type::destructure]: a `let` pattern can't test values
 2 | let [S::A { n }] = [S::A { n: 1 }]
   |      ^^^^^^^^^^ a value here would have to be checked
   |
-  = help: use `match` to check the value and handle the other cases
+  = help: add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`
 
 error: could not compile `main.ds` due to 1 error
 

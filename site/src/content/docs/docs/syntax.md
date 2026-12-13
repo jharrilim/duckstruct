@@ -210,3 +210,41 @@ print(x + height)
 print(first + third)
 print(w * h)
 ```
+
+## Guards
+
+A function can check something first and give up early with a guard, instead of
+nesting the rest of its body in an `if` or a `match`. `guard condition else { ... }`
+goes on when the condition is true, and otherwise gives the `else` block's value as
+the function's. `let pattern = value else { ... }` goes on when the value matches the
+pattern, with the pattern's names bound for the rest of the body. It takes any pattern
+a `match` case can:
+
+```duckstruct
+f describe(input) {
+  let Result::Ok { value } = parse(input) else { "not a number" }
+  guard value >= 0 else { "negative" }
+  "the number " + value
+}
+
+f parse(input) = match input {
+  "" => Result::Err { error: "empty" },
+  _ => Result::Ok { value: input.length() },
+}
+
+print(describe(""))      // not a number
+print(describe("abc"))   // the number 3
+```
+
+The function's value is either the `else` block's or its body's last value, so a
+declared result type (`: string`) checks both. The `else` block can use `?` like the
+rest of the function.
+
+A guard can only be at the top of a function's body, where its `else` ends the
+function. In a block inside it (an `if` branch, a `match` case), in a loop's body, or
+among a program's statements, it's an error: use a `match` or an `if` there, or
+[`where` and `break`](#leaving-a-loop-early) in a loop. A plain `let` can't have a
+pattern that may not match; that's what `let ... else` is for.
+
+A value ending in a block needs brackets before a guard's `else`, so the two `else`s
+can't be confused: `let x = (if c { a } else { b }) else { ... }`.

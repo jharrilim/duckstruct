@@ -605,16 +605,26 @@ impl TyCheck {
         condition,
         then_branch,
         else_branch,
-        ast,
+        span,
+        guard,
       } => {
-        return self.infer_conditional(scope, condition, then_branch, else_branch, ast, module_map)
+        return self.infer_conditional(
+          scope,
+          condition,
+          then_branch,
+          else_branch,
+          *span,
+          guard.as_ref(),
+          module_map,
+        )
       }
       Expr::Is { subject, ty, ast } => return self.infer_is(scope, subject, ty, ast, module_map),
       Expr::Match {
         subject,
         cases,
-        ast,
-      } => return self.infer_match(scope, subject, cases, ast, module_map),
+        span,
+        guard,
+      } => return self.infer_match(scope, subject, cases, *span, guard.as_ref(), module_map),
       Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
@@ -645,7 +655,20 @@ impl TyCheck {
             *span,
           )
           .with_primary_label("a value here would have to be checked".to_string())
-          .with_help("use `match` to check the value and handle the other cases".to_string()),
+          .with_help(
+            "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
+              .to_string(),
+          ),
+          hir::expr::PatternProblem::CanFailInLet => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "a `let` pattern can't check the value's type".to_string(),
+            *span,
+          )
+          .with_primary_label("a value may not match this".to_string())
+          .with_help(
+            "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
+              .to_string(),
+          ),
           hir::expr::PatternProblem::SecondRest => diagnostics::Diagnostic::error(
             "type::destructure",
             "an array pattern can have only one `...`".to_string(),

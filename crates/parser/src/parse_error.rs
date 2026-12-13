@@ -13,6 +13,9 @@ pub enum Expectations {
   /// A struct literal right in the header of an `if`, `match` or `for`, where its `{`
   /// would start the body: it needs brackets.
   StructLiteralInHeader,
+  /// A guard's `else` right after a value that ends with a block (`if`, `match`, a loop
+  /// or a block): which `else` is which is hard to see.
+  BlockBeforeGuardElse,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -35,6 +38,7 @@ impl ParseError {
       Expectations::StatementSeparator => return "parse::missing_semicolon",
       Expectations::NoNew => return "parse::new",
       Expectations::StructLiteralInHeader => return "parse::struct_literal_in_header",
+      Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -57,6 +61,9 @@ impl ParseError {
       Expectations::StructLiteralInHeader => {
         return "a struct literal here needs brackets".to_string()
       }
+      Expectations::BlockBeforeGuardElse => {
+        return "a value ending in a block needs brackets before a guard's `else`".to_string()
+      }
       _ => {}
     }
     match self.unrecognized() {
@@ -70,7 +77,9 @@ impl ParseError {
     let expected = match &self.expected {
       Expectations::Expression => "an expression".to_string(),
       Expectations::StatementSeparator => "`;`".to_string(),
-      Expectations::NoNew | Expectations::StructLiteralInHeader => "something else".to_string(),
+      Expectations::NoNew
+      | Expectations::StructLiteralInHeader
+      | Expectations::BlockBeforeGuardElse => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -92,6 +101,9 @@ impl ParseError {
       Expectations::StatementSeparator => return "a second statement starts here".to_string(),
       Expectations::NoNew => return "remove this".to_string(),
       Expectations::StructLiteralInHeader => return "this `{` would start the body".to_string(),
+      Expectations::BlockBeforeGuardElse => {
+        return "this `else` comes right after the value's block".to_string()
+      }
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -125,6 +137,11 @@ impl ParseError {
       }
       Expectations::StructLiteralInHeader => {
         return Some("put the struct literal in brackets: `(Point { x: 0 })`".to_string())
+      }
+      Expectations::BlockBeforeGuardElse => {
+        return Some(
+          "put the value in brackets: `let x = (if c { a } else { b }) else { ... }`".to_string(),
+        )
       }
       _ => {}
     }
@@ -185,7 +202,8 @@ impl ParseError {
       Expectations::Expression
       | Expectations::StatementSeparator
       | Expectations::NoNew
-      | Expectations::StructLiteralInHeader => false,
+      | Expectations::StructLiteralInHeader
+      | Expectations::BlockBeforeGuardElse => false,
     };
     (!expected).then_some(closer)
   }

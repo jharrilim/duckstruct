@@ -687,14 +687,29 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Let);
   p.bump();
 
+  // A name, `{ ... }` or `[ ... ]` as a plain `let` writes them; any other pattern
+  // (`Option::Some { value }`, `number n`, a literal) as a `match` case writes it, for a
+  // `let ... else`.
+  let plain_name = p.at(TokenKind::Identifier)
+    && matches!(
+      p.source.peek_next_kind(),
+      Some(TokenKind::Equals | TokenKind::Colon)
+    );
   match p.peek() {
-    Some(TokenKind::Identifier) => p.bump(),
+    Some(TokenKind::Identifier) if plain_name => p.bump(),
     Some(TokenKind::LeftBrace) => {
       struct_pattern(p);
     }
     Some(TokenKind::LeftBracket) => {
       array_pattern(p);
     }
+    Some(
+      TokenKind::Identifier
+      | TokenKind::Number
+      | TokenKind::String
+      | TokenKind::Boolean
+      | TokenKind::Minus,
+    ) => case_pattern(p),
     None | Some(_) => {
       p.error_expected_one_of(&[
         TokenKind::Identifier,
@@ -712,7 +727,8 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
   p.bump();
 
   let parse_errors_before = p.parse_errors_emitted;
-  if expr(p).is_none() {
+  let value = expr(p);
+  if value.is_none() {
     if !p.at_end() {
       p.error();
     } else if p.parse_errors_emitted == parse_errors_before {
@@ -722,7 +738,48 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
     }
   }
 
+  if p.at(TokenKind::Else) {
+    guard_else(p, value);
+    return m.complete(p, SyntaxKind::LetElseStatement);
+  }
   m.complete(p, SyntaxKind::LetStatement)
+}
+
+/// `guard <condition> else { <block> }`.
+pub(super) fn guard_stmt(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  let condition = expr(p);
+  if p.at(TokenKind::Else) {
+    guard_else(p, condition);
+  } else {
+    p.expected(TokenKind::Else);
+  }
+  m.complete(p, SyntaxKind::GuardStatement)
+}
+
+/// A guard's `else { <block> }`, after `value` (decision 8 of docs/design/guards.md: a value
+/// ending in a block is an error, the `else` would read as its own).
+fn guard_else(p: &mut Parser, value: Option<CompletedMarker>) {
+  if value.is_some_and(|v| {
+    matches!(
+      v.kind(p),
+      Some(
+        SyntaxKind::ConditionalExpression
+          | SyntaxKind::MatchExpression
+          | SyntaxKind::BlockExpression
+          | SyntaxKind::ForExpression
+      )
+    )
+  }) {
+    p.report(crate::parse_error::Expectations::BlockBeforeGuardElse);
+  }
+  p.bump();
+  if p.at(TokenKind::LeftBrace) {
+    block_expr(p);
+  } else {
+    p.expected(TokenKind::LeftBrace);
+  }
 }
 
 fn function_definition_inner(p: &mut Parser, m: Marker) -> CompletedMarker {
@@ -1075,8 +1132,9 @@ fn match_case(p: &mut Parser) {
   p.struct_literals(true, match_case_inner);
 }
 
-fn match_case_inner(p: &mut Parser) {
-  let m = p.start();
+/// A `match` case's pattern without its literal form: a type, then a name, `{ ... }` or
+/// `[ ... ]` (`Option::Some { value }`, `number n`, `_`, `x`). A literal is a `MatchLiteral`.
+fn case_pattern(p: &mut Parser) {
   if matches!(
     p.peek(),
     Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus)
@@ -1084,21 +1142,26 @@ fn match_case_inner(p: &mut Parser) {
     let literal = p.start();
     expr(p);
     literal.complete(p, SyntaxKind::MatchLiteral);
-  } else {
-    let pattern = p.start();
-    type_expr(p);
-    match p.peek() {
-      Some(TokenKind::Identifier) => p.bump(),
-      Some(TokenKind::LeftBrace) => {
-        struct_pattern(p);
-      }
-      Some(TokenKind::LeftBracket) => {
-        array_pattern(p);
-      }
-      _ => {}
-    }
-    pattern.complete(p, SyntaxKind::MatchPattern);
+    return;
   }
+  let pattern = p.start();
+  type_expr(p);
+  match p.peek() {
+    Some(TokenKind::Identifier) => p.bump(),
+    Some(TokenKind::LeftBrace) => {
+      struct_pattern(p);
+    }
+    Some(TokenKind::LeftBracket) => {
+      array_pattern(p);
+    }
+    _ => {}
+  }
+  pattern.complete(p, SyntaxKind::MatchPattern);
+}
+
+fn match_case_inner(p: &mut Parser) {
+  let m = p.start();
+  case_pattern(p);
   if p.at(TokenKind::Where) {
     let guard = p.start();
     p.bump();

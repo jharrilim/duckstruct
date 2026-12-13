@@ -65,15 +65,20 @@ impl TyCheck {
     })
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(super) fn infer_conditional(
     &mut self,
     scope: &mut Scope,
     condition: &DatabaseIdx,
     then_branch: &DatabaseIdx,
     else_branch: &DatabaseIdx,
-    ast: &ast::expr::Conditional,
+    span: TextRange,
+    guard: Option<&hir::expr::Guard>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    if let Some(guard) = guard {
+      self.check_guard(guard);
+    }
     let condition_hir = *condition;
     let condition = self.infer_expr(scope, condition, module_map);
     // `if x is T`: `x` has the part of its type that fits `T` in the first branch, the
@@ -81,6 +86,19 @@ impl TyCheck {
     let narrowed = self.narrowings(&condition_hir, &condition);
     match self.ty_db.expr(&condition).ty() {
       Ty::Boolean(Some(boolean)) => {
+        if let (Some(guard @ hir::expr::Guard { problem: None, .. }), true) = (guard, boolean) {
+          self.diagnostics.push(
+            Diagnostic::warning(
+              "type::unreachable_case",
+              "this `else` never runs".to_string(),
+              guard.else_span,
+            )
+            .with_label(
+              self.hir_db.get_expr(&condition_hir).span(),
+              "this is always `true`".to_string(),
+            ),
+          );
+        }
         if boolean {
           self.infer_narrowed(scope, then_branch, &narrowed.then, module_map)
         } else {
@@ -117,16 +135,32 @@ impl TyCheck {
         if !matches!(cond_ty, Ty::Error) {
           let at = Some(self.hir_db.get_expr(&condition_hir).span())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| ast.span());
+            .unwrap_or(span);
+          let what = if guard.is_some() {
+            "a `guard`"
+          } else {
+            "an `if`"
+          };
           self.diagnostics.push_labeled(
             "type::mismatch",
-            "an `if` condition must be a boolean".to_string(),
+            format!("{} condition must be a boolean", what),
             at,
             format!("expected `boolean`, found `{}`", cond_ty.written()),
           );
         }
-        let then_branch = self.ty_db.alloc(TypedExpr::Error);
-        let else_branch = self.ty_db.alloc(TypedExpr::Error);
+        // A guard's branches are the rest of the function: still checked, for their own
+        // mistakes.
+        let (then_branch, else_branch) = if guard.is_some() {
+          (
+            self.infer_expr(scope, then_branch, module_map),
+            self.infer_expr(scope, else_branch, module_map),
+          )
+        } else {
+          (
+            self.ty_db.alloc(TypedExpr::Error),
+            self.ty_db.alloc(TypedExpr::Error),
+          )
+        };
         self.ty_db.alloc(TypedExpr::Conditional {
           condition,
           then_branch,
@@ -134,6 +168,50 @@ impl TyCheck {
           ty: Ty::Error,
         })
       }
+    }
+  }
+
+  /// A guard's own mistakes: being where it can't be, and an annotation it can't have.
+  pub(super) fn check_guard(&mut self, guard: &hir::expr::Guard) {
+    use hir::expr::GuardProblem;
+    if let Some(problem) = guard.problem {
+      let (label, help) = match problem {
+        GuardProblem::InBlock => (
+          "this is in a block inside the function's body",
+          "give the block's value with a `match` or an `if`",
+        ),
+        GuardProblem::InLoop => (
+          "this is in a loop's body",
+          "skip an element with `where`, or end the loop with `break`",
+        ),
+        GuardProblem::TopLevel => (
+          "this is among the program's statements, which give no value",
+          "put it in a function",
+        ),
+      };
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::guard",
+          "a guard can only be at the top of a function's body".to_string(),
+          guard.span,
+        )
+        .with_primary_label(label.to_string())
+        .with_note("its `else` gives the function's value, ending the function".to_string())
+        .with_help(help.to_string()),
+      );
+    }
+    if let Some(at) = guard.annotation {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::guard",
+          "a `let ... else` can't have a type annotation".to_string(),
+          at,
+        )
+        .with_primary_label("not checked here".to_string())
+        .with_help(
+          "write the type in the pattern: `let number n = value else { ... }`".to_string(),
+        ),
+      );
     }
   }
 

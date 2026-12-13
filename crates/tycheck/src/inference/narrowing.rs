@@ -81,9 +81,14 @@ impl TyCheck {
     scope: &mut Scope,
     subject: &DatabaseIdx,
     cases: &[hir::expr::MatchCase],
-    ast: &ast::expr::MatchExpr,
+    span: TextRange,
+    guard: Option<&hir::expr::Guard>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let match_span = span;
+    if let Some(guard) = guard {
+      self.check_guard(guard);
+    }
     let subject_var = match self.hir_db.get_expr(subject) {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
@@ -99,16 +104,25 @@ impl TyCheck {
     let mut typed_cases = Vec::new();
     let mut ty: Option<Ty> = None;
     for case in cases {
-      let span = case.ast.span();
+      let span = case.span;
+      // A guard already reported (misplaced, annotated) isn't warned about as well.
+      if covered && guard.is_some_and(|g| g.problem.is_some() || g.annotation.is_some()) {
+        continue;
+      }
       if covered {
-        let mut d = diagnostics::Diagnostic::warning(
-          "type::unreachable_case",
-          "unreachable `match` case".to_string(),
-          span,
-        )
-        .with_primary_label("never reached".to_string());
+        // A `let ... else`'s only other case is its `else`.
+        let (title, by_label) = match guard {
+          Some(_) => ("this `else` never runs", "this pattern matches every value"),
+          None => (
+            "unreachable `match` case",
+            "this case matches every value left",
+          ),
+        };
+        let mut d =
+          diagnostics::Diagnostic::warning("type::unreachable_case", title.to_string(), span)
+            .with_primary_label("never reached".to_string());
         if let Some(by) = covered_by {
-          d = d.with_label(by, "this case matches every value left".to_string());
+          d = d.with_label(by, by_label.to_string());
         }
         self.diagnostics.push(d);
         continue;
@@ -395,7 +409,7 @@ impl TyCheck {
           diagnostics::Diagnostic::error(
             "type::non_exhaustive",
             format!("`match` doesn't cover `{}`", missing),
-            ast.span(),
+            match_span,
           )
           .with_primary_label(format!("`{}` not covered", missing))
           .with_help(format!(
@@ -410,7 +424,7 @@ impl TyCheck {
       self.diagnostics.push_labeled(
         "type::non_exhaustive",
         "`match` has no case that can match".to_string(),
-        ast.span(),
+        match_span,
         "no case here can match the value".to_string(),
       );
       return self.ty_db.alloc(TypedExpr::Error);

@@ -1,0 +1,82 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f g(n) {\n  guard n > 0 else { \"negative\" }\n  guard n.is_even() && n < 10 else { \"big\" }\n  \"small\"\n}"
+---
+Root@0..99
+  NamedFunction@0..99
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..3 "g"
+    ArgumentList@3..7
+      LeftParenthesis@3..4 "("
+      VariableReference@4..5
+        Identifier@4..5 "n"
+      RightParenthesis@5..6 ")"
+      Whitespace@6..7 " "
+    BlockExpression@7..99
+      LeftBrace@7..8 "{"
+      Whitespace@8..11 "\n  "
+      GuardStatement@11..45
+        Guard@11..16 "guard"
+        Whitespace@16..17 " "
+        InfixExpression@17..23
+          VariableReference@17..19
+            Identifier@17..18 "n"
+            Whitespace@18..19 " "
+          GreaterThan@19..20 ">"
+          Whitespace@20..21 " "
+          Number@21..23
+            Number@21..22 "0"
+            Whitespace@22..23 " "
+        Else@23..27 "else"
+        Whitespace@27..28 " "
+        BlockExpression@28..45
+          LeftBrace@28..29 "{"
+          Whitespace@29..30 " "
+          String@30..41
+            String@30..40 "\"negative\""
+            Whitespace@40..41 " "
+          RightBrace@41..42 "}"
+          Whitespace@42..45 "\n  "
+      GuardStatement@45..90
+        Guard@45..50 "guard"
+        Whitespace@50..51 " "
+        InfixExpression@51..73
+          FunctionCallExpression@51..63
+            ObjectFieldAccessExpression@51..60
+              VariableReference@51..52
+                Identifier@51..52 "n"
+              Period@52..53 "."
+              ObjectFieldKey@53..60
+                Identifier@53..60 "is_even"
+            ArgumentList@60..63
+              LeftParenthesis@60..61 "("
+              RightParenthesis@61..62 ")"
+              Whitespace@62..63 " "
+          And@63..65 "&&"
+          Whitespace@65..66 " "
+          InfixExpression@66..73
+            VariableReference@66..68
+              Identifier@66..67 "n"
+              Whitespace@67..68 " "
+            LessThan@68..69 "<"
+            Whitespace@69..70 " "
+            Number@70..73
+              Number@70..72 "10"
+              Whitespace@72..73 " "
+        Else@73..77 "else"
+        Whitespace@77..78 " "
+        BlockExpression@78..90
+          LeftBrace@78..79 "{"
+          Whitespace@79..80 " "
+          String@80..86
+            String@80..85 "\"big\""
+            Whitespace@85..86 " "
+          RightBrace@86..87 "}"
+          Whitespace@87..90 "\n  "
+      String@90..98
+        String@90..97 "\"small\""
+        Whitespace@97..98 "\n"
+      RightBrace@98..99 "}"
