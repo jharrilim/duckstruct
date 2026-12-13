@@ -3057,3 +3057,32 @@ mod statement_order {
     assert_eq!(kinds, ["expr", "impl", "expr"]);
   }
 }
+
+mod async_calls {
+  use super::*;
+
+  #[test]
+  fn an_awaiting_argument_doesnt_make_a_call_async() {
+    // `show` doesn't await; its argument does, before the call.
+    let root = Root::cast(
+      parse("f later(x) = await x\nf show(s: string) = s + \"!\"\nf go(t) = show(later(t).await)\nlet n = show(\"a\")")
+        .syntax(),
+    )
+    .unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "{:?}",
+      tycheck.diagnostics.items()
+    );
+    // `go` awaits (in its argument to `show`), so it's async; its value is `show`'s, a
+    // string, not a task of one.
+    match tycheck.ty_db.definition_expr("go").map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => {
+        assert_eq!(*ret, Ty::Task(Box::new(Ty::String(None))))
+      }
+      other => panic!("{:?}", other),
+    }
+  }
+}

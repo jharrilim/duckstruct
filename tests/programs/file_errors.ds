@@ -1,0 +1,28 @@
+// Reading and writing files give `Result`s: the text, or the number of bytes written,
+// or a `FileError` saying why not.
+use file::{ read, write }
+
+f show(r) = match r {
+  Result::Ok { value } => "ok: " + value,
+  Result::Err { error } => match error {
+    FileError::NotFound { path } => "no such file: " + path,
+    FileError::Denied { path } => "not allowed: " + path,
+    FileError::Failed { path } => "failed: " + path,
+  },
+}
+
+print(show(write("notes.txt", "héllo").await))
+print(show(read("notes.txt").await))
+print(show(read("missing.txt").await))
+print(show(write("no-such-dir/notes.txt", "x").await))
+print(show(sync read("missing.txt")))
+print(show(sync write("empty.txt", "")))
+
+// `?` passes a `FileError` on.
+f shouted(path) = read(path).await?.to_uppercase()
+print(show(shouted("notes.txt").await))
+print(show(shouted("gone.txt").await))
+match shouted("gone.txt").await {
+  Result::Err { error } => print(error.message()),
+  _ => print("?"),
+}

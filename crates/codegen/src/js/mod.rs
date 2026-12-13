@@ -165,26 +165,27 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   /// The built-in file leaves `__io_read(path)` and `__io_write(path, contents)`: waiting
-  /// (a promise), or blocking in a blocking version. A failed read gives `""` and a write
-  /// `0`, as on LLVM.
+  /// (a promise), or blocking in a blocking version. Each gives `{ ok, text | bytes, code }`,
+  /// `code` being Node's name for the failure (`ENOENT`, ...).
   fn io_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
     let fs = "require(\"fs\")";
+    let failed = "(e) => ({ ok: false, text: \"\", bytes: 0, code: String(e.code) })";
     Some(match (callee, blocking) {
       ("__io_read", false) => format!(
-        "{}.promises.readFile({}, \"utf8\").catch(() => \"\")",
-        fs, args[0]
+        "{}.promises.readFile({}, \"utf8\").then((text) => ({{ ok: true, text, code: \"\" }}), {})",
+        fs, args[0], failed
       ),
       ("__io_read", true) => format!(
-        "((p) => {{ try {{ return {}.readFileSync(p, \"utf8\"); }} catch (e) {{ return \"\"; }} }})({})",
-        fs, args[0]
+        "((p) => {{ try {{ return {{ ok: true, text: {}.readFileSync(p, \"utf8\"), code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({})",
+        fs, failed, args[0]
       ),
       ("__io_write", false) => format!(
-        "{}.promises.writeFile({}, {}).then(() => 0, () => 0)",
-        fs, args[0], args[1]
+        "((p, c) => {}.promises.writeFile(p, c).then(() => ({{ ok: true, bytes: Buffer.byteLength(c), code: \"\" }}), {}))({}, {})",
+        fs, failed, args[0], args[1]
       ),
       ("__io_write", true) => format!(
-        "((p, c) => {{ try {{ {}.writeFileSync(p, c); }} catch (e) {{}} return 0; }})({}, {})",
-        fs, args[0], args[1]
+        "((p, c) => {{ try {{ {}.writeFileSync(p, c); return {{ ok: true, bytes: Buffer.byteLength(c), code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({}, {})",
+        fs, failed, args[0], args[1]
       ),
       _ => return None,
     })
@@ -330,8 +331,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
         return format!("__{}__{}", mod_name, export);
       }
     }
+    // A module's own top-level definitions, public or not, carry its prefix.
     if let (Some(prefix), Some(pub_names)) = (&self.prefix, &self.module_pub_names) {
-      if pub_names.contains(var) {
+      if pub_names.contains(var) || self.tycheck.ty_db.definition(var).is_some() {
         return format!("{}{}", prefix, var);
       }
     }
@@ -377,8 +379,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
       {
         continue;
       }
-      if let (Some(_), Some(pub_names)) = (&self.prefix, &self.module_pub_names) {
-        if !pub_names.contains(name) {
+      // A module's definitions, private ones included (its public ones call them); not
+      // its top-level code.
+      if self.prefix.is_some() && name.is_empty() {
+        continue;
+      }
+      // A built-in a module calls (`__io_read`) stands for itself: nothing to emit.
+      if let TypedStmt::VariableDef { value, .. } = stmt {
+        if matches!(self.tycheck.ty_db.expr(value), TypedExpr::VariableRef { var, .. } if var == name)
+        {
           continue;
         }
       }
@@ -390,7 +399,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
       if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
         top_level_awaits |= self.tycheck.ty_db.contains_await(value);
       }
-      body.push(self.generate_stmt(&emit_name, stmt));
+      // Definitions with nothing to run (a struct, a trait) give nothing.
+      let js = self.generate_stmt(&emit_name, stmt);
+      if !js.is_empty() {
+        body.push(js);
+      }
       // A module's async functions get blocking versions, for `sync` in the modules that
       // use it.
       if self.prefix.is_some() {
@@ -883,7 +896,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         // An instance of a struct with trait impls carries its struct's name (not as a
         // field), so a trait method call on it can be dispatched at runtime.
-        if self.tycheck.has_trait_impls(name) || self.tycheck.tested_structs.contains(name) {
+        // The prelude's enums (`Result`, ...) are told apart wherever they end up, which a
+        // module building one can't know.
+        if self.tycheck.has_trait_impls(name)
+          || self.tycheck.tested_structs.contains(name)
+          || self.tycheck.hir_db.is_prelude(name)
+        {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
           format!("{}.tag({{ {} }}, {})", TRAITS, fields, js_string(name, '"'))
         } else {

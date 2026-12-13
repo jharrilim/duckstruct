@@ -48,6 +48,25 @@ struct Lowerer<'g, 't> {
   /// For each function version being lowered (innermost last), the blocks where a `?`
   /// failed and what failed: returned once the body's result kind is known.
   early_returns: Vec<Vec<(BlockId, Var)>>,
+  /// The coroutines made for async `file::read` and `file::write` calls, by name (one per
+  /// result kind).
+  file_coroutines: HashSet<String>,
+}
+
+/// Which `file` function a call is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileOp {
+  Read,
+  Write,
+}
+
+impl FileOp {
+  fn name(self) -> &'static str {
+    match self {
+      FileOp::Read => "read",
+      FileOp::Write => "write",
+    }
+  }
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
@@ -79,6 +98,7 @@ fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String>
     local_functions: HashMap::new(),
     blocking: false,
     early_returns: Vec::new(),
+    file_coroutines: HashSet::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -447,6 +467,166 @@ impl Lowerer<'_, '_> {
         }
       }
     }
+  }
+
+  /// A call of `file::read` or `file::write` (`args`: the path, then any contents).
+  /// Blocking, the `Result`; otherwise a call to a
+  /// coroutine made for it, which waits for the file helper thread and gives the `Result`.
+  fn file_call(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: FileOp,
+    args: Vec<Var>,
+  ) -> Result<Var, String> {
+    // What its declaration says (the call's type may be narrower).
+    let tycheck = self.generator.tycheck();
+    let value = match op {
+      FileOp::Read => Ty::String(None),
+      FileOp::Write => Ty::Number(None),
+    };
+    let result_ty = tycheck.enum_ty("Result", &[value, tycheck.enum_ty("FileError", &[])]);
+    let ret = self.generator.kind_from_ty(&result_ty).ok_or_else(|| {
+      format!(
+        "LLVM backend: `{}` gives a {}, which has no layout",
+        op.name(),
+        result_ty.written()
+      )
+    })?;
+    if self.blocking {
+      let raw = match op {
+        FileOp::Read => b.emit(Kind::Str, Op::ReadFile(args[0])),
+        FileOp::Write => b.emit(Kind::Number, Op::WriteFile(args[0], args[1])),
+      };
+      return self.file_result(b, op, raw, args[0], ret);
+    }
+    let name = format!("ds_file_{}__{}", op.name(), ret);
+    if !self.file_coroutines.contains(&name) {
+      self.file_coroutines.insert(name.clone());
+      let mut fb = FunctionBuilder::new(&name, ret);
+      fb.set_coroutine();
+      let path = fb.param(Kind::Str, Some("path"));
+      let (raw_kind, start) = match op {
+        FileOp::Read => (Kind::Str, Op::ReadFileAsync(path)),
+        FileOp::Write => {
+          let contents = fb.param(Kind::Str, Some("contents"));
+          (Kind::Number, Op::WriteFileAsync(path, contents))
+        }
+      };
+      let task = fb.emit(Kind::Task(self.generator.intern_task(raw_kind)), start);
+      let raw = fb.emit(raw_kind, Op::Await(task));
+      let result = self.file_result(&mut fb, op, raw, path, ret)?;
+      fb.ret(result);
+      self.functions.push(fb.finish());
+    }
+    let task = Kind::Task(self.generator.intern_task(ret));
+    Ok(b.emit(task, Op::Call { func: name, args }))
+  }
+
+  /// `raw`, what a read (a string, null if it failed) or write (bytes, -1 if it failed) of
+  /// `path` gave, as a `Result` of kind `ret`: `Ok` with it, or `Err` with a `FileError`.
+  fn file_result(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: FileOp,
+    raw: Var,
+    path: Var,
+    ret: Kind,
+  ) -> Result<Var, String> {
+    let member = |lowerer: &Self, of: Kind, name: &str| -> Result<(Kind, usize), String> {
+      let candidates = match of {
+        Kind::Union(_) => lowerer.generator.members(of),
+        k => vec![k],
+      };
+      candidates
+        .into_iter()
+        .find_map(|k| match k {
+          Kind::Object(id) if lowerer.generator.shape(id).name.as_deref() == Some(name) => {
+            Some((k, id))
+          }
+          _ => None,
+        })
+        .ok_or_else(|| format!("LLVM backend: {} has no `{}`", of, name))
+    };
+    let (ok, ok_shape) = member(self, ret, "Result::Ok")?;
+    let (err, err_shape) = member(self, ret, "Result::Err")?;
+    let error_kind = self
+      .generator
+      .shape(err_shape)
+      .fields
+      .first()
+      .map(|(_, k)| *k)
+      .ok_or("LLVM backend: `Result::Err` has no field")?;
+    let failed = match op {
+      FileOp::Read => b.emit(Kind::Bool, Op::IsNull(raw)),
+      FileOp::Write => {
+        let zero = b.emit(Kind::Number, Op::Number(0.0));
+        b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, raw, zero))
+      }
+    };
+    let (ok_block, fail_block, join) = (b.block(), b.block(), b.block());
+    let result = b.block_param(join, ret, None);
+    b.branch(failed, (fail_block, vec![]), (ok_block, vec![]));
+
+    b.switch_to(ok_block);
+    let value = b.emit(
+      ok,
+      Op::MakeObject {
+        shape: ok_shape,
+        fields: vec![raw],
+      },
+    );
+    let value = self.coerce(b, value, ret)?;
+    b.jump(join, vec![value]);
+
+    // Why: 0 not there, 1 not allowed, 2 something else.
+    b.switch_to(fail_block);
+    let why = b.emit(
+      Kind::Int,
+      Op::FileErrorKind {
+        path,
+        write: op == FileOp::Write,
+      },
+    );
+    let variants = [
+      "FileError::NotFound",
+      "FileError::Denied",
+      "FileError::Failed",
+    ];
+    for (i, variant) in variants.iter().enumerate() {
+      let next = if i + 1 < variants.len() {
+        let index = b.emit(Kind::Int, Op::Int(i as i64));
+        let is_this = b.emit(Kind::Bool, Op::IntEq(why, index));
+        let (this, next) = (b.block(), b.block());
+        b.branch(is_this, (this, vec![]), (next, vec![]));
+        b.switch_to(this);
+        Some(next)
+      } else {
+        None
+      };
+      let (kind, shape) = member(self, error_kind, variant)?;
+      let error = b.emit(
+        kind,
+        Op::MakeObject {
+          shape,
+          fields: vec![path],
+        },
+      );
+      let error = self.coerce(b, error, error_kind)?;
+      let value = b.emit(
+        err,
+        Op::MakeObject {
+          shape: err_shape,
+          fields: vec![error],
+        },
+      );
+      let value = self.coerce(b, value, ret)?;
+      b.jump(join, vec![value]);
+      if let Some(next) = next {
+        b.switch_to(next);
+      }
+    }
+    b.switch_to(join);
+    Ok(result)
   }
 
   /// `expr?`: the `Ok` (`Some`) member's value. The `Err` (`None`) member is returned from
@@ -1663,24 +1843,16 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
-        // `file::read` and `file::write` give tasks for work the file helper thread
-        // does; blocking versions read and write themselves, giving the value.
+        // `file::read` and `file::write` give `Result`s: tasks of them for work the file
+        // helper thread does, or in a blocking version the `Result` itself.
         ("read", [path]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
-          if self.blocking {
-            return Ok(b.emit(Kind::Str, Op::ReadFile(p)));
-          }
-          let kind = Kind::Task(self.generator.intern_task(Kind::Str));
-          return Ok(b.emit(kind, Op::ReadFileAsync(p)));
+          return self.file_call(b, FileOp::Read, vec![p]);
         }
         ("write", [path, contents]) if is_external => {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
           let c = self.expect_kind(b, contents, scope, Kind::Str)?;
-          if self.blocking {
-            return Ok(b.emit(Kind::Number, Op::WriteFile(p, c)));
-          }
-          let kind = Kind::Task(self.generator.intern_task(Kind::Number));
-          return Ok(b.emit(kind, Op::WriteFileAsync(p, c)));
+          return self.file_call(b, FileOp::Write, vec![p, c]);
         }
         _ if is_external => {
           return Err(format!(

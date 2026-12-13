@@ -687,6 +687,50 @@ impl<'ctx> Emitter<'_, 'ctx> {
         .into(),
       ),
       Op::WriteFile(p, c) => call(external("write")?, &[value(p).into(), value(c).into()])?,
+      Op::IsNull(v) => {
+        Some(e(builder.build_is_null(value(v).into_pointer_value(), "is_null"))?.into())
+      }
+      Op::FileErrorKind { path, write } => {
+        let i32_t = context.i32_type();
+        let i64_t = context.i64_type();
+        let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
+        let access = self.module.get_function("access").unwrap_or_else(|| {
+          let f = self.module.add_function(
+            "access",
+            i32_t.fn_type(&[ptr_t.into(), i32_t.into()], false),
+            None,
+          );
+          f.set_linkage(inkwell::module::Linkage::External);
+          f
+        });
+        let check = |mode: u64, name: &str| -> Result<inkwell::values::IntValue<'ctx>, String> {
+          let site = e(builder.build_call(
+            access,
+            &[value(path).into(), i32_t.const_int(mode, false).into()],
+            name,
+          ))?;
+          let r = match site.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
+            _ => return Err("access gave no value".to_string()),
+          };
+          e(builder.build_int_compare(inkwell::IntPredicate::NE, r, i32_t.const_zero(), name))
+        };
+        // F_OK, then W_OK or R_OK.
+        let missing = check(0, "missing")?;
+        let denied = check(if *write { 2 } else { 4 }, "denied")?;
+        let denied_or_other = e(builder.build_select(
+          denied,
+          i64_t.const_int(1, false),
+          i64_t.const_int(2, false),
+          "denied_or_other",
+        ))?;
+        Some(e(builder.build_select(
+          missing,
+          i64_t.const_zero().into(),
+          denied_or_other,
+          "file_error_kind",
+        ))?)
+      }
       Op::LoadGlobal(name) => {
         let (ptr, kind) = global_ptrs
           .get(name)

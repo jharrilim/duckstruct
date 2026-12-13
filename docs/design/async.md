@@ -18,12 +18,12 @@ operations synchronously when that's simpler, without the API existing twice.
 use file::{ read }
 
 f load_config(path) {
-  let text = await read(path)        // pauses here until the file is read
+  let text = read(path).await?      // pauses here until the file is read
   text.trim()
 }
 
 let config = await load_config("app.cfg")         // a Task, awaited
-let job = read("big.txt")                         // started now; a Task<string>
+let job = read("big.txt")                         // started now; a Task of a Result
 let [a, b] = await [read("a.txt"), read("b.txt")] // wait for both
 let quick = sync load_config("other.cfg")         // the same function, run blocking
 let big = await job
@@ -95,10 +95,9 @@ let big = await job
 
 ## Errors
 
-Duckstruct has no error values yet. In this design a failed operation behaves as it does
-today (`file::read` of a missing file gives `""`). Error handling (result values, what a
-failed fire-and-forget task does, scopes that wait for and fail with their tasks) is a
-separate design.
+Reading and writing give `Result`s (`Task<Result<string, FileError>>`), designed in
+`docs/design/errors.md`. A fire-and-forget task's `Result` is ignored, which warns unless
+written `let _ = ...`. Scopes that wait for and fail with their tasks are still open.
 
 ## JavaScript
 

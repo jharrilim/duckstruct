@@ -98,6 +98,13 @@ impl Display for Op {
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
       Op::ReadFile(v) => write!(f, "read_file {}", v),
+      Op::IsNull(v) => write!(f, "is_null {}", v),
+      Op::FileErrorKind { path, write } => write!(
+        f,
+        "file_error_kind {} {}",
+        path,
+        if *write { "write" } else { "read" }
+      ),
       Op::WriteFile(a, b) => write!(f, "write_file {} {}", a, b),
       Op::MakeObject { shape, fields } => write!(f, "object#{} {{ {} }}", shape, list(fields)),
       Op::Field(v, i) => write!(f, "field {}.{}", v, i),

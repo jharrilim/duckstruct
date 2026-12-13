@@ -14,10 +14,13 @@ ready later. `await` pauses until it is, and gives the value:
 ```duckstruct
 use file::{ read, write }
 
-await write("note.txt", "  remember the milk  ")
-let text = await read("note.txt")
+(await write("note.txt", "  remember the milk  "))?
+let text = (await read("note.txt"))?
 print(text.trim())
 ```
+
+Reading and writing can fail, so their values are `Result`s, and `?` takes them apart
+(see [Errors](/errors/)).
 
 You don't mark functions as async. A function that uses `await` is async, and calling it
 gives a task too:
@@ -26,20 +29,21 @@ gives a task too:
 use file::{ read, write }
 
 f load(path) {
-  let text = await read(path)
+  let text = (await read(path))?
   text.trim()
 }
 
-await write("name.txt", " Ada ")
-print("hello, " + await load("name.txt"))
+(await write("name.txt", " Ada "))?
+print("hello, " + (await load("name.txt"))?)
 ```
 
 Annotations write a task's type as `Task<T>`. An async function's result annotation is
-what its calls give, so `load` above would be declared `f load(path: string): Task<string>`.
+what its calls give, so `load` above would be declared
+`f load(path: string): Task<Result<string, FileError>>`.
 
 `await` also comes after a value, as `.await`, which reads left to right in a chain:
-`read(path).await.trim()` waits for the file, then trims its contents. The two forms mean
-the same thing.
+`read(path).await?.trim()` waits for the file, takes its contents out of the `Result`,
+then trims them. The two forms mean the same thing; the rest of this page uses `.await`.
 
 Using a task where its value is needed is an error that suggests `await`:
 
@@ -58,11 +62,11 @@ them and gives their values in the same shape:
 ```duckstruct
 use file::{ read, write }
 
-await write("a.txt", "first")
-await write("b.txt", "second")
+write("a.txt", "first").await?
+write("b.txt", "second").await?
 let [a, b] = await [read("a.txt"), read("b.txt")]
 let both = await { a: read("a.txt"), b: read("b.txt") }
-print(a + " " + b + " " + both.b)
+print(a? + " " + b? + " " + both.b?)
 ```
 
 ## Fire and forget
@@ -73,9 +77,12 @@ ends only once every task has finished, so the work isn't cut short:
 ```duckstruct
 use file::{ write }
 
-write("log.txt", "saved in the background")
+let _ = write("log.txt", "saved in the background")
 print("carrying on")
 ```
+
+Nothing looks at the `Result` of work left running like this, so a failure would go
+unnoticed: `let _ =` says that's intended (without it, there's a warning).
 
 ## Running async code blocking with `sync`
 
@@ -87,12 +94,12 @@ blocking copies of them:
 use file::{ read, write }
 
 f load(path) {
-  let text = await read(path)
+  let text = read(path).await?
   text.trim()
 }
 
-sync write("config.txt", " debug ")
-let config = sync load("config.txt")
+(sync write("config.txt", " debug "))?
+let config = (sync load("config.txt"))?
 print(config)
 ```
 
@@ -100,8 +107,31 @@ print(config)
 
 | Function | Gives |
 |---|---|
-| `read(path)` | a `Task` of the file's contents, as a string (`""` when it can't be read) |
-| `write(path, contents)` | a `Task` that finishes once the file is written |
+| `read(path)` | a `Task` of a `Result`: the file's contents, as a string |
+| `write(path, contents)` | a `Task` of a `Result`: the number of bytes written |
+
+When a file can't be read or written, the `Result` is an `Err` holding a `FileError`:
+
+```duckstruct nocheck
+enum FileError {
+  NotFound { path: string },  // it isn't there (or a folder on the way isn't)
+  Denied { path: string },    // not allowed
+  Failed { path: string },    // anything else
+}
+```
+
+A program that uses `file` has `FileError` without importing it. It implements `Error`,
+so `?` at the top level stops the program with a message such as
+`file not found: config.txt`:
+
+```duckstruct
+use file::{ read }
+
+match read("settings.txt").await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print("using defaults (" + error.message() + ")"),
+}
+```
 
 Tasks run one at a time on a single thread, taking turns while they wait, so they never
 run in parallel and can't interfere with each other. (On the LLVM backend, the reading

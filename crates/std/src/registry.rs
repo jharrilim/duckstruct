@@ -113,7 +113,12 @@ pub(crate) fn build_module_tycheck(
   }
   let ast = Root::cast(parse.syntax())
     .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", name))?;
-  let hir = hir::lower(ast);
+  // The `file` module builds `FileError`s, which programs using it get in their prelude.
+  let hir = if name == "file" {
+    hir::lower_with_file_prelude(ast)
+  } else {
+    hir::lower(ast)
+  };
   let mut tycheck = TyCheck::new(hir);
   let externals: Vec<(String, Ty)> = externals
     .iter()

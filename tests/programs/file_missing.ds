@@ -1,0 +1,7 @@
+// A file that isn't there, read with `?` at the top level: the program stops with the
+// error's message and status 1.
+use file::{ read }
+
+print("reading")
+print(read("missing.txt").await?)
+print("never printed")

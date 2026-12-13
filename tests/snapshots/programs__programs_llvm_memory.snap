@@ -6,8 +6,8 @@ expression: "reports.into_inner().join(\"\\n\")"
 annotations: live=0 allocations=1 bytes=29
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
 arrays: live=0 allocations=5 bytes=198
-async_files: live=0 allocations=153 bytes=6079
-async_fire_and_forget: live=0 allocations=20 bytes=829
+async_files: live=0 allocations=217 bytes=10638
+async_fire_and_forget: live=0 allocations=29 bytes=1389
 booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0
@@ -15,6 +15,7 @@ destructuring: live=0 allocations=3 bytes=121
 enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=0 bytes=0
 equality: live=0 allocations=20 bytes=859
+file_errors: live=0 allocations=67 bytes=3091
 function_globals: live=0 allocations=0 bytes=0
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
@@ -45,7 +46,7 @@ string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
 structs: live=0 allocations=1 bytes=30
-task_types: live=0 allocations=32 bytes=1222
+task_types: live=0 allocations=44 bytes=2022
 trait_types: live=0 allocations=1 bytes=144
 traits: live=0 allocations=0 bytes=0
 try_operator: live=0 allocations=23 bytes=815

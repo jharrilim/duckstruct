@@ -607,16 +607,18 @@ pub fn add_file_read_implementation<'ctx>(
     .map_err(|e| e.to_string())?;
 
   builder.position_at_end(fail);
-  // A static string, so dropping it does nothing.
-  let empty_str = crate::llvm::string_literal(context, module, builder, "")?;
+  // A null string: the caller asks why (`Op::FileErrorKind`). Dropping it does nothing.
   builder
-    .build_return(Some(&empty_str))
+    .build_return(Some(
+      &context.ptr_type(AddressSpace::default()).const_null(),
+    ))
     .map_err(|e| e.to_string())?;
 
   Ok(())
 }
 
-/// `write_fn`: `(i8* path, i8* content) -> double`. Writes NUL-terminated `content`; returns `0.0`.
+/// `write_fn`: `(i8* path, i8* content) -> double`. Writes NUL-terminated `content`; returns
+/// the number of bytes written, or `-1.0` if the file couldn't be opened or written.
 pub fn add_file_write_implementation<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,
@@ -675,23 +677,52 @@ pub fn add_file_write_implementation<'ctx>(
     _ => return Err("strlen produced no value".to_string()),
   };
   let one = i64_t.const_int(1, false);
-  let _ = builder
+  let written = builder
     .build_call(
       fwrite,
       &[content.into(), one.into(), clen.into(), fp.into()],
       "write_fwrite",
     )
     .map_err(|e| e.to_string())?;
-  let _ = builder
+  let written = match written.try_as_basic_value() {
+    ValueKind::Basic(bv) => bv.into_int_value(),
+    _ => return Err("fwrite produced no value".to_string()),
+  };
+  let closed = builder
     .build_call(fclose, &[fp.into()], "write_fclose")
     .map_err(|e| e.to_string())?;
+  let closed = match closed.try_as_basic_value() {
+    ValueKind::Basic(bv) => bv.into_int_value(),
+    _ => return Err("fclose produced no value".to_string()),
+  };
+  // All of it written, and flushed when closed.
+  let all = builder
+    .build_int_compare(IntPredicate::EQ, written, clen, "write_all")
+    .map_err(|e| e.to_string())?;
+  let closed_ok = builder
+    .build_int_compare(
+      IntPredicate::EQ,
+      closed,
+      closed.get_type().const_zero(),
+      "write_closed",
+    )
+    .map_err(|e| e.to_string())?;
+  let ok = builder
+    .build_and(all, closed_ok, "write_ok")
+    .map_err(|e| e.to_string())?;
+  let bytes = builder
+    .build_unsigned_int_to_float(clen, f64_type, "write_bytes")
+    .map_err(|e| e.to_string())?;
+  let result = builder
+    .build_select(ok, bytes, f64_type.const_float(-1.0), "write_result")
+    .map_err(|e| e.to_string())?;
   builder
-    .build_return(Some(&f64_type.const_float(0.0)))
+    .build_return(Some(&result))
     .map_err(|e| e.to_string())?;
 
   builder.position_at_end(fail);
   builder
-    .build_return(Some(&f64_type.const_float(0.0)))
+    .build_return(Some(&f64_type.const_float(-1.0)))
     .map_err(|e| e.to_string())?;
 
   Ok(())

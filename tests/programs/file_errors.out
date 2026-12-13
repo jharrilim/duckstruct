@@ -1,0 +1,9 @@
+ok: 6
+ok: héllo
+no such file: missing.txt
+no such file: no-such-dir/notes.txt
+no such file: missing.txt
+ok: 0
+ok: HÉLLO
+no such file: gone.txt
+file not found: gone.txt

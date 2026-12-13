@@ -5,13 +5,13 @@ use file::{ read, write }
 
 f note(path, text) {
   print("writing " + path);
-  await write(path, text);
+  write(path, text).await?;
   path
 }
 
-note("n.txt", "later")
+let _ = note("n.txt", "later")
 print("started")
 let job = note("m.txt", "kept")
 print("still going")
-print("done: " + await job)
-print(await read("m.txt"))
+print("done: " + job.await?)
+print(read("m.txt").await?)

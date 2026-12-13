@@ -1,8 +1,15 @@
 use file::{ read }
 
-// `read` is async: `await` waits for the file's contents.
-let content = await read("a.txt")
+// `read` is async: `.await` waits for the file, and `?` takes its contents out of the
+// `Result` (or stops the program with a message if the file can't be read).
+let content = read("a.txt").await?
 print(content)
 
 // `sync` runs the same call to completion, blocking, for when that's simpler.
-print(sync read("a.txt"))
+print((sync read("a.txt"))?)
+
+// Or handle a missing file yourself.
+match read("missing.txt").await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print("couldn't read it: " + error.message()),
+}

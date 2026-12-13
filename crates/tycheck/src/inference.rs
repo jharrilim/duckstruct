@@ -1183,9 +1183,17 @@ impl TyCheck {
           scope.pop_frame();
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        // Whether it's async is the definition's to say: this call's version of the body
+        // also holds its arguments, which may await (`show(read(p).await)`).
+        let is_async = match self.ty_db.expr(lhs) {
+          TypedExpr::FunctionDef(FunctionDef { body: def_body, .. }) => {
+            self.ty_db.contains_await(def_body)
+          }
+          _ => self.ty_db.contains_await(&body),
+        };
         let expr = TypedExpr::FunctionCall {
           args: params.clone().values().copied().collect(),
-          ty: if self.ty_db.contains_await(&body) {
+          ty: if is_async {
             Ty::Task(Box::new(body_ty))
           } else {
             body_ty

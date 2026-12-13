@@ -265,7 +265,9 @@ fn check_kinds(
         }
       }
     }
-    Op::ReadFile(v) => expect(*v, "a string", |k| k == Kind::Str),
+    Op::ReadFile(v) | Op::IsNull(v) | Op::FileErrorKind { path: v, .. } => {
+      expect(*v, "a string", |k| k == Kind::Str)
+    }
     Op::WriteFile(a, b) => {
       expect(*a, "a string", |k| k == Kind::Str);
       expect(*b, "a string", |k| k == Kind::Str);
@@ -302,9 +304,14 @@ fn check_kinds(
     Op::Int(_) | Op::IntAdd(..) | Op::IntSub(..) | Op::ArrayLen(_) | Op::UnionTag(_) => {
       Some(Kind::Int)
     }
-    Op::Bool(_) | Op::Not(_) | Op::Compare(..) | Op::IntLt(..) | Op::IntEq(..) | Op::Equal(..) => {
-      Some(Kind::Bool)
-    }
+    Op::Bool(_)
+    | Op::Not(_)
+    | Op::Compare(..)
+    | Op::IntLt(..)
+    | Op::IntEq(..)
+    | Op::Equal(..)
+    | Op::IsNull(_) => Some(Kind::Bool),
+    Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
     Op::Str(_) | Op::Concat(..) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
     Op::WriteFile(..) => Some(Kind::Number),

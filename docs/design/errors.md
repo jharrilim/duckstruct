@@ -1,6 +1,6 @@
 # Errors: `Result`, `?` and `.await`
 
-Status: being built. Steps 1–3 are done; `FileError` and the file functions are next.
+Status: built (steps 1–4 below).
 
 ## Goal
 
@@ -56,9 +56,8 @@ gives `""`, which can't be told apart from an empty file.
 ## The standard library
 
 `file::read` gives `Task<Result<string, FileError>>`; `file::write` gives
-`Task<Result<number, FileError>>` (or a unit-like success value, once decided). Existing
-code that uses their results directly will need `?` or a `match`: the examples, the docs
-and the async test programs.
+`Task<Result<number, FileError>>`, the number of bytes written. Existing code that used
+their results directly now needs `?` or a `match`.
 
 ## Decided since
 
@@ -92,6 +91,24 @@ and the async test programs.
   `ret` from the failing branch; for an unannotated function the result kind is joined
   from its value and every failure's kind once the body is lowered.
 - A program test can expect a failure: `name.err` holds its stderr, with status 1.
+
+## As built (step 4)
+
+- **`FileError`** has three variants, each with the `path`: `NotFound` (it, or a folder
+  on the way, isn't there), `Denied` and `Failed` (anything else). Its `Error` impl gives
+  messages like `file not found: a.txt`. It's part of the prelude of a program that uses
+  `file` (and of the module itself), so `FileError::NotFound` needs no import.
+- **JavaScript:** the module's `read` and `write` are duckstruct, building the `Result`
+  from what the built-in leaves give, `{ ok, text | bytes, code }`, where `code` is Node's
+  `ENOENT`, `EACCES`, ...
+- **LLVM:** `f_read` gives a null string on failure and `f_write` -1 (else the bytes
+  written); `access()` then tells a missing file from a forbidden one. An async call is a
+  small generated coroutine that awaits the helper thread's job and builds the `Result`.
+- Two fixes found on the way: a module's private functions are now emitted in its
+  JavaScript (they were left out), and a call is async because its function is, not
+  because an argument awaits (`show(read(p).await)` was typed as a task).
+- Not yet: patterns nested inside a variant's fields (`Result::Err { error:
+  FileError::NotFound { path } }`) don't parse; match the error separately.
 
 ## Steps
 

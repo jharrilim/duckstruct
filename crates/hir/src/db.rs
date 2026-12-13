@@ -48,8 +48,13 @@ impl Database {
   }
 
   /// The prelude's items this program didn't define itself, after its own definitions.
-  pub(crate) fn lower_prelude(&mut self) {
-    let parse = parser::parse(crate::PRELUDE);
+  pub(crate) fn lower_prelude(&mut self, with_file: bool) {
+    let source = if with_file {
+      format!("{}{}", crate::PRELUDE, crate::FILE_PRELUDE)
+    } else {
+      crate::PRELUDE.to_string()
+    };
+    let parse = parser::parse(&source);
     debug_assert!(
       parse.errors.is_empty(),
       "the prelude parses: {:?}",
@@ -76,6 +81,18 @@ impl Database {
       for lowered in self.lower_stmts(stmt) {
         let name = match &lowered {
           Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => name.clone(),
+          // An impl for one of the prelude's own types (not one the program defined).
+          Stmt::ImplDef { for_type, .. }
+            if self.prelude_names.iter().any(|n| {
+              n == for_type
+                || n
+                  .strip_prefix(for_type.as_str())
+                  .is_some_and(|r| r.starts_with("::"))
+            }) =>
+          {
+            prelude.push((String::new(), lowered));
+            continue;
+          }
           _ => continue,
         };
         self.prelude_names.insert(name.clone());
@@ -86,11 +103,11 @@ impl Database {
     let own = std::mem::take(&mut self.stmts);
     self.defs.clear();
     for (name, stmt) in prelude.into_iter().chain(own) {
-      if name.is_empty() {
+      if matches!(stmt, Stmt::ImplDef { .. }) {
+        self.stmts.push((name, stmt));
+      } else if name.is_empty() {
         // Expression statements: every one kept, in order.
         self.defs.insert(String::new(), self.stmts.len());
-        self.stmts.push((name, stmt));
-      } else if matches!(stmt, Stmt::ImplDef { .. }) {
         self.stmts.push((name, stmt));
       } else {
         self.define(name, stmt);

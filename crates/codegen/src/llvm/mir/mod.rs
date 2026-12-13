@@ -167,10 +167,18 @@ pub(crate) enum Op {
   },
   /// The `print` builtin; its operand's kind decides how it prints.
   Print(Var),
-  /// `file::read(path)`.
+  /// `file::read(path)`: the text, or a null string if it couldn't be read.
   ReadFile(Var),
-  /// `file::write(path, contents)`.
+  /// `file::write(path, contents)`: the number of bytes written, or -1 if it failed.
   WriteFile(Var, Var),
+  /// Whether a string is null (a failed read).
+  IsNull(Var),
+  /// Why the file at a path couldn't be used, as an integer: 0 it isn't there, 1 it can't
+  /// be read (or written, if `write`), 2 something else.
+  FileErrorKind {
+    path: Var,
+    write: bool,
+  },
 
   // Tasks (`llvm::tasks`).
   /// `await task` in a coroutine: suspends until the task is done (always giving other
@@ -296,7 +304,9 @@ impl Op {
       | Op::Drop(v)
       | Op::Await(v)
       | Op::AwaitBlocking(v)
-      | Op::ReadFileAsync(v) => vec![*v],
+      | Op::ReadFileAsync(v)
+      | Op::IsNull(v)
+      | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)
       | Op::Compare(_, a, b)
       | Op::Concat(a, b)
