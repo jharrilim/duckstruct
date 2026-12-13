@@ -352,10 +352,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // Traits and their implementations, registered first so they're in place before
     // anything runs: a call on a value whose type isn't known until then is dispatched to
     // them, and `x is Trait` checks against them.
-    stmts.extend(self.trait_registrations());
+    // In the same scope as the program's functions, which they call: inside the async
+    // function a top level that awaits runs in.
+    let registrations = self.trait_registrations();
     if top_level_awaits {
-      stmts.push(format!("(async () => {{\n{}\n}})();", body.join("\n")));
+      let all: Vec<String> = registrations.into_iter().chain(body).collect();
+      stmts.push(format!("(async () => {{\n{}\n}})();", all.join("\n")));
     } else {
+      stmts.extend(registrations);
       stmts.extend(body);
     }
     stmts.join("\n")
@@ -382,7 +386,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     };
     let mut out: Vec<String> = Vec::new();
     let mut done_traits: HashSet<String> = HashSet::new();
-    let mut done_impls: HashSet<(String, String)> = HashSet::new();
+    let mut done_impls: HashSet<(String, String, String)> = HashSet::new();
     loop {
       let mut added = false;
       for (trait_name, methods) in &traits {
@@ -401,7 +405,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ));
       }
       for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
-        let key = (for_type.clone(), method.clone());
+        let key = (for_type.clone(), method.clone(), trait_name.clone());
         if done_impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
           continue;
         }
@@ -409,12 +413,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         added = true;
         self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
         out.push(format!(
-          "{}.impl({}, {}, {}, {});",
+          "{}.impl({}, {}, {}, {}, {});",
           TRAITS,
           js_string(&for_type, '"'),
           js_string(&method, '"'),
           self.generate_expr(&fn_idx),
-          takes_receiver
+          takes_receiver,
+          js_string(&trait_name, '"')
         ));
       }
       if !added {
@@ -715,6 +720,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         receiver,
         method,
         args,
+        trait_name,
         ..
       } => {
         // The checker didn't know the receiver's type (a parameter, say), so it may be an
@@ -732,12 +738,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .borrow_mut()
             .insert(method.to_string());
           let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          // Within its trait, when that's known: another may give the type a method of
+          // the same name.
+          let within = trait_name
+            .as_ref()
+            .map(|t| format!(", {}", js_string(t, '"')))
+            .unwrap_or_default();
           return format!(
-            "{}.call({}, {}, [{}])",
+            "{}.call({}, {}, [{}]{})",
             TRAITS,
             recv,
             js_string(method, '"'),
-            args_v.join(", ")
+            args_v.join(", "),
+            within
           );
         }
         let args_str = args

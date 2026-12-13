@@ -208,6 +208,10 @@ pub enum TypedExpr {
     method: String,
     args: Vec<TypedDatabaseIdx>,
     ty: Ty,
+    /// The trait the method is from, when the checker knows (a receiver that's one of
+    /// an enum's variants, a trait-typed parameter): the impl is that trait's, even if
+    /// another trait gives the type a method of the same name.
+    trait_name: Option<String>,
   },
   For {
     binding: String,

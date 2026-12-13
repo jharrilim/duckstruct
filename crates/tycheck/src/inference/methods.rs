@@ -2,6 +2,7 @@
 //! (a built-in, a trait method, a field holding a function, ...), then checking and
 //! typing the call the way that kind of method needs.
 
+use super::traits::TraitLookup;
 use super::*;
 use crate::primitive_methods::EvaluateFn;
 
@@ -35,8 +36,14 @@ pub(super) enum MethodTarget {
   Learned,
   /// Known only when the program runs.
   Dynamic,
+  /// A trait method, whose impl is picked when the program runs by the value's type:
+  /// within the trait, when that's known.
+  Dispatch(Option<String>),
   /// No such method.
   Missing { title: String, label: String },
+  /// A trait method the call can't use: its trait isn't in scope, or several traits in
+  /// scope give it. The error's code, message, label and help.
+  Refused((&'static str, String, String, String)),
 }
 
 impl TyCheck {
@@ -64,24 +71,44 @@ impl TyCheck {
       }
     }
     if !matches!(object_ty, Ty::Object(_)) {
-      if let Some((impl_fn, include_receiver)) =
-        self.lookup_static_trait_method(&object_ty, method, arg_count)
-      {
+      let lookup = self.lookup_trait_method(&object_ty, method, arg_count);
+      if let TraitLookup::Found(impl_fn, include_receiver, _) = lookup {
         return MethodTarget::StaticTrait {
           impl_fn,
           include_receiver,
         };
       }
+      if let Some(refusal) = self.trait_lookup_refusal(&lookup, &object_ty, method) {
+        return MethodTarget::Refused(refusal);
+      }
     }
     // A union (an enum's variants) whose every member implements the method: which impl
     // runs is decided when the program runs.
     if let Ty::Union(members) = &object_ty {
-      if members.iter().all(|m| {
-        self
-          .lookup_static_trait_method(m, method, arg_count)
-          .is_some()
-      }) {
-        return MethodTarget::Dynamic;
+      let lookups: Vec<(TraitLookup, &Ty)> = members
+        .iter()
+        .map(|m| (self.lookup_trait_method(m, method, arg_count), m))
+        .collect();
+      let traits: Vec<&String> = lookups
+        .iter()
+        .filter_map(|(l, _)| match l {
+          TraitLookup::Found(_, _, t) => Some(t),
+          _ => None,
+        })
+        .collect();
+      if traits.len() == lookups.len() {
+        // All from one trait (an impl for the enum), which the call is dispatched within.
+        let one = traits.windows(2).all(|w| w[0] == w[1]);
+        return MethodTarget::Dispatch(one.then(|| traits[0].clone()));
+      }
+      // Every member has it, but from a trait that isn't in scope, or several.
+      if lookups.iter().all(|(l, _)| !matches!(l, TraitLookup::None)) {
+        if let Some(refusal) = lookups
+          .iter()
+          .find_map(|(l, m)| self.trait_lookup_refusal(l, m, method))
+        {
+          return MethodTarget::Refused(refusal);
+        }
       }
     }
     let unknown = |title: String, label: String| MethodTarget::Missing { title, label };
@@ -277,7 +304,7 @@ impl TyCheck {
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        let call = self.make_dynamic_method_call(object, method, args);
+        let call = self.make_dynamic_method_call(object, method, args, Some(trait_name));
         if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
           *ty = ret;
         }
@@ -295,9 +322,20 @@ impl TyCheck {
             .push_error("type::arity", message, ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        self.make_dynamic_method_call(object, method, args)
+        self.make_dynamic_method_call(object, method, args, None)
       }
-      MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args),
+      MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args, None),
+      MethodTarget::Dispatch(trait_name) => {
+        self.make_dynamic_method_call(object, method, args, trait_name)
+      }
+      MethodTarget::Refused((code, title, label, help)) => {
+        self.diagnostics.push(
+          diagnostics::Diagnostic::error(code, title, ast.span())
+            .with_primary_label(label)
+            .with_help(help),
+        );
+        self.ty_db.alloc(TypedExpr::Error)
+      }
       MethodTarget::Missing { title, label } => {
         self
           .diagnostics

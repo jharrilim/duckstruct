@@ -831,7 +831,7 @@ impl Lowerer<'_, '_> {
   ) -> Result<(), String> {
     if top_level {
       let error = self.read_field(b, failure, "error")?;
-      let message = self.method_call(b, error, "message", &[], &Ty::String(None), scope)?;
+      let message = self.method_call(b, error, "message", None, &[], &Ty::String(None), scope)?;
       if b.kind(message) != Kind::Str {
         return Err(format!(
           "LLVM backend: `message()` gives {}, not a string",
@@ -1228,10 +1228,11 @@ impl Lowerer<'_, '_> {
         method,
         args,
         ty,
+        trait_name,
       } => {
         // The checker didn't know the receiver's type, but in this version it is known.
         let recv = self.expr(b, receiver, scope)?;
-        self.method_call(b, recv, method, args, ty, scope)
+        self.method_call(b, recv, method, trait_name.as_deref(), args, ty, scope)
       }
       TypedExpr::FunctionDef(fd) => {
         // A lambda captures the locals its body refers to (other than its parameters).
@@ -2232,7 +2233,7 @@ impl Lowerer<'_, '_> {
     if let TypedExpr::ObjectFieldAccess { object, field, .. } = callee {
       if crate::llvm::builtins::is_builtin_name(field) {
         let recv = self.expr(b, object, scope)?;
-        return self.method_call(b, recv, field, args, ty, scope);
+        return self.method_call(b, recv, field, None, args, ty, scope);
       }
     }
     // Is the callee a function *value* (a parameter, a local holding a closure, a call
@@ -2302,18 +2303,21 @@ impl Lowerer<'_, '_> {
 
   /// `recv.method(args)` with the receiver already evaluated: an array's built-in method
   /// (`length`, `push`), or else the function value in the object's field `method`.
+  /// `trait_name`: the trait the method is from, when the checker knows it.
+  #[allow(clippy::too_many_arguments)]
   fn method_call(
     &mut self,
     b: &mut FunctionBuilder,
     recv: Var,
     method: &str,
+    trait_name: Option<&str>,
     args: &[TypedDatabaseIdx],
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
     if let Kind::Union(_) = b.kind(recv) {
       return self.switch_on_union(b, recv, |lowerer, b, member, _| {
-        lowerer.method_call(b, member, method, args, ty, scope)
+        lowerer.method_call(b, member, method, trait_name, args, ty, scope)
       });
     }
     if let Kind::Array(_) = b.kind(recv) {
@@ -2345,7 +2349,7 @@ impl Lowerer<'_, '_> {
         }
         // A method a trait impl for `array` gives (the prelude's `find`, ...).
         _ => self
-          .trait_method_call(b, recv, method, args, ty, scope)?
+          .trait_method_call(b, recv, method, trait_name, args, ty, scope)?
           .ok_or_else(|| {
             format!(
               "LLVM backend: arrays have no method `{}` taking {} arguments",
@@ -2397,7 +2401,9 @@ impl Lowerer<'_, '_> {
     }
     // A trait method: in this version the receiver's type is known, so call its
     // implementation directly. (An object's own field of that name comes first.)
-    if let Some(trait_call) = self.trait_method_call(b, recv, method, args, ty, scope)? {
+    if let Some(trait_call) =
+      self.trait_method_call(b, recv, method, trait_name, args, ty, scope)?
+    {
       return Ok(trait_call);
     }
     let (index, kind) = self.field(b.kind(recv), method)?;
@@ -2408,11 +2414,13 @@ impl Lowerer<'_, '_> {
   /// `recv.method(args)` as a direct call to the trait implementation for `recv`'s type
   /// (a struct, `number`, `string`, `boolean` or `array`), if there is one and `recv` has
   /// no field of that name.
+  #[allow(clippy::too_many_arguments)]
   fn trait_method_call(
     &mut self,
     b: &mut FunctionBuilder,
     recv: Var,
     method: &str,
+    trait_name: Option<&str>,
     args: &[TypedDatabaseIdx],
     ty: &Ty,
     scope: &Scope,
@@ -2435,7 +2443,8 @@ impl Lowerer<'_, '_> {
       _ => return Ok(None),
     };
     let tycheck = self.generator.tycheck();
-    let Some((fn_idx, takes_receiver)) = tycheck.trait_impl_for(&type_key, method) else {
+    let Some((fn_idx, takes_receiver)) = tycheck.trait_impl_for(&type_key, method, trait_name)
+    else {
       return Ok(None);
     };
     let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(&fn_idx) else {

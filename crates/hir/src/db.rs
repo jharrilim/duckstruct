@@ -39,6 +39,9 @@ pub struct Database {
   /// The modules linked into this program (`crate::link`), each with the run of
   /// expressions lowered from it, in the order they were linked.
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
+  /// For each linked module (and `None`, the program), the linked items its `use`s
+  /// import, by their qualified names.
+  pub(crate) imported: std::collections::HashMap<Option<String>, std::collections::HashSet<String>>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -175,6 +178,25 @@ impl Database {
   /// The length of the expression arena: where the next expression will be.
   pub(crate) fn next_expr(&self) -> u32 {
     self.exprs.len() as u32
+  }
+
+  /// Whether the code of `module` (`None`: the program) can name the item called `name`
+  /// in the linked program without a path: its own items, the prelude's, and what its
+  /// `use`s import. This is what puts a trait's methods in scope.
+  pub fn in_scope(&self, module: Option<&str>, name: &str) -> bool {
+    if self.is_prelude(name) {
+      return true;
+    }
+    let owner = name.rsplit_once('/').map(|(m, _)| m);
+    let own = match module {
+      None => owner.is_none(),
+      Some(m) => owner.is_some_and(|o| o == m.replace("::", "/")),
+    };
+    own
+      || self
+        .imported
+        .get(&module.map(str::to_string))
+        .is_some_and(|names| names.contains(name))
   }
 
   /// Whether `name` is the prelude's (not the program's).

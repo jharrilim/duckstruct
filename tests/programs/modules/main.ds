@@ -1,7 +1,9 @@
 // A program with modules, linked into it on both backends: functions and their private
 // helpers, types, traits and their impls (for a module's type and for numbers), a module
-// that uses another, a function passed in, and the standard library's modules.
+// that uses another, a function passed in, and the standard library's modules. A method
+// is its trait's where that trait is in scope (`sizes` gives `Shape` an `area` too).
 use shapes::{ ring, Shape, Area, Double, grow, apply }
+use sizes::{ size_of }
 use geometry::units::{ inches }
 use math::{ pi }
 use file::{ read }
@@ -18,6 +20,11 @@ print(pi)
 
 f twice(n: number) = ring(n, 1) + n.double()
 print(twice(3))
+
+// Which variant isn't known when compiling: the impl is picked when it runs, from `Area`.
+f area_of(s: Shape) = s.area()
+print(area_of(Shape::Square { side: 5 }))
+print(size_of(circle))
 
 let text = match read("missing.txt").await {
   Result::Ok { value } => value,

@@ -752,6 +752,20 @@ impl TyCheck {
       | Ty::Number(_)
       | Ty::String(_)
       | Ty::Boolean(_) => true,
+      // An enum: each variant has it, as a field or from a trait impl (whose trait the
+      // call checks is in scope).
+      Ty::Union(members) => members.iter().all(|m| match m {
+        Ty::Instance(variant, args) => {
+          self
+            .instance_fields(variant, args, None)
+            .is_some_and(|fields| fields.iter().any(|(n, _)| n == field))
+            || self
+              .trait_impl_methods
+              .keys()
+              .any(|(_, for_type, method)| for_type == variant && method == field)
+        }
+        _ => false,
+      }),
       _ => false,
     };
     (!declares).then(|| (name.clone(), ty.clone()))

@@ -1,0 +1,11 @@
+---
+source: crates/compile/src/modules.rs
+expression: out_linked
+---
+error[type::trait_not_in_scope]: `double` comes from trait `Double`, which isn't in scope
+ --> src/main.ds:2:7
+  |
+2 | print((4).double() + x)
+  |       ^^^^^^^^^^^^ `Double` isn't imported here
+  |
+  = help: import the trait: `use root::lib::double::{ Double }`

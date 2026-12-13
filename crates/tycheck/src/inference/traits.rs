@@ -1,6 +1,18 @@
 use super::*;
 use diagnostics::Diagnostic;
 
+/// What a trait method call on a type calls (see `TyCheck::lookup_trait_method`).
+pub(super) enum TraitLookup {
+  /// The impl's function, whether the receiver is its first argument, and the trait.
+  Found(TypedDatabaseIdx, bool, String),
+  /// Only a trait the code doesn't import gives the type the method.
+  NotInScope(String),
+  /// Several traits in scope give the type the method.
+  Clash(Vec<String>),
+  /// No trait gives the type the method.
+  None,
+}
+
 impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
     match ty {
@@ -183,24 +195,30 @@ impl TyCheck {
     receiver: TypedDatabaseIdx,
     method: &str,
     args: &[TypedDatabaseIdx],
+    trait_name: Option<String>,
   ) -> TypedDatabaseIdx {
     self.ty_db.alloc(TypedExpr::DynamicMethodCall {
       receiver,
       method: method.to_string(),
       args: args.to_vec(),
       ty: Ty::Generic,
+      trait_name,
     })
   }
 
-  /// Returns impl function index and whether to inject the receiver as arg0.
-  pub(super) fn lookup_static_trait_method(
+  /// The trait method a call on `receiver_ty` calls. Only traits in scope in the code
+  /// being checked count: its own, the prelude's, and those it imports (Rust's rule).
+  pub(super) fn lookup_trait_method(
     &self,
     receiver_ty: &Ty,
     method: &str,
     arg_count: usize,
-  ) -> Option<(TypedDatabaseIdx, bool)> {
-    let for_type = Self::receiver_type_key(receiver_ty)?;
-    let mut found: Option<(TypedDatabaseIdx, bool)> = None;
+  ) -> TraitLookup {
+    let Some(for_type) = Self::receiver_type_key(receiver_ty) else {
+      return TraitLookup::None;
+    };
+    let mut in_scope: Vec<(&String, TypedDatabaseIdx, bool)> = Vec::new();
+    let mut elsewhere: Option<&String> = None;
     for (trait_name, reqs) in &self.trait_requirements {
       let Some(required_arity) = reqs.get(method) else {
         continue;
@@ -221,12 +239,74 @@ impl TyCheck {
       if expected_args != arg_count {
         continue;
       }
-      if found.is_some() {
-        return None;
+      if self.hir_db.in_scope(self.origin.as_deref(), trait_name) {
+        in_scope.push((trait_name, *fn_idx, include_receiver));
+      } else {
+        elsewhere.get_or_insert(trait_name);
       }
-      found = Some((*fn_idx, include_receiver));
     }
-    found
+    match (in_scope.as_slice(), elsewhere) {
+      ([(t, idx, include_receiver)], _) => {
+        TraitLookup::Found(*idx, *include_receiver, (*t).clone())
+      }
+      ([], Some(trait_name)) => TraitLookup::NotInScope(trait_name.clone()),
+      ([], None) => TraitLookup::None,
+      (several, _) => TraitLookup::Clash(several.iter().map(|(t, ..)| (*t).clone()).collect()),
+    }
+  }
+
+  /// The error for a method call `lookup` refuses, on a value of type `ty`: its code,
+  /// message, label and help. `None` when there's nothing to refuse.
+  pub(super) fn trait_lookup_refusal(
+    &self,
+    lookup: &TraitLookup,
+    ty: &Ty,
+    method: &str,
+  ) -> Option<(&'static str, String, String, String)> {
+    match lookup {
+      TraitLookup::NotInScope(trait_name) => {
+        let own = hir::own_name(trait_name);
+        let module = trait_name
+          .rsplit_once('/')
+          .map(|(m, _)| m.replace('/', "::"))
+          .unwrap_or_default();
+        Some((
+          "type::trait_not_in_scope",
+          format!(
+            "`{}` comes from trait `{}`, which isn't in scope",
+            method, own
+          ),
+          format!("`{}` isn't imported here", own),
+          format!("import the trait: `use {}::{{ {} }}`", module, own),
+        ))
+      }
+      TraitLookup::Clash(traits) => {
+        let names: Vec<String> = traits
+          .iter()
+          .map(|t| format!("`{}`", hir::own_name(t)))
+          .collect();
+        Some((
+          "type::method_clash",
+          format!(
+            "`{}` has more than one method `{}`, from {}",
+            ty.written(),
+            method,
+            crate::english::and_list(&names)
+          ),
+          "which one is meant isn't clear".to_string(),
+          // Imported traits can be left out; the file's own (or the prelude's) can't.
+          if traits.iter().any(|t| {
+            let owner = t.rsplit_once('/').map(|(m, _)| m.replace('/', "::"));
+            owner.is_some() && owner.as_deref() != self.origin.as_deref()
+          }) {
+            "import only one of these traits in this file".to_string()
+          } else {
+            "give the method a different name in one of the traits".to_string()
+          },
+        ))
+      }
+      _ => None,
+    }
   }
 }
 
@@ -372,11 +452,17 @@ impl TyCheck {
   /// The implementation of `method` for type key `for_type`, and whether the receiver is
   /// passed as its first argument. `None` when there's none, or more than one trait
   /// provides it.
-  pub fn trait_impl_for(&self, for_type: &str, method: &str) -> Option<(TypedDatabaseIdx, bool)> {
-    let mut found = self
-      .trait_impls()
-      .into_iter()
-      .filter(|(t, m, ..)| t == for_type && m == method);
+  /// The impl of `method` for `for_type`, from `trait_name` when that's known; `None` if
+  /// there's none, or (with no trait given) more than one.
+  pub fn trait_impl_for(
+    &self,
+    for_type: &str,
+    method: &str,
+    trait_name: Option<&str>,
+  ) -> Option<(TypedDatabaseIdx, bool)> {
+    let mut found = self.trait_impls().into_iter().filter(|(t, m, _, _, tr)| {
+      t == for_type && m == method && trait_name.is_none_or(|n| n == tr)
+    });
     let first = found.next()?;
     if found.next().is_some() {
       return None;

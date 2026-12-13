@@ -117,11 +117,14 @@ pub fn link(
       names,
       exports: &exports,
       imports: &module.imports,
+      imported: HashSet::new(),
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
     };
     renamer.import(&uses);
+    let imported = std::mem::take(&mut renamer.imported);
+    db.imported.insert(Some(module.name.clone()), imported);
     let stmts: Vec<Stmt> = stmts
       .into_iter()
       .map(|stmt| renamer.top_level(&mut db, stmt))
@@ -147,11 +150,14 @@ pub fn link(
     names: HashMap::new(),
     exports: &exports,
     imports,
+    imported: HashSet::new(),
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
   };
   renamer.import(&uses);
+  let imported = std::mem::take(&mut renamer.imported);
+  db.imported.insert(None, imported);
   // The program's own items win over what it imports.
   renamer.names.retain(|name, _| !own.contains(name));
   let stmts: Vec<Stmt> = stmts
@@ -231,6 +237,8 @@ struct Renamer<'a> {
   exports: &'a HashMap<String, Exports>,
   /// What the code's module paths name.
   imports: &'a Imports,
+  /// The linked items its `use`s import, by their qualified names.
+  imported: HashSet<String>,
   /// Local names, innermost last: they shadow `names`.
   scopes: Vec<HashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
@@ -250,6 +258,7 @@ impl Renamer<'_> {
       };
       for item in &u.items {
         if let Some(q) = self.export(given, &module, item, u.span) {
+          self.imported.insert(q.clone());
           self.names.insert(item.clone(), q);
           // An enum brings its variants (`Shape::Circle`).
           let prefix = format!("{}::", item);

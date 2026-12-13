@@ -7,6 +7,15 @@ pub(crate) fn a(thing: impl std::fmt::Display) -> String {
   format!("{} `{}`", article(&thing), thing)
 }
 
+/// `items` joined as a list in a sentence: "`A`", "`A` and `B`", "`A`, `B` and `C`".
+pub(crate) fn and_list(items: &[String]) -> String {
+  match items {
+    [] => String::new(),
+    [one] => one.clone(),
+    [rest @ .., last] => format!("{} and {}", rest.join(", "), last),
+  }
+}
+
 /// "a" or "an" for `word`, as it's read out.
 fn article(word: &str) -> &'static str {
   let lower = word.to_lowercase();
@@ -43,7 +52,15 @@ fn article(word: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-  use super::a;
+  use super::{a, and_list};
+
+  #[test]
+  fn lists() {
+    let items = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(and_list(&items(&["`A`"])), "`A`");
+    assert_eq!(and_list(&items(&["`A`", "`B`"])), "`A` and `B`");
+    assert_eq!(and_list(&items(&["`A`", "`B`", "`C`"])), "`A`, `B` and `C`");
+  }
 
   #[test]
   fn articles() {

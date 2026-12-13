@@ -1253,3 +1253,25 @@ error[type::trait_bound]: `number` doesn't implement `Area`
   = help: add `impl Area for number { ... }`, or pass a value whose type has one
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== two traits giving a type the same method
+error[type::method_clash]: `number` has more than one method `go`, from `A` and `B`
+ --> main.ds:5:7
+  |
+5 | print((3).go())
+  |       ^^^^^^^^ which one is meant isn't clear
+  |
+  = help: give the method a different name in one of the traits
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a field only some of an enum's variants have
+error[type::unknown_field]: `Shape` has no field or method `r`
+ --> main.ds:2:20
+  |
+2 | f r_of(s: Shape) = s.r
+  |                    ^^^ `s` is declared `Shape`
+
+error: could not compile `main.ds` due to 1 error

@@ -1,0 +1,8 @@
+// A second trait giving `Shape` an `area`. Only this module imports it, so here `area`
+// is `Size`'s, and in the program it's `Area`'s.
+use shapes::{ Shape }
+
+pub trait Size { f area(self): number; }
+impl Size for Shape { f area(self) = 100 }
+
+pub f size_of(s: Shape) = s.area()

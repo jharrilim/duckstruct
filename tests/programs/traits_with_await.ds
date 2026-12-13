@@ -1,0 +1,24 @@
+// A program whose top level awaits runs inside an async function: trait impls that call
+// its functions are registered there too, so they can see them.
+use file::{ read }
+
+enum Shape { Circle { r: number }, Square { side: number } }
+f square(x) = x * x
+trait Area { f area(self): number; }
+impl Area for Shape {
+  f area(self) = match self {
+    Shape::Circle { r } => square(r) * 3,
+    Shape::Square { side } => square(side),
+  }
+}
+
+// Which variant isn't known when compiling: the impl is picked when the program runs.
+f area_of(s: Shape) = s.area()
+
+let found = match read("missing.txt").await {
+  Result::Ok { value } => "found",
+  Result::Err { error } => "missing",
+}
+print(found)
+print(area_of(Shape::Square { side: 5 }))
+print(area_of(Shape::Circle { r: 2 }))

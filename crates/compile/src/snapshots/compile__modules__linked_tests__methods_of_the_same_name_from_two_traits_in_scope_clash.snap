@@ -1,0 +1,11 @@
+---
+source: crates/compile/src/modules.rs
+expression: out
+---
+error[type::method_clash]: `number` has more than one method `double`, from `Double` and `Twice`
+ --> src/main.ds:3:7
+  |
+3 | print((4).double())
+  |       ^^^^^^^^^^^^ which one is meant isn't clear
+  |
+  = help: import only one of these traits in this file

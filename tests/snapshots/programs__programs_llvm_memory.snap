@@ -62,6 +62,7 @@ structs: live=0 allocations=1 bytes=30
 task_types: live=0 allocations=44 bytes=2022
 trait_types: live=0 allocations=1 bytes=144
 traits: live=0 allocations=0 bytes=0
+traits_with_await: live=0 allocations=8 bytes=376
 try_operator: live=0 allocations=23 bytes=815
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=96

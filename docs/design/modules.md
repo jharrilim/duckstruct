@@ -1,6 +1,6 @@
 # Modules: linking
 
-Status: steps 1 to 4 done.
+Status: steps 1 to 5 done.
 - Errors can point into other files.
 - The linker, `hir::link`.
 - The checker on linked programs, `compile::check_linked`. Errors in module code are
@@ -11,6 +11,13 @@ Status: steps 1 to 4 done.
   `use` paths are mapped to those names, since a path means the module beside the file.
   Each module is also checked on its own, linked with the modules it uses, so its own
   mistakes are reported once, against it.
+- A trait method can be called where its trait is in scope: the file's own traits, the
+  prelude's, and those it imports (`type::trait_not_in_scope` otherwise, naming the
+  import to add). Two traits in scope giving a type the same method is an error at the
+  call (`type::method_clash`). A call the checker resolves to a trait but whose impl is
+  picked when the program runs (an enum's variants, a trait-typed parameter) is
+  dispatched within that trait on both backends. A call on a value whose type nothing
+  says is still dispatched by the method's name alone.
 
 ## Goal
 

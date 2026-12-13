@@ -12,6 +12,8 @@ Duckstruct.Lib.Traits =
     var structType = Symbol("duckstruct.struct");
     // impls[type][method] = { fn, takesReceiver }
     var impls = {};
+    // byTrait[trait][type][method]: the same, by the trait each is from.
+    var byTrait = {};
     // traits[name] = the trait's method names
     var traits = {};
 
@@ -38,8 +40,12 @@ Duckstruct.Lib.Traits =
       },
       // Registers `fn` as `method` for values of `type` (a struct name, "number", ...).
       // `takesReceiver`: whether the value is passed as the first argument.
-      impl: function (type, method, fn, takesReceiver) {
-        (impls[type] = impls[type] || {})[method] = { fn: fn, takesReceiver: takesReceiver };
+      // `trait`: the trait it's from, for calls that name it.
+      impl: function (type, method, fn, takesReceiver, trait) {
+        var found = { fn: fn, takesReceiver: takesReceiver };
+        (impls[type] = impls[type] || {})[method] = found;
+        var ofTrait = (byTrait[trait] = byTrait[trait] || {});
+        (ofTrait[type] = ofTrait[type] || {})[method] = found;
       },
       // Records trait `name`'s methods, for `implements`.
       trait: function (name, methods) {
@@ -67,9 +73,11 @@ Duckstruct.Lib.Traits =
           })
         );
       },
-      // Calls `method` on `recv`: the implementation for its type, or else its own method.
-      call: function (recv, method, args) {
-        var found = (impls[typeKey(recv)] || {})[method];
+      // Calls `method` on `recv`: the implementation for its type (`trait`'s, when given),
+      // or else its own method.
+      call: function (recv, method, args, trait) {
+        var table = trait === undefined ? impls : byTrait[trait] || {};
+        var found = (table[typeKey(recv)] || {})[method];
         if (found) {
           return found.fn.apply(null, found.takesReceiver ? [recv].concat(args) : args);
         }

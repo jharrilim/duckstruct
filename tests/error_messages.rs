@@ -313,6 +313,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "value without the trait",
     "trait Area { f area(s): number; }\nf total(s: Area) { s.area() }\ntotal(1)",
   ),
+  (
+    "two traits giving a type the same method",
+    "trait A { f go(self); }\ntrait B { f go(self); }\nimpl A for number { f go(self) = 1 }\nimpl B for number { f go(self) = 2 }\nprint((3).go())",
+  ),
+  (
+    "a field only some of an enum's variants have",
+    "enum Shape { Circle { r: number }, Square { side: number } }\nf r_of(s: Shape) = s.r\nprint(r_of(Shape::Circle { r: 1 }))",
+  ),
 ];
 
 fn render(code: &str) -> String {

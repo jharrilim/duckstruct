@@ -725,7 +725,9 @@ mod linked_tests {
     }
     let main_path = root.join("src/main.ds");
     fs::write(&main_path, main).unwrap();
-    let program = Root::cast(parse(main).syntax()).unwrap();
+    let parsed = parse(main);
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    let program = Root::cast(parsed.syntax()).unwrap();
     let (imports, deps) = load_modules(&main_path, Some(root), &program).expect("modules load");
     let tycheck = check_linked(program, &imports, &deps, duckstruct_std::Backend::Js);
     let mut files = source_files(&deps);
@@ -851,6 +853,97 @@ impl Double for number { f double(self) = self * 2 }
       "{:?}",
       tycheck.diagnostics.items()
     );
+  }
+
+  const DOUBLE: &str =
+    "pub trait Double { f double(self); }\nimpl Double for number { f double(self) = self * 2 }\n";
+
+  #[test]
+  fn a_trait_method_needs_its_trait_in_scope() {
+    let (_, out) = check(
+      "print((4).double())\n",
+      &[
+        ("lib/double.ds", DOUBLE),
+        ("lib/uses.ds", "use root::lib::double::{ Double }\n"),
+      ],
+    );
+    // Linked only through another module: `Double` isn't imported here.
+    let (_, out_linked) = check(
+      "use root::lib::uses::{ x }\nprint((4).double() + x)\n",
+      &[
+        ("lib/double.ds", DOUBLE),
+        (
+          "lib/uses.ds",
+          "use root::lib::double::{ Double }\npub let x = 1\n",
+        ),
+      ],
+    );
+    // With no module giving it at all, it's simply missing.
+    assert!(out.contains("type::unknown_field"), "{out}");
+    insta::assert_snapshot!(out_linked);
+  }
+
+  #[test]
+  fn an_imported_trait_brings_its_methods() {
+    let (tycheck, out) = check(
+      "use root::lib::double::{ Double }\n(4).double()\n",
+      &[("lib/double.ds", DOUBLE)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "8");
+  }
+
+  #[test]
+  fn a_module_uses_its_own_traits_methods() {
+    // `twice` calls `double` in its own module, where `Double` is in scope; the program
+    // needn't import it.
+    let module = format!("{DOUBLE}pub f twice(n: number) = n.double().double()\n");
+    let (tycheck, out) = check(
+      "use root::lib::double::{ twice }\ntwice(3)\n",
+      &[("lib/double.ds", &module)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "12");
+  }
+
+  #[test]
+  fn an_impl_in_another_module_counts_where_its_trait_is_imported() {
+    let more = "use root::lib::double::{ Double }\npub trait Half { f half(self); }\nimpl Double for string { f double(self) = self + self }\n";
+    let (tycheck, out) = check(
+      "use root::lib::double::{ Double }\nuse root::lib::more::{ Half }\n\"ab\".double()\n",
+      &[("lib/double.ds", DOUBLE), ("lib/more.ds", more)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "'abab'");
+  }
+
+  #[test]
+  fn methods_of_the_same_name_from_two_traits_in_scope_clash() {
+    let twice = "use root::lib::double::{ Double }\npub trait Twice { f double(self); }\nimpl Twice for number { f double(self) = self * 3 }\n";
+    let (_, out) = check(
+      "use root::lib::double::{ Double }\nuse root::lib::twice::{ Twice }\nprint((4).double())\n",
+      &[("lib/double.ds", DOUBLE), ("lib/twice.ds", twice)],
+    );
+    insta::assert_snapshot!(out);
+    // With only one of them imported (`Double` is linked, through `twice`), there's no
+    // clash.
+    let (tycheck, out) = check(
+      "use root::lib::twice::{ Twice }\n(4).double()\n",
+      &[("lib/double.ds", DOUBLE), ("lib/twice.ds", twice)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "12");
+  }
+
+  #[test]
+  fn an_enums_methods_need_their_trait_in_scope() {
+    let shapes = "pub enum Shape { Circle { r: number }, Square { side: number } }\npub trait Area { f area(self): number; }\nimpl Area for Shape {\n  f area(self) = match self {\n    Shape::Circle { r } => r * r * 3,\n    Shape::Square { side } => side * side,\n  }\n}\n";
+    let (_, out) = check(
+      "use root::lib::shapes::{ Shape }\nf area_of(s: Shape) = s.area()\nprint(area_of(Shape::Circle { r: 1 }))\n",
+      &[("lib/shapes.ds", shapes)],
+    );
+    assert!(out.contains("type::trait_not_in_scope"), "{out}");
+    assert!(out.contains("use root::lib::shapes::{ Area }"), "{out}");
   }
 
   #[test]
