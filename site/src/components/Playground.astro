@@ -1,6 +1,7 @@
 ---
 // An editor and a Run button: the program is compiled to JavaScript in the browser, by the
 // compiler built to wasm (`runt site wasm`), and run in a worker. See playground/worker.ts.
+// The editor is a textarea over a highlighted copy of its text (playground/highlight.ts).
 interface Props {
 	/** The program the editor starts with. */
 	code?: string;
@@ -14,14 +15,22 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 		<span class="status" aria-live="polite"></span>
 		<button type="button" class="run">Run <kbd>⌘↵</kbd></button>
 	</div>
-	<textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Duckstruct program"
-		>{code}</textarea
-	>
+	<div class="editor">
+		<pre class="highlight" aria-hidden="true"></pre>
+		<textarea
+			spellcheck="false"
+			autocapitalize="off"
+			autocomplete="off"
+			rows="1"
+			aria-label="Duckstruct program">{code}</textarea
+		>
+	</div>
 	<pre class="output" aria-label="Output" aria-live="polite"></pre>
 </ds-playground>
 
 <script>
 	import type { Message } from './playground/worker';
+	import { highlight } from './playground/highlight';
 
 	/** How long a run may take before it's stopped, in case it never ends. */
 	const TIME_LIMIT_MS = 10_000;
@@ -29,11 +38,21 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 	class Playground extends HTMLElement {
 		worker?: Worker;
 		timer?: ReturnType<typeof setTimeout>;
+		frame?: number;
 
 		connectedCallback() {
 			const editor = this.querySelector('textarea')!;
 			const run = this.querySelector<HTMLButtonElement>('.run')!;
 			run.addEventListener('click', () => this.run());
+			editor.addEventListener('input', () => this.update());
+			// The textarea grows with its text, so its width changing can change its height.
+			let width = 0;
+			new ResizeObserver(([entry]) => {
+				if (entry.contentRect.width === width) return;
+				width = entry.contentRect.width;
+				this.fit();
+			}).observe(editor);
+			this.update();
 			editor.addEventListener('keydown', (e) => {
 				if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
 					e.preventDefault();
@@ -42,8 +61,34 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 					// Indent instead of leaving the editor; Esc then Tab still moves focus on.
 					e.preventDefault();
 					editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
+					this.update();
 				}
 			});
+		}
+
+		/** The text as typed: re-highlighted on the next frame, and the editor sized to it. */
+		update() {
+			this.fit();
+			if (this.frame) return;
+			this.frame = requestAnimationFrame(async () => {
+				this.frame = undefined;
+				const editor = this.querySelector('textarea')!;
+				try {
+					await highlight(editor.value, this.querySelector('.highlight')!);
+					// Only now hide the textarea's own text: until then, or if highlighting
+					// fails, it shows plain.
+					this.classList.add('highlighted');
+				} catch (e) {
+					console.error('Highlighting failed:', e);
+				}
+			});
+		}
+
+		/** Sizes the textarea to its text, so it never scrolls apart from the highlighting. */
+		fit() {
+			const editor = this.querySelector('textarea')!;
+			editor.style.height = 'auto';
+			editor.style.height = `${editor.scrollHeight}px`;
 		}
 
 		disconnectedCallback() {
@@ -147,6 +192,7 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 		margin-inline-start: 0.25rem;
 	}
 	textarea,
+	.highlight,
 	.output {
 		display: block;
 		width: 100%;
@@ -157,12 +203,48 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 		line-height: 1.6;
 		tab-size: 2;
 	}
-	textarea {
-		min-height: 16rem;
-		resize: vertical;
+	/* The textarea and the highlighted copy behind it must lay text out the same way. */
+	.editor {
+		position: relative;
+		background: #0f1424;
+	}
+	:root[data-theme='light'] .editor {
+		background: #f7f2e6;
+	}
+	textarea,
+	.highlight {
 		border: 0;
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+		word-break: normal;
+	}
+	.highlight {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
 		background: transparent;
 		color: var(--sl-color-white);
+		/* Starlight styles a bare pre; this one is laid out like the textarea. */
+		border-radius: 0;
+	}
+	:root[data-theme='light'] .highlight :global(span) {
+		color: var(--shiki-light) !important;
+	}
+	textarea {
+		position: relative;
+		min-height: 16rem;
+		overflow: hidden;
+		resize: none;
+		background: transparent;
+		color: var(--sl-color-white);
+		caret-color: var(--sl-color-white);
+	}
+	.highlighted textarea {
+		color: transparent;
+	}
+	textarea::selection {
+		background: color-mix(in srgb, var(--sl-color-accent) 35%, transparent);
 	}
 	textarea:focus-visible {
 		outline: 2px solid var(--sl-color-accent);
