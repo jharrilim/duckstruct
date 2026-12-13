@@ -426,6 +426,10 @@ fn walk_expr(
       None
     }
     Expr::ObjectFieldAccess(o) => walk_expr(&o.object()?, ctx, entry_source, entry_path),
+    Expr::Index(i) => i
+      .array()
+      .and_then(|a| walk_expr(&a, ctx, entry_source, entry_path))
+      .or_else(|| walk_expr(&i.index()?, ctx, entry_source, entry_path)),
     Expr::StructLiteral(s) => {
       if let Some(te) = s.type_expr() {
         if let Some(loc) = walk_expr(&te, ctx, entry_source, entry_path) {
@@ -874,6 +878,10 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
       None
     }
     Expr::ObjectFieldAccess(o) => find_let_in_expr(&o.object()?, byte_offset),
+    Expr::Index(i) => i
+      .array()
+      .and_then(|a| find_let_in_expr(&a, byte_offset))
+      .or_else(|| find_let_in_expr(&i.index()?, byte_offset)),
     Expr::StructLiteral(s) => {
       if let Some(te) = s.type_expr() {
         if let Some(r) = find_let_in_expr(&te, byte_offset) {

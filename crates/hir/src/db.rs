@@ -637,6 +637,15 @@ impl Database {
         ast::Expr::Conditional(ast) => self.lower_conditional(ast),
         ast::Expr::Object(ast) => self.lower_object(ast),
         ast::Expr::ObjectFieldAccess(ast) => self.lower_object_field_access(ast),
+        ast::Expr::Index(ast) => {
+          let array = self.lower_expr(ast.array());
+          let index = self.lower_expr(ast.index());
+          self.exprs.alloc(Expr::Index {
+            array,
+            index,
+            span: ast.span(),
+          })
+        }
         ast::Expr::StructLiteral(sl) => {
           let type_expr = self.lower_expr(sl.type_expr());
           let mut fields = FxIndexMap::default();

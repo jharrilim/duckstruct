@@ -1,0 +1,13 @@
+// An index only known when the program runs, out of range: the program stops with why
+// and status 1.
+use file::{ read }
+
+// 5, since the file isn't there.
+let n = match read("missing.txt").await {
+  Result::Ok { value } => value.length(),
+  Result::Err { error } => 5,
+}
+let xs = [1, 2, 3]
+print(xs[n - 4])
+print(xs[n])
+print("never printed")

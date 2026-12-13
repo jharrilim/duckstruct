@@ -23,6 +23,7 @@ generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
 guards: live=0 allocations=56 bytes=2457
 if_without_else: live=0 allocations=0 bytes=0
+indexing: live=0 allocations=12 bytes=555
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 later_functions: live=0 allocations=4 bytes=134

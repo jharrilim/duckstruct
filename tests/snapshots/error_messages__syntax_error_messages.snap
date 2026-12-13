@@ -66,6 +66,18 @@ error[parse::unclosed_delimiter]: unclosed `[`
 error: could not compile `main.ds` due to 1 error
 
 
+==== unclosed index
+error[parse::unclosed_delimiter]: unclosed `[`
+ --> main.ds:1:11
+  |
+1 | let x = xs[1
+  |           ^ this `[` is never closed
+  |
+  = help: close it with `]` where it ends
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unclosed block
 error[parse::unclosed_delimiter]: unclosed `{`
  --> main.ds:1:20

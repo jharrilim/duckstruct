@@ -38,7 +38,8 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "traits",
     source: include_str!("js/traits.js"),
   },
-  // `==` and `+` on values that may be arrays or objects (`Duckstruct.Lib.Values`).
+  // `==` and `+` on values that may be arrays or objects, and `xs[i]`
+  // (`Duckstruct.Lib.Values`).
   JsRuntimeAsset {
     id: "values",
     source: include_str!("js/values.js"),

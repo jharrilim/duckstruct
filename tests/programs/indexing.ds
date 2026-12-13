@@ -1,0 +1,30 @@
+// `xs[i]`: an element by its index, counting from 0.
+let xs = [10, 20, 30]
+print(xs[0] + xs[2])
+
+// A computed index, in a loop.
+let total = for i in [0, 1, 2] |0| |acc, k| acc + xs[i] * (i + 1)
+print(total)
+
+// Through a function given its array and index.
+f at(ys, i) = ys[i]
+print(at(["a", "b", "c"], 1))
+print(at(xs, xs.length() - 1))
+
+// An annotated parameter, whose length isn't known in the body.
+f middle(ys: [number]) = ys[ys.length() / 2 - ys.length() % 2 / 2]
+print(middle([1, 2, 3, 4, 5]))
+
+// Nested arrays, objects in arrays, and a method on an element.
+let grid = [[1, 2], [3, 4]]
+print(grid[1][0])
+let people = [{ name: "Ada" }, { name: "Bo" }]
+print(people[1].name + people[0].name.length())
+
+// An element's own type, when the index is written: `pair[1]` is a string.
+let pair = [1, "one"]
+print(pair[1] + "!")
+
+// Even and odd positions with `%`.
+let odds = for i in [0, 1, 2, 3, 4, 5] where i % 2 == 1 |[]| |acc, k| acc.push(i)
+print(odds.length())

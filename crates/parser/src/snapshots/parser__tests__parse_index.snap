@@ -1,0 +1,29 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "xs[i + 1][0].name"
+---
+Root@0..17
+  ObjectFieldAccessExpression@0..17
+    IndexExpression@0..12
+      IndexExpression@0..9
+        VariableReference@0..2
+          Identifier@0..2 "xs"
+        LeftBracket@2..3 "["
+        InfixExpression@3..8
+          VariableReference@3..5
+            Identifier@3..4 "i"
+            Whitespace@4..5 " "
+          Plus@5..6 "+"
+          Whitespace@6..7 " "
+          Number@7..8
+            Number@7..8 "1"
+        RightBracket@8..9 "]"
+      LeftBracket@9..10 "["
+      Number@10..11
+        Number@10..11 "0"
+      RightBracket@11..12 "]"
+    Period@12..13 "."
+    ObjectFieldKey@13..17
+      Identifier@13..17 "name"

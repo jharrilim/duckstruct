@@ -1,0 +1,108 @@
+//! `xs[i]`: an array's element at a number. An index known when compiling is checked
+//! then (a whole number, in range when the array's length is known), and gives that
+//! element's own type; any other index is checked when the program runs.
+
+use diagnostics::Diagnostic;
+
+use super::*;
+
+impl TyCheck {
+  pub(super) fn infer_index(
+    &mut self,
+    scope: &mut Scope,
+    array: &DatabaseIdx,
+    index: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let array_typed = self.infer_expr(scope, array, module_map);
+    let index_typed = self.infer_expr(scope, index, module_map);
+    let array_ty = self.ty_db.expr(&array_typed).ty().clone();
+    let index_ty = self.ty_db.expr(&index_typed).ty().clone();
+    let index_span = self.hir_db.get_expr(index).span();
+    let array_span = self.hir_db.get_expr(array).span();
+
+    // The index: a number, and when it's known, a whole one from 0.
+    let known = match &index_ty {
+      Ty::Number(Some(n)) if n.fract() != 0.0 || *n < 0.0 => {
+        let (title, label) = if n.fract() != 0.0 {
+          (
+            format!("index {} isn't a whole number", n),
+            "an index counts elements from 0".to_string(),
+          )
+        } else {
+          (
+            format!("index {} is before the first element", n),
+            "the first element is at 0".to_string(),
+          )
+        };
+        self
+          .diagnostics
+          .push(Diagnostic::error("type::index", title, index_span).with_primary_label(label));
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      Ty::Number(Some(n)) => Some(*n as usize),
+      Ty::Number(None) | Ty::Generic | Ty::Error => None,
+      other => {
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::index",
+            format!(
+              "cannot index an array with {}",
+              crate::english::a(other.written())
+            ),
+            index_span,
+          )
+          .with_primary_label(format!("this is {}", crate::english::a(other.written())))
+          .with_help("an index is a number, counting elements from 0".to_string()),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+    };
+
+    let ty = match &array_ty {
+      Ty::Array(ArrayTy::Elements(elems)) => match known {
+        Some(i) if i >= elems.len() => {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::index",
+              format!(
+                "index {} is past the end of an array of {} element{}",
+                i,
+                elems.len(),
+                if elems.len() == 1 { "" } else { "s" }
+              ),
+              index_span,
+            )
+            .with_primary_label(match elems.len() {
+              0 => "the array is empty".to_string(),
+              n => format!("the last element is at {}", n - 1),
+            }),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        Some(i) => elems[i].clone(),
+        None => ArrayTy::Elements(elems.clone()).element(),
+      },
+      // The length isn't known: whether the index is in range is checked when it runs.
+      Ty::Array(ArrayTy::Of(elem)) => (**elem).clone(),
+      Ty::Generic | Ty::Error => Ty::Generic,
+      other => {
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::not_indexable",
+            format!("cannot index {}", crate::english::a(other.written())),
+            array_span,
+          )
+          .with_primary_label(format!("this is {}", crate::english::a(other.written())))
+          .with_help("only arrays can be indexed, with `xs[i]`".to_string()),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+    };
+    self.ty_db.alloc(TypedExpr::Index {
+      array: array_typed,
+      index: index_typed,
+      ty,
+    })
+  }
+}

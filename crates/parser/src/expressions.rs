@@ -33,6 +33,8 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::LeftParenthesis) => InfixOp::LParen,
       Some(TokenKind::Period) => InfixOp::Dot,
       Some(TokenKind::Question) => InfixOp::Try,
+      // On the next line, a `[` starts an array, not an index.
+      Some(TokenKind::LeftBracket) if p.next_on_same_line() => InfixOp::Index,
       _ => break,
     };
 
@@ -53,6 +55,20 @@ pub(super) fn expr_binding_power(
         p.bump();
         parsers::type_expr(p);
         lhs = m.complete(p, SyntaxKind::IsExpression);
+      }
+      // `xs[i]`. In brackets, a struct literal is a value even in a header.
+      InfixOp::Index => {
+        let m = lhs.precede(p);
+        p.bump();
+        p.struct_literals(true, |p| {
+          expr(p);
+        });
+        if p.at(TokenKind::RightBracket) {
+          p.bump();
+        } else {
+          p.expected(TokenKind::RightBracket);
+        }
+        lhs = m.complete(p, SyntaxKind::IndexExpression);
       }
       // `x?`: a Result's value, or its error returned.
       InfixOp::Try => {

@@ -1,5 +1,6 @@
 // Duckstruct value runtime: `==` and `+` on values that may be arrays or objects, which
-// JavaScript's own operators compare by identity and join as strings. Loaded only when a
+// JavaScript's own operators compare by identity and join as strings, and `xs[i]`, which
+// stops the program when `i` isn't an element's index. Loaded only when a
 // program needs it. All assignments are idempotent so the same file may be embedded
 // multiple times.
 
@@ -48,5 +49,20 @@ Duckstruct.Lib.Values =
       return a + b;
     }
 
-    return { equals: equals, add: add };
+    // `xs[i]`: the element, or else the program stops with why, as a failed `?` at the
+    // top level does (the Playground stands in for `process`).
+    // The range is checked first, as the LLVM backend does: `5.5` is out of range.
+    function index(xs, i) {
+      if (!(i >= 0 && i < xs.length)) {
+        console.error("index " + i + " is out of range: the array's length is " + xs.length);
+        process.exit(1);
+      }
+      if (Math.floor(i) !== i) {
+        console.error("index " + i + " isn't a whole number");
+        process.exit(1);
+      }
+      return xs[i];
+    }
+
+    return { equals: equals, add: add, index: index };
   })();

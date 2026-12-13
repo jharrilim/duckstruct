@@ -124,6 +124,7 @@ impl Display for Op {
       Op::UnionTag(v) => write!(f, "tag {}", v),
       Op::UnionMember(v, i) => write!(f, "member {}.{}", v, i),
       Op::IntToNumber(v) => write!(f, "int_to_number {}", v),
+      Op::NumberToInt(v) => write!(f, "number_to_int {}", v),
       Op::ArrayLen(v) => write!(f, "len {}", v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),
       Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),

@@ -218,6 +218,9 @@ pub(crate) enum Op {
   IntEq(Var, Var),
   /// An integer as a language number (`.length()`, a loop's index).
   IntToNumber(Var),
+  /// A language number as an integer, toward zero. Only for a number known to be in an
+  /// integer's range (an index checked against an array's length).
+  NumberToInt(Var),
 
   // Arrays (`arr` indexes the generator's array registry).
   MakeArray {
@@ -296,6 +299,7 @@ impl Op {
       | Op::Field(v, _)
       | Op::ArrayLen(v)
       | Op::IntToNumber(v)
+      | Op::NumberToInt(v)
       | Op::NumberToString(v)
       | Op::UnionTag(v)
       | Op::UnionMember(v, _)

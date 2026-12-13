@@ -159,6 +159,12 @@ pub enum Expr {
     field: String,
     ast: ast::expr::ObjectFieldAccess,
   },
+  /// `xs[i]`.
+  Index {
+    array: Idx<Self>,
+    index: Idx<Self>,
+    span: syntax::TextRange,
+  },
   StructLiteral {
     type_expr: Idx<Self>,
     fields: FxIndexMap<String, Idx<Self>>,
@@ -200,6 +206,7 @@ impl Expr {
       Expr::String { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
       Expr::Block { span, .. } => *span,
+      Expr::Index { span, .. } => *span,
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::Try { ast, .. } => ast.span(),

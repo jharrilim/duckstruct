@@ -767,6 +767,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_signed_int_to_float(values[v].into_int_value(), context.f64_type(), ""))?
           .into(),
       ),
+      Op::NumberToInt(v) => Some(
+        e(builder.build_float_to_signed_int(values[v].into_float_value(), context.i64_type(), ""))?
+          .into(),
+      ),
       Op::Zero => Some(dest_type()?.const_zero()),
       Op::IntEq(a, b) => Some(
         e(builder.build_int_compare(

@@ -495,6 +495,18 @@ mod tests {
   }
 
   #[test]
+  fn parse_index() {
+    let code = "xs[i + 1][0].name";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_remainder() {
+    let code = "1 + 10 % 4 * 2";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_for_object_pattern() {
     let code = "for { x, y: [a, ...rest] } in ps where x > 0 |0| |acc, i| acc + x";
     parse_snapshot!(code);
@@ -1053,6 +1065,30 @@ mod tests {
       assert_no_errors("let o = { x: 1, y: 2, }");
       assert_no_errors("trait T {\n  f t(v)\n  f u(v)\n}");
       assert_no_errors("trait T { f t(v) }");
+    }
+
+    #[test]
+    fn an_index_is_on_the_same_line_as_its_array() {
+      // On the next line, `[` starts an array: a new statement.
+      let tree = parse("let a = xs\n[1, 2]").debug_tree();
+      assert!(!tree.contains("IndexExpression"), "{}", tree);
+      assert!(tree.contains("ArrayExpression"), "{}", tree);
+      assert_no_errors(
+        "let a = xs[0]\nlet b = g(x)[1][2]\nlet c = [1, 2][0]\nlet d = p.items[i % 2]",
+      );
+      // In a header, a struct literal in the brackets is a value, and the `{` after is the
+      // body.
+      assert_no_errors("if xs[P { x: 1 }.x] > 0 { 1 } else { 2 }");
+      assert_no_errors("for x in xss[0] { x }\nmatch xs[0] { _ => 1 }");
+    }
+
+    #[test]
+    fn an_unclosed_index_is_reported() {
+      let errors = parse("let a = xs[0\nlet b = 1").errors;
+      assert!(!errors.is_empty());
+      parse_terminates("xs[");
+      parse_terminates("xs[1");
+      parse_terminates("xs[]");
     }
 
     #[test]

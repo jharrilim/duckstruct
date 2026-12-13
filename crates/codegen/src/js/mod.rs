@@ -1056,6 +1056,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         _ => self.generate_expr(expr),
       },
+      // `xs[i]` as written: checked when it runs.
+      TypedExpr::Index { array, index, .. } => {
+        self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        format!(
+          "{}.index({}, {})",
+          VALUES,
+          self.generate_operand(array),
+          self.generate_expr(index)
+        )
+      }
       // `xs[i]`, from destructuring `let [a, b] = xs`.
       TypedExpr::ArrayElement { array, index, .. } => {
         format!("{}[{}]", self.generate_operand(array), index)

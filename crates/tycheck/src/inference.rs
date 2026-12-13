@@ -7,6 +7,7 @@ mod annotations;
 mod control;
 mod coverage;
 mod functions;
+mod index;
 mod methods;
 mod narrowing;
 mod ops;
@@ -643,6 +644,7 @@ impl TyCheck {
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
+      Expr::Index { array, index, .. } => return self.infer_index(scope, array, index, module_map),
       Expr::StructLiteral {
         type_expr,
         fields,

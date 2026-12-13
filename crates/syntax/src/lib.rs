@@ -123,6 +123,8 @@ pub enum SyntaxKind {
   ObjectFieldKey,
   ObjectFieldValue,
   ObjectFieldAccessExpression,
+  /// `xs[i]`.
+  IndexExpression,
   StructLiteralExpression,
   // Loops
   ForExpression,

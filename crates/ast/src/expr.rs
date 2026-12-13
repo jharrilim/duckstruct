@@ -19,6 +19,7 @@ pub enum Expr {
   Object(Object),
   StructLiteral(StructLiteral),
   ObjectFieldAccess(ObjectFieldAccess),
+  Index(Index),
   Conditional(Conditional),
   ForExpression(ForExpression),
   Is(IsExpr),
@@ -130,6 +131,7 @@ impl Expr {
       SyntaxKind::ObjectExpression => Self::Object(Object(node)),
       SyntaxKind::StructLiteralExpression => Self::StructLiteral(StructLiteral(node)),
       SyntaxKind::ObjectFieldAccessExpression => Self::ObjectFieldAccess(ObjectFieldAccess(node)),
+      SyntaxKind::IndexExpression => Self::Index(Index(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
@@ -156,6 +158,7 @@ impl Expr {
       Self::Object(expr) => expr.span(),
       Self::StructLiteral(expr) => expr.span(),
       Self::ObjectFieldAccess(expr) => expr.span(),
+      Self::Index(expr) => expr.span(),
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
@@ -724,6 +727,34 @@ impl ObjectFieldAccess {
       .unwrap()
       .text()
       .to_string()
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `xs[i]`: the array, then the index in brackets.
+#[derive(Debug, Clone)]
+pub struct Index(SyntaxNode);
+impl Index {
+  pub fn array(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  /// The expression after the `[`.
+  pub fn index(&self) -> Option<Expr> {
+    let bracket = self
+      .0
+      .children_with_tokens()
+      .find(|c| c.kind() == SyntaxKind::LeftBracket)?
+      .text_range()
+      .start();
+    self
+      .0
+      .children()
+      .filter(|c| c.text_range().start() > bracket)
+      .find_map(Expr::cast)
   }
 
   pub fn span(&self) -> TextRange {

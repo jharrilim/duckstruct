@@ -98,6 +98,50 @@ error[type::operand]: cannot take the remainder of a `string` divided by a `numb
 error: could not compile `main.ds` due to 1 error
 
 
+==== index past the end
+error[type::index]: index 2 is past the end of an array of 2 elements
+ --> main.ds:2:10
+  |
+2 | print(xs[2])
+  |          ^ the last element is at 1
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== index not a whole number
+error[type::index]: index 0.5 isn't a whole number
+ --> main.ds:1:14
+  |
+1 | print([1, 2][0.5])
+  |              ^^^ an index counts elements from 0
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== index of a string
+error[type::index]: cannot index an array with a `string`
+ --> main.ds:1:14
+  |
+1 | print([1, 2]["a"])
+  |              ^^^ this is a `string`
+  |
+  = help: an index is a number, counting elements from 0
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== indexing a string
+error[type::not_indexable]: cannot index a `string`
+ --> main.ds:1:7
+  |
+1 | print("abc"[0])
+  |       ^^^^^ this is a `string`
+  |
+  = help: only arrays can be indexed, with `xs[i]`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7

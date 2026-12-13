@@ -25,6 +25,13 @@ use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 /// visible after them in their own block.
 type Scope = HashMap<String, Var>;
 
+/// Part of a message for a program stopping partway (`Lowerer::fail_message`).
+enum Piece<'a> {
+  Text(&'a str),
+  /// A number, written as `print` writes it.
+  Number(Var),
+}
+
 struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
   globals: HashMap<String, Kind>,
@@ -753,6 +760,23 @@ impl Lowerer<'_, '_> {
     Ok(result)
   }
 
+  /// A message for a program stopping partway: text and numbers (written as `print`
+  /// writes them), joined.
+  fn fail_message(&mut self, b: &mut FunctionBuilder, pieces: &[Piece<'_>]) -> Var {
+    let mut message: Option<Var> = None;
+    for piece in pieces {
+      let part = match piece {
+        Piece::Text(t) => b.emit(Kind::Str, Op::Str(t.to_string())),
+        Piece::Number(n) => b.emit(Kind::Str, Op::NumberToString(*n)),
+      };
+      message = Some(match message {
+        Some(m) => b.emit(Kind::Str, Op::Concat(m, part)),
+        None => part,
+      });
+    }
+    message.unwrap_or_else(|| b.emit(Kind::Str, Op::Str(String::new())))
+  }
+
   /// A `?`'s failing member `failure` (an `Err` or a `None`): returned from the function,
   /// or at the top level, its error's message reported and the program ended.
   fn try_failure(
@@ -1238,6 +1262,67 @@ impl Lowerer<'_, '_> {
         b.switch_to(ok);
         let back = b.emit(Kind::Int, Op::Int(*back as i64));
         let i = b.emit(Kind::Int, Op::IntSub(len, back));
+        let got = b.emit(elem, Op::ArrayGet(xs, i));
+        self.narrow_to_ty(b, got, ty)
+      }
+      // `xs[i]` as written: an index out of range, or not a whole number, stops the program
+      // with why (checked in that order, as the JavaScript backend does).
+      TypedExpr::Index { array, index, ty } => {
+        let xs = self.expr(b, array, scope)?;
+        let n = self.expr(b, index, scope)?;
+        let elem = self
+          .array_elem(b.kind(xs))?
+          .ok_or_else(|| "LLVM backend: can't index an empty array".to_string())?;
+        if b.kind(n) != Kind::Number {
+          return Err(format!(
+            "LLVM backend: an index is {}, not a number",
+            b.kind(n)
+          ));
+        }
+        let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+        let len_n = b.emit(Kind::Number, Op::IntToNumber(len));
+        let zero = b.emit(Kind::Number, Op::Number(0.0));
+        let from_start = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, n, zero));
+        let (before_end_check, out_of_range) = (b.block(), b.block());
+        b.branch(
+          from_start,
+          (before_end_check, vec![]),
+          (out_of_range, vec![]),
+        );
+        b.switch_to(before_end_check);
+        let before_end = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, n, len_n));
+        let (in_range, not_whole) = (b.block(), b.block());
+        b.branch(before_end, (in_range, vec![]), (out_of_range, vec![]));
+        b.switch_to(in_range);
+        let i = b.emit(Kind::Int, Op::NumberToInt(n));
+        let back = b.emit(Kind::Number, Op::IntToNumber(i));
+        let whole = b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, back, n));
+        let ok = b.block();
+        b.branch(whole, (ok, vec![]), (not_whole, vec![]));
+        // index 5 is out of range: the array's length is 3
+        b.switch_to(out_of_range);
+        let message = self.fail_message(
+          b,
+          &[
+            Piece::Text("index "),
+            Piece::Number(n),
+            Piece::Text(" is out of range: the array's length is "),
+            Piece::Number(len_n),
+          ],
+        );
+        b.terminate(super::Terminator::Fail(message));
+        // index 2.5 isn't a whole number
+        b.switch_to(not_whole);
+        let message = self.fail_message(
+          b,
+          &[
+            Piece::Text("index "),
+            Piece::Number(n),
+            Piece::Text(" isn't a whole number"),
+          ],
+        );
+        b.terminate(super::Terminator::Fail(message));
+        b.switch_to(ok);
         let got = b.emit(elem, Op::ArrayGet(xs, i));
         self.narrow_to_ty(b, got, ty)
       }

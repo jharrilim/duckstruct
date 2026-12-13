@@ -3702,3 +3702,74 @@ mod for_patterns {
     assert_eq!(errors(&t), ["cannot destructure a `number` as an array"]);
   }
 }
+
+mod indexing {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn a_written_index_gives_that_elements_own_type() {
+    let t = check("let pair = [1, \"one\"]\nlet a = pair[0]\nlet b = pair[1]\nlet c = [[1, 2], [3]][0][1]\nlet d = 10 % 4");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "1");
+    assert_eq!(display(&t, "b"), "'one'");
+    assert_eq!(display(&t, "c"), "2");
+    assert_eq!(display(&t, "d"), "2");
+  }
+
+  #[test]
+  fn an_index_not_known_gives_any_element() {
+    let t = check("f at(xs: [number], i: number) = xs[i]\nf pick(i: number) = [1, \"one\"][i]");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "at"), "([number], number) => number");
+    assert_eq!(display(&t, "pick"), "(number) => number | string");
+  }
+
+  #[test]
+  fn a_written_index_is_checked_when_compiling() {
+    for (code, error) in [
+      (
+        "[1, 2][2]",
+        "index 2 is past the end of an array of 2 elements",
+      ),
+      ("[][0]", "index 0 is past the end of an array of 0 elements"),
+      ("[1, 2][-1]", "index -1 is before the first element"),
+      ("[1, 2][0.5]", "index 0.5 isn't a whole number"),
+      ("[1, 2][\"a\"]", "cannot index an array with a `string`"),
+      ("\"ab\"[0]", "cannot index a `string`"),
+      ("let o = { a: 1 }\no[0]", "cannot index a `{ a: number }`"),
+    ] {
+      assert_eq!(errors(&check(code)), [error], "{}", code);
+    }
+  }
+
+  #[test]
+  fn a_remainder_needs_two_numbers() {
+    assert_eq!(
+      errors(&check("\"a\" % 2")),
+      ["cannot take the remainder of a `string` divided by a `number`"]
+    );
+  }
+}

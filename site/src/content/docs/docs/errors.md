@@ -114,5 +114,5 @@ check(2)          // warning: this `Result` is never looked at
 let _ = check(2)  // fine: ignored on purpose
 ```
 
-Bugs in the program, such as an array index out of range, still stop it rather than
-giving an error value.
+Bugs in the program, such as an [array index out of range](../core-types/#arrays),
+still stop it rather than giving an error value.

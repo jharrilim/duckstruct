@@ -223,6 +223,13 @@ pub enum TypedExpr {
   StructConstructor {
     name: String,
   },
+  /// `array[index]`, `index` a number: checked when the program runs, which stops with a
+  /// message when it isn't a whole number in range.
+  Index {
+    array: TypedDatabaseIdx,
+    index: TypedDatabaseIdx,
+    ty: Ty,
+  },
   /// Element `index` of `array` (destructuring `let [a, b] = xs`).
   ArrayElement {
     array: TypedDatabaseIdx,
@@ -355,6 +362,7 @@ impl TypedExpr {
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
+      Self::Index { array, index, .. } => vec![*array, *index],
       Self::Number { .. }
       | Self::String { .. }
       | Self::Boolean { .. }
@@ -393,6 +401,7 @@ impl TypedExpr {
       },
       Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
+      Self::Index { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
       Self::Try { ty, .. } => ty.clone(),
@@ -424,6 +433,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
+      Self::Index { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
       Self::Try { ty, .. } => ty,

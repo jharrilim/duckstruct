@@ -284,6 +284,7 @@ fn check_kinds(
       expect(*b, "an int", |k| k == Kind::Int);
     }
     Op::IntToNumber(v) => expect(*v, "an int", |k| k == Kind::Int),
+    Op::NumberToInt(v) => expect(*v, "a number", |k| k == Kind::Number),
     // Which objects and function values are counted depends on the registries, which the
     // verifier can't see; numbers, booleans and ints never are.
     Op::Dup(v) | Op::Drop(v) => expect(*v, "a counted value", |k| {
@@ -301,9 +302,12 @@ fn check_kinds(
   // Operations with a fixed result kind.
   let result = match op {
     Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::IntToNumber(_) => Some(Kind::Number),
-    Op::Int(_) | Op::IntAdd(..) | Op::IntSub(..) | Op::ArrayLen(_) | Op::UnionTag(_) => {
-      Some(Kind::Int)
-    }
+    Op::Int(_)
+    | Op::IntAdd(..)
+    | Op::IntSub(..)
+    | Op::ArrayLen(_)
+    | Op::UnionTag(_)
+    | Op::NumberToInt(_) => Some(Kind::Int),
     Op::Bool(_)
     | Op::Not(_)
     | Op::Compare(..)

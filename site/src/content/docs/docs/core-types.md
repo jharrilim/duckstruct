@@ -80,6 +80,29 @@ print(xs.length())     // 3
 print(more.length())   // 4
 ```
 
+`xs[i]` is the element at index `i`, counting from 0:
+
+```duckstruct
+let xs = [10, 20, 30]
+let pair = [1, "one"]
+
+print(xs[0] + xs[2])   // 40
+print(pair[1] + "!")   // one!
+```
+
+An index written in the program is checked when it compiles: `xs[3]` here is an
+error, since the last element is at 2, and so are `xs[-1]` and `xs[0.5]`. With a
+written index, the element has its own type, so `pair[1]` is a string. Any other
+index is checked when the program runs, which stops with why when the index isn't
+an element's:
+
+```text
+index 5 is out of range: the array's length is 3
+```
+
+To look for an element that may not be there, use `find` or `position` below,
+which give an `Option`.
+
 Loop over an array with `for` (see [Syntax Basics](../syntax/#loops)):
 
 ```duckstruct

@@ -1,0 +1,27 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: 1 + 10 % 4 * 2
+---
+Root@0..14
+  InfixExpression@0..14
+    Number@0..2
+      Number@0..1 "1"
+      Whitespace@1..2 " "
+    Plus@2..3 "+"
+    Whitespace@3..4 " "
+    InfixExpression@4..14
+      InfixExpression@4..11
+        Number@4..7
+          Number@4..6 "10"
+          Whitespace@6..7 " "
+        Percent@7..8 "%"
+        Whitespace@8..9 " "
+        Number@9..11
+          Number@9..10 "4"
+          Whitespace@10..11 " "
+      Asterisk@11..12 "*"
+      Whitespace@12..13 " "
+      Number@13..14
+        Number@13..14 "2"

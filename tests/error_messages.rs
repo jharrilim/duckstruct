@@ -23,6 +23,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ("condition not a boolean", "if 1 { 2 } else { 3 }"),
   ("subtracting a string", "print(1 - \"a\")"),
   ("remainder of a string", "print(\"a\" % 2)"),
+  ("index past the end", "let xs = [1, 2]\nprint(xs[2])"),
+  ("index not a whole number", "print([1, 2][0.5])"),
+  ("index of a string", "print([1, 2][\"a\"])"),
+  ("indexing a string", "print(\"abc\"[0])"),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",
@@ -345,6 +349,7 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("extra closing parenthesis", "print(1))"),
   ("unclosed call", "print(1, 2"),
   ("unclosed array", "let xs = [1, 2"),
+  ("unclosed index", "let x = xs[1"),
   ("unclosed block", "if true { 1 } else { 2"),
   ("else with nothing after it", "if true { 1 } else"),
   ("two values in a row", "let x = 1 2"),
