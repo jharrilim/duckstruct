@@ -15,15 +15,15 @@ use syntax::{SyntaxKind, TextRange};
 
 #[derive(Debug, Default)]
 pub struct Database {
-  exprs: Arena<Expr>,
+  pub(crate) exprs: Arena<Expr>,
   /// Top-level statements in source order, keyed by name (`""` for expression statements).
-  stmts: Vec<(String, Stmt)>,
+  pub(crate) stmts: Vec<(String, Stmt)>,
   /// Index into `stmts` of each named definition, and of the last expression under `""`.
-  defs: FxIndexMap<String, usize>,
+  pub(crate) defs: FxIndexMap<String, usize>,
   /// Use statements (path segments, optional alias). Processed by tycheck with module map.
   pub uses: Vec<(Vec<String>, Option<String>)>,
   /// Spans of variable and path reference expressions for IDE hover (HIR use sites).
-  ref_expr_hir_idx_by_span: FxIndexMap<TextRange, DatabaseIdx>,
+  pub(crate) ref_expr_hir_idx_by_span: FxIndexMap<TextRange, DatabaseIdx>,
   /// Numbers the hidden variables destructuring `let`s are lowered through.
   destructure_count: usize,
   /// The prelude's definitions in this program (`lower_prelude`).
@@ -159,7 +159,7 @@ impl Database {
   }
 
   /// Adds a named definition. Redefining a name replaces the earlier definition in place.
-  fn define(&mut self, name: String, stmt: Stmt) {
+  pub(crate) fn define(&mut self, name: String, stmt: Stmt) {
     if let Some(&i) = self.defs.get(&name) {
       self.stmts[i].1 = stmt;
     } else {

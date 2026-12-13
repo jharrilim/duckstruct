@@ -1,6 +1,9 @@
 # Modules: linking
 
-Status: step 1 (errors that point into other files) done.
+Status: steps 1 (errors that point into other files) and 2 (the linker, `hir::link`)
+done. The linker isn't used by the compiler yet; step 3 switches the checker to it. Step 3
+must also take a function's type-parameter bounds from the HIR rather than its AST node,
+since only the HIR's are renamed.
 
 ## Goal
 
@@ -51,7 +54,9 @@ on both backends, and is worked out when compiling.
    each module it uses (and the modules those use) is lowered into the program's own HIR
    database.
 3. **Qualified internal names.** A module's items are given qualified internal names,
-   such as `lib::shapes::square`. A renaming pass, aware of local bindings, rewrites the
+   such as `lib/shapes/square`. The separator is `/`, not `::`: nobody can write a `/` in
+   a name, and the checker already splits names on `::` to find an enum from its variant
+   (`lib/shapes/Shape::Circle` is a variant of `lib/shapes/Shape`). A renaming pass, aware of local bindings, rewrites the
    module's references to its own items, so a local `x` that shadows a top-level `x`
    stays as it is. `use` binds the short name to the qualified one.
    - Names in messages and output show the item's own name (`Circle`, `square`), not the

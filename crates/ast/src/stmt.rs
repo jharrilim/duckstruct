@@ -58,6 +58,10 @@ impl Stmt {
 pub struct UseStatement(SyntaxNode);
 
 impl UseStatement {
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
   /// Module path only (e.g. `helper` or `subdir::helper`).
   pub fn path(&self) -> Option<UsePath> {
     self.0.children().find_map(UsePath::cast)

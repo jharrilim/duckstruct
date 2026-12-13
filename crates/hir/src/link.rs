@@ -1,0 +1,963 @@
+//! Linking: a program's modules lowered into its HIR before it's checked, so the program is
+//! checked and compiled as one whole (see docs/design/modules.md).
+//!
+//! A module's items get qualified names (`lib/shapes/square` for `square` in
+//! `lib::shapes`), so two modules' items never clash and a program can't name one it
+//! didn't import: nobody can write `/` in a name. The module's references to its own
+//! items, and its imports, are renamed to match, except where a local name shadows them.
+//! A program's own items keep their names; its imports are renamed the same way.
+
+use std::collections::{HashMap, HashSet};
+
+use syntax::TextRange;
+
+use crate::expr::{CaseStep, Piece};
+use crate::pat::Pat;
+use crate::stmt::Stmt;
+use crate::ty::TypeExpr;
+use crate::{Database, DatabaseIdx, Expr};
+
+/// A module to link: its name as `use` writes it (`lib::shapes`, `math`), and its syntax.
+pub struct Module {
+  pub name: String,
+  pub root: ast::Root,
+}
+
+/// Where a problem is: a module (by name), or the program (`None`), and the span in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+  pub module: Option<String>,
+  pub span: TextRange,
+}
+
+/// An import that can't be linked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkProblem {
+  /// The module has no item of that name.
+  NotFound {
+    module: String,
+    item: String,
+    at: Location,
+  },
+  /// The item isn't `pub`.
+  Private {
+    module: String,
+    item: String,
+    at: Location,
+  },
+}
+
+/// `name`, an item of `module`, as it's called in a linked program.
+pub fn qualified(module: &str, name: &str) -> String {
+  format!("{}/{}", module.replace("::", "/"), name)
+}
+
+/// An item's own name, without the module a linked program qualifies it with:
+/// `lib/shapes/square` is `square`. Any other name is itself.
+pub fn own_name(name: &str) -> &str {
+  name.rsplit('/').next().unwrap_or(name)
+}
+
+/// What a module gives: each of its items' qualified name and whether it's `pub`.
+#[derive(Default)]
+struct Exports {
+  items: HashMap<String, (String, bool)>,
+}
+
+/// `program` with `modules` (in dependency order: each after the modules it uses) lowered
+/// into it, then the prelude. The program's `uses` are kept, for what still reads them.
+pub fn link(program: ast::Root, modules: Vec<Module>) -> (Database, Vec<LinkProblem>) {
+  let mut db = Database::default();
+  let mut exports: HashMap<String, Exports> = HashMap::new();
+  let mut problems = Vec::new();
+  let mut uses_file = false;
+  for module in modules {
+    uses_file |= module.name == "file";
+    // A module's references aren't the program's: hover and go to definition look up
+    // the program's spans, which a module's would overlap.
+    let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
+    let (stmts, uses) = lower_items(&mut db, module.root);
+    db.ref_expr_hir_idx_by_span = refs;
+    uses_file |= uses
+      .iter()
+      .any(|u| u.path.first().is_some_and(|m| m == "file"));
+
+    let mut names: HashMap<String, String> = HashMap::new();
+    let mut given = Exports::default();
+    for stmt in &stmts {
+      let Some((name, public)) = item_name(stmt) else {
+        continue;
+      };
+      let q = qualified(&module.name, &name);
+      // An enum is its variants (`Shape::Circle`): the enum's own name too.
+      if let Some((enum_name, _)) = name.split_once("::") {
+        let qe = qualified(&module.name, enum_name);
+        names.insert(enum_name.to_string(), qe.clone());
+        given.items.insert(enum_name.to_string(), (qe, public));
+      }
+      names.insert(name.clone(), q.clone());
+      given.items.insert(name, (q, public));
+    }
+    let mut renamer = Renamer {
+      names,
+      exports: &exports,
+      scopes: Vec::new(),
+      at: Some(module.name.clone()),
+      problems: &mut problems,
+    };
+    renamer.import(&uses);
+    let stmts: Vec<Stmt> = stmts
+      .into_iter()
+      .map(|stmt| renamer.top_level(&mut db, stmt))
+      .collect();
+    for stmt in stmts {
+      add(&mut db, stmt);
+    }
+    exports.insert(module.name, given);
+  }
+  // The program's result is its own last expression, not a module's.
+  db.defs.shift_remove("");
+
+  let (stmts, uses) = lower_items(&mut db, program);
+  uses_file |= uses
+    .iter()
+    .any(|u| u.path.first().is_some_and(|m| m == "file"));
+  let own: HashSet<String> = stmts
+    .iter()
+    .filter_map(item_name)
+    .map(|(name, _)| name)
+    .collect();
+  let mut renamer = Renamer {
+    names: HashMap::new(),
+    exports: &exports,
+    scopes: Vec::new(),
+    at: None,
+    problems: &mut problems,
+  };
+  renamer.import(&uses);
+  // The program's own items win over what it imports.
+  renamer.names.retain(|name, _| !own.contains(name));
+  let stmts: Vec<Stmt> = stmts
+    .into_iter()
+    .map(|stmt| renamer.top_level(&mut db, stmt))
+    .collect();
+  for stmt in stmts {
+    add(&mut db, stmt);
+  }
+  for u in &uses {
+    for item in &u.items {
+      let path = u.path.iter().cloned().chain([item.clone()]).collect();
+      db.uses.push((path, None));
+    }
+  }
+  db.lower_prelude(uses_file);
+  (db, problems)
+}
+
+/// A `use` statement: the module's path, the names it imports, and where it's written.
+struct Use {
+  path: Vec<String>,
+  items: Vec<String>,
+  span: TextRange,
+}
+
+/// A module's (or the program's) top-level statements, lowered into `db` but not yet
+/// added to it, and its `use` statements.
+fn lower_items(db: &mut Database, root: ast::Root) -> (Vec<Stmt>, Vec<Use>) {
+  let mut stmts = Vec::new();
+  let mut uses = Vec::new();
+  for stmt in root.stmts() {
+    if let ast::Stmt::Use(u) = &stmt {
+      uses.push(Use {
+        path: u.path().map(|p| p.segments()).unwrap_or_default(),
+        items: u.items(),
+        span: u.span(),
+      });
+      continue;
+    }
+    stmts.extend(db.lower_stmts(stmt));
+  }
+  (stmts, uses)
+}
+
+/// A top-level statement added to `db`, as `Database::lower` adds it.
+fn add(db: &mut Database, stmt: Stmt) {
+  match &stmt {
+    Stmt::VariableDef { name, .. }
+    | Stmt::FunctionDef { name, .. }
+    | Stmt::StructDef { name, .. }
+    | Stmt::TraitDef { name, .. } => db.define(name.clone(), stmt),
+    Stmt::ImplDef { .. } => db.stmts.push((String::new(), stmt)),
+    Stmt::Expr(_) => {
+      db.defs.insert(String::new(), db.stmts.len());
+      db.stmts.push((String::new(), stmt));
+    }
+    Stmt::Use { .. } => {}
+  }
+}
+
+/// The name a top-level statement defines, and whether it's `pub`.
+fn item_name(stmt: &Stmt) -> Option<(String, bool)> {
+  match stmt {
+    Stmt::VariableDef { name, pub_vis, .. }
+    | Stmt::FunctionDef { name, pub_vis, .. }
+    | Stmt::StructDef { name, pub_vis, .. }
+    | Stmt::TraitDef { name, pub_vis, .. } => Some((name.clone(), *pub_vis)),
+    _ => None,
+  }
+}
+
+/// Renames a module's (or the program's) references to linked items.
+struct Renamer<'a> {
+  /// Each name the code can use for a linked item: its own items, and what it imports.
+  names: HashMap<String, String>,
+  exports: &'a HashMap<String, Exports>,
+  /// Local names, innermost last: they shadow `names`.
+  scopes: Vec<HashSet<String>>,
+  /// The module being renamed (`None`: the program), for problems.
+  at: Option<String>,
+  problems: &'a mut Vec<LinkProblem>,
+}
+
+impl Renamer<'_> {
+  /// Binds the names `uses` import, reporting those that can't be.
+  fn import(&mut self, uses: &[Use]) {
+    for u in uses {
+      let module = u.path.join("::");
+      let exports = self.exports;
+      // A module that wasn't linked (one only the old loader knows) has nothing here.
+      let Some(given) = exports.get(&module) else {
+        continue;
+      };
+      for item in &u.items {
+        if let Some(q) = self.export(given, &module, item, u.span) {
+          self.names.insert(item.clone(), q);
+          // An enum brings its variants (`Shape::Circle`).
+          let prefix = format!("{}::", item);
+          for (name, (q, _)) in &given.items {
+            if let Some(variant) = name.strip_prefix(&prefix) {
+              self
+                .names
+                .insert(format!("{}::{}", item, variant), q.clone());
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// `item` of `module`, if it has one that's `pub` (else reported).
+  fn export(
+    &mut self,
+    given: &Exports,
+    module: &str,
+    item: &str,
+    span: TextRange,
+  ) -> Option<String> {
+    let at = Location {
+      module: self.at.clone(),
+      span,
+    };
+    match given.items.get(item) {
+      Some((q, true)) => Some(q.clone()),
+      Some((_, false)) => {
+        self.problems.push(LinkProblem::Private {
+          module: module.to_string(),
+          item: item.to_string(),
+          at,
+        });
+        None
+      }
+      None => {
+        self.problems.push(LinkProblem::NotFound {
+          module: module.to_string(),
+          item: item.to_string(),
+          at,
+        });
+        None
+      }
+    }
+  }
+
+  fn bound(&self, name: &str) -> bool {
+    self.scopes.iter().any(|s| s.contains(name))
+  }
+
+  /// What `name` stands for here, if it's a linked item not shadowed by a local name.
+  fn lookup(&self, name: &str) -> Option<String> {
+    if self.bound(name) {
+      None
+    } else {
+      self.names.get(name).cloned()
+    }
+  }
+
+  fn rename(&self, name: &mut String) {
+    if let Some(q) = self.lookup(name) {
+      *name = q;
+    }
+  }
+
+  /// A path (`Shape::Circle`, `math::pi`, `root::lib::shapes::ring`): its first segment if
+  /// that's a linked item, else the item a module path names.
+  fn path(&mut self, path: &mut Vec<String>, span: TextRange) {
+    let Some(first) = path.first() else {
+      return;
+    };
+    if let Some(q) = self.lookup(first) {
+      path[0] = q;
+      return;
+    }
+    if self.bound(first) {
+      return;
+    }
+    let exports = self.exports;
+    for k in (1..path.len()).rev() {
+      let module = path[..k].join("::");
+      if let Some(given) = exports.get(&module) {
+        if let Some(q) = self.export(given, &module, &path[k].clone(), span) {
+          let rest = path.split_off(k + 1);
+          *path = std::iter::once(q).chain(rest).collect();
+        }
+        return;
+      }
+    }
+  }
+
+  fn ty(&mut self, ty: &mut TypeExpr) {
+    match ty {
+      TypeExpr::Named { path, args, span } => {
+        let span = *span;
+        self.path(path, span);
+        for a in args {
+          self.ty(a);
+        }
+      }
+      TypeExpr::Array(t) => self.ty(t),
+      TypeExpr::Shape(fields) => {
+        for (_, t) in fields {
+          self.ty(t);
+        }
+      }
+      TypeExpr::Function { params, ret } => {
+        for p in params {
+          self.ty(p);
+        }
+        if let Some(r) = ret {
+          self.ty(r);
+        }
+      }
+      TypeExpr::Union(members) => {
+        for m in members {
+          self.ty(m);
+        }
+      }
+      TypeExpr::Missing => {}
+    }
+  }
+
+  /// A top-level statement, renamed: its name qualified (a module's), and what it refers to.
+  fn top_level(&mut self, db: &mut Database, mut stmt: Stmt) -> Stmt {
+    match &mut stmt {
+      Stmt::VariableDef {
+        name, value, ty, ..
+      } => {
+        self.expr(db, *value);
+        if let Some(t) = ty {
+          self.ty(t);
+        }
+        self.rename(name);
+      }
+      Stmt::FunctionDef { name, value, .. } => {
+        self.expr(db, *value);
+        self.rename(name);
+      }
+      Stmt::StructDef {
+        name,
+        type_params,
+        fields,
+        ..
+      } => {
+        self.scopes.push(type_params.iter().cloned().collect());
+        for f in fields {
+          self.ty(&mut f.ty);
+        }
+        self.scopes.pop();
+        self.rename(name);
+      }
+      Stmt::TraitDef { name, methods, .. } => {
+        for m in methods {
+          for t in m.param_types.iter_mut().flatten() {
+            self.ty(t);
+          }
+          if let Some(r) = &mut m.ret {
+            self.ty(r);
+          }
+        }
+        self.rename(name);
+      }
+      Stmt::ImplDef {
+        trait_name,
+        for_type,
+        methods,
+      } => {
+        self.rename(trait_name);
+        self.rename(for_type);
+        for m in methods {
+          self.expr(db, m.value);
+        }
+      }
+      Stmt::Expr(e) => self.expr(db, *e),
+      Stmt::Use { .. } => {}
+    }
+    stmt
+  }
+
+  /// A statement in a block (its name, if any, is bound by the block).
+  fn local(&mut self, db: &mut Database, stmt: &mut Stmt) {
+    match stmt {
+      Stmt::VariableDef {
+        name, value, ty, ..
+      } => {
+        self.expr(db, *value);
+        if let Some(t) = ty {
+          self.ty(t);
+        }
+        self.bind(name);
+      }
+      Stmt::FunctionDef { value, .. } => self.expr(db, *value),
+      Stmt::StructDef {
+        type_params,
+        fields,
+        ..
+      } => {
+        self.scopes.push(type_params.iter().cloned().collect());
+        for f in fields {
+          self.ty(&mut f.ty);
+        }
+        self.scopes.pop();
+      }
+      Stmt::TraitDef { methods, .. } => {
+        for m in methods {
+          for t in m.param_types.iter_mut().flatten() {
+            self.ty(t);
+          }
+          if let Some(r) = &mut m.ret {
+            self.ty(r);
+          }
+        }
+      }
+      Stmt::ImplDef {
+        trait_name,
+        for_type,
+        methods,
+      } => {
+        self.rename(trait_name);
+        self.rename(for_type);
+        for m in methods {
+          self.expr(db, m.value);
+        }
+      }
+      Stmt::Expr(e) => self.expr(db, *e),
+      Stmt::Use { .. } => {}
+    }
+  }
+
+  fn bind(&mut self, name: &str) {
+    if let Some(scope) = self.scopes.last_mut() {
+      scope.insert(name.to_string());
+    }
+  }
+
+  fn bind_pat(&mut self, pat: &Pat) {
+    match pat {
+      Pat::Ident { name } | Pat::Rest { name } => self.bind(name),
+      Pat::Array { items } => items.iter().for_each(|p| self.bind_pat(p)),
+      Pat::Object { items } => items.iter().for_each(|(_, p)| self.bind_pat(p)),
+      Pat::None => {}
+    }
+  }
+
+  fn expr(&mut self, db: &mut Database, idx: DatabaseIdx) {
+    let mut e = db.exprs[idx].clone();
+    match &mut e {
+      Expr::Match { subject, cases, .. } => {
+        self.expr(db, *subject);
+        for case in cases {
+          if let Some(t) = &mut case.ty {
+            self.ty(t);
+          }
+          if let Some(l) = case.literal {
+            self.expr(db, l);
+          }
+          self.scopes.push(HashSet::new());
+          if let Some(b) = &case.binding {
+            self.bind(b);
+          }
+          for step in &mut case.steps {
+            match step {
+              CaseStep::Let(stmt) => self.local(db, stmt),
+              CaseStep::Equals { read, value } => {
+                self.expr(db, *read);
+                self.expr(db, *value);
+              }
+              CaseStep::Is { ty, .. } => self.ty(ty),
+            }
+          }
+          if let Some(g) = case.guard {
+            self.expr(db, g);
+          }
+          self.expr(db, case.body);
+          self.scopes.pop();
+        }
+      }
+      Expr::Is { subject, ty, .. } => {
+        self.expr(db, *subject);
+        self.ty(ty);
+      }
+      Expr::Binary { lhs, rhs, .. } => {
+        self.expr(db, *lhs);
+        self.expr(db, *rhs);
+      }
+      Expr::Number { .. } | Expr::String { .. } | Expr::Boolean { .. } | Expr::Missing => {}
+      Expr::BadPattern { .. } => {}
+      Expr::Block { stmts, .. } => {
+        // Functions and types are known throughout their block; a `let` after its value.
+        let hoisted: HashSet<String> = stmts
+          .iter()
+          .filter_map(|s| match s {
+            Stmt::FunctionDef { name, .. }
+            | Stmt::StructDef { name, .. }
+            | Stmt::TraitDef { name, .. } => Some(name.clone()),
+            _ => None,
+          })
+          .collect();
+        self.scopes.push(hoisted);
+        for stmt in stmts {
+          self.local(db, stmt);
+        }
+        self.scopes.pop();
+      }
+      Expr::Unary { expr, .. }
+      | Expr::Await { expr, .. }
+      | Expr::Sync { expr, .. }
+      | Expr::Try { expr, .. } => self.expr(db, *expr),
+      Expr::Break { value, .. } => {
+        if let Some(v) = value {
+          self.expr(db, *v);
+        }
+      }
+      Expr::VariableRef { var, .. } => self.rename(var),
+      Expr::PathRef { path, ast } => {
+        let span = ast.span();
+        self.path(path, span);
+      }
+      Expr::Function {
+        name,
+        type_params,
+        params,
+        param_types,
+        ret,
+        body,
+        ..
+      } => {
+        // A top-level function's name is qualified with its definition; a local one's
+        // is bound by its block.
+        if let Some(n) = name {
+          self.rename(n);
+        }
+        for (_, bound) in type_params.iter_mut() {
+          if let Some(b) = bound {
+            self.rename(b);
+          }
+        }
+        let mut scope: HashSet<String> = params.iter().cloned().collect();
+        scope.extend(type_params.iter().map(|(n, _)| n.clone()));
+        self.scopes.push(scope);
+        for t in param_types.iter_mut().flatten() {
+          self.ty(t);
+        }
+        if let Some(r) = ret {
+          self.ty(r);
+        }
+        self.expr(db, *body);
+        self.scopes.pop();
+      }
+      Expr::FunctionCall { func, args, .. } => {
+        self.expr(db, *func);
+        for a in args {
+          self.expr(db, *a);
+        }
+      }
+      Expr::Array { vals, .. } => {
+        for v in vals {
+          self.expr(db, *v);
+        }
+      }
+      Expr::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        self.expr(db, *condition);
+        self.expr(db, *then_branch);
+        self.expr(db, *else_branch);
+      }
+      Expr::Object { fields, .. } => {
+        for v in fields.values() {
+          self.expr(db, *v);
+        }
+      }
+      Expr::ObjectFieldAccess { object, .. } => self.expr(db, *object),
+      Expr::Interpolated { pieces, .. } => {
+        for p in pieces {
+          if let Piece::Value(v) = p {
+            self.expr(db, *v);
+          }
+        }
+      }
+      Expr::Range { start, end, .. } => {
+        self.expr(db, *start);
+        self.expr(db, *end);
+      }
+      Expr::Index { array, index, .. } => {
+        self.expr(db, *array);
+        self.expr(db, *index);
+      }
+      Expr::StructLiteral {
+        type_expr, fields, ..
+      } => {
+        self.expr(db, *type_expr);
+        for v in fields.values() {
+          self.expr(db, *v);
+        }
+      }
+      Expr::For {
+        binding,
+        iterable,
+        where_clause,
+        acc_init,
+        fold_params,
+        body,
+        ..
+      } => {
+        self.expr(db, *iterable);
+        if let Some(a) = acc_init {
+          self.expr(db, *a);
+        }
+        self.scopes.push(HashSet::new());
+        self.bind_pat(binding);
+        if let Some((acc, i)) = fold_params {
+          self.bind(acc);
+          self.bind(i);
+        }
+        if let Some(w) = where_clause {
+          self.expr(db, *w);
+        }
+        self.expr(db, *body);
+        self.scopes.pop();
+      }
+      Expr::PatternRead { temp, .. } => self.rename(temp),
+    }
+    db.exprs[idx] = e;
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn root(source: &str) -> ast::Root {
+    let parse = parser::parse(source);
+    assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+    ast::Root::cast(parse.syntax()).unwrap()
+  }
+
+  /// `program` linked with `modules` (name, source), in order.
+  fn linked(program: &str, modules: &[(&str, &str)]) -> (Database, Vec<LinkProblem>) {
+    let modules = modules
+      .iter()
+      .map(|(name, source)| Module {
+        name: name.to_string(),
+        root: root(source),
+      })
+      .collect();
+    link(root(program), modules)
+  }
+
+  /// Every name a variable reference uses, and every path, anywhere in the program.
+  fn references(db: &Database) -> Vec<String> {
+    db.exprs
+      .iter()
+      .filter_map(|(_, e)| match e {
+        Expr::VariableRef { var, .. } => Some(var.clone()),
+        Expr::PathRef { path, .. } => Some(path.join("::")),
+        _ => None,
+      })
+      .collect()
+  }
+
+  fn names(db: &Database) -> Vec<String> {
+    db.defs_iter()
+      .into_iter()
+      .map(|(n, _)| n.clone())
+      .filter(|n| !n.is_empty() && !db.is_prelude(n))
+      .collect()
+  }
+
+  const SHAPES: &str = "
+f square(x) = x * x
+pub f ring(outer, inner) = square(outer) - square(inner)
+";
+
+  #[test]
+  fn a_modules_items_are_qualified_and_imports_bound() {
+    let (db, problems) = linked(
+      "use root::lib::shapes::{ ring }\nprint(ring(3, 2))",
+      &[("root::lib::shapes", SHAPES)],
+    );
+    assert_eq!(problems, vec![]);
+    assert_eq!(
+      names(&db),
+      vec!["root/lib/shapes/square", "root/lib/shapes/ring"]
+    );
+    let refs = references(&db);
+    // `ring` calls the module's `square`; the program calls the module's `ring`.
+    assert!(
+      refs.contains(&"root/lib/shapes/square".to_string()),
+      "{refs:?}"
+    );
+    assert!(
+      refs.contains(&"root/lib/shapes/ring".to_string()),
+      "{refs:?}"
+    );
+    assert!(!refs.contains(&"ring".to_string()), "{refs:?}");
+    // A function's own name is qualified with it, for calls to itself.
+    let Some(Stmt::FunctionDef { value, .. }) = db.get_def_by_name("root/lib/shapes/ring") else {
+      panic!("ring is linked");
+    };
+    let Expr::Function { name, .. } = db.get_expr(value) else {
+      panic!("ring is a function");
+    };
+    assert_eq!(name.as_deref(), Some("root/lib/shapes/ring"));
+    assert_eq!(own_name("root/lib/shapes/ring"), "ring");
+    assert_eq!(own_name("ring"), "ring");
+  }
+
+  #[test]
+  fn local_names_shadow_a_modules_items() {
+    let module = "
+let n = 1
+f param(n) = n
+f later() {
+  let m = n
+  let n = 2
+  n + m
+}
+f looped(xs) = for n in xs |0| |acc, i| acc + n
+f matched(v) = match v { number n => n, _ => 0 }
+pub f total() = param(1) + later() + looped([1]) + matched(1)
+";
+    let (db, problems) = linked("use m::{ total }\nprint(total())", &[("m", module)]);
+    assert_eq!(problems, vec![]);
+    let refs = references(&db);
+    let count = |name: &str| refs.iter().filter(|r| *r == name).count();
+    // Only `let m = n`, before the local `n`, reads the module's `n`; the parameter,
+    // the local `let`, the loop's and the case's `n` are their own.
+    assert_eq!(count("m/n"), 1, "{refs:?}");
+    assert_eq!(count("n"), 4, "{refs:?}");
+  }
+
+  #[test]
+  fn two_modules_private_names_dont_clash() {
+    let a = "f helper() = 1\npub f a() = helper()";
+    let b = "f helper() = 2\npub f b() = helper()";
+    let (db, problems) = linked(
+      "use a::{ a }\nuse b::{ b }\nprint(a() + b())",
+      &[("a", a), ("b", b)],
+    );
+    assert_eq!(problems, vec![]);
+    let refs = references(&db);
+    assert!(refs.contains(&"a/helper".to_string()), "{refs:?}");
+    assert!(refs.contains(&"b/helper".to_string()), "{refs:?}");
+  }
+
+  #[test]
+  fn private_and_missing_items_cant_be_imported() {
+    let program = "use root::lib::shapes::{ square, cube }\nprint(1)";
+    let (_, problems) = linked(program, &[("root::lib::shapes", SHAPES)]);
+    // The `use` statement, with the newline after it (as syntax nodes have it).
+    let use_span = TextRange::new(0.into(), 40.into());
+    assert_eq!(
+      problems,
+      vec![
+        LinkProblem::Private {
+          module: "root::lib::shapes".to_string(),
+          item: "square".to_string(),
+          at: Location {
+            module: None,
+            span: use_span
+          },
+        },
+        LinkProblem::NotFound {
+          module: "root::lib::shapes".to_string(),
+          item: "cube".to_string(),
+          at: Location {
+            module: None,
+            span: use_span
+          },
+        },
+      ]
+    );
+  }
+
+  #[test]
+  fn a_module_path_names_its_item() {
+    let program = "use shapes::{ ring }\nprint(shapes::ring(2, 1))\nprint(shapes::square(2))";
+    let (db, problems) = linked(program, &[("shapes", SHAPES)]);
+    let refs = references(&db);
+    assert!(refs.contains(&"shapes/ring".to_string()), "{refs:?}");
+    assert!(
+      matches!(&problems[..], [LinkProblem::Private { item, at, .. }] if item == "square" && at.module.is_none()),
+      "{problems:?}"
+    );
+  }
+
+  #[test]
+  fn enums_traits_and_impls_link_by_their_qualified_names() {
+    let module = "
+pub enum Shape { Circle { r: number }, Square { side: number } }
+pub trait Area { f area(self): number; }
+impl Area for Shape {
+  f area(self) = match self {
+    Shape::Circle { r } => r * r * 3,
+    Shape::Square { side } => side * side,
+  }
+}
+impl Area for number { f area(self) = self }
+pub f unit(): Shape = Shape::Square { side: 1 }
+";
+    let program =
+      "use shapes::{ Shape, Area }\nlet s: Shape = Shape::Circle { r: 1 }\nprint(s.area())";
+    let (db, problems) = linked(program, &[("shapes", module)]);
+    assert_eq!(problems, vec![]);
+    assert!(names(&db).contains(&"shapes/Shape::Circle".to_string()));
+    assert!(names(&db).contains(&"shapes/Area".to_string()));
+    let refs = references(&db);
+    assert!(
+      refs.contains(&"shapes/Shape::Circle".to_string()),
+      "{refs:?}"
+    );
+    assert!(
+      refs.contains(&"shapes/Shape::Square".to_string()),
+      "{refs:?}"
+    );
+    let impls: Vec<(String, String)> = db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(_, s)| match s {
+        Stmt::ImplDef {
+          trait_name,
+          for_type,
+          ..
+        } if !db.is_prelude(trait_name) && trait_name != "Search" && trait_name != "Get" => {
+          Some((trait_name.clone(), for_type.clone()))
+        }
+        _ => None,
+      })
+      .collect();
+    assert_eq!(
+      impls,
+      vec![
+        ("shapes/Area".to_string(), "shapes/Shape".to_string()),
+        ("shapes/Area".to_string(), "number".to_string()),
+      ]
+    );
+    // Annotations name the qualified type, in the module and the program.
+    let annotated = |name: &str| match db.get_def_by_name(name) {
+      Some(Stmt::VariableDef {
+        ty: Some(TypeExpr::Named { path, .. }),
+        ..
+      }) => path.join("::"),
+      Some(Stmt::FunctionDef { value, .. }) => match db.get_expr(value) {
+        Expr::Function {
+          ret: Some(TypeExpr::Named { path, .. }),
+          ..
+        } => path.join("::"),
+        _ => String::new(),
+      },
+      _ => String::new(),
+    };
+    assert_eq!(annotated("s"), "shapes/Shape");
+    assert_eq!(annotated("shapes/unit"), "shapes/Shape");
+  }
+
+  #[test]
+  fn the_programs_own_items_win_and_keep_their_names() {
+    let (db, problems) = linked(
+      "use root::lib::shapes::{ ring }\nf ring() = 0\nprint(ring())",
+      &[("root::lib::shapes", SHAPES)],
+    );
+    assert_eq!(problems, vec![]);
+    assert!(db.get_def_by_name("ring").is_some());
+    let refs = references(&db);
+    assert_eq!(refs.iter().filter(|r| *r == "ring").count(), 1, "{refs:?}");
+  }
+
+  #[test]
+  fn the_prelude_is_still_everyones() {
+    let module = "pub f first(xs) = if xs.length() > 0 { Option::Some { value: xs[0] } } else { Option::None }";
+    let (db, problems) = linked("use m::{ first }\nprint(first([1]))", &[("m", module)]);
+    assert_eq!(problems, vec![]);
+    assert!(db.is_prelude("Option::Some"));
+    let refs = references(&db);
+    assert!(refs.contains(&"Option::Some".to_string()), "{refs:?}");
+  }
+
+  #[test]
+  fn a_modules_destructuring_reads_its_own_hidden_name() {
+    let (db, problems) = linked(
+      "use m::{ b }\nprint(b)",
+      &[("m", "let [a, c] = [1, 2]\npub let b = a + c")],
+    );
+    assert_eq!(problems, vec![]);
+    let temps: Vec<&String> = db
+      .exprs
+      .iter()
+      .filter_map(|(_, e)| match e {
+        Expr::PatternRead { temp, .. } => Some(temp),
+        _ => None,
+      })
+      .collect();
+    assert!(!temps.is_empty());
+    for temp in temps {
+      assert!(temp.starts_with("m/"), "{temp}");
+      assert!(db.get_def_by_name(temp).is_some(), "{temp} is defined");
+    }
+  }
+
+  #[test]
+  fn only_the_programs_references_are_found_by_position() {
+    // The module's `square` call is at the same offset as the program's `print`.
+    let (db, _) = linked(
+      "use root::lib::shapes::{ ring }\nprint(ring(3, 2))",
+      &[("root::lib::shapes", SHAPES)],
+    );
+    let at = |offset: usize| {
+      db.ref_hir_idx_at_byte_offset(offset)
+        .map(|i| references_at(&db, i))
+    };
+    assert_eq!(at(39), Some("root/lib/shapes/ring".to_string()));
+    // Offset 15 is in the program's `use`, and in the module's `x * x`: nothing.
+    assert_eq!(at(15), None);
+  }
+
+  fn references_at(db: &Database, idx: DatabaseIdx) -> String {
+    match db.get_expr(&idx) {
+      Expr::VariableRef { var, .. } => var.clone(),
+      Expr::PathRef { path, .. } => path.join("::"),
+      _ => String::new(),
+    }
+  }
+}

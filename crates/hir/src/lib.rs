@@ -4,11 +4,13 @@ pub use stmt::Stmt;
 
 mod db;
 pub mod expr;
+mod link;
 pub mod pat;
 mod prelude;
 pub mod stmt;
 pub mod ty;
 
+pub use link::{link, own_name, qualified, LinkProblem, Location, Module};
 pub use prelude::{FILE_PRELUDE, PRELUDE};
 
 pub type DatabaseIdx = data_structures::arena::Idx<Expr>;
