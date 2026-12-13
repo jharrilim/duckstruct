@@ -13,6 +13,7 @@ mod narrowing;
 mod ops;
 mod patterns;
 mod primitives;
+mod ranges;
 mod tasks;
 mod traits;
 mod tries;
@@ -645,6 +646,12 @@ impl TyCheck {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
       Expr::Index { array, index, .. } => return self.infer_index(scope, array, index, module_map),
+      Expr::Range {
+        start,
+        end,
+        inclusive,
+        ..
+      } => return self.infer_range(scope, start, end, *inclusive, module_map),
       Expr::StructLiteral {
         type_expr,
         fields,

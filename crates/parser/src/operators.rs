@@ -21,6 +21,9 @@ pub(crate) enum InfixOp {
   Dot,
   /// `x?`, postfix.
   Try,
+  /// `a..b`, and `a..=b` with the end.
+  Range,
+  RangeInclusive,
 }
 
 impl InfixOp {
@@ -37,10 +40,12 @@ impl InfixOp {
       Self::And => (3, 4),
       Self::Eq | Self::Neq | Self::Is => (5, 6),
       Self::Lt | Self::Lte | Self::Gt | Self::Gte => (7, 8),
-      Self::Add | Self::Sub => (9, 10),
-      Self::Mul | Self::Div | Self::Rem => (11, 12),
-      Self::LParen => (13, 13),
-      Self::Dot | Self::Try | Self::Index => (14, 15),
+      // Looser than arithmetic, so `0..n - 1` is `0..(n - 1)`.
+      Self::Range | Self::RangeInclusive => (9, 10),
+      Self::Add | Self::Sub => (11, 12),
+      Self::Mul | Self::Div | Self::Rem => (13, 14),
+      Self::LParen => (15, 15),
+      Self::Dot | Self::Try | Self::Index => (16, 17),
     }
   }
 }
@@ -55,9 +60,9 @@ impl PrefixOp {
   pub fn binding_power(&self) -> ((), u8) {
     match self {
       Self::LParen => ((), 5),
-      Self::Not => ((), 12),
+      Self::Not => ((), 14),
       // As a prefix, negation binds the highest, as it is considered a part of the number
-      Self::Neg => ((), 13),
+      Self::Neg => ((), 15),
     }
   }
 }

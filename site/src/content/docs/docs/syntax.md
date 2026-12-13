@@ -173,6 +173,27 @@ print(small_total)        // 6
 print(doubled.length())   // 5
 ```
 
+### Ranges
+
+`a..b` is an array of the numbers from `a` up to, but not including, `b`, and
+`a..=b` includes `b`. It's how to loop a number of times, or over an array's indexes:
+
+```duckstruct
+let xs = ["a", "b", "c"]
+
+for i in 0..xs.length() {
+  print(i + ": " + xs[i])
+}
+
+let sum = for n in 1..=100 |0| |acc, i| acc + n
+print(sum)              // 5050
+print((0..5).length())  // 5
+```
+
+A range counts up by 1 from its start, so `5..1` is empty. It binds more loosely
+than arithmetic: `0..n - 1` is `0..(n - 1)`. Since it's an array, it has the array
+methods: `(1..20).find(f(x) = x * x > 50)`.
+
 ### Taking elements apart
 
 In place of a name, a loop can take each element apart with the same patterns as a

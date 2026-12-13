@@ -223,6 +223,14 @@ pub enum TypedExpr {
   StructConstructor {
     name: String,
   },
+  /// `start..end` (`start..=end` when `inclusive`): an array of numbers from `start`,
+  /// counting up by 1 while below `end` (or not above it).
+  Range {
+    start: TypedDatabaseIdx,
+    end: TypedDatabaseIdx,
+    inclusive: bool,
+    ty: Ty,
+  },
   /// `array[index]`, `index` a number: checked when the program runs, which stops with a
   /// message when it isn't a whole number in range.
   Index {
@@ -363,6 +371,7 @@ impl TypedExpr {
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
       Self::Index { array, index, .. } => vec![*array, *index],
+      Self::Range { start, end, .. } => vec![*start, *end],
       Self::Number { .. }
       | Self::String { .. }
       | Self::Boolean { .. }
@@ -401,7 +410,7 @@ impl TypedExpr {
       },
       Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
-      Self::Index { ty, .. } => ty.clone(),
+      Self::Index { ty, .. } | Self::Range { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
       Self::Try { ty, .. } => ty.clone(),
@@ -433,7 +442,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
-      Self::Index { ty, .. } => ty,
+      Self::Index { ty, .. } | Self::Range { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
       Self::Try { ty, .. } => ty,

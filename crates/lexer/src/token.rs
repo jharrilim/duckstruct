@@ -179,6 +179,14 @@ pub enum TokenKind {
   #[token("...")]
   Ellipsis,
 
+  /// `a..b`, a range up to `b`.
+  #[token("..")]
+  DotDot,
+
+  /// `a..=b`, a range up to and including `b`.
+  #[token("..=")]
+  DotDotEquals,
+
   /// A string in double quotes. A backslash escapes the character after it (see
   /// `ast::expr::Str::parse` for what the escapes mean), so `\"` doesn't end the string.
   #[regex(r#""([^\\"]|\\.)*""#)]
@@ -269,6 +277,8 @@ impl fmt::Display for TokenKind {
       Self::Equals => "`=`",
       Self::FatArrow => "`=>`",
       Self::Ellipsis => "`...`",
+      Self::DotDot => "`..`",
+      Self::DotDotEquals => "`..=`",
       Self::LeftParenthesis => "`(`",
       Self::RightParenthesis => "`)`",
       Self::LeftBrace => "`{`",
@@ -454,6 +464,32 @@ mod tests {
   #[test]
   fn lex_slash() {
     check("/", TokenKind::ForwardSlash);
+  }
+
+  #[test]
+  fn lex_ranges() {
+    for (code, kinds) in [
+      (
+        "0..4",
+        vec![TokenKind::Number, TokenKind::DotDot, TokenKind::Number],
+      ),
+      (
+        "1..=n",
+        vec![
+          TokenKind::Number,
+          TokenKind::DotDotEquals,
+          TokenKind::Identifier,
+        ],
+      ),
+      (
+        "1.5..2.5",
+        vec![TokenKind::Number, TokenKind::DotDot, TokenKind::Number],
+      ),
+      ("...", vec![TokenKind::Ellipsis]),
+    ] {
+      let got: Vec<TokenKind> = Lexer::new(code).map(|t| t.kind).collect();
+      assert_eq!(got, kinds, "{}", code);
+    }
   }
 
   #[test]

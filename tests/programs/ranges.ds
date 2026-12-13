@@ -1,0 +1,30 @@
+// Ranges: `a..b` counts up from `a` while below `b`; `a..=b` includes `b`.
+print((0..5).length())
+print(for i in 1..=10 |0| |acc, k| acc + i)
+
+// Ends only known when the function is called with a long range, built when it runs.
+f count(n) = for i in 0..n |0| |acc, k| acc + 1
+print(count(100))
+print(count(3.5))
+print(count(-2))
+f sum_to(n: number) = for i in 1..=n |0| |acc, k| acc + i
+print(sum_to(1000))
+
+// A range is an array, so it has the array methods and can be indexed.
+print((2..5)[1])
+print((0..1000).length())
+f show(o: Option<number>) = match o {
+  Option::Some { value } => "found " + value,
+  Option::None => "none",
+}
+print(show((1..20).find(f(x) = x * x > 50)))
+
+// Looping over an array's indexes.
+let xs = ["a", "b", "c"]
+for i in 0..xs.length() {
+  print(i + ": " + xs[i])
+}
+
+// Nested ranges: a multiplication table's diagonal.
+let diagonal = for row in 1..=3 |[]| |acc, k| acc.push(for col in 1..=3 |0| |sum, j| if row == col { sum + row * col } else { sum })
+print(diagonal[0] + diagonal[1] + diagonal[2])

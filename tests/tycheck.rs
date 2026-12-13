@@ -3799,3 +3799,62 @@ mod indexing {
     );
   }
 }
+
+mod ranges {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn a_short_range_with_known_ends_lists_its_numbers() {
+    let t = check("let a = 0..3\nlet b = 1..=3\nlet c = 0.5..2\nlet total = for i in 1..=4 |0| |acc, k| acc + i");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "[0, 1, 2]");
+    assert_eq!(display(&t, "b"), "[1, 2, 3]");
+    assert_eq!(display(&t, "c"), "[0.5, 1.5]");
+    assert_eq!(display(&t, "total"), "10");
+  }
+
+  #[test]
+  fn a_long_empty_or_unknown_range_is_an_array_of_numbers() {
+    let t = check("let a = 0..1000\nlet b = 3..3\nlet c = 5..1\nf r(n: number) = 0..n");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "[number]");
+    assert_eq!(display(&t, "b"), "[number]");
+    assert_eq!(display(&t, "c"), "[number]");
+    assert_eq!(display(&t, "r"), "(number) => [number]");
+  }
+
+  #[test]
+  fn a_ranges_ends_are_numbers() {
+    assert_eq!(
+      errors(&check("0..\"a\"")),
+      ["a range's end must be a number"]
+    );
+    assert_eq!(
+      errors(&check("true..3")),
+      ["a range's start must be a number"]
+    );
+  }
+}

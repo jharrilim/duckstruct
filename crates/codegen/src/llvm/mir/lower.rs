@@ -1265,6 +1265,47 @@ impl Lowerer<'_, '_> {
         let got = b.emit(elem, Op::ArrayGet(xs, i));
         self.narrow_to_ty(b, got, ty)
       }
+      // `a..b`: a loop pushing each number onto an array, which `.push` updates in place
+      // as the only one holding it.
+      TypedExpr::Range {
+        start,
+        end,
+        inclusive,
+        ty,
+      } => {
+        let from = self.expr(b, start, scope)?;
+        let to = self.expr(b, end, scope)?;
+        for v in [from, to] {
+          if b.kind(v) != Kind::Number {
+            return Err(format!(
+              "LLVM backend: a range's end is {}, not a number",
+              b.kind(v)
+            ));
+          }
+        }
+        let numbers = Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None))));
+        let kind = self
+          .generator
+          .kind_from_ty(&numbers)
+          .ok_or_else(|| "LLVM backend: no kind for an array of numbers".to_string())?;
+        let empty = b.emit(kind, Op::Zero);
+        let (header, body, exit) = (b.block(), b.block(), b.block());
+        let x = b.block_param(header, Kind::Number, None);
+        let acc = b.block_param(header, kind, None);
+        let done = b.block_param(exit, kind, None);
+        b.jump(header, vec![from, empty]);
+        b.switch_to(header);
+        let cmp = if *inclusive { CmpOp::Le } else { CmpOp::Lt };
+        let more = b.emit(Kind::Bool, Op::Compare(cmp, x, to));
+        b.branch(more, (body, vec![]), (exit, vec![acc]));
+        b.switch_to(body);
+        let pushed = b.emit(kind, Op::ArrayPush(acc, x));
+        let one = b.emit(Kind::Number, Op::Number(1.0));
+        let next = b.emit(Kind::Number, Op::Arith(ArithOp::Add, x, one));
+        b.jump(header, vec![next, pushed]);
+        b.switch_to(exit);
+        self.narrow_to_ty(b, done, ty)
+      }
       // `xs[i]` as written: an index out of range, or not a whole number, stops the program
       // with why (checked in that order, as the JavaScript backend does).
       TypedExpr::Index { array, index, ty } => {

@@ -79,6 +79,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         visit(array);
         visit(index);
       }
+      TypedExpr::Range { start, end, .. } => {
+        visit(start);
+        visit(end);
+      }
       TypedExpr::DynamicMethodCall { receiver, args, .. } => {
         visit(receiver);
         args.iter().for_each(visit);

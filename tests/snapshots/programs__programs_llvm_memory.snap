@@ -40,6 +40,7 @@ nested_patterns: live=0 allocations=25 bytes=1027
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 pattern_literals: live=0 allocations=21 bytes=813
+ranges: live=0 allocations=18 bytes=18503
 recursion: live=0 allocations=0 bytes=0
 remainder: live=0 allocations=1 bytes=72
 rest_anywhere: live=0 allocations=32 bytes=1255

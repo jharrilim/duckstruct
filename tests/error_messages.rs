@@ -27,6 +27,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ("index not a whole number", "print([1, 2][0.5])"),
   ("index of a string", "print([1, 2][\"a\"])"),
   ("indexing a string", "print(\"abc\"[0])"),
+  ("range of strings", "for c in \"a\"..\"z\" { print(c) }"),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",

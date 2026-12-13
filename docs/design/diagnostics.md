@@ -79,6 +79,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::not_iterable` | A `for` loop over something that isn't an array. |
 | `type::index` | An index that isn't a number, or a written one that can't be an element's: past the end of an array of known length, negative, or not a whole number. |
 | `type::not_indexable` | `x[i]` on something that isn't an array. |
+| `type::range` | A range whose start or end isn't a number (`"a".."z"`). |
 | `type::no_value` | Using the result of `print` (and the like) as a value: an argument, a `let` value, a literal's contents, a `match` subject, an operand. |
 | `type::unknown_field` | Reading a field the value doesn't have: a struct, an object literal, a number, string or boolean (which have only trait methods). |
 | `type::unknown_method` | Calling a method the value doesn't have. |

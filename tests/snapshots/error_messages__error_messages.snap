@@ -142,6 +142,18 @@ error[type::not_indexable]: cannot index a `string`
 error: could not compile `main.ds` due to 1 error
 
 
+==== range of strings
+error[type::range]: a range's start must be a number
+ --> main.ds:1:10
+  |
+1 | for c in "a".."z" { print(c) }
+  |          ^^^ this is a `string`
+  |
+  = help: a range counts numbers: `0..n`, or `1..=n` to include `n`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7

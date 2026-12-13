@@ -501,6 +501,13 @@ mod tests {
   }
 
   #[test]
+  fn parse_ranges() {
+    // Looser than arithmetic: `0..(n - 1)`; tighter than comparison.
+    let code = "let a = 0..n - 1\nlet b = 1..=n == xs";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_remainder() {
     let code = "1 + 10 % 4 * 2";
     parse_snapshot!(code);
@@ -1080,6 +1087,16 @@ mod tests {
       // body.
       assert_no_errors("if xs[P { x: 1 }.x] > 0 { 1 } else { 2 }");
       assert_no_errors("for x in xss[0] { x }\nmatch xs[0] { _ => 1 }");
+    }
+
+    #[test]
+    fn ranges_parse_in_headers_and_report_a_missing_end() {
+      assert_no_errors("for i in 0..n { i }\nfor i in 1..=xs.length() where i % 2 == 0 { i }");
+      assert_no_errors("let a = (0..3)[1]\nlet b = (1..10).find(f(x) = x > 2)");
+      assert!(!parse("let a = 0..").errors.is_empty());
+      assert!(!parse("let a = 0..=").errors.is_empty());
+      parse_terminates("0..");
+      parse_terminates("..3");
     }
 
     #[test]

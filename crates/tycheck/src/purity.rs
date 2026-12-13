@@ -50,6 +50,7 @@ impl TyCheck {
       }
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_pure(object),
       TypedExpr::Index { array, index, .. } => self.is_pure(array) && self.is_pure(index),
+      TypedExpr::Range { start, end, .. } => self.is_pure(start) && self.is_pure(end),
       TypedExpr::ArrayElement { array, .. }
       | TypedExpr::ArrayElementFromEnd { array, .. }
       | TypedExpr::ArrayRest { array, .. } => {

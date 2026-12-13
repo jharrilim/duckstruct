@@ -159,6 +159,13 @@ pub enum Expr {
     field: String,
     ast: ast::expr::ObjectFieldAccess,
   },
+  /// `start..end`, or `start..=end` (`inclusive`): an array of numbers counting up by 1.
+  Range {
+    start: Idx<Self>,
+    end: Idx<Self>,
+    inclusive: bool,
+    span: syntax::TextRange,
+  },
   /// `xs[i]`.
   Index {
     array: Idx<Self>,
@@ -206,7 +213,7 @@ impl Expr {
       Expr::String { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
       Expr::Block { span, .. } => *span,
-      Expr::Index { span, .. } => *span,
+      Expr::Index { span, .. } | Expr::Range { span, .. } => *span,
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::Try { ast, .. } => ast.span(),

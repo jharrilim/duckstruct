@@ -1056,6 +1056,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         _ => self.generate_expr(expr),
       },
+      // `a..b`, built when it runs (a short one with known ends is a literal, above).
+      TypedExpr::Range {
+        start,
+        end,
+        inclusive,
+        ..
+      } => {
+        self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        format!(
+          "{}.range({}, {}, {})",
+          VALUES,
+          self.generate_expr(start),
+          self.generate_expr(end),
+          inclusive
+        )
+      }
       // `xs[i]` as written: checked when it runs.
       TypedExpr::Index { array, index, .. } => {
         self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);

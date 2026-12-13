@@ -20,6 +20,7 @@ pub enum Expr {
   StructLiteral(StructLiteral),
   ObjectFieldAccess(ObjectFieldAccess),
   Index(Index),
+  Range(Range),
   Conditional(Conditional),
   ForExpression(ForExpression),
   Is(IsExpr),
@@ -132,6 +133,7 @@ impl Expr {
       SyntaxKind::StructLiteralExpression => Self::StructLiteral(StructLiteral(node)),
       SyntaxKind::ObjectFieldAccessExpression => Self::ObjectFieldAccess(ObjectFieldAccess(node)),
       SyntaxKind::IndexExpression => Self::Index(Index(node)),
+      SyntaxKind::RangeExpression => Self::Range(Range(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
@@ -159,6 +161,7 @@ impl Expr {
       Self::StructLiteral(expr) => expr.span(),
       Self::ObjectFieldAccess(expr) => expr.span(),
       Self::Index(expr) => expr.span(),
+      Self::Range(expr) => expr.span(),
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
@@ -727,6 +730,44 @@ impl ObjectFieldAccess {
       .unwrap()
       .text()
       .to_string()
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `a..b` (up to `b`) or `a..=b` (up to and including it).
+#[derive(Debug, Clone)]
+pub struct Range(SyntaxNode);
+impl Range {
+  pub fn start(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  /// The expression after `..` or `..=`.
+  pub fn end(&self) -> Option<Expr> {
+    let op = self.op()?.text_range().start();
+    self
+      .0
+      .children()
+      .filter(|c| c.text_range().start() > op)
+      .find_map(Expr::cast)
+  }
+
+  /// Whether it's `..=`, which includes its end.
+  pub fn inclusive(&self) -> bool {
+    self
+      .op()
+      .is_some_and(|t| t.kind() == SyntaxKind::DotDotEquals)
+  }
+
+  fn op(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| matches!(t.kind(), SyntaxKind::DotDot | SyntaxKind::DotDotEquals))
   }
 
   pub fn span(&self) -> TextRange {

@@ -33,6 +33,8 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::LeftParenthesis) => InfixOp::LParen,
       Some(TokenKind::Period) => InfixOp::Dot,
       Some(TokenKind::Question) => InfixOp::Try,
+      Some(TokenKind::DotDot) => InfixOp::Range,
+      Some(TokenKind::DotDotEquals) => InfixOp::RangeInclusive,
       // On the next line, a `[` starts an array, not an index.
       Some(TokenKind::LeftBracket) if p.next_on_same_line() => InfixOp::Index,
       _ => break,
@@ -69,6 +71,18 @@ pub(super) fn expr_binding_power(
           p.expected(TokenKind::RightBracket);
         }
         lhs = m.complete(p, SyntaxKind::IndexExpression);
+      }
+      // `a..b`, `a..=b`: the end is required (a missing one is reported as a missing
+      // expression).
+      InfixOp::Range | InfixOp::RangeInclusive => {
+        let m = lhs.precede(p);
+        p.bump();
+        if p.at_end() {
+          p.error();
+        } else {
+          expr_binding_power(p, right_binding_power);
+        }
+        lhs = m.complete(p, SyntaxKind::RangeExpression);
       }
       // `x?`: a Result's value, or its error returned.
       InfixOp::Try => {

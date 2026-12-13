@@ -426,6 +426,10 @@ fn walk_expr(
       None
     }
     Expr::ObjectFieldAccess(o) => walk_expr(&o.object()?, ctx, entry_source, entry_path),
+    Expr::Range(r) => r
+      .start()
+      .and_then(|a| walk_expr(&a, ctx, entry_source, entry_path))
+      .or_else(|| walk_expr(&r.end()?, ctx, entry_source, entry_path)),
     Expr::Index(i) => i
       .array()
       .and_then(|a| walk_expr(&a, ctx, entry_source, entry_path))
@@ -878,6 +882,10 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
       None
     }
     Expr::ObjectFieldAccess(o) => find_let_in_expr(&o.object()?, byte_offset),
+    Expr::Range(r) => r
+      .start()
+      .and_then(|a| find_let_in_expr(&a, byte_offset))
+      .or_else(|| find_let_in_expr(&r.end()?, byte_offset)),
     Expr::Index(i) => i
       .array()
       .and_then(|a| find_let_in_expr(&a, byte_offset))

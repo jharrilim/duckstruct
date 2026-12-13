@@ -1,0 +1,46 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let a = 0..n - 1\nlet b = 1..=n == xs"
+---
+Root@0..36
+  LetStatement@0..17
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "a"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    RangeExpression@8..17
+      Number@8..9
+        Number@8..9 "0"
+      DotDot@9..11 ".."
+      InfixExpression@11..17
+        VariableReference@11..13
+          Identifier@11..12 "n"
+          Whitespace@12..13 " "
+        Minus@13..14 "-"
+        Whitespace@14..15 " "
+        Number@15..17
+          Number@15..16 "1"
+          Whitespace@16..17 "\n"
+  LetStatement@17..36
+    Let@17..20 "let"
+    Whitespace@20..21 " "
+    Identifier@21..22 "b"
+    Whitespace@22..23 " "
+    Equals@23..24 "="
+    Whitespace@24..25 " "
+    InfixExpression@25..36
+      RangeExpression@25..31
+        Number@25..26
+          Number@25..26 "1"
+        DotDotEquals@26..29 "..="
+        VariableReference@29..31
+          Identifier@29..30 "n"
+          Whitespace@30..31 " "
+      DoubleEquals@31..33 "=="
+      Whitespace@33..34 " "
+      VariableReference@34..36
+        Identifier@34..36 "xs"

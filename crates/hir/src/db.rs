@@ -637,6 +637,16 @@ impl Database {
         ast::Expr::Conditional(ast) => self.lower_conditional(ast),
         ast::Expr::Object(ast) => self.lower_object(ast),
         ast::Expr::ObjectFieldAccess(ast) => self.lower_object_field_access(ast),
+        ast::Expr::Range(ast) => {
+          let start = self.lower_expr(ast.start());
+          let end = self.lower_expr(ast.end());
+          self.exprs.alloc(Expr::Range {
+            start,
+            end,
+            inclusive: ast.inclusive(),
+            span: ast.span(),
+          })
+        }
         ast::Expr::Index(ast) => {
           let array = self.lower_expr(ast.array());
           let index = self.lower_expr(ast.index());
