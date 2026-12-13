@@ -105,6 +105,10 @@ pub struct JsGenerator<'tycheck> {
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
+  /// Trait methods called on a value whose type is only known at run time
+  /// (`Duckstruct.Lib.Traits.call`), and traits tested with `is`: a prelude trait
+  /// (`Search`) is registered only when one of these needs it.
+  dynamic_trait_uses: RefCell<HashSet<String>>,
   /// Generating a blocking version of a function (`name__sync`, for `sync`): `await` is
   /// direct, and calls to async functions call their blocking versions.
   sync_mode: Cell<bool>,
@@ -128,6 +132,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       import_map: None,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
+      dynamic_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
       sync_wanted: RefCell::new(Vec::new()),
     }
@@ -322,6 +327,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       TypeTest::Trait(name) => {
         self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+        self.dynamic_trait_uses.borrow_mut().insert(name.to_string());
         format!("{}.implements({}, {})", TRAITS, subject, js_string(name, '"'))
       }
     }
@@ -344,30 +350,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   pub fn generate_js(&self) -> String {
     let mut stmts: Vec<String> = Vec::new();
-    // Traits and their implementations, registered first so they're in place before
-    // anything runs: a call on a value whose type isn't known until then is dispatched to
-    // them, and `x is Trait` checks against them.
-    for (trait_name, methods) in self.tycheck.trait_methods_by_name() {
-      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-      let methods: Vec<String> = methods.iter().map(|m| js_string(m, '"')).collect();
-      stmts.push(format!(
-        "{}.trait({}, [{}]);",
-        TRAITS,
-        js_string(&trait_name, '"'),
-        methods.join(", ")
-      ));
-    }
-    for (for_type, method, fn_idx, takes_receiver) in self.tycheck.trait_impls() {
-      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-      stmts.push(format!(
-        "{}.impl({}, {}, {}, {});",
-        TRAITS,
-        js_string(&for_type, '"'),
-        js_string(&method, '"'),
-        self.generate_expr(&fn_idx),
-        takes_receiver
-      ));
-    }
     let defs = self.tycheck.ty_db.defs_iter();
     // The program's own statements: run inside an async function when one pauses at the
     // top level (`await` there).
@@ -426,12 +408,78 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       i += 1;
     }
+    // Traits and their implementations, registered first so they're in place before
+    // anything runs: a call on a value whose type isn't known until then is dispatched to
+    // them, and `x is Trait` checks against them.
+    stmts.extend(self.trait_registrations());
     if top_level_awaits {
       stmts.push(format!("(async () => {{\n{}\n}})();", body.join("\n")));
     } else {
       stmts.extend(body);
     }
     stmts.join("\n")
+  }
+
+  /// The program's traits and impls, registered with the trait runtime. A prelude trait
+  /// and its impls only when the generated code dispatches one of its methods at run time
+  /// (or tests for it with `is`): calls on a known type call the impl directly. Generating
+  /// an impl may dispatch more, so this goes on until nothing new is needed.
+  fn trait_registrations(&self) -> Vec<String> {
+    let needed = |trait_name: &str, methods: &[String]| {
+      let uses = self.dynamic_trait_uses.borrow();
+      !self.tycheck.hir_db.is_prelude(trait_name)
+        || uses.contains(trait_name)
+        || methods.iter().any(|m| uses.contains(m))
+    };
+    let traits = self.tycheck.trait_methods_by_name();
+    let methods_of = |trait_name: &str| {
+      traits
+        .iter()
+        .find(|(t, _)| t == trait_name)
+        .map(|(_, ms)| ms.clone())
+        .unwrap_or_default()
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut done_traits: HashSet<String> = HashSet::new();
+    let mut done_impls: HashSet<(String, String)> = HashSet::new();
+    loop {
+      let mut added = false;
+      for (trait_name, methods) in &traits {
+        if done_traits.contains(trait_name) || !needed(trait_name, methods) {
+          continue;
+        }
+        done_traits.insert(trait_name.clone());
+        added = true;
+        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+        let methods: Vec<String> = methods.iter().map(|m| js_string(m, '"')).collect();
+        out.push(format!(
+          "{}.trait({}, [{}]);",
+          TRAITS,
+          js_string(trait_name, '"'),
+          methods.join(", ")
+        ));
+      }
+      for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
+        let key = (for_type.clone(), method.clone());
+        if done_impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
+          continue;
+        }
+        done_impls.insert(key);
+        added = true;
+        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+        out.push(format!(
+          "{}.impl({}, {}, {}, {});",
+          TRAITS,
+          js_string(&for_type, '"'),
+          js_string(&method, '"'),
+          self.generate_expr(&fn_idx),
+          takes_receiver
+        ));
+      }
+      if !added {
+        return out;
+      }
+    }
   }
 
   /// Whether `def` (a function definition) is async: its body contains `await`.
@@ -467,6 +515,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let test = self.type_test("__ds_v", &failed);
     let on_failure = if top_level {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      self
+        .dynamic_trait_uses
+        .borrow_mut()
+        .insert("message".to_string());
       format!(
         "console.error({}.call(__ds_v.error, \"message\", [])); process.exit(1);",
         TRAITS
@@ -732,6 +784,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // runs (or else the value's own method).
         if self.tycheck.is_trait_method(method) {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+          self
+            .dynamic_trait_uses
+            .borrow_mut()
+            .insert(method.to_string());
           let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
           return format!(
             "{}.call({}, {}, [{}])",

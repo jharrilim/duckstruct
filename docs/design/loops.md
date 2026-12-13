@@ -106,7 +106,15 @@ impl Search for array {
 
 13. **The trait is the prelude's**, always there like `Option` and `Error`. A program
     that defines its own `Search` keeps its own (as for the other prelude items), and its
-    arrays then don't have these methods unless it implements them.
+    arrays then don't have these methods unless it implements them. The same goes for a
+    program that defines its own `Option`: the methods give the prelude's, and the
+    prelude is checked before the program's own definitions (`prelude::USES` lists what
+    each prelude item is written with).
+14. **Only what's used is generated.** A call on a value known to be an array calls the
+    method directly. JavaScript registers a prelude trait and its impls with the trait
+    runtime only when a call dispatched at run time (on an unannotated parameter, say)
+    or an `is` test needs them, so other programs' output doesn't grow. LLVM lowers a
+    function only where it's called.
 
 ## Questions to settle
 

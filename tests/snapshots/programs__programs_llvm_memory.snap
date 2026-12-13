@@ -4,6 +4,7 @@ expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=1 bytes=29
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
+array_search: live=0 allocations=22 bytes=855
 arrays: live=0 allocations=5 bytes=198
 async_files: live=0 allocations=217 bytes=10638
 async_fire_and_forget: live=0 allocations=29 bytes=1389

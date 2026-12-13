@@ -2120,11 +2120,16 @@ impl Lowerer<'_, '_> {
           let arr = self.generator.intern_array(Some(b.kind(x)));
           Ok(b.emit(Kind::Array(arr), Op::ArrayPush(recv, x)))
         }
-        _ => Err(format!(
-          "LLVM backend: arrays have no method `{}` taking {} arguments",
-          method,
-          args.len()
-        )),
+        // A method a trait impl for `array` gives (the prelude's `find`, ...).
+        _ => self
+          .trait_method_call(b, recv, method, args, ty, scope)?
+          .ok_or_else(|| {
+            format!(
+              "LLVM backend: arrays have no method `{}` taking {} arguments",
+              method,
+              args.len()
+            )
+          }),
       };
     }
     // A string's built-in method.
@@ -2178,8 +2183,8 @@ impl Lowerer<'_, '_> {
   }
 
   /// `recv.method(args)` as a direct call to the trait implementation for `recv`'s type
-  /// (a struct, `number`, `string` or `boolean`), if there is one and `recv` has no field
-  /// of that name.
+  /// (a struct, `number`, `string`, `boolean` or `array`), if there is one and `recv` has
+  /// no field of that name.
   fn trait_method_call(
     &mut self,
     b: &mut FunctionBuilder,
@@ -2203,6 +2208,7 @@ impl Lowerer<'_, '_> {
       Kind::Number => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bool => "boolean".to_string(),
+      Kind::Array(_) => "array".to_string(),
       _ => return Ok(None),
     };
     let tycheck = self.generator.tycheck();

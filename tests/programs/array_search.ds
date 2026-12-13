@@ -1,0 +1,42 @@
+// The prelude's `Search` methods on arrays (`find`, `any`, `all`, `position`), written in
+// Duckstruct with `break`, and a program's own `impl ... for array`.
+f show(found) = match found {
+  Option::Some { value } => "found " + value,
+  Option::None => "none",
+}
+f big(x) = x > 10
+
+// On constant arrays (worked out while compiling, where it can be).
+let xs = [3, 12, 40]
+print(show(xs.find(big)))
+print(show(xs.position(big)))
+print(xs.any(big))
+print(xs.all(big))
+print([20, 30].all(big))
+print(show([1, 2].find(big)))
+
+// On arrays only known at run time: parameters, and a duck-typed one.
+f first_big(ys) = ys.find(big)
+f where_big(ys) = ys.position(big)
+f has(ys, n) = ys.any(f(y) = y == n)
+print(show(first_big([5, 15, 25])))
+print(show(first_big([5])))
+print(show(where_big([5, 6, 70])))
+print(has([1, 2, 3], 2))
+print(has([1, 2, 3], 9))
+
+// Strings, and a function value that captures.
+let words = ["apple", "kiwi", "banana"]
+f shorter_than(n) = f(w) = w.length() < n
+print(show(words.find(shorter_than(5))))
+print(words.all(shorter_than(7)))
+
+// A program's own trait for arrays, next to the prelude's.
+trait Total { f total(self); }
+impl Total for array { f total(self) = for x in self |0| |acc, i| acc + x }
+print([1, 2, 3].total())
+f sum_of_found(rows) = for row in rows |0| |acc, i| match row.find(big) {
+  Option::Some { value } => acc + value,
+  Option::None => acc,
+}
+print(sum_of_found([[1, 20], [2], [30, 40]]))

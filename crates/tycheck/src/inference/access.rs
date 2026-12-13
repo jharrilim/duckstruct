@@ -537,14 +537,26 @@ impl TyCheck {
             );
             Ty::Error
           })
+        } else if self.struct_has_trait_method("array", field) {
+          // A method a trait impl for `array` gives (`xs.find(keep)`): call dispatch
+          // resolves it.
+          Ty::Generic
         } else {
-          let methods: Vec<String> = self
+          // The built-in methods, then those impls for `array` give (the prelude's
+          // `find`, ...).
+          let mut methods: Vec<String> = self
             .primitive_methods
             .unwrap_or_default()
             .iter()
             .filter(|d| d.receiver == crate::primitive_methods::PrimitiveReceiverKind::Array)
             .map(|d| format!("`{}`", d.name))
             .collect();
+          methods.extend(
+            self
+              .implemented_methods("array")
+              .into_iter()
+              .map(|(name, _)| format!("`{}`", name)),
+          );
           let mut d = Diagnostic::error(
             "type::unknown_method",
             format!("arrays have no field or method `{}`", field),
@@ -731,8 +743,9 @@ impl TyCheck {
         .trait_requirements
         .get(trait_name)
         .is_some_and(|methods| methods.contains_key(field)),
-      // Primitives are checked where their fields are read.
-      Ty::Instance(..)
+      // Primitives and arrays are checked where their fields are read.
+      Ty::Array(_)
+      | Ty::Instance(..)
       | Ty::Generic
       | Ty::Error
       | Ty::Object(None)
@@ -801,11 +814,12 @@ impl TyCheck {
         }
       }
       TypedExpr::FunctionParameter { name: var, .. } | TypedExpr::VariableRef { var, .. } => {
-        // A struct instance's fields are declared, and a union's or trait-typed value's
-        // were checked where they're read: there's no constraint to learn.
+        // A struct instance's fields are declared, an array's methods are built in or
+        // given by impls, and a union's or trait-typed value's were checked where they're
+        // read: there's no constraint to learn.
         if matches!(
           self.ty_db.expr(object).ty(),
-          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_)
+          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_)
         ) {
           return;
         }

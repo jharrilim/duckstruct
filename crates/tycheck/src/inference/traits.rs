@@ -307,10 +307,10 @@ impl TyCheck {
 /// the right one.
 impl TyCheck {
   /// Every trait method implementation: (type key, method, the impl function, whether the
-  /// receiver is passed as its first argument). Type keys are struct names, `number`,
-  /// `string` and `boolean`. Sorted, so output is stable.
-  pub fn trait_impls(&self) -> Vec<(String, String, TypedDatabaseIdx, bool)> {
-    let mut out: Vec<(String, String, TypedDatabaseIdx, bool)> = self
+  /// receiver is passed as its first argument, the trait). Type keys are struct names,
+  /// `number`, `string`, `boolean` and `array`. Sorted, so output is stable.
+  pub fn trait_impls(&self) -> Vec<(String, String, TypedDatabaseIdx, bool, String)> {
+    let mut out: Vec<(String, String, TypedDatabaseIdx, bool, String)> = self
       .trait_impl_methods
       .iter()
       .map(|((trait_name, for_type, method), fn_idx)| {
@@ -320,7 +320,13 @@ impl TyCheck {
           .and_then(|m| m.get(method))
           .copied()
           .unwrap_or(0);
-        (for_type.clone(), method.clone(), *fn_idx, arity > 0)
+        (
+          for_type.clone(),
+          method.clone(),
+          *fn_idx,
+          arity > 0,
+          trait_name.clone(),
+        )
       })
       .collect();
     out.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
@@ -369,7 +375,7 @@ impl TyCheck {
     let mut found = self
       .trait_impls()
       .into_iter()
-      .filter(|(t, m, _, _)| t == for_type && m == method);
+      .filter(|(t, m, ..)| t == for_type && m == method);
     let first = found.next()?;
     if found.next().is_some() {
       return None;

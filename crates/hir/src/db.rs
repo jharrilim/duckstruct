@@ -79,19 +79,33 @@ impl Database {
         ast::Stmt::TraitDef(def) => def.name().map(|n| n.text().to_string()),
         _ => None,
       };
-      // Defined by the program (an enum through any of its variants): its own wins.
+      // Defined by the program (an enum through any of its variants): its own wins. So
+      // does an item the prelude's item is written with: `Search` gives `Option`s, and the
+      // program's own `Option` isn't defined yet where the prelude is checked.
       if let Some(name) = &name {
-        let prefix = format!("{}::", name);
-        if self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix)) {
+        let defined = |name: &str| {
+          let prefix = format!("{}::", name);
+          self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix))
+        };
+        let uses = crate::prelude::USES
+          .iter()
+          .filter(|(item, _)| item == name)
+          .flat_map(|(_, uses)| uses.iter());
+        if defined(name) || uses.into_iter().any(|u| defined(u)) {
           continue;
         }
       }
       for lowered in self.lower_stmts(stmt) {
         let name = match &lowered {
           Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => name.clone(),
-          // An impl for one of the prelude's own types (not one the program defined).
-          Stmt::ImplDef { for_type, .. }
-            if self.prelude_names.iter().any(|n| {
+          // An impl for one of the prelude's own types, or of one of its own traits (not
+          // one the program defined): `impl Search for array`.
+          Stmt::ImplDef {
+            trait_name,
+            for_type,
+            ..
+          } if self.prelude_names.contains(trait_name)
+            || self.prelude_names.iter().any(|n| {
               n == for_type
                 || n
                   .strip_prefix(for_type.as_str())

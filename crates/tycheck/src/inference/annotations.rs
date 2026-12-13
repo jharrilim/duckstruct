@@ -316,7 +316,7 @@ impl TyCheck {
 
   /// The trait methods implemented for type key `for_type` (a struct name, `number`, ...),
   /// as function types of the right arity.
-  fn implemented_methods(&self, for_type: &str) -> Vec<(String, Ty)> {
+  pub(super) fn implemented_methods(&self, for_type: &str) -> Vec<(String, Ty)> {
     let mut methods: Vec<(String, Ty)> = self
       .trait_impl_methods
       .keys()
@@ -477,14 +477,18 @@ impl TyCheck {
           })
           .unwrap_or_default(),
       )),
+      // An array's built-in methods, then those trait impls for `array` add.
       Ty::Array(_) => {
-        let methods = self
+        let mut methods: FxIndexMap<String, Ty> = self
           .primitive_methods
           .iter()
           .flat_map(|all| all.iter())
           .filter(|d| d.receiver == PrimitiveReceiverKind::Array)
           .filter_map(|d| (d.signature)(ty).map(|sig| (d.name.to_string(), sig)))
           .collect();
+        for (name, method) in self.implemented_methods("array") {
+          methods.entry(name).or_insert(method);
+        }
         Ty::Object(Some(methods))
       }
       _ => ty.clone(),

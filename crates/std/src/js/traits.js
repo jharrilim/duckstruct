@@ -24,6 +24,8 @@ Duckstruct.Lib.Traits =
         case "boolean":
           return "boolean";
         default:
+          // An array's own JavaScript methods (`find`, ...) aren't its Duckstruct ones.
+          if (Array.isArray(value)) return "array";
           return value == null ? undefined : value[structType];
       }
     }

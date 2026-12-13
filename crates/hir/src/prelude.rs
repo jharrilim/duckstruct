@@ -7,7 +7,26 @@ pub const PRELUDE: &str = r#"
 enum Result<T, E> { Ok { value: T }, Err { error: E } }
 enum Option<T> { Some { value: T }, None }
 trait Error { f message(self): string; }
+
+trait Search {
+  f find(self, keep);
+  f any(self, test);
+  f all(self, test);
+  f position(self, keep);
+}
+impl Search for array {
+  f find(self, keep) =
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: x } } else { acc }
+  f any(self, test) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
+  f all(self, test) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
+  f position(self, keep) =
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
+}
 "#;
+
+/// The prelude's items written with others of its items: a program that defines one of
+/// those itself doesn't get the item (nor its impls).
+pub(crate) const USES: &[(&str, &[&str])] = &[("Search", &["Option"])];
 
 /// What a program that uses the `file` module has too (as has the module): why a file
 /// couldn't be read or written.

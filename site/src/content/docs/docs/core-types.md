@@ -87,6 +87,36 @@ let total = for x in [1, 2, 3] |0| |acc, i| acc + x
 print(total)   // 6
 ```
 
+### Searching an array
+
+Every array has four methods for searching it. Each one takes a function that
+tests an element, and stops at the first element that settles the answer:
+
+| Method | Gives |
+| --- | --- |
+| `xs.find(keep)` | `Option::Some { value }` with the first element `keep` accepts, or `Option::None` |
+| `xs.position(keep)` | `Option::Some { value }` with that element's index, or `Option::None` |
+| `xs.any(test)` | `true` if `test` accepts some element |
+| `xs.all(test)` | `true` if `test` accepts every element |
+
+```duckstruct
+let xs = [3, 12, 40]
+f big(x) = x > 10
+
+print(match xs.find(big) {
+  Option::Some { value } => "first big: " + value,
+  Option::None => "none",
+})                    // first big: 12
+print(xs.any(big))    // true
+print(xs.all(big))    // false
+```
+
+They come from the prelude's `Search` trait, written in Duckstruct with
+[`break`](../syntax/#leaving-a-loop-early), as `impl Search for array`. A
+program can give arrays methods the same way, with its own trait and
+`impl ... for array`. A program that defines its own `Search` (or its own
+`Option`) keeps its own, and arrays then don't have these methods.
+
 ## Objects
 
 An object literal is written `{ key: value, ... }`. Fields are read with `.`,

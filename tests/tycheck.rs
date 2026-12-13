@@ -3036,7 +3036,8 @@ mod statement_order {
         _ => None,
       })
       .collect();
-    assert_eq!(kinds, ["expr", "impl", "expr"]);
+    // The prelude's `impl Search for array` comes first, before the program's own.
+    assert_eq!(kinds, ["impl", "expr", "impl", "expr"]);
   }
 }
 
@@ -3328,5 +3329,76 @@ mod loop_break {
       "{:?}",
       t.diagnostics.items()
     );
+  }
+}
+
+/// The prelude's `Search` methods on arrays (docs/design/loops.md).
+mod array_search {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn written(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+      .unwrap_or_default()
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn on_a_run_time_array_they_give_their_types() {
+    let t = check("f first(xs: [number]) = xs.find(f(x) = x > 2)\nf at(xs: [string]) = xs.position(f(x) = x == \"a\")\nf some(xs: [number]) = xs.any(f(x) = x > 2)\nf every(xs: [number]) = xs.all(f(x) = x > 2)");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(written(&t, "first"), "f([number]): Option<number>");
+    assert_eq!(written(&t, "at"), "f([string]): Option<number>");
+    assert_eq!(written(&t, "some"), "f([number]): boolean");
+    assert_eq!(written(&t, "every"), "f([number]): boolean");
+  }
+
+  #[test]
+  fn on_a_constant_array_they_are_worked_out() {
+    // On an array literal (one reached through a variable isn't worked out, as for any
+    // function's argument).
+    let t = check("f big(x) = x > 10\nlet some = [3, 12, 40].any(big)\nlet every = [3, 12, 40].all(big)\nlet found = [3, 12, 40].find(big)");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "some"), "true");
+    assert_eq!(display(&t, "every"), "false");
+    assert_eq!(display(&t, "found"), "Option::Some<number>");
+  }
+
+  #[test]
+  fn a_programs_own_search_replaces_the_prelude_one() {
+    let t = check("trait Search { f find(self); }\nimpl Search for array { f find(self) = 7 }\nlet a = [1].find()\nlet b = [1].any(f(x) = true)");
+    assert_eq!(errors(&t), vec!["arrays have no field or method `any`"]);
+    assert_eq!(display(&t, "a"), "7");
+  }
+
+  #[test]
+  fn a_programs_own_option_leaves_out_search() {
+    // `Search` gives the prelude's `Option`s; with the program's own, it isn't there.
+    let t = check("enum Option<T> { Some { value: T }, None }\nlet a = [1].find(f(x) = true)");
+    assert_eq!(errors(&t), vec!["arrays have no field or method `find`"]);
   }
 }
