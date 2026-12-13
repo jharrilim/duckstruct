@@ -9,6 +9,7 @@ mod position;
 mod parse_lsp_snapshots;
 
 pub use human::{emit_human, emit_human_string, render_failure, HumanEmitConfig};
+
 pub use lsp::{
   bundle_to_lsp_diagnostics, bundle_to_lsp_json, diagnostic_to_lsp, LspDiagnostic, LspPosition,
   LspRange, RelatedInformation,
@@ -86,7 +87,24 @@ pub struct Diagnostic {
 pub struct SecondaryLabel {
   pub span: TextRange,
   pub message: String,
+  /// The module whose source `span` is in (`lib::shapes`, `math`), when it isn't the file
+  /// the diagnostic is about: looked up in [`SourceFiles`] to show it.
+  pub file: Option<String>,
 }
+
+/// A source file other than the one being reported on: a module the program uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceFile {
+  /// What to call it in a report: its path, or `std::math` for a standard library module.
+  pub path: String,
+  pub source: String,
+  /// Its `file://` URI, for editors; `None` when it isn't a file on disk (the standard
+  /// library's modules).
+  pub uri: Option<String>,
+}
+
+/// The modules a diagnostic's labels can point into, by module name.
+pub type SourceFiles = std::collections::BTreeMap<String, SourceFile>;
 
 impl Diagnostic {
   pub fn error(code: impl Into<String>, message: impl Into<String>, span: TextRange) -> Self {
@@ -126,6 +144,22 @@ impl Diagnostic {
     self.labels.push(SecondaryLabel {
       span,
       message: message.into(),
+      file: None,
+    });
+    self
+  }
+
+  /// A related span in another file: `module`'s source (see [`SecondaryLabel::file`]).
+  pub fn with_label_in(
+    mut self,
+    module: impl Into<String>,
+    span: TextRange,
+    message: impl Into<String>,
+  ) -> Self {
+    self.labels.push(SecondaryLabel {
+      span,
+      message: message.into(),
+      file: Some(module.into()),
     });
     self
   }

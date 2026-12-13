@@ -1014,6 +1014,7 @@ mod typecheck_diagnostics {
         colors: false,
         file_label: "test.ds".into(),
         summary: true,
+        files: Default::default(),
       },
     );
     insta::assert_snapshot!(output);
@@ -1085,6 +1086,7 @@ mod typecheck_diagnostics {
         colors: false,
         file_label: "test.ds".into(),
         summary: true,
+        files: Default::default(),
       },
     );
     assert!(

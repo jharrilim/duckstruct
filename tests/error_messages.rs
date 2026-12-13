@@ -333,6 +333,7 @@ fn render(code: &str) -> String {
       colors: false,
       file_label: "main.ds".into(),
       summary: true,
+      files: Default::default(),
     },
   )
 }
@@ -408,6 +409,7 @@ fn syntax_error_messages() {
         colors: false,
         file_label: "main.ds".into(),
         summary: true,
+        files: Default::default(),
       },
     );
     out.push_str(&format!("==== {}\n{}\n\n", name, rendered));

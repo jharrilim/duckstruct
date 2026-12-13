@@ -77,6 +77,8 @@ use tycheck::typed_hir::Ty;
 pub struct StdlibModule {
   pub name: String,
   pub tycheck: tycheck::TyCheck,
+  /// The module's duckstruct source, for showing its lines in errors.
+  pub source: &'static str,
 }
 
 /// Declarative registry for the duckstruct stdlib. Expands to the per-module
@@ -179,6 +181,7 @@ pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
   Ok(StdlibModule {
     name: descriptor.name.to_string(),
     tycheck,
+    source: descriptor.source,
   })
 }
 

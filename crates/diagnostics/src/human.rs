@@ -1,8 +1,10 @@
 use std::io::Write;
 
-use annotate_snippets::{AnnotationKind, Group, Level, Renderer, Snippet};
+use annotate_snippets::{Annotation, AnnotationKind, Group, Level, Renderer, Snippet};
 
-use crate::{Diagnostic, DiagnosticBundle, Severity};
+use crate::{Diagnostic, DiagnosticBundle, Severity, SourceFiles};
+
+#[derive(Clone)]
 pub struct HumanEmitConfig {
   /// When false, disable ANSI colors (also respect `NO_COLOR` in [`HumanEmitConfig::from_env`]).
   pub colors: bool,
@@ -11,6 +13,8 @@ pub struct HumanEmitConfig {
   /// Whether to end with the "could not compile" summary line (not in the REPL, where
   /// nothing is being compiled as a whole).
   pub summary: bool,
+  /// Other files labels can point into: the modules the program uses.
+  pub files: SourceFiles,
 }
 
 impl HumanEmitConfig {
@@ -19,7 +23,14 @@ impl HumanEmitConfig {
       colors: std::env::var_os("NO_COLOR").is_none(),
       file_label: file_label.into(),
       summary: true,
+      files: SourceFiles::new(),
     }
+  }
+
+  /// With the modules labels can point into.
+  pub fn with_files(mut self, files: SourceFiles) -> Self {
+    self.files = files;
+    self
   }
 
   /// Leave out the summary line.
@@ -45,10 +56,15 @@ fn level(sev: Severity) -> Level<'static> {
 }
 
 /// One diagnostic as an annotate-snippets report: the title with its code, the source with
-/// the primary and secondary labels, then notes and help.
-fn report<'a>(source: &'a str, file: &'a str, d: &'a Diagnostic) -> Group<'a> {
-  let range = |span: crate::TextRange| crate::trim_span(source, span);
-  let mut primary = AnnotationKind::Primary.span(range(d.span));
+/// the primary and secondary labels, then each other file's labels against its own source
+/// (in the order they first appear), then notes and help.
+fn report<'a>(
+  source: &'a str,
+  file: &'a str,
+  files: &'a SourceFiles,
+  d: &'a Diagnostic,
+) -> Group<'a> {
+  let mut primary = AnnotationKind::Primary.span(crate::trim_span(source, d.span));
   if let Some(label) = &d.label {
     primary = primary.label(label.as_str());
   }
@@ -56,12 +72,32 @@ fn report<'a>(source: &'a str, file: &'a str, d: &'a Diagnostic) -> Group<'a> {
     .path(file)
     .fold(true)
     .annotation(primary);
+  // Labels in other files, grouped by file; one in a file there's no source for is
+  // still said, as a note.
+  let mut elsewhere: Vec<(&crate::SourceFile, Vec<Annotation<'a>>)> = Vec::new();
+  let mut unshown: Vec<String> = Vec::new();
   for l in &d.labels {
-    snippet = snippet.annotation(
-      AnnotationKind::Context
-        .span(range(l.span))
-        .label(l.message.as_str()),
-    );
+    match l.file.as_deref() {
+      None => {
+        snippet = snippet.annotation(
+          AnnotationKind::Context
+            .span(crate::trim_span(source, l.span))
+            .label(l.message.as_str()),
+        );
+      }
+      Some(module) => match files.get(module) {
+        Some(other) => {
+          let annotation = AnnotationKind::Context
+            .span(crate::trim_span(&other.source, l.span))
+            .label(l.message.as_str());
+          match elsewhere.iter_mut().find(|(f, _)| std::ptr::eq(*f, other)) {
+            Some((_, annotations)) => annotations.push(annotation),
+            None => elsewhere.push((other, vec![annotation])),
+          }
+        }
+        None => unshown.push(format!("{} (in `{}`)", l.message, module)),
+      },
+    }
   }
   let mut title = level(d.severity).primary_title(d.message.as_str());
   if !d.code.is_empty() {
@@ -69,6 +105,13 @@ fn report<'a>(source: &'a str, file: &'a str, d: &'a Diagnostic) -> Group<'a> {
   }
   title
     .element(snippet)
+    .elements(elsewhere.into_iter().map(|(other, annotations)| {
+      Snippet::source(other.source.as_str())
+        .path(other.path.as_str())
+        .fold(true)
+        .annotations(annotations)
+    }))
+    .elements(unshown.into_iter().map(|n| Level::NOTE.message(n)))
     .elements(d.notes.iter().map(|n| Level::NOTE.message(n.as_str())))
     .elements(d.help.iter().map(|h| Level::HELP.message(h.as_str())))
 }
@@ -115,7 +158,11 @@ pub fn emit_human(
   let mut items: Vec<&Diagnostic> = bundle.items.iter().collect();
   items.sort_by_key(|d| d.span.start());
   for d in items {
-    writeln!(writer, "{}\n", renderer.render(&[report(source, file, d)]))?;
+    writeln!(
+      writer,
+      "{}\n",
+      renderer.render(&[report(source, file, &config.files, d)])
+    )?;
   }
   if let Some((level, line)) = summary(bundle, file).filter(|_| config.summary) {
     writeln!(
@@ -177,6 +224,7 @@ mod tests {
       colors: false,
       file_label: "test.ds".into(),
       summary: true,
+      files: Default::default(),
     };
     let out = emit_human_string(source, &bundle, &cfg);
     insta::assert_snapshot!(out);
@@ -210,8 +258,130 @@ mod tests {
       colors: false,
       file_label: "main.ds".into(),
       summary: true,
+      files: Default::default(),
     };
     insta::assert_snapshot!(emit_human_string(source, &bundle, &cfg));
+  }
+
+  /// A program and the module it uses, for labels that point into the module.
+  fn shapes() -> (&'static str, crate::SourceFiles) {
+    let program = "use root::lib::shapes::{ ring }\nprint(ring(\"a\", 2))\n";
+    let module = "f square(x) = x * x\npub f ring(outer, inner) = square(outer) - square(inner)\n";
+    let mut files = crate::SourceFiles::new();
+    files.insert(
+      "lib::shapes".to_string(),
+      crate::SourceFile {
+        path: "lib/shapes.ds".to_string(),
+        source: module.to_string(),
+        uri: Some("file:///project/lib/shapes.ds".to_string()),
+      },
+    );
+    (program, files)
+  }
+
+  fn at(s: u32, e: u32) -> TextRange {
+    TextRange::new(TextSize::from(s), TextSize::from(e))
+  }
+
+  #[test]
+  fn labels_in_another_file_show_its_source() {
+    // The error is at the call; its labels point into the module the call reached, and
+    // one more into the program itself.
+    let (program, files) = shapes();
+    let bundle = DiagnosticBundle {
+      items: vec![Diagnostic::error(
+        "type::mismatch",
+        "`ring` can't take a string as `outer`",
+        at(43, 46),
+      )
+      .with_primary_label("this is a `string`")
+      .with_label(at(25, 29), "`ring` is imported here")
+      .with_label_in("lib::shapes", at(14, 19), "`*` needs numbers")
+      .with_label_in(
+        "lib::shapes",
+        at(47, 60),
+        "`outer` is passed to `square` here",
+      )],
+    };
+    let cfg = HumanEmitConfig {
+      colors: false,
+      file_label: "src/main.ds".into(),
+      summary: false,
+      files,
+    };
+    insta::assert_snapshot!(emit_human_string(program, &bundle, &cfg));
+  }
+
+  #[test]
+  fn a_label_in_a_file_without_its_source_is_a_note() {
+    let (program, _) = shapes();
+    let bundle = DiagnosticBundle {
+      items: vec![
+        Diagnostic::error("type::mismatch", "`ring` can't take a string", at(43, 46))
+          .with_label_in("lib::shapes", at(14, 19), "`*` needs numbers"),
+      ],
+    };
+    let cfg = HumanEmitConfig {
+      colors: false,
+      file_label: "src/main.ds".into(),
+      summary: false,
+      files: Default::default(),
+    };
+    let out = emit_human_string(program, &bundle, &cfg);
+    assert!(
+      out.contains("note: `*` needs numbers (in `lib::shapes`)"),
+      "{out}"
+    );
+  }
+
+  #[test]
+  fn editors_get_labels_in_other_files_at_their_uri() {
+    let (program, mut files) = shapes();
+    let d = Diagnostic::error("type::mismatch", "`ring` can't take a string", at(43, 46))
+      .with_label(at(25, 29), "`ring` is imported here")
+      .with_label_in("lib::shapes", at(14, 19), "`*` needs numbers")
+      .with_label_in("math", at(0, 3), "from the standard library");
+    files.insert(
+      "math".to_string(),
+      crate::SourceFile {
+        path: "std::math".to_string(),
+        source: "pub let pi = 3.141592653589793\n".to_string(),
+        uri: None,
+      },
+    );
+    let lsp = crate::diagnostic_to_lsp(program, "file:///project/src/main.ds", &files, &d);
+    let related = lsp.related_information.expect("related information");
+    let at_uri: Vec<(&str, u32, u32, &str)> = related
+      .iter()
+      .map(|r| {
+        (
+          r.location.uri.as_str(),
+          r.location.range.start.line,
+          r.location.range.start.character,
+          r.message.as_str(),
+        )
+      })
+      .collect();
+    assert_eq!(
+      at_uri,
+      vec![
+        (
+          "file:///project/src/main.ds",
+          0,
+          25,
+          "`ring` is imported here"
+        ),
+        ("file:///project/lib/shapes.ds", 0, 14, "`*` needs numbers"),
+      ]
+    );
+    // The standard library's modules aren't files an editor can open: said in the message.
+    assert!(
+      lsp
+        .message
+        .ends_with("note: from the standard library (in `math`)"),
+      "{}",
+      lsp.message
+    );
   }
 
   #[test]

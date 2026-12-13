@@ -81,6 +81,16 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
 pub struct LoadedModule {
   pub name: String,
   pub tycheck: TyCheck,
+  /// Its path and source, for errors in the program that point into it.
+  pub file: diagnostics::SourceFile,
+}
+
+/// The sources of `modules`, by module name: what a program's errors can point into.
+pub fn source_files(modules: &[LoadedModule]) -> diagnostics::SourceFiles {
+  modules
+    .iter()
+    .map(|m| (m.name.clone(), m.file.clone()))
+    .collect()
 }
 
 /// Load a module and all its dependencies. Returns the entry's HIR (with uses) and
@@ -152,6 +162,11 @@ fn load_deps_recurse(
       loading.insert(synthetic_path.clone());
       let stdlib_module = duckstruct_std::load_stdlib_module(&mod_name)?;
       dep_order.push(LoadedModule {
+        file: diagnostics::SourceFile {
+          path: format!("std::{}", stdlib_module.name),
+          source: stdlib_module.source.to_string(),
+          uri: None,
+        },
         name: stdlib_module.name,
         tycheck: stdlib_module.tycheck,
       });
@@ -210,9 +225,15 @@ fn load_deps_recurse(
     }
     crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
 
+    let absolute = std::path::absolute(&dep_path).unwrap_or_else(|_| dep_path.clone());
     dep_order.push(LoadedModule {
       name: mod_name,
       tycheck: dep_tycheck,
+      file: diagnostics::SourceFile {
+        path: dep_path.to_string_lossy().into_owned(),
+        source: dep_source,
+        uri: Some(format!("file://{}", absolute.display())),
+      },
     });
     loaded_paths.insert(canonical.clone());
     loading.remove(&canonical);
@@ -224,6 +245,35 @@ fn load_deps_recurse(
 mod tests {
   use super::*;
   use std::fs;
+
+  /// Each module keeps its path and source, so a program's errors can show its lines: a
+  /// file by its path and URI, a standard library module by name (it has no file).
+  #[test]
+  fn modules_keep_their_source_for_errors() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let main_ds = dir.path().join("main.ds");
+    fs::write(
+      &main_ds,
+      "use helper::{ one }\nuse math::{ pi }\nprint(one + pi)\n",
+    )
+    .expect("write main.ds");
+    fs::write(dir.path().join("helper.ds"), "pub let one = 1\n").expect("write helper.ds");
+
+    let (_, deps) = load_module_tree(&main_ds, None, None).expect("modules load");
+    let files = source_files(&deps);
+    let helper = &files["helper"];
+    assert_eq!(helper.source, "pub let one = 1\n");
+    assert!(helper.path.ends_with("helper.ds"), "{}", helper.path);
+    let uri = helper.uri.as_deref().expect("a file has a URI");
+    assert!(
+      uri.starts_with("file:///") && uri.ends_with("/helper.ds"),
+      "{uri}"
+    );
+    let math = &files["math"];
+    assert_eq!(math.path, "std::math");
+    assert!(math.source.contains("pub let pi"));
+    assert_eq!(math.uri, None);
+  }
 
   /// Importing pub items from another file in the same directory.
   #[test]

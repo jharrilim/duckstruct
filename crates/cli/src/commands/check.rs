@@ -97,5 +97,8 @@ pub fn run(path: Option<PathBuf>, json: bool) {
     }
   }
 
-  println!("{}", bundle_to_lsp_json(&source, &uri, &bundle));
+  println!(
+    "{}",
+    bundle_to_lsp_json(&source, &uri, &Default::default(), &bundle)
+  );
 }

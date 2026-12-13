@@ -28,6 +28,7 @@ pub fn compile(source: &str) -> CompileResult {
     colors: false,
     file_label: "main.ds".to_string(),
     summary: true,
+    files: Default::default(),
   };
   match Compiler::new().compile_js_source(source, &config) {
     Ok(build) => CompileResult {

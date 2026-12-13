@@ -9,7 +9,7 @@ mod tests {
   use parser::parse;
 
   fn snapshot_lsp_json(src: &str, bundle: &DiagnosticBundle) -> String {
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), bundle);
     serde_json::to_string_pretty(&lsp).expect("serialize LSP diagnostics")
   }
 
@@ -18,6 +18,7 @@ mod tests {
       colors: false,
       file_label: "test.ds".into(),
       summary: true,
+      files: Default::default(),
     };
     emit_human_string(src, bundle, &cfg)
   }
@@ -38,7 +39,7 @@ mod tests {
         span,
       )],
     };
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), &bundle);
     assert_eq!(lsp[0].range.start.line, 1);
     assert_eq!(lsp[0].range.start.character, 8);
     insta::assert_snapshot!(snapshot_lsp_json(src, &bundle));
@@ -74,7 +75,7 @@ mod tests {
     let bundle = DiagnosticBundle {
       items: vec![Diagnostic::error("test::synthetic", "type mismatch", span)],
     };
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), &bundle);
     assert_eq!(lsp[0].range.start.line, 1);
     assert_eq!(lsp[0].range.start.character, 8);
     insta::assert_snapshot!(snapshot_lsp_json(src, &bundle));
@@ -85,7 +86,7 @@ mod tests {
   fn parse_error_after_comment_snippet_lsp_line() {
     let src = include_str!("../../../dscode/client/testFixture/parse-span.ds");
     let bundle = bundle_from_parse_errors(&parse(src).errors);
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), &bundle);
     assert!(
       lsp[0].range.start.line >= 2,
       "expected first parse error on `x + 1)()` line (LSP line >= 2), got line {} col {} msg={}",
@@ -100,7 +101,7 @@ mod tests {
   fn parse_let_x_newline_let_y_lsp_snapshot() {
     let src = "let x =\nlet y = 1";
     let bundle = bundle_from_parse_errors(&parse(src).errors);
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), &bundle);
     assert_eq!(lsp[0].range.start.line, 1);
     assert_eq!(lsp[0].range.start.character, 0);
     assert!(lsp[0].message.contains("let"));
@@ -119,7 +120,7 @@ mod tests {
   fn parse_bad_tokens_second_statement_lsp_snapshot() {
     let src = "let a = 123;\nlet b = )'(;\n";
     let bundle = bundle_from_parse_errors(&parse(src).errors);
-    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &bundle);
+    let lsp = bundle_to_lsp_diagnostics(src, "file:///test.ds", &Default::default(), &bundle);
     assert_eq!(
       lsp.len(),
       1,

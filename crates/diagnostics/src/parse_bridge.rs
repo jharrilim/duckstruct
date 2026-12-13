@@ -50,7 +50,7 @@ mod tests {
     let parsed = parser::parse(src);
     assert!(!parsed.errors.is_empty());
     let b = bundle_from_parse_errors(&parsed.errors);
-    let j = crate::bundle_to_lsp_json(src, "file:///tmp/x.ds", &b);
+    let j = crate::bundle_to_lsp_json(src, "file:///tmp/x.ds", &Default::default(), &b);
     assert!(j.starts_with('['), "{}", j);
   }
 }

@@ -76,6 +76,7 @@ impl Diagnostics {
       file_label: file_label.to_string(),
       // Only the REPL prints this way: no summary line.
       summary: false,
+      files: Default::default(),
     };
     let out = emit_human_string(source, &self.bundle, &cfg);
     eprint!("{}", out);

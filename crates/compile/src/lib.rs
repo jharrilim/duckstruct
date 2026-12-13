@@ -58,6 +58,16 @@ fn format_parse_errors(source: &str, file_label: &str, errors: &[ParseError]) ->
 /// Print the warnings of a check that found no errors (to stderr, rendered like errors,
 /// with a summary line), so a compile that succeeds still shows them.
 pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) {
+  print_warnings_with(source, file_label, tycheck, Default::default())
+}
+
+/// [`print_warnings`] for a program whose warnings can point into `files`, its modules.
+fn print_warnings_with(
+  source: &str,
+  file_label: &str,
+  tycheck: &TyCheck,
+  files: diagnostics::SourceFiles,
+) {
   let bundle = &tycheck.diagnostics.bundle;
   if bundle
     .items
@@ -66,16 +76,31 @@ pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) 
   {
     eprint!(
       "{}",
-      emit_human_string(source, bundle, &HumanEmitConfig::from_env(file_label))
+      emit_human_string(
+        source,
+        bundle,
+        &HumanEmitConfig::from_env(file_label).with_files(files)
+      )
     );
   }
 }
 
 fn format_tycheck_errors(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
+  format_tycheck_errors_with(source, file_label, tycheck, Default::default())
+}
+
+/// [`format_tycheck_errors`] for a program whose errors can point into `files`, its
+/// modules.
+fn format_tycheck_errors_with(
+  source: &str,
+  file_label: &str,
+  tycheck: &TyCheck,
+  files: diagnostics::SourceFiles,
+) -> String {
   emit_human_string(
     source,
     &tycheck.diagnostics.bundle,
-    &HumanEmitConfig::from_env(file_label),
+    &HumanEmitConfig::from_env(file_label).with_files(files),
   )
 }
 
@@ -300,6 +325,8 @@ impl Compiler {
       external_sigs_ref,
       Some(duckstruct_std::PRIMITIVE_METHODS),
     );
+    // Errors and warnings can point into the modules used (the standard library's).
+    let config = &config.clone().with_files(modules::source_files(&deps));
     if tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(
         source,
@@ -504,13 +531,19 @@ impl Compiler {
         Some(duckstruct_std::PRIMITIVE_METHODS),
       );
       if entry_tycheck.diagnostics.has_errors() {
-        return Err(format_tycheck_errors(
+        return Err(format_tycheck_errors_with(
           &source,
           &entry_path.to_string_lossy(),
           &entry_tycheck,
+          modules::source_files(&deps),
         ));
       }
-      print_warnings(&source, &entry_path.to_string_lossy(), &entry_tycheck);
+      print_warnings_with(
+        &source,
+        &entry_path.to_string_lossy(),
+        &entry_tycheck,
+        modules::source_files(&deps),
+      );
 
       let all_deps_are_stdlib = deps
         .iter()
@@ -722,6 +755,7 @@ mod tests {
       colors: false,
       file_label: "main.ds".to_string(),
       summary: true,
+      files: Default::default(),
     }
   }
 
