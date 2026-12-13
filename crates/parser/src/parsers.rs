@@ -37,6 +37,33 @@ pub(super) fn number_literal(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::Number)
 }
 
+/// `"text ${value} text"`: the lexer gives the text as pieces, each ending at a `${` or
+/// starting at its `}`, with the values' tokens between them.
+pub(super) fn interpolated_string(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  loop {
+    if p.at(TokenKind::StringMiddle) || p.at(TokenKind::StringEnd) {
+      // `${}`, with nothing in it.
+      p.report(crate::parse_error::Expectations::Expression);
+    } else {
+      // A struct literal is fine here: the `}` closing the value can't be mistaken.
+      p.struct_literals(true, expr);
+    }
+    if p.at(TokenKind::StringMiddle) {
+      p.bump();
+      continue;
+    }
+    if p.at(TokenKind::StringEnd) {
+      p.bump();
+    } else {
+      p.error();
+    }
+    break;
+  }
+  m.complete(p, SyntaxKind::InterpolatedString)
+}
+
 pub(super) fn string_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::String);
 
@@ -132,6 +159,7 @@ pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
           TokenKind::Number
             | TokenKind::Boolean
             | TokenKind::String
+            | TokenKind::StringStart
             | TokenKind::LeftBracket
             | TokenKind::Identifier
             | TokenKind::Minus

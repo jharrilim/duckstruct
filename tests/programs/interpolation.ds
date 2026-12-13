@@ -1,0 +1,35 @@
+// Strings with values in them: `${value}` puts a string, number or boolean in its place.
+use file::{ read }
+let name = "Ada"
+let n = 3
+print("hello ${name}, you have ${n} messages")
+print("${n}${n}")
+print("sum: ${n + 1.5}, ready: ${n > 2}")
+
+// Values only known when the program runs.
+f greet(who: string, times: number) = "${who} x${times}"
+print(greet("Bo", 2))
+f status(done: boolean) = "done: ${done}"
+print(status(true))
+print(status(false))
+f either(b: boolean) = if b { 1 } else { "one" }
+f show(b: boolean) = "either: ${either(b)}"
+print(show(true) + ", " + show(false))
+
+// Strings and struct literals inside a value, escapes, and lines.
+print("nested: ${"in ${name}"} and ${ {x: 1}.x }")
+print("escaped: \${name} costs \$5")
+print("two
+lines ${n}")
+
+// In a loop, building up a string.
+let line = for i in 1..=3 |""| |acc, k| "${acc}[${i}]"
+print(line)
+
+// A boolean and a number-or-string only known when it runs: the file doesn't exist.
+let size = match read("missing.txt").await {
+  Result::Ok { value } => value.length(),
+  Result::Err { error } => 5,
+}
+let big = size > 3
+print("size ${size}, big: ${big}, either: ${either(big)} ${either(!big)}")

@@ -240,3 +240,37 @@ error[parse::block_before_else]: a value ending in a block needs brackets before
   = help: put the value in brackets: `let x = (if c { a } else { b }) else { ... }`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== empty value in a string
+error[parse::expected]: expected an expression, found `}`
+ --> main.ds:1:12
+  |
+1 | print("a ${} b")
+  |            ^ unexpected `}`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unclosed value in a string
+error[parse::expected]: expected `}`, found `b`
+ --> main.ds:1:14
+  |
+1 | print("a ${1 b")
+  |              ^ unexpected `b`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unterminated string after a value
+error[parse::unterminated_string]: unterminated string
+ --> main.ds:1:13
+  |
+1 |   print("a ${1} b)
+  |  _____________^
+2 | | print(2)
+  | |________^ this string is never closed
+  |
+  = help: end the string with `"`
+
+error: could not compile `main.ds` due to 1 error

@@ -8,6 +8,7 @@ mod control;
 mod coverage;
 mod functions;
 mod index;
+mod interpolation;
 mod methods;
 mod narrowing;
 mod ops;
@@ -646,6 +647,9 @@ impl TyCheck {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
       }
       Expr::Index { array, index, .. } => return self.infer_index(scope, array, index, module_map),
+      Expr::Interpolated { pieces, .. } => {
+        return self.infer_interpolated(scope, pieces, module_map)
+      }
       Expr::Range {
         start,
         end,

@@ -760,6 +760,31 @@ impl Lowerer<'_, '_> {
     Ok(result)
   }
 
+  /// A string, number or boolean (or a union of them) as text, written as `print` writes
+  /// it.
+  fn as_text(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    match b.kind(v) {
+      Kind::Str => Ok(v),
+      Kind::Number => Ok(b.emit(Kind::Str, Op::NumberToString(v))),
+      Kind::Bool => {
+        let (yes, no, join) = (b.block(), b.block(), b.block());
+        let text = b.block_param(join, Kind::Str, None);
+        b.branch(v, (yes, vec![]), (no, vec![]));
+        for (block, word) in [(yes, "true"), (no, "false")] {
+          b.switch_to(block);
+          let w = b.emit(Kind::Str, Op::Str(word.to_string()));
+          b.jump(join, vec![w]);
+        }
+        b.switch_to(join);
+        Ok(text)
+      }
+      Kind::Union(_) => self.switch_on_union_partial(b, v, |lowerer, b, member, _| {
+        lowerer.as_text(b, member).map(Some)
+      }),
+      other => Err(format!("LLVM backend: cannot put {} in a string", other)),
+    }
+  }
+
   /// A message for a program stopping partway: text and numbers (written as `print`
   /// writes them), joined.
   fn fail_message(&mut self, b: &mut FunctionBuilder, pieces: &[Piece<'_>]) -> Var {
@@ -1264,6 +1289,20 @@ impl Lowerer<'_, '_> {
         let i = b.emit(Kind::Int, Op::IntSub(len, back));
         let got = b.emit(elem, Op::ArrayGet(xs, i));
         self.narrow_to_ty(b, got, ty)
+      }
+      // `"a ${x} b"`: each piece written as text, then joined.
+      TypedExpr::Interpolated { parts, .. } => {
+        let mut joined: Option<Var> = None;
+        for part in parts {
+          let v = self.expr(b, part, scope)?;
+          let v = self.await_var(b, v);
+          let text = self.as_text(b, v)?;
+          joined = Some(match joined {
+            Some(j) => b.emit(Kind::Str, Op::Concat(j, text)),
+            None => text,
+          });
+        }
+        Ok(joined.unwrap_or_else(|| b.emit(Kind::Str, Op::Str(String::new()))))
       }
       // `a..b`: a loop pushing each number onto an array, which `.push` updates in place
       // as the only one holding it.

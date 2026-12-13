@@ -10,6 +10,9 @@ pub struct Lexer<'a> {
   inner: logos::Lexer<'a, TokenKind>,
   /// The 0-based line the next token starts on.
   line: usize,
+  /// For each `${` in a string not yet closed, how many `{`s are open inside it: its `}`
+  /// is the one met with none open.
+  values: Vec<usize>,
 }
 
 impl<'a> Lexer<'a> {
@@ -17,7 +20,33 @@ impl<'a> Lexer<'a> {
     Self {
       inner: TokenKind::lexer(input),
       line: 0,
+      values: Vec::new(),
     }
+  }
+
+  /// Reads a string's text on from its `"` or a value's closing `}`, to the closing `"`
+  /// (`done`) or the next `${` (`more`). A string never closed runs to the end, as an
+  /// error.
+  fn string_text(&mut self, done: TokenKind, more: TokenKind) -> TokenKind {
+    let rest = self.inner.remainder().as_bytes();
+    let mut i = 0;
+    while i < rest.len() {
+      match rest[i] {
+        b'\\' => i += 2,
+        b'"' => {
+          self.inner.bump(i + 1);
+          return done;
+        }
+        b'$' if rest.get(i + 1) == Some(&b'{') => {
+          self.inner.bump(i + 2);
+          self.values.push(0);
+          return more;
+        }
+        _ => i += 1,
+      }
+    }
+    self.inner.bump(rest.len());
+    TokenKind::Error
   }
 }
 
@@ -25,7 +54,24 @@ impl<'a> Iterator for Lexer<'a> {
   type Item = Token<'a>;
 
   fn next(&mut self) -> Option<Self::Item> {
-    let kind = self.inner.next()?;
+    let mut kind = self.inner.next()?;
+    match kind {
+      TokenKind::String => kind = self.string_text(TokenKind::String, TokenKind::StringStart),
+      TokenKind::LeftBrace => {
+        if let Some(open) = self.values.last_mut() {
+          *open += 1;
+        }
+      }
+      TokenKind::RightBrace => match self.values.last_mut() {
+        Some(0) => {
+          self.values.pop();
+          kind = self.string_text(TokenKind::StringEnd, TokenKind::StringMiddle);
+        }
+        Some(open) => *open -= 1,
+        None => {}
+      },
+      _ => {}
+    }
     let text = self.inner.slice();
     // Each newline a token contains (whitespace, or a string spanning lines) moves the
     // next token down a line.

@@ -1,0 +1,28 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let s = \"a ${b + 1} c ${\"d\"}\""
+---
+Root@0..29
+  LetStatement@0..29
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "s"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    InterpolatedString@8..29
+      StringStart@8..13 "\"a ${"
+      InfixExpression@13..18
+        VariableReference@13..15
+          Identifier@13..14 "b"
+          Whitespace@14..15 " "
+        Plus@15..16 "+"
+        Whitespace@16..17 " "
+        Number@17..18
+          Number@17..18 "1"
+      StringMiddle@18..24 "} c ${"
+      String@24..27
+        String@24..27 "\"d\""
+      StringEnd@27..29 "}\""

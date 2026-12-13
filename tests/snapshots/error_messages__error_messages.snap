@@ -154,6 +154,18 @@ error[type::range]: a range's start must be a number
 error: could not compile `main.ds` due to 1 error
 
 
+==== array in a string
+error[type::interpolation]: cannot put a `[number]` in a string
+ --> main.ds:2:14
+  |
+2 | print("xs: ${xs}")
+  |              ^^ this is a `[number]`
+  |
+  = help: a string can hold strings, numbers and booleans
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7

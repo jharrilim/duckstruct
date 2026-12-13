@@ -7,6 +7,7 @@ pub enum Expr {
   BinaryExpr(BinaryExpr),
   NumberLit(Number),
   StringLit(Str),
+  Interpolated(Interpolated),
   BooleanLit(Boolean),
   ParenExpr(ParenExpr),
   UnaryExpr(UnaryExpr),
@@ -112,6 +113,7 @@ impl Expr {
       SyntaxKind::InfixExpression => Self::BinaryExpr(BinaryExpr(node)),
       SyntaxKind::Number => Self::NumberLit(Number(node)),
       SyntaxKind::String => Self::StringLit(Str(node)),
+      SyntaxKind::InterpolatedString => Self::Interpolated(Interpolated(node)),
       SyntaxKind::Boolean => Self::BooleanLit(Boolean(node)),
       SyntaxKind::ParenExpression => Self::ParenExpr(ParenExpr(node)),
       SyntaxKind::UnaryExpression => Self::UnaryExpr(UnaryExpr(node)),
@@ -148,6 +150,7 @@ impl Expr {
       Self::BinaryExpr(expr) => expr.span(),
       Self::NumberLit(expr) => expr.span(),
       Self::StringLit(expr) => expr.span(),
+      Self::Interpolated(expr) => expr.span(),
       Self::BooleanLit(expr) => expr.span(),
       Self::ParenExpr(expr) => expr.span(),
       Self::UnaryExpr(expr) => expr.span(),
@@ -364,22 +367,86 @@ impl Str {
       .unwrap()
       .strip_suffix('"')
       .unwrap();
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-      if c != '\\' {
-        out.push(c);
-        continue;
-      }
-      match chars.next() {
-        Some('n') => out.push('\n'),
-        Some('t') => out.push('\t'),
-        Some('r') => out.push('\r'),
-        Some(other) => out.push(other),
-        None => {}
+    unescape(inner)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// A string's text with its escapes replaced (see [`Str::parse`]).
+pub fn unescape(inner: &str) -> String {
+  let mut out = String::with_capacity(inner.len());
+  let mut chars = inner.chars();
+  while let Some(c) = chars.next() {
+    if c != '\\' {
+      out.push(c);
+      continue;
+    }
+    match chars.next() {
+      Some('n') => out.push('\n'),
+      Some('t') => out.push('\t'),
+      Some('r') => out.push('\r'),
+      Some(other) => out.push(other),
+      None => {}
+    }
+  }
+  out
+}
+
+/// `"text ${value} text"`: a string with values in it.
+#[derive(Debug, Clone)]
+pub struct Interpolated(SyntaxNode);
+
+/// A piece of an [`Interpolated`] string.
+#[derive(Debug, Clone)]
+pub enum Part {
+  /// Text, with its escapes replaced.
+  Text(String),
+  /// A `${value}`; `None` for `${}`, a syntax error.
+  Value(Option<Expr>),
+}
+
+impl Interpolated {
+  /// The text and values in order. Empty text is left out.
+  pub fn parts(&self) -> Vec<Part> {
+    let mut parts = Vec::new();
+    // Whether a `${` has been met that no value has filled yet.
+    let mut awaiting = false;
+    for child in self.0.children_with_tokens() {
+      match child {
+        SyntaxElement::Token(t) => {
+          let text = t.text();
+          let inner = match t.kind() {
+            SyntaxKind::StringStart => text.strip_prefix('"').and_then(|s| s.strip_suffix("${")),
+            SyntaxKind::StringMiddle => text.strip_prefix('}').and_then(|s| s.strip_suffix("${")),
+            SyntaxKind::StringEnd => text.strip_prefix('}').and_then(|s| s.strip_suffix('"')),
+            _ => continue,
+          };
+          if awaiting {
+            parts.push(Part::Value(None));
+          }
+          awaiting = t.kind() != SyntaxKind::StringEnd;
+          let inner = unescape(inner.unwrap_or(""));
+          if !inner.is_empty() {
+            parts.push(Part::Text(inner));
+          }
+        }
+        SyntaxElement::Node(n) => {
+          if let Some(e) = Expr::cast(n) {
+            if awaiting {
+              parts.push(Part::Value(Some(e)));
+              awaiting = false;
+            }
+          }
+        }
       }
     }
-    out
+    if awaiting {
+      parts.push(Part::Value(None));
+    }
+    parts
   }
 
   pub fn span(&self) -> TextRange {

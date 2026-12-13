@@ -83,7 +83,7 @@ impl<'l, 'input> Parser<'l, 'input> {
       expected,
       found: Some(*kind),
       found_text: Some(text.to_string()),
-      range: *range,
+      range: error_range(*kind, *range),
       line: *line,
     };
     self.events.push(Event::Error(error));
@@ -123,7 +123,12 @@ impl<'l, 'input> Parser<'l, 'input> {
       line,
     }) = current_token
     {
-      (Some(*kind), Some(text.to_string()), *range, *line)
+      (
+        Some(*kind),
+        Some(text.to_string()),
+        error_range(*kind, *range),
+        *line,
+      )
     } else {
       // At the end of the input: the very last token's range, just past it.
       let last = self.source.last_token_range().unwrap();
@@ -299,5 +304,14 @@ impl Parse {
 
   pub fn syntax(&self) -> SyntaxNode {
     SyntaxNode::new_root(self.root.clone())
+  }
+}
+
+/// Where an error at a token points: a string's text after a value, at the value's `}`
+/// it starts with, which is what's unexpected.
+fn error_range(kind: TokenKind, range: TextRange) -> TextRange {
+  match kind {
+    TokenKind::StringMiddle | TokenKind::StringEnd => TextRange::at(range.start(), 1.into()),
+    _ => range,
   }
 }

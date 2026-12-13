@@ -1,0 +1,13 @@
+hello Ada, you have 3 messages
+33
+sum: 4.5, ready: true
+Bo x2
+done: true
+done: false
+either: 1, either: one
+nested: in Ada and 1
+escaped: ${name} costs $5
+two
+lines 3
+[1][2][3]
+size 5, big: true, either: 1 one

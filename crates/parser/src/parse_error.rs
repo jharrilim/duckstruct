@@ -188,8 +188,13 @@ impl ParseError {
   fn expected_tokens(tokens: &[TokenKind]) -> Vec<TokenKind> {
     let mut out: Vec<TokenKind> = Vec::new();
     for t in tokens {
-      if !out.contains(t) {
-        out.push(*t);
+      // A string's text after a value starts with the value's `}`.
+      let t = match t {
+        TokenKind::StringMiddle | TokenKind::StringEnd => TokenKind::RightBrace,
+        t => *t,
+      };
+      if !out.contains(&t) {
+        out.push(t);
       }
     }
     let main: Vec<TokenKind> = out
@@ -217,6 +222,8 @@ impl ParseError {
         Some(TokenKind::Identifier | TokenKind::Number | TokenKind::String | TokenKind::Boolean),
         Some(text),
       ) => format!("`{}`", text),
+      // A value's closing `}` in a string, which the text after it is lexed with.
+      (Some(TokenKind::StringMiddle | TokenKind::StringEnd), _) => "`}`".to_string(),
       (Some(kind), _) => kind.to_string(),
     }
   }
@@ -249,7 +256,8 @@ impl ParseError {
       return None;
     }
     let text = self.found_text.as_deref().unwrap_or("");
-    if text.starts_with('"') {
+    // A string, or the rest of one after a value's `}`, with no closing quote.
+    if text.starts_with('"') || (text.starts_with('}') && text.len() > 1) {
       Some(Unrecognized::String)
     } else {
       Some(Unrecognized::Character(text.chars().next().unwrap_or('?')))

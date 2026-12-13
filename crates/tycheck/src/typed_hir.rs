@@ -223,6 +223,11 @@ pub enum TypedExpr {
   StructConstructor {
     name: String,
   },
+  /// `"text ${value} text"`: its pieces in order, text as `String`s, joined.
+  Interpolated {
+    parts: Vec<TypedDatabaseIdx>,
+    ty: Ty,
+  },
   /// `start..end` (`start..=end` when `inclusive`): an array of numbers from `start`,
   /// counting up by 1 while below `end` (or not above it).
   Range {
@@ -372,6 +377,7 @@ impl TypedExpr {
       | Self::ArrayRest { array, .. } => vec![*array],
       Self::Index { array, index, .. } => vec![*array, *index],
       Self::Range { start, end, .. } => vec![*start, *end],
+      Self::Interpolated { parts, .. } => parts.clone(),
       Self::Number { .. }
       | Self::String { .. }
       | Self::Boolean { .. }
@@ -410,7 +416,7 @@ impl TypedExpr {
       },
       Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
-      Self::Index { ty, .. } | Self::Range { ty, .. } => ty.clone(),
+      Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
       Self::Try { ty, .. } => ty.clone(),
@@ -442,7 +448,7 @@ impl TypedExpr {
       Self::DynamicMethodCall { ty, .. } => ty,
       Self::For { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
-      Self::Index { ty, .. } | Self::Range { ty, .. } => ty,
+      Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
       Self::Try { ty, .. } => ty,

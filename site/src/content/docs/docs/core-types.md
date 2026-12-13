@@ -27,6 +27,25 @@ print(big)     // true
 Numbers print the way JavaScript prints them (`3.5`, `120`,
 `0.30000000000000004`), with either backend.
 
+### Values in strings
+
+`${...}` in a string puts a value in its place. The value can be any expression that
+gives a string, a number or a boolean; numbers and booleans are written as `print`
+writes them.
+
+```duckstruct
+let name = "Ada"
+let count = 3
+
+print("${name} has ${count} messages")     // Ada has 3 messages
+print("half of that is ${count / 2}")     // half of that is 1.5
+print("more than two: ${count > 2}")      // more than two: true
+print("cost: \$${count * 2}")              // cost: $6
+```
+
+`\$` writes a `$` that doesn't start a value. An array or an object can't go in a
+string directly: put in the parts of it you want, like `${xs.length()}` or `${p.x}`.
+
 ## String methods
 
 Strings have methods for taking them apart. Lengths and positions count characters, so

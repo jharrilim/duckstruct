@@ -188,9 +188,20 @@ pub enum TokenKind {
   DotDotEquals,
 
   /// A string in double quotes. A backslash escapes the character after it (see
-  /// `ast::expr::Str::parse` for what the escapes mean), so `\"` doesn't end the string.
-  #[regex(r#""([^\\"]|\\.)*""#)]
+  /// `ast::expr::unescape` for what the escapes mean), so `\"` doesn't end the string.
+  /// Logos only matches the opening quote: [`crate::Lexer`] reads the rest, and gives
+  /// one with `${` in it as the pieces below.
+  #[token("\"")]
   String,
+
+  /// `"text ${`: the start of a string with a value in it, up to the first `${`.
+  StringStart,
+
+  /// `} text ${`: a string's text between two values.
+  StringMiddle,
+
+  /// `} text"`: a string's text after its last value.
+  StringEnd,
 
   #[token(":")]
   Colon,
@@ -287,7 +298,8 @@ impl fmt::Display for TokenKind {
       Self::RightBracket => "`]`",
       Self::Pipe => "`|`",
       Self::Root => "`root`",
-      Self::String => "a string",
+      Self::String | Self::StringStart => "a string",
+      Self::StringMiddle | Self::StringEnd => "a string's text",
       Self::Comment => "a comment",
       Self::Error => "an unknown character",
     })
@@ -311,6 +323,54 @@ mod tests {
     check(r#""a\"b""#, TokenKind::String);
     check(r#""back\\slash""#, TokenKind::String);
     check(r#""line\nbreak""#, TokenKind::String);
+  }
+
+  #[test]
+  fn lex_interpolated_strings() {
+    let got: Vec<(TokenKind, &str)> = Lexer::new(r#""a ${b("x")} c ${ {d: 1}.d }!" "\${e}""#)
+      .map(|t| (t.kind, t.text))
+      .filter(|(k, _)| *k != TokenKind::Whitespace)
+      .collect();
+    assert_eq!(
+      got,
+      [
+        (TokenKind::StringStart, r#""a ${"#),
+        (TokenKind::Identifier, "b"),
+        (TokenKind::LeftParenthesis, "("),
+        (TokenKind::String, r#""x""#),
+        (TokenKind::RightParenthesis, ")"),
+        (TokenKind::StringMiddle, "} c ${"),
+        (TokenKind::LeftBrace, "{"),
+        (TokenKind::Identifier, "d"),
+        (TokenKind::Colon, ":"),
+        (TokenKind::Number, "1"),
+        (TokenKind::RightBrace, "}"),
+        (TokenKind::Period, "."),
+        (TokenKind::Identifier, "d"),
+        (TokenKind::StringEnd, r#"}!""#),
+        (TokenKind::String, r#""\${e}""#),
+      ]
+    );
+  }
+
+  #[test]
+  fn an_unterminated_string_runs_to_the_end() {
+    let got: Vec<(TokenKind, &str)> = Lexer::new("\"a ${b} c\nd")
+      .map(|t| (t.kind, t.text))
+      .collect();
+    assert_eq!(
+      got,
+      [
+        (TokenKind::StringStart, "\"a ${"),
+        (TokenKind::Identifier, "b"),
+        (TokenKind::Error, "} c\nd"),
+      ]
+    );
+    let got: Vec<TokenKind> = Lexer::new("\"abc").map(|t| t.kind).collect();
+    assert_eq!(got, [TokenKind::Error]);
+    // A lone `}` outside a string is still a brace.
+    let got: Vec<TokenKind> = Lexer::new("}").map(|t| t.kind).collect();
+    assert_eq!(got, [TokenKind::RightBrace]);
   }
 
   #[test]

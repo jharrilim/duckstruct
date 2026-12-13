@@ -501,6 +501,12 @@ mod tests {
   }
 
   #[test]
+  fn parse_interpolated_string() {
+    let code = r#"let s = "a ${b + 1} c ${"d"}""#;
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_ranges() {
     // Looser than arithmetic: `0..(n - 1)`; tighter than comparison.
     let code = "let a = 0..n - 1\nlet b = 1..=n == xs";
@@ -1097,6 +1103,17 @@ mod tests {
       assert!(!parse("let a = 0..=").errors.is_empty());
       parse_terminates("0..");
       parse_terminates("..3");
+    }
+
+    #[test]
+    fn interpolated_strings_parse_and_report_their_mistakes() {
+      assert_no_errors(r#"print("${a} and ${ {x: 1}.x } and ${"in ${b}"}")"#);
+      assert_no_errors("let s = \"two\nlines ${n}\"\nprint(s)");
+      assert_no_errors(r#"let s = "\${not a value}""#);
+      for bad in [r#""${}""#, r#""a ${1 b""#, r#""a ${1} b"#, r#""a ${"#] {
+        assert!(!parse(bad).errors.is_empty(), "{}", bad);
+        parse_terminates(bad);
+      }
     }
 
     #[test]

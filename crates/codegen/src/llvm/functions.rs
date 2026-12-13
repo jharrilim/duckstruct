@@ -79,6 +79,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         visit(array);
         visit(index);
       }
+      TypedExpr::Interpolated { parts, .. } => parts.iter().for_each(&mut visit),
       TypedExpr::Range { start, end, .. } => {
         visit(start);
         visit(end);

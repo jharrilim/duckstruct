@@ -12,6 +12,7 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
       TokenKind::Identifier
         | TokenKind::Number
         | TokenKind::String
+        | TokenKind::StringStart
         | TokenKind::Boolean
         | TokenKind::Let
         | TokenKind::Function

@@ -44,6 +44,13 @@ pub enum CaseStep {
   },
 }
 
+/// A piece of a string with values in it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Piece {
+  Text(String),
+  Value(Idx<Expr>),
+}
+
 #[derive(Debug, Clone)]
 pub enum Expr {
   /// `match subject { cases }`: the first case whose type the value has.
@@ -159,6 +166,11 @@ pub enum Expr {
     field: String,
     ast: ast::expr::ObjectFieldAccess,
   },
+  /// `"text ${value} text"`: the pieces joined into one string.
+  Interpolated {
+    pieces: Vec<Piece>,
+    span: syntax::TextRange,
+  },
   /// `start..end`, or `start..=end` (`inclusive`): an array of numbers counting up by 1.
   Range {
     start: Idx<Self>,
@@ -213,7 +225,9 @@ impl Expr {
       Expr::String { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
       Expr::Block { span, .. } => *span,
-      Expr::Index { span, .. } | Expr::Range { span, .. } => *span,
+      Expr::Index { span, .. } | Expr::Range { span, .. } | Expr::Interpolated { span, .. } => {
+        *span
+      }
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::Try { ast, .. } => ast.span(),

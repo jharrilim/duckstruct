@@ -3858,3 +3858,56 @@ mod ranges {
     );
   }
 }
+
+mod interpolation {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn known_text_and_booleans_are_joined_when_compiling() {
+    let t = check(
+      r#"let name = "Ada"
+let a = "hi ${name}, ${true}"
+let b = "n: ${1}"
+f g(x: number) = "x is ${x}""#,
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "'hi Ada, true'");
+    assert_eq!(display(&t, "b"), "string");
+    assert_eq!(display(&t, "g"), "(number) => string");
+  }
+
+  #[test]
+  fn only_strings_numbers_and_booleans_go_in_a_string() {
+    assert_eq!(
+      errors(&check(r#""${[1]}""#)),
+      ["cannot put a `[number]` in a string"]
+    );
+    assert_eq!(
+      errors(&check(r#""${ {a: 1} }""#)),
+      ["cannot put a `{ a: number }` in a string"]
+    );
+  }
+}

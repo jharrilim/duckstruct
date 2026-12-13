@@ -1056,6 +1056,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         _ => self.generate_expr(expr),
       },
+      // `"a ${x} b"`: joined with `+`, which writes numbers and booleans as `print` does.
+      // It starts with a string so two numbers in a row are joined, not added.
+      TypedExpr::Interpolated { parts, .. } => {
+        let mut out = Vec::with_capacity(parts.len() + 1);
+        let starts_with_text = parts
+          .first()
+          .is_some_and(|p| matches!(self.tycheck.ty_db.expr(p).ty(), Ty::String(_)));
+        if !starts_with_text {
+          out.push("\"\"".to_string());
+        }
+        out.extend(parts.iter().map(|p| self.generate_expr(p)));
+        format!("({})", out.join(" + "))
+      }
       // `a..b`, built when it runs (a short one with known ends is a literal, above).
       TypedExpr::Range {
         start,

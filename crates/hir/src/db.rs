@@ -2,7 +2,7 @@ use crate::ty::{StructField, TypeExpr};
 use crate::{
   expr::{
     BinaryOp, BreakProblem, CaseStep, Expr, Guard, GuardProblem, PatternProblem, PatternStep,
-    UnaryOp,
+    Piece, UnaryOp,
   },
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
@@ -580,6 +580,20 @@ impl Database {
           n: ast.parse(),
           ast,
         }),
+        ast::Expr::Interpolated(ast) => {
+          let pieces = ast
+            .parts()
+            .into_iter()
+            .map(|part| match part {
+              ast::expr::Part::Text(t) => Piece::Text(t),
+              ast::expr::Part::Value(e) => Piece::Value(self.lower_expr(e)),
+            })
+            .collect();
+          self.exprs.alloc(Expr::Interpolated {
+            pieces,
+            span: ast.span(),
+          })
+        }
         ast::Expr::StringLit(ast) => self.exprs.alloc(Expr::String {
           s: ast.parse(),
           ast,

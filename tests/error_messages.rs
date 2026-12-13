@@ -28,6 +28,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ("index of a string", "print([1, 2][\"a\"])"),
   ("indexing a string", "print(\"abc\"[0])"),
   ("range of strings", "for c in \"a\"..\"z\" { print(c) }"),
+  ("array in a string", "let xs = [1, 2]\nprint(\"xs: ${xs}\")"),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",
@@ -381,6 +382,12 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   (
     "let-else value ending in a block",
     "f g(c) {\n  let x = if c { 1 } else { 2 } else { 3 }\n  x\n}",
+  ),
+  ("empty value in a string", "print(\"a ${} b\")"),
+  ("unclosed value in a string", "print(\"a ${1 b\")"),
+  (
+    "unterminated string after a value",
+    "print(\"a ${1} b)\nprint(2)",
   ),
 ];
 
