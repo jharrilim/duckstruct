@@ -1100,6 +1100,21 @@ mod tests {
     }
 
     #[test]
+    fn a_call_is_on_the_same_line_as_what_it_calls() {
+      // On the next line, `(` starts a statement in brackets.
+      let tree = parse("let a = g(1)\n(1..10).find(f(x) = x > 2)").debug_tree();
+      assert_eq!(
+        tree.matches("FunctionCallExpression").count(),
+        2,
+        "{}",
+        tree
+      );
+      assert!(tree.contains("ParenExpression"), "{}", tree);
+      // Its arguments may still go over several lines.
+      assert_no_errors("let a = g(\n  1,\n  2,\n)\nlet b = xs.find(\n  f(x) = x > 2\n)");
+    }
+
+    #[test]
     fn an_unclosed_index_is_reported() {
       let errors = parse("let a = xs[0\nlet b = 1").errors;
       assert!(!errors.is_empty());

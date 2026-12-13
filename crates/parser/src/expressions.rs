@@ -30,7 +30,8 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::Is) => InfixOp::Is,
       Some(TokenKind::And) => InfixOp::And,
       Some(TokenKind::Or) => InfixOp::Or,
-      Some(TokenKind::LeftParenthesis) => InfixOp::LParen,
+      // On the next line, a `(` starts a new statement in brackets, not a call.
+      Some(TokenKind::LeftParenthesis) if p.next_on_same_line() => InfixOp::LParen,
       Some(TokenKind::Period) => InfixOp::Dot,
       Some(TokenKind::Question) => InfixOp::Try,
       Some(TokenKind::DotDot) => InfixOp::Range,

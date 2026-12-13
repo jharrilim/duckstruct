@@ -18,6 +18,16 @@ let b = 2; print(a + b)
 Writing two statements on one line without `;` between them, like `let x = 1 print(x)`,
 is a compile error.
 
+A call's `(`, an index's `[` and a struct literal's `{` go on the same line as what
+comes before them. On the next line, each starts a new statement, so these are two:
+
+```duckstruct
+let total = (1..=10).length()
+(1..5).length()
+```
+
+A call's arguments can still spread over several lines once the `(` is open.
+
 ## Comments and printing
 
 ```duckstruct
