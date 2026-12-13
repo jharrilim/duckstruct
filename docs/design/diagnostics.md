@@ -106,8 +106,9 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 
 | Code | Mistake |
 |---|---|
-| `parse::expected` | Something other than what can come next: `expected `)`, found end of file`. Expected lists name each token once, without `::` and `|` (which only continue a type) when there are others. |
+| `parse::expected` | Something other than what can come next: `expected `)`, found `;``. Expected lists name each token once, without `::` and `|` (which only continue a type) when there are others. |
 | `parse::unmatched_delimiter` | A closing `)`, `]` or `}` that closes nothing. |
+| `parse::unclosed_delimiter` | A `(`, `[` or `{` the file ends without closing, reported at it: each one once. |
 | `parse::unterminated_string` | A string missing its closing `"`. |
 | `parse::unknown_character` | A character the language doesn't use, like `@`. |
 | `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`). A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |

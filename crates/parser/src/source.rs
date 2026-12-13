@@ -78,6 +78,35 @@ impl<'l, 'input> Source<'l, 'input> {
     self.tokens.last().map(|Token { range, .. }| *range)
   }
 
+  /// The `(`, `[` and `{` never closed in the whole input, outermost first, with where each
+  /// is and its line: for an error at the end of the input, which is where they're missed.
+  pub(crate) fn unclosed(&self) -> Vec<(TokenKind, TextRange, usize)> {
+    let mut open: Vec<&Token<'_>> = Vec::new();
+    for token in self.tokens {
+      match token.kind {
+        TokenKind::LeftParenthesis | TokenKind::LeftBracket | TokenKind::LeftBrace => {
+          open.push(token)
+        }
+        TokenKind::RightParenthesis | TokenKind::RightBracket | TokenKind::RightBrace => {
+          let opener = match token.kind {
+            TokenKind::RightParenthesis => TokenKind::LeftParenthesis,
+            TokenKind::RightBracket => TokenKind::LeftBracket,
+            _ => TokenKind::LeftBrace,
+          };
+          // A stray closer closes nothing.
+          if let Some(i) = open.iter().rposition(|t| t.kind == opener) {
+            open.truncate(i);
+          }
+        }
+        _ => {}
+      }
+    }
+    open
+      .into_iter()
+      .map(|t| (t.kind, t.range, t.line))
+      .collect()
+  }
+
   /// The line of the last token, for errors at the end of the input.
   pub(crate) fn last_token_line(&self) -> usize {
     self.tokens.last().map(|t| t.line).unwrap_or(0)

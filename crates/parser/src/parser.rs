@@ -25,6 +25,9 @@ pub struct Parser<'l, 'input> {
   /// In the header of an `if`, `match` or `for` (or a `for`'s `where`), a `{` after a name
   /// starts the body, not a struct literal (as in Rust). Brackets lift it.
   no_struct_literal: bool,
+  /// The openers already reported as never closed: each is reported once, though the
+  /// parser may miss its closer more than once at the end of the input.
+  reported_unclosed: Vec<TextRange>,
 }
 
 impl<'l, 'input> Parser<'l, 'input> {
@@ -36,6 +39,7 @@ impl<'l, 'input> Parser<'l, 'input> {
       parse_errors_emitted: 0,
       last_line: None,
       no_struct_literal: false,
+      reported_unclosed: Vec::new(),
     }
   }
 
@@ -131,7 +135,45 @@ impl<'l, 'input> Parser<'l, 'input> {
       )
     };
 
-    if !self.expected_kinds.is_empty() {
+    // At the end of the input, expecting a closer: the opener that's never closed, where
+    // it is, says more than where the file ends.
+    let closers = [
+      TokenKind::RightParenthesis,
+      TokenKind::RightBracket,
+      TokenKind::RightBrace,
+    ];
+    let at_end_missing_a_closer =
+      found.is_none() && self.expected_kinds.iter().any(|k| closers.contains(k));
+    let unclosed = if at_end_missing_a_closer {
+      let open = self.source.unclosed();
+      // All reported already: nothing more to say.
+      if !open.is_empty()
+        && open
+          .iter()
+          .all(|(_, r, _)| self.reported_unclosed.contains(r))
+      {
+        self.expected_kinds.clear();
+        return;
+      }
+      open
+        .into_iter()
+        .rev()
+        .find(|(_, r, _)| !self.reported_unclosed.contains(r))
+    } else {
+      None
+    };
+    if let Some((opener, range, line)) = unclosed {
+      self.reported_unclosed.push(range);
+      self.expected_kinds.clear();
+      self.events.push(Event::Error(ParseError {
+        expected: Expectations::Unclosed(opener),
+        found,
+        found_text,
+        range,
+        line,
+      }));
+      self.parse_errors_emitted += 1;
+    } else if !self.expected_kinds.is_empty() {
       self.events.push(Event::Error(ParseError {
         expected: Expectations::Tokens(std::mem::take(&mut self.expected_kinds)),
         found,

@@ -16,6 +16,8 @@ pub enum Expectations {
   /// A guard's `else` right after a value that ends with a block (`if`, `match`, a loop
   /// or a block): which `else` is which is hard to see.
   BlockBeforeGuardElse,
+  /// The file ends with this `(`, `[` or `{` still open (the error is at it).
+  Unclosed(TokenKind),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -39,6 +41,7 @@ impl ParseError {
       Expectations::NoNew => return "parse::new",
       Expectations::StructLiteralInHeader => return "parse::struct_literal_in_header",
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
+      Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -64,6 +67,7 @@ impl ParseError {
       Expectations::BlockBeforeGuardElse => {
         return "a value ending in a block needs brackets before a guard's `else`".to_string()
       }
+      Expectations::Unclosed(opener) => return format!("unclosed {}", opener),
       _ => {}
     }
     match self.unrecognized() {
@@ -79,7 +83,8 @@ impl ParseError {
       Expectations::StatementSeparator => "`;`".to_string(),
       Expectations::NoNew
       | Expectations::StructLiteralInHeader
-      | Expectations::BlockBeforeGuardElse => "something else".to_string(),
+      | Expectations::BlockBeforeGuardElse
+      | Expectations::Unclosed(_) => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -101,6 +106,9 @@ impl ParseError {
       Expectations::StatementSeparator => return "a second statement starts here".to_string(),
       Expectations::NoNew => return "remove this".to_string(),
       Expectations::StructLiteralInHeader => return "this `{` would start the body".to_string(),
+      Expectations::Unclosed(opener) => {
+        return format!("this {} is never closed", opener);
+      }
       Expectations::BlockBeforeGuardElse => {
         return "this `else` comes right after the value's block".to_string()
       }
@@ -142,6 +150,14 @@ impl ParseError {
         return Some(
           "put the value in brackets: `let x = (if c { a } else { b }) else { ... }`".to_string(),
         )
+      }
+      Expectations::Unclosed(opener) => {
+        let closer = match opener {
+          TokenKind::LeftParenthesis => TokenKind::RightParenthesis,
+          TokenKind::LeftBracket => TokenKind::RightBracket,
+          _ => TokenKind::RightBrace,
+        };
+        return Some(format!("close it with {} where it ends", closer));
       }
       _ => {}
     }
@@ -203,7 +219,8 @@ impl ParseError {
       | Expectations::StatementSeparator
       | Expectations::NoNew
       | Expectations::StructLiteralInHeader
-      | Expectations::BlockBeforeGuardElse => false,
+      | Expectations::BlockBeforeGuardElse
+      | Expectations::Unclosed(_) => false,
     };
     (!expected).then_some(closer)
   }

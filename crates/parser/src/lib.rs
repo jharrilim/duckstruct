@@ -1011,6 +1011,31 @@ mod tests {
     }
 
     #[test]
+    fn an_unclosed_bracket_is_reported_where_it_opens() {
+      // (code, the opener's offset)
+      for (code, at) in [
+        ("print(1, 2", 5),
+        ("f g(x) {\n  let y = x + 1\n  y\n", 7),
+        ("f g(x) {\n  if x { (1) } else { [2] }\n", 7),
+      ] {
+        let errors = parse(code).errors;
+        assert_eq!(errors.len(), 1, "{}: {:?}", code, errors);
+        assert_eq!(errors[0].code(), "parse::unclosed_delimiter", "{}", code);
+        assert_eq!(u32::from(errors[0].range.start()), at, "{}", code);
+      }
+    }
+
+    #[test]
+    fn each_unclosed_bracket_is_reported_once() {
+      let errors = parse("let xs = [1, (2").errors;
+      let at: Vec<u32> = errors.iter().map(|e| e.range.start().into()).collect();
+      assert_eq!(at, [13, 9], "{:?}", errors);
+      assert!(errors
+        .iter()
+        .all(|e| e.code() == "parse::unclosed_delimiter"));
+    }
+
+    #[test]
     fn parse_guard_after_a_value_ending_in_a_block() {
       // The `if`'s `else` is its own; the next one, the guard's, needs the `if` in brackets.
       for code in [
