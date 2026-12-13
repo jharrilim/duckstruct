@@ -3368,6 +3368,26 @@ mod array_search {
   }
 
   #[test]
+  fn an_annotation_can_leave_a_part_unsaid() {
+    let t = check("f twice(g: f(_): number, x) = g(g(x))\nlet a = twice(f(n) = n + 1, 1)\nlet b = twice(f(s) = \"no\", 1)");
+    assert_eq!(errors(&t), ["this argument doesn't fit this parameter"]);
+    assert_eq!(display(&t, "a"), "3");
+  }
+
+  #[test]
+  fn a_test_has_to_give_a_boolean() {
+    let t = check("f inc(x) = x + 1\nf g(xs: [number]) = xs.find(inc)\nlet a = [1, 2].any(f(x) = \"yes\")\nlet b = [1, 2].all(5)");
+    assert_eq!(
+      errors(&t),
+      [
+        "`inc` doesn't fit this parameter",
+        "this argument doesn't fit this parameter",
+        "this argument doesn't fit this parameter"
+      ]
+    );
+  }
+
+  #[test]
   fn on_a_run_time_array_they_give_their_types() {
     let t = check("f first(xs: [number]) = xs.find(f(x) = x > 2)\nf at(xs: [string]) = xs.position(f(x) = x == \"a\")\nf some(xs: [number]) = xs.any(f(x) = x > 2)\nf every(xs: [number]) = xs.all(f(x) = x > 2)");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));

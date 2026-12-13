@@ -9,17 +9,17 @@ enum Option<T> { Some { value: T }, None }
 trait Error { f message(self): string; }
 
 trait Search {
-  f find(self, keep);
-  f any(self, test);
-  f all(self, test);
-  f position(self, keep);
+  f find(self, keep: f(_): boolean);
+  f any(self, test: f(_): boolean);
+  f all(self, test: f(_): boolean);
+  f position(self, keep: f(_): boolean);
 }
 impl Search for array {
-  f find(self, keep) =
+  f find(self, keep: f(_): boolean) =
     for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: x } } else { acc }
-  f any(self, test) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
-  f all(self, test) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
-  f position(self, keep) =
+  f any(self, test: f(_): boolean) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
+  f all(self, test: f(_): boolean) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
+  f position(self, keep: f(_): boolean) =
     for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
 }
 "#;

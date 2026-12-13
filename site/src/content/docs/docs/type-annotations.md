@@ -50,6 +50,7 @@ print(inc(41))                     // 42
 | `number \| string` | A value that's either: a number or a string (a *union*). |
 | `Area` | Any value whose type implements trait `Area` (see [traits as types](../functions-and-traits/#traits-as-types)). |
 | `f(number, string): boolean` | A function with those parameter and return types. |
+| `_` | A part left unsaid, worked out as for a parameter without an annotation: `f(_): boolean` is a function of one parameter that gives a boolean. |
 
 ## What gets checked
 

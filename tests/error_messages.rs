@@ -41,6 +41,11 @@ const MISTAKES: &[(&str, &str)] = &[
     "`break` in a loop's array",
     "let x = for n in [1, 2] { for m in (break [3]) { m } }",
   ),
+  // Array methods.
+  (
+    "a search's test that doesn't give a boolean",
+    "f inc(x) = x + 1\nf g(xs: [number]) = xs.find(inc)\nprint(g([1, 2]))",
+  ),
   // Guards.
   (
     "guard in a block",

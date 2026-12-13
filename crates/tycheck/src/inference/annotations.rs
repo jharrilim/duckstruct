@@ -149,6 +149,9 @@ impl TyCheck {
         "boolean" => Ty::Boolean(None),
         "array" => Ty::any_array(),
         "object" => Ty::Object(None),
+        // A part the annotation doesn't say (`f(_): boolean`): worked out, as for a
+        // parameter without one.
+        "_" => Ty::Generic,
         // `Task<T>`: what calling an async function gives.
         "Task" => {
           let args = self.checked_args(name, 1, args, span);

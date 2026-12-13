@@ -198,6 +198,16 @@ error[type::break]: a `break` can only be in a loop's body
 error: could not compile `main.ds` due to 1 error
 
 
+==== a search's test that doesn't give a boolean
+error[type::argument]: `inc` doesn't fit this parameter
+ --> main.ds:2:29
+  |
+2 | f g(xs: [number]) = xs.find(inc)
+  |                             ^^^ expected `f(_): boolean`, found `f(_): number`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== guard in a block
 error[type::guard]: a guard can only be at the top of a function's body
  --> main.ds:3:5
