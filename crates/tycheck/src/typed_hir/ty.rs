@@ -385,7 +385,7 @@ impl Ty {
 
   /// When a call's argument doesn't meet what its parameter needs: an error title and the
   /// label under the argument. `object_label` is the argument's name, or `anonymous`;
-  /// `param` names the parameter when it has a name (`area's shape parameter`).
+  /// `param` names the parameter (`` `area`'s `shape` parameter ``).
   pub fn parameter_argument_constraint_message(
     actual: &Ty,
     required: &Ty,
@@ -425,7 +425,7 @@ impl Ty {
       match param {
         // What the parameter needs, and what the argument lacks.
         Some(param) => (
-          format!("{} requires {}", param, uses(name, r_ty)),
+          format!("{} needs {}", param, uses(name, r_ty)),
           format!("{} is missing {}", subject, uses(name, r_ty)),
         ),
         None => (
@@ -475,7 +475,7 @@ impl Ty {
           let list: Vec<String> = req_fields.iter().map(|(n, r)| uses(n, r)).collect();
           if let Some(param) = param {
             return Some((
-              format!("{} requires {}", param, english_list(&list)),
+              format!("{} needs {}", param, english_list(&list)),
               format!("{} is a `{}`", subject, actual.written()),
             ));
           }
@@ -500,7 +500,7 @@ impl Ty {
     }
 
     Some((
-      format!("{} doesn't fit this parameter", who),
+      format!("{} doesn't fit {}", who, param.unwrap_or("this parameter")),
       format!(
         "expected `{}`, found `{}`",
         required.written(),

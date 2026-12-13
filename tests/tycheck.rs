@@ -941,7 +941,7 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(err.message, "`moo`'s `animal` parameter needs `.moo()`");
     assert_eq!(
       err.label.as_deref(),
       Some("the argument is missing `.moo()`")
@@ -966,7 +966,7 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(err.message, "`moo`'s `animal` parameter needs `.moo()`");
     assert_eq!(err.label.as_deref(), Some("`pet` is missing `.moo()`"));
   }
 
@@ -989,7 +989,7 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(err.message, "`moo`'s `animal` parameter needs `.moo()`");
     assert_eq!(err.label.as_deref(), Some("this `Cow` is missing `.moo()`"));
   }
 
@@ -1360,7 +1360,7 @@ mod struct_fields {
         "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(Point {{ x: 1, y: 2 }})",
         POINT
       ),
-      "needs_z's o parameter requires `.z`",
+      "`needs_z`'s `o` parameter needs `.z`",
     );
   }
 
@@ -1496,14 +1496,14 @@ mod param_annotations {
   fn arguments_must_fit_parameter_types() {
     assert_error(
       "f double(x: number) { x * 2 }\nlet a = double(\"two\")",
-      "doesn't fit this parameter",
+      "doesn't fit ",
     );
     assert_error(
       &format!(
         "{}f getx(p: Point) {{ p.x }}\nlet a = getx({{ x: 1, y: 2 }})",
         POINT
       ),
-      "doesn't fit this parameter",
+      "doesn't fit ",
     );
     assert_ok(&format!(
       "{}f getx(p: Point) {{ p.x }}\nlet a = getx(Point {{ x: 1, y: 2 }})",
@@ -1536,7 +1536,7 @@ mod param_annotations {
     assert_ok(&format!("{}let a = sum({{ x: 1, y: 2, z: 3 }})", sum));
     assert_error(
       &format!("{}let a = sum({{ x: 1 }})", sum),
-      "sum's p parameter requires `.y`",
+      "`sum`'s `p` parameter needs `.y`",
     );
     assert_error(
       "f bad(p: { x: number }) { p.z }",
@@ -1599,7 +1599,7 @@ mod trait_signature_annotations {
         "{}impl Area for Sq {{\n  f area(s, scale) {{ s.side * scale }}\n}}\nlet a = Sq {{ side: 2 }}.area(\"big\")",
         AREA
       ),
-      "doesn't fit this parameter",
+      "doesn't fit ",
     );
     // ...and the body must return a number.
     assert_error(
@@ -2399,12 +2399,12 @@ mod required_fields {
     // `c.y` is only divided, so its type is never learned; it's still required.
     assert_eq!(
       errors("f slope(c) { c.x / c.y }\nlet s = slope({ x: 10 })"),
-      vec!["slope's c parameter requires `.y`".to_string()]
+      vec!["`slope`'s `c` parameter needs `.y`".to_string()]
     );
     // Read on one branch only: still required.
     assert_eq!(
       errors("f pick(o, first) { if first { o.a } else { o.b } }\nlet p = pick({ a: 1 }, true)"),
-      vec!["pick's o parameter requires `.b`".to_string()]
+      vec!["`pick`'s `o` parameter needs `.b`".to_string()]
     );
     // With every field there, nothing to report.
     assert_eq!(
@@ -3370,7 +3370,10 @@ mod array_search {
   #[test]
   fn an_annotation_can_leave_a_part_unsaid() {
     let t = check("f twice(g: f(_): number, x) = g(g(x))\nlet a = twice(f(n) = n + 1, 1)\nlet b = twice(f(s) = \"no\", 1)");
-    assert_eq!(errors(&t), ["this argument doesn't fit this parameter"]);
+    assert_eq!(
+      errors(&t),
+      ["this argument doesn't fit `twice`'s `g` parameter"]
+    );
     assert_eq!(display(&t, "a"), "3");
   }
 
@@ -3380,9 +3383,9 @@ mod array_search {
     assert_eq!(
       errors(&t),
       [
-        "`inc` doesn't fit this parameter",
-        "this argument doesn't fit this parameter",
-        "this argument doesn't fit this parameter"
+        "`inc` doesn't fit `find`'s `keep` parameter",
+        "this argument doesn't fit `any`'s `test` parameter",
+        "this argument doesn't fit `all`'s `test` parameter"
       ]
     );
   }

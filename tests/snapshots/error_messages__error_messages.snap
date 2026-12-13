@@ -199,7 +199,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a search's test that doesn't give a boolean
-error[type::argument]: `inc` doesn't fit this parameter
+error[type::argument]: `inc` doesn't fit `find`'s `keep` parameter
  --> main.ds:2:29
   |
 2 | f g(xs: [number]) = xs.find(inc)
@@ -360,7 +360,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== argument missing a field the function reads
-error[type::argument]: g's v parameter requires `.x`
+error[type::argument]: `g`'s `v` parameter needs `.x`
  --> main.ds:2:9
   |
 2 | print(g(1))
@@ -370,7 +370,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== argument missing a field the function only divides
-error[type::argument]: slope's c parameter requires `.y`
+error[type::argument]: `slope`'s `c` parameter needs `.y`
  --> main.ds:2:13
   |
 2 | print(slope({ x: 10 }))
@@ -380,7 +380,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== struct argument missing a field the function reads
-error[type::argument]: needs_z's o parameter requires `.z`
+error[type::argument]: `needs_z`'s `o` parameter needs `.z`
  --> main.ds:3:15
   |
 3 | print(needs_z(P { x: 1 }))
@@ -400,7 +400,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== argument without a method the function calls
-error[type::argument]: g's o parameter requires `.moo()`
+error[type::argument]: `g`'s `o` parameter needs `.moo()`
  --> main.ds:2:3
   |
 2 | g({ bark: 1 })
@@ -434,7 +434,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== array field read
-error[type::argument]: g's xs parameter requires `.size`
+error[type::argument]: `g`'s `xs` parameter needs `.size`
  --> main.ds:2:9
   |
 2 | print(g([1]))
@@ -824,7 +824,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== task where a value is needed
-error[type::argument]: this argument doesn't fit this parameter
+error[type::argument]: this argument doesn't fit `g`'s `t` parameter
  --> main.ds:2:3
   |
 2 | g(5)
@@ -932,7 +932,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== generic struct with the wrong type argument
-error[type::argument]: this `Pair` doesn't fit this parameter
+error[type::argument]: this `Pair` doesn't fit `k`'s `p` parameter
  --> main.ds:3:3
   |
 3 | k(Pair { first: "no", second: "s" })

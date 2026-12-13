@@ -1147,8 +1147,8 @@ impl TyCheck {
             _ => None,
           };
           let param = match name.clone().or(called) {
-            Some(n) => format!("{}'s {} parameter", n, param_name),
-            None => format!("this function's {} parameter", param_name),
+            Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
+            None => format!("this function's `{}` parameter", param_name),
           };
           if let Some((title, label)) = Ty::parameter_argument_constraint_message(
             &actual,

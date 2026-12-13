@@ -217,11 +217,21 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        for ((formal, arg_idx), arg_ast) in params.iter().zip(args.iter()).zip(ast.args()) {
+        let count = params.len();
+        for (i, ((formal, arg_idx), arg_ast)) in
+          params.iter().zip(args.iter()).zip(ast.args()).enumerate()
+        {
           let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
           let object_label = Self::argument_object_label(&arg_ast);
+          // A built-in method's parameters have no names: by position.
+          let param = match (count, i) {
+            (1, _) => format!("`{}`'s parameter", method),
+            (_, 0) => format!("`{}`'s first parameter", method),
+            (_, 1) => format!("`{}`'s second parameter", method),
+            _ => format!("`{}`'s parameter {}", method, i + 1),
+          };
           if let Some((title, label)) =
-            Ty::parameter_argument_constraint_message(&actual, formal, &object_label, None)
+            Ty::parameter_argument_constraint_message(&actual, formal, &object_label, Some(&param))
           {
             self
               .diagnostics

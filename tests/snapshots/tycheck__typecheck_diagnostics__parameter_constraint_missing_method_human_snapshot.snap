@@ -2,7 +2,7 @@
 source: tests/tycheck.rs
 expression: output
 ---
-error[type::argument]: moo's animal parameter requires `.moo()`
+error[type::argument]: `moo`'s `animal` parameter needs `.moo()`
  --> test.ds:5:5
   |
 5 | moo({ bark: f() = "bark" })

@@ -79,7 +79,7 @@ print(slope({ x: 9, y: 3, label: "steep" }))
 Passing something that doesn't have them stops the compile, at the call:
 
 ```text
-error[type::argument]: slope's coords parameter requires `.y`
+error[type::argument]: `slope`'s `coords` parameter needs `.y`
  --> main.ds:5:13
   |
 5 | print(slope({ x: 10 }))
