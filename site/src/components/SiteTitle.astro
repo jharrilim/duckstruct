@@ -1,7 +1,8 @@
 ---
 // Replaces Starlight's site title. The duck is a button that opens and closes a side nav
 // with the site's top-level pages, the guide's and the docs' listed under them; the name
-// beside it is still a link home. The side nav opens below the navbar, which stays usable.
+// beside it is still a link home. The side nav opens below the navbar, which stays usable,
+// with every section expanded; each can still be collapsed.
 import { Icon } from '@astrojs/starlight/components';
 import logo from '../assets/logo.svg';
 import { home, playground, sectionGroups, sections } from './siteLinks';
@@ -32,7 +33,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 				{
 					sections.map((section) => (
 						<li>
-							<details open={section.current(pathname)}>
+							<details open>
 								<summary class:list={{ current: section.current(pathname) }}>
 									{section.label}
 									<Icon name="down-caret" size="1.1rem" class="caret" />
