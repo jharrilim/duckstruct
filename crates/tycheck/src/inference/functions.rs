@@ -305,6 +305,50 @@ impl TyCheck {
 }
 
 impl TyCheck {
+  /// A call's result `actual` (the body's, checked with the call's arguments) with each
+  /// struct instance's type arguments taken from the function's `declared` result: the
+  /// variants stay what the body narrowed them to (`g(1)` may give only `Result::Ok`), but
+  /// their arguments are the declared ones (`Result::Err<number, E>`, not `E::A`, nor `_`
+  /// for an error type an `Ok` doesn't know). An argument written with a type parameter
+  /// keeps what this call worked out.
+  pub(super) fn with_declared_args(actual: &Ty, declared: &Ty) -> Ty {
+    // An async function's declared result is its task's value.
+    match (actual, declared) {
+      (Ty::Task(a), Ty::Task(d)) => return Ty::Task(Box::new(Self::with_declared_args(a, d))),
+      (Ty::Task(a), d) => return Ty::Task(Box::new(Self::with_declared_args(a, d))),
+      _ => {}
+    }
+    let declared_members = declared.members();
+    let fix = |m: &Ty| -> Ty {
+      let Ty::Instance(name, args) = m else {
+        return m.clone();
+      };
+      let declared_args = declared_members.iter().find_map(|d| match d {
+        Ty::Instance(n, dargs) if n == name && !dargs.is_empty() => Some(dargs),
+        _ => None,
+      });
+      let Some(dargs) = declared_args else {
+        return m.clone();
+      };
+      let args = dargs
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+          if Self::mentions_param(d) || matches!(d, Ty::Generic | Ty::Error) {
+            args.get(i).cloned().unwrap_or(Ty::Generic)
+          } else {
+            d.clone()
+          }
+        })
+        .collect();
+      Ty::Instance(name.clone(), args)
+    };
+    match actual {
+      Ty::Union(members) => Ty::Union(members.iter().map(fix).collect()),
+      other => fix(other),
+    }
+  }
+
   /// What a generic function's type parameters stand for at a call, from its arguments.
   fn call_bindings(
     &self,

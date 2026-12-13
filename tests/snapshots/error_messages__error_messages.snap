@@ -601,7 +601,7 @@ error[type::mismatch]: the value of `x` doesn't match its declared type
  --> main.ds:4:19
   |
 4 |   let x: number = g(n)
-  |          ------   ^^^^ expected `number`, found `Result<number, E::A>`
+  |          ------   ^^^^ expected `number`, found `Result<number, E>`
   |          |
   |          `x` is declared `number` here
 

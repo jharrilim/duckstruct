@@ -3194,3 +3194,41 @@ mod field_methods {
     }
   }
 }
+
+mod declared_type_arguments {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn written(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+      .unwrap_or_default()
+  }
+
+  const G: &str = "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: E::A } }\n";
+
+  #[test]
+  fn a_call_gives_the_declared_type_arguments() {
+    // `g(1)` is worked out to an `Ok`, which knows no error type; the declaration does.
+    let t = check(&format!("{G}let ok = g(1)\nlet err = g(0)"));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "ok"), "Result::Ok<number, E>");
+    // The body only returns `E::A`; the declared error type is `E`.
+    assert_eq!(written(&t, "err"), "Result::Err<number, E>");
+  }
+
+  #[test]
+  fn a_type_parameter_keeps_what_the_call_gives_it() {
+    let t = check("f wrap<T>(x: T): Option<T> = Option::Some { value: x }\nlet w = wrap(1)");
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(written(&t, "w"), "Option::Some<number>");
+  }
+}

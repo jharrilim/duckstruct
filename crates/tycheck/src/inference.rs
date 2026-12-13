@@ -314,7 +314,13 @@ impl TyCheck {
                       .insert(bind_name.to_string(), sigs.clone());
                   }
                 }
-                let ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
+                let mut ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
+                // A function's result with its declared type arguments, as at a call.
+                if let (Ty::Function { ret: Some(ret), .. }, Some(declared)) =
+                  (&mut ty, dep.declared_ret_types.get(typed_stmt.value()))
+                {
+                  **ret = Self::with_declared_args(ret, declared);
+                }
                 let idx = self.ty_db.alloc(TypedExpr::VariableRef {
                   var: item_name.clone(),
                   ty,
@@ -1183,8 +1189,11 @@ impl TyCheck {
         let (body, checked_body_ty) = self.infer_function_body(scope, &body_hir, module_map);
         self.inlining.pop();
         self.diagnostics.quiet_warnings -= 1;
-        // Calling an async function starts it and gives its task.
-        let body_ty = checked_body_ty;
+        // Its declared result's type arguments, in what this call gives.
+        let body_ty = match self.declared_ret_types.get(lhs) {
+          Some(declared) => Self::with_declared_args(&checked_body_ty, declared),
+          None => checked_body_ty,
+        };
         let callee_name = match self.ty_db.expr(lhs) {
           TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.clone(),
           _ => None,

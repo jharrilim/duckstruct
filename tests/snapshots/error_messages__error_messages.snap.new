@@ -1,0 +1,1013 @@
+---
+source: tests/error_messages.rs
+assertion_line: 294
+expression: out
+---
+==== undefined variable
+error[type::undefined]: cannot find `undefinedName` in this scope
+ --> main.ds:1:7
+  |
+1 | print(undefinedName)
+  |       ^^^^^^^^^^^^^ not found in this scope
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== calling a function before its definition
+error[type::used_before_definition]: `a` is used before its definition
+ --> main.ds:1:7
+  |
+1 | print(a())
+  |       ^^^ `a` is defined further down
+  |
+  = help: move this after `a`'s definition: code runs in order, though function bodies can call functions defined anywhere in their block
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unary minus on a string
+error[type::operand]: cannot negate a `string`
+ --> main.ds:1:7
+  |
+1 | print(-"a")
+  |       ^^^^ `-` needs a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unary not on void
+error[type::no_value]: this expression has no value
+ --> main.ds:1:1
+  |
+1 | !print(1)
+  | ^^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== void used as a value
+error[type::no_value]: this expression has no value
+ --> main.ds:1:9
+  |
+1 | let x = print(1) + 1
+  |         ^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== && on a number
+error[type::operand]: `&&` needs booleans
+ --> main.ds:1:7
+  |
+1 | print(1 && true)
+  |       ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== condition not a boolean
+error[type::mismatch]: an `if` condition must be a boolean
+ --> main.ds:1:4
+  |
+1 | if 1 { 2 } else { 3 }
+  |    ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== subtracting a string
+error[type::operand]: cannot subtract a `string` from a `number`
+ --> main.ds:1:7
+  |
+1 | print(1 - "a")
+  |       ^^^^^^^ `-` needs two numbers
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== adding a boolean
+error[type::operand]: cannot add a `boolean` to a `number`
+ --> main.ds:1:7
+  |
+1 | print(1 + true)
+  |       ^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== subtracting a string from a parameter
+error[type::operand]: cannot subtract a `string`
+ --> main.ds:1:10
+  |
+1 | f g(a) { a - "a" }
+  |          ^^^^^^^ `-` needs two numbers
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== comparing a number with a string
+error[type::operand]: cannot compare a `number` with a `string`
+ --> main.ds:1:7
+  |
+1 | print(1 < "a")
+  |       ^^^^^^^ `<` compares two numbers or two strings
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== equality that's always false
+warning[type::never_equal]: this comparison is always false
+ --> main.ds:1:7
+  |
+1 | print(1 == "a")
+  |       ^^^^^^^^ a `number` is never equal to a `string`
+
+warning: `main.ds` generated 1 warning
+
+
+==== no value as an argument
+error[type::no_value]: this expression has no value
+ --> main.ds:1:7
+  |
+1 | print(print(1))
+  |       ^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== no value in a let
+error[type::no_value]: this expression has no value
+ --> main.ds:1:9
+  |
+1 | let x = print(1)
+  |         ^^^^^^^^ this gives no value to use
+  |
+  = note: `print(...)` and calls to functions that end in it give no value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== looping over a number
+error[type::not_iterable]: cannot loop over a `number`
+ --> main.ds:1:10
+  |
+1 | for x in 5 print(x)
+  |          ^ this is a `number`
+  |
+  = help: a `for` loop goes over the elements of an array
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown field on an object literal
+error[type::unknown_field]: `{ x: number }` has no field `y`
+ --> main.ds:2:7
+  |
+2 | print(p.y)
+  |       ^^^ unknown field
+  |
+  = help: its fields are `x`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown method on a string literal
+error[type::unknown_field]: `string` has no field or method `size`
+ --> main.ds:1:7
+  |
+1 | print("abc".size())
+  |       ^^^^^^^^^^ this is a `string`
+  |
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== too few arguments
+error[type::arity]: `g` takes 2 arguments but 1 was given
+ --> main.ds:2:7
+  |
+2 | print(g(1))
+  |       ^^^^ expected 2 arguments, found 1
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== calling a number
+error[type::not_callable]: `x` is not a function
+ --> main.ds:2:1
+  |
+2 | x(1)
+  | ^^^^ `x` is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== calling a block
+error[type::not_callable]: this block doesn't give a function
+ --> main.ds:1:1
+  |
+1 | { 1 }(2)
+  | ^^^^^^^^ the block's value is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct called like a function
+error[type::not_callable]: `P` is a struct, not a function
+ --> main.ds:2:1
+  |
+2 | P(1)
+  | ^^^^ called like a function
+  |
+  = help: build a `P` with `P { ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument missing a field the function reads
+error[type::argument]: g's v parameter requires `.x`
+ --> main.ds:2:9
+  |
+2 | print(g(1))
+  |         ^ the argument is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument missing a field the function only divides
+error[type::argument]: slope's c parameter requires `.y`
+ --> main.ds:2:13
+  |
+2 | print(slope({ x: 10 }))
+  |             ^^^^^^^^^ the argument is missing `.y`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct argument missing a field the function reads
+error[type::argument]: needs_z's o parameter requires `.z`
+ --> main.ds:3:15
+  |
+3 | print(needs_z(P { x: 1 }))
+  |               ^^^^^^^^^^ this `P` is missing `.z`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument with a field of the wrong type
+error[type::argument]: field `name` of this argument has the wrong type
+ --> main.ds:2:3
+  |
+2 | g({ name: 1 })
+  |   ^^^^^^^^^^^ the function calls `.name()`, but `name` is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument without a method the function calls
+error[type::argument]: g's o parameter requires `.moo()`
+ --> main.ds:2:3
+  |
+2 | g({ bark: 1 })
+  |   ^^^^^^^^^^^ the argument is missing `.moo()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown method on a string
+error[type::unknown_field]: `string` has no field or method `size`
+ --> main.ds:2:7
+  |
+2 | print(s.size())
+  |       ^^^^^^ `s` is a `string`
+  |
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown array method
+error[type::unknown_method]: arrays have no field or method `nope`
+ --> main.ds:1:7
+  |
+1 | print([1, 2].nope())
+  |       ^^^^^^^^^^^ not part of arrays
+  |
+  = help: arrays have the methods `length`, `push`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== array field read
+error[type::argument]: g's xs parameter requires `.size`
+ --> main.ds:2:9
+  |
+2 | print(g([1]))
+  |         ^^^ the argument is missing `.size`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== array method arity
+error[type::arity]: method `push` takes 1 argument but 0 were given
+ --> main.ds:1:7
+  |
+1 | print([1, 2].push())
+  |       ^^^^^^^^^^^^^ expected 1 argument, found 0
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct field of the wrong type
+error[type::mismatch]: field `x` of `P` has the wrong type
+ --> main.ds:2:8
+  |
+2 | P { x: "a" }
+  |        ^^^ expected `number`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct field missing
+error[type::missing_field]: missing field `x` in `P`
+ --> main.ds:2:1
+  |
+2 | P { }
+  | ^^^^^ missing `x`
+  |
+  = help: every field of `P` needs a value: add `x: ...`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown struct field written
+error[type::unknown_field]: struct `P` has no field `y`
+ --> main.ds:2:14
+  |
+2 | P { x: 1, y: 2 }
+  |              ^ unknown field
+  |
+  = help: `P` has `x: number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown struct field read
+error[type::unknown_field]: struct `P` has no field `y`
+ --> main.ds:3:7
+  |
+3 | print(p.y)
+  |       ^^^ unknown field
+  |
+  = help: `P` has `x: number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct declares a field twice
+error[type::duplicate_field]: struct `P` declares field `x` twice
+ --> main.ds:1:26
+  |
+1 | struct P { x: number, x: string }
+  |               ------     ^^^^^^ `x` declared again here
+  |               |
+  |               `x` first declared here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct contains itself
+error[type::recursive_struct]: struct `P` contains itself
+ --> main.ds:1:19
+  |
+1 | struct P { inner: P }
+  |                   ^ `inner` holds a `P`
+  |
+  = note: every `P` would need another `P` inside it, so none could ever be built
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== new on something that isn't a struct
+error[type::not_a_struct]: `n` is not a struct
+ --> main.ds:2:1
+  |
+2 | n { }
+  | ^^^^^ a struct literal needs a struct name, but `n` is a value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== let annotation mismatch
+error[type::mismatch]: the value of `n` doesn't match its declared type
+ --> main.ds:1:17
+  |
+1 | let n: string = 1
+  |        ------   ^ expected `string`, found `number`
+  |        |
+  |        `n` is declared `string` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== return annotation mismatch
+error[type::mismatch]: `g` returns the wrong type
+ --> main.ds:1:24
+  |
+1 | f g(x: number): string { x }
+  |                 ------ ^^^^^ expected `string`, found `number`
+  |                 |
+  |                 `g` is declared to return `string` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown type name
+error[type::unknown_type]: cannot find type `Nope` in this scope
+ --> main.ds:1:8
+  |
+1 | let n: Nope = 1
+  |        ^^^^ not a type, struct or trait name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== annotated parameter without the field read
+error[type::unknown_field]: `{ x: number }` has no field or method `y`
+ --> main.ds:1:25
+  |
+1 | f g(p: { x: number }) { p.y }
+  |                         ^^^ `p` is declared `{ x: number }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== annotated parameter without the method called
+error[type::unknown_field]: `number` has no field or method `nope`
+ --> main.ds:1:18
+  |
+1 | f g(n: number) { n.nope() }
+  |                  ^^^^^^ `n` is declared `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== where clause not a boolean
+error[type::mismatch]: a `where` clause must be a boolean
+ --> main.ds:1:23
+  |
+1 | for x in [1, 2] where x print(x)
+  |                       ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== destructuring too many elements
+error[type::destructure]: the pattern takes element 3, but the array has 2 elements
+ --> main.ds:1:1
+  |
+1 | let [a, b, c] = [1, 2]
+  | ^^^^^^^^^^^^^^^^^^^^^^ expected an array of at least 3 elements, found one of 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== destructuring a missing field
+error[type::destructure]: the destructured value has no field `y`
+ --> main.ds:1:1
+  |
+1 | let { y } = { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^ `y` isn't one of its fields
+  |
+  = help: its fields are `x`
+
+error[type::unknown_field]: `{ x: number }` has no field `y`
+ --> main.ds:1:1
+  |
+1 | let { y } = { x: 1 }
+  | ^^^^^^^^^^^^^^^^^^^^ unknown field
+  |
+  = help: its fields are `x`
+
+error: could not compile `main.ds` due to 2 errors
+
+
+==== destructuring a number as an array
+error[type::destructure]: cannot destructure a `number` as an array
+ --> main.ds:1:1
+  |
+1 | let [a] = 1
+  | ^^^^^^^^^^^ expected an array, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== is with an untestable type
+error[type::type_test]: `[number]` can't be tested with `is`
+ --> main.ds:1:10
+  |
+1 | f g(x) { x is [number] }
+  |          ^^^^^^^^^^^^^ not something a value can be checked for at runtime
+  |
+  = help: test for `number`, `string`, `boolean`, `array`, `object`, a struct or a trait
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match missing a case
+error[type::non_exhaustive]: `match` doesn't cover `boolean`
+ --> main.ds:1:37
+  |
+1 | f g(v: number | string | boolean) { match v { number => 1, string => 2 } }
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `boolean` not covered
+  |
+  = help: add a case for `boolean`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match case that never matches
+warning[type::unreachable_case]: `match` case that never matches
+ --> main.ds:1:50
+  |
+1 | f g(v: number | string) { match v { number => 1, boolean => 2, string => 3 } }
+  |                                                  ^^^^^^^^^^^^ the value can only be `string` here
+
+warning: `main.ds` generated 1 warning
+
+
+==== two rests in one array pattern
+error[type::destructure]: an array pattern can have only one `...`
+ --> main.ds:1:15
+  |
+1 | let [a, ...b, ...c] = [1, 2, 3]
+  |               ^^^^ a second `...`
+  |
+  = note: with two, which elements each takes would be ambiguous
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== array too short for the names around a rest
+error[type::destructure]: the pattern takes 3 elements, but the array has 2
+ --> main.ds:1:1
+  |
+1 | let [a, ..., y, z] = [1, 2]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected an array of at least 3 elements, found one of 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== value in a let pattern
+error[type::destructure]: a `let` pattern can't test values
+ --> main.ds:1:6
+  |
+1 | let [0, y] = [0, 1]
+  |      ^ a value here would have to be checked
+  |
+  = help: use `match` to check the value and handle the other cases
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method missing on a field's value
+error[type::unknown_method]: `E` has no method `trim`
+ --> main.ds:4:7
+  |
+4 | print(h.e.trim())
+  |       ^^^^^^^^^^ this is a `E`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method missing on a call's value
+error[type::unknown_method]: `number | string` has no method `trim`
+ --> main.ds:2:18
+  |
+2 | f h(n: number) = g(n).trim()
+  |                  ^^^^^^^^^^^ this is a `number | string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== whole enum in a mismatch
+error[type::mismatch]: the value of `x` doesn't match its declared type
+ --> main.ds:4:19
+  |
+4 |   let x: number = g(n)
+  |          ------   ^^^^ expected `number`, found `Result<number, E>`
+  |          |
+  |          `x` is declared `number` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match missing a variant inside a field
+error[type::non_exhaustive]: `match` doesn't cover `Result::Err { error: E::B }`
+ --> main.ds:2:29
+  |
+2 |   f g(r: Result<number, E>) = match r {
+  |  _____________________________^
+3 | |   Result::Ok { value } => value,
+4 | |   Result::Err { error: E::A } => 0,
+5 | | }
+  | |_^ `Result::Err { error: E::B }` not covered
+  |
+  = help: add a case for `Result::Err { error: E::B }`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== typed part in a let pattern
+error[type::destructure]: a `let` pattern can't test values
+ --> main.ds:2:6
+  |
+2 | let [S::A { n }] = [S::A { n: 1 }]
+  |      ^^^^^^^^^^ a value here would have to be checked
+  |
+  = help: use `match` to check the value and handle the other cases
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== type parameter with two types
+error[type::type_param]: `T` can't be both `number` and `string`
+ --> main.ds:2:9
+  |
+2 | same(1, "x")
+  |      -  ^^^ here `T` is `string`
+  |      |
+  |      `T` is `number` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument without its type parameter's bound
+error[type::trait_bound]: `boolean` doesn't implement `Describe`
+ --> main.ds:4:6
+  |
+4 | show(true)
+  |      ^^^^ expected a value implementing `Describe`, found `boolean`
+  |
+  = help: add `impl Describe for boolean { ... }`, or pass a value whose type has one
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== bound that isn't a trait
+error[type::unknown_type]: cannot find trait `Nope` in this scope
+ --> main.ds:1:8
+  |
+1 | f g<T: Nope>(x: T) = x
+  |        ^^^^ a bound must be a trait
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== generic function returning the wrong type
+error[type::mismatch]: `swap` returns the wrong type here
+ --> main.ds:3:1
+  |
+2 | f swap<A, B>(p: Pair<A, B>): Pair<B, A> = p
+  |                              ---------- declared to return `Pair<B, A>`
+3 | swap(Pair { first: 1, second: "a" })
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<string, number>`, found `Pair<number, string>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== async function annotated with its value's type
+error[type::mismatch]: `slow` is async, so its calls give a `Task`
+ --> main.ds:1:12
+  |
+1 | f slow(x): string = await x
+  |            ^^^^^^ declared `string`
+  |
+  = help: declare it `: Task<string>`; it awaits, so it gives a task of its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== task where a value is needed
+error[type::argument]: this argument doesn't fit this parameter
+ --> main.ds:2:3
+  |
+2 | g(5)
+  |   ^ expected `Task<number>`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on a value that isn't a Result
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:1:18
+  |
+1 | f g(n: number) = n?
+  |                  ^ this is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on a parameter of unknown type
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:1:10
+  |
+1 | f g(r) = r?
+  |          ^ its type isn't known here
+  |
+  = help: annotate it, for example `r: Result<T, E>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on a task
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:2:10
+  |
+2 | f g(p) = load(p)?
+  |          ^^^^^^^ this is a `Task<_>`
+  |
+  = help: await it first: `x.await?`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question marks on a Result and an Option in one function
+error[type::try]: one function can't use `?` on both a `Result` and an `Option`
+ --> main.ds:3:30
+  |
+3 | f g(n: number) = r(n)? + o(n)?
+  |                              ^ this `?` is on an `Option`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on an Option at the top level
+error[type::try]: `?` on an `Option` at the top level has no error to report
+ --> main.ds:2:11
+  |
+2 | print(o(1)?)
+  |           ^ here a `None` would end the program
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark at the top level on an error without a message
+error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement `Error`
+ --> main.ds:3:11
+  |
+3 | print(r(1)?)
+  |           ^ an error here ends the program with its message
+  |
+  = help: implement `Error` for it: `impl Error for Oops { f message(self) = ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== ignored Result
+warning[type::unused_result]: this `Result` is never looked at
+ --> main.ds:2:1
+  |
+2 | r(1)
+  | ^^^^ an error here would go unnoticed
+  |
+  = help: handle it with `?` or `match`, or write `let _ = ...` to ignore it
+
+warning: `main.ds` generated 1 warning
+
+
+==== wrong number of type arguments
+error[type::type_arguments]: `Pair` takes 2 type arguments, but 1 was given
+ --> main.ds:2:8
+  |
+2 | f g(p: Pair<number>) = p
+  |        ^^^^^^^^^^^^ expected 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== type arguments on a struct without parameters
+error[type::type_arguments]: `Point` takes no type arguments
+ --> main.ds:2:8
+  |
+2 | f h(p: Point<number>) = p
+  |        ^^^^^^^^^^^^^ expected 0
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== generic struct with the wrong type argument
+error[type::argument]: this `Pair` doesn't fit this parameter
+ --> main.ds:3:3
+  |
+3 | k(Pair { first: "no", second: "s" })
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<number, string>`, found `Pair<string, string>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match missing an enum variant
+error[type::non_exhaustive]: `match` doesn't cover `FileError::NotFound`
+ --> main.ds:2:21
+  |
+2 | f g(e: FileError) = match e { FileError::Denied => 1 }
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FileError::NotFound` not covered
+  |
+  = help: add a case for `FileError::NotFound`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown enum variant
+error[type::unknown_variant]: enum `FileError` has no variant `Missing`
+ --> main.ds:2:9
+  |
+2 | let x = FileError::Missing
+  |         ^^^^^^^^^^^^^^^^^^ not one of its variants
+  |
+  = help: its variants are `FileError::NotFound`, `FileError::Denied`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== enum variant used without its fields
+error[type::variant_fields]: `FileError::NotFound` needs its fields
+ --> main.ds:2:9
+  |
+2 | let x = FileError::NotFound
+  |         ^^^^^^^^^^^^^^^^^^^ a variant with fields is built with them
+  |
+  = help: write `FileError::NotFound { path }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== task used for its value
+error[type::operand]: cannot add a `number` to a `Task<number>`
+ --> main.ds:2:9
+  |
+2 | let n = later(1) + 2
+  |         ^^^^^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+  |
+  = help: this is a `Task`: add `await` to wait for its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method on a task
+error[type::unknown_field]: `Task<string>` has no field `length`
+ --> main.ds:2:9
+  |
+2 | let n = later("a").length()
+  |         ^^^^^^^^^^^^^^^^^ this is a `Task<string>`
+  |
+  = help: this is a `Task`: add `await` to wait for its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== await on something that isn't a task
+warning[type::not_a_task]: this isn't a `Task`; `await` does nothing here
+ --> main.ds:1:9
+  |
+1 | let n = await 5
+  |         ^^^^^ - this is a `number`
+
+warning: `main.ds` generated 1 warning
+
+
+==== sync on something that isn't a call
+error[type::sync]: `sync` runs a call
+ --> main.ds:2:14
+  |
+2 | let m = sync n
+  |              ^ this isn't a function call
+  |
+  = help: write `sync f(...)` to run an async function blocking
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sync on a call that isn't async
+warning[type::not_a_task]: this call isn't async; `sync` does nothing here
+ --> main.ds:2:9
+  |
+2 | let n = sync g(1)
+  |         ^^^^ ---- this gives a `number`, not a `Task`
+
+warning: `main.ds` generated 1 warning
+
+
+==== pattern value that never matches
+warning[type::unreachable_case]: `match` case that never matches
+ --> main.ds:1:30
+  |
+1 | f g(p: [number]) { match p { array ["a", y] => y, _ => 0 } }
+  |                              ^^^^^^^---^^^^^^^^^
+  |                                     |
+  |                                     this part can only be `number` here
+
+warning: `main.ds` generated 1 warning
+
+
+==== pattern value that isn't a literal
+error[type::type_test]: a pattern's value must be a literal
+ --> main.ds:1:48
+  |
+1 | f g(p: [number], n: number) { match p { array [1 + n, y] => y, _ => 0 } }
+  |                                                ^^^^^ this isn't a number, string or boolean known when compiling
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match guard that isn't a boolean
+error[type::mismatch]: a `match` guard must be a boolean
+ --> main.ds:1:43
+  |
+1 | f g(n: number) { match n { number m where m => 1, _ => 2 } }
+  |                                           ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match literal case of the wrong type
+warning[type::unreachable_case]: `match` case that never matches
+ --> main.ds:1:28
+  |
+1 | f g(n: number) { match n { "x" => 1, _ => 2 } }
+  |                            ^^^^^^^^ the value can only be `number` here
+
+warning: `main.ds` generated 1 warning
+
+
+==== match case after a catch-all
+warning[type::unreachable_case]: unreachable `match` case
+ --> main.ds:1:45
+  |
+1 | f g(v: number | string) { match v { _ => 1, number => 2 } }
+  |                                     ------  ^^^^^^^^^^^ never reached
+  |                                     |
+  |                                     this case matches every value left
+
+warning: `main.ds` generated 1 warning
+
+
+==== impl missing a method
+error[type::missing_method]: the impl of `T` for `number` is missing `t`
+ --> main.ds:2:21
+  |
+2 | impl T for number { f u(n) { 1 } }
+  |                     ^^^^^^^^^^^^ `t` isn't defined in this impl
+  |
+  = help: `T` requires `t`: add `f t(...) { ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== impl of an unknown trait
+error[type::undefined]: cannot find trait `Nope` in this scope
+ --> main.ds:1:24
+  |
+1 | impl Nope for number { f t(n) { 1 } }
+  |                        ^^^^^^^^^^^^ in this impl
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== impl method with the wrong parameter count
+error[type::arity]: method `t` takes 2 parameters, but `T` declares it with 1 parameter
+ --> main.ds:2:21
+  |
+2 | impl T for number { f t(n, m) { 1 } }
+  |                     ^^^^^^^^^^^^^^^ expected 1 parameter, found 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== duplicate impl
+error[type::duplicate_impl]: `number` already implements `T`
+ --> main.ds:3:21
+  |
+3 | impl T for number { f t(n) { 2 } }
+  |                     ^^^^^^^^^^^^ a second implementation
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== value without the trait
+error[type::trait_bound]: `number` doesn't implement `Area`
+ --> main.ds:3:7
+  |
+3 | total(1)
+  |       ^ expected a value implementing `Area`, found `number`
+  |
+  = help: add `impl Area for number { ... }`, or pass a value whose type has one
+
+error: could not compile `main.ds` due to 1 error
