@@ -57,7 +57,7 @@ impl TyCheck {
 
   /// Whether `idx`'s type is being learned from use (it refers, possibly through `let`s,
   /// to an unannotated function parameter) rather than fully known.
-  fn is_learned_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
+  pub(super) fn is_learned_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
     let mut idx = *idx;
     for _ in 0..32 {
       if self.learned_elements.contains(&idx) {

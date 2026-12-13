@@ -100,8 +100,24 @@ an element's:
 index 5 is out of range: the array's length is 3
 ```
 
-To look for an element that may not be there, use `find` or `position` below,
-which give an `Option`.
+For an index that may not be an element's, `xs.get(i)` gives an `Option`
+instead of stopping the program: `Option::Some { value }` with the element, or
+`Option::None`.
+
+```duckstruct
+f describe(o: Option<number>) = match o {
+  Option::Some { value } => "got " + value,
+  Option::None => "nothing",
+}
+let xs = [10, 20, 30]
+
+print(describe(xs.get(1)))   // got 20
+print(describe(xs.get(5)))   // nothing
+```
+
+As in Rust, `xs[i]` is for an index that should be there, where one that isn't is
+a bug, and `xs.get(i)` for one that may not be. To look for an element by what it
+holds, use `find` or `position` below.
 
 Loop over an array with `for` (see [Syntax Basics](../syntax/#loops)):
 

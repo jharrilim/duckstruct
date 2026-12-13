@@ -482,7 +482,7 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `all`, `any`, `find`, `position`
+  = help: arrays have the methods `length`, `push`, `all`, `any`, `find`, `get`, `position`
 
 error: could not compile `main.ds` due to 1 error
 

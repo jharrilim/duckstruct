@@ -86,6 +86,9 @@ impl TyCheck {
       // The length isn't known: whether the index is in range is checked when it runs.
       Ty::Array(ArrayTy::Of(elem)) => (**elem).clone(),
       Ty::Generic | Ty::Error => Ty::Generic,
+      // A parameter whose type is still being learned from its uses (`xs.length()` made
+      // it an object with a method): each call checks the array it's given.
+      Ty::Object(_) if self.is_learned_object(scope, &array_typed) => Ty::Generic,
       other => {
         self.diagnostics.push(
           Diagnostic::error(

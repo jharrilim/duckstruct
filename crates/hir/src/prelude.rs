@@ -22,11 +22,19 @@ impl Search for array {
   f position(self, keep: f(_): boolean) =
     for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
 }
+
+trait Get {
+  f get(self, i: number);
+}
+impl Get for array {
+  f get(self, i: number) =
+    if i >= 0 && i < self.length() && i % 1 == 0 { Option::Some { value: self[i] } } else { Option::None }
+}
 "#;
 
 /// The prelude's items written with others of its items: a program that defines one of
 /// those itself doesn't get the item (nor its impls).
-pub(crate) const USES: &[(&str, &[&str])] = &[("Search", &["Option"])];
+pub(crate) const USES: &[(&str, &[&str])] = &[("Search", &["Option"]), ("Get", &["Option"])];
 
 /// What a program that uses the `file` module has too (as has the module): why a file
 /// couldn't be read or written.

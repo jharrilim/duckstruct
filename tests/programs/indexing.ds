@@ -28,3 +28,16 @@ print(pair[1] + "!")
 // Even and odd positions with `%`.
 let odds = for i in [0, 1, 2, 3, 4, 5] where i % 2 == 1 |[]| |acc, k| acc.push(i)
 print(odds.length())
+
+// `get`: an `Option`, for an index that may not be an element's.
+f describe(o: Option<number>) = match o {
+  Option::Some { value } => "got " + value,
+  Option::None => "nothing",
+}
+print(describe(xs.get(1)))
+print(describe(xs.get(3)))
+print(describe(xs.get(-1)))
+print(describe(xs.get(0.5)))
+f maybe(ys: [number], i: number) = ys.get(i)
+print(describe(maybe([4, 5], 1)))
+print(describe(maybe([], 0)))

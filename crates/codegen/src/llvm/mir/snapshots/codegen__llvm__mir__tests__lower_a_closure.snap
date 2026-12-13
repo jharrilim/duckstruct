@@ -4,7 +4,7 @@ expression: "mir_for(\"f apply(g, x: number) { g(x) }\nf show(n: number) { let a
 ---
 global PI: number = 3.141592653589793
 
-fn f_lambda_impl77__k0(v0 (captures): func#0, v1 (x): number) -> number {
+fn f_lambda_impl99__k0(v0 (captures): func#0, v1 (x): number) -> number {
 bb0:
   v2 (n): number = field v0.0
   v3: number = add v1 v2
@@ -13,7 +13,7 @@ bb0:
 
 fn f_apply__c0n(v0 (g): func#0, v1 (x): number) -> number {
 bb0:
-  v2: number = call f_lambda_impl77__k0(v0, v1)
+  v2: number = call f_lambda_impl99__k0(v0, v1)
   ret v2
 }
 

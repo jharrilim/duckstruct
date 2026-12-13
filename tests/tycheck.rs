@@ -3061,8 +3061,9 @@ mod statement_order {
         _ => None,
       })
       .collect();
-    // The prelude's `impl Search for array` comes first, before the program's own.
-    assert_eq!(kinds, ["impl", "expr", "impl", "expr"]);
+    // The prelude's `impl Search for array` and `impl Get for array` come first, before
+    // the program's own.
+    assert_eq!(kinds, ["impl", "impl", "expr", "impl", "expr"]);
   }
 }
 
@@ -3763,6 +3764,31 @@ mod indexing {
     ] {
       assert_eq!(errors(&check(code)), [error], "{}", code);
     }
+  }
+
+  #[test]
+  fn get_gives_an_option() {
+    let t = check("let xs = [10, 20, 30]\nlet a = xs.get(1)\nlet b = xs.get(3)\nf at(ys: [number], i: number) = ys.get(i)\nf pick(i: number) = [1, \"one\"].get(i)");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    // A written index in range gives `Some`, one out of range `None`; any other, either.
+    assert_eq!(display(&t, "a"), "Option::Some<number>");
+    assert_eq!(display(&t, "b"), "Option::None");
+    assert_eq!(
+      display(&t, "at"),
+      "([number], number) => Option::Some<number> | Option::None"
+    );
+    assert_eq!(
+      display(&t, "pick"),
+      "(number) => Option::Some<number | string> | Option::None"
+    );
+  }
+
+  #[test]
+  fn get_needs_a_number() {
+    assert_eq!(
+      errors(&check("[1, 2].get(\"a\")")),
+      ["this argument doesn't fit `get`'s `i` parameter"]
+    );
   }
 
   #[test]
