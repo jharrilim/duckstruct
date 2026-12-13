@@ -1,0 +1,76 @@
+# Generics
+
+Status: design; step 1 (generic structs and enums) in progress.
+
+## Goal
+
+Let types take type parameters, so the standard library can define `Result<T, E>` and
+`Option<T>` (see [errors.md](errors.md)) and `Task<T>` stops being a special case, and so
+annotations can say how a function's parameter and result types relate.
+
+## What duckstruct already has
+
+Functions are implicitly generic. An unannotated parameter's type is learned from use,
+the body is checked again at each call with that call's argument types, and LLVM compiles
+a version of the function per combination of argument kinds. So `f first(xs) = ...`
+already works on any array, typed precisely at each call. What's missing is **generic
+types**, and a way to write down relationships that inference already follows.
+
+## The design
+
+```duckstruct
+enum Option<T> { Some { value: T }, None }
+struct Pair<A, B> { first: A, second: B }
+
+let p = Pair { first: 1, second: "a" }     // Pair<number, string>
+let o: Option<number> = Option::None
+f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }
+```
+
+1. **Generic structs and enums** declare type parameters in angle brackets after their
+   name. An enum's parameters are shared by all its variants (each variant is a struct,
+   `Option::Some<T>`).
+2. **Type arguments are written only where types are**: declarations and annotations
+   (`Option<number>`, `Result<string, FileError>`). Never in expressions: a struct literal
+   infers them from its fields, so there's no turbofish (Rust's `::<>`), and `<` in an
+   expression is always "less than".
+3. **An undecided type parameter stays open.** `Option::None` on its own is
+   `Option::None<_>`, which fits any `Option<T>`; joined with `Option::Some<number>` (two
+   branches of an `if`), it's an `Option<number>`. This is the checker's existing unknown
+   type (`_`).
+4. **Generic functions** (`f first<T>(xs: [T]): T`) are optional: they let annotations
+   relate types. Unannotated functions stay implicitly generic.
+5. **Bounds** use the existing traits: `f show<T: Display>(x: T)`, later `T: A + B`.
+6. **Built-ins**: `Task<T>` becomes a generic type like any other; `[T]` stays the way to
+   write arrays.
+
+## Representation
+
+- `Ty::Instance(name, args)`: a struct (or enum variant) instance with its type
+  arguments, empty for a non-generic struct. Field types are the declared ones with the
+  struct's parameters replaced by `args`.
+- `Ty::Param(name)`: a type parameter, inside the declaration that introduces it.
+  Declared field types are stored with these and replaced on use.
+- An enum's type `E<A>` is the union of `E::V<A>` for each variant.
+- Instances are the same type when their names match and their arguments do, an unknown
+  (`_`) argument matching anything; one is assignable to another when each argument is.
+
+## Backends
+
+- **JavaScript** ignores type parameters: a generic struct's instances are objects like
+  any other struct's.
+- **LLVM** compiles each instantiation separately (monomorphization, as Rust does): a
+  struct's layout comes from its field kinds, so `Pair<number, string>` and `Pair<string,
+  number>` are different layouts of `Pair`. Functions already get a version per argument
+  kind.
+- A generic type that holds itself (`List<T>`) meets the same limit as a self-holding enum
+  on LLVM: values whose depth is only known at runtime need heap-allocated values, which
+  is future work.
+
+## Steps
+
+1. Generic structs and enums: declarations, type arguments in annotations, inference in
+   struct literals and enum variants, field access, `match` patterns, both backends.
+2. Generic functions and bounds.
+3. `Task<T>` as an ordinary generic type.
+4. `Result`, `Option` and `?` ([errors.md](errors.md)).
