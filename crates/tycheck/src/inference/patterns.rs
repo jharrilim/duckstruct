@@ -60,6 +60,9 @@ impl TyCheck {
   fn is_learned_object(&self, scope: &Scope, idx: &TypedDatabaseIdx) -> bool {
     let mut idx = *idx;
     for _ in 0..32 {
+      if self.learned_elements.contains(&idx) {
+        return true;
+      }
       match self.ty_db.expr(&idx) {
         TypedExpr::FunctionParameter { .. } => return !self.annotated_params.contains(&idx),
         TypedExpr::VariableRef { var, .. } => match scope.def(var) {

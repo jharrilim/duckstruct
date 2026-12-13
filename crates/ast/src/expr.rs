@@ -734,7 +734,6 @@ impl ObjectFieldAccess {
 pub struct ForExpression(SyntaxNode);
 impl ForExpression {
   pub fn binding_pattern(&self) -> Option<Pat> {
-    // TODO: support patterns
     let for_pat = self
       .0
       .children()
@@ -752,6 +751,26 @@ impl ForExpression {
           name: t.text().to_string(),
         })
       })
+  }
+
+  /// Where the loop variable or pattern is written (without the space after it).
+  pub fn binding_span(&self) -> TextRange {
+    match self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ForPattern)
+    {
+      Some(pat) => {
+        let range = pat.text_range();
+        let trailing = pat
+          .last_token()
+          .filter(|t| t.kind() == SyntaxKind::Whitespace)
+          .map(|t| t.text_range().len())
+          .unwrap_or_default();
+        TextRange::new(range.start(), range.end() - trailing)
+      }
+      None => self.0.text_range(),
+    }
   }
 
   /// Loop variable identifier token (for IDE / navigation).

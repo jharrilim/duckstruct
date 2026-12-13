@@ -169,6 +169,25 @@ print(small_total)        // 6
 print(doubled.length())   // 5
 ```
 
+### Taking elements apart
+
+In place of a name, a loop can take each element apart with the same patterns as a
+[destructuring `let`](#destructuring). The names it binds can be used in `where` and in the body:
+
+```duckstruct
+let points = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: -1, y: 9 }]
+let total = for { x, y } in points where x > 0 |0| |acc, i| acc + x * y
+
+for [name, count] in [["apples", 3], ["pears", 5]] {
+  print(name + ": " + count)
+}
+
+print(total)   // 14
+```
+
+Every element has to fit the pattern, so it can't test values (`{ kind: "a" }`) or
+types (`Option::Some { value }`). Use `where`, or a `match` in the body, for those.
+
 ### Leaving a loop early
 
 `break value` ends the loop around it, and `value` becomes the loop's value. A

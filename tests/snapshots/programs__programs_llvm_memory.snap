@@ -17,6 +17,7 @@ enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=0 bytes=0
 equality: live=0 allocations=20 bytes=859
 file_errors: live=0 allocations=67 bytes=3091
+for_patterns: live=0 allocations=24 bytes=1056
 function_globals: live=0 allocations=0 bytes=0
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196

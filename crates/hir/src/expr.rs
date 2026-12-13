@@ -310,4 +310,7 @@ pub enum PatternProblem {
   /// A pattern a value may not match (`Option::Some { value }`, `number n`) in a plain
   /// `let`, which has no `else` for the values it doesn't.
   CanFailInLet,
+  /// A literal value or a type to test in a `for` loop's pattern, which takes every element
+  /// apart: there's no next case for one that doesn't match.
+  TestInFor,
 }

@@ -1317,10 +1317,24 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
 
+  // A name, or `{ ... }` or `[ ... ]` taking each element apart, as a plain `let` writes
+  // them.
   {
     let m = p.start();
-    p.expect(TokenKind::Identifier); // TODO: Allow other patterns
-    p.bump();
+    match p.peek() {
+      Some(TokenKind::Identifier) => p.bump(),
+      Some(TokenKind::LeftBrace) => {
+        struct_pattern(p);
+      }
+      Some(TokenKind::LeftBracket) => {
+        array_pattern(p);
+      }
+      _ => p.error_expected_one_of(&[
+        TokenKind::Identifier,
+        TokenKind::LeftBrace,
+        TokenKind::LeftBracket,
+      ]),
+    }
     m.complete(p, SyntaxKind::ForPattern);
   }
 

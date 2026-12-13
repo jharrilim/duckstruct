@@ -3643,3 +3643,62 @@ mod known_arrays {
     }
   }
 }
+
+mod for_patterns {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn a_loop_over_a_constant_array_is_worked_out_through_its_pattern() {
+    let t = check("let total = for { x, y } in [{ x: 1, y: 2 }, { x: 3, y: 4 }] where x > 1 |0| |acc, i| acc + x * y\nlet firsts = for [a, ...rest] in [[1, 2], [5]] |0| |acc, i| acc + a + rest.length()\nlet n = for { p: [q] } in [{ p: [7] }] |0| |acc, i| acc + q");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "total"), "12");
+    assert_eq!(display(&t, "firsts"), "7");
+    assert_eq!(display(&t, "n"), "7");
+  }
+
+  #[test]
+  fn a_pattern_learns_a_parameters_fields() {
+    let t = check("f area(boxes) = for { w, h } in boxes |0| |acc, i| acc + w * h\nlet a = area([{ w: 2, h: 3 }, { w: 1, h: 1 }])");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "7");
+  }
+
+  #[test]
+  fn a_missing_field_is_one_error_though_where_and_body_both_read_it() {
+    let t = check("let ps = [{ x: 1 }]\nfor { x, z } in ps where z > 0 { x }");
+    assert_eq!(errors(&t), ["the destructured value has no field `z`"]);
+    let t = check("f g(ps: [{ x: number }]) = for { x, z } in ps { x }");
+    assert_eq!(errors(&t), ["the destructured value has no field `z`"]);
+  }
+
+  #[test]
+  fn a_for_pattern_cant_test_values() {
+    let t = check("for { x: 1, y } in [{ x: 1, y: 2 }] { y }");
+    assert_eq!(errors(&t), ["a `for` pattern can't test values"]);
+    let t = check("for [a, b] in [1, 2] { a }");
+    assert_eq!(errors(&t), ["cannot destructure a `number` as an array"]);
+  }
+}

@@ -92,7 +92,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::sync` | `sync` on something that isn't a call. |
 | `type::private` | A private struct used from another module. |
 | `type::destructure` | A pattern the value doesn't have the parts for. |
-| `type::loop_binding`, `type::loop_fold` | A `for` loop binding a pattern; a fold without a starting value. |
+| `type::loop_fold` | A fold without a starting value. |
 | `type::type_test` | `is` or a `match` case with a type that can't be checked at runtime. |
 | `type::non_exhaustive` | A `match` that doesn't cover every type the value can have. |
 | `type::unreachable_case` | (warning) A `match` case that can never be taken. |

@@ -1,0 +1,31 @@
+// `for` loops taking each element apart with a pattern.
+
+// Objects, with a `where` that uses the pattern's names.
+let points = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: -1, y: 9 }]
+let total = for { x, y } in points where x > 0 |0| |acc, i| acc + x * y
+print(total)
+
+// Arrays, in a plain loop.
+for [name, count] in [["apples", 3], ["pears", 5]] {
+  print(name + ": " + count)
+}
+
+// A rest pattern, in a function given its array at run time.
+f heads(rows) = for [first, ...rest] in rows |[]| |acc, i| acc.push(first + rest.length())
+let [h1, h2] = heads([[1, 2, 3], [10]])
+print(h1 + " " + h2)
+
+// Nested patterns, renaming a field.
+let people = [{ name: "Ada", langs: ["Rust", "C"] }, { name: "Bo", langs: ["JS"] }]
+for { name: who, langs: [main, ...others] } in people {
+  print(who + " writes " + main + " and " + others.length() + " more")
+}
+
+// `break` with the pattern's names.
+f first_wide(boxes) = for { w, h } in boxes |Option::None| |acc, i| if w > h { break Option::Some { value: w } } else { acc }
+f show(o: Option<number>) = match o {
+  Option::Some { value } => "wide: " + value,
+  Option::None => "none wide",
+}
+print(show(first_wide([{ w: 1, h: 2 }, { w: 5, h: 3 }, { w: 9, h: 1 }])))
+print(show(first_wide([{ w: 1, h: 2 }])))

@@ -1,0 +1,45 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "for [k, v] in pairs { print(k + v) }"
+---
+Root@0..36
+  ForExpression@0..36
+    For@0..3 "for"
+    Whitespace@3..4 " "
+    ForPattern@4..11
+      ArrayPattern@4..11
+        LeftBracket@4..5 "["
+        Identifier@5..6 "k"
+        Comma@6..7 ","
+        Whitespace@7..8 " "
+        Identifier@8..9 "v"
+        RightBracket@9..10 "]"
+        Whitespace@10..11 " "
+    ForInExpression@11..20
+      In@11..13 "in"
+      Whitespace@13..14 " "
+      VariableReference@14..20
+        Identifier@14..19 "pairs"
+        Whitespace@19..20 " "
+    ForBody@20..36
+      BlockExpression@20..36
+        LeftBrace@20..21 "{"
+        Whitespace@21..22 " "
+        FunctionCallExpression@22..35
+          VariableReference@22..27
+            Identifier@22..27 "print"
+          ArgumentList@27..35
+            LeftParenthesis@27..28 "("
+            InfixExpression@28..33
+              VariableReference@28..30
+                Identifier@28..29 "k"
+                Whitespace@29..30 " "
+              Plus@30..31 "+"
+              Whitespace@31..32 " "
+              VariableReference@32..33
+                Identifier@32..33 "v"
+            RightParenthesis@33..34 ")"
+            Whitespace@34..35 " "
+        RightBrace@35..36 "}"

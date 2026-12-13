@@ -629,6 +629,30 @@ error[type::destructure]: cannot destructure a `number` as an array
 error: could not compile `main.ds` due to 1 error
 
 
+==== for pattern missing a field
+error[type::destructure]: the destructured value has no field `z`
+ --> main.ds:1:5
+  |
+1 | for { x, z } in [{ x: 1 }] where z > 0 { x }
+  |     ^^^^^^^^ `z` isn't one of its fields
+  |
+  = help: its fields are `x`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== for pattern testing a value
+error[type::destructure]: a `for` pattern can't test values
+ --> main.ds:1:10
+  |
+1 | for { x: 1, y } in [{ x: 1, y: 2 }] { y }
+  |          ^ every element would have to match this
+  |
+  = help: bind the element to a name and test it in the body, with `match`, or skip elements with `where`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== is with an untestable type
 error[type::type_test]: `[number]` can't be tested with `is`
  --> main.ds:1:10

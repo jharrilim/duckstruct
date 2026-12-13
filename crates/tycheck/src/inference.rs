@@ -99,6 +99,9 @@ pub struct TyCheck {
   /// Parameters with a type annotation: their type is what was written, not learned from
   /// how the body uses them.
   annotated_params: HashSet<TypedDatabaseIdx>,
+  /// Loop elements whose fields are learned from use, like an unannotated parameter's:
+  /// the first pass over a loop sees an element as an object of unknown fields.
+  learned_elements: HashSet<TypedDatabaseIdx>,
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
@@ -230,6 +233,7 @@ impl TyCheck {
       trait_names,
       struct_fields: FxIndexMap::default(),
       annotated_params: HashSet::default(),
+      learned_elements: HashSet::default(),
       trait_signatures,
       inlining: Vec::new(),
       imported_refs: HashSet::default(),
@@ -667,6 +671,16 @@ impl TyCheck {
           .with_primary_label("a value here would have to be checked".to_string())
           .with_help(
             "add an `else` for the values it doesn't match, `let <pattern> = <value> else { ... }`, or use `match`"
+              .to_string(),
+          ),
+          hir::expr::PatternProblem::TestInFor => diagnostics::Diagnostic::error(
+            "type::destructure",
+            "a `for` pattern can't test values".to_string(),
+            *span,
+          )
+          .with_primary_label("every element would have to match this".to_string())
+          .with_help(
+            "bind the element to a name and test it in the body, with `match`, or skip elements with `where`"
               .to_string(),
           ),
           hir::expr::PatternProblem::CanFailInLet => diagnostics::Diagnostic::error(

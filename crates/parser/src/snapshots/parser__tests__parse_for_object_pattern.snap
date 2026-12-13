@@ -1,0 +1,75 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "for { x, y: [a, ...rest] } in ps where x > 0 |0| |acc, i| acc + x"
+---
+Root@0..65
+  ForExpression@0..65
+    For@0..3 "for"
+    Whitespace@3..4 " "
+    ForPattern@4..27
+      StructPattern@4..27
+        LeftBrace@4..5 "{"
+        Whitespace@5..6 " "
+        Identifier@6..7 "x"
+        Comma@7..8 ","
+        Whitespace@8..9 " "
+        Identifier@9..10 "y"
+        Colon@10..11 ":"
+        Whitespace@11..12 " "
+        ArrayPattern@12..25
+          LeftBracket@12..13 "["
+          Identifier@13..14 "a"
+          Comma@14..15 ","
+          Whitespace@15..16 " "
+          RestPattern@16..23
+            Ellipsis@16..19 "..."
+            Identifier@19..23 "rest"
+          RightBracket@23..24 "]"
+          Whitespace@24..25 " "
+        RightBrace@25..26 "}"
+        Whitespace@26..27 " "
+    ForInExpression@27..33
+      In@27..29 "in"
+      Whitespace@29..30 " "
+      VariableReference@30..33
+        Identifier@30..32 "ps"
+        Whitespace@32..33 " "
+    ForWhereCondition@33..45
+      Where@33..38 "where"
+      Whitespace@38..39 " "
+      InfixExpression@39..45
+        VariableReference@39..41
+          Identifier@39..40 "x"
+          Whitespace@40..41 " "
+        GreaterThan@41..42 ">"
+        Whitespace@42..43 " "
+        Number@43..45
+          Number@43..44 "0"
+          Whitespace@44..45 " "
+    ForPipePattern@45..49
+      Pipe@45..46 "|"
+      Number@46..47
+        Number@46..47 "0"
+      Pipe@47..48 "|"
+      Whitespace@48..49 " "
+    ForFoldParams@49..58
+      Pipe@49..50 "|"
+      Identifier@50..53
+        Identifier@50..53 "acc"
+      Comma@53..54 ","
+      Whitespace@54..55 " "
+      Identifier@55..56
+        Identifier@55..56 "i"
+      Pipe@56..57 "|"
+      Whitespace@57..58 " "
+    ForBody@58..65
+      InfixExpression@58..65
+        VariableReference@58..62
+          Identifier@58..61 "acc"
+          Whitespace@61..62 " "
+        Plus@62..63 "+"
+        Whitespace@63..64 " "
+        VariableReference@64..65
+          Identifier@64..65 "x"

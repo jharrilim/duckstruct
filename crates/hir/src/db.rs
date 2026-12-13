@@ -694,9 +694,26 @@ impl Database {
     let acc_init = ast.acc_init().map(|e| self.lower_expr(Some(e)));
     self.break_context.pop();
     self.break_context.push(BreakContext::LoopBody);
-    let body = self.lower_expr(ast.body());
+    let mut body = self.lower_expr(ast.body());
     self.break_context.pop();
-    let binding = self.lower_pat(ast.binding_pattern());
+    let mut where_clause = where_clause;
+    let binding = match ast.binding_pattern() {
+      // `for { x, y } in ps`: each element is held in a hidden name, and the `where` and
+      // the body each start with a `let` per name in the pattern, reading its part, as a
+      // destructuring `let` does. They're checked as two copies, and a mistake in the
+      // pattern is one error (diagnostics at one spot are reported once).
+      Some(pat @ (ast::Pat::Object(_) | ast::Pat::Array(_))) => {
+        let temp = format!("__ds_for{}", self.destructure_count);
+        self.destructure_count += 1;
+        let span = ast.binding_span();
+        if let Some(clause) = where_clause {
+          where_clause = Some(self.start_with_pattern_lets(&temp, &pat, span, clause));
+        }
+        body = self.start_with_pattern_lets(&temp, &pat, span, body);
+        Pat::Ident { name: temp }
+      }
+      pat => self.lower_pat(pat),
+    };
     let fold_params = ast.fold_params();
     self.exprs.alloc(Expr::For {
       binding,
@@ -706,6 +723,41 @@ impl Database {
       acc_init,
       fold_params,
       ast,
+    })
+  }
+
+  /// `expr` as a block whose statements first bind the names in `pat` to the parts of
+  /// `temp`, a `for` loop's element. A part to test (a literal, a type) is an error.
+  fn start_with_pattern_lets(
+    &mut self,
+    temp: &str,
+    pat: &ast::Pat,
+    span: TextRange,
+    expr: DatabaseIdx,
+  ) -> DatabaseIdx {
+    let mut steps = Vec::new();
+    self.bind_pattern(temp, Vec::new(), pat, span, false, &mut steps);
+    let mut stmts = Vec::new();
+    for step in steps {
+      let span = match step {
+        CaseStep::Let(stmt) => {
+          stmts.push(stmt);
+          continue;
+        }
+        CaseStep::Equals { read, .. } => self.exprs[read].span(),
+        CaseStep::Is { span, .. } => span,
+      };
+      let bad = self.exprs.alloc(Expr::BadPattern {
+        span,
+        problem: PatternProblem::TestInFor,
+      });
+      stmts.push(Stmt::Expr(bad));
+    }
+    let expr_span = self.exprs[expr].span();
+    stmts.push(Stmt::Expr(expr));
+    self.exprs.alloc(Expr::Block {
+      stmts,
+      span: expr_span,
     })
   }
 

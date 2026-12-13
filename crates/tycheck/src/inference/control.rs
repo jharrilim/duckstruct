@@ -237,13 +237,15 @@ impl TyCheck {
   ) -> (Option<TypedDatabaseIdx>, TypedDatabaseIdx) {
     scope.push_frame();
     let elem_ty = Self::join_element_types_for_iterable(iterable_ty);
-    scope.define(
-      bind_name.to_string(),
-      self.ty_db.alloc(TypedExpr::VariableRef {
-        var: bind_name.to_string(),
-        ty: elem_ty,
-      }),
-    );
+    let learned = matches!(elem_ty, Ty::Object(None) | Ty::Generic);
+    let element = self.ty_db.alloc(TypedExpr::VariableRef {
+      var: bind_name.to_string(),
+      ty: elem_ty,
+    });
+    if learned {
+      self.learned_elements.insert(element);
+    }
+    scope.define(bind_name.to_string(), element);
     if let Some((acc_n, idx_n)) = fold_params {
       // The accumulator changes every iteration, so only its type carries over from the
       // initializer, not the initial value (folding `acc` to it would be wrong).
@@ -285,23 +287,11 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let span = for_ast.span();
+    // A name: HIR gives a pattern's element a hidden one (`for { x, y } in ps`). Anything
+    // else follows a syntax error, already reported.
     let bind_name = match binding {
       Pat::Ident { name } => name.clone(),
-      _ => {
-        self.diagnostics.push(
-          Diagnostic::error(
-            "type::loop_binding",
-            "a `for` loop binds one name".to_string(),
-            span,
-          )
-          .with_primary_label("this loop's binding is a pattern".to_string())
-          .with_help(
-            "bind a name, then destructure it inside: `for item in xs { let [a, b] = item; ... }`"
-              .to_string(),
-          ),
-        );
-        return self.ty_db.alloc(TypedExpr::Error);
-      }
+      _ => return self.ty_db.alloc(TypedExpr::Error),
     };
     if fold_params.is_some() && acc_init.is_none() {
       self.diagnostics.push(

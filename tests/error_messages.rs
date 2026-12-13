@@ -156,6 +156,8 @@ const MISTAKES: &[(&str, &str)] = &[
   ("destructuring too many elements", "let [a, b, c] = [1, 2]"),
   ("destructuring a missing field", "let { y } = { x: 1 }"),
   ("destructuring a number as an array", "let [a] = 1"),
+  ("for pattern missing a field", "for { x, z } in [{ x: 1 }] where z > 0 { x }"),
+  ("for pattern testing a value", "for { x: 1, y } in [{ x: 1, y: 2 }] { y }"),
   // Type tests and match.
   ("is with an untestable type", "f g(x) { x is [number] }"),
   (

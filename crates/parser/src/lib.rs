@@ -494,6 +494,18 @@ mod tests {
     parse_snapshot!(code);
   }
 
+  #[test]
+  fn parse_for_object_pattern() {
+    let code = "for { x, y: [a, ...rest] } in ps where x > 0 |0| |acc, i| acc + x";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_for_array_pattern() {
+    let code = "for [k, v] in pairs { print(k + v) }";
+    parse_snapshot!(code);
+  }
+
   // Module / import syntax: use module::{item1, item2}
   #[test]
   fn parse_use_single_module_one_item() {
@@ -1041,6 +1053,21 @@ mod tests {
       assert_no_errors("let o = { x: 1, y: 2, }");
       assert_no_errors("trait T {\n  f t(v)\n  f u(v)\n}");
       assert_no_errors("trait T { f t(v) }");
+    }
+
+    #[test]
+    fn a_for_pattern_other_than_a_name_object_or_array_is_an_error() {
+      for code in [
+        "for 1 in xs { 1 }",
+        "for Option::Some { value } in xs { value }",
+      ] {
+        let errors = parse(code).errors;
+        assert!(!errors.is_empty(), "{}", code);
+        assert_eq!(errors[0].code(), "parse::expected", "{}", code);
+      }
+      assert_no_errors("for { x } in xs { x }\nfor [a, b] in xs { a }\nfor {} in xs { 1 }");
+      parse_terminates("for { x in xs { x }");
+      parse_terminates("for [a, in xs { a }");
     }
 
     #[test]
