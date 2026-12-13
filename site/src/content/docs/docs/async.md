@@ -20,7 +20,7 @@ print(text.trim())
 ```
 
 Reading and writing can fail, so their values are `Result`s, and `?` takes them apart
-(see [Errors](/errors/)).
+(see [Errors](../errors/)).
 
 You don't mark functions as async. A function that uses `await` is async, and calling it
 gives a task too:

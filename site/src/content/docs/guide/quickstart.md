@@ -48,10 +48,10 @@ node output/js/index.js
 ```
 
 To compile to a native executable instead, set the LLVM backend in
-`duckstruct.toml` (see the [CLI Reference](../cli/)).
+`duckstruct.toml` (see the [CLI Reference](../../docs/cli/)).
 
 ## 4) Next steps
 
-- Learn the core syntax in [Syntax Basics](../syntax-basics/)
-- Learn structural typing patterns in [Functions and Traits](../functions-and-traits/)
-- Write types where you want them in [Type Annotations](../type-annotations/)
+- Learn the core syntax in [Syntax Basics](../../docs/syntax/)
+- Learn structural typing patterns in [Functions and Traits](../../docs/functions-and-traits/)
+- Write types where you want them in [Type Annotations](../../docs/type-annotations/)

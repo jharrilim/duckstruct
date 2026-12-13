@@ -52,7 +52,7 @@ a builtin module, not a local `file.ds` on disk:
 use file::{read};
 ```
 
-`file::read` and `file::write` are async: see [Async and files](/async/).
+`file::read` and `file::write` are async: see [Async and files](../async/).
 
 ## Tips
 

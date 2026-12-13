@@ -80,7 +80,7 @@ print(xs.length())     // 3
 print(more.length())   // 4
 ```
 
-Loop over an array with `for` (see [Syntax Basics](../syntax-basics/#loops)):
+Loop over an array with `for` (see [Syntax Basics](../syntax/#loops)):
 
 ```duckstruct
 let total = for x in [1, 2, 3] |0| |acc, i| acc + x
@@ -154,7 +154,7 @@ covers all of its variants. Error messages write a value that can be any of an e
 variants by the enum's name (`Shape`, `Result<number, string>`), and one that can only be
 some of them by those variants.
 
-`Result` and `Option` are enums every program has; see [Errors](/errors/).
+`Result` and `Option` are enums every program has; see [Errors](../errors/).
 
 ## Generic types
 

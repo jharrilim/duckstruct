@@ -18,13 +18,28 @@ const ogImageAlt = 'The Duckstruct duck logo next to the tagline "Strongly-typed
 export default defineConfig({
 	site,
 	base,
+	// Pages that moved under /guide and /docs: the old URLs still lead to them.
+	redirects: {
+		'/intro': `${base}/guide/intro/`,
+		'/quickstart': `${base}/guide/quickstart/`,
+		'/syntax-basics': `${base}/docs/syntax/`,
+		...Object.fromEntries(
+			['core-types', 'functions-and-traits', 'type-annotations', 'modules-and-imports', 'async', 'errors', 'cli'].map(
+				(page) => [`/${page}`, `${base}/docs/${page}/`],
+			),
+		),
+	},
 	integrations: [
 		starlight({
 			title: 'Duckstruct',
 			description: 'Strongly-typed duck typing, inferred at compile time.',
 			logo: { src: './src/assets/logo.svg' },
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/jharrilim/duckstruct' }],
-			components: { ThemeSelect: './src/components/ThemeToggle.astro' },
+			components: {
+				Header: './src/components/Header.astro',
+				SiteTitle: './src/components/SiteTitle.astro',
+				ThemeSelect: './src/components/ThemeToggle.astro',
+			},
 			head: [
 				{ tag: 'meta', attrs: { property: 'og:image', content: ogImage } },
 				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
@@ -49,12 +64,20 @@ export default defineConfig({
 				},
 			},
 			sidebar: [
-				{ label: 'Start here', items: ['intro', 'quickstart', 'playground'] },
+				{ label: 'Start here', items: ['guide/intro', 'guide/quickstart'] },
 				{
 					label: 'Language',
-					items: ['syntax-basics', 'core-types', 'functions-and-traits', 'type-annotations', 'modules-and-imports', 'async', 'errors'],
+					items: [
+						'docs/syntax',
+						'docs/core-types',
+						'docs/functions-and-traits',
+						'docs/type-annotations',
+						'docs/modules-and-imports',
+						'docs/async',
+						'docs/errors',
+					],
 				},
-				{ label: 'Tooling', items: ['cli'] },
+				{ label: 'Tooling', items: ['docs/cli'] },
 			],
 		}),
 	],

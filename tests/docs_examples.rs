@@ -7,7 +7,7 @@
 //! - ```duckstruct nocheck: skipped (e.g. imports that need other files).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use compile::{Compiler, TargetLang};
@@ -18,18 +18,31 @@ struct Example {
   code: String,
 }
 
+/// Every Markdown page under `dir`, in its subfolders too (`guide/`, `docs/`).
+fn pages_in(dir: &Path, pages: &mut Vec<PathBuf>) {
+  for entry in fs::read_dir(dir).expect("read docs").flatten() {
+    let path = entry.path();
+    if path.is_dir() {
+      pages_in(&path, pages);
+    } else if path.extension().is_some_and(|x| x == "md" || x == "mdx") {
+      pages.push(path);
+    }
+  }
+}
+
 fn examples() -> Vec<Example> {
   let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/content/docs");
-  let mut pages: Vec<_> = fs::read_dir(&dir)
-    .expect("read docs")
-    .filter_map(|e| e.ok().map(|e| e.path()))
-    .filter(|p| p.extension().is_some_and(|x| x == "md" || x == "mdx"))
-    .collect();
+  let mut pages = Vec::new();
+  pages_in(&dir, &mut pages);
   pages.sort();
   let mut examples = Vec::new();
   for page in pages {
     let text = fs::read_to_string(&page).expect("read page");
-    let name = page.file_name().unwrap().to_string_lossy().into_owned();
+    let name = page
+      .strip_prefix(&dir)
+      .unwrap()
+      .to_string_lossy()
+      .into_owned();
     let mut lines = text.lines().enumerate();
     while let Some((n, line)) = lines.next() {
       let Some(rest) = line.trim_start().strip_prefix("```duckstruct") else {
