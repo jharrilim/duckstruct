@@ -39,13 +39,17 @@ don't reduce nesting, and spread a function's duck constraints over several clau
    - `guard <condition> else { <block> }`: when the condition is false, the `else` block
      runs. `guard` becomes a keyword (no program or test uses it as a name).
 
-2. **The `else` block gives the value of the enclosing block, which ends there.** It
-   doesn't leave the function unless that block is the function's body. This is what
-   keeps it from being a `return`: a guard means "the rest of this block is the case
-   where this holds". In a function's body that's the function's value; in an `if`
-   branch it's the branch's value; in a `for` body it's that iteration's value.
+2. **Only directly in a function's body, where the `else` block gives the function's
+   value.** A guard means "the rest of this body is the case where this holds", so it
+   ends the function as `?` does and as a `return` would, and there's one kind of early
+   exit from a function. Anywhere else (an `if` branch, a `match` case, a loop's body) a
+   guard is an error. Allowed in any block, it would end only that block: consistent,
+   but a guard in an `if` branch that doesn't leave the function would surprise anyone
+   used to `return`, and one in a loop's body would be a third way out of an iteration
+   next to `where` and `break` (`docs/design/loops.md`). This can be relaxed later;
+   tightening it would break programs.
 
-3. **They are written as what they mean, in lowering (HIR).** A block
+3. **They are written as what they mean, in lowering (HIR).** A function body
    `{ a; let P = v else { e }; rest }` is lowered as `{ a; match v { P => { rest }, _ => e } }`,
    and `guard c else { e }` as `if c { rest } else { e }`. The type checker and both
    backends see only `match` and `if`, so narrowing, the coverage check, types (the
@@ -64,8 +68,10 @@ don't reduce nesting, and spread a function's duck constraints over several clau
    coverage check that already warns about a `match` case that's never reached, with
    wording for a `let ... else`. Likewise `guard true`.
 
-7. **Not at the top level of a program.** A program's statements have no value to give,
-   so a guard there is an error: "a guard needs a block to end; put it in a function".
+7. **The error for a guard elsewhere** says where it can go: "a guard can only be at the
+   top of a function's body", with a help line suggesting a `match` or `if` (in a block)
+   or `break` (in a loop). At the top level of a program, too: its statements have no
+   value to give.
 
 8. **The value can't end with a block.** In `let v = if c { a } else { 0 }`, the `else`
    would be ambiguous: the `if`'s own, or the guard's. As in Rust, a `let ... else` whose
@@ -74,18 +80,13 @@ don't reduce nesting, and spread a function's duck constraints over several clau
 
 ## Questions to settle
 
-- **Guards in any block, or only a function's body?** Decision 2 is consistent wherever
-  a guard goes, but someone expecting `return` may be surprised that a guard inside an
-  `if` branch leaves only the branch. Allowing them anywhere is simpler to explain
-  ("the rest of this block"); allowing them only in a function's body is safer to start
-  with and can be relaxed later. Recommended: any block.
 - **A `where` on `let ... else`?** `let Some { value } = x where value > 0 else { 0 }`
   would save a line, but `guard value > 0 else { 0 }` on the next line says the same.
   Recommended: not now.
-- **Nothing after the guard.** `guard c else { e }` as a block's last statement makes the
-  block's value `e` or nothing (`void`). That's what an `if` without `else` does, so it's
-  allowed, but it's probably a mistake when the block's value is used; the existing
-  unused-result checks may catch it.
+- **Nothing after the guard.** `guard c else { e }` as a function body's last statement
+  makes the function's value `e` or nothing (`void`). That's what an `if` without `else`
+  does, so it's allowed, but it's probably a mistake when the value is used; the
+  existing unused-result checks may catch it. Recommended: allow it.
 
 ## Steps
 

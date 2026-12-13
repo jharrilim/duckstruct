@@ -1,0 +1,126 @@
+# Leaving a loop early: `break`, and array methods built on it
+
+## Goal
+
+A `for` loop always runs to the end. Its `where` clause skips an element (like
+`continue`), and `?` leaves the whole function on an error, but nothing stops a loop
+once it has what it needs: the first match, whether any element passes, a limit
+reached. Arrays have only `length` and `push`, so there's no `find` or `any` to do it
+either.
+
+Rather than adding those methods to each backend by hand, this adds the general
+mechanism first, `break` with a value, and then writes the methods in Duckstruct with
+it, in the prelude. They need no code in either backend, they test `break` on both, and
+programs can add their own array methods the same way.
+
+Guards (`docs/design/guards.md`) are separate: they end a function's body early, and
+aren't allowed inside a loop.
+
+## `break`
+
+```duckstruct
+let first_big = for x in xs |Option::None| |acc, i| if x > 100 { break Option::Some { value: x } } else { acc }
+let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
+```
+
+1. **`break v` ends the loop, and `v` is its value.** A `for` is already an expression
+   whose value is its accumulator (or its last body value); `break v` gives it early.
+2. **A bare `break` keeps the value so far**: the accumulator in a fold, the last body
+   value otherwise (nothing, if the loop hasn't run its body yet), so "stop once I have
+   enough" is one word.
+3. **It ends the innermost `for` around it, in the same function.** No labels: a nested
+   loop can hand its result to the outer one as its value.
+4. **Only in a loop's body.** A `break` outside any loop, in a function value inside a
+   loop (it never leaves a function value, so there's no question of what it ends), or in
+   a loop's iterable, starting value or `where` clause is an error.
+5. **`break` is a new keyword.** No program, test or doc uses it as a name.
+
+### Types
+
+6. **A new type, `never`, for an expression that doesn't finish**: a `break`. It joins
+   with anything to that thing, so `if c { break v } else { acc }` has `acc`'s type. It
+   appears in messages only where nothing else would make sense ("this `if` never gives a
+   value"). `?` and a program-ending top-level `?` could use it later; they don't need to.
+7. **The loop's type is the union of its normal value and every `break` value.** A fold's
+   rule stays: the body's type (without the `never` from its breaks) must be its starting
+   value's.
+8. **Loops worked out at compile time stop at a `break`.** The checker types a loop over
+   a constant array element by element. An iteration whose body is known to `break` (its
+   type is `never`, with the condition before it known) ends that: the loop's type is the
+   break's value, and the rest of the array isn't looked at. An iteration that might
+   break, depending on something not known until run time, makes the loop's type the
+   union in decision 7, as for any loop not worked out at compile time.
+
+### Backends
+
+9. **JavaScript: a thrown object, as for `?`.** A loop's body is generated inside nested
+   functions (blocks and `match`es are functions of their own), so a JavaScript `break`
+   can't reach it. `?` already escapes these by throwing `{ __ds_bail: value }`, caught
+   by its function; `break` throws `{ __ds_break: id, value }`, caught by its loop (the
+   `id` tells loops apart) and rethrown by anything else. It's slower than a JavaScript
+   `break`, but happens at most once per loop.
+10. **LLVM: a jump to the loop's exit.** The loop already ends in an exit block that takes
+    its value as a block parameter, so `break v` is `jump exit(v)`, and lowering goes on in
+    a fresh block nothing jumps to. The ownership pass places drops from liveness on the
+    control-flow graph and gives each branch edge a block of its own, so what the loop
+    holds is released on the `break` edge with no new reference-counting code; the
+    memory snapshot (`live=0`) checks it. A `break` in an async function's loop is a jump
+    within its coroutine like any other.
+
+## Array methods in the prelude
+
+11. **`impl ... for array`.** An `impl` names its type with an identifier
+    (`impl Describe for number`); `array` becomes the name for arrays there, as it is in
+    patterns (`array [first, ...rest]`). It parses already; the checker needs to look up
+    an array's methods in such impls, after the built-in `length` and `push`. Programs can
+    use it too.
+12. **The methods are written in Duckstruct**, without annotations: a call is checked
+    against the body with that call's types, so `xs.find(f(x) = x > 2)` on numbers gives
+    `Option<number>`, and a call on a constant array may be worked out at compile time.
+
+```duckstruct
+trait Search {
+  f find(self, keep);
+  f any(self, test);
+  f all(self, test);
+  f position(self, keep);
+}
+impl Search for array {
+  f find(self, keep) =
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: x } } else { acc }
+  f any(self, test) = for x in self |false| |acc, i| if test(x) { break true } else { acc }
+  f all(self, test) = for x in self |true| |acc, i| if test(x) { acc } else { break false }
+  f position(self, keep) =
+    for x in self |Option::None| |acc, i| if keep(x) { break Option::Some { value: i } } else { acc }
+}
+```
+
+13. **The trait is the prelude's**, always there like `Option` and `Error`. A program
+    that defines its own `Search` keeps its own (as for the other prelude items), and its
+    arrays then don't have these methods unless it implements them.
+
+## Questions to settle
+
+- **`break` in a plain loop's value.** `for x in xs { if x > 3 { break x } }` gives the
+  `break`'s value or, when it never breaks, the last body value (`void` here). That's
+  consistent, but `Option` would say "found or not" better; a fold with
+  `|Option::None|` says it already, so plain loops get no special case. Recommended: as
+  stated.
+- **Should the prelude trait have a visible name?** It shows in messages ("`[number]`
+  has no method `find`" doesn't need it, but a clash would). Recommended: `Search`, as
+  above, so a program can name it.
+- **More methods.** `map` and `filter` are already a loop each
+  (`for x in xs |[]| |acc, i| acc.push(f(x))`, and `where`); `take_while`, `first` and
+  `last` are small. Recommended: the four above, then add methods as programs need them.
+
+## Steps
+
+1. `never`, and `break` through the parser (with parser tests in
+   `crates/parser/src/lib.rs`, and the tree-sitter grammar), HIR and the type checker,
+   including compile-time loops (decision 8) and the errors in decision 4.
+2. Both backends; a program (`tests/programs/loop_break.ds`) run on both, with a
+   `break` from a fold, from a plain loop, from a nested loop, in an async function and
+   with counted values in flight (the memory snapshot).
+3. `impl ... for array`, and the `Search` methods in the prelude; a program using each,
+   on constant and run-time arrays; error snapshots; docs (`break` in the syntax page's
+   loops section, the methods in core types).
