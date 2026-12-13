@@ -529,7 +529,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
         Kind::Number => {
           let pred = match c {
             CmpOp::Eq => FloatPredicate::OEQ,
-            CmpOp::Ne => FloatPredicate::ONE,
+            // Unordered: `nan != x` is true, as in JavaScript (only `==` and the orderings
+            // are false with a `nan`).
+            CmpOp::Ne => FloatPredicate::UNE,
             CmpOp::Lt => FloatPredicate::OLT,
             CmpOp::Le => FloatPredicate::OLE,
             CmpOp::Gt => FloatPredicate::OGT,

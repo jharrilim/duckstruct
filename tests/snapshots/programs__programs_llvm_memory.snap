@@ -40,6 +40,7 @@ math_pi: live=0 allocations=2 bytes=149
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 modules: live=0 allocations=9 bytes=428
+nan_comparisons: live=0 allocations=0 bytes=0
 narrowing: live=0 allocations=6 bytes=260
 nested_patterns: live=0 allocations=25 bytes=1027
 numbers: live=0 allocations=0 bytes=0
