@@ -1,12 +1,13 @@
 ---
-// Replaces Starlight's site title. The duck is a button that opens a side nav with the
-// site's top-level pages, the guide's and the docs' listed under them; the name beside it
-// is still a link home.
+// Replaces Starlight's site title. The duck is a button that opens and closes a side nav
+// with the site's top-level pages, the guide's and the docs' listed under them; the name
+// beside it is still a link home. The side nav opens below the navbar, which stays usable.
 import { Icon } from '@astrojs/starlight/components';
 import logo from '../assets/logo.svg';
 import { home, playground, sectionGroups, sections } from './siteLinks';
 
 const { siteTitle, siteTitleHref, sidebar } = Astro.locals.starlightRoute;
+const label = 'Site menu';
 const pathname = Astro.url.pathname;
 const current = (link: { current: (p: string) => boolean }) =>
 	link.current(pathname) ? 'page' : undefined;
@@ -16,27 +17,16 @@ const current = (link: { current: (p: string) => boolean }) =>
 	<button
 		type="button"
 		class="duck"
-		aria-label="Open the site menu"
-		aria-haspopup="dialog"
-		aria-controls="ds-site-nav"
+		aria-label={label}
+		title={label}
+		popovertarget="ds-site-nav"
 		aria-expanded="false"
 	>
 		<img src={logo.src} width={logo.width} height={logo.height} alt="" />
 	</button>
 	<a href={siteTitleHref} class="name" translate="no">{siteTitle}</a>
 
-	<dialog id="ds-site-nav" class="drawer" aria-label="Site">
-		<div class="drawer-body">
-		<div class="drawer-head">
-			<a href={home.href} class="drawer-title">
-				<img src={logo.src} width={logo.width} height={logo.height} alt="" />
-				<span translate="no">{siteTitle}</span>
-			</a>
-			<button type="button" class="close" aria-label="Close the site menu">
-				<Icon name="close" size="1.25rem" />
-			</button>
-		</div>
-		<nav>
+	<nav id="ds-site-nav" class="drawer" popover aria-label={label}>
 			<ul>
 				<li><a href={home.href} aria-current={current(home)}>{home.label}</a></li>
 				{
@@ -71,9 +61,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 				}
 				<li><a href={playground.href} aria-current={current(playground)}>{playground.label}</a></li>
 			</ul>
-		</nav>
-		</div>
-	</dialog>
+	</nav>
 </ds-site-nav>
 
 <style>
@@ -99,13 +87,11 @@ const current = (link: { current: (p: string) => boolean }) =>
 		background: var(--sl-color-accent-low);
 		transform: rotate(-6deg);
 	}
-	.duck:focus-visible,
-	.close:focus-visible {
+	.duck:focus-visible {
 		outline: 2px solid var(--sl-color-accent);
 		outline-offset: 2px;
 	}
-	.duck img,
-	.drawer-title img {
+	.duck img {
 		height: calc(var(--sl-nav-height) - 2 * var(--sl-nav-pad-y));
 		width: auto;
 	}
@@ -118,14 +104,15 @@ const current = (link: { current: (p: string) => boolean }) =>
 		white-space: nowrap;
 	}
 
-	/* The side nav: a modal dialog that slides in from the left. */
+	/* The side nav: a popover that slides in from the left, below the navbar. */
 	.drawer {
 		position: fixed;
-		inset: 0 auto 0 0;
+		inset: var(--sl-nav-height) auto 0 0;
 		width: min(18rem, 85vw);
 		max-width: none;
-		height: 100dvh;
+		height: auto;
 		max-height: none;
+		overflow-y: auto;
 		margin: 0;
 		padding: 0;
 		border: 0;
@@ -139,55 +126,23 @@ const current = (link: { current: (p: string) => boolean }) =>
 			overlay 0.2s allow-discrete,
 			display 0.2s allow-discrete;
 	}
-	.drawer[open] {
+	.drawer:popover-open {
 		translate: 0 0;
 	}
 	@starting-style {
-		.drawer[open] {
+		.drawer:popover-open {
 			translate: -100% 0;
 		}
 	}
-	.drawer-body {
-		height: 100%;
-		overflow-y: auto;
-	}
+	/* Dims the page, not the navbar. */
 	.drawer::backdrop {
+		inset: var(--sl-nav-height) 0 0 0;
 		background: rgb(0 0 0 / 0.45);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.drawer {
 			transition: none;
 		}
-	}
-	.drawer-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		height: var(--sl-nav-height);
-		padding: var(--sl-nav-pad-y) var(--sl-nav-pad-x);
-		border-bottom: 1px solid var(--sl-color-hairline-shade);
-	}
-	.drawer-title {
-		display: flex;
-		align-items: center;
-		gap: var(--sl-nav-gap);
-		font-size: var(--sl-text-h4);
-		font-weight: 600;
-		color: var(--sl-color-text-accent);
-		text-decoration: none;
-	}
-	.close {
-		display: inline-flex;
-		padding: 0.4rem;
-		border: 0;
-		border-radius: 999px;
-		background: transparent;
-		color: var(--sl-color-gray-2);
-		cursor: pointer;
-	}
-	.close:hover {
-		color: var(--sl-color-accent);
-		background: var(--sl-color-accent-low);
 	}
 	ul {
 		list-style: none;
@@ -264,7 +219,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 		background: var(--sl-color-text-accent);
 		font-weight: 600;
 	}
-	:global(html:has(#ds-site-nav[open])) {
+	:global(html:has(#ds-site-nav:popover-open)) {
 		overflow: hidden;
 	}
 </style>
@@ -272,17 +227,16 @@ const current = (link: { current: (p: string) => boolean }) =>
 <script>
 	class DsSiteNav extends HTMLElement {
 		connectedCallback() {
-			const open = this.querySelector<HTMLButtonElement>('.duck')!;
-			const dialog = this.querySelector('dialog')!;
-			open.addEventListener('click', () => {
-				dialog.showModal();
-				open.setAttribute('aria-expanded', 'true');
-			});
-			dialog.addEventListener('close', () => open.setAttribute('aria-expanded', 'false'));
-			this.querySelector('.close')!.addEventListener('click', () => dialog.close());
-			// A click on the backdrop lands on the dialog itself, outside its contents.
-			dialog.addEventListener('click', (e) => {
-				if (e.target === dialog) dialog.close();
+			// The duck toggles the popover, and Escape or a click outside closes it, without
+			// help. On opening, focus goes to the current page's link, or the first.
+			const duck = this.querySelector('.duck')!;
+			const nav = this.querySelector<HTMLElement>('[popover]')!;
+			nav.addEventListener('toggle', (e) => {
+				const open = (e as ToggleEvent).newState === 'open';
+				duck.setAttribute('aria-expanded', String(open));
+				if (!open) return;
+				const here = nav.querySelector<HTMLElement>('[aria-current="page"]');
+				(here ?? nav.querySelector<HTMLElement>('a'))?.focus({ preventScroll: true });
 			});
 		}
 	}
