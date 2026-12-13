@@ -12,6 +12,9 @@
 //!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`.
+//!
+//! A program that ends with an error has a `name.err` too: what it must write to stderr,
+//! ending with status 1 (a `?` at the top level on an `Err`).
 
 use std::fs;
 use std::path::Path;
@@ -24,6 +27,8 @@ struct Program {
 
   source: String,
   expected: String,
+  /// What it writes to stderr as it ends with status 1, if it fails on purpose.
+  failure: Option<String>,
 }
 
 fn programs() -> Vec<Program> {
@@ -39,6 +44,7 @@ fn programs() -> Vec<Program> {
         source: fs::read_to_string(&path).expect("read program"),
         expected: fs::read_to_string(&expected_path)
           .unwrap_or_else(|_| panic!("missing expected output {}", expected_path.display())),
+        failure: fs::read_to_string(path.with_extension("err")).ok(),
       }
     })
     .collect();
@@ -57,9 +63,24 @@ fn skip_reason(program: &Program, backend: &str) -> Option<String> {
     .find_map(|l| l.strip_prefix(&marker).map(|r| r.trim().to_string()))
 }
 
-/// Run `cmd` and return its stdout, or a description of what went wrong.
-fn run(cmd: &mut Command) -> Result<String, String> {
-  run_with_stderr(cmd).map(|(stdout, _)| stdout)
+/// Run `program`'s compiled `cmd` and return its stdout, or a description of what went
+/// wrong. A program with a `.err` must end with status 1, writing exactly that to stderr.
+fn run(program: &Program, cmd: &mut Command) -> Result<String, String> {
+  let Some(failure) = &program.failure else {
+    return run_with_stderr(cmd).map(|(stdout, _)| stdout);
+  };
+  let out = cmd
+    .output()
+    .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
+  let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+  let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+  if out.status.code() != Some(1) || stderr != *failure {
+    return Err(format!(
+      "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",
+      failure, out.status, stdout, stderr
+    ));
+  }
+  Ok(stdout)
 }
 
 /// Run `cmd` and return its stdout and stderr, or a description of what went wrong.
@@ -123,6 +144,7 @@ fn programs_javascript() {
       .compile_file(entry, None, TargetLang::Javascript)
       .map_err(|e| format!("compile error:\n{}", e))?;
     run(
+      program,
       Command::new("node")
         .arg(dir.join("main.js"))
         .current_dir(dir),
@@ -157,7 +179,10 @@ fn build_llvm(
 
 #[cfg(feature = "llvm")]
 fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
-  run(Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir))
+  run(
+    program,
+    Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir),
+  )
 }
 
 #[cfg(feature = "llvm")]
@@ -176,6 +201,10 @@ fn programs_llvm_memory() {
   let reports = std::cell::RefCell::new(Vec::new());
   check_all("llvm", |program, dir| {
     let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
+    // A program that stops partway doesn't count what it was still using.
+    if program.failure.is_some() {
+      return run(program, Command::new(exe).current_dir(dir));
+    }
     let (stdout, stderr) = run_with_stderr(Command::new(exe).current_dir(dir))?;
     let counts = stderr
       .lines()

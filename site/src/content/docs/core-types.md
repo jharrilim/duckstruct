@@ -149,7 +149,10 @@ print(Shape::Empty is Shape)
 A variant with fields is built like a struct (`Shape::Square { side: 3 }`), and one
 without is a value on its own (`Shape::Empty`). Each variant is a struct of its own, and
 the enum's name stands for any of them: in annotations, in `match`, and with `is`. A
-`match` on an enum must cover every variant (or have `_`).
+`match` on an enum must cover every variant (or have `_`). A trait `impl` for an enum
+covers all of its variants.
+
+`Result` and `Option` are enums every program has; see [Errors](/errors/).
 
 ## Generic types
 

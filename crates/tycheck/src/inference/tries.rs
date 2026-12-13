@@ -1,0 +1,257 @@
+//! `?` (see docs/design/errors.md): `x?` is a `Result`'s `Ok` value (an `Option`'s `Some`
+//! value), or else its `Err` (`None`) returned from the function. A function containing
+//! `?` gives a `Result<T, E>` (`Option<T>`), its result wrapped in `Ok` (`Some`), where `E`
+//! is the union of what its `?`s can return. At the top level, an error's `message()` is
+//! printed and the program ends with status 1.
+
+use diagnostics::Diagnostic;
+
+use super::*;
+use crate::typed_hir::TryKind;
+
+/// What the `?`s of one function (or of the top level) take apart.
+#[derive(Debug, Default)]
+pub(crate) struct TryScope {
+  kind: Option<TryKind>,
+  /// What the `?`s can return, for a `Result`.
+  errors: Vec<Ty>,
+  top_level: bool,
+}
+
+impl TryScope {
+  pub(crate) fn top_level() -> Self {
+    Self {
+      top_level: true,
+      ..Self::default()
+    }
+  }
+}
+
+impl TyCheck {
+  pub(super) fn infer_try(
+    &mut self,
+    scope: &mut Scope,
+    expr: &DatabaseIdx,
+    ast: &ast::expr::TryExpr,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let inner = self.infer_expr(scope, expr, module_map);
+    let inner_ty = self.ty_db.expr(&inner).ty();
+    if matches!(inner_ty, Ty::Error) {
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let Some((kind, value, error)) = Self::try_parts(&inner_ty) else {
+      let mut d = Diagnostic::error(
+        "type::try",
+        "`?` needs a `Result` or an `Option`".to_string(),
+        self.hir_db.get_expr(expr).span(),
+      );
+      d = match inner_ty {
+        // `x?` where `x` is an unannotated parameter: the function's JavaScript is made
+        // from its definition, which must know which it is.
+        Ty::Generic => d
+          .with_primary_label("its type isn't known here".to_string())
+          .with_help("annotate it, for example `r: Result<T, E>`".to_string()),
+        Ty::Task(_) => d
+          .with_primary_label(format!("this is a `{}`", inner_ty.written()))
+          .with_help("await it first: `x.await?`".to_string()),
+        _ => d.with_primary_label(format!("this is a `{}`", inner_ty.written())),
+      };
+      self.diagnostics.push(d);
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    // A call worked out at compile time may give just the `Ok` it reached: the error type
+    // is the function's declared one.
+    let error = match (&error, self.ty_db.expr(&inner)) {
+      (Ty::Generic, TypedExpr::FunctionCall { def, .. }) => self
+        .declared_ret_types
+        .get(def)
+        .and_then(Self::try_parts)
+        .filter(|(k, _, _)| *k == kind)
+        .map(|(_, _, e)| e)
+        .unwrap_or(error),
+      _ => error,
+    };
+    let question = ast.question_span();
+    let top_level = self.try_scopes.last().is_some_and(|s| s.top_level);
+    let Some(try_scope) = self.try_scopes.last_mut() else {
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    match try_scope.kind {
+      // Each top-level `?` ends the program on its own, so they needn't agree.
+      _ if top_level => {}
+      Some(k) if k != kind => {
+        self.diagnostics.push_labeled(
+          "type::try",
+          "one function can't use `?` on both a `Result` and an `Option`".to_string(),
+          question,
+          format!(
+            "this `?` is on {}",
+            if kind == TryKind::Result {
+              "a `Result`"
+            } else {
+              "an `Option`"
+            }
+          ),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      _ => try_scope.kind = Some(kind),
+    }
+    if kind == TryKind::Result {
+      try_scope.errors.push(error.clone());
+    }
+    // At the top level an error is reported: it needs a message.
+    if top_level {
+      match kind {
+        TryKind::Option => {
+          self.diagnostics.push_labeled(
+            "type::try",
+            "`?` on an `Option` at the top level has no error to report".to_string(),
+            question,
+            "here a `None` would end the program".to_string(),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        TryKind::Result => {
+          let error_trait = Ty::Trait("Error".to_string());
+          if !matches!(error, Ty::Generic) && !self.fits(&error, &error_trait) {
+            self.diagnostics.push(
+              Diagnostic::error(
+                "type::try",
+                format!(
+                  "`?` at the top level can't report `{}`: it doesn't implement `Error`",
+                  error.written()
+                ),
+                question,
+              )
+              .with_primary_label("an error here ends the program with its message".to_string())
+              .with_help(format!(
+                "implement `Error` for it: `impl Error for {} {{ f message(self) = ... }}`",
+                error.written()
+              )),
+            );
+            return self.ty_db.alloc(TypedExpr::Error);
+          }
+        }
+      }
+    }
+    // The failing variant is told apart when the program runs.
+    self.tested_structs.insert(
+      match kind {
+        TryKind::Result => "Result::Err",
+        TryKind::Option => "Option::None",
+      }
+      .to_string(),
+    );
+    self.ty_db.alloc(TypedExpr::Try {
+      expr: inner,
+      kind,
+      top_level,
+      ty: value,
+    })
+  }
+
+  /// A `Result`'s (or `Option`'s) parts, from its type: which it is, the `Ok` (`Some`)
+  /// value's type, and the `Err`'s error type. `None` if it's neither.
+  fn try_parts(ty: &Ty) -> Option<(TryKind, Ty, Ty)> {
+    let members = ty.members();
+    let family = |name: &str| {
+      if name.starts_with("Result::") {
+        Some(TryKind::Result)
+      } else if name.starts_with("Option::") {
+        Some(TryKind::Option)
+      } else {
+        None
+      }
+    };
+    let mut kind = None;
+    let mut value = Ty::Generic;
+    let mut error = Ty::Generic;
+    for m in &members {
+      let Ty::Instance(name, args) = m else {
+        return None;
+      };
+      let k = family(name)?;
+      if kind.is_some_and(|other| other != k) {
+        return None;
+      }
+      kind = Some(k);
+      if let Some(v) = args.first().filter(|v| !matches!(v, Ty::Generic)) {
+        value = v.clone();
+      }
+      if let Some(e) = args.get(1).filter(|e| !matches!(e, Ty::Generic)) {
+        error = e.clone();
+      }
+    }
+    kind.map(|k| (k, value, error))
+  }
+
+  /// A function's body (at its definition, or checked again at a call): its typed body
+  /// and result type. If it uses `?`, the body is wrapped in `Result::Ok` (`Option::Some`)
+  /// and the result is the whole `Result` (`Option`).
+  pub(super) fn infer_function_body(
+    &mut self,
+    scope: &mut Scope,
+    body: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> (TypedDatabaseIdx, Ty) {
+    self.try_scopes.push(TryScope::default());
+    let typed = self.infer_expr(scope, body, module_map);
+    let try_scope = self.try_scopes.pop().unwrap_or_default();
+    let value = self.ty_db.expr(&typed).ty();
+    let (variant, enum_name, args) = match try_scope.kind {
+      None => return (typed, value),
+      Some(TryKind::Result) => (
+        "Result::Ok",
+        "Result",
+        vec![value.deconst(), Ty::union(try_scope.errors)],
+      ),
+      Some(TryKind::Option) => ("Option::Some", "Option", vec![value.deconst()]),
+    };
+    let mut fields = FxIndexMap::default();
+    fields.insert("value".to_string(), typed);
+    let wrapped = self.ty_db.alloc(TypedExpr::StructInstance {
+      name: variant.to_string(),
+      fields,
+      args: args.clone(),
+    });
+    (wrapped, self.enum_ty(enum_name, &args))
+  }
+
+  /// A statement whose value is a `Result` (or a task of one) that nothing looks at: its
+  /// error would go unseen. `let _ = ...` says that's meant.
+  pub(super) fn warn_unused_result(&mut self, hir: &DatabaseIdx, stmt: &TypedStmt) {
+    let TypedStmt::Expr(value) = stmt else {
+      return;
+    };
+    if self.hir_db.discarded.contains(hir) {
+      return;
+    }
+    let span = self.hir_db.get_expr(hir).span();
+    let ty = self.ty_db.expr(value).ty();
+    let inner = match &ty {
+      Ty::Task(t) => t.as_ref().clone(),
+      other => other.clone(),
+    };
+    let is_result = inner
+      .members()
+      .iter()
+      .all(|m| matches!(m, Ty::Instance(n, _) if n.starts_with("Result::")));
+    if !is_result || matches!(inner, Ty::Generic | Ty::Error) {
+      return;
+    }
+    let what = if matches!(ty, Ty::Task(_)) {
+      "this task's `Result` is never looked at"
+    } else {
+      "this `Result` is never looked at"
+    };
+    self.diagnostics.push(
+      Diagnostic::warning("type::unused_result", what.to_string(), span)
+        .with_primary_label("an error here would go unnoticed".to_string())
+        .with_help(
+          "handle it with `?` or `match`, or write `let _ = ...` to ignore it".to_string(),
+        ),
+    );
+  }
+}

@@ -1,0 +1,12 @@
+ok 2
+error: not a digit: x
+error: nothing to parse
+error: too big: 4
+ok 2
+ok 21
+error: not a digit: seven
+ok digit 2 is 2
+error: not a digit: z
+some 8
+none
+12

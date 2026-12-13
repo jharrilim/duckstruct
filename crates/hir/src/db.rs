@@ -26,6 +26,10 @@ pub struct Database {
   /// While lowering a `match` case's pattern, its literal values (see
   /// [`crate::expr::MatchCase::checks`]); `None` in a `let`, which can't have them.
   pattern_checks: Option<Vec<(Idx<Expr>, Idx<Expr>)>>,
+  /// The prelude's definitions in this program (`lower_prelude`).
+  prelude_names: std::collections::HashSet<String>,
+  /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
+  pub discarded: std::collections::HashSet<Idx<Expr>>,
 }
 
 impl Database {
@@ -41,6 +45,62 @@ impl Database {
   /// Every top-level statement in source order, expression statements included (named `""`).
   pub fn defs_iter(&self) -> Vec<(&String, &Stmt)> {
     self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
+  }
+
+  /// The prelude's items this program didn't define itself, after its own definitions.
+  pub(crate) fn lower_prelude(&mut self) {
+    let parse = parser::parse(crate::PRELUDE);
+    debug_assert!(
+      parse.errors.is_empty(),
+      "the prelude parses: {:?}",
+      parse.errors
+    );
+    let Some(root) = ast::Root::cast(parse.syntax()) else {
+      return;
+    };
+    let mut prelude: Vec<(String, Stmt)> = Vec::new();
+    for stmt in root.stmts() {
+      let name = match &stmt {
+        ast::Stmt::EnumDef(def) => def.name().map(|n| n.text().to_string()),
+        ast::Stmt::StructDef(def) => def.name().map(|n| n.text().to_string()),
+        ast::Stmt::TraitDef(def) => def.name().map(|n| n.text().to_string()),
+        _ => None,
+      };
+      // Defined by the program (an enum through any of its variants): its own wins.
+      if let Some(name) = &name {
+        let prefix = format!("{}::", name);
+        if self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix)) {
+          continue;
+        }
+      }
+      for lowered in self.lower_stmts(stmt) {
+        let name = match &lowered {
+          Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => name.clone(),
+          _ => continue,
+        };
+        self.prelude_names.insert(name.clone());
+        prelude.push((name, lowered));
+      }
+    }
+    // Before the program's own definitions, so they're in place when its code is checked.
+    let own = std::mem::take(&mut self.stmts);
+    self.defs.clear();
+    for (name, stmt) in prelude.into_iter().chain(own) {
+      if name.is_empty() {
+        // Expression statements: every one kept, in order.
+        self.defs.insert(String::new(), self.stmts.len());
+        self.stmts.push((name, stmt));
+      } else if matches!(stmt, Stmt::ImplDef { .. }) {
+        self.stmts.push((name, stmt));
+      } else {
+        self.define(name, stmt);
+      }
+    }
+  }
+
+  /// Whether `name` is the prelude's (not the program's).
+  pub fn is_prelude(&self, name: &str) -> bool {
+    self.prelude_names.contains(name)
   }
 
   /// Adds a named definition. Redefining a name replaces the earlier definition in place.
@@ -268,6 +328,14 @@ impl Database {
 
   pub(crate) fn lower_stmt(&mut self, ast: ast::Stmt) -> Option<Stmt> {
     let result = match ast {
+      // `let _ = value`: the value, ignored on purpose (any number of them).
+      ast::Stmt::VariableDef(ast)
+        if ast.ty().is_none() && ast.name().is_some_and(|n| n.text() == "_") =>
+      {
+        let value = self.lower_expr(ast.value());
+        self.discarded.insert(value);
+        Stmt::Expr(value)
+      }
       ast::Stmt::VariableDef(ast) => Stmt::VariableDef {
         name: ast.name()?.text().to_string(),
         value: self.lower_expr(ast.value()),
@@ -416,6 +484,10 @@ impl Database {
         ast::Expr::Sync(ast) => {
           let expr = self.lower_expr(ast.expr());
           self.exprs.alloc(Expr::Sync { expr, ast })
+        }
+        ast::Expr::Try(ast) => {
+          let expr = self.lower_expr(ast.expr());
+          self.exprs.alloc(Expr::Try { expr, ast })
         }
         ast::Expr::Function(ast) => self.lower_function(ast),
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),

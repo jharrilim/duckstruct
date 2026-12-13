@@ -1,6 +1,6 @@
 # Errors: `Result`, `?` and `.await`
 
-Status: being built (generics are done). Steps below.
+Status: being built. Steps 1–3 are done; `FileError` and the file functions are next.
 
 ## Goal
 
@@ -75,6 +75,23 @@ and the async test programs.
   so it's never a guess. `?` on an `Option` likewise gives `Option<T>`, wrapping in `Some`;
   mixing the two in one function is an error. A result annotation states what callers get
   (`f load(p): Result<string, FileError>`, or `Task<Result<...>>` when async).
+
+## As built (step 3)
+
+- **The prelude** (`crates/hir/src/prelude.rs`): `Result`, `Option` and `Error` are
+  written in duckstruct and added to every program that doesn't define the name itself.
+  Unused, they cost nothing in the output.
+- **`?` is built in for `Result` and `Option`.** Opening it to other types through a
+  trait (the `Try` idea above) is left until a type needs it.
+- **An `impl` for an enum** is one for each variant, and a method call on a value that
+  may be any of them is decided when the program runs.
+- **`let _ = value`** is an expression statement (so any number of them is fine), not a
+  variable.
+- On JavaScript, a `?` that fails throws a small marker object that the function's body
+  catches and returns, since blocks and `match`es are functions there. On LLVM it is a
+  `ret` from the failing branch; for an unannotated function the result kind is joined
+  from its value and every failure's kind once the body is lowered.
+- A program test can expect a failure: `name.err` holds its stderr, with status 1.
 
 ## Steps
 

@@ -52,7 +52,7 @@ export default defineConfig({
 				{ label: 'Start here', items: ['intro', 'quickstart'] },
 				{
 					label: 'Language',
-					items: ['syntax-basics', 'core-types', 'functions-and-traits', 'type-annotations', 'modules-and-imports', 'async'],
+					items: ['syntax-basics', 'core-types', 'functions-and-traits', 'type-annotations', 'modules-and-imports', 'async', 'errors'],
 				},
 				{ label: 'Tooling', items: ['cli'] },
 			],

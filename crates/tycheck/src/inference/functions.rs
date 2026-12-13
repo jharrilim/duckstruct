@@ -201,13 +201,13 @@ impl TyCheck {
       scope.push_function_frame();
     }
     scope.define_args(&params);
-    let body_idx = self.infer_expr(scope, body, module_map);
-    let mut body_ty = self.ty_db.expr(&body_idx).ty();
+    let (body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
     // `f name(...): Type`: the body must produce that type. When the body's type isn't
     // known here, the function is taken to return the declared type.
     // A declared result written with type parameters, checked at each call against what
     // they stand for there.
     let mut generic_ret = None;
+    let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
     // An async function's annotation is what its calls give, `Task<T>`; its body gives the
     // `T`.
@@ -242,6 +242,7 @@ impl TyCheck {
         generic_ret = Some((written.clone(), self.type_span(annotation)));
       }
       let declared = Self::substitute(&written, &views);
+      declared_ret = Some(declared.clone());
       if !self.conforms(&body_ty, &declared, module_map) && !matches!(body_ty, Ty::Error) {
         let what = name
           .as_deref()
@@ -295,6 +296,9 @@ impl TyCheck {
     let idx = self.ty_db.alloc(expr);
     if let Some(ret) = generic_ret {
       self.generic_ret_types.insert(idx, ret);
+    }
+    if let Some(ret) = declared_ret {
+      self.declared_ret_types.insert(idx, ret);
     }
     idx
   }

@@ -13,6 +13,7 @@ mod patterns;
 mod primitives;
 mod tasks;
 mod traits;
+mod tries;
 
 use diagnostics::Diagnostic;
 use std::collections::{HashMap, HashSet};
@@ -74,6 +75,13 @@ pub struct TyCheck {
   /// A generic function's declared result written with its type parameters (and where),
   /// by function, checked at each call.
   generic_ret_types: HashMap<TypedDatabaseIdx, (Ty, TextRange)>,
+  /// What the `?`s of each function being checked (innermost last), and of the top level,
+  /// take apart.
+  try_scopes: Vec<tries::TryScope>,
+  /// Each annotated function's declared result (its value's, for an async one), where its
+  /// type is the body's, perhaps narrower (`Result::Ok<number, _>` for a body that only
+  /// gives an `Ok`).
+  declared_ret_types: HashMap<TypedDatabaseIdx, Ty>,
   /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
   /// variant, named `E::A`, and `E` as a type is the union of them.
   enum_variants: FxIndexMap<String, Vec<String>>,
@@ -196,6 +204,8 @@ impl TyCheck {
       type_param_scope: Vec::new(),
       generic_param_types: HashMap::default(),
       generic_ret_types: HashMap::default(),
+      try_scopes: vec![tries::TryScope::top_level()],
+      declared_ret_types: HashMap::default(),
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
@@ -321,6 +331,9 @@ impl TyCheck {
     scope.declare_pending(self.function_definitions(&top_level));
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
       let typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
+      if let Stmt::Expr(e) = statement {
+        self.warn_unused_result(e, &typed_stmt);
+      }
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
     }
   }
@@ -552,6 +565,7 @@ impl TyCheck {
       Expr::Unary { op, expr, ast } => return self.infer_unary(scope, op, expr, ast, module_map),
       Expr::Await { expr, ast } => return self.infer_await(scope, expr, ast, module_map),
       Expr::Sync { expr, ast } => return self.infer_sync(scope, expr, ast, module_map),
+      Expr::Try { expr, ast } => return self.infer_try(scope, expr, ast, module_map),
       Expr::Function {
         name,
         type_params: _,
@@ -1148,11 +1162,11 @@ impl TyCheck {
         self.inlining.push(*lhs);
         // Warnings come from checking the definition, not this call's version of it.
         self.diagnostics.quiet_warnings += 1;
-        let body = self.infer_expr(scope, &body_hir, module_map);
+        let (body, checked_body_ty) = self.infer_function_body(scope, &body_hir, module_map);
         self.inlining.pop();
         self.diagnostics.quiet_warnings -= 1;
         // Calling an async function starts it and gives its task.
-        let body_ty = self.ty_db.expr(&body).ty();
+        let body_ty = checked_body_ty;
         let callee_name = match self.ty_db.expr(lhs) {
           TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.clone(),
           _ => None,

@@ -32,6 +32,17 @@ impl TypedDatabase {
     }
   }
 
+  /// Whether evaluating `idx` may return early through a `?` (outside any function defined
+  /// in it).
+  pub fn contains_try(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.expr(idx) {
+      TypedExpr::Try {
+        top_level: false, ..
+      } => true,
+      e => e.children().iter().any(|c| self.contains_try(c)),
+    }
+  }
+
   pub fn expr_mut(&mut self, idx: &TypedDatabaseIdx) -> &mut TypedExpr {
     &mut self.exprs[*idx]
   }
@@ -52,6 +63,12 @@ impl TypedDatabase {
   /// Adds a top-level statement. Expression statements are always appended, so every one
   /// is kept in source order; redefining a name replaces the earlier definition in place.
   pub fn define(&mut self, name: String, stmt: TypedStmt) {
+    // Unnamed statements (expressions and impls) are each kept; an impl doesn't stand for
+    // the last expression statement either.
+    if matches!(stmt, TypedStmt::ImplDef { .. }) {
+      self.stmts.push((name, stmt));
+      return;
+    }
     let is_expr = matches!(stmt, TypedStmt::Expr(_));
     match self.defs.get(&name) {
       Some(&i) if !is_expr => self.stmts[i].1 = stmt,

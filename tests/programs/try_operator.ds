@@ -1,0 +1,70 @@
+// `?`: a Result's value, or its error returned from the function; the same on Options.
+enum ParseError { Empty, NotADigit { text: string } }
+impl Error for ParseError {
+  f message(self) = match self {
+    ParseError::Empty => "nothing to parse",
+    ParseError::NotADigit { text } => "not a digit: " + text,
+  }
+}
+struct TooBig { n: number }
+impl Error for TooBig { f message(self) = "too big: " + self.n }
+
+f digit(s: string): Result<number, ParseError> {
+  if s == "" { Result::Err { error: ParseError::Empty } }
+  else if s == "1" { Result::Ok { value: 1 } }
+  else if s == "2" { Result::Ok { value: 2 } }
+  else { Result::Err { error: ParseError::NotADigit { text: s } } }
+}
+
+f small(n: number): Result<number, TooBig> =
+  if n < 3 { Result::Ok { value: n } } else { Result::Err { error: TooBig { n } } }
+
+// Errors of two types: the result's error is either.
+f sum(a, b) = small(digit(a)? + digit(b)?)?
+
+f describe(r) = match r {
+  Result::Ok { value } => "ok " + value,
+  Result::Err { error } => "error: " + error.message(),
+}
+
+print(describe(sum("1", "1")))
+print(describe(sum("1", "x")))
+print(describe(sum("", "2")))
+print(describe(sum("2", "2")))
+
+// Inside blocks and match cases, `?` still returns from the function.
+f nested(s) = {
+  let n = match s {
+    "one" => digit("1")?,
+    _ => { let d = digit(s)?; d * 10 },
+  }
+  n + 1
+}
+print(describe(nested("one")))
+print(describe(nested("2")))
+print(describe(nested("seven")))
+
+// Strings made before an early return are still freed.
+f labelled(s) = {
+  let label = "digit " + s
+  let d = digit(s)?
+  label + " is " + d
+}
+print(describe(labelled("2")))
+print(describe(labelled("z")))
+
+f first(xs: [number]): Option<number> = match xs {
+  array [x, ...] => Option::Some { value: x },
+  _ => Option::None,
+}
+f double_first(xs: [number]) = first(xs)? * 2
+f show(o) = match o {
+  Option::Some { value } => "some " + value,
+  Option::None => "none",
+}
+print(show(double_first([4, 5])))
+print(show(double_first([])))
+
+// At the top level, `?` gives the value when there's no error.
+print(digit("2")? + 10)
+let _ = digit("")

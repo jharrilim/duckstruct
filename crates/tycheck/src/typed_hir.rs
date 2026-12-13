@@ -102,6 +102,13 @@ pub struct TypedMatchCase {
   pub body: TypedDatabaseIdx,
 }
 
+/// What a `?` takes apart: a `Result` (returning its `Err`) or an `Option` (its `None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TryKind {
+  Result,
+  Option,
+}
+
 #[derive(Debug, Clone)]
 pub enum TypedExpr {
   /// `match subject { cases }`. `subject_var` is the subject's name when it's a variable
@@ -234,6 +241,14 @@ pub enum TypedExpr {
     expr: TypedDatabaseIdx,
     ty: Ty,
   },
+  /// `expr?`: the `Ok` (`Some`) value of `expr`, or else its `Err` (`None`) returned from
+  /// the function, or at the top level its error's message printed and the program ended.
+  Try {
+    expr: TypedDatabaseIdx,
+    kind: TryKind,
+    top_level: bool,
+    ty: Ty,
+  },
   /// `Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
@@ -271,7 +286,10 @@ impl TypedExpr {
       Self::Is { subject, .. } => vec![*subject],
       Self::Array { vals, .. } => vals.clone().unwrap_or_default(),
       Self::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-      Self::Unary { expr, .. } | Self::Await { expr, .. } | Self::Sync { expr, .. } => {
+      Self::Unary { expr, .. }
+      | Self::Await { expr, .. }
+      | Self::Sync { expr, .. }
+      | Self::Try { expr, .. } => {
         vec![*expr]
       }
       Self::Block { stmts, .. } => stmts.iter().filter_map(stmt_value).collect(),
@@ -351,6 +369,7 @@ impl TypedExpr {
       Self::ArrayElement { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
+      Self::Try { ty, .. } => ty.clone(),
       Self::ArrayElementFromEnd { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
@@ -380,6 +399,7 @@ impl TypedExpr {
       Self::ArrayElement { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
+      Self::Try { ty, .. } => ty,
       Self::ArrayElementFromEnd { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt},
+  typed_hir::{ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedExpr, TypedStmt},
   TyCheck,
 };
 
@@ -427,6 +427,44 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
+  /// A function body's statements returning `body_js`: when it uses `?`, inside a `try`
+  /// that returns what a `?` gave up with (thrown as `{ __ds_bail: value }`, since blocks
+  /// and `match`es inside are functions of their own).
+  fn returning(&self, body: &TypedDatabaseIdx, body_js: &str) -> String {
+    if self.tycheck.ty_db.contains_try(body) {
+      format!(
+        "try {{ return {}; }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_bail !== undefined) return __ds_e.__ds_bail; throw __ds_e; }}",
+        body_js
+      )
+    } else {
+      format!("return {};", body_js)
+    }
+  }
+
+  /// `expr?`: the `Ok` (`Some`) value, or else the `Err` (`None`) given up with; at the top
+  /// level, the error's message on stderr and the program ended with status 1.
+  fn generate_try(&self, expr: &TypedDatabaseIdx, kind: TryKind, top_level: bool) -> String {
+    let inner = self.generate_expr(expr);
+    let failed = match kind {
+      TryKind::Result => TypeTest::Struct("Result::Err".to_string()),
+      TryKind::Option => TypeTest::Struct("Option::None".to_string()),
+    };
+    let test = self.type_test("__ds_v", &failed);
+    let on_failure = if top_level {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      format!(
+        "console.error({}.call(__ds_v.error, \"message\", [])); process.exit(1);",
+        TRAITS
+      )
+    } else {
+      "throw { __ds_bail: __ds_v };".to_string()
+    };
+    format!(
+      "((__ds_v) => {{ if ({}) {{ {} }} return __ds_v.value; }})({})",
+      test, on_failure, inner
+    )
+  }
+
   /// `function name__sync(params) { ... }`: `def`'s blocking version.
   fn generate_blocking_fn(&self, emit_name: &str, def: &TypedDatabaseIdx) -> String {
     let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(def)
@@ -434,14 +472,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       return String::new();
     };
     let was = self.sync_mode.replace(true);
-    let body = self.generate_expr(body);
+    let body_js = self.generate_expr(body);
     self.sync_mode.set(was);
     let params: Vec<&str> = params.keys().map(String::as_str).collect();
     format!(
-      "function {}__sync({}) {{ return {}; }}",
+      "function {}__sync({}) {{ {} }}",
       emit_name,
       params.join(", "),
-      body
+      self.returning(body, &body_js)
     )
   }
 
@@ -469,13 +507,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let params: Vec<String> = params.iter().map(|(k, _v)| k.clone()).collect();
         let params = params.join(", ");
         let is_async = self.awaits(body);
-        let body = self.generate_expr(body);
+        let body_js = self.generate_expr(body);
         format!(
-          "{}function {}({}) {{ return {}; }}",
+          "{}function {}({}) {{ {} }}",
           if is_async { "async " } else { "" },
           name,
           params,
-          body
+          self.returning(body, &body_js)
         )
       }
       TypedStmt::Expr(expr) => {
@@ -799,7 +837,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         };
         let body_str = self.generate_expr(body);
 
-        if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
+        if self.tycheck.ty_db.contains_try(body) {
+          format!(
+            "{} => {{ {} }}",
+            params_str,
+            self.returning(body, &body_str)
+          )
+        } else if let Ty::Object(_) = self.tycheck.ty_db.expr(body).ty() {
           format!("{} => ({})", params_str, body_str)
         } else {
           format!("{} => {}", params_str, body_str)
@@ -895,6 +939,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
       TypedExpr::Await { expr, .. } => self.generate_await(expr),
+      TypedExpr::Try {
+        expr,
+        kind,
+        top_level,
+        ..
+      } => self.generate_try(expr, *kind, *top_level),
       // `sync f(...)`: `f`'s blocking version.
       TypedExpr::Sync { expr, .. } => match self.tycheck.ty_db.expr(expr) {
         TypedExpr::FunctionCall {

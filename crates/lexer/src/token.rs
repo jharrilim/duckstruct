@@ -155,6 +155,10 @@ pub enum TokenKind {
   #[token("!")]
   Bang,
 
+  /// `x?`: a `Result`'s value, or its error returned from the function.
+  #[token("?")]
+  Question,
+
   #[token("=")]
   Equals,
 
@@ -249,6 +253,7 @@ impl fmt::Display for TokenKind {
       Self::And => "`&&`",
       Self::Or => "`||`",
       Self::Bang => "`!`",
+      Self::Question => "`?`",
       Self::Equals => "`=`",
       Self::FatArrow => "`=>`",
       Self::Ellipsis => "`...`",

@@ -1,0 +1,11 @@
+// `?` at the top level on an `Err`: its message on stderr, and the program ends with
+// status 1, after what was printed before.
+struct Missing { what: string }
+impl Error for Missing { f message(self) = "missing " + self.what }
+
+f find(key: string): Result<string, Missing> =
+  if key == "a" { Result::Ok { value: "found a" } } else { Result::Err { error: Missing { what: key } } }
+
+print(find("a")?)
+print(find("b")?)
+print("never printed")

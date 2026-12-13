@@ -16,6 +16,8 @@ pub(crate) enum InfixOp {
   Or,
   LParen, // For function calls
   Dot,
+  /// `x?`, postfix.
+  Try,
 }
 
 impl InfixOp {
@@ -35,7 +37,7 @@ impl InfixOp {
       Self::Add | Self::Sub => (9, 10),
       Self::Mul | Self::Div => (11, 12),
       Self::LParen => (13, 13),
-      Self::Dot => (14, 15),
+      Self::Dot | Self::Try => (14, 15),
     }
   }
 }

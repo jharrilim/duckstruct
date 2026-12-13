@@ -17,5 +17,8 @@ file with a comment saying so, which skips it on that backend:
 // skip-llvm: choosing between different functions at runtime isn't supported yet
 ```
 
+A program that ends with an error on purpose (a `?` at the top level on an `Err`) has a
+`name.err` too: exactly what it must write to stderr. It must then end with status 1.
+
 Numbers print the way JavaScript's `console.log` does (`120`, `0.5`,
 `0.30000000000000004`), in both backends.

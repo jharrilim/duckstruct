@@ -266,6 +266,9 @@ pub(crate) enum Terminator {
   },
   /// Stop the program (a failed bounds check).
   Abort,
+  /// End the program with status 1, writing the string to stderr first (a `?` at the top
+  /// level whose `Result` is an `Err`).
+  Fail(Var),
   /// A block still being built. Never valid in a finished function.
   Unset,
 }
@@ -320,7 +323,7 @@ impl Terminator {
   /// The variables this terminator reads (including values passed to blocks).
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
-      Terminator::Ret(v) => vec![*v],
+      Terminator::Ret(v) | Terminator::Fail(v) => vec![*v],
       Terminator::Jump(t) => t.args.clone(),
       Terminator::Branch {
         cond,

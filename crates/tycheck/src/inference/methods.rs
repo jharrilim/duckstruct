@@ -73,6 +73,17 @@ impl TyCheck {
         };
       }
     }
+    // A union (an enum's variants) whose every member implements the method: which impl
+    // runs is decided when the program runs.
+    if let Ty::Union(members) = &object_ty {
+      if members.iter().all(|m| {
+        self
+          .lookup_static_trait_method(m, method, arg_count)
+          .is_some()
+      }) {
+        return MethodTarget::Dynamic;
+      }
+    }
     let unknown = |title: String, label: String| MethodTarget::Missing { title, label };
     let object_fields = |fields: &FxIndexMap<String, TypedDatabaseIdx>| match fields.get(method) {
       Some(field) => MethodTarget::Field(*field),

@@ -8,7 +8,7 @@ use super::*;
 impl TyCheck {
   /// Enum `name` as a type (with type arguments `args`, which its variants share): the
   /// union of its variants.
-  pub(super) fn enum_ty(&self, name: &str, args: &[Ty]) -> Ty {
+  pub fn enum_ty(&self, name: &str, args: &[Ty]) -> Ty {
     Ty::union(
       self
         .enum_variants

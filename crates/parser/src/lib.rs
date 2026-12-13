@@ -971,6 +971,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_try() {
+      // Postfix `?` binds like calls and `.await`, so it chains.
+      let code = "let t = read(p).await?.trim()\nlet n = parse(s)?.user?.name\nlet m = !ok? && x";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_postfix_await() {
       // `x.await` in a chain: each `.await` applies to what's before it.
       let code = "let t = read(p).await.trim()\nlet n = a.b().await.await.length()";

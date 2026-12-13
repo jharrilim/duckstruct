@@ -299,6 +299,38 @@ impl<'ctx> Emitter<'_, 'ctx> {
             blocks[&otherwise.block],
           ))?;
         }
+        Terminator::Fail(v) => {
+          // Output written so far first, then the message; `_exit` skips the exit-time
+          // work (and leak checks) of a program that's stopping partway.
+          let i32_t = context.i32_type();
+          let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
+          let declare = |name: &str, ty: inkwell::types::FunctionType<'ctx>| {
+            self.module.get_function(name).unwrap_or_else(|| {
+              let f = self.module.add_function(name, ty, None);
+              f.set_linkage(inkwell::module::Linkage::External);
+              f
+            })
+          };
+          let fflush = declare("fflush", i32_t.fn_type(&[ptr_t.into()], false));
+          let dprintf = declare(
+            "dprintf",
+            i32_t.fn_type(&[i32_t.into(), ptr_t.into()], true),
+          );
+          let exit = declare("_exit", context.void_type().fn_type(&[i32_t.into()], false));
+          e(builder.build_call(fflush, &[ptr_t.const_null().into()], ""))?;
+          let fmt = e(builder.build_global_string_ptr("%s\n", "fail_fmt"))?;
+          e(builder.build_call(
+            dprintf,
+            &[
+              i32_t.const_int(2, false).into(),
+              fmt.as_pointer_value().into(),
+              values[v].into(),
+            ],
+            "",
+          ))?;
+          e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
+          e(builder.build_unreachable())?;
+        }
         Terminator::Abort => {
           let module = self.module;
           let abort = module.get_function("abort").unwrap_or_else(|| {

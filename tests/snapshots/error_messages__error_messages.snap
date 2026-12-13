@@ -644,6 +644,84 @@ error[type::argument]: this argument doesn't fit this parameter
 error: could not compile `main.ds` due to 1 error
 
 
+==== question mark on a value that isn't a Result
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:1:18
+  |
+1 | f g(n: number) = n?
+  |                  ^ this is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on a parameter of unknown type
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:1:10
+  |
+1 | f g(r) = r?
+  |          ^ its type isn't known here
+  |
+  = help: annotate it, for example `r: Result<T, E>`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on a task
+error[type::try]: `?` needs a `Result` or an `Option`
+ --> main.ds:2:10
+  |
+2 | f g(p) = load(p)?
+  |          ^^^^^^^ this is a `Task<_>`
+  |
+  = help: await it first: `x.await?`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question marks on a Result and an Option in one function
+error[type::try]: one function can't use `?` on both a `Result` and an `Option`
+ --> main.ds:3:30
+  |
+3 | f g(n: number) = r(n)? + o(n)?
+  |                              ^ this `?` is on an `Option`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark on an Option at the top level
+error[type::try]: `?` on an `Option` at the top level has no error to report
+ --> main.ds:2:11
+  |
+2 | print(o(1)?)
+  |           ^ here a `None` would end the program
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== question mark at the top level on an error without a message
+error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement `Error`
+ --> main.ds:3:11
+  |
+3 | print(r(1)?)
+  |           ^ an error here ends the program with its message
+  |
+  = help: implement `Error` for it: `impl Error for Oops { f message(self) = ... }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== ignored Result
+warning[type::unused_result]: this `Result` is never looked at
+ --> main.ds:2:1
+  |
+2 | r(1)
+  | ^^^^ an error here would go unnoticed
+  |
+  = help: handle it with `?` or `match`, or write `let _ = ...` to ignore it
+
+warning: `main.ds` generated 1 warning
+
+
 ==== wrong number of type arguments
 error[type::type_arguments]: `Pair` takes 2 type arguments, but 1 was given
  --> main.ds:2:8

@@ -31,6 +31,7 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::Or) => InfixOp::Or,
       Some(TokenKind::LeftParenthesis) => InfixOp::LParen,
       Some(TokenKind::Period) => InfixOp::Dot,
+      Some(TokenKind::Question) => InfixOp::Try,
       _ => break,
     };
 
@@ -51,6 +52,12 @@ pub(super) fn expr_binding_power(
         p.bump();
         parsers::type_expr(p);
         lhs = m.complete(p, SyntaxKind::IsExpression);
+      }
+      // `x?`: a Result's value, or its error returned.
+      InfixOp::Try => {
+        let m = lhs.precede(p);
+        p.bump();
+        lhs = m.complete(p, SyntaxKind::TryExpression);
       }
       // `x.await`: the postfix form of `await x`, the same node with the operand first.
       InfixOp::Dot if p.source.peek_next_kind() == Some(TokenKind::Await) => {

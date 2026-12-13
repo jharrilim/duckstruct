@@ -147,6 +147,31 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("async function annotated with its value's type", "f slow(x): string = await x"),
   ("task where a value is needed", "f g(t: Task<number>) = t\ng(5)"),
+  (
+    "question mark on a value that isn't a Result",
+    "f g(n: number) = n?",
+  ),
+  ("question mark on a parameter of unknown type", "f g(r) = r?"),
+  (
+    "question mark on a task",
+    "f load(p): Task<Result<string, string>> = await p\nf g(p) = load(p)?",
+  ),
+  (
+    "question marks on a Result and an Option in one function",
+    "f r(n: number): Result<number, string> = Result::Ok { value: n }\nf o(n: number): Option<number> = Option::Some { value: n }\nf g(n: number) = r(n)? + o(n)?",
+  ),
+  (
+    "question mark on an Option at the top level",
+    "f o(n: number): Option<number> = Option::Some { value: n }\nprint(o(1)?)",
+  ),
+  (
+    "question mark at the top level on an error without a message",
+    "struct Oops { why: string }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
+  ),
+  (
+    "ignored Result",
+    "f r(n: number): Result<number, string> = Result::Ok { value: n }\nr(1)\nlet _ = r(2)",
+  ),
   ("wrong number of type arguments", "struct Pair<A, B> { first: A, second: B }\nf g(p: Pair<number>) = p"),
   ("type arguments on a struct without parameters", "struct Point { x: number }\nf h(p: Point<number>) = p"),
   (

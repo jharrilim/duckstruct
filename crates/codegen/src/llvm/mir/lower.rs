@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedExpr, TypedStmt, UnaryOp},
+  typed_hir::{
+    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedExpr, TypedStmt, UnaryOp,
+  },
 };
 
 use super::{
@@ -43,6 +45,9 @@ struct Lowerer<'g, 't> {
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
+  /// For each function version being lowered (innermost last), the blocks where a `?`
+  /// failed and what failed: returned once the body's result kind is known.
+  early_returns: Vec<Vec<(BlockId, Var)>>,
 }
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
@@ -73,6 +78,7 @@ fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String>
     provisional: Vec::new(),
     local_functions: HashMap::new(),
     blocking: false,
+    early_returns: Vec::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -317,9 +323,17 @@ impl Lowerer<'_, '_> {
       }
     }
     self.provisional.push(HashMap::new());
+    self.early_returns.push(Vec::new());
     let result = self.expr(&mut b, &def.body, &scope);
+    let early = self.early_returns.pop().unwrap_or_default();
     self.provisional.pop();
     let result = result?;
+    if !early.is_empty() {
+      let ret = self.return_early(&mut b, result, &early, declared)?;
+      let mut func = b.finish();
+      func.ret = ret;
+      return Ok(func);
+    }
     let body_kind = b.kind(result);
     let mismatch = || {
       format!(
@@ -433,6 +447,190 @@ impl Lowerer<'_, '_> {
         }
       }
     }
+  }
+
+  /// `expr?`: the `Ok` (`Some`) member's value. The `Err` (`None`) member is returned from
+  /// the function, rebuilt as the function's own failure kind; at the top level, its
+  /// error's `message()` is written to stderr and the program ends with status 1.
+  fn lower_try(
+    &mut self,
+    b: &mut FunctionBuilder,
+    expr: &TypedDatabaseIdx,
+    kind: TryKind,
+    top_level: bool,
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let fail_name = match kind {
+      TryKind::Result => "Result::Err",
+      TryKind::Option => "Option::None",
+    };
+    let v = self.expr(b, expr, scope)?;
+    let members = match b.kind(v) {
+      Kind::Union(_) => self.generator.members(b.kind(v)),
+      k => vec![k],
+    };
+    let fails = |lowerer: &Self, k: Kind| matches!(k, Kind::Object(s) if lowerer.generator.shape(s).name.as_deref() == Some(fail_name));
+    let is_union = members.len() > 1 || matches!(b.kind(v), Kind::Union(_));
+    let tag = is_union.then(|| b.emit(Kind::Int, Op::UnionTag(v)));
+    let mut results: Vec<(BlockId, Var)> = Vec::new();
+    for (i, member_kind) in members.iter().enumerate() {
+      let next = if i + 1 < members.len() {
+        let index = b.emit(Kind::Int, Op::Int(i as i64));
+        let is_this = b.emit(Kind::Bool, Op::IntEq(tag.expect("a union"), index));
+        let (this, next) = (b.block(), b.block());
+        b.branch(is_this, (this, vec![]), (next, vec![]));
+        b.switch_to(this);
+        Some(next)
+      } else {
+        None
+      };
+      let member = if is_union {
+        b.emit(*member_kind, Op::UnionMember(v, i))
+      } else {
+        v
+      };
+      if fails(self, *member_kind) {
+        self.try_failure(b, member, top_level, scope)?;
+      } else {
+        let value = self.read_field(b, member, "value")?;
+        results.push((b.current(), value));
+      }
+      if let Some(next) = next {
+        b.switch_to(next);
+      }
+    }
+    let Some(kind) = results
+      .iter()
+      .map(|(_, v)| b.kind(*v))
+      .reduce(|a, k| self.generator.join_or_union(a, k))
+    else {
+      // It always fails: what follows never runs, but still needs a value.
+      let kind = self.generator.kind_from_ty(ty).unwrap_or(Kind::Number);
+      let after = b.block();
+      b.switch_to(after);
+      return Ok(b.emit(kind, Op::Zero));
+    };
+    let join = b.block();
+    let result = b.block_param(join, kind, None);
+    for (end, value) in results {
+      b.switch_to(end);
+      let value = self.coerce(b, value, kind)?;
+      b.jump(join, vec![value]);
+    }
+    b.switch_to(join);
+    Ok(result)
+  }
+
+  /// A `?`'s failing member `failure` (an `Err` or a `None`): returned from the function,
+  /// or at the top level, its error's message reported and the program ended.
+  fn try_failure(
+    &mut self,
+    b: &mut FunctionBuilder,
+    failure: Var,
+    top_level: bool,
+    scope: &Scope,
+  ) -> Result<(), String> {
+    if top_level {
+      let error = self.read_field(b, failure, "error")?;
+      let message = self.method_call(b, error, "message", &[], &Ty::String(None), scope)?;
+      if b.kind(message) != Kind::Str {
+        return Err(format!(
+          "LLVM backend: `message()` gives {}, not a string",
+          b.kind(message)
+        ));
+      }
+      b.terminate(super::Terminator::Fail(message));
+      return Ok(());
+    }
+    // Returned once the function's result kind is known (`return_early`).
+    let Some(early) = self.early_returns.last_mut() else {
+      return Err("LLVM backend: `?` outside a function".to_string());
+    };
+    early.push((b.current(), failure));
+    Ok(())
+  }
+
+  /// The end of a function body that uses `?`: `result` returned, and each failure `?`s
+  /// left unterminated in `early` (its block and value). With a declared result kind each
+  /// failure is rebuilt as its member (`Result::Err { error: Empty }` as the declared
+  /// `Result::Err` whose error is any `ParseError`); otherwise, or where one doesn't fit,
+  /// the result kind is all of their kinds together. Gives the result kind.
+  fn return_early(
+    &mut self,
+    b: &mut FunctionBuilder,
+    result: Var,
+    early: &[(BlockId, Var)],
+    declared: Option<Kind>,
+  ) -> Result<Kind, String> {
+    let fits_declared = declared.filter(|d| {
+      self.generator.join_or_union(*d, b.kind(result)) == *d
+        && early
+          .iter()
+          .all(|(_, v)| self.rebuilt_member(b.kind(*v), *d).is_some())
+    });
+    let ret = match fits_declared {
+      Some(d) => d,
+      None => early
+        .iter()
+        .map(|(_, v)| b.kind(*v))
+        .fold(b.kind(result), |a, k| self.generator.join_or_union(a, k)),
+    };
+    let returned = self.coerce(b, result, ret)?;
+    b.ret(returned);
+    for (block, failure) in early {
+      b.switch_to(*block);
+      let mut value = *failure;
+      if let Some((target, target_shape)) = self.rebuilt_member(b.kind(value), ret) {
+        if target != b.kind(value) {
+          let mut fields = Vec::new();
+          for (field, field_kind) in self.generator.shape(target_shape).fields {
+            let v = self.read_field(b, value, &field)?;
+            fields.push(self.coerce(b, v, field_kind)?);
+          }
+          value = b.emit(
+            target,
+            Op::MakeObject {
+              shape: target_shape,
+              fields,
+            },
+          );
+        }
+      }
+      let value = self.coerce(b, value, ret)?;
+      b.ret(value);
+    }
+    Ok(ret)
+  }
+
+  /// The member of `ret` that a failure of kind `failure` (an `Err` or a `None` struct)
+  /// is returned as: the struct of the same name whose every field takes the failure's
+  /// (the same kind, or a union including it). `None` if there's no such member.
+  fn rebuilt_member(&self, failure: Kind, ret: Kind) -> Option<(Kind, usize)> {
+    let Kind::Object(failure_shape) = failure else {
+      return None;
+    };
+    let failure_shape = self.generator.shape(failure_shape);
+    let candidates = match ret {
+      Kind::Union(_) => self.generator.members(ret),
+      k => vec![k],
+    };
+    candidates.into_iter().find_map(|k| {
+      let Kind::Object(id) = k else {
+        return None;
+      };
+      let shape = self.generator.shape(id);
+      let fits = shape.name == failure_shape.name
+        && shape.fields.len() == failure_shape.fields.len()
+        && shape
+          .fields
+          .iter()
+          .zip(&failure_shape.fields)
+          .all(|((n, want), (m, got))| {
+            n == m && (want == got || self.generator.join_or_union(*want, *got) == *want)
+          });
+      fits.then_some((k, id))
+    })
   }
 
   /// A new array of `elems`. Elements of different kinds (`[n, "a"]`) make a union
@@ -599,6 +797,12 @@ impl Lowerer<'_, '_> {
         .ok_or_else(|| format!("LLVM backend: parameter `{}` is not in scope", name)),
       TypedExpr::Binary { op, lhs, rhs, .. } => self.binary(b, op, lhs, rhs, scope),
       TypedExpr::Await { expr, .. } => self.lower_await(b, expr, scope),
+      TypedExpr::Try {
+        expr,
+        kind,
+        top_level,
+        ty,
+      } => self.lower_try(b, expr, *kind, *top_level, ty, scope),
       // `sync call`: the call's blocking version, which gives its value.
       TypedExpr::Sync { expr, .. } => {
         let outer = std::mem::replace(&mut self.blocking, true);

@@ -360,7 +360,7 @@ impl Ty {
             || x.iter().zip(y).all(|(want, got)| {
               matches!(want, Ty::Generic | Ty::Param(_))
                 || matches!(got, Ty::Generic)
-                || Self::assignable_from(want, got)
+                || Self::assignable_from(got, want)
             }))
       }
       // A type parameter, inside its declaration, takes anything.

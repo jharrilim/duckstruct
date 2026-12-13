@@ -1,0 +1,110 @@
+---
+title: Errors
+description: Result, Option and the ? operator.
+---
+
+A function that can fail says so in its type: it gives a `Result`. The caller then
+decides what to do about a failure, or passes it on with `?`.
+
+## `Result` and `Option`
+
+Every program has two generic enums without importing anything:
+
+```duckstruct
+enum Result<T, E> { Ok { value: T }, Err { error: E } }
+enum Option<T> { Some { value: T }, None }
+```
+
+A `Result` is either a value or an error; an `Option` is a value or nothing. Handle one
+with `match`:
+
+```duckstruct
+enum ParseError { Empty, NotADigit { text: string } }
+
+f digit(s: string): Result<number, ParseError> {
+  if s == "" { Result::Err { error: ParseError::Empty } }
+  else if s == "1" { Result::Ok { value: 1 } }
+  else { Result::Err { error: ParseError::NotADigit { text: s } } }
+}
+
+match digit("x") {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print("couldn't read it"),
+}
+```
+
+## Passing errors on with `?`
+
+`x?` is the `Ok` value of `x`, or else it returns the `Err` from the function straight
+away:
+
+```duckstruct
+enum ParseError { Empty, NotADigit { text: string } }
+
+f digit(s: string): Result<number, ParseError> =
+  if s == "1" { Result::Ok { value: 1 } } else { Result::Err { error: ParseError::Empty } }
+
+f sum(a, b) = digit(a)? + digit(b)?
+
+// An annotation states what callers get.
+f total(a, b): Result<number, ParseError> = digit(a)? + digit(b)?
+
+match sum("1", "1") {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print("no sum"),
+}
+```
+
+A function that uses `?` gives a `Result` itself: its value wrapped in `Ok`, and as its
+error any error its `?`s can return. `sum` gives `Result<number, ParseError>`; with a
+second kind of error it would be `Result<number, ParseError | TooBig>`.
+
+`?` chains, so a value can be taken apart step by step: `load(p).await?.trim()`.
+
+On an `Option`, `?` gives the `Some` value or returns `None`, and the function gives an
+`Option`. One function can't use `?` on both.
+
+## Error messages
+
+The built-in `Error` trait gives an error a message:
+
+```duckstruct nocheck
+trait Error { f message(self): string; }
+```
+
+Implement it for your error types. An `impl` for an enum covers every variant:
+
+```duckstruct
+enum ParseError { Empty, NotADigit { text: string } }
+
+impl Error for ParseError {
+  f message(self) = match self {
+    ParseError::Empty => "nothing to parse",
+    ParseError::NotADigit { text } => "not a digit: " + text,
+  }
+}
+
+f digit(s: string): Result<number, ParseError> =
+  if s == "1" { Result::Ok { value: 1 } } else { Result::Err { error: ParseError::NotADigit { text: s } } }
+
+print(digit("1")?)
+```
+
+At the top level of a program, `?` on an `Err` prints its error's `message()` and ends
+the program with status 1, after anything already printed. So a short script can use `?`
+freely and still fail cleanly. The error must implement `Error` for this.
+
+## Ignoring a result
+
+A `Result` nobody looks at is a warning, since its error would go unnoticed:
+
+```duckstruct
+f check(n: number): Result<number, string> =
+  if n > 0 { Result::Ok { value: n } } else { Result::Err { error: "not positive" } }
+
+check(2)          // warning: this `Result` is never looked at
+let _ = check(2)  // fine: ignored on purpose
+```
+
+Bugs in the program, such as an array index out of range, still stop it rather than
+giving an error value.

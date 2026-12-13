@@ -19,7 +19,8 @@ impl TyCheck {
     if PRIMITIVES.contains(&for_type) {
       return true;
     }
-    if self.struct_names.contains(for_type) {
+    // An enum: each of its variants.
+    if self.struct_names.contains(for_type) || self.enum_variants.contains_key(for_type) {
       return true;
     }
     scope
@@ -53,6 +54,16 @@ impl TyCheck {
       return;
     }
     self.impl_registry.insert(impl_key);
+    // An impl for an enum is one for each of its variants (each a struct at runtime).
+    let targets: Vec<String> = match self.enum_variants.get(for_type) {
+      Some(variants) => variants.clone(),
+      None => vec![for_type.to_string()],
+    };
+    for target in &targets {
+      self
+        .impl_registry
+        .insert((trait_name.to_string(), target.clone()));
+    }
 
     if !self.is_allowed_trait_impl_target(scope, for_type) {
       self.diagnostics.push(
@@ -151,14 +162,16 @@ impl TyCheck {
       }
       if valid_for_dispatch {
         if let Some(fn_idx) = impl_method_idxs.get(&required_name) {
-          self.trait_impl_methods.insert(
-            (
-              trait_name.to_string(),
-              for_type.to_string(),
-              required_name.clone(),
-            ),
-            *fn_idx,
-          );
+          for target in &targets {
+            self.trait_impl_methods.insert(
+              (
+                trait_name.to_string(),
+                target.clone(),
+                required_name.clone(),
+              ),
+              *fn_idx,
+            );
+          }
         }
       }
     }
@@ -319,6 +332,10 @@ impl TyCheck {
     let mut out: Vec<(String, Vec<String>)> = self
       .trait_requirements
       .iter()
+      // A prelude trait (`Error`) that nothing here implements isn't needed at runtime.
+      .filter(|(name, _)| {
+        !self.hir_db.is_prelude(name) || self.impl_registry.iter().any(|(t, _)| t == *name)
+      })
       .map(|(name, methods)| (name.clone(), methods.keys().cloned().collect()))
       .collect();
     out.sort();

@@ -25,6 +25,32 @@ pub enum Expr {
   Match(MatchExpr),
   Await(PrefixKeyword),
   Sync(PrefixKeyword),
+  Try(TryExpr),
+}
+
+/// `e?`: `e`'s value if it's a `Result::Ok` (an `Option::Some`), else its error returned.
+#[derive(Debug, Clone)]
+pub struct TryExpr(SyntaxNode);
+
+impl TryExpr {
+  pub fn expr(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
+  /// The `?`.
+  pub fn question_span(&self) -> TextRange {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Question)
+      .map(|t| t.text_range())
+      .unwrap_or_else(|| self.0.text_range())
+  }
 }
 
 /// `await e` or `sync e`, or the postfix `e.await`.
@@ -63,6 +89,7 @@ impl Expr {
       SyntaxKind::UnaryExpression => Self::UnaryExpr(UnaryExpr(node)),
       SyntaxKind::AwaitExpression => Self::Await(PrefixKeyword(node)),
       SyntaxKind::SyncExpression => Self::Sync(PrefixKeyword(node)),
+      SyntaxKind::TryExpression => Self::Try(TryExpr(node)),
       SyntaxKind::VariableReference => Self::VariableRef(VariableRef(node)),
       SyntaxKind::PathExpression => Self::PathExpr(PathExpr(node)),
       SyntaxKind::AnonymousFunction => Self::Function(Function(node)),
@@ -107,6 +134,7 @@ impl Expr {
       Self::Is(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
+      Self::Try(expr) => expr.span(),
     }
   }
 }

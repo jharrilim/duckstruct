@@ -149,6 +149,7 @@ impl Display for Terminator {
         otherwise,
       } => write!(f, "branch {} {} {}", cond, then, otherwise),
       Terminator::Abort => write!(f, "abort"),
+      Terminator::Fail(v) => write!(f, "fail {}", v),
       Terminator::Unset => write!(f, "<unterminated>"),
     }
   }

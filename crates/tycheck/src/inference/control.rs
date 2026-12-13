@@ -336,9 +336,18 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     scope.push_frame();
     scope.declare_pending(self.function_definitions(stmts));
+    let count = stmts.len();
     let stmts = stmts
       .iter()
-      .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))
+      .enumerate()
+      .map(|(i, stmt)| {
+        let typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
+        // A statement before the block's last one gives a value nothing uses.
+        if let (Stmt::Expr(e), true) = (stmt, i + 1 < count) {
+          self.warn_unused_result(e, &typed);
+        }
+        typed
+      })
       .collect::<Vec<_>>();
     let ty = if let Some(last) = stmts.last() {
       self.ty_db.expr(last.value()).ty()

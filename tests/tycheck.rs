@@ -2923,3 +2923,137 @@ mod task_types {
     );
   }
 }
+
+mod try_operator {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn result_of(tycheck: &TyCheck, name: &str) -> String {
+    match tycheck.ty_db.definition_expr(name).map(|e| e.ty()) {
+      Some(Ty::Function { ret: Some(ret), .. }) => ret.written().to_string(),
+      other => panic!("`{}` isn't a function: {:?}", name, other),
+    }
+  }
+
+  const FALLIBLE: &str = "struct A { n: number }\nstruct B { s: string }\nf a(n: number): Result<number, A> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: A { n } } }\nf b(n: number): Result<string, B> = if n > 1 { Result::Ok { value: \"big\" } } else { Result::Err { error: B { s: \"small\" } } }\nf o(n: number): Option<number> = if n > 0 { Option::Some { value: n } } else { Option::None }\n";
+
+  fn codes(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.code.to_string())
+      .collect()
+  }
+
+  #[test]
+  fn question_mark_makes_the_result_a_result() {
+    let t = check(&format!(
+      "{FALLIBLE}f g(n: number) = a(n)? + 1\nf both(n: number) = {{ let x = a(n)?; a(x)? }}"
+    ));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(
+      result_of(&t, "g"),
+      "Result::Ok<number, A> | Result::Err<number, A>"
+    );
+    assert_eq!(
+      result_of(&t, "both"),
+      "Result::Ok<number, A> | Result::Err<number, A>"
+    );
+  }
+
+  #[test]
+  fn the_error_is_every_error_a_question_mark_returns() {
+    let t = check(&format!("{FALLIBLE}f h(n: number) = b(n)? + a(n)?"));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(
+      result_of(&t, "h"),
+      "Result::Ok<string, B | A> | Result::Err<string, B | A>"
+    );
+  }
+
+  #[test]
+  fn question_mark_on_an_option_makes_an_option() {
+    let t = check(&format!("{FALLIBLE}f k(n: number) = o(n)? * 2"));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(
+      result_of(&t, "k"),
+      "Option::Some<number> | Option::None<number>"
+    );
+  }
+
+  #[test]
+  fn one_function_cant_mix_results_and_options() {
+    let t = check(&format!("{FALLIBLE}f m(n: number) = a(n)? + o(n)?"));
+    assert_eq!(codes(&t), ["type::try"]);
+  }
+
+  #[test]
+  fn top_level_question_marks_needn_t_agree_but_need_messages() {
+    // Each top-level `?` stands alone; an `Err` there is reported with its message, so its
+    // error must implement `Error`, and an `Option` has none.
+    let fine = check(&format!(
+      "{FALLIBLE}impl Error for A {{ f message(self) = \"a\" }}\nlet x = a(1)?"
+    ));
+    assert!(
+      !fine.diagnostics.has_errors(),
+      "{:?}",
+      fine.diagnostics.items()
+    );
+    assert_eq!(
+      codes(&check(&format!("{FALLIBLE}let x = a(1)?"))),
+      ["type::try"]
+    );
+    assert_eq!(
+      codes(&check(&format!("{FALLIBLE}let x = o(1)?"))),
+      ["type::try"]
+    );
+  }
+
+  #[test]
+  fn an_ignored_result_warns_unless_let_underscore() {
+    let t = check(&format!("{FALLIBLE}a(1)\nlet _ = a(2)\nlet _ = b(3)\no(1)"));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    // Only the `Result`: an ignored `Option` is just a value.
+    assert_eq!(codes(&t), ["type::unused_result"]);
+  }
+
+  #[test]
+  fn a_block_s_value_is_used_but_its_statements_aren_t() {
+    let t = check(&format!("{FALLIBLE}f g(n: number) = {{ a(n); a(n + 1) }}"));
+    assert_eq!(codes(&t), ["type::unused_result"]);
+  }
+}
+
+mod statement_order {
+  use super::*;
+
+  #[test]
+  fn an_impl_after_an_expression_statement_keeps_it() {
+    // Both are unnamed at the top level; the impl used to replace the statement before it.
+    let root = Root::cast(
+      parse("struct S { n: number }\nprint(1)\ntrait T { f t(self): string; }\nimpl T for S { f t(self) = \"s\" }\nprint(2)")
+        .syntax(),
+    )
+    .unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let kinds: Vec<&str> = tycheck
+      .ty_db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(_, s)| match s {
+        tycheck::typed_hir::TypedStmt::Expr(_) => Some("expr"),
+        tycheck::typed_hir::TypedStmt::ImplDef { .. } => Some("impl"),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(kinds, ["expr", "impl", "expr"]);
+  }
+}

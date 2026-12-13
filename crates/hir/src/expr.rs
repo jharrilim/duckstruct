@@ -78,6 +78,11 @@ pub enum Expr {
     expr: Idx<Self>,
     ast: ast::expr::PrefixKeyword,
   },
+  /// `expr?`: a `Result`'s (`Option`'s) value, or its error returned from the function.
+  Try {
+    expr: Idx<Self>,
+    ast: ast::expr::TryExpr,
+  },
   VariableRef {
     var: String,
     ast: ast::expr::VariableRef,
@@ -165,6 +170,7 @@ impl Expr {
       Expr::Block { ast, .. } => ast.span(),
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
+      Expr::Try { ast, .. } => ast.span(),
       Expr::VariableRef { ast, .. } => ast.span(),
       Expr::PathRef { ast, .. } => ast.span(),
       Expr::Function { ast, .. } => ast.span(),
