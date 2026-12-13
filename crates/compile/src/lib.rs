@@ -626,6 +626,28 @@ mod tests {
     assert!(!out.js.contains("console.log(math$"), "{}", out.js);
   }
 
+  /// `exp` and `ln` of known numbers are worked out when compiling, with the bits they'd
+  /// have when run.
+  #[test]
+  fn js_exp_and_ln_of_known_numbers_are_worked_out() {
+    let out = Compiler::new()
+      .compile_js_source(
+        "use math::{ Math }\nprint((1).exp())\nprint((10).ln())\n",
+        &plain(),
+      )
+      .expect("compile ok");
+    assert!(
+      out.js.contains("console.log(2.7182818284590455)"),
+      "{}",
+      out.js
+    );
+    assert!(
+      out.js.contains("console.log(2.302585092994046)"),
+      "{}",
+      out.js
+    );
+  }
+
   /// A module that would have to be read from a file is refused, by name.
   #[test]
   fn js_source_refuses_file_modules() {

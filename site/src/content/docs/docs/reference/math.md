@@ -51,6 +51,8 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.is_nan()` | Whether `x` is `nan` |
 | `x.is_finite()` | Whether `x` is neither `nan` nor an infinity |
 | `x.sqrt()` | The square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan` |
+| `x.exp()` | `e` to the power `x`: `(0).exp()` is `1` |
+| `x.ln()` | The natural logarithm of `x` (the power `e` is raised to, to give `x`): `(1).ln()` is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan` |
 
 ```duckstruct
 use math::{ Math }
@@ -65,10 +67,20 @@ print(distance(3, 4))   // 5
 ```
 
 Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
-`(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` of a
+`(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` or `ln` of a
 negative number.
 An infinity stays one: `infinity.floor()` is `infinity`.
 
 Like the constants, a method called on numbers known when compiling is worked out then,
-`sqrt` included: `(2).sqrt()` compiles to `1.4142135623730951`. Square roots are exact to
-the last digit, so a program gives the same results on either backend.
+`sqrt` included: `(2).sqrt()` compiles to `1.4142135623730951`.
+
+## Exact results
+
+Every method gives the same number on either backend, and when it's worked out while
+compiling, to the last digit. A program prints the same thing however it's compiled.
+
+`sqrt` is correctly rounded: the nearest number to the true square root. `exp` and `ln`
+are within one unit in the last place of the true value, and are the nearest number for
+most inputs. They're written in duckstruct, from the algorithms of fdlibm (the library
+Java's `StrictMath` uses), so `(1).exp()` is `2.7182818284590455`, as it is in Java,
+where `e` itself is `2.718281828459045`.
