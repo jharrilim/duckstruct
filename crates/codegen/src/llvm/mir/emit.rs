@@ -519,6 +519,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ArithOp::Sub => builder.build_float_sub(f(l), f(r), ""),
           ArithOp::Mul => builder.build_float_mul(f(l), f(r), ""),
           ArithOp::Div => builder.build_float_div(f(l), f(r), ""),
+          ArithOp::Rem => builder.build_float_rem(f(l), f(r), ""),
         })?
         .into(),
       ),

@@ -312,6 +312,7 @@ impl BinaryExpr {
           | SyntaxKind::Minus
           | SyntaxKind::Asterisk
           | SyntaxKind::ForwardSlash
+          | SyntaxKind::Percent
           | SyntaxKind::DoubleEquals
           | SyntaxKind::NotEquals
           | SyntaxKind::LessThan

@@ -4,6 +4,7 @@ pub(crate) enum InfixOp {
   Sub,
   Mul,
   Div,
+  Rem,
   Lt,
   Lte,
   Gt,
@@ -35,7 +36,7 @@ impl InfixOp {
       Self::Eq | Self::Neq | Self::Is => (5, 6),
       Self::Lt | Self::Lte | Self::Gt | Self::Gte => (7, 8),
       Self::Add | Self::Sub => (9, 10),
-      Self::Mul | Self::Div => (11, 12),
+      Self::Mul | Self::Div | Self::Rem => (11, 12),
       Self::LParen => (13, 13),
       Self::Dot | Self::Try => (14, 15),
     }

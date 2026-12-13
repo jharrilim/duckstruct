@@ -1081,6 +1081,7 @@ impl Database {
       SyntaxKind::Minus => BinaryOp::Sub,
       SyntaxKind::Asterisk => BinaryOp::Mul,
       SyntaxKind::ForwardSlash => BinaryOp::Div,
+      SyntaxKind::Percent => BinaryOp::Rem,
       SyntaxKind::DoubleEquals => BinaryOp::Eq,
       SyntaxKind::NotEquals => BinaryOp::Neq,
       SyntaxKind::LessThan => BinaryOp::Lt,

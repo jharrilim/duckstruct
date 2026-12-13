@@ -115,6 +115,7 @@ pub(crate) enum ArithOp {
   Sub,
   Mul,
   Div,
+  Rem,
 }
 
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.

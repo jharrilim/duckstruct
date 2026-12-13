@@ -227,6 +227,8 @@ pub enum BinaryOp {
   Sub,
   Mul,
   Div,
+  /// `%`: what's left after dividing, with the sign of the left side (as in JavaScript).
+  Rem,
 
   Eq,
   Neq,

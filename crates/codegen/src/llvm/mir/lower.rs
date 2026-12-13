@@ -1612,6 +1612,7 @@ impl Lowerer<'_, '_> {
           BinaryOp::Sub => Some(ArithOp::Sub),
           BinaryOp::Mul => Some(ArithOp::Mul),
           BinaryOp::Div => Some(ArithOp::Div),
+          BinaryOp::Rem => Some(ArithOp::Rem),
           _ => None,
         };
         match (arith, cmp) {

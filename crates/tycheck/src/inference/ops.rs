@@ -291,6 +291,14 @@ impl TyCheck {
         (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
         _ => Ty::Generic,
       },
+      // Rust's `%` on floats keeps the left side's sign, as JavaScript's and LLVM's `frem` do.
+      hir::BinaryOp::Rem => match (lhs_ty, rhs_ty) {
+        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs % rhs)),
+        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
+        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        _ => Ty::Generic,
+      },
       hir::BinaryOp::Eq => match (lhs_ty, rhs_ty) {
         (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
@@ -409,7 +417,9 @@ impl TyCheck {
         ("number", "string"),
         ("array", "array"),
       ],
-      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div => &[("number", "number")],
+      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div | hir::BinaryOp::Rem => {
+        &[("number", "number")]
+      }
       hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => {
         &[("number", "number"), ("string", "string")]
       }
@@ -498,6 +508,22 @@ impl TyCheck {
           (None, None) => "cannot divide these".to_string(),
         },
         "`/` needs two numbers".to_string(),
+      ),
+      hir::BinaryOp::Rem => (
+        match (&l, &r) {
+          (Some(l), Some(r)) => format!(
+            "cannot take the remainder of {} divided by {}",
+            crate::english::a(l),
+            crate::english::a(r)
+          ),
+          (None, Some(r)) => format!(
+            "cannot take the remainder after dividing by {}",
+            crate::english::a(r)
+          ),
+          (Some(l), None) => format!("cannot take the remainder of {}", crate::english::a(l)),
+          (None, None) => "cannot take the remainder of these".to_string(),
+        },
+        "`%` needs two numbers".to_string(),
       ),
       cmp => {
         let sym = match cmp {

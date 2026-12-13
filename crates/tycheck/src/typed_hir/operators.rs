@@ -6,6 +6,7 @@ pub enum BinaryOp {
   Sub,
   Mul,
   Div,
+  Rem,
 
   Eq,
   Neq,
@@ -25,6 +26,7 @@ impl Display for BinaryOp {
       BinaryOp::Sub => write!(f, "-"),
       BinaryOp::Mul => write!(f, "*"),
       BinaryOp::Div => write!(f, "/"),
+      BinaryOp::Rem => write!(f, "%"),
       BinaryOp::Eq => write!(f, "==="),
       BinaryOp::Neq => write!(f, "!=="),
       BinaryOp::Lt => write!(f, "<"),
@@ -44,6 +46,7 @@ impl From<&hir::BinaryOp> for BinaryOp {
       hir::BinaryOp::Sub => Self::Sub,
       hir::BinaryOp::Mul => Self::Mul,
       hir::BinaryOp::Div => Self::Div,
+      hir::BinaryOp::Rem => Self::Rem,
       hir::BinaryOp::Eq => Self::Eq,
       hir::BinaryOp::Neq => Self::Neq,
       hir::BinaryOp::Lt => Self::Lt,

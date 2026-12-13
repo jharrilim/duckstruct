@@ -133,6 +133,9 @@ pub enum TokenKind {
   #[token("/")]
   ForwardSlash,
 
+  #[token("%")]
+  Percent,
+
   // equality
   #[token("==")]
   DoubleEquals,
@@ -252,6 +255,7 @@ impl fmt::Display for TokenKind {
       Self::Minus => "`-`",
       Self::Asterisk => "`*`",
       Self::ForwardSlash => "`/`",
+      Self::Percent => "`%`",
       Self::DoubleEquals => "`==`",
       Self::NotEquals => "`!=`",
       Self::LessThan => "`<`",
@@ -450,6 +454,11 @@ mod tests {
   #[test]
   fn lex_slash() {
     check("/", TokenKind::ForwardSlash);
+  }
+
+  #[test]
+  fn lex_percent() {
+    check("%", TokenKind::Percent);
   }
 
   #[test]

@@ -22,6 +22,7 @@ const MISTAKES: &[(&str, &str)] = &[
   ("&& on a number", "print(1 && true)"),
   ("condition not a boolean", "if 1 { 2 } else { 3 }"),
   ("subtracting a string", "print(1 - \"a\")"),
+  ("remainder of a string", "print(\"a\" % 2)"),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",

@@ -19,6 +19,7 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::Minus) => InfixOp::Sub,
       Some(TokenKind::Asterisk) => InfixOp::Mul,
       Some(TokenKind::ForwardSlash) => InfixOp::Div,
+      Some(TokenKind::Percent) => InfixOp::Rem,
 
       Some(TokenKind::LessThan) => InfixOp::Lt,
       Some(TokenKind::LessThanOrEqual) => InfixOp::Lte,

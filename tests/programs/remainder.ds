@@ -1,0 +1,13 @@
+// `%`: the remainder after dividing, worked out at compile time or at run time.
+f rem(a, b) = a % b
+print(rem(7, 3))
+print(rem(-7, 3))
+print(rem(7.5, 2))
+print(10 % 4)
+print(1 + 10 % 4 * 2)
+
+// Even and odd numbers, with `where`.
+let evens = for x in [1, 2, 3, 4, 5, 6] where x % 2 == 0 |0| |acc, i| acc + x
+print(evens)
+f is_odd(n) = n % 2 == 1
+print(is_odd(9))

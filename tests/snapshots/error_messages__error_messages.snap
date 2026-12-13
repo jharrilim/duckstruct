@@ -88,6 +88,16 @@ error[type::operand]: cannot subtract a `string` from a `number`
 error: could not compile `main.ds` due to 1 error
 
 
+==== remainder of a string
+error[type::operand]: cannot take the remainder of a `string` divided by a `number`
+ --> main.ds:1:7
+  |
+1 | print("a" % 2)
+  |       ^^^^^^^ `%` needs two numbers
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7

@@ -47,6 +47,7 @@ impl Display for ArithOp {
       ArithOp::Sub => "sub",
       ArithOp::Mul => "mul",
       ArithOp::Div => "div",
+      ArithOp::Rem => "rem",
     })
   }
 }

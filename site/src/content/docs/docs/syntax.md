@@ -65,6 +65,7 @@ print(inc(41))
 ```duckstruct
 let n = 7
 print((n + 1) * 2 - n / 7)    // arithmetic: + - * /
+print(n % 3)                  // 1: the remainder after dividing
 print(n >= 5 && n != 6)       // comparisons and && (short-circuit)
 print(n < 0 || !(n > 10))     // || and ! (short-circuit)
 print("duck" + "struct")      // + joins strings
@@ -77,7 +78,7 @@ Each operator takes particular types, and using one on others is a compile error
 | Operator | Takes |
 |---|---|
 | `+` | two numbers, two strings, a string and a number (in either order), or two arrays |
-| `-` `*` `/` | two numbers |
+| `-` `*` `/` `%` | two numbers |
 | `<` `>` `<=` `>=` | two numbers, or two strings |
 | `==` `!=` | any two values |
 | `&&` `\|\|` `!` | booleans |
@@ -89,6 +90,9 @@ of both: `[1] + [2, 3]` is `[1, 2, 3]`.
 So `1 - "a"` and `1 + true` don't compile. `==` between values that can never be equal,
 like `1 == "a"`, compiles with a warning, since it's always `false`. A number joined to
 a string is written as `print` writes it: `"n is " + 0.5` is `"n is 0.5"`.
+
+`%` binds like `*` and `/`, and its result has the sign of the left side, as in
+JavaScript: `-7 % 3` is `-1`.
 
 ## Conditionals
 
