@@ -12,6 +12,7 @@ booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0
 destructuring: live=0 allocations=3 bytes=121
+empty_array_pattern: live=0 allocations=10 bytes=328
 enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=0 bytes=0
 equality: live=0 allocations=20 bytes=859

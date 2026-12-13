@@ -44,6 +44,7 @@ struct CasePattern {
   binding: Option<String>,
   steps: Vec<CaseStep>,
   min_len: Option<usize>,
+  exact_len: bool,
   literal: Option<DatabaseIdx>,
 }
 
@@ -756,7 +757,7 @@ impl Database {
     });
     // A pattern binds the value to a hidden name and reads its parts from it, as a
     // destructuring `let` does.
-    let (binding, steps, min_len) = match destructure {
+    let (binding, steps, min_len, exact_len) = match destructure {
       Some(pat) => {
         let temp = format!("__ds_match{}", self.destructure_count);
         self.destructure_count += 1;
@@ -773,15 +774,24 @@ impl Database {
           ),
           _ => None,
         };
-        (Some(temp), steps, min_len)
+        // `[]` names nothing and has no `...`: it matches only the empty array (at least
+        // none would be every array).
+        let exact_len = matches!(&pat, ast::Pat::Array(array) if array.items.is_empty());
+        (Some(temp), steps, min_len, exact_len)
       }
-      None => (binding.map(|t| t.text().to_string()), Vec::new(), None),
+      None => (
+        binding.map(|t| t.text().to_string()),
+        Vec::new(),
+        None,
+        false,
+      ),
     };
     CasePattern {
       ty,
       binding,
       steps,
       min_len,
+      exact_len,
       literal,
     }
   }
@@ -797,6 +807,7 @@ impl Database {
       binding: pattern.binding,
       steps: pattern.steps,
       min_len: pattern.min_len,
+      exact_len: pattern.exact_len,
       literal: pattern.literal,
       guard,
       body,
@@ -896,6 +907,7 @@ impl Database {
           binding: None,
           steps: Vec::new(),
           min_len: None,
+          exact_len: false,
           literal: None,
         };
         let cases = vec![

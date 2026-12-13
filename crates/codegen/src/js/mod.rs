@@ -677,9 +677,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           if let Some(lit) = &case.literal {
             tests.push(format!("__ds_m === {}", self.generate_expr(lit)));
           }
-          // An array pattern matches only arrays with at least that many elements.
+          // An array pattern matches only arrays with at least that many elements (`[]`:
+          // exactly none).
           if let Some(n) = case.min_len {
-            tests.push(format!("__ds_m.length >= {}", n));
+            let op = if case.exact_len { "===" } else { ">=" };
+            tests.push(format!("__ds_m.length {} {}", op, n));
           }
           if tests.is_empty() {
             body.push_str(&format!("{{ {} }}", value));

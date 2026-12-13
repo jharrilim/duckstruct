@@ -107,6 +107,8 @@ pub struct TypedMatchCase {
   pub steps: Vec<TypedCaseStep>,
   /// The case matches only arrays with at least this many elements (an array pattern).
   pub min_len: Option<usize>,
+  /// The array must have exactly `min_len` elements (the empty pattern `[]`).
+  pub exact_len: bool,
   /// A literal case: the value must equal this (a number, string or boolean literal), and
   /// `tests` is empty.
   pub literal: Option<TypedDatabaseIdx>,

@@ -167,13 +167,16 @@ impl TyCheck {
         if !tests.is_empty() {
           pattern.require(&[], PartTest::Types(tests.clone()));
         }
-        let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
+        let length_free = case.min_len.unwrap_or(0) == 0 && !case.exact_len;
+        let (passes, fails) = if tests.is_empty() && length_free {
           (remaining.clone(), None)
         } else {
           // An array pattern also needs that many elements: an array of known length
           // decides it here; any other array may or may not, so it stays for later cases.
           let (passes, fails) = match case.min_len {
-            Some(n) if n > 0 => self.split_by_length(&remaining, &tests, n),
+            Some(n) if n > 0 || case.exact_len => {
+              self.split_by_length(&remaining, &tests, n, case.exact_len)
+            }
             _ if tests.is_empty() => (Some(remaining.clone()), None),
             _ => self.narrow_any(&remaining, &tests),
           };
@@ -356,7 +359,7 @@ impl TyCheck {
       // What's left for the cases after: unless a guard may be false, what the pattern
       // doesn't match, when it says exactly what that is; otherwise, by type alone.
       let guard_holds = matches!(guard, Some((_, true)) | None);
-      if guard_holds && representable && case.min_len.unwrap_or(0) == 0 {
+      if guard_holds && representable && case.min_len.unwrap_or(0) == 0 && !case.exact_len {
         // (A case without parts here was already found never to match, above.)
         if pattern.has_parts()
           && !part_warned
@@ -386,7 +389,8 @@ impl TyCheck {
         tests,
         binding: case.binding.clone(),
         steps,
-        min_len: case.min_len.filter(|n| *n > 0),
+        min_len: case.min_len.filter(|n| *n > 0 || case.exact_len),
+        exact_len: case.exact_len,
         literal,
         guard: guard.map(|(g, _)| g),
         body,
@@ -581,7 +585,13 @@ impl TyCheck {
   /// `ty` split by a case's type `tests` and an array pattern's length `n`: an array whose
   /// length is known passes or fails outright; any other array (or a value of unknown
   /// type) may pass, and also stays in what's left for later cases.
-  fn split_by_length(&self, ty: &Ty, tests: &[TypeTest], n: usize) -> (Option<Ty>, Option<Ty>) {
+  fn split_by_length(
+    &self,
+    ty: &Ty,
+    tests: &[TypeTest],
+    n: usize,
+    exact: bool,
+  ) -> (Option<Ty>, Option<Ty>) {
     let mut pass = Vec::new();
     let mut fail: Vec<Ty> = Vec::new();
     // Each member as it is (its length still known), split by the type tests first.
@@ -592,7 +602,9 @@ impl TyCheck {
         continue;
       }
       match &m {
-        Ty::Array(ArrayTy::Elements(elems)) if elems.len() >= n => pass.push(m),
+        Ty::Array(ArrayTy::Elements(elems)) if elems.len() == n || (!exact && elems.len() > n) => {
+          pass.push(m)
+        }
         Ty::Array(ArrayTy::Elements(_)) => fail.push(m),
         _ => {
           pass.push(m.clone());

@@ -1,0 +1,30 @@
+// The empty array pattern `array []` matches only the empty array. Other array patterns
+// match arrays with at least as many elements as they name, but at least none would be
+// every array.
+f d(v) = match v {
+  array [] => "empty",
+  _ => "other",
+}
+print(d([7, 8]))
+print(d([]))
+
+f e(xs: [number]) = match xs { array [] => "empty", _ => "other" }
+print(e([1]))
+print(e([]))
+
+f count(xs: [number]) = match xs {
+  array [] => "none",
+  array [a, b, ...rest] => "many, from " + a,
+  array [a] => "one: " + a,
+  _ => "unreachable",
+}
+print(count([]))
+print(count([4]))
+print(count([4, 5, 6]))
+
+f first(xs: [number]) {
+  let [] = xs else { "has " + xs.length() }
+  "nothing"
+}
+print(first([]))
+print(first([1, 2]))

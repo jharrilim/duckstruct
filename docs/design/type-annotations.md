@@ -52,7 +52,7 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   a pattern after its type (`Point { x, y: h }`, `array [a, _]`): the HIR binds the value
   to a hidden name and reads each part with a `let`, as destructuring `let` does. A
   top-level array pattern also tests length: it matches arrays with at least as many
-  elements (`min_len`), so it covers only arrays of known, long enough length; others
+  elements (`min_len`; `[]` exactly none, `exact_len`), so it covers only arrays of known, long enough length; others
   stay for later cases, and a shorter array falls through at runtime (LLVM chains the
   cases a kind fits in `match_cases`). Nested patterns only bind. A case may instead be a
   literal (`0`, `-1`, `"quit"`, `true`; any expression the checker knows the value of),

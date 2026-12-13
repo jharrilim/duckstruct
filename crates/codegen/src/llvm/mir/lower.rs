@@ -1375,6 +1375,11 @@ impl Lowerer<'_, '_> {
         let need = b.emit(Kind::Int, Op::Int(n as i64));
         let short = b.emit(Kind::Bool, Op::IntLt(len, need));
         fall_through(b, &mut next, short);
+        // `[]`: exactly that many, so a longer array goes on too.
+        if case.exact_len {
+          let long = b.emit(Kind::Bool, Op::IntLt(need, len));
+          fall_through(b, &mut next, long);
+        }
       }
       if let Some(lit) = &case.literal {
         let lit = self.expr(b, lit, scope)?;

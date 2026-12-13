@@ -169,7 +169,7 @@ the program stops with an error.
 
 A case can also take the value apart with a pattern after its type, the way `let` does.
 An array pattern matches only arrays with at least as many elements as it names, so a
-shorter array goes on to the next case. `...rest` binds the elements between the names
+shorter array goes on to the next case; `array []` matches only the empty array. `...rest` binds the elements between the names
 before and after it (and a bare `...` skips them), so `[first, ..., last]` matches any
 array of at least two:
 
