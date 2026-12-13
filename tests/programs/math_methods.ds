@@ -1,0 +1,42 @@
+// The `math` module's constants, and the methods its `Math` trait gives numbers. Calls
+// with known numbers are worked out when compiling; those in the loop run when the
+// program runs. Both must give the same.
+use math::{ Math, pi, tau, e, infinity, nan }
+
+print(tau == pi * 2)
+print(e)
+print(infinity)
+print(-infinity)
+print(nan)
+
+print((2.7).floor())
+print((-2.7).floor())
+print((2.2).ceil())
+print((-2.2).ceil())
+print((-2.7).trunc())
+// Halves round away from zero.
+print((2.5).round())
+print((-2.5).round())
+print((0.49999999999999994).round())
+print((-3).abs())
+print((-3).sign())
+print((0).sign())
+print((3).min(5))
+print((3).max(5))
+print((7).clamp(0, 5))
+print((-7).clamp(0, 5))
+// `nan` in, or a backwards range, gives `nan`.
+print((3).max(nan))
+print((7).clamp(5, 0))
+print(nan.round())
+print(nan.is_nan())
+print((1).is_nan())
+print(infinity.is_finite())
+print((1).is_finite())
+print(infinity.floor())
+print((4503599627370497).round())
+
+for x in [2.5, -2.5, 0.5, -0.4, 7.25, nan, infinity] {
+  print("${x}: ${x.floor()} ${x.ceil()} ${x.trunc()} ${x.round()} ${x.abs()} ${x.sign()}")
+  print("  ${x.min(0)} ${x.max(0)} ${x.clamp(-1, 1)} ${x.is_nan()} ${x.is_finite()}")
+}
