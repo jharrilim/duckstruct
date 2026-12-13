@@ -72,17 +72,23 @@ impl Diagnostics {
   }
 
   /// `diagnostic`'s text with linked items called by their own names.
+  /// `text` with linked modules' items named by their own names (`Circle`, not
+  /// `lib/shapes/Circle`).
+  pub fn unqualified(&self, text: &str) -> String {
+    let mut text = text.to_string();
+    for q in &self.qualifiers {
+      if text.contains(q.as_str()) {
+        text = text.replace(q.as_str(), "");
+      }
+    }
+    text
+  }
+
   fn unqualify(&self, diagnostic: &mut Diagnostic) {
     if self.qualifiers.is_empty() {
       return;
     }
-    let plain = |text: &mut String| {
-      for q in &self.qualifiers {
-        if text.contains(q.as_str()) {
-          *text = text.replace(q.as_str(), "");
-        }
-      }
-    };
+    let plain = |text: &mut String| *text = self.unqualified(text);
     plain(&mut diagnostic.message);
     if let Some(l) = &mut diagnostic.label {
       plain(l);

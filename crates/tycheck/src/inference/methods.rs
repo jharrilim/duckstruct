@@ -37,8 +37,9 @@ pub(super) enum MethodTarget {
   /// Known only when the program runs.
   Dynamic,
   /// A trait method, whose impl is picked when the program runs by the value's type:
-  /// within the trait, when that's known.
-  Dispatch(Option<String>),
+  /// within the trait, when that's known. The impl for the first type, for go to
+  /// definition.
+  Dispatch(Option<String>, TypedDatabaseIdx),
   /// No such method.
   Missing { title: String, label: String },
   /// A trait method the call can't use: its trait isn't in scope, or several traits in
@@ -89,17 +90,17 @@ impl TyCheck {
         .iter()
         .map(|m| (self.lookup_trait_method(m, method, arg_count), m))
         .collect();
-      let traits: Vec<&String> = lookups
+      let found: Vec<(&String, TypedDatabaseIdx)> = lookups
         .iter()
         .filter_map(|(l, _)| match l {
-          TraitLookup::Found(_, _, t) => Some(t),
+          TraitLookup::Found(idx, _, t) => Some((t, *idx)),
           _ => None,
         })
         .collect();
-      if traits.len() == lookups.len() {
+      if !found.is_empty() && found.len() == lookups.len() {
         // All from one trait (an impl for the enum), which the call is dispatched within.
-        let one = traits.windows(2).all(|w| w[0] == w[1]);
-        return MethodTarget::Dispatch(one.then(|| traits[0].clone()));
+        let one = found.windows(2).all(|w| w[0].0 == w[1].0);
+        return MethodTarget::Dispatch(one.then(|| found[0].0.clone()), found[0].1);
       }
       // Every member has it, but from a trait that isn't in scope, or several.
       if lookups.iter().all(|(l, _)| !matches!(l, TraitLookup::None)) {
@@ -215,6 +216,19 @@ impl TyCheck {
     })
   }
 
+  /// Records the method call `ast` as calling `impl_fn`, when it's the checked file's own
+  /// code (a linked module's spans are in its own file).
+  fn record_method_call(&mut self, ast: &ast::expr::FunctionCall, impl_fn: TypedDatabaseIdx) {
+    if self.origin.is_some() {
+      return;
+    }
+    if let Some(ast::Expr::ObjectFieldAccess(access)) = ast.func() {
+      if let Some(span) = access.field_span() {
+        self.method_calls.push((span, impl_fn));
+      }
+    }
+  }
+
   /// `object.method(args)` (the callee `callee`, an `ObjectFieldAccess`), calling `target`.
   #[allow(clippy::too_many_arguments)]
   pub(super) fn call_method(
@@ -283,6 +297,7 @@ impl TyCheck {
         impl_fn,
         include_receiver,
       } => {
+        self.record_method_call(ast, impl_fn);
         let mut call_args = Vec::with_capacity(args.len() + usize::from(include_receiver));
         if include_receiver {
           call_args.push(object);
@@ -325,7 +340,8 @@ impl TyCheck {
         self.make_dynamic_method_call(object, method, args, None)
       }
       MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args, None),
-      MethodTarget::Dispatch(trait_name) => {
+      MethodTarget::Dispatch(trait_name, first_impl) => {
+        self.record_method_call(ast, first_impl);
         self.make_dynamic_method_call(object, method, args, trait_name)
       }
       MethodTarget::Refused((code, title, label, help)) => {

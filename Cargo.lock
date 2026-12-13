@@ -298,6 +298,7 @@ dependencies = [
  "lexer",
  "parser",
  "serde",
+ "serde_json",
  "syntax",
  "tempfile",
  "tycheck",

@@ -799,6 +799,15 @@ impl ObjectFieldAccess {
       .to_string()
   }
 
+  /// Where the field's (or method's) name is written: `area` in `c.area()`.
+  pub fn field_span(&self) -> Option<TextRange> {
+    let key = self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::ObjectFieldKey)?;
+    Some(key.first_token()?.text_range())
+  }
+
   pub fn span(&self) -> TextRange {
     self.0.text_range()
   }

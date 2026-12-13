@@ -196,6 +196,27 @@ pub fn load_module_tree(
   Ok((hir::lower(ast), modules))
 }
 
+/// A module a file uses that can't be loaded: it's missing, or it has mistakes of its own.
+#[derive(Debug)]
+pub struct LoadError {
+  /// The module, as the file's `use` writes it.
+  pub module: String,
+  /// What's wrong, rendered as the CLI shows it.
+  pub message: String,
+}
+
+impl std::fmt::Display for LoadError {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(&self.message)
+  }
+}
+
+impl From<LoadError> for String {
+  fn from(e: LoadError) -> String {
+    e.message
+  }
+}
+
 /// The modules the program at `entry_path` (whose syntax is `entry`) uses, and those they
 /// use, each loaded and checked on its own, in the order to link them (each after the
 /// modules it uses); and what the paths the program's `use`s write name.
@@ -203,7 +224,7 @@ pub fn load_modules(
   entry_path: &Path,
   project_root: Option<&Path>,
   entry: &Root,
-) -> Result<(hir::Imports, Vec<LoadedModule>), String> {
+) -> Result<(hir::Imports, Vec<LoadedModule>), LoadError> {
   let mut loader = Loader {
     project_root,
     base: project_root
@@ -213,8 +234,30 @@ pub fn load_modules(
     names: HashMap::new(),
     modules: Vec::new(),
   };
-  let imports = loader.load_uses(entry_path, entry)?;
+  let mut imports = hir::Imports::new();
+  for module in collect_use_deps(entry) {
+    match loader.load(entry_path, &module) {
+      Ok(name) => {
+        imports.insert(module, name);
+      }
+      Err(message) => return Err(LoadError { module, message }),
+    }
+  }
   Ok((imports, loader.modules))
+}
+
+/// The file at `file_path` (whose syntax is `root`) checked linked with the modules it
+/// uses, as `ds check` and the language server see it: the checker, and the modules'
+/// sources, which its errors can point into.
+pub fn check_file(
+  root: Root,
+  file_path: &Path,
+  project_root: Option<&Path>,
+  backend: duckstruct_std::Backend,
+) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
+  let (imports, modules) = load_modules(file_path, project_root, &root)?;
+  let tycheck = check_linked(root, &imports, &modules, backend);
+  Ok((tycheck, source_files(&modules)))
 }
 
 /// Loads modules, each once however many files use it, by whatever path.

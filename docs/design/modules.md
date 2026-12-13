@@ -1,6 +1,6 @@
 # Modules: linking
 
-Status: steps 1 to 5 done.
+Status: steps 1 to 6 done.
 - Errors can point into other files.
 - The linker, `hir::link`.
 - The checker on linked programs, `compile::check_linked`. Errors in module code are
@@ -18,6 +18,14 @@ Status: steps 1 to 5 done.
   picked when the program runs (an enum's variants, a trait-typed parameter) is
   dispatched within that trait on both backends. A call on a value whose type nothing
   says is still dispatched by the method's name alone.
+- The language server and `ds check --json` check the open file linked with its
+  modules (`compile::check_file`). An error in a module's code shows at the file's call,
+  with related locations in the module; a module that can't be loaded is an error on
+  its `use`. Hover shows an imported item with the module it's from and its types by
+  their own names; hover and go to definition work on method calls, going to the impl's
+  method in whichever file it's in.
+- Left over: the checker still threads the old per-module `ModuleMap` through its
+  functions, though nothing passes one any more.
 
 ## Goal
 

@@ -1,6 +1,5 @@
 //! Hover types and go-to-definition (used by `ds ide` and the language server).
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ast::expr::{ForExpression, PathExpr};
@@ -8,14 +7,13 @@ use ast::{Expr, Pat, Root, Stmt};
 use diagnostics::{
   byte_offset_to_line_character_utf16, line_character_utf16_to_byte_offset, TextRange,
 };
-use hir::lower;
 use parser::parse;
 use syntax::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 use tycheck::typed_hir::Ty;
 use tycheck::TyCheck;
 
 use crate::manifest::{self, Backend as ManifestBackend};
-use crate::modules::{self, load_module_tree, resolve_module_path};
+use crate::modules::{self, resolve_module_path};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LspPositionJson {
@@ -560,20 +558,12 @@ fn std_backend_from_manifest_dir(project_root: Option<&Path>) -> ManifestBackend
     .unwrap_or(ManifestBackend::Js)
 }
 
-/// The stdlib prelude's globals and the external functions' signatures for a backend.
-type PreludeAndExternals = (
-  Vec<(String, tycheck::typed_hir::TypedExpr)>,
-  Vec<(String, tycheck::typed_hir::Ty)>,
-);
-
-fn prelude_and_externals(backend: ManifestBackend) -> PreludeAndExternals {
-  let std_backend = match backend {
+/// The standard library's backend for a manifest's.
+fn std_backend(backend: ManifestBackend) -> duckstruct_std::Backend {
+  match backend {
     ManifestBackend::Js => duckstruct_std::Backend::Js,
     ManifestBackend::Llvm => duckstruct_std::Backend::Llvm,
-  };
-  let prelude = duckstruct_std::globals_for_backend(std_backend);
-  let ext = duckstruct_std::external_signatures_for_backend(std_backend);
-  (prelude, ext)
+  }
 }
 
 /// Hover text: use full [`Ty`] formatting so structural types (e.g. objects with fields) stay visible.
@@ -952,45 +942,42 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
   }
 }
 
+/// `root` (the file at `file_path`, maybe unsaved) checked linked with the modules it uses,
+/// and the modules' sources.
 fn typecheck_from_root(
   root: Root,
-  entry_source: &str,
   file_path: &Path,
   project_root: Option<&Path>,
-) -> Result<TyCheck, String> {
-  let backend = std_backend_from_manifest_dir(project_root);
-  let (prelude, ext_fns) = prelude_and_externals(backend);
-  let prelude_ref = (!prelude.is_empty()).then_some(prelude.as_slice());
-  let ext_ref = (!ext_fns.is_empty()).then_some(ext_fns.as_slice());
+) -> Result<(TyCheck, diagnostics::SourceFiles), String> {
+  let backend = std_backend(std_backend_from_manifest_dir(project_root));
+  modules::check_file(root, file_path, project_root, backend).map_err(String::from)
+}
 
-  if modules::collect_use_deps(&root).is_empty() {
-    let hir = lower(root);
-    let mut tycheck = TyCheck::new(hir);
-    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-    tycheck.infer_with_modules(
-      None,
-      prelude_ref,
-      ext_ref,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
-    return Ok(tycheck);
-  }
+/// The module that defines the item called `name` in a linked program, as hover shows it:
+/// its file's path in the project (`lib::shapes`), or a standard library module's name;
+/// `None` for the file's own items.
+fn defining_module(
+  name: &str,
+  files: &diagnostics::SourceFiles,
+  project_root: Option<&Path>,
+) -> Option<String> {
+  let (owner, _) = name.rsplit_once('/')?;
+  // An enum's variant (`m/Shape::Circle`) is owned like its enum.
+  let module = owner.replace('/', "::");
+  let file = files.get(&module)?;
+  Some(match file.path.strip_prefix("std::") {
+    Some(std_module) => std_module.to_string(),
+    None => duckstruct_module_display(Path::new(&file.path), project_root),
+  })
+}
 
-  let (entry_hir, deps) =
-    load_module_tree(file_path, project_root, Some(entry_source)).map_err(|e| e.to_string())?;
-  let mut module_map: HashMap<String, &TyCheck> = HashMap::new();
-  for dep in &deps {
-    module_map.insert(dep.name.clone(), &dep.tycheck);
+/// The linked name the reference at `idx` uses (`root/lib/shapes/ring`).
+fn referenced_name(tycheck: &TyCheck, idx: &hir::DatabaseIdx) -> Option<String> {
+  match tycheck.hir_db.get_expr(idx) {
+    hir::expr::Expr::VariableRef { var, .. } => Some(var.clone()),
+    hir::expr::Expr::PathRef { path, .. } => path.first().cloned(),
+    _ => None,
   }
-  let mut entry_tycheck = TyCheck::new(entry_hir);
-  entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-  entry_tycheck.infer_with_modules(
-    Some(&module_map),
-    prelude_ref,
-    ext_ref,
-    Some(duckstruct_std::PRIMITIVE_METHODS),
-  );
-  Ok(entry_tycheck)
 }
 
 /// Hover + definition at LSP `(line, character)` in `source`.
@@ -1028,7 +1015,7 @@ pub fn ide_query_at_position(
     };
   };
 
-  let tycheck = match typecheck_from_root(root.clone(), source, file_path, project_root) {
+  let (tycheck, files) = match typecheck_from_root(root.clone(), file_path, project_root) {
     Ok(t) => t,
     Err(e) => {
       return IdeQueryResult {
@@ -1039,16 +1026,32 @@ pub fn ide_query_at_position(
     }
   };
 
-  let module = duckstruct_module_display(file_path, project_root);
+  if let Some(found) = method_query(
+    &tycheck,
+    &files,
+    source,
+    file_path,
+    project_root,
+    byte_offset,
+  ) {
+    return found;
+  }
   let definition = ide_goto_definition(&root, source, file_path, project_root, byte_offset);
   let doc = hover_documentation(&root, source, file_path, byte_offset, definition.as_ref());
-  let hover = tycheck
+  let reference = tycheck
     .hir_db
     .as_ref()
-    .ref_hir_idx_at_byte_offset(byte_offset)
+    .ref_hir_idx_at_byte_offset(byte_offset);
+  // An imported item is shown with the module it's from.
+  let module = reference
+    .and_then(|idx| referenced_name(&tycheck, &idx))
+    .and_then(|name| defining_module(&name, &files, project_root))
+    .unwrap_or_else(|| duckstruct_module_display(file_path, project_root));
+  let hover = reference
     .and_then(|idx| tycheck.ty_at_hir_expr(&idx))
     .map(|ty| format_ty_for_hover(&ty))
     .or_else(|| hover_top_level_let_binding_name(&root, byte_offset, &tycheck))
+    .map(|ty| tycheck.diagnostics.unqualified(&ty))
     .map(|ty| format_hover_markdown(&module, &ty, doc.as_deref()));
 
   IdeQueryResult {
@@ -1056,6 +1059,60 @@ pub fn ide_query_at_position(
     definition,
     error: None,
   }
+}
+
+/// Hover and definition for a trait method call (`area` in `c.area()`) the checker resolved:
+/// the impl's type, and where the impl's method is written (in this file or a module's).
+fn method_query(
+  tycheck: &TyCheck,
+  files: &diagnostics::SourceFiles,
+  source: &str,
+  file_path: &Path,
+  project_root: Option<&Path>,
+  byte_offset: usize,
+) -> Option<IdeQueryResult> {
+  let offset = syntax::TextSize::try_from(byte_offset).ok()?;
+  let (impl_fn, hir_fn) = tycheck.method_call_at(offset)?;
+  let db = &tycheck.hir_db;
+  let ty = format_ty_for_hover(&tycheck.ty_db.expr(&impl_fn).ty());
+  let ty = tycheck.diagnostics.unqualified(&ty);
+  let name_range = match db.get_expr(&hir_fn) {
+    hir::expr::Expr::Function { ast, .. } => ast.name().map(|t| t.text_range()),
+    _ => None,
+  };
+  // Where the impl is: the prelude, a linked module (its file, if it has one), or here.
+  let (module, definition) = if db.is_from_prelude(hir_fn) {
+    ("prelude".to_string(), None)
+  } else if let Some(module) = db.module_of(hir_fn) {
+    let file = files.get(module)?;
+    let shown = match file.path.strip_prefix("std::") {
+      Some(std_module) => std_module.to_string(),
+      None => duckstruct_module_display(Path::new(&file.path), project_root),
+    };
+    let definition = file
+      .uri
+      .clone()
+      .zip(name_range)
+      .map(|(uri, range)| IdeLocationJson {
+        uri,
+        range: text_range_to_lsp_range(&file.source, range),
+      });
+    (shown, definition)
+  } else {
+    let definition = name_range.map(|range| IdeLocationJson {
+      uri: path_to_file_uri(file_path),
+      range: text_range_to_lsp_range(source, range),
+    });
+    (
+      duckstruct_module_display(file_path, project_root),
+      definition,
+    )
+  };
+  Some(IdeQueryResult {
+    hover: Some(format_hover_markdown(&module, &ty, None)),
+    definition,
+    error: None,
+  })
 }
 
 fn module_name_for_path(path: &Path) -> String {
@@ -1148,29 +1205,11 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
   let entry_path = project_root.join(&m.entrypoint);
   let entry_src = std::fs::read_to_string(&entry_path)
     .map_err(|e| format!("Failed to read {}: {}", entry_path.display(), e))?;
-  let (entry_hir, deps) =
-    load_module_tree(&entry_path, Some(project_root), None).map_err(|e| e.to_string())?;
-
-  let backend = m.backend();
-  let (prelude, ext_fns) = prelude_and_externals(backend);
-  let prelude_ref = (!prelude.is_empty()).then_some(prelude.as_slice());
-  let ext_ref = (!ext_fns.is_empty()).then_some(ext_fns.as_slice());
-
-  let mut module_map: HashMap<String, &TyCheck> = HashMap::new();
-  for dep in &deps {
-    module_map.insert(dep.name.clone(), &dep.tycheck);
-  }
-  let mut entry_tycheck = TyCheck::new(entry_hir);
-  entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-  entry_tycheck.infer_with_modules(
-    Some(&module_map),
-    prelude_ref,
-    ext_ref,
-    Some(duckstruct_std::PRIMITIVE_METHODS),
-  );
-
   let entry_parse = parse(&entry_src);
   let entry_root = Root::cast(entry_parse.syntax()).ok_or_else(|| "entry AST".to_string())?;
+  let backend = std_backend(m.backend());
+  let (imports, deps) = modules::load_modules(&entry_path, Some(project_root), &entry_root)?;
+  let entry_tycheck = modules::check_linked(entry_root.clone(), &imports, &deps, backend);
 
   let mut symbols = collect_top_level_symbols_ast(
     &entry_root,
@@ -1250,9 +1289,10 @@ mod tests {
     // Second line: `ONE` path ref at column 0
     let r = ide_query_at_position(main_src, &main_ds, None, 1, 0);
     assert!(r.error.is_none(), "{:?}", r.error);
+    // Shown with the module it's from.
     assert_eq!(
       r.hover.as_deref(),
-      Some("**main**\n\n```duckstruct\n1\n```")
+      Some("**helper**\n\n```duckstruct\n1\n```")
     );
     let def = r.definition.expect("goto ONE");
     assert!(def.uri.contains("helper.ds"));
@@ -1303,6 +1343,92 @@ mod tests {
     );
     assert!(imported.hover.is_some());
     assert_eq!(r.hover, one_call.hover);
+  }
+
+  /// Hover and definition at the first `needle` in `main_src`, in a project of `files`
+  /// (path, source) with its `main.ds` in `src/`.
+  fn query_in_project(files: &[(&str, &str)], main_src: &str, needle: &str) -> IdeQueryResult {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+      root.join("duckstruct.toml"),
+      "entrypoint = \"src/main.ds\"\n",
+    )
+    .unwrap();
+    for (path, source) in files {
+      let path = root.join(path);
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, source).unwrap();
+    }
+    let main_ds = root.join("src/main.ds");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(&main_ds, main_src).unwrap();
+    let at = main_src.find(needle).expect("needle");
+    let (line, col) = byte_offset_to_line_character_utf16(main_src, at);
+    ide_query_at_position(main_src, &main_ds, Some(root), line, col)
+  }
+
+  const SHAPES: &str = "pub struct Circle { r: number }\npub trait Area { f area(self); }\nimpl Area for Circle { f area(self) = self.r * self.r * 3 }\npub f grow(c: Circle, by: number) = Circle { r: c.r * by }\n";
+
+  /// A method call goes to the impl's method, in the module's file.
+  #[test]
+  fn ide_method_from_a_module_goes_to_its_impl() {
+    let r = query_in_project(
+      &[("lib/shapes.ds", SHAPES)],
+      "use root::lib::shapes::{ Circle, Area }\nlet c = Circle { r: 2 }\nprint(c.area())\n",
+      "area()",
+    );
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let hover = r.hover.expect("hover");
+    assert!(hover.starts_with("**lib::shapes**"), "{hover}");
+    let def = r.definition.expect("goto area");
+    assert!(def.uri.ends_with("lib/shapes.ds"), "{}", def.uri);
+    assert_eq!((def.range.start.line, def.range.start.character), (2, 25));
+  }
+
+  /// In one file, a method call goes to the impl's method there.
+  #[test]
+  fn ide_method_in_the_same_file_goes_to_its_impl() {
+    let src = "trait Double { f double(self); }\nimpl Double for number { f double(self) = self * 2 }\nprint((4).double())\n";
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(&main_ds, src).unwrap();
+    let (line, col) = byte_offset_to_line_character_utf16(src, src.rfind("double").unwrap());
+    let r = ide_query_at_position(src, &main_ds, None, line, col);
+    let def = r.definition.expect("goto double");
+    assert!(def.uri.ends_with("main.ds"), "{}", def.uri);
+    assert_eq!((def.range.start.line, def.range.start.character), (1, 27));
+  }
+
+  /// A module's types are shown by their own names, with the module they're from.
+  #[test]
+  fn ide_hover_shows_a_modules_types_by_their_own_names() {
+    let r = query_in_project(
+      &[("lib/shapes.ds", SHAPES)],
+      "use root::lib::shapes::{ Circle, grow }\nprint(grow(Circle { r: 1 }, 2))\n",
+      "grow(",
+    );
+    let hover = r.hover.expect("hover");
+    assert!(hover.starts_with("**lib::shapes**"), "{hover}");
+    assert!(hover.contains("(Circle, number) => Circle"), "{hover}");
+  }
+
+  /// The prelude's own code isn't the file's: its references don't answer for the file's
+  /// positions (a long file reaches the offsets they were written at).
+  #[test]
+  fn ide_prelude_references_dont_shadow_the_files() {
+    let src = format!("let total = 5\n{}", "print(total)\n".repeat(300));
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(&main_ds, &src).unwrap();
+    for (at, _) in src.match_indices("total").skip(1) {
+      let (line, col) = byte_offset_to_line_character_utf16(&src, at);
+      let r = ide_query_at_position(&src, &main_ds, None, line, col);
+      assert_eq!(
+        r.hover.as_deref(),
+        Some("**main**\n\n```duckstruct\n5\n```")
+      );
+    }
   }
 
   #[test]

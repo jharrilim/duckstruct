@@ -1,7 +1,9 @@
 pub mod manifest;
 mod modules;
 /// Loading a program's modules and checking it linked with them (docs/design/modules.md).
-pub use modules::{check_linked, load_module_tree, load_modules, source_files, LoadedModule};
+pub use modules::{
+  check_file, check_linked, load_module_tree, load_modules, source_files, LoadError, LoadedModule,
+};
 
 pub mod ide;
 

@@ -77,6 +77,11 @@ pub struct TyCheck {
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
+  /// Each impl method's checked function, and the HIR function it was checked from.
+  impl_method_sources: HashMap<TypedDatabaseIdx, DatabaseIdx>,
+  /// The trait method calls in the checked file's own code (not a linked module's): where
+  /// each method's name is written, and the impl it calls. For hover and go to definition.
+  pub method_calls: Vec<(TextRange, TypedDatabaseIdx)>,
   struct_names: HashSet<String>,
   /// Each generic struct's type parameters (`Pair` to `A`, `B`); an enum's variants have
   /// the enum's.
@@ -226,12 +231,15 @@ impl TyCheck {
       }
     }
     // Messages name a linked module's items by their own names (`square`, not
-    // `lib/shapes/square`).
+    // `lib/shapes/square`). Longest first: `shapes/` is also the end of
+    // `geometry/shapes/`.
+    let mut qualifiers: Vec<String> = hir_db
+      .linked_modules()
+      .map(|m| hir::qualified(m, ""))
+      .collect();
+    qualifiers.sort_by_key(|q| std::cmp::Reverse(q.len()));
     let diagnostics = Diagnostics {
-      qualifiers: hir_db
-        .linked_modules()
-        .map(|m| hir::qualified(m, ""))
-        .collect(),
+      qualifiers,
       ..Diagnostics::default()
     };
     Self {
@@ -243,6 +251,8 @@ impl TyCheck {
       trait_requirements,
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
+      impl_method_sources: HashMap::default(),
+      method_calls: Vec::new(),
       struct_names,
       struct_params,
       type_param_scope: Vec::new(),

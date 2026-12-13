@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use ast::Root;
 use compile::manifest::{self, Backend as ManifestBackend};
 use diagnostics::{bundle_from_parse_errors, bundle_to_lsp_json};
-use hir::lower;
+use diagnostics::{Diagnostic, TextRange};
 use parser::parse;
-use tycheck::TyCheck;
 
 fn path_from_lsp_document_uri() -> Option<PathBuf> {
   std::env::var("DUCKSTRUCT_LSP_DOCUMENT_URI")
@@ -76,29 +75,78 @@ pub fn run(path: Option<PathBuf>, json: bool) {
   let parse_result = parse(&source);
   let mut bundle = bundle_from_parse_errors(&parse_result.errors);
 
+  let mut files = diagnostics::SourceFiles::new();
   if parse_result.errors.is_empty() {
     if let Some(root) = Root::cast(parse_result.syntax()) {
-      let hir = lower(root);
-      let mut tycheck = TyCheck::new(hir);
-      tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
       let ctx_path = manifest_context_path(path.as_ref());
       let std_backend = std_backend_for_check(ctx_path.as_deref());
-      let prelude = duckstruct_std::globals_for_backend(std_backend);
-      let ext = duckstruct_std::external_signatures_for_backend(std_backend);
-      let prelude_ref = (!prelude.is_empty()).then_some(prelude.as_slice());
-      let ext_ref = (!ext.is_empty()).then_some(ext.as_slice());
-      tycheck.infer_with_modules(
-        None,
-        prelude_ref,
-        ext_ref,
-        Some(duckstruct_std::PRIMITIVE_METHODS),
-      );
-      bundle.extend_bundle(tycheck.diagnostics.bundle.clone());
+      // Modules are found from the file's own path (and its project's root).
+      let file_path = ctx_path.unwrap_or_else(|| PathBuf::from("<stdin>"));
+      let project_root = manifest::find_manifest_dir(&file_path).ok();
+      match compile::check_file(
+        root.clone(),
+        &file_path,
+        project_root.as_deref(),
+        std_backend,
+      ) {
+        Ok((tycheck, modules)) => {
+          bundle.extend_bundle(tycheck.diagnostics.bundle.clone());
+          files = modules;
+        }
+        Err(e) => bundle.push(load_error_diagnostic(&root, &e)),
+      }
     }
   }
 
-  println!(
-    "{}",
-    bundle_to_lsp_json(&source, &uri, &Default::default(), &bundle)
-  );
+  println!("{}", bundle_to_lsp_json(&source, &uri, &files, &bundle));
+}
+
+/// A module the file uses that can't be loaded, as an error on the `use` that names it.
+fn load_error_diagnostic(root: &Root, e: &compile::LoadError) -> Diagnostic {
+  let span = root
+    .stmts()
+    .find_map(|stmt| match stmt {
+      ast::Stmt::Use(u)
+        if u.path().map(|p| p.segments().join("::")).as_deref() == Some(&e.module) =>
+      {
+        Some(u.span())
+      }
+      _ => None,
+    })
+    .unwrap_or_else(|| TextRange::empty(0.into()));
+  Diagnostic::error(
+    "module::load",
+    format!("`{}` can't be loaded", e.module),
+    span,
+  )
+  .with_primary_label("this module")
+  .with_note(without_colors(&e.message))
+}
+
+/// `text` without the terminal's color codes (`\x1b[...m`).
+fn without_colors(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let mut chars = text.chars();
+  while let Some(c) = chars.next() {
+    if c == '\x1b' {
+      for c in chars.by_ref() {
+        if c.is_ascii_alphabetic() {
+          break;
+        }
+      }
+    } else {
+      out.push(c);
+    }
+  }
+  out
+}
+
+#[cfg(test)]
+mod tests {
+  use super::without_colors;
+
+  #[test]
+  fn color_codes_are_removed() {
+    assert_eq!(without_colors("\x1b[1m\x1b[91merror\x1b[0m: x"), "error: x");
+  }
 }

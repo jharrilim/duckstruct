@@ -39,6 +39,8 @@ pub struct Database {
   /// The modules linked into this program (`crate::link`), each with the run of
   /// expressions lowered from it, in the order they were linked.
   pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
+  /// Where the prelude's expressions start: it's lowered after everything else.
+  prelude_start: Option<u32>,
   /// For each linked module (and `None`, the program), the linked items its `use`s
   /// import, by their qualified names.
   pub(crate) imported: std::collections::HashMap<Option<String>, std::collections::HashSet<String>>,
@@ -79,6 +81,8 @@ impl Database {
 
   /// The prelude's items this program didn't define itself, after its own definitions.
   pub(crate) fn lower_prelude(&mut self, with_file: bool) {
+    self.prelude_start = Some(self.next_expr());
+    let refs = self.ref_expr_hir_idx_by_span.clone();
     let source = if with_file {
       format!("{}{}", crate::PRELUDE, crate::FILE_PRELUDE)
     } else {
@@ -143,6 +147,9 @@ impl Database {
         prelude.push((name, lowered));
       }
     }
+    // The prelude's references aren't the program's: hover and go to definition look up
+    // the program's spans, which the prelude's would overlap.
+    self.ref_expr_hir_idx_by_span = refs;
     // Before the program's own definitions, so they're in place when its code is checked.
     let own = std::mem::take(&mut self.stmts);
     self.defs.clear();
@@ -168,6 +175,13 @@ impl Database {
       .iter()
       .find(|(_, run)| run.contains(&raw))
       .map(|(name, _)| name.as_str())
+  }
+
+  /// Whether `idx` was lowered from the prelude.
+  pub fn is_from_prelude(&self, idx: DatabaseIdx) -> bool {
+    self
+      .prelude_start
+      .is_some_and(|start| u32::from(idx.into_raw()) >= start)
   }
 
   /// The names of the modules linked into this program, in the order they were linked.
