@@ -3086,3 +3086,85 @@ mod async_calls {
     }
   }
 }
+
+mod nested_coverage {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  /// The messages of the diagnostics with `code`.
+  fn messages(tycheck: &TyCheck, code: &str) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.code == code)
+      .map(|d| d.message.to_string())
+      .collect()
+  }
+
+  const SHAPES: &str = "enum Shape { Circle { r: number }, Square { side: number } }\nstruct Labeled { label: string, shape: Shape }\nenum E { A, B }\n";
+
+  #[test]
+  fn variants_of_a_field_cover_it() {
+    let t = check(&format!(
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n  Labeled {{ shape: Shape::Square {{ side }} }} => side,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok {{ value }} => value,\n  Result::Err {{ error: E::A }} => 1,\n  Result::Err {{ error: E::B }} => 2,\n}}"
+    ));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+  }
+
+  #[test]
+  fn a_missing_variant_is_named_with_its_field() {
+    let t = check(&format!(
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n}}\nf h(r: Result<number, E>) = match r {{\n  Result::Ok {{ value }} => value,\n  Result::Err {{ error: E::A }} => 1,\n}}"
+    ));
+    assert_eq!(
+      messages(&t, "type::non_exhaustive"),
+      vec![
+        "`match` doesn't cover `Labeled { shape: Shape::Square }`",
+        "`match` doesn't cover `Result::Err { error: E::B }`",
+      ]
+    );
+  }
+
+  #[test]
+  fn fields_are_covered_together() {
+    // Every pair of two booleans' values, then one pair missing.
+    let all = "struct P { a: boolean, b: boolean }\nf g(p: P) = match p {\n  P { a: true, b: true } => 1,\n  P { a: true, b: false } => 2,\n  P { a: false, b: true } => 3,\n  P { a: false, b: false } => 4,\n}";
+    let t = check(all);
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    let t = check(&all.replace("  P { a: false, b: true } => 3,\n", ""));
+    assert_eq!(
+      messages(&t, "type::non_exhaustive"),
+      vec!["`match` doesn't cover `P { a: false, b: true }`"]
+    );
+  }
+
+  #[test]
+  fn guarded_cases_cover_nothing() {
+    let t = check(&format!(
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} where r > 1 => r,\n  Labeled {{ shape: Shape::Square {{ side }} }} => side,\n}}"
+    ));
+    assert_eq!(
+      messages(&t, "type::non_exhaustive"),
+      vec!["`match` doesn't cover `Labeled { shape: Shape::Circle }`"]
+    );
+  }
+
+  #[test]
+  fn a_case_its_earlier_cases_cover_is_unreachable() {
+    let t = check(&format!(
+      "{SHAPES}f g(l: Labeled) = match l {{\n  Labeled {{ shape: Shape::Circle {{ r }} }} => r,\n  Labeled {{ label, shape: Shape::Circle }} => 0,\n  _ => 1,\n}}"
+    ));
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+    assert_eq!(
+      messages(&t, "type::unreachable_case"),
+      vec!["unreachable `match` case"]
+    );
+  }
+}

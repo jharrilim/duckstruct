@@ -19,10 +19,9 @@ struct Labeled { label: string, shape: Shape }
 f area(l) = match l {
   Labeled { label: "unit", shape: Shape::Square } => "a unit square",
   Labeled { label, shape: Shape::Circle { r } } where r > 10 => label + ": big circle",
+  // These two cover the rest (the guard's case covers nothing): no `_` needed.
   Labeled { label, shape: Shape::Circle { r } } => label + ": circle " + r * r * 3,
   Labeled { label, shape: Shape::Square { side } } => label + ": square " + side * side,
-  // Cases with a part's type cover nothing for the checker, so one more is needed.
-  _ => "?",
 }
 print(area(Labeled { label: "a", shape: Shape::Circle { r: 2 } }))
 print(area(Labeled { label: "b", shape: Shape::Circle { r: 20 } }))

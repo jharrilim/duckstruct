@@ -249,7 +249,6 @@ f describe(l: Labeled) {
   match l {
     Labeled { label, shape: Shape::Circle { radius } } => label + ": circle of " + radius,
     Labeled { label, shape: Shape::Square s } => label + ": square of " + s.side,
-    _ => "something else",
   }
 }
 
@@ -257,9 +256,12 @@ print(describe(Labeled { label: "a", shape: Shape::Circle { radius: 2 } }))
 print(describe(Labeled { label: "b", shape: Shape::Square { side: 3 } }))
 ```
 
-The same works in an array pattern (`array [Shape::Circle { radius }, ...]`). Like
-literal values, these make a case match only some values of its type, so the `match`
-still needs a case for the rest (here `_`).
+The same works in an array pattern (`array [Shape::Circle { radius }, ...]`). The cases
+together must still cover every value, looking inside fields: the two above cover every
+`Labeled`, and without the second the error would say it doesn't cover
+`Labeled { shape: Shape::Square }`. Literal values in fields count the same way, so
+one case with `on: true` and another with `on: false` cover a boolean field `on`. Only cases without a guard, and
+without values or types inside an array pattern, count.
 
 A `let` can't check values, since it has no next case to go to: `let [0, y] = point` is
 an error, and so is a part with a type. Use `match`.

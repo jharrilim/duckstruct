@@ -3,6 +3,7 @@
 
 use hir::ty::TypeExpr;
 
+use super::coverage::{PartTest, PatNode};
 use super::*;
 use crate::typed_hir::{TypeTest, TypedCaseStep, TypedMatchCase};
 
@@ -90,6 +91,8 @@ impl TyCheck {
     let subject = self.infer_value(scope, subject, module_map);
     // What the value can still be, given the cases before.
     let mut remaining = self.ty_db.expr(&subject).ty();
+    // The same, with what's left of their fields (`coverage`).
+    let mut space = Self::space_of(&remaining);
     let mut covered = false;
     // The case that left nothing for later cases, for pointing at it.
     let mut covered_by = None;
@@ -112,6 +115,8 @@ impl TyCheck {
       }
       // A literal case: equal to the value.
       let mut literal = None;
+      // What the case matches, for working out what's left after it.
+      let mut pattern = PatNode::default();
       let (tests, passes, fails) = if let Some(lit_hir) = case.literal {
         let lit = self.infer_expr(scope, &lit_hir, module_map);
         let lit_ty = self.ty_db.expr(&lit).ty();
@@ -130,6 +135,7 @@ impl TyCheck {
           continue;
         }
         literal = Some(lit);
+        pattern.require(&[], PartTest::Literal(lit_ty.clone()));
         let (passes, fails) = Self::split_by_literal(&remaining, &lit_ty);
         let Some(passes) = passes else {
           self.push_never_matches(span, &remaining);
@@ -144,6 +150,9 @@ impl TyCheck {
             None => continue,
           },
         };
+        if !tests.is_empty() {
+          pattern.require(&[], PartTest::Types(tests.clone()));
+        }
         let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
           (remaining.clone(), None)
         } else {
@@ -185,9 +194,23 @@ impl TyCheck {
       // A part that can't have its type: the case never matches, so what follows it isn't
       // checked (its names would be read from a value without them).
       let mut never = false;
+      // Where each of the pattern's hidden names is in the value (its field names), when
+      // only fields lead there; and whether every test has such a place, so the pattern
+      // says exactly what the case matches.
+      let mut paths: std::collections::HashMap<String, Vec<String>> = Default::default();
+      if let Some(root) = &case.binding {
+        paths.insert(root.clone(), Vec::new());
+      }
+      let mut representable = true;
+      let mut part_warned = false;
       for step in &case.steps {
         match step {
           hir::expr::CaseStep::Let(stmt) => {
+            if let hir::Stmt::VariableDef { name, value, .. } = stmt {
+              if let Some(path) = self.pattern_path(&paths, value) {
+                paths.insert(name.clone(), path);
+              }
+            }
             steps.push(TypedCaseStep::Let(self.infer_stmt(
               scope,
               Either::Left(stmt),
@@ -215,7 +238,12 @@ impl TyCheck {
                   "this isn't a number, string or boolean known when compiling".to_string(),
                 );
               }
+              representable = false;
               continue;
+            }
+            match self.pattern_path(&paths, read_hir) {
+              Some(path) => pattern.require(&path, PartTest::Literal(lit_ty.clone())),
+              None => representable = false,
             }
             let known = match &read_ty {
               Ty::Generic | Ty::Error => None,
@@ -227,6 +255,7 @@ impl TyCheck {
             };
             if known == Some(false) {
               self.push_part_never_matches(span, lit_span, &read_ty);
+              part_warned = true;
             }
             checks_hold &= known == Some(true);
             steps.push(TypedCaseStep::Check(self.ty_db.alloc(TypedExpr::Binary {
@@ -245,11 +274,17 @@ impl TyCheck {
           } => {
             let Some(tests) = self.case_tests(written, *part_span, module_map) else {
               checks_hold = false;
+              representable = false;
               continue;
             };
             let Some(part) = scope.def(var) else {
+              representable = false;
               continue;
             };
+            match paths.get(var) {
+              Some(path) => pattern.require(path, PartTest::Types(tests.clone())),
+              None => representable = false,
+            }
             let part_ty = self.ty_db.expr(&part).ty();
             let (passes, fails) = self.narrow_any(&part_ty, &tests);
             let known = match (&passes, &fails) {
@@ -304,11 +339,28 @@ impl TyCheck {
         }
         (typed, matches!(guard_ty, Ty::Boolean(Some(true))))
       });
-      let fails = match guard {
-        _ if !checks_hold => Some(remaining.clone()),
-        Some((_, true)) | None => fails,
-        Some((_, false)) => Some(remaining.clone()),
-      };
+      // What's left for the cases after: unless a guard may be false, what the pattern
+      // doesn't match, when it says exactly what that is; otherwise, by type alone.
+      let guard_holds = matches!(guard, Some((_, true)) | None);
+      if guard_holds && representable && case.min_len.unwrap_or(0) == 0 {
+        // (A case without parts here was already found never to match, above.)
+        if pattern.has_parts()
+          && !part_warned
+          && self.intersect(&space, &pattern, module_map).is_empty()
+        {
+          self.diagnostics.push(
+            diagnostics::Diagnostic::warning(
+              "type::unreachable_case",
+              "unreachable `match` case".to_string(),
+              span,
+            )
+            .with_primary_label("the cases before match every value this one does".to_string()),
+          );
+        }
+        space = self.subtract(&space, &pattern, module_map);
+      } else if guard_holds && checks_hold {
+        space = Self::space_within(&space, fails.as_ref());
+      }
       let body = self.infer_expr(scope, &case.body, module_map);
       scope.pop_frame();
       let body_ty = self.ty_db.expr(&body).ty();
@@ -325,7 +377,7 @@ impl TyCheck {
         guard: guard.map(|(g, _)| g),
         body,
       });
-      match fails {
+      match Self::space_ty(&space) {
         Some(rest) => remaining = rest,
         None => {
           covered = true;
@@ -335,27 +387,24 @@ impl TyCheck {
     }
     let mut fallback = false;
     if !covered {
-      // Members whose type is known must be covered; an unknown one is checked at runtime.
-      let (unknown, known): (Vec<Ty>, Vec<Ty>) = remaining
-        .members()
-        .into_iter()
-        .partition(|m| matches!(m, Ty::Generic | Ty::Error));
+      // Values whose type is known must be covered; others are checked at runtime.
+      let (known, unknown) = Self::known_part(&space);
       if !known.is_empty() {
-        let missing = Ty::union(known);
+        let missing = Self::space_written(&known);
         self.diagnostics.push(
           diagnostics::Diagnostic::error(
             "type::non_exhaustive",
-            format!("`match` doesn't cover `{}`", missing.written()),
+            format!("`match` doesn't cover `{}`", missing),
             ast.span(),
           )
-          .with_primary_label(format!("`{}` not covered", missing.written()))
+          .with_primary_label(format!("`{}` not covered", missing))
           .with_help(format!(
             "add a case for `{}`, or `_` for everything else",
-            missing.written()
+            missing
           )),
         );
       }
-      fallback = !unknown.is_empty();
+      fallback = unknown;
     }
     let Some(ty) = ty else {
       self.diagnostics.push_labeled(
@@ -375,7 +424,6 @@ impl TyCheck {
     })
   }
 
-  /// A case that never matches what's left of the value.
   /// The tests for a type written in a `match` case or a pattern, each member's; `None`
   /// (reported, unless the name is unknown, already reported) when none can be checked.
   fn case_tests(
@@ -431,6 +479,27 @@ impl TyCheck {
     );
   }
 
+  /// Where the hidden name or part `expr` reads from (a `PatternRead`) is in the matched
+  /// value, as field names, when that's known and only fields lead there.
+  fn pattern_path(
+    &self,
+    paths: &std::collections::HashMap<String, Vec<String>>,
+    expr: &DatabaseIdx,
+  ) -> Option<Vec<String>> {
+    let Expr::PatternRead { temp, steps, .. } = self.hir_db.get_expr(expr) else {
+      return None;
+    };
+    let mut path = paths.get(temp)?.clone();
+    for step in steps {
+      match step {
+        hir::expr::PatternStep::Field(f) => path.push(f.clone()),
+        _ => return None,
+      }
+    }
+    Some(path)
+  }
+
+  /// A case that never matches what's left of the value.
   fn push_never_matches(&mut self, span: TextRange, remaining: &Ty) {
     self.diagnostics.push(
       diagnostics::Diagnostic::warning(
@@ -449,7 +518,7 @@ impl TyCheck {
   /// member known to be another value fails; one of the literal's type whose value isn't
   /// known may pass and stays, except that a boolean that isn't `true` is `false`. Values
   /// are kept (not widened to their types), so `true` and then `false` cover `boolean`.
-  fn split_by_literal(ty: &Ty, literal: &Ty) -> (Option<Ty>, Option<Ty>) {
+  pub(super) fn split_by_literal(ty: &Ty, literal: &Ty) -> (Option<Ty>, Option<Ty>) {
     let same_kind = |m: &Ty| {
       matches!(
         (m, literal),

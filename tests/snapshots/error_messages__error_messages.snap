@@ -576,6 +576,22 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== match missing a variant inside a field
+error[type::non_exhaustive]: `match` doesn't cover `Result::Err { error: E::B }`
+ --> main.ds:2:29
+  |
+2 |   f g(r: Result<number, E>) = match r {
+  |  _____________________________^
+3 | |   Result::Ok { value } => value,
+4 | |   Result::Err { error: E::A } => 0,
+5 | | }
+  | |_^ `Result::Err { error: E::B }` not covered
+  |
+  = help: add a case for `Result::Err { error: E::B }`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== typed part in a let pattern
 error[type::destructure]: a `let` pattern can't test values
  --> main.ds:2:6

@@ -5,6 +5,7 @@
 mod access;
 mod annotations;
 mod control;
+mod coverage;
 mod functions;
 mod methods;
 mod narrowing;

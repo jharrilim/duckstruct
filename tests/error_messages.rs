@@ -136,6 +136,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
+    "match missing a variant inside a field",
+    "enum E { A, B }\nf g(r: Result<number, E>) = match r {\n  Result::Ok { value } => value,\n  Result::Err { error: E::A } => 0,\n}",
+  ),
+  (
     "typed part in a let pattern",
     "enum S { A { n: number }, B }\nlet [S::A { n }] = [S::A { n: 1 }]",
   ),

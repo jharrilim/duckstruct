@@ -108,8 +108,8 @@ their results directly now needs `?` or a `match`.
   JavaScript (they were left out), and a call is async because its function is, not
   because an argument awaits (`show(read(p).await)` was typed as a task).
 - Since then, a part of a pattern can name a type (`Result::Err { error:
-  FileError::NotFound { path } }`). The checker doesn't yet count such cases toward
-  covering the value, so a `match` of them needs a last case for the rest.
+  FileError::NotFound { path } }`), and the checker counts such cases toward covering
+  the value: a `match` of `Ok` and each `FileError` variant needs no other case.
 
 ## Steps
 
