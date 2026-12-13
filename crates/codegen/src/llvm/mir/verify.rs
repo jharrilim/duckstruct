@@ -216,6 +216,11 @@ fn check_kinds(
       expect(*b, "a number", |k| k == Kind::Number);
     }
     Op::Neg(v) => expect(*v, "a number", |k| k == Kind::Number),
+    Op::NumberIntrinsic(_, args) => {
+      for a in args {
+        expect(*a, "a number", |k| k == Kind::Number);
+      }
+    }
     Op::Not(v) => expect(*v, "a bool", |k| k == Kind::Bool),
     Op::Concat(a, b) => {
       expect(*a, "a string", |k| k == Kind::Str);
@@ -301,7 +306,9 @@ fn check_kinds(
   }
   // Operations with a fixed result kind.
   let result = match op {
-    Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::IntToNumber(_) => Some(Kind::Number),
+    Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::NumberIntrinsic(..) | Op::IntToNumber(_) => {
+      Some(Kind::Number)
+    }
     Op::Int(_)
     | Op::IntAdd(..)
     | Op::IntSub(..)

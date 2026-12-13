@@ -81,6 +81,10 @@ impl Display for Op {
       Op::Str(s) => write!(f, "string {:?}", s),
       Op::Arith(op, a, b) => write!(f, "{} {} {}", op, a, b),
       Op::Neg(v) => write!(f, "neg {}", v),
+      Op::NumberIntrinsic(name, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "{} {}", name, args.join(" "))
+      }
       Op::Not(v) => write!(f, "not {}", v),
       Op::Compare(op, a, b) => write!(f, "cmp.{} {} {}", op, a, b),
       Op::Concat(a, b) => write!(f, "concat {} {}", a, b),

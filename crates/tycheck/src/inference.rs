@@ -1083,6 +1083,25 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
+    // A number leaf given known numbers (`__sqrt(2)`) is worked out now: its result
+    // stands in for the body, so the call is pure and has a value, like any other
+    // calculation on known numbers.
+    let known: Option<Vec<f64>> = args
+      .iter()
+      .map(|a| match self.ty_db.expr(a).ty() {
+        Ty::Number(Some(n)) => Some(n),
+        _ => None,
+      })
+      .collect();
+    if let Some(val) = known.and_then(|ns| number_leaf(var, &ns)) {
+      let ret_idx = self.ty_db.alloc(TypedExpr::Number { val: Some(val) });
+      return self.ty_db.alloc(TypedExpr::FunctionCall {
+        args: args.to_vec(),
+        def: *callee,
+        ret: ret_idx,
+        ty: Ty::Number(Some(val)),
+      });
+    }
     let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
       var: var.to_string(),
       ty: ret_ty.clone(),
@@ -1524,5 +1543,15 @@ impl TyCheck {
         self.ty_db.alloc(TypedExpr::Error)
       }
     }
+  }
+}
+
+/// What the `math` module's number leaf `name` gives for `args`, when it's one: worked out
+/// as the backends do, so a call folded when compiling gives what it would have when run.
+/// `__sqrt` is correctly rounded everywhere (IEEE 754 requires it).
+fn number_leaf(name: &str, args: &[f64]) -> Option<f64> {
+  match (name, args) {
+    ("__sqrt", [x]) => Some(x.sqrt()),
+    _ => None,
   }
 }

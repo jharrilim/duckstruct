@@ -142,6 +142,15 @@ fn llvm_externals(
     externals.insert("read".to_string(), 1);
     externals.insert("write".to_string(), 2);
   }
+  // The leaves a linked standard library module calls (`math`'s `__sqrt`). `file`'s
+  // aren't: LLVM implements its functions themselves.
+  for m in modules.iter().filter(|m| m.name != "file") {
+    for (name, ty) in duckstruct_std::module_external_signatures(&m.name) {
+      if let tycheck::typed_hir::Ty::Function { params, .. } = ty {
+        externals.insert(name, params.len());
+      }
+    }
+  }
   externals
 }
 
@@ -596,6 +605,25 @@ mod tests {
       .compile_js_source("use math::{ pi }\nprint(pi * 2)", &plain())
       .expect("compile ok");
     assert!(out.js.contains("6.283185307179586"), "{}", out.js);
+  }
+
+  /// `sqrt` of a known number is worked out when compiling; of one known only when the
+  /// program runs, it's JavaScript's `Math.sqrt`.
+  #[test]
+  fn js_sqrt_of_known_numbers_is_worked_out() {
+    let out = Compiler::new()
+      .compile_js_source(
+        "use math::{ Math }\nprint((2).sqrt())\nf side(area: number) = area.sqrt()\n",
+        &plain(),
+      )
+      .expect("compile ok");
+    assert!(
+      out.js.contains("console.log(1.4142135623730951)"),
+      "{}",
+      out.js
+    );
+    assert!(out.js.contains("return Math.sqrt(x);"), "{}", out.js);
+    assert!(!out.js.contains("console.log(math$"), "{}", out.js);
   }
 
   /// A module that would have to be read from a file is refused, by name.

@@ -139,6 +139,9 @@ pub(crate) enum Op {
   // Numbers and booleans.
   Arith(ArithOp, Var, Var),
   Neg(Var),
+  /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
+  /// say (the `math` module's leaves).
+  NumberIntrinsic(&'static str, Vec<Var>),
   Not(Var),
   /// Numbers, booleans or strings, by the operands' kind.
   Compare(CmpOp, Var, Var),
@@ -326,7 +329,9 @@ impl Op {
       | Op::ArrayGet(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
-      Op::Call { args, .. } | Op::StrMethod { args, .. } => args.clone(),
+      Op::Call { args, .. } | Op::StrMethod { args, .. } | Op::NumberIntrinsic(_, args) => {
+        args.clone()
+      }
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

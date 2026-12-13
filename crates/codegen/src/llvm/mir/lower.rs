@@ -2208,6 +2208,11 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
+        // The `math` module's leaf: `llvm.sqrt.f64`, correctly rounded as JavaScript's is.
+        ("__sqrt", [x]) if is_external => {
+          let x = self.expect_kind(b, x, scope, Kind::Number)?;
+          return Ok(b.emit(Kind::Number, Op::NumberIntrinsic("llvm.sqrt.f64", vec![x])));
+        }
         // `file::read` and `file::write` give `Result`s: tasks of them for work the file
         // helper thread does, or in a blocking version the `Result` itself.
         ("read", [path]) if is_external => {

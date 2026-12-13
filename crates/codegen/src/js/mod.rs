@@ -695,6 +695,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         if callee == "print" {
           format!("console.log({})", args_str)
+        } else if callee == "__sqrt" {
+          // The `math` module's leaf: `Math.sqrt` is correctly rounded, as LLVM's is.
+          format!("Math.sqrt({})", args_str)
         } else if let Some(js) = self.io_call(callee, &arg_list, self.sync_mode.get()) {
           js
         } else if self.sync_mode.get()

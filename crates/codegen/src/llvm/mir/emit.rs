@@ -524,6 +524,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         .into(),
       ),
       Op::Neg(v) => Some(e(builder.build_float_neg(f(v), ""))?.into()),
+      Op::NumberIntrinsic(name, args) => {
+        let decl = tasks::intrinsic(module, name, &[context.f64_type().into()])?;
+        let args: Vec<_> = args.iter().map(|a| f(a).into()).collect();
+        let call = e(builder.build_call(decl, &args, ""))?;
+        match call.try_as_basic_value() {
+          inkwell::values::ValueKind::Basic(v) => Some(v),
+          _ => return Err(format!("{} gave no number", name)),
+        }
+      }
       Op::Not(v) => Some(e(builder.build_not(values[v].into_int_value(), ""))?.into()),
       Op::Compare(c, l, r) => match func.kind(*l) {
         Kind::Number => {

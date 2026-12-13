@@ -4,9 +4,14 @@
 //!
 //! The methods' rules: a `nan` in gives `nan` out (or `false`, for the questions), and so
 //! does a range that's backwards (`clamp` with `low > high`); `round` rounds halves away
-//! from zero.
+//! from zero. `sqrt` of a negative number is `nan`.
+//!
+//! Where duckstruct can't express a calculation, the source calls a leaf each backend
+//! implements by name (`__sqrt`), and the checker works out for known numbers.
 
-use crate::registry::ModuleDescriptor;
+use tycheck::typed_hir::Ty;
+
+use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 /// Each constant is written with the digits that give back Rust's `f64` exactly.
 ///
@@ -31,6 +36,7 @@ pub trait Math {
   f clamp(self, low: number, high: number): number;
   f is_nan(self): boolean;
   f is_finite(self): boolean;
+  f sqrt(self): number;
 }
 
 impl Math for number {
@@ -45,6 +51,7 @@ impl Math for number {
   f clamp(self, low, high) = clamp_of(self, low, high)
   f is_nan(self) = nan_of(self)
   f is_finite(self) = finite_of(self)
+  f sqrt(self) = sqrt_of(self)
 }
 
 f nan_of(x: number) = x != x
@@ -70,14 +77,26 @@ f max_of(x: number, y: number) = if nan_of(x) || nan_of(y) { nan } else if y > x
 f clamp_of(x: number, low: number, high: number) =
   if nan_of(x) || nan_of(low) || nan_of(high) || low > high { nan }
   else if x < low { low } else if x > high { high } else { x }
+f sqrt_of(x: number) = __sqrt(x)
 "#;
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "math",
   source: SOURCE,
   globals: &[],
-  externals: &[],
+  externals: &[ExternalDescriptor {
+    name: "__sqrt",
+    backends: BackendSet::ALL,
+    signature: number_to_number,
+  }],
 };
+
+fn number_to_number() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Number(None)],
+    ret: Some(Box::new(Ty::Number(None))),
+  }
+}
 
 #[cfg(test)]
 mod tests {

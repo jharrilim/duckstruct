@@ -50,6 +50,7 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.clamp(low, high)` | `x` kept between `low` and `high`: `(7).clamp(0, 5)` is `5` |
 | `x.is_nan()` | Whether `x` is `nan` |
 | `x.is_finite()` | Whether `x` is neither `nan` nor an infinity |
+| `x.sqrt()` | The square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan` |
 
 ```duckstruct
 use math::{ Math }
@@ -58,10 +59,16 @@ f percent(done: number, total: number) = (done / total * 100).round().clamp(0, 1
 
 print(percent(1, 3))    // 33
 print(percent(5, 4))    // 100
+
+f distance(x: number, y: number) = (x * x + y * y).sqrt()
+print(distance(3, 4))   // 5
 ```
 
 Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
-`(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`.
+`(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` of a
+negative number.
 An infinity stays one: `infinity.floor()` is `infinity`.
 
-Like the constants, a method called on numbers known when compiling is worked out then.
+Like the constants, a method called on numbers known when compiling is worked out then,
+`sqrt` included: `(2).sqrt()` compiles to `1.4142135623730951`. Square roots are exact to
+the last digit, so a program gives the same results on either backend.
