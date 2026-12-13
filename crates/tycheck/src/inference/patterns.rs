@@ -38,6 +38,9 @@ impl TyCheck {
                   format!("its fields are {}", names.join(", "))
                 }),
               );
+              // Reported: reading it as a field would report it again.
+              current = self.ty_db.alloc(TypedExpr::Error);
+              continue;
             }
           }
           self.field_access(scope, current, field, span, None, module_map)

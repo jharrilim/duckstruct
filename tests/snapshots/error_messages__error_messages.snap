@@ -616,15 +616,7 @@ error[type::destructure]: the destructured value has no field `y`
   |
   = help: its fields are `x`
 
-error[type::unknown_field]: `{ x: number }` has no field `y`
- --> main.ds:1:1
-  |
-1 | let { y } = { x: 1 }
-  | ^^^^^^^^^^^^^^^^^^^^ unknown field
-  |
-  = help: its fields are `x`
-
-error: could not compile `main.ds` due to 2 errors
+error: could not compile `main.ds` due to 1 error
 
 
 ==== destructuring a number as an array
