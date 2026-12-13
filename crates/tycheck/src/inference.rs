@@ -448,7 +448,11 @@ impl TyCheck {
                   format!("struct `{}` contains itself", name),
                   self.struct_field_span(&field.ty),
                 )
-                .with_primary_label(format!("`{}` holds a `{}`", field.name, name))
+                .with_primary_label(format!(
+                  "`{}` holds {}",
+                  field.name,
+                  crate::english::a(name)
+                ))
                 .with_note(format!(
                   "every `{}` would need another `{}` inside it, so none could ever be built",
                   name, name
@@ -964,7 +968,11 @@ impl TyCheck {
             ast.span(),
           )
           .with_primary_label("called like a function".to_string())
-          .with_help(format!("build a `{}` with `{} {{ ... }}`", name, name)),
+          .with_help(format!(
+            "build {} with `{} {{ ... }}`",
+            crate::english::a(&name),
+            name
+          )),
         );
         self.ty_db.alloc(TypedExpr::Error)
       }
@@ -1286,7 +1294,7 @@ impl TyCheck {
           ),
           other => {
             let label = match other {
-              Some(t) => format!("the block's value is a `{}`", t.written()),
+              Some(t) => format!("the block's value is {}", crate::english::a(t.written())),
               None => "the block has no value".to_string(),
             };
             self.diagnostics.push_labeled(
@@ -1329,11 +1337,11 @@ impl TyCheck {
         let (title, label) = match Self::function_call_callee_display_name(ast) {
           Some(name) => (
             format!("`{}` is not a function", name),
-            format!("`{}` is a `{}`", name, found.written()),
+            format!("`{}` is {}", name, crate::english::a(found.written())),
           ),
           None => (
             "this is not a function".to_string(),
-            format!("this is a `{}`", found.written()),
+            format!("this is {}", crate::english::a(found.written())),
           ),
         };
         self

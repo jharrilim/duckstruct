@@ -1,4 +1,5 @@
 pub mod diagnostics;
+mod english;
 pub mod inference;
 pub mod primitive_methods;
 mod purity;

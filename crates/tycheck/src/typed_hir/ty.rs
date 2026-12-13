@@ -446,10 +446,10 @@ impl Ty {
               Some(a_ty) if !matches!(r_ty, Ty::Generic) && !Self::assignable_from(a_ty, r_ty) => {
                 let label = if matches!(r_ty, Ty::Function { .. }) {
                   format!(
-                    "the function calls `.{}()`, but `{}` is a `{}`",
+                    "the function calls `.{}()`, but `{}` is {}",
                     name,
                     name,
-                    a_ty.written()
+                    crate::english::a(a_ty.written())
                   )
                 } else {
                   format!("expected `{}`, found `{}`", r_ty.written(), a_ty.written())
@@ -476,7 +476,7 @@ impl Ty {
           if let Some(param) = param {
             return Some((
               format!("{} needs {}", param, english_list(&list)),
-              format!("{} is a `{}`", subject, actual.written()),
+              format!("{} is {}", subject, crate::english::a(actual.written())),
             ));
           }
           let first = req_fields.iter().next();
@@ -490,9 +490,9 @@ impl Ty {
           return Some((
             title,
             format!(
-              "the function uses {}, but this is a `{}`",
+              "the function uses {}, but this is {}",
               english_list(&list),
-              actual.written()
+              crate::english::a(actual.written())
             ),
           ));
         }

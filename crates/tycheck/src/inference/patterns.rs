@@ -93,7 +93,10 @@ impl TyCheck {
       other => {
         self.diagnostics.push_labeled(
           "type::destructure",
-          format!("cannot destructure a `{}` as an array", other.written()),
+          format!(
+            "cannot destructure {} as an array",
+            crate::english::a(other.written())
+          ),
           span,
           format!("expected an array, found `{}`", other.written()),
         );
@@ -145,7 +148,10 @@ impl TyCheck {
       other => {
         self.diagnostics.push_labeled(
           "type::destructure",
-          format!("cannot destructure a `{}` as an array", other.written()),
+          format!(
+            "cannot destructure {} as an array",
+            crate::english::a(other.written())
+          ),
           span,
           format!("expected an array, found `{}`", other.written()),
         );
@@ -194,7 +200,10 @@ impl TyCheck {
       other => {
         self.diagnostics.push_labeled(
           "type::destructure",
-          format!("cannot destructure a `{}` as an array", other.written()),
+          format!(
+            "cannot destructure {} as an array",
+            crate::english::a(other.written())
+          ),
           span,
           format!("expected an array, found `{}`", other.written()),
         );

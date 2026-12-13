@@ -147,7 +147,7 @@ impl TyCheck {
         Some(_) if matches!(ty, Ty::Generic) => MethodTarget::Dynamic,
         Some(_) => unknown(
           format!("`{}` has no method `{}`", ty.written(), method),
-          format!("`{}` is a `{}`", var, ty.written()),
+          format!("`{}` is {}", var, crate::english::a(ty.written())),
         ),
       },
       TypedExpr::Object { fields, .. } => object_fields(fields),
@@ -155,7 +155,7 @@ impl TyCheck {
       // is an error; one that may is dispatched when the program runs.
       _ if self.lacks_method(&object_ty, method, module_map) => unknown(
         format!("`{}` has no method `{}`", object_ty.written(), method),
-        format!("this is a `{}`", object_ty.written()),
+        format!("this is {}", crate::english::a(object_ty.written())),
       ),
       _ => MethodTarget::Dynamic,
     }

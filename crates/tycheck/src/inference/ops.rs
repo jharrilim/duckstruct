@@ -106,7 +106,7 @@ impl TyCheck {
         _ => {
           self.diagnostics.push_labeled(
             "type::operand",
-            format!("cannot negate a `{}`", expr_ty.written()),
+            format!("cannot negate {}", crate::english::a(expr_ty.written())),
             ast.span(),
             "`-` needs a `number`".to_string(),
           );
@@ -132,9 +132,12 @@ impl TyCheck {
         _ => {
           self.diagnostics.push_labeled(
             "type::operand",
-            format!("cannot apply `!` to a `{}`", expr_ty.written()),
+            format!(
+              "cannot apply `!` to {}",
+              crate::english::a(expr_ty.written())
+            ),
             ast.span(),
-            format!("this is a `{}`", expr_ty.written()),
+            format!("this is {}", crate::english::a(expr_ty.written())),
           );
           Ty::Error
         }
@@ -196,9 +199,9 @@ impl TyCheck {
             ast.span(),
           )
           .with_primary_label(format!(
-            "a `{}` is never equal to a `{}`",
-            lhs_ty.written(),
-            rhs_ty.written()
+            "{} is never equal to {}",
+            crate::english::a(lhs_ty.written()),
+            crate::english::a(rhs_ty.written())
           )),
         );
       }
@@ -448,34 +451,50 @@ impl TyCheck {
     let (title, label) = match op {
       hir::BinaryOp::Add => (
         match (&l, &r) {
-          (Some(l), Some(r)) => format!("cannot add a `{}` to a `{}`", r, l),
-          (Some(k), None) | (None, Some(k)) => format!("cannot add a `{}`", k),
+          (Some(l), Some(r)) => format!(
+            "cannot add {} to {}",
+            crate::english::a(r),
+            crate::english::a(l)
+          ),
+          (Some(k), None) | (None, Some(k)) => format!("cannot add {}", crate::english::a(k)),
           (None, None) => "cannot add these".to_string(),
         },
         "`+` adds numbers, joins strings, or joins a string and a number".to_string(),
       ),
       hir::BinaryOp::Sub => (
         match (&l, &r) {
-          (Some(l), Some(r)) => format!("cannot subtract a `{}` from a `{}`", r, l),
-          (None, Some(r)) => format!("cannot subtract a `{}`", r),
-          (Some(l), None) => format!("cannot subtract from a `{}`", l),
+          (Some(l), Some(r)) => format!(
+            "cannot subtract {} from {}",
+            crate::english::a(r),
+            crate::english::a(l)
+          ),
+          (None, Some(r)) => format!("cannot subtract {}", crate::english::a(r)),
+          (Some(l), None) => format!("cannot subtract from {}", crate::english::a(l)),
           (None, None) => "cannot subtract these".to_string(),
         },
         "`-` needs two numbers".to_string(),
       ),
       hir::BinaryOp::Mul => (
         match (&l, &r) {
-          (Some(l), Some(r)) => format!("cannot multiply a `{}` by a `{}`", l, r),
-          (Some(k), None) | (None, Some(k)) => format!("cannot multiply a `{}`", k),
+          (Some(l), Some(r)) => format!(
+            "cannot multiply {} by {}",
+            crate::english::a(l),
+            crate::english::a(r)
+          ),
+          (Some(k), None) | (None, Some(k)) => format!("cannot multiply {}", crate::english::a(k)),
           (None, None) => "cannot multiply these".to_string(),
         },
         "`*` needs two numbers".to_string(),
       ),
       hir::BinaryOp::Div => (
         match (&l, &r) {
-          (Some(l), Some(r)) => format!("cannot divide a `{}` by a `{}`", l, r),
-          (None, Some(r)) => format!("cannot divide by a `{}`", r),
-          (Some(l), None) => format!("cannot divide a `{}`", l),
+          (Some(l), Some(r)) => format!(
+            "cannot divide {} by {}",
+            crate::english::a(l),
+            crate::english::a(r)
+          ),
+          (None, Some(r)) => format!("cannot divide by {}", crate::english::a(r)),
+          (Some(l), None) => format!("cannot divide {}", crate::english::a(l)),
           (None, None) => "cannot divide these".to_string(),
         },
         "`/` needs two numbers".to_string(),
@@ -489,8 +508,14 @@ impl TyCheck {
         };
         (
           match (&l, &r) {
-            (Some(l), Some(r)) => format!("cannot compare a `{}` with a `{}`", l, r),
-            (Some(k), None) | (None, Some(k)) => format!("cannot compare a `{}` with `{}`", k, sym),
+            (Some(l), Some(r)) => format!(
+              "cannot compare {} with {}",
+              crate::english::a(l),
+              crate::english::a(r)
+            ),
+            (Some(k), None) | (None, Some(k)) => {
+              format!("cannot compare {} with `{}`", crate::english::a(k), sym)
+            }
             (None, None) => "cannot compare these".to_string(),
           },
           format!("`{}` compares two numbers or two strings", sym),

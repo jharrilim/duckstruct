@@ -93,10 +93,10 @@ impl TyCheck {
           }
           Some(bad) => {
             return Err(format!(
-              "`.{}()` is called, but this parameter's `{}` is used as a `{}`",
+              "`.{}()` is called, but this parameter's `{}` is used as {}",
               method,
               method,
-              bad.written()
+              crate::english::a(bad.written())
             ));
           }
         };
@@ -106,9 +106,9 @@ impl TyCheck {
       }
       other => {
         return Err(format!(
-          "`.{}()` is called on a parameter used as a `{}`",
+          "`.{}()` is called on a parameter used as {}",
           method,
-          other.written()
+          crate::english::a(other.written())
         ))
       }
     };

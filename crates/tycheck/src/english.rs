@@ -1,0 +1,73 @@
+//! Writing messages in English.
+
+/// `thing` in backticks after "a" or "an", by how it's read out: "an `Option`", "an
+/// `array`", "an `E`" (a letter read "ee"), "a `User`", "a `[number]`".
+pub(crate) fn a(thing: impl std::fmt::Display) -> String {
+  let thing = thing.to_string();
+  format!("{} `{}`", article(&thing), thing)
+}
+
+/// "a" or "an" for `word`, as it's read out.
+fn article(word: &str) -> &'static str {
+  let lower = word.to_lowercase();
+  let mut chars = lower.chars();
+  let Some(first) = chars.next() else {
+    return "a";
+  };
+  let rest: String = chars.collect();
+  let an = match first {
+    // A letter on its own is read by its name: "an `F`", "a `T`".
+    c if c.is_ascii_alphabetic() && !rest.starts_with(|c: char| c.is_ascii_alphanumeric()) => {
+      "aefhilmnorsx".contains(c)
+    }
+    'a' | 'e' | 'i' | 'o' => true,
+    // "a `Union`", "a `User`", "a `Utility`", but "an `Unknown`".
+    'u' => {
+      let mut next = rest.chars();
+      !matches!(
+        (next.next(), next.next()),
+        (Some('n' | 's' | 't'), Some('a' | 'e' | 'i' | 'o' | 'u'))
+      )
+    }
+    // "an `8`", "an `11`", "an `18`", "an `80`".
+    '8' => true,
+    '1' => matches!(lower.as_str(), "11" | "18"),
+    _ => false,
+  };
+  if an {
+    "an"
+  } else {
+    "a"
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::a;
+
+  #[test]
+  fn articles() {
+    for (thing, written) in [
+      ("Option", "an `Option`"),
+      ("array", "an `array`"),
+      ("object", "an `object`"),
+      ("E", "an `E`"),
+      ("T", "a `T`"),
+      ("Union", "a `Union`"),
+      ("User", "a `User`"),
+      ("Unknown", "an `Unknown`"),
+      ("number", "a `number`"),
+      ("string", "a `string`"),
+      ("boolean", "a `boolean`"),
+      ("Task<string>", "a `Task<string>`"),
+      ("[number]", "a `[number]`"),
+      ("8", "an `8`"),
+      ("11", "an `11`"),
+      ("12", "a `12`"),
+      ("Error", "an `Error`"),
+      ("E::A", "an `E::A`"),
+    ] {
+      assert_eq!(a(thing), written);
+    }
+  }
+}

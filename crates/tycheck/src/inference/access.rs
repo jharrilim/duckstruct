@@ -533,7 +533,7 @@ impl TyCheck {
               "type::unknown_method",
               format!("`{}` has no method `{}`", receiver_ty.written(), field),
               span,
-              format!("this is a `{}`", receiver_ty.written()),
+              format!("this is {}", crate::english::a(receiver_ty.written())),
             );
             Ty::Error
           })
@@ -601,8 +601,8 @@ impl TyCheck {
                   format!("`{}` is declared `{}`", name, primitive)
                 }
                 _ => match &object_name {
-                  Some(name) => format!("`{}` is a `{}`", name, primitive),
-                  None => format!("this is a `{}`", primitive),
+                  Some(name) => format!("`{}` is {}", name, crate::english::a(primitive)),
+                  None => format!("this is {}", crate::english::a(primitive)),
                 },
               };
               let mut d = Diagnostic::error(
@@ -654,7 +654,11 @@ impl TyCheck {
               format!("`{}` has no field `{}`", ty.written(), field),
               span,
             )
-            .with_primary_label(format!("`{}` is a `{}`", name, ty.written()));
+            .with_primary_label(format!(
+              "`{}` is {}",
+              name,
+              crate::english::a(ty.written())
+            ));
             if let Some(similar_name) = scope
               .def_name_similar_to(name)
               .filter(|similar| similar != name)
@@ -672,7 +676,7 @@ impl TyCheck {
               format!("`{}` has no field `{}`", ty.written(), field),
               span,
             )
-            .with_primary_label(format!("this is a `{}`", ty.written()));
+            .with_primary_label(format!("this is {}", crate::english::a(ty.written())));
             // `read(p).trim()`: the method is on the task's value.
             if matches!(ty, Ty::Task(_)) {
               d = d.with_help(AWAIT_HELP.to_string());
@@ -846,7 +850,7 @@ impl TyCheck {
                     "type::unknown_field",
                     format!("`{}` has no field `{}`", original_ty.written(), field),
                     span,
-                    format!("this is a `{}`", original_ty.written()),
+                    format!("this is {}", crate::english::a(original_ty.written())),
                   );
                 }
                 Ty::Error

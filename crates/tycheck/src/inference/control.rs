@@ -325,10 +325,16 @@ impl TyCheck {
       self.diagnostics.push(
         Diagnostic::error(
           "type::not_iterable",
-          format!("cannot loop over a `{}`", iterable_ty.written()),
+          format!(
+            "cannot loop over {}",
+            crate::english::a(iterable_ty.written())
+          ),
           self.hir_db.get_expr(iterable).span(),
         )
-        .with_primary_label(format!("this is a `{}`", iterable_ty.written()))
+        .with_primary_label(format!(
+          "this is {}",
+          crate::english::a(iterable_ty.written())
+        ))
         .with_help("a `for` loop goes over the elements of an array".to_string()),
       );
       return self.ty_db.alloc(TypedExpr::Error);

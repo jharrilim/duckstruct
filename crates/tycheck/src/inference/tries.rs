@@ -53,9 +53,9 @@ impl TyCheck {
           .with_primary_label("its type isn't known here".to_string())
           .with_help("annotate it, for example `r: Result<T, E>`".to_string()),
         Ty::Task(_) => d
-          .with_primary_label(format!("this is a `{}`", inner_ty.written()))
+          .with_primary_label(format!("this is {}", crate::english::a(inner_ty.written())))
           .with_help("await it first: `x.await?`".to_string()),
-        _ => d.with_primary_label(format!("this is a `{}`", inner_ty.written())),
+        _ => d.with_primary_label(format!("this is {}", crate::english::a(inner_ty.written()))),
       };
       self.diagnostics.push(d);
       return self.ty_db.alloc(TypedExpr::Error);

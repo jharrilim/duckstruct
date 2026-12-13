@@ -710,7 +710,7 @@ error[type::unknown_method]: `E` has no method `trim`
  --> main.ds:4:7
   |
 4 | print(h.e.trim())
-  |       ^^^^^^^^^^ this is a `E`
+  |       ^^^^^^^^^^ this is an `E`
 
 error: could not compile `main.ds` due to 1 error
 

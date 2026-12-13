@@ -26,7 +26,7 @@ impl TyCheck {
         )
         .with_label(
           self.hir_db.get_expr(expr).span(),
-          format!("this is a `{}`", inner_ty.written()),
+          format!("this is {}", crate::english::a(inner_ty.written())),
         ),
       );
     }
@@ -100,7 +100,10 @@ impl TyCheck {
           )
           .with_label(
             span,
-            format!("this gives a `{}`, not a `Task`", other.written()),
+            format!(
+              "this gives {}, not a `Task`",
+              crate::english::a(other.written())
+            ),
           ),
         );
         other
