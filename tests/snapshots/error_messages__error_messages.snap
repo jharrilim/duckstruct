@@ -646,7 +646,7 @@ error[type::non_exhaustive]: `match` doesn't cover `boolean`
  --> main.ds:1:37
   |
 1 | f g(v: number | string | boolean) { match v { number => 1, string => 2 } }
-  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `boolean` not covered
+  |                                     ^^^^^^^ `boolean` not covered
   |
   = help: add a case for `boolean`, or `_` for everything else
 
@@ -733,12 +733,8 @@ error: could not compile `main.ds` due to 1 error
 error[type::non_exhaustive]: `match` doesn't cover `Result::Err { error: E::B }`
  --> main.ds:2:29
   |
-2 |   f g(r: Result<number, E>) = match r {
-  |  _____________________________^
-3 | |   Result::Ok { value } => value,
-4 | |   Result::Err { error: E::A } => 0,
-5 | | }
-  | |_^ `Result::Err { error: E::B }` not covered
+2 | f g(r: Result<number, E>) = match r {
+  |                             ^^^^^^^ `Result::Err { error: E::B }` not covered
   |
   = help: add a case for `Result::Err { error: E::B }`, or `_` for everything else
 
@@ -938,7 +934,7 @@ error[type::non_exhaustive]: `match` doesn't cover `FileError::NotFound`
  --> main.ds:2:21
   |
 2 | f g(e: FileError) = match e { FileError::Denied => 1 }
-  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FileError::NotFound` not covered
+  |                     ^^^^^^^ `FileError::NotFound` not covered
   |
   = help: add a case for `FileError::NotFound`, or `_` for everything else
 

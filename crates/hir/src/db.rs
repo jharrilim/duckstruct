@@ -671,6 +671,7 @@ impl Database {
             subject,
             cases,
             span: ast.span(),
+            head: ast.head_span(),
             guard: None,
           })
         }
@@ -918,6 +919,7 @@ impl Database {
           subject,
           cases,
           span: ast.head_span(),
+          head: ast.head_span(),
           guard: Some(Guard {
             span: ast.head_span(),
             else_span,

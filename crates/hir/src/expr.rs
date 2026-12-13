@@ -51,6 +51,8 @@ pub enum Expr {
     subject: Idx<Self>,
     cases: Vec<MatchCase>,
     span: syntax::TextRange,
+    /// `match` and its subject, for what's said of the whole `match`.
+    head: syntax::TextRange,
     /// The `let ... else` it was written as, if any: its last case is the `else`.
     guard: Option<Guard>,
   },

@@ -189,6 +189,19 @@ impl MatchExpr {
       .map(MatchCase)
   }
 
+  /// `match` and its subject (`match r`), without the cases.
+  pub fn head_span(&self) -> TextRange {
+    let start = self.0.text_range().start();
+    match self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::MatchSubject)
+    {
+      Some(subject) => TextRange::new(start, subject.text_range().end()),
+      None => self.0.text_range(),
+    }
+  }
+
   pub fn span(&self) -> TextRange {
     self.0.text_range()
   }

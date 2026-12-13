@@ -626,9 +626,10 @@ impl TyCheck {
       Expr::Match {
         subject,
         cases,
-        span,
+        head,
         guard,
-      } => return self.infer_match(scope, subject, cases, *span, guard.as_ref(), module_map),
+        ..
+      } => return self.infer_match(scope, subject, cases, *head, guard.as_ref(), module_map),
       Expr::Object { fields, .. } => return self.infer_object(scope, fields, module_map),
       Expr::ObjectFieldAccess { object, field, ast } => {
         return self.infer_object_field_access(scope, object, field, ast, module_map)
