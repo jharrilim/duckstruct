@@ -76,7 +76,9 @@ pub fn link(program: ast::Root, modules: Vec<Module>) -> (Database, Vec<LinkProb
     // A module's references aren't the program's: hover and go to definition look up
     // the program's spans, which a module's would overlap.
     let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
+    let start = db.next_expr();
     let (stmts, uses) = lower_items(&mut db, module.root);
+    db.linked.push((module.name.clone(), start..db.next_expr()));
     db.ref_expr_hir_idx_by_span = refs;
     uses_file |= uses
       .iter()
@@ -935,6 +937,25 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       assert!(temp.starts_with("m/"), "{temp}");
       assert!(db.get_def_by_name(temp).is_some(), "{temp} is defined");
     }
+  }
+
+  #[test]
+  fn each_expression_knows_its_module() {
+    let (db, _) = linked(
+      "use a::{ one }\nuse b::{ two }\nprint(one + two)",
+      &[("a", "pub let one = 1"), ("b", "pub let two = 2")],
+    );
+    let value = |name: &str| match db.get_def_by_name(name) {
+      Some(Stmt::VariableDef { value, .. }) => *value,
+      _ => panic!("{name} is linked"),
+    };
+    assert_eq!(db.module_of(value("a/one")), Some("a"));
+    assert_eq!(db.module_of(value("b/two")), Some("b"));
+    let Some(Stmt::Expr(print)) = db.get_def_by_name("") else {
+      panic!("the program's statement");
+    };
+    assert_eq!(db.module_of(*print), None);
+    assert_eq!(db.linked_modules().collect::<Vec<_>>(), vec!["a", "b"]);
   }
 
   #[test]

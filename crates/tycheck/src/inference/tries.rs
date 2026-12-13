@@ -196,6 +196,21 @@ impl TyCheck {
     body: &DatabaseIdx,
     module_map: Option<&ModuleMap<'_>>,
   ) -> (TypedDatabaseIdx, Ty) {
+    // A body is checked as the code of the module it's written in: a linked module's
+    // function, or the program's own (a function value it passes in).
+    let origin = self.hir_db.module_of(*body).map(str::to_string);
+    let before = self.check_in(origin);
+    let checked = self.infer_function_body_here(scope, body, module_map);
+    self.check_in(before);
+    checked
+  }
+
+  fn infer_function_body_here(
+    &mut self,
+    scope: &mut Scope,
+    body: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> (TypedDatabaseIdx, Ty) {
     self.try_scopes.push(TryScope::default());
     let typed = self.infer_expr(scope, body, module_map);
     let try_scope = self.try_scopes.pop().unwrap_or_default();

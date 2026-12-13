@@ -1,4 +1,7 @@
-use diagnostics::{emit_human_string, Diagnostic, DiagnosticBundle, HumanEmitConfig, TextRange};
+use diagnostics::{
+  emit_human_string, Diagnostic, DiagnosticBundle, HumanEmitConfig, SecondaryLabel, Severity,
+  TextRange,
+};
 
 /// Type checker diagnostics (shared model with CLI / LSP).
 #[derive(Debug, Default)]
@@ -8,6 +11,14 @@ pub struct Diagnostics {
   /// call, with that call's argument types, would warn about what's true of that call (a
   /// case it doesn't reach) rather than of the code.
   pub quiet_warnings: usize,
+  /// While checking a linked module's code (see docs/design/modules.md): the module, and
+  /// the call in the program's own code that led there, if one did. A mistake found there
+  /// is reported at that call, pointing into the module; without a call, or as a warning,
+  /// it's the module's own check's to report, so it isn't recorded here.
+  pub context: Option<InModule>,
+  /// The prefixes linked modules' items are qualified with (`lib/shapes/`), taken out of
+  /// messages so items are called by their own names.
+  pub qualifiers: Vec<String>,
 }
 
 impl Diagnostics {
@@ -36,6 +47,16 @@ impl Diagnostics {
     if self.quiet_warnings > 0 && diagnostic.severity == diagnostics::Severity::Warning {
       return;
     }
+    let mut diagnostic = diagnostic;
+    if let Some(here) = &self.context {
+      match here.call {
+        Some(call) if diagnostic.severity == Severity::Error => {
+          diagnostic = at_call(diagnostic, here, call)
+        }
+        _ => return,
+      }
+    }
+    self.unqualify(&mut diagnostic);
     let seen = self
       .bundle
       .items
@@ -48,6 +69,29 @@ impl Diagnostics {
 
   pub fn push(&mut self, diagnostic: Diagnostic) {
     self.add(diagnostic);
+  }
+
+  /// `diagnostic`'s text with linked items called by their own names.
+  fn unqualify(&self, diagnostic: &mut Diagnostic) {
+    if self.qualifiers.is_empty() {
+      return;
+    }
+    let plain = |text: &mut String| {
+      for q in &self.qualifiers {
+        if text.contains(q.as_str()) {
+          *text = text.replace(q.as_str(), "");
+        }
+      }
+    };
+    plain(&mut diagnostic.message);
+    if let Some(l) = &mut diagnostic.label {
+      plain(l);
+    }
+    for l in &mut diagnostic.labels {
+      plain(&mut l.message);
+    }
+    diagnostic.notes.iter_mut().for_each(plain);
+    diagnostic.help.iter_mut().for_each(plain);
   }
 
   /// All diagnostics with severity [`diagnostics::Severity::Error`].
@@ -80,5 +124,48 @@ impl Diagnostics {
     };
     let out = emit_human_string(source, &self.bundle, &cfg);
     eprint!("{}", out);
+  }
+}
+
+/// Where in a linked module's code the checker is (see [`Diagnostics::context`]).
+#[derive(Debug, Clone)]
+pub struct InModule {
+  pub module: String,
+  /// The call in the program's own code that led there.
+  pub call: Option<TextRange>,
+  /// The calls in modules' code on the way, outermost first, each with its module.
+  pub through: Vec<(String, TextRange)>,
+}
+
+/// `diagnostic`, found in a module's code, reported at `call`, the call in the program
+/// that led there: the calls on the way and the mistake are shown in the modules' files.
+fn at_call(diagnostic: Diagnostic, here: &InModule, call: TextRange) -> Diagnostic {
+  let module = here.module.as_str();
+  let mut labels: Vec<SecondaryLabel> = here
+    .through
+    .iter()
+    .map(|(m, span)| SecondaryLabel {
+      span: *span,
+      message: "called on the way".to_string(),
+      file: Some(m.clone()),
+    })
+    .collect();
+  labels.push(SecondaryLabel {
+    span: diagnostic.span,
+    message: diagnostic
+      .label
+      .clone()
+      .unwrap_or_else(|| diagnostic.message.clone()),
+    file: Some(module.to_string()),
+  });
+  labels.extend(diagnostic.labels.into_iter().map(|l| SecondaryLabel {
+    file: l.file.or_else(|| Some(module.to_string())),
+    ..l
+  }));
+  Diagnostic {
+    span: call,
+    label: Some("in what this call runs".to_string()),
+    labels,
+    ..diagnostic
   }
 }

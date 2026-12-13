@@ -58,6 +58,13 @@ pub struct TyCheck {
   /// The standard library module that exports a name, if any (`pi` → `math`), to suggest
   /// its `use` when the name isn't defined. Set by the compiler, which has the library.
   pub stdlib_exports: Option<fn(&str) -> Option<&'static str>>,
+  /// The linked module whose code is being checked (`None`: the program's own). See
+  /// [`Diagnostics::context`].
+  origin: Option<String>,
+  /// The call in the program's own code that led into the module code being checked.
+  entry_call: Option<syntax::TextRange>,
+  /// The calls made in modules' code since then, outermost first, each with its module.
+  module_calls: Vec<(String, syntax::TextRange)>,
   #[allow(unused)]
   pub diagnostics: Diagnostics,
   /// Types at **use sites** for variable and path reference HIR expressions.
@@ -218,10 +225,19 @@ impl TyCheck {
         );
       }
     }
+    // Messages name a linked module's items by their own names (`square`, not
+    // `lib/shapes/square`).
+    let diagnostics = Diagnostics {
+      qualifiers: hir_db
+        .linked_modules()
+        .map(|m| hir::qualified(m, ""))
+        .collect(),
+      ..Diagnostics::default()
+    };
     Self {
       hir_db: Rc::new(hir_db),
       ty_db: TypedDatabase::default(),
-      diagnostics: Diagnostics::default(),
+      diagnostics,
       expr_ty_at_use_site: FxIndexMap::default(),
       primitive_methods: None,
       trait_requirements,
@@ -241,6 +257,9 @@ impl TyCheck {
       annotated_params: HashSet::default(),
       learned_elements: HashSet::default(),
       stdlib_exports: None,
+      origin: None,
+      entry_call: None,
+      module_calls: Vec::new(),
       trait_signatures,
       inlining: Vec::new(),
       imported_refs: HashSet::default(),
@@ -248,6 +267,21 @@ impl TyCheck {
       calls_through_variables: HashMap::default(),
       tested_structs: HashSet::default(),
     }
+  }
+
+  /// Marks the code being checked as `origin`'s (a linked module's; `None`, the
+  /// program's), returning what it was before.
+  pub(crate) fn check_in(&mut self, origin: Option<String>) -> Option<String> {
+    let before = std::mem::replace(&mut self.origin, origin);
+    self.diagnostics.context = self
+      .origin
+      .clone()
+      .map(|module| crate::diagnostics::InModule {
+        module,
+        call: self.entry_call,
+        through: self.module_calls.clone(),
+      });
+    before
   }
 
   /// Type of a variable/path **reference** HIR expression, if recorded during inference.
@@ -361,7 +395,19 @@ impl TyCheck {
     scope.declare_pending(self.function_definitions(&top_level));
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
       self.inlined_bodies = 0;
+      // A linked module's own statements: what's wrong in them is its own check's to say.
+      let origin = match statement {
+        Stmt::VariableDef { value, .. } | Stmt::FunctionDef { value, .. } | Stmt::Expr(value) => {
+          self.hir_db.module_of(*value)
+        }
+        Stmt::ImplDef { methods, .. } => {
+          methods.first().and_then(|m| self.hir_db.module_of(m.value))
+        }
+        _ => None,
+      };
+      self.check_in(origin.map(str::to_string));
       let typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
+      self.check_in(None);
       if let Stmt::Expr(e) = statement {
         self.warn_unused_result(e, &typed_stmt);
       }
@@ -612,14 +658,24 @@ impl TyCheck {
       } => return self.infer_break(scope, value.as_ref(), *problem, ast, module_map),
       Expr::Function {
         name,
-        type_params: _,
+        type_params,
         params,
         param_types,
         ret,
         body,
         ast,
       } => {
-        return self.infer_function(scope, name, params, param_types, ret, body, ast, module_map)
+        return self.infer_function(
+          scope,
+          name,
+          type_params,
+          params,
+          param_types,
+          ret,
+          body,
+          ast,
+          module_map,
+        )
       }
       Expr::FunctionCall { args, func, ast } => {
         return self.infer_function_call(scope, func, args, ast, module_map)
@@ -1317,7 +1373,21 @@ impl TyCheck {
         self.inlined_bodies += 1;
         // Warnings come from checking the definition, not this call's version of it.
         self.diagnostics.quiet_warnings += 1;
+        // A call from the program's own code into a module's: what goes wrong in there is
+        // reported at this call.
+        // A call within a module's code is on the way there.
+        let entry_call = self.entry_call;
+        let from_module = self.origin.clone();
+        match &from_module {
+          None if self.hir_db.module_of(body_hir).is_some() => self.entry_call = Some(ast.span()),
+          Some(module) => self.module_calls.push((module.clone(), ast.span())),
+          None => {}
+        }
         let (body, checked_body_ty) = self.infer_function_body(scope, &body_hir, module_map);
+        if from_module.is_some() {
+          self.module_calls.pop();
+        }
+        self.entry_call = entry_call;
         self.inlining.pop();
         self.diagnostics.quiet_warnings -= 1;
         // Its declared result's type arguments, in what this call gives.

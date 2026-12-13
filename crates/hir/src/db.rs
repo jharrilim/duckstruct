@@ -36,6 +36,9 @@ pub struct Database {
   /// Set while lowering a function whose body is a block, until that block takes it: a
   /// guard can be in that block's statements.
   function_body_next: bool,
+  /// The modules linked into this program (`crate::link`), each with the run of
+  /// expressions lowered from it, in the order they were linked.
+  pub(crate) linked: Vec<(String, std::ops::Range<u32>)>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -151,6 +154,27 @@ impl Database {
         self.define(name, stmt);
       }
     }
+  }
+
+  /// The module `idx` was lowered from, if it's from one linked into the program rather
+  /// than from the program itself (or the prelude).
+  pub fn module_of(&self, idx: DatabaseIdx) -> Option<&str> {
+    let raw = u32::from(idx.into_raw());
+    self
+      .linked
+      .iter()
+      .find(|(_, run)| run.contains(&raw))
+      .map(|(name, _)| name.as_str())
+  }
+
+  /// The names of the modules linked into this program, in the order they were linked.
+  pub fn linked_modules(&self) -> impl Iterator<Item = &str> {
+    self.linked.iter().map(|(name, _)| name.as_str())
+  }
+
+  /// The length of the expression arena: where the next expression will be.
+  pub(crate) fn next_expr(&self) -> u32 {
+    self.exprs.len() as u32
   }
 
   /// Whether `name` is the prelude's (not the program's).

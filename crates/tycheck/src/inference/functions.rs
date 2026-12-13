@@ -10,21 +10,23 @@ impl TyCheck {
     pub_vis: bool,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedStmt {
-    let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(value).clone() {
-      Expr::Function {
-        name: _,
-        type_params: _,
-        params,
-        param_types,
-        ret,
-        body,
-        ast,
-      } => (params, param_types, ret, body, ast),
-      _ => unreachable!("Function definition must be a function"),
-    };
+    let (type_params, params, param_types, ret, body, ast) =
+      match self.hir_db.get_expr(value).clone() {
+        Expr::Function {
+          name: _,
+          type_params,
+          params,
+          param_types,
+          ret,
+          body,
+          ast,
+        } => (type_params, params, param_types, ret, body, ast),
+        _ => unreachable!("Function definition must be a function"),
+      };
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
+      &type_params,
       &params,
       &param_types,
       &ret,
@@ -121,6 +123,7 @@ impl TyCheck {
     &mut self,
     scope: &mut Scope,
     name: &Option<String>,
+    type_params: &[(String, Option<String>)],
     params: &[String],
     param_types: &[Option<hir::ty::TypeExpr>],
     ret: &Option<hir::ty::TypeExpr>,
@@ -130,7 +133,7 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     // `f name<T, U: Trait>(...)`: inside, a parameter typed `T` is what its bound allows
     // (any value, without one); calls check that each type parameter agrees with itself.
-    let type_params = ast.type_params();
+    // The names are the HIR's: a linked module's bounds are renamed there (`math/Rounding`).
     let bound_spans = ast.type_param_bound_spans();
     for (i, (_, bound)) in type_params.iter().enumerate() {
       if let Some(b) = bound {

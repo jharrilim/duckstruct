@@ -190,6 +190,7 @@ dependencies = [
  "diagnostics",
  "duckstruct-std",
  "hir",
+ "insta",
  "lexer",
  "parser",
  "serde",

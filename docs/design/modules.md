@@ -1,9 +1,13 @@
 # Modules: linking
 
-Status: steps 1 (errors that point into other files) and 2 (the linker, `hir::link`)
-done. The linker isn't used by the compiler yet; step 3 switches the checker to it. Step 3
-must also take a function's type-parameter bounds from the HIR rather than its AST node,
-since only the HIR's are renamed.
+Status: steps 1 to 3 done.
+- Errors can point into other files.
+- The linker, `hir::link`.
+- The checker on linked programs, `compile::check_linked`. Errors in module code are
+  reported at the program's call, with the calls on the way.
+
+The compiler doesn't use linked programs to compile yet: step 4 switches it, with the
+backends.
 
 ## Goal
 

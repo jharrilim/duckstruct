@@ -1,0 +1,16 @@
+---
+source: crates/compile/src/modules.rs
+expression: out
+---
+error[type::operand]: cannot multiply a `string` by a `string`
+ --> src/main.ds:2:7
+  |
+2 | print(ring("a", 2))
+  |       ^^^^^^^^^^^^ in what this call runs
+  |
+ ::: lib/shapes.ds:1:15
+  |
+1 | f square(x) = x * x
+  |               ----- `*` needs two numbers
+2 | pub f ring(outer, inner) = square(outer) - square(inner)
+  |                            ------------- called on the way

@@ -1,0 +1,17 @@
+---
+source: crates/compile/src/modules.rs
+expression: out
+---
+error[module::private]: `square` is private to `root::lib::shapes`
+ --> src/main.ds:1:1
+  |
+1 | use root::lib::shapes::{ square, cube }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `square` isn't `pub`
+  |
+  = help: declare it `pub` in `root::lib::shapes` to use it here
+
+error[module::not_found]: `root::lib::shapes` has no `cube`
+ --> src/main.ds:1:1
+  |
+1 | use root::lib::shapes::{ square, cube }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `cube` isn't in `root::lib::shapes`

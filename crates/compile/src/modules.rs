@@ -83,6 +83,75 @@ pub struct LoadedModule {
   pub tycheck: TyCheck,
   /// Its path and source, for errors in the program that point into it.
   pub file: diagnostics::SourceFile,
+  /// Its syntax, for linking it into a program.
+  pub syntax: Root,
+}
+
+/// `program` checked with `modules` (its dependencies, in the order they were loaded)
+/// linked into it, for `backend`: one program, whose calls into modules are checked
+/// through their bodies (see docs/design/modules.md).
+pub fn check_linked(
+  program: Root,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> TyCheck {
+  let linked = modules
+    .iter()
+    .map(|m| hir::Module {
+      name: m.name.clone(),
+      root: m.syntax.clone(),
+    })
+    .collect();
+  let (hir, problems) = hir::link(program, linked);
+  let prelude = duckstruct_std::globals_for_backend(backend);
+  let mut externals = duckstruct_std::external_signatures_for_backend(backend);
+  for m in modules {
+    externals.extend(duckstruct_std::module_external_signatures(&m.name));
+  }
+  let mut tycheck = TyCheck::new(hir);
+  tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+  tycheck.infer_with_modules(
+    None,
+    (!prelude.is_empty()).then_some(prelude.as_slice()),
+    (!externals.is_empty()).then_some(externals.as_slice()),
+    Some(duckstruct_std::PRIMITIVE_METHODS),
+  );
+  // A module's own imports are its own check's to report.
+  for problem in problems {
+    if let Some(d) = link_problem_diagnostic(&problem) {
+      tycheck.diagnostics.push(d);
+    }
+  }
+  tycheck
+}
+
+/// An import that can't be linked, as an error in the program; `None` for one in a module.
+fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Diagnostic> {
+  use diagnostics::Diagnostic;
+  match problem {
+    hir::LinkProblem::Private { at, .. } | hir::LinkProblem::NotFound { at, .. }
+      if at.module.is_some() =>
+    {
+      None
+    }
+    hir::LinkProblem::Private { module, item, at } => Some(
+      Diagnostic::error(
+        "module::private",
+        format!("`{}` is private to `{}`", item, module),
+        at.span,
+      )
+      .with_primary_label(format!("`{}` isn't `pub`", item))
+      .with_help(format!("declare it `pub` in `{}` to use it here", module)),
+    ),
+    hir::LinkProblem::NotFound { module, item, at } => Some(
+      Diagnostic::error(
+        "module::not_found",
+        format!("`{}` has no `{}`", module, item),
+        at.span,
+      )
+      .with_primary_label(format!("`{}` isn't in `{}`", item, module)),
+    ),
+  }
 }
 
 /// The sources of `modules`, by module name: what a program's errors can point into.
@@ -161,7 +230,10 @@ fn load_deps_recurse(
       }
       loading.insert(synthetic_path.clone());
       let stdlib_module = duckstruct_std::load_stdlib_module(&mod_name)?;
+      let syntax = Root::cast(parse(stdlib_module.source).syntax())
+        .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", mod_name))?;
       dep_order.push(LoadedModule {
+        syntax,
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
           source: stdlib_module.source.to_string(),
@@ -212,7 +284,7 @@ fn load_deps_recurse(
       dep_order,
     )?;
 
-    let dep_hir = hir::lower(dep_ast);
+    let dep_hir = hir::lower(dep_ast.clone());
     let mut dep_tycheck = TyCheck::new(dep_hir);
     dep_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     dep_tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
@@ -229,6 +301,7 @@ fn load_deps_recurse(
     dep_order.push(LoadedModule {
       name: mod_name,
       tycheck: dep_tycheck,
+      syntax: dep_ast,
       file: diagnostics::SourceFile {
         path: dep_path.to_string_lossy().into_owned(),
         source: dep_source,
@@ -577,5 +650,169 @@ x
       "error should mention manifest: {}",
       err
     );
+  }
+}
+
+#[cfg(test)]
+mod linked_tests {
+  use super::*;
+  use std::fs;
+
+  /// `main` checked with `modules` (path, source) linked in, from a temporary project:
+  /// its diagnostics, rendered without colors.
+  pub(crate) fn check(main: &str, modules: &[(&str, &str)]) -> (TyCheck, String) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    fs::write(
+      root.join("duckstruct.toml"),
+      "entrypoint = \"src/main.ds\"\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    for (path, source) in modules {
+      let path = root.join(path);
+      fs::create_dir_all(path.parent().unwrap()).unwrap();
+      fs::write(path, source).unwrap();
+    }
+    let main_path = root.join("src/main.ds");
+    fs::write(&main_path, main).unwrap();
+    let (_, deps) = load_module_tree(&main_path, Some(root), None).expect("modules load");
+    let program = Root::cast(parse(main).syntax()).unwrap();
+    let tycheck = check_linked(program, &deps, duckstruct_std::Backend::Js);
+    let mut files = source_files(&deps);
+    // Paths relative to the project, so the output doesn't depend on the temporary dir.
+    for f in files.values_mut() {
+      if let Some(rel) = f.path.strip_prefix(&format!("{}/", root.display())) {
+        f.path = rel.to_string();
+      }
+    }
+    let config = HumanEmitConfig {
+      colors: false,
+      file_label: "src/main.ds".to_string(),
+      summary: false,
+      files,
+    };
+    let out = emit_human_string(main, &tycheck.diagnostics.bundle, &config);
+    (tycheck, out)
+  }
+
+  /// The type of the program's last statement.
+  fn last_value(tycheck: &TyCheck) -> String {
+    tycheck
+      .ty_db
+      .definition_expr("")
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  const SHAPES: &str =
+    "f square(x) = x * x\npub f ring(outer, inner) = square(outer) - square(inner)\n";
+
+  #[test]
+  fn calls_into_a_module_are_worked_out_when_compiling() {
+    let (tycheck, out) = check(
+      "use root::lib::shapes::{ ring }\nring(3, 2)\n",
+      &[("lib/shapes.ds", SHAPES)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "5");
+  }
+
+  #[test]
+  fn a_mistake_in_a_modules_code_is_reported_at_the_call() {
+    let (_, out) = check(
+      "use root::lib::shapes::{ ring }\nprint(ring(\"a\", 2))\n",
+      &[("lib/shapes.ds", SHAPES)],
+    );
+    insta::assert_snapshot!(out);
+  }
+
+  #[test]
+  fn imports_of_private_and_missing_items_are_errors() {
+    let (_, out) = check(
+      "use root::lib::shapes::{ square, cube }\nprint(1)\n",
+      &[("lib/shapes.ds", SHAPES)],
+    );
+    insta::assert_snapshot!(out);
+  }
+
+  #[test]
+  fn a_modules_types_traits_and_impls_work_in_the_program() {
+    let shapes = "
+pub enum Shape { Circle { r: number }, Square { side: number } }
+pub trait Area { f area(self): number; }
+impl Area for Shape {
+  f area(self) = match self {
+    Shape::Circle { r } => r * r * 3,
+    Shape::Square { side } => side * side,
+  }
+}
+pub trait Double { f double(self); }
+impl Double for number { f double(self) = self * 2 }
+";
+    // A `match` over an enum isn't worked out when compiling (in one file either).
+    let (tycheck, out) = check(
+      "use root::lib::shapes::{ Shape, Area }\nlet s: Shape = Shape::Circle { r: 2 }\ns.area()\n",
+      &[("lib/shapes.ds", shapes)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "number");
+    // A method of a number, from an impl in the module, is.
+    let (tycheck, out) = check(
+      "use root::lib::shapes::{ Double }\n(4).double()\n",
+      &[("lib/shapes.ds", shapes)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "8");
+  }
+
+  #[test]
+  fn messages_call_a_modules_items_by_their_own_names() {
+    let shapes = "pub struct Circle { r: number }\n";
+    let (_, out) = check(
+      "use root::lib::shapes::{ Circle }\nprint(Circle { r: \"a\" })\n",
+      &[("lib/shapes.ds", shapes)],
+    );
+    assert!(out.contains("`Circle`"), "{out}");
+    assert!(!out.contains("root/lib/shapes"), "{out}");
+  }
+
+  #[test]
+  fn a_mistake_in_a_function_the_program_passes_in_is_the_programs() {
+    let apply = "pub f apply(g, x) = g(x)\n";
+    let (_, out) = check(
+      "use root::lib::apply::{ apply }\nprint(apply(f(s) = s * 2, \"a\"))\n",
+      &[("lib/apply.ds", apply)],
+    );
+    // Reported in the program, where the function is written; not as the module's.
+    assert!(out.contains("--> src/main.ds:2:"), "{out}");
+    assert!(!out.contains("lib/apply.ds"), "{out}");
+  }
+
+  #[test]
+  fn a_modules_own_warnings_are_its_own_checks() {
+    // `unused` is never used: the module's own check warns about it, once.
+    let module = "pub f one() {\n  let unused = 2\n  1\n}\n";
+    let (tycheck, _) = check(
+      "use root::lib::one::{ one }\nprint(one())\n",
+      &[("lib/one.ds", module)],
+    );
+    assert!(
+      tycheck.diagnostics.items().is_empty(),
+      "{:?}",
+      tycheck.diagnostics.items()
+    );
+  }
+
+  #[test]
+  fn standard_library_modules_link_too() {
+    let (tycheck, out) = check("use math::{ pi }\npi * 2\n", &[]);
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "6.283185307179586");
+    let (_, out) = check(
+      "use file::{ read }\nlet text = read(\"notes.txt\").await\nprint(text)\n",
+      &[],
+    );
+    assert_eq!(out, "");
   }
 }

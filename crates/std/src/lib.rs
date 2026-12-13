@@ -169,6 +169,17 @@ pub fn is_stdlib_module(name: &str) -> bool {
   MODULES.iter().any(|m| m.name == name)
 }
 
+/// The built-ins a standard library module's source calls (`file`'s `__io_read`), with
+/// their signatures: what a program it's linked into is checked with.
+pub fn module_external_signatures(name: &str) -> Vec<(String, Ty)> {
+  MODULES
+    .iter()
+    .filter(|m| m.name == name)
+    .flat_map(|m| m.externals.iter())
+    .map(|e| (e.name.to_string(), (e.signature)()))
+    .collect()
+}
+
 /// Load a standard library module by name. Returns the module's name and
 /// type-checked TyCheck. Fails if the name is not a known stdlib module or
 /// if the module fails to build (e.g. parse/typecheck error).

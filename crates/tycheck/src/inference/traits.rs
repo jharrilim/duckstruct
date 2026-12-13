@@ -92,19 +92,19 @@ impl TyCheck {
     let mut method_spans: FxIndexMap<String, TextRange> = FxIndexMap::default();
     let mut impl_method_idxs = FxIndexMap::default();
     for method in methods {
-      let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(&method.value).clone()
-      {
-        Expr::Function {
-          name: _,
-          type_params: _,
-          params,
-          param_types,
-          ret,
-          body,
-          ast,
-        } => (params, param_types, ret, body, ast),
-        _ => continue,
-      };
+      let (type_params, params, param_types, ret, body, ast) =
+        match self.hir_db.get_expr(&method.value).clone() {
+          Expr::Function {
+            name: _,
+            type_params,
+            params,
+            param_types,
+            ret,
+            body,
+            ast,
+          } => (type_params, params, param_types, ret, body, ast),
+          _ => continue,
+        };
       // The impl inherits the trait's annotations where it doesn't write its own; where
       // both annotate, they must agree.
       let (param_types, ret) =
@@ -112,6 +112,7 @@ impl TyCheck {
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
+        &type_params,
         &params,
         &param_types,
         &ret,
