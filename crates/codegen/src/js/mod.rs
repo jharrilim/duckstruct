@@ -806,7 +806,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         format!("{}.{}({})", recv, method, args_str)
       }
-      TypedExpr::Number { val: Some(val) } => val.to_string(),
+      TypedExpr::Number { val: Some(val) } => tycheck::typed_hir::number_text(*val),
       // A number whose value isn't known can't be a literal; only folding produces these.
       TypedExpr::Number { val: None } => "NaN".to_string(),
       TypedExpr::String { val } => js_string(val.as_deref().unwrap_or(""), '"'),

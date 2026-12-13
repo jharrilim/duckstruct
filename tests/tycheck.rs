@@ -3911,3 +3911,25 @@ f g(x: number) = "x is ${x}""#,
     );
   }
 }
+
+mod infinity {
+  use super::*;
+
+  #[test]
+  fn infinity_and_nan_display_as_javascript_writes_them() {
+    let root = Root::cast(parse("let a = 1 / 0\nlet b = -1 / 0\nlet c = 0 / 0").syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer();
+    let display = |name: &str| {
+      tycheck
+        .ty_db
+        .definition_expr(name)
+        .unwrap()
+        .ty()
+        .to_string()
+    };
+    assert_eq!(display("a"), "Infinity");
+    assert_eq!(display("b"), "-Infinity");
+    assert_eq!(display("c"), "NaN");
+  }
+}

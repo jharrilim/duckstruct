@@ -704,10 +704,22 @@ impl Display for Written<'_> {
   }
 }
 
+/// A number as written in JavaScript and by `print`: `NaN`, `Infinity` and `-Infinity`
+/// rather than Rust's `NaN`, `inf` and `-inf`.
+pub fn number_text(n: f64) -> String {
+  if n.is_nan() {
+    "NaN".to_string()
+  } else if n.is_infinite() {
+    if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string()
+  } else {
+    n.to_string()
+  }
+}
+
 impl Display for Ty {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {
-      Ty::Number(Some(n)) => write!(f, "{}", n),
+      Ty::Number(Some(n)) => write!(f, "{}", number_text(*n)),
       Ty::String(Some(s)) => write!(f, "'{}'", s),
       Ty::Boolean(Some(b)) => write!(f, "{}", b),
       Ty::Array(ArrayTy::Elements(a)) => {

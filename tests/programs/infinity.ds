@@ -1,0 +1,19 @@
+// Dividing by zero gives infinity or NaN, as in JavaScript, whether it's worked out
+// when compiling or when the program runs.
+print(1 / 0)
+print(-1 / 0)
+print(0 / 0)
+print(2.5 % 0)
+let big = 1 / 0
+print(big > 1000000)
+
+// Only known when it runs: the file doesn't exist, so `zero` is 0.
+use file::{ read }
+let zero = match read("missing.txt").await {
+  Result::Ok { value } => value.length(),
+  Result::Err { error } => 0,
+}
+print(1 / zero)
+print(-1 / zero)
+print(zero / zero)
+print("as text: ${1 / zero} ${-1 / zero} ${zero / zero}")
