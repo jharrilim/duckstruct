@@ -1,0 +1,16 @@
+// `Task<T>` written in annotations: an async function declares what its calls give, and
+// a type parameter binds through a task's value.
+use file::{ read, write }
+
+f load(path: string): Task<string> {
+  let text = await read(path);
+  text.trim()
+}
+f wait_for<T>(t: Task<T>): Task<T> = await t
+f start(path): Task<string> = load(path)
+
+await write("a.txt", "  hi  ")
+let job: Task<string> = load("a.txt")
+print(await job)
+print(await wait_for(load("a.txt")))
+print(await start("a.txt"))

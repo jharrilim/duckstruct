@@ -34,6 +34,9 @@ await write("name.txt", " Ada ")
 print("hello, " + await load("name.txt"))
 ```
 
+Annotations write a task's type as `Task<T>`. An async function's result annotation is
+what its calls give, so `load` above would be declared `f load(path: string): Task<string>`.
+
 Using a task where its value is needed is an error that suggests `await`:
 
 ```duckstruct fails

@@ -145,6 +145,8 @@ const MISTAKES: &[(&str, &str)] = &[
     "generic function returning the wrong type",
     "struct Pair<A, B> { first: A, second: B }\nf swap<A, B>(p: Pair<A, B>): Pair<B, A> = p\nswap(Pair { first: 1, second: \"a\" })",
   ),
+  ("async function annotated with its value's type", "f slow(x): string = await x"),
+  ("task where a value is needed", "f g(t: Task<number>) = t\ng(5)"),
   ("wrong number of type arguments", "struct Pair<A, B> { first: A, second: B }\nf g(p: Pair<number>) = p"),
   ("type arguments on a struct without parameters", "struct Point { x: number }\nf h(p: Point<number>) = p"),
   (

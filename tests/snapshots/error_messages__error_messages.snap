@@ -622,6 +622,28 @@ error[type::mismatch]: `swap` returns the wrong type here
 error: could not compile `main.ds` due to 1 error
 
 
+==== async function annotated with its value's type
+error[type::mismatch]: `slow` is async, so its calls give a `Task`
+ --> main.ds:1:12
+  |
+1 | f slow(x): string = await x
+  |            ^^^^^^ declared `string`
+  |
+  = help: declare it `: Task<string>`; it awaits, so it gives a task of its value
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== task where a value is needed
+error[type::argument]: this argument doesn't fit this parameter
+ --> main.ds:2:3
+  |
+2 | g(5)
+  |   ^ expected `Task<number>`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== wrong number of type arguments
 error[type::type_arguments]: `Pair` takes 2 type arguments, but 1 was given
  --> main.ds:2:8

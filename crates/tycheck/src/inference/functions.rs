@@ -208,8 +208,36 @@ impl TyCheck {
     // A declared result written with type parameters, checked at each call against what
     // they stand for there.
     let mut generic_ret = None;
-    if let Some(annotation) = ret {
-      let written = self.resolve_type(annotation, module_map);
+    let is_async = self.ty_db.contains_await(&body_idx);
+    // An async function's annotation is what its calls give, `Task<T>`; its body gives the
+    // `T`.
+    let resolved = ret
+      .as_ref()
+      .map(|annotation| (annotation, self.resolve_type(annotation, module_map)));
+    let resolved = match resolved {
+      Some((annotation, Ty::Task(inner))) if is_async => Some((annotation, *inner)),
+      Some((annotation, other)) if is_async && !matches!(other, Ty::Error | Ty::Generic) => {
+        let what = name
+          .as_deref()
+          .map(|n| format!("`{}`", n))
+          .unwrap_or_else(|| "this function".to_string());
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::mismatch",
+            format!("{} is async, so its calls give a `Task`", what),
+            self.type_span(annotation),
+          )
+          .with_primary_label(format!("declared `{}`", other.written()))
+          .with_help(format!(
+            "declare it `: Task<{}>`; it awaits, so it gives a task of its value",
+            other.written()
+          )),
+        );
+        None
+      }
+      other => other,
+    };
+    if let Some((annotation, written)) = resolved {
       if Self::mentions_param(&written) {
         generic_ret = Some((written.clone(), self.type_span(annotation)));
       }

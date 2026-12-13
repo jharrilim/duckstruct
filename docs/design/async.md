@@ -60,8 +60,11 @@ let big = await job
 ## Types
 
 - `Task<T>` is a built-in type, PascalCase because it's an object with state rather than a
-  primitive value. Structs don't take type parameters, so `Task<...>` is built-in only for
-  now; it's usually inferred, and appears in hovers and error messages.
+  primitive value. It's written like any generic type (`x: Task<string>`, `f wait<T>(t:
+  Task<T>): Task<T>`) and usually inferred. An async function's result annotation is what
+  its calls give (`f load(p): Task<string>`); annotating it with the value's type is an
+  error suggesting `Task<...>`. Its runtime form stays built in (a promise; LLVM's task
+  block), rather than a struct.
 - A function whose body contains an `await` is async: calling it gives `Task<R>`, where
   `R` is its body's type. Its callers become async only if they `await` it.
 - `await e`: `e` must be a `Task<T>`; the result is `T`.

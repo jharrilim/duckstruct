@@ -149,6 +149,11 @@ impl TyCheck {
         "boolean" => Ty::Boolean(None),
         "array" => Ty::any_array(),
         "object" => Ty::Object(None),
+        // `Task<T>`: what calling an async function gives.
+        "Task" => {
+          let args = self.checked_args(name, 1, args, span);
+          Ty::Task(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
+        }
         // A type parameter of the declaration being checked.
         _ if self.type_param_scope.contains(name) => Ty::Param(name.clone()),
         _ if self.struct_names.contains(name) => {

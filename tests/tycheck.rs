@@ -2903,3 +2903,23 @@ mod generic_functions {
     assert!(bad.diagnostics.has_errors());
   }
 }
+
+mod task_types {
+  use super::*;
+
+  #[test]
+  fn task_is_written_like_a_generic_type() {
+    let root = Root::cast(
+      parse("f later(x): Task<number> = (await x) + 1\nf pass<T>(t: Task<T>): Task<T> = await t\nlet n = await pass(later(1))")
+        .syntax(),
+    )
+    .unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    assert!(!tycheck.diagnostics.has_errors());
+    assert_eq!(
+      tycheck.ty_db.definition_expr("n").map(|e| e.ty()),
+      Some(Ty::Number(Some(2.0)))
+    );
+  }
+}

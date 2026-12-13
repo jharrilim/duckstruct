@@ -1,7 +1,7 @@
 # Generics
 
-Status: steps 1 and 2 (generic structs and enums; generic functions and bounds) done
-on both backends. Next: `Task<T>` as an ordinary generic type.
+Status: steps 1 to 3 (generic structs and enums; generic functions and bounds; `Task<T>`
+written like any generic type) done on both backends. Next: `Result`, `Option` and `?`.
 
 Generic functions as built: inside the body, a parameter typed `T` is checked as its
 bound (`T: Display` as a `Display`) or, without one, as unknown (`_`), so the body is
