@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - site/**
+      # The playground runs the compiler, so compiler changes redeploy the site.
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -36,6 +40,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: site/package-lock.json
+
+      # The playground's compiler is built here, not committed: crates/wasm into site/src/wasm.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Build the compiler for the browser
+        working-directory: .
+        run: wasm-pack build crates/wasm --target web --release --out-dir ../../site/src/wasm --no-pack
 
       - name: Install dependencies
         run: npm ci

@@ -1,0 +1,195 @@
+---
+// An editor and a Run button: the program is compiled to JavaScript in the browser, by the
+// compiler built to wasm (`runt site wasm`), and run in a worker. See playground/worker.ts.
+interface Props {
+	/** The program the editor starts with. */
+	code?: string;
+}
+const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
+---
+
+<ds-playground class="not-content">
+	<div class="toolbar">
+		<span class="label">main.ds</span>
+		<span class="status" aria-live="polite"></span>
+		<button type="button" class="run">Run <kbd>⌘↵</kbd></button>
+	</div>
+	<textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Duckstruct program"
+		>{code}</textarea
+	>
+	<pre class="output" aria-label="Output" aria-live="polite"></pre>
+</ds-playground>
+
+<script>
+	import type { Message } from './playground/worker';
+
+	/** How long a run may take before it's stopped, in case it never ends. */
+	const TIME_LIMIT_MS = 10_000;
+
+	class Playground extends HTMLElement {
+		worker?: Worker;
+		timer?: ReturnType<typeof setTimeout>;
+
+		connectedCallback() {
+			const editor = this.querySelector('textarea')!;
+			const run = this.querySelector<HTMLButtonElement>('.run')!;
+			run.addEventListener('click', () => this.run());
+			editor.addEventListener('keydown', (e) => {
+				if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+					e.preventDefault();
+					this.run();
+				} else if (e.key === 'Tab' && !e.shiftKey) {
+					// Indent instead of leaving the editor; Esc then Tab still moves focus on.
+					e.preventDefault();
+					editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
+				}
+			});
+		}
+
+		disconnectedCallback() {
+			this.stop();
+		}
+
+		stop() {
+			this.worker?.terminate();
+			this.worker = undefined;
+			clearTimeout(this.timer);
+		}
+
+		write(kind: string, text: string) {
+			const out = this.querySelector('.output')!;
+			const span = document.createElement('span');
+			span.className = kind;
+			span.textContent = text.endsWith('\n') ? text : text + '\n';
+			out.append(span);
+		}
+
+		status(text: string) {
+			this.querySelector('.status')!.textContent = text;
+		}
+
+		run() {
+			this.stop();
+			this.querySelector('.output')!.replaceChildren();
+			this.status('Running…');
+			const worker = new Worker(new URL('./playground/worker.ts', import.meta.url), {
+				type: 'module',
+			});
+			this.worker = worker;
+			this.timer = setTimeout(() => {
+				this.stop();
+				this.write('stderr', `Stopped after ${TIME_LIMIT_MS / 1000} seconds.`);
+				this.status('Stopped');
+			}, TIME_LIMIT_MS);
+			worker.onmessage = (event: MessageEvent<Message>) => {
+				const m = event.data;
+				if (m.kind === 'exit') {
+					this.stop();
+					this.status(m.code === 0 ? 'Done' : `Exited with code ${m.code}`);
+				} else {
+					this.write(m.kind, m.text);
+				}
+			};
+			worker.onerror = (e) => {
+				this.stop();
+				this.write('stderr', e.message || 'The compiler crashed.');
+				this.status('Failed');
+			};
+			worker.postMessage(this.querySelector('textarea')!.value);
+		}
+	}
+
+	customElements.define('ds-playground', Playground);
+</script>
+
+<style>
+	ds-playground {
+		display: block;
+		margin-block: 1.5rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.6rem;
+		overflow: hidden;
+		background: var(--sl-color-gray-6);
+	}
+	.toolbar {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+		border-bottom: 1px solid var(--sl-color-gray-5);
+		font-size: var(--sl-text-sm);
+	}
+	.label {
+		font-family: var(--sl-font-mono);
+		color: var(--sl-color-gray-3);
+	}
+	.status {
+		margin-inline-start: auto;
+		color: var(--sl-color-gray-3);
+	}
+	.run {
+		font: inherit;
+		font-weight: 600;
+		padding: 0.25rem 0.8rem;
+		border: 0;
+		border-radius: 0.4rem;
+		background: var(--sl-color-accent);
+		color: var(--sl-color-black);
+		cursor: pointer;
+	}
+	.run:hover {
+		background: var(--sl-color-accent-high);
+	}
+	.run kbd {
+		font: inherit;
+		font-weight: 400;
+		opacity: 0.7;
+		margin-inline-start: 0.25rem;
+	}
+	textarea,
+	.output {
+		display: block;
+		width: 100%;
+		margin: 0;
+		padding: 0.9rem;
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-sm);
+		line-height: 1.6;
+		tab-size: 2;
+	}
+	textarea {
+		min-height: 16rem;
+		resize: vertical;
+		border: 0;
+		background: transparent;
+		color: var(--sl-color-white);
+	}
+	textarea:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: -2px;
+	}
+	.output {
+		min-height: 4rem;
+		max-height: 24rem;
+		overflow: auto;
+		border-top: 1px solid var(--sl-color-gray-5);
+		background: var(--sl-color-black);
+		color: var(--sl-color-gray-1);
+		white-space: pre-wrap;
+	}
+	.output:empty::before {
+		content: 'Output appears here.';
+		color: var(--sl-color-gray-3);
+	}
+	.output :global(.stderr),
+	.output :global(.error) {
+		color: #ff7b72;
+	}
+	:root[data-theme='light'] .output :global(.stderr),
+	:root[data-theme='light'] .output :global(.error) {
+		color: #b42318;
+	}
+	.output :global(.warning) {
+		color: var(--sl-color-accent);
+	}
+</style>

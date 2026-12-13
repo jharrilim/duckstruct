@@ -91,6 +91,73 @@ fn prepend_runtime(runtime: &str, body: &str) -> String {
   }
 }
 
+/// The JS for an entry module and the modules it uses (in dependency order): each
+/// dependency under its own prefix, then the entry, with the runtime they need in front.
+fn js_bundle(
+  entry_tycheck: &TyCheck,
+  entry_uses: &[(Vec<String>, Option<String>)],
+  deps: &[modules::LoadedModule],
+  ext_names: std::collections::HashSet<String>,
+) -> String {
+  let mut bundle = String::new();
+  let mut combined_runtime_ids: std::collections::HashSet<&'static str> =
+    std::collections::HashSet::new();
+  for dep in deps {
+    let pub_names: std::collections::HashSet<String> = dep
+      .tycheck
+      .ty_db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(name, stmt)| {
+        let pub_vis = match stmt {
+          tycheck::typed_hir::TypedStmt::VariableDef { pub_vis, .. }
+          | tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis, .. }
+          | tycheck::typed_hir::TypedStmt::StructDef { pub_vis, .. }
+          | tycheck::typed_hir::TypedStmt::TraitDef { pub_vis, .. } => *pub_vis,
+          _ => false,
+        };
+        if pub_vis {
+          Some(name.clone())
+        } else {
+          None
+        }
+      })
+      .collect();
+    let prefix = format!("__{}__", dep.name.replace("::", "__"));
+    let dep_generator = JsGenerator::new(&dep.tycheck).with_prefix(&prefix, pub_names);
+    let dep_js = dep_generator.generate_js();
+    combined_runtime_ids.extend(dep_generator.used_runtime_ids());
+    if !dep_js.is_empty() {
+      bundle.push_str(&dep_js);
+      bundle.push('\n');
+    }
+  }
+
+  let import_map: std::collections::HashMap<String, (String, String)> = entry_uses
+    .iter()
+    .filter(|(path, _)| path.len() >= 2)
+    .map(|(path, alias)| {
+      let bind = alias
+        .as_deref()
+        .unwrap_or_else(|| path.last().unwrap())
+        .to_string();
+      let mod_name = path[0..path.len() - 1].join("__");
+      let export = path.last().unwrap().clone();
+      (bind, (mod_name, export))
+    })
+    .collect();
+
+  let entry_generator = JsGenerator::new(entry_tycheck)
+    .with_import_map(import_map)
+    .with_external_functions(ext_names);
+  let entry_js = entry_generator.generate_js();
+  combined_runtime_ids.extend(entry_generator.used_runtime_ids());
+  bundle.push_str(&entry_js);
+
+  let runtime = duckstruct_std::js_runtime_for_ids(&combined_runtime_ids);
+  prepend_runtime(&runtime, &bundle)
+}
+
 impl From<manifest::Backend> for TargetLang {
   fn from(b: manifest::Backend) -> Self {
     match b {
@@ -98,6 +165,14 @@ impl From<manifest::Backend> for TargetLang {
       manifest::Backend::Llvm => TargetLang::Llvm,
     }
   }
+}
+
+/// JavaScript compiled from source in memory, by [`Compiler::compile_js_source`].
+#[derive(Debug)]
+pub struct JsBuild {
+  pub js: String,
+  /// The rendered warnings, when there were any.
+  pub warnings: Option<String>,
 }
 
 pub struct Compiler {
@@ -170,6 +245,75 @@ impl Compiler {
     let body = generator.generate_js();
     let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
     Ok(prepend_runtime(&runtime, &body))
+  }
+
+  /// Compile one source file to JavaScript without touching the file system, as `ds
+  /// compile` does for a file: with the standard library's globals and modules (`use
+  /// file::...`). Any other module is an error, since there are no files to read. Errors
+  /// and warnings are rendered with `config`, so a caller without a terminal can turn
+  /// colors off.
+  pub fn compile_js_source(
+    &self,
+    source: &str,
+    config: &HumanEmitConfig,
+  ) -> Result<JsBuild, String> {
+    let parse = parse(source);
+    if !parse.errors.is_empty() {
+      let bundle = bundle_from_parse_errors(&parse.errors);
+      return Err(emit_human_string(source, &bundle, config));
+    }
+    let ast =
+      Root::cast(parse.syntax()).ok_or_else(|| "Failed to generate AST from source".to_string())?;
+    let uses = modules::collect_use_deps(&ast);
+    if let Some(other) = uses.iter().find(|m| !duckstruct_std::is_stdlib_module(m)) {
+      return Err(format!(
+        "Module `{}` can't be used here: only standard library modules (like `file`) are available",
+        other
+      ));
+    }
+
+    let backend = duckstruct_std::Backend::Js;
+    let prelude = duckstruct_std::globals_for_backend(backend);
+    let external_sigs = duckstruct_std::external_signatures_for_backend(backend);
+    let ext_names: std::collections::HashSet<String> =
+      duckstruct_std::external_functions_for_backend(backend)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let prelude_ref = (!prelude.is_empty()).then_some(prelude.as_slice());
+    let external_sigs_ref = (!external_sigs.is_empty()).then_some(external_sigs.as_slice());
+
+    let (hir, deps) = if uses.is_empty() {
+      (lower(ast), Vec::new())
+    } else {
+      modules::load_module_tree(Path::new(&config.file_label), None, Some(source))?
+    };
+    let entry_uses = hir.uses.clone();
+    let module_map: std::collections::HashMap<String, &TyCheck> =
+      deps.iter().map(|d| (d.name.clone(), &d.tycheck)).collect();
+    let mut tycheck = TyCheck::new(hir);
+    tycheck.infer_with_modules(
+      (!deps.is_empty()).then_some(&module_map),
+      prelude_ref,
+      external_sigs_ref,
+      Some(duckstruct_std::PRIMITIVE_METHODS),
+    );
+    if tycheck.diagnostics.has_errors() {
+      return Err(emit_human_string(
+        source,
+        &tycheck.diagnostics.bundle,
+        config,
+      ));
+    }
+    let warnings = tycheck
+      .diagnostics
+      .bundle
+      .items
+      .iter()
+      .any(|d| d.severity == diagnostics::Severity::Warning)
+      .then(|| emit_human_string(source, &tycheck.diagnostics.bundle, config));
+    let js = js_bundle(&tycheck, &entry_uses, &deps, ext_names);
+    Ok(JsBuild { js, warnings })
   }
 
   #[cfg(feature = "llvm")]
@@ -368,65 +512,12 @@ impl Compiler {
 
       match target {
         TargetLang::Javascript => {
-          let mut bundle = String::new();
-          let mut combined_runtime_ids: std::collections::HashSet<&'static str> =
-            std::collections::HashSet::new();
-          for dep in &deps {
-            let pub_names: std::collections::HashSet<String> = dep
-              .tycheck
-              .ty_db
-              .defs_iter()
-              .into_iter()
-              .filter_map(|(name, stmt)| {
-                let pub_vis = match stmt {
-                  tycheck::typed_hir::TypedStmt::VariableDef { pub_vis, .. }
-                  | tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis, .. }
-                  | tycheck::typed_hir::TypedStmt::StructDef { pub_vis, .. }
-                  | tycheck::typed_hir::TypedStmt::TraitDef { pub_vis, .. } => *pub_vis,
-                  _ => false,
-                };
-                if pub_vis {
-                  Some(name.clone())
-                } else {
-                  None
-                }
-              })
-              .collect();
-            let prefix = format!("__{}__", dep.name.replace("::", "__"));
-            let dep_generator = JsGenerator::new(&dep.tycheck).with_prefix(&prefix, pub_names);
-            let dep_js = dep_generator.generate_js();
-            combined_runtime_ids.extend(dep_generator.used_runtime_ids());
-            if !dep_js.is_empty() {
-              bundle.push_str(&dep_js);
-              bundle.push('\n');
-            }
-          }
-
-          let import_map: std::collections::HashMap<String, (String, String)> = entry_uses
-            .iter()
-            .filter(|(path, _)| path.len() >= 2)
-            .map(|(path, alias)| {
-              let bind = alias
-                .as_deref()
-                .unwrap_or_else(|| path.last().unwrap())
-                .to_string();
-              let mod_name = path[0..path.len() - 1].join("__");
-              let export = path.last().unwrap().clone();
-              (bind, (mod_name, export))
-            })
-            .collect();
-
           let ext_names: std::collections::HashSet<String> =
             global_external_fns.iter().map(|(n, _)| n.clone()).collect();
-          let entry_generator = JsGenerator::new(&entry_tycheck)
-            .with_import_map(import_map)
-            .with_external_functions(ext_names);
-          let entry_js = entry_generator.generate_js();
-          combined_runtime_ids.extend(entry_generator.used_runtime_ids());
-          bundle.push_str(&entry_js);
-
-          let runtime = duckstruct_std::js_runtime_for_ids(&combined_runtime_ids);
-          (prepend_runtime(&runtime, &bundle), None)
+          (
+            js_bundle(&entry_tycheck, &entry_uses, &deps, ext_names),
+            None,
+          )
         }
         TargetLang::Llvm => {
           if !all_deps_are_stdlib {
@@ -617,5 +708,70 @@ mod tests {
       "trait method dispatch compile should succeed, got: {:?}",
       out.err()
     );
+  }
+
+  fn plain() -> HumanEmitConfig {
+    HumanEmitConfig {
+      colors: false,
+      file_label: "main.ds".to_string(),
+      summary: true,
+    }
+  }
+
+  /// In memory, a program gets the standard library's globals, as `ds compile` gives it.
+  #[test]
+  fn js_source_has_the_prelude() {
+    let out = Compiler::new()
+      .compile_js_source("print(\"hi\")", &plain())
+      .expect("compile ok");
+    assert!(out.js.contains("hi"), "{}", out.js);
+    assert!(out.warnings.is_none(), "{:?}", out.warnings);
+  }
+
+  /// Standard library modules load without reading files.
+  #[test]
+  fn js_source_uses_stdlib_modules() {
+    let out = Compiler::new()
+      .compile_js_source(
+        "use file::{ read }\nprint(read(\"a.txt\").await?)",
+        &plain(),
+      )
+      .expect("compile ok");
+    assert!(out.js.contains("readFile"), "{}", out.js);
+  }
+
+  /// A module that would have to be read from a file is refused, by name.
+  #[test]
+  fn js_source_refuses_file_modules() {
+    let err = Compiler::new()
+      .compile_js_source("use helper::{ ONE }\nprint(ONE)", &plain())
+      .expect_err("helper isn't available");
+    assert!(err.contains("`helper`"), "{}", err);
+  }
+
+  /// Warnings come back with the JS, rendered without colors when asked.
+  #[test]
+  fn js_source_returns_warnings_without_colors() {
+    let out = Compiler::new()
+      .compile_js_source("print(1 == \"a\")", &plain())
+      .expect("compile ok");
+    let warnings = out.warnings.expect("a warning");
+    assert!(
+      warnings.contains("warning[type::never_equal]"),
+      "{}",
+      warnings
+    );
+    assert!(warnings.contains("main.ds"), "{}", warnings);
+    assert!(!warnings.contains('\x1b'), "{:?}", warnings);
+  }
+
+  /// Errors are rendered with the config too: no colors, the given file name.
+  #[test]
+  fn js_source_errors_without_colors() {
+    let err = Compiler::new()
+      .compile_js_source("let x = ;", &plain())
+      .expect_err("a parse error");
+    assert!(err.contains("main.ds"), "{}", err);
+    assert!(!err.contains('\x1b'), "{:?}", err);
   }
 }

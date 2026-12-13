@@ -2,3 +2,4 @@
 .idea
 tests/**/output/
 
+/site/src/wasm/

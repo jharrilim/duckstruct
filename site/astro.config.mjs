@@ -49,7 +49,7 @@ export default defineConfig({
 				},
 			},
 			sidebar: [
-				{ label: 'Start here', items: ['intro', 'quickstart'] },
+				{ label: 'Start here', items: ['intro', 'quickstart', 'playground'] },
 				{
 					label: 'Language',
 					items: ['syntax-basics', 'core-types', 'functions-and-traits', 'type-annotations', 'modules-and-imports', 'async', 'errors'],

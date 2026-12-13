@@ -137,16 +137,31 @@ Work with the Astro docs site in `site/`.
 
 ### Dev
 
-Start the docs site dev server.
+Build the playground's compiler, then start the docs site dev server.
 
 ```bash
+runt site wasm
 cd site && npm install && npm run dev -- "$@"
 ```
 
 ### Build
 
-Build the docs site into `site/dist`.
+Build the playground's compiler, then the docs site into `site/dist`.
 
 ```bash
+runt site wasm
 cd site && npm ci && npm run build
+```
+
+### Wasm
+
+Build the compiler for the browser (`crates/wasm`) into `site/src/wasm`, for the playground. Needs the `wasm32-unknown-unknown` target and wasm-pack. The output isn't committed: the deploy workflow builds it.
+
+- `--dev`: a debug build, faster to make but larger and slower
+
+```bash
+set -euo pipefail
+profile=--release
+[[ -n "${runt_dev:-}" ]] && profile=--dev
+wasm-pack build crates/wasm --target web "$profile" --out-dir ../../site/src/wasm --no-pack
 ```

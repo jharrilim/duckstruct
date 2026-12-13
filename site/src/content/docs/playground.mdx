@@ -1,0 +1,29 @@
+---
+title: Playground
+description: Write Duckstruct and run it in your browser.
+tableOfContents: false
+---
+
+import Playground from '../../components/Playground.astro';
+
+Write a program and press **Run**. The compiler runs in your browser, built to
+WebAssembly. It checks the program and compiles it to JavaScript, the same as
+`ds compile`, and then the JavaScript runs on the page.
+
+<Playground
+	code={`// \`area\` never says what a shape is: it works with anything that has a \`w\` and an \`h\`.
+f area(shape) = shape.w * shape.h
+
+print(area({ w: 3, h: 4 }))
+print(area({ w: 2, h: 5, name: "door" }))
+
+let squares = for n in [1, 2, 3, 4] |[]| |acc, i| acc.push(n * n)
+print(squares)
+
+// Try it: pass \`area\` something without an \`h\`, then press Run.
+`}
+/>
+
+The playground holds one file, so `use` works only for standard library
+modules like `file`. Files that a program writes are kept in memory and
+cleared when it next runs.

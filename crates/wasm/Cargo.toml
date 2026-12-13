@@ -1,0 +1,17 @@
+[package]
+name = "duckstruct-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "The Duckstruct compiler for the browser, for the docs site's playground."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+compile = { path = "../compile" }
+diagnostics = { path = "../diagnostics" }
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz"]
