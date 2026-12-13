@@ -1195,6 +1195,31 @@ mod recursion {
   }
 
   #[test]
+  fn tycheck_branching_recursion_with_known_arguments_terminates() {
+    // Each call of `fib` inlines two more, so `fib(40)` is hundreds of millions of bodies
+    // inside the depth limit: type-checking it used to take all the memory there was. The
+    // checker gives up folding after a budget and leaves the result an unknown number.
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+      let code = "f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nlet a = fib(40)";
+      let tycheck = tycheck(code);
+      let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
+      let _ = done.send((ty, tycheck.diagnostics.has_errors()));
+    });
+    let (ty, has_errors) = result
+      .recv_timeout(std::time::Duration::from_secs(10))
+      .expect("type-checking fib(40) took over 10 seconds");
+    assert!(!has_errors);
+    assert!(matches!(ty, Some(Ty::Number(_))), "{:?}", ty);
+  }
+
+  #[test]
+  fn tycheck_small_branching_recursion_still_folds() {
+    let code = "f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nlet a = fib(10)";
+    expect_type_for_definition(&tycheck(code), "a", Ty::Number(Some(55.0)));
+  }
+
+  #[test]
   fn tycheck_equality_with_unknown_side_is_undecided() {
     // `n == 1` must not be decided as false just because `n`'s type isn't known yet,
     // or the base case is dropped.

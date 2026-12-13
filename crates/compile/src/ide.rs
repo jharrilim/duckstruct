@@ -1231,6 +1231,53 @@ mod tests {
     assert!(def.uri.contains("helper.ds"));
   }
 
+  /// Hover on the `r` of `let r = ...` in `main_src` (a project with `helper.ds`).
+  fn hover_on_r(helper_src: &str, main_src: &str) -> IdeQueryResult {
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(dir.path().join("helper.ds"), helper_src).unwrap();
+    fs::write(&main_ds, main_src).unwrap();
+    let at = main_src.find("let r").expect("let r") + "let ".len();
+    let (line, col) = byte_offset_to_line_character_utf16(main_src, at);
+    ide_query_at_position(main_src, &main_ds, None, line, col)
+  }
+
+  const HELPER_WITH_ADD: &str = "pub let ONE = 1;\npub f add(a, b) { a + b }\n";
+
+  /// `helper::add(...)` is the module's `add`, typed the same as a call of the imported
+  /// `add`, even though `add` itself isn't imported.
+  #[test]
+  fn ide_qualified_call_types_like_an_imported_call() {
+    let imported = hover_on_r(HELPER_WITH_ADD, "use helper::{add}\nlet r = add(1, 2)\n");
+    let qualified = hover_on_r(
+      HELPER_WITH_ADD,
+      "use helper::{ONE}\nlet r = helper::add(1, 2)\n",
+    );
+    assert!(qualified.error.is_none(), "{:?}", qualified.error);
+    assert_eq!(qualified.hover, imported.hover);
+  }
+
+  /// A local function with the same name as the module's must not be what
+  /// `helper::add(...)` calls. It used to be: each call inlined the local `add` again, 64
+  /// levels deep, and two calls in its body made that 2^64 bodies, which ran the
+  /// language server's hover out of memory.
+  #[test]
+  fn ide_qualified_call_ignores_a_local_function_of_the_same_name() {
+    let imported = hover_on_r(HELPER_WITH_ADD, "use helper::{add}\nlet r = add(1, 2)\n");
+    let main_src = "use helper::{ONE}\n\
+       f add(a, b) { helper::add(a, b) + helper::add(a, b) }\n\
+       let r = add(1, 2)\n";
+    let r = hover_on_r(HELPER_WITH_ADD, main_src);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    // Same as adding two of the module's results.
+    let one_call = hover_on_r(
+      HELPER_WITH_ADD,
+      "use helper::{add}\nlet a = add(1, 2)\nlet r = a + a\n",
+    );
+    assert!(imported.hover.is_some());
+    assert_eq!(r.hover, one_call.hover);
+  }
+
   #[test]
   fn ide_hover_on_reference_shows_declaration_doc() {
     let dir = tempdir().unwrap();

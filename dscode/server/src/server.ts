@@ -4,7 +4,7 @@
  * ------------------------------------------------------------------------------------------ */
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawn } from 'child_process';
+import { spawn, ChildProcess } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
 	createConnection,
@@ -23,7 +23,8 @@ import {
 	MarkupKind,
 	Location,
 	Range,
-	Position
+	Position,
+	CancellationToken
 } from 'vscode-languageserver/node';
 
 import {
@@ -232,13 +233,97 @@ function ideLocationToLsp(loc: IdeLocationJson): Location {
 	};
 }
 
+/** How long one `ds` run may take before it is killed. */
+const DS_TIMEOUT_MS = 10_000;
+
+/**
+ * The `ds` process running for each slot (`check:<uri>`, `ide:hover`, `ide:definition`).
+ * Starting another in the same slot kills the old one: only the latest request's answer
+ * is wanted, and a request the editor has moved on from shouldn't keep a type check
+ * running. So at most one process runs per slot.
+ */
+const runningDs: Map<string, ChildProcess> = new Map();
+
+/**
+ * Run `ds` with `args`, writing `source` to its stdin; resolves to its trimmed stdout, or
+ * null if it failed, was cancelled, timed out or printed nothing. Killed with SIGKILL, so
+ * a process stuck in a runaway computation can't ignore it.
+ */
+function runDs(
+	duckstructPath: string,
+	args: string[],
+	source: string,
+	opts: { slot: string; token?: CancellationToken; env?: NodeJS.ProcessEnv }
+): Promise<string | null> {
+	runningDs.get(opts.slot)?.kill('SIGKILL');
+	if (opts.token?.isCancellationRequested) {
+		return Promise.resolve(null);
+	}
+	return new Promise((resolve) => {
+		const child = spawn(duckstructPath, args, {
+			env: opts.env ?? process.env,
+			stdio: ['pipe', 'pipe', 'pipe']
+		});
+		runningDs.set(opts.slot, child);
+		let stdout = '';
+		let stderr = '';
+		let settled = false;
+		const finish = (out: string | null) => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			clearTimeout(timer);
+			cancelSub?.dispose();
+			if (runningDs.get(opts.slot) === child) {
+				runningDs.delete(opts.slot);
+			}
+			resolve(out);
+		};
+		const kill = () => {
+			child.kill('SIGKILL');
+			finish(null);
+		};
+		const timer = setTimeout(() => {
+			connection.console.warn(`duckstruct: \`ds ${args[0]}\` took over ${DS_TIMEOUT_MS} ms; killed it`);
+			kill();
+		}, DS_TIMEOUT_MS);
+		const cancelSub = opts.token?.onCancellationRequested(kill);
+		child.stdout.setEncoding('utf8');
+		child.stderr.setEncoding('utf8');
+		child.stdout.on('data', (chunk: string) => {
+			stdout += chunk;
+		});
+		child.stderr.on('data', (chunk: string) => {
+			stderr += chunk;
+		});
+		child.on('error', (err: NodeJS.ErrnoException) => {
+			connection.console.error(`duckstruct (${duckstructPath}): ${err.message}`);
+			finish(null);
+		});
+		child.on('close', () => {
+			if (stderr.trim()) {
+				connection.console.warn(`duckstruct: ${stderr.trim()}`);
+			}
+			const out = stdout.trim();
+			finish(out || null);
+		});
+		// The process may already be gone (killed, or failed to start).
+		child.stdin.on('error', () => {});
+		child.stdin.write(source, 'utf8');
+		child.stdin.end();
+	});
+}
+
 async function runIdeQuery(
 	duckstructPath: string,
 	filePath: string,
 	source: string,
 	line: number,
 	character: number,
-	projectRoot: string | undefined
+	projectRoot: string | undefined,
+	slot: 'hover' | 'definition',
+	token: CancellationToken
 ): Promise<IdeQueryJson | null> {
 	const args = [
 		'ide',
@@ -253,46 +338,16 @@ async function runIdeQuery(
 	if (projectRoot) {
 		args.push('--project', projectRoot);
 	}
-	return await new Promise((resolve) => {
-		const child = spawn(duckstructPath, args, {
-			stdio: ['pipe', 'pipe', 'pipe']
-		});
-		let stdout = '';
-		let stderr = '';
-		const timer = setTimeout(() => child.kill('SIGTERM'), 30_000);
-		child.stdout.setEncoding('utf8');
-		child.stderr.setEncoding('utf8');
-		child.stdout.on('data', (chunk: string) => {
-			stdout += chunk;
-		});
-		child.stderr.on('data', (chunk: string) => {
-			stderr += chunk;
-		});
-		child.on('error', (err: NodeJS.ErrnoException) => {
-			clearTimeout(timer);
-			connection.console.error(`duckstruct ide query (${duckstructPath}): ${err.message}`);
-			resolve(null);
-		});
-		child.on('close', () => {
-			clearTimeout(timer);
-			if (stderr.trim()) {
-				connection.console.warn(`duckstruct ide: ${stderr.trim()}`);
-			}
-			const out = stdout.trim();
-			if (!out) {
-				resolve(null);
-				return;
-			}
-			try {
-				resolve(JSON.parse(out) as IdeQueryJson);
-			} catch (e) {
-				connection.console.error(`duckstruct ide query: invalid JSON (${e})`);
-				resolve(null);
-			}
-		});
-		child.stdin.write(source, 'utf8');
-		child.stdin.end();
-	});
+	const out = await runDs(duckstructPath, args, source, { slot: `ide:${slot}`, token });
+	if (!out) {
+		return null;
+	}
+	try {
+		return JSON.parse(out) as IdeQueryJson;
+	} catch (e) {
+		connection.console.error(`duckstruct ide query: invalid JSON (${e})`);
+		return null;
+	}
 }
 
 // Cache the settings of all open documents
@@ -352,56 +407,23 @@ async function validateTextDocument(textDocument: TextDocument): Promise<void> {
 
 	// Run check on the in-memory buffer so diagnostics match unsaved edits. The CLI reads stdin
 	// and honors env `DUCKSTRUCT_LSP_DOCUMENT_URI` for JSON / relatedInformation URIs.
-	const diagnostics: Diagnostic[] = await new Promise((resolve) => {
-		const child = spawn(duckstructPath, ['check', '--json'], {
-			env: { ...process.env, DUCKSTRUCT_LSP_DOCUMENT_URI: uri },
-			stdio: ['pipe', 'pipe', 'pipe']
-		});
-
-		let stdout = '';
-		let stderr = '';
-		const timer = setTimeout(() => child.kill('SIGTERM'), 30_000);
-
-		child.stdout.setEncoding('utf8');
-		child.stderr.setEncoding('utf8');
-		child.stdout.on('data', (chunk: string) => {
-			stdout += chunk;
-		});
-		child.stderr.on('data', (chunk: string) => {
-			stderr += chunk;
-		});
-
-		child.on('error', (err: NodeJS.ErrnoException) => {
-			clearTimeout(timer);
-			connection.console.error(
-				`duckstruct check failed (${duckstructPath}): ${err.message}`
-			);
-			resolve([]);
-		});
-
-		child.on('close', () => {
-			clearTimeout(timer);
-			const out = stdout.trim();
-			const errText = stderr.trim();
-			if (errText) {
-				connection.console.warn(`duckstruct: ${errText}`);
-			}
-			if (!out) {
-				resolve([]);
-				return;
-			}
-			try {
-				const raw: CheckDiagnostic[] = JSON.parse(out);
-				resolve(raw.map(checkDiagnosticToLsp));
-			} catch (e) {
-				connection.console.error(`duckstruct check: invalid JSON (${e})`);
-				resolve([]);
-			}
-		});
-
-		child.stdin.write(source, 'utf8');
-		child.stdin.end();
+	const out = await runDs(duckstructPath, ['check', '--json'], source, {
+		slot: `check:${uri}`,
+		env: { ...process.env, DUCKSTRUCT_LSP_DOCUMENT_URI: uri }
 	});
+	if (out === null && textDocument.version !== documents.get(uri)?.version) {
+		// Replaced by a check of a newer version, which will send its own diagnostics.
+		return;
+	}
+	let diagnostics: Diagnostic[] = [];
+	if (out) {
+		try {
+			const raw: CheckDiagnostic[] = JSON.parse(out);
+			diagnostics = raw.map(checkDiagnosticToLsp);
+		} catch (e) {
+			connection.console.error(`duckstruct check: invalid JSON (${e})`);
+		}
+	}
 
 	connection.sendDiagnostics({ uri, diagnostics });
 }
@@ -411,7 +433,7 @@ connection.onDidChangeWatchedFiles(_change => {
 	connection.console.log('We received an file change event');
 });
 
-connection.onHover(async (params): Promise<Hover | null> => {
+connection.onHover(async (params, token): Promise<Hover | null> => {
 	const uri = params.textDocument.uri;
 	if (!uri.startsWith('file:')) {
 		return null;
@@ -430,7 +452,9 @@ connection.onHover(async (params): Promise<Hover | null> => {
 		doc.getText(),
 		params.position.line,
 		params.position.character,
-		project
+		project,
+		'hover',
+		token
 	);
 	if (!q) {
 		return null;
@@ -455,7 +479,7 @@ connection.onHover(async (params): Promise<Hover | null> => {
 	};
 });
 
-connection.onDefinition(async (params): Promise<Location | null> => {
+connection.onDefinition(async (params, token): Promise<Location | null> => {
 	const uri = params.textDocument.uri;
 	if (!uri.startsWith('file:')) {
 		return null;
@@ -474,7 +498,9 @@ connection.onDefinition(async (params): Promise<Location | null> => {
 		doc.getText(),
 		params.position.line,
 		params.position.character,
-		project
+		project,
+		'definition',
+		token
 	);
 	if (!q?.definition) {
 		return null;

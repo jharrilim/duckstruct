@@ -75,11 +75,7 @@ impl TyCheck {
             _ => false,
           };
           if is_pub {
-            let ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
-            return self.ty_db.alloc(TypedExpr::VariableRef {
-              var: item_name.clone(),
-              ty,
-            });
+            return self.import_ref(dep, typed_stmt, item_name);
           }
         }
       }

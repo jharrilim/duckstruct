@@ -102,6 +102,13 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// References to another module's items (`use m::{x}`, `m::x`). Their `var` names the
+  /// item in that module, so a call through one is typed from the item's signature rather
+  /// than by looking the name up here, where it could be a different function.
+  imported_refs: HashSet<TypedDatabaseIdx>,
+  /// Function bodies inlined for calls in the current top-level statement (see
+  /// `MAX_INLINED_BODIES`).
+  inlined_bodies: usize,
   /// Calls through a variable holding a computed function value (a call's result, a
   /// lambda, a block), keyed by the call, with the variable reference to call through.
   /// The call itself is typed by following the variable's definition, so its `def` is
@@ -117,6 +124,10 @@ pub struct TyCheck {
 /// How deep calls to one function may be inlined when every argument is a known
 /// value (e.g. `fact(10)`), before falling back to an ordinary call of unknown result.
 const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
+/// How many function bodies one top-level statement may inline for its calls. The depth
+/// limit alone still lets a function that calls itself twice (`fib(40)`) inline 2^depth
+/// bodies; past this budget a call is kept with a result that isn't known.
+const MAX_INLINED_BODIES: usize = 20_000;
 /// Stack to keep free before inferring an expression; with less, `infer_expr` moves to a
 /// new segment of `STACK_SEGMENT` bytes.
 const RED_ZONE: usize = 256 * 1024;
@@ -221,6 +232,8 @@ impl TyCheck {
       annotated_params: HashSet::default(),
       trait_signatures,
       inlining: Vec::new(),
+      imported_refs: HashSet::default(),
+      inlined_bodies: 0,
       calls_through_variables: HashMap::default(),
       tested_structs: HashSet::default(),
     }
@@ -288,7 +301,8 @@ impl TyCheck {
       }
     }
     if let Some(map) = module_map {
-      for (path, alias) in self.hir_db.uses.iter() {
+      let hir_db = Rc::clone(&self.hir_db);
+      for (path, alias) in hir_db.uses.iter() {
         if path.len() >= 2 {
           let mod_key = path[0..path.len() - 1].join("::");
           if let Some(dep) = map.get(&mod_key) {
@@ -317,17 +331,7 @@ impl TyCheck {
                       .insert(bind_name.to_string(), sigs.clone());
                   }
                 }
-                let mut ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
-                // A function's result with its declared type arguments, as at a call.
-                if let (Ty::Function { ret: Some(ret), .. }, Some(declared)) =
-                  (&mut ty, dep.declared_ret_types.get(typed_stmt.value()))
-                {
-                  **ret = Self::with_declared_args(ret, declared);
-                }
-                let idx = self.ty_db.alloc(TypedExpr::VariableRef {
-                  var: item_name.clone(),
-                  ty,
-                });
+                let idx = self.import_ref(dep, typed_stmt, item_name);
                 let bind_name = alias.as_deref().unwrap_or(item_name);
                 scope.define(bind_name.to_string(), idx);
               }
@@ -345,6 +349,7 @@ impl TyCheck {
       .collect();
     scope.declare_pending(self.function_definitions(&top_level));
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
+      self.inlined_bodies = 0;
       let typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
       if let Stmt::Expr(e) = statement {
         self.warn_unused_result(e, &typed_stmt);
@@ -928,6 +933,59 @@ impl TyCheck {
     )
   }
 
+  /// A reference to `item_name`, another module's item `typed_stmt` in `dep`, with the
+  /// item's type. Calls through it are typed from that type (see `imported_refs`).
+  fn import_ref(
+    &mut self,
+    dep: &TyCheck,
+    typed_stmt: &TypedStmt,
+    item_name: &str,
+  ) -> TypedDatabaseIdx {
+    let mut ty = dep.ty_db.expr(typed_stmt.value()).ty().clone();
+    // A function's result with its declared type arguments, as at a call.
+    if let (Ty::Function { ret: Some(ret), .. }, Some(declared)) =
+      (&mut ty, dep.declared_ret_types.get(typed_stmt.value()))
+    {
+      **ret = Self::with_declared_args(ret, declared);
+    }
+    let idx = self.ty_db.alloc(TypedExpr::VariableRef {
+      var: item_name.to_string(),
+      ty,
+    });
+    self.imported_refs.insert(idx);
+    idx
+  }
+
+  /// A call of `callee`, a reference to a function whose body isn't followed here: typed
+  /// from its function type `ty`.
+  fn call_by_signature(
+    &mut self,
+    callee: &TypedDatabaseIdx,
+    var: &str,
+    ty: Ty,
+    args: &[TypedDatabaseIdx],
+    ast: &ast::expr::FunctionCall,
+  ) -> TypedDatabaseIdx {
+    let Ty::Function { ret, params, .. } = ty else {
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    if args.len() != params.len() {
+      self.push_arity("this function", params.len(), args.len(), ast.span());
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
+    let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
+      var: var.to_string(),
+      ty: ret_ty.clone(),
+    });
+    self.ty_db.alloc(TypedExpr::FunctionCall {
+      args: args.to_vec(),
+      def: *callee,
+      ret: ret_idx,
+      ty: ret_ty,
+    })
+  }
+
   /// A call to `callee` whose target the checker can't follow into: kept as a call (so code
   /// generators emit it with its arguments) with an unknown result.
   fn opaque_call(
@@ -977,6 +1035,9 @@ impl TyCheck {
         );
         self.ty_db.alloc(TypedExpr::Error)
       }
+      TypedExpr::VariableRef { var, ty } if self.imported_refs.contains(lhs) => {
+        self.call_by_signature(lhs, &var, ty, args, ast)
+      }
       TypedExpr::VariableRef { var, ty } => {
         if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
           // A recursive call from inside the function being inferred: its return type is
@@ -994,28 +1055,8 @@ impl TyCheck {
           });
         }
         match scope.def(&var) {
-          Some(def) if def == *lhs => {
-            // Imported proxy (same idx): type the call from the variable's function type to avoid infinite recursion.
-            if let Ty::Function { ret, params, .. } = ty {
-              if args.len() != params.len() {
-                self.push_arity("this function", params.len(), args.len(), ast.span());
-                return self.ty_db.alloc(TypedExpr::Error);
-              }
-              let ret_ty = ret.as_ref().map(|t| (**t).clone()).unwrap_or(Ty::Void);
-              let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
-                var: var.clone(),
-                ty: ret_ty.clone(),
-              });
-              self.ty_db.alloc(TypedExpr::FunctionCall {
-                args: args.clone(),
-                def: *lhs,
-                ret: ret_idx,
-                ty: ret_ty,
-              })
-            } else {
-              self.ty_db.alloc(TypedExpr::Error)
-            }
-          }
+          // A reference that is its own definition (an imported item bound by `use`).
+          Some(def) if def == *lhs => self.call_by_signature(lhs, &var, ty, args, ast),
           // The variable holds a function chosen at runtime (an if/else of functions, say):
           // call it through the variable rather than following (and re-running) its
           // definition.
@@ -1186,10 +1227,12 @@ impl TyCheck {
         // terminates when its arguments are known values (`fact(5)`); with an unknown
         // argument the base case can never be decided and inlining would never stop. So
         // when this function is already being inlined further up, and either an argument is
-        // unknown or the recursion is already deep, emit a call whose result is unknown.
+        // unknown or the recursion is already deep, emit a call whose result is unknown. The
+        // same goes for any call once this statement has inlined its budget of bodies.
         let depth = self.inlining.iter().filter(|idx| **idx == *lhs).count();
         let all_args_known = args.iter().all(|a| self.ty_db.expr(a).ty().has_value());
-        if depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH) {
+        let over_budget = self.inlined_bodies >= MAX_INLINED_BODIES;
+        if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
           return self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
@@ -1224,6 +1267,7 @@ impl TyCheck {
         scope.push_frame();
         scope.define_args(&bindings);
         self.inlining.push(*lhs);
+        self.inlined_bodies += 1;
         // Warnings come from checking the definition, not this call's version of it.
         self.diagnostics.quiet_warnings += 1;
         let (body, checked_body_ty) = self.infer_function_body(scope, &body_hir, module_map);
