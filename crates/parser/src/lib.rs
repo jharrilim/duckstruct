@@ -873,6 +873,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_type_arguments_after_is_and_in_match_cases() {
+      // The same type parser everywhere a type is written: after `is`, and in a case.
+      let code = "let b = x is Option<number>\nmatch o { Option::Some<number> { value } => value, Option::None => 0, Pair<string, [number]> p => 1, _ => 2 }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_enum_definition() {
       // Variants with fields in braces or none, commas between them optional.
       let code = "pub enum FileError {\n  NotFound { path: string },\n  Denied\n  TooBig { size: number }\n}";

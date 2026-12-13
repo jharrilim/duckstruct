@@ -1,0 +1,111 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let b = x is Option<number>\nmatch o { Option::Some<number> { value } => value, Option::None => 0, Pair<string, [number]> p => 1, _ => 2 }"
+---
+Root@0..137
+  LetStatement@0..28
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "b"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    IsExpression@8..28
+      VariableReference@8..10
+        Identifier@8..9 "x"
+        Whitespace@9..10 " "
+      Is@10..12 "is"
+      Whitespace@12..13 " "
+      NamedType@13..28
+        Identifier@13..19 "Option"
+        TypeArgs@19..28
+          LessThan@19..20 "<"
+          NamedType@20..26
+            Identifier@20..26 "number"
+          GreaterThan@26..27 ">"
+          Whitespace@27..28 "\n"
+  MatchExpression@28..137
+    Match@28..33 "match"
+    Whitespace@33..34 " "
+    MatchSubject@34..36
+      VariableReference@34..36
+        Identifier@34..35 "o"
+        Whitespace@35..36 " "
+    LeftBrace@36..37 "{"
+    Whitespace@37..38 " "
+    MatchCase@38..77
+      MatchPattern@38..69
+        NamedType@38..59
+          Identifier@38..44 "Option"
+          DoubleColon@44..46 "::"
+          Identifier@46..50 "Some"
+          TypeArgs@50..59
+            LessThan@50..51 "<"
+            NamedType@51..57
+              Identifier@51..57 "number"
+            GreaterThan@57..58 ">"
+            Whitespace@58..59 " "
+        StructPattern@59..69
+          LeftBrace@59..60 "{"
+          Whitespace@60..61 " "
+          Identifier@61..66 "value"
+          Whitespace@66..67 " "
+          RightBrace@67..68 "}"
+          Whitespace@68..69 " "
+      FatArrow@69..71 "=>"
+      Whitespace@71..72 " "
+      VariableReference@72..77
+        Identifier@72..77 "value"
+    Comma@77..78 ","
+    Whitespace@78..79 " "
+    MatchCase@79..96
+      MatchPattern@79..92
+        NamedType@79..92
+          Identifier@79..85 "Option"
+          DoubleColon@85..87 "::"
+          Identifier@87..91 "None"
+          Whitespace@91..92 " "
+      FatArrow@92..94 "=>"
+      Whitespace@94..95 " "
+      Number@95..96
+        Number@95..96 "0"
+    Comma@96..97 ","
+    Whitespace@97..98 " "
+    MatchCase@98..127
+      MatchPattern@98..123
+        NamedType@98..121
+          Identifier@98..102 "Pair"
+          TypeArgs@102..121
+            LessThan@102..103 "<"
+            NamedType@103..109
+              Identifier@103..109 "string"
+            Comma@109..110 ","
+            Whitespace@110..111 " "
+            ArrayType@111..119
+              LeftBracket@111..112 "["
+              NamedType@112..118
+                Identifier@112..118 "number"
+              RightBracket@118..119 "]"
+            GreaterThan@119..120 ">"
+            Whitespace@120..121 " "
+        Identifier@121..122 "p"
+        Whitespace@122..123 " "
+      FatArrow@123..125 "=>"
+      Whitespace@125..126 " "
+      Number@126..127
+        Number@126..127 "1"
+    Comma@127..128 ","
+    Whitespace@128..129 " "
+    MatchCase@129..136
+      MatchPattern@129..131
+        NamedType@129..131
+          Identifier@129..130 "_"
+          Whitespace@130..131 " "
+      FatArrow@131..133 "=>"
+      Whitespace@133..134 " "
+      Number@134..136
+        Number@134..135 "2"
+        Whitespace@135..136 " "
+    RightBrace@136..137 "}"
