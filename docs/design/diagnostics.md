@@ -111,7 +111,8 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 | `parse::unclosed_delimiter` | A `(`, `[` or `{` the file ends without closing, reported at it: each one once. |
 | `parse::unterminated_string` | A string missing its closing `"`. |
 | `parse::unknown_character` | A character the language doesn't use, like `@`. |
-| `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`). A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |
+| `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`), or two trait methods. A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |
+| `parse::missing_comma` | Two fields of a struct or object literal on one line without `,` between them (`P { x: 1 y: 2 }`). On their own lines, fields need none. |
 | `parse::new` | `new` before an object or struct literal, which isn't written any more. |
 | `parse::struct_literal_in_header` | A struct literal right in an `if`, `match` or `for` header, where its `{` would start the body; it needs brackets. |
 

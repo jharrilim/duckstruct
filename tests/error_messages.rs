@@ -358,6 +358,7 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("missing colon in a struct field", "struct P { x number }"),
   ("missing => in a match case", "match v { number 1 }"),
   ("trait method without a semicolon", "trait T { f t(v) }"),
+  ("two trait methods on one line", "trait T { f t(v) f u(v) }"),
   ("unterminated string", "let s = \"abc"),
   ("unknown character", "let x = 1 @ 2"),
   (

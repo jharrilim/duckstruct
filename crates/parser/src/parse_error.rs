@@ -8,6 +8,9 @@ pub enum Expectations {
   Tokens(Vec<TokenKind>),
   /// A `;` between two statements on one line.
   StatementSeparator,
+  /// A `,` between two fields on one line (`P { x: 1 y: 2 }`), or a `;` between two trait
+  /// methods: on separate lines they need none.
+  ItemSeparator(TokenKind, &'static str),
   /// `new` before an object or struct literal, which isn't written any more.
   NoNew,
   /// A struct literal right in the header of an `if`, `match` or `for`, where its `{`
@@ -38,6 +41,8 @@ impl ParseError {
   pub fn code(&self) -> &'static str {
     match self.expected {
       Expectations::StatementSeparator => return "parse::missing_semicolon",
+      Expectations::ItemSeparator(TokenKind::Comma, _) => return "parse::missing_comma",
+      Expectations::ItemSeparator(..) => return "parse::missing_semicolon",
       Expectations::NoNew => return "parse::new",
       Expectations::StructLiteralInHeader => return "parse::struct_literal_in_header",
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
@@ -60,6 +65,9 @@ impl ParseError {
       Expectations::StatementSeparator => {
         return "expected `;` between two statements on one line".to_string()
       }
+      Expectations::ItemSeparator(token, what) => {
+        return format!("expected {} between two {}s on one line", token, what)
+      }
       Expectations::NoNew => return "`new` isn't needed".to_string(),
       Expectations::StructLiteralInHeader => {
         return "a struct literal here needs brackets".to_string()
@@ -81,6 +89,7 @@ impl ParseError {
     let expected = match &self.expected {
       Expectations::Expression => "an expression".to_string(),
       Expectations::StatementSeparator => "`;`".to_string(),
+      Expectations::ItemSeparator(token, _) => token.to_string(),
       Expectations::NoNew
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse
@@ -104,6 +113,7 @@ impl ParseError {
   pub fn label(&self) -> String {
     match self.expected {
       Expectations::StatementSeparator => return "a second statement starts here".to_string(),
+      Expectations::ItemSeparator(_, what) => return format!("a second {} starts here", what),
       Expectations::NoNew => return "remove this".to_string(),
       Expectations::StructLiteralInHeader => return "this `{` would start the body".to_string(),
       Expectations::Unclosed(opener) => {
@@ -139,6 +149,12 @@ impl ParseError {
         return Some(
           "end the statement before it with `;`, or start this one on a new line".to_string(),
         )
+      }
+      Expectations::ItemSeparator(token, what) => {
+        return Some(format!(
+          "end the {} before it with {}, or start this one on a new line",
+          what, token
+        ))
       }
       Expectations::NoNew => {
         return Some("write a struct as `Point { x: 1 }` and an object as `{ x: 1 }`".to_string())
@@ -217,6 +233,7 @@ impl ParseError {
       Expectations::Tokens(tokens) => tokens.contains(&self.found?),
       Expectations::Expression
       | Expectations::StatementSeparator
+      | Expectations::ItemSeparator(..)
       | Expectations::NoNew
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse

@@ -258,24 +258,14 @@ impl<'l, 'input> Parser<'l, 'input> {
   /// Reports a second statement starting on the line of the one before it, without a `;`
   /// between them. Consumes nothing: the second statement still parses.
   pub(crate) fn missing_separator(&mut self) {
-    let Some(Token {
-      kind,
-      text,
-      range,
-      line,
-    }) = self.source.peek_token()
-    else {
-      return;
-    };
-    let error = ParseError {
-      expected: Expectations::StatementSeparator,
-      found: Some(*kind),
-      found_text: Some(text.to_string()),
-      range: *range,
-      line: *line,
-    };
-    self.events.push(Event::Error(error));
-    self.parse_errors_emitted += 1;
+    self.report(Expectations::StatementSeparator);
+  }
+
+  /// Without consuming anything: the item starting here on the line of the one before needs
+  /// `token` between them (`,` between fields, `;` between trait methods); on its own line
+  /// it would need none.
+  pub(crate) fn missing_item_separator(&mut self, token: TokenKind, what: &'static str) {
+    self.report(Expectations::ItemSeparator(token, what));
   }
 
   pub(crate) fn at(&mut self, kind: TokenKind) -> bool {

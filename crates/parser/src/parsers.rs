@@ -628,6 +628,8 @@ pub(super) fn trait_definition(p: &mut Parser) -> CompletedMarker {
         mm.complete(p, SyntaxKind::TraitMethodSignature);
         if p.at(TokenKind::Semicolon) {
           p.bump();
+        } else if p.at(TokenKind::Function) && p.next_on_same_line() {
+          p.missing_item_separator(TokenKind::Semicolon, "method");
         }
       }
       _ => {
@@ -1226,6 +1228,8 @@ pub(crate) fn parse_object_literal_fields(p: &mut Parser) {
         }
         if p.peek() == Some(TokenKind::Comma) {
           p.bump();
+        } else if p.peek() != Some(TokenKind::RightBrace) && p.next_on_same_line() {
+          p.missing_item_separator(TokenKind::Comma, "field");
         }
       }
     }

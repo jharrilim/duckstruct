@@ -1026,6 +1026,24 @@ mod tests {
     }
 
     #[test]
+    fn two_fields_or_trait_methods_on_one_line_need_a_separator() {
+      for (code, expected) in [
+        ("let p = P { x: 1 y: 2 }", "parse::missing_comma"),
+        ("let o = { x: 1 y: 2 }", "parse::missing_comma"),
+        ("trait T { f t(v) f u(v) }", "parse::missing_semicolon"),
+      ] {
+        let errors = parse(code).errors;
+        assert_eq!(errors.len(), 1, "{}: {:?}", code, errors);
+        assert_eq!(errors[0].code(), expected, "{}", code);
+      }
+      // On their own lines they need none; at the end of the line, a separator is optional.
+      assert_no_errors("let p = P {\n  x: 1\n  y: 2\n}");
+      assert_no_errors("let o = { x: 1, y: 2, }");
+      assert_no_errors("trait T {\n  f t(v)\n  f u(v)\n}");
+      assert_no_errors("trait T { f t(v) }");
+    }
+
+    #[test]
     fn each_unclosed_bracket_is_reported_once() {
       let errors = parse("let xs = [1, (2").errors;
       let at: Vec<u32> = errors.iter().map(|e| e.range.start().into()).collect();
