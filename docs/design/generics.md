@@ -10,6 +10,13 @@ parameters are bound from the arguments, and each type parameter must stand for 
 (`type::type_param`); a declared result written with type parameters is checked at the
 call with their types in place. Bounds are for functions' type parameters only, for now.
 
+Deliberately, a generic function's declared result is checked at its calls, not at its
+definition: `f swap<A, B>(p: Pair<A, B>): Pair<B, A> = p` is accepted when defined, an
+error when called with a `Pair<number, string>`, and fine when called with a
+`Pair<number, number>` (where it is right). Rust instead treats type parameters as opaque
+types inside the body; that is stricter than duckstruct's checking of each call with its
+own types, and would need operator traits for `a + b` on a `T`.
+
 ## Goal
 
 Let types take type parameters, so the standard library can define `Result<T, E>` and
