@@ -1054,7 +1054,7 @@ impl TyCheck {
         // An argument that doesn't fit its parameter is reported here; checking the body
         // with it would only report the same mistake again from inside.
         let mut misfit = false;
-        for (((_param_name, formal_param_idx), arg_idx), arg_ast) in params
+        for (((param_name, formal_param_idx), arg_idx), arg_ast) in params
           .iter()
           .zip(args.iter())
           .skip(receivers)
@@ -1104,9 +1104,21 @@ impl TyCheck {
             self.ty_db.expr(arg_idx).ty()
           };
           let object_label = Self::argument_object_label(&arg_ast);
-          if let Some((title, label)) =
-            Ty::parameter_argument_constraint_message(&actual, &required, &object_label)
-          {
+          // The function by its name, or the name it's called by (`let moo = f(a) ...`).
+          let called = match ast.func() {
+            Some(AstExpr::VariableRef(v)) => Some(v.name()),
+            _ => None,
+          };
+          let param = match name.clone().or(called) {
+            Some(n) => format!("{}'s {} parameter", n, param_name),
+            None => format!("this function's {} parameter", param_name),
+          };
+          if let Some((title, label)) = Ty::parameter_argument_constraint_message(
+            &actual,
+            &required,
+            &object_label,
+            Some(&param),
+          ) {
             misfit = true;
             self
               .diagnostics

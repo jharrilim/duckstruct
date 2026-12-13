@@ -221,7 +221,7 @@ impl TyCheck {
           let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
           let object_label = Self::argument_object_label(&arg_ast);
           if let Some((title, label)) =
-            Ty::parameter_argument_constraint_message(&actual, formal, &object_label)
+            Ty::parameter_argument_constraint_message(&actual, formal, &object_label, None)
           {
             self
               .diagnostics

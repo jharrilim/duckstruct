@@ -231,31 +231,31 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== argument missing a field the function reads
-error[type::argument]: this argument has no field `x`
+error[type::argument]: g's v parameter requires `.x`
  --> main.ds:2:9
   |
 2 | print(g(1))
-  |         ^ the function uses `.x`, but this is a `number`
+  |         ^ the argument is a `number`
 
 error: could not compile `main.ds` due to 1 error
 
 
 ==== argument missing a field the function only divides
-error[type::argument]: this argument has no field `y`
+error[type::argument]: slope's c parameter requires `.y`
  --> main.ds:2:13
   |
 2 | print(slope({ x: 10 }))
-  |             ^^^^^^^^^ the function uses `.y` on it
+  |             ^^^^^^^^^ the argument is missing `.y`
 
 error: could not compile `main.ds` due to 1 error
 
 
 ==== struct argument missing a field the function reads
-error[type::argument]: this `P` has no field `z`
+error[type::argument]: needs_z's o parameter requires `.z`
  --> main.ds:3:15
   |
 3 | print(needs_z(P { x: 1 }))
-  |               ^^^^^^^^^^ the function uses `.z` on it
+  |               ^^^^^^^^^^ this `P` is missing `.z`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -271,11 +271,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== argument without a method the function calls
-error[type::argument]: this argument has no method `moo`
+error[type::argument]: g's o parameter requires `.moo()`
  --> main.ds:2:3
   |
 2 | g({ bark: 1 })
-  |   ^^^^^^^^^^^ the function uses `.moo()` on it
+  |   ^^^^^^^^^^^ the argument is missing `.moo()`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -305,11 +305,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== array field read
-error[type::argument]: this argument has no field `size`
+error[type::argument]: g's xs parameter requires `.size`
  --> main.ds:2:9
   |
 2 | print(g([1]))
-  |         ^^^ the function uses `.size` on it
+  |         ^^^ the argument is missing `.size`
 
 error: could not compile `main.ds` due to 1 error
 

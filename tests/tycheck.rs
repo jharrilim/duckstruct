@@ -941,10 +941,10 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert!(
-      err.message.contains("this argument has no method `moo`"),
-      "expected object anonymous + moo() message, got {:?}",
-      err.message
+    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(
+      err.label.as_deref(),
+      Some("the argument is missing `.moo()`")
     );
   }
 
@@ -966,11 +966,8 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert!(
-      err.message.contains("`pet` has no method `moo`"),
-      "expected object pet in message, got {:?}",
-      err.message
-    );
+    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(err.label.as_deref(), Some("`pet` is missing `.moo()`"));
   }
 
   #[test]
@@ -992,11 +989,8 @@ mod typecheck_diagnostics {
       .iter()
       .find(|d| d.code == "type::argument")
       .expect("expected type::argument diagnostic");
-    assert!(
-      err.message.contains("has no method `moo`"),
-      "expected struct type name Cow in message, got {:?}",
-      err.message
-    );
+    assert_eq!(err.message, "moo's animal parameter requires `.moo()`");
+    assert_eq!(err.label.as_deref(), Some("this `Cow` is missing `.moo()`"));
   }
 
   /// Full ariadne-style human output for a parameter object missing a required method.
@@ -1366,7 +1360,7 @@ mod struct_fields {
         "{}f needs_z(o) {{ o.z }}\nlet z = needs_z(Point {{ x: 1, y: 2 }})",
         POINT
       ),
-      "this `Point` has no field `z`",
+      "needs_z's o parameter requires `.z`",
     );
   }
 
@@ -1542,7 +1536,7 @@ mod param_annotations {
     assert_ok(&format!("{}let a = sum({{ x: 1, y: 2, z: 3 }})", sum));
     assert_error(
       &format!("{}let a = sum({{ x: 1 }})", sum),
-      "has no field `y`",
+      "sum's p parameter requires `.y`",
     );
     assert_error(
       "f bad(p: { x: number }) { p.z }",
@@ -2405,12 +2399,12 @@ mod required_fields {
     // `c.y` is only divided, so its type is never learned; it's still required.
     assert_eq!(
       errors("f slope(c) { c.x / c.y }\nlet s = slope({ x: 10 })"),
-      vec!["this argument has no field `y`".to_string()]
+      vec!["slope's c parameter requires `.y`".to_string()]
     );
     // Read on one branch only: still required.
     assert_eq!(
       errors("f pick(o, first) { if first { o.a } else { o.b } }\nlet p = pick({ a: 1 }, true)"),
-      vec!["this argument has no field `b`".to_string()]
+      vec!["pick's o parameter requires `.b`".to_string()]
     );
     // With every field there, nothing to report.
     assert_eq!(

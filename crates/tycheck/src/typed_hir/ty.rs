@@ -375,11 +375,13 @@ impl Ty {
   }
 
   /// When a call's argument doesn't meet what its parameter needs: an error title and the
-  /// label under the argument. `object_label` is the argument's name, or `anonymous`.
+  /// label under the argument. `object_label` is the argument's name, or `anonymous`;
+  /// `param` names the parameter when it has a name (`area's shape parameter`).
   pub fn parameter_argument_constraint_message(
     actual: &Ty,
     required: &Ty,
     object_label: &str,
+    param: Option<&str>,
   ) -> Option<(String, String)> {
     if Self::assignable_from(actual, required) {
       return None;
@@ -390,6 +392,12 @@ impl Ty {
       _ if object_label == "anonymous" => "this argument".to_string(),
       Some(name) => format!("this `{}`", name),
       None => format!("`{}`", object_label),
+    };
+    // The same, under the argument: "the argument" when it has no name.
+    let subject = if object_label == "anonymous" {
+      "the argument".to_string()
+    } else {
+      who.clone()
     };
     // What the function does with a field: reads it, or calls it as a method.
     let uses = |name: &str, r_ty: &Ty| {
@@ -405,10 +413,17 @@ impl Ty {
       } else {
         "field"
       };
-      (
-        format!("{} has no {} `{}`", who, kind, name),
-        format!("the function uses {} on it", uses(name, r_ty)),
-      )
+      match param {
+        // What the parameter needs, and what the argument lacks.
+        Some(param) => (
+          format!("{} requires {}", param, uses(name, r_ty)),
+          format!("{} is missing {}", subject, uses(name, r_ty)),
+        ),
+        None => (
+          format!("{} has no {} `{}`", who, kind, name),
+          format!("the function uses {} on it", uses(name, r_ty)),
+        ),
+      }
     };
 
     if let Ty::Object(Some(req_fields)) = required {
@@ -449,6 +464,12 @@ impl Ty {
         _ => {
           // Every field the function uses, known type or not.
           let list: Vec<String> = req_fields.iter().map(|(n, r)| uses(n, r)).collect();
+          if let Some(param) = param {
+            return Some((
+              format!("{} requires {}", param, english_list(&list)),
+              format!("{} is a `{}`", subject, actual.written()),
+            ));
+          }
           let first = req_fields.iter().next();
           let title = match first {
             Some((name, Ty::Function { .. })) => {

@@ -79,11 +79,11 @@ print(slope({ x: 9, y: 3, label: "steep" }))
 Passing something that doesn't have them stops the compile, at the call:
 
 ```text
-error[type::argument]: this argument has no field `x`
+error[type::argument]: slope's coords parameter requires `.y`
  --> main.ds:5:13
   |
-5 | print(slope(5))
-  |             ^ the function uses `.x` and `.y`, but this is a `number`
+5 | print(slope({ x: 10 }))
+  |             ^^^^^^^^^ the argument is missing `.y`
 
 error: could not compile `main.ds` due to 1 error
 ```
