@@ -98,5 +98,5 @@ don't reduce nesting, and spread a function's duck constraints over several clau
 3. Type checker: the messages for decisions 4, 6 and 7, with spans on the guard rather
    than the `match` or `if` it's lowered to.
 4. Tests: a program (`tests/programs/guards.ds`) run on both backends, including a guard
-   in an async function and in a `for` body; error-message snapshots; docs (a "Guards"
+   in an async function, and the error for one in a nested block; error-message snapshots; docs (a "Guards"
    section in the syntax page, and `errors.md`'s note that `?` is the guard for errors).
