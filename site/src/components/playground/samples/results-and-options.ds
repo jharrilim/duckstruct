@@ -1,0 +1,34 @@
+// `Result` is `Ok` with a value or `Err` with an error; `Option` is `Some` or `None`.
+// `?` takes the value out, or returns the error (or `None`) from the function at once.
+f parse_age(s: string): Result<number, string> =
+  if s == "" { Result::Err { error: "no age given" } }
+  else if s == "42" { Result::Ok { value: 42 } }
+  else if s == "7" { Result::Ok { value: 7 } }
+  else { Result::Err { error: "not a number: " + s } }
+
+// Each `?` either gives an age or ends `total_age` with the error, so `total_age`
+// gives a `Result` too.
+f total_age(a, b) = parse_age(a)? + parse_age(b)?
+
+f show(r) = match r {
+  Result::Ok { value } => "ok: " + value,
+  Result::Err { error } => "error: " + error,
+}
+
+print(show(total_age("42", "7")))
+print(show(total_age("42", "")))
+print(show(total_age("x", "7")))
+
+// The same with an `Option`.
+f first(xs: [number]): Option<number> = match xs {
+  array [x, ...] => Option::Some { value: x },
+  _ => Option::None,
+}
+f double_first(xs: [number]) = first(xs)? * 2
+
+f show_option(o) = match o {
+  Option::Some { value } => "some " + value,
+  Option::None => "none",
+}
+print(show_option(double_first([21, 1])))
+print(show_option(double_first([])))

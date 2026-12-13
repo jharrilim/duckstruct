@@ -1,0 +1,28 @@
+// Structs hold named fields; a trait names methods; `impl` gives a struct those methods.
+struct Circle { r: number }
+struct Rect { w: number, h: number }
+
+trait Shape {
+  f area(self);
+  f name(self): string;
+}
+
+impl Shape for Circle {
+  f area(self) = 3 * self.r * self.r
+  f name(self) = "circle"
+}
+
+impl Shape for Rect {
+  f area(self) = self.w * self.h
+  f name(self) = "rect"
+}
+
+// `describe` takes anything that is a `Shape`.
+f describe(s: Shape) = s.name() + " of area " + s.area()
+
+print(describe(Circle { r: 2 }))
+print(describe(Rect { w: 3, h: 4 }))
+
+// Duck typing: no struct or trait needed, just the fields that are used.
+f perimeter(box) = 2 * (box.w + box.h)
+print(perimeter({ w: 3, h: 4 }))

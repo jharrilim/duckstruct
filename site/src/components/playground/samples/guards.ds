@@ -1,0 +1,28 @@
+// Guards check something at the top of a function and leave early if it doesn't hold.
+// `let ... else` takes a value apart; `guard ... else` checks a condition.
+// Either way, the `else` block gives the function's value when the check fails.
+
+f greet(name) {
+  let string s = name else { "who's there?" }
+  guard s != "" else { "hello, nobody" }
+  "hello, " + s + "!"
+}
+
+print(greet("Ada"))
+print(greet(""))
+print(greet(7))
+
+// With an array pattern and an `Option`.
+f first_two(xs: [number]) {
+  let [a, b, ..._] = xs else { "need two numbers" }
+  a + " and " + b
+}
+print(first_two([1, 2, 3]))
+print(first_two([1]))
+
+f first_big(xs: [number]) {
+  let Option::Some { value } = xs.find(f(x) = x > 10) else { "nothing big" }
+  "first big one: " + value
+}
+print(first_big([3, 30, 300]))
+print(first_big([1, 2]))

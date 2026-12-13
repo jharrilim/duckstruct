@@ -2,16 +2,33 @@
 // An editor and a Run button: the program is compiled to JavaScript in the browser, by the
 // compiler built to wasm (`runt site wasm`), and run in a worker. See playground/worker.ts.
 // The editor is a textarea over a highlighted copy of its text (playground/highlight.ts).
+// Given samples, the toolbar has a menu of them, and the editor starts with the first.
+import type { Sample } from './playground/samples';
+
 interface Props {
-	/** The program the editor starts with. */
+	/** The program the editor starts with; the first sample's, if there are samples. */
 	code?: string;
+	/** Programs to pick from in the toolbar. */
+	samples?: Sample[];
 }
-const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
+const { samples = [] } = Astro.props;
+const code = Astro.props.code ?? samples[0]?.code ?? 'print("Hello, Duckstruct!")';
 ---
 
 <ds-playground class="not-content">
 	<div class="toolbar">
 		<span class="label">main.ds</span>
+		{
+			samples.length > 0 && (
+				<select class="samples" aria-label="Sample program">
+					{samples.map((s) => (
+						<option data-code={s.code} selected={s.code === code}>
+							{s.name}
+						</option>
+					))}
+				</select>
+			)
+		}
 		<span class="status" aria-live="polite"></span>
 		<button type="button" class="run">Run <kbd>⌘↵</kbd></button>
 	</div>
@@ -39,11 +56,28 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 		worker?: Worker;
 		timer?: ReturnType<typeof setTimeout>;
 		frame?: number;
+		/** The program last put in the editor, to tell whether it's been changed since. */
+		loaded = '';
 
 		connectedCallback() {
 			const editor = this.querySelector('textarea')!;
 			const run = this.querySelector<HTMLButtonElement>('.run')!;
 			run.addEventListener('click', () => this.run());
+			this.loaded = editor.value;
+			const menu = this.querySelector<HTMLSelectElement>('.samples');
+			let picked = menu?.selectedIndex ?? 0;
+			menu?.addEventListener('change', () => {
+				const option = menu.selectedOptions[0];
+				if (
+					editor.value !== this.loaded &&
+					!confirm(`Replace your program with the “${option.text}” sample?`)
+				) {
+					menu.selectedIndex = picked;
+					return;
+				}
+				picked = menu.selectedIndex;
+				this.load(option.dataset.code ?? '');
+			});
 			editor.addEventListener('input', () => this.update());
 			// The textarea grows with its text, so its width changing can change its height.
 			let width = 0;
@@ -64,6 +98,18 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 					this.update();
 				}
 			});
+		}
+
+		/** Puts a program in the editor, in place of the last one and its output. */
+		load(code: string) {
+			this.stop();
+			const editor = this.querySelector('textarea')!;
+			editor.value = code;
+			this.loaded = code;
+			editor.scrollTop = 0;
+			this.querySelector('.output')!.replaceChildren();
+			this.status('');
+			this.update();
 		}
 
 		/** The text as typed: re-highlighted on the next frame, and the editor sized to it. */
@@ -167,6 +213,20 @@ const { code = 'print("Hello, Duckstruct!")' } = Astro.props;
 	.label {
 		font-family: var(--sl-font-mono);
 		color: var(--sl-color-gray-3);
+	}
+	.samples {
+		font: inherit;
+		max-width: 14rem;
+		padding: 0.2rem 0.4rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.4rem;
+		background: var(--sl-color-black);
+		color: var(--sl-color-white);
+		cursor: pointer;
+	}
+	.samples:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 1px;
 	}
 	.status {
 		margin-inline-start: auto;

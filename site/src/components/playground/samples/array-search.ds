@@ -1,0 +1,21 @@
+// Arrays have `find`, `any`, `all` and `position`, written in Duckstruct itself.
+// A function value is written like a function, without a name: `f(x) = ...`.
+let scores = [42, 87, 65, 91, 58]
+let passed = f(s) = s >= 60
+
+print(scores.any(passed))
+print(scores.all(passed))
+
+// `find` and `position` give an `Option`: `Some` with a value, or `None`.
+f show(found) = match found {
+  Option::Some { value } => "found " + value,
+  Option::None => "none",
+}
+
+print(show(scores.find(passed)))
+print(show(scores.position(passed)))
+print(show(scores.find(f(s) = s > 100)))
+
+// A function that makes function values.
+f above(n) = f(s) = s > n
+print(show(scores.find(above(90))))

@@ -1,0 +1,29 @@
+// An enum's variants are structs; `match` picks the first case that fits.
+enum Shape {
+  Circle { r: number },
+  Rect { w: number, h: number },
+  Dot,
+}
+
+f area(s: Shape) = match s {
+  Shape::Circle { r } => 3 * r * r,
+  Shape::Rect { w, h } => w * h,
+  Shape::Dot => 0,
+}
+
+let shapes = [Shape::Circle { r: 2 }, Shape::Rect { w: 3, h: 4 }, Shape::Dot]
+for s in shapes print(area(s))
+
+// `match` also takes literals, types and array patterns; `_` matches anything.
+f describe(v) = match v {
+  0 => "zero",
+  number n => "the number " + n,
+  string s => "the string \"" + s + "\"",
+  array [first, ...rest] => "an array starting with " + first,
+  _ => "something else",
+}
+
+print(describe(0))
+print(describe(42))
+print(describe("duck"))
+print(describe([7, 8, 9]))

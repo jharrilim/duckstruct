@@ -1,0 +1,20 @@
+// A plain `for` runs its body for each item.
+for word in ["duck", "goose", "swan"] print(word)
+
+// A fold: `|0|` starts the accumulator, `|acc, i|` names it and the index,
+// and the body gives the accumulator's next value.
+let total = for n in [1, 2, 3, 4, 5] |0| |acc, i| acc + n
+print(total)
+
+// Folding into an array, and skipping items with `where`.
+let squares = for n in [1, 2, 3, 4, 5] where n != 3 |[]| |acc, i| acc.push(n * n)
+print(squares)
+
+// `break` leaves a loop early. In a fold, a bare `break` keeps the accumulator so far.
+f sum_until(xs, limit) = for x in xs |0| |acc, i| if acc + x > limit { break } else { acc + x }
+print(sum_until([4, 5, 6, 7], 12))
+
+// `break value` gives the loop that value instead.
+f first_negative(xs) = for x in xs |"none"| |acc, i| if x < 0 { break "at " + i } else { acc }
+print(first_negative([3, 1, -4, 1, -5]))
+print(first_negative([2, 7]))

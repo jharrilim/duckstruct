@@ -1,0 +1,6 @@
+// The classic. `print` writes a line of output.
+print("Hello, world!")
+
+// Strings join with `+`, and numbers join in too.
+let name = "Duckstruct"
+print("Hello from " + name + ", " + 2026 + "!")
