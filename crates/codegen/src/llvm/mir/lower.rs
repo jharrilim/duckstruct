@@ -55,7 +55,8 @@ struct Lowerer<'g, 't> {
   /// The loops of the function being lowered (innermost last), for their `break`s.
   loops: Vec<LoopExits>,
   /// Values lowered in a block nothing reaches, after a `break`: a branch giving one never
-  /// arrives where branches join.
+  /// arrives where branches join. Of the function being lowered: a `Var` is a number in
+  /// its own function (`in_own_function`).
   nevers: HashSet<Var>,
 }
 
@@ -221,9 +222,22 @@ impl Lowerer<'_, '_> {
   /// The kind `value` evaluates to, found by lowering it into a builder that's then
   /// discarded (function versions it needs are kept: `main` needs them too).
   fn probe_kind(&mut self, value: &TypedDatabaseIdx) -> Result<Kind, String> {
-    let mut b = FunctionBuilder::new("probe", Kind::Number);
-    let v = self.expr(&mut b, value, &Scope::new())?;
-    Ok(b.kind(v))
+    self.in_own_function(|this| {
+      let mut b = FunctionBuilder::new("probe", Kind::Number);
+      let v = this.expr(&mut b, value, &Scope::new())?;
+      Ok(b.kind(v))
+    })
+  }
+
+  /// `lower`, building another function in the middle of this one's: the loops and values
+  /// that never arrive are its own, since its `Var`s are numbered from 0 again.
+  fn in_own_function<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
+    let loops = std::mem::take(&mut self.loops);
+    let nevers = std::mem::take(&mut self.nevers);
+    let out = lower(self);
+    self.loops = loops;
+    self.nevers = nevers;
+    out
   }
 
   /// The version of `name` for `arg_kinds`, lowering it on first use. Returns its LLVM name
@@ -325,6 +339,20 @@ impl Lowerer<'_, '_> {
   }
 
   fn lower_body(
+    &mut self,
+    llvm_name: &str,
+    def: &FunctionDef,
+    closure: Option<usize>,
+    arg_kinds: &[Kind],
+    declared: Option<Kind>,
+    coroutine: bool,
+  ) -> Result<Function, String> {
+    self.in_own_function(|this| {
+      this.lower_body_inner(llvm_name, def, closure, arg_kinds, declared, coroutine)
+    })
+  }
+
+  fn lower_body_inner(
     &mut self,
     llvm_name: &str,
     def: &FunctionDef,
