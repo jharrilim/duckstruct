@@ -1,0 +1,59 @@
+---
+title: Prelude
+description: What every program has without a use.
+---
+
+Every program has these without a `use`.
+
+## `print`
+
+`print(x)` writes a value on its own line. Numbers are written the way JavaScript
+writes them (`3.5`, `120`, `0.30000000000000004`), with either backend. It gives no
+value, so its result can't be used.
+
+```duckstruct
+print("hello")   // hello
+print(1 + 2)     // 3
+```
+
+## `Option`
+
+```duckstruct nocheck
+enum Option<T> { Some { value: T }, None }
+```
+
+A value that may not be there, such as what [`xs.get(i)`](../arrays/#taking-elements-out)
+and [`xs.find(keep)`](../arrays/#searching) give. See
+[Errors](../../errors/) for taking one apart.
+
+## `Result`
+
+```duckstruct nocheck
+enum Result<T, E> { Ok { value: T }, Err { error: E } }
+```
+
+The value of something that can fail: `Ok` with its value, or `Err` with what went
+wrong, such as [`read`](../file/) gives. `?` passes an `Err` on; see
+[Errors](../../errors/).
+
+## `Error`
+
+```duckstruct nocheck
+trait Error { f message(self): string; }
+```
+
+An error that can describe itself. When `?` at the top level of a program meets an
+`Err` whose error implements `Error`, the program stops with its message;
+[`FileError`](../file/#fileerror) is one.
+
+## Methods
+
+Strings and arrays have methods without a `use`: see [Strings](../strings/) and
+[Arrays](../arrays/).
+
+## Using your own
+
+The prelude's `Option`, `Result`, `Error` and its array traits are written in
+Duckstruct, and a program can define its own instead. A program that defines its own
+`Option`, say, keeps its own, and then the prelude items that use `Option`, such as
+`xs.get(i)` and `xs.find(keep)`, aren't there.

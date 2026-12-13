@@ -8,7 +8,8 @@ decides what to do about a failure, or passes it on with `?`.
 
 ## `Result` and `Option`
 
-Every program has two generic enums without importing anything:
+Every program has two generic enums without importing anything, from the
+[prelude](../reference/prelude/):
 
 ```duckstruct
 enum Result<T, E> { Ok { value: T }, Err { error: E } }

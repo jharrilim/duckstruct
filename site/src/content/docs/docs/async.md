@@ -1,6 +1,6 @@
 ---
-title: Async and files
-description: Tasks, await and sync, with reading and writing files.
+title: Async
+description: Tasks, await and sync.
 ---
 
 Reading a file takes time. Duckstruct lets a program wait for it without stopping
@@ -20,7 +20,8 @@ print(text.trim())
 ```
 
 Reading and writing can fail, so their values are `Result`s, and `?` takes them apart
-(see [Errors](../errors/)).
+(see [Errors](../errors/)). The [`file`](../reference/file/) reference has the
+details of `read`, `write` and their errors.
 
 You don't mark functions as async. A function that uses `await` is async, and calling it
 gives a task too:
@@ -103,35 +104,7 @@ let config = (sync load("config.txt"))?
 print(config)
 ```
 
-## Files
-
-| Function | Gives |
-|---|---|
-| `read(path)` | a `Task` of a `Result`: the file's contents, as a string |
-| `write(path, contents)` | a `Task` of a `Result`: the number of bytes written |
-
-When a file can't be read or written, the `Result` is an `Err` holding a `FileError`:
-
-```duckstruct nocheck
-enum FileError {
-  NotFound { path: string },  // it isn't there (or a folder on the way isn't)
-  Denied { path: string },    // not allowed
-  Failed { path: string },    // anything else
-}
-```
-
-A program that uses `file` has `FileError` without importing it. It implements `Error`,
-so `?` at the top level stops the program with a message such as
-`file not found: config.txt`:
-
-```duckstruct
-use file::{ read }
-
-match read("settings.txt").await {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print("using defaults (" + error.message() + ")"),
-}
-```
+## How tasks run
 
 Tasks run one at a time on a single thread, taking turns while they wait, so they never
 run in parallel and can't interfere with each other. (On the LLVM backend, the reading

@@ -78,6 +78,15 @@ export default defineConfig({
 						'docs/errors',
 					],
 				},
+				{
+					label: 'Reference',
+					items: [
+						'docs/reference/prelude',
+						'docs/reference/strings',
+						'docs/reference/arrays',
+						'docs/reference/file',
+					],
+				},
 				{ label: 'Tooling', items: ['docs/cli'] },
 			],
 		}),
