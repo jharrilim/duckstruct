@@ -150,7 +150,9 @@ A variant with fields is built like a struct (`Shape::Square { side: 3 }`), and 
 without is a value on its own (`Shape::Empty`). Each variant is a struct of its own, and
 the enum's name stands for any of them: in annotations, in `match`, and with `is`. A
 `match` on an enum must cover every variant (or have `_`). A trait `impl` for an enum
-covers all of its variants.
+covers all of its variants. Error messages write a value that can be any of an enum's
+variants by the enum's name (`Shape`, `Result<number, string>`), and one that can only be
+some of them by those variants.
 
 `Result` and `Option` are enums every program has; see [Errors](/errors/).
 

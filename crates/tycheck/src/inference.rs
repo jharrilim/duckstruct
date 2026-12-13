@@ -151,6 +151,11 @@ impl TyCheck {
         }
       }
     }
+    crate::typed_hir::register_enums(
+      enum_variants
+        .iter()
+        .map(|(name, variants)| (name.clone(), variants.clone())),
+    );
     let trait_names = hir_db
       .defs_iter()
       .into_iter()

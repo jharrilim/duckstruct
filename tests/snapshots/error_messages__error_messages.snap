@@ -576,6 +576,18 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== whole enum in a mismatch
+error[type::mismatch]: the value of `x` doesn't match its declared type
+ --> main.ds:4:19
+  |
+4 |   let x: number = g(n)
+  |          ------   ^^^^ expected `number`, found `Result<number, E::A>`
+  |          |
+  |          `x` is declared `number` here
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== match missing a variant inside a field
 error[type::non_exhaustive]: `match` doesn't cover `Result::Err { error: E::B }`
  --> main.ds:2:29

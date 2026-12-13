@@ -2809,7 +2809,7 @@ mod enums {
     let Some(Ty::Function { params, .. }) = ty("same") else {
       panic!("`same` is a function");
     };
-    assert_eq!(params[0].written().to_string(), "Light::Red | Light::Green");
+    assert_eq!(params[0].written().to_string(), "Light");
     assert_eq!(
       ty("b"),
       Some(Ty::Instance("Light::Green".to_string(), Vec::new()))
@@ -2960,11 +2960,11 @@ mod try_operator {
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(
       result_of(&t, "g"),
-      "Result::Ok<number, A> | Result::Err<number, A>"
+      "Result<number, A>"
     );
     assert_eq!(
       result_of(&t, "both"),
-      "Result::Ok<number, A> | Result::Err<number, A>"
+      "Result<number, A>"
     );
   }
 
@@ -2974,7 +2974,7 @@ mod try_operator {
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(
       result_of(&t, "h"),
-      "Result::Ok<string, B | A> | Result::Err<string, B | A>"
+      "Result<string, B | A>"
     );
   }
 
@@ -2984,7 +2984,7 @@ mod try_operator {
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
     assert_eq!(
       result_of(&t, "k"),
-      "Option::Some<number> | Option::None<number>"
+      "Option<number>"
     );
   }
 

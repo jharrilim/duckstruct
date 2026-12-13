@@ -136,6 +136,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
+    "whole enum in a mismatch",
+    "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: E::A } }\nf h(n: number) {\n  let x: number = g(n)\n  x\n}",
+  ),
+  (
     "match missing a variant inside a field",
     "enum E { A, B }\nf g(r: Result<number, E>) = match r {\n  Result::Ok { value } => value,\n  Result::Err { error: E::A } => 0,\n}",
   ),

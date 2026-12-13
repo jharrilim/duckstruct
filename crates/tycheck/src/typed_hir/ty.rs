@@ -497,6 +497,106 @@ pub enum Truthiness {
 /// A type as it's written in source, for messages: see [`Ty::written`].
 pub struct Written<'a>(&'a Ty);
 
+thread_local! {
+  /// The enums of the programs checked on this thread, each with its variants' names
+  /// (`Result` with `Result::Ok` and `Result::Err`), for writing a union of all of an
+  /// enum's variants by the enum's name.
+  static ENUMS: std::cell::RefCell<std::collections::HashMap<String, Vec<String>>> =
+    Default::default();
+}
+
+/// Makes these enums (each with its variants' full names) known to [`Ty::written`].
+pub fn register_enums(enums: impl IntoIterator<Item = (String, Vec<String>)>) {
+  ENUMS.with(|known| known.borrow_mut().extend(enums));
+}
+
+/// A union's members as written: a run of all of one enum's variants becomes the enum
+/// (its name and the type arguments its variants have between them), in place of its
+/// first variant; anything else stays as it is.
+enum Shown<'a> {
+  Enum(String, Vec<Ty>),
+  Member(&'a Ty),
+}
+
+fn union_shown(members: &[Ty]) -> Vec<Shown<'_>> {
+  let names: Vec<&str> = members
+    .iter()
+    .filter_map(|m| match m {
+      Ty::Instance(name, _) => Some(name.as_str()),
+      _ => None,
+    })
+    .collect();
+  // The enums all of whose variants (more than one) are members.
+  let whole: Vec<String> = ENUMS.with(|known| {
+    let known = known.borrow();
+    let mut whole: Vec<String> = Vec::new();
+    for name in &names {
+      let Some((enum_name, _)) = name.split_once("::") else {
+        continue;
+      };
+      if whole.iter().any(|w| w == enum_name) {
+        continue;
+      }
+      if let Some(variants) = known.get(enum_name) {
+        if variants.len() > 1 && variants.iter().all(|v| names.contains(&v.as_str())) {
+          whole.push(enum_name.to_string());
+        }
+      }
+    }
+    whole
+  });
+  let mut out: Vec<Shown<'_>> = Vec::new();
+  for m in members {
+    let enum_name = match m {
+      Ty::Instance(name, _) => name
+        .split_once("::")
+        .map(|(e, _)| e)
+        .filter(|e| whole.iter().any(|w| w == e)),
+      _ => None,
+    };
+    let Some(enum_name) = enum_name else {
+      out.push(Shown::Member(m));
+      continue;
+    };
+    if out
+      .iter()
+      .any(|s| matches!(s, Shown::Enum(e, _) if e == enum_name))
+    {
+      continue;
+    }
+    // Each type argument: what the variants that know it say (`_` if none do).
+    let variants: Vec<&Vec<Ty>> = members
+      .iter()
+      .filter_map(|v| match v {
+        Ty::Instance(name, args) if name.split_once("::").map(|(e, _)| e) == Some(enum_name) => {
+          Some(args)
+        }
+        _ => None,
+      })
+      .collect();
+    let count = variants.iter().map(|a| a.len()).max().unwrap_or(0);
+    let args = (0..count)
+      .map(|i| {
+        let mut seen: Vec<Ty> = Vec::new();
+        for a in &variants {
+          if let Some(t) = a.get(i).filter(|t| !matches!(t, Ty::Generic)) {
+            if !seen.contains(t) {
+              seen.push(t.clone());
+            }
+          }
+        }
+        match seen.len() {
+          0 => Ty::Generic,
+          1 => seen.pop().expect("one"),
+          _ => Ty::union(seen),
+        }
+      })
+      .collect();
+    out.push(Shown::Enum(enum_name.to_string(), args));
+  }
+  out
+}
+
 impl Ty {
   /// This type as it's written in source, for error messages: a known value as its type
   /// (`string`, not `'a'`), an array literal as `[number | string]`, an object as
@@ -548,10 +648,17 @@ impl Display for Written<'_> {
       Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
       Ty::Union(members) => {
-        for (i, m) in members.iter().enumerate() {
+        for (i, shown) in union_shown(members).into_iter().enumerate() {
           if i > 0 {
             write!(f, " | ")?;
           }
+          let m = match shown {
+            Shown::Enum(name, args) => {
+              write_instance(f, &name, &args, |t| t.written().to_string())?;
+              continue;
+            }
+            Shown::Member(m) => m,
+          };
           if matches!(m, Ty::Function { .. }) {
             write!(f, "({})", m.written())?;
           } else {
