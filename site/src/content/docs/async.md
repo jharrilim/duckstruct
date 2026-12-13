@@ -37,6 +37,10 @@ print("hello, " + await load("name.txt"))
 Annotations write a task's type as `Task<T>`. An async function's result annotation is
 what its calls give, so `load` above would be declared `f load(path: string): Task<string>`.
 
+`await` also comes after a value, as `.await`, which reads left to right in a chain:
+`read(path).await.trim()` waits for the file, then trims its contents. The two forms mean
+the same thing.
+
 Using a task where its value is needed is an error that suggests `await`:
 
 ```duckstruct fails

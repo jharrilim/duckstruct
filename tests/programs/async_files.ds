@@ -45,3 +45,6 @@ f trimmed(x) {
   y.trim()
 }
 print("[" + await trimmed(read("a.txt")) + "]")
+// Postfix `.await` reads left to right in a chain.
+print(read("a.txt").await.trim().length())
+print(load("b.txt").await.length() + read("a.txt").await.length())

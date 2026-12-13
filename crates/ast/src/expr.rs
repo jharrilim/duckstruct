@@ -27,7 +27,7 @@ pub enum Expr {
   Sync(PrefixKeyword),
 }
 
-/// `await e` or `sync e`.
+/// `await e` or `sync e`, or the postfix `e.await`.
 #[derive(Debug, Clone)]
 pub struct PrefixKeyword(SyntaxNode);
 

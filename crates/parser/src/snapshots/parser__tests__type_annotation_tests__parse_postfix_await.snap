@@ -1,0 +1,65 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let t = read(p).await.trim()\nlet n = a.b().await.await.length()"
+---
+Root@0..63
+  LetStatement@0..29
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "t"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    FunctionCallExpression@8..29
+      ObjectFieldAccessExpression@8..26
+        AwaitExpression@8..21
+          FunctionCallExpression@8..15
+            VariableReference@8..12
+              Identifier@8..12 "read"
+            ArgumentList@12..15
+              LeftParenthesis@12..13 "("
+              VariableReference@13..14
+                Identifier@13..14 "p"
+              RightParenthesis@14..15 ")"
+          Period@15..16 "."
+          Await@16..21 "await"
+        Period@21..22 "."
+        ObjectFieldKey@22..26
+          Identifier@22..26 "trim"
+      ArgumentList@26..29
+        LeftParenthesis@26..27 "("
+        RightParenthesis@27..28 ")"
+        Whitespace@28..29 "\n"
+  LetStatement@29..63
+    Let@29..32 "let"
+    Whitespace@32..33 " "
+    Identifier@33..34 "n"
+    Whitespace@34..35 " "
+    Equals@35..36 "="
+    Whitespace@36..37 " "
+    FunctionCallExpression@37..63
+      ObjectFieldAccessExpression@37..61
+        AwaitExpression@37..54
+          AwaitExpression@37..48
+            FunctionCallExpression@37..42
+              ObjectFieldAccessExpression@37..40
+                VariableReference@37..38
+                  Identifier@37..38 "a"
+                Period@38..39 "."
+                ObjectFieldKey@39..40
+                  Identifier@39..40 "b"
+              ArgumentList@40..42
+                LeftParenthesis@40..41 "("
+                RightParenthesis@41..42 ")"
+            Period@42..43 "."
+            Await@43..48 "await"
+          Period@48..49 "."
+          Await@49..54 "await"
+        Period@54..55 "."
+        ObjectFieldKey@55..61
+          Identifier@55..61 "length"
+      ArgumentList@61..63
+        LeftParenthesis@61..62 "("
+        RightParenthesis@62..63 ")"

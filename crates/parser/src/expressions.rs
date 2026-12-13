@@ -52,6 +52,13 @@ pub(super) fn expr_binding_power(
         parsers::type_expr(p);
         lhs = m.complete(p, SyntaxKind::IsExpression);
       }
+      // `x.await`: the postfix form of `await x`, the same node with the operand first.
+      InfixOp::Dot if p.source.peek_next_kind() == Some(TokenKind::Await) => {
+        let m = lhs.precede(p);
+        p.bump();
+        p.bump();
+        lhs = m.complete(p, SyntaxKind::AwaitExpression);
+      }
       InfixOp::Dot => {
         let m = lhs.precede(p);
         p.bump();

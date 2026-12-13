@@ -1,8 +1,6 @@
 # Errors: `Result`, `?` and `.await`
 
-Status: design, waiting on generics. The shape below is decided; `Result<T, E>` and
-`Option<T>` need generic types, so error handling is built once generics land. Postfix
-`.await` doesn't depend on them and can be built any time.
+Status: being built (generics are done). Steps below.
 
 ## Goal
 
@@ -62,13 +60,21 @@ gives `""`, which can't be told apart from an empty file.
 code that uses their results directly will need `?` or a `match`: the examples, the docs
 and the async test programs.
 
-## Open questions
+## Decided since
 
-- Whether to warn when a `Result` is ignored (Rust's `#[must_use]`), including the result
-  of a fire-and-forget task.
-- What a successful `write` gives.
-- What `?` does in a function whose other returns aren't a `Result` (Rust requires the
-  function to return one; inference could make it one).
+- **An ignored `Result` warns** (`type::unused_result`): a statement whose value is a
+  `Result`, or a `Task` of one (fire-and-forget work whose error nobody would see).
+  `let _ = ...` says it's meant, and silences it.
+- **A successful `write` gives the number of bytes written**: `Result<number,
+  FileError>`. A unit type (Rust's `()`) would be cleaner but is a new concept for one
+  function; `write` can switch if one comes along.
+- **`?` makes a function's result a `Result`**, inferred like `await` makes it a `Task`:
+  a function containing `?` gives `Result<T, E>`, its normal result wrapped in `Ok`, where
+  `E` is the union of what its `?`s can return (`Result<string, FileError | ParseError>`).
+  It always wraps, even a result that's already a `Result` (pass one on with `other()?`),
+  so it's never a guess. `?` on an `Option` likewise gives `Option<T>`, wrapping in `Some`;
+  mixing the two in one function is an error. A result annotation states what callers get
+  (`f load(p): Result<string, FileError>`, or `Task<Result<...>>` when async).
 
 ## Steps
 

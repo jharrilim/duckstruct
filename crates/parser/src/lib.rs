@@ -971,6 +971,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_postfix_await() {
+      // `x.await` in a chain: each `.await` applies to what's before it.
+      let code = "let t = read(p).await.trim()\nlet n = a.b().await.await.length()";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_literal_patterns() {
       // Literal values as array elements and field values, nested and negative.
       let code =

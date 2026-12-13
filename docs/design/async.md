@@ -31,7 +31,9 @@ let big = await job
 
 - **`Task<T>`** is a running piece of work that will produce a `T`. Calling an async
   function starts it at once (eager, as in C# and JavaScript) and gives its task.
-- **`await`** (prefix) marks every point where code pauses. It gives the task's value.
+- **`await`** marks every point where code pauses. It gives the task's value. It comes
+  before the value (`await x`) or after it (`x.await`, for chains:
+  `read(p).await.trim()`); the two mean the same.
 - **Functions aren't marked async.** A function is async when its body contains an
   `await`; the checker infers it, as it infers parameter types. Callers see a `Task`.
 - **Leaving out `await` is fire-and-forget**: the work still runs.
