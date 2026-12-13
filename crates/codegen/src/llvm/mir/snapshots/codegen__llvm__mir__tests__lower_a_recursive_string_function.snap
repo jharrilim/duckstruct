@@ -1,10 +1,7 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 249
 expression: "mir_for(\"f repeat(s: string, n: number) { if n < 1 { \\\"\\\" } else { s + repeat(s, n - 1) } }\nprint(repeat(\\\"ab\\\", 3))\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_repeat__sn(v0 (s): string, v1 (n): number) -> string {
 bb0:
   v2: number = number 1

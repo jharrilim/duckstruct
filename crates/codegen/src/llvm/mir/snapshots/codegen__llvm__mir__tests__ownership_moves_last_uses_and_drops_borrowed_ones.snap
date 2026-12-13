@@ -1,10 +1,7 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 309
 expression: "mir_rc_for(\"f greet(name: string) { \\\"hello \\\" + name }\nf show(name: string) { let g = greet(name); print(g); print(g + \\\"!\\\") }\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_greet__s(v0 (name): string) -> string {
 bb0:
   v1: string = string "hello "

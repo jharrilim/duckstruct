@@ -199,6 +199,7 @@ fn load_deps_recurse(
 
     let dep_hir = hir::lower(dep_ast);
     let mut dep_tycheck = TyCheck::new(dep_hir);
+    dep_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     dep_tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if dep_tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(

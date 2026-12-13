@@ -69,7 +69,7 @@ pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> Stri
 }
 
 use registry::build_module_tycheck;
-use tycheck::typed_hir::{Ty, TypedExpr};
+use tycheck::typed_hir::Ty;
 
 /// Result of loading a stdlib module: name and type-checked state.
 /// The compile crate converts this into its LoadedModule when needed.
@@ -139,12 +139,6 @@ macro_rules! register_stdlib {
   };
 }
 
-fn pi_value() -> TypedExpr {
-  TypedExpr::Number {
-    val: Some(std::f64::consts::PI),
-  }
-}
-
 /// Type of the prelude `print` builtin (`console.log` / LLVM stub).
 fn prelude_print_ty() -> Ty {
   Ty::Function {
@@ -156,7 +150,6 @@ fn prelude_print_ty() -> Ty {
 register_stdlib! {
   prelude {
     globals {
-      PI = pi_value, backends = LLVM;
     }
     externals {
       print = prelude_print_ty, backends = ALL;
@@ -164,6 +157,7 @@ register_stdlib! {
   }
   modules {
     file => file::DESCRIPTOR;
+    math => math::DESCRIPTOR;
   }
 }
 
@@ -186,6 +180,37 @@ pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
     name: descriptor.name.to_string(),
     tycheck,
   })
+}
+
+/// The standard library module whose public items include `name` (`pi` → `math`), for
+/// suggesting a `use`. Worked out once, from the modules' sources.
+pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
+  static EXPORTS: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
+  let exports = EXPORTS.get_or_init(|| {
+    let mut out = Vec::new();
+    for m in MODULES.iter() {
+      let Ok(module) = load_stdlib_module(m.name) else {
+        continue;
+      };
+      for (def, stmt) in module.tycheck.ty_db.defs_iter() {
+        let public = matches!(
+          stmt,
+          tycheck::typed_hir::TypedStmt::VariableDef { pub_vis: true, .. }
+            | tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis: true, .. }
+            | tycheck::typed_hir::TypedStmt::StructDef { pub_vis: true, .. }
+            | tycheck::typed_hir::TypedStmt::TraitDef { pub_vis: true, .. }
+        );
+        if public {
+          out.push((def.clone(), m.name));
+        }
+      }
+    }
+    out
+  });
+  exports
+    .iter()
+    .find(|(n, _)| n == name)
+    .map(|(_, module)| *module)
 }
 
 #[cfg(test)]
@@ -305,17 +330,23 @@ mod tests {
   }
 
   #[test]
-  fn prelude_globals_filtered_by_backend() {
-    let llvm = globals_for_backend(Backend::Llvm);
-    assert!(
-      llvm.iter().any(|(n, _)| n == "PI"),
-      "PI should be in LLVM prelude"
-    );
-    let js = globals_for_backend(Backend::Js);
-    assert!(
-      !js.iter().any(|(n, _)| n == "PI"),
-      "PI should not be in JS prelude (LLVM-only)"
-    );
+  fn modules_exports_are_found_by_name() {
+    assert_eq!(stdlib_module_exporting("pi"), Some("math"));
+    assert_eq!(stdlib_module_exporting("read"), Some("file"));
+    assert_eq!(stdlib_module_exporting("__file_error"), None);
+    assert_eq!(stdlib_module_exporting("nope"), None);
+  }
+
+  #[test]
+  fn pi_is_in_the_math_module_not_the_prelude() {
+    for b in [Backend::Js, Backend::Llvm] {
+      assert!(
+        !globals_for_backend(b).iter().any(|(n, _)| n == "pi"),
+        "pi should need `use math::{{ pi }}` on {:?}",
+        b
+      );
+    }
+    assert!(is_stdlib_module("math"));
   }
 
   #[test]

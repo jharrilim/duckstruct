@@ -966,6 +966,7 @@ fn typecheck_from_root(
   if modules::collect_use_deps(&root).is_empty() {
     let hir = lower(root);
     let mut tycheck = TyCheck::new(hir);
+    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     tycheck.infer_with_modules(
       None,
       prelude_ref,
@@ -982,6 +983,7 @@ fn typecheck_from_root(
     module_map.insert(dep.name.clone(), &dep.tycheck);
   }
   let mut entry_tycheck = TyCheck::new(entry_hir);
+  entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   entry_tycheck.infer_with_modules(
     Some(&module_map),
     prelude_ref,
@@ -1159,6 +1161,7 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
     module_map.insert(dep.name.clone(), &dep.tycheck);
   }
   let mut entry_tycheck = TyCheck::new(entry_hir);
+  entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   entry_tycheck.infer_with_modules(
     Some(&module_map),
     prelude_ref,

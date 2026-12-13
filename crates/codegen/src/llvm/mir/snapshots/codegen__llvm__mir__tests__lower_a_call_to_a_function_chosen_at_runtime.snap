@@ -1,10 +1,7 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 352
 expression: "mir_rc_for(\"f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c: boolean) { let g = if c { inc } else { dec }; print(g(1)) }\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_inc(v0 (x): number) -> number {
 bb0:
   v1: number = number 1

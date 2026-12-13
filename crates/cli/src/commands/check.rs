@@ -80,6 +80,7 @@ pub fn run(path: Option<PathBuf>, json: bool) {
     if let Some(root) = Root::cast(parse_result.syntax()) {
       let hir = lower(root);
       let mut tycheck = TyCheck::new(hir);
+      tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
       let ctx_path = manifest_context_path(path.as_ref());
       let std_backend = std_backend_for_check(ctx_path.as_deref());
       let prelude = duckstruct_std::globals_for_backend(std_backend);

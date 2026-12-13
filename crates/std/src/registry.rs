@@ -41,6 +41,8 @@ impl BackendSet {
     js: true,
     llvm: false,
   };
+  /// LLVM-only items; reserved for future descriptors.
+  #[allow(dead_code)]
   pub const LLVM: Self = Self {
     js: false,
     llvm: true,
@@ -67,7 +69,8 @@ pub struct ModuleDescriptor {
   pub externals: &'static [ExternalDescriptor],
 }
 
-/// A top-level constant injected into the prelude (no `use` required), e.g. `PI`.
+/// A top-level constant injected into the prelude (no `use` required). There are none
+/// at the moment: constants like `pi` are in modules (`math`).
 /// `factory` builds the `TypedExpr` lazily so non-`const` constructors (like
 /// `f64::consts::PI`) are still expressible.
 #[derive(Debug)]

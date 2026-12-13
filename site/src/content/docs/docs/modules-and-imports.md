@@ -52,8 +52,9 @@ a builtin module, not a local `file.ds` on disk:
 use file::{read};
 ```
 
-See the Reference section for what each builtin module has, such as
-[`file`](../reference/file/).
+See the Reference section for what each builtin module has:
+[`file`](../reference/file/) for reading and writing files, and
+[`math`](../reference/math/) for mathematical constants.
 
 ## Tips
 

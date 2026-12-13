@@ -2,8 +2,6 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_rc_for(\"f count(xs, n) { if n == 0 { 0 } else { xs.length() + count(xs, n - 1) } }\nf keep(s: string) { s }\nf grow(xs) { xs.push(\\\"!\\\") }\nf show(s: string, xs: [string], n: number) { print(count(xs, n)); print(keep(s)); print(grow(xs).length()) }\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_keep__s(v0 (s): string) -> string {
 bb0:
   ret v0

@@ -1,0 +1,7 @@
+// `math` holds mathematical constants: `use math::{ pi }`.
+use math::{ pi }
+
+print(pi)
+f area(r: number) = pi * r * r
+print(area(2))
+print("a circle of radius 1 is ${2 * pi} around")

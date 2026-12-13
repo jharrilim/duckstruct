@@ -1,10 +1,7 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 224
 expression: "mir_for(\"f fib(n: number) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nf show(x) { print(x) }\nshow(fib(10))\nshow(\\\"duck\\\")\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_fib(v0 (n): number) -> number {
 bb0:
   v1: number = number 2

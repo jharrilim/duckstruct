@@ -142,6 +142,30 @@ error[type::not_indexable]: cannot index a `string`
 error: could not compile `main.ds` due to 1 error
 
 
+==== standard library constant without its use
+error[type::undefined]: cannot find `pi` in this scope
+ --> main.ds:1:7
+  |
+1 | print(pi * 2)
+  |       ^^ not found in this scope
+  |
+  = help: `pi` is in the standard library's `math` module: add `use math::{ pi }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== standard library function without its use
+error[type::undefined]: cannot find function `read` in this scope
+ --> main.ds:1:7
+  |
+1 | print(read("notes.txt"))
+  |       ^^^^^^^^^^^^^^^^^ not found in this scope
+  |
+  = help: `read` is in the standard library's `file` module: add `use file::{ read }`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== range of strings
 error[type::range]: a range's start must be a number
  --> main.ds:1:10

@@ -55,6 +55,9 @@ pub struct TraitSignature {
 pub struct TyCheck {
   pub hir_db: Rc<hir::Database>,
   pub ty_db: TypedDatabase,
+  /// The standard library module that exports a name, if any (`pi` → `math`), to suggest
+  /// its `use` when the name isn't defined. Set by the compiler, which has the library.
+  pub stdlib_exports: Option<fn(&str) -> Option<&'static str>>,
   #[allow(unused)]
   pub diagnostics: Diagnostics,
   /// Types at **use sites** for variable and path reference HIR expressions.
@@ -237,6 +240,7 @@ impl TyCheck {
       struct_fields: FxIndexMap::default(),
       annotated_params: HashSet::default(),
       learned_elements: HashSet::default(),
+      stdlib_exports: None,
       trait_signatures,
       inlining: Vec::new(),
       imported_refs: HashSet::default(),
@@ -571,12 +575,16 @@ impl TyCheck {
           if scope.pending(var) == Some(false) {
             self.push_used_before_definition(var, ast.span());
           } else {
-            self.diagnostics.push_labeled(
+            let mut d = Diagnostic::error(
               "type::undefined",
               format!("cannot find `{}` in this scope", var),
               ast.span(),
-              "not found in this scope".to_string(),
-            );
+            )
+            .with_primary_label("not found in this scope".to_string());
+            if let Some(help) = self.stdlib_use_help(var) {
+              d = d.with_help(help);
+            }
+            self.diagnostics.push(d);
           }
         }
         self
@@ -846,6 +854,14 @@ impl TyCheck {
   }
 
   /// If a dependency module exports a public function with this basename, return `mod::name`.
+  /// "`pi` is in the `math` module: ...", for a name the standard library exports.
+  fn stdlib_use_help(&self, name: &str) -> Option<String> {
+    let module = (self.stdlib_exports?)(name)?;
+    Some(format!(
+      "`{name}` is in the standard library's `{module}` module: add `use {module}::{{ {name} }}`"
+    ))
+  }
+
   fn suggest_module_path_for_function(
     module_map: Option<&ModuleMap<'_>>,
     function_basename: &str,
@@ -1104,12 +1120,16 @@ impl TyCheck {
             call
           }
           None => {
-            self.diagnostics.push_labeled(
+            let mut d = Diagnostic::error(
               "type::undefined",
               format!("cannot find `{}` in this scope", var),
               ast.span(),
-              "not found in this scope".to_string(),
-            );
+            )
+            .with_primary_label("not found in this scope".to_string());
+            if let Some(help) = self.stdlib_use_help(&var) {
+              d = d.with_help(help);
+            }
+            self.diagnostics.push(d);
             self.ty_db.alloc(TypedExpr::Error)
           }
         }
@@ -1399,6 +1419,8 @@ impl TyCheck {
           let base = Self::basename_for_module_lookup(&name);
           if let Some(suggested) = Self::suggest_module_path_for_function(module_map, base) {
             d = d.with_help(format!("did you mean `{}`?", suggested));
+          } else if let Some(help) = self.stdlib_use_help(&name) {
+            d = d.with_help(help);
           }
           self.diagnostics.push(d);
         }

@@ -237,6 +237,7 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
+    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
@@ -292,6 +293,7 @@ impl Compiler {
     let module_map: std::collections::HashMap<String, &TyCheck> =
       deps.iter().map(|d| (d.name.clone(), &d.tycheck)).collect();
     let mut tycheck = TyCheck::new(hir);
+    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     tycheck.infer_with_modules(
       (!deps.is_empty()).then_some(&module_map),
       prelude_ref,
@@ -328,6 +330,7 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
+    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
@@ -415,6 +418,7 @@ impl Compiler {
         TargetLang::Javascript => {
           let hir = lower(ast.clone());
           let mut tycheck = TyCheck::new(hir);
+          tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
           tycheck.infer_with_modules(
             None,
             prelude_ref,
@@ -446,6 +450,7 @@ impl Compiler {
           {
             let hir = lower(ast.clone());
             let mut tycheck = TyCheck::new(hir);
+            tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
             tycheck.infer_with_modules(
               None,
               prelude_ref,
@@ -491,6 +496,7 @@ impl Compiler {
         module_map.insert(dep.name.clone(), &dep.tycheck);
       }
       let mut entry_tycheck = TyCheck::new(entry_hir);
+      entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
       entry_tycheck.infer_with_modules(
         Some(&module_map),
         prelude_ref,
@@ -588,6 +594,7 @@ impl Compiler {
     };
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
+    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<eval>", &tycheck));

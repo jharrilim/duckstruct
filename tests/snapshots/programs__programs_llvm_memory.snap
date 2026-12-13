@@ -35,6 +35,7 @@ loops: live=0 allocations=4 bytes=208
 match: live=0 allocations=3 bytes=174
 match_literals: live=0 allocations=6 bytes=202
 match_patterns: live=0 allocations=10 bytes=331
+math_pi: live=0 allocations=2 bytes=149
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 narrowing: live=0 allocations=6 bytes=260

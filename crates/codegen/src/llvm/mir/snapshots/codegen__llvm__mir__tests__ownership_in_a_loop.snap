@@ -2,8 +2,6 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_rc_for(\"f join(words) { for w in words where w != \\\"b\\\" |\\\"\\\"| |acc, i| acc + w }\nf show(s: string) { print(join([s, \\\"b\\\"])) }\")"
 ---
-global PI: number = 3.141592653589793
-
 fn f_join__a0(v0 (words): array#0) -> string {
 bb0:
   v1: string = string ""

@@ -1,9 +1,7 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 236
 expression: "mir_for(\"let limit = 10\nlet label = \\\"n=\\\" + \\\"x\\\"\nf check(n: number) { n > 0 && n < limit }\nprint(check(5))\nprint(label)\")"
 ---
-global PI: number = 3.141592653589793
 global limit: number = 10
 global label: string
 

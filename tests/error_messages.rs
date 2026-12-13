@@ -27,6 +27,8 @@ const MISTAKES: &[(&str, &str)] = &[
   ("index not a whole number", "print([1, 2][0.5])"),
   ("index of a string", "print([1, 2][\"a\"])"),
   ("indexing a string", "print(\"abc\"[0])"),
+  ("standard library constant without its use", "print(pi * 2)"),
+  ("standard library function without its use", "print(read(\"notes.txt\"))"),
   ("range of strings", "for c in \"a\"..\"z\" { print(c) }"),
   ("array in a string", "let xs = [1, 2]\nprint(\"xs: ${xs}\")"),
   ("adding a boolean", "print(1 + true)"),
@@ -316,6 +318,7 @@ const MISTAKES: &[(&str, &str)] = &[
 fn render(code: &str) -> String {
   let root = Root::cast(parse(code).syntax()).unwrap();
   let mut tycheck = TyCheck::new(hir::lower(root));
+  tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   // What the compiler gives a JavaScript program: `print` and the other built-ins.
   tycheck.infer_with_modules(
     None,

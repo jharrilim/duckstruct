@@ -2,7 +2,6 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }\nf corner(p: { x: number, y: number }) { p.x + p.y }\nlet p = { y: 2, x: 1 }\nprint(total([1, 2, 3].push(4)))\nprint(corner(p))\")"
 ---
-global PI: number = 3.141592653589793
 global p: object#0
 
 fn f_total__a0(v0 (xs): array#0) -> number {
