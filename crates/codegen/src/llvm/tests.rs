@@ -534,7 +534,7 @@ fn llvm_run_prints_numbers_like_javascript() {
   assert_eq!(
     run_program(source),
     "120\n0.3333333333333333\n0.30000000000000004\n-2.5\n\
-     Infinity\n-Infinity\nNaN\n0\n\
+     Infinity\n-Infinity\nNaN\n-0\n\
      1e+21\n100000000000000000000\n"
   );
 }

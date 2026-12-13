@@ -445,6 +445,23 @@ pub fn add_print_implementation<'ctx>(
     &[x.into(), buf.into()],
     "text",
   ))?)?;
+  // Negative zero prints as `-0`, as JavaScript's `console.log` does (in a string it's
+  // `0`, which the formatting gives). Its bits are the sign bit alone.
+  let i64_t = context.i64_type();
+  let bits = e(builder.build_bit_cast(x, i64_t, "bits"))?.into_int_value();
+  let is_negative_zero = e(builder.build_int_compare(
+    IntPredicate::EQ,
+    bits,
+    i64_t.const_int(1 << 63, false),
+    "negative_zero",
+  ))?;
+  let minus_zero = e(builder.build_global_string_ptr("-0", "print_negative_zero"))?;
+  let text = e(builder.build_select(
+    is_negative_zero,
+    minus_zero.as_pointer_value(),
+    text.into_pointer_value(),
+    "shown",
+  ))?;
   let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
   e(builder.build_call(printf_fn, &[line_fmt.into(), text.into()], "printf"))?;
   e(builder.build_return(Some(&f64_type.const_float(0.0))))?;

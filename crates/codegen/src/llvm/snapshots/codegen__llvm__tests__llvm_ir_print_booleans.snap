@@ -12,6 +12,7 @@ source_filename = "main"
 @print_g_fmt = private unnamed_addr constant [5 x i8] c"%.*g\00", align 1
 @print_f_fmt = private unnamed_addr constant [5 x i8] c"%.*f\00", align 1
 @exp_pad = private unnamed_addr constant [4 x i8] c"e-0\00", align 1
+@print_negative_zero = private unnamed_addr constant [3 x i8] c"-0\00", align 1
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @bool_true = private unnamed_addr constant [5 x i8] c"true\00", align 1
 @bool_false = private unnamed_addr constant [6 x i8] c"false\00", align 1
@@ -66,7 +67,10 @@ define double @f_print(double %0) {
 entry:
   %num_buf = alloca [32 x i8], align 1
   %text = call ptr @ds_format_number(double %0, ptr %num_buf)
-  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %text)
+  %bits = bitcast double %0 to i64
+  %negative_zero = icmp eq i64 %bits, -9223372036854775808
+  %shown = select i1 %negative_zero, ptr @print_negative_zero, ptr %text
+  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %shown)
   ret double 0.000000e+00
 }
 
