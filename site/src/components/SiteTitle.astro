@@ -3,11 +3,11 @@
 // site's top-level pages; the name beside it is still a link home.
 import { Icon } from '@astrojs/starlight/components';
 import logo from '../assets/logo.svg';
-import { docs, home, playground } from './siteLinks';
+import { docs, guide, home, playground } from './siteLinks';
 
 const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
 const pathname = Astro.url.pathname;
-const links = [home, playground, docs];
+const links = [home, guide, docs, playground];
 ---
 
 <ds-site-nav class="site-title sl-flex">

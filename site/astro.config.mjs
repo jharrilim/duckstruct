@@ -63,6 +63,7 @@ export default defineConfig({
 					codeBackground: ({ theme }) => (theme.type === 'dark' ? '#0F1424' : '#F7F2E6'),
 				},
 			},
+			routeMiddleware: './src/routeData.ts',
 			sidebar: [
 				{ label: 'Start here', items: ['guide/intro', 'guide/quickstart'] },
 				{

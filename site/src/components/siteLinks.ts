@@ -25,8 +25,14 @@ export const playground: SiteLink = {
 	current: under('/playground'),
 };
 
+export const guide: SiteLink = {
+	label: 'Guide',
+	href: `${base}/guide/intro/`,
+	current: under('/guide/'),
+};
+
 export const docs: SiteLink = {
 	label: 'Docs',
-	href: `${base}/guide/intro/`,
-	current: under('/guide/', '/docs/'),
+	href: `${base}/docs/syntax/`,
+	current: under('/docs/'),
 };
