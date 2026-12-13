@@ -194,7 +194,8 @@ Struct and primitive values need an `impl` to count as the trait; objects are
 duck-typed, so an object with the trait's methods works too.
 
 Traits can be shared between files with `pub trait` and imported like other
-items; see [Modules and Imports](../modules-and-imports/).
+items. A trait's methods can be called in a file that imports the trait (or defines
+it); see [Traits and their methods](../modules-and-imports/#traits-and-their-methods).
 
 ## Generic functions
 

@@ -3,7 +3,8 @@ title: Modules and Imports
 description: Splitting programs across files with use imports.
 ---
 
-Duckstruct programs can be split across multiple `.ds` files.
+Duckstruct programs can be split across multiple `.ds` files. Each file is a module, and
+`use` brings another module's items into a file.
 
 ## Projects and entrypoints
 
@@ -16,32 +17,145 @@ A typical project contains:
 
 ## Import syntax
 
-Imports use `use`:
+Imports use `use`, naming the module and the items to bring in:
 
 ```duckstruct nocheck
-use helper::{ONE, double};
+use helper::{ ONE, double }
 ```
 
-Imported symbols must be exported from the module with `pub`:
+Only items declared `pub` can be imported. In `helper.ds`:
 
 ```duckstruct
-pub let ONE = 1;
+pub let ONE = 1
 pub f double(x) { x + x }
 ```
 
-## `root::` imports (project modules)
+Functions, values, structs, enums and traits can all be `pub`. Importing an enum brings
+its variants with it: `use shapes::{ Shape }` lets you write `Shape::Circle { r: 2 }`.
+
+An item that isn't `pub` stays private to its module. Its module's own code can still
+use it, so a public function can call private helpers, but another file can't import
+it:
+
+```text
+error[module::private]: `square` is private to `root::lib::shapes`
+ --> src/main.ds:1:1
+  |
+1 | use root::lib::shapes::{ square }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `square` isn't `pub`
+  |
+  = help: declare it `pub` in `root::lib::shapes` to use it here
+```
+
+## Where modules are found
+
+A module path is read from the file that writes it:
+
+- `use helper::{ ... }` is `helper.ds`, next to the file.
+- `use geometry::units::{ ... }` is `geometry/units.ds`, below the file's folder.
+
+So two files can each have a `shapes.ds` beside them, and each means its own.
+
+### `root::` imports (project modules)
 
 When compiling a project (a directory containing `duckstruct.toml`), you can
 import modules relative to the project root using `root::`:
 
 ```duckstruct nocheck
-use root::lib::util::{VAL};
+use root::lib::util::{ VAL }
 ```
 
-This corresponds to a file like `lib/util.ds` at the project root.
+This corresponds to a file like `lib/util.ds` at the project root, whichever file
+the `use` is in.
 
 `root::` requires a manifest; compiling a single file without a project cannot
 resolve `root::` imports.
+
+## Traits and their methods
+
+A module's traits, and its `impl`s of them, work in the files that use it. To call a
+trait's methods, import the trait:
+
+```duckstruct nocheck
+// lib/shapes.ds
+pub enum Shape { Circle { r: number }, Square { side: number } }
+
+pub trait Area { f area(self): number; }
+
+impl Area for Shape {
+  f area(self) = match self {
+    Shape::Circle { r } => square(r) * 3,
+    Shape::Square { side } => square(side),
+  }
+}
+
+f square(x) = x * x
+
+pub f ring(outer, inner) = square(outer) - square(inner)
+```
+
+```duckstruct nocheck
+// src/main.ds
+use root::lib::shapes::{ Shape, Area, ring }
+
+print(ring(3, 2))                          // 5
+print(Shape::Circle { r: 2 }.area())       // 12
+print(Shape::Square { side: 3 }.area())    // 9
+```
+
+A trait's methods can be called where the trait is in scope:
+
+- the file's own traits;
+- the [prelude](../reference/prelude/)'s traits, which give arrays methods like `find`;
+- the traits the file imports.
+
+It doesn't matter which module the `impl` is in. A trait you import counts for its
+`impl`s anywhere in the program. Without the import, calling the method is an error,
+and the message says what to import:
+
+```text
+error[type::trait_not_in_scope]: `area` comes from trait `Area`, which isn't in scope
+ --> src/main.ds:3:7
+  |
+3 | print(Shape::Circle { r: 2 }.area())
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Area` isn't imported here
+  |
+  = help: import the trait: `use root::lib::shapes::{ Area }`
+```
+
+This keeps one module's methods from changing what another file's code means. If two
+traits in scope give a type a method with the same name, calling it is an error too
+(`type::method_clash`): import only the one you mean.
+
+## Calls into modules
+
+A program is checked and compiled together with the modules it uses. A call into a
+module is checked with your arguments, the same as a call to a function in your own
+file. So `ring(3, 2)` above is worked out to `5` as the program is compiled.
+
+A mistake that only happens because of what you passed is reported at your call, with
+the line in the module where it went wrong:
+
+```text
+error[type::operand]: cannot multiply a `string` by a `string`
+  --> src/main.ds:3:7
+   |
+ 3 | print(ring("a", 2))
+   |       ^^^^^^^^^^^^ in what this call runs
+   |
+  ::: lib/shapes.ds:12:15
+   |
+12 | f square(x) = x * x
+   |               ----- `*` needs two numbers
+13 |
+14 | pub f ring(outer, inner) = square(outer) - square(inner)
+   |                            ------------- called on the way
+```
+
+A mistake in a module's own code is reported once, against the module's file.
+
+In the editor, hovering an imported item shows the module it's from, and go to
+definition opens the module's file. On a method call, it goes to the `impl`'s method.
 
 ## Builtin modules
 
@@ -49,7 +163,7 @@ Some module names are reserved for the standard library. For example, `file` is
 a builtin module, not a local `file.ds` on disk:
 
 ```duckstruct
-use file::{read};
+use file::{ read }
 ```
 
 See the Reference section for what each builtin module has:

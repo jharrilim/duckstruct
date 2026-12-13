@@ -1,6 +1,6 @@
 # Modules: linking
 
-Status: steps 1 to 6 done.
+Status: done (steps 1 to 7). The Modules and Imports page describes it for users.
 - Errors can point into other files.
 - The linker, `hir::link`.
 - The checker on linked programs, `compile::check_linked`. Errors in module code are
