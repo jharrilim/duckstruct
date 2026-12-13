@@ -91,6 +91,23 @@ impl FileOp {
   }
 }
 
+/// The built-in a linked `file` module's function stands for (`file/read` is `read`):
+/// LLVM implements the module's functions itself rather than compiling its code, which
+/// calls leaves only JavaScript has.
+fn file_builtin(name: &str) -> Option<&'static str> {
+  match name {
+    "file/read" => Some("read"),
+    "file/write" => Some("write"),
+    _ => None,
+  }
+}
+
+/// Whether `name` is the linked `file` module's (its functions aren't compiled: see
+/// [`file_builtin`]).
+fn in_file_module(name: &str) -> bool {
+  name.starts_with("file/")
+}
+
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
 /// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
@@ -165,7 +182,8 @@ fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String>
         });
       }
       TypedStmt::FunctionDef { value, .. } => {
-        if externals.contains_key(name) {
+        if externals.contains_key(name) || (in_file_module(name) && externals.contains_key("read"))
+        {
           continue;
         }
         if let TypedExpr::FunctionDef(FunctionDef { params, .. }) = tycheck.ty_db.expr(value) {
@@ -2176,9 +2194,15 @@ impl Lowerer<'_, '_> {
     let externals = self.generator.external_functions();
     let callee = tycheck.ty_db.expr(def);
 
-    if let TypedExpr::VariableRef { var, .. } = callee {
-      let is_external = externals.contains_key(var.as_str());
-      match (var.as_str(), args) {
+    // A built-in by name; or the linked `file` module's `read` or `write`, which is one.
+    let builtin = match callee {
+      TypedExpr::VariableRef { var, .. } => Some(file_builtin(var).unwrap_or(var.as_str())),
+      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => file_builtin(n),
+      _ => None,
+    };
+    if let Some(var) = builtin {
+      let is_external = externals.contains_key(var);
+      match (var, args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);

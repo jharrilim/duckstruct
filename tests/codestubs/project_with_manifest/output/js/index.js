@@ -1,2 +1,2 @@
-const __root__lib__util__VAL = 42;
+const root$lib$util$VAL = 42;
 42;

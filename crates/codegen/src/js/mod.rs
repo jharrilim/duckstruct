@@ -69,6 +69,12 @@ fn js_string(s: &str, quote: char) -> String {
   out
 }
 
+/// A name as a JavaScript identifier: a linked module's item (`lib/shapes/square`) with
+/// `$` for `/` (`lib$shapes$square`), which no duckstruct name can have.
+fn js_name(name: &str) -> String {
+  name.replace('/', "$")
+}
+
 fn ty_as_js_literal(ty: &Ty) -> Option<String> {
   match ty {
     // Values worked out at compile time are written in single quotes, literals in double.
@@ -94,12 +100,6 @@ fn ty_as_js_literal(ty: &Ty) -> Option<String> {
 
 pub struct JsGenerator<'tycheck> {
   tycheck: &'tycheck TyCheck,
-  /// When generating a dependency module's bundle, prefix for top-level names and refs.
-  prefix: Option<String>,
-  /// When set with prefix, only emit these (pub) def names; and VariableRef to these get prefixed.
-  module_pub_names: Option<std::collections::HashSet<String>>,
-  /// When generating entry with imports: map local name -> (module_name, export_name) for prefixed emit.
-  import_map: Option<HashMap<String, (String, String)>>,
   /// Builtin names (e.g. print) that are not emitted as defs; calls are emitted as console.log etc.
   external_functions: Option<std::collections::HashSet<String>>,
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
@@ -127,9 +127,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
   pub fn new(tycheck: &'tycheck TyCheck) -> Self {
     Self {
       tycheck,
-      prefix: None,
-      module_pub_names: None,
-      import_map: None,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
@@ -211,24 +208,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::VariableRef { var, .. } if self.tycheck.ty_db.definition(var).is_some() => {
         Some(var.clone())
       }
-      TypedExpr::VariableRef { var, .. }
-        if self
-          .import_map
-          .as_ref()
-          .is_some_and(|m| m.contains_key(var)) =>
-      {
-        Some(var.clone())
-      }
       _ => None,
     };
     match name {
       Some(n) => {
-        let is_local = self.tycheck.ty_db.definition(&n).is_some()
-          && !self.import_map.as_ref().is_some_and(|m| m.contains_key(&n));
-        if is_local && !self.sync_wanted.borrow().contains(&n) {
+        if !self.sync_wanted.borrow().contains(&n) {
           self.sync_wanted.borrow_mut().push(n.clone());
         }
-        format!("{}__sync({})", self.prefixed_var(&n), args_str)
+        format!("{}__sync({})", js_name(&n), args_str)
       }
       None => format!(
         "(() => {{ throw new Error({}); }})()",
@@ -297,19 +284,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self
   }
 
-  /// Configure generator to emit a dependency module's pub defs with a prefix (for bundling).
-  pub fn with_prefix(mut self, prefix: &str, pub_names: std::collections::HashSet<String>) -> Self {
-    self.prefix = Some(prefix.to_string());
-    self.module_pub_names = Some(pub_names);
-    self
-  }
-
-  /// Configure generator to use prefixed names for imported refs (for bundling entry).
-  pub fn with_import_map(mut self, map: HashMap<String, (String, String)>) -> Self {
-    self.import_map = Some(map);
-    self
-  }
-
   /// The runtime check that `subject` (JavaScript) passes `test`, for `is` and `match`.
   fn type_test(&self, subject: &str, test: &TypeTest) -> String {
     match test {
@@ -333,21 +307,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
-  fn prefixed_var(&self, var: &str) -> String {
-    if let Some(map) = &self.import_map {
-      if let Some((mod_name, export)) = map.get(var) {
-        return format!("__{}__{}", mod_name, export);
-      }
-    }
-    // A module's own top-level definitions, public or not, carry its prefix.
-    if let (Some(prefix), Some(pub_names)) = (&self.prefix, &self.module_pub_names) {
-      if pub_names.contains(var) || self.tycheck.ty_db.definition(var).is_some() {
-        return format!("{}{}", prefix, var);
-      }
-    }
-    var.to_string()
-  }
-
   pub fn generate_js(&self) -> String {
     let mut stmts: Vec<String> = Vec::new();
     let defs = self.tycheck.ty_db.defs_iter();
@@ -363,11 +322,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
       {
         continue;
       }
-      // A module's definitions, private ones included (its public ones call them); not
-      // its top-level code.
-      if self.prefix.is_some() && name.is_empty() {
-        continue;
-      }
       // A built-in a module calls (`__io_read`) stands for itself: nothing to emit.
       if let TypedStmt::VariableDef { value, .. } = stmt {
         if matches!(self.tycheck.ty_db.expr(value), TypedExpr::VariableRef { var, .. } if var == name)
@@ -375,11 +329,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           continue;
         }
       }
-      let emit_name = if let Some(ref p) = self.prefix {
-        format!("{}{}", p, name)
-      } else {
-        name.clone()
-      };
+      let emit_name = js_name(name);
       if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
         top_level_awaits |= self.tycheck.ty_db.contains_await(value);
       }
@@ -388,23 +338,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       if !js.is_empty() {
         body.push(js);
       }
-      // A module's async functions get blocking versions, for `sync` in the modules that
-      // use it.
-      if self.prefix.is_some() {
-        if let TypedStmt::FunctionDef { value, .. } = stmt {
-          if self.is_async_def(value) {
-            body.push(self.generate_blocking_fn(&emit_name, value));
-          }
-        }
-      }
     }
-    // Blocking versions of this module's functions that `sync` (or another blocking
-    // version) calls; emitting one may need more.
+    // Blocking versions of the functions that `sync` (or another blocking version) calls,
+    // a linked module's included; emitting one may need more.
     let mut i = 0;
     while i < self.sync_wanted.borrow().len() {
       let name = self.sync_wanted.borrow()[i].clone();
       if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(&name) {
-        body.push(self.generate_blocking_fn(&self.prefixed_var(&name), value));
+        body.push(self.generate_blocking_fn(&js_name(&name), value));
       }
       i += 1;
     }
@@ -617,7 +558,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
     }
     let expr = match expr_node {
-      TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
+      TypedExpr::VariableRef { var, .. } => js_name(var),
       TypedExpr::FunctionParameter { name, ty } => name.to_string(),
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
       TypedExpr::Is { subject, tests, .. } => {
@@ -642,7 +583,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let binding = case
             .binding
             .as_ref()
-            .map(|name| format!("const {} = __ds_m; ", self.prefixed_var(name)))
+            .map(|name| format!("const {} = __ds_m; ", js_name(name)))
             .unwrap_or_default();
           // The guard is checked after the names are bound; when false, the next case.
           let returned = format!("return {};", self.generate_expr(&case.body));
@@ -761,9 +702,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
             TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. })
               if self.tycheck.ty_db.definition(n).is_some() =>
             {
-              self.prefixed_var(n)
+              js_name(n)
             }
-            TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
+            TypedExpr::VariableRef { var, .. } => js_name(var),
             TypedExpr::StructConstructor { name } => name.clone(),
             _ => format!("({})", self.generate_expr(def)),
           };

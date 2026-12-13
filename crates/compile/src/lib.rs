@@ -1,7 +1,7 @@
 pub mod manifest;
 mod modules;
 /// Loading a program's modules and checking it linked with them (docs/design/modules.md).
-pub use modules::{check_linked, load_module_tree, source_files, LoadedModule};
+pub use modules::{check_linked, load_module_tree, load_modules, source_files, LoadedModule};
 
 pub mod ide;
 
@@ -118,71 +118,29 @@ fn prepend_runtime(runtime: &str, body: &str) -> String {
   }
 }
 
-/// The JS for an entry module and the modules it uses (in dependency order): each
-/// dependency under its own prefix, then the entry, with the runtime they need in front.
-fn js_bundle(
-  entry_tycheck: &TyCheck,
-  entry_uses: &[(Vec<String>, Option<String>)],
-  deps: &[modules::LoadedModule],
-  ext_names: std::collections::HashSet<String>,
-) -> String {
-  let mut bundle = String::new();
-  let mut combined_runtime_ids: std::collections::HashSet<&'static str> =
-    std::collections::HashSet::new();
-  for dep in deps {
-    let pub_names: std::collections::HashSet<String> = dep
-      .tycheck
-      .ty_db
-      .defs_iter()
-      .into_iter()
-      .filter_map(|(name, stmt)| {
-        let pub_vis = match stmt {
-          tycheck::typed_hir::TypedStmt::VariableDef { pub_vis, .. }
-          | tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis, .. }
-          | tycheck::typed_hir::TypedStmt::StructDef { pub_vis, .. }
-          | tycheck::typed_hir::TypedStmt::TraitDef { pub_vis, .. } => *pub_vis,
-          _ => false,
-        };
-        if pub_vis {
-          Some(name.clone())
-        } else {
-          None
-        }
-      })
-      .collect();
-    let prefix = format!("__{}__", dep.name.replace("::", "__"));
-    let dep_generator = JsGenerator::new(&dep.tycheck).with_prefix(&prefix, pub_names);
-    let dep_js = dep_generator.generate_js();
-    combined_runtime_ids.extend(dep_generator.used_runtime_ids());
-    if !dep_js.is_empty() {
-      bundle.push_str(&dep_js);
-      bundle.push('\n');
-    }
+/// A linked program's JavaScript, with the runtime it needs in front. `externals` are the
+/// built-ins JavaScript supplies (`print`), which aren't emitted.
+fn js_program(tycheck: &TyCheck, externals: &[(String, usize)]) -> String {
+  let names: std::collections::HashSet<String> = externals.iter().map(|(n, _)| n.clone()).collect();
+  let generator = JsGenerator::new(tycheck).with_external_functions(names);
+  let body = generator.generate_js();
+  let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
+  prepend_runtime(&runtime, &body)
+}
+
+/// The built-ins an LLVM program calls: the global ones (`print`), and the `file` module's
+/// `read` and `write`, which LLVM implements itself rather than compiling the module's code.
+#[cfg(feature = "llvm")]
+fn llvm_externals(
+  global: Vec<(String, usize)>,
+  modules: &[modules::LoadedModule],
+) -> std::collections::HashMap<String, usize> {
+  let mut externals: std::collections::HashMap<String, usize> = global.into_iter().collect();
+  if modules.iter().any(|m| m.name == "file") {
+    externals.insert("read".to_string(), 1);
+    externals.insert("write".to_string(), 2);
   }
-
-  let import_map: std::collections::HashMap<String, (String, String)> = entry_uses
-    .iter()
-    .filter(|(path, _)| path.len() >= 2)
-    .map(|(path, alias)| {
-      let bind = alias
-        .as_deref()
-        .unwrap_or_else(|| path.last().unwrap())
-        .to_string();
-      let mod_name = path[0..path.len() - 1].join("__");
-      let export = path.last().unwrap().clone();
-      (bind, (mod_name, export))
-    })
-    .collect();
-
-  let entry_generator = JsGenerator::new(entry_tycheck)
-    .with_import_map(import_map)
-    .with_external_functions(ext_names);
-  let entry_js = entry_generator.generate_js();
-  combined_runtime_ids.extend(entry_generator.used_runtime_ids());
-  bundle.push_str(&entry_js);
-
-  let runtime = duckstruct_std::js_runtime_for_ids(&combined_runtime_ids);
-  prepend_runtime(&runtime, &bundle)
+  externals
 }
 
 impl From<manifest::Backend> for TargetLang {
@@ -301,32 +259,8 @@ impl Compiler {
     }
 
     let backend = duckstruct_std::Backend::Js;
-    let prelude = duckstruct_std::globals_for_backend(backend);
-    let external_sigs = duckstruct_std::external_signatures_for_backend(backend);
-    let ext_names: std::collections::HashSet<String> =
-      duckstruct_std::external_functions_for_backend(backend)
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
-    let prelude_ref = (!prelude.is_empty()).then_some(prelude.as_slice());
-    let external_sigs_ref = (!external_sigs.is_empty()).then_some(external_sigs.as_slice());
-
-    let (hir, deps) = if uses.is_empty() {
-      (lower(ast), Vec::new())
-    } else {
-      modules::load_module_tree(Path::new(&config.file_label), None, Some(source))?
-    };
-    let entry_uses = hir.uses.clone();
-    let module_map: std::collections::HashMap<String, &TyCheck> =
-      deps.iter().map(|d| (d.name.clone(), &d.tycheck)).collect();
-    let mut tycheck = TyCheck::new(hir);
-    tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-    tycheck.infer_with_modules(
-      (!deps.is_empty()).then_some(&module_map),
-      prelude_ref,
-      external_sigs_ref,
-      Some(duckstruct_std::PRIMITIVE_METHODS),
-    );
+    let (imports, deps) = modules::load_modules(Path::new(&config.file_label), None, &ast)?;
+    let tycheck = modules::check_linked(ast, &imports, &deps, backend);
     // Errors and warnings can point into the modules used (the standard library's).
     let config = &config.clone().with_files(modules::source_files(&deps));
     if tycheck.diagnostics.has_errors() {
@@ -343,7 +277,10 @@ impl Compiler {
       .iter()
       .any(|d| d.severity == diagnostics::Severity::Warning)
       .then(|| emit_human_string(source, &tycheck.diagnostics.bundle, config));
-    let js = js_bundle(&tycheck, &entry_uses, &deps, ext_names);
+    let js = js_program(
+      &tycheck,
+      &duckstruct_std::external_functions_for_backend(backend),
+    );
     Ok(JsBuild { js, warnings })
   }
 
@@ -428,183 +365,50 @@ impl Compiler {
       TargetLang::Javascript => duckstruct_std::Backend::Js,
       TargetLang::Llvm => duckstruct_std::Backend::Llvm,
     };
-    let prelude = duckstruct_std::globals_for_backend(std_backend);
-    let prelude_ref = if prelude.is_empty() {
-      None
-    } else {
-      Some(prelude.as_slice())
-    };
-    let global_external_sigs = duckstruct_std::external_signatures_for_backend(std_backend);
-    let global_external_sigs_ref = if global_external_sigs.is_empty() {
-      None
-    } else {
-      Some(global_external_sigs.as_slice())
-    };
+    // The program, linked with the modules it uses (none, often) and checked as one.
+    let (imports, deps) = modules::load_modules(&entry_path, project_root.as_deref(), &ast)?;
+    let label = entry_path.to_string_lossy();
+    let tycheck = modules::check_linked(ast, &imports, &deps, std_backend);
+    if tycheck.diagnostics.has_errors() {
+      return Err(format_tycheck_errors_with(
+        &source,
+        &label,
+        &tycheck,
+        modules::source_files(&deps),
+      ));
+    }
+    print_warnings_with(&source, &label, &tycheck, modules::source_files(&deps));
     let global_external_fns = duckstruct_std::external_functions_for_backend(std_backend);
 
-    let (code, llvm_object_path) = if modules::collect_use_deps(&ast).is_empty() {
-      match target {
-        TargetLang::Javascript => {
-          let hir = lower(ast.clone());
-          let mut tycheck = TyCheck::new(hir);
-          tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-          tycheck.infer_with_modules(
-            None,
-            prelude_ref,
-            global_external_sigs_ref,
-            Some(duckstruct_std::PRIMITIVE_METHODS),
-          );
-          if tycheck.diagnostics.has_errors() {
-            return Err(format_tycheck_errors(
-              &source,
-              &entry_path.to_string_lossy(),
-              &tycheck,
-            ));
+    let (code, llvm_object_path) = match target {
+      TargetLang::Javascript => (
+        js_program(&tycheck, &global_external_fns),
+        None::<std::path::PathBuf>,
+      ),
+      TargetLang::Llvm => {
+        #[cfg(not(feature = "llvm"))]
+        return Err(
+          "LLVM backend requires building with --features llvm and having LLVM installed"
+            .to_string(),
+        );
+        #[cfg(feature = "llvm")]
+        {
+          let generator = LlvmGenerator::new(&tycheck)
+            .with_external_functions(llvm_externals(global_external_fns, &deps))
+            .with_memory_report(self.memory_report);
+          let obj_path = output_path.with_extension("o");
+          generator.compile_to_files(&output_path, &obj_path)?;
+          println!("{} => {}", entry_path.display(), output_path.display());
+          println!("{} => {}", entry_path.display(), obj_path.display());
+          if link_executable {
+            let exe_path = output_path
+              .parent()
+              .unwrap()
+              .join(executable_name.as_deref().unwrap_or("index"));
+            link_object_to_executable(&obj_path, &exe_path)?;
+            println!("{} => {}", entry_path.display(), exe_path.display());
           }
-          print_warnings(&source, &entry_path.to_string_lossy(), &tycheck);
-          let ext_names: std::collections::HashSet<String> =
-            global_external_fns.iter().map(|(n, _)| n.clone()).collect();
-          let generator = JsGenerator::new(&tycheck).with_external_functions(ext_names);
-          let body = generator.generate_js();
-          let runtime = duckstruct_std::js_runtime_for_ids(&generator.used_runtime_ids());
-          (prepend_runtime(&runtime, &body), None::<std::path::PathBuf>)
-        }
-        TargetLang::Llvm => {
-          #[cfg(not(feature = "llvm"))]
-          return Err(
-            "LLVM backend requires building with --features llvm and having LLVM installed"
-              .to_string(),
-          );
-          #[cfg(feature = "llvm")]
-          {
-            let hir = lower(ast.clone());
-            let mut tycheck = TyCheck::new(hir);
-            tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-            tycheck.infer_with_modules(
-              None,
-              prelude_ref,
-              global_external_sigs_ref,
-              Some(duckstruct_std::PRIMITIVE_METHODS),
-            );
-            if tycheck.diagnostics.has_errors() {
-              return Err(format_tycheck_errors(
-                &source,
-                &entry_path.to_string_lossy(),
-                &tycheck,
-              ));
-            }
-            print_warnings(&source, &entry_path.to_string_lossy(), &tycheck);
-            let external_fns_map: std::collections::HashMap<String, usize> =
-              global_external_fns.into_iter().collect();
-            let generator = LlvmGenerator::new(&tycheck)
-              .with_external_functions(external_fns_map)
-              .with_memory_report(self.memory_report);
-            let obj_path = output_path.with_extension("o");
-            generator.compile_to_files(&output_path, &obj_path)?;
-            println!("{} => {}", entry_path.display(), output_path.display());
-            println!("{} => {}", entry_path.display(), obj_path.display());
-            if link_executable {
-              let exe_path = output_path
-                .parent()
-                .unwrap()
-                .join(executable_name.as_deref().unwrap_or("index"));
-              link_object_to_executable(&obj_path, &exe_path)?;
-              println!("{} => {}", entry_path.display(), exe_path.display());
-            }
-            (generator.generate_llvm()?, Some(obj_path))
-          }
-        }
-      }
-    } else {
-      let (entry_hir, deps) =
-        modules::load_module_tree(&entry_path, project_root.as_deref(), None)?;
-      let entry_uses = entry_hir.uses.clone();
-      let mut module_map: std::collections::HashMap<String, &TyCheck> =
-        std::collections::HashMap::new();
-      for dep in &deps {
-        module_map.insert(dep.name.clone(), &dep.tycheck);
-      }
-      let mut entry_tycheck = TyCheck::new(entry_hir);
-      entry_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-      entry_tycheck.infer_with_modules(
-        Some(&module_map),
-        prelude_ref,
-        global_external_sigs_ref,
-        Some(duckstruct_std::PRIMITIVE_METHODS),
-      );
-      if entry_tycheck.diagnostics.has_errors() {
-        return Err(format_tycheck_errors_with(
-          &source,
-          &entry_path.to_string_lossy(),
-          &entry_tycheck,
-          modules::source_files(&deps),
-        ));
-      }
-      print_warnings_with(
-        &source,
-        &entry_path.to_string_lossy(),
-        &entry_tycheck,
-        modules::source_files(&deps),
-      );
-
-      let all_deps_are_stdlib = deps
-        .iter()
-        .all(|d| duckstruct_std::is_stdlib_module(&d.name));
-
-      match target {
-        TargetLang::Javascript => {
-          let ext_names: std::collections::HashSet<String> =
-            global_external_fns.iter().map(|(n, _)| n.clone()).collect();
-          (
-            js_bundle(&entry_tycheck, &entry_uses, &deps, ext_names),
-            None,
-          )
-        }
-        TargetLang::Llvm => {
-          if !all_deps_are_stdlib {
-            return Err("LLVM backend does not support multi-module projects yet".to_string());
-          }
-          #[cfg(not(feature = "llvm"))]
-          return Err("LLVM backend requires building with --features llvm".to_string());
-          #[cfg(feature = "llvm")]
-          {
-            let mut external_fns: std::collections::HashMap<String, usize> =
-              global_external_fns.into_iter().collect();
-            for dep in &deps {
-              for (name, stmt) in dep.tycheck.ty_db.defs_iter() {
-                if let tycheck::typed_hir::TypedStmt::FunctionDef {
-                  pub_vis: true,
-                  value,
-                  ..
-                } = stmt
-                {
-                  let expr = dep.tycheck.ty_db.expr(value);
-                  if let tycheck::typed_hir::TypedExpr::FunctionDef(
-                    tycheck::typed_hir::FunctionDef { params, .. },
-                  ) = expr
-                  {
-                    external_fns.insert(name.clone(), params.len());
-                  }
-                }
-              }
-            }
-            let generator = LlvmGenerator::new(&entry_tycheck)
-              .with_external_functions(external_fns)
-              .with_memory_report(self.memory_report);
-            let obj_path = output_path.with_extension("o");
-            generator.compile_to_files(&output_path, &obj_path)?;
-            println!("{} => {}", entry_path.display(), output_path.display());
-            println!("{} => {}", entry_path.display(), obj_path.display());
-            if link_executable {
-              let exe_path = output_path
-                .parent()
-                .unwrap()
-                .join(executable_name.as_deref().unwrap_or("index"));
-              link_object_to_executable(&obj_path, &exe_path)?;
-              println!("{} => {}", entry_path.display(), exe_path.display());
-            }
-            (generator.generate_llvm()?, Some(obj_path))
-          }
+          (generator.generate_llvm()?, Some(obj_path))
         }
       }
     };
@@ -781,6 +585,15 @@ mod tests {
       )
       .expect("compile ok");
     assert!(out.js.contains("readFile"), "{}", out.js);
+  }
+
+  /// A standard library module's code is linked into the program, by its qualified names.
+  #[test]
+  fn js_source_links_stdlib_modules() {
+    let out = Compiler::new()
+      .compile_js_source("use math::{ pi }\nprint(pi * 2)", &plain())
+      .expect("compile ok");
+    assert!(out.js.contains("6.283185307179586"), "{}", out.js);
   }
 
   /// A module that would have to be read from a file is refused, by name.

@@ -1,0 +1,4 @@
+// `shapes` here is `geometry/shapes.ds`, beside this file: not the program's `shapes`.
+use shapes::{ cm_per_inch }
+
+pub f inches(cm: number) = cm / cm_per_inch

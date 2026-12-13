@@ -17,11 +17,19 @@ use crate::stmt::Stmt;
 use crate::ty::TypeExpr;
 use crate::{Database, DatabaseIdx, Expr};
 
-/// A module to link: its name as `use` writes it (`lib::shapes`, `math`), and its syntax.
+/// A module to link: its name in the linked program (`lib::shapes`, `math`), its syntax,
+/// and what the paths its `use`s write name (see [`Imports`]).
 pub struct Module {
   pub name: String,
   pub root: ast::Root,
+  pub imports: Imports,
 }
+
+/// The module each path a file's `use`s write stands for, by its name in the linked
+/// program. Paths are relative to the file, so one path can mean different modules in two
+/// files (`shapes` beside each), and two paths the same module. A path that isn't here is
+/// the module's name itself.
+pub type Imports = HashMap<String, String>;
 
 /// Where a problem is: a module (by name), or the program (`None`), and the span in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,9 +72,14 @@ struct Exports {
   items: HashMap<String, (String, bool)>,
 }
 
-/// `program` with `modules` (in dependency order: each after the modules it uses) lowered
-/// into it, then the prelude. The program's `uses` are kept, for what still reads them.
-pub fn link(program: ast::Root, modules: Vec<Module>) -> (Database, Vec<LinkProblem>) {
+/// `program` (whose `use`s name modules as `imports` says) with `modules` (in dependency
+/// order: each after the modules it uses) lowered into it, then the prelude. The program's
+/// `uses` are kept, for what still reads them.
+pub fn link(
+  program: ast::Root,
+  imports: &Imports,
+  modules: Vec<Module>,
+) -> (Database, Vec<LinkProblem>) {
   let mut db = Database::default();
   let mut exports: HashMap<String, Exports> = HashMap::new();
   let mut problems = Vec::new();
@@ -103,6 +116,7 @@ pub fn link(program: ast::Root, modules: Vec<Module>) -> (Database, Vec<LinkProb
     let mut renamer = Renamer {
       names,
       exports: &exports,
+      imports: &module.imports,
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
@@ -132,6 +146,7 @@ pub fn link(program: ast::Root, modules: Vec<Module>) -> (Database, Vec<LinkProb
   let mut renamer = Renamer {
     names: HashMap::new(),
     exports: &exports,
+    imports,
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
@@ -214,6 +229,8 @@ struct Renamer<'a> {
   /// Each name the code can use for a linked item: its own items, and what it imports.
   names: HashMap<String, String>,
   exports: &'a HashMap<String, Exports>,
+  /// What the code's module paths name.
+  imports: &'a Imports,
   /// Local names, innermost last: they shadow `names`.
   scopes: Vec<HashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
@@ -228,7 +245,7 @@ impl Renamer<'_> {
       let module = u.path.join("::");
       let exports = self.exports;
       // A module that wasn't linked (one only the old loader knows) has nothing here.
-      let Some(given) = exports.get(&module) else {
+      let Some(given) = exports.get(self.linked_name(&module)) else {
         continue;
       };
       for item in &u.items {
@@ -281,6 +298,15 @@ impl Renamer<'_> {
     }
   }
 
+  /// The linked module a module path written in this code names.
+  fn linked_name<'m>(&'m self, written: &'m str) -> &'m str {
+    self
+      .imports
+      .get(written)
+      .map(String::as_str)
+      .unwrap_or(written)
+  }
+
   fn bound(&self, name: &str) -> bool {
     self.scopes.iter().any(|s| s.contains(name))
   }
@@ -316,7 +342,7 @@ impl Renamer<'_> {
     let exports = self.exports;
     for k in (1..path.len()).rev() {
       let module = path[..k].join("::");
-      if let Some(given) = exports.get(&module) {
+      if let Some(given) = exports.get(self.linked_name(&module)) {
         if let Some(q) = self.export(given, &module, &path[k].clone(), span) {
           let rest = path.split_off(k + 1);
           *path = std::iter::once(q).chain(rest).collect();
@@ -683,9 +709,10 @@ mod tests {
       .map(|(name, source)| Module {
         name: name.to_string(),
         root: root(source),
+        imports: Imports::new(),
       })
       .collect();
-    link(root(program), modules)
+    link(root(program), &Imports::new(), modules)
   }
 
   /// Every name a variable reference uses, and every path, anywhere in the program.
@@ -937,6 +964,44 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       assert!(temp.starts_with("m/"), "{temp}");
       assert!(db.get_def_by_name(temp).is_some(), "{temp} is defined");
     }
+  }
+
+  #[test]
+  fn a_path_names_the_module_its_file_means() {
+    // Two modules both written `shapes`, beside two files: `geometry::shapes` (as the
+    // linked program calls it) is what `units` means by `shapes`.
+    let top = Module {
+      name: "shapes".to_string(),
+      root: root("pub let side = 1"),
+      imports: Imports::new(),
+    };
+    let nested = Module {
+      name: "geometry::shapes".to_string(),
+      root: root("pub let side = 2"),
+      imports: Imports::new(),
+    };
+    let units = Module {
+      name: "geometry::units".to_string(),
+      root: root("use shapes::{ side }\npub let unit = side + shapes::side"),
+      imports: Imports::from([("shapes".to_string(), "geometry::shapes".to_string())]),
+    };
+    let (db, problems) = link(
+      root("use shapes::{ side }\nuse geometry::units::{ unit }\nprint(side + unit)"),
+      &Imports::new(),
+      vec![top, nested, units],
+    );
+    assert_eq!(problems, vec![]);
+    let refs = references(&db);
+    assert_eq!(
+      refs.iter().filter(|r| *r == "geometry/shapes/side").count(),
+      2,
+      "{refs:?}"
+    );
+    assert_eq!(
+      refs.iter().filter(|r| *r == "shapes/side").count(),
+      1,
+      "{refs:?}"
+    );
   }
 
   #[test]

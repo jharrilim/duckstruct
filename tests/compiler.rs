@@ -81,14 +81,15 @@ pub fn compile_with_use_bundles_deps() {
   let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
   assert!(result.is_ok(), "{:?}", result.err());
   let js = fs::read_to_string(root.join("main_use.js")).expect("read output");
+  // The module's items are linked into the program, by their qualified names.
   assert!(
-    js.contains("__helper__ONE"),
-    "bundled output should contain prefixed dep name: {}",
+    js.contains("helper$ONE"),
+    "linked output should contain the module's value: {}",
     js
   );
   assert!(
-    js.contains("__helper__double"),
-    "bundled output should contain prefixed dep function: {}",
+    js.contains("helper$double"),
+    "linked output should contain the module's function: {}",
     js
   );
 }

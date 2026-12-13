@@ -2,7 +2,7 @@
 //! One file = one module; module name = filename without extension.
 //! Standard library modules (e.g. `file`) are resolved from duckstruct_std, not the filesystem.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ast::Root;
@@ -85,6 +85,8 @@ pub struct LoadedModule {
   pub file: diagnostics::SourceFile,
   /// Its syntax, for linking it into a program.
   pub syntax: Root,
+  /// What the paths its `use`s write name.
+  pub imports: hir::Imports,
 }
 
 /// `program` checked with `modules` (its dependencies, in the order they were loaded)
@@ -92,6 +94,7 @@ pub struct LoadedModule {
 /// through their bodies (see docs/design/modules.md).
 pub fn check_linked(
   program: Root,
+  imports: &hir::Imports,
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
 ) -> TyCheck {
@@ -100,9 +103,10 @@ pub fn check_linked(
     .map(|m| hir::Module {
       name: m.name.clone(),
       root: m.syntax.clone(),
+      imports: m.imports.clone(),
     })
     .collect();
-  let (hir, problems) = hir::link(program, linked);
+  let (hir, problems) = hir::link(program, imports, linked);
   let prelude = duckstruct_std::globals_for_backend(backend);
   let mut externals = duckstruct_std::external_signatures_for_backend(backend);
   for m in modules {
@@ -163,8 +167,7 @@ pub fn source_files(modules: &[LoadedModule]) -> diagnostics::SourceFiles {
 }
 
 /// Load a module and all its dependencies. Returns the entry's HIR (with uses) and
-/// dependency modules in topological order. The entry is NOT typechecked here;
-/// the caller should typecheck it with a module map from deps.
+/// dependency modules in topological order. The entry is NOT typechecked here.
 /// Detects circular dependencies. `project_root` is used to resolve `use root::...` paths.
 ///
 /// When `entry_source_override` is set (e.g. LSP unsaved buffer), the entry module is parsed
@@ -189,78 +192,98 @@ pub fn load_module_tree(
     ));
   }
   let ast = Root::cast(parse.syntax()).ok_or_else(|| "Failed to build AST".to_string())?;
-
-  let mut loading = HashSet::new();
-  let mut loaded_paths: HashSet<PathBuf> = HashSet::new();
-  let mut dep_order: Vec<LoadedModule> = Vec::new();
-
-  load_deps_recurse(
-    entry_path,
-    &ast,
-    project_root,
-    &mut loading,
-    &mut loaded_paths,
-    &mut dep_order,
-  )?;
-
-  let entry_hir = hir::lower(ast);
-  Ok((entry_hir, dep_order))
+  let (_, modules) = load_modules(entry_path, project_root, &ast)?;
+  Ok((hir::lower(ast), modules))
 }
 
-fn load_deps_recurse(
-  current_path: &Path,
-  ast: &Root,
+/// The modules the program at `entry_path` (whose syntax is `entry`) uses, and those they
+/// use, each loaded and checked on its own, in the order to link them (each after the
+/// modules it uses); and what the paths the program's `use`s write name.
+pub fn load_modules(
+  entry_path: &Path,
   project_root: Option<&Path>,
-  loading: &mut HashSet<PathBuf>,
-  loaded_paths: &mut HashSet<PathBuf>,
-  dep_order: &mut Vec<LoadedModule>,
-) -> Result<(), String> {
-  let deps = collect_use_deps(ast);
-  for mod_name in deps {
-    if duckstruct_std::is_stdlib_module(&mod_name) {
+  entry: &Root,
+) -> Result<(hir::Imports, Vec<LoadedModule>), String> {
+  let mut loader = Loader {
+    project_root,
+    base: project_root
+      .map(Path::to_path_buf)
+      .unwrap_or_else(|| entry_path.parent().unwrap_or(Path::new(".")).to_path_buf()),
+    loading: HashSet::new(),
+    names: HashMap::new(),
+    modules: Vec::new(),
+  };
+  let imports = loader.load_uses(entry_path, entry)?;
+  Ok((imports, loader.modules))
+}
+
+/// Loads modules, each once however many files use it, by whatever path.
+struct Loader<'a> {
+  project_root: Option<&'a Path>,
+  /// What a module that needs a name of its own is named from: the project root, or the
+  /// entry file's directory.
+  base: PathBuf,
+  /// The modules being loaded, for finding a cycle.
+  loading: HashSet<PathBuf>,
+  /// Each loaded module's file (`std::name` for the standard library's), and its name in
+  /// the linked program.
+  names: HashMap<PathBuf, String>,
+  modules: Vec<LoadedModule>,
+}
+
+impl Loader<'_> {
+  /// Loads the modules the file at `current_path` (whose syntax is `ast`) uses, returning
+  /// what its paths name.
+  fn load_uses(&mut self, current_path: &Path, ast: &Root) -> Result<hir::Imports, String> {
+    let mut imports = hir::Imports::new();
+    for mod_name in collect_use_deps(ast) {
+      let name = self.load(current_path, &mod_name)?;
+      imports.insert(mod_name, name);
+    }
+    Ok(imports)
+  }
+
+  /// The module `mod_name` names in the file at `current_path`, loaded if it isn't yet:
+  /// its name in the linked program.
+  fn load(&mut self, current_path: &Path, mod_name: &str) -> Result<String, String> {
+    if duckstruct_std::is_stdlib_module(mod_name) {
       let synthetic_path = PathBuf::from(format!("std::{}", mod_name));
-      if loading.contains(&synthetic_path) {
-        return Err(format!(
-          "Circular dependency involving module `{}`",
-          mod_name
-        ));
+      if let Some(name) = self.names.get(&synthetic_path) {
+        return Ok(name.clone());
       }
-      if loaded_paths.contains(&synthetic_path) {
-        continue;
-      }
-      loading.insert(synthetic_path.clone());
-      let stdlib_module = duckstruct_std::load_stdlib_module(&mod_name)?;
+      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name)?;
       let syntax = Root::cast(parse(stdlib_module.source).syntax())
         .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", mod_name))?;
-      dep_order.push(LoadedModule {
+      self.modules.push(LoadedModule {
         syntax,
+        imports: hir::Imports::new(),
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
           source: stdlib_module.source.to_string(),
           uri: None,
         },
-        name: stdlib_module.name,
+        name: stdlib_module.name.clone(),
         tycheck: stdlib_module.tycheck,
       });
-      loaded_paths.insert(synthetic_path.clone());
-      loading.remove(&synthetic_path);
-      continue;
+      self
+        .names
+        .insert(synthetic_path, stdlib_module.name.clone());
+      return Ok(stdlib_module.name);
     }
 
-    let dep_path = resolve_module_path(current_path, &mod_name, project_root)?;
+    let dep_path = resolve_module_path(current_path, mod_name, self.project_root)?;
     let canonical = dep_path.canonicalize().unwrap_or_else(|_| dep_path.clone());
-
-    if loading.contains(&canonical) {
+    if self.loading.contains(&canonical) {
       return Err(format!(
         "Circular dependency involving module `{}`",
         mod_name
       ));
     }
-    if loaded_paths.contains(&canonical) {
-      continue;
+    if let Some(name) = self.names.get(&canonical) {
+      return Ok(name.clone());
     }
 
-    loading.insert(canonical.clone());
+    self.loading.insert(canonical.clone());
     let dep_source = std::fs::read_to_string(&dep_path)
       .map_err(|e| format!("Failed to read {}: {}", dep_path.display(), e))?;
     let dep_parse = parse(&dep_source);
@@ -275,43 +298,69 @@ fn load_deps_recurse(
     let dep_ast = Root::cast(dep_parse.syntax())
       .ok_or_else(|| format!("Failed to build AST for {}", dep_path.display()))?;
 
-    load_deps_recurse(
-      &dep_path,
-      &dep_ast,
-      project_root,
-      loading,
-      loaded_paths,
-      dep_order,
-    )?;
+    let imports = self.load_uses(&dep_path, &dep_ast)?;
 
-    let dep_hir = hir::lower(dep_ast.clone());
-    let mut dep_tycheck = TyCheck::new(dep_hir);
-    dep_tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
-    dep_tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    // Checked on its own (linked with the modules loaded so far, which include those it
+    // uses), for its own mistakes: reported once, here.
+    let dep_tycheck = check_linked(
+      dep_ast.clone(),
+      &imports,
+      &self.modules,
+      duckstruct_std::Backend::Js,
+    );
     if dep_tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(
         &dep_source,
         &dep_tycheck.diagnostics.bundle,
-        &HumanEmitConfig::from_env(dep_path.to_string_lossy().as_ref()),
+        &HumanEmitConfig::from_env(dep_path.to_string_lossy().as_ref())
+          .with_files(source_files(&self.modules)),
       ));
     }
     crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
 
+    let name = self.name_for(mod_name, &canonical);
     let absolute = std::path::absolute(&dep_path).unwrap_or_else(|_| dep_path.clone());
-    dep_order.push(LoadedModule {
-      name: mod_name,
+    self.modules.push(LoadedModule {
+      name: name.clone(),
       tycheck: dep_tycheck,
       syntax: dep_ast,
+      imports,
       file: diagnostics::SourceFile {
         path: dep_path.to_string_lossy().into_owned(),
         source: dep_source,
         uri: Some(format!("file://{}", absolute.display())),
       },
     });
-    loaded_paths.insert(canonical.clone());
-    loading.remove(&canonical);
+    self.names.insert(canonical.clone(), name.clone());
+    self.loading.remove(&canonical);
+    Ok(name)
   }
-  Ok(())
+
+  /// A name for the module in the file `path`, first used as `written`: that, unless
+  /// another module has it already; then its path from the base (`geometry::shapes`).
+  fn name_for(&self, written: &str, path: &Path) -> String {
+    let taken = |name: &str| self.names.values().any(|n| n == name);
+    if !taken(written) {
+      return written.to_string();
+    }
+    let base = self
+      .base
+      .canonicalize()
+      .unwrap_or_else(|_| self.base.clone());
+    let relative = path.strip_prefix(&base).unwrap_or(path).with_extension("");
+    let mut name = relative
+      .components()
+      .filter_map(|c| match c {
+        std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+        _ => None,
+      })
+      .collect::<Vec<_>>()
+      .join("::");
+    while taken(&name) {
+      name.push('_');
+    }
+    name
+  }
 }
 
 #[cfg(test)]
@@ -676,9 +725,9 @@ mod linked_tests {
     }
     let main_path = root.join("src/main.ds");
     fs::write(&main_path, main).unwrap();
-    let (_, deps) = load_module_tree(&main_path, Some(root), None).expect("modules load");
     let program = Root::cast(parse(main).syntax()).unwrap();
-    let tycheck = check_linked(program, &deps, duckstruct_std::Backend::Js);
+    let (imports, deps) = load_modules(&main_path, Some(root), &program).expect("modules load");
+    let tycheck = check_linked(program, &imports, &deps, duckstruct_std::Backend::Js);
     let mut files = source_files(&deps);
     // Paths relative to the project, so the output doesn't depend on the temporary dir.
     for f in files.values_mut() {
@@ -802,6 +851,34 @@ impl Double for number { f double(self) = self * 2 }
       "{:?}",
       tycheck.diagnostics.items()
     );
+  }
+
+  #[test]
+  fn a_module_can_use_another_module() {
+    let units = "pub let cm_per_inch = 2.54\n";
+    let shapes = "use root::lib::units::{ cm_per_inch }\npub f inches(cm) = cm / cm_per_inch\n";
+    let (tycheck, out) = check(
+      "use root::lib::shapes::{ inches }\ninches(25.4)\n",
+      &[("lib/units.ds", units), ("lib/shapes.ds", shapes)],
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "10");
+  }
+
+  #[test]
+  fn a_modules_own_mistakes_are_reported_against_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let main_path = dir.path().join("main.ds");
+    fs::write(&main_path, "use broken::{ two }\nprint(two)\n").unwrap();
+    fs::write(
+      dir.path().join("broken.ds"),
+      "pub let two = 1 + \"a\" * 2\n",
+    )
+    .unwrap();
+    let Err(e) = load_module_tree(&main_path, None, None) else {
+      panic!("a module with a mistake doesn't load");
+    };
+    assert!(e.contains("broken.ds:1:"), "{e}");
   }
 
   #[test]

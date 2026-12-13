@@ -15,6 +15,10 @@
 //!
 //! A program that ends with an error has a `name.err` too: what it must write to stderr,
 //! ending with status 1 (a `?` at the top level on an `Err`).
+//!
+//! A directory `name/` is a program with modules: its `main.ds`, and the modules beside it
+//! (in subdirectories too), which it uses as `use shapes::{ ... }`. Its expected output is
+//! `name.out`, next to the directory.
 
 use std::fs;
 use std::path::Path;
@@ -24,6 +28,8 @@ use compile::{Compiler, TargetLang};
 
 struct Program {
   name: String,
+  /// The modules beside `main.ds`, for a directory: each path (relative to it) and source.
+  modules: Vec<(std::path::PathBuf, String)>,
 
   source: String,
   expected: String,
@@ -36,12 +42,21 @@ fn programs() -> Vec<Program> {
   let mut programs: Vec<Program> = fs::read_dir(&dir)
     .expect("read tests/programs")
     .filter_map(|e| e.ok().map(|e| e.path()))
-    .filter(|p| p.extension().is_some_and(|x| x == "ds"))
+    .filter(|p| p.is_dir() || p.extension().is_some_and(|x| x == "ds"))
     .map(|path| {
       let expected_path = path.with_extension("out");
+      let (main, modules) = if path.is_dir() {
+        let mut modules = Vec::new();
+        module_files(&path, &path, &mut modules);
+        modules.retain(|(rel, _)| rel != Path::new("main.ds"));
+        (path.join("main.ds"), modules)
+      } else {
+        (path.clone(), Vec::new())
+      };
       Program {
         name: path.file_stem().unwrap().to_string_lossy().into_owned(),
-        source: fs::read_to_string(&path).expect("read program"),
+        modules,
+        source: fs::read_to_string(&main).expect("read program"),
         expected: fs::read_to_string(&expected_path)
           .unwrap_or_else(|_| panic!("missing expected output {}", expected_path.display())),
         failure: fs::read_to_string(path.with_extension("err")).ok(),
@@ -51,6 +66,29 @@ fn programs() -> Vec<Program> {
   programs.sort_by(|a, b| a.name.cmp(&b.name));
   assert!(!programs.is_empty(), "no programs in {}", dir.display());
   programs
+}
+
+/// The `.ds` files under `dir`, with their paths relative to `root`.
+fn module_files(root: &Path, dir: &Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+  for entry in fs::read_dir(dir).expect("read program directory").flatten() {
+    let path = entry.path();
+    if path.is_dir() {
+      module_files(root, &path, out);
+    } else if path.extension().is_some_and(|x| x == "ds") {
+      let rel = path.strip_prefix(root).unwrap().to_path_buf();
+      out.push((rel, fs::read_to_string(&path).expect("read module")));
+    }
+  }
+}
+
+/// Writes `program`'s modules into `dir`, where its `main.ds` is.
+fn write_modules(program: &Program, dir: &Path) -> Result<(), String> {
+  for (rel, source) in &program.modules {
+    let path = dir.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(path, source).map_err(|e| e.to_string())?;
+  }
+  Ok(())
 }
 
 /// The reason a program skips `backend`, from a leading `// skip-<backend>: reason` line.
@@ -140,6 +178,7 @@ fn programs_javascript() {
   check_all("js", |program, dir| {
     let entry = dir.join("main.ds");
     fs::write(&entry, &program.source).map_err(|e| e.to_string())?;
+    write_modules(program, dir)?;
     Compiler::new()
       .compile_file(entry, None, TargetLang::Javascript)
       .map_err(|e| format!("compile error:\n{}", e))?;
@@ -162,6 +201,7 @@ fn build_llvm(
 ) -> Result<std::path::PathBuf, String> {
   fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
   fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
+  write_modules(program, &dir.join("src"))?;
   fs::write(
     dir.join("duckstruct.toml"),
     "entrypoint = \"src/main.ds\"\nname = \"main\"\n\n[target]\nbackend = \"llvm\"\nlink = true\n",

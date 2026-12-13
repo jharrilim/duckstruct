@@ -1,13 +1,16 @@
 # Modules: linking
 
-Status: steps 1 to 3 done.
+Status: steps 1 to 4 done.
 - Errors can point into other files.
 - The linker, `hir::link`.
 - The checker on linked programs, `compile::check_linked`. Errors in module code are
   reported at the program's call, with the calls on the way.
-
-The compiler doesn't use linked programs to compile yet: step 4 switches it, with the
-backends.
+- Both backends compile the one linked program. Each module is loaded once and has one
+  name in it: the path that first named it (`shapes`), or its path from the project
+  root (or the entry's directory) when that's taken (`geometry::shapes`). Each file's
+  `use` paths are mapped to those names, since a path means the module beside the file.
+  Each module is also checked on its own, linked with the modules it uses, so its own
+  mistakes are reported once, against it.
 
 ## Goal
 

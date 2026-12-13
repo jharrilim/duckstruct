@@ -1,0 +1,26 @@
+// A program with modules, linked into it on both backends: functions and their private
+// helpers, types, traits and their impls (for a module's type and for numbers), a module
+// that uses another, a function passed in, and the standard library's modules.
+use shapes::{ ring, Shape, Area, Double, grow, apply }
+use geometry::units::{ inches }
+use math::{ pi }
+use file::{ read }
+
+print(ring(3, 2))
+let circle = Shape::Circle { r: 2 }
+print(circle.area())
+print(grow(circle, 2).area())
+print(Shape::Square { side: 3 }.area())
+print((4).double())
+print(inches(25.4))
+print(apply(f(n) = n + 1, 41))
+print(pi)
+
+f twice(n: number) = ring(n, 1) + n.double()
+print(twice(3))
+
+let text = match read("missing.txt").await {
+  Result::Ok { value } => value,
+  Result::Err { error } => error.message(),
+}
+print(text)

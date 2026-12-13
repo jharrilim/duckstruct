@@ -1,0 +1,20 @@
+f square(x) = x * x
+pub f ring(outer, inner) = square(outer) - square(inner)
+
+pub enum Shape { Circle { r: number }, Square { side: number } }
+pub trait Area { f area(self): number; }
+impl Area for Shape {
+  f area(self) = match self {
+    Shape::Circle { r } => square(r) * 3,
+    Shape::Square { side } => square(side),
+  }
+}
+pub f grow(s: Shape, by: number): Shape = match s {
+  Shape::Circle { r } => Shape::Circle { r: r * by },
+  Shape::Square { side } => Shape::Square { side: side * by },
+}
+
+pub trait Double { f double(self); }
+impl Double for number { f double(self) = self * 2 }
+
+pub f apply(g, x) = g(x)
