@@ -4,7 +4,7 @@ use diagnostics::Diagnostic;
 impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
     match ty {
-      Ty::Instance(name) => Some(name.clone()),
+      Ty::Instance(name, _) => Some(name.clone()),
       Ty::Number(_) => Some("number".to_string()),
       Ty::String(_) => Some("string".to_string()),
       Ty::Boolean(_) => Some("boolean".to_string()),

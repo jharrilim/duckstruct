@@ -1,0 +1,30 @@
+// Generic structs and enums: type parameters in declarations, type arguments in
+// annotations, and inferred from the fields in struct literals.
+struct Pair<A, B> { first: A, second: B }
+enum Option<T> { Some { value: T }, None }
+
+f swap(p) = Pair { first: p.second, second: p.first }
+f describe(o: Option<number>) {
+  match o {
+    Option::Some { value } => "some " + (value + 1),
+    Option::None => "none",
+  }
+}
+f positive(n: number) = if n > 0 { Option::Some { value: n } } else { Option::None }
+f label(o: Option<Pair<number, string>>) {
+  match o {
+    Option::Some { value } => value.second + value.first,
+    Option::None => "nothing",
+  }
+}
+
+let p = Pair { first: 1, second: "a" }
+let q = swap(p)
+print(q.first + "!")
+print(q.second + 1)
+print(describe(Option::Some { value: 41 }))
+print(describe(Option::None))
+print(describe(positive(5)))
+print(describe(positive(-5)))
+print(label(Option::Some { value: p }))
+print(label(Option::None))

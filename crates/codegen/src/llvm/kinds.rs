@@ -243,10 +243,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // that holds itself through an enum (`List::Cons { tail: List }`) has no fixed
       // layout, since its values nest to any depth: unknown here, so values' own kinds
       // decide (each depth is its own kind).
-      Ty::Instance(name) if self.resolving.borrow().contains(name) => None,
-      Ty::Instance(name) => {
+      Ty::Instance(name, _) if self.resolving.borrow().contains(name) => None,
+      Ty::Instance(name, args) => {
         self.resolving.borrow_mut().push(name.clone());
-        let kind = self.instance_kind(name);
+        let kind = self.instance_kind(name, args);
         self.resolving.borrow_mut().pop();
         kind
       }
@@ -263,7 +263,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       let mut stack = vec![ty.clone()];
       while let Some(t) = stack.pop() {
         match t {
-          Ty::Instance(n) => out.push(n),
+          Ty::Instance(n, _) => out.push(n),
           Ty::Union(ms) => stack.extend(ms),
           Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
           Ty::Array(ArrayTy::Elements(es)) => stack.extend(es),
@@ -291,13 +291,33 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// The kind of a struct instance's value: its declared fields, sorted.
-  fn instance_kind(&self, name: &str) -> Option<Kind> {
-    let declared = self
-      .tycheck
-      .struct_fields
-      .get(name)
-      .cloned()
-      .unwrap_or_default();
+  fn instance_kind(&self, name: &str, args: &[Ty]) -> Option<Kind> {
+    // A generic struct's fields with its type arguments in place (each instantiation is
+    // its own layout); an unknown argument leaves the layout to the values.
+    let declared = match self.tycheck.struct_params.get(name) {
+      Some(params) => {
+        let bindings: tycheck::FxIndexMap<String, Ty> = params
+          .iter()
+          .cloned()
+          .zip(args.iter().cloned().chain(std::iter::repeat(Ty::Generic)))
+          .collect();
+        self
+          .tycheck
+          .struct_fields
+          .get(name)
+          .cloned()
+          .unwrap_or_default()
+          .into_iter()
+          .map(|(n, t)| (n, tycheck::TyCheck::substitute_params(&t, &bindings)))
+          .collect()
+      }
+      None => self
+        .tycheck
+        .struct_fields
+        .get(name)
+        .cloned()
+        .unwrap_or_default(),
+    };
     let mut fields = declared
       .iter()
       .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))

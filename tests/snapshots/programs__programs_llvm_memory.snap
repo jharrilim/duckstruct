@@ -16,6 +16,7 @@ enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=0 bytes=0
 equality: live=0 allocations=20 bytes=859
 function_globals: live=0 allocations=0 bytes=0
+generics: live=0 allocations=7 bytes=196
 if_without_else: live=0 allocations=0 bytes=0
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0

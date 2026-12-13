@@ -1,6 +1,7 @@
 # Generics
 
-Status: design; step 1 (generic structs and enums) in progress.
+Status: step 1 (generic structs and enums) done on both backends. Next: generic
+functions and bounds.
 
 ## Goal
 

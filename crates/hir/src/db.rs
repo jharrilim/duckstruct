@@ -132,6 +132,7 @@ impl Database {
           Some(Stmt::StructDef {
             name: format!("{}::{}", name.text(), variant.name()?.text()),
             pub_vis: def.is_pub(),
+            type_params: def.type_params(),
             fields: variant
               .fields()
               .filter_map(|field| {
@@ -291,6 +292,7 @@ impl Database {
       ast::Stmt::StructDef(ast) => Stmt::StructDef {
         name: ast.name()?.text().to_string(),
         pub_vis: ast.is_pub(),
+        type_params: ast.type_params(),
         fields: ast
           .fields()
           .filter_map(|field| {

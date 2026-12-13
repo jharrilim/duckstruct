@@ -72,6 +72,8 @@ pub enum SyntaxKind {
   LetStatement,
   StructStatement,
   EnumStatement,
+  TypeParams,
+  TypeArgs,
   EnumVariant,
   TraitStatement,
   TraitMethodSignature,

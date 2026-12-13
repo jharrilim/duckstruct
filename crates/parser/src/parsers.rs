@@ -200,6 +200,7 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
+  type_params(p);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -229,6 +230,34 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::StructStatement)
 }
 
+/// `<A, B>` after a struct's or enum's name: its type parameters, if it has any.
+fn type_params(p: &mut Parser) {
+  if !p.at(TokenKind::LessThan) {
+    return;
+  }
+  let m = p.start();
+  p.bump();
+  loop {
+    if p.at(TokenKind::Identifier) {
+      p.bump();
+    } else {
+      p.expected(TokenKind::Identifier);
+      break;
+    }
+    if p.at(TokenKind::Comma) {
+      p.bump();
+      continue;
+    }
+    break;
+  }
+  if p.at(TokenKind::GreaterThan) {
+    p.bump();
+  } else {
+    p.expected(TokenKind::GreaterThan);
+  }
+  m.complete(p, SyntaxKind::TypeParams);
+}
+
 /// `enum Name { Variant { field: Type, ... }, Other, ... }`: variants separated by commas
 /// (optional), each with fields in braces or none.
 pub(super) fn enum_definition(p: &mut Parser) -> CompletedMarker {
@@ -240,6 +269,7 @@ pub(super) fn enum_definition(p: &mut Parser) -> CompletedMarker {
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
+  type_params(p);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -362,6 +392,25 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
         p.bump();
         p.expect(TokenKind::Identifier);
         p.bump();
+      }
+      // `Name<Type, ...>`: type arguments.
+      if p.at(TokenKind::LessThan) {
+        let args = p.start();
+        p.bump();
+        loop {
+          type_expr(p);
+          if p.at(TokenKind::Comma) {
+            p.bump();
+            continue;
+          }
+          break;
+        }
+        if p.at(TokenKind::GreaterThan) {
+          p.bump();
+        } else {
+          p.expected(TokenKind::GreaterThan);
+        }
+        args.complete(p, SyntaxKind::TypeArgs);
       }
       Some(m.complete(p, SyntaxKind::NamedType))
     }

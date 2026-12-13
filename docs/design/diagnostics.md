@@ -85,6 +85,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::recursive_struct` | A struct that contains itself. |
 | `type::not_a_struct` | A struct literal (`Name { ... }`) whose name isn't a struct. |
 | `type::unknown_variant` | `Enum::X` where the enum has no variant `X`. |
+| `type::type_arguments` | A type written with the wrong number of type arguments (`Pair<number>` for `Pair<A, B>`), or with some for a type that takes none. |
 | `type::variant_fields` | An enum variant with fields written without them (`E::A` rather than `E::A { ... }`). |
 | `type::not_a_task` | (warning) `await` on something that can't be a `Task`, or `sync` on a call that isn't async. |
 | `type::sync` | `sync` on something that isn't a call. |

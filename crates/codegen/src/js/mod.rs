@@ -36,7 +36,7 @@ fn may_be(ty: &Ty, pred: fn(&Ty) -> bool) -> bool {
 }
 
 fn is_compound(ty: &Ty) -> bool {
-  matches!(ty, Ty::Array(_) | Ty::Object(_) | Ty::Instance(_))
+  matches!(ty, Ty::Array(_) | Ty::Object(_) | Ty::Instance(..))
 }
 
 fn is_array(ty: &Ty) -> bool {
@@ -627,7 +627,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
             TypedExpr::FunctionParameter { .. }
           );
           let may_be_array = match recv_ty {
-            Ty::Array(_) | Ty::Instance(_) => false,
+            Ty::Array(_) | Ty::Instance(..) => false,
             Ty::Object(Some(_)) => is_parameter,
             _ => true,
           };
@@ -831,7 +831,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::StructConstructor { name } => name.clone(),
       // A plain object with the fields given; trait methods are resolved statically, so
       // the struct's name isn't needed at runtime.
-      TypedExpr::StructInstance { name, fields } => {
+      TypedExpr::StructInstance { name, fields, .. } => {
         let fields = fields
           .iter()
           .map(|(k, v)| format!("{}: {}", k, self.generate_expr(v)))

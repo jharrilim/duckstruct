@@ -135,7 +135,7 @@ impl ParseError {
   }
 
   /// The expected tokens worth naming: each once, in order, without the ones that would
-  /// only continue a type (`::`, `|`) when there are others.
+  /// only continue a type (`::`, `|`, `<` for type arguments) when there are others.
   fn expected_tokens(tokens: &[TokenKind]) -> Vec<TokenKind> {
     let mut out: Vec<TokenKind> = Vec::new();
     for t in tokens {
@@ -146,7 +146,12 @@ impl ParseError {
     let main: Vec<TokenKind> = out
       .iter()
       .copied()
-      .filter(|t| !matches!(t, TokenKind::DoubleColon | TokenKind::Pipe))
+      .filter(|t| {
+        !matches!(
+          t,
+          TokenKind::DoubleColon | TokenKind::Pipe | TokenKind::LessThan
+        )
+      })
       .collect();
     if main.is_empty() {
       out

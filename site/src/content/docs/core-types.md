@@ -151,6 +151,33 @@ without is a value on its own (`Shape::Empty`). Each variant is a struct of its 
 the enum's name stands for any of them: in annotations, in `match`, and with `is`. A
 `match` on an enum must cover every variant (or have `_`).
 
+## Generic types
+
+A struct or enum can take type parameters, written in angle brackets after its name, and
+use them as field types:
+
+```duckstruct
+struct Pair<A, B> { first: A, second: B }
+enum Option<T> { Some { value: T }, None }
+
+f swap(p) = Pair { first: p.second, second: p.first }
+f describe(o: Option<number>) {
+  match o {
+    Option::Some { value } => "got " + value,
+    Option::None => "nothing",
+  }
+}
+
+let p = Pair { first: 1, second: "a" }   // a Pair<number, string>
+print(swap(p).first)                     // a
+print(describe(Option::Some { value: 3 }))
+print(describe(Option::None))
+```
+
+The type arguments are only written in types, like `Option<number>` above; a struct
+literal works them out from its fields. A variant without fields, like `Option::None`,
+fits any of its enum's types.
+
 ## Functions
 
 Functions are values: they can be stored in variables and fields, passed to other

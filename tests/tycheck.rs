@@ -748,7 +748,7 @@ mod structs {
       "a",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance("Foo".to_string()))),
+        ret: Some(Box::new(Ty::Instance("Foo".to_string(), Vec::new()))),
       },
     );
   }
@@ -761,7 +761,7 @@ mod structs {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".to_string()));
+    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".to_string(), Vec::new()));
   }
 
   #[test]
@@ -1314,7 +1314,7 @@ mod struct_fields {
     let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
     let tycheck = tycheck(&code);
     expect_type_for_definition(&tycheck, "a", Ty::Number(None));
-    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".to_string()));
+    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".to_string(), Vec::new()));
   }
 
   #[test]
@@ -2810,10 +2810,60 @@ mod enums {
       panic!("`same` is a function");
     };
     assert_eq!(params[0].written().to_string(), "Light::Red | Light::Green");
-    assert_eq!(ty("b"), Some(Ty::Instance("Light::Green".to_string())));
+    assert_eq!(
+      ty("b"),
+      Some(Ty::Instance("Light::Green".to_string(), Vec::new()))
+    );
     // Only its variants are a `Light`.
     assert!(check("enum Light { Red, Green }\nlet c: Light = 5")
       .diagnostics
       .has_errors());
+  }
+}
+
+mod generics {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  #[test]
+  fn struct_literals_infer_their_type_arguments() {
+    let tycheck = check(
+      "struct Pair<A, B> { first: A, second: B }\n\
+       let p = Pair { first: 1, second: \"a\" }\n\
+       let head = p.first\n\
+       let mixed = Pair { first: [1, \"x\"], second: true }",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(
+      ty("p"),
+      Some(Ty::Instance(
+        "Pair".to_string(),
+        vec![Ty::Number(None), Ty::String(None)]
+      ))
+    );
+    // A field of a struct instance has its type, as for any struct.
+    assert_eq!(ty("head"), Some(Ty::Number(None)));
+    assert_eq!(
+      ty("mixed").map(|t| t.written().to_string()),
+      Some("Pair<[number | string], boolean>".to_string())
+    );
+  }
+
+  #[test]
+  fn a_variant_without_fields_fits_any_type_arguments() {
+    let tycheck = check(
+      "enum Option<T> { Some { value: T }, None }\n\
+       f num(o: Option<number>) = o\n\
+       let a = num(Option::None)\n\
+       let b = num(Option::Some { value: 2 })",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
   }
 }

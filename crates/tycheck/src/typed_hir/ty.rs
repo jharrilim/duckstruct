@@ -42,7 +42,10 @@ pub enum Ty {
     ret: Option<Box<Ty>>,
   },
   /// Nominal instance of a struct (displayed as the struct name).
-  Instance(String),
+  Instance(String, Vec<Ty>),
+  /// A type parameter (`T` in `struct Box<T>`), inside the declaration introducing it.
+  /// Replaced by the instance's argument where the declaration is used.
+  Param(String),
   /// A value of any type implementing this trait (`f describe(shape: Area)`): its methods
   /// can be called, and the call is dispatched on the value's type. Which types implement
   /// it is the checker's to say (`TyCheck::fits`); here, any value is assignable to one.
@@ -146,7 +149,17 @@ impl Ty {
         matches!(a, Ty::Generic) || matches!(b, Ty::Generic) || a.type_eq(&b)
       }
       (Ty::Object(_), Ty::Object(_)) => true,
-      (Ty::Instance(a), Ty::Instance(b)) => a == b,
+      // Type arguments match when each pair does; none given (`[]`) fits any.
+      (Ty::Instance(a, x), Ty::Instance(b, y)) => {
+        a == b
+          && (x.is_empty()
+            || y.is_empty()
+            || x
+              .iter()
+              .zip(y)
+              .all(|(p, q)| matches!(p, Ty::Generic) || matches!(q, Ty::Generic) || p.type_eq(q)))
+      }
+      (Ty::Param(a), Ty::Param(b)) => a == b,
       (Ty::Trait(a), Ty::Trait(b)) => a == b,
       (Ty::Task(a), Ty::Task(b)) => a.type_eq(b),
       (Ty::Void, Ty::Void) => true,
@@ -241,7 +254,10 @@ impl Ty {
         params: params.iter().map(|p| p.deconst()).collect(),
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
       },
-      Ty::Instance(name) => Ty::Instance(name.clone()),
+      Ty::Instance(name, args) => {
+        Ty::Instance(name.clone(), args.iter().map(Ty::deconst).collect())
+      }
+      Ty::Param(name) => Ty::Param(name.clone()),
       Ty::Trait(name) => Ty::Trait(name.clone()),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
@@ -259,7 +275,7 @@ impl Ty {
       Ty::Array(ArrayTy::Elements(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Object(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Function { .. } => Truthiness::Known(true),
-      Ty::Instance(_) => Truthiness::Unknown,
+      Ty::Instance(..) => Truthiness::Unknown,
       Ty::Void => Truthiness::Unknown,
       Ty::Generic => Truthiness::Unknown,
       Ty::Error => Truthiness::Unknown,
@@ -336,7 +352,19 @@ impl Ty {
         };
         params_ok && ret_ok
       }
-      (Ty::Instance(r), Ty::Instance(a)) => r == a,
+      // Each type argument fits; an unknown one (`_`) or none given fits any.
+      (Ty::Instance(r, x), Ty::Instance(a, y)) => {
+        r == a
+          && (x.is_empty()
+            || y.is_empty()
+            || x.iter().zip(y).all(|(want, got)| {
+              matches!(want, Ty::Generic | Ty::Param(_))
+                || matches!(got, Ty::Generic)
+                || Self::assignable_from(want, got)
+            }))
+      }
+      // A type parameter, inside its declaration, takes anything.
+      (Ty::Param(_), _) => true,
       (Ty::Task(r), Ty::Task(a)) => Self::assignable_from(r, a),
       // Whether a type implements the trait needs the checker's impls (`TyCheck::fits`).
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
@@ -412,7 +440,7 @@ impl Ty {
           }
         }
         // A struct instance has no open field map: a required field it lacks is missing.
-        Ty::Instance(_) => {
+        Ty::Instance(..) => {
           if let Some((name, r_ty)) = needed.first() {
             return Some(missing(name, r_ty));
           }
@@ -516,7 +544,8 @@ impl Display for Written<'_> {
           Some(r) => write!(f, ": {}", r.written()),
         }
       }
-      Ty::Instance(name) | Ty::Trait(name) => write!(f, "{}", name),
+      Ty::Instance(name, args) => write_instance(f, name, args, |t| t.written().to_string()),
+      Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
       Ty::Union(members) => {
         for (i, m) in members.iter().enumerate() {
@@ -584,7 +613,8 @@ impl Display for Ty {
       Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
-      Ty::Instance(name) => write!(f, "{}", name),
+      Ty::Instance(name, args) => write_instance(f, name, args, |t| t.to_string()),
+      Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t),
       Ty::Union(ms) => {
@@ -606,4 +636,25 @@ impl Display for Ty {
       Ty::Error => write!(f, "error"),
     }
   }
+}
+
+/// `Name`, or `Name<A, B>` with type arguments (`_` for one not known). Arguments are left
+/// out when none is known.
+fn write_instance(
+  f: &mut std::fmt::Formatter<'_>,
+  name: &str,
+  args: &[Ty],
+  show: impl Fn(&Ty) -> String,
+) -> std::fmt::Result {
+  if args.iter().all(|a| matches!(a, Ty::Generic)) {
+    return write!(f, "{}", name);
+  }
+  let shown: Vec<String> = args
+    .iter()
+    .map(|a| match a {
+      Ty::Generic => "_".to_string(),
+      other => show(other),
+    })
+    .collect();
+  write!(f, "{}<{}>", name, shown.join(", "))
 }

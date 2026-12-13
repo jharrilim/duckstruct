@@ -576,6 +576,36 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== wrong number of type arguments
+error[type::type_arguments]: `Pair` takes 2 type arguments, but 1 was given
+ --> main.ds:2:8
+  |
+2 | f g(p: Pair<number>) = p
+  |        ^^^^^^^^^^^^ expected 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== type arguments on a struct without parameters
+error[type::type_arguments]: `Point` takes no type arguments
+ --> main.ds:2:8
+  |
+2 | f h(p: Point<number>) = p
+  |        ^^^^^^^^^^^^^ expected 0
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== generic struct with the wrong type argument
+error[type::argument]: this `Pair` doesn't fit this parameter
+ --> main.ds:3:3
+  |
+3 | k(Pair { first: "no", second: "s" })
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<number, string>`, found `Pair<string, string>`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== match missing an enum variant
 error[type::non_exhaustive]: `match` doesn't cover `FileError::NotFound`
  --> main.ds:2:21

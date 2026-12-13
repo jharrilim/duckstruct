@@ -1,0 +1,105 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "struct Pair<A, B> { first: A, second: B }\nenum Option<T> { Some { value: T }, None }\nf g(o: Option<Pair<number, string>>) = o"
+---
+Root@0..125
+  StructStatement@0..42
+    Struct@0..6 "struct"
+    Whitespace@6..7 " "
+    Identifier@7..11 "Pair"
+    TypeParams@11..18
+      LessThan@11..12 "<"
+      Identifier@12..13 "A"
+      Comma@13..14 ","
+      Whitespace@14..15 " "
+      Identifier@15..16 "B"
+      GreaterThan@16..17 ">"
+      Whitespace@17..18 " "
+    LeftBrace@18..19 "{"
+    Whitespace@19..20 " "
+    StructField@20..28
+      Identifier@20..25 "first"
+      TypeAnnotation@25..28
+        Colon@25..26 ":"
+        Whitespace@26..27 " "
+        NamedType@27..28
+          Identifier@27..28 "A"
+    Comma@28..29 ","
+    Whitespace@29..30 " "
+    StructField@30..40
+      Identifier@30..36 "second"
+      TypeAnnotation@36..40
+        Colon@36..37 ":"
+        Whitespace@37..38 " "
+        NamedType@38..40
+          Identifier@38..39 "B"
+          Whitespace@39..40 " "
+    RightBrace@40..41 "}"
+    Whitespace@41..42 "\n"
+  EnumStatement@42..85
+    Enum@42..46 "enum"
+    Whitespace@46..47 " "
+    Identifier@47..53 "Option"
+    TypeParams@53..57
+      LessThan@53..54 "<"
+      Identifier@54..55 "T"
+      GreaterThan@55..56 ">"
+      Whitespace@56..57 " "
+    LeftBrace@57..58 "{"
+    Whitespace@58..59 " "
+    EnumVariant@59..76
+      Identifier@59..63 "Some"
+      Whitespace@63..64 " "
+      LeftBrace@64..65 "{"
+      Whitespace@65..66 " "
+      StructField@66..75
+        Identifier@66..71 "value"
+        TypeAnnotation@71..75
+          Colon@71..72 ":"
+          Whitespace@72..73 " "
+          NamedType@73..75
+            Identifier@73..74 "T"
+            Whitespace@74..75 " "
+      RightBrace@75..76 "}"
+    Comma@76..77 ","
+    Whitespace@77..78 " "
+    EnumVariant@78..83
+      Identifier@78..82 "None"
+      Whitespace@82..83 " "
+    RightBrace@83..84 "}"
+    Whitespace@84..85 "\n"
+  NamedFunctionExpression@85..125
+    Function@85..86 "f"
+    Whitespace@86..87 " "
+    Identifier@87..88 "g"
+    ArgumentList@88..122
+      LeftParenthesis@88..89 "("
+      VariableReference@89..90
+        Identifier@89..90 "o"
+      TypeAnnotation@90..120
+        Colon@90..91 ":"
+        Whitespace@91..92 " "
+        NamedType@92..120
+          Identifier@92..98 "Option"
+          TypeArgs@98..120
+            LessThan@98..99 "<"
+            NamedType@99..119
+              Identifier@99..103 "Pair"
+              TypeArgs@103..119
+                LessThan@103..104 "<"
+                NamedType@104..110
+                  Identifier@104..110 "number"
+                Comma@110..111 ","
+                Whitespace@111..112 " "
+                NamedType@112..118
+                  Identifier@112..118 "string"
+                GreaterThan@118..119 ">"
+            GreaterThan@119..120 ">"
+      RightParenthesis@120..121 ")"
+      Whitespace@121..122 " "
+    Equals@122..123 "="
+    Whitespace@123..124 " "
+    VariableReference@124..125
+      Identifier@124..125 "o"

@@ -78,6 +78,32 @@ impl NamedType {
       .map(|t| t.text().to_string())
       .collect()
   }
+
+  /// The type arguments in `Name<A, B>`, if any.
+  pub fn args(&self) -> Vec<TypeExpr> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::TypeArgs)
+      .map(|args| args.children().filter_map(TypeExpr::cast).collect())
+      .unwrap_or_default()
+  }
+}
+
+/// The type parameters `<A, B>` of a struct or enum declaration.
+pub(crate) fn type_params(decl: &SyntaxNode) -> Vec<String> {
+  decl
+    .children()
+    .find(|c| c.kind() == SyntaxKind::TypeParams)
+    .map(|params| {
+      params
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|t| t.kind() == SyntaxKind::Identifier)
+        .map(|t| t.text().to_string())
+        .collect()
+    })
+    .unwrap_or_default()
 }
 
 #[derive(Debug, Clone)]

@@ -122,7 +122,7 @@ impl TyCheck {
         Ty::String(None) => Ty::Boolean(None),
         Ty::Array(_) => Ty::Boolean(Some(false)),
         Ty::Object(_) => Ty::Boolean(Some(false)),
-        Ty::Instance(_) => Ty::Boolean(None),
+        Ty::Instance(..) => Ty::Boolean(None),
         Ty::Generic => Ty::Boolean(None),
         Ty::Error => Ty::Error,
         Ty::Void => {
@@ -304,10 +304,10 @@ impl TyCheck {
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
-        (Ty::Instance(a), Ty::Instance(b)) if a == b => Ty::Boolean(None),
-        (Ty::Instance(_), Ty::Instance(_)) => Ty::Boolean(Some(false)),
+        (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(..), Ty::Instance(..)) => Ty::Boolean(Some(false)),
         // Objects (and a trait-typed value, which may be anything implementing it) too.
-        (Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_)) => Ty::Boolean(None),
+        (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         // An unknown side might hold anything, so equality can't be decided yet.
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
@@ -329,10 +329,10 @@ impl TyCheck {
         (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
-        (Ty::Instance(a), Ty::Instance(b)) if a == b => Ty::Boolean(None),
-        (Ty::Instance(_), Ty::Instance(_)) => Ty::Boolean(Some(true)),
+        (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(..), Ty::Instance(..)) => Ty::Boolean(Some(true)),
         // Objects (and a trait-typed value, which may be anything implementing it) too.
-        (Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(_) | Ty::Trait(_)) => Ty::Boolean(None),
+        (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Trait(_), _) | (_, Ty::Trait(_)) => Ty::Boolean(None),
         (Ty::Generic, _) | (_, Ty::Generic) => Ty::Boolean(None),
         _ => Ty::Boolean(Some(true)),
@@ -377,11 +377,11 @@ impl TyCheck {
       Ty::String(_) => "string",
       Ty::Boolean(_) => "boolean",
       Ty::Array(_) => "array",
-      Ty::Object(_) | Ty::Instance(_) => "object",
+      Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
       Ty::Void => "nothing",
-      Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) => return None,
+      Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) | Ty::Param(_) => return None,
     })
   }
 

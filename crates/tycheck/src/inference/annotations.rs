@@ -6,16 +6,110 @@ use hir::ty::TypeExpr;
 use super::*;
 
 impl TyCheck {
-  /// Enum `name` as a type: the union of its variants.
-  pub(super) fn enum_ty(&self, name: &str) -> Ty {
+  /// Enum `name` as a type (with type arguments `args`, which its variants share): the
+  /// union of its variants.
+  pub(super) fn enum_ty(&self, name: &str, args: &[Ty]) -> Ty {
     Ty::union(
       self
         .enum_variants
         .get(name)
         .into_iter()
         .flatten()
-        .map(|v| Ty::Instance(v.clone()))
+        .map(|v| Ty::Instance(v.clone(), args.to_vec()))
         .collect::<Vec<_>>(),
+    )
+  }
+
+  /// The type parameters of struct (or enum variant) `name`, here or in a dependency.
+  pub(super) fn params_of(&self, name: &str, module_map: Option<&ModuleMap<'_>>) -> Vec<String> {
+    if let Some(params) = self.struct_params.get(name) {
+      return params.clone();
+    }
+    module_map
+      .and_then(|m| {
+        m.values()
+          .find_map(|dep| dep.struct_params.get(name).cloned())
+      })
+      .unwrap_or_default()
+  }
+
+  /// `args` written for `name`, which takes `params`: reported when the counts differ
+  /// (then none, so nothing is assumed about them).
+  fn checked_args(&mut self, name: &str, params: usize, args: Vec<Ty>, span: TextRange) -> Vec<Ty> {
+    if args.is_empty() || args.len() == params {
+      return args;
+    }
+    let message = if params == 0 {
+      format!("`{}` takes no type arguments", name)
+    } else {
+      format!(
+        "`{}` takes {} type argument{}, but {} {} given",
+        name,
+        params,
+        if params == 1 { "" } else { "s" },
+        args.len(),
+        if args.len() == 1 { "was" } else { "were" }
+      )
+    };
+    self.diagnostics.push_labeled(
+      "type::type_arguments",
+      message,
+      span,
+      format!("expected {}", params),
+    );
+    Vec::new()
+  }
+
+  /// `ty` with each type parameter replaced by its argument in `bindings` (unknown when
+  /// it has none). For backends laying out generic structs.
+  pub fn substitute_params(ty: &Ty, bindings: &FxIndexMap<String, Ty>) -> Ty {
+    Self::substitute(ty, bindings)
+  }
+
+  /// `ty` with each type parameter replaced by its argument in `bindings` (unknown when
+  /// it has none).
+  pub(super) fn substitute(ty: &Ty, bindings: &FxIndexMap<String, Ty>) -> Ty {
+    let sub = |t: &Ty| Self::substitute(t, bindings);
+    match ty {
+      Ty::Param(name) => bindings.get(name).cloned().unwrap_or(Ty::Generic),
+      Ty::Instance(name, args) => Ty::Instance(name.clone(), args.iter().map(sub).collect()),
+      Ty::Array(ArrayTy::Of(e)) => Ty::array_of(sub(e)),
+      Ty::Array(ArrayTy::Elements(es)) => Ty::array_elements(es.iter().map(sub).collect()),
+      Ty::Object(Some(fields)) => Ty::Object(Some(
+        fields.iter().map(|(k, v)| (k.clone(), sub(v))).collect(),
+      )),
+      Ty::Function { params, ret } => Ty::Function {
+        params: params.iter().map(sub).collect(),
+        ret: ret.as_ref().map(|r| Box::new(sub(r))),
+      },
+      Ty::Union(members) => Ty::union(members.iter().map(sub).collect::<Vec<_>>()),
+      Ty::Task(t) => Ty::Task(Box::new(sub(t))),
+      other => other.clone(),
+    }
+  }
+
+  /// The fields of an instance of `name` with type arguments `args`: the declared fields
+  /// with the struct's type parameters replaced by them.
+  pub(super) fn instance_fields(
+    &self,
+    name: &str,
+    args: &[Ty],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Vec<(String, Ty)>> {
+    let fields = self.struct_fields_of(name, module_map)?;
+    let params = self.params_of(name, module_map);
+    if params.is_empty() {
+      return Some(fields);
+    }
+    let bindings: FxIndexMap<String, Ty> = params
+      .into_iter()
+      .zip(args.iter().cloned().chain(std::iter::repeat(Ty::Generic)))
+      .collect();
+    Some(
+      fields
+        .into_iter()
+        .map(|(n, t)| (n, Self::substitute(&t, &bindings)))
+        .collect(),
     )
   }
 
@@ -39,6 +133,99 @@ impl TyCheck {
     );
   }
 
+  /// A written name (`Point`, `shapes::Point`, `Pair<A, B>`, `E::V`, a type parameter) as
+  /// a type, with its type arguments already resolved.
+  fn resolve_named(
+    &mut self,
+    path: &[String],
+    args: Vec<Ty>,
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Ty {
+    match path {
+      [name] => match name.as_str() {
+        "number" => Ty::Number(None),
+        "string" => Ty::String(None),
+        "boolean" => Ty::Boolean(None),
+        "array" => Ty::any_array(),
+        "object" => Ty::Object(None),
+        // A type parameter of the declaration being checked.
+        _ if self.type_param_scope.contains(name) => Ty::Param(name.clone()),
+        _ if self.struct_names.contains(name) => {
+          let params = self.params_of(name, module_map).len();
+          let args = self.checked_args(name, params, args, span);
+          Ty::Instance(name.clone(), args)
+        }
+        // An enum: any of its variants, which share its type parameters.
+        _ if self.enum_variants.contains_key(name) => {
+          let params = self.enum_variants[name]
+            .first()
+            .map(|v| self.params_of(v, module_map).len())
+            .unwrap_or(0);
+          let args = self.checked_args(name, params, args, span);
+          self.enum_ty(name, &args)
+        }
+        // A trait: any value whose type implements it.
+        _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
+          Ty::Trait(name.clone())
+        }
+        _ => {
+          self.diagnostics.push_labeled(
+            "type::unknown_type",
+            format!("cannot find type `{}` in this scope", name),
+            span,
+            "not a type, struct or trait name".to_string(),
+          );
+          Ty::Error
+        }
+      },
+      // `E::A`: an enum's variant.
+      [enum_name, variant]
+        if self
+          .struct_names
+          .contains(&format!("{}::{}", enum_name, variant)) =>
+      {
+        let name = format!("{}::{}", enum_name, variant);
+        let params = self.params_of(&name, module_map).len();
+        let args = self.checked_args(&name, params, args, span);
+        Ty::Instance(name, args)
+      }
+      [enum_name, variant] if self.enum_variants.contains_key(enum_name) => {
+        self.push_no_variant(enum_name, variant, span);
+        Ty::Error
+      }
+      [module @ .., name] => {
+        let mod_key = module.join("::");
+        match module_map.and_then(|m| m.get(&mod_key)) {
+          Some(dep) if dep.struct_fields.contains_key(name) => {
+            let params = dep.struct_params.get(name).map(Vec::len).unwrap_or(0);
+            let args = self.checked_args(name, params, args, span);
+            Ty::Instance(name.clone(), args)
+          }
+          Some(_) => {
+            self.diagnostics.push_labeled(
+              "type::unknown_type",
+              format!("module `{}` has no struct `{}`", mod_key, name),
+              span,
+              "not found in the module".to_string(),
+            );
+            Ty::Error
+          }
+          None => {
+            self.diagnostics.push_labeled(
+              "type::undefined",
+              format!("cannot find module `{}`", mod_key),
+              span,
+              "not found".to_string(),
+            );
+            Ty::Error
+          }
+        }
+      }
+      [] => Ty::Error,
+    }
+  }
+
   /// The `Ty` a written type stands for. Unknown names are reported and become `Ty::Error`.
   ///
   /// `[T]` checks `T` but becomes "any array" (`Ty::Array(None)`): `Ty` can describe an
@@ -46,68 +233,13 @@ impl TyCheck {
   pub(super) fn resolve_type(&mut self, ty: &TypeExpr, module_map: Option<&ModuleMap<'_>>) -> Ty {
     match ty {
       TypeExpr::Missing => Ty::Generic,
-      TypeExpr::Named { path, span } => match path.as_slice() {
-        [name] => match name.as_str() {
-          "number" => Ty::Number(None),
-          "string" => Ty::String(None),
-          "boolean" => Ty::Boolean(None),
-          "array" => Ty::any_array(),
-          "object" => Ty::Object(None),
-          _ if self.struct_names.contains(name) => Ty::Instance(name.clone()),
-          // An enum: any of its variants.
-          _ if self.enum_variants.contains_key(name) => self.enum_ty(name),
-          // A trait: any value whose type implements it.
-          _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
-            Ty::Trait(name.clone())
-          }
-          _ => {
-            self.diagnostics.push_labeled(
-              "type::unknown_type",
-              format!("cannot find type `{}` in this scope", name),
-              *span,
-              "not a type, struct or trait name".to_string(),
-            );
-            Ty::Error
-          }
-        },
-        // `E::A`: an enum's variant.
-        [enum_name, variant]
-          if self
-            .struct_names
-            .contains(&format!("{}::{}", enum_name, variant)) =>
-        {
-          Ty::Instance(format!("{}::{}", enum_name, variant))
-        }
-        [enum_name, variant] if self.enum_variants.contains_key(enum_name) => {
-          self.push_no_variant(enum_name, variant, *span);
-          Ty::Error
-        }
-        [module @ .., name] => {
-          let mod_key = module.join("::");
-          match module_map.and_then(|m| m.get(&mod_key)) {
-            Some(dep) if dep.struct_fields.contains_key(name) => Ty::Instance(name.clone()),
-            Some(_) => {
-              self.diagnostics.push_labeled(
-                "type::unknown_type",
-                format!("module `{}` has no struct `{}`", mod_key, name),
-                *span,
-                "not found in the module".to_string(),
-              );
-              Ty::Error
-            }
-            None => {
-              self.diagnostics.push_labeled(
-                "type::undefined",
-                format!("cannot find module `{}`", mod_key),
-                *span,
-                "not found".to_string(),
-              );
-              Ty::Error
-            }
-          }
-        }
-        [] => Ty::Error,
-      },
+      TypeExpr::Named { path, args, span } => {
+        let args: Vec<Ty> = args
+          .iter()
+          .map(|a| self.resolve_type(a, module_map))
+          .collect();
+        self.resolve_named(path, args, *span, module_map)
+      }
       // `[T]`: an array whose every element is `T`.
       TypeExpr::Array(elem) => Ty::array_of(self.resolve_type(elem, module_map)),
       // `A | B`: a value of either.
@@ -309,7 +441,7 @@ impl TyCheck {
   pub(super) fn structural_view(&self, ty: &Ty, module_map: Option<&ModuleMap<'_>>) -> Ty {
     match ty {
       // A struct's fields, plus the trait methods it implements.
-      Ty::Instance(name) => match self.struct_fields_of(name, module_map) {
+      Ty::Instance(name, args) => match self.instance_fields(name, args, module_map) {
         Some(fields) => {
           let mut all: FxIndexMap<String, Ty> = fields.into_iter().collect();
           all.extend(self.implemented_methods(name));

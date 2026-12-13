@@ -63,6 +63,11 @@ pub struct TyCheck {
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   struct_names: HashSet<String>,
+  /// Each generic struct's type parameters (`Pair` to `A`, `B`); an enum's variants have
+  /// the enum's.
+  pub struct_params: FxIndexMap<String, Vec<String>>,
+  /// The type parameters of the declaration being checked, which its field types may use.
+  type_param_scope: Vec<String>,
   /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
   /// variant, named `E::A`, and `E` as a type is the union of them.
   enum_variants: FxIndexMap<String, Vec<String>>,
@@ -110,6 +115,16 @@ impl TyCheck {
         _ => None,
       })
       .collect::<HashSet<String>>();
+    let struct_params: FxIndexMap<String, Vec<String>> = hir_db
+      .defs_iter()
+      .into_iter()
+      .filter_map(|(_, stmt)| match stmt {
+        Stmt::StructDef {
+          name, type_params, ..
+        } if !type_params.is_empty() => Some((name.clone(), type_params.clone())),
+        _ => None,
+      })
+      .collect();
     let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
     for (_, stmt) in hir_db.defs_iter() {
       if let Stmt::StructDef { name, .. } = stmt {
@@ -171,6 +186,8 @@ impl TyCheck {
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       struct_names,
+      struct_params,
+      type_param_scope: Vec::new(),
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
@@ -363,8 +380,11 @@ impl TyCheck {
         Stmt::StructDef {
           name,
           pub_vis,
+          type_params,
           fields,
         } => {
+          // Its fields may use its type parameters.
+          let outer_params = std::mem::replace(&mut self.type_param_scope, type_params.clone());
           let mut declared = Vec::with_capacity(fields.len());
           for (i, field) in fields.iter().enumerate() {
             if let Some(first) = fields[..i].iter().find(|f| f.name == field.name) {
@@ -385,7 +405,7 @@ impl TyCheck {
             let ty = self.resolve_type(&field.ty, module_map);
             // A struct can't hold itself directly: with no mutation and no "nothing" value,
             // no instance of it could ever be built.
-            if matches!(&ty, Ty::Instance(n) if n == name) {
+            if matches!(&ty, Ty::Instance(n, _) if n == name) {
               self.diagnostics.push(
                 Diagnostic::error(
                   "type::recursive_struct",
@@ -401,6 +421,7 @@ impl TyCheck {
             }
             declared.push((field.name.clone(), ty));
           }
+          self.type_param_scope = outer_params;
           self.struct_fields.insert(name.clone(), declared);
           let ctor = self
             .ty_db
@@ -1033,7 +1054,7 @@ impl TyCheck {
               if let Ty::Trait(t) = &required {
                 if matches!(
                   actual,
-                  Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Instance(_)
+                  Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Instance(..)
                 ) {
                   d = d.with_help(format!(
                     "add `impl {} for {} {{ ... }}`, or pass a value whose type has one",

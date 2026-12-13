@@ -30,9 +30,11 @@ impl TyCheck {
       _ => Vec::new(),
     };
     if fields.is_empty() {
+      // Its type parameters, if any, stay open (`Option::None` fits any `Option<T>`).
       return Some(self.ty_db.alloc(TypedExpr::StructInstance {
         name,
         fields: FxIndexMap::default(),
+        args: Vec::new(),
       }));
     }
     let names = fields;
@@ -214,11 +216,25 @@ impl TyCheck {
     let declared = self
       .struct_fields_of(&struct_name, module_map)
       .unwrap_or_default();
-    let mut typed_fields = FxIndexMap::default();
+    // A generic struct's type parameters, bound from the field values.
+    let params = self.params_of(&struct_name, module_map);
+    let mut typed_values = Vec::with_capacity(fields.len());
+    let mut bindings: FxIndexMap<String, Ty> = FxIndexMap::default();
     for (field, value) in fields {
-      let value_span = self.hir_db.get_expr(value).span();
       let typed = self.infer_value(scope, value, module_map);
-      match declared.iter().find(|(n, _)| n == field) {
+      if let Some((_, declared_ty)) = declared.iter().find(|(n, _)| n == field) {
+        Self::bind_params(declared_ty, &self.ty_db.expr(&typed).ty(), &mut bindings);
+      }
+      typed_values.push(typed);
+    }
+    let mut typed_fields = FxIndexMap::default();
+    for ((field, value), typed) in fields.iter().zip(typed_values) {
+      let value_span = self.hir_db.get_expr(value).span();
+      let declared_here = declared
+        .iter()
+        .find(|(n, _)| n == field)
+        .map(|(n, t)| (n.clone(), Self::substitute(t, &bindings)));
+      match declared_here.as_ref() {
         None => self.diagnostics.push(
           Diagnostic::error(
             "type::unknown_field",
@@ -276,10 +292,74 @@ impl TyCheck {
         )),
       );
     }
+    let args = if params.is_empty() {
+      Vec::new()
+    } else {
+      params
+        .iter()
+        .map(|p| bindings.get(p).cloned().unwrap_or(Ty::Generic))
+        .collect()
+    };
     self.ty_db.alloc(TypedExpr::StructInstance {
       name: struct_name,
       fields: typed_fields,
+      args,
     })
+  }
+
+  /// Bind the type parameters in `declared` (a field's declared type) from `actual` (its
+  /// value's type), into `bindings`. A parameter bound twice to different types is bound
+  /// to their union (`Pair<T> { a: 1, b: "x" }` gives `T = number | string`).
+  pub(super) fn bind_params(declared: &Ty, actual: &Ty, bindings: &mut FxIndexMap<String, Ty>) {
+    match (declared, actual) {
+      (_, Ty::Generic | Ty::Error) => {}
+      (Ty::Param(p), a) => {
+        let a = a.deconst();
+        let bound = match bindings.get(p) {
+          Some(old) if old.type_eq(&a) => old.clone(),
+          Some(old) => Ty::union(vec![old.clone(), a]),
+          None => a,
+        };
+        bindings.insert(p.clone(), bound);
+      }
+      (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Of(a))) => Self::bind_params(d, a, bindings),
+      (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Elements(es))) => {
+        for e in es {
+          Self::bind_params(d, e, bindings);
+        }
+      }
+      (Ty::Instance(n, ds), Ty::Instance(m, xs)) if n == m => {
+        for (d, x) in ds.iter().zip(xs) {
+          Self::bind_params(d, x, bindings);
+        }
+      }
+      (Ty::Object(Some(df)), Ty::Object(Some(xf))) => {
+        for (k, d) in df {
+          if let Some(x) = xf.get(k) {
+            Self::bind_params(d, x, bindings);
+          }
+        }
+      }
+      (Ty::Task(d), Ty::Task(x)) => Self::bind_params(d, x, bindings),
+      (
+        Ty::Function {
+          params: dp,
+          ret: dr,
+        },
+        Ty::Function {
+          params: xp,
+          ret: xr,
+        },
+      ) => {
+        for (d, x) in dp.iter().zip(xp) {
+          Self::bind_params(d, x, bindings);
+        }
+        if let (Some(d), Some(x)) = (dr, xr) {
+          Self::bind_params(d, x, bindings);
+        }
+      }
+      _ => {}
+    }
   }
 
   /// Help listing a struct's fields, for "no such field" errors.
@@ -391,8 +471,8 @@ impl TyCheck {
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
       // A struct instance's field has its declared type.
-      Ty::Instance(name) => match self
-        .struct_fields_of(&name, module_map)
+      Ty::Instance(name, args) => match self
+        .instance_fields(&name, &args, module_map)
         .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
       {
         Some((_, ty)) => ty,
@@ -431,8 +511,8 @@ impl TyCheck {
           .iter()
           .map(|m| match m {
             Ty::Object(Some(fields)) => fields.get(field).cloned().unwrap_or(Ty::Generic),
-            Ty::Instance(name) => self
-              .struct_fields_of(name, module_map)
+            Ty::Instance(name, args) => self
+              .instance_fields(name, args, module_map)
               .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
               .map(|(_, ty)| ty)
               .unwrap_or(Ty::Generic),
@@ -481,7 +561,7 @@ impl TyCheck {
       ty => {
         if matches!(
           ty,
-          Ty::Generic | Ty::Instance(_) | Ty::Number(_) | Ty::String(_) | Ty::Boolean(_)
+          Ty::Generic | Ty::Instance(..) | Ty::Number(_) | Ty::String(_) | Ty::Boolean(_)
         ) {
           // A parameter declared `number`/`string`/`boolean` has no fields, only trait
           // methods implemented for that type.
@@ -652,7 +732,7 @@ impl TyCheck {
         .get(trait_name)
         .is_some_and(|methods| methods.contains_key(field)),
       // Primitives are checked where their fields are read.
-      Ty::Instance(_)
+      Ty::Instance(..)
       | Ty::Generic
       | Ty::Error
       | Ty::Object(None)
@@ -725,7 +805,7 @@ impl TyCheck {
         // were checked where they're read: there's no constraint to learn.
         if matches!(
           self.ty_db.expr(object).ty(),
-          Ty::Instance(_) | Ty::Union(_) | Ty::Trait(_)
+          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_)
         ) {
           return;
         }

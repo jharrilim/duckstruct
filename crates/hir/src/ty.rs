@@ -5,8 +5,13 @@ use syntax::TextRange;
 /// A type written in the source.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeExpr {
-  /// `number`, `Point`, `shapes::Point`: the path segments, resolved by the type checker.
-  Named { path: Vec<String>, span: TextRange },
+  /// `number`, `Point`, `shapes::Point`, `Pair<number, string>`: the path segments and
+  /// any type arguments, resolved by the type checker.
+  Named {
+    path: Vec<String>,
+    args: Vec<TypeExpr>,
+    span: TextRange,
+  },
   /// `[Type]`.
   Array(Box<TypeExpr>),
   /// `{ x: Type, ... }`, in source order.
@@ -29,6 +34,7 @@ impl TypeExpr {
       None => Self::Missing,
       Some(A::Named(n)) => Self::Named {
         path: n.segments(),
+        args: n.args().into_iter().map(|a| Self::lower(Some(a))).collect(),
         span: A::Named(n).span(),
       },
       Some(A::Array(a)) => Self::Array(Box::new(Self::lower(a.element()))),

@@ -833,6 +833,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_type_parameters_and_arguments() {
+      // `<...>` after a declaration's name, and after a type's name; never in expressions.
+      let code = "struct Pair<A, B> { first: A, second: B }\nenum Option<T> { Some { value: T }, None }\nf g(o: Option<Pair<number, string>>) = o";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_enum_definition() {
       // Variants with fields in braces or none, commas between them optional.
       let code = "pub enum FileError {\n  NotFound { path: string },\n  Denied\n  TooBig { size: number }\n}";

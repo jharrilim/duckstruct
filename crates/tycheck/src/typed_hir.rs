@@ -74,7 +74,7 @@ impl TypeTest {
       TypeTest::Boolean => Ty::Boolean(None),
       TypeTest::Array => Ty::any_array(),
       TypeTest::Object => Ty::Object(None),
-      TypeTest::Struct(name) => Ty::Instance(name.clone()),
+      TypeTest::Struct(name) => Ty::Instance(name.clone(), Vec::new()),
       TypeTest::Trait(name) => Ty::Trait(name.clone()),
     }
   }
@@ -238,6 +238,9 @@ pub enum TypedExpr {
   StructInstance {
     name: String,
     fields: FxIndexMap<String, TypedDatabaseIdx>,
+    /// Its type arguments (`Pair<number, string>`), worked out from the fields; empty for
+    /// a struct without type parameters.
+    args: Vec<Ty>,
   },
   Unresolved,
   Error,
@@ -342,9 +345,9 @@ impl TypedExpr {
       Self::Match { ty, .. } => ty.clone(),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance(name.clone()))),
+        ret: Some(Box::new(Ty::Instance(name.clone(), Vec::new()))),
       },
-      Self::StructInstance { name, .. } => Ty::Instance(name.clone()),
+      Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
       Self::ArrayElement { ty, .. } => ty.clone(),
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),

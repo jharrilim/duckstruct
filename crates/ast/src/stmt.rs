@@ -134,6 +134,11 @@ impl UseList {
 pub struct StructDef(SyntaxNode);
 
 impl StructDef {
+  /// Its type parameters (`struct Pair<A, B>`), if any.
+  pub fn type_params(&self) -> Vec<String> {
+    crate::ty::type_params(&self.0)
+  }
+
   /// The declared fields, in order.
   pub fn fields(&self) -> impl Iterator<Item = crate::ty::StructField> {
     self
@@ -168,6 +173,11 @@ impl StructDef {
 pub struct EnumDef(SyntaxNode);
 
 impl EnumDef {
+  /// Its type parameters (`enum Option<T>`), shared by its variants.
+  pub fn type_params(&self) -> Vec<String> {
+    crate::ty::type_params(&self.0)
+  }
+
   pub fn name(&self) -> Option<SyntaxToken> {
     self
       .0

@@ -135,6 +135,12 @@ const MISTAKES: &[(&str, &str)] = &[
     "let [a, ..., y, z] = [1, 2]",
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
+  ("wrong number of type arguments", "struct Pair<A, B> { first: A, second: B }\nf g(p: Pair<number>) = p"),
+  ("type arguments on a struct without parameters", "struct Point { x: number }\nf h(p: Point<number>) = p"),
+  (
+    "generic struct with the wrong type argument",
+    "struct Pair<A, B> { first: A, second: B }\nf k(p: Pair<number, string>) = p.first\nk(Pair { first: \"no\", second: \"s\" })",
+  ),
   (
     "match missing an enum variant",
     "enum FileError { NotFound { path: string }, Denied }\nf g(e: FileError) = match e { FileError::Denied => 1 }",

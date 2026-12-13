@@ -678,7 +678,7 @@ impl Lowerer<'_, '_> {
         let fields: Vec<_> = fields.iter().collect();
         self.object(b, None, &fields, scope)
       }
-      TypedExpr::StructInstance { name, fields } => {
+      TypedExpr::StructInstance { name, fields, .. } => {
         let fields: Vec<_> = fields.iter().collect();
         self.object(b, Some(name), &fields, scope)
       }

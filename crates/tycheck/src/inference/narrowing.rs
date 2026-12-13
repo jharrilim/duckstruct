@@ -475,7 +475,7 @@ impl TyCheck {
       Ty::Boolean(None) => TypeTest::Boolean,
       Ty::Array(ArrayTy::Of(elem)) if matches!(**elem, Ty::Generic) => TypeTest::Array,
       Ty::Object(None) => TypeTest::Object,
-      Ty::Instance(name) => TypeTest::Struct(name.clone()),
+      Ty::Instance(name, _) => TypeTest::Struct(name.clone()),
       Ty::Trait(name) => TypeTest::Trait(name.clone()),
       _ => return None,
     })
@@ -495,8 +495,8 @@ impl TyCheck {
       | (Ty::String(_), TypeTest::String)
       | (Ty::Boolean(_), TypeTest::Boolean)
       | (Ty::Array(_), TypeTest::Array)
-      | (Ty::Object(_) | Ty::Instance(_), TypeTest::Object) => Some(true),
-      (Ty::Instance(a), TypeTest::Struct(b)) => Some(a == b),
+      | (Ty::Object(_) | Ty::Instance(..), TypeTest::Object) => Some(true),
+      (Ty::Instance(a, _), TypeTest::Struct(b)) => Some(a == b),
       _ => Some(false),
     }
   }
