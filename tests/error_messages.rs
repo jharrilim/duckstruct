@@ -135,6 +135,16 @@ const MISTAKES: &[(&str, &str)] = &[
     "let [a, ..., y, z] = [1, 2]",
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
+  ("type parameter with two types", "f same<T>(a: T, b: T) = [a, b]\nsame(1, \"x\")"),
+  (
+    "argument without its type parameter's bound",
+    "trait Describe { f describe(self): string; }\nimpl Describe for number { f describe(self) = \"n\" }\nf show<T: Describe>(x: T) = x.describe()\nshow(true)",
+  ),
+  ("bound that isn't a trait", "f g<T: Nope>(x: T) = x"),
+  (
+    "generic function returning the wrong type",
+    "struct Pair<A, B> { first: A, second: B }\nf swap<A, B>(p: Pair<A, B>): Pair<B, A> = p\nswap(Pair { first: 1, second: \"a\" })",
+  ),
   ("wrong number of type arguments", "struct Pair<A, B> { first: A, second: B }\nf g(p: Pair<number>) = p"),
   ("type arguments on a struct without parameters", "struct Point { x: number }\nf h(p: Point<number>) = p"),
   (

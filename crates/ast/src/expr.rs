@@ -414,6 +414,16 @@ impl Function {
       .unwrap_or_default()
   }
 
+  /// Its type parameters and their bounds: `f show<T: Display, U>(...)`.
+  pub fn type_params(&self) -> Vec<(String, Option<String>)> {
+    crate::ty::type_params_with_bounds(&self.0)
+  }
+
+  /// Where each type parameter's bound is written, lined up with `type_params`.
+  pub fn type_param_bound_spans(&self) -> Vec<Option<TextRange>> {
+    crate::ty::type_param_bound_spans(&self.0)
+  }
+
   /// The annotated return type: `f(x): number = ...`.
   pub fn return_type(&self) -> Option<crate::ty::TypeExpr> {
     crate::ty::annotation_of(&self.0)

@@ -200,7 +200,7 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
-  type_params(p);
+  type_params(p, false);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -230,20 +230,30 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::StructStatement)
 }
 
-/// `<A, B>` after a struct's or enum's name: its type parameters, if it has any.
-fn type_params(p: &mut Parser) {
+/// `<A, B>` after a struct's, enum's or function's name: its type parameters, if it has
+/// any, each a `TypeParam`. A function's may have a bound (`T: Display`).
+fn type_params(p: &mut Parser, bounds: bool) {
   if !p.at(TokenKind::LessThan) {
     return;
   }
   let m = p.start();
   p.bump();
   loop {
-    if p.at(TokenKind::Identifier) {
-      p.bump();
-    } else {
+    if !p.at(TokenKind::Identifier) {
       p.expected(TokenKind::Identifier);
       break;
     }
+    let param = p.start();
+    p.bump();
+    if bounds && p.at(TokenKind::Colon) {
+      p.bump();
+      if p.at(TokenKind::Identifier) {
+        p.bump();
+      } else {
+        p.expected(TokenKind::Identifier);
+      }
+    }
+    param.complete(p, SyntaxKind::TypeParam);
     if p.at(TokenKind::Comma) {
       p.bump();
       continue;
@@ -269,7 +279,7 @@ pub(super) fn enum_definition(p: &mut Parser) -> CompletedMarker {
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
-  type_params(p);
+  type_params(p, false);
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {
@@ -801,6 +811,8 @@ pub(super) fn function_definition(p: &mut Parser) -> CompletedMarker {
 fn named_f(p: &mut Parser, m: Marker) -> CompletedMarker {
   p.expect(TokenKind::Identifier);
   p.bump();
+  // `f name<T, U: Trait>(...)`.
+  type_params(p, true);
   parameter_list(p);
   if p.at(TokenKind::Colon) {
     type_annotation(p);

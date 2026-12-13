@@ -591,6 +591,7 @@ impl Database {
     let expr = Expr::Function {
       body: self.lower_expr(ast.body()),
       name,
+      type_params: ast.type_params(),
       params: ast.params().map(|param| param.text().to_string()).collect(),
       param_types: ast
         .param_types()

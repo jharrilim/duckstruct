@@ -11,10 +11,12 @@ Root@0..125
     Identifier@7..11 "Pair"
     TypeParams@11..18
       LessThan@11..12 "<"
-      Identifier@12..13 "A"
+      TypeParam@12..13
+        Identifier@12..13 "A"
       Comma@13..14 ","
       Whitespace@14..15 " "
-      Identifier@15..16 "B"
+      TypeParam@15..16
+        Identifier@15..16 "B"
       GreaterThan@16..17 ">"
       Whitespace@17..18 " "
     LeftBrace@18..19 "{"
@@ -44,7 +46,8 @@ Root@0..125
     Identifier@47..53 "Option"
     TypeParams@53..57
       LessThan@53..54 "<"
-      Identifier@54..55 "T"
+      TypeParam@54..55
+        Identifier@54..55 "T"
       GreaterThan@55..56 ">"
       Whitespace@56..57 " "
     LeftBrace@57..58 "{"

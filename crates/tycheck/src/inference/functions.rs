@@ -13,6 +13,7 @@ impl TyCheck {
     let (params, param_types, ret, body, ast) = match self.hir_db.get_expr(value).clone() {
       Expr::Function {
         name: _,
+        type_params: _,
         params,
         param_types,
         ret,
@@ -124,9 +125,46 @@ impl TyCheck {
     param_types: &[Option<hir::ty::TypeExpr>],
     ret: &Option<hir::ty::TypeExpr>,
     body: &DatabaseIdx,
-    _ast: &ast::expr::Function,
+    ast: &ast::expr::Function,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    // `f name<T, U: Trait>(...)`: inside, a parameter typed `T` is what its bound allows
+    // (any value, without one); calls check that each type parameter agrees with itself.
+    let type_params = ast.type_params();
+    let bound_spans = ast.type_param_bound_spans();
+    for (i, (_, bound)) in type_params.iter().enumerate() {
+      if let Some(b) = bound {
+        if !self.trait_names.contains(b) && !self.trait_requirements.contains_key(b) {
+          self.diagnostics.push_labeled(
+            "type::unknown_type",
+            format!("cannot find trait `{}` in this scope", b),
+            bound_spans
+              .get(i)
+              .copied()
+              .flatten()
+              .unwrap_or_else(|| ast.span()),
+            "a bound must be a trait".to_string(),
+          );
+        }
+      }
+    }
+    let views: FxIndexMap<String, Ty> = type_params
+      .iter()
+      .map(|(name, bound)| {
+        let view = match bound {
+          Some(b) => Ty::Trait(b.clone()),
+          None => Ty::Generic,
+        };
+        (name.clone(), view)
+      })
+      .collect();
+    let in_scope: Vec<String> = self
+      .type_param_scope
+      .iter()
+      .cloned()
+      .chain(type_params.iter().map(|(n, _)| n.clone()))
+      .collect();
+    let outer_params = std::mem::replace(&mut self.type_param_scope, in_scope);
     let params: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
       .enumerate()
@@ -135,12 +173,16 @@ impl TyCheck {
         // one starts unknown and its type is learned from how the body uses it.
         let idx = match param_types.get(i).and_then(Option::as_ref) {
           Some(annotation) => {
-            let ty = self.resolve_type(annotation, module_map);
+            let written = self.resolve_type(annotation, module_map);
+            let ty = Self::substitute(&written, &views);
             let idx = self.ty_db.alloc(TypedExpr::FunctionParameter {
               name: name.clone(),
               ty,
             });
             self.annotated_params.insert(idx);
+            if Self::mentions_param(&written) {
+              self.generic_param_types.insert(idx, written);
+            }
             idx
           }
           None => scope.def(name).unwrap_or_else(|| {
@@ -163,8 +205,15 @@ impl TyCheck {
     let mut body_ty = self.ty_db.expr(&body_idx).ty();
     // `f name(...): Type`: the body must produce that type. When the body's type isn't
     // known here, the function is taken to return the declared type.
+    // A declared result written with type parameters, checked at each call against what
+    // they stand for there.
+    let mut generic_ret = None;
     if let Some(annotation) = ret {
-      let declared = self.resolve_type(annotation, module_map);
+      let written = self.resolve_type(annotation, module_map);
+      if Self::mentions_param(&written) {
+        generic_ret = Some((written.clone(), self.type_span(annotation)));
+      }
+      let declared = Self::substitute(&written, &views);
       if !self.conforms(&body_ty, &declared, module_map) && !matches!(body_ty, Ty::Error) {
         let what = name
           .as_deref()
@@ -194,6 +243,7 @@ impl TyCheck {
         body_ty = declared;
       }
     }
+    self.type_param_scope = outer_params;
     // An async function (its body contains `await`) gives a task of its body's value.
     if self.ty_db.contains_await(&body_idx) {
       body_ty = Ty::Task(Box::new(body_ty));
@@ -214,6 +264,139 @@ impl TyCheck {
       ty,
     });
     scope.pop_frame();
-    self.ty_db.alloc(expr)
+    let idx = self.ty_db.alloc(expr);
+    if let Some(ret) = generic_ret {
+      self.generic_ret_types.insert(idx, ret);
+    }
+    idx
+  }
+}
+
+impl TyCheck {
+  /// What a generic function's type parameters stand for at a call, from its arguments.
+  fn call_bindings(
+    &self,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+  ) -> FxIndexMap<String, Ty> {
+    let mut bindings = FxIndexMap::default();
+    for (formal, arg) in formals.iter().zip(args) {
+      if let Some(written) = self.generic_param_types.get(formal) {
+        Self::bind_params(written, &self.ty_db.expr(arg).ty(), &mut bindings);
+      }
+    }
+    bindings
+  }
+
+  /// At a call of `def`, a generic function declared to return a type written with its
+  /// type parameters (`f swap<A, B>(p: Pair<A, B>): Pair<B, A>`): the body's result,
+  /// checked here with this call's types, must be that type with them in place. Returns
+  /// whether it is.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn generic_result_fits(
+    &mut self,
+    def: &TypedDatabaseIdx,
+    name: Option<&str>,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+    result: &Ty,
+    call_span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let Some((written, annotation_span)) = self.generic_ret_types.get(def).cloned() else {
+      return true;
+    };
+    if matches!(result, Ty::Error | Ty::Generic) {
+      return true;
+    }
+    let expected = Self::substitute(&written, &self.call_bindings(formals, args));
+    if self.conforms(result, &expected, module_map) {
+      return true;
+    }
+    let what = name
+      .map(|n| format!("`{}`", n))
+      .unwrap_or_else(|| "this function".to_string());
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::mismatch",
+        format!("{} returns the wrong type here", what),
+        call_span,
+      )
+      .with_primary_label(format!(
+        "expected `{}`, found `{}`",
+        expected.written(),
+        result.written()
+      ))
+      .with_label(
+        annotation_span,
+        format!("declared to return `{}`", written.written()),
+      ),
+    );
+    false
+  }
+  /// Whether `ty` mentions a type parameter.
+  pub(super) fn mentions_param(ty: &Ty) -> bool {
+    match ty {
+      Ty::Param(_) => true,
+      Ty::Instance(_, args) => args.iter().any(Self::mentions_param),
+      Ty::Array(ArrayTy::Of(e)) => Self::mentions_param(e),
+      Ty::Array(ArrayTy::Elements(es)) | Ty::Union(es) => es.iter().any(Self::mentions_param),
+      Ty::Object(Some(fields)) => fields.values().any(Self::mentions_param),
+      Ty::Function { params, ret } => {
+        params.iter().any(Self::mentions_param) || ret.as_deref().is_some_and(Self::mentions_param)
+      }
+      Ty::Task(t) => Self::mentions_param(t),
+      _ => false,
+    }
+  }
+
+  /// At a call of a generic function: each type parameter must stand for one type across
+  /// the arguments (`f same<T>(a: T, b: T)` takes two of a kind). Reports the first
+  /// argument that disagrees; returns whether all agree.
+  pub(super) fn type_params_agree(
+    &mut self,
+    formals: &[TypedDatabaseIdx],
+    args: &[TypedDatabaseIdx],
+    arg_spans: &[TextRange],
+  ) -> bool {
+    let mut bound: FxIndexMap<String, (Ty, usize)> = FxIndexMap::default();
+    for (i, (formal, arg)) in formals.iter().zip(args).enumerate() {
+      let Some(written) = self.generic_param_types.get(formal).cloned() else {
+        continue;
+      };
+      let mut here = FxIndexMap::default();
+      Self::bind_params(&written, &self.ty_db.expr(arg).ty(), &mut here);
+      for (param, ty) in here {
+        match bound.get(&param) {
+          Some((earlier, _)) if !earlier.type_eq(&ty) => {
+            let (earlier, at) = bound[&param].clone();
+            let mut d = Diagnostic::error(
+              "type::type_param",
+              format!(
+                "`{}` can't be both `{}` and `{}`",
+                param,
+                earlier.written(),
+                ty.written()
+              ),
+              arg_spans.get(i).copied().unwrap_or_default(),
+            )
+            .with_primary_label(format!("here `{}` is `{}`", param, ty.written()));
+            if let Some(span) = arg_spans.get(at) {
+              d = d.with_label(
+                *span,
+                format!("`{}` is `{}` here", param, earlier.written()),
+              );
+            }
+            self.diagnostics.push(d);
+            return false;
+          }
+          Some(_) => {}
+          None => {
+            bound.insert(param, (ty, i));
+          }
+        }
+      }
+    }
+    true
   }
 }

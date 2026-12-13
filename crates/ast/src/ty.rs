@@ -90,20 +90,57 @@ impl NamedType {
   }
 }
 
-/// The type parameters `<A, B>` of a struct or enum declaration.
-pub(crate) fn type_params(decl: &SyntaxNode) -> Vec<String> {
+/// The type parameters `<A, B: Trait>` of a declaration: each name, and its bound if it
+/// has one.
+pub(crate) fn type_params_with_bounds(decl: &SyntaxNode) -> Vec<(String, Option<String>)> {
   decl
     .children()
     .find(|c| c.kind() == SyntaxKind::TypeParams)
     .map(|params| {
       params
-        .children_with_tokens()
-        .filter_map(SyntaxElement::into_token)
-        .filter(|t| t.kind() == SyntaxKind::Identifier)
-        .map(|t| t.text().to_string())
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeParam)
+        .filter_map(|param| {
+          let mut names = param
+            .children_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .filter(|t| t.kind() == SyntaxKind::Identifier)
+            .map(|t| t.text().to_string());
+          Some((names.next()?, names.next()))
+        })
         .collect()
     })
     .unwrap_or_default()
+}
+
+/// Where each type parameter's bound is written (`Display` in `T: Display`), in order.
+pub(crate) fn type_param_bound_spans(decl: &SyntaxNode) -> Vec<Option<TextRange>> {
+  decl
+    .children()
+    .find(|c| c.kind() == SyntaxKind::TypeParams)
+    .map(|params| {
+      params
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TypeParam)
+        .map(|param| {
+          param
+            .children_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .filter(|t| t.kind() == SyntaxKind::Identifier)
+            .nth(1)
+            .map(|t| t.text_range())
+        })
+        .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// The type parameters `<A, B>` of a struct or enum declaration.
+pub(crate) fn type_params(decl: &SyntaxNode) -> Vec<String> {
+  type_params_with_bounds(decl)
+    .into_iter()
+    .map(|(name, _)| name)
+    .collect()
 }
 
 #[derive(Debug, Clone)]

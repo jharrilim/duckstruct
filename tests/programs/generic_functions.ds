@@ -1,0 +1,16 @@
+// Generic functions: type parameters relate argument and result types, and a bound makes
+// a trait's methods available on a parameter's type.
+struct Pair<A, B> { first: A, second: B }
+trait Describe { f describe(self): string; }
+impl Describe for number { f describe(self) = "number " + self }
+impl Describe for string { f describe(self) = "string " + self }
+
+f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }
+f same<T>(a: T, b: T) = [a, b]
+f show<T: Describe>(x: T) = x.describe()
+
+let q = swap(Pair { first: 1, second: "a" })
+print(q.first + "!")
+print(same(1, 2).length())
+print(show(3))
+print(show("s"))

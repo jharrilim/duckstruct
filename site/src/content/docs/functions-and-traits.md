@@ -195,3 +195,27 @@ duck-typed, so an object with the trait's methods works too.
 
 Traits can be shared between files with `pub trait` and imported like other
 items; see [Modules and Imports](../modules-and-imports/).
+
+## Generic functions
+
+A function without annotations already works on any types, checked separately at each
+call. Type parameters let an annotated function say how its types relate, and a bound
+lets it use a trait's methods:
+
+```duckstruct
+struct Pair<A, B> { first: A, second: B }
+trait Describe { f describe(self): string; }
+impl Describe for number { f describe(self) = "the number " + self }
+
+f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }
+f same<T>(a: T, b: T) = [a, b]
+f show<T: Describe>(x: T) = x.describe()
+
+print(swap(Pair { first: 1, second: "a" }).first)   // a
+print(same(1, 2).length())                          // 2
+print(show(3))                                      // the number 3
+```
+
+Each type parameter stands for one type at a call: `same(1, "x")` is an error, since
+`T` can't be both `number` and `string`. A declared result like `Pair<B, A>` is checked
+at each call, with the parameters' types in place.

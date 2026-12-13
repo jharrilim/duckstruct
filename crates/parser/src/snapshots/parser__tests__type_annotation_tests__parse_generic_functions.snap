@@ -1,0 +1,142 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }\nf show<T: Display, U>(x: T, y: U) { x.show() }"
+---
+Root@0..130
+  NamedFunctionExpression@0..84
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..6 "swap"
+    TypeParams@6..12
+      LessThan@6..7 "<"
+      TypeParam@7..8
+        Identifier@7..8 "A"
+      Comma@8..9 ","
+      Whitespace@9..10 " "
+      TypeParam@10..11
+        Identifier@10..11 "B"
+      GreaterThan@11..12 ">"
+    ArgumentList@12..27
+      LeftParenthesis@12..13 "("
+      VariableReference@13..14
+        Identifier@13..14 "p"
+      TypeAnnotation@14..26
+        Colon@14..15 ":"
+        Whitespace@15..16 " "
+        NamedType@16..26
+          Identifier@16..20 "Pair"
+          TypeArgs@20..26
+            LessThan@20..21 "<"
+            NamedType@21..22
+              Identifier@21..22 "A"
+            Comma@22..23 ","
+            Whitespace@23..24 " "
+            NamedType@24..25
+              Identifier@24..25 "B"
+            GreaterThan@25..26 ">"
+      RightParenthesis@26..27 ")"
+    TypeAnnotation@27..40
+      Colon@27..28 ":"
+      Whitespace@28..29 " "
+      NamedType@29..40
+        Identifier@29..33 "Pair"
+        TypeArgs@33..40
+          LessThan@33..34 "<"
+          NamedType@34..35
+            Identifier@34..35 "B"
+          Comma@35..36 ","
+          Whitespace@36..37 " "
+          NamedType@37..38
+            Identifier@37..38 "A"
+          GreaterThan@38..39 ">"
+          Whitespace@39..40 " "
+    Equals@40..41 "="
+    Whitespace@41..42 " "
+    StructLiteralExpression@42..84
+      VariableReference@42..47
+        Identifier@42..46 "Pair"
+        Whitespace@46..47 " "
+      LeftBrace@47..48 "{"
+      Whitespace@48..49 " "
+      ObjectField@49..64
+        ObjectFieldKey@49..54
+          Identifier@49..54 "first"
+        Colon@54..55 ":"
+        Whitespace@55..56 " "
+        ObjectFieldValue@56..64
+          ObjectFieldAccessExpression@56..64
+            VariableReference@56..57
+              Identifier@56..57 "p"
+            Period@57..58 "."
+            ObjectFieldKey@58..64
+              Identifier@58..64 "second"
+      Comma@64..65 ","
+      Whitespace@65..66 " "
+      ObjectField@66..82
+        ObjectFieldKey@66..72
+          Identifier@66..72 "second"
+        Colon@72..73 ":"
+        Whitespace@73..74 " "
+        ObjectFieldValue@74..82
+          ObjectFieldAccessExpression@74..82
+            VariableReference@74..75
+              Identifier@74..75 "p"
+            Period@75..76 "."
+            ObjectFieldKey@76..82
+              Identifier@76..81 "first"
+              Whitespace@81..82 " "
+      RightBrace@82..83 "}"
+      Whitespace@83..84 "\n"
+  NamedFunction@84..130
+    Function@84..85 "f"
+    Whitespace@85..86 " "
+    Identifier@86..90 "show"
+    TypeParams@90..105
+      LessThan@90..91 "<"
+      TypeParam@91..101
+        Identifier@91..92 "T"
+        Colon@92..93 ":"
+        Whitespace@93..94 " "
+        Identifier@94..101 "Display"
+      Comma@101..102 ","
+      Whitespace@102..103 " "
+      TypeParam@103..104
+        Identifier@103..104 "U"
+      GreaterThan@104..105 ">"
+    ArgumentList@105..118
+      LeftParenthesis@105..106 "("
+      VariableReference@106..107
+        Identifier@106..107 "x"
+      TypeAnnotation@107..110
+        Colon@107..108 ":"
+        Whitespace@108..109 " "
+        NamedType@109..110
+          Identifier@109..110 "T"
+      Comma@110..111 ","
+      Whitespace@111..112 " "
+      VariableReference@112..113
+        Identifier@112..113 "y"
+      TypeAnnotation@113..116
+        Colon@113..114 ":"
+        Whitespace@114..115 " "
+        NamedType@115..116
+          Identifier@115..116 "U"
+      RightParenthesis@116..117 ")"
+      Whitespace@117..118 " "
+    BlockExpression@118..130
+      LeftBrace@118..119 "{"
+      Whitespace@119..120 " "
+      FunctionCallExpression@120..129
+        ObjectFieldAccessExpression@120..126
+          VariableReference@120..121
+            Identifier@120..121 "x"
+          Period@121..122 "."
+          ObjectFieldKey@122..126
+            Identifier@122..126 "show"
+        ArgumentList@126..129
+          LeftParenthesis@126..127 "("
+          RightParenthesis@127..128 ")"
+          Whitespace@128..129 " "
+      RightBrace@129..130 "}"

@@ -73,6 +73,7 @@ pub enum SyntaxKind {
   StructStatement,
   EnumStatement,
   TypeParams,
+  TypeParam,
   TypeArgs,
   EnumVariant,
   TraitStatement,

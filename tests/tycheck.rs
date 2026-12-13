@@ -2867,3 +2867,39 @@ mod generics {
     assert!(!tycheck.diagnostics.has_errors());
   }
 }
+
+mod generic_functions {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  #[test]
+  fn a_call_gives_the_result_with_its_types() {
+    let tycheck = check(
+      "struct Pair<A, B> { first: A, second: B }\n\
+       f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }\n\
+       let q = swap(Pair { first: 1, second: \"a\" })",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    assert_eq!(
+      tycheck
+        .ty_db
+        .definition_expr("q")
+        .map(|e| e.ty().written().to_string()),
+      Some("Pair<string, number>".to_string())
+    );
+  }
+
+  #[test]
+  fn a_type_parameter_stands_for_one_type() {
+    let ok = check("f same<T>(a: T, b: T) = [a, b]\nlet x = same(1, 2)");
+    assert!(!ok.diagnostics.has_errors());
+    let bad = check("f same<T>(a: T, b: T) = [a, b]\nlet x = same(1, \"y\")");
+    assert!(bad.diagnostics.has_errors());
+  }
+}

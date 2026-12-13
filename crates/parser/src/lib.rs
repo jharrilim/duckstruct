@@ -873,6 +873,30 @@ mod tests {
     }
 
     #[test]
+    fn parse_generic_functions() {
+      // Type parameters after a function's name, each with an optional bound.
+      let code = "f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }\nf show<T: Display, U>(x: T, y: U) { x.show() }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn malformed_type_parameters_finish_with_errors() {
+      for code in [
+        // Bounds are for functions' type parameters only, for now.
+        "struct S<T: Display> { x: T }",
+        "enum E<T: Display> { A { x: T } }",
+        "f g<T:>(x: T) = x",
+        "f g<T: >(x: T) = x",
+        "f g<, T>(x) = x",
+        "f g<T(x) = x",
+      ] {
+        let parse = parse_terminates(code);
+        assert!(!parse.errors.is_empty(), "expected errors for {:?}", code);
+      }
+    }
+
+    #[test]
     fn parse_type_arguments_after_is_and_in_match_cases() {
       // The same type parser everywhere a type is written: after `is`, and in a case.
       let code = "let b = x is Option<number>\nmatch o { Option::Some<number> { value } => value, Option::None => 0, Pair<string, [number]> p => 1, _ => 2 }";

@@ -88,6 +88,8 @@ pub enum Expr {
   },
   Function {
     name: Option<String>,
+    /// Its type parameters (`f swap<A, B>`), each with its bound if it has one.
+    type_params: Vec<(String, Option<String>)>,
     params: Vec<String>,
     /// Each parameter's annotated type, lined up with `params`.
     param_types: Vec<Option<crate::ty::TypeExpr>>,

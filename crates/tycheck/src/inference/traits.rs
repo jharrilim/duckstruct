@@ -85,6 +85,7 @@ impl TyCheck {
       {
         Expr::Function {
           name: _,
+          type_params: _,
           params,
           param_types,
           ret,

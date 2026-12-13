@@ -576,6 +576,52 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== type parameter with two types
+error[type::type_param]: `T` can't be both `number` and `string`
+ --> main.ds:2:9
+  |
+2 | same(1, "x")
+  |      -  ^^^ here `T` is `string`
+  |      |
+  |      `T` is `number` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== argument without its type parameter's bound
+error[type::trait_bound]: `boolean` doesn't implement `Describe`
+ --> main.ds:4:6
+  |
+4 | show(true)
+  |      ^^^^ expected a value implementing `Describe`, found `boolean`
+  |
+  = help: add `impl Describe for boolean { ... }`, or pass a value whose type has one
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== bound that isn't a trait
+error[type::unknown_type]: cannot find trait `Nope` in this scope
+ --> main.ds:1:8
+  |
+1 | f g<T: Nope>(x: T) = x
+  |        ^^^^ a bound must be a trait
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== generic function returning the wrong type
+error[type::mismatch]: `swap` returns the wrong type here
+ --> main.ds:3:1
+  |
+2 | f swap<A, B>(p: Pair<A, B>): Pair<B, A> = p
+  |                              ---------- declared to return `Pair<B, A>`
+3 | swap(Pair { first: 1, second: "a" })
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<string, number>`, found `Pair<number, string>`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== wrong number of type arguments
 error[type::type_arguments]: `Pair` takes 2 type arguments, but 1 was given
  --> main.ds:2:8

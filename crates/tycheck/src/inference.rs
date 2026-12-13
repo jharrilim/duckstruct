@@ -68,6 +68,12 @@ pub struct TyCheck {
   pub struct_params: FxIndexMap<String, Vec<String>>,
   /// The type parameters of the declaration being checked, which its field types may use.
   type_param_scope: Vec<String>,
+  /// A generic function's parameters typed with its type parameters (`p: Pair<A, B>`), by
+  /// parameter, as written; calls check the type parameters agree.
+  generic_param_types: HashMap<TypedDatabaseIdx, Ty>,
+  /// A generic function's declared result written with its type parameters (and where),
+  /// by function, checked at each call.
+  generic_ret_types: HashMap<TypedDatabaseIdx, (Ty, TextRange)>,
   /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
   /// variant, named `E::A`, and `E` as a type is the union of them.
   enum_variants: FxIndexMap<String, Vec<String>>,
@@ -188,6 +194,8 @@ impl TyCheck {
       struct_names,
       struct_params,
       type_param_scope: Vec::new(),
+      generic_param_types: HashMap::default(),
+      generic_ret_types: HashMap::default(),
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
@@ -546,6 +554,7 @@ impl TyCheck {
       Expr::Sync { expr, ast } => return self.infer_sync(scope, expr, ast, module_map),
       Expr::Function {
         name,
+        type_params: _,
         params,
         param_types,
         ret,
@@ -1087,6 +1096,13 @@ impl TyCheck {
         if misfit {
           return self.ty_db.alloc(TypedExpr::Error);
         }
+        // A generic function's type parameters must each stand for one type.
+        let formals: Vec<TypedDatabaseIdx> = params.values().skip(receivers).copied().collect();
+        let written_args: Vec<TypedDatabaseIdx> = args.iter().skip(receivers).copied().collect();
+        let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+        if !self.type_params_agree(&formals, &written_args, &spans) {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
 
         // Re-inferring the body for each call inlines it. For a recursive function that only
         // terminates when its arguments are known values (`fact(5)`); with an unknown
@@ -1137,6 +1153,22 @@ impl TyCheck {
         self.diagnostics.quiet_warnings -= 1;
         // Calling an async function starts it and gives its task.
         let body_ty = self.ty_db.expr(&body).ty();
+        let callee_name = match self.ty_db.expr(lhs) {
+          TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.clone(),
+          _ => None,
+        };
+        if !self.generic_result_fits(
+          lhs,
+          callee_name.as_deref(),
+          &formals,
+          &written_args,
+          &body_ty,
+          ast.span(),
+          module_map,
+        ) {
+          scope.pop_frame();
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
         let expr = TypedExpr::FunctionCall {
           args: params.clone().values().copied().collect(),
           ty: if self.ty_db.contains_await(&body) {

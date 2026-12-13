@@ -1,7 +1,14 @@
 # Generics
 
-Status: step 1 (generic structs and enums) done on both backends. Next: generic
-functions and bounds.
+Status: steps 1 and 2 (generic structs and enums; generic functions and bounds) done
+on both backends. Next: `Task<T>` as an ordinary generic type.
+
+Generic functions as built: inside the body, a parameter typed `T` is checked as its
+bound (`T: Display` as a `Display`) or, without one, as unknown (`_`), so the body is
+checked like an unannotated function's. At each call, the parameters written with type
+parameters are bound from the arguments, and each type parameter must stand for one type
+(`type::type_param`); a declared result written with type parameters is checked at the
+call with their types in place. Bounds are for functions' type parameters only, for now.
 
 ## Goal
 
