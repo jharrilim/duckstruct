@@ -576,6 +576,18 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== typed part in a let pattern
+error[type::destructure]: a `let` pattern can't test values
+ --> main.ds:2:6
+  |
+2 | let [S::A { n }] = [S::A { n: 1 }]
+  |      ^^^^^^^^^^ a value here would have to be checked
+  |
+  = help: use `match` to check the value and handle the other cases
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== type parameter with two types
 error[type::type_param]: `T` can't be both `number` and `string`
  --> main.ds:2:9

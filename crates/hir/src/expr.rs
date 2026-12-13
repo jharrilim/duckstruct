@@ -10,21 +10,35 @@ pub struct MatchCase {
   /// The name the matched value is bound to in `body`, if any (a hidden one, when the
   /// case has a pattern).
   pub binding: Option<String>,
-  /// A pattern's names, each a `let` reading its part of the value, before `body`.
-  pub lets: Vec<crate::Stmt>,
+  /// A pattern's names and tests, in order, before the guard and `body`.
+  pub steps: Vec<CaseStep>,
   /// An array pattern's length: the case matches only arrays with at least this many
   /// elements.
   pub min_len: Option<usize>,
   /// A literal case's value (`ty` is then `None`): the case matches a value equal to it.
   pub literal: Option<Idx<Expr>>,
-  /// A pattern's literal values: each pair is a part of the value (a `PatternRead`) and
-  /// the literal it must equal for the case to match; checked after the names are bound,
-  /// before the guard.
-  pub checks: Vec<(Idx<Expr>, Idx<Expr>)>,
   /// The case's `where` condition, checked after its names are bound.
   pub guard: Option<Idx<Expr>>,
   pub body: Idx<Expr>,
   pub ast: ast::expr::MatchCase,
+}
+
+/// A step in taking a `match` case's value apart. Run in order: a test that fails sends
+/// the value on to the next case.
+#[derive(Debug, Clone)]
+pub enum CaseStep {
+  /// A `let` reading a part of the value (a `PatternRead`): a name of the pattern, or a
+  /// hidden one for a part that's tested (`Is`).
+  Let(crate::Stmt),
+  /// A part of the value (a `PatternRead`) that must equal a literal value.
+  Equals { read: Idx<Expr>, value: Idx<Expr> },
+  /// The part bound to the hidden name `var` must have type `ty`; the steps after this
+  /// read it as that type (`error: FileError::NotFound { path }`).
+  Is {
+    var: String,
+    ty: crate::ty::TypeExpr,
+    span: syntax::TextRange,
+  },
 }
 
 #[derive(Debug, Clone)]

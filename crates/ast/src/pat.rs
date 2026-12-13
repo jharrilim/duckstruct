@@ -7,6 +7,7 @@ pub enum Pat {
   Object(Object),
   Rest(Rest),
   Literal(Literal),
+  Typed(Typed),
 }
 
 impl Pat {
@@ -29,6 +30,7 @@ impl Pat {
           .collect(),
       }),
       SyntaxKind::LiteralPattern => Self::Literal(Literal(node)),
+      SyntaxKind::TypedPattern => Self::Typed(Typed(node)),
       // `...name`: the name after the `...` (none for a bare `...`).
       SyntaxKind::RestPattern => Self::Rest(Rest {
         name: node
@@ -107,6 +109,32 @@ pub struct Literal(SyntaxNode);
 impl Literal {
   pub fn expr(&self) -> Option<crate::expr::Expr> {
     self.0.children().find_map(crate::expr::Expr::cast)
+  }
+
+  pub fn span(&self) -> syntax::TextRange {
+    self.0.text_range()
+  }
+}
+
+/// A part of a pattern that must have a type, then a name or a pattern for it
+/// (`FileError::NotFound { path }`, `string s`, `FileError::Denied`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Typed(SyntaxNode);
+
+impl Typed {
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self.0.children().find_map(crate::ty::TypeExpr::cast)
+  }
+
+  /// The name or pattern after the type, if any.
+  pub fn inner(&self) -> Option<Pat> {
+    self.0.children_with_tokens().find_map(|el| match el {
+      SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => Some(Pat::Ident(Ident {
+        name: t.text().to_string(),
+      })),
+      SyntaxElement::Node(n) => Pat::cast(n),
+      _ => None,
+    })
   }
 
   pub fn span(&self) -> syntax::TextRange {

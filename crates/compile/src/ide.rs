@@ -498,7 +498,7 @@ fn bind_pat_from_for(for_e: &ForExpression, ctx: &mut GotoCtx<'_>) {
       }
       // Names inside a destructuring pattern aren't bound: patterns don't record where
       // their names are in the source, so there's no location to jump to.
-      Pat::Array(_) | Pat::Object(_) | Pat::Rest(_) | Pat::Literal(_) => {}
+      Pat::Array(_) | Pat::Object(_) | Pat::Rest(_) | Pat::Literal(_) | Pat::Typed(_) => {}
     }
   }
 }

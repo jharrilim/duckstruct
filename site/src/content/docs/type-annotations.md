@@ -237,8 +237,32 @@ print(area(Shape { kind: "square", size: 3 }))
 print(axis([0, 4]))
 ```
 
+A part of a pattern can also name a type, followed by a name or a pattern for the part,
+as a case does. The case matches only when the part has that type, so this is how to
+look inside an enum held in a field:
+
+```duckstruct
+enum Shape { Circle { radius: number }, Square { side: number } }
+struct Labeled { label: string, shape: Shape }
+
+f describe(l: Labeled) {
+  match l {
+    Labeled { label, shape: Shape::Circle { radius } } => label + ": circle of " + radius,
+    Labeled { label, shape: Shape::Square s } => label + ": square of " + s.side,
+    _ => "something else",
+  }
+}
+
+print(describe(Labeled { label: "a", shape: Shape::Circle { radius: 2 } }))
+print(describe(Labeled { label: "b", shape: Shape::Square { side: 3 } }))
+```
+
+The same works in an array pattern (`array [Shape::Circle { radius }, ...]`). Like
+literal values, these make a case match only some values of its type, so the `match`
+still needs a case for the rest (here `_`).
+
 A `let` can't check values, since it has no next case to go to: `let [0, y] = point` is
-an error. Use `match`.
+an error, and so is a part with a type. Use `match`.
 
 A test that the type already answers, like `1 is number`, is decided when compiling.
 Types that would need a value's contents inspected (`[number]`, shapes, function types)

@@ -4,7 +4,7 @@
 use hir::ty::TypeExpr;
 
 use super::*;
-use crate::typed_hir::{TypeTest, TypedMatchCase};
+use crate::typed_hir::{TypeTest, TypedCaseStep, TypedMatchCase};
 
 impl TyCheck {
   /// `subject is ty`.
@@ -139,38 +139,10 @@ impl TyCheck {
       } else {
         let tests = match &case.ty {
           None => Vec::new(),
-          Some(written) => {
-            let resolved = self.resolve_type(written, module_map);
-            if matches!(resolved, Ty::Error) {
-              continue; // An unknown type name, already reported.
-            }
-            let mut tests = Vec::new();
-            for member in resolved.members() {
-              match self.type_test(&member) {
-                Some(test) => {
-                  if let TypeTest::Struct(name) = &test {
-                    self.tested_structs.insert(name.clone());
-                  }
-                  tests.push(test)
-                }
-                None => {
-                  self.diagnostics.push(
-                  diagnostics::Diagnostic::error(
-                    "type::type_test",
-                    format!("`{}` can't be a `match` case", member.written()),
-                    span,
-                  )
-                  .with_primary_label("not something a value can be checked for at runtime".to_string())
-                  .with_help("match `number`, `string`, `boolean`, `array`, `object`, a struct, a trait or `_`".to_string()),
-                );
-                }
-              }
-            }
-            if tests.is_empty() {
-              continue;
-            }
-            tests
-          }
+          Some(written) => match self.case_tests(written, span, module_map) {
+            Some(tests) => tests,
+            None => continue,
+          },
         };
         let (passes, fails) = if tests.is_empty() && case.min_len.unwrap_or(0) == 0 {
           (remaining.clone(), None)
@@ -206,63 +178,116 @@ impl TyCheck {
         });
         scope.define(var.clone(), binding);
       }
-      let lets: Vec<TypedStmt> = case
-        .lets
-        .iter()
-        .map(|stmt| self.infer_stmt(scope, Either::Left(stmt), module_map))
-        .collect();
-      // A pattern's literal values: each part must equal its literal. A check that may
-      // fail makes the case cover nothing, as a guard does.
-      let mut checks = Vec::new();
+      // A pattern's names and tests, in order. A test that may fail makes the case cover
+      // nothing, as a guard does.
+      let mut steps = Vec::new();
       let mut checks_hold = true;
-      for (read_hir, lit_hir) in &case.checks {
-        let read = self.infer_expr(scope, read_hir, module_map);
-        let lit = self.infer_expr(scope, lit_hir, module_map);
-        let read_ty = self.ty_db.expr(&read).ty();
-        let lit_ty = self.ty_db.expr(&lit).ty();
-        let lit_span = self.hir_db.get_expr(lit_hir).span();
-        if !matches!(
-          lit_ty,
-          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
-        ) {
-          if !matches!(lit_ty, Ty::Error) {
-            self.diagnostics.push_labeled(
-              "type::type_test",
-              "a pattern's value must be a literal".to_string(),
-              lit_span,
-              "this isn't a number, string or boolean known when compiling".to_string(),
-            );
+      // A part that can't have its type: the case never matches, so what follows it isn't
+      // checked (its names would be read from a value without them).
+      let mut never = false;
+      for step in &case.steps {
+        match step {
+          hir::expr::CaseStep::Let(stmt) => {
+            steps.push(TypedCaseStep::Let(self.infer_stmt(
+              scope,
+              Either::Left(stmt),
+              module_map,
+            )));
           }
-          continue;
+          hir::expr::CaseStep::Equals {
+            read: read_hir,
+            value: lit_hir,
+          } => {
+            let read = self.infer_expr(scope, read_hir, module_map);
+            let lit = self.infer_expr(scope, lit_hir, module_map);
+            let read_ty = self.ty_db.expr(&read).ty();
+            let lit_ty = self.ty_db.expr(&lit).ty();
+            let lit_span = self.hir_db.get_expr(lit_hir).span();
+            if !matches!(
+              lit_ty,
+              Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
+            ) {
+              if !matches!(lit_ty, Ty::Error) {
+                self.diagnostics.push_labeled(
+                  "type::type_test",
+                  "a pattern's value must be a literal".to_string(),
+                  lit_span,
+                  "this isn't a number, string or boolean known when compiling".to_string(),
+                );
+              }
+              continue;
+            }
+            let known = match &read_ty {
+              Ty::Generic | Ty::Error => None,
+              _ => match Self::split_by_literal(&read_ty, &lit_ty) {
+                (None, _) => Some(false),
+                (Some(_), None) => Some(true),
+                _ => None,
+              },
+            };
+            if known == Some(false) {
+              self.push_part_never_matches(span, lit_span, &read_ty);
+            }
+            checks_hold &= known == Some(true);
+            steps.push(TypedCaseStep::Check(self.ty_db.alloc(TypedExpr::Binary {
+              op: (&hir::BinaryOp::Eq).into(),
+              lhs: read,
+              rhs: lit,
+              ty: Ty::Boolean(known),
+            })));
+          }
+          // A part of a type (`error: FileError::NotFound { path }`): tested, then seen
+          // as that type by the steps after.
+          hir::expr::CaseStep::Is {
+            var,
+            ty: written,
+            span: part_span,
+          } => {
+            let Some(tests) = self.case_tests(written, *part_span, module_map) else {
+              checks_hold = false;
+              continue;
+            };
+            let Some(part) = scope.def(var) else {
+              continue;
+            };
+            let part_ty = self.ty_db.expr(&part).ty();
+            let (passes, fails) = self.narrow_any(&part_ty, &tests);
+            let known = match (&passes, &fails) {
+              (None, _) => Some(false),
+              (Some(_), None) => Some(true),
+              _ => None,
+            };
+            if known == Some(false) {
+              self.push_part_never_matches(span, *part_span, &part_ty);
+              never = true;
+              break;
+            }
+            checks_hold &= known == Some(true);
+            let subject = self.ty_db.alloc(TypedExpr::VariableRef {
+              var: var.clone(),
+              ty: part_ty.clone(),
+            });
+            let check = self.ty_db.alloc(TypedExpr::Is {
+              subject,
+              tests: tests.clone(),
+              ty: Ty::Boolean(known),
+            });
+            let narrowed = self.ty_db.alloc(TypedExpr::VariableRef {
+              var: var.clone(),
+              ty: passes.unwrap_or(part_ty),
+            });
+            scope.define(var.clone(), narrowed);
+            steps.push(TypedCaseStep::Is {
+              var: var.clone(),
+              tests,
+              check,
+            });
+          }
         }
-        let known = match &read_ty {
-          Ty::Generic | Ty::Error => None,
-          _ => match Self::split_by_literal(&read_ty, &lit_ty) {
-            (None, _) => Some(false),
-            (Some(_), None) => Some(true),
-            _ => None,
-          },
-        };
-        if known == Some(false) {
-          self.diagnostics.push(
-            diagnostics::Diagnostic::warning(
-              "type::unreachable_case",
-              "`match` case that never matches".to_string(),
-              span,
-            )
-            .with_label(
-              lit_span,
-              format!("this part can only be `{}` here", read_ty.written()),
-            ),
-          );
-        }
-        checks_hold &= known == Some(true);
-        checks.push(self.ty_db.alloc(TypedExpr::Binary {
-          op: (&hir::BinaryOp::Eq).into(),
-          lhs: read,
-          rhs: lit,
-          ty: Ty::Boolean(known),
-        }));
+      }
+      if never {
+        scope.pop_frame();
+        continue;
       }
       // `where condition`: checked with the case's names; a case whose guard may be false
       // covers nothing (the value goes on to the next case).
@@ -294,10 +319,9 @@ impl TyCheck {
       typed_cases.push(TypedMatchCase {
         tests,
         binding: case.binding.clone(),
-        lets,
+        steps,
         min_len: case.min_len.filter(|n| *n > 0),
         literal,
-        checks,
         guard: guard.map(|(g, _)| g),
         body,
       });
@@ -352,6 +376,61 @@ impl TyCheck {
   }
 
   /// A case that never matches what's left of the value.
+  /// The tests for a type written in a `match` case or a pattern, each member's; `None`
+  /// (reported, unless the name is unknown, already reported) when none can be checked.
+  fn case_tests(
+    &mut self,
+    written: &TypeExpr,
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Vec<TypeTest>> {
+    let resolved = self.resolve_type(written, module_map);
+    if matches!(resolved, Ty::Error) {
+      return None;
+    }
+    let mut tests = Vec::new();
+    for member in resolved.members() {
+      match self.type_test(&member) {
+        Some(test) => {
+          if let TypeTest::Struct(name) = &test {
+            self.tested_structs.insert(name.clone());
+          }
+          tests.push(test)
+        }
+        None => {
+          self.diagnostics.push(
+            diagnostics::Diagnostic::error(
+              "type::type_test",
+              format!("`{}` can't be a `match` case", member.written()),
+              span,
+            )
+            .with_primary_label("not something a value can be checked for at runtime".to_string())
+            .with_help(
+              "match `number`, `string`, `boolean`, `array`, `object`, a struct, a trait or `_`"
+                .to_string(),
+            ),
+          );
+        }
+      }
+    }
+    (!tests.is_empty()).then_some(tests)
+  }
+
+  /// A case with a part that can't match what it's tested for.
+  fn push_part_never_matches(&mut self, span: TextRange, part: TextRange, part_ty: &Ty) {
+    self.diagnostics.push(
+      diagnostics::Diagnostic::warning(
+        "type::unreachable_case",
+        "`match` case that never matches".to_string(),
+        span,
+      )
+      .with_label(
+        part,
+        format!("this part can only be `{}` here", part_ty.written()),
+      ),
+    );
+  }
+
   fn push_never_matches(&mut self, span: TextRange, remaining: &Ty) {
     self.diagnostics.push(
       diagnostics::Diagnostic::warning(

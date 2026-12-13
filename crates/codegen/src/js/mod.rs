@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedExpr, TypedStmt},
+  typed_hir::{
+    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
+  },
   TyCheck,
 };
 
@@ -590,32 +592,26 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .as_ref()
             .map(|name| format!("const {} = __ds_m; ", self.prefixed_var(name)))
             .unwrap_or_default();
-          // A pattern's names, read from the value.
-          let lets: String = case
-            .lets
-            .iter()
-            .map(|stmt| match stmt {
-              TypedStmt::VariableDef { name, .. } => {
-                format!("{} ", self.generate_stmt(name, stmt))
-              }
-              _ => String::new(),
-            })
-            .collect();
-          // A guard is checked after the names are bound; when false, the next case.
+          // The guard is checked after the names are bound; when false, the next case.
           let returned = format!("return {};", self.generate_expr(&case.body));
-          // A pattern's literal values, then the guard: all must hold.
-          let conds: Vec<String> = case
-            .checks
-            .iter()
-            .chain(&case.guard)
-            .map(|c| format!("({})", self.generate_expr(c)))
-            .collect();
-          let returned = if conds.is_empty() {
-            returned
-          } else {
-            format!("if ({}) {{ {} }}", conds.join(" && "), returned)
+          let mut inner = match &case.guard {
+            Some(g) => format!("if ({}) {{ {} }}", self.generate_expr(g), returned),
+            None => returned,
           };
-          let value = format!("{}{}{}", binding, lets, returned);
+          // A pattern's names and tests, in order: a test that fails goes on to the next
+          // case, so the steps after it go inside its `if`.
+          for step in case.steps.iter().rev() {
+            inner = match step {
+              TypedCaseStep::Let(stmt @ TypedStmt::VariableDef { name, .. }) => {
+                format!("{} {}", self.generate_stmt(name, stmt), inner)
+              }
+              TypedCaseStep::Let(_) => inner,
+              TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
+                format!("if ({}) {{ {} }}", self.generate_expr(check), inner)
+              }
+            };
+          }
+          let value = format!("{}{}", binding, inner);
           let mut tests: Vec<String> = Vec::new();
           if !case.tests.is_empty() {
             let any: Vec<String> = case

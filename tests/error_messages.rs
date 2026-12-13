@@ -135,6 +135,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "let [a, ..., y, z] = [1, 2]",
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
+  (
+    "typed part in a let pattern",
+    "enum S { A { n: number }, B }\nlet [S::A { n }] = [S::A { n: 1 }]",
+  ),
   ("type parameter with two types", "f same<T>(a: T, b: T) = [a, b]\nsame(1, \"x\")"),
   (
     "argument without its type parameter's bound",

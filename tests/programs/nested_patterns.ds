@@ -1,0 +1,44 @@
+// A part of a pattern can name a type: the case matches only when the part has it, and
+// the part's own pattern takes it apart as that type.
+use file::{ read }
+
+f describe(r) = match r {
+  Result::Ok { value } => "ok: " + value,
+  Result::Err { error: FileError::NotFound { path } } => "missing " + path,
+  Result::Err { error: FileError::Denied { path } } => "denied " + path,
+  Result::Err { error } => error.message(),
+}
+print(describe(read("nope.txt").await))
+print(describe(Result::Err { error: FileError::Denied { path: "secret" } }))
+print(describe(Result::Err { error: FileError::Failed { path: "x" } }))
+print(describe(Result::Ok { value: "hi" }))
+
+enum Shape { Circle { r: number }, Square { side: number } }
+struct Labeled { label: string, shape: Shape }
+
+f area(l) = match l {
+  Labeled { label: "unit", shape: Shape::Square } => "a unit square",
+  Labeled { label, shape: Shape::Circle { r } } where r > 10 => label + ": big circle",
+  Labeled { label, shape: Shape::Circle { r } } => label + ": circle " + r * r * 3,
+  Labeled { label, shape: Shape::Square { side } } => label + ": square " + side * side,
+  // Cases with a part's type cover nothing for the checker, so one more is needed.
+  _ => "?",
+}
+print(area(Labeled { label: "a", shape: Shape::Circle { r: 2 } }))
+print(area(Labeled { label: "b", shape: Shape::Circle { r: 20 } }))
+print(area(Labeled { label: "unit", shape: Shape::Square { side: 1 } }))
+print(area(Labeled { label: "c", shape: Shape::Square { side: 3 } }))
+
+// In array elements, and with a name instead of a pattern.
+f first(v) = match v {
+  array [Shape::Circle { r }, ...] => "starts with a circle of " + r,
+  array [Shape::Square s, ...] => "starts with a square of " + s.side,
+  _ => "empty",
+}
+print(first([Shape::Circle { r: 4 }, Shape::Square { side: 1 }]))
+print(first([Shape::Square { side: 5 }]))
+let maybe = Option::Some { value: Shape::Square { side: 2 } }
+print(match maybe {
+  Option::Some { value: Shape::Square { side } } => "square " + side,
+  _ => "something else",
+})

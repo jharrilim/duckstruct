@@ -80,6 +80,22 @@ impl TypeTest {
   }
 }
 
+/// A step in taking a `match` case's value apart (`hir::expr::CaseStep`).
+#[derive(Debug, Clone)]
+pub enum TypedCaseStep {
+  /// A name of the pattern (or a hidden one), read from its part of the value.
+  Let(TypedStmt),
+  /// A boolean that must be true for the case to match (`part == literal`).
+  Check(TypedDatabaseIdx),
+  /// The part bound to `var` must pass one of `tests` (`check`, a boolean); the steps
+  /// after it see `var` as what passes.
+  Is {
+    var: String,
+    tests: Vec<TypeTest>,
+    check: TypedDatabaseIdx,
+  },
+}
+
 /// A `match` case that can be reached.
 #[derive(Debug, Clone)]
 pub struct TypedMatchCase {
@@ -87,16 +103,13 @@ pub struct TypedMatchCase {
   pub tests: Vec<TypeTest>,
   /// The name the case binds the value to, if any.
   pub binding: Option<String>,
-  /// A pattern's names, read from the value before `body`.
-  pub lets: Vec<TypedStmt>,
+  /// A pattern's names and tests, in order, before the guard and `body`.
+  pub steps: Vec<TypedCaseStep>,
   /// The case matches only arrays with at least this many elements (an array pattern).
   pub min_len: Option<usize>,
   /// A literal case: the value must equal this (a number, string or boolean literal), and
   /// `tests` is empty.
   pub literal: Option<TypedDatabaseIdx>,
-  /// A pattern's literal values, each a boolean (`part == literal`) that must be true for
-  /// the case to match; evaluated after the names are bound, before the guard.
-  pub checks: Vec<TypedDatabaseIdx>,
   /// `where condition`, evaluated after the case's names are bound.
   pub guard: Option<TypedDatabaseIdx>,
   pub body: TypedDatabaseIdx,
@@ -276,8 +289,12 @@ impl TypedExpr {
         let mut out = vec![*subject];
         for case in cases {
           out.extend(case.literal);
-          out.extend(case.lets.iter().filter_map(stmt_value));
-          out.extend(case.checks.iter().copied());
+          for step in &case.steps {
+            match step {
+              TypedCaseStep::Let(stmt) => out.extend(stmt_value(stmt)),
+              TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => out.push(*check),
+            }
+          }
           out.extend(case.guard);
           out.push(case.body);
         }

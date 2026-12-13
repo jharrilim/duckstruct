@@ -29,9 +29,13 @@ f digit(s: string): Result<number, ParseError> {
 
 match digit("x") {
   Result::Ok { value } => print(value),
+  Result::Err { error: ParseError::NotADigit { text } } => print(text + " isn't a digit"),
   Result::Err { error } => print("couldn't read it"),
 }
 ```
+
+A part of a pattern can name a variant, as `error: ParseError::NotADigit { text }` does
+here: the case matches only that error.
 
 ## Passing errors on with `?`
 

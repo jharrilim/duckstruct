@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedExpr, TypedStmt, UnaryOp,
+    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
+    UnaryOp,
   },
 };
 
@@ -1277,23 +1278,23 @@ impl Lowerer<'_, '_> {
       // case can fail: a test of the value (an array pattern's length, a literal), or a
       // guard.
       let mut next: Option<BlockId> = None;
-      let mut fall_through = |b: &mut FunctionBuilder, cond_fails: Var| {
+      fn fall_through(b: &mut FunctionBuilder, next: &mut Option<BlockId>, cond_fails: Var) {
         let this = b.block();
         let to = *next.get_or_insert_with(|| b.block());
         b.branch(cond_fails, (to, vec![]), (this, vec![]));
         b.switch_to(this);
-      };
+      }
       // A length test: arrays only (the checker rejects patterns on anything else).
       if let (Some(n), Kind::Array(_)) = (case.min_len, kind) {
         let len = b.emit(Kind::Int, Op::ArrayLen(value));
         let need = b.emit(Kind::Int, Op::Int(n as i64));
         let short = b.emit(Kind::Bool, Op::IntLt(len, need));
-        fall_through(b, short);
+        fall_through(b, &mut next, short);
       }
       if let Some(lit) = &case.literal {
         let lit = self.expr(b, lit, scope)?;
         let differs = b.emit(Kind::Bool, Op::Compare(CmpOp::Ne, value, lit));
-        fall_through(b, differs);
+        fall_through(b, &mut next, differs);
       }
       let mut case_scope = scope.clone();
       if let Some(name) = subject_var {
@@ -1302,20 +1303,69 @@ impl Lowerer<'_, '_> {
       if let Some(name) = &case.binding {
         case_scope.insert(name.clone(), value);
       }
-      for stmt in &case.lets {
-        if let TypedStmt::VariableDef {
-          name, value: read, ..
-        } = stmt
-        {
-          let v = self.expr(b, read, &case_scope)?;
-          case_scope.insert(name.clone(), v);
+      // A pattern's names and tests, in order, then the guard: each test that fails
+      // sends the value on.
+      let mut never = false;
+      for step in &case.steps {
+        match step {
+          TypedCaseStep::Let(TypedStmt::VariableDef {
+            name, value: read, ..
+          }) => {
+            let v = self.expr(b, read, &case_scope)?;
+            case_scope.insert(name.clone(), v);
+          }
+          TypedCaseStep::Let(_) => {}
+          TypedCaseStep::Check(check) => {
+            let g = self.expect_bool(b, check, &case_scope)?;
+            let fails = b.emit(Kind::Bool, Op::Not(g));
+            fall_through(b, &mut next, fails);
+          }
+          // A part that must have a type: decided by its kind, or a union's tag. Past the
+          // test, a union with one member that fits is that member.
+          TypedCaseStep::Is { var, tests, .. } => {
+            let part = *case_scope
+              .get(var)
+              .ok_or_else(|| format!("unknown variable: {}", var))?;
+            let part_kind = b.kind(part);
+            let Kind::Union(_) = part_kind else {
+              if !tests.iter().any(|t| self.kind_passes(part_kind, t)) {
+                never = true;
+                break;
+              }
+              continue;
+            };
+            let members = self.generator.members(part_kind);
+            let fits: Vec<usize> = (0..members.len())
+              .filter(|i| tests.iter().any(|t| self.kind_passes(members[*i], t)))
+              .collect();
+            if fits.is_empty() {
+              never = true;
+              break;
+            }
+            let tag = b.emit(Kind::Int, Op::UnionTag(part));
+            for i in (0..members.len()).filter(|i| !fits.contains(i)) {
+              let index = b.emit(Kind::Int, Op::Int(i as i64));
+              let other = b.emit(Kind::Bool, Op::IntEq(tag, index));
+              fall_through(b, &mut next, other);
+            }
+            if let [i] = fits[..] {
+              let member = b.emit(members[i], Op::UnionMember(part, i));
+              case_scope.insert(var.clone(), member);
+            }
+          }
         }
       }
-      // A pattern's literal values, then the guard: each that's false sends the value on.
-      for check in case.checks.iter().chain(&case.guard) {
-        let g = self.expect_bool(b, check, &case_scope)?;
+      // A part whose kind never fits: the value always goes on to the next case.
+      if never {
+        let to = *next.get_or_insert_with(|| b.block());
+        b.jump(to, vec![]);
+        b.switch_to(to);
+        continue;
+      }
+      if let Some(guard) = &case.guard {
+        let g = self.expect_bool(b, guard, &case_scope)?;
         let fails = b.emit(Kind::Bool, Op::Not(g));
-        fall_through(b, fails);
+        fall_through(b, &mut next, fails);
       }
       let result = self.expr(b, &case.body, &case_scope)?;
       results.push((b.current(), result));

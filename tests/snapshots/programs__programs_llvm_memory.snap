@@ -31,9 +31,10 @@ match_patterns: live=0 allocations=10 bytes=331
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 narrowing: live=0 allocations=6 bytes=260
+nested_patterns: live=0 allocations=25 bytes=1027
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
-pattern_literals: live=0 allocations=23 bytes=869
+pattern_literals: live=0 allocations=21 bytes=813
 recursion: live=0 allocations=0 bytes=0
 rest_anywhere: live=0 allocations=32 bytes=1255
 rest_patterns: live=0 allocations=26 bytes=882

@@ -107,8 +107,9 @@ their results directly now needs `?` or a `match`.
 - Two fixes found on the way: a module's private functions are now emitted in its
   JavaScript (they were left out), and a call is async because its function is, not
   because an argument awaits (`show(read(p).await)` was typed as a task).
-- Not yet: patterns nested inside a variant's fields (`Result::Err { error:
-  FileError::NotFound { path } }`) don't parse; match the error separately.
+- Since then, a part of a pattern can name a type (`Result::Err { error:
+  FileError::NotFound { path } }`). The checker doesn't yet count such cases toward
+  covering the value, so a `match` of them needs a last case for the rest.
 
 ## Steps
 

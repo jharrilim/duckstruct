@@ -1012,6 +1012,23 @@ mod tests {
     }
 
     #[test]
+    fn parse_nested_variant_patterns() {
+      // A field's pattern can name a type: a variant with its own pattern, or alone.
+      let code = "match r { Result::Err { error: FileError::NotFound { path } } => path, Result::Err { error: FileError::Denied } => 1, _ => 0 }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_typed_patterns() {
+      // A type then a name, a struct pattern or an array pattern, in a field or an
+      // array element; a field's plain name is still an alias.
+      let code = "match v { array [Point { x }, string s] => s, Pair { a: array [b], c: d, e: number n } => n }\nlet [Point { x }, y] = ps";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_match() {
       // Cases are a type (a union, or `_`) with an optional name, `=>`, and a value.
       let code = "match get(x) { number | boolean n => n, Point => 1, _ => { 2 }, }";

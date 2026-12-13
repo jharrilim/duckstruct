@@ -139,6 +139,9 @@ pub enum SyntaxKind {
   TryExpression,
   SyncExpression,
   LiteralPattern,
+  /// A type, then a name or a pattern, as a part of a pattern
+  /// (`error: FileError::NotFound { path }`): the part must have that type.
+  TypedPattern,
   ArgumentList,
   // Type annotations (docs/design/type-annotations.md)
   /// `: Type` after a parameter, `let` pattern, function signature or struct field name.

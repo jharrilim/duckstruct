@@ -731,6 +731,9 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
         expr(p);
         lit.complete(p, SyntaxKind::LiteralPattern);
       }
+      Some(TokenKind::Identifier) if after_colon && typed_pattern_follows(p) => {
+        typed_pattern(p);
+      }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
       Some(TokenKind::Colon) => p.bump(),
@@ -749,7 +752,39 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
   }
 }
 
-/// array_pattern = [ ident|struct_pattern|array_pattern ,* ]
+/// Whether the name here starts a typed pattern (`FileError::NotFound { path }`,
+/// `Point { x }`, `array [a]`, `string s`) rather than being a name on its own.
+fn typed_pattern_follows(p: &Parser) -> bool {
+  matches!(
+    p.source.peek_nth_kind(1),
+    Some(
+      TokenKind::DoubleColon
+        | TokenKind::LeftBrace
+        | TokenKind::LeftBracket
+        | TokenKind::Identifier
+    )
+  )
+}
+
+/// A part of a pattern that must have a type: the type, then a name or a pattern for the
+/// part, if any (`FileError::NotFound { path }`, `string s`, `FileError::Denied`).
+fn typed_pattern(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  type_expr(p);
+  match p.peek() {
+    Some(TokenKind::Identifier) => p.bump(),
+    Some(TokenKind::LeftBrace) => {
+      struct_pattern(p);
+    }
+    Some(TokenKind::LeftBracket) => {
+      array_pattern(p);
+    }
+    _ => {}
+  }
+  m.complete(p, SyntaxKind::TypedPattern)
+}
+
+/// array_pattern = [ ident|struct_pattern|array_pattern|typed_pattern ,* ]
 pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftBracket);
   let m = p.start();
@@ -772,6 +807,9 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
         let lit = p.start();
         expr(p);
         lit.complete(p, SyntaxKind::LiteralPattern);
+      }
+      Some(TokenKind::Identifier) if typed_pattern_follows(p) => {
+        typed_pattern(p);
       }
       Some(TokenKind::Identifier) => p.bump(),
       Some(TokenKind::Comma) => p.bump(),
