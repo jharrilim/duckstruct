@@ -17,7 +17,7 @@
         "2": { "name": "entity.name.function.duckstruct" }
       }
     },
-    { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where)\\b" },
+    { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break)\\b" },
     { "name": "keyword.other.duckstruct", "match": "\\b(use|as|pub|mod|new|root)\\b" },
     { "name": "storage.type.duckstruct", "match": "\\b(f|let|struct|trait|impl)\\b" },
     { "name": "constant.language.boolean.duckstruct", "match": "\\b(true|false)\\b" },

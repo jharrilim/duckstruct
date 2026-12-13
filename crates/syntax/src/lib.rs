@@ -27,6 +27,7 @@ pub enum SyntaxKind {
   Await,
   Sync,
   While,
+  Break,
   Use,
   As,
   Pub,
@@ -138,6 +139,7 @@ pub enum SyntaxKind {
   AwaitExpression,
   TryExpression,
   SyncExpression,
+  BreakExpression,
   LiteralPattern,
   /// A type, then a name or a pattern, as a part of a pattern
   /// (`error: FileError::NotFound { path }`): the part must have that type.
@@ -192,6 +194,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::Await => Self::Await,
       TokenKind::Sync => Self::Sync,
       TokenKind::While => Self::While,
+      TokenKind::Break => Self::Break,
       TokenKind::Use => Self::Use,
       TokenKind::As => Self::As,
       TokenKind::Pub => Self::Pub,

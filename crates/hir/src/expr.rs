@@ -97,6 +97,14 @@ pub enum Expr {
     expr: Idx<Self>,
     ast: ast::expr::TryExpr,
   },
+  /// `break` or `break value`: ends the innermost `for` around it, giving it `value` (or
+  /// the value it has so far).
+  Break {
+    value: Option<Idx<Self>>,
+    /// Why this `break` can't be where it is, decided from where it's written.
+    problem: Option<BreakProblem>,
+    ast: ast::expr::BreakExpr,
+  },
   VariableRef {
     var: String,
     ast: ast::expr::VariableRef,
@@ -185,6 +193,7 @@ impl Expr {
       Expr::Unary { ast, .. } => ast.span(),
       Expr::Await { ast, .. } | Expr::Sync { ast, .. } => ast.span(),
       Expr::Try { ast, .. } => ast.span(),
+      Expr::Break { ast, .. } => ast.span(),
       Expr::VariableRef { ast, .. } => ast.span(),
       Expr::PathRef { ast, .. } => ast.span(),
       Expr::Function { ast, .. } => ast.span(),
@@ -243,6 +252,17 @@ pub enum PatternStep {
     from: usize,
     trailing: usize,
   },
+}
+
+/// Why a `break` can't be where it's written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakProblem {
+  /// No `for` around it.
+  OutsideLoop,
+  /// In a function value inside a loop: a `break` never leaves a function.
+  InFunction,
+  /// In a loop's array, starting value or `where` clause, not its body.
+  InLoopHead,
 }
 
 /// Why a pattern can't be.

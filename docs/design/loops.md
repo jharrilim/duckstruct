@@ -33,7 +33,10 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
 4. **Only in a loop's body.** A `break` outside any loop, in a function value inside a
    loop (it never leaves a function value, so there's no question of what it ends), or in
    a loop's iterable, starting value or `where` clause is an error.
-5. **`break` is a new keyword.** No program, test or doc uses it as a name.
+5. **`break` is a new keyword.** No program, test or doc uses it as a name. Its value
+   is the expression after it on the same line; a `{` there is a value only when it
+   starts an object (`break { found: x }`), so in `where break { x }` the block is the
+   loop's body.
 
 ### Types
 
@@ -56,16 +59,22 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
 9. **JavaScript: a thrown object, as for `?`.** A loop's body is generated inside nested
    functions (blocks and `match`es are functions of their own), so a JavaScript `break`
    can't reach it. `?` already escapes these by throwing `{ __ds_bail: value }`, caught
-   by its function; `break` throws `{ __ds_break: id, value }`, caught by its loop (the
-   `id` tells loops apart) and rethrown by anything else. It's slower than a JavaScript
-   `break`, but happens at most once per loop.
+   by its function; `break` throws `{ __ds_break: true, value }`, caught by its loop and
+   rethrown by anything else. No id is needed: a `break` ends the innermost loop, whose
+   `catch` is the first one the throw reaches. A bare `break` throws no `value`, and the
+   loop gives its value so far. It's slower than a JavaScript `break`, but happens at
+   most once per loop.
 10. **LLVM: a jump to the loop's exit.** The loop already ends in an exit block that takes
     its value as a block parameter, so `break v` is `jump exit(v)`, and lowering goes on in
     a fresh block nothing jumps to. The ownership pass places drops from liveness on the
     control-flow graph and gives each branch edge a block of its own, so what the loop
     holds is released on the `break` edge with no new reference-counting code; the
     memory snapshot (`live=0`) checks it. A `break` in an async function's loop is a jump
-    within its coroutine like any other.
+    within its coroutine like any other. The loop's value may be a union of its normal
+    value's kind and its `break`s' (`Option::None` and `Option::Some`); a function version
+    returns that union, and a call the checker worked out to one member (a loop over
+    constant elements) is narrowed to it, since other calls with the same argument kinds
+    share the version.
 
 ## Array methods in the prelude
 

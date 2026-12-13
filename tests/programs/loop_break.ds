@@ -1,0 +1,58 @@
+// `break` ends the innermost loop around it: `break value` gives the loop that value, a
+// bare `break` keeps its value so far (the accumulator in a fold). The arrays come in as
+// parameters, so the loops run, rather than being worked out while compiling.
+use file::{ read, write }
+
+f first_big(xs) =
+  for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
+
+f show(found) = match found {
+  Option::Some { value } => "found " + value,
+  Option::None => "none",
+}
+
+f capped(xs, limit) = for x in xs |0| |acc, i| if acc + x > limit { break } else { acc + x }
+
+// A plain loop: the last body value, or the `break`'s.
+f last_small(xs) = for x in xs { if x > 10 { break "stopped at " + x } else { "small " + x } }
+
+// The inner loop's `break` ends only the inner loop.
+f row_sums(rows, limit) =
+  for row in rows |[]| |acc, i| acc.push(for x in row |0| |sum, j| if sum + x > limit { break sum } else { sum + x })
+
+// Counted values in flight: the accumulator and the strings made in the body.
+f joined_until(words, stop) =
+  for w in words |""| |acc, i| if w == stop { break acc + "!" } else { acc + w + " " }
+
+// From inside a `match` and a block in the body.
+f classify(xs) =
+  for x in xs |"empty"| |acc, i| match x {
+    0 => {
+      let note = "zero at " + i;
+      break note
+    },
+    _ => "last " + x,
+  }
+
+// In an async function: a `break` after an `await` in the same body.
+f first_with(paths, word) =
+  for p in paths |"none"| |acc, i| {
+    let text = read(p).await?;
+    if text.contains(word) { break p } else { acc }
+  }
+
+print(show(first_big([3, 12, 40])))
+print(show(first_big([1, 2])))
+print(capped([4, 5, 6, 7], 12))
+print(capped([1, 2], 12))
+print(last_small([1, 2, 30, 4]))
+print(last_small([1, 2]))
+for sum in row_sums([[1, 2, 30], [5, 5], [20]], 10) print(sum)
+print(joined_until(["a", "b", "stop", "c"], "stop"))
+print(joined_until(["a", "b"], "stop"))
+print(classify([1, 2, 0, 3]))
+print(classify([1, 2]))
+write("a.txt", "plain").await?
+write("b.txt", "has the word").await?
+write("c.txt", "word again").await?
+print(first_with(["a.txt", "b.txt", "c.txt"], "word").await?)

@@ -262,6 +262,12 @@ pub enum TypedExpr {
     top_level: bool,
     ty: Ty,
   },
+  /// `break value` (`value` is `None` for a bare `break`, which keeps the loop's value so
+  /// far): ends the innermost loop around it. Its type is `never`.
+  Break {
+    value: Option<TypedDatabaseIdx>,
+    ty: Ty,
+  },
   /// `Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
     name: String,
@@ -309,6 +315,7 @@ impl TypedExpr {
       | Self::Try { expr, .. } => {
         vec![*expr]
       }
+      Self::Break { value, .. } => value.iter().copied().collect(),
       Self::Block { stmts, .. } => stmts.iter().filter_map(stmt_value).collect(),
       Self::FunctionCall { args, def, .. } => {
         let mut out = vec![*def];
@@ -387,6 +394,7 @@ impl TypedExpr {
       Self::ArrayRest { ty, .. } => ty.clone(),
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
       Self::Try { ty, .. } => ty.clone(),
+      Self::Break { ty, .. } => ty.clone(),
       Self::ArrayElementFromEnd { ty, .. } => ty.clone(),
       Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
@@ -417,6 +425,7 @@ impl TypedExpr {
       Self::ArrayRest { ty, .. } => ty,
       Self::Await { ty, .. } | Self::Sync { ty, .. } => ty,
       Self::Try { ty, .. } => ty,
+      Self::Break { ty, .. } => ty,
       Self::ArrayElementFromEnd { ty, .. } => ty,
       Self::StructConstructor { .. } => unimplemented!(),
       Self::StructInstance { .. } => unimplemented!(),

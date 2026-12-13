@@ -1,7 +1,70 @@
 use super::*;
 use diagnostics::Diagnostic;
 
+/// The `break`s of one loop being checked (docs/design/loops.md).
+#[derive(Debug, Default)]
+pub(crate) struct LoopScope {
+  /// The types the `break`s seen so far give the loop.
+  breaks: Vec<Ty>,
+  /// What a bare `break` gives: the accumulator's type in a fold, the last body value's
+  /// in a plain loop worked out at compile time. `None` adds nothing to the loop's type: a
+  /// plain loop's value so far is a body value, already part of it.
+  so_far: Option<Ty>,
+}
+
 impl TyCheck {
+  /// `break` or `break value`: `never`, its value (or the loop's so far) one the loop can
+  /// give. Where it can't be, an error.
+  pub(super) fn infer_break(
+    &mut self,
+    scope: &mut Scope,
+    value: Option<&DatabaseIdx>,
+    problem: Option<hir::expr::BreakProblem>,
+    ast: &ast::expr::BreakExpr,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let value = value.map(|v| self.infer_expr(scope, v, module_map));
+    if let Some(problem) = problem {
+      use hir::expr::BreakProblem;
+      let at = ast.keyword_span();
+      let d = match problem {
+        BreakProblem::OutsideLoop => {
+          Diagnostic::error("type::break", "`break` outside a loop".to_string(), at)
+            .with_primary_label("there's no `for` around this for it to end".to_string())
+        }
+        BreakProblem::InFunction => Diagnostic::error(
+          "type::break",
+          "a `break` can't leave the function it's in".to_string(),
+          at,
+        )
+        .with_primary_label("this is in a function defined inside the loop".to_string())
+        .with_note(
+          "the function can be called anywhere, even after the loop has ended".to_string(),
+        ),
+        BreakProblem::InLoopHead => Diagnostic::error(
+          "type::break",
+          "a `break` can only be in a loop's body".to_string(),
+          at,
+        )
+        .with_primary_label("this is in the loop's array, starting value or `where`".to_string())
+        .with_note("those are worked out to run the body, not as part of it".to_string()),
+      };
+      self.diagnostics.push(d);
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let gives = match &value {
+      Some(v) => Some(self.ty_db.expr(v).ty()),
+      None => self.loop_scopes.last().and_then(|l| l.so_far.clone()),
+    };
+    if let (Some(ty), Some(loop_scope)) = (gives, self.loop_scopes.last_mut()) {
+      loop_scope.breaks.push(ty);
+    }
+    self.ty_db.alloc(TypedExpr::Break {
+      value,
+      ty: Ty::Never,
+    })
+  }
+
   pub(super) fn infer_conditional(
     &mut self,
     scope: &mut Scope,
@@ -193,6 +256,11 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let acc_init_typed = acc_init.map(|i| self.infer_expr(scope, i, module_map));
+    let init_ty = acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty());
+    self.loop_scopes.push(LoopScope {
+      breaks: Vec::new(),
+      so_far: fold_params.and(init_ty.as_ref()).map(Ty::deconst),
+    });
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
       scope,
       &bind_name,
@@ -203,6 +271,7 @@ impl TyCheck {
       body,
       module_map,
     );
+    let shaped_breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
     let mut determinate_ty: Option<Ty> = None;
     if let TypedExpr::Array {
       vals: Some(elem_idxs),
@@ -214,6 +283,8 @@ impl TyCheck {
         let mut determinate_ok = true;
         let mut running_acc = acc_init_typed;
         let mut last_body: Option<TypedDatabaseIdx> = None;
+        // The value of a `break` known to happen: the rest of the array isn't looked at.
+        let mut broke: Option<Ty> = None;
         for (k, elem_idx) in elem_idxs.iter().enumerate() {
           scope.push_frame();
           scope.define(bind_name.clone(), *elem_idx);
@@ -256,9 +327,38 @@ impl TyCheck {
               }
             }
           }
+          let so_far = if fold_params.is_some() {
+            running_acc.map(|idx| self.ty_db.expr(&idx).ty())
+          } else {
+            Some(
+              last_body
+                .or(acc_init_typed)
+                .map(|idx| self.ty_db.expr(&idx).ty())
+                .unwrap_or(Ty::Void),
+            )
+          };
+          self.loop_scopes.push(LoopScope {
+            breaks: Vec::new(),
+            so_far,
+          });
           let body_typed = self.infer_expr(scope, body, module_map);
+          let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
           scope.pop_frame();
           if !determinate_ok {
+            break;
+          }
+          // A body that never finishes breaks for sure: its `break`s give the loop's value.
+          if matches!(self.ty_db.expr(&body_typed).ty(), Ty::Never) && !breaks.is_empty() {
+            broke = Some(match breaks.len() {
+              1 => breaks.into_iter().next().expect("one break"),
+              _ => Ty::union(breaks),
+            });
+            break;
+          }
+          // One that may break, depending on what's known only at run time: as for a loop
+          // not worked out here.
+          if !breaks.is_empty() {
+            determinate_ok = false;
             break;
           }
           last_body = Some(body_typed);
@@ -266,7 +366,9 @@ impl TyCheck {
             running_acc = Some(body_typed);
           }
         }
-        if determinate_ok {
+        if let (true, Some(ty)) = (determinate_ok, broke) {
+          determinate_ty = Some(ty);
+        } else if determinate_ok {
           determinate_ty = Some(if fold_params.is_some() {
             running_acc
               .map(|idx| self.ty_db.expr(&idx).ty().clone())
@@ -291,7 +393,9 @@ impl TyCheck {
       dt
     } else {
       let body_ty = self.ty_db.expr(&body_shaped).ty().clone();
-      match &acc_init_typed {
+      let normal = match &acc_init_typed {
+        // A body that always breaks: the loop finishes only when it has nothing to run.
+        _ if matches!(body_ty, Ty::Never) => init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Void),
         Some(init_idx) => {
           let init_ty = self.ty_db.expr(init_idx).ty().clone();
           if !init_ty.type_eq(&body_ty) {
@@ -314,6 +418,12 @@ impl TyCheck {
           }
         }
         None => body_ty.deconst(),
+      };
+      // What the loop gives when it finishes, or any of its `break`s' values.
+      if shaped_breaks.is_empty() || matches!(normal, Ty::Generic | Ty::Error) {
+        normal
+      } else {
+        Ty::union(std::iter::once(normal).chain(shaped_breaks))
       }
     };
     self.ty_db.alloc(TypedExpr::For {

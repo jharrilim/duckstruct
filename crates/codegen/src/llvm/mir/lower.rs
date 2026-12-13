@@ -52,6 +52,19 @@ struct Lowerer<'g, 't> {
   /// The coroutines made for async `file::read` and `file::write` calls, by name (one per
   /// result kind).
   file_coroutines: HashSet<String>,
+  /// The loops of the function being lowered (innermost last), for their `break`s.
+  loops: Vec<LoopExits>,
+  /// Values lowered in a block nothing reaches, after a `break`: a branch giving one never
+  /// arrives where branches join.
+  nevers: HashSet<Var>,
+}
+
+/// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
+/// `break`s leave from, with their values. They jump to its exit once the loop's kind,
+/// which they may widen, is known.
+struct LoopExits {
+  so_far: Var,
+  breaks: Vec<(BlockId, Var)>,
 }
 
 /// Which `file` function a call is.
@@ -100,6 +113,8 @@ fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String>
     blocking: false,
     early_returns: Vec::new(),
     file_coroutines: HashSet::new(),
+    loops: Vec::new(),
+    nevers: HashSet::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -345,7 +360,10 @@ impl Lowerer<'_, '_> {
     }
     self.provisional.push(HashMap::new());
     self.early_returns.push(Vec::new());
+    // A function lowered while lowering a loop's body (at a call in it) has loops of its own.
+    let outer_loops = std::mem::take(&mut self.loops);
     let result = self.expr(&mut b, &def.body, &scope);
+    self.loops = outer_loops;
     let early = self.early_returns.pop().unwrap_or_default();
     self.provisional.pop();
     let result = result?;
@@ -382,6 +400,10 @@ impl Lowerer<'_, '_> {
           }
           (self.coerce(&mut b, result, d)?, d)
         }
+        // The body gives a union, of which the call this version was made for gives one
+        // member (the checker worked out a loop over constant elements, say). Other calls
+        // with these argument kinds may give another: the union, narrowed at each call.
+        None if self.generator.members(body_kind).contains(&d) => (result, body_kind),
         None => return Err(mismatch()),
       },
     };
@@ -887,6 +909,22 @@ impl Lowerer<'_, '_> {
     idx: &TypedDatabaseIdx,
     scope: &Scope,
   ) -> Result<Var, String> {
+    let v = self.expr_value(b, idx, scope)?;
+    // A version is shared by every call with its argument kinds, so it gives what any of
+    // them may (a union); the checker may know which member this call gives (a loop over
+    // constant elements that `break`s, say).
+    match self.generator.tycheck().ty_db.expr(idx) {
+      TypedExpr::FunctionCall { ty, .. } => self.narrow_to_ty(b, v, ty),
+      _ => Ok(v),
+    }
+  }
+
+  fn expr_value(
+    &mut self,
+    b: &mut FunctionBuilder,
+    idx: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Var, String> {
     let tycheck = self.generator.tycheck();
     let node = tycheck.ty_db.expr(idx);
 
@@ -978,6 +1016,25 @@ impl Lowerer<'_, '_> {
         .ok_or_else(|| format!("LLVM backend: parameter `{}` is not in scope", name)),
       TypedExpr::Binary { op, lhs, rhs, .. } => self.binary(b, op, lhs, rhs, scope),
       TypedExpr::Await { expr, .. } => self.lower_await(b, expr, scope),
+      // Left for the loop's exit to jump from (see `for_loop`).
+      TypedExpr::Break { value, .. } => {
+        let v = match value {
+          Some(v) => self.expr(b, v, scope)?,
+          None => self
+            .loops
+            .last()
+            .map(|l| l.so_far)
+            .ok_or_else(|| "LLVM backend: `break` outside a loop".to_string())?,
+        };
+        let from = b.current();
+        self
+          .loops
+          .last_mut()
+          .ok_or_else(|| "LLVM backend: `break` outside a loop".to_string())?
+          .breaks
+          .push((from, v));
+        Ok(self.never_value(b))
+      }
       TypedExpr::Try {
         expr,
         kind,
@@ -1381,8 +1438,13 @@ impl Lowerer<'_, '_> {
     if !exhaustive {
       b.terminate(super::Terminator::Abort);
     }
-    if let [(_, only)] = results.as_slice() {
+    let results = self.arriving(b, results);
+    if results.is_empty() {
+      return Ok(Some(self.never_value(b)));
+    }
+    if let [(end, only)] = results.as_slice() {
       if exhaustive {
+        b.switch_to(*end);
         return Ok(Some(*only));
       }
     }
@@ -1578,19 +1640,34 @@ impl Lowerer<'_, '_> {
     let Kind::Union(_) = b.kind(v) else {
       return Ok(v);
     };
-    let test = match ty {
-      Ty::Number(_) => TypeTest::Number,
-      Ty::String(_) => TypeTest::String,
-      Ty::Boolean(_) => TypeTest::Boolean,
-      _ => return Ok(v),
-    };
     let members = self.generator.members(b.kind(v));
-    let fits: Vec<usize> = (0..members.len())
-      .filter(|i| self.kind_passes(members[*i], &test))
-      .collect();
+    let test = match ty {
+      Ty::Number(_) => Some(TypeTest::Number),
+      Ty::String(_) => Some(TypeTest::String),
+      Ty::Boolean(_) => Some(TypeTest::Boolean),
+      _ => None,
+    };
+    let fits: Vec<usize> = match test {
+      Some(test) => (0..members.len())
+        .filter(|i| self.kind_passes(members[*i], &test))
+        .collect(),
+      // Another type with one kind (a struct, say): the member of that kind.
+      None => match self.generator.kind_from_ty(ty) {
+        Some(kind) if !matches!(kind, Kind::Union(_)) => {
+          (0..members.len()).filter(|i| members[*i] == kind).collect()
+        }
+        _ => return Ok(v),
+      },
+    };
     let [i] = fits[..] else {
       return Ok(v);
     };
+    Ok(self.narrow_to_member(b, v, i))
+  }
+
+  /// Union `v` as its member `i`, aborting if it holds another.
+  fn narrow_to_member(&mut self, b: &mut FunctionBuilder, v: Var, i: usize) -> Var {
+    let members = self.generator.members(b.kind(v));
     let tag = b.emit(Kind::Int, Op::UnionTag(v));
     let index = b.emit(Kind::Int, Op::Int(i as i64));
     let is_it = b.emit(Kind::Bool, Op::IntEq(tag, index));
@@ -1599,7 +1676,7 @@ impl Lowerer<'_, '_> {
     b.switch_to(other);
     b.terminate(super::Terminator::Abort);
     b.switch_to(it);
-    Ok(b.emit(members[i], Op::UnionMember(v, i)))
+    b.emit(members[i], Op::UnionMember(v, i))
   }
 
   /// Whether a value of `kind` passes type test `test`.
@@ -1668,6 +1745,20 @@ impl Lowerer<'_, '_> {
     let else_v = self.expr(b, else_branch, scope)?;
     let else_end = b.current();
 
+    // A branch that `break`s never gets here: the other's value is the `if`'s, and the
+    // join isn't needed.
+    let arriving = self.arriving(b, vec![(then_end, then_v), (else_end, else_v)]);
+    if arriving.len() < 2 {
+      b.switch_to(join);
+      b.terminate(super::Terminator::Abort);
+      return Ok(match arriving[..] {
+        [(end, v)] => {
+          b.switch_to(end);
+          v
+        }
+        _ => self.never_value(b),
+      });
+    }
     let kind = self.join_or_union_branches(b, then_v, else_v);
     let result = b.block_param(join, kind, None);
     // Each side becomes the joined kind (a union, if they differ).
@@ -2229,6 +2320,10 @@ impl Lowerer<'_, '_> {
         b.switch_to(next);
       }
     }
+    let results = self.arriving(b, results);
+    if results.is_empty() {
+      return Ok(self.never_value(b));
+    }
     // Members may give different kinds (`x + x` on a number or a string): a union of them.
     let kind = results
       .iter()
@@ -2330,6 +2425,33 @@ impl Lowerer<'_, '_> {
 
   /// `join_branches`, or else a union of the two kinds (a branch reading a mixed array's
   /// element joined with one that doesn't, say).
+  /// Lowering goes on after a `break` in a block nothing reaches: a stand-in value there,
+  /// which branches joining leave out (`arriving`).
+  fn never_value(&mut self, b: &mut FunctionBuilder) -> Var {
+    let dead = b.block();
+    b.switch_to(dead);
+    let v = b.emit(Kind::Number, Op::Number(0.0));
+    self.nevers.insert(v);
+    v
+  }
+
+  /// The branch results that arrive where branches join: one that never does (it
+  /// `break`s) has its block end there, never reached.
+  fn arriving(
+    &mut self,
+    b: &mut FunctionBuilder,
+    results: Vec<(BlockId, Var)>,
+  ) -> Vec<(BlockId, Var)> {
+    let (never, arriving): (Vec<_>, Vec<_>) = results
+      .into_iter()
+      .partition(|(_, v)| self.nevers.contains(v));
+    for (end, _) in never {
+      b.switch_to(end);
+      b.terminate(super::Terminator::Abort);
+    }
+    arriving
+  }
+
   fn join_or_union_branches(&mut self, b: &mut FunctionBuilder, then_v: Var, else_v: Var) -> Kind {
     let (a, c) = (b.kind(then_v), b.kind(else_v));
     self
@@ -2468,16 +2590,19 @@ impl Lowerer<'_, '_> {
     let header = b.block();
     let body_bb = b.block();
     let step = b.block();
+    // Where the loop ends having run every element; `break`s end it elsewhere, and both
+    // go to the exit, once the kind of the loop's value is known.
+    let finished = b.block();
     let exit = b.block();
     let i = b.block_param(header, Kind::Int, Some("i"));
     let acc = b.block_param(header, acc_kind, lp.fold_acc);
     let next = b.block_param(step, acc_kind, None);
-    let result = b.block_param(exit, acc_kind, None);
+    let finished_value = b.block_param(finished, acc_kind, None);
     b.jump(header, vec![start, init]);
 
     b.switch_to(header);
     let more = b.emit(Kind::Bool, Op::IntLt(i, len));
-    b.branch(more, (body_bb, vec![]), (exit, vec![acc]));
+    b.branch(more, (body_bb, vec![]), (finished, vec![acc]));
 
     b.switch_to(body_bb);
     let x = b.emit(elem, Op::ArrayGet(xs, i));
@@ -2498,11 +2623,24 @@ impl Lowerer<'_, '_> {
       b.branch(keep, (kept, vec![]), (step, vec![acc]));
       b.switch_to(kept);
     }
-    let value = self.expr(b, lp.body, &scope)?;
+    self.loops.push(LoopExits {
+      so_far: acc,
+      breaks: Vec::new(),
+    });
+    let value = self.expr(b, lp.body, &scope);
+    let breaks = self.loops.pop().map(|l| l.breaks).unwrap_or_default();
+    let value = value?;
+    // A body that always `break`s never goes on to the next element.
+    let body_kind = if self.nevers.contains(&value) {
+      b.terminate(super::Terminator::Abort);
+      acc_kind
+    } else {
+      b.kind(value)
+    };
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
-    let final_kind = self
+    let finished_kind = self
       .generator
-      .join_kinds(acc_kind, b.kind(value))
+      .join_kinds(acc_kind, body_kind)
       // The accumulator's kind is fixed before the body is lowered, so it can't widen to a
       // union of the functions the iterations produce.
       .filter(|k| !matches!(k, Kind::Union(_)) || *k == acc_kind)
@@ -2510,16 +2648,30 @@ impl Lowerer<'_, '_> {
         "LLVM backend: `for` body must produce the same kind of value as its initializer"
           .to_string()
       })?;
-    b.jump(step, vec![value]);
+    if !b.is_terminated() {
+      b.jump(step, vec![value]);
+    }
 
     b.switch_to(step);
     let one = b.emit(Kind::Int, Op::Int(1));
     let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
     b.jump(header, vec![i_next, next]);
 
+    // The loop's value: what it finished with, or a `break`'s, of any of their kinds.
+    b.set_kind(finished_value, finished_kind);
+    let kind = breaks
+      .iter()
+      .map(|(_, v)| b.kind(*v))
+      .fold(finished_kind, |k, v| self.generator.join_or_union(k, v));
+    let result = b.block_param(exit, kind, None);
+    for (end, v) in std::iter::once((finished, finished_value)).chain(breaks) {
+      b.switch_to(end);
+      let v = self.coerce(b, v, kind)?;
+      b.jump(exit, vec![v]);
+    }
     b.switch_to(exit);
-    b.set_kind(result, final_kind);
-    Ok(result)
+    // A loop the checker worked out gives one of these kinds, known: that one.
+    self.narrow_to_ty(b, result, lp.ty)
   }
 }
 

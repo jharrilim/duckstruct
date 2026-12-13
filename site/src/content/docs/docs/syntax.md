@@ -169,6 +169,29 @@ print(small_total)        // 6
 print(doubled.length())   // 5
 ```
 
+### Leaving a loop early
+
+`break value` ends the loop around it, and `value` becomes the loop's value. A
+bare `break` keeps the value so far: the accumulator in a fold, or the last body
+value.
+
+```duckstruct
+let xs = [3, 8, 12, 5, 20]
+let first_big = for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
+let capped = for x in xs |0| |acc, i| if acc + x > 15 { break } else { acc + x }
+
+print(match first_big {
+  Option::Some { value } => "first big: " + value,
+  Option::None => "none",
+})                        // first big: 12
+print(capped)             // 11
+```
+
+A `break` ends the innermost loop it's in, so a nested loop gives its result to
+the outer one. It can only be in a loop's body: not in its array, starting value
+or `where` clause, and not in a function defined inside the loop, which could be
+called after the loop has ended.
+
 ## Destructuring
 
 A `let` can take an object or array apart. `name: alias` binds a field to a

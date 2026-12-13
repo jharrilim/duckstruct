@@ -381,6 +381,7 @@ impl TyCheck {
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
       Ty::Void => "nothing",
+      Ty::Never => return None,
       Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) | Ty::Param(_) => return None,
     })
   }

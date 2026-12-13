@@ -164,6 +164,40 @@ error[type::not_iterable]: cannot loop over a `number`
 error: could not compile `main.ds` due to 1 error
 
 
+==== `break` outside a loop
+error[type::break]: `break` outside a loop
+ --> main.ds:1:9
+  |
+1 | let x = break 1
+  |         ^^^^^ there's no `for` around this for it to end
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `break` in a function inside a loop
+error[type::break]: a `break` can't leave the function it's in
+ --> main.ds:1:44
+  |
+1 | let x = for n in [1, 2] { let stop = f() = break n; n }
+  |                                            ^^^^^ this is in a function defined inside the loop
+  |
+  = note: the function can be called anywhere, even after the loop has ended
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `break` in a loop's array
+error[type::break]: a `break` can only be in a loop's body
+ --> main.ds:1:37
+  |
+1 | let x = for n in [1, 2] { for m in (break [3]) { m } }
+  |                                     ^^^^^ this is in the loop's array, starting value or `where`
+  |
+  = note: those are worked out to run the body, not as part of it
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unknown field on an object literal
 error[type::unknown_field]: `{ x: number }` has no field `y`
  --> main.ds:2:7

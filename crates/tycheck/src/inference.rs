@@ -79,6 +79,8 @@ pub struct TyCheck {
   /// What the `?`s of each function being checked (innermost last), and of the top level,
   /// take apart.
   try_scopes: Vec<tries::TryScope>,
+  /// What the `break`s of each loop being checked (innermost last) give it.
+  loop_scopes: Vec<control::LoopScope>,
   /// Each annotated function's declared result (its value's, for an async one), where its
   /// type is the body's, perhaps narrower (`Result::Ok<number, _>` for a body that only
   /// gives an `Ok`).
@@ -211,6 +213,7 @@ impl TyCheck {
       generic_param_types: HashMap::default(),
       generic_ret_types: HashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
+      loop_scopes: Vec::new(),
       declared_ret_types: HashMap::default(),
       enum_variants,
       trait_names,
@@ -578,6 +581,11 @@ impl TyCheck {
       Expr::Await { expr, ast } => return self.infer_await(scope, expr, ast, module_map),
       Expr::Sync { expr, ast } => return self.infer_sync(scope, expr, ast, module_map),
       Expr::Try { expr, ast } => return self.infer_try(scope, expr, ast, module_map),
+      Expr::Break {
+        value,
+        problem,
+        ast,
+      } => return self.infer_break(scope, value.as_ref(), *problem, ast, module_map),
       Expr::Function {
         name,
         type_params: _,

@@ -32,6 +32,15 @@ const MISTAKES: &[(&str, &str)] = &[
   ("no value as an argument", "print(print(1))"),
   ("no value in a let", "let x = print(1)"),
   ("looping over a number", "for x in 5 print(x)"),
+  ("`break` outside a loop", "let x = break 1"),
+  (
+    "`break` in a function inside a loop",
+    "let x = for n in [1, 2] { let stop = f() = break n; n }",
+  ),
+  (
+    "`break` in a loop's array",
+    "let x = for n in [1, 2] { for m in (break [3]) { m } }",
+  ),
   (
     "unknown field on an object literal",
     "let p = { x: 1 }\nprint(p.y)",

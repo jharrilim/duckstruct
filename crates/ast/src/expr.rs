@@ -26,6 +26,32 @@ pub enum Expr {
   Await(PrefixKeyword),
   Sync(PrefixKeyword),
   Try(TryExpr),
+  Break(BreakExpr),
+}
+
+/// `break` or `break value`: ends the innermost `for` around it, giving it `value`.
+#[derive(Debug, Clone)]
+pub struct BreakExpr(SyntaxNode);
+
+impl BreakExpr {
+  pub fn value(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+
+  /// The `break` keyword.
+  pub fn keyword_span(&self) -> TextRange {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Break)
+      .map(|t| t.text_range())
+      .unwrap_or_else(|| self.0.text_range())
+  }
 }
 
 /// `e?`: `e`'s value if it's a `Result::Ok` (an `Option::Some`), else its error returned.
@@ -90,6 +116,7 @@ impl Expr {
       SyntaxKind::AwaitExpression => Self::Await(PrefixKeyword(node)),
       SyntaxKind::SyncExpression => Self::Sync(PrefixKeyword(node)),
       SyntaxKind::TryExpression => Self::Try(TryExpr(node)),
+      SyntaxKind::BreakExpression => Self::Break(BreakExpr(node)),
       SyntaxKind::VariableReference => Self::VariableRef(VariableRef(node)),
       SyntaxKind::PathExpression => Self::PathExpr(PathExpr(node)),
       SyntaxKind::AnonymousFunction => Self::Function(Function(node)),
@@ -135,6 +162,7 @@ impl Expr {
       Self::Match(expr) => expr.0.text_range(),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
       Self::Try(expr) => expr.span(),
+      Self::Break(expr) => expr.span(),
     }
   }
 }

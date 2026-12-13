@@ -1,0 +1,165 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let a = for x in xs |0| |acc, i| if x > 9 { break } else { acc + x }\nlet b = for x in xs {\n  if x > 9 {\n    break\n  }\n  x\n}\nlet c = for x in xs where break { x }"
+---
+Root@0..161
+  LetStatement@0..69
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "a"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    ForExpression@8..69
+      For@8..11 "for"
+      Whitespace@11..12 " "
+      ForPattern@12..14
+        Identifier@12..13 "x"
+        Whitespace@13..14 " "
+      ForInExpression@14..20
+        In@14..16 "in"
+        Whitespace@16..17 " "
+        VariableReference@17..20
+          Identifier@17..19 "xs"
+          Whitespace@19..20 " "
+      ForPipePattern@20..24
+        Pipe@20..21 "|"
+        Number@21..22
+          Number@21..22 "0"
+        Pipe@22..23 "|"
+        Whitespace@23..24 " "
+      ForFoldParams@24..33
+        Pipe@24..25 "|"
+        Identifier@25..28
+          Identifier@25..28 "acc"
+        Comma@28..29 ","
+        Whitespace@29..30 " "
+        Identifier@30..31
+          Identifier@30..31 "i"
+        Pipe@31..32 "|"
+        Whitespace@32..33 " "
+      ForBody@33..69
+        ConditionalExpression@33..69
+          If@33..35 "if"
+          Whitespace@35..36 " "
+          ConditionalPredicate@36..42
+            InfixExpression@36..42
+              VariableReference@36..38
+                Identifier@36..37 "x"
+                Whitespace@37..38 " "
+              GreaterThan@38..39 ">"
+              Whitespace@39..40 " "
+              Number@40..42
+                Number@40..41 "9"
+                Whitespace@41..42 " "
+          IfCondition@42..52
+            BlockExpression@42..52
+              LeftBrace@42..43 "{"
+              Whitespace@43..44 " "
+              BreakExpression@44..50
+                Break@44..49 "break"
+                Whitespace@49..50 " "
+              RightBrace@50..51 "}"
+              Whitespace@51..52 " "
+          Else@52..56 "else"
+          Whitespace@56..57 " "
+          ElseCondition@57..69
+            BlockExpression@57..69
+              LeftBrace@57..58 "{"
+              Whitespace@58..59 " "
+              InfixExpression@59..67
+                VariableReference@59..63
+                  Identifier@59..62 "acc"
+                  Whitespace@62..63 " "
+                Plus@63..64 "+"
+                Whitespace@64..65 " "
+                VariableReference@65..67
+                  Identifier@65..66 "x"
+                  Whitespace@66..67 " "
+              RightBrace@67..68 "}"
+              Whitespace@68..69 "\n"
+  LetStatement@69..124
+    Let@69..72 "let"
+    Whitespace@72..73 " "
+    Identifier@73..74 "b"
+    Whitespace@74..75 " "
+    Equals@75..76 "="
+    Whitespace@76..77 " "
+    ForExpression@77..124
+      For@77..80 "for"
+      Whitespace@80..81 " "
+      ForPattern@81..83
+        Identifier@81..82 "x"
+        Whitespace@82..83 " "
+      ForInExpression@83..89
+        In@83..85 "in"
+        Whitespace@85..86 " "
+        VariableReference@86..89
+          Identifier@86..88 "xs"
+          Whitespace@88..89 " "
+      ForBody@89..124
+        BlockExpression@89..124
+          LeftBrace@89..90 "{"
+          Whitespace@90..93 "\n  "
+          ConditionalExpression@93..120
+            If@93..95 "if"
+            Whitespace@95..96 " "
+            ConditionalPredicate@96..102
+              InfixExpression@96..102
+                VariableReference@96..98
+                  Identifier@96..97 "x"
+                  Whitespace@97..98 " "
+                GreaterThan@98..99 ">"
+                Whitespace@99..100 " "
+                Number@100..102
+                  Number@100..101 "9"
+                  Whitespace@101..102 " "
+            IfCondition@102..120
+              BlockExpression@102..120
+                LeftBrace@102..103 "{"
+                Whitespace@103..108 "\n    "
+                BreakExpression@108..116
+                  Break@108..113 "break"
+                  Whitespace@113..116 "\n  "
+                RightBrace@116..117 "}"
+                Whitespace@117..120 "\n  "
+          VariableReference@120..122
+            Identifier@120..121 "x"
+            Whitespace@121..122 "\n"
+          RightBrace@122..123 "}"
+          Whitespace@123..124 "\n"
+  LetStatement@124..161
+    Let@124..127 "let"
+    Whitespace@127..128 " "
+    Identifier@128..129 "c"
+    Whitespace@129..130 " "
+    Equals@130..131 "="
+    Whitespace@131..132 " "
+    ForExpression@132..161
+      For@132..135 "for"
+      Whitespace@135..136 " "
+      ForPattern@136..138
+        Identifier@136..137 "x"
+        Whitespace@137..138 " "
+      ForInExpression@138..144
+        In@138..140 "in"
+        Whitespace@140..141 " "
+        VariableReference@141..144
+          Identifier@141..143 "xs"
+          Whitespace@143..144 " "
+      ForWhereCondition@144..156
+        Where@144..149 "where"
+        Whitespace@149..150 " "
+        BreakExpression@150..156
+          Break@150..155 "break"
+          Whitespace@155..156 " "
+      ForBody@156..161
+        BlockExpression@156..161
+          LeftBrace@156..157 "{"
+          Whitespace@157..158 " "
+          VariableReference@158..160
+            Identifier@158..159 "x"
+            Whitespace@159..160 " "
+          RightBrace@160..161 "}"

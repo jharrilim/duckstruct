@@ -58,6 +58,10 @@ pub enum Ty {
   Task(Box<Ty>),
   /// No meaningful value (e.g. result of `print(...)`).
   Void,
+  /// What an expression that never finishes has: a `break`, which leaves its loop
+  /// instead. It joins with any type to that type, so `if c { break } else { acc }` has
+  /// `acc`'s type.
+  Never,
   Generic,
   Error,
 }
@@ -139,6 +143,7 @@ impl Ty {
       (Ty::Number(_), Ty::Number(_)) => true,
       (Ty::String(_), Ty::String(_)) => true,
       (Ty::Boolean(_), Ty::Boolean(_)) => true,
+      (Ty::Never, Ty::Never) => true,
       // Unions are the same type when they have the same members.
       (Ty::Union(a), Ty::Union(b)) => {
         a.len() == b.len() && a.iter().all(|m| b.iter().any(|n| m.type_eq(n)))
@@ -200,6 +205,7 @@ impl Ty {
   pub fn join(&self, other: &Ty) -> Option<Ty> {
     match (self, other) {
       (Ty::Generic, t) | (t, Ty::Generic) => Some(t.deconst()),
+      (Ty::Never, t) | (t, Ty::Never) => Some(t.clone()),
       (
         Ty::Function { params, ret },
         Ty::Function {
@@ -262,6 +268,7 @@ impl Ty {
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
+      Ty::Never => Ty::Never,
       Ty::Generic => Ty::Generic,
       Ty::Error => Ty::Error,
     }
@@ -288,6 +295,8 @@ impl Ty {
     match (required, actual) {
       (Ty::Generic, _) | (_, Ty::Generic) => true,
       (Ty::Error, _) | (_, Ty::Error) => true,
+      // A value that's never there fits anywhere.
+      (_, Ty::Never) => true,
       // A union fits where every member does; a value fits a union when it fits a member.
       (_, Ty::Union(act)) => act.iter().all(|a| Self::assignable_from(a, required)),
       (Ty::Union(req), _) => req.iter().any(|r| Self::assignable_from(actual, r)),
@@ -689,6 +698,7 @@ impl Display for Written<'_> {
         Ok(())
       }
       Ty::Void => write!(f, "no value"),
+      Ty::Never => write!(f, "never"),
       Ty::Generic | Ty::Error => write!(f, "_"),
     }
   }
@@ -760,6 +770,7 @@ impl Display for Ty {
         Ok(())
       }
       Ty::Void => write!(f, "void"),
+      Ty::Never => write!(f, "never"),
       Ty::Generic => write!(f, "generic"),
       Ty::Error => write!(f, "error"),
     }

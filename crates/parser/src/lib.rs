@@ -979,6 +979,23 @@ mod tests {
     }
 
     #[test]
+    fn parse_break_with_a_value() {
+      // `break` takes the whole expression after it on its line, struct literals included.
+      let code = "let a = for x in xs |0| |acc, i| if x > 9 { break acc + x } else { acc + 1 }\nlet b = for x in xs |Option::None| |acc, i| if x > 9 { break Option::Some { value: x } } else { acc }\nlet c = for x in xs { break { found: x } }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_bare_break() {
+      // Before `}`, or at a line's end, `break` has no value: the next line isn't its value.
+      // A block after it isn't one either (`where break { x }`: the block is the body).
+      let code = "let a = for x in xs |0| |acc, i| if x > 9 { break } else { acc + x }\nlet b = for x in xs {\n  if x > 9 {\n    break\n  }\n  x\n}\nlet c = for x in xs where break { x }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_postfix_await() {
       // `x.await` in a chain: each `.await` applies to what's before it.
       let code = "let t = read(p).await.trim()\nlet n = a.b().await.await.length()";

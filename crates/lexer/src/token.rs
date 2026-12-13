@@ -70,6 +70,9 @@ pub enum TokenKind {
   #[token("while")]
   While,
 
+  #[token("break")]
+  Break,
+
   #[token("use")]
   Use,
 
@@ -229,6 +232,7 @@ impl fmt::Display for TokenKind {
       Self::Await => "`await`",
       Self::Sync => "`sync`",
       Self::While => "`while`",
+      Self::Break => "`break`",
       Self::Use => "`use`",
       Self::As => "`as`",
       Self::Pub => "`pub`",
@@ -324,6 +328,11 @@ mod tests {
   #[test]
   fn lex_while_keyword() {
     check("while", TokenKind::While);
+  }
+
+  #[test]
+  fn lex_break_keyword() {
+    check("break", TokenKind::Break);
   }
 
   #[test]

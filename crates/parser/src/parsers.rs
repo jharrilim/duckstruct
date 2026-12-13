@@ -117,6 +117,40 @@ pub(super) fn prefix_keyword_expr(p: &mut Parser, kind: SyntaxKind) -> Completed
   m.complete(p, kind)
 }
 
+/// `break`, or `break value`: the value is there when an expression starts on the same line,
+/// so a bare `break` at a line's end doesn't take the next line's statement as its value. A
+/// `{` after it is a value only when it starts an object: in `where break { x }`, the block
+/// is the loop's body.
+pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  let value_follows = p.next_on_same_line()
+    && (p.at_object_start()
+      || matches!(
+        p.peek(),
+        Some(
+          TokenKind::Number
+            | TokenKind::Boolean
+            | TokenKind::String
+            | TokenKind::LeftBracket
+            | TokenKind::Identifier
+            | TokenKind::Minus
+            | TokenKind::Bang
+            | TokenKind::Await
+            | TokenKind::Sync
+            | TokenKind::LeftParenthesis
+            | TokenKind::If
+            | TokenKind::Match
+            | TokenKind::Function
+            | TokenKind::For
+        )
+      ));
+  if value_follows {
+    expr(p);
+  }
+  m.complete(p, SyntaxKind::BreakExpression)
+}
+
 pub(super) fn paren_expr(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftParenthesis);
 

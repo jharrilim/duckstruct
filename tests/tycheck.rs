@@ -3232,3 +3232,101 @@ mod declared_type_arguments {
     assert_eq!(written(&t, "w"), "Option::Some<number>");
   }
 }
+
+/// `break` (docs/design/loops.md): the loop's type is its normal value's or a `break`'s.
+mod loop_break {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn written(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+      .unwrap_or_default()
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn a_fold_that_breaks_keeps_its_type() {
+    // The breaking branch is `never`, so the body is the accumulator's type.
+    let t = check("f capped(xs: [number]) = for x in xs |0| |acc, i| if acc > 10 { break } else { acc + x }\nf first_big(xs: [number]) = for x in xs |0| |acc, i| if x > 4 { break x } else { acc }");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "capped"), "([number]) => number");
+    assert_eq!(display(&t, "first_big"), "([number]) => number");
+  }
+
+  #[test]
+  fn a_break_value_of_another_type_makes_a_union() {
+    let t = check("f find(xs: [number]) = for x in xs |Option::None| |acc, i| if x > 2 { break Option::Some { value: x } } else { acc }\nf first(xs: [number]) = for x in xs |0| |acc, i| if x > 2 { break \"big\" } else { acc + x }");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(written(&t, "find"), "f([number]): Option<number>");
+    assert_eq!(display(&t, "first"), "([number]) => number | string");
+  }
+
+  #[test]
+  fn a_loop_over_a_constant_array_stops_at_its_break() {
+    // Worked out element by element: the third element breaks, with the sum so far.
+    let t = check("let total = for x in [1, 2, 30, 4] |0| |acc, i| if x > 10 { break } else { acc + x }\nlet seen = for x in [1, 2, 30, 4] |0| |acc, i| if x > 10 { break x * 2 } else { acc + x }\nlet none = for x in [1, 2] |0| |acc, i| if x > 10 { break 99 } else { acc + x }");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "total"), "3");
+    assert_eq!(display(&t, "seen"), "60");
+    assert_eq!(display(&t, "none"), "3");
+  }
+
+  #[test]
+  fn a_plain_loop_breaks_with_its_last_value() {
+    let t = check("let last = for x in [1, 2, 30, 4] { if x > 10 { break } else { x * 10 } }\nlet hit = for x in [1, 2, 30, 4] { if x > 10 { break x } else { 0 } }");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "last"), "20");
+    assert_eq!(display(&t, "hit"), "30");
+  }
+
+  #[test]
+  fn nested_loops_break_the_inner_one() {
+    let t = check("let pairs = for x in [1, 2, 3] |0| |acc, i| acc + (for y in [10, 20, 30] |0| |inner, j| if y > 15 { break inner } else { inner + y })");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "pairs"), "30");
+  }
+
+  #[test]
+  fn a_break_where_it_cant_be() {
+    let t = check("let a = break 1");
+    assert_eq!(errors(&t), vec!["`break` outside a loop"]);
+    let t = check("let a = for x in [1, 2] { let g = f() = break; x }");
+    assert_eq!(
+      errors(&t),
+      vec!["a `break` can't leave the function it's in"]
+    );
+    let t = check("let a = for x in [1, 2] where break { x }");
+    assert_eq!(errors(&t), vec!["a `break` can only be in a loop's body"]);
+    let t = check("let a = for x in [1, 2] { for y in (break [1]) { y } }");
+    assert_eq!(
+      errors(&t),
+      vec!["a `break` can only be in a loop's body"],
+      "{:?}",
+      t.diagnostics.items()
+    );
+  }
+}

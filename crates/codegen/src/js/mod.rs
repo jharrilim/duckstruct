@@ -937,22 +937,39 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
           (setup_line, "__ds_out".to_string())
         };
+        let for_loop = format!(
+          "for (let {} = 0; {} < __ds_iter.length; {}++) {{\n          const {} = __ds_iter[{}];\n          {}{} = {};\n        }}",
+          idx_var, idx_var, idx_var, binding, idx_var, where_guard, ret_name, body_e,
+        );
+        // A `break` in the body is thrown (it may be inside the functions blocks and
+        // `match`es are generated as) and caught here: the innermost loop catches first,
+        // and it's the one a `break` ends. A bare one keeps the value so far.
+        let for_loop = if self.tycheck.ty_db.contains_break(body) {
+          format!(
+            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return \"value\" in __ds_e ? __ds_e.value : {}; throw __ds_e; }}",
+            for_loop, ret_name
+          )
+        } else {
+          for_loop
+        };
         let loop_body = format!(
-          "\n        {}\n        for (let {} = 0; {} < __ds_iter.length; {}++) {{\n          const {} = __ds_iter[{}];\n          {}{} = {};\n        }}\n        return {};\n      ",
-          setup,
-          idx_var,
-          idx_var,
-          idx_var,
-          binding,
-          idx_var,
-          where_guard,
-          ret_name,
-          body_e,
-          ret_name,
+          "\n        {}\n        {}\n        return {};\n      ",
+          setup, for_loop, ret_name,
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
       TypedExpr::Await { expr, .. } => self.generate_await(expr),
+      // Caught by the loop it ends (see `TypedExpr::For`).
+      TypedExpr::Break { value, .. } => {
+        let thrown = match value {
+          Some(v) => format!(
+            "throw {{ __ds_break: true, value: {} }};",
+            self.generate_expr(v)
+          ),
+          None => "throw { __ds_break: true };".to_string(),
+        };
+        self.iife(self.awaits(expr_idx), "", &thrown, "")
+      }
       TypedExpr::Try {
         expr,
         kind,

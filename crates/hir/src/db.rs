@@ -1,6 +1,6 @@
 use crate::ty::{StructField, TypeExpr};
 use crate::{
-  expr::{BinaryOp, CaseStep, Expr, PatternProblem, PatternStep, UnaryOp},
+  expr::{BinaryOp, BreakProblem, CaseStep, Expr, PatternProblem, PatternStep, UnaryOp},
   pat::Pat,
   stmt::{ImplMethod, Stmt, TraitMethodSig},
   DatabaseIdx,
@@ -27,6 +27,17 @@ pub struct Database {
   prelude_names: std::collections::HashSet<String>,
   /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
   pub discarded: std::collections::HashSet<Idx<Expr>>,
+  /// Where the expression being lowered is: in which loops' bodies or heads, and which
+  /// functions. A `break`'s problem, if any, is decided from it.
+  break_context: Vec<BreakContext>,
+}
+
+/// One level of what's around the expression being lowered, for `break`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BreakContext {
+  LoopBody,
+  LoopHead,
+  Function,
 }
 
 impl Database {
@@ -535,6 +546,15 @@ impl Database {
           let expr = self.lower_expr(ast.expr());
           self.exprs.alloc(Expr::Try { expr, ast })
         }
+        ast::Expr::Break(ast) => {
+          let problem = self.break_problem();
+          let value = ast.value().map(|v| self.lower_expr(Some(v)));
+          self.exprs.alloc(Expr::Break {
+            value,
+            problem,
+            ast,
+          })
+        }
         ast::Expr::Function(ast) => self.lower_function(ast),
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),
         ast::Expr::Block(ast) => self.lower_block(ast),
@@ -618,11 +638,16 @@ impl Database {
   }
 
   fn lower_for_expression(&mut self, ast: ast::expr::ForExpression) -> DatabaseIdx {
+    // A `break` belongs in the body; one in the head is an error, not the outer loop's.
+    self.break_context.push(BreakContext::LoopHead);
     let iterable = self.lower_expr(ast.iterable());
-    let body = self.lower_expr(ast.body());
-    let binding = self.lower_pat(ast.binding_pattern());
     let where_clause = ast.where_clause().map(|e| self.lower_expr(Some(e)));
     let acc_init = ast.acc_init().map(|e| self.lower_expr(Some(e)));
+    self.break_context.pop();
+    self.break_context.push(BreakContext::LoopBody);
+    let body = self.lower_expr(ast.body());
+    self.break_context.pop();
+    let binding = self.lower_pat(ast.binding_pattern());
     let fold_params = ast.fold_params();
     self.exprs.alloc(Expr::For {
       binding,
@@ -701,10 +726,26 @@ impl Database {
     }
   }
 
+  /// Why a `break` here can't be (`None` when it's in a loop's body).
+  fn break_problem(&self) -> Option<BreakProblem> {
+    match self.break_context.last() {
+      Some(BreakContext::LoopBody) => None,
+      Some(BreakContext::LoopHead) => Some(BreakProblem::InLoopHead),
+      // In a function: a loop around the function is one it can't leave.
+      Some(BreakContext::Function) if self.break_context.contains(&BreakContext::LoopBody) => {
+        Some(BreakProblem::InFunction)
+      }
+      Some(BreakContext::Function) | None => Some(BreakProblem::OutsideLoop),
+    }
+  }
+
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
     let name = ast.name().map(|name| name.text().to_string());
+    self.break_context.push(BreakContext::Function);
+    let body = self.lower_expr(ast.body());
+    self.break_context.pop();
     let expr = Expr::Function {
-      body: self.lower_expr(ast.body()),
+      body,
       name,
       type_params: ast.type_params(),
       params: ast.params().map(|param| param.text().to_string()).collect(),

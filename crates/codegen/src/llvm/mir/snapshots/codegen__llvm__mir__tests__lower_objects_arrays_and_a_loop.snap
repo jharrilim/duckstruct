@@ -1,7 +1,6 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
-assertion_line: 259
-expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }\nf corner(p: { x: number, y: number }) { p.x + p.y }\nlet p = new { y: 2, x: 1 }\nprint(total([1, 2, 3].push(4)))\nprint(corner(p))\")"
+expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }\nf corner(p: { x: number, y: number }) { p.x + p.y }\nlet p = { y: 2, x: 1 }\nprint(total([1, 2, 3].push(4)))\nprint(corner(p))\")"
 ---
 global PI: number = 3.141592653589793
 global p: object#0
@@ -20,14 +19,16 @@ bb2:
   v10 (i): number = int_to_number v4
   v11: number = number 1
   v12: bool = cmp.gt v9 v11
-  branch v12 bb5 bb3(v5)
+  branch v12 bb6 bb3(v5)
 bb3(v6: number):
   v14: int = int 1
   v15: int = int_add v4 v14
   jump bb1(v15, v6)
 bb4(v7: number):
-  ret v7
-bb5:
+  jump bb5(v7)
+bb5(v16: number):
+  ret v16
+bb6:
   v13: number = add v5 v9
   jump bb3(v13)
 }

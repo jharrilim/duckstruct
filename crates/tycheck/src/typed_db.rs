@@ -43,6 +43,16 @@ impl TypedDatabase {
     }
   }
 
+  /// Whether evaluating `idx` may `break` out of the loop whose body it is: a `break` in
+  /// it, outside any loop or function defined in it.
+  pub fn contains_break(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.expr(idx) {
+      TypedExpr::Break { .. } => true,
+      TypedExpr::For { .. } | TypedExpr::FunctionDef(_) => false,
+      e => e.children().iter().any(|c| self.contains_break(c)),
+    }
+  }
+
   pub fn expr_mut(&mut self, idx: &TypedDatabaseIdx) -> &mut TypedExpr {
     &mut self.exprs[*idx]
   }
