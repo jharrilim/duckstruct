@@ -1,0 +1,45 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "if p == (P { x: 1 }) { 1 }"
+---
+Root@0..26
+  ConditionalExpression@0..26
+    If@0..2 "if"
+    Whitespace@2..3 " "
+    ConditionalPredicate@3..21
+      InfixExpression@3..21
+        VariableReference@3..5
+          Identifier@3..4 "p"
+          Whitespace@4..5 " "
+        DoubleEquals@5..7 "=="
+        Whitespace@7..8 " "
+        ParenExpression@8..21
+          LeftParenthesis@8..9 "("
+          StructLiteralExpression@9..19
+            VariableReference@9..11
+              Identifier@9..10 "P"
+              Whitespace@10..11 " "
+            LeftBrace@11..12 "{"
+            Whitespace@12..13 " "
+            ObjectField@13..18
+              ObjectFieldKey@13..14
+                Identifier@13..14 "x"
+              Colon@14..15 ":"
+              Whitespace@15..16 " "
+              ObjectFieldValue@16..18
+                Number@16..18
+                  Number@16..17 "1"
+                  Whitespace@17..18 " "
+            RightBrace@18..19 "}"
+          RightParenthesis@19..20 ")"
+          Whitespace@20..21 " "
+    IfCondition@21..26
+      BlockExpression@21..26
+        LeftBrace@21..22 "{"
+        Whitespace@22..23 " "
+        Number@23..25
+          Number@23..24 "1"
+          Whitespace@24..25 " "
+        RightBrace@25..26 "}"

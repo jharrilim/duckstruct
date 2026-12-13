@@ -1,0 +1,24 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let p = P\n{ 1 }"
+---
+Root@0..15
+  LetStatement@0..10
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "p"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    VariableReference@8..10
+      Identifier@8..9 "P"
+      Whitespace@9..10 "\n"
+  BlockExpression@10..15
+    LeftBrace@10..11 "{"
+    Whitespace@11..12 " "
+    Number@12..14
+      Number@12..13 "1"
+      Whitespace@13..14 " "
+    RightBrace@14..15 "}"

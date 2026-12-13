@@ -549,7 +549,7 @@ mod tests {
   }
 
   #[test]
-  fn parse_new_struct_literal_empty() {
+  fn parse_struct_literal_empty() {
     let code = "let x = Foo { };";
     parse_snapshot!(code);
   }
@@ -737,6 +737,38 @@ mod tests {
     }
 
     #[test]
+    fn new_is_reported_and_read_as_before() {
+      // `new` isn't written any more: one error, and the literal still parses.
+      for code in ["let p = new P { x: 1 }", "let o = new { a: 1 }"] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors.len(), 1, "{:?}", parsed.errors);
+        assert_eq!(parsed.errors[0].code(), "parse::new");
+      }
+    }
+
+    #[test]
+    fn struct_literal_in_a_header_is_reported() {
+      // In an `if`, `match` or `for` header the `{` starts the body; a struct literal
+      // there needs brackets. One error, at the `{`.
+      for code in [
+        "if p == P { x: 1 } { 1 }",
+        "match P { x: 1 } { _ => 0 }",
+        "for q in P { x: 1 } { q }",
+      ] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors.len(), 1, "{:?}", parsed.errors);
+        assert_eq!(parsed.errors[0].code(), "parse::struct_literal_in_header");
+      }
+    }
+
+    #[test]
+    fn parse_struct_literal_in_a_header_with_brackets() {
+      let code = "if p == (P { x: 1 }) { 1 }";
+      assert!(parse(code).errors.is_empty());
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_call_with_number_after_dot_argument() {
       let code = "print(0 .5)";
       parse_snapshot!(code);
@@ -846,6 +878,47 @@ mod tests {
       let code = "pub enum FileError {\n  NotFound { path: string },\n  Denied\n  TooBig { size: number }\n}";
       assert_no_errors(code);
       parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_brace_on_the_next_line_is_a_block() {
+      // Statements end at a newline, so a `{` on the line after a name starts a block,
+      // not a struct literal.
+      let code = "let p = P\n{ 1 }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_struct_literal_through_a_path() {
+      // An enum variant (or a module's struct): a path, then the fields.
+      let code = "let e = FileError::NotFound { path }\nlet d = FileError::Denied";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_less_than_in_expressions() {
+      // `<` after a name is a type's arguments only where a type is written; in an
+      // expression it's less-than.
+      let code =
+        "let small = a < b\nlet both = x < y && y > z\nlet t: Pair<number, [Option<string>]> = t";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn malformed_type_arguments_finish_with_errors() {
+      for code in [
+        "let x: Pair<number = 1",
+        "let x: Pair< = 1",
+        "struct S<A { a: A }",
+        "struct S<> { }",
+        "enum E<T, { A }",
+      ] {
+        let parse = parse_terminates(code);
+        assert!(!parse.errors.is_empty(), "expected errors for {:?}", code);
+      }
     }
 
     #[test]

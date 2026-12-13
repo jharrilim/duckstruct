@@ -1,0 +1,82 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let small = a < b\nlet both = x < y && y > z\nlet t: Pair<number, [Option<string>]> = t"
+---
+Root@0..85
+  LetStatement@0..18
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..9 "small"
+    Whitespace@9..10 " "
+    Equals@10..11 "="
+    Whitespace@11..12 " "
+    InfixExpression@12..18
+      VariableReference@12..14
+        Identifier@12..13 "a"
+        Whitespace@13..14 " "
+      LessThan@14..15 "<"
+      Whitespace@15..16 " "
+      VariableReference@16..18
+        Identifier@16..17 "b"
+        Whitespace@17..18 "\n"
+  LetStatement@18..44
+    Let@18..21 "let"
+    Whitespace@21..22 " "
+    Identifier@22..26 "both"
+    Whitespace@26..27 " "
+    Equals@27..28 "="
+    Whitespace@28..29 " "
+    InfixExpression@29..44
+      InfixExpression@29..35
+        VariableReference@29..31
+          Identifier@29..30 "x"
+          Whitespace@30..31 " "
+        LessThan@31..32 "<"
+        Whitespace@32..33 " "
+        VariableReference@33..35
+          Identifier@33..34 "y"
+          Whitespace@34..35 " "
+      And@35..37 "&&"
+      Whitespace@37..38 " "
+      InfixExpression@38..44
+        VariableReference@38..40
+          Identifier@38..39 "y"
+          Whitespace@39..40 " "
+        GreaterThan@40..41 ">"
+        Whitespace@41..42 " "
+        VariableReference@42..44
+          Identifier@42..43 "z"
+          Whitespace@43..44 "\n"
+  LetStatement@44..85
+    Let@44..47 "let"
+    Whitespace@47..48 " "
+    Identifier@48..49 "t"
+    TypeAnnotation@49..82
+      Colon@49..50 ":"
+      Whitespace@50..51 " "
+      NamedType@51..82
+        Identifier@51..55 "Pair"
+        TypeArgs@55..82
+          LessThan@55..56 "<"
+          NamedType@56..62
+            Identifier@56..62 "number"
+          Comma@62..63 ","
+          Whitespace@63..64 " "
+          ArrayType@64..80
+            LeftBracket@64..65 "["
+            NamedType@65..79
+              Identifier@65..71 "Option"
+              TypeArgs@71..79
+                LessThan@71..72 "<"
+                NamedType@72..78
+                  Identifier@72..78 "string"
+                GreaterThan@78..79 ">"
+            RightBracket@79..80 "]"
+          GreaterThan@80..81 ">"
+          Whitespace@81..82 " "
+    Equals@82..83 "="
+    Whitespace@83..84 " "
+    VariableReference@84..85
+      Identifier@84..85 "t"

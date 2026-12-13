@@ -1,0 +1,40 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let e = FileError::NotFound { path }\nlet d = FileError::Denied"
+---
+Root@0..62
+  LetStatement@0..37
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "e"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    StructLiteralExpression@8..37
+      PathExpression@8..28
+        Identifier@8..17 "FileError"
+        DoubleColon@17..19 "::"
+        Identifier@19..27 "NotFound"
+        Whitespace@27..28 " "
+      LeftBrace@28..29 "{"
+      Whitespace@29..30 " "
+      ObjectField@30..35
+        ObjectFieldValue@30..35
+          VariableReference@30..35
+            Identifier@30..34 "path"
+            Whitespace@34..35 " "
+      RightBrace@35..36 "}"
+      Whitespace@36..37 "\n"
+  LetStatement@37..62
+    Let@37..40 "let"
+    Whitespace@40..41 " "
+    Identifier@41..42 "d"
+    Whitespace@42..43 " "
+    Equals@43..44 "="
+    Whitespace@44..45 " "
+    PathExpression@45..62
+      Identifier@45..54 "FileError"
+      DoubleColon@54..56 "::"
+      Identifier@56..62 "Denied"
