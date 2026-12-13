@@ -33,7 +33,14 @@ A call's arguments can still spread over several lines once the `(` is open.
 ```duckstruct
 // A comment runs to the end of the line.
 print("hello") // prints: hello
+
+/* A block comment runs to the closing star and slash,
+   over as many lines as it needs. */
+let total = 1 /* or in the middle of a line */ + 2
 ```
+
+Block comments can hold other block comments, so a stretch of code can be commented
+out even when it has comments of its own.
 
 ## Variables
 

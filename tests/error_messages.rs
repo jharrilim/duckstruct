@@ -389,6 +389,8 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "unterminated string after a value",
     "print(\"a ${1} b)\nprint(2)",
   ),
+  ("unterminated comment", "/* outer /* inner */\nprint(1)"),
+  ("comment end with no comment open", "let a = 1 */ 2"),
 ];
 
 #[test]

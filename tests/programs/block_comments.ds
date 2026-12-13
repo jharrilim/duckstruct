@@ -1,0 +1,16 @@
+/* Block comments: between `/*` and `*/`, over as many lines as they like.
+   They can hold `//`, "quotes" and other block comments. */
+let a = 1 /* in the middle of a line */ + 2
+print(a)
+
+/*
+f unused() {
+  /* commented out along with the code around it */
+  print("never")
+}
+*/
+
+f add(x: number, /* the second */ y: number) = x + y
+print(add(2, 3)) // a line comment after code still works
+print("/* not a comment */ in a string")
+print(10 / /* dividing */ 2)

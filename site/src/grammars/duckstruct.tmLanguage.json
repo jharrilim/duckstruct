@@ -7,6 +7,7 @@
     "code": {
       "patterns": [
         { "name": "comment.line.double-slash.duckstruct", "match": "//.*$" },
+        { "include": "#block-comment" },
         {
           "name": "string.quoted.double.duckstruct",
           "begin": "\"",
@@ -43,6 +44,12 @@
         { "name": "keyword.operator.duckstruct", "match": "::|==|!=|<=|>=|&&|\\|\\||[-+*/%=<>!&|]" },
         { "name": "punctuation.duckstruct", "match": "[{}\\[\\]().,;:]" }
       ]
+    },
+    "block-comment": {
+      "name": "comment.block.duckstruct",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [{ "include": "#block-comment" }]
     },
     "interpolation": {
       "name": "meta.interpolation.duckstruct",

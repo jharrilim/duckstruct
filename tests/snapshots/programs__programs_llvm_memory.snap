@@ -8,6 +8,7 @@ array_search: live=0 allocations=22 bytes=855
 arrays: live=0 allocations=5 bytes=198
 async_files: live=0 allocations=217 bytes=10638
 async_fire_and_forget: live=0 allocations=29 bytes=1389
+block_comments: live=0 allocations=0 bytes=0
 booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0

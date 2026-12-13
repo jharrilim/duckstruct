@@ -1,0 +1,24 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let a = 1 /* one\n/* two */ */ + 2"
+---
+Root@0..33
+  LetStatement@0..33
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "a"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    InfixExpression@8..33
+      Number@8..30
+        Number@8..9 "1"
+        Whitespace@9..10 " "
+        Comment@10..29 "/* one\n/* two */ */"
+        Whitespace@29..30 " "
+      Plus@30..31 "+"
+      Whitespace@31..32 " "
+      Number@32..33
+        Number@32..33 "2"

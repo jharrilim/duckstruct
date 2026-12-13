@@ -222,11 +222,45 @@ pub enum TokenKind {
   #[regex(r"[ \n\f\t]+")]
   Whitespace,
 
+  /// `// to the end of the line`, or `/* between these */`, which can hold other
+  /// `/* */` comments and lines.
   #[regex("//.*")]
+  #[token("/*", block_comment)]
   Comment,
+
+  /// `*/` with no comment open: never code, since `/` can't start a value.
+  #[token("*/")]
+  CommentEnd,
 
   #[error]
   Error,
+}
+
+/// Reads a `/*` comment on to its `*/`, counting the `/* */`s inside it, so commenting out
+/// code that has comments in it works. One never closed is an error, to the end.
+fn block_comment(lex: &mut logos::Lexer<TokenKind>) -> bool {
+  let rest = lex.remainder().as_bytes();
+  let mut depth = 1;
+  let mut i = 0;
+  while i < rest.len() {
+    match (rest[i], rest.get(i + 1)) {
+      (b'/', Some(b'*')) => {
+        depth += 1;
+        i += 2;
+      }
+      (b'*', Some(b'/')) => {
+        depth -= 1;
+        i += 2;
+        if depth == 0 {
+          lex.bump(i);
+          return true;
+        }
+      }
+      _ => i += 1,
+    }
+  }
+  lex.bump(rest.len());
+  false
 }
 
 impl TokenKind {
@@ -301,6 +335,7 @@ impl fmt::Display for TokenKind {
       Self::String | Self::StringStart => "a string",
       Self::StringMiddle | Self::StringEnd => "a string's text",
       Self::Comment => "a comment",
+      Self::CommentEnd => "`*/`",
       Self::Error => "an unknown character",
     })
   }
@@ -585,6 +620,45 @@ mod tests {
   #[test]
   fn lex_comment() {
     check("// im a comment", TokenKind::Comment);
+  }
+
+  #[test]
+  fn lex_block_comments() {
+    check("/* a comment */", TokenKind::Comment);
+    check("/* over\ntwo lines */", TokenKind::Comment);
+    check("/* outer /* inner */ still outer */", TokenKind::Comment);
+    check("/**/", TokenKind::Comment);
+    check("/* has // and \"quotes */", TokenKind::Comment);
+    let got: Vec<TokenKind> = Lexer::new("a /* b */ / c")
+      .map(|t| t.kind)
+      .filter(|k| *k != TokenKind::Whitespace)
+      .collect();
+    assert_eq!(
+      got,
+      [
+        TokenKind::Identifier,
+        TokenKind::Comment,
+        TokenKind::ForwardSlash,
+        TokenKind::Identifier
+      ]
+    );
+    // One never closed is an error running to the end.
+    let got: Vec<(TokenKind, &str)> = Lexer::new("/* a /* b */ c")
+      .map(|t| (t.kind, t.text))
+      .collect();
+    assert_eq!(got, [(TokenKind::Error, "/* a /* b */ c")]);
+    // A `*/` with none open is its own token, to report plainly.
+    let got: Vec<TokenKind> = Lexer::new("*/").map(|t| t.kind).collect();
+    assert_eq!(got, [TokenKind::CommentEnd]);
+  }
+
+  #[test]
+  fn block_comments_move_the_line_on() {
+    let lines: Vec<(TokenKind, usize)> = Lexer::new("/* a\nb */ x")
+      .map(|t| (t.kind, t.line))
+      .filter(|(k, _)| *k != TokenKind::Whitespace)
+      .collect();
+    assert_eq!(lines, [(TokenKind::Comment, 0), (TokenKind::Identifier, 1)]);
   }
 
   #[test]

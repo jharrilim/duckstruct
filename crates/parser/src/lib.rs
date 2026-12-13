@@ -501,6 +501,12 @@ mod tests {
   }
 
   #[test]
+  fn parse_block_comment() {
+    let code = "let a = 1 /* one\n/* two */ */ + 2";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_interpolated_string() {
     let code = r#"let s = "a ${b + 1} c ${"d"}""#;
     parse_snapshot!(code);
@@ -1103,6 +1109,20 @@ mod tests {
       assert!(!parse("let a = 0..=").errors.is_empty());
       parse_terminates("0..");
       parse_terminates("..3");
+    }
+
+    #[test]
+    fn block_comments_are_skipped_like_line_comments() {
+      assert_no_errors("/* a */ let a = 1\nf g(x, /* y */ z) = x + z\n/*\nprint(a)\n*/");
+      assert_no_errors("print(10 / /* dividing */ 2)");
+      // A comment over lines ends the statement before it, as a newline does.
+      assert_no_errors("let a = 1 /*\n*/ let b = 2");
+      // On one line it doesn't.
+      assert!(!parse("print(1) /* c */ print(2)").errors.is_empty());
+      for bad in ["/* never closed", "/* a /* b */", "let a = 1 */ 2"] {
+        assert!(!parse(bad).errors.is_empty(), "{}", bad);
+        parse_terminates(bad);
+      }
     }
 
     #[test]

@@ -111,9 +111,10 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 | Code | Mistake |
 |---|---|
 | `parse::expected` | Something other than what can come next: `expected `)`, found `;``. Expected lists name each token once, without `::` and `|` (which only continue a type) when there are others. |
-| `parse::unmatched_delimiter` | A closing `)`, `]` or `}` that closes nothing. |
+| `parse::unmatched_delimiter` | A closing `)`, `]`, `}` or `*/` that closes nothing. |
 | `parse::unclosed_delimiter` | A `(`, `[` or `{` the file ends without closing, reported at it: each one once. |
 | `parse::unterminated_string` | A string missing its closing `"`. |
+| `parse::unterminated_comment` | A `/*` comment missing its `*/`, often because a `/*` inside it opened another. |
 | `parse::unknown_character` | A character the language doesn't use, like `@`. |
 | `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`), or two trait methods. A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |
 | `parse::missing_comma` | Two fields of a struct or object literal on one line without `,` between them (`P { x: 1 y: 2 }`). On their own lines, fields need none. |

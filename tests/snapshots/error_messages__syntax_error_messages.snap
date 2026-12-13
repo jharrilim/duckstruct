@@ -274,3 +274,26 @@ error[parse::unterminated_string]: unterminated string
   = help: end the string with `"`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== unterminated comment
+error[parse::unterminated_comment]: unterminated comment
+ --> main.ds:1:1
+  |
+1 | / /* outer /* inner */
+2 | | print(1)
+  | |________^ this comment is never closed
+  |
+  = help: end the comment with `*/`; a `/*` inside it opens another, which needs its own
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== comment end with no comment open
+error[parse::unmatched_delimiter]: unexpected closing `*/`
+ --> main.ds:1:11
+  |
+1 | let a = 1 */ 2
+  |           ^^ no `/*` before this is still open
+
+error: could not compile `main.ds` due to 1 error

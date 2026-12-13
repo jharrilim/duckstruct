@@ -76,6 +76,7 @@ pub enum SyntaxKind {
   Pipe,
   Period,
   Comment,
+  CommentEnd,
   Error,
   Root,
   /// Keyword in use paths: `use root::...` (project root). Distinct from Root (AST root).
@@ -257,6 +258,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::Root => Self::RootPath,
       TokenKind::Period => Self::Period,
       TokenKind::Comment => Self::Comment,
+      TokenKind::CommentEnd => Self::CommentEnd,
       TokenKind::Error => Self::Error,
     }
   }
