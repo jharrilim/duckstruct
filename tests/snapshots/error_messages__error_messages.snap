@@ -576,6 +576,26 @@ error[type::destructure]: a `let` pattern can't test values
 error: could not compile `main.ds` due to 1 error
 
 
+==== method missing on a field's value
+error[type::unknown_method]: `E` has no method `trim`
+ --> main.ds:4:7
+  |
+4 | print(h.e.trim())
+  |       ^^^^^^^^^^ this is a `E`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== method missing on a call's value
+error[type::unknown_method]: `number | string` has no method `trim`
+ --> main.ds:2:18
+  |
+2 | f h(n: number) = g(n).trim()
+  |                  ^^^^^^^^^^^ this is a `number | string`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== whole enum in a mismatch
 error[type::mismatch]: the value of `x` doesn't match its declared type
  --> main.ds:4:19

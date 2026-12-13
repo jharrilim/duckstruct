@@ -151,8 +151,41 @@ impl TyCheck {
         ),
       },
       TypedExpr::Object { fields, .. } => object_fields(fields),
+      // Anything else (a field read, a call's result): a type that can't have the method
+      // is an error; one that may is dispatched when the program runs.
+      _ if self.lacks_method(&object_ty, method, module_map) => unknown(
+        format!("`{}` has no method `{}`", object_ty.written(), method),
+        format!("this is a `{}`", object_ty.written()),
+      ),
       _ => MethodTarget::Dynamic,
     }
+  }
+
+  /// Whether some value of `ty` can't have method `method`: a member is a primitive, an
+  /// array, a function or a task without it as a built-in, or a struct instance without
+  /// a field of that name. An unknown type, an object or a trait may have it.
+  fn lacks_method(&self, ty: &Ty, method: &str, module_map: Option<&ModuleMap<'_>>) -> bool {
+    let members = ty.members();
+    // Each member may have it as a built-in (`length` on `string | [number]`).
+    if members
+      .iter()
+      .all(|m| self.lookup_primitive_descriptor(m, method).is_some())
+    {
+      return false;
+    }
+    members.iter().any(|m| match m {
+      Ty::Number(_)
+      | Ty::String(_)
+      | Ty::Boolean(_)
+      | Ty::Array(_)
+      | Ty::Function { .. }
+      | Ty::Task(_)
+      | Ty::Void => self.lookup_primitive_descriptor(m, method).is_none(),
+      Ty::Instance(name, args) => self
+        .instance_fields(name, args, module_map)
+        .is_some_and(|fields| fields.iter().all(|(n, _)| n != method)),
+      _ => false,
+    })
   }
 
   /// `object.method(args)` (the callee `callee`, an `ObjectFieldAccess`), calling `target`.

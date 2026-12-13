@@ -136,6 +136,14 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
+    "method missing on a field's value",
+    "enum E { A, B }\nstruct H { e: E }\nlet h = H { e: E::A }\nprint(h.e.trim())",
+  ),
+  (
+    "method missing on a call's value",
+    "f g(n: number) = if n > 0 { 1 } else { \"one\" }\nf h(n: number) = g(n).trim()",
+  ),
+  (
     "whole enum in a mismatch",
     "enum E { A, B }\nf g(n: number): Result<number, E> = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: E::A } }\nf h(n: number) {\n  let x: number = g(n)\n  x\n}",
   ),

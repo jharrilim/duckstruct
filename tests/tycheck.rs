@@ -2958,34 +2958,22 @@ mod try_operator {
       "{FALLIBLE}f g(n: number) = a(n)? + 1\nf both(n: number) = {{ let x = a(n)?; a(x)? }}"
     ));
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
-    assert_eq!(
-      result_of(&t, "g"),
-      "Result<number, A>"
-    );
-    assert_eq!(
-      result_of(&t, "both"),
-      "Result<number, A>"
-    );
+    assert_eq!(result_of(&t, "g"), "Result<number, A>");
+    assert_eq!(result_of(&t, "both"), "Result<number, A>");
   }
 
   #[test]
   fn the_error_is_every_error_a_question_mark_returns() {
     let t = check(&format!("{FALLIBLE}f h(n: number) = b(n)? + a(n)?"));
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
-    assert_eq!(
-      result_of(&t, "h"),
-      "Result<string, B | A>"
-    );
+    assert_eq!(result_of(&t, "h"), "Result<string, B | A>");
   }
 
   #[test]
   fn question_mark_on_an_option_makes_an_option() {
     let t = check(&format!("{FALLIBLE}f k(n: number) = o(n)? * 2"));
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
-    assert_eq!(
-      result_of(&t, "k"),
-      "Option<number>"
-    );
+    assert_eq!(result_of(&t, "k"), "Option<number>");
   }
 
   #[test]
@@ -3166,5 +3154,49 @@ mod nested_coverage {
       messages(&t, "type::unreachable_case"),
       vec!["unreachable `match` case"]
     );
+  }
+}
+
+mod field_methods {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  #[test]
+  fn a_built_in_every_member_has_is_fine() {
+    let t =
+      check("struct H { e: string | [number] }\nlet h = H { e: \"ab\" }\nlet n = h.e.length()");
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+  }
+
+  #[test]
+  fn a_method_every_variant_implements_is_fine() {
+    let t = check(
+      "enum E { A, B }\nimpl Error for E { f message(self) = \"e\" }\nstruct H { e: E }\nlet h = H { e: E::A }\nlet m = h.e.message()",
+    );
+    assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+  }
+
+  #[test]
+  fn a_method_missing_on_a_field_or_call_is_an_error() {
+    for code in [
+      "enum E { A, B }\nstruct H { e: E }\nlet h = H { e: E::A }\nlet t = h.e.trim()",
+      "struct H { e: number | string }\nlet h = H { e: 1 }\nlet t = h.e.trim()",
+      "f g(n: number) = if n > 0 { 1 } else { \"one\" }\nf h(n: number) = g(n).trim()",
+    ] {
+      let t = check(code);
+      let codes: Vec<String> = t
+        .diagnostics
+        .items()
+        .iter()
+        .map(|d| d.code.to_string())
+        .collect();
+      assert_eq!(codes, vec!["type::unknown_method"], "{}", code);
+    }
   }
 }
