@@ -351,13 +351,36 @@ impl TyCheck {
     );
     let shaped_breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
     let mut determinate_ty: Option<Ty> = None;
-    if let TypedExpr::Array {
-      vals: Some(elem_idxs),
-      ty: Ty::Array(ArrayTy::Elements(elem_tys)),
-      ..
-    } = self.ty_db.expr(&iterable_typed).clone()
-    {
-      if elem_idxs.len() == elem_tys.len() {
+    // Each element, when the array's are all known: a literal's own, or for any other
+    // array whose type lists them (a variable holding `[3, 12, 40]`, a parameter given
+    // one), the element read with its type. Only types are worked out from them; the
+    // loop that runs is the one checked above.
+    let elements = match self.ty_db.expr(&iterable_typed).clone() {
+      TypedExpr::Array {
+        vals: Some(elem_idxs),
+        ty: Ty::Array(ArrayTy::Elements(elem_tys)),
+        ..
+      } => (elem_idxs.len() == elem_tys.len()).then_some(elem_idxs),
+      _ => match &iterable_ty {
+        Ty::Array(ArrayTy::Elements(elem_tys)) => Some(
+          elem_tys
+            .iter()
+            .map(|ty| {
+              self.ty_db.alloc(TypedExpr::VariableRef {
+                var: bind_name.clone(),
+                ty: ty.clone(),
+              })
+            })
+            .collect(),
+        ),
+        _ => None,
+      },
+    };
+    if let Some(elem_idxs) = elements {
+      // Warnings come from checking the body for every element at once (above), not for
+      // one of them: `x == "a"` is always false for `true`, but not in the loop.
+      self.diagnostics.quiet_warnings += 1;
+      {
         let mut determinate_ok = true;
         let mut running_acc = acc_init_typed;
         let mut last_body: Option<TypedDatabaseIdx> = None;
@@ -466,6 +489,7 @@ impl TyCheck {
           });
         }
       }
+      self.diagnostics.quiet_warnings -= 1;
     }
     let final_ty = if let Some(dt) = determinate_ty {
       dt

@@ -176,15 +176,16 @@ bare `break` keeps the value so far: the accumulator in a fold, or the last body
 value.
 
 ```duckstruct
-let xs = [3, 8, 12, 5, 20]
-let first_big = for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
-let capped = for x in xs |0| |acc, i| if acc + x > 15 { break } else { acc + x }
-
-print(match first_big {
+f first_big(xs) = for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
+f capped(xs) = for x in xs |0| |acc, i| if acc + x > 15 { break } else { acc + x }
+f show(found) = match found {
   Option::Some { value } => "first big: " + value,
   Option::None => "none",
-})                        // first big: 12
-print(capped)             // 11
+}
+
+print(show(first_big([3, 8, 12, 5, 20])))   // first big: 12
+print(show(first_big([1, 2])))              // none
+print(capped([3, 8, 12, 5, 20]))            // 11
 ```
 
 A `break` ends the innermost loop it's in, so a nested loop gives its result to

@@ -47,17 +47,12 @@ bb0:
   v1: number = number 1
   v2: object#0 = object#0 { v1, v0 }
   store_global p v2
-  v3: number = number 1
-  v4: number = number 2
+  v3: number = number 9
+  print v3
+  v4: number = number 0
   v5: number = number 3
-  v6: number = number 4
-  v7: array#0 = array#0 [v3, v4, v5, v6]
-  v8: number = call f_total__a0(v7)
-  print v8
-  v9: number = number 0
-  v10: number = number 3
-  print v10
-  v11: number = number 0
-  v12: number = number 0
-  ret v12
+  print v5
+  v6: number = number 0
+  v7: number = number 0
+  ret v7
 }

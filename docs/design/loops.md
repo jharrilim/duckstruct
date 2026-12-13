@@ -54,6 +54,12 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
    break, depending on something not known until run time, makes the loop's type the
    union in decision 7, as for any loop not worked out at compile time.
 
+   A constant array is one whose type lists its elements: written in the loop, or reached
+   through a variable or parameter (`let xs = [3, 12, 40]`, then `xs.any(big)`). The
+   element-by-element passes only work out types, and don't warn: a warning about one
+   element (`x == "a"` is always false for `true`) isn't true of the loop, which is
+   checked for all of them at once.
+
 ### Backends
 
 9. **JavaScript: a thrown object, as for `?`.** A loop's body is generated inside nested

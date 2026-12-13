@@ -100,16 +100,22 @@ tests an element, and stops at the first element that settles the answer:
 | `xs.all(test)` | `true` if `test` accepts every element |
 
 ```duckstruct
-let xs = [3, 12, 40]
 f big(x) = x > 10
-
-print(match xs.find(big) {
+f first_big(xs) = match xs.find(big) {
   Option::Some { value } => "first big: " + value,
   Option::None => "none",
-})                    // first big: 12
-print(xs.any(big))    // true
-print(xs.all(big))    // false
+}
+
+let xs = [3, 12, 40]
+print(first_big(xs))       // first big: 12
+print(first_big([1, 2]))   // none
+print(xs.any(big))         // true
+print(xs.all(big))         // false
 ```
+
+When the array is known as the program is compiled, so are these methods' results: the
+checker works out that `xs.any(big)` is `true`, and warns about a `match` case that can't
+happen, as for any other value it knows.
 
 They come from the prelude's `Search` trait, written in Duckstruct with
 [`break`](../syntax/#leaving-a-loop-early), as `impl Search for array`. A

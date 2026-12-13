@@ -3515,3 +3515,83 @@ mod guards {
     assert_eq!(messages(&t), ["a `let` pattern can't test values"]);
   }
 }
+
+/// A loop over an array whose elements are known is worked out an element at a time,
+/// whether the array is written in the loop or reached through a variable or parameter.
+mod known_arrays {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn messages(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn through_a_variable() {
+    let t = check("f big(x) = x > 10\nlet xs = [3, 12, 40]\nlet total = for x in xs |0| |acc, i| acc + x\nlet some = xs.any(big)\nlet every = xs.all(big)\nlet found = xs.find(big)");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "total"), "55");
+    assert_eq!(display(&t, "some"), "true");
+    assert_eq!(display(&t, "every"), "false");
+    assert_eq!(display(&t, "found"), "Option::Some<number>");
+  }
+
+  #[test]
+  fn through_a_parameter() {
+    let t = check("f big(x) = x > 10\nf total(ys) = for y in ys |0| |acc, i| acc + y\nf some(ys) = ys.any(big)\nlet xs = [3, 12, 40]\nlet a = total(xs)\nlet b = some(xs)\nlet c = some([1, 2])");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "a"), "55");
+    assert_eq!(display(&t, "b"), "true");
+    assert_eq!(display(&t, "c"), "false");
+  }
+
+  #[test]
+  fn an_array_whose_elements_arent_known_isnt() {
+    let t = check("f total(ys: [number]) = for y in ys |0| |acc, i| acc + y\nf mixed(n: number) {\n  let xs = [n, 1]\n  for x in xs |0| |acc, i| acc + x\n}");
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "total"), "([number]) => number");
+    assert_eq!(display(&t, "mixed"), "(number) => number");
+  }
+
+  #[test]
+  fn an_element_doesnt_warn_about_what_the_loop_does() {
+    // For `true`, `x == "a"` is always false; for the loop, it isn't.
+    for code in [
+      "f show(n) {\n  let xs = [n, \"a\", true]\n  for x in xs print(x == \"a\")\n}\nshow(1)",
+      "f show(n) = for x in [n, \"a\", true] print(x == \"a\")\nshow(1)",
+    ] {
+      let root = Root::cast(parse(code).syntax()).unwrap();
+      let mut t = TyCheck::new(hir::lower(root));
+      t.infer_with_modules(
+        None,
+        Some(&duckstruct_std::globals_for_backend(
+          duckstruct_std::Backend::Js,
+        )),
+        Some(&duckstruct_std::external_signatures_for_backend(
+          duckstruct_std::Backend::Js,
+        )),
+        Some(duckstruct_std::PRIMITIVE_METHODS),
+      );
+      assert!(messages(&t).is_empty(), "{}: {:?}", code, messages(&t));
+    }
+  }
+}
