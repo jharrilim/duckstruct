@@ -6,12 +6,14 @@ expression: "reports.into_inner().join(\"\\n\")"
 annotations: live=0 allocations=1 bytes=29
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
 arrays: live=0 allocations=5 bytes=198
-async_files: live=0 allocations=165 bytes=5879
-async_fire_and_forget: live=0 allocations=24 bytes=893
+async_files: live=0 allocations=136 bytes=5415
+async_fire_and_forget: live=0 allocations=20 bytes=829
 booleans: live=0 allocations=0 bytes=0
 case_conversion: live=0 allocations=57 bytes=2146
 closures: live=0 allocations=0 bytes=0
 destructuring: live=0 allocations=3 bytes=121
+enums: live=0 allocations=8 bytes=361
+enums_recursive: live=0 allocations=0 bytes=0
 equality: live=0 allocations=20 bytes=859
 function_globals: live=0 allocations=0 bytes=0
 if_without_else: live=0 allocations=0 bytes=0

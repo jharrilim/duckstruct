@@ -2786,3 +2786,34 @@ mod tasks {
     );
   }
 }
+
+mod enums {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  #[test]
+  fn an_enum_is_the_union_of_its_variants() {
+    let tycheck = check(
+      "enum Light { Red, Green { seconds: number } }\n\
+       f same(l: Light) = l\n\
+       let b = Light::Green { seconds: 3 }",
+    );
+    assert!(!tycheck.diagnostics.has_errors());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    let Some(Ty::Function { params, .. }) = ty("same") else {
+      panic!("`same` is a function");
+    };
+    assert_eq!(params[0].written().to_string(), "Light::Red | Light::Green");
+    assert_eq!(ty("b"), Some(Ty::Instance("Light::Green".to_string())));
+    // Only its variants are a `Light`.
+    assert!(check("enum Light { Red, Green }\nlet c: Light = 5")
+      .diagnostics
+      .has_errors());
+  }
+}

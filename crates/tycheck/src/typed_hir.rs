@@ -118,7 +118,8 @@ pub enum TypedExpr {
   /// decides it.
   Is {
     subject: TypedDatabaseIdx,
-    test: TypeTest,
+    /// The value passes when it passes any of these (an enum: each of its variants).
+    tests: Vec<TypeTest>,
     ty: Ty,
   },
   Number {

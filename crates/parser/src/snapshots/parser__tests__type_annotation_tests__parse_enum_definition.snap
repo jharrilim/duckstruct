@@ -1,0 +1,51 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "pub enum FileError {\n  NotFound { path: string },\n  Denied\n  TooBig { size: number }\n}"
+---
+Root@0..86
+  EnumStatement@0..86
+    Pub@0..3 "pub"
+    Whitespace@3..4 " "
+    Enum@4..8 "enum"
+    Whitespace@8..9 " "
+    Identifier@9..18 "FileError"
+    Whitespace@18..19 " "
+    LeftBrace@19..20 "{"
+    Whitespace@20..23 "\n  "
+    EnumVariant@23..48
+      Identifier@23..31 "NotFound"
+      Whitespace@31..32 " "
+      LeftBrace@32..33 "{"
+      Whitespace@33..34 " "
+      StructField@34..47
+        Identifier@34..38 "path"
+        TypeAnnotation@38..47
+          Colon@38..39 ":"
+          Whitespace@39..40 " "
+          NamedType@40..47
+            Identifier@40..46 "string"
+            Whitespace@46..47 " "
+      RightBrace@47..48 "}"
+    Comma@48..49 ","
+    Whitespace@49..52 "\n  "
+    EnumVariant@52..61
+      Identifier@52..58 "Denied"
+      Whitespace@58..61 "\n  "
+    EnumVariant@61..85
+      Identifier@61..67 "TooBig"
+      Whitespace@67..68 " "
+      LeftBrace@68..69 "{"
+      Whitespace@69..70 " "
+      StructField@70..83
+        Identifier@70..74 "size"
+        TypeAnnotation@74..83
+          Colon@74..75 ":"
+          Whitespace@75..76 " "
+          NamedType@76..83
+            Identifier@76..82 "number"
+            Whitespace@82..83 " "
+      RightBrace@83..84 "}"
+      Whitespace@84..85 "\n"
+    RightBrace@85..86 "}"

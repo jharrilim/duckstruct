@@ -239,26 +239,74 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Ty::Task(t) => self
         .kind_from_ty(t)
         .map(|k| Kind::Task(self.intern_task(k))),
-      // A struct instance: its declared fields, sorted like an object literal's.
+      // A struct instance: its declared fields, sorted like an object literal's. A struct
+      // that holds itself through an enum (`List::Cons { tail: List }`) has no fixed
+      // layout, since its values nest to any depth: unknown here, so values' own kinds
+      // decide (each depth is its own kind).
+      Ty::Instance(name) if self.resolving.borrow().contains(name) => None,
       Ty::Instance(name) => {
-        let declared = self
-          .tycheck
-          .struct_fields
-          .get(name)
-          .cloned()
-          .unwrap_or_default();
-        let mut fields = declared
-          .iter()
-          .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
-          .collect::<Option<Vec<_>>>()?;
-        fields.sort_by(|a, b| a.0.cmp(&b.0));
-        Some(Kind::Object(self.intern_shape(Shape {
-          name: Some(name.clone()),
-          fields,
-        })))
+        self.resolving.borrow_mut().push(name.clone());
+        let kind = self.instance_kind(name);
+        self.resolving.borrow_mut().pop();
+        kind
       }
       _ => None,
     }
+  }
+
+  /// A struct that holds itself through its fields' types (an enum variant like
+  /// `List::Cons { tail: List }`), if the program has one.
+  pub(crate) fn self_holding_struct(&self) -> Option<String> {
+    let fields = &self.tycheck.struct_fields;
+    let holds = |ty: &Ty| -> Vec<String> {
+      let mut out = Vec::new();
+      let mut stack = vec![ty.clone()];
+      while let Some(t) = stack.pop() {
+        match t {
+          Ty::Instance(n) => out.push(n),
+          Ty::Union(ms) => stack.extend(ms),
+          Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
+          Ty::Array(ArrayTy::Elements(es)) => stack.extend(es),
+          Ty::Object(Some(fs)) => stack.extend(fs.into_values()),
+          _ => {}
+        }
+      }
+      out
+    };
+    fields.keys().find_map(|start| {
+      let mut seen = std::collections::HashSet::new();
+      let mut todo: Vec<String> = fields[start].iter().flat_map(|(_, t)| holds(t)).collect();
+      while let Some(n) = todo.pop() {
+        if n == *start {
+          return Some(start.clone());
+        }
+        if seen.insert(n.clone()) {
+          if let Some(fs) = fields.get(&n) {
+            todo.extend(fs.iter().flat_map(|(_, t)| holds(t)));
+          }
+        }
+      }
+      None
+    })
+  }
+
+  /// The kind of a struct instance's value: its declared fields, sorted.
+  fn instance_kind(&self, name: &str) -> Option<Kind> {
+    let declared = self
+      .tycheck
+      .struct_fields
+      .get(name)
+      .cloned()
+      .unwrap_or_default();
+    let mut fields = declared
+      .iter()
+      .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
+      .collect::<Option<Vec<_>>>()?;
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(Kind::Object(self.intern_shape(Shape {
+      name: Some(name.to_string()),
+      fields,
+    })))
   }
 
   pub(crate) fn kind_type<'ctx>(&self, kind: Kind, context: &'ctx Context) -> BasicTypeEnum<'ctx> {

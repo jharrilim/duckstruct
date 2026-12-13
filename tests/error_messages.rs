@@ -136,6 +136,12 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("value in a let pattern", "let [0, y] = [0, 1]"),
   (
+    "match missing an enum variant",
+    "enum FileError { NotFound { path: string }, Denied }\nf g(e: FileError) = match e { FileError::Denied => 1 }",
+  ),
+  ("unknown enum variant", "enum FileError { NotFound { path: string }, Denied }\nlet x = FileError::Missing"),
+  ("enum variant used without its fields", "enum FileError { NotFound { path: string }, Denied }\nlet x = FileError::NotFound"),
+  (
     "task used for its value",
     "f later(x) = await x\nlet n = later(1) + 2",
   ),

@@ -16,6 +16,7 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
         | TokenKind::Let
         | TokenKind::Function
         | TokenKind::Struct
+        | TokenKind::Enum
         | TokenKind::Trait
         | TokenKind::Impl
         | TokenKind::Pub
@@ -40,6 +41,7 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
       Some(TokenKind::Let) => Some(parsers::let_stmt(p)),
       Some(TokenKind::Function) => Some(parsers::function_definition(p)),
       Some(TokenKind::Struct) => Some(parsers::struct_definition(p)),
+      Some(TokenKind::Enum) => Some(parsers::enum_definition(p)),
       Some(TokenKind::Trait) => Some(parsers::trait_definition(p)),
       _ => {
         p.error();
@@ -49,6 +51,7 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Let) => Some(parsers::let_stmt(p)),
     Some(TokenKind::Function) => Some(parsers::function_definition(p)),
     Some(TokenKind::Struct) => Some(parsers::struct_definition(p)),
+    Some(TokenKind::Enum) => Some(parsers::enum_definition(p)),
     Some(TokenKind::Trait) => Some(parsers::trait_definition(p)),
     Some(TokenKind::Impl) => Some(parsers::impl_definition(p)),
     _ => expr(p),

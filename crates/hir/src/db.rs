@@ -120,6 +120,31 @@ impl Database {
         }
       }
     }
+    // `enum E { A { .. }, B }`: a struct per variant, named `E::A` and `E::B`. The type
+    // checker groups them back into `E`, the union of its variants.
+    if let ast::Stmt::EnumDef(def) = &ast {
+      let Some(name) = def.name() else {
+        return Vec::new();
+      };
+      return def
+        .variants()
+        .filter_map(|variant| {
+          Some(Stmt::StructDef {
+            name: format!("{}::{}", name.text(), variant.name()?.text()),
+            pub_vis: def.is_pub(),
+            fields: variant
+              .fields()
+              .filter_map(|field| {
+                Some(StructField {
+                  name: field.name()?,
+                  ty: TypeExpr::lower(field.ty()),
+                })
+              })
+              .collect(),
+          })
+        })
+        .collect();
+    }
     self.lower_stmt(ast).into_iter().collect()
   }
 
@@ -261,6 +286,8 @@ impl Database {
         let items = ast.items();
         Stmt::Use { path, items }
       }
+      // Only at the top level (`lower_stmts`).
+      ast::Stmt::EnumDef(_) => return None,
       ast::Stmt::StructDef(ast) => Stmt::StructDef {
         name: ast.name()?.text().to_string(),
         pub_vis: ast.is_pub(),

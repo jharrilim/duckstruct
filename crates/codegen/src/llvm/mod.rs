@@ -50,6 +50,8 @@ pub struct LlvmGenerator<'tycheck> {
   unions: RefCell<Vec<Vec<Kind>>>,
   /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
   tasks: RefCell<Vec<Kind>>,
+  /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
+  resolving: RefCell<Vec<String>>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
@@ -77,6 +79,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       arrays: RefCell::new(Vec::new()),
       unions: RefCell::new(Vec::new()),
       tasks: RefCell::new(Vec::new()),
+      resolving: RefCell::new(Vec::new()),
       memory_report: false,
       address_sanitizer: false,
     }

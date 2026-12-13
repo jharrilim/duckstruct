@@ -265,6 +265,30 @@ fn walk_stmt(
       ctx.define(name_tok.text().to_string(), site);
       None
     }
+    // The enum, and each variant as `Enum::Variant`, go to their names.
+    Stmt::EnumDef(def) => {
+      let name_tok = def.name()?;
+      let file = ctx.current_file.to_path_buf();
+      ctx.define(
+        name_tok.text().to_string(),
+        BindingSite {
+          file: file.clone(),
+          range: name_tok.text_range(),
+        },
+      );
+      for variant in def.variants() {
+        if let Some(v) = variant.name() {
+          ctx.define(
+            format!("{}::{}", name_tok.text(), v.text()),
+            BindingSite {
+              file: file.clone(),
+              range: v.text_range(),
+            },
+          );
+        }
+      }
+      None
+    }
     Stmt::TraitDef(def) => {
       let name_tok = def.name()?;
       let site = BindingSite {
@@ -742,7 +766,9 @@ fn find_let_in_stmt(
       }
       f.body().and_then(|b| find_let_in_expr(&b, byte_offset))
     }
-    Stmt::StructDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => None,
+    Stmt::StructDef(_) | Stmt::EnumDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => {
+      None
+    }
     Stmt::Expr(e) => find_let_in_expr(&e, byte_offset),
   }
 }

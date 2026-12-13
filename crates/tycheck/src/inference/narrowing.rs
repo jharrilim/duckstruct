@@ -22,7 +22,13 @@ impl TyCheck {
       // An unknown type name, already reported.
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let Some(test) = self.type_test(&resolved) else {
+    // One test per member: `x is FileError` is any of its variants.
+    let tests: Option<Vec<TypeTest>> = resolved
+      .members()
+      .iter()
+      .map(|m| self.type_test(m))
+      .collect();
+    let Some(tests) = tests else {
       self.diagnostics.push(
         diagnostics::Diagnostic::error(
           "type::type_test",
@@ -41,7 +47,16 @@ impl TyCheck {
     let answers: Vec<Option<bool>> = subject_ty
       .members()
       .iter()
-      .map(|m| self.test_member(m, &test))
+      .map(|m| {
+        let each: Vec<Option<bool>> = tests.iter().map(|t| self.test_member(m, t)).collect();
+        if each.contains(&Some(true)) {
+          Some(true)
+        } else if each.iter().all(|a| *a == Some(false)) {
+          Some(false)
+        } else {
+          None
+        }
+      })
       .collect();
     let ty = if answers.iter().all(|a| *a == Some(true)) {
       Ty::Boolean(Some(true))
@@ -50,10 +65,12 @@ impl TyCheck {
     } else {
       Ty::Boolean(None)
     };
-    if let TypeTest::Struct(name) = &test {
-      self.tested_structs.insert(name.clone());
+    for test in &tests {
+      if let TypeTest::Struct(name) = test {
+        self.tested_structs.insert(name.clone());
+      }
     }
-    self.ty_db.alloc(TypedExpr::Is { subject, test, ty })
+    self.ty_db.alloc(TypedExpr::Is { subject, tests, ty })
   }
 
   /// `match subject { cases }`: like a chain of `if subject is T`, each case seeing the
@@ -484,20 +501,21 @@ impl TyCheck {
     }
   }
 
-  /// `subject_ty` narrowed by `test`: what it can be when the test passes, and when it
-  /// fails. A member the type can't decide (an unknown type) is the tested type in the
-  /// first and itself in the second.
-  pub(super) fn narrow(&self, subject_ty: &Ty, test: &TypeTest) -> (Ty, Ty) {
+  /// `subject_ty` narrowed by `tests` (passing any of them): what it can be when it
+  /// passes, and when it fails. A member the type can't decide (an unknown type) is the
+  /// tested types in the first and itself in the second.
+  pub(super) fn narrow(&self, subject_ty: &Ty, tests: &[TypeTest]) -> (Ty, Ty) {
     let mut passes = Vec::new();
     let mut fails = Vec::new();
     for m in subject_ty.members() {
-      match self.test_member(&m, test) {
-        Some(true) => passes.push(m),
-        Some(false) => fails.push(m),
-        None => {
-          passes.push(test.ty());
-          fails.push(m);
-        }
+      let answers: Vec<Option<bool>> = tests.iter().map(|t| self.test_member(&m, t)).collect();
+      if answers.contains(&Some(true)) {
+        passes.push(m);
+      } else if answers.iter().all(|a| *a == Some(false)) {
+        fails.push(m);
+      } else {
+        passes.extend(tests.iter().map(TypeTest::ty));
+        fails.push(m);
       }
     }
     (Ty::union(passes), Ty::union(fails))
@@ -517,14 +535,14 @@ impl TyCheck {
         Expr::Is { subject, .. },
         TypedExpr::Is {
           subject: typed_subject,
-          test,
+          tests,
           ..
         },
       ) => {
         let Expr::VariableRef { var, .. } = hir_db.get_expr(subject) else {
           return Narrowings::default();
         };
-        let (passes, fails) = self.narrow(&self.ty_db.expr(typed_subject).ty(), test);
+        let (passes, fails) = self.narrow(&self.ty_db.expr(typed_subject).ty(), tests);
         Narrowings {
           then: vec![(var.clone(), passes)],
           otherwise: vec![(var.clone(), fails)],

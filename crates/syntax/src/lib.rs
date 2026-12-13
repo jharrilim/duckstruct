@@ -12,6 +12,7 @@ pub enum SyntaxKind {
   Function, // the keyword
   Boolean,  // true or false
   Struct,
+  Enum,
   Trait,
   Impl,
   Let,
@@ -70,6 +71,8 @@ pub enum SyntaxKind {
   // Statements
   LetStatement,
   StructStatement,
+  EnumStatement,
+  EnumVariant,
   TraitStatement,
   TraitMethodSignature,
   ImplStatement,
@@ -166,6 +169,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::Boolean => Self::Boolean,
       TokenKind::Function => Self::Function,
       TokenKind::Struct => Self::Struct,
+      TokenKind::Enum => Self::Enum,
       TokenKind::Trait => Self::Trait,
       TokenKind::Impl => Self::Impl,
       TokenKind::Let => Self::Let,

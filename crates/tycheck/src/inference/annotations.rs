@@ -6,6 +6,39 @@ use hir::ty::TypeExpr;
 use super::*;
 
 impl TyCheck {
+  /// Enum `name` as a type: the union of its variants.
+  pub(super) fn enum_ty(&self, name: &str) -> Ty {
+    Ty::union(
+      self
+        .enum_variants
+        .get(name)
+        .into_iter()
+        .flatten()
+        .map(|v| Ty::Instance(v.clone()))
+        .collect::<Vec<_>>(),
+    )
+  }
+
+  /// `E::X` where enum `E` has no variant `X`.
+  pub(super) fn push_no_variant(&mut self, enum_name: &str, variant: &str, span: TextRange) {
+    let variants: Vec<String> = self
+      .enum_variants
+      .get(enum_name)
+      .into_iter()
+      .flatten()
+      .map(|v| format!("`{}`", v))
+      .collect();
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::unknown_variant",
+        format!("enum `{}` has no variant `{}`", enum_name, variant),
+        span,
+      )
+      .with_primary_label("not one of its variants".to_string())
+      .with_help(format!("its variants are {}", variants.join(", "))),
+    );
+  }
+
   /// The `Ty` a written type stands for. Unknown names are reported and become `Ty::Error`.
   ///
   /// `[T]` checks `T` but becomes "any array" (`Ty::Array(None)`): `Ty` can describe an
@@ -21,6 +54,8 @@ impl TyCheck {
           "array" => Ty::any_array(),
           "object" => Ty::Object(None),
           _ if self.struct_names.contains(name) => Ty::Instance(name.clone()),
+          // An enum: any of its variants.
+          _ if self.enum_variants.contains_key(name) => self.enum_ty(name),
           // A trait: any value whose type implements it.
           _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
             Ty::Trait(name.clone())
@@ -35,6 +70,18 @@ impl TyCheck {
             Ty::Error
           }
         },
+        // `E::A`: an enum's variant.
+        [enum_name, variant]
+          if self
+            .struct_names
+            .contains(&format!("{}::{}", enum_name, variant)) =>
+        {
+          Ty::Instance(format!("{}::{}", enum_name, variant))
+        }
+        [enum_name, variant] if self.enum_variants.contains_key(enum_name) => {
+          self.push_no_variant(enum_name, variant, *span);
+          Ty::Error
+        }
         [module @ .., name] => {
           let mod_key = module.join("::");
           match module_map.and_then(|m| m.get(&mod_key)) {

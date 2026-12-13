@@ -399,7 +399,7 @@ error[type::not_a_struct]: `n` is not a struct
  --> main.ds:2:1
   |
 2 | n { }
-  | ^^^^^ `new` needs a struct name, but `n` is a value
+  | ^^^^^ a struct literal needs a struct name, but `n` is a value
 
 error: could not compile `main.ds` due to 1 error
 
@@ -572,6 +572,42 @@ error[type::destructure]: a `let` pattern can't test values
   |      ^ a value here would have to be checked
   |
   = help: use `match` to check the value and handle the other cases
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== match missing an enum variant
+error[type::non_exhaustive]: `match` doesn't cover `FileError::NotFound`
+ --> main.ds:2:21
+  |
+2 | f g(e: FileError) = match e { FileError::Denied => 1 }
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FileError::NotFound` not covered
+  |
+  = help: add a case for `FileError::NotFound`, or `_` for everything else
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown enum variant
+error[type::unknown_variant]: enum `FileError` has no variant `Missing`
+ --> main.ds:2:9
+  |
+2 | let x = FileError::Missing
+  |         ^^^^^^^^^^^^^^^^^^ not one of its variants
+  |
+  = help: its variants are `FileError::NotFound`, `FileError::Denied`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== enum variant used without its fields
+error[type::variant_fields]: `FileError::NotFound` needs its fields
+ --> main.ds:2:9
+  |
+2 | let x = FileError::NotFound
+  |         ^^^^^^^^^^^^^^^^^^^ a variant with fields is built with them
+  |
+  = help: write `FileError::NotFound { path }`
 
 error: could not compile `main.ds` due to 1 error
 

@@ -23,6 +23,10 @@ pub enum TokenKind {
   #[token("struct")]
   Struct,
 
+  /// `enum Name { Variant { field: Type }, Other }`.
+  #[token("enum")]
+  Enum,
+
   #[token("trait")]
   Trait,
 
@@ -206,6 +210,7 @@ impl fmt::Display for TokenKind {
       Self::Function => "`f`",
       Self::Boolean => "`true` or `false`",
       Self::Struct => "`struct`",
+      Self::Enum => "`enum`",
       Self::Trait => "`trait`",
       Self::Impl => "`impl`",
       Self::Let => "`let`",

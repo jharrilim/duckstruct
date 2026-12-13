@@ -833,6 +833,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_enum_definition() {
+      // Variants with fields in braces or none, commas between them optional.
+      let code = "pub enum FileError {\n  NotFound { path: string },\n  Denied\n  TooBig { size: number }\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
     fn parse_braces_by_what_follows() {
       // `{ name: ...` and `{ name, ...` are objects, other braces blocks; `Name {` on one
       // line is a struct literal, except in a header, where the `{` starts the body.

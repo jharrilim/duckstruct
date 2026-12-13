@@ -84,6 +84,10 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::duplicate_field` | A struct declaring a field twice. |
 | `type::recursive_struct` | A struct that contains itself. |
 | `type::not_a_struct` | A struct literal (`Name { ... }`) whose name isn't a struct. |
+| `type::unknown_variant` | `Enum::X` where the enum has no variant `X`. |
+| `type::variant_fields` | An enum variant with fields written without them (`E::A` rather than `E::A { ... }`). |
+| `type::not_a_task` | (warning) `await` on something that can't be a `Task`, or `sync` on a call that isn't async. |
+| `type::sync` | `sync` on something that isn't a call. |
 | `type::private` | A private struct used from another module. |
 | `type::destructure` | A pattern the value doesn't have the parts for. |
 | `type::loop_binding`, `type::loop_fold` | A `for` loop binding a pattern; a fold without a starting value. |
@@ -105,6 +109,8 @@ The parser's (`ParseError::code`, `message_body`, `label`, `help`):
 | `parse::unterminated_string` | A string missing its closing `"`. |
 | `parse::unknown_character` | A character the language doesn't use, like `@`. |
 | `parse::missing_semicolon` | Two statements on one line without `;` between them (`let x = 1 print(x)`). A newline, `;` or `}` ends a statement; the second one still parses, so only this is reported. |
+| `parse::new` | `new` before an object or struct literal, which isn't written any more. |
+| `parse::struct_literal_in_header` | A struct literal right in an `if`, `match` or `for` header, where its `{` would start the body; it needs brackets. |
 
 Tokens are named as written (`` `let` ``, `` `)` ``, `` `1` ``), and running out of input
 is "end of file". Only the first parse error on each line is reported: the parser

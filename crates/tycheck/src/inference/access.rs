@@ -5,6 +5,49 @@ use diagnostics::Diagnostic;
 const AWAIT_HELP: &str = "this is a `Task`: add `await` to wait for its value";
 
 impl TyCheck {
+  /// `E::A` written as a value: the variant itself when it has no fields; reported when
+  /// it has fields (which a struct literal gives) or the enum has no such variant. `None`
+  /// when `path` isn't an enum's.
+  pub(super) fn enum_variant_value(
+    &mut self,
+    path: &[String],
+    span: TextRange,
+  ) -> Option<TypedDatabaseIdx> {
+    let [enum_name, variant] = path else {
+      return None;
+    };
+    if !self.enum_variants.contains_key(enum_name) {
+      return None;
+    }
+    let name = format!("{}::{}", enum_name, variant);
+    if !self.struct_names.contains(&name) {
+      self.push_no_variant(enum_name, variant, span);
+      return Some(self.ty_db.alloc(TypedExpr::Error));
+    }
+    // Its fields as written (the enum's definition may not have been checked yet).
+    let fields: Vec<String> = match self.hir_db.get_def_by_name(&name) {
+      Some(Stmt::StructDef { fields, .. }) => fields.iter().map(|f| f.name.clone()).collect(),
+      _ => Vec::new(),
+    };
+    if fields.is_empty() {
+      return Some(self.ty_db.alloc(TypedExpr::StructInstance {
+        name,
+        fields: FxIndexMap::default(),
+      }));
+    }
+    let names = fields;
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::variant_fields",
+        format!("`{}` needs its fields", name),
+        span,
+      )
+      .with_primary_label("a variant with fields is built with them".to_string())
+      .with_help(format!("write `{} {{ {} }}`", name, names.join(", "))),
+    );
+    Some(self.ty_db.alloc(TypedExpr::Error))
+  }
+
   pub(super) fn infer_path_ref(
     &mut self,
     scope: &mut Scope,
@@ -69,11 +112,22 @@ impl TyCheck {
               "type::not_a_struct",
               format!("`{}` is not a struct", var),
               ast.span(),
-              format!("`new` needs a struct name, but `{}` is a value", var),
+              format!(
+                "a struct literal needs a struct name, but `{}` is a value",
+                var
+              ),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }
         }
+      }
+      // `E::A { .. }`: one of this module's enums' variants.
+      Expr::PathRef { path, .. } if self.struct_names.contains(&path.join("::")) => path.join("::"),
+      Expr::PathRef { path, .. }
+        if path.len() == 2 && self.enum_variants.contains_key(&path[0]) =>
+      {
+        self.push_no_variant(&path[0], &path[1], ast.span());
+        return self.ty_db.alloc(TypedExpr::Error);
       }
       Expr::PathRef { path, .. } => {
         let Some(map) = module_map else {
@@ -90,7 +144,7 @@ impl TyCheck {
             "type::not_a_struct",
             "this is not a struct name".to_string(),
             ast.span(),
-            "`new` needs a struct name".to_string(),
+            "a struct literal needs a struct name".to_string(),
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
@@ -140,7 +194,7 @@ impl TyCheck {
               "type::not_a_struct",
               format!("`{}` is not a struct", item_name),
               ast.span(),
-              "`new` needs a struct name".to_string(),
+              "a struct literal needs a struct name".to_string(),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }
@@ -151,7 +205,7 @@ impl TyCheck {
           "type::not_a_struct",
           "this is not a struct name".to_string(),
           ast.span(),
-          "`new` needs a struct name".to_string(),
+          "a struct literal needs a struct name".to_string(),
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }

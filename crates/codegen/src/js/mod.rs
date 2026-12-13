@@ -515,9 +515,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::VariableRef { var, .. } => self.prefixed_var(var),
       TypedExpr::FunctionParameter { name, ty } => name.to_string(),
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
-      TypedExpr::Is { subject, test, .. } => {
+      TypedExpr::Is { subject, tests, .. } => {
         let subject = self.generate_expr(subject);
-        self.type_test(&subject, test)
+        let any: Vec<String> = tests.iter().map(|t| self.type_test(&subject, t)).collect();
+        if any.len() == 1 {
+          any.into_iter().next().unwrap_or_default()
+        } else {
+          format!("({})", any.join(" || "))
+        }
       }
       // A function of the value, so it's evaluated once: the first case whose tests it
       // passes gives the result, binding its name, if any, to the value.

@@ -48,6 +48,19 @@ struct Lowerer<'g, 't> {
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
 /// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
+  lower_program_inner(generator).map_err(|e| match generator.self_holding_struct() {
+    // Values of a type that holds itself (`List::Cons { tail: List }`) built to a depth
+    // decided at runtime would need to live on the heap, which LLVM's by-value layouts
+    // can't express yet: the likely cause.
+    Some(name) => format!(
+      "{}\nnote: `{}` holds itself; the LLVM backend can't yet compile values of such a type whose depth is only known when the program runs",
+      e, name
+    ),
+    None => e,
+  })
+}
+
+fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
   let tycheck = generator.tycheck();
   let externals = generator.external_functions();
   let mut lowerer = Lowerer {
@@ -799,15 +812,15 @@ impl Lowerer<'_, '_> {
         self.for_loop(b, lp, scope)
       }
       // `x is T` on its own: known from the kind, or from a union's tag.
-      TypedExpr::Is { subject, test, .. } => {
+      TypedExpr::Is { subject, tests, .. } => {
         let v = self.expr(b, subject, scope)?;
         if let Kind::Union(_) = b.kind(v) {
           return self.switch_on_union(b, v, |lowerer, b, member, _| {
-            let passes = lowerer.kind_passes(b.kind(member), test);
+            let passes = tests.iter().any(|t| lowerer.kind_passes(b.kind(member), t));
             Ok(b.emit(Kind::Bool, Op::Bool(passes)))
           });
         }
-        let passes = self.kind_passes(b.kind(v), test);
+        let passes = tests.iter().any(|t| self.kind_passes(b.kind(v), t));
         Ok(b.emit(Kind::Bool, Op::Bool(passes)))
       }
       // The case each member kind of the subject takes, decided at compile time.
@@ -1304,14 +1317,14 @@ impl Lowerer<'_, '_> {
   ) -> Option<bool> {
     let tycheck = self.generator.tycheck();
     match tycheck.ty_db.expr(condition) {
-      TypedExpr::Is { subject, test, .. } => {
+      TypedExpr::Is { subject, tests, .. } => {
         let name = match tycheck.ty_db.expr(subject) {
           TypedExpr::VariableRef { var, .. } => var,
           TypedExpr::FunctionParameter { name, .. } => name,
           _ => return None,
         };
         let kind = b.kind(*scope.get(name)?);
-        (!matches!(kind, Kind::Union(_))).then(|| self.kind_passes(kind, test))
+        (!matches!(kind, Kind::Union(_))).then(|| tests.iter().any(|t| self.kind_passes(kind, t)))
       }
       TypedExpr::Boolean { val } => *val,
       TypedExpr::Unary {

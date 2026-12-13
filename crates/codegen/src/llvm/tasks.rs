@@ -195,9 +195,26 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .context
       .void_type()
       .fn_type(&[self.ptr_t().into()], false);
+    let push_node = self.ready_push_node()?;
     self.defined(READY_PUSH, ty, |t, b, f| {
       let handle = f.get_nth_param(0).expect("handle").into_pointer_value();
       let node = t.node(b, handle)?;
+      e(b.build_call(push_node, &[node.into()], ""))?;
+      e(b.build_return(None)).map(|_| ())
+    })
+  }
+
+  /// `ds_ready_push_node(ptr node)`: queue a `{ handle, next }` node (with no next) as it
+  /// is, so a waiter's node moves to the queue without another allocation. Every `await`
+  /// then takes one node, whether or not its task was already done, which keeps the
+  /// memory report's counts the same from run to run.
+  fn ready_push_node(&self) -> Result<FunctionValue<'ctx>, String> {
+    let ty = self
+      .context
+      .void_type()
+      .fn_type(&[self.ptr_t().into()], false);
+    self.defined("ds_ready_push_node", ty, |t, b, f| {
+      let node = f.get_nth_param(0).expect("node").into_pointer_value();
       let (head, tail) = (t.global(READY_HEAD), t.global(READY_TAIL));
       let last = e(b.build_load(t.ptr_t(), tail, "last"))?.into_pointer_value();
       let empty = e(b.build_is_null(last, "empty"))?;
@@ -388,7 +405,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .context
       .void_type()
       .fn_type(&[self.ptr_t().into()], false);
-    let push = self.ready_push()?;
+    let push = self.ready_push_node()?;
     self.defined(TASK_FINISH, ty, |t, b, f| {
       let i64_t = t.context.i64_type();
       let task = f.get_nth_param(0).expect("task").into_pointer_value();
@@ -412,18 +429,10 @@ impl<'ctx> Tasks<'_, 'ctx> {
       e(b.build_conditional_branch(end, done, body))?;
       b.position_at_end(body);
       let node_t = t.node_type();
-      let handle = e(b.build_load(
-        t.ptr_t(),
-        e(b.build_struct_gep(node_t, nv, 0, "h"))?,
-        "handle",
-      ))?;
-      let next = e(b.build_load(
-        t.ptr_t(),
-        e(b.build_struct_gep(node_t, nv, 1, "n"))?,
-        "next",
-      ))?;
-      e(b.build_call(push, &[handle.into()], ""))?;
-      e(b.build_call(t.runtime(FREE)?, &[nv.into()], ""))?;
+      let next_ptr = e(b.build_struct_gep(node_t, nv, 1, "n"))?;
+      let next = e(b.build_load(t.ptr_t(), next_ptr, "next"))?;
+      e(b.build_store(next_ptr, t.ptr_t().const_null()))?;
+      e(b.build_call(push, &[nv.into()], ""))?;
       node.add_incoming(&[(&next, body)]);
       e(b.build_unconditional_branch(head))?;
       b.position_at_end(done);

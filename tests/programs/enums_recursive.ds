@@ -1,0 +1,12 @@
+// An enum can hold itself through a variant (a list as `Cons` or `Nil`).
+enum List {
+  Cons { head: number, tail: List },
+  Nil,
+}
+f sum(l: List) {
+  match l {
+    List::Cons { head, tail } => head + sum(tail),
+    List::Nil => 0,
+  }
+}
+print(sum(List::Cons { head: 1, tail: List::Cons { head: 2, tail: List::Nil } }))

@@ -9,6 +9,7 @@ pub enum Stmt {
   VariableDef(VariableDef),
   FunctionDef(FunctionDef),
   StructDef(StructDef),
+  EnumDef(EnumDef),
   TraitDef(TraitDef),
   ImplDef(ImplDef),
   Use(UseStatement),
@@ -22,6 +23,7 @@ impl Stmt {
       SyntaxKind::NamedFunction => Self::FunctionDef(FunctionDef(node)),
       SyntaxKind::NamedFunctionExpression => Self::FunctionDef(FunctionDef(node)),
       SyntaxKind::StructStatement => Self::StructDef(StructDef(node)),
+      SyntaxKind::EnumStatement => Self::EnumDef(EnumDef(node)),
       SyntaxKind::TraitStatement => Self::TraitDef(TraitDef(node)),
       SyntaxKind::ImplStatement => Self::ImplDef(ImplDef(node)),
       SyntaxKind::UseStatement => Self::Use(UseStatement(node)),
@@ -35,7 +37,7 @@ impl Stmt {
     match self {
       Stmt::VariableDef(def) => def.value(),
       Stmt::FunctionDef(def) => def.func(),
-      Stmt::StructDef(_) => None,
+      Stmt::StructDef(_) | Stmt::EnumDef(_) => None,
       Stmt::TraitDef(_) => None,
       Stmt::ImplDef(_) => None,
       Stmt::Use(_) => None,
@@ -158,6 +160,64 @@ impl StructDef {
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
       .find(|token| token.kind() == SyntaxKind::Identifier)
+  }
+}
+
+/// `enum Name { Variant { field: Type }, Other }`.
+#[derive(Debug)]
+pub struct EnumDef(SyntaxNode);
+
+impl EnumDef {
+  pub fn name(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|token| token.kind() == SyntaxKind::Identifier)
+  }
+
+  pub fn is_pub(&self) -> bool {
+    self
+      .0
+      .children_with_tokens()
+      .next()
+      .and_then(SyntaxElement::into_token)
+      .map(|t| t.kind() == SyntaxKind::Pub)
+      == Some(true)
+  }
+
+  pub fn variants(&self) -> impl Iterator<Item = EnumVariant> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::EnumVariant)
+      .map(EnumVariant)
+  }
+}
+
+/// One variant of an enum: its name, and its fields if it has any.
+#[derive(Debug)]
+pub struct EnumVariant(SyntaxNode);
+
+impl EnumVariant {
+  pub fn name(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|token| token.kind() == SyntaxKind::Identifier)
+  }
+
+  pub fn fields(&self) -> impl Iterator<Item = crate::ty::StructField> {
+    self
+      .0
+      .children()
+      .filter(|c| c.kind() == SyntaxKind::StructField)
+      .map(crate::ty::StructField)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
   }
 }
 

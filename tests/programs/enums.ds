@@ -1,0 +1,45 @@
+// An enum is a struct per variant (`FileError::NotFound`), and its name is the union of
+// them: values are built and matched like structs, and a variant without fields is a value.
+enum FileError {
+  NotFound { path: string },
+  Denied,
+  TooBig { path: string, size: number },
+}
+
+f open(path: string): string | FileError {
+  if path == "secret" { FileError::Denied }
+  else if path == "huge" { FileError::TooBig { path, size: 99 } }
+  else if path == "a.txt" { "contents" }
+  else { FileError::NotFound { path } }
+}
+
+f describe(path) {
+  match open(path) {
+    string text => "read: " + text,
+    FileError::NotFound { path } => "no such file: " + path,
+    FileError::Denied => "not allowed",
+    FileError::TooBig { size } => "too big: " + size,
+  }
+}
+
+f is_error(v) = v is FileError
+
+print(describe("a.txt"))
+print(describe("b.txt"))
+print(describe("secret"))
+print(describe("huge"))
+print(open("secret") == FileError::Denied)
+let e: FileError = FileError::NotFound { path: "x" }
+print(is_error(e))
+print(is_error("fine"))
+
+// Taken apart in a function that only knows it's a `FileError`.
+f message(e: FileError) {
+  match e {
+    FileError::NotFound { path } => "missing " + path,
+    FileError::Denied => "denied",
+    FileError::TooBig { path, size } => path + " is " + size,
+  }
+}
+let errors = [FileError::Denied, FileError::NotFound { path: "y" }, FileError::TooBig { path: "z", size: 3 }]
+for err in errors print(message(err))

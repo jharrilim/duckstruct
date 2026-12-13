@@ -63,6 +63,9 @@ pub struct TyCheck {
   impl_registry: HashSet<(String, String)>,
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   struct_names: HashSet<String>,
+  /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
+  /// variant, named `E::A`, and `E` as a type is the union of them.
+  enum_variants: FxIndexMap<String, Vec<String>>,
   /// The traits this module defines, known before their definitions are checked, so a
   /// trait name can be a type anywhere in the file.
   trait_names: HashSet<String>,
@@ -106,7 +109,18 @@ impl TyCheck {
         Stmt::StructDef { name, .. } => Some(name.clone()),
         _ => None,
       })
-      .collect();
+      .collect::<HashSet<String>>();
+    let mut enum_variants: FxIndexMap<String, Vec<String>> = FxIndexMap::default();
+    for (_, stmt) in hir_db.defs_iter() {
+      if let Stmt::StructDef { name, .. } = stmt {
+        if let Some((enum_name, _)) = name.split_once("::") {
+          enum_variants
+            .entry(enum_name.to_string())
+            .or_default()
+            .push(name.clone());
+        }
+      }
+    }
     let trait_names = hir_db
       .defs_iter()
       .into_iter()
@@ -157,6 +171,7 @@ impl TyCheck {
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       struct_names,
+      enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
       annotated_params: HashSet::default(),
@@ -545,8 +560,11 @@ impl TyCheck {
         fields,
         ast,
       } => return self.infer_struct_literal(scope, type_expr, fields, ast, module_map),
-      Expr::PathRef { path, .. } => {
-        let t = self.infer_path_ref(scope, path, module_map);
+      Expr::PathRef { path, ast } => {
+        let t = match self.enum_variant_value(path, ast.span()) {
+          Some(variant) => variant,
+          None => self.infer_path_ref(scope, path, module_map),
+        };
         self
           .expr_ty_at_use_site
           .insert(*expr_idx, self.ty_db.expr(&t).ty().clone());

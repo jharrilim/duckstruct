@@ -229,6 +229,80 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::StructStatement)
 }
 
+/// `enum Name { Variant { field: Type, ... }, Other, ... }`: variants separated by commas
+/// (optional), each with fields in braces or none.
+pub(super) fn enum_definition(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  if p.at(TokenKind::Pub) {
+    p.bump();
+  }
+  p.expect(TokenKind::Enum);
+  p.bump();
+  p.expect(TokenKind::Identifier);
+  p.bump();
+  p.expect(TokenKind::LeftBrace);
+  p.bump();
+  loop {
+    match p.peek() {
+      Some(TokenKind::RightBrace) => {
+        p.bump();
+        break;
+      }
+      None => {
+        p.expected(TokenKind::RightBrace);
+        break;
+      }
+      Some(TokenKind::Identifier) => {
+        enum_variant(p);
+        if p.at(TokenKind::Comma) {
+          p.bump();
+        }
+      }
+      _ => {
+        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
+        if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+          break;
+        }
+      }
+    }
+  }
+  m.complete(p, SyntaxKind::EnumStatement)
+}
+
+/// `Variant` or `Variant { field: Type, ... }` inside an enum.
+fn enum_variant(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  p.bump();
+  if p.at(TokenKind::LeftBrace) {
+    p.bump();
+    loop {
+      match p.peek() {
+        Some(TokenKind::RightBrace) => {
+          p.bump();
+          break;
+        }
+        None => {
+          p.expected(TokenKind::RightBrace);
+          break;
+        }
+        Some(TokenKind::Identifier) => {
+          struct_field(p);
+          if p.at(TokenKind::Comma) {
+            p.bump();
+          }
+        }
+        _ => {
+          p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBrace]);
+          if !list_item_progressed(p, TokenKind::RightBrace, |p| p.error()) {
+            break;
+          }
+        }
+      }
+    }
+  }
+  m.complete(p, SyntaxKind::EnumVariant)
+}
+
 /// `name: Type` inside `struct Name { ... }`.
 fn struct_field(p: &mut Parser) -> CompletedMarker {
   let m = p.start();

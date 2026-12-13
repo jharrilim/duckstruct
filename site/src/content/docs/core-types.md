@@ -122,6 +122,35 @@ still works anywhere a function only needs its fields (see
 [duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
 implemented for structs (see [Traits](../functions-and-traits/#traits)).
 
+## Enums
+
+An enum is a value that's one of several variants, each with its own fields or none:
+
+```duckstruct
+enum Shape {
+  Circle { radius: number },
+  Square { side: number },
+  Empty,
+}
+
+f area(s: Shape) {
+  match s {
+    Shape::Circle { radius } => 3 * radius * radius,
+    Shape::Square { side } => side * side,
+    Shape::Empty => 0,
+  }
+}
+
+print(area(Shape::Circle { radius: 2 }))
+print(area(Shape::Empty))
+print(Shape::Empty is Shape)
+```
+
+A variant with fields is built like a struct (`Shape::Square { side: 3 }`), and one
+without is a value on its own (`Shape::Empty`). Each variant is a struct of its own, and
+the enum's name stands for any of them: in annotations, in `match`, and with `is`. A
+`match` on an enum must cover every variant (or have `_`).
+
 ## Functions
 
 Functions are values: they can be stored in variables and fields, passed to other
