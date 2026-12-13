@@ -104,10 +104,11 @@ const current = (link: { current: (p: string) => boolean }) =>
 		white-space: nowrap;
 	}
 
-	/* The side nav: a popover that slides in from the left, below the navbar. */
+	/* The side nav: a popover that slides in from the left, below the navbar. The script
+	   sets --ds-drawer-top to where the navbar actually ends. */
 	.drawer {
 		position: fixed;
-		inset: var(--sl-nav-height) auto 0 0;
+		inset: var(--ds-drawer-top, var(--sl-nav-height)) auto 0 0;
 		width: min(18rem, 85vw);
 		max-width: none;
 		height: auto;
@@ -136,7 +137,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 	}
 	/* Dims the page, not the navbar. */
 	.drawer::backdrop {
-		inset: var(--sl-nav-height) 0 0 0;
+		inset: var(--ds-drawer-top, var(--sl-nav-height)) 0 0 0;
 		background: rgb(0 0 0 / 0.45);
 	}
 	@media (prefers-reduced-motion: reduce) {
@@ -231,6 +232,18 @@ const current = (link: { current: (p: string) => boolean }) =>
 			// help. On opening, focus goes to the current page's link, or the first.
 			const duck = this.querySelector('.duck')!;
 			const nav = this.querySelector<HTMLElement>('[popover]')!;
+			// Just below the navbar as laid out, rather than trusting --sl-nav-height to match.
+			const header = this.closest('header');
+			const place = () => {
+				if (header) nav.style.setProperty('--ds-drawer-top', `${header.getBoundingClientRect().bottom}px`);
+			};
+			// Opening takes effect after this event, so it's placed before it shows.
+			nav.addEventListener('beforetoggle', (e) => {
+				if ((e as ToggleEvent).newState === 'open') place();
+			});
+			addEventListener('resize', () => {
+				if (nav.matches(':popover-open')) place();
+			});
 			nav.addEventListener('toggle', (e) => {
 				const open = (e as ToggleEvent).newState === 'open';
 				duck.setAttribute('aria-expanded', String(open));
