@@ -23,8 +23,8 @@ let server = listen("127.0.0.1:0").await?
 let taken = server.address()
 print(describe(listen(taken).await) == "address already in use: " + taken)
 
-f serve(listener: Listener) = {
-  let conn = listener.accept().await?
+f serve(server: Listener) = {
+  let conn = server.accept().await?
   conn.write(b"fine\n\xff\xfe\n").await?
   conn.close_write().await?
   conn.read_to_end().await?
