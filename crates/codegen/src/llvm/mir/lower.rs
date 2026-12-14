@@ -606,6 +606,9 @@ impl Lowerer<'_, '_> {
         // member (the checker worked out a loop over constant elements, say). Other calls
         // with these argument kinds may give another: the union, narrowed at each call.
         None if self.generator.members(body_kind).contains(&d) => (result, body_kind),
+        // Declared a struct whose fields are wider than the body's (`Result<A | B, _>`,
+        // the body giving `Result::Ok` of an `A`): converted to it.
+        None if self.can_coerce(body_kind, d) => (self.coerce(&mut b, result, d)?, d),
         None => return Err(mismatch()),
       },
     };
@@ -3352,6 +3355,18 @@ impl Lowerer<'_, '_> {
         ));
       }
     }
+    // A struct into the struct of its name whose fields are wider (`Result::Ok` of a
+    // `Request` for one of a `Request | Response`): rebuilt, each field converted.
+    if let (Kind::Object(_), Kind::Object(shape)) = (from, kind) {
+      if from != kind && self.rebuilt_member(from, kind).is_some() {
+        let mut fields = Vec::new();
+        for (field, field_kind) in self.generator.shape(shape).fields {
+          let f = self.read_field(b, v, &field)?;
+          fields.push(self.coerce(b, f, field_kind)?);
+        }
+        return Ok(b.emit(kind, Op::MakeObject { shape, fields }));
+      }
+    }
     let Kind::Union(union) = kind else {
       return Ok(v);
     };
@@ -3411,6 +3426,7 @@ impl Lowerer<'_, '_> {
     }
     match (from, to) {
       (Kind::Array(_), Kind::Array(_)) => true,
+      (Kind::Object(_), Kind::Object(_)) => self.rebuilt_member(from, to).is_some(),
       (_, Kind::Boxed(id)) => self.generator.box_inner(id) == from,
       (Kind::Union(_), Kind::Union(_)) => self
         .generator

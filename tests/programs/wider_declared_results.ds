@@ -1,0 +1,44 @@
+// A function declared to give a struct with wider fields than its body builds
+// (`Result<Cat | Dog, _>`, the body giving `Result::Ok` of a `Cat`) gives what it
+// declares; and a task of an enum's variant is taken where a task of the enum is wanted.
+
+use file::{ read }
+
+struct Cat { name: string }
+struct Dog { name: string, good: boolean }
+
+f adopt(pet): Result<Cat | Dog, _> = match pet {
+  Cat { name } => Result::Ok { value: pet },
+  Dog { name } => Result::Ok { value: pet },
+}
+
+f describe(r: Result<Cat | Dog, _>): string = match r {
+  Result::Ok { value } => match value {
+    Cat { name } => "cat " + name,
+    Dog { name, good } => "dog " + name + (if good { ", good" } else { "" }),
+  },
+  Result::Err { error } => "none",
+}
+
+print(describe(adopt(Cat { name: "tom" })))
+print(describe(adopt(Dog { name: "rex", good: true })))
+
+// Starting from a cat, a fold may end with a dog.
+let last = for n in ["ann", "bo"] |adopt(Cat { name: "first" })?| |pet, i|
+  if i == 1 { Dog { name: n, good: false } } else { pet }
+print(describe(Result::Ok { value: last }))
+
+enum Outcome { Hit { at: number }, Miss }
+
+// After waiting, always a hit: a task of `Outcome::Hit`.
+f probe(n: number) = {
+  let _ = read("no-such-file.txt").await
+  Outcome::Hit { at: n }
+}
+
+f run(look: f(number): Task<Outcome>) = match look(3).await {
+  Outcome::Hit { at } => "hit at " + at,
+  Outcome::Miss => "miss",
+}
+
+print(run(probe).await)

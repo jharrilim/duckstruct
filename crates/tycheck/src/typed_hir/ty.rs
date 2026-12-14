@@ -436,7 +436,9 @@ impl Ty {
       }
       // A type parameter, inside its declaration, takes anything.
       (Ty::Param(_), _) => true,
-      (Ty::Task(r), Ty::Task(a)) => Self::assignable_from(r, a),
+      // A task fits where its result does (`Task<Result::Ok<..>>` for a
+      // `Task<Result<..>>`).
+      (Ty::Task(r), Ty::Task(a)) => Self::assignable_from(a, r),
       // Whether a type implements the trait needs the checker's impls (`TyCheck::fits`).
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
       (Ty::Trait(_), _) => true,
