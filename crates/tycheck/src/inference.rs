@@ -1346,8 +1346,30 @@ impl TyCheck {
     // to invoke. A function definition can be returned from a variable reference, the
     // result of a function call, the end of a block, or just the function definition itself.
     match lhs_expr.clone() {
-      // Calling a function value the checker can't see into (a parameter, say): keep the
-      // call, with a result that isn't known yet.
+      // A parameter annotated with a function type (`h: f(string): Res`): the call is
+      // checked against that type, and gives its declared result.
+      TypedExpr::FunctionParameter {
+        name,
+        ty: Ty::Function {
+          params,
+          ret: Some(ret),
+        },
+      } if self.annotated_params.contains(lhs) => {
+        if args.len() != params.len() {
+          self.push_arity(&format!("`{}`", name), params.len(), args.len(), ast.span());
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        if !self.check_positional_args(&name, &params, args, ast, module_map) {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        let call = self.opaque_call(lhs, args);
+        if let TypedExpr::FunctionCall { ty, .. } = self.ty_db.expr_mut(&call) {
+          *ty = *ret;
+        }
+        call
+      }
+      // Calling a function value the checker can't see into (an unannotated parameter):
+      // keep the call, with a result that isn't known yet.
       TypedExpr::FunctionParameter { name: _, ty: _ } => self.opaque_call(lhs, args),
       TypedExpr::StructConstructor { name } => {
         self.diagnostics.push(

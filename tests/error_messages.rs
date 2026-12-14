@@ -215,6 +215,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct R { handle: f(string): string }\nlet r = R { handle: f (s: string) = s }\nprint(r.handle(\"a\", \"b\"))",
   ),
   (
+    "wrong argument to a function-typed parameter",
+    "f run(h: f(string): number) = h(1)",
+  ),
+  (
+    "too many arguments to a function-typed parameter",
+    "f run(h: f(string): number) = h(\"a\", \"b\")",
+  ),
+  (
     "struct without the method called",
     "struct R { path: string }\nlet r = R { path: \"/\" }\nprint(r.handle(1))",
   ),

@@ -1,0 +1,46 @@
+// Calling a parameter annotated with a function type gives the type's declared result,
+// so what's done with the result is checked against it: its fields, `?` on a `Result`,
+// and `.await` on a `Task`.
+use file::{ read }
+
+struct Res { status: number, body: string }
+
+// Reading a field of the result doesn't narrow it: it's still a `Res`.
+f logged(h: f(string): Res) = f (path: string): Res = {
+  let res = h(path)
+  print("${path} ${res.status}")
+  res
+}
+print(logged(f (p: string) = Res { status: 200, body: "home" })("/").body)
+
+// `?` on a `Result` the parameter gives.
+f status_of(h: f(string): Result<Res, _>, path: string) = {
+  let res = h(path)?
+  res.status
+}
+f found(p: string) = if p == "/" {
+  Result::Ok { value: Res { status: 200, body: "" } }
+} else {
+  Result::Err { error: "not found" }
+}
+f show(r) = match r {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => "error: " + error,
+}
+print(show(status_of(found, "/")))
+print(show(status_of(found, "/x")))
+
+// `.await` then `?` on a task of one, in a closure kept in a `let`: the closure captures
+// `h`, though it's only used inside the `?`.
+f loads(h: f(string): Task<Result<Res, _>>) = f (path: string) = {
+  let res = h(path).await?
+  res.body.length()
+}
+let reader = loads(f (p: string) = {
+  let text = read(p).await?
+  Res { status: 200, body: text }
+})
+match reader("missing.txt").await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}

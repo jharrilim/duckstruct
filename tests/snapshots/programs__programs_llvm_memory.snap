@@ -30,6 +30,7 @@ for_patterns: live=0 allocations=24 bytes=1056
 for_shadowed_names: live=0 allocations=7 bytes=786696
 forward_calls: live=0 allocations=3 bytes=85
 function_globals: live=0 allocations=0 bytes=0
+function_typed_parameters: live=0 allocations=20 bytes=946
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
 guards: live=0 allocations=56 bytes=2569

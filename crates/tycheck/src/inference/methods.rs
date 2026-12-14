@@ -405,7 +405,7 @@ impl TyCheck {
   /// Checks `args` against parameter types `params`, which have no names (a built-in
   /// method's, or a function type's): reports each argument that doesn't fit, by its
   /// position. Whether all fit.
-  fn check_positional_args(
+  pub(super) fn check_positional_args(
     &mut self,
     method: &str,
     params: &[Ty],

@@ -68,6 +68,10 @@ print(inc(41))                     // 42
 - **A union type takes a value of any of its types.** `x: number | string` accepts
   `1` and `"a"`, but not `true`. A value of a union type fits only where every one of
   its types does: a `number | string` can't be passed as a `number`.
+- **A function type checks calls of it.** Calling a parameter `h: f(string): number`
+  checks the arguments against `string`, and the result is a `number`, so
+  `h("a") + 1` is checked, and `?` or `.await` work on a result declared `Result` or
+  `Task`. The same goes for a struct field declared with a function type.
 - **Return types** check what the body produces.
 - **`let` annotations** check the value. The variable keeps the value's own, more
   precise type: in `let n: number = 1 + 2`, the compiler still knows `n` is `3`.

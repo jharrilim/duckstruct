@@ -209,6 +209,8 @@ gaps. Each is its own branch, with its tests, before the module:
    `f (s: string): Res = { let r = h(s); print(r.status); r }`, with `h: f(string): Res`,
    `r` becomes `{ status: _ }` and the closure "returns the wrong type". Without the
    `print`, or without the closure's annotation, it compiles. Middleware is exactly this.
+   **Done**, with 6: a call of a parameter annotated with a function type is checked
+   against it, and gives its declared result instead of an unknown one.
 3. **A fold whose accumulator is a function** gives a value that "is not a function",
    even through a named function annotated to return `f(number): number`. Applying the
    middleware list is this fold.
@@ -221,7 +223,9 @@ gaps. Each is its own branch, with its tests, before the module:
 
 6. **`?` on a call of a function-typed parameter.** With `h: f(string): Result<Res, _>`,
    `h(p)?` is "`?` needs a `Result` or an `Option`", with or without a task, and with the
-   error named. Middleware with `?` is this.
+   error named. Middleware with `?` is this. **Done**, with 2. On LLVM it also needed
+   closures to capture what's used only inside a `?`: the capture walk now covers every
+   kind of expression.
 7. **A variant isn't accepted for its enum inside a function type.** A handler giving
    only `Result::Ok { ... }` has type `f(string): Result::Ok<Res, _>`, which doesn't fit
    `f(string): Result<Res, _>`, nor `Task<Result::Ok<...>>` a `Task<Result<...>>`.
