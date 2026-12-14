@@ -172,10 +172,12 @@ for item in ["a", "b", "c"] {
 }
 ```
 
-A loop is an expression too. Its value is the last value of the body, and two
-optional parts make it a filter or a fold:
+A loop is an expression too. Its value is an array of the body's values, one per
+element, like `map` in other languages. A loop whose body gives nothing, like the
+one above, gives nothing. Two optional parts make it a filter or a fold:
 
-- `where condition` skips elements for which the condition is false.
+- `where condition` skips elements for which the condition is false, so they add
+  nothing to the array.
 - `|init| |acc|` starts an accumulator `acc` at `init`, and each iteration's body
   value becomes the new `acc`. Name a second one, `|acc, i|`, for the element's index.
   The accumulator's names shadow the element's: in `for i in 0..n |0| |acc, i|`, `i`
@@ -183,11 +185,15 @@ optional parts make it a filter or a fold:
 
 ```duckstruct
 let xs = [1, 2, 3, 4, 5]
+let squares = for x in xs x * x
+let small_squares = for x in xs where x < 4 x * x
 let total = for x in xs |0| |acc| acc + x
 let small_total = for x in xs where x < 4 |0| |acc| acc + x
 let doubled = for x in xs |[]| |acc| acc.push(x * 2)
 let weighted = for x in xs |0| |acc, i| acc + x * i
 
+print(squares.length())         // 5
+print(small_squares.length())   // 3
 print(total)              // 15
 print(small_total)        // 6
 print(doubled.length())   // 5
@@ -253,10 +259,11 @@ types (`Option::Some { value }`). Use `where`, or a `match` in the body, for tho
 
 ### Leaving a loop early
 
-`break value` ends the loop around it, and `value` becomes the loop's value. A
-bare `break` keeps the value so far: the accumulator in a fold, or the last body
-value. In a fold that starts from its first element, either is put in an
-`Option::Some`.
+A bare `break` ends the loop around it with its value so far: the array built so
+far in a plain loop, or the accumulator in a fold. In a fold, `break value` ends it
+with `value` instead. A plain loop's `break` can't give a value of its own, since the
+loop gives an array: make it a fold for that. In a fold that starts from its first
+element, the value is put in an `Option::Some`.
 
 ```duckstruct
 f first_big(xs) = for x in xs |Option::None| |acc| if x > 10 { break Option::Some { value: x } } else { acc }
@@ -269,6 +276,9 @@ f show(found) = match found {
 print(show(first_big([3, 8, 12, 5, 20])))   // first big: 12
 print(show(first_big([1, 2])))              // none
 print(capped([3, 8, 12, 5, 20]))            // 11
+
+let until_big = for x in [3, 8, 12, 5] { if x > 10 { break } else { x * 2 } }
+print(until_big.length())                   // 2
 ```
 
 A `break` ends the innermost loop it's in, so a nested loop gives its result to

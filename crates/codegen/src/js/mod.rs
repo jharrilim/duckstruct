@@ -124,6 +124,9 @@ pub struct JsGenerator<'tycheck> {
   /// Pushes in loops' bodies that may append in place (see `owned`), with the name of the
   /// token of the loop's run they mark arrays with. Filled as each loop is generated.
   owned_pushes: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// Expressions whose value nothing uses (statements): a plain loop there builds no
+  /// array of its body's values.
+  discarded: RefCell<std::collections::HashSet<TypedDatabaseIdx>>,
   /// Calls of a function by itself that hand on the arrays it may append to in place:
   /// what they call instead (its body, keeping the token; see `owned`).
   owned_self_calls: RefCell<HashMap<TypedDatabaseIdx, String>>,
@@ -154,6 +157,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
       owned_pushes: RefCell::new(HashMap::new()),
+      discarded: RefCell::new(std::collections::HashSet::new()),
       owned_self_calls: RefCell::new(HashMap::new()),
       own_counter: Cell::new(0),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
@@ -661,6 +665,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         )
       }
       TypedStmt::Expr(expr) => {
+        self.discarded.borrow_mut().insert(*expr);
         let expr = self.generate_expr(expr);
         format!("{};", expr)
       }
@@ -1121,6 +1126,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
         }
         let body_e = self.generate_expr(body);
+        // A plain loop builds an array of its body's values, unless nothing uses it or the
+        // body gives nothing.
+        let maps = fold_acc.is_none()
+          && !self.discarded.borrow().contains(expr_idx)
+          && !matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Void);
         // The loop counts in `__ds_k` and keeps what it's building in `__ds_acc` (or
         // `__ds_out`, with no accumulator). Each iteration names the element, then the
         // accumulator, then the index, as the checker does: a later name shadows an earlier
@@ -1141,12 +1151,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
             format!("let __ds_acc = {};", init_e),
             "__ds_acc".to_string(),
           )
+        } else if maps {
+          // A plain loop: an array of the body's values.
+          ("const __ds_out = [];".to_string(), "__ds_out".to_string())
         } else {
-          let setup_line = match acc_init.as_ref() {
-            Some(i) => format!("let __ds_out = {};", self.generate_expr(i)),
-            None => "let __ds_out;".to_string(),
-          };
-          (setup_line, "__ds_out".to_string())
+          // One whose value nothing uses, or whose body gives nothing: just the body.
+          (String::new(), "undefined".to_string())
         };
         let mut names = String::new();
         let shadowed = |name: &str, later: &[Option<&String>]| {
@@ -1170,9 +1180,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else {
           ""
         };
+        let step = if fold_acc.is_some() {
+          format!("{} = {};", ret_name, body_e)
+        } else if maps {
+          format!("{}.push({});", ret_name, body_e)
+        } else {
+          format!("{};", body_e)
+        };
         let for_loop = format!(
-          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{}{} = {};\n        }}",
-          names, where_guard, start_here, ret_name, body_e,
+          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{}{}\n        }}",
+          names, where_guard, start_here, step,
         );
         // What the loop gives: with no starting value, `Option::Some` of it, or
         // `Option::None` when no element started it.

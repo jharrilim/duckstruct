@@ -60,8 +60,8 @@ later_block_functions: live=0 allocations=0 bytes=0
 later_functions: live=0 allocations=4 bytes=134
 local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=1 bytes=32
-loop_break: live=0 allocations=77 bytes=3350
-loops: live=0 allocations=4 bytes=208
+loop_break: live=0 allocations=79 bytes=3463
+loops: live=0 allocations=5 bytes=264
 match: live=0 allocations=3 bytes=174
 match_literals: live=0 allocations=6 bytes=202
 match_patterns: live=0 allocations=10 bytes=331

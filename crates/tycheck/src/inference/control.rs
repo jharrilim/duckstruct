@@ -10,6 +10,9 @@ pub(crate) struct LoopScope {
   /// in a plain loop worked out at compile time. `None` adds nothing to the loop's type: a
   /// plain loop's value so far is a body value, already part of it.
   so_far: Option<Ty>,
+  /// A plain `for`, which gives an array of its body's values: a `break` there can't
+  /// give a value of its own.
+  maps: bool,
 }
 
 impl TyCheck {
@@ -52,6 +55,23 @@ impl TyCheck {
         .with_note("those are worked out to run the body, not as part of it".to_string()),
       };
       self.diagnostics.push(d);
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    if value.is_some() && self.loop_scopes.last().is_some_and(|l| l.maps) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::break",
+          "this `break` gives a value, but its loop gives an array".to_string(),
+          ast.keyword_span(),
+        )
+        .with_primary_label("this loop's value is an array of its body's values".to_string())
+        .with_note("a bare `break` ends the loop with the array built so far".to_string())
+        .with_help(
+          "to end with a value of its own, make the loop a fold: \
+           `for x in xs |Option::None| |found| if x > 10 { break Option::Some { value: x } } else { found }`"
+            .to_string(),
+        ),
+      );
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let gives = match &value {
@@ -296,6 +316,18 @@ impl TyCheck {
     };
     // `||`: the first element kept is the starting value.
     let from_first = for_ast.from_first();
+    if let (None, Some(init)) = (fold_params, acc_init) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::loop_fold",
+          "this loop's starting value has no accumulator to start".to_string(),
+          self.hir_db.get_expr(init).span(),
+        )
+        .with_primary_label("nothing names the value this starts".to_string())
+        .with_help("name the accumulator after it: `for x in xs |0| |acc| acc + x`".to_string()),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     if fold_params.is_some() && acc_init.is_none() && !from_first {
       self.diagnostics.push(
         Diagnostic::error(
@@ -371,6 +403,7 @@ impl TyCheck {
         self.loop_scopes.push(LoopScope {
           breaks: Vec::new(),
           so_far: Some(acc_ty.clone()),
+          maps: false,
         });
         let (_, first) = self.infer_for_shaped_subexprs(
           scope,
@@ -398,9 +431,12 @@ impl TyCheck {
         acc_ty = next;
       }
     }
+    // A plain loop's bare `break` gives the array so far, which is already the loop's
+    // type: it adds nothing.
     self.loop_scopes.push(LoopScope {
       breaks: Vec::new(),
       so_far: fold_params.map(|_| acc_ty.clone()),
+      maps: fold_params.is_none(),
     });
     let reported_before_body = self.diagnostics.bundle.items.len();
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
@@ -448,7 +484,8 @@ impl TyCheck {
         let mut determinate_ok = true;
         // With no starting value, nothing until the first element kept.
         let mut running_acc = if from_first { None } else { acc_init_typed };
-        let mut last_body: Option<TypedDatabaseIdx> = None;
+        // A plain loop's body values, one per element kept.
+        let mut mapped: Vec<Ty> = Vec::new();
         // The value of a `break` known to happen: the rest of the array isn't looked at.
         let mut broke: Option<Ty> = None;
         for (k, elem_idx) in elem_idxs.iter().enumerate() {
@@ -503,19 +540,17 @@ impl TyCheck {
             scope.pop_frame();
             continue;
           }
+          // A plain loop's bare `break` gives the array so far (`mapped`), noted here only
+          // to see that it breaks.
           let so_far = if fold_params.is_some() {
             running_acc.map(|idx| self.ty_db.expr(&idx).ty())
           } else {
-            Some(
-              last_body
-                .or(acc_init_typed)
-                .map(|idx| self.ty_db.expr(&idx).ty())
-                .unwrap_or(Ty::Void),
-            )
+            Some(Ty::Void)
           };
           self.loop_scopes.push(LoopScope {
             breaks: Vec::new(),
             so_far,
+            maps: fold_params.is_none(),
           });
           let body_typed = self.infer_expr(scope, body, module_map);
           let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
@@ -526,6 +561,8 @@ impl TyCheck {
           // A body that never finishes breaks for sure: its `break`s give the loop's value.
           if matches!(self.ty_db.expr(&body_typed).ty(), Ty::Never) && !breaks.is_empty() {
             broke = Some(match breaks.len() {
+              // A plain loop's: the array so far.
+              _ if fold_params.is_none() => Ty::array_elements(std::mem::take(&mut mapped)),
               1 => breaks.into_iter().next().expect("one break"),
               _ => Ty::union(breaks),
             });
@@ -537,7 +574,7 @@ impl TyCheck {
             determinate_ok = false;
             break;
           }
-          last_body = Some(body_typed);
+          mapped.push(self.ty_db.expr(&body_typed).ty());
           if fold_params.is_some() {
             running_acc = Some(body_typed);
           }
@@ -554,14 +591,13 @@ impl TyCheck {
                   .map(|t| self.ty_db.expr(t).ty().clone())
               })
               .unwrap_or(Ty::Generic)
-          } else if let Some(lb) = last_body {
-            self.ty_db.expr(&lb).ty().clone()
           } else {
-            acc_init_typed
-              .as_ref()
-              .map(|t| self.ty_db.expr(t).ty().clone())
-              .unwrap_or(Ty::Generic)
+            Ty::array_elements(mapped)
           });
+        }
+        // A plain loop whose body gives nothing gives nothing: no array of them.
+        if fold_params.is_none() && matches!(self.ty_db.expr(&body_shaped).ty(), Ty::Void) {
+          determinate_ty = determinate_ty.map(|_| Ty::Void);
         }
       }
       self.diagnostics.quiet_warnings -= 1;
@@ -572,6 +608,14 @@ impl TyCheck {
     let checked = {
       let body_ty = self.ty_db.expr(&body_shaped).ty().clone();
       let normal = match &acc_init_typed {
+        // A plain loop: an array of its body's values. (One that always breaks ends with
+        // none; one whose body gives nothing gives nothing.)
+        None if fold_params.is_none() => match body_ty {
+          Ty::Never => Ty::array_elements(Vec::new()),
+          Ty::Void => Ty::Void,
+          Ty::Error => Ty::Error,
+          ty => Ty::array_of(ty.deconst()),
+        },
         // A body that always breaks: the loop finishes only when it has nothing to run.
         _ if matches!(body_ty, Ty::Never) => init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Void),
         Some(init_idx) => {
@@ -844,6 +888,7 @@ impl TyCheck {
     self.loop_scopes.push(LoopScope {
       breaks: Vec::new(),
       so_far: Some(state_ty.unwrap_or(Ty::Void)),
+      maps: false,
     });
     let body_typed = self.infer_expr(scope, body, module_map);
     let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;

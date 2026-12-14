@@ -453,10 +453,16 @@ fn llvm_run_and_or_short_circuit() {
 
 #[test]
 fn llvm_run_for_loops() {
-  // Last body value, a fold with `|init| |acc, i|`, and a `where` filter. Each is called
-  // through `show(n)` so the loop runs at runtime instead of folding to a constant.
-  let last = "f show(n) { print(for x in [1, 2, 3] x * n) }\nshow(10)";
-  assert_eq!(run_program(last), "30\n");
+  // An array of the body's values, a fold with `|init| |acc, i|`, and a `where` filter.
+  // Each is called through `show(n)` so the loop runs at runtime instead of folding to a
+  // constant.
+  let mapped = "f show(n) { for y in (for x in [1, 2, 3] x * n) print(y) }\nshow(10)";
+  assert_eq!(run_program(mapped), "10\n20\n30\n");
+  let until = "f show(n) { let ys = for x in [1, 2, 30, 4] { if x > n { break } else { \"x\" + x } }; print(ys.length()); for y in ys print(y) }\nshow(10)";
+  assert_eq!(run_program(until), "2\nx1\nx2\n");
+  // A loop whose value nothing uses builds no array, though its body makes strings.
+  let unused = "f show(n) { for x in [1, 2] \"x\" + n; print(\"done\") }\nshow(1)";
+  assert_eq!(run_program(unused), "done\n");
   let sum = "f show(n) { print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i) }\nshow(2)";
   assert_eq!(run_program(sum), "26\n");
   let filtered =

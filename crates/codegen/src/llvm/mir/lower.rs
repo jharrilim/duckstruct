@@ -83,6 +83,9 @@ struct Lowerer<'g, 't> {
   /// arrives where branches join. Of the function being lowered: a `Var` is a number in
   /// its own function (`in_own_function`).
   nevers: HashSet<Var>,
+  /// Expressions whose value nothing uses (statements): a plain loop there builds no
+  /// array of its body's values.
+  discarded: HashSet<TypedDatabaseIdx>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -191,6 +194,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     file_coroutines: HashSet::new(),
     loops: Vec::new(),
     nevers: HashSet::new(),
+    discarded: HashSet::new(),
   };
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
@@ -272,6 +276,9 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   }
   let scope = Scope::new();
   for (name, value) in main_steps {
+    if name.is_none() {
+      lowerer.discarded.insert(value);
+    }
     let v = lowerer.expr(&mut b, &value, &scope)?;
     if let Some(name) = name {
       let kind = lowerer.globals[&name];
@@ -1398,9 +1405,14 @@ impl Lowerer<'_, '_> {
             self.local_functions.insert(name.clone(), *value);
           }
         }
-        for stmt in stmts {
+        for (k, stmt) in stmts.iter().enumerate() {
           match stmt {
-            TypedStmt::Expr(e) => last = Some(self.expr(b, e, &scope)?),
+            TypedStmt::Expr(e) => {
+              if k + 1 < stmts.len() {
+                self.discarded.insert(*e);
+              }
+              last = Some(self.expr(b, e, &scope)?)
+            }
             TypedStmt::VariableDef { name, value, .. } if needs.contains_key(name) => {
               waiting.push((name.clone(), *value));
               last = None;
@@ -1779,6 +1791,7 @@ impl Lowerer<'_, '_> {
         ty,
       } => {
         let lp = Loop {
+          discarded: self.discarded.contains(idx),
           binding,
           iterable,
           where_clause: where_clause.as_ref(),
@@ -3712,6 +3725,19 @@ impl Lowerer<'_, '_> {
         ))
       }
     };
+    // A plain loop whose value is used: the kind of the array of its body's values. (Its
+    // body giving nothing, it gives nothing.)
+    let mapped = if lp.fold_acc.is_none() && !lp.discarded {
+      match self.generator.tycheck.ty_db.expr(lp.body).ty() {
+        Ty::Void | Ty::Error => None,
+        // A body that always `break`s: the loop ends with none.
+        Ty::Never => self.generator.kind_from_ty(lp.ty),
+        ty => self.generator.kind_from_ty(&Ty::array_of(ty.deconst())),
+      }
+      .filter(|k| matches!(k, Kind::Array(_)))
+    } else {
+      None
+    };
     // With `||`: the `Option` kind the loop gives, where to go with no element kept, and
     // what's known once the first is found.
     let mut first = None;
@@ -3768,21 +3794,16 @@ impl Lowerer<'_, '_> {
     } else {
       match lp.acc_init {
         Some(i) => self.expr(b, i, scope)?,
-        // Without `|init|`, the loop's value starts as a zero value of its kind (the result
-        // of a loop that never runs).
-        None => match lp.ty {
-          Ty::String(_) => b.emit(Kind::Str, Op::Str(String::new())),
-          Ty::Bytes(_) => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
-          Ty::Void => b.emit(Kind::Number, Op::Number(0.0)),
-          other => match self.generator.kind_from_ty(other) {
-            Some(kind) => b.emit(kind, Op::Zero),
-            None => {
-              return Err(format!(
-                "LLVM backend: `for` loops producing `{}` are not supported",
-                other
-              ))
-            }
-          },
+        // A plain loop: an empty array, or with nothing to build, a placeholder.
+        None => match mapped {
+          Some(Kind::Array(arr)) => b.emit(
+            Kind::Array(arr),
+            Op::MakeArray {
+              arr,
+              elems: Vec::new(),
+            },
+          ),
+          _ => b.emit(Kind::Number, Op::Number(0.0)),
         },
       }
     };
@@ -3852,6 +3873,21 @@ impl Lowerer<'_, '_> {
     let value = self.expr(b, lp.body, &scope);
     let breaks = self.loops.pop().map(|l| l.breaks).unwrap_or_default();
     let value = value?;
+    // A plain loop pushes the body's value onto the array so far, or with nothing to
+    // build, keeps its placeholder.
+    let value = match mapped {
+      _ if lp.fold_acc.is_some() || self.nevers.contains(&value) => value,
+      Some(Kind::Array(arr)) => {
+        let value = match self.generator.array_elem(arr) {
+          Some(elem) if b.kind(value) != elem && self.fits_in(b.kind(value), elem) => {
+            self.coerce(b, value, elem)?
+          }
+          _ => value,
+        };
+        b.emit(Kind::Array(arr), Op::ArrayPush(acc, value))
+      }
+      _ => acc,
+    };
     // A body that always `break`s never goes on to the next element.
     let (value, body_kind) = if self.nevers.contains(&value) {
       b.terminate(super::Terminator::Abort);
@@ -4034,6 +4070,8 @@ impl Lowerer<'_, '_> {
 
 /// The parts of a `for` expression.
 struct Loop<'a> {
+  /// Whether nothing uses the loop's value.
+  discarded: bool,
   binding: &'a str,
   iterable: &'a TypedDatabaseIdx,
   where_clause: Option<&'a TypedDatabaseIdx>,

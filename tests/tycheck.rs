@@ -704,10 +704,25 @@ mod loops {
   }
 
   #[test]
-  fn tycheck_for_last_element_determinate() {
-    let code = "let a = for x in [1, 2, 3] x;";
+  fn tycheck_for_maps_determinate() {
+    let code = "let a = for x in [1, 2, 3] x * 2;";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(3.0)));
+    expect_type_for_definition(
+      &tycheck,
+      "a",
+      Ty::array_elements(vec![
+        Ty::Number(Some(2.0)),
+        Ty::Number(Some(4.0)),
+        Ty::Number(Some(6.0)),
+      ]),
+    );
+  }
+
+  #[test]
+  fn tycheck_for_maps_over_an_empty_array() {
+    let code = "f doubled(xs: [number]) = for x in xs x * 2\nlet a = doubled([])";
+    let tycheck = tycheck(code);
+    expect_type_for_definition(&tycheck, "a", Ty::array_elements(Vec::new()));
   }
 
   #[test]
@@ -726,9 +741,25 @@ mod loops {
 
   #[test]
   fn tycheck_for_empty_uses_initializer() {
-    let code = "let a = for x in [] |42| 0;";
+    let code = "let a = for x in [] |42| |acc| 0;";
     let tycheck = tycheck(code);
     expect_type_for_definition(&tycheck, "a", Ty::Number(Some(42.0)));
+  }
+
+  #[test]
+  fn tycheck_for_starting_value_needs_an_accumulator() {
+    let code = "let a = for x in [1] |42| 0;";
+    let tycheck = tycheck(code);
+    let messages: Vec<String> = tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|e| e.message().to_string())
+      .collect();
+    assert_eq!(
+      messages,
+      vec!["this loop's starting value has no accumulator to start".to_string()]
+    );
   }
 
   #[test]
@@ -2658,6 +2689,9 @@ mod operand_rules {
       "let xs = [print(1)]",
       "let o = { v: print(1) }",
       "f g(a) { a }\nlet y = g(print(1))",
+      // A loop whose body gives nothing gives nothing, not an array of nothing.
+      "let a = for x in [1, 2] print(x)",
+      "f each(xs: [number]) = for x in xs print(x)\nlet b = each([1])",
     ] {
       let errs = messages(&check(code), true);
       assert!(
@@ -3639,11 +3673,19 @@ mod loop_break {
   }
 
   #[test]
-  fn a_plain_loop_breaks_with_its_last_value() {
-    let t = check("let last = for x in [1, 2, 30, 4] { if x > 10 { break } else { x * 10 } }\nlet hit = for x in [1, 2, 30, 4] { if x > 10 { break x } else { 0 } }");
+  fn a_plain_loop_breaks_with_the_array_so_far() {
+    let t = check("let so_far = for x in [1, 2, 30, 4] { if x > 10 { break } else { x * 10 } }");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
-    assert_eq!(display(&t, "last"), "20");
-    assert_eq!(display(&t, "hit"), "30");
+    assert_eq!(display(&t, "so_far"), "[10, 20]");
+  }
+
+  #[test]
+  fn a_plain_loop_cant_break_with_a_value() {
+    let t = check("let hit = for x in [1, 2, 30, 4] { if x > 10 { break x } else { 0 } }");
+    assert_eq!(
+      errors(&t),
+      vec!["this `break` gives a value, but its loop gives an array"]
+    );
   }
 
   #[test]

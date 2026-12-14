@@ -23,11 +23,11 @@ let first_big = for x in xs |Option::None| |acc, i| if x > 100 { break Option::S
 let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
 ```
 
-1. **`break v` ends the loop, and `v` is its value.** A `for` is already an expression
-   whose value is its accumulator (or its last body value); `break v` gives it early.
-2. **A bare `break` keeps the value so far**: the accumulator in a fold, the last body
-   value otherwise (nothing, if the loop hasn't run its body yet), so "stop once I have
-   enough" is one word.
+1. **`break v` ends a fold, and `v` is its value.** A fold is already an expression
+   whose value is its accumulator; `break v` gives it early. A plain loop's value is an
+   array of its body's values (it maps), so a `break` there can't give one of its own.
+2. **A bare `break` keeps the value so far**: the accumulator in a fold, the array built
+   so far in a plain loop, so "stop once I have enough" is one word.
 3. **It ends the innermost `for` around it, in the same function.** No labels: a nested
    loop can hand its result to the outer one as its value.
 4. **Only in a loop's body.** A `break` outside any loop, in a function value inside a
@@ -149,11 +149,11 @@ impl Search for array {
 
 ## Questions to settle
 
-- **`break` in a plain loop's value.** `for x in xs { if x > 3 { break x } }` gives the
-  `break`'s value or, when it never breaks, the last body value (`void` here). That's
-  consistent, but `Option` would say "found or not" better; a fold with
-  `|Option::None|` says it already, so plain loops get no special case. Recommended: as
-  stated.
+- **`break` in a plain loop's value.** Settled later: a plain loop maps, giving an
+  array of its body's values, so its `break` is bare and ends it with the array so far.
+  A loop that ends with a value of its own is a fold, `|Option::None|` saying "found or
+  not". (This first said a plain loop gave its last body value, a misreading of the
+  rule that a block's value is its last expression.)
 - **Should the prelude trait have a visible name?** It shows in messages ("`[number]`
   has no method `find`" doesn't need it, but a clash would). Recommended: `Search`, as
   above, so a program can name it.

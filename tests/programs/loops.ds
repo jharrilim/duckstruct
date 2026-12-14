@@ -1,5 +1,6 @@
 f show(n) {
-  print(for x in [1, 2, 3] x * n);
+  // A plain loop gives an array of its body's values.
+  for y in (for x in [1, 2, 3] x * n) print(y);
   print(for x in [1, 2, 3, 4] |0| |acc, i| acc + x * n + i);
   print(for x in [1, 2, 3, 4] where x < 3 |0| |acc, i| acc + x);
   for x in [1, 2, 3] where x != 2 print(x)
