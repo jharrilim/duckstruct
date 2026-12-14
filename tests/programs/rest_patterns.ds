@@ -2,15 +2,25 @@
 // (empty when there are none), in `let` and in `match`.
 f sum(xs: [number]) {
   match xs {
-    array [first, ...rest] => first + sum(rest),
+    [first, ...rest] => first + sum(rest),
     array => 0,
   }
 }
 
+// `[]` and `[first, ...rest]` cover every array, in either order.
+f product(xs: [number]) = match xs {
+  [] => 1,
+  [first, ...rest] => first * product(rest),
+}
+f last(xs: [string]) = match xs {
+  [..., l] => l,
+  [] => "none",
+}
+
 f describe(words: [string]) {
   match words {
-    array [a, b, ...more] => a + " and " + b + " and " + more.length() + " more",
-    array [a] => "just " + a,
+    [a, b, ...more] => a + " and " + b + " and " + more.length() + " more",
+    [a] => "just " + a,
     array => "nothing",
   }
 }
@@ -26,6 +36,10 @@ f show(n) {
   print(describe(["x" + n, "y", "z", "w"]));
   print(describe(["x" + n, "y"]));
   print(describe(["x" + n]));
-  print(describe([]))
+  print(describe([]));
+  print(product([n, 2, 3]));
+  print(product([]));
+  print(last(["a" + n, "b"]));
+  print(last([]))
 }
 show(1)

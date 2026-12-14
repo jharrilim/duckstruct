@@ -2,10 +2,10 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "match v { Point { x, y: h } => x, array [a, _] => a, array => 0 }"
+  code: "match v { Point { x, y: h } => x, [a, _] => a, array => 0 }"
 ---
-Root@0..65
-  MatchExpression@0..65
+Root@0..59
+  MatchExpression@0..59
     Match@0..5 "match"
     Whitespace@5..6 " "
     MatchSubject@6..8
@@ -38,33 +38,30 @@ Root@0..65
         Identifier@31..32 "x"
     Comma@32..33 ","
     Whitespace@33..34 " "
-    MatchCase@34..51
-      MatchPattern@34..47
-        NamedType@34..40
-          Identifier@34..39 "array"
-          Whitespace@39..40 " "
-        ArrayPattern@40..47
-          LeftBracket@40..41 "["
-          Identifier@41..42 "a"
-          Comma@42..43 ","
-          Whitespace@43..44 " "
-          Identifier@44..45 "_"
-          RightBracket@45..46 "]"
-          Whitespace@46..47 " "
-      FatArrow@47..49 "=>"
-      Whitespace@49..50 " "
-      VariableReference@50..51
-        Identifier@50..51 "a"
-    Comma@51..52 ","
-    Whitespace@52..53 " "
-    MatchCase@53..64
-      MatchPattern@53..59
-        NamedType@53..59
-          Identifier@53..58 "array"
-          Whitespace@58..59 " "
-      FatArrow@59..61 "=>"
-      Whitespace@61..62 " "
-      Number@62..64
-        Number@62..63 "0"
-        Whitespace@63..64 " "
-    RightBrace@64..65 "}"
+    MatchCase@34..45
+      MatchPattern@34..41
+        ArrayPattern@34..41
+          LeftBracket@34..35 "["
+          Identifier@35..36 "a"
+          Comma@36..37 ","
+          Whitespace@37..38 " "
+          Identifier@38..39 "_"
+          RightBracket@39..40 "]"
+          Whitespace@40..41 " "
+      FatArrow@41..43 "=>"
+      Whitespace@43..44 " "
+      VariableReference@44..45
+        Identifier@44..45 "a"
+    Comma@45..46 ","
+    Whitespace@46..47 " "
+    MatchCase@47..58
+      MatchPattern@47..53
+        NamedType@47..53
+          Identifier@47..52 "array"
+          Whitespace@52..53 " "
+      FatArrow@53..55 "=>"
+      Whitespace@55..56 " "
+      Number@56..58
+        Number@56..57 "0"
+        Whitespace@57..58 " "
+    RightBrace@58..59 "}"

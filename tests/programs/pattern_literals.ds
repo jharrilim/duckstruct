@@ -15,19 +15,19 @@ f area(s: Shape) {
 
 f axis(point: [number]) {
   match point {
-    array [0, 0] => "origin",
-    array [0, y] => "on the y axis at " + y,
-    array [x, 0] => "on the x axis at " + x,
-    array [-1, ...rest] => "minus one, then " + rest.length(),
-    array [_, _] => "elsewhere",
+    [0, 0] => "origin",
+    [0, y] => "on the y axis at " + y,
+    [x, 0] => "on the x axis at " + x,
+    [-1, ...rest] => "minus one, then " + rest.length(),
+    [_, _] => "elsewhere",
     _ => "not a point",
   }
 }
 
 f flag(entry) {
   match entry {
-    array [name, true] => name + " is on",
-    array [name, false] => name + " is off",
+    [name, true] => name + " is on",
+    [name, false] => name + " is off",
     _ => "?",
   }
 }

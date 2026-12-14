@@ -169,6 +169,18 @@ error[parse::expected]: expected one of `where` or `=>`, found `1`
 error: could not compile `main.ds` due to 1 error
 
 
+==== array pattern with a type
+error[parse::typed_array_pattern]: an array pattern doesn't take a type
+ --> main.ds:1:32
+  |
+1 | f g(xs: [number]) = match xs { array [a, ...rest] => a, _ => 0 }
+  |                                ^^^^^ remove this
+  |
+  = help: only an array matches an array pattern: write `[first, ...rest]`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== trait method without a semicolon
 
 

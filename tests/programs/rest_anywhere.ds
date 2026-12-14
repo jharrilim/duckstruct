@@ -3,15 +3,15 @@
 // it without a name).
 f ends(xs: [number]) {
   match xs {
-    array [first, ..., last] => first + " to " + last,
-    array [only] => "just " + only,
+    [first, ..., last] => first + " to " + last,
+    [only] => "just " + only,
     array => "none",
   }
 }
 
 f middle(words: [string]) {
   match words {
-    array [a, ...inner, z] => a + "(" + inner.length() + ")" + z,
+    [a, ...inner, z] => a + "(" + inner.length() + ")" + z,
     _ => "short",
   }
 }

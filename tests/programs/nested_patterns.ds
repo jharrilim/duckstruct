@@ -30,8 +30,8 @@ print(area(Labeled { label: "c", shape: Shape::Square { side: 3 } }))
 
 // In array elements, and with a name instead of a pattern.
 f first(v) = match v {
-  array [Shape::Circle { r }, ...] => "starts with a circle of " + r,
-  array [Shape::Square s, ...] => "starts with a square of " + s.side,
+  [Shape::Circle { r }, ...] => "starts with a circle of " + r,
+  [Shape::Square s, ...] => "starts with a square of " + s.side,
   _ => "empty",
 }
 print(first([Shape::Circle { r: 4 }, Shape::Square { side: 1 }]))

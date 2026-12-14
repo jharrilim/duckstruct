@@ -282,11 +282,11 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   (
     "pattern value that never matches",
-    "f g(p: [number]) { match p { array [\"a\", y] => y, _ => 0 } }",
+    "f g(p: [number]) { match p { [\"a\", y] => y, _ => 0 } }",
   ),
   (
     "pattern value that isn't a literal",
-    "f g(p: [number], n: number) { match p { array [1 + n, y] => y, _ => 0 } }",
+    "f g(p: [number], n: number) { match p { [1 + n, y] => y, _ => 0 } }",
   ),
   (
     "match guard that isn't a boolean",
@@ -387,6 +387,10 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ),
   ("missing colon in a struct field", "struct P { x number }"),
   ("missing => in a match case", "match v { number 1 }"),
+  (
+    "array pattern with a type",
+    "f g(xs: [number]) = match xs { array [a, ...rest] => a, _ => 0 }",
+  ),
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("two trait methods on one line", "trait T { f t(v) f u(v) }"),
   ("unterminated string", "let s = \"abc"),

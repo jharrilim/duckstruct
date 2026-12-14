@@ -2,9 +2,9 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs"
+  code: "let [first, ...rest] = xs\nmatch v { [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs"
 ---
-Root@0..115
+Root@0..109
   LetStatement@0..26
     Let@0..3 "let"
     Whitespace@3..4 " "
@@ -23,7 +23,7 @@ Root@0..115
     VariableReference@23..26
       Identifier@23..25 "xs"
       Whitespace@25..26 "\n"
-  MatchExpression@26..70
+  MatchExpression@26..64
     Match@26..31 "match"
     Whitespace@31..32 " "
     MatchSubject@32..34
@@ -32,73 +32,70 @@ Root@0..115
         Whitespace@33..34 " "
     LeftBrace@34..35 "{"
     Whitespace@35..36 " "
-    MatchCase@36..59
-      MatchPattern@36..55
-        NamedType@36..42
-          Identifier@36..41 "array"
-          Whitespace@41..42 " "
-        ArrayPattern@42..55
-          LeftBracket@42..43 "["
-          Identifier@43..44 "a"
-          Comma@44..45 ","
-          Whitespace@45..46 " "
-          RestPattern@46..53
-            Ellipsis@46..49 "..."
-            Identifier@49..53 "more"
-          RightBracket@53..54 "]"
-          Whitespace@54..55 " "
-      FatArrow@55..57 "=>"
-      Whitespace@57..58 " "
-      VariableReference@58..59
-        Identifier@58..59 "a"
-    Comma@59..60 ","
-    Whitespace@60..61 " "
-    MatchCase@61..68
-      MatchPattern@61..63
-        NamedType@61..63
-          Identifier@61..62 "_"
-          Whitespace@62..63 " "
-      FatArrow@63..65 "=>"
-      Whitespace@65..66 " "
-      Number@66..68
-        Number@66..67 "0"
-        Whitespace@67..68 " "
-    RightBrace@68..69 "}"
-    Whitespace@69..70 "\n"
-  LetStatement@70..91
-    Let@70..73 "let"
-    Whitespace@73..74 " "
-    ArrayPattern@74..86
-      LeftBracket@74..75 "["
-      Identifier@75..76 "x"
-      Comma@76..77 ","
-      Whitespace@77..78 " "
-      RestPattern@78..81
-        Ellipsis@78..81 "..."
-      Comma@81..82 ","
-      Whitespace@82..83 " "
-      Identifier@83..84 "y"
-      RightBracket@84..85 "]"
-      Whitespace@85..86 " "
-    Equals@86..87 "="
-    Whitespace@87..88 " "
-    VariableReference@88..91
-      Identifier@88..90 "xs"
-      Whitespace@90..91 "\n"
-  LetStatement@91..115
-    Let@91..94 "let"
-    Whitespace@94..95 " "
-    ArrayPattern@95..111
-      LeftBracket@95..96 "["
-      RestPattern@96..103
-        Ellipsis@96..99 "..."
-        Identifier@99..103 "init"
-      Comma@103..104 ","
+    MatchCase@36..53
+      MatchPattern@36..49
+        ArrayPattern@36..49
+          LeftBracket@36..37 "["
+          Identifier@37..38 "a"
+          Comma@38..39 ","
+          Whitespace@39..40 " "
+          RestPattern@40..47
+            Ellipsis@40..43 "..."
+            Identifier@43..47 "more"
+          RightBracket@47..48 "]"
+          Whitespace@48..49 " "
+      FatArrow@49..51 "=>"
+      Whitespace@51..52 " "
+      VariableReference@52..53
+        Identifier@52..53 "a"
+    Comma@53..54 ","
+    Whitespace@54..55 " "
+    MatchCase@55..62
+      MatchPattern@55..57
+        NamedType@55..57
+          Identifier@55..56 "_"
+          Whitespace@56..57 " "
+      FatArrow@57..59 "=>"
+      Whitespace@59..60 " "
+      Number@60..62
+        Number@60..61 "0"
+        Whitespace@61..62 " "
+    RightBrace@62..63 "}"
+    Whitespace@63..64 "\n"
+  LetStatement@64..85
+    Let@64..67 "let"
+    Whitespace@67..68 " "
+    ArrayPattern@68..80
+      LeftBracket@68..69 "["
+      Identifier@69..70 "x"
+      Comma@70..71 ","
+      Whitespace@71..72 " "
+      RestPattern@72..75
+        Ellipsis@72..75 "..."
+      Comma@75..76 ","
+      Whitespace@76..77 " "
+      Identifier@77..78 "y"
+      RightBracket@78..79 "]"
+      Whitespace@79..80 " "
+    Equals@80..81 "="
+    Whitespace@81..82 " "
+    VariableReference@82..85
+      Identifier@82..84 "xs"
+      Whitespace@84..85 "\n"
+  LetStatement@85..109
+    Let@85..88 "let"
+    Whitespace@88..89 " "
+    ArrayPattern@89..105
+      LeftBracket@89..90 "["
+      RestPattern@90..97
+        Ellipsis@90..93 "..."
+        Identifier@93..97 "init"
+      Comma@97..98 ","
+      Whitespace@98..99 " "
+      Identifier@99..103 "last"
+      RightBracket@103..104 "]"
       Whitespace@104..105 " "
-      Identifier@105..109 "last"
-      RightBracket@109..110 "]"
-      Whitespace@110..111 " "
-    Equals@111..112 "="
-    Whitespace@112..113 " "
-    VariableReference@113..115
-      Identifier@113..115 "xs"
+    Equals@105..106 "="
+    Whitespace@106..107 " "
+    VariableReference@107..109
+      Identifier@107..109 "xs"

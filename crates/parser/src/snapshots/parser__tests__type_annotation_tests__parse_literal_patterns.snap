@@ -2,10 +2,10 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "match v { array [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }"
+  code: "match v { [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }"
 ---
-Root@0..82
-  MatchExpression@0..82
+Root@0..76
+  MatchExpression@0..76
     Match@0..5 "match"
     Whitespace@5..6 " "
     MatchSubject@6..8
@@ -14,86 +14,83 @@ Root@0..82
         Whitespace@7..8 " "
     LeftBrace@8..9 "{"
     Whitespace@9..10 " "
-    MatchCase@10..47
-      MatchPattern@10..43
-        NamedType@10..16
-          Identifier@10..15 "array"
-          Whitespace@15..16 " "
-        ArrayPattern@16..43
-          LeftBracket@16..17 "["
-          LiteralPattern@17..18
-            Number@17..18
-              Number@17..18 "0"
-          Comma@18..19 ","
-          Whitespace@19..20 " "
-          LiteralPattern@20..22
-            UnaryExpression@20..22
-              Minus@20..21 "-"
-              Number@21..22
-                Number@21..22 "1"
-          Comma@22..23 ","
-          Whitespace@23..24 " "
-          LiteralPattern@24..27
-            String@24..27
-              String@24..27 "\"a\""
+    MatchCase@10..41
+      MatchPattern@10..37
+        ArrayPattern@10..37
+          LeftBracket@10..11 "["
+          LiteralPattern@11..12
+            Number@11..12
+              Number@11..12 "0"
+          Comma@12..13 ","
+          Whitespace@13..14 " "
+          LiteralPattern@14..16
+            UnaryExpression@14..16
+              Minus@14..15 "-"
+              Number@15..16
+                Number@15..16 "1"
+          Comma@16..17 ","
+          Whitespace@17..18 " "
+          LiteralPattern@18..21
+            String@18..21
+              String@18..21 "\"a\""
+          Comma@21..22 ","
+          Whitespace@22..23 " "
+          LiteralPattern@23..27
+            Boolean@23..27
+              Boolean@23..27 "true"
           Comma@27..28 ","
           Whitespace@28..29 " "
-          LiteralPattern@29..33
-            Boolean@29..33
-              Boolean@29..33 "true"
-          Comma@33..34 ","
-          Whitespace@34..35 " "
-          ArrayPattern@35..41
-            LeftBracket@35..36 "["
-            Identifier@36..37 "x"
-            Comma@37..38 ","
-            Whitespace@38..39 " "
-            LiteralPattern@39..40
-              Number@39..40
-                Number@39..40 "2"
-            RightBracket@40..41 "]"
-          RightBracket@41..42 "]"
-          Whitespace@42..43 " "
-      FatArrow@43..45 "=>"
-      Whitespace@45..46 " "
-      VariableReference@46..47
-        Identifier@46..47 "x"
-    Comma@47..48 ","
-    Whitespace@48..49 " "
-    MatchCase@49..72
-      MatchPattern@49..68
-        NamedType@49..51
-          Identifier@49..50 "P"
-          Whitespace@50..51 " "
-        StructPattern@51..68
-          LeftBrace@51..52 "{"
+          ArrayPattern@29..35
+            LeftBracket@29..30 "["
+            Identifier@30..31 "x"
+            Comma@31..32 ","
+            Whitespace@32..33 " "
+            LiteralPattern@33..34
+              Number@33..34
+                Number@33..34 "2"
+            RightBracket@34..35 "]"
+          RightBracket@35..36 "]"
+          Whitespace@36..37 " "
+      FatArrow@37..39 "=>"
+      Whitespace@39..40 " "
+      VariableReference@40..41
+        Identifier@40..41 "x"
+    Comma@41..42 ","
+    Whitespace@42..43 " "
+    MatchCase@43..66
+      MatchPattern@43..62
+        NamedType@43..45
+          Identifier@43..44 "P"
+          Whitespace@44..45 " "
+        StructPattern@45..62
+          LeftBrace@45..46 "{"
+          Whitespace@46..47 " "
+          Identifier@47..51 "kind"
+          Colon@51..52 ":"
           Whitespace@52..53 " "
-          Identifier@53..57 "kind"
-          Colon@57..58 ":"
-          Whitespace@58..59 " "
-          LiteralPattern@59..62
-            String@59..62
-              String@59..62 "\"c\""
-          Comma@62..63 ","
-          Whitespace@63..64 " "
-          Identifier@64..65 "r"
-          Whitespace@65..66 " "
-          RightBrace@66..67 "}"
-          Whitespace@67..68 " "
-      FatArrow@68..70 "=>"
-      Whitespace@70..71 " "
-      VariableReference@71..72
-        Identifier@71..72 "r"
-    Comma@72..73 ","
-    Whitespace@73..74 " "
-    MatchCase@74..81
-      MatchPattern@74..76
-        NamedType@74..76
-          Identifier@74..75 "_"
-          Whitespace@75..76 " "
-      FatArrow@76..78 "=>"
-      Whitespace@78..79 " "
-      Number@79..81
-        Number@79..80 "0"
-        Whitespace@80..81 " "
-    RightBrace@81..82 "}"
+          LiteralPattern@53..56
+            String@53..56
+              String@53..56 "\"c\""
+          Comma@56..57 ","
+          Whitespace@57..58 " "
+          Identifier@58..59 "r"
+          Whitespace@59..60 " "
+          RightBrace@60..61 "}"
+          Whitespace@61..62 " "
+      FatArrow@62..64 "=>"
+      Whitespace@64..65 " "
+      VariableReference@65..66
+        Identifier@65..66 "r"
+    Comma@66..67 ","
+    Whitespace@67..68 " "
+    MatchCase@68..75
+      MatchPattern@68..70
+        NamedType@68..70
+          Identifier@68..69 "_"
+          Whitespace@69..70 " "
+      FatArrow@70..72 "=>"
+      Whitespace@72..73 " "
+      Number@73..75
+        Number@73..74 "0"
+        Whitespace@74..75 " "
+    RightBrace@75..76 "}"

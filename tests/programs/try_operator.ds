@@ -54,7 +54,7 @@ print(describe(labelled("2")))
 print(describe(labelled("z")))
 
 f first(xs: [number]): Option<number> = match xs {
-  array [x, ...] => Option::Some { value: x },
+  [x, ...] => Option::Some { value: x },
   _ => Option::None,
 }
 f double_first(xs: [number]) = first(xs)? * 2

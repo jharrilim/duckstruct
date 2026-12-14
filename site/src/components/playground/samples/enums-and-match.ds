@@ -19,7 +19,7 @@ f describe(v) = match v {
   0 => "zero",
   number n => "the number " + n,
   string s => "the string \"" + s + "\"",
-  array [first, ...rest] => "an array starting with " + first,
+  [first, ...rest] => "an array starting with " + first,
   _ => "something else",
 }
 

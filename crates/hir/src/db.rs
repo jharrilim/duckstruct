@@ -905,10 +905,23 @@ impl Database {
     span: TextRange,
   ) -> CasePattern {
     let literal = literal.map(|l| self.lower_expr(Some(l)));
-    let ty = written_ty.map(TypeExpr::lower).filter(|ty| {
-      literal.is_none()
-        && !matches!(ty, TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_")
-    });
+    // An array pattern alone (`[first, ...rest]`) matches only an array.
+    let array_only = matches!(
+      (&written_ty, &destructure),
+      (Some(None) | None, Some(ast::Pat::Array(_)))
+    );
+    let ty = if array_only {
+      Some(TypeExpr::Named {
+        path: vec!["array".to_string()],
+        args: Vec::new(),
+        span,
+      })
+    } else {
+      written_ty.map(TypeExpr::lower).filter(|ty| {
+        literal.is_none()
+          && !matches!(ty, TypeExpr::Named { path, .. } if path.len() == 1 && path[0] == "_")
+      })
+    };
     // A pattern binds the value to a hidden name and reads its parts from it, as a
     // destructuring `let` does.
     let (binding, steps, min_len, exact_len) = match destructure {

@@ -99,6 +99,10 @@ impl TyCheck {
     // The same, with what's left of their fields (`coverage`).
     let mut space = Self::space_of(&remaining);
     let mut covered = false;
+    // Whether a case before matched every empty array (`[]`), or every other one
+    // (`[first, ...rest]`): then a case matching the others matches every array left.
+    let mut empty_covered = false;
+    let mut nonempty_covered = false;
     // The case that left nothing for later cases, for pointing at it.
     let mut covered_by = None;
     let mut typed_cases = Vec::new();
@@ -359,7 +363,20 @@ impl TyCheck {
       // What's left for the cases after: unless a guard may be false, what the pattern
       // doesn't match, when it says exactly what that is; otherwise, by type alone.
       let guard_holds = matches!(guard, Some((_, true)) | None);
-      if guard_holds && representable && case.min_len.unwrap_or(0) == 0 && !case.exact_len {
+      // Whether the case matches every array the cases before didn't: one needing no
+      // elements, or one of `[]` and `[first, ...rest]` after the other.
+      let min_len = case.min_len.unwrap_or(0);
+      let rest_of_arrays = match (min_len, case.exact_len) {
+        (0, false) => true,
+        (1, false) => empty_covered,
+        (0, true) => nonempty_covered,
+        _ => false,
+      };
+      if guard_holds && checks_hold {
+        empty_covered |= min_len == 0;
+        nonempty_covered |= min_len <= 1 && !case.exact_len;
+      }
+      if guard_holds && representable && rest_of_arrays {
         // (A case without parts here was already found never to match, above.)
         if pattern.has_parts()
           && !part_warned

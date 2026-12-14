@@ -86,7 +86,7 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
 
 11. **`impl ... for array`.** An `impl` names its type with an identifier
     (`impl Describe for number`); `array` becomes the name for arrays there, as it is in
-    patterns (`array [first, ...rest]`). It parses already; the checker needs to look up
+    `match` cases (`array xs`). It parses already; the checker needs to look up
     an array's methods in such impls, after the built-in `length` and `push`. Programs can
     use it too.
 12. **The methods are written in Duckstruct**, without annotations: a call is checked

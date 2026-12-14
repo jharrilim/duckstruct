@@ -1175,20 +1175,20 @@ warning: `main.ds` generated 1 warning
 warning[type::unreachable_case]: `match` case that never matches
  --> main.ds:1:30
   |
-1 | f g(p: [number]) { match p { array ["a", y] => y, _ => 0 } }
-  |                              ^^^^^^^---^^^^^^^^^
-  |                                     |
-  |                                     this part can only be `number` here
+1 | f g(p: [number]) { match p { ["a", y] => y, _ => 0 } }
+  |                              ^---^^^^^^^^^
+  |                               |
+  |                               this part can only be `number` here
 
 warning: `main.ds` generated 1 warning
 
 
 ==== pattern value that isn't a literal
 error[type::type_test]: a pattern's value must be a literal
- --> main.ds:1:48
+ --> main.ds:1:42
   |
-1 | f g(p: [number], n: number) { match p { array [1 + n, y] => y, _ => 0 } }
-  |                                                ^^^^^ this isn't a number, string or boolean known when compiling
+1 | f g(p: [number], n: number) { match p { [1 + n, y] => y, _ => 0 } }
+  |                                          ^^^^^ this isn't a number, string or boolean known when compiling
 
 error: could not compile `main.ds` due to 1 error
 

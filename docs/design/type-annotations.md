@@ -49,12 +49,15 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   type with no `_` fails at runtime when nothing matches (`fallback`: JavaScript throws;
   LLVM aborts, through `switch_on_union_partial`, or reports a compile error when the
   subject isn't a union and no case fits its kind). A case may take the value apart with
-  a pattern after its type (`Point { x, y: h }`, `array [a, _]`): the HIR binds the value
-  to a hidden name and reads each part with a `let`, as destructuring `let` does. A
-  top-level array pattern also tests length: it matches arrays with at least as many
-  elements (`min_len`; `[]` exactly none, `exact_len`), so it covers only arrays of known, long enough length; others
-  stay for later cases, and a shorter array falls through at runtime (LLVM chains the
-  cases a kind fits in `match_cases`). Nested patterns only bind. A case may instead be a
+  a pattern after its type (`Point { x, y: h }`), or be an array pattern alone
+  (`[a, _]`, written without a type: the parser reports `array [a, _]`, and the HIR gives
+  it the type `array`): the HIR binds the value to a hidden name and reads each part
+  with a `let`, as destructuring `let` does. A top-level array pattern also tests
+  length: it matches arrays with at least as many elements (`min_len`; `[]` exactly
+  none, `exact_len`), so it covers only arrays of known, long enough length, or every
+  array left after `[]` and a pattern needing one element (`[first, ...rest]`), in
+  either order; others stay for later cases, and a shorter array falls through at
+  runtime (LLVM chains the cases a kind fits in `match_cases`). Nested patterns only bind. A case may instead be a
   literal (`0`, `-1`, `"quit"`, `true`; any expression the checker knows the value of),
   matching a value equal to it; and any case may have a guard (`... where condition =>`),
   checked after its names are bound. A literal case narrows the subject to its value and
@@ -63,7 +66,7 @@ FunctionType   = 'f' '(' (Type ','?)* ')' TypeAnnotation?   // f(number, string)
   `false` together cover `boolean`. A guarded case covers nothing. JavaScript tests
   `=== literal` and wraps the body in `if (guard)`; LLVM's case chain compares with the
   literal and checks the guard, falling through to the next case at either. A pattern
-  may hold literal values (`Shape { kind: "circle" }`, `array [0, y]`): each becomes a
+  may hold literal values (`Shape { kind: "circle" }`, `[0, y]`): each becomes a
   check, a `PatternRead` of its part and the literal (`MatchCase::checks`), typed as a
   boolean `==` and tested after the names are bound, before the guard. A case with a
   check that may fail covers nothing, like a guarded one; a check that can't pass warns

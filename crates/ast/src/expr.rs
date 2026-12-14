@@ -236,7 +236,7 @@ impl MatchCase {
       .find_map(crate::ty::TypeExpr::cast)
   }
 
-  /// The pattern taking the matched value apart (`Point { x, y }`, `array [a, b]`), if any.
+  /// The pattern taking the matched value apart (`Point { x, y }`, `[a, b]`), if any.
   pub fn destructure(&self) -> Option<crate::pat::Pat> {
     self.pattern()?.children().find_map(crate::pat::Pat::cast)
   }

@@ -21,6 +21,8 @@ pub enum Expectations {
   BlockBeforeGuardElse,
   /// The file ends with this `(`, `[` or `{` still open (the error is at it).
   Unclosed(TokenKind),
+  /// A type before an array pattern (`array [a, b]`), which is written alone.
+  TypedArrayPattern,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -47,6 +49,7 @@ impl ParseError {
       Expectations::StructLiteralInHeader => return "parse::struct_literal_in_header",
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
+      Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -77,6 +80,7 @@ impl ParseError {
         return "a value ending in a block needs brackets before a guard's `else`".to_string()
       }
       Expectations::Unclosed(opener) => return format!("unclosed {}", opener),
+      Expectations::TypedArrayPattern => return "an array pattern doesn't take a type".to_string(),
       _ => {}
     }
     match self.unrecognized() {
@@ -95,7 +99,8 @@ impl ParseError {
       Expectations::NoNew
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse
-      | Expectations::Unclosed(_) => "something else".to_string(),
+      | Expectations::Unclosed(_)
+      | Expectations::TypedArrayPattern => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -124,6 +129,7 @@ impl ParseError {
       Expectations::BlockBeforeGuardElse => {
         return "this `else` comes right after the value's block".to_string()
       }
+      Expectations::TypedArrayPattern => return "remove this".to_string(),
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -178,6 +184,9 @@ impl ParseError {
           _ => TokenKind::RightBrace,
         };
         return Some(format!("close it with {} where it ends", closer));
+      }
+      Expectations::TypedArrayPattern => {
+        return Some("only an array matches an array pattern: write `[first, ...rest]`".to_string())
       }
       _ => {}
     }
@@ -253,7 +262,8 @@ impl ParseError {
       | Expectations::NoNew
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse
-      | Expectations::Unclosed(_) => false,
+      | Expectations::Unclosed(_)
+      | Expectations::TypedArrayPattern => false,
     };
     (!expected).then_some(closer)
   }

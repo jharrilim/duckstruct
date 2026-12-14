@@ -21,7 +21,7 @@ print(show(total_age("x", "7")))
 
 // The same with an `Option`.
 f first(xs: [number]): Option<number> = match xs {
-  array [x, ...] => Option::Some { value: x },
+  [x, ...] => Option::Some { value: x },
   _ => Option::None,
 }
 f double_first(xs: [number]) = first(xs)? * 2

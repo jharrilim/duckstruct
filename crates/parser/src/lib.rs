@@ -820,6 +820,26 @@ mod tests {
     }
 
     #[test]
+    fn a_type_before_an_array_pattern_is_reported_and_read_as_before() {
+      // An array pattern is written alone (`[a, b]`): `array [a, b]` is one error, at
+      // the type, and the case, the `let` or the part still parses.
+      for code in [
+        "match v { array [a, ...rest] => a, _ => 0 }",
+        "let array [a] = v else { 0 }",
+        "match v { P { xs: array [a] } => a, _ => 0 }",
+        "match v { [array [a]] => a, _ => 0 }",
+      ] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors.len(), 1, "{}: {:?}", code, parsed.errors);
+        assert_eq!(parsed.errors[0].code(), "parse::typed_array_pattern");
+        assert_eq!(
+          parsed.errors[0].message_body(),
+          "an array pattern doesn't take a type"
+        );
+      }
+    }
+
+    #[test]
     fn struct_literal_in_a_header_is_reported() {
       // In an `if`, `match` or `for` header the `{` starts the body; a struct literal
       // there needs brackets. One error, at the `{`.
@@ -1240,8 +1260,7 @@ mod tests {
     #[test]
     fn parse_literal_patterns() {
       // Literal values as array elements and field values, nested and negative.
-      let code =
-        "match v { array [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }";
+      let code = "match v { [0, -1, \"a\", true, [x, 2]] => x, P { kind: \"c\", r } => r, _ => 0 }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
@@ -1249,15 +1268,25 @@ mod tests {
     #[test]
     fn parse_rest_patterns() {
       // `...name` or a bare `...` anywhere in an array pattern, in `let` and in `match`.
-      let code = "let [first, ...rest] = xs\nmatch v { array [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs";
+      let code = "let [first, ...rest] = xs\nmatch v { [a, ...more] => a, _ => 0 }\nlet [x, ..., y] = xs\nlet [...init, last] = xs";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_bare_array_cases() {
+      // An array pattern is a case on its own: empty, with `...`, with a guard, nested,
+      // and before a typed case.
+      let code = "match xs { [] => 0, [first, ...rest] where first > 0 => first, [[a], b] => a, number n => n }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
 
     #[test]
     fn parse_match_patterns() {
-      // A pattern after a case's type: object (struct) patterns, and array patterns.
-      let code = "match v { Point { x, y: h } => x, array [a, _] => a, array => 0 }";
+      // A pattern after a case's type (an object or struct pattern), or an array pattern
+      // on its own.
+      let code = "match v { Point { x, y: h } => x, [a, _] => a, array => 0 }";
       assert_no_errors(code);
       parse_snapshot!(code);
     }
@@ -1274,7 +1303,7 @@ mod tests {
     fn parse_typed_patterns() {
       // A type then a name, a struct pattern or an array pattern, in a field or an
       // array element; a field's plain name is still an alias.
-      let code = "match v { array [Point { x }, string s] => s, Pair { a: array [b], c: d, e: number n } => n }\nlet [Point { x }, y] = ps";
+      let code = "match v { [Point { x }, string s] => s, Pair { a: [b], c: d, e: number n } => n }\nlet [Point { x }, y] = ps";
       assert_no_errors(code);
       parse_snapshot!(code);
     }

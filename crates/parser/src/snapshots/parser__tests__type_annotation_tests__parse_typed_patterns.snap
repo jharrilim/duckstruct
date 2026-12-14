@@ -2,10 +2,10 @@
 source: crates/parser/src/lib.rs
 expression: "& parse.debug_tree()"
 info:
-  code: "match v { array [Point { x }, string s] => s, Pair { a: array [b], c: d, e: number n } => n }\nlet [Point { x }, y] = ps"
+  code: "match v { [Point { x }, string s] => s, Pair { a: [b], c: d, e: number n } => n }\nlet [Point { x }, y] = ps"
 ---
-Root@0..119
-  MatchExpression@0..94
+Root@0..107
+  MatchExpression@0..82
     Match@0..5 "match"
     Whitespace@5..6 " "
     MatchSubject@6..8
@@ -14,104 +14,97 @@ Root@0..119
         Whitespace@7..8 " "
     LeftBrace@8..9 "{"
     Whitespace@9..10 " "
-    MatchCase@10..44
-      MatchPattern@10..40
-        NamedType@10..16
-          Identifier@10..15 "array"
-          Whitespace@15..16 " "
-        ArrayPattern@16..40
-          LeftBracket@16..17 "["
-          TypedPattern@17..28
-            NamedType@17..23
-              Identifier@17..22 "Point"
-              Whitespace@22..23 " "
-            StructPattern@23..28
-              LeftBrace@23..24 "{"
-              Whitespace@24..25 " "
-              Identifier@25..26 "x"
-              Whitespace@26..27 " "
-              RightBrace@27..28 "}"
-          Comma@28..29 ","
-          Whitespace@29..30 " "
-          TypedPattern@30..38
-            NamedType@30..37
-              Identifier@30..36 "string"
-              Whitespace@36..37 " "
-            Identifier@37..38 "s"
-          RightBracket@38..39 "]"
-          Whitespace@39..40 " "
-      FatArrow@40..42 "=>"
-      Whitespace@42..43 " "
-      VariableReference@43..44
-        Identifier@43..44 "s"
-    Comma@44..45 ","
-    Whitespace@45..46 " "
-    MatchCase@46..92
-      MatchPattern@46..87
-        NamedType@46..51
-          Identifier@46..50 "Pair"
-          Whitespace@50..51 " "
-        StructPattern@51..87
-          LeftBrace@51..52 "{"
-          Whitespace@52..53 " "
-          Identifier@53..54 "a"
-          Colon@54..55 ":"
-          Whitespace@55..56 " "
-          TypedPattern@56..65
-            NamedType@56..62
-              Identifier@56..61 "array"
-              Whitespace@61..62 " "
-            ArrayPattern@62..65
-              LeftBracket@62..63 "["
-              Identifier@63..64 "b"
-              RightBracket@64..65 "]"
-          Comma@65..66 ","
-          Whitespace@66..67 " "
-          Identifier@67..68 "c"
-          Colon@68..69 ":"
-          Whitespace@69..70 " "
-          Identifier@70..71 "d"
-          Comma@71..72 ","
-          Whitespace@72..73 " "
-          Identifier@73..74 "e"
-          Colon@74..75 ":"
-          Whitespace@75..76 " "
-          TypedPattern@76..85
-            NamedType@76..83
-              Identifier@76..82 "number"
-              Whitespace@82..83 " "
-            Identifier@83..84 "n"
-            Whitespace@84..85 " "
-          RightBrace@85..86 "}"
-          Whitespace@86..87 " "
-      FatArrow@87..89 "=>"
-      Whitespace@89..90 " "
-      VariableReference@90..92
-        Identifier@90..91 "n"
-        Whitespace@91..92 " "
-    RightBrace@92..93 "}"
-    Whitespace@93..94 "\n"
-  LetStatement@94..119
-    Let@94..97 "let"
-    Whitespace@97..98 " "
-    ArrayPattern@98..115
-      LeftBracket@98..99 "["
-      TypedPattern@99..110
-        NamedType@99..105
-          Identifier@99..104 "Point"
-          Whitespace@104..105 " "
-        StructPattern@105..110
-          LeftBrace@105..106 "{"
-          Whitespace@106..107 " "
-          Identifier@107..108 "x"
-          Whitespace@108..109 " "
-          RightBrace@109..110 "}"
-      Comma@110..111 ","
-      Whitespace@111..112 " "
-      Identifier@112..113 "y"
-      RightBracket@113..114 "]"
-      Whitespace@114..115 " "
-    Equals@115..116 "="
-    Whitespace@116..117 " "
-    VariableReference@117..119
-      Identifier@117..119 "ps"
+    MatchCase@10..38
+      MatchPattern@10..34
+        ArrayPattern@10..34
+          LeftBracket@10..11 "["
+          TypedPattern@11..22
+            NamedType@11..17
+              Identifier@11..16 "Point"
+              Whitespace@16..17 " "
+            StructPattern@17..22
+              LeftBrace@17..18 "{"
+              Whitespace@18..19 " "
+              Identifier@19..20 "x"
+              Whitespace@20..21 " "
+              RightBrace@21..22 "}"
+          Comma@22..23 ","
+          Whitespace@23..24 " "
+          TypedPattern@24..32
+            NamedType@24..31
+              Identifier@24..30 "string"
+              Whitespace@30..31 " "
+            Identifier@31..32 "s"
+          RightBracket@32..33 "]"
+          Whitespace@33..34 " "
+      FatArrow@34..36 "=>"
+      Whitespace@36..37 " "
+      VariableReference@37..38
+        Identifier@37..38 "s"
+    Comma@38..39 ","
+    Whitespace@39..40 " "
+    MatchCase@40..80
+      MatchPattern@40..75
+        NamedType@40..45
+          Identifier@40..44 "Pair"
+          Whitespace@44..45 " "
+        StructPattern@45..75
+          LeftBrace@45..46 "{"
+          Whitespace@46..47 " "
+          Identifier@47..48 "a"
+          Colon@48..49 ":"
+          Whitespace@49..50 " "
+          ArrayPattern@50..53
+            LeftBracket@50..51 "["
+            Identifier@51..52 "b"
+            RightBracket@52..53 "]"
+          Comma@53..54 ","
+          Whitespace@54..55 " "
+          Identifier@55..56 "c"
+          Colon@56..57 ":"
+          Whitespace@57..58 " "
+          Identifier@58..59 "d"
+          Comma@59..60 ","
+          Whitespace@60..61 " "
+          Identifier@61..62 "e"
+          Colon@62..63 ":"
+          Whitespace@63..64 " "
+          TypedPattern@64..73
+            NamedType@64..71
+              Identifier@64..70 "number"
+              Whitespace@70..71 " "
+            Identifier@71..72 "n"
+            Whitespace@72..73 " "
+          RightBrace@73..74 "}"
+          Whitespace@74..75 " "
+      FatArrow@75..77 "=>"
+      Whitespace@77..78 " "
+      VariableReference@78..80
+        Identifier@78..79 "n"
+        Whitespace@79..80 " "
+    RightBrace@80..81 "}"
+    Whitespace@81..82 "\n"
+  LetStatement@82..107
+    Let@82..85 "let"
+    Whitespace@85..86 " "
+    ArrayPattern@86..103
+      LeftBracket@86..87 "["
+      TypedPattern@87..98
+        NamedType@87..93
+          Identifier@87..92 "Point"
+          Whitespace@92..93 " "
+        StructPattern@93..98
+          LeftBrace@93..94 "{"
+          Whitespace@94..95 " "
+          Identifier@95..96 "x"
+          Whitespace@96..97 " "
+          RightBrace@97..98 "}"
+      Comma@98..99 ","
+      Whitespace@99..100 " "
+      Identifier@100..101 "y"
+      RightBracket@101..102 "]"
+      Whitespace@102..103 " "
+    Equals@103..104 "="
+    Whitespace@104..105 " "
+    VariableReference@105..107
+      Identifier@105..107 "ps"

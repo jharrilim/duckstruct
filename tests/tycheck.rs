@@ -2519,18 +2519,46 @@ mod match_patterns {
 
   #[test]
   fn an_array_pattern_doesnt_cover_shorter_arrays() {
-    let (errors, _) = check("f g(xs: [number]) { match xs { array [a] => a } }");
+    let (errors, _) = check("f g(xs: [number]) { match xs { [a] => a } }");
     assert_eq!(errors, vec!["`match` doesn't cover `[number]`".to_string()]);
-    let (errors, _) = check("f g(xs: [number]) { match xs { array [a] => a, array => 0 } }");
+    let (errors, _) = check("f g(xs: [number]) { match xs { [a] => a, array => 0 } }");
     assert_eq!(errors, Vec::<String>::new());
+  }
+
+  #[test]
+  fn the_empty_array_and_one_or_more_cover_every_array() {
+    // `[]` and a pattern needing one element, in either order, cover every array.
+    for code in [
+      "f g(xs: [number]) = match xs { [] => 0, [first, ...rest] => first }",
+      "f g(xs: [number]) = match xs { [first, ...] => first, [] => 0 }",
+      "f g(xs: [number]) = match xs { [] => 0, [a] => a }",
+      "f g(v: [number] | string) = match v { [] => 0, [a, ...] => a, string s => 1 }",
+    ] {
+      let (errors, warnings) = check(code);
+      assert_eq!(errors, Vec::<String>::new(), "{}", code);
+      assert_eq!(warnings, Vec::<String>::new(), "{}", code);
+    }
+    // Not when either may not match: a guard, a value in the pattern, or two elements.
+    for code in [
+      "f g(xs: [number]) = match xs { [] where xs.length() == 0 => 0, [a, ...] => a }",
+      "f g(xs: [number]) = match xs { [] => 0, [1, ...] => 1 }",
+      "f g(xs: [number]) = match xs { [] => 0, [a, b, ...] => a }",
+    ] {
+      let (errors, _) = check(code);
+      assert_eq!(
+        errors,
+        vec!["`match` doesn't cover `[number]`".to_string()],
+        "{}",
+        code
+      );
+    }
   }
 
   #[test]
   fn an_array_of_known_length_decides_the_case() {
     // Two elements: `[a, b, c]` can never match; `[a, b]` always does, so nothing else
     // is needed.
-    let (errors, warnings) =
-      check("let r = match [1, 2] { array [a, b, c] => a, array [a, b] => a + b }");
+    let (errors, warnings) = check("let r = match [1, 2] { [a, b, c] => a, [a, b] => a + b }");
     assert_eq!(errors, Vec::<String>::new());
     assert_eq!(
       warnings,
@@ -2704,7 +2732,7 @@ mod rest_patterns {
     // At this call `xs` has three elements, so the last case can't be reached; but the
     // function is for any array, and its definition doesn't warn.
     let tycheck = check(
-      "f sum(xs: [number]) { match xs { array [first, ...rest] => first + sum(rest), array => 0 } }\n\
+      "f sum(xs: [number]) { match xs { [first, ...rest] => first + sum(rest), array => 0 } }\n\
        let total = sum([1, 2, 3])",
     );
     let warnings: Vec<_> = tycheck
@@ -2738,7 +2766,7 @@ mod pattern_literals {
   fn a_case_with_values_doesnt_cover_its_type() {
     // The second case is still reachable: `[0, y]` only takes arrays starting with 0.
     assert_eq!(
-      warnings("f g(p: [number]) { match p { array [0, y] => y, array [x, y] => x, _ => 0 } }"),
+      warnings("f g(p: [number]) { match p { [0, y] => y, [x, y] => x, _ => 0 } }"),
       Vec::<String>::new()
     );
   }

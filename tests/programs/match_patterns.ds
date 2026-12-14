@@ -8,8 +8,8 @@ f describe(v: number | Point | [number]) {
   match v {
     number => "a number",
     Point { x, y: height } => "a point at " + x + "," + height,
-    array [first, second] => "starts " + first + ", " + second,
-    array [only] => "just " + only,
+    [first, second] => "starts " + first + ", " + second,
+    [only] => "just " + only,
     array => "empty",
   }
 }

@@ -873,7 +873,7 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
 }
 
 /// Whether the name here starts a typed pattern (`FileError::NotFound { path }`,
-/// `Point { x }`, `array [a]`, `string s`) rather than being a name on its own.
+/// `Point { x }`, `string s`) rather than being a name on its own.
 fn typed_pattern_follows(p: &Parser) -> bool {
   matches!(
     p.source.peek_nth_kind(1),
@@ -890,17 +890,7 @@ fn typed_pattern_follows(p: &Parser) -> bool {
 /// part, if any (`FileError::NotFound { path }`, `string s`, `FileError::Denied`).
 fn typed_pattern(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
-  type_expr(p);
-  match p.peek() {
-    Some(TokenKind::Identifier) => p.bump(),
-    Some(TokenKind::LeftBrace) => {
-      struct_pattern(p);
-    }
-    Some(TokenKind::LeftBracket) => {
-      array_pattern(p);
-    }
-    _ => {}
-  }
+  typed_parts(p);
   m.complete(p, SyntaxKind::TypedPattern)
 }
 
@@ -1154,15 +1144,17 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::MatchExpression)
 }
 
-/// `Type name => value` or `Type <pattern> => value` (`Point { x, y }`, `array [a, b]`),
-/// the name or pattern optional; `_` as the type matches anything. Or a literal case
-/// (`0 => value`, `"quit" => value`). Either may have a guard: `... where condition =>`.
+/// `Type name => value` or `Type <pattern> => value` (`Point { x, y }`), the name or
+/// pattern optional; `_` as the type matches anything. Or an array pattern alone
+/// (`[first, ...rest] => value`), or a literal case (`0 => value`, `"quit" => value`).
+/// Any may have a guard: `... where condition =>`.
 fn match_case(p: &mut Parser) {
   p.struct_literals(true, match_case_inner);
 }
 
-/// A `match` case's pattern without its literal form: a type, then a name, `{ ... }` or
-/// `[ ... ]` (`Option::Some { value }`, `number n`, `_`, `x`). A literal is a `MatchLiteral`.
+/// A `match` case's pattern without its literal form: a type, then a name or `{ ... }`
+/// (`Option::Some { value }`, `number n`, `_`, `x`), or an array pattern alone
+/// (`[a, b]`, which only an array matches). A literal is a `MatchLiteral`.
 fn case_pattern(p: &mut Parser) {
   if matches!(
     p.peek(),
@@ -1174,6 +1166,20 @@ fn case_pattern(p: &mut Parser) {
     return;
   }
   let pattern = p.start();
+  if p.at(TokenKind::LeftBracket) {
+    array_pattern(p);
+  } else {
+    typed_parts(p);
+  }
+  pattern.complete(p, SyntaxKind::MatchPattern);
+}
+
+/// A type, then a name or a pattern for the value, if any. An array pattern takes no type
+/// (`array [a, b]` is written `[a, b]`): one after a type is reported, and parsed.
+fn typed_parts(p: &mut Parser) {
+  if p.at(TokenKind::Identifier) && p.source.peek_nth_kind(1) == Some(TokenKind::LeftBracket) {
+    p.report(crate::parse_error::Expectations::TypedArrayPattern);
+  }
   type_expr(p);
   match p.peek() {
     Some(TokenKind::Identifier) => p.bump(),
@@ -1185,7 +1191,6 @@ fn case_pattern(p: &mut Parser) {
     }
     _ => {}
   }
-  pattern.complete(p, SyntaxKind::MatchPattern);
 }
 
 fn match_case_inner(p: &mut Parser) {

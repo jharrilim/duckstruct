@@ -20,8 +20,8 @@ f command(c: string) {
 f yes(b: boolean) { match b { true => "yes", false => "no" } }
 f first_zero(xs: [number]) {
   match xs {
-    array [first] where first == 0 => "starts with zero",
-    array [first] => "starts with " + first,
+    [first] where first == 0 => "starts with zero",
+    [first] => "starts with " + first,
     array => "empty",
   }
 }

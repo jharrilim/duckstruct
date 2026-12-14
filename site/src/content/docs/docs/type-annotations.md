@@ -168,11 +168,13 @@ an error, and a case that can never match, or comes after cases that match every
 is a warning. When the value's type isn't known until runtime and no case matches it,
 the program stops with an error.
 
-A case can also take the value apart with a pattern after its type, the way `let` does.
-An array pattern matches only arrays with at least as many elements as it names, so a
-shorter array goes on to the next case; `array []` matches only the empty array. `...rest` binds the elements between the names
-before and after it (and a bare `...` skips them), so `[first, ..., last]` matches any
-array of at least two:
+A case can also take the value apart with a pattern after its type, the way `let` does,
+or be an array pattern on its own, which only an array matches. An array pattern
+matches arrays with at least as many elements as it names, so a shorter array goes on
+to the next case; `[]` matches only the empty array. `...rest` binds the elements
+between the names before and after it (and a bare `...` skips them), so
+`[first, ..., last]` matches any array of at least two. `[]` and `[first, ...rest]`
+together cover every array:
 
 ```duckstruct
 struct Point { x: number, y: number }
@@ -180,15 +182,21 @@ struct Point { x: number, y: number }
 f summary(v: Point | [number]) {
   match v {
     Point { x, y: height } => "point " + x + "," + height,
-    array [first, ...middle, last] => first + " to " + last + " via " + middle.length(),
-    array [only] => "just " + only,
-    array => "empty",
+    [first, ...middle, last] => first + " to " + last + " via " + middle.length(),
+    [only] => "just " + only,
+    [] => "empty",
   }
+}
+
+f total(xs: [number]) = match xs {
+  [] => 0,
+  [first, ...rest] => first + total(rest),
 }
 
 print(summary(Point { x: 1, y: 2 }))
 print(summary([7]))
 print(summary([]))
+print(total([1, 2, 3]))
 ```
 
 A case can also be a literal value, which matches a value equal to it, and any case can
@@ -228,8 +236,8 @@ f area(s: Shape) {
 
 f axis(point: [number]) {
   match point {
-    array [0, y] => "on the y axis at " + y,
-    array [x, 0] => "on the x axis at " + x,
+    [0, y] => "on the y axis at " + y,
+    [x, 0] => "on the x axis at " + x,
     _ => "elsewhere",
   }
 }
@@ -257,7 +265,7 @@ print(describe(Labeled { label: "a", shape: Shape::Circle { radius: 2 } }))
 print(describe(Labeled { label: "b", shape: Shape::Square { side: 3 } }))
 ```
 
-The same works in an array pattern (`array [Shape::Circle { radius }, ...]`). The cases
+The same works in an array pattern (`[Shape::Circle { radius }, ...]`). The cases
 together must still cover every value, looking inside fields: the two above cover every
 `Labeled`, and without the second the error would say it doesn't cover
 `Labeled { shape: Shape::Square }`. Literal values in fields count the same way, so

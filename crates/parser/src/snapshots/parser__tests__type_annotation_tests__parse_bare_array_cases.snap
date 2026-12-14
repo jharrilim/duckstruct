@@ -1,0 +1,90 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "match xs { [] => 0, [first, ...rest] where first > 0 => first, [[a], b] => a, number n => n }"
+---
+Root@0..93
+  MatchExpression@0..93
+    Match@0..5 "match"
+    Whitespace@5..6 " "
+    MatchSubject@6..9
+      VariableReference@6..9
+        Identifier@6..8 "xs"
+        Whitespace@8..9 " "
+    LeftBrace@9..10 "{"
+    Whitespace@10..11 " "
+    MatchCase@11..18
+      MatchPattern@11..14
+        ArrayPattern@11..14
+          LeftBracket@11..12 "["
+          RightBracket@12..13 "]"
+          Whitespace@13..14 " "
+      FatArrow@14..16 "=>"
+      Whitespace@16..17 " "
+      Number@17..18
+        Number@17..18 "0"
+    Comma@18..19 ","
+    Whitespace@19..20 " "
+    MatchCase@20..61
+      MatchPattern@20..37
+        ArrayPattern@20..37
+          LeftBracket@20..21 "["
+          Identifier@21..26 "first"
+          Comma@26..27 ","
+          Whitespace@27..28 " "
+          RestPattern@28..35
+            Ellipsis@28..31 "..."
+            Identifier@31..35 "rest"
+          RightBracket@35..36 "]"
+          Whitespace@36..37 " "
+      MatchGuard@37..53
+        Where@37..42 "where"
+        Whitespace@42..43 " "
+        InfixExpression@43..53
+          VariableReference@43..49
+            Identifier@43..48 "first"
+            Whitespace@48..49 " "
+          GreaterThan@49..50 ">"
+          Whitespace@50..51 " "
+          Number@51..53
+            Number@51..52 "0"
+            Whitespace@52..53 " "
+      FatArrow@53..55 "=>"
+      Whitespace@55..56 " "
+      VariableReference@56..61
+        Identifier@56..61 "first"
+    Comma@61..62 ","
+    Whitespace@62..63 " "
+    MatchCase@63..76
+      MatchPattern@63..72
+        ArrayPattern@63..72
+          LeftBracket@63..64 "["
+          ArrayPattern@64..67
+            LeftBracket@64..65 "["
+            Identifier@65..66 "a"
+            RightBracket@66..67 "]"
+          Comma@67..68 ","
+          Whitespace@68..69 " "
+          Identifier@69..70 "b"
+          RightBracket@70..71 "]"
+          Whitespace@71..72 " "
+      FatArrow@72..74 "=>"
+      Whitespace@74..75 " "
+      VariableReference@75..76
+        Identifier@75..76 "a"
+    Comma@76..77 ","
+    Whitespace@77..78 " "
+    MatchCase@78..92
+      MatchPattern@78..87
+        NamedType@78..85
+          Identifier@78..84 "number"
+          Whitespace@84..85 " "
+        Identifier@85..86 "n"
+        Whitespace@86..87 " "
+      FatArrow@87..89 "=>"
+      Whitespace@89..90 " "
+      VariableReference@90..92
+        Identifier@90..91 "n"
+        Whitespace@91..92 " "
+    RightBrace@92..93 "}"
