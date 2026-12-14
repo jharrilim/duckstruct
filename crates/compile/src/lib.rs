@@ -629,21 +629,29 @@ mod tests {
   }
 
   /// The exact methods of known numbers are worked out when compiling; `exp`, `ln`,
-  /// `log2`, `log10` and `pow` are left to the platform's own functions, when the program
+  /// `log2`, `log10`, `pow` and trigonometry are left to the platform's own functions, when the program
   /// runs, as they can differ from platform to platform in the last digit.
   #[test]
   fn js_only_exact_math_of_known_numbers_is_worked_out() {
     let out = Compiler::new()
       .compile_js_source(
         "use math::{ Math }\nprint((-2.5).round())\nprint((7.5).floor())\nprint((-3).abs())\n\
-         print((1).exp())\nprint((10).ln())\nprint((2).pow(0.5))\nprint((10).log2())\n",
+         print((1).exp())\nprint((10).ln())\nprint((2).pow(0.5))\nprint((10).log2())\n\
+         print((1).sin())\nprint((1).atan2(2))\n",
         &plain(),
       )
       .expect("compile ok");
     for folded in ["console.log(-3)", "console.log(7)", "console.log(3)"] {
       assert!(out.js.contains(folded), "{}", out.js);
     }
-    for leaf in ["Math.exp(", "Math.log(", "Math.pow(", "Math.log2("] {
+    for leaf in [
+      "Math.exp(",
+      "Math.log(",
+      "Math.pow(",
+      "Math.log2(",
+      "Math.sin(",
+      "Math.atan2(",
+    ] {
       assert!(out.js.contains(leaf), "{}", out.js);
     }
   }

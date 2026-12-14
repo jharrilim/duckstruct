@@ -55,6 +55,9 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.log2()` | The base-2 logarithm of `x`: `(8).log2()` is `3`, and `(10).log2()` is `3.321928094887362` |
 | `x.log10()` | The base-10 logarithm of `x`: `(1000).log10()` is `3` |
 | `x.pow(y)` | `x` to the power `y`: `(2).pow(10)` is `1024`, `(2).pow(0.5)` is `1.4142135623730951`, and `(-8).pow(1 / 3)` is `nan` (a negative number's powers are whole-number powers only) |
+| `x.sin()`, `x.cos()`, `x.tan()` | The sine, cosine and tangent of the angle `x`, in radians: `(pi / 2).sin()` is `1` |
+| `x.asin()`, `x.acos()`, `x.atan()` | The angle, in radians, whose sine, cosine or tangent is `x`: `(1).atan()` is `0.7853981633974483` (π / 4), and `(2).asin()` is `nan` |
+| `y.atan2(x)` | The angle, in radians, from the positive x axis to the point (x, y), between -π and π: `(1).atan2(-1)` is `2.356194490192345` (3π / 4) |
 | `x.ln()` | The natural logarithm of `x` (the power `e` is raised to, to give `x`): `(1).ln()` is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan` |
 
 ```duckstruct
@@ -69,6 +72,16 @@ f distance(x: number, y: number) = (x * x + y * y).sqrt()
 print(distance(3, 4))   // 5
 ```
 
+Angles are in radians: a whole turn is `tau`, and degrees convert with `pi / 180`.
+
+```duckstruct
+use math::{ Math, pi }
+
+f degrees(radians: number) = radians * 180 / pi
+print(degrees((1).atan2(1)))   // 45
+print((pi / 2).sin())          // 1
+```
+
 Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
 `(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` or `ln` of a
 negative number. `log2` and `log10` are like `ln`: `nan` for a negative number, and
@@ -79,7 +92,8 @@ every `x`, `nan` included; `(1).pow(nan)` and `(1).pow(infinity)` are `nan`; and
 negative power is an infinity, negative for `-0` and an odd power (`(-0).pow(-3)` is
 `-infinity`). An infinity stays one: `infinity.floor()` is `infinity`.
 
-Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10` and `pow`)
+Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10`, `pow` and the
+trigonometric ones)
 called on numbers known when compiling are worked out then: `(2).sqrt()` compiles to
 `1.4142135623730951`.
 
@@ -91,8 +105,8 @@ single instructions. They run as fast as they would in a program written for tha
 platform.
 
 `floor`, `ceil`, `trunc`, `round`, `abs`, `sqrt` and the rest of the methods above `exp` in
-the table are exact: the same number on every platform. `exp`, `ln`, `log2`, `log10` and
-`pow` are within a unit or so in the last place of the true value, but each platform
+the table are exact: the same number on every platform. `exp`, `ln`, `log2`, `log10`,
+`pow` and the trigonometric methods are within a unit or so in the last place of the true value, but each platform
 rounds them its own way, so the last digit can differ between backends, or between
 browsers. They're left until the program runs, so a program never mixes a value worked out
 while compiling with one from its platform. Compare their results with a tolerance rather

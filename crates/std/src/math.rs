@@ -5,9 +5,10 @@
 //! JavaScript compiles to `Math.floor`, `Math.exp`, ..., and LLVM to its intrinsics
 //! (`llvm.floor.f64`, `llvm.exp.f64`, ...). The exact ones (`floor`, `ceil`, `trunc`,
 //! `round`, `abs`, `sqrt`) give the same number everywhere, and the checker works them out
-//! for known numbers. `exp`, `ln`, `log2`, `log10` and `pow` can differ between platforms
-//! in the last digit, so they're only worked out when the program runs: a program never
-//! mixes a value worked out when compiling with one from its platform.
+//! for known numbers. `exp`, `ln`, `log2`, `log10`, `pow` and the trigonometric methods
+//! can differ between platforms in the last digit, so they're only worked out when the
+//! program runs: a program never mixes a value worked out when compiling with one from its
+//! platform.
 //!
 //! The methods' rules: a `nan` in gives `nan` out (or `false`, for the questions), and so
 //! does a range that's backwards (`clamp` with `low > high`); `round` rounds halves away
@@ -47,6 +48,13 @@ pub trait Math {
   f pow(self, exponent: number): number;
   f log2(self): number;
   f log10(self): number;
+  f sin(self): number;
+  f cos(self): number;
+  f tan(self): number;
+  f asin(self): number;
+  f acos(self): number;
+  f atan(self): number;
+  f atan2(self, x: number): number;
 }
 
 impl Math for number {
@@ -67,6 +75,13 @@ impl Math for number {
   f pow(self, exponent) = pow_of(self, exponent)
   f log2(self) = log2_of(self)
   f log10(self) = log10_of(self)
+  f sin(self) = sin_of(self)
+  f cos(self) = cos_of(self)
+  f tan(self) = tan_of(self)
+  f asin(self) = asin_of(self)
+  f acos(self) = acos_of(self)
+  f atan(self) = atan_of(self)
+  f atan2(self, x) = atan2_of(self, x)
 }
 
 f nan_of(x: number) = x != x
@@ -89,6 +104,15 @@ f exp_of(x: number) = __exp(x)
 f ln_of(x: number) = __ln(x)
 f log2_of(x: number) = __log2(x)
 f log10_of(x: number) = __log10(x)
+f sin_of(x: number) = __sin(x)
+f cos_of(x: number) = __cos(x)
+f tan_of(x: number) = __tan(x)
+f asin_of(x: number) = __asin(x)
+f acos_of(x: number) = __acos(x)
+f atan_of(x: number) = __atan(x)
+// The angle of the point (x, y), with `self` as y: Rust's `y.atan2(x)`, JavaScript's
+// `Math.atan2(y, x)`.
+f atan2_of(y: number, x: number) = __atan2(y, x)
 // JavaScript's `**`: C's `pow` (LLVM's) gives 1 for these two, JavaScript `nan`.
 f pow_of(x: number, y: number) =
   if nan_of(y) || ((x == 1 || x == -1) && (y == infinity || y == -infinity)) { nan }
@@ -96,7 +120,7 @@ f pow_of(x: number, y: number) =
 "#;
 
 /// The leaves, and how many numbers each takes: each backend implements them by name.
-const LEAVES: [(&str, usize); 11] = [
+const LEAVES: [(&str, usize); 18] = [
   ("__floor", 1),
   ("__ceil", 1),
   ("__trunc", 1),
@@ -108,6 +132,13 @@ const LEAVES: [(&str, usize); 11] = [
   ("__log2", 1),
   ("__log10", 1),
   ("__pow", 2),
+  ("__sin", 1),
+  ("__cos", 1),
+  ("__tan", 1),
+  ("__asin", 1),
+  ("__acos", 1),
+  ("__atan", 1),
+  ("__atan2", 2),
 ];
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
@@ -126,6 +157,13 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     leaf(8),
     leaf(9),
     leaf(10),
+    leaf(11),
+    leaf(12),
+    leaf(13),
+    leaf(14),
+    leaf(15),
+    leaf(16),
+    leaf(17),
   ],
 };
 

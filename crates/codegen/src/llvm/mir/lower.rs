@@ -2953,6 +2953,13 @@ fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
     "__log2" => ("llvm.log2.f64", 1),
     "__log10" => ("llvm.log10.f64", 1),
     "__pow" => ("llvm.pow.f64", 2),
+    "__sin" => ("llvm.sin.f64", 1),
+    "__cos" => ("llvm.cos.f64", 1),
+    "__tan" => ("llvm.tan.f64", 1),
+    "__asin" => ("llvm.asin.f64", 1),
+    "__acos" => ("llvm.acos.f64", 1),
+    "__atan" => ("llvm.atan.f64", 1),
+    "__atan2" => ("llvm.atan2.f64", 2),
     _ => return None,
   })
 }

@@ -43,6 +43,7 @@ math_log2_log10: live=0 allocations=4 bytes=832
 math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
 math_pow: live=0 allocations=18 bytes=1275
+math_trig: live=0 allocations=20 bytes=1021
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 modules: live=0 allocations=9 bytes=428

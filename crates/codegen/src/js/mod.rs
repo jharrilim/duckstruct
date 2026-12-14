@@ -1097,6 +1097,13 @@ fn math_leaf(name: &str) -> Option<&'static str> {
     "__log2" => "log2",
     "__log10" => "log10",
     "__pow" => "pow",
+    "__sin" => "sin",
+    "__cos" => "cos",
+    "__tan" => "tan",
+    "__asin" => "asin",
+    "__acos" => "acos",
+    "__atan" => "atan",
+    "__atan2" => "atan2",
     _ => return None,
   })
 }
