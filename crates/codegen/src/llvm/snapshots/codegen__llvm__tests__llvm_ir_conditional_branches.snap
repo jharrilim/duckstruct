@@ -101,8 +101,7 @@ small:                                            ; preds = %int_check
   br i1 %is_whole, label %whole, label %shortest
 
 whole:                                            ; preds = %small, %int_check
-  %below_1e21 = fcmp olt double %abs_x, 1.000000e+21
-  br i1 %below_1e21, label %whole_print, label %shortest
+  br i1 %below_2_53, label %whole_print, label %shortest
 
 shortest:                                         ; preds = %whole, %small
   br label %try_digits
@@ -121,7 +120,7 @@ found:                                            ; preds = %try_digits
   %at_least_1e_6 = fcmp oge double %abs_x, 0x3EB0C6F7A0B5ED8D
   %below_1e_4 = fcmp olt double %abs_x, 1.000000e-04
   %fixed_range = and i1 %at_least_1e_6, %below_1e_4
-  br i1 %fixed_range, label %fixed, label %exponent
+  br i1 %fixed_range, label %fixed, label %large_check
 
 whole_print:                                      ; preds = %whole
   %no_neg_zero = fadd double %0, 0.000000e+00
@@ -136,17 +135,55 @@ fixed:                                            ; preds = %found
   %snprintf_fixed = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_f_fmt, i32 %decimals, double %0)
   ret ptr %1
 
-exponent:                                         ; preds = %found
+large_check:                                      ; preds = %found
+  %below_1e21 = fcmp olt double %abs_x, 1.000000e+21
+  %from_2_53 = xor i1 %below_2_53, true
+  %large_whole = and i1 %from_2_53, %below_1e21
+  br i1 %large_whole, label %expand, label %exponent
+
+expand:                                           ; preds = %large_check
+  %e_at = call ptr @strchr(ptr %1, i32 101)
+  %has_exponent = icmp ne ptr %e_at, null
+  br i1 %has_exponent, label %undot, label %expanded
+
+exponent:                                         ; preds = %large_check
   %at = call ptr @strstr(ptr %1, ptr @exp_pad)
   %padded = icmp ne ptr %at, null
   br i1 %padded, label %unpad, label %formatted
+
+undot:                                            ; preds = %expand
+  %after_e = getelementptr i8, ptr %e_at, i64 1
+  %exponent1 = call i32 @atoi(ptr %after_e)
+  %dot_at = call ptr @strchr(ptr %1, i32 46)
+  %has_dot = icmp ne ptr %dot_at, null
+  br i1 %has_dot, label %remove_dot, label %pad
+
+expanded:                                         ; preds = %pad, %expand
+  ret ptr %1
+
+remove_dot:                                       ; preds = %undot
+  %after_dot = getelementptr i8, ptr %dot_at, i64 1
+  %tail_len = call i64 @strlen(ptr %after_dot)
+  %tail_moved = add i64 %tail_len, 1
+  %remove_dot2 = call ptr @memmove(ptr %dot_at, ptr %after_dot, i64 %tail_moved)
+  br label %pad
+
+pad:                                              ; preds = %remove_dot, %undot
+  %digits_end = call ptr @strchr(ptr %1, i32 101)
+  %zeros_minus_one = sub i32 %exponent1, %digits
+  %zeros = add i32 %zeros_minus_one, 1
+  %zeros_wide = zext i32 %zeros to i64
+  %pad_zeros = call ptr @memset(ptr %digits_end, i32 48, i64 %zeros_wide)
+  %end = getelementptr i8, ptr %digits_end, i64 %zeros_wide
+  store i8 0, ptr %end, align 1
+  br label %expanded
 
 unpad:                                            ; preds = %exponent
   %zero_at = getelementptr i8, ptr %at, i64 2
   %rest = getelementptr i8, ptr %at, i64 3
   %rest_len = call i64 @strlen(ptr %rest)
   %moved = add i64 %rest_len, 1
-  %unpad1 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
+  %unpad3 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
   br label %formatted
 
 formatted:                                        ; preds = %unpad, %exponent
@@ -162,6 +199,12 @@ declare ptr @strstr(ptr, ptr)
 declare i64 @strlen(ptr)
 
 declare ptr @memmove(ptr, ptr, i64)
+
+declare ptr @strchr(ptr, i32)
+
+declare i32 @atoi(ptr)
+
+declare ptr @memset(ptr, i32, i64)
 
 declare i32 @printf(ptr, ...)
 

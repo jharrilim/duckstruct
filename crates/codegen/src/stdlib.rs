@@ -69,7 +69,8 @@ pub fn declare_libc_file_io<'ctx>(context: &'ctx Context, module: &Module<'ctx>)
 ///
 /// Writes the number the way JavaScript does, so both backends agree:
 /// `NaN`, `Infinity` / `-Infinity`; whole numbers below 1e21 without decimals (`120`, and
-/// `-0` as `0`); anything else with the fewest digits that read back as the same number,
+/// `-0` as `0`), from 2^53 with the fewest digits that read back as the same number,
+/// padded with zeros (`39226321354207265000`); anything else with those fewest digits,
 /// in JavaScript's form: without an exponent from 1e-6 up to 1e21 (`0.30000000000000004`,
 /// `0.00001`), and with an unpadded one outside it (`1e-7`, `1e+21`).
 fn add_format_number<'ctx>(
@@ -173,17 +174,13 @@ fn add_format_number<'ctx>(
   let is_whole = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, back, x, "is_whole"))?;
   e(builder.build_conditional_branch(is_whole, whole_bb, shortest_bb))?;
 
-  // whole: below 1e21, print without decimals (adding +0.0 turns -0 into 0). JavaScript
-  // switches to exponent form from 1e21, which the shortest-%g path below produces.
+  // whole: below 2^53, every digit is significant: print them all (adding +0.0 turns -0
+  // into 0). From 2^53, JavaScript writes the fewest digits that read back as the number,
+  // padded with zeros below 1e21 and in exponent form from it: the shortest-%g path below
+  // finds those digits, and `found` pads them.
   builder.position_at_end(whole_bb);
-  let below_1e21 = e(builder.build_float_compare(
-    inkwell::FloatPredicate::OLT,
-    abs_x,
-    f64_type.const_float(1e21),
-    "below_1e21",
-  ))?;
   let whole_print_bb = context.append_basic_block(print_fn, "whole_print");
-  e(builder.build_conditional_branch(below_1e21, whole_print_bb, shortest_bb))?;
+  e(builder.build_conditional_branch(below_2_53, whole_print_bb, shortest_bb))?;
   builder.position_at_end(whole_print_bb);
   let no_neg_zero = e(builder.build_float_add(x, zero, "no_neg_zero"))?;
   let whole_fmt = e(builder.build_global_string_ptr("%.0f", "print_whole_fmt"))?;
@@ -253,6 +250,8 @@ fn add_format_number<'ctx>(
     ptr_t.fn_type(&[ptr_t.into(), ptr_t.into(), i64_t.into()], false),
   );
   let fixed_bb = context.append_basic_block(print_fn, "fixed");
+  let large_check_bb = context.append_basic_block(print_fn, "large_check");
+  let expand_bb = context.append_basic_block(print_fn, "expand");
   let exponent_bb = context.append_basic_block(print_fn, "exponent");
   let at_least = e(builder.build_float_compare(
     inkwell::FloatPredicate::OGE,
@@ -267,7 +266,100 @@ fn add_format_number<'ctx>(
     "below_1e_4",
   ))?;
   let in_fixed_range = e(builder.build_and(at_least, below, "fixed_range"))?;
-  e(builder.build_conditional_branch(in_fixed_range, fixed_bb, exponent_bb))?;
+  e(builder.build_conditional_branch(in_fixed_range, fixed_bb, large_check_bb))?;
+
+  // large_check: a whole number from 2^53 below 1e21 is written without an exponent.
+  builder.position_at_end(large_check_bb);
+  let below_1e21 = e(builder.build_float_compare(
+    inkwell::FloatPredicate::OLT,
+    abs_x,
+    f64_type.const_float(1e21),
+    "below_1e21",
+  ))?;
+  let large_whole = e(builder.build_and(
+    e(builder.build_not(below_2_53, "from_2_53"))?,
+    below_1e21,
+    "large_whole",
+  ))?;
+  e(builder.build_conditional_branch(large_whole, expand_bb, exponent_bb))?;
+
+  // expand: %g wrote `d.ddde+NN` (or the digits alone, when they reach the units). Drop
+  // the `.`, then write zeros over the exponent: NN - (digits - 1) of them.
+  builder.position_at_end(expand_bb);
+  let strchr_fn = libc(
+    "strchr",
+    ptr_t.fn_type(&[ptr_t.into(), i32_t.into()], false),
+  );
+  let atoi_fn = libc("atoi", i32_t.fn_type(&[ptr_t.into()], false));
+  let memset_fn = libc(
+    "memset",
+    ptr_t.fn_type(&[ptr_t.into(), i32_t.into(), i64_t.into()], false),
+  );
+  let find = |c: u8, name: &str| -> Result<inkwell::values::PointerValue<'ctx>, String> {
+    let found = e(builder.build_call(
+      strchr_fn,
+      &[buf.into(), i32_t.const_int(u64::from(c), false).into()],
+      name,
+    ))?;
+    match found.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v.into_pointer_value()),
+      _ => Err("strchr returned no value".to_string()),
+    }
+  };
+  let e_at = find(b'e', "e_at")?;
+  let has_exponent = e(builder.build_is_not_null(e_at, "has_exponent"))?;
+  let undot_bb = context.append_basic_block(print_fn, "undot");
+  let expanded_bb = context.append_basic_block(print_fn, "expanded");
+  e(builder.build_conditional_branch(has_exponent, undot_bb, expanded_bb))?;
+  builder.position_at_end(undot_bb);
+  let i8_t = context.i8_type();
+  let after_e =
+    unsafe { e(builder.build_gep(i8_t, e_at, &[i64_t.const_int(1, false)], "after_e"))? };
+  let exponent = e(builder.build_call(atoi_fn, &[after_e.into()], "exponent"))?;
+  let exponent = match exponent.try_as_basic_value() {
+    ValueKind::Basic(v) => v.into_int_value(),
+    _ => return Err("atoi returned no value".to_string()),
+  };
+  let dot_at = find(b'.', "dot_at")?;
+  let has_dot = e(builder.build_is_not_null(dot_at, "has_dot"))?;
+  let remove_dot_bb = context.append_basic_block(print_fn, "remove_dot");
+  let pad_bb = context.append_basic_block(print_fn, "pad");
+  e(builder.build_conditional_branch(has_dot, remove_dot_bb, pad_bb))?;
+  builder.position_at_end(remove_dot_bb);
+  let after_dot =
+    unsafe { e(builder.build_gep(i8_t, dot_at, &[i64_t.const_int(1, false)], "after_dot"))? };
+  let tail_len = e(builder.build_call(strlen_fn, &[after_dot.into()], "tail_len"))?;
+  let tail_len = match tail_len.try_as_basic_value() {
+    ValueKind::Basic(v) => v.into_int_value(),
+    _ => return Err("strlen returned no value".to_string()),
+  };
+  let tail_moved = e(builder.build_int_add(tail_len, i64_t.const_int(1, false), "tail_moved"))?;
+  e(builder.build_call(
+    memmove_fn,
+    &[dot_at.into(), after_dot.into(), tail_moved.into()],
+    "remove_dot",
+  ))?;
+  e(builder.build_unconditional_branch(pad_bb))?;
+  builder.position_at_end(pad_bb);
+  // The digits end where the `e` now is.
+  let digits_end = find(b'e', "digits_end")?;
+  let zeros = e(builder.build_int_sub(exponent, digits_v, "zeros_minus_one"))?;
+  let zeros = e(builder.build_int_add(zeros, i32_t.const_int(1, false), "zeros"))?;
+  let zeros = e(builder.build_int_z_extend(zeros, i64_t, "zeros_wide"))?;
+  e(builder.build_call(
+    memset_fn,
+    &[
+      digits_end.into(),
+      i32_t.const_int(u64::from(b'0'), false).into(),
+      zeros.into(),
+    ],
+    "pad_zeros",
+  ))?;
+  let end = unsafe { e(builder.build_gep(i8_t, digits_end, &[zeros], "end"))? };
+  e(builder.build_store(end, i8_t.const_zero()))?;
+  e(builder.build_unconditional_branch(expanded_bb))?;
+  builder.position_at_end(expanded_bb);
+  print_str(buf)?;
 
   // fixed: the same digits after "0.0000" (or "0.00000" below 1e-5):
   // decimals = digits - 1 + 5 (or + 6).
@@ -318,7 +410,6 @@ fn add_format_number<'ctx>(
   let formatted_bb = context.append_basic_block(print_fn, "formatted");
   e(builder.build_conditional_branch(padded, unpad_bb, formatted_bb))?;
   builder.position_at_end(unpad_bb);
-  let i8_t = context.i8_type();
   let zero_at = unsafe { e(builder.build_gep(i8_t, at, &[i64_t.const_int(2, false)], "zero_at"))? };
   let rest = unsafe { e(builder.build_gep(i8_t, at, &[i64_t.const_int(3, false)], "rest"))? };
   let rest_len = e(builder.build_call(strlen_fn, &[rest.into()], "rest_len"))?;
