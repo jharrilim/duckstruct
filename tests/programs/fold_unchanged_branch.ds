@@ -1,0 +1,7 @@
+// A fold whose body sometimes gives its accumulator back unchanged, starting from `[]`,
+// with values known only at run time.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+let evens = for x in z..z + 7 |[]| |acc, i| if x % 2 == 0 { acc.push(x) } else { acc }
+print(evens.length())
+print(match evens.get(3) { Option::Some { value } => value, Option::None => -1 })

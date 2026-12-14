@@ -113,6 +113,17 @@ impl FunctionBuilder {
     self.func.kind(var)
   }
 
+  /// The instruction that defined `var`, if one did (rather than a parameter).
+  pub(crate) fn defined_by(&self, var: Var) -> Option<&Op> {
+    self
+      .func
+      .blocks
+      .iter()
+      .flat_map(|b| &b.insts)
+      .find(|i| i.dest == Some(var))
+      .map(|i| &i.op)
+  }
+
   /// End the current block.
   pub(crate) fn terminate(&mut self, term: Terminator) {
     debug_assert!(!self.is_terminated(), "block terminated twice");

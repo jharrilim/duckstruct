@@ -2812,8 +2812,12 @@ impl Lowerer<'_, '_> {
             elems: Vec::new(),
           },
         );
-        // `[]`: nothing to convert, so the empty array of the wanted kind is it.
-        if self.generator.array_elem(have).is_none() {
+        // `[]` itself: nothing to convert, so the empty array of the wanted kind is it.
+        // (Only the literal: a variable whose kind says it holds nothing may be a loop's
+        // accumulator, whose kind is widened once its body shows what it holds.)
+        let literal =
+          matches!(b.defined_by(v), Some(Op::MakeArray { elems, .. }) if elems.is_empty());
+        if literal && self.generator.array_elem(have).is_none() {
           return Ok(empty);
         }
         return Ok(b.emit(kind, Op::ArrayJoin(v, empty)));
