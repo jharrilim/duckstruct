@@ -89,6 +89,7 @@ push_in_place: live=0 allocations=112 bytes=4066
 push_in_place_recursive: live=0 allocations=96 bytes=3107
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=1 bytes=56
+pushing_different_functions: live=0 allocations=31 bytes=1732
 ranges: live=0 allocations=18 bytes=18503
 recursion: live=0 allocations=0 bytes=0
 recursive_result_kinds: live=0 allocations=45 bytes=1469

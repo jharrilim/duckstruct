@@ -632,7 +632,7 @@ impl Lowerer<'_, '_> {
         let mut elems = Vec::with_capacity(vals.len());
         for v in vals {
           let v = self.expr(b, v, scope)?;
-          elems.push(self.await_var(b, v));
+          elems.push(self.await_var(b, v)?);
         }
         self.make_array(b, elems)
       }
@@ -640,7 +640,7 @@ impl Lowerer<'_, '_> {
         let mut vals = Vec::with_capacity(fields.len());
         for (name, value) in fields {
           let v = self.expr(b, value, scope)?;
-          vals.push((name.clone(), self.await_var(b, v)));
+          vals.push((name.clone(), self.await_var(b, v)?));
         }
         vals.sort_by(|x, y| x.0.cmp(&y.0));
         let shape = self.generator.intern_shape(Shape {
@@ -659,7 +659,7 @@ impl Lowerer<'_, '_> {
         let v = self.expr(b, expr, scope)?;
         match b.kind(v) {
           Kind::Array(arr) => match self.generator.array_elem(arr) {
-            Some(Kind::Task(id)) => Ok(self.await_array(b, v, id)),
+            Some(Kind::Task(id)) => self.await_array(b, v, id),
             Some(Kind::Union(u)) if self.generator.members(Kind::Union(u)).iter().any(|k| matches!(k, Kind::Task(_))) => {
               Err("LLVM backend: `await` on an array mixing tasks and other values isn't supported yet".to_string())
             }
@@ -674,7 +674,7 @@ impl Lowerer<'_, '_> {
             let mut vals = Vec::with_capacity(fields.len());
             for (i, (name, kind)) in fields.iter().enumerate() {
               let field = b.emit(*kind, Op::Field(v, i));
-              vals.push((name.clone(), self.await_var(b, field)));
+              vals.push((name.clone(), self.await_var(b, field)?));
             }
             let shape = self.generator.intern_shape(Shape {
               name: None,
@@ -688,7 +688,7 @@ impl Lowerer<'_, '_> {
               },
             ))
           }
-          _ => Ok(self.await_var(b, v)),
+          _ => self.await_var(b, v),
         }
       }
     }
@@ -1160,7 +1160,7 @@ impl Lowerer<'_, '_> {
 
   /// `await tasks` for an array of tasks `xs` (results of kind `task_result(task)`): a
   /// new array of each one's result, in order, awaiting them one after another.
-  fn await_array(&mut self, b: &mut FunctionBuilder, xs: Var, task: usize) -> Var {
+  fn await_array(&mut self, b: &mut FunctionBuilder, xs: Var, task: usize) -> Result<Var, String> {
     let result = self.generator.task_result(task);
     let out = self.generator.intern_array(Some(result));
     let out_kind = Kind::Array(out);
@@ -1184,27 +1184,37 @@ impl Lowerer<'_, '_> {
     b.branch(more, (body, vec![]), (exit, vec![acc]));
     b.switch_to(body);
     let t = b.emit(task_kind, Op::ArrayGet(xs, i));
-    let value = self.await_var(b, t);
+    let value = self.await_var(b, t)?;
     let pushed = b.emit(out_kind, Op::ArrayPush(acc, value));
     let one = b.emit(Kind::Int, Op::Int(1));
     let next = b.emit(Kind::Int, Op::IntAdd(i, one));
     b.jump(header, vec![next, pushed]);
     b.switch_to(exit);
-    done
+    Ok(done)
   }
 
-  /// `await` on one value: a task's result, or the value itself.
-  fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Var {
+  /// `await` on one value: a task's result, or the value itself. A union with tasks among
+  /// its members (a handler that may or may not wait) awaits whichever it holds.
+  fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
     match b.kind(v) {
       Kind::Task(id) => {
         let result = self.generator.task_result(id);
-        if b.is_coroutine() {
+        Ok(if b.is_coroutine() {
           b.emit(result, Op::Await(v))
         } else {
           b.emit(result, Op::AwaitBlocking(v))
-        }
+        })
       }
-      _ => v,
+      kind @ Kind::Union(_)
+        if self
+          .generator
+          .members(kind)
+          .iter()
+          .any(|m| matches!(m, Kind::Task(_))) =>
+      {
+        self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.await_var(b, member))
+      }
+      _ => Ok(v),
     }
   }
 
@@ -1607,7 +1617,7 @@ impl Lowerer<'_, '_> {
         let mut joined: Option<Var> = None;
         for part in parts {
           let v = self.expr(b, part, scope)?;
-          let v = self.await_var(b, v);
+          let v = self.await_var(b, v)?;
           let text = self.as_text(b, v)?;
           joined = Some(match joined {
             Some(j) => b.emit(Kind::Str, Op::Concat(j, text)),
@@ -2975,20 +2985,18 @@ impl Lowerer<'_, '_> {
         ("to_bytes", []) => self.array_to_bytes(b, recv, elem),
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;
-          // Pushing onto `[]` decides the element kind. Onto a mixed array (union
-          // elements), a value of one of its kinds is put into the union. Otherwise it must
-          // match: the elements already there would need converting.
+          let mut recv = recv;
+          // Pushing onto `[]` decides the element kind. A value of another kind than the
+          // elements' makes them a union of both (or their join, for two kinds of one
+          // shape): the elements already there are converted into it, in a new array, as
+          // `push` makes one anyway.
           if let Some(k) = elem.filter(|k| *k != b.kind(x)) {
-            let fits =
-              matches!(k, Kind::Union(_)) && self.generator.join_or_union(k, b.kind(x)) == k;
-            if !fits {
-              return Err(format!(
-                "LLVM backend: can't push {} onto an array of {}; write a mixed array as a literal, like `[1, \"a\"]`",
-                b.kind(x),
-                k
-              ));
+            let wider = self.generator.join_or_union(k, b.kind(x));
+            if wider != k {
+              let arr = self.generator.intern_array(Some(wider));
+              recv = self.coerce(b, recv, Kind::Array(arr))?;
             }
-            x = self.coerce(b, x, k)?;
+            x = self.coerce(b, x, wider)?;
           }
           let arr = self.generator.intern_array(Some(b.kind(x)));
           Ok(b.emit(Kind::Array(arr), Op::ArrayPush(recv, x)))

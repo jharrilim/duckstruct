@@ -1,0 +1,6 @@
+4
+30
+40
+plain: 200
+waits: 15
+fails: file not found: missing
