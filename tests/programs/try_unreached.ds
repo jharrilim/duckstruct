@@ -1,0 +1,29 @@
+// A function written with `?` gives a `Result` (an `Option`) even where its `?` is in
+// a branch that won't run, or where that `?` always fails.
+struct P { x: number }
+struct E { reason: string }
+f fail(reason: string) = Result::Err { error: E { reason: reason } }
+
+// Known arguments: the checker picks the branch.
+f from(n: number): Result<P, E> = if n == 1 { P { x: 1 } } else { fail("from failed")? }
+match from(0) { Result::Ok { value } => print(value.x), Result::Err { error } => print(error.reason) }
+match from(1) { Result::Ok { value } => print(value.x), Result::Err { error } => print(error.reason) }
+
+f first(xs: [number]): Option<number> = if xs.length() > 0 { xs[0] } else { Option::None? }
+match first([4]) { Option::Some { value } => print(value), Option::None => print("none") }
+match first([]) { Option::Some { value } => print(value), Option::None => print("none") }
+
+// Without a declared result.
+f loose(n) = if n == 1 { 7 } else { fail("loose failed")? }
+match loose(1) { Result::Ok { value } => print(value), Result::Err { error } => print(error.reason) }
+match loose(2) { Result::Ok { value } => print(value), Result::Err { error } => print(error.reason) }
+
+// Passed on through another `?`.
+f outer(n: number): Result<P, E> = from(n)?
+match outer(0) { Result::Ok { value } => print(value.x), Result::Err { error } => print("outer: " + error.reason) }
+
+// An argument known only when the program runs.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+match from(z) { Result::Ok { value } => print(value.x), Result::Err { error } => print(error.reason) }
+match from(z + 1) { Result::Ok { value } => print(value.x), Result::Err { error } => print(error.reason) }

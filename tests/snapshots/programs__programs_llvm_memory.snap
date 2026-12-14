@@ -95,6 +95,7 @@ trait_types: live=0 allocations=1 bytes=144
 traits: live=0 allocations=0 bytes=0
 traits_with_await: live=0 allocations=8 bytes=376
 try_operator: live=0 allocations=23 bytes=815
+try_unreached: live=0 allocations=2 bytes=75
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=96
 while_loops: live=0 allocations=11 bytes=372

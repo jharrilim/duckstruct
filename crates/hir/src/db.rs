@@ -47,6 +47,12 @@ pub struct Database {
   /// Expressions whose problem linking reported (`Shape::decode` for a type JSON can't
   /// give), which the checker says nothing more about.
   pub(crate) reported: std::collections::HashSet<DatabaseIdx>,
+  /// For each function being lowered, innermost last: whether its body has a `?` of its
+  /// own (not one in a function inside it).
+  tries_in: Vec<bool>,
+  /// The bodies of functions written with a `?`, each with whether the function says it
+  /// gives an `Option` (else it gives a `Result`).
+  try_bodies: std::collections::HashMap<DatabaseIdx, bool>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -185,6 +191,13 @@ impl Database {
     self
       .prelude_start
       .is_some_and(|start| u32::from(idx.into_raw()) >= start)
+  }
+
+  /// For a function body written with a `?`, whether the function gives an `Option`
+  /// (`Some(true)`) or a `Result` (`Some(false)`), as its declared result says. Its value
+  /// is wrapped in `Option::Some` or `Result::Ok` even where no `?` in it is reached.
+  pub fn try_body(&self, body: &DatabaseIdx) -> Option<bool> {
+    self.try_bodies.get(body).copied()
   }
 
   /// Whether linking reported a problem with `idx` already (see `reported`).
@@ -708,6 +721,9 @@ impl Database {
           self.exprs.alloc(Expr::Sync { expr, ast })
         }
         ast::Expr::Try(ast) => {
+          if let Some(has) = self.tries_in.last_mut() {
+            *has = true;
+          }
           let expr = self.lower_expr(ast.expr());
           self.exprs.alloc(Expr::Try { expr, ast })
         }
@@ -1193,11 +1209,18 @@ impl Database {
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
     let name = ast.name().map(|name| name.text().to_string());
     self.break_context.push(BreakContext::Function);
+    self.tries_in.push(false);
     let body = ast.body();
     self.function_body_next = matches!(body, Some(ast::Expr::Block(_)));
     let body = self.lower_expr(body);
     self.function_body_next = false;
     self.break_context.pop();
+    if self.tries_in.pop() == Some(true) {
+      let option = ast.return_type().is_some_and(|t| {
+        matches!(TypeExpr::lower(Some(t)), TypeExpr::Named { path, .. } if path.last().is_some_and(|s| s == "Option"))
+      });
+      self.try_bodies.insert(body, option);
+    }
     let expr = Expr::Function {
       body,
       name,

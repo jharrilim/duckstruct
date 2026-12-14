@@ -947,8 +947,10 @@ impl Lowerer<'_, '_> {
     early: &[(BlockId, Var)],
     declared: Option<Kind>,
   ) -> Result<Kind, String> {
+    // A body that never ends normally (it always fails at a `?`) returns only its failures.
+    let finishes = !self.nevers.contains(&result);
     let fits_declared = declared.filter(|d| {
-      self.generator.join_or_union(*d, b.kind(result)) == *d
+      (!finishes || self.generator.join_or_union(*d, b.kind(result)) == *d)
         && early
           .iter()
           .all(|(_, v)| self.rebuilt_member(b.kind(*v), *d).is_some())
@@ -958,10 +960,16 @@ impl Lowerer<'_, '_> {
       None => early
         .iter()
         .map(|(_, v)| b.kind(*v))
-        .fold(b.kind(result), |a, k| self.generator.join_or_union(a, k)),
+        .chain(finishes.then(|| b.kind(result)))
+        .reduce(|a, k| self.generator.join_or_union(a, k))
+        .unwrap_or(b.kind(result)),
     };
-    let returned = self.coerce(b, result, ret)?;
-    b.ret(returned);
+    if finishes {
+      let returned = self.coerce(b, result, ret)?;
+      b.ret(returned);
+    } else {
+      b.terminate(super::Terminator::Abort);
+    }
     for (block, failure) in early {
       b.switch_to(*block);
       let mut value = *failure;
@@ -1531,9 +1539,7 @@ impl Lowerer<'_, '_> {
       TypedExpr::Index { array, index, ty } => {
         let xs = self.expr(b, array, scope)?;
         let n = self.expr(b, index, scope)?;
-        let elem = self
-          .array_elem(b.kind(xs))?
-          .ok_or_else(|| "LLVM backend: can't index an empty array".to_string())?;
+        let elem = self.array_elem(b.kind(xs))?;
         if b.kind(n) != Kind::Number {
           return Err(format!(
             "LLVM backend: an index is {}, not a number",
@@ -1542,6 +1548,21 @@ impl Lowerer<'_, '_> {
         }
         let len = b.emit(Kind::Int, Op::ArrayLen(xs));
         let len_n = b.emit(Kind::Number, Op::IntToNumber(len));
+        // `[]` (in a branch for arrays with elements, say): any index is out of range, and
+        // what follows never runs.
+        let Some(elem) = elem else {
+          let message = self.fail_message(
+            b,
+            &[
+              Piece::Text("index "),
+              Piece::Number(n),
+              Piece::Text(" is out of range: the array's length is "),
+              Piece::Number(len_n),
+            ],
+          );
+          b.terminate(super::Terminator::Fail(message));
+          return Ok(self.never_value(b));
+        };
         let zero = b.emit(Kind::Number, Op::Number(0.0));
         let from_start = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, n, zero));
         let (before_end_check, out_of_range) = (b.block(), b.block());
@@ -3187,6 +3208,10 @@ impl Lowerer<'_, '_> {
     let mut vals = Vec::with_capacity(fields.len());
     for (name, value) in fields {
       let mut v = self.expr(b, value, scope)?;
+      // A field that never arrives (`Result::Ok { value: fail()? }`): nor does the object.
+      if self.nevers.contains(&v) {
+        return Ok(v);
+      }
       let declared = of_struct
         .and_then(|(_, kinds)| kinds.iter().find(|(n, _)| n == *name))
         .and_then(|(_, k)| *k);

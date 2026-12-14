@@ -215,7 +215,18 @@ impl TyCheck {
     let typed = self.infer_expr(scope, body, module_map);
     let try_scope = self.try_scopes.pop().unwrap_or_default();
     let value = self.ty_db.expr(&typed).ty();
-    let (variant, enum_name, args) = match try_scope.kind {
+    // A `?` the checker never reached (in a branch it knew wouldn't run) still makes the
+    // function give a `Result` (an `Option`), as it's written.
+    let kind = try_scope.kind.or_else(|| {
+      self.hir_db.try_body(body).map(|option| {
+        if option {
+          TryKind::Option
+        } else {
+          TryKind::Result
+        }
+      })
+    });
+    let (variant, enum_name, args) = match kind {
       None => return (typed, value),
       Some(TryKind::Result) => (
         "Result::Ok",
