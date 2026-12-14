@@ -211,11 +211,9 @@ impl TyCheck {
             }
             idx
           }
-          None => scope.def(name).unwrap_or_else(|| {
-            self.ty_db.alloc(TypedExpr::FunctionParameter {
-              name: name.clone(),
-              ty: Ty::Generic,
-            })
+          None => self.ty_db.alloc(TypedExpr::FunctionParameter {
+            name: name.clone(),
+            ty: Ty::Generic,
           }),
         };
         // A repeated name (reported above) keeps its place under a name no code can

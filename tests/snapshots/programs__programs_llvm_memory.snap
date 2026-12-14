@@ -69,6 +69,7 @@ negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=25 bytes=1043
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
+param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754
 push_in_place: live=0 allocations=112 bytes=4066
 push_in_place_recursive: live=0 allocations=96 bytes=3107

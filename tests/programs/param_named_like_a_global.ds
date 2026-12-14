@@ -1,0 +1,24 @@
+// A parameter named like a top-level `let` is the parameter in its function's body: the
+// `let`'s definition doesn't run again, and other arguments are what they are.
+struct Box { n: number }
+trait Get { f get(self): number; }
+impl Get for Box { f get(self) = self.n }
+
+f make(n: number) = {
+  print("made " + n)
+  Box { n }
+}
+
+let b = make(2)
+let c = make(3)
+f same(b) = b
+f got(b) = b.get() + 1
+print(same(b).n)
+print(same(c).n)
+print(got(b))
+print(got(c))
+
+let n = 5
+f twice(n) = n * 2
+print(twice(7))
+print(twice(n))
