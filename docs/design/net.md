@@ -1,0 +1,251 @@
+# The `net` module: TCP and UDP
+
+Status: planned. Phase 2 of [async.md](async.md). Needs `bytes` ([bytes.md](bytes.md))
+first, and opaque handle types (below).
+
+## Goal
+
+Programs can open TCP connections, serve them, and send UDP datagrams, on both backends,
+with the same results and errors. Modelled on Rust's `std::net`, in the shape the `file`
+module already has: async functions giving tasks of `Result`s, and `sync` for the
+blocking form where the backend has one.
+
+HTTP, TLS and WebSockets are later modules built on this one (see "Later").
+
+## The model at a glance
+
+```duckstruct nocheck
+use net::{ connect, listen, Connection }
+
+// A client
+f fetch(host: string): Task<Result<string, NetError>> = {
+  let conn = await connect("${host}:80")?
+  await conn.write_text("GET / HTTP/1.0\r\nHost: ${host}\r\n\r\n")?
+  let reply = await conn.read_to_end()?
+  conn.close()
+  reply.to_text_lossy()
+}
+
+// A server: each connection is served while the next is accepted
+f serve(conn: Connection) = {
+  let line = await conn.read_line()?
+  match line {
+    Option::Some { value } => await conn.write_text("you said: ${value}\n")?,
+    Option::None => 0,
+  }
+  conn.close()
+}
+let server = await listen("127.0.0.1:8080")?
+print("listening on ${server.address()}")
+while true {
+  let conn = await server.accept()?
+  let _ = serve(conn)        // fire-and-forget: the loop goes on to the next accept
+}
+```
+
+## The API
+
+### Addresses
+
+An address is a string, `"host:port"`, as Rust's `ToSocketAddrs` takes:
+
+- `"example.com:80"`: a name, looked up when connecting (the first address that
+  connects is used, as Rust and Node do).
+- `"127.0.0.1:8080"`, `"[::1]:8080"`: IPv4 and IPv6, with brackets around IPv6.
+- Port `0` in `listen` or `bind` asks the system for a free port; `address()` says which
+  it got. Tests rely on this.
+
+A malformed address is `NetError::InvalidAddress`. Structured `IpAddr`/`SocketAddr`
+types can come later; strings are what every caller has.
+
+`lookup(host): Task<Result<[string], NetError>>` gives a name's addresses, for programs
+that want to choose.
+
+### TCP connections
+
+`connect(address): Task<Result<Connection, NetError>>` opens a connection.
+
+| Method | Gives |
+|---|---|
+| `conn.read()` | `Task<Result<Option<bytes>, NetError>>`: what has arrived (at least one byte, up to 64 KiB), or `None` once the other side has finished sending |
+| `conn.read_exact(n)` | The next `n` bytes; `NetError::Closed` if the other side finishes first |
+| `conn.read_line()` | `Option<string>`: the text up to the next `\n` (without it, or a `\r\n`), or `None` at the end. A last line with no `\n` is still a line. Not UTF-8 is `NetError::NotText` |
+| `conn.read_to_end()` | `bytes`: everything until the other side finishes |
+| `conn.write(data: bytes)` | `number`: once all of it is handed to the system, how many bytes |
+| `conn.write_text(text: string)` | The same, for text as UTF-8 |
+| `conn.close_write()` | Tells the other side nothing more is coming (a half-close), keeping reading open |
+| `conn.close()` | Closes it. Not a task: it happens at once. Closing twice does nothing |
+| `conn.peer()`, `conn.local()` | The addresses at each end, as strings |
+
+Every method but `close`, `peer` and `local` gives a `Task<Result<..., NetError>>`.
+
+- **Reads keep what they didn't use.** A connection holds the bytes that have arrived
+  and no read has taken yet, so mixing `read_line` and `read_exact` (a header line, then
+  a body of known length) works. This is what Rust's `BufReader` does, built in.
+- **Reads and writes wait their turn.** Two reads on one connection at once are served
+  in the order they started, as are two writes; a read and a write go at the same time.
+- **A write finishes when the system has the data**, not when the other side has it, as
+  in every socket API.
+
+### TCP servers
+
+`listen(address): Task<Result<Listener, NetError>>` starts listening.
+
+| Method | Gives |
+|---|---|
+| `server.accept()` | `Task<Result<Connection, NetError>>`: the next connection |
+| `server.address()` | The address it listens on, with the real port when `0` was asked for |
+| `server.close()` | Stops listening; a waiting `accept` gives `NetError::Closed` |
+
+### UDP
+
+`bind(address): Task<Result<Socket, NetError>>` opens a UDP socket.
+
+| Method | Gives |
+|---|---|
+| `socket.send_to(data: bytes, address)` | `number`: bytes sent |
+| `socket.receive()` | `{ data: bytes, from: string }`: the next datagram (up to 64 KiB) and who sent it |
+| `socket.address()` | Its own address |
+| `socket.close()` | Closes it |
+
+### Errors
+
+```duckstruct nocheck
+pub enum NetError {
+  InvalidAddress { address: string },
+  NotFound { host: string },        // a name with no addresses (ENOTFOUND, EAI_NONAME)
+  Refused { address: string },      // ECONNREFUSED
+  Unreachable { address: string },  // ENETUNREACH, EHOSTUNREACH
+  TimedOut { address: string },     // ETIMEDOUT (the system's own connect timeout)
+  Reset { address: string },        // ECONNRESET, EPIPE: the other side went away
+  InUse { address: string },        // EADDRINUSE
+  Denied { address: string },       // EACCES, EPERM: a port below 1024, say
+  Closed,                           // used after close(), or finished early in read_exact
+  NotText { at: number },           // read_line on bytes that aren't UTF-8
+  Failed { address: string, code: string },  // anything else, with the system's name
+}
+```
+
+It implements `Error`, so `message()` reads like `connection refused by
+127.0.0.1:9`, and programs using `net` get it in their prelude, as `FileError` is.
+
+## Handles: values that stand for something open
+
+A `Connection` is a value like any other: it can be passed around, put in arrays and
+objects, and copied, and every copy is the same connection. What changes is the
+connection itself, outside the program, as a file changes when written.
+
+- **Opaque types.** `Connection`, `Listener` and `Socket` are declared by the `net`
+  module as opaque types: only the module's own code makes them, and outside it they
+  have no fields to read or set, so a program can't make one up. Each holds a handle
+  number into the runtime's table of open sockets. This is new: stdlib modules gain an
+  `opaque` struct declaration (not available to programs yet), which the checker
+  enforces where the module's code ends.
+- **Closing is explicit.** `close()` closes, and anything still open is closed when the
+  program ends. On LLVM, reference counting could close a connection when its last
+  copy goes, but JavaScript has nothing that does that dependably, and the two would
+  differ in when a socket closes. A scope that closes what's opened in it is the
+  general answer, and comes with async's phase 3 scopes.
+- **Using a closed handle** is `NetError::Closed`.
+- **An idle connection doesn't keep the program running.** As now, the program ends when
+  every task has finished: a pending `read` or `accept` is a task, so a server keeps
+  running, but a client that holds a connection it isn't using doesn't hang at the end.
+  (Node: `unref()` a socket while nothing waits on it.)
+
+## `sync`
+
+`sync connect(...)` and the rest block until done on LLVM, as file reads do. Node has no
+blocking sockets, so on JavaScript `sync` on a `net` call is a compile error naming the
+call, as async.md planned for exactly this case. The registry's per-backend
+`BackendSet` gains a blocking flag for that.
+
+## Backends
+
+### JavaScript (Node)
+
+- `net.connect`/`net.createServer` and `dgram` for UDP; `dns.promises.lookup`.
+- Each connection keeps a buffer of arrived bytes and a queue of waiting reads, filled by
+  `'data'`, ended by `'end'`. Reads are served from the buffer, so `read_line` and
+  `read_exact` don't lose data between them. `pause()` when the buffer passes 1 MiB and
+  nothing is reading, `resume()` when a read takes from it, so a slow reader can't run
+  out of memory.
+- Errors map from Node's `code` (`ECONNREFUSED`, ...), as `file` does.
+- `Uint8Array`s (bytes.md) go to and from `Buffer` without copying where Node allows.
+
+### LLVM
+
+- **Sockets are non-blocking**, and the scheduler waits on them with `poll()` when no
+  coroutine is ready, alongside the file helper thread. The helper thread now signals
+  finished jobs by writing a byte to a pipe that `poll()` also watches, instead of a
+  condition variable, so one wait covers both.
+- **`poll()`, not `epoll`/`kqueue`**: it's the same on Linux and macOS, simple, and fast
+  enough for the tens of connections a program here will have. Its cost grows with the
+  number of sockets, so `epoll`/`kqueue` can replace it behind the same functions when
+  that matters. libuv would do all of this but is a large new dependency.
+- **The handle table** holds each socket's descriptor, its read buffer, and its queues
+  of waiting reads and writes (each a task to finish). A handle's number is its index;
+  closed slots are reused, with a generation count so an old handle can't reach a new
+  socket.
+- **Connecting**: `connect()` gives `EINPROGRESS`; wait for writable, then read the
+  outcome with `getsockopt(SO_ERROR)`.
+- **Name lookups** (`getaddrinfo`) block, and no system offers a portable way to wait on
+  them, so they run on the file helper thread, as libuv does.
+- **`SIGPIPE`** is ignored at startup, so writing to a closed connection is
+  `NetError::Reset`, not the end of the program.
+- **Blocking forms** for `sync` call the same functions with blocking sockets.
+
+### The playground
+
+Browsers can't open sockets. The playground already stands in for Node's file functions
+with in-memory files; it does the same for `net` with an in-memory loopback: a program's
+`listen` and `connect` to its own addresses work, as two ends of a pipe, and any other
+address is `NetError::Refused`. So the docs' examples run in the playground, server and
+client together.
+
+## Tests
+
+- Program tests that start a server on `127.0.0.1:0` and connect to it from the same
+  program, so nothing depends on the internet or a fixed port: echo, lines, `read_exact`
+  after `read_line`, half-close, refused connections, `InUse`, UDP round trips, and many
+  connections at once. Both backends, the memory snapshot at `live=0`, and no handles
+  left open at the end (the memory report gains an open-handle count).
+- Error snapshots for `sync` on JavaScript and for making a `Connection` by hand.
+
+## Steps
+
+0. **`bytes`** (bytes.md).
+1. **Opaque types in stdlib modules**, and the handle table in both runtimes.
+2. **The LLVM scheduler waits with `poll()`**, the file helper signalling through a pipe.
+   No new features: the file tests must pass unchanged.
+3. **TCP client**: `connect`, `lookup`, the reads and writes, `close_write`, `close`,
+   `peer`, `local`, `NetError`; JavaScript and LLVM.
+4. **TCP server**: `listen`, `accept`, `address`, `close`.
+5. **UDP**: `bind`, `send_to`, `receive`.
+6. **The playground's loopback**, and docs: a reference page for `net`, examples that run
+   in the playground.
+
+Each step is a commit (or a few) with its tests and docs.
+
+## Later
+
+- **Timeouts and cancelling.** Async's phase 3 brings `first([...])`, which gives the
+  first task to finish and cancels the rest: with a `sleep(ms)` task, that's a timeout on
+  any operation (`first([conn.read(), sleep(5000)])`), so `net` needs no timeout
+  options of its own. Until then the system's own connect timeout applies.
+- **`http`**, a module on `net` and `bytes`: a client first, then a server.
+- **`tls`**: Node's `tls` on JavaScript; on LLVM it needs a TLS library (OpenSSL, or
+  rustls through a C interface), a new dependency to decide on then.
+- **Unix domain sockets**: `connect("unix:/path")`, if wanted.
+- **Socket options** (`TCP_NODELAY`, keep-alive) as methods when a program needs them.
+
+## Decisions
+
+- **Bytes first**: a socket carries bytes, chunks split characters, and protocols count
+  bytes. Text methods (`read_line`, `write_text`) sit on top.
+- **Addresses as strings**, like Rust's `ToSocketAddrs`.
+- **Buffered reads built in**, so line and length reads mix.
+- **Explicit `close()`**, closing what's left at exit, rather than closing on the last
+  reference, which only LLVM could do.
+- **`poll()` in the scheduler** rather than `epoll`/`kqueue` or libuv.
+- **No `sync` on JavaScript**: Node can't block on a socket.
+- **An in-memory loopback in the playground**, so examples run there.

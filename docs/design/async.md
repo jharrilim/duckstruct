@@ -4,7 +4,7 @@ Status: phase 1 (files) done on both backends: syntax, the checker (`Task`, infe
 async-ness, `await` on arrays and objects, `sync`), JavaScript (async functions, blocking
 `name__sync` versions, `fs/promises`), and on LLVM, async functions as coroutines, the
 scheduler, blocking versions for `sync`, and file reads and writes on a helper thread.
-Next: phase 2 (network).
+Next: phase 2 (network), planned in [net.md](net.md), after `bytes` ([bytes.md](bytes.md)).
 
 ## Goal
 
