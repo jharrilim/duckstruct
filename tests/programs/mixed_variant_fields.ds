@@ -1,0 +1,26 @@
+// Arrays of structs whose enum fields hold different variants: at the top level, and
+// in a function, searched with `find` (whose `Option` holds the struct).
+enum Shape { Dot, Box { items: [number] } }
+struct Named { name: string, shape: Shape }
+
+f size(s: Shape) = match s {
+  Shape::Box { items } => items.length(),
+  Shape::Dot => 0,
+}
+
+f size_of(all: [Named], name: string) = match all.find(f(n) = n.name == name) {
+  Option::Some { value } => size(value.shape),
+  Option::None => -1,
+}
+
+let everything = [Named { name: "dot", shape: Shape::Dot }, Named { name: "box", shape: Shape::Box { items: [7, 8] } }]
+print(size_of(everything, "box"))
+print(size_of(everything, "dot"))
+print(size_of(everything, "none"))
+
+f local() = {
+  let some = [Named { name: "a", shape: Shape::Box { items: [1, 2, 3] } }, Named { name: "b", shape: Shape::Dot }]
+  print(size_of(some, "a"))
+  print(size_of(some, "b"))
+}
+local()

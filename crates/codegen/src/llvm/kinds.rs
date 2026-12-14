@@ -292,9 +292,42 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
 
   /// The kind of a struct instance's value: its declared fields, sorted.
   fn instance_kind(&self, name: &str, args: &[Ty]) -> Option<Kind> {
+    let mut fields = self
+      .declared_fields(name, args)
+      .iter()
+      .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
+      .collect::<Option<Vec<_>>>()?;
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(Kind::Object(self.intern_shape(Shape {
+      name: Some(name.to_string()),
+      fields,
+    })))
+  }
+
+  /// The kind each field of struct `name` (with type arguments `args`) is declared to
+  /// have, where the backend can tell: a struct literal puts its values in these kinds, so
+  /// that every instance shares a layout (`Named { shape: Shape::Dot }` and
+  /// `Named { shape: Shape::Box { ... } }` both hold a `Shape`).
+  pub(crate) fn declared_field_kinds(
+    &self,
+    name: &str,
+    args: &[Ty],
+  ) -> Vec<(String, Option<Kind>)> {
+    self.resolving.borrow_mut().push(name.to_string());
+    let kinds = self
+      .declared_fields(name, args)
+      .iter()
+      .map(|(n, t)| (n.clone(), self.kind_from_ty(t)))
+      .collect();
+    self.resolving.borrow_mut().pop();
+    kinds
+  }
+
+  /// Struct `name`'s declared fields and their types, with type arguments `args` in place.
+  fn declared_fields(&self, name: &str, args: &[Ty]) -> Vec<(String, Ty)> {
     // A generic struct's fields with its type arguments in place (each instantiation is
     // its own layout); an unknown argument leaves the layout to the values.
-    let declared = match self.tycheck.struct_params.get(name) {
+    match self.tycheck.struct_params.get(name) {
       Some(params) => {
         let bindings: tycheck::FxIndexMap<String, Ty> = params
           .iter()
@@ -317,16 +350,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         .get(name)
         .cloned()
         .unwrap_or_default(),
-    };
-    let mut fields = declared
-      .iter()
-      .map(|(n, t)| self.kind_from_ty(t).map(|k| (n.clone(), k)))
-      .collect::<Option<Vec<_>>>()?;
-    fields.sort_by(|a, b| a.0.cmp(&b.0));
-    Some(Kind::Object(self.intern_shape(Shape {
-      name: Some(name.to_string()),
-      fields,
-    })))
+    }
   }
 
   pub(crate) fn kind_type<'ctx>(&self, kind: Kind, context: &'ctx Context) -> BasicTypeEnum<'ctx> {

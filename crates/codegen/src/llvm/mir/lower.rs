@@ -1217,7 +1217,12 @@ impl Lowerer<'_, '_> {
       }
       TypedExpr::StructInstance { name, fields, .. } => {
         let fields: Vec<_> = fields.iter().collect();
-        self.object(b, Some(name), &fields, scope)
+        let args = match self.generator.tycheck.ty_db.expr(idx).ty() {
+          Ty::Instance(_, args) => args,
+          _ => Vec::new(),
+        };
+        let declared = self.generator.declared_field_kinds(name, &args);
+        self.object(b, Some((name, &declared)), &fields, scope)
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
         let obj = self.expr(b, object, scope)?;
@@ -2595,6 +2600,20 @@ impl Lowerer<'_, '_> {
     Ok(result)
   }
 
+  /// Whether a value of kind `from` can be put into `to` by `coerce`: `to` is a union
+  /// holding every kind `from` may be.
+  fn fits_in(&self, from: Kind, to: Kind) -> bool {
+    let Kind::Union(_) = to else {
+      return false;
+    };
+    let members = self.generator.members(to);
+    self
+      .generator
+      .members(from)
+      .iter()
+      .all(|k| members.contains(k))
+  }
+
   /// `v` as a value of `kind`, which it must join with: unchanged, or put into a union.
   fn coerce(&mut self, b: &mut FunctionBuilder, v: Var, kind: Kind) -> Result<Var, String> {
     let from = b.kind(v);
@@ -2731,18 +2750,28 @@ impl Lowerer<'_, '_> {
   }
 
   /// An object literal or struct instance: fields evaluated in source order, laid out
-  /// sorted by name.
+  /// sorted by name. A struct instance's values are put in the kinds its fields are
+  /// declared to have, where that's a union holding the value's kind: so every instance
+  /// of the struct shares one layout.
   fn object(
     &mut self,
     b: &mut FunctionBuilder,
-    struct_name: Option<&String>,
+    of_struct: Option<(&String, &[FieldKind])>,
     fields: &[(&String, &TypedDatabaseIdx)],
     scope: &Scope,
   ) -> Result<Var, String> {
     let mut vals = Vec::with_capacity(fields.len());
     for (name, value) in fields {
-      vals.push(((*name).clone(), self.expr(b, value, scope)?));
+      let mut v = self.expr(b, value, scope)?;
+      let declared = of_struct
+        .and_then(|(_, kinds)| kinds.iter().find(|(n, _)| n == *name))
+        .and_then(|(_, k)| *k);
+      if let Some(to) = declared.filter(|to| self.fits_in(b.kind(v), *to)) {
+        v = self.coerce(b, v, to)?;
+      }
+      vals.push(((*name).clone(), v));
     }
+    let struct_name = of_struct.map(|(n, _)| n);
     vals.sort_by(|a, b| a.0.cmp(&b.0));
     let shape = self.generator.intern_shape(Shape {
       name: struct_name.cloned(),
@@ -2963,3 +2992,6 @@ fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
     _ => return None,
   })
 }
+
+/// A struct field's name and the kind its declared type gives, if the backend can tell.
+type FieldKind = (String, Option<Kind>);
