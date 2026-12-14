@@ -436,6 +436,7 @@ impl TyCheck {
         _ => None,
       };
       self.check_in(origin.map(str::to_string));
+      let before = scope.frame_def(stmt_ident);
       let mut typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
       self.check_in(None);
       if let Stmt::Expr(e) = statement {
@@ -449,7 +450,7 @@ impl TyCheck {
         if let (TypedStmt::VariableDef { name, .. }, 2..) = (&mut typed_stmt, *count) {
           let binding = format!("{}__ds_shadow{}", stmt_ident, *count - 1);
           *name = binding.clone();
-          scope.rename(stmt_ident.clone(), binding.clone());
+          scope.rename(stmt_ident.clone(), binding.clone(), before);
           self.ty_db.define(binding.clone(), typed_stmt);
           self.ty_db.alias(stmt_ident.clone(), &binding);
           continue;
@@ -1264,6 +1265,22 @@ impl TyCheck {
       TypedExpr::VariableRef { var, ty } if self.imported_refs.contains(lhs) => {
         self.call_by_signature(lhs, &var, ty, args, ast)
       }
+      // A `let` that shadows another name, by its hidden name: its value, as below.
+      TypedExpr::VariableRef { var, .. } if scope.renamed_def(&var).is_some() => {
+        let def = scope.renamed_def(&var).expect("renamed");
+        if Self::is_runtime_function_value(self.ty_db.expr(&def)) {
+          return self.opaque_call(lhs, args);
+        }
+        let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
+        let named = matches!(
+          self.ty_db.expr(&def),
+          TypedExpr::FunctionDef(FunctionDef { name: Some(_), .. })
+        );
+        if !named && matches!(self.ty_db.expr(&call), TypedExpr::FunctionCall { .. }) {
+          self.calls_through_variables.insert(call, *lhs);
+        }
+        call
+      }
       TypedExpr::VariableRef { var, ty } => {
         if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
           // A recursive call from inside the function being inferred, or a call to one
@@ -1286,7 +1303,7 @@ impl TyCheck {
             ty,
           });
         }
-        match scope.def(&var) {
+        match scope.plain_def(&var) {
           // A reference that is its own definition (an imported item bound by `use`).
           Some(def) if def == *lhs => self.call_by_signature(lhs, &var, ty, args, ast),
           // The variable holds a function chosen at runtime (an if/else of functions, say):

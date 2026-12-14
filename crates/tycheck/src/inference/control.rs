@@ -661,15 +661,15 @@ impl TyCheck {
         // references after it use: the earlier binding keeps its name, for its value and
         // for functions defined before (code generators bind each name once in a scope,
         // and its value can then use the earlier one, as in `let a = a + 1`).
-        let shadows = match stmt {
-          Stmt::VariableDef { name, .. } => scope.def(name).is_some(),
-          _ => false,
+        let (shadows, before) = match stmt {
+          Stmt::VariableDef { name, .. } => (scope.def(name).is_some(), scope.frame_def(name)),
+          _ => (false, None),
         };
         let mut typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
         if let (TypedStmt::VariableDef { name, .. }, true) = (&mut typed, shadows) {
           self.local_shadows += 1;
           let binding = format!("{}__ds_local{}", name, self.local_shadows);
-          scope.rename(name.clone(), binding.clone());
+          scope.rename(name.clone(), binding.clone(), before);
           *name = binding;
         }
         // A statement before the block's last one gives a value nothing uses.

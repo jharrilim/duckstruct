@@ -101,6 +101,19 @@ impl TypedDatabase {
     self.defs.get(name).map(|&i| &self.stmts[i].1)
   }
 
+  /// The definition written with the name `name`, not one that redefines it (which goes
+  /// by a hidden name, though `definition` gives it for `name`): what a reference to
+  /// `name` in the typed program means.
+  pub fn own_definition(&self, name: &str) -> Option<&TypedStmt> {
+    self
+      .stmts
+      .iter()
+      .find(|(n, stmt)| {
+        n == name && !matches!(stmt, TypedStmt::Expr(_) | TypedStmt::ImplDef { .. })
+      })
+      .map(|(_, stmt)| stmt)
+  }
+
   pub fn definition_expr(&self, name: &str) -> Option<&TypedExpr> {
     let def = self.definition(name);
     def.map(|d| self.expr(d.value()))

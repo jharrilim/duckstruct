@@ -27,6 +27,11 @@ pub struct Frame {
   /// earlier definition (which code above it, and functions defined before it, still use)
   /// keeps its name.
   renamed: FxIndexMap<String, String>,
+  /// The definition each hidden name (in `renamed`, now or before) is of.
+  hidden: FxIndexMap<String, TypedDatabaseIdx>,
+  /// For a name this frame renamed, the definition it had here before, which the name
+  /// written still refers to (a `let` defining it again goes by a hidden name).
+  plain: FxIndexMap<String, TypedDatabaseIdx>,
 }
 
 impl Frame {
@@ -203,8 +208,23 @@ impl Scope {
   }
 
   /// Has the current frame's definition of `name` go by `binding` (see [`Frame::renamed`]).
-  pub fn rename(&mut self, name: String, binding: String) {
-    self.current_frame_mut().renamed.insert(name, binding);
+  /// `before`: what `name` was defined as in this frame before, if anything.
+  pub fn rename(&mut self, name: String, binding: String, before: Option<TypedDatabaseIdx>) {
+    let frame = self.current_frame_mut();
+    if let Some(def) = frame.defs.get(&name) {
+      frame.hidden.insert(binding.clone(), *def);
+    }
+    if !frame.renamed.contains_key(&name) {
+      if let Some(before) = before {
+        frame.plain.insert(name.clone(), before);
+      }
+    }
+    frame.renamed.insert(name, binding);
+  }
+
+  /// What `name` was defined as in the current frame, if anything.
+  pub fn frame_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
+    self.current_frame().defs.get(name).copied()
   }
 
   /// The name the definition `name` refers to here goes by in the typed program: `name`
@@ -221,6 +241,38 @@ impl Scope {
     name.to_string()
   }
 
+  /// The definition a hidden name (see [`Frame::renamed`]) is of, while it's in scope.
+  pub fn renamed_def(&self, binding: &str) -> Option<TypedDatabaseIdx> {
+    self
+      .frames
+      .iter()
+      .rev()
+      .find_map(|frame| frame.hidden.get(binding).copied())
+  }
+
+  /// The definition `name`, as written in the typed program, refers to: as [`Scope::def`],
+  /// except where a `let` defined it again under a hidden name, when it's the one before.
+  pub fn plain_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
+    for frame in self.frames.iter().rev() {
+      if frame.renamed.contains_key(name) {
+        match frame.plain.get(name) {
+          Some(def) => return Some(*def),
+          // Defined around this frame before (or a parameter here).
+          None => {
+            if let Some(arg) = frame.args.get(name) {
+              return Some(*arg);
+            }
+            continue;
+          }
+        }
+      }
+      if let Some(d) = frame.defs.get(name).or_else(|| frame.args.get(name)) {
+        return Some(*d);
+      }
+    }
+    None
+  }
+
   /// Defines variables for the current frame in scope.
   pub fn define_all(&mut self, defs: &FxIndexMap<String, TypedDatabaseIdx>) {
     self.current_frame_mut().defs.extend(defs.clone());
@@ -231,13 +283,16 @@ impl Scope {
   }
 
   pub fn is_late_binding(&self, name: &str) -> bool {
-    self.frames.iter().any(|frame| {
-      frame
-        .name
-        .as_ref()
-        .map(|frame_name| frame_name == name)
-        .unwrap_or(false)
-    })
+    // Unless something inside it is named so too: a parameter, or a `let`.
+    for frame in self.frames.iter().rev() {
+      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
+        return false;
+      }
+      if frame.name.as_deref() == Some(name) {
+        return true;
+      }
+    }
+    false
   }
 
   /// Looks up a definition to see if it's in scope. Definitions are anything defined by "let",
@@ -259,9 +314,22 @@ impl Scope {
     let mut args = FxIndexMap::default();
     let mut defs = FxIndexMap::default();
     let mut renamed: FxIndexMap<String, String> = FxIndexMap::default();
+    let mut hidden = FxIndexMap::default();
+    let mut plain: FxIndexMap<String, TypedDatabaseIdx> = FxIndexMap::default();
     for frame in self.frames.iter() {
       args.extend(frame.args.clone());
       defs.extend(frame.defs.clone());
+      hidden.extend(frame.hidden.clone());
+      // What a name renamed here stood for before; one renamed further out but defined
+      // here stands for this.
+      for name in frame.defs.keys().chain(frame.args.keys()) {
+        if !frame.renamed.contains_key(name) {
+          plain.shift_remove(name);
+        }
+      }
+      for (name, def) in &frame.plain {
+        plain.entry(name.clone()).or_insert(*def);
+      }
       // A name defined again further in goes by its own name, unless renamed there too.
       for name in frame.defs.keys().chain(frame.args.keys()) {
         renamed.shift_remove(name);
@@ -272,6 +340,8 @@ impl Scope {
     frame.defs = defs;
     frame.args = args;
     frame.renamed = renamed;
+    frame.hidden = hidden;
+    frame.plain = plain;
     scope
   }
 

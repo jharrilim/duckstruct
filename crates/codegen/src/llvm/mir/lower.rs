@@ -1175,7 +1175,7 @@ impl Lowerer<'_, '_> {
           b.name(v, var);
           return Ok(v);
         }
-        if let Some(stmt) = tycheck.ty_db.definition(var) {
+        if let Some(stmt) = tycheck.ty_db.own_definition(var) {
           // A top-level function used as a value captures nothing.
           if let TypedExpr::FunctionDef(_) = tycheck.ty_db.expr(stmt.value()) {
             let shape = self.generator.intern_func(FuncShape {
@@ -2508,7 +2508,11 @@ impl Lowerer<'_, '_> {
           .local_functions
           .get(var)
           .map(|idx| tycheck.ty_db.expr(idx));
-        match local.or_else(|| tycheck.ty_db.definition_expr(var)) {
+        let own = tycheck
+          .ty_db
+          .own_definition(var)
+          .map(|stmt| tycheck.ty_db.expr(stmt.value()));
+        match local.or(own) {
           Some(TypedExpr::FunctionDef(fd)) => Some((var.as_str(), fd)),
           // A function made inside a block captures what it uses when it's made, so one
           // defined later in the block isn't there yet (and capturing each other would make

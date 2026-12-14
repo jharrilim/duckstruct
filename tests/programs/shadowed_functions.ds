@@ -1,0 +1,49 @@
+// A `let` naming a function like one around it (the function it's in, or an earlier
+// `let`): a call by that name calls the latest, and a use in its value the one before.
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// A lambda named like the function it's in.
+f shadow(n: number) = {
+  let shadow = f(k: number) = k * 100;
+  shadow(n)
+}
+print(shadow(3))
+print(shadow(z + 3))
+
+// Defined again, using the one before.
+f twice(n: number) = {
+  let twice = f(k: number) = k + 1;
+  let twice = f(k: number) = twice(k) * 2;
+  twice(n)
+}
+print(twice(3))
+print(twice(z + 3))
+
+// Three times.
+f thrice(n: number) = {
+  let a = f(k: number) = k + 1;
+  let a = f(k: number) = a(k) * 2;
+  let a = f(k: number) = a(k) - 3;
+  a(n)
+}
+print(thrice(3))
+print(thrice(z + 3))
+
+// Chosen between a new one and the one before.
+f pick(n: number) = {
+  let a = f(k: number) = k;
+  let a = if n > 1 { f(k: number) = k * 10 } else { a };
+  a(n)
+}
+print(pick(2))
+print(pick(1))
+print(pick(z + 2))
+print(pick(z + 1))
+
+// At the top level.
+let top = f(k: number) = k + 5
+let top = f(k: number) = top(k) * 3
+print(top(1))
+print(top(z + 1))

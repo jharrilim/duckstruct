@@ -79,6 +79,7 @@ rest_anywhere: live=0 allocations=30 bytes=1205
 rest_patterns: live=0 allocations=31 bytes=1065
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
+shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 small_numbers: live=0 allocations=2 bytes=64
 string_escapes: live=0 allocations=1 bytes=30

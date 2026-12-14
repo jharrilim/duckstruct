@@ -57,6 +57,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         self.referenced_names(&fd.body, out);
       }
       TypedExpr::FunctionCall { def, args, .. } => {
+        // A call through a variable holding a function value calls what it holds.
+        if let Some(var) = self.tycheck.calls_through_variables.get(idx) {
+          visit(var);
+        }
         visit(def);
         args.iter().for_each(visit);
       }

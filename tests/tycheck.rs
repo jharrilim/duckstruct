@@ -1158,6 +1158,26 @@ mod recursion {
   use super::*;
 
   #[test]
+  fn a_let_named_like_the_function_its_in_is_that_let() {
+    // Its name, inside, is the `let` rather than the function (a recursive call).
+    let code = "f shadow(n) { let shadow = f(k) = k * 100; shadow(n) }\nlet a = shadow(3)";
+    expect_type_for_definition(&tycheck(code), "a", Ty::Number(Some(300.0)));
+  }
+
+  #[test]
+  fn a_function_defined_again_with_let_can_call_the_one_before() {
+    // Three times in a block, chosen between two, and at the top level: each name refers
+    // to the definition before it, however many came after.
+    for (code, value) in [
+      ("f g(n) { let a = f(k) = k + 1; let a = f(k) = a(k) * 2; let a = f(k) = a(k) - 3; a(n) }\nlet r = g(3)", 5.0),
+      ("f g(n) { let a = f(k) = k; let a = if n > 1 { f(k) = k * 10 } else { a }; a(n) }\nlet r = g(1)", 1.0),
+      ("let top = f(k) = k + 5\nlet top = f(k) = top(k) * 3\nlet r = top(1)", 18.0),
+    ] {
+      expect_type_for_definition(&tycheck(code), "r", Ty::Number(Some(value)));
+    }
+  }
+
+  #[test]
   fn tycheck_recursive_function_called_with_known_argument() {
     let code = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nlet a = fact(5)";
     let tycheck = tycheck(code);
