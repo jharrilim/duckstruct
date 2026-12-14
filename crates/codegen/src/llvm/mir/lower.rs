@@ -25,6 +25,18 @@ use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 /// visible after them in their own block.
 type Scope = HashMap<String, Var>;
 
+/// Functions a block defines that call each other (directly or through one another) and
+/// capture what the block defines. None captures another, which would make a reference
+/// cycle: each captures what any of them uses (`captures`), and a member's body makes the
+/// closures of the others it uses from those.
+#[derive(Debug)]
+struct Group {
+  /// Each member's name and definition.
+  members: Vec<(String, TypedDatabaseIdx)>,
+  /// What any member refers to, other than the members and its own parameters (sorted).
+  captures: Vec<String>,
+}
+
 /// Part of a message for a program stopping partway (`Lowerer::fail_message`).
 enum Piece<'a> {
   Text(&'a str),
@@ -53,6 +65,8 @@ struct Lowerer<'g, 't> {
   /// Functions of the blocks being lowered not made yet, as they use something the block
   /// defines further down: by name, what they still wait for (see `block_needs`).
   unmade: HashMap<String, Vec<String>>,
+  /// The group of each block function in one (see `Group`), by its definition.
+  groups: HashMap<TypedDatabaseIdx, std::rc::Rc<Group>>,
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
@@ -126,6 +140,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     provisional: Vec::new(),
     local_functions: HashMap::new(),
     unmade: HashMap::new(),
+    groups: HashMap::new(),
     blocking: false,
     early_returns: Vec::new(),
     file_coroutines: HashSet::new(),
@@ -391,15 +406,41 @@ impl Lowerer<'_, '_> {
     }
     if let Some((id, env)) = env {
       let shape = self.generator.func_shape(id);
+      // (A group's member captures what any of them uses: its own parameters come first.)
+      let mut captured = Vec::with_capacity(shape.captures.len());
       for (i, (name, kind)) in shape.captures.iter().enumerate() {
         let v = b.emit(*kind, Op::Field(env, i));
         b.name(v, name);
-        scope.insert(name.clone(), v);
+        scope.entry(name.clone()).or_insert(v);
+        captured.push(v);
       }
       // A named closure (a function defined in a block) calls itself through its own
       // value, which is what this version was given.
       if let Some(name) = &shape.name {
         scope.entry(name.clone()).or_insert(env);
+      }
+      // The other members of its group it uses, made from the same captures.
+      if let Some(group) = self.groups.get(&shape.def).cloned() {
+        let mut used = HashSet::new();
+        self.generator.referenced_names(&def.body, &mut used);
+        for (name, idx) in &group.members {
+          if !used.contains(name) || scope.contains_key(name) {
+            continue;
+          }
+          let id = self.generator.intern_func(FuncShape {
+            def: *idx,
+            name: Some(name.clone()),
+            captures: shape.captures.clone(),
+          })?;
+          let v = b.emit(
+            Kind::Func(id),
+            Op::MakeFunc {
+              shape: id,
+              captures: captured.clone(),
+            },
+          );
+          scope.insert(name.clone(), v);
+        }
       }
     }
     self.provisional.push(HashMap::new());
@@ -1150,7 +1191,8 @@ impl Lowerer<'_, '_> {
         // function the block defines further down that is itself a closure, once that one
         // is made. (Making one has no effect, and it can't change, so when doesn't matter
         // otherwise; code that runs before a function's definition can't use it.)
-        let needs = self.block_needs(stmts, &scope);
+        let mut needs = self.block_needs(stmts, &scope);
+        self.group_functions(stmts, &mut needs);
         let outer_unmade = self.unmade.clone();
         let mut waiting: Vec<(String, TypedDatabaseIdx)> = Vec::new();
         for stmt in stmts {
@@ -1292,12 +1334,21 @@ impl Lowerer<'_, '_> {
         self.method_call(b, recv, method, trait_name.as_deref(), args, ty, scope)
       }
       TypedExpr::FunctionDef(fd) => {
-        // A lambda captures the locals its body refers to (other than its parameters).
-        let mut names = HashSet::new();
-        self.generator.referenced_names(&fd.body, &mut names);
+        // A lambda captures the locals its body refers to (other than its parameters); a
+        // member of a group, what any of them refers to.
+        let names: Vec<String> = match self.groups.get(idx) {
+          Some(group) => group.captures.clone(),
+          None => {
+            let mut names = HashSet::new();
+            self.generator.referenced_names(&fd.body, &mut names);
+            names
+              .into_iter()
+              .filter(|n| !fd.params.contains_key(n))
+              .collect()
+          }
+        };
         let mut captured: Vec<(String, Var)> = names
           .into_iter()
-          .filter(|n| !fd.params.contains_key(n))
           .filter_map(|n| scope.get(&n).map(|v| (n, *v)))
           .collect();
         captured.sort_by(|a, b| a.0.cmp(&b.0));
@@ -2378,8 +2429,10 @@ impl Lowerer<'_, '_> {
         .collect::<Vec<_>>()
         .join(", ");
       return Err(if missing.iter().all(|m| self.unmade.contains_key(m)) {
+        // (Functions waiting for each other are a group, made together: these wait for
+        // something further down.)
         format!(
-          "LLVM backend: `{}` and {} call each other and capture what their block defines, which isn't supported yet",
+          "LLVM backend: `{}` can't be called here: it uses {}, which uses what's defined after this call",
           name, listed
         )
       } else {
@@ -2484,6 +2537,83 @@ impl Lowerer<'_, '_> {
         (name, needs)
       })
       .collect()
+  }
+
+  /// Finds the groups of functions in `stmts` (a block) that call each other through
+  /// `needs` (see `Group`), records them, and has each member wait for what any of them
+  /// waits for rather than for each other.
+  fn group_functions(&mut self, stmts: &[TypedStmt], needs: &mut HashMap<String, Vec<String>>) {
+    let tycheck = self.generator.tycheck;
+    let functions: Vec<(String, TypedDatabaseIdx)> = stmts
+      .iter()
+      .filter_map(|s| match s {
+        TypedStmt::FunctionDef { name, value, .. } | TypedStmt::VariableDef { name, value, .. }
+          if matches!(tycheck.ty_db.expr(value), TypedExpr::FunctionDef(_)) =>
+        {
+          Some((name.clone(), *value))
+        }
+        _ => None,
+      })
+      .collect();
+    // The block's functions each reaches through what it waits for.
+    let reach = |from: &str| {
+      let mut seen: HashSet<String> = HashSet::new();
+      let mut stack = vec![from.to_string()];
+      while let Some(f) = stack.pop() {
+        for n in needs.get(&f).into_iter().flatten() {
+          if seen.insert(n.clone()) {
+            stack.push(n.clone());
+          }
+        }
+      }
+      seen
+    };
+    let reached: HashMap<&String, HashSet<String>> =
+      functions.iter().map(|(n, _)| (n, reach(n))).collect();
+    let mut grouped: HashSet<String> = HashSet::new();
+    for (name, _) in &functions {
+      if grouped.contains(name) {
+        continue;
+      }
+      let members: Vec<(String, TypedDatabaseIdx)> = functions
+        .iter()
+        .filter(|(other, _)| {
+          other == name || (reached[name].contains(other) && reached[other].contains(name))
+        })
+        .cloned()
+        .collect();
+      if members.len() < 2 {
+        continue;
+      }
+      let names: HashSet<&String> = members.iter().map(|(n, _)| n).collect();
+      let mut captures: HashSet<String> = HashSet::new();
+      let mut waits: HashSet<String> = HashSet::new();
+      for (member, value) in &members {
+        if let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(value) {
+          let mut used = HashSet::new();
+          self.generator.referenced_names(&fd.body, &mut used);
+          captures.extend(
+            used
+              .into_iter()
+              .filter(|n| !names.contains(n) && !fd.params.contains_key(n)),
+          );
+        }
+        waits.extend(needs[member].iter().filter(|n| !names.contains(n)).cloned());
+      }
+      let mut captures: Vec<String> = captures.into_iter().collect();
+      captures.sort();
+      let mut waits: Vec<String> = waits.into_iter().collect();
+      waits.sort();
+      let group = std::rc::Rc::new(Group {
+        members: members.clone(),
+        captures,
+      });
+      for (member, value) in &members {
+        grouped.insert(member.clone());
+        needs.insert(member.clone(), waits.clone());
+        self.groups.insert(*value, group.clone());
+      }
+    }
   }
 
   /// `recv.method(args)` with the receiver already evaluated: an array's built-in method

@@ -1,0 +1,39 @@
+// Functions made in a block that call each other and capture what the block defines.
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// Two functions in a block calling each other, capturing the block's `bonus`.
+f parity(n: number, bonus: number) = {
+  f even(x: number) = if x == 0 { bonus } else { odd(x - 1) };
+  f odd(x: number) = if x == 0 { 0 } else { even(x - 1) };
+  even(n)
+}
+print(parity(z + 4, 7))
+print(parity(z + 3, 7))
+
+// Three, one with a parameter named like another's capture.
+f cycle(n: number) = {
+  let step = 1;
+  let label = "!";
+  f a(k: number) = if k <= 0 { "a" } else { b(k - step) };
+  f b(k: number) = if k <= 0 { "b" + label } else { c(k - step) };
+  f c(label: number) = if label <= 0 { "c" } else { a(label - step) };
+  a(n)
+}
+print(cycle(z + 4))
+print(cycle(z + 5))
+
+// One passed as a value, and one called from a function made in another.
+f apply(g: f(number): number, k: number) = g(k)
+f updown(n: number) = {
+  let base = 10 + z;
+  f up(k: number) = if k == 0 { base } else { apply(down, k - 1) + 1 };
+  f down(k: number) = if k == 0 { base } else {
+    let again = f(j: number) = up(j);
+    again(k - 1) - 1
+  };
+  up(n)
+}
+print(updown(z + 3))
+print(updown(z + 4))
