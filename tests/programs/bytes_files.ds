@@ -1,0 +1,34 @@
+// Reading and writing files as bytes, and reading text that isn't UTF-8.
+use file::{ read, write, read_bytes, write_bytes }
+
+f show(r) = match r {
+  Result::Ok { value } => "ok: " + value,
+  Result::Err { error } => error.message(),
+}
+
+// A 0, bytes that aren't UTF-8, and a character's two bytes.
+let data = b"\x00\xff\x89PNG\r\n" + "é".to_bytes()
+print(show(write_bytes("data.bin", data).await))
+match read_bytes("data.bin").await {
+  Result::Ok { value } => print(value == data),
+  Result::Err { error } => print(error.message()),
+}
+match sync read_bytes("data.bin") {
+  Result::Ok { value } => print(value.to_hex()),
+  Result::Err { error } => print(error.message()),
+}
+print(show(read("data.bin").await))
+print(show(sync read("data.bin")))
+match read_bytes("missing.bin").await {
+  Result::Ok { value } => print(value.length()),
+  Result::Err { error } => print(error.message()),
+}
+print(show(write_bytes("no-such-dir/data.bin", data).await))
+print(show(sync write_bytes("empty.bin", b"")))
+
+// Text written is its UTF-8 bytes.
+print(show(write("text.txt", "héllo").await))
+match read_bytes("text.txt").await {
+  Result::Ok { value } => print(value.to_hex()),
+  Result::Err { error } => print(error.message()),
+}

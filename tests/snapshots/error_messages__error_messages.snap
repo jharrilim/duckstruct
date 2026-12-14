@@ -504,7 +504,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 1 | print("abc".size())
   |       ^^^^^^^^^^ this is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -608,7 +608,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 2 | print(s.size())
   |       ^^^^^^ `s` is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -620,7 +620,7 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `all`, `any`, `find`, `get`, `position`
+  = help: arrays have the methods `length`, `push`, `to_bytes`, `all`, `any`, `find`, `get`, `position`
 
 error: could not compile `main.ds` due to 1 error
 

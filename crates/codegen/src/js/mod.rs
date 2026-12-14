@@ -193,27 +193,29 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
-  /// The built-in file leaves `__io_read(path)` and `__io_write(path, contents)`: waiting
-  /// (a promise), or blocking in a blocking version. Each gives `{ ok, text | bytes, code }`,
-  /// `code` being Node's name for the failure (`ENOENT`, ...).
+  /// The built-in file leaves `__io_read(path)` and `__io_write(path, data)`: waiting
+  /// (a promise), or blocking in a blocking version. Each gives `{ ok, data | bytes, code }`,
+  /// `data` being the file's bytes (a `Uint8Array` over the `Buffer`'s memory, which
+  /// nothing else holds) and `code` Node's name for the failure (`ENOENT`, ...).
   fn io_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
     let fs = "require(\"fs\")";
-    let failed = "(e) => ({ ok: false, text: \"\", bytes: 0, code: String(e.code) })";
+    let failed = "(e) => ({ ok: false, data: new Uint8Array(0), bytes: 0, code: String(e.code) })";
+    let read = "(buf) => ({ ok: true, data: new Uint8Array(buf.buffer, buf.byteOffset, buf.length), code: \"\" })";
     Some(match (callee, blocking) {
       ("__io_read", false) => format!(
-        "{}.promises.readFile({}, \"utf8\").then((text) => ({{ ok: true, text, code: \"\" }}), {})",
-        fs, args[0], failed
+        "{}.promises.readFile({}).then({}, {})",
+        fs, args[0], read, failed
       ),
       ("__io_read", true) => format!(
-        "((p) => {{ try {{ return {{ ok: true, text: {}.readFileSync(p, \"utf8\"), code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({})",
-        fs, failed, args[0]
+        "((p) => {{ try {{ return ({})({}.readFileSync(p)); }} catch (e) {{ return ({})(e); }} }})({})",
+        read, fs, failed, args[0]
       ),
       ("__io_write", false) => format!(
-        "((p, c) => {}.promises.writeFile(p, c).then(() => ({{ ok: true, bytes: Buffer.byteLength(c), code: \"\" }}), {}))({}, {})",
+        "((p, c) => {}.promises.writeFile(p, c).then(() => ({{ ok: true, bytes: c.length, code: \"\" }}), {}))({}, {})",
         fs, failed, args[0], args[1]
       ),
       ("__io_write", true) => format!(
-        "((p, c) => {{ try {{ {}.writeFileSync(p, c); return {{ ok: true, bytes: Buffer.byteLength(c), code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({}, {})",
+        "((p, c) => {{ try {{ {}.writeFileSync(p, c); return {{ ok: true, bytes: c.length, code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({}, {})",
         fs, failed, args[0], args[1]
       ),
       _ => return None,
@@ -258,7 +260,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self.used_runtime_ids.borrow().clone()
   }
 
-  /// `recv.method(args)` deciding at runtime what `recv` is: an array or a string gets its
+  /// `recv.method(args)` deciding at runtime what `recv` is: an array, string or bytes gets its
   /// built-in `method`, anything else its own method. Evaluates `recv` once. `None` if
   /// neither arrays nor strings have a built-in `method`.
   fn array_method_at_runtime(
@@ -271,13 +273,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let r = "__ds_recv";
     let on_array = self.builtin(&Ty::any_array(), method, r, &args_v);
     let on_string = self.builtin(&Ty::String(None), method, r, &args_v);
-    if on_array.is_none() && on_string.is_none() {
+    let on_bytes = self.builtin(&Ty::Bytes(None), method, r, &args_v);
+    if on_array.is_none() && on_string.is_none() && on_bytes.is_none() {
       return None;
     }
     let own = format!("{}.{}({})", r, method, args_v.join(", "));
-    let otherwise = match on_string {
-      Some(js) => format!("typeof {} === \"string\" ? {} : {}", r, js, own),
+    let otherwise = match on_bytes {
+      Some(js) => format!("{} instanceof Uint8Array ? {} : {}", r, js, own),
       None => own,
+    };
+    let otherwise = match on_string {
+      Some(js) => format!("typeof {} === \"string\" ? {} : {}", r, js, otherwise),
+      None => otherwise,
     };
     let body = match on_array {
       Some(js) => format!("Array.isArray({}) ? {} : {}", r, js, otherwise),
@@ -294,6 +301,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let receiver = match receiver_ty {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       Ty::String(_) => PrimitiveReceiverKind::String,
+      Ty::Bytes(_) => PrimitiveReceiverKind::Bytes,
       _ => return None,
     };
     let (js, runtime) = builtins::call(receiver, method, recv, args)?;

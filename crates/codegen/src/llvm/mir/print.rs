@@ -95,6 +95,10 @@ impl Display for Op {
       Op::Concat(a, b) => write!(f, "concat {} {}", a, b),
       Op::NumberToString(v) => write!(f, "number_to_string {}", v),
       Op::Equal(a, b) => write!(f, "equal {} {}", a, b),
+      Op::BytesMethod { method, args } => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "bytes.{} {}", method.name(), args.join(" "))
+      }
       Op::StrMethod { method, args } => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "str.{} {}", method.name(), args.join(" "))

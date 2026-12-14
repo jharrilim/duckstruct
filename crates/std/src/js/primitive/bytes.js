@@ -1,0 +1,115 @@
+// Duckstruct bytes methods, on `Uint8Array`s that are never changed once made: each
+// method that gives bytes gives a new array (`slice()` copies, unlike `subarray()`).
+// Loaded only when a program calls one at runtime. All assignments are idempotent so the
+// same file may be embedded multiple times.
+
+var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
+Duckstruct.Lib = Duckstruct.Lib || {};
+Duckstruct.Lib.Primitive = Duckstruct.Lib.Primitive || {};
+Duckstruct.Lib.Primitive.Bytes =
+  Duckstruct.Lib.Primitive.Bytes ||
+  (function () {
+    // A position: rounded down and clamped to 0..len (NaN is 0).
+    function position(x, len) {
+      if (!(x > 0)) return 0;
+      if (x >= len) return len;
+      return Math.floor(x);
+    }
+    // Where `t` first starts in `b` at or after `from`, or -1.
+    function find(b, t, from) {
+      outer: for (var i = from; i + t.length <= b.length; i++) {
+        for (var j = 0; j < t.length; j++) {
+          if (b[i + j] !== t[j]) continue outer;
+        }
+        return i;
+      }
+      return -1;
+    }
+    // How many bytes the UTF-8 character at `i` takes, or minus how many bytes of a
+    // character that isn't valid there are (its "maximal subpart", at least 1).
+    function step(b, i) {
+      var b0 = b[i];
+      if (b0 < 0x80) return 1;
+      var n = b0 < 0xc2 ? 0 : b0 < 0xe0 ? 2 : b0 < 0xf0 ? 3 : b0 < 0xf5 ? 4 : 0;
+      if (n === 0) return -1;
+      var lo = b0 === 0xe0 ? 0xa0 : b0 === 0xf0 ? 0x90 : 0x80;
+      var hi = b0 === 0xed ? 0x9f : b0 === 0xf4 ? 0x8f : 0xbf;
+      for (var k = 1; k < n; k++) {
+        if (i + k >= b.length) return -k;
+        var c = b[i + k];
+        if (c < lo || c > hi) return -k;
+        lo = 0x80;
+        hi = 0xbf;
+      }
+      return n;
+    }
+    return {
+      slice: function (b, start, end) {
+        var a = position(start, b.length);
+        var z = end === undefined ? b.length : position(end, b.length);
+        return b.slice(a, Math.max(a, z));
+      },
+      index_of: function (b, t) {
+        return find(b, t, 0);
+      },
+      contains: function (b, t) {
+        return find(b, t, 0) >= 0;
+      },
+      starts_with: function (b, t) {
+        return t.length <= b.length && find(b.subarray(0, t.length), t, 0) === 0;
+      },
+      ends_with: function (b, t) {
+        return t.length <= b.length && find(b.subarray(b.length - t.length), t, 0) === 0;
+      },
+      split: function (b, sep) {
+        var out = [];
+        if (sep.length === 0) {
+          for (var i = 0; i < b.length; i++) out.push(b.slice(i, i + 1));
+          return out;
+        }
+        var from = 0;
+        for (var at = find(b, sep, 0); at >= 0; at = find(b, sep, from)) {
+          out.push(b.slice(from, at));
+          from = at + sep.length;
+        }
+        out.push(b.slice(from));
+        return out;
+      },
+      to_text_lossy: function (b) {
+        return new TextDecoder().decode(b);
+      },
+      __text_error_at: function (b) {
+        for (var i = 0; i < b.length; ) {
+          var n = step(b, i);
+          if (n < 0) return i;
+          i += n;
+        }
+        return -1;
+      },
+      to_array: function (b) {
+        return Array.from(b);
+      },
+      to_hex: function (b) {
+        var out = "";
+        for (var i = 0; i < b.length; i++) out += (b[i] < 16 ? "0" : "") + b[i].toString(16);
+        return out;
+      },
+      from_string: function (s) {
+        return new TextEncoder().encode(s);
+      },
+      // `xs.to_bytes()`: each element must be a whole number from 0 to 255, or the program
+      // stops saying which isn't (the Playground stands in for `process`).
+      from_array: function (xs) {
+        for (var i = 0; i < xs.length; i++) {
+          var x = xs[i];
+          if (!(x >= 0 && x <= 255 && Math.floor(x) === x)) {
+            console.error(
+              "index " + i + " holds " + x + ", which isn't a byte: a whole number from 0 to 255"
+            );
+            process.exit(1);
+          }
+        }
+        return Uint8Array.from(xs);
+      },
+    };
+  })();

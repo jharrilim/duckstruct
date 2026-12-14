@@ -3156,9 +3156,9 @@ mod statement_order {
         _ => None,
       })
       .collect();
-    // The prelude's `impl Search for array` and `impl Get for array` come first, before
-    // the program's own.
-    assert_eq!(kinds, ["impl", "impl", "expr", "impl", "expr"]);
+    // The prelude's impls (`Search` and `Get` for arrays, `Error` for `TextError`, `ToText`
+    // for bytes) come first, before the program's own.
+    assert_eq!(kinds, ["impl", "impl", "impl", "impl", "expr", "impl", "expr"]);
   }
 }
 

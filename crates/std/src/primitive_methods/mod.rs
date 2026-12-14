@@ -4,6 +4,7 @@
 //! both backends (`tests/builtins.rs` checks they do).
 
 mod array;
+pub mod bytes;
 mod string;
 
 use tycheck::primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
@@ -24,7 +25,7 @@ const fn method(
   }
 }
 
-use PrimitiveReceiverKind::{Array, String as Str};
+use PrimitiveReceiverKind::{Array, Bytes, String as Str};
 
 /// Table passed to `TyCheck::infer_with_modules(..., Some(PRIMITIVE_METHODS))`. `arity` is
 /// how many arguments are required; a signature's parameters after those are optional.
@@ -126,5 +127,96 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     1,
     string::repeat_signature,
     string::repeat_evaluate,
+  ),
+  method(
+    Bytes,
+    "length",
+    0,
+    bytes::length_signature,
+    bytes::length_evaluate,
+  ),
+  method(
+    Bytes,
+    "slice",
+    1,
+    bytes::slice_signature,
+    bytes::slice_evaluate,
+  ),
+  method(
+    Bytes,
+    "index_of",
+    1,
+    bytes::index_of_signature,
+    bytes::index_of_evaluate,
+  ),
+  method(
+    Bytes,
+    "contains",
+    1,
+    bytes::test_signature,
+    bytes::contains_evaluate,
+  ),
+  method(
+    Bytes,
+    "starts_with",
+    1,
+    bytes::test_signature,
+    bytes::starts_with_evaluate,
+  ),
+  method(
+    Bytes,
+    "ends_with",
+    1,
+    bytes::test_signature,
+    bytes::ends_with_evaluate,
+  ),
+  method(
+    Bytes,
+    "split",
+    1,
+    bytes::split_signature,
+    bytes::split_evaluate,
+  ),
+  method(
+    Bytes,
+    "to_text_lossy",
+    0,
+    bytes::to_text_lossy_signature,
+    bytes::to_text_lossy_evaluate,
+  ),
+  method(
+    Bytes,
+    "__text_error_at",
+    0,
+    bytes::text_error_at_signature,
+    bytes::text_error_at_evaluate,
+  ),
+  method(
+    Bytes,
+    "to_array",
+    0,
+    bytes::to_array_signature,
+    bytes::to_array_evaluate,
+  ),
+  method(
+    Bytes,
+    "to_hex",
+    0,
+    bytes::to_hex_signature,
+    bytes::to_hex_evaluate,
+  ),
+  method(
+    Str,
+    "to_bytes",
+    0,
+    bytes::string_to_bytes_signature,
+    bytes::string_to_bytes_evaluate,
+  ),
+  method(
+    Array,
+    "to_bytes",
+    0,
+    bytes::array_to_bytes_signature,
+    bytes::array_to_bytes_evaluate,
   ),
 ];

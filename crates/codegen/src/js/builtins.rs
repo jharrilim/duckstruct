@@ -7,6 +7,23 @@ use tycheck::primitive_methods::PrimitiveReceiverKind;
 pub const LIST_RUNTIME_ID: &str = "primitive_list";
 /// `Duckstruct.Lib.Primitive.Str`: string methods counting characters.
 pub const STRING_RUNTIME_ID: &str = "primitive_string";
+/// `Duckstruct.Lib.Primitive.Bytes`: bytes methods, and making bytes.
+pub const BYTES_RUNTIME_ID: &str = "primitive_bytes";
+
+/// `Duckstruct.Lib.Primitive.Bytes.<name>(recv, args...)`.
+fn bytes_call(name: &str, recv: &str, args: &[String]) -> (String, Option<&'static str>) {
+  (
+    format!(
+      "Duckstruct.Lib.Primitive.Bytes.{}({})",
+      name,
+      std::iter::once(recv.to_string())
+        .chain(args.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(", ")
+    ),
+    Some(BYTES_RUNTIME_ID),
+  )
+}
 
 /// `recv.method(args)` for the built-in `method` of a `receiver`, written in JavaScript
 /// (`recv` and `args` already are): the code, and the id of the runtime file it calls into.
@@ -49,6 +66,14 @@ pub fn call(
       ),
       Some(STRING_RUNTIME_ID),
     ),
+    (String, "to_bytes") => bytes_call("from_string", recv, args),
+    (Array, "to_bytes") => bytes_call("from_array", recv, args),
+    (Bytes, "length") => (format!("{}.length", recv), None),
+    (
+      Bytes,
+      m @ ("slice" | "index_of" | "contains" | "starts_with" | "ends_with" | "split"
+      | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex"),
+    ) => bytes_call(m, recv, args),
     _ => return None,
   })
 }

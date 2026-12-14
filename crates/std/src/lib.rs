@@ -54,6 +54,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "primitive_string",
     source: include_str!("js/primitive/string.js"),
   },
+  // Bytes methods, and making bytes (`Duckstruct.Lib.Primitive.Bytes`).
+  JsRuntimeAsset {
+    id: "primitive_bytes",
+    source: include_str!("js/primitive/bytes.js"),
+  },
   // The `json` module's `parse` through `JSON.parse` (`Duckstruct.Lib.Json`). After
   // `traits`, whose `tag` it uses.
   JsRuntimeAsset {
@@ -330,7 +335,7 @@ mod tests {
   fn load_file_module_exposes_pub_read_write() {
     let m = load_stdlib_module("file").expect("file module loads");
     assert_eq!(m.name, "file");
-    for name in &["read", "write"] {
+    for name in &["read", "write", "read_bytes", "write_bytes"] {
       let def = m
         .tycheck
         .ty_db

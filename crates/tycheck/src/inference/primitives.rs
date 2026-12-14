@@ -10,6 +10,7 @@ impl TyCheck {
     let kind = match receiver_ty {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       Ty::String(_) => PrimitiveReceiverKind::String,
+      Ty::Bytes(_) => PrimitiveReceiverKind::Bytes,
       _ => return None,
     };
     slice.iter().find(|d| d.receiver == kind && d.name == field)

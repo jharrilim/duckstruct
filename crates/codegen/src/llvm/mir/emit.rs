@@ -602,6 +602,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },
+      Op::BytesMethod { method, args } => {
+        let f = self.rc().bytes_method(*method)?;
+        let vals: Vec<_> = args.iter().map(|a| value(a).into()).collect();
+        let site = e(builder.build_call(f, &vals, method.name()))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err(format!("MIR: bytes.{} returned no value", method.name())),
+        }
+      }
       Op::StrMethod { method, args } => {
         let f = self.rc().string_method(*method)?;
         let vals: Vec<_> = args.iter().map(|a| value(a).into()).collect();

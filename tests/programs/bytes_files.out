@@ -1,0 +1,10 @@
+ok: 10
+true
+00ff89504e470d0ac3a9
+not UTF-8 text: data.bin, from byte 1
+not UTF-8 text: data.bin, from byte 1
+file not found: missing.bin
+file not found: no-such-dir/data.bin
+ok: 0
+ok: 6
+68c3a96c6c6f

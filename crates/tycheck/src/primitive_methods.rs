@@ -19,6 +19,7 @@ use crate::typed_hir::Ty;
 pub enum PrimitiveReceiverKind {
   Array,
   String,
+  Bytes,
 }
 
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a

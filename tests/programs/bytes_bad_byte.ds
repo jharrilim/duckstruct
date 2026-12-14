@@ -1,0 +1,6 @@
+// An array whose elements aren't all bytes stops the program at the first that isn't.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let n = count(100) - 100
+print([1, 2, 255].to_bytes().length())
+print([1, 2, 256 + n, -1].to_bytes().length())
+print("never printed")

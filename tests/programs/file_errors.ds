@@ -8,6 +8,7 @@ f show(r) = match r {
     FileError::NotFound { path } => "no such file: " + path,
     FileError::Denied { path } => "not allowed: " + path,
     FileError::Failed { path } => "failed: " + path,
+    FileError::NotText { path, at } => "not text: " + path + " at " + at,
   },
 }
 

@@ -19,6 +19,7 @@ impl TyCheck {
       Ty::Instance(name, _) => Some(name.clone()),
       Ty::Number(_) => Some("number".to_string()),
       Ty::String(_) => Some("string".to_string()),
+      Ty::Bytes(_) => Some("bytes".to_string()),
       Ty::Boolean(_) => Some("boolean".to_string()),
       Ty::Array(_) => Some("array".to_string()),
       Ty::Object(_) => Some("object".to_string()),
@@ -27,7 +28,7 @@ impl TyCheck {
   }
 
   pub(super) fn is_allowed_trait_impl_target(&self, scope: &Scope, for_type: &str) -> bool {
-    const PRIMITIVES: &[&str] = &["number", "string", "boolean", "array", "object"];
+    const PRIMITIVES: &[&str] = &["number", "string", "bytes", "boolean", "array", "object"];
     if PRIMITIVES.contains(&for_type) {
       return true;
     }

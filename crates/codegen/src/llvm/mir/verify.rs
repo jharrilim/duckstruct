@@ -256,6 +256,22 @@ fn check_kinds(
         }
       }
     }
+    Op::BytesMethod { method, args } => {
+      if let Some(s) = args.first() {
+        if method.takes_an_array() {
+          expect(*s, "an array", |k| matches!(k, Kind::Array(_)));
+        } else {
+          expect(*s, "bytes", |k| k == Kind::Bytes);
+        }
+      }
+      for a in args.iter().skip(1) {
+        if method.takes_numbers() {
+          expect(*a, "a number", |k| k == Kind::Number);
+        } else {
+          expect(*a, "bytes", |k| k == Kind::Bytes);
+        }
+      }
+    }
     Op::StrMethod { method, args } => {
       if let Some(s) = args.first() {
         if method.takes_a_number_first() {
@@ -283,7 +299,9 @@ fn check_kinds(
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
     Op::WriteFileAsync(p, c) => {
       expect(*p, "a string path", |k| k == Kind::Str);
-      expect(*c, "string contents", |k| k == Kind::Str);
+      expect(*c, "string or bytes contents", |k| {
+        matches!(k, Kind::Str | Kind::Bytes)
+      });
     }
     Op::ArrayJoin(a, b) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
@@ -305,7 +323,9 @@ fn check_kinds(
     }
     Op::WriteFile(a, b) => {
       expect(*a, "a string", |k| k == Kind::Str);
-      expect(*b, "a string", |k| k == Kind::Str);
+      expect(*b, "a string or bytes", |k| {
+        matches!(k, Kind::Str | Kind::Bytes)
+      });
     }
     // A closure version reads its captures from its function value the same way.
     Op::Field(v, _) => expect(*v, "an object", |k| {

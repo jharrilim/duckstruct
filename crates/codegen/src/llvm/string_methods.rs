@@ -16,11 +16,13 @@ use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 use super::rc::Rc;
 use super::runtime::ALLOC_RC;
 
-fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+pub(super) fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
 }
 
-fn returned(call: inkwell::values::CallSiteValue<'_>) -> Result<BasicValueEnum<'_>, String> {
+pub(super) fn returned(
+  call: inkwell::values::CallSiteValue<'_>,
+) -> Result<BasicValueEnum<'_>, String> {
   match call.try_as_basic_value() {
     ValueKind::Basic(v) => Ok(v),
     _ => Err("LLVM backend: a call that should return a value didn't".to_string()),
@@ -42,6 +44,8 @@ pub(crate) enum StrMethod {
   Repeat,
   ToUppercase,
   ToLowercase,
+  /// The string's UTF-8 bytes: the same block, as bytes are laid out as a string is.
+  ToBytes,
   /// The `json` module's leaves, not methods (they're not in `ALL`): `__parse_number(s)`,
   /// the number written in `s` (`strtod`); `__code_of(s)`, the code of `s`'s first
   /// character, or -1 for `""`; `__from_code(n)`, the character with code `n`, a Unicode
@@ -65,6 +69,7 @@ impl StrMethod {
     StrMethod::Repeat,
     StrMethod::ToUppercase,
     StrMethod::ToLowercase,
+    StrMethod::ToBytes,
   ];
 
   pub(crate) fn name(self) -> &'static str {
@@ -81,6 +86,7 @@ impl StrMethod {
       StrMethod::Repeat => "repeat",
       StrMethod::ToUppercase => "to_uppercase",
       StrMethod::ToLowercase => "to_lowercase",
+      StrMethod::ToBytes => "to_bytes",
       StrMethod::ParseNumber => "__parse_number",
       StrMethod::CodeOf => "__code_of",
       StrMethod::FromCode => "__from_code",
@@ -329,6 +335,12 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_return(Some(&out))).map(|_| ())
         },
       ),
+      // Shared, not copied: neither is ever changed while another holds it.
+      StrMethod::ToBytes => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        e(b.build_call(rc.retain()?, &[s.into()], ""))?;
+        e(b.build_return(Some(&s))).map(|_| ())
+      }),
       StrMethod::Chars => self.str_fn(&name, array_t, &[ptr.into()], |rc, b, f| {
         let s = param_ptr(f, 0);
         let arr = rc.chars_of(b, f, s)?;
@@ -505,12 +517,12 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   // -- shared pieces ----------------------------------------------------------------------
 
-  fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
+  pub(super) fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
     self.context.ptr_type(AddressSpace::default())
   }
 
   /// The private function `name`, defined with `body` the first time.
-  fn str_fn(
+  pub(super) fn str_fn(
     &self,
     name: &str,
     ret: BasicTypeEnum<'ctx>,
@@ -530,7 +542,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
-  fn blocks<const N: usize>(
+  pub(super) fn blocks<const N: usize>(
     &self,
     f: FunctionValue<'ctx>,
     names: [&str; N],
@@ -539,7 +551,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// Branch on `cond`: the blocks for true and false.
-  fn branch_on(
+  pub(super) fn branch_on(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -556,7 +568,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok((yes, no))
   }
 
-  fn call_int(
+  pub(super) fn call_int(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -565,7 +577,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(returned(e(b.build_call(f, args, "r"))?)?.into_int_value())
   }
 
-  fn call_ptr(
+  pub(super) fn call_ptr(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -575,11 +587,15 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// A string's byte length, from its header.
-  fn byte_len(&self, b: &Builder<'ctx>, s: PointerValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+  pub(super) fn byte_len(
+    &self,
+    b: &Builder<'ctx>,
+    s: PointerValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
     self.header_field(b, s, 1)
   }
 
-  fn byte_ptr(
+  pub(super) fn byte_ptr(
     &self,
     b: &Builder<'ctx>,
     s: PointerValue<'ctx>,
@@ -589,7 +605,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// Bytes from `from` up to `to`.
-  fn distance(
+  pub(super) fn distance(
     &self,
     b: &Builder<'ctx>,
     from: PointerValue<'ctx>,
@@ -621,7 +637,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// A loop running `body` with each `i` in `0..n`.
-  fn each_index(
+  pub(super) fn each_index(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -647,7 +663,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(())
   }
 
-  fn alloc_block(&self) -> Result<FunctionValue<'ctx>, String> {
+  pub(super) fn alloc_block(&self) -> Result<FunctionValue<'ctx>, String> {
     self
       .module
       .get_function(ALLOC_RC)
@@ -655,7 +671,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// A new counted string of `len` bytes (and a NUL after them), to fill in.
-  fn new_string(
+  pub(super) fn new_string(
     &self,
     b: &Builder<'ctx>,
     len: IntValue<'ctx>,
@@ -673,13 +689,17 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// A new array buffer of `n` strings, to fill in.
-  fn new_array(&self, b: &Builder<'ctx>, n: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+  pub(super) fn new_array(
+    &self,
+    b: &Builder<'ctx>,
+    n: IntValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
     let size = self.ptr_t().size_of();
     let bytes = e(b.build_int_mul(n, size, "bytes"))?;
     self.call_ptr(b, self.alloc_block()?, &[bytes.into(), n.into(), n.into()])
   }
 
-  fn store_string(
+  pub(super) fn store_string(
     &self,
     b: &Builder<'ctx>,
     data: PointerValue<'ctx>,
@@ -691,7 +711,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// An array value: the buffer and its length.
-  fn array_value(
+  pub(super) fn array_value(
     &self,
     b: &Builder<'ctx>,
     data: PointerValue<'ctx>,
@@ -966,7 +986,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// `ds_str_from(p, n) -> string`: the `n` bytes at `p` as a new string.
-  fn str_from(&self) -> Result<FunctionValue<'ctx>, String> {
+  pub(super) fn str_from(&self) -> Result<FunctionValue<'ctx>, String> {
     let ptr = self.ptr_t();
     let i64_t = self.context.i64_type();
     self.str_fn(
@@ -1080,7 +1100,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// `ds_str_position(x, n) -> i64`: a position as the methods take it, rounded down and
   /// clamped to `0..=n` (`NaN` is 0), without converting a value out of range.
-  fn position(&self) -> Result<FunctionValue<'ctx>, String> {
+  pub(super) fn position(&self) -> Result<FunctionValue<'ctx>, String> {
     let f64_t = self.context.f64_type();
     let i64_t = self.context.i64_type();
     self.str_fn(
@@ -1118,7 +1138,11 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_int_compare(IntPredicate::NE, top, i8_t.const_int(0x80, false), "starts"))
   }
 
-  fn libc(&self, name: &str, ty: inkwell::types::FunctionType<'ctx>) -> FunctionValue<'ctx> {
+  pub(super) fn libc(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+  ) -> FunctionValue<'ctx> {
     self.module.get_function(name).unwrap_or_else(|| {
       let f = self.module.add_function(name, ty, None);
       f.set_linkage(Linkage::External);
@@ -1131,7 +1155,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     self.libc("strstr", ptr.fn_type(&[ptr.into(), ptr.into()], false))
   }
 
-  fn libc_memcmp(&self) -> FunctionValue<'ctx> {
+  pub(super) fn libc_memcmp(&self) -> FunctionValue<'ctx> {
     let ptr = self.ptr_t();
     let i64_t = self.context.i64_type();
     self.libc(
@@ -1177,6 +1201,6 @@ pub(crate) fn case_table(upper: bool) -> CaseTable {
   table
 }
 
-fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {
+pub(super) fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {
   f.get_nth_param(i).expect("parameter").into_pointer_value()
 }

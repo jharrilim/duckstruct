@@ -569,13 +569,19 @@ impl TyCheck {
       ty => {
         if matches!(
           ty,
-          Ty::Generic | Ty::Instance(..) | Ty::Number(_) | Ty::String(_) | Ty::Boolean(_)
+          Ty::Generic
+            | Ty::Instance(..)
+            | Ty::Number(_)
+            | Ty::String(_)
+            | Ty::Bytes(_)
+            | Ty::Boolean(_)
         ) {
           // A parameter declared `number`/`string`/`boolean` has no fields, only trait
           // methods implemented for that type.
           let primitive = match &ty {
             Ty::Number(_) => Some("number"),
             Ty::String(_) => Some("string"),
+            Ty::Bytes(_) => Some("bytes"),
             Ty::Boolean(_) => Some("boolean"),
             _ => None,
           };
@@ -612,19 +618,22 @@ impl TyCheck {
                 .primitive_methods
                 .unwrap_or_default()
                 .iter()
+                // Not the standard library's own (`__text_error_at`).
                 .filter(|d| {
-                  self
-                    .lookup_primitive_descriptor(&ty, d.name)
-                    .is_some_and(|found| std::ptr::eq(found, *d))
+                  !d.name.starts_with("__")
+                    && self
+                      .lookup_primitive_descriptor(&ty, d.name)
+                      .is_some_and(|found| std::ptr::eq(found, *d))
                 })
                 .map(|d| format!("`{}`", d.name))
                 .collect();
               if !methods.is_empty() {
-                d = d.with_help(format!(
-                  "{}s have the methods {}",
-                  primitive,
-                  methods.join(", ")
-                ));
+                // `bytes` is already plural.
+                let many = match primitive {
+                  "bytes" => "bytes".to_string(),
+                  one => format!("{}s", one),
+                };
+                d = d.with_help(format!("{} have the methods {}", many, methods.join(", ")));
               }
               self.diagnostics.push(d);
               // Reported: a call of it reports nothing more.
@@ -751,6 +760,7 @@ impl TyCheck {
       | Ty::Object(None)
       | Ty::Number(_)
       | Ty::String(_)
+      | Ty::Bytes(_)
       | Ty::Boolean(_) => true,
       // An enum: each variant has it, as a field or from a trait impl (whose trait the
       // call checks is in scope).

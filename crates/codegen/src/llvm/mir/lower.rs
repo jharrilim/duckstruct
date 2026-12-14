@@ -97,6 +97,8 @@ struct LoopExits {
 enum FileOp {
   Read,
   Write,
+  ReadBytes,
+  WriteBytes,
 }
 
 impl FileOp {
@@ -104,7 +106,13 @@ impl FileOp {
     match self {
       FileOp::Read => "read",
       FileOp::Write => "write",
+      FileOp::ReadBytes => "read_bytes",
+      FileOp::WriteBytes => "write_bytes",
     }
+  }
+
+  fn writes(self) -> bool {
+    matches!(self, FileOp::Write | FileOp::WriteBytes)
   }
 }
 
@@ -115,6 +123,8 @@ fn file_builtin(name: &str) -> Option<&'static str> {
   match name {
     "file/read" => Some("read"),
     "file/write" => Some("write"),
+    "file/read_bytes" => Some("read_bytes"),
+    "file/write_bytes" => Some("write_bytes"),
     _ => None,
   }
 }
@@ -634,7 +644,8 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// A call of `file::read` or `file::write` (`args`: the path, then any contents).
+  /// A call of `file::read`, `write`, `read_bytes` or `write_bytes` (`args`: the path,
+  /// then any contents).
   /// Blocking, the `Result`; otherwise a call to a
   /// coroutine made for it, which waits for the file helper thread and gives the `Result`.
   fn file_call(
@@ -647,7 +658,8 @@ impl Lowerer<'_, '_> {
     let tycheck = self.generator.tycheck();
     let value = match op {
       FileOp::Read => Ty::String(None),
-      FileOp::Write => Ty::Number(None),
+      FileOp::ReadBytes => Ty::Bytes(None),
+      FileOp::Write | FileOp::WriteBytes => Ty::Number(None),
     };
     let result_ty = tycheck.enum_ty("Result", &[value, tycheck.enum_ty("FileError", &[])]);
     let ret = self.generator.kind_from_ty(&result_ty).ok_or_else(|| {
@@ -659,8 +671,8 @@ impl Lowerer<'_, '_> {
     })?;
     if self.blocking {
       let raw = match op {
-        FileOp::Read => b.emit(Kind::Str, Op::ReadFile(args[0])),
-        FileOp::Write => b.emit(Kind::Number, Op::WriteFile(args[0], args[1])),
+        FileOp::Read | FileOp::ReadBytes => b.emit(Kind::Str, Op::ReadFile(args[0])),
+        FileOp::Write | FileOp::WriteBytes => b.emit(Kind::Number, Op::WriteFile(args[0], args[1])),
       };
       return self.file_result(b, op, raw, args[0], ret);
     }
@@ -671,9 +683,14 @@ impl Lowerer<'_, '_> {
       fb.set_coroutine();
       let path = fb.param(Kind::Str, Some("path"));
       let (raw_kind, start) = match op {
-        FileOp::Read => (Kind::Str, Op::ReadFileAsync(path)),
-        FileOp::Write => {
-          let contents = fb.param(Kind::Str, Some("contents"));
+        FileOp::Read | FileOp::ReadBytes => (Kind::Str, Op::ReadFileAsync(path)),
+        FileOp::Write | FileOp::WriteBytes => {
+          let kind = if op == FileOp::Write {
+            Kind::Str
+          } else {
+            Kind::Bytes
+          };
+          let contents = fb.param(kind, Some("contents"));
           (Kind::Number, Op::WriteFileAsync(path, contents))
         }
       };
@@ -687,8 +704,10 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(task, Op::Call { func: name, args }))
   }
 
-  /// `raw`, what a read (a string, null if it failed) or write (bytes, -1 if it failed) of
-  /// `path` gave, as a `Result` of kind `ret`: `Ok` with it, or `Err` with a `FileError`.
+  /// `raw`, what a read (the file's bytes as a string's block, null if it failed) or
+  /// write (bytes written, -1 if it failed) of `path` gave, as a `Result` of kind `ret`:
+  /// `Ok` with it (as bytes for `read_bytes`), or `Err` with a `FileError`. A `read` of a
+  /// file that isn't UTF-8 is `FileError::NotText`.
   fn file_result(
     &mut self,
     b: &mut FunctionBuilder,
@@ -722,8 +741,8 @@ impl Lowerer<'_, '_> {
       .map(|(_, k)| *k)
       .ok_or("LLVM backend: `Result::Err` has no field")?;
     let failed = match op {
-      FileOp::Read => b.emit(Kind::Bool, Op::IsNull(raw)),
-      FileOp::Write => {
+      FileOp::Read | FileOp::ReadBytes => b.emit(Kind::Bool, Op::IsNull(raw)),
+      FileOp::Write | FileOp::WriteBytes => {
         let zero = b.emit(Kind::Number, Op::Number(0.0));
         b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, raw, zero))
       }
@@ -733,11 +752,59 @@ impl Lowerer<'_, '_> {
     b.branch(failed, (fail_block, vec![]), (ok_block, vec![]));
 
     b.switch_to(ok_block);
+    let read = match op {
+      FileOp::Read | FileOp::ReadBytes => Some(b.emit(
+        Kind::Bytes,
+        Op::StrMethod {
+          method: crate::llvm::string_methods::StrMethod::ToBytes,
+          args: vec![raw],
+        },
+      )),
+      FileOp::Write | FileOp::WriteBytes => None,
+    };
+    // Text that isn't UTF-8: `FileError::NotText { path, at }`.
+    if let (FileOp::Read, Some(data)) = (op, read) {
+      let at = b.emit(
+        Kind::Number,
+        Op::BytesMethod {
+          method: crate::llvm::bytes_methods::BytesMethod::TextErrorAt,
+          args: vec![data],
+        },
+      );
+      let zero = b.emit(Kind::Number, Op::Number(0.0));
+      let not_text = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, at, zero));
+      let (bad, text) = (b.block(), b.block());
+      b.branch(not_text, (bad, vec![]), (text, vec![]));
+      b.switch_to(bad);
+      let (kind, shape) = member(self, error_kind, "FileError::NotText")?;
+      let fields = self
+        .generator
+        .shape(shape)
+        .fields
+        .iter()
+        .map(|(name, _)| if name == "at" { at } else { path })
+        .collect();
+      let error = b.emit(kind, Op::MakeObject { shape, fields });
+      let error = self.coerce(b, error, error_kind)?;
+      let value = b.emit(
+        err,
+        Op::MakeObject {
+          shape: err_shape,
+          fields: vec![error],
+        },
+      );
+      let value = self.coerce(b, value, ret)?;
+      b.jump(join, vec![value]);
+      b.switch_to(text);
+    }
     let value = b.emit(
       ok,
       Op::MakeObject {
         shape: ok_shape,
-        fields: vec![raw],
+        fields: vec![match op {
+          FileOp::ReadBytes => read.expect("read"),
+          _ => raw,
+        }],
       },
     );
     let value = self.coerce(b, value, ret)?;
@@ -749,7 +816,7 @@ impl Lowerer<'_, '_> {
       Kind::Int,
       Op::FileErrorKind {
         path,
-        write: op == FileOp::Write,
+        write: op.writes(),
       },
     );
     let variants = [
@@ -2415,14 +2482,19 @@ impl Lowerer<'_, '_> {
     let externals = self.generator.external_functions();
     let callee = tycheck.ty_db.expr(def);
 
-    // A built-in by name; or the linked `file` module's `read` or `write`, which is one.
-    let builtin = match callee {
-      TypedExpr::VariableRef { var, .. } => Some(file_builtin(var).unwrap_or(var.as_str())),
-      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => file_builtin(n),
-      _ => None,
+    // A built-in by name; or one of the linked `file` module's functions, which are.
+    let (builtin, from_file) = match callee {
+      TypedExpr::VariableRef { var, .. } => match file_builtin(var) {
+        Some(name) => (Some(name), true),
+        None => (Some(var.as_str()), false),
+      },
+      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => {
+        (file_builtin(n), file_builtin(n).is_some())
+      }
+      _ => (None, false),
     };
     if let Some(var) = builtin {
-      let is_external = externals.contains_key(var);
+      let is_external = from_file || externals.contains_key(var);
       match (var, args) {
         ("print", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;
@@ -2472,6 +2544,15 @@ impl Lowerer<'_, '_> {
           let p = self.expect_kind(b, path, scope, Kind::Str)?;
           let c = self.expect_kind(b, contents, scope, Kind::Str)?;
           return self.file_call(b, FileOp::Write, vec![p, c]);
+        }
+        ("read_bytes", [path]) if is_external => {
+          let p = self.expect_kind(b, path, scope, Kind::Str)?;
+          return self.file_call(b, FileOp::ReadBytes, vec![p]);
+        }
+        ("write_bytes", [path, data]) if is_external => {
+          let p = self.expect_kind(b, path, scope, Kind::Str)?;
+          let d = self.expect_kind(b, data, scope, Kind::Bytes)?;
+          return self.file_call(b, FileOp::WriteBytes, vec![p, d]);
         }
         _ if is_external => {
           return Err(format!(
@@ -2726,6 +2807,62 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// `xs.to_bytes()`: the program stops at the first element that isn't a whole number
+  /// from 0 to 255, saying which; otherwise new bytes.
+  fn array_to_bytes(
+    &mut self,
+    b: &mut FunctionBuilder,
+    xs: Var,
+    elem: Option<Kind>,
+  ) -> Result<Var, String> {
+    use crate::llvm::bytes_methods::BytesMethod;
+    match elem {
+      // `[]`: no bytes.
+      None => return Ok(b.emit(Kind::Bytes, Op::Bytes(Vec::new()))),
+      Some(Kind::Number) => {}
+      Some(other) => {
+        return Err(format!(
+          "LLVM backend: `to_bytes` takes an array of numbers, not of {}",
+          other
+        ))
+      }
+    }
+    let bad = b.emit(
+      Kind::Number,
+      Op::BytesMethod {
+        method: BytesMethod::ArrayBadByte,
+        args: vec![xs],
+      },
+    );
+    let zero = b.emit(Kind::Number, Op::Number(0.0));
+    let found = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, bad, zero));
+    let (stop, ok) = (b.block(), b.block());
+    b.branch(found, (stop, vec![]), (ok, vec![]));
+    // index 2 holds 256, which isn't a byte: a whole number from 0 to 255
+    b.switch_to(stop);
+    let i = b.emit(Kind::Int, Op::NumberToInt(bad));
+    let x = b.emit(Kind::Number, Op::ArrayGet(xs, i));
+    let message = self.fail_message(
+      b,
+      &[
+        Piece::Text("index "),
+        Piece::Number(bad),
+        Piece::Text(" holds "),
+        Piece::Number(x),
+        Piece::Text(", which isn't a byte: a whole number from 0 to 255"),
+      ],
+    );
+    b.terminate(super::Terminator::Fail(message));
+    b.switch_to(ok);
+    Ok(b.emit(
+      Kind::Bytes,
+      Op::BytesMethod {
+        method: BytesMethod::ArrayToBytes,
+        args: vec![xs],
+      },
+    ))
+  }
+
   /// `recv.method(args)` with the receiver already evaluated: an array's built-in method
   /// (`length`, `push`), or else the function value in the object's field `method`.
   /// `trait_name`: the trait the method is from, when the checker knows it.
@@ -2752,6 +2889,7 @@ impl Lowerer<'_, '_> {
           let len = b.emit(Kind::Int, Op::ArrayLen(recv));
           Ok(b.emit(Kind::Number, Op::IntToNumber(len)))
         }
+        ("to_bytes", []) => self.array_to_bytes(b, recv, elem),
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;
           // Pushing onto `[]` decides the element kind. Onto a mixed array (union
@@ -2784,6 +2922,52 @@ impl Lowerer<'_, '_> {
           }),
       };
     }
+    // A bytes method.
+    if let Kind::Bytes = b.kind(recv) {
+      if let Some(m) = crate::llvm::bytes_methods::BytesMethod::from_name(method) {
+        use crate::llvm::bytes_methods::BytesMethod::*;
+        let mut vars = vec![recv];
+        for a in args {
+          vars.push(self.expr(b, a, scope)?);
+        }
+        if m == Length {
+          let len = b.emit(Kind::Int, Op::BytesLen(recv));
+          return Ok(b.emit(Kind::Number, Op::IntToNumber(len)));
+        }
+        // `b.slice(start)`: to the end.
+        if m == Slice && args.len() == 1 {
+          vars.push(b.emit(Kind::Number, Op::Number(f64::INFINITY)));
+        }
+        let want = if m.takes_numbers() {
+          Kind::Number
+        } else {
+          Kind::Bytes
+        };
+        if let Some(bad) = vars.iter().skip(1).find(|v| b.kind(**v) != want) {
+          return Err(format!(
+            "LLVM backend: `{}` takes {}, not {}",
+            method,
+            want,
+            b.kind(*bad)
+          ));
+        }
+        let kind = match m {
+          Length | IndexOf | TextErrorAt | ArrayBadByte => Kind::Number,
+          Contains | StartsWith | EndsWith => Kind::Bool,
+          Slice | ArrayToBytes => Kind::Bytes,
+          ToTextLossy | ToHex => Kind::Str,
+          Split => Kind::Array(self.generator.intern_array(Some(Kind::Bytes))),
+          ToArray => Kind::Array(self.generator.intern_array(Some(Kind::Number))),
+        };
+        return Ok(b.emit(
+          kind,
+          Op::BytesMethod {
+            method: m,
+            args: vars,
+          },
+        ));
+      }
+    }
     // A string's built-in method.
     if let Kind::Str = b.kind(recv) {
       if let Some(m) = crate::llvm::string_methods::StrMethod::from_name(method) {
@@ -2813,6 +2997,7 @@ impl Lowerer<'_, '_> {
           Length | IndexOf | ParseNumber | CodeOf => Kind::Number,
           Contains | StartsWith | EndsWith => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode => Kind::Str,
+          ToBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
         return Ok(b.emit(
@@ -3341,6 +3526,7 @@ impl Lowerer<'_, '_> {
       // of a loop that never runs).
       None => match lp.ty {
         Ty::String(_) => b.emit(Kind::Str, Op::Str(String::new())),
+        Ty::Bytes(_) => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
         Ty::Void => b.emit(Kind::Number, Op::Number(0.0)),
         other => match self.generator.kind_from_ty(other) {
           Some(kind) => b.emit(kind, Op::Zero),

@@ -19,6 +19,7 @@ use crate::CodeGenerator;
 
 mod array;
 pub mod builtins;
+mod bytes_methods;
 mod functions;
 mod io;
 mod kinds;

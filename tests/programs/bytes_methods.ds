@@ -1,0 +1,37 @@
+// Bytes methods, on bytes known while compiling (k 0, folded) and only when running (k 1):
+// both give the same.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+f pick(known: bytes): bytes = if z == 0 { known } else { b"" }
+
+for k in [0, 1] {
+  // k 0: known while compiling; 1: only when running.
+  let hello = if k == 0 { "héllo".to_bytes() } else { pick("héllo".to_bytes()) }
+  print(hello.length())
+  print(hello.to_hex())
+  print(hello.slice(1, 3).to_hex())
+  print(hello.slice(3).to_text_lossy())
+  print(hello.slice(-5, 99).length())
+  print(hello.index_of(b"l"))
+  print(hello.index_of(b"x"))
+  print(hello.index_of(b""))
+  print(hello.contains(b"ll") && !hello.contains(b"lll"))
+  print(hello.starts_with(b"h") && hello.ends_with(b"llo") && !hello.ends_with(b"hello"))
+  let parts = hello.split(b"l")
+  print(parts.length())
+  print(parts[0].to_text_lossy() + "|" + parts[1].to_text_lossy() + "|" + parts[2].to_text_lossy())
+  print(b"abc".split(b"").length())
+  let nums = hello.to_array()
+  print(nums[1] + nums[2])
+  print(hello.to_text_lossy())
+  print([202, 254].to_bytes().to_hex())
+  print(b"a\xc3(b\xf0\x90\x80".to_text_lossy())
+  match hello.slice(0, 2).to_text() {
+    Result::Ok { value } => print("ok " + value),
+    Result::Err { error } => print(error.message()),
+  }
+  match hello.to_text() {
+    Result::Ok { value } => print("ok " + value),
+    Result::Err { error } => print(error.message()),
+  }
+}

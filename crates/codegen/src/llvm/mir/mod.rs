@@ -162,6 +162,12 @@ pub(crate) enum Op {
   BytesLen(Var),
   /// The byte at an integer index, as a number. Not checked, as for `ArrayGet`.
   ByteAt(Var, Var),
+  /// A bytes method (`llvm::bytes_methods`): the bytes (or for `xs.to_bytes()`'s steps,
+  /// the array), then the arguments.
+  BytesMethod {
+    method: crate::llvm::bytes_methods::BytesMethod,
+    args: Vec<Var>,
+  },
   /// Deep equality of two arrays or objects of the same kind (`llvm::values`).
   Equal(Var, Var),
   /// A new array of the first array's elements, then the second's (`[1] + [2]`).
@@ -179,7 +185,8 @@ pub(crate) enum Op {
   Print(Var),
   /// `file::read(path)`: the text, or a null string if it couldn't be read.
   ReadFile(Var),
-  /// `file::write(path, contents)`: the number of bytes written, or -1 if it failed.
+  /// `file::write(path, contents)` (a string, or bytes): the number of bytes written, or
+  /// -1 if it failed.
   WriteFile(Var, Var),
   /// Whether a string is null (a failed read).
   IsNull(Var),
@@ -350,9 +357,10 @@ impl Op {
       | Op::ByteAt(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
-      Op::Call { args, .. } | Op::StrMethod { args, .. } | Op::NumberIntrinsic(_, args) => {
-        args.clone()
-      }
+      Op::Call { args, .. }
+      | Op::StrMethod { args, .. }
+      | Op::BytesMethod { args, .. }
+      | Op::NumberIntrinsic(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

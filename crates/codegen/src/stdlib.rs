@@ -741,7 +741,6 @@ pub fn add_file_write_implementation<'ctx>(
   let fopen = module.get_function("fopen").expect("fopen");
   let fwrite = module.get_function("fwrite").expect("fwrite");
   let fclose = module.get_function("fclose").expect("fclose");
-  let strlen = module.get_function("strlen").expect("strlen");
 
   let entry = context.append_basic_block(write_fn, "entry");
   let fail = context.append_basic_block(write_fn, "write_fail");
@@ -777,13 +776,21 @@ pub fn add_file_write_implementation<'ctx>(
     .map_err(|e| e.to_string())?;
 
   builder.position_at_end(body);
-  let clen_call = builder
-    .build_call(strlen, &[content.into()], "write_strlen")
-    .map_err(|e| e.to_string())?;
-  let clen = match clen_call.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_int_value(),
-    _ => return Err("strlen produced no value".to_string()),
-  };
+  // The length in the counted block's header (`llvm::runtime`), 16 bytes before the
+  // contents: bytes may hold a 0, so not `strlen`.
+  let len_at = unsafe {
+    builder.build_gep(
+      context.i8_type(),
+      content,
+      &[i64_t.const_int((-16_i64) as u64, true)],
+      "write_len_at",
+    )
+  }
+  .map_err(|e| e.to_string())?;
+  let clen = builder
+    .build_load(i64_t, len_at, "write_len")
+    .map_err(|e| e.to_string())?
+    .into_int_value();
   let one = i64_t.const_int(1, false);
   let written = builder
     .build_call(
