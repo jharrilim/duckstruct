@@ -695,9 +695,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         if callee == "print" {
           format!("console.log({})", args_str)
-        } else if callee == "__sqrt" {
-          // The `math` module's leaf: `Math.sqrt` is correctly rounded, as LLVM's is.
-          format!("Math.sqrt({})", args_str)
+        } else if let Some(f) = math_leaf(callee) {
+          // The `math` module's leaves: JavaScript's own `Math` functions.
+          format!("Math.{}({})", f, args_str)
         } else if let Some(js) = self.io_call(callee, &arg_list, self.sync_mode.get()) {
           js
         } else if self.sync_mode.get()
@@ -1081,4 +1081,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
     };
     expr
   }
+}
+
+/// The `Math` function a `math` module leaf is.
+fn math_leaf(name: &str) -> Option<&'static str> {
+  Some(match name {
+    "__floor" => "floor",
+    "__ceil" => "ceil",
+    "__trunc" => "trunc",
+    "__round" => "round",
+    "__abs" => "abs",
+    "__sqrt" => "sqrt",
+    "__exp" => "exp",
+    "__ln" => "log",
+    "__log2" => "log2",
+    "__log10" => "log10",
+    "__pow" => "pow",
+    _ => return None,
+  })
 }

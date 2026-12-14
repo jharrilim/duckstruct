@@ -2208,10 +2208,19 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
-        // The `math` module's leaf: `llvm.sqrt.f64`, correctly rounded as JavaScript's is.
-        ("__sqrt", [x]) if is_external => {
-          let x = self.expect_kind(b, x, scope, Kind::Number)?;
-          return Ok(b.emit(Kind::Number, Op::NumberIntrinsic("llvm.sqrt.f64", vec![x])));
+        // The `math` module's leaves: LLVM's intrinsics, which become the C library's
+        // functions or single instructions.
+        (leaf, args)
+          if is_external && math_intrinsic(leaf).is_some_and(|(_, n)| n == args.len()) =>
+        {
+          let name = math_intrinsic(leaf)
+            .map(|(name, _)| name)
+            .unwrap_or_default();
+          let mut xs = Vec::with_capacity(args.len());
+          for a in args {
+            xs.push(self.expect_kind(b, a, scope, Kind::Number)?);
+          }
+          return Ok(b.emit(Kind::Number, Op::NumberIntrinsic(name, xs)));
         }
         // `file::read` and `file::write` give `Result`s: tasks of them for work the file
         // helper thread does, or in a blocking version the `Result` itself.
@@ -2928,4 +2937,22 @@ struct Loop<'a> {
   fold_index: Option<&'a str>,
   body: &'a TypedDatabaseIdx,
   ty: &'a Ty,
+}
+
+/// The LLVM intrinsic a `math` module leaf is, and how many numbers it takes.
+fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
+  Some(match name {
+    "__floor" => ("llvm.floor.f64", 1),
+    "__ceil" => ("llvm.ceil.f64", 1),
+    "__trunc" => ("llvm.trunc.f64", 1),
+    "__round" => ("llvm.round.f64", 1),
+    "__abs" => ("llvm.fabs.f64", 1),
+    "__sqrt" => ("llvm.sqrt.f64", 1),
+    "__exp" => ("llvm.exp.f64", 1),
+    "__ln" => ("llvm.log.f64", 1),
+    "__log2" => ("llvm.log2.f64", 1),
+    "__log10" => ("llvm.log10.f64", 1),
+    "__pow" => ("llvm.pow.f64", 2),
+    _ => return None,
+  })
 }

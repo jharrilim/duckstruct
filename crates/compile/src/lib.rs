@@ -628,68 +628,24 @@ mod tests {
     assert!(!out.js.contains("console.log(math$"), "{}", out.js);
   }
 
-  /// `exp` and `ln` of known numbers are worked out when compiling, with the bits they'd
-  /// have when run.
+  /// The exact methods of known numbers are worked out when compiling; `exp`, `ln`,
+  /// `log2`, `log10` and `pow` are left to the platform's own functions, when the program
+  /// runs, as they can differ from platform to platform in the last digit.
   #[test]
-  fn js_exp_and_ln_of_known_numbers_are_worked_out() {
+  fn js_only_exact_math_of_known_numbers_is_worked_out() {
     let out = Compiler::new()
       .compile_js_source(
-        "use math::{ Math }\nprint((1).exp())\nprint((10).ln())\n",
+        "use math::{ Math }\nprint((-2.5).round())\nprint((7.5).floor())\nprint((-3).abs())\n\
+         print((1).exp())\nprint((10).ln())\nprint((2).pow(0.5))\nprint((10).log2())\n",
         &plain(),
       )
       .expect("compile ok");
-    assert!(
-      out.js.contains("console.log(2.7182818284590455)"),
-      "{}",
-      out.js
-    );
-    assert!(
-      out.js.contains("console.log(2.302585092994046)"),
-      "{}",
-      out.js
-    );
-  }
-
-  /// `pow` of known numbers is worked out when compiling.
-  #[test]
-  fn js_pow_of_known_numbers_is_worked_out() {
-    let out = Compiler::new()
-      .compile_js_source(
-        "use math::{ Math }\nprint((2).pow(0.5))\nprint((7).pow(2.5))\n",
-        &plain(),
-      )
-      .expect("compile ok");
-    assert!(
-      out.js.contains("console.log(1.4142135623730951)"),
-      "{}",
-      out.js
-    );
-    assert!(
-      out.js.contains("console.log(129.64181424216494)"),
-      "{}",
-      out.js
-    );
-  }
-
-  /// `log2` and `log10` of known numbers are worked out when compiling.
-  #[test]
-  fn js_log2_and_log10_of_known_numbers_are_worked_out() {
-    let out = Compiler::new()
-      .compile_js_source(
-        "use math::{ Math }\nprint((10).log2())\nprint((2).log10())\n",
-        &plain(),
-      )
-      .expect("compile ok");
-    assert!(
-      out.js.contains("console.log(3.321928094887362)"),
-      "{}",
-      out.js
-    );
-    assert!(
-      out.js.contains("console.log(0.3010299956639812)"),
-      "{}",
-      out.js
-    );
+    for folded in ["console.log(-3)", "console.log(7)", "console.log(3)"] {
+      assert!(out.js.contains(folded), "{}", out.js);
+    }
+    for leaf in ["Math.exp(", "Math.log(", "Math.pow(", "Math.log2("] {
+      assert!(out.js.contains(leaf), "{}", out.js);
+    }
   }
 
   /// A module that would have to be read from a file is refused, by name.

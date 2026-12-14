@@ -74,24 +74,37 @@ Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
 negative number. `log2` and `log10` are like `ln`: `nan` for a negative number, and
 `-infinity` for zero.
 
-`pow`'s special cases are C's: `x.pow(0)` is `1` and `(1).pow(y)` is `1` for every `x` and
-`y`, `nan` included; `(-1).pow(infinity)` is `1`; and zero to a negative power is an
-infinity, negative for `-0` and an odd power (`(-0).pow(-3)` is `-infinity`). JavaScript's
-`**` gives `nan` for some of these; duckstruct gives C's answer on both backends.
-An infinity stays one: `infinity.floor()` is `infinity`.
+`pow`'s special cases are JavaScript's (`**`), on both backends: `x.pow(0)` is `1` for
+every `x`, `nan` included; `(1).pow(nan)` and `(1).pow(infinity)` are `nan`; and zero to a
+negative power is an infinity, negative for `-0` and an odd power (`(-0).pow(-3)` is
+`-infinity`). An infinity stays one: `infinity.floor()` is `infinity`.
 
-Like the constants, a method called on numbers known when compiling is worked out then,
-`sqrt` included: `(2).sqrt()` compiles to `1.4142135623730951`.
+Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10` and `pow`)
+called on numbers known when compiling are worked out then: `(2).sqrt()` compiles to
+`1.4142135623730951`.
 
-## Exact results
+## Speed and precision
 
-Every method gives the same number on either backend, and when it's worked out while
-compiling, to the last digit. A program prints the same thing however it's compiled.
+The methods are the platform's own functions: JavaScript's `Math.floor`, `Math.exp` and
+the rest, and on LLVM its intrinsics, which become the C math library's functions or
+single instructions. They run as fast as they would in a program written for that
+platform.
 
-`sqrt` is correctly rounded: the nearest number to the true square root. `exp`, `ln`,
-`log2`, `log10` and `pow` are within one unit in the last place of the true value, and are the nearest number
-for most inputs. They're written in duckstruct, from the algorithms of fdlibm (the library
-Java's `StrictMath` uses; `log2` and `log10` from FreeBSD's, which build on it), so `(1).exp()` is `2.7182818284590455`, as it is in Java,
-where `e` itself is `2.718281828459045`. `log2` of a power of two and `log10` of a power of ten are whole numbers exactly. `pow` gives fdlibm's results except for a base
-within a millionth of 1 raised to a power above 2^31, where fdlibm can be hundreds of
-units off and duckstruct stays within one.
+`floor`, `ceil`, `trunc`, `round`, `abs`, `sqrt` and the rest of the methods above `exp` in
+the table are exact: the same number on every platform. `exp`, `ln`, `log2`, `log10` and
+`pow` are within a unit or so in the last place of the true value, but each platform
+rounds them its own way, so the last digit can differ between backends, or between
+browsers. They're left until the program runs, so a program never mixes a value worked out
+while compiling with one from its platform. Compare their results with a tolerance rather
+than `==`:
+
+```duckstruct
+use math::{ Math }
+
+f near(a: number, b: number) = (a - b).abs() <= 0.000000000001 * b.abs()
+
+print(near((10).ln().exp(), 10))   // true
+```
+
+`log2` of a power of two and `log10` of a power of ten are whole numbers exactly, and so is
+`pow` of whole numbers when the result fits: `(2).pow(10)` is `1024` everywhere.

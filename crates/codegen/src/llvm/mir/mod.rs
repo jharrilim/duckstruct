@@ -140,7 +140,7 @@ pub(crate) enum Op {
   Arith(ArithOp, Var, Var),
   Neg(Var),
   /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
-  /// say (the `math` module's leaves).
+  /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
   Not(Var),
   /// Numbers, booleans or strings, by the operands' kind.

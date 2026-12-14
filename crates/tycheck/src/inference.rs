@@ -1546,12 +1546,21 @@ impl TyCheck {
   }
 }
 
-/// What the `math` module's number leaf `name` gives for `args`, when it's one: worked out
-/// as the backends do, so a call folded when compiling gives what it would have when run.
-/// `__sqrt` is correctly rounded everywhere (IEEE 754 requires it).
+/// What the `math` module's number leaf `name` gives for `args`, when its result is the
+/// same on every platform, so a call worked out when compiling gives what it would when
+/// run: `__sqrt` is correctly rounded everywhere (IEEE 754 requires it), and rounding and
+/// `__abs` are exact. `__exp`, `__ln` and the rest are each platform's own, and can
+/// differ in the last digit: they're left for when the program runs.
 fn number_leaf(name: &str, args: &[f64]) -> Option<f64> {
   match (name, args) {
     ("__sqrt", [x]) => Some(x.sqrt()),
+    ("__floor", [x]) => Some(x.floor()),
+    ("__ceil", [x]) => Some(x.ceil()),
+    ("__trunc", [x]) => Some(x.trunc()),
+    // Only given numbers that aren't negative, where halves up and halves away from zero
+    // are the same.
+    ("__round", [x]) => Some(x.round()),
+    ("__abs", [x]) => Some(x.abs()),
     _ => None,
   }
 }
