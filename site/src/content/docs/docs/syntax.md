@@ -178,6 +178,8 @@ optional parts make it a filter or a fold:
 - `where condition` skips elements for which the condition is false.
 - `|init| |acc, i|` starts an accumulator `acc` at `init`; each iteration's body
   value becomes the new `acc`, and `i` is the element's index.
+  The accumulator's names shadow the element's: in `for i in 0..n |0| |acc, i|`, `i`
+  is the index (here the same number as the element).
 
 ```duckstruct
 let xs = [1, 2, 3, 4, 5]

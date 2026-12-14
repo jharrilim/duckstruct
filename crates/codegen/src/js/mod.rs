@@ -930,7 +930,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ..
       } => {
         let iter_e = self.generate_expr(iterable);
-        let idx_var = fold_index.clone().unwrap_or_else(|| "__ds_k".to_string());
         let where_guard = match where_clause.as_ref() {
           Some(w) => {
             let w_e = self.generate_expr(w);
@@ -939,12 +938,20 @@ impl<'tycheck> JsGenerator<'tycheck> {
           None => String::new(),
         };
         let body_e = self.generate_expr(body);
-        let (setup, ret_name) = if let Some(acc_n) = fold_acc {
+        // The loop counts in `__ds_k` and keeps what it's building in `__ds_acc` (or
+        // `__ds_out`, with no accumulator). Each iteration names the element, then the
+        // accumulator, then the index, as the checker does: a later name shadows an earlier
+        // one it shares (in `for i in xs |0| |acc, i|`, `i` is the index), so an earlier
+        // one is only declared when nothing shadows it.
+        let (setup, ret_name) = if fold_acc.is_some() {
           let init_e = acc_init
             .as_ref()
             .map(|i| self.generate_expr(i))
             .unwrap_or_else(|| "undefined".to_string());
-          (format!("let {} = {};", acc_n, init_e), acc_n.clone())
+          (
+            format!("let __ds_acc = {};", init_e),
+            "__ds_acc".to_string(),
+          )
         } else {
           let setup_line = match acc_init.as_ref() {
             Some(i) => format!("let __ds_out = {};", self.generate_expr(i)),
@@ -952,9 +959,25 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
           (setup_line, "__ds_out".to_string())
         };
+        let mut names = String::new();
+        let shadowed = |name: &str, later: &[Option<&String>]| {
+          later.iter().any(|l| l.map(String::as_str) == Some(name))
+        };
+        if !shadowed(binding, &[fold_acc.as_ref(), fold_index.as_ref()]) {
+          names += &format!("const {} = __ds_iter[__ds_k];\n          ", binding);
+        }
+        if let Some(acc_n) = fold_acc
+          .as_ref()
+          .filter(|a| !shadowed(a, &[fold_index.as_ref()]))
+        {
+          names += &format!("const {} = __ds_acc;\n          ", acc_n);
+        }
+        if let Some(idx_n) = fold_index {
+          names += &format!("const {} = __ds_k;\n          ", idx_n);
+        }
         let for_loop = format!(
-          "for (let {} = 0; {} < __ds_iter.length; {}++) {{\n          const {} = __ds_iter[{}];\n          {}{} = {};\n        }}",
-          idx_var, idx_var, idx_var, binding, idx_var, where_guard, ret_name, body_e,
+          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{} = {};\n        }}",
+          names, where_guard, ret_name, body_e,
         );
         // A `break` in the body is thrown (it may be inside the functions blocks and
         // `match`es are generated as) and caught here: the innermost loop catches first,
