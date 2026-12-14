@@ -10,6 +10,7 @@ use crate::registry::ModuleDescriptor;
 
 const SOURCE: &str = r#"
 use net::{ listen, Listener, Connection }
+use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
 pub struct Pair { name: string, value: string }
@@ -66,6 +67,17 @@ pub f send(status: number, body: bytes, content_type: string): Response =
 pub f text(status: number, body: string): Response =
   send(status, body.to_bytes(), "text/plain; charset=utf-8")
 
+pub f html(status: number, body: string): Response =
+  send(status, body.to_bytes(), "text/html; charset=utf-8")
+
+// `value` written with `json::stringify`.
+pub f json(status: number, value: Json): Response =
+  send(status, stringify(value).to_bytes(), "application/json")
+
+// An empty response sending the client to `location` (301, 302, 303, 307 or 308).
+pub f redirect(status: number, location: string): Response =
+  Response { status, headers: [Pair { name: "location", value: location }], body: b"" }
+
 // Listens on `address` and serves each connection with `handle`, until listening fails.
 pub f serve(
   address: string,
@@ -116,14 +128,19 @@ struct Route {
   handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
 }
 
-// An app: its routes, tried in the order they were added.
-pub struct App { routes: [Route] }
+// An app: its routes, tried in the order they were added, and its middleware, run on
+// each request in the order added before routing.
+pub struct App {
+  routes: [Route],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>],
+}
 
-// An app with no routes: every request is a 404.
-pub f app(): App = App { routes: [] }
+// An app with no routes and no middleware: every request is a 404.
+pub f app(): App = App { routes: [], stages: [] }
 
 trait Routing {
   f route(self, method: string, path: string, handle);
+  f middleware(self, stage);
   f get(self, path: string, handle);
   f post(self, path: string, handle);
   f put(self, path: string, handle);
@@ -140,8 +157,15 @@ impl Routing for App {
     method: string,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
-  ): App =
-    App { routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }) }
+  ): App = App {
+    routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
+    stages: self.stages,
+  }
+  // The app with `stage` run on each request after the middleware added before it. A
+  // stage gives the request to pass on (changed or not), or a response to answer with,
+  // which skips the rest; an `Err` is answered with a 500.
+  f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>): App =
+    App { routes: self.routes, stages: self.stages.push(stage) }
   f get(
     self,
     path: string,
@@ -167,13 +191,35 @@ impl Routing for App {
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
   ): App = self.route("DELETE", path, handle)
-  // The app as one handler: routing, giving a task of a `Result`. For tests, and for
-  // `serve`.
-  f handler(self) = f (req: Request) = __dispatch(self.routes, req)
+  // The app as one handler: its middleware, then its routing, giving a task of a
+  // `Result`. For tests, and for `serve`.
+  f handler(self) = f (req: Request) = __run(self.routes, self.stages, req)
   // Listens on `address` and serves the app until listening fails.
   f listen(self, address: string) = serve(address, self.handler())
   // Serves the app on a listener already made, until accepting fails.
   f listen_on(self, listener: Listener) = serve_on(listener, self.handler())
+}
+
+// The middleware in order, each given the request the one before passed on, until one
+// answers or fails; then, if none did, the routing.
+f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>], req: Request): Task<Result<Response, _>> = {
+  let start = __as_step(req)?
+  let last = for stage in stages |start| |state, i| match state {
+    Request { method } => __as_step(stage(state).await)?,
+    Response { status } => break state,
+  }
+  match last {
+    Request { method } => __dispatch(routes, last).await?,
+    Response { status } => last,
+  }
+}
+
+// What a middleware gave, as a `Result` of the request it passes on or its response.
+f __as_step(r): Result<Request | Response, _> = match r {
+  Request { method } => Result::Ok { value: r },
+  Response { status } => Result::Ok { value: r },
+  Result::Ok { value } => r,
+  Result::Err { error } => r,
 }
 
 // A path's segments, without empty ones: `/a//b/` is `["a", "b"]`.

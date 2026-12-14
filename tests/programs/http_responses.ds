@@ -1,0 +1,51 @@
+// The response helpers: each sets its content type, and `redirect` a `location` with an
+// empty body. Through an app's handler, and over the wire for the bytes sent.
+
+use http::{ app, text, html, json, redirect, send, Request, Response }
+use json::{ Json, Field }
+use net::{ listen, connect }
+
+let notes = Json::Array {
+  items: [
+    Json::Object { fields: [Field { key: "id", value: Json::Number { value: 1 } }, Field { key: "title", value: Json::String { value: "first \"one\"" } }] },
+    Json::Object { fields: [Field { key: "id", value: Json::Number { value: 2 } }, Field { key: "done", value: Json::Bool { value: true } }] },
+  ],
+}
+
+let a = app()
+  .get("/", f (req: Request) = html(200, "<h1>Notes</h1>"))
+  .get("/notes", f (req: Request) = json(200, notes))
+  .get("/old", f (req: Request) = redirect(301, "/notes"))
+  .get("/raw", f (req: Request) = send(200, b"raw", "application/octet-stream"))
+  .get("/stamped", f (req: Request) = text(200, "ok").with_header("cache-control", "no-store"))
+
+f show(path: string) = {
+  let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
+  match a.handler()(req).await {
+    Result::Ok { value } => {
+      print(path + ": " + value.status + " (" + value.body.length() + " bytes)")
+      for h in value.headers |0| |n, i| {
+        print("  " + h.name + ": " + h.value)
+        n + 1
+      }
+      if value.body.length() > 0 { print("  " + value.body.to_text_lossy()) }
+    },
+    Result::Err { error } => print(path + ": error"),
+  }
+}
+
+show("/").await
+show("/notes").await
+show("/old").await
+show("/raw").await
+show("/stamped").await
+
+// Over the wire: the redirect's head, with its empty body.
+f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+let listener = listen("127.0.0.1:0").await?
+let serving = a.listen_on(listener)
+let conn = connect(listener.address()).await?
+conn.write_text("GET /old HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+print(shown(conn.read_to_end().await?))
+conn.close()
+listener.close()

@@ -1,0 +1,19 @@
+GET /:
+  logged: GET /
+  -> 200 home for guest
+GET /:
+  logged: GET /
+  -> 200 home for duck
+GET /admin:
+  logged: GET /admin
+  -> 401 sign in
+GET /admin:
+  logged: GET /admin
+  -> 200 admin for duck
+GET /broken:
+  logged: GET /broken
+  -> error checked failed, file missing
+POST /:
+  logged: POST /
+  -> 405 Method Not Allowed
+plain: plain

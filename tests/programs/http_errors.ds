@@ -1,10 +1,10 @@
-// A handler's `Err` is a 500, with its message on stderr; a request the server can't
-// read is answered with what's wrong with it, and the connection closed. The server
-// goes on after either.
+// A handler's `Err` is a 500, with its message on stderr, and so is a middleware's; a
+// request the server can't read is answered with what's wrong with it, and the
+// connection closed. The server goes on after any of them.
 
 use net::{ listen, connect }
 use file::{ read }
-use http::{ serve_on, text, Request }
+use http::{ app, serve_on, text, Request }
 
 f handle(req: Request) = {
   if req.path == "/missing" {
@@ -13,6 +13,15 @@ f handle(req: Request) = {
   } else {
     text(200, "fine")
   }
+}
+
+// Fails with its own `?` for `/guarded`, before any route.
+f locked(req: Request) = {
+  if req.path == "/guarded" {
+    let key = read("no/such/key.txt").await?
+    print("never: " + key)
+  }
+  req
 }
 
 // What a connection was sent, without the `\r` of its line ends.
@@ -38,5 +47,13 @@ print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")
 print(exchange(address, "POST / HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n").await?)
 print(exchange(address, "GET / HTTP/1.1\r\nX-Big: " + "a".repeat(17000) + "\r\n\r\n").await?)
 print(exchange(address, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
-
 listener.close()
+
+// The same through an app: the middleware's error and the handler's are both 500s.
+let app_listener = listen("127.0.0.1:0").await?
+let app_serving = app().middleware(locked).get("/*", handle).listen_on(app_listener)
+let app_address = app_listener.address()
+print(exchange(app_address, "GET /guarded HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+print(exchange(app_address, "GET /missing HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+print(exchange(app_address, "GET /open HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+app_listener.close()

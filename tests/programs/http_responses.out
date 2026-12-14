@@ -1,0 +1,21 @@
+/: 200 (14 bytes)
+  content-type: text/html; charset=utf-8
+  <h1>Notes</h1>
+/notes: 200 (55 bytes)
+  content-type: application/json
+  [{"id":1,"title":"first \"one\""},{"id":2,"done":true}]
+/old: 301 (0 bytes)
+  location: /notes
+/raw: 200 (3 bytes)
+  content-type: application/octet-stream
+  raw
+/stamped: 200 (2 bytes)
+  content-type: text/plain; charset=utf-8
+  cache-control: no-store
+  ok
+HTTP/1.1 301 Moved Permanently
+location: /notes
+content-length: 0
+connection: close
+
+

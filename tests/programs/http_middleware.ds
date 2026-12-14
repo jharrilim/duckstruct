@@ -1,0 +1,85 @@
+// Middleware runs on each request in the order added, before routing. Each gives the
+// request to pass on, changed or not, or a response, which answers it without the rest
+// or the routes; an `Err` is answered with a 500 by the server.
+
+use http::{ app, text, Request, Response, Pair }
+use file::{ read }
+
+f request(method: string, path: string, headers: [Pair]): Request =
+  Request { method, target: path, path, query: [], headers, body: b"", params: [], remote: "test" }
+
+// Passes every request on, unchanged.
+f logged(req: Request) = {
+  print("  logged: " + req.method + " " + req.path)
+  req
+}
+
+// Answers `/admin` itself unless the request is signed in.
+f signed_in(req: Request) =
+  if req.path != "/admin" { req }
+  else match req.header("authorization") {
+    Option::Some { value } => req,
+    Option::None => text(401, "sign in"),
+  }
+
+// Passes on a changed request: adds who's asking, for the handlers to read.
+f named(req: Request) = {
+  let who = match req.header("authorization") {
+    Option::Some { value } => value,
+    Option::None => "guest",
+  }
+  Request {
+    method: req.method,
+    target: req.target,
+    path: req.path,
+    query: req.query,
+    headers: req.headers.push(Pair { name: "x-user", value: who }),
+    body: req.body,
+    params: req.params,
+    remote: req.remote,
+  }
+}
+
+// Fails for `/broken`, after waiting for a file: a task of a `Result`.
+f checked(req: Request) = {
+  let found = match read("no-such-file.txt").await {
+    Result::Ok { value } => "found",
+    Result::Err { error } => "missing",
+  }
+  if req.path == "/broken" { Result::Err { error: "checked failed, file " + found } } else { Result::Ok { value: req } }
+}
+
+f user(req: Request): string = match req.header("x-user") {
+  Option::Some { value } => value,
+  Option::None => "nobody",
+}
+
+let handle = app()
+  .middleware(logged)
+  .middleware(signed_in)
+  .middleware(named)
+  .middleware(checked)
+  .get("/", f (req: Request) = text(200, "home for " + user(req)))
+  .get("/admin", f (req: Request) = text(200, "admin for " + user(req)))
+  .handler()
+
+f show(req: Request) = {
+  print(req.method + " " + req.path + ":")
+  match handle(req).await {
+    Result::Ok { value } => print("  -> " + value.status + " " + value.body.to_text_lossy()),
+    Result::Err { error } => print("  -> error " + error),
+  }
+}
+
+show(request("GET", "/", [])).await
+show(request("GET", "/", [Pair { name: "Authorization", value: "duck" }])).await
+show(request("GET", "/admin", [])).await
+show(request("GET", "/admin", [Pair { name: "Authorization", value: "duck" }])).await
+show(request("GET", "/broken", [])).await
+show(request("POST", "/", [])).await
+
+// An app with no middleware routes as before.
+match app().get("/", f (req: Request) = text(200, "plain")).handler()(request("GET", "/", [])).await {
+  Result::Ok { value } => print("plain: " + value.body.to_text_lossy()),
+  Result::Err { error } => print("plain: error"),
+}
