@@ -202,7 +202,9 @@ gaps. Each is its own branch, with its tests, before the module:
 
 1. **A struct's function field can't be called.** `struct R { handle: f(string): string }`,
    then `r.handle("x")`: "`R` has no method `handle`". An object's function field works.
-   Routes are structs holding handlers, so this is needed first.
+   Routes are structs holding handlers, so this is needed first. **Done**: a call of a
+   struct's function-typed field is checked against the field's type, its arguments by
+   position, and has its declared result, wherever the struct comes from.
 2. **Using fields of a function-typed parameter's result narrows it.** In
    `f (s: string): Res = { let r = h(s); print(r.status); r }`, with `h: f(string): Res`,
    `r` becomes `{ status: _ }` and the closure "returns the wrong type". Without the

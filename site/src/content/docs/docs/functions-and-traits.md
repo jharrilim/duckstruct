@@ -107,6 +107,17 @@ print(speak(dog))
 print(speak(cat))
 ```
 
+A struct's field can be declared with a function type, and the call is checked
+against it: its arguments must fit, and its result has the declared type.
+
+```duckstruct
+struct Button { label: string, on_press: f(string): string }
+
+let save = Button { label: "Save", on_press: f (who: string) = "saved by " + who }
+print(save.on_press("Ada"))          // saved by Ada
+print(save.on_press("Ada").length()) // 11
+```
+
 ## Traits
 
 A trait is a set of methods that types can implement. Implement one with

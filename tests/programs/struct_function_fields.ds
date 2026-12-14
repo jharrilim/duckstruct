@@ -1,0 +1,28 @@
+// A struct's field declared with a function type is called like a method, wherever the
+// struct comes from: a variable, a parameter, an array. The field's type says what the
+// call takes and gives.
+use file::{ read }
+
+struct Route { path: string, handle: f(string): string }
+
+let greeting = "hi"
+let home = Route { path: "/", handle: f (s: string) = "home " + s }
+print(home.handle("x"))
+
+f answer(route: Route) = route.handle(route.path)
+print(answer(home))
+
+let routes = [home, Route { path: "/hello", handle: f (s: string) = greeting + " from " + s }]
+print(for r in routes |""| |all, i| all + r.handle(r.path) + ";")
+
+// Its result has the declared type.
+let length = home.handle("abc").length()
+print(length)
+
+// An async one.
+struct Loader { load: f(string): Task<string> }
+let loader = Loader { load: f (path: string) = match read(path).await {
+  Result::Ok { value } => value,
+  Result::Err { error } => error.message(),
+} }
+print(loader.load("missing.txt").await)

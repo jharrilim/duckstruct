@@ -207,6 +207,18 @@ const MISTAKES: &[(&str, &str)] = &[
     "enum E { A, B }\nstruct H { e: E }\nlet h = H { e: E::A }\nprint(h.e.trim())",
   ),
   (
+    "wrong argument to a struct's function field",
+    "struct R { handle: f(string): string }\nlet r = R { handle: f (s: string) = s }\nprint(r.handle(1))",
+  ),
+  (
+    "too many arguments to a struct's function field",
+    "struct R { handle: f(string): string }\nlet r = R { handle: f (s: string) = s }\nprint(r.handle(\"a\", \"b\"))",
+  ),
+  (
+    "struct without the method called",
+    "struct R { path: string }\nlet r = R { path: \"/\" }\nprint(r.handle(1))",
+  ),
+  (
     "method missing on a call's value",
     "f g(n: number) = if n > 0 { 1 } else { \"one\" }\nf h(n: number) = g(n).trim()",
   ),

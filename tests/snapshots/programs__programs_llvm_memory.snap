@@ -99,6 +99,7 @@ string_escapes: live=0 allocations=1 bytes=30
 string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
+struct_function_fields: live=0 allocations=19 bytes=844
 structs: live=0 allocations=1 bytes=30
 task_types: live=0 allocations=44 bytes=2150
 top_level_redefinition: live=0 allocations=1 bytes=262168

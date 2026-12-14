@@ -947,6 +947,38 @@ error[type::unknown_method]: `E` has no method `trim`
 error: could not compile `main.ds` due to 1 error
 
 
+==== wrong argument to a struct's function field
+error[type::argument]: this argument doesn't fit `handle`'s parameter
+ --> main.ds:3:16
+  |
+3 | print(r.handle(1))
+  |                ^ expected `string`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== too many arguments to a struct's function field
+error[type::arity]: `R`'s field `handle` takes 1 argument but 2 were given
+ --> main.ds:3:7
+  |
+3 | print(r.handle("a", "b"))
+  |       ^^^^^^^^^^^^^^^^^^ expected 1 argument, found 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== struct without the method called
+error[type::unknown_field]: struct `R` has no field `handle`
+ --> main.ds:3:7
+  |
+3 | print(r.handle(1))
+  |       ^^^^^^^^ unknown field
+  |
+  = help: `R` has `path: string`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== method missing on a call's value
 error[type::unknown_method]: `number | string` has no method `trim`
  --> main.ds:2:18

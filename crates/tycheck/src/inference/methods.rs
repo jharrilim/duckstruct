@@ -32,6 +32,13 @@ pub(super) enum MethodTarget {
   },
   /// A field holding a function, which the call follows into.
   Field(TypedDatabaseIdx),
+  /// A struct's field declared with a function type (`handle: f(Request): Response`):
+  /// checked against that type, and called when the program runs.
+  FieldSignature {
+    struct_name: String,
+    params: Vec<Ty>,
+    ret: Ty,
+  },
   /// A method of a parameter whose type is being learned: the call teaches it.
   Learned,
   /// Known only when the program runs.
@@ -110,6 +117,20 @@ impl TyCheck {
         {
           return MethodTarget::Refused(refusal);
         }
+      }
+    }
+    // A struct whose declared field of that name is a function: whatever the receiver
+    // expression is, the struct's declaration says what the call takes and gives.
+    if let Ty::Instance(name, type_args) = &object_ty {
+      let declared = self
+        .instance_fields(name, type_args, module_map)
+        .and_then(|fields| fields.into_iter().find(|(n, _)| n == method));
+      if let Some((_, Ty::Function { params, ret })) = declared {
+        return MethodTarget::FieldSignature {
+          struct_name: name.clone(),
+          params,
+          ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+        };
       }
     }
     let unknown = |title: String, label: String| MethodTarget::Missing { title, label };
@@ -258,33 +279,7 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        let count = params.len();
-        for (i, ((formal, arg_idx), arg_ast)) in
-          params.iter().zip(args.iter()).zip(ast.args()).enumerate()
-        {
-          // A struct fits a parameter of its own type (`ps.push(P { x: 1 })`, `ps: [P]`),
-          // which its fields alone don't say.
-          let own = self.ty_db.expr(arg_idx).ty();
-          if matches!(own, Ty::Instance(..)) && self.conforms(&own, formal, module_map) {
-            continue;
-          }
-          let actual = self.structural_view(&own, module_map);
-          let object_label = Self::argument_object_label(&arg_ast);
-          // A built-in method's parameters have no names: by position.
-          let param = match (count, i) {
-            (1, _) => format!("`{}`'s parameter", method),
-            (_, 0) => format!("`{}`'s first parameter", method),
-            (_, 1) => format!("`{}`'s second parameter", method),
-            _ => format!("`{}`'s parameter {}", method, i + 1),
-          };
-          if let Some((title, label)) =
-            Ty::parameter_argument_constraint_message(&actual, formal, &object_label, Some(&param))
-          {
-            self
-              .diagnostics
-              .push_labeled("type::argument", title, arg_ast.span(), label);
-          }
-        }
+        self.check_positional_args(method, &params, args, ast, module_map);
         // Computed now when the receiver and arguments are known.
         let object_ty = self.ty_db.expr(&object).ty();
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
@@ -333,6 +328,29 @@ impl TyCheck {
       }
       MethodTarget::Field(field) => {
         self.infer_function_call_impl(scope, &field, args, ast, module_map)
+      }
+      MethodTarget::FieldSignature {
+        struct_name,
+        params,
+        ret,
+      } => {
+        if params.len() != args.len() {
+          self.push_arity(
+            &format!("`{}`'s field `{}`", struct_name, method),
+            params.len(),
+            args.len(),
+            ast.span(),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        if !self.check_positional_args(method, &params, args, ast, module_map) {
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        let call = self.make_dynamic_method_call(object, method, args, None);
+        if let TypedExpr::DynamicMethodCall { ty, .. } = self.ty_db.expr_mut(&call) {
+          *ty = ret;
+        }
+        call
       }
       MethodTarget::Learned => {
         if let Err(message) =
@@ -383,5 +401,46 @@ impl TyCheck {
         self.ty_db.alloc(TypedExpr::Error)
       }
     }
+  }
+  /// Checks `args` against parameter types `params`, which have no names (a built-in
+  /// method's, or a function type's): reports each argument that doesn't fit, by its
+  /// position. Whether all fit.
+  fn check_positional_args(
+    &mut self,
+    method: &str,
+    params: &[Ty],
+    args: &[TypedDatabaseIdx],
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> bool {
+    let count = params.len();
+    let mut all_fit = true;
+    for (i, ((formal, arg_idx), arg_ast)) in
+      params.iter().zip(args.iter()).zip(ast.args()).enumerate()
+    {
+      // A struct fits a parameter of its own type (`ps.push(P { x: 1 })`, `ps: [P]`),
+      // which its fields alone don't say.
+      let own = self.ty_db.expr(arg_idx).ty();
+      if matches!(own, Ty::Instance(..)) && self.conforms(&own, formal, module_map) {
+        continue;
+      }
+      let actual = self.structural_view(&own, module_map);
+      let object_label = Self::argument_object_label(&arg_ast);
+      let param = match (count, i) {
+        (1, _) => format!("`{}`'s parameter", method),
+        (_, 0) => format!("`{}`'s first parameter", method),
+        (_, 1) => format!("`{}`'s second parameter", method),
+        _ => format!("`{}`'s parameter {}", method, i + 1),
+      };
+      if let Some((title, label)) =
+        Ty::parameter_argument_constraint_message(&actual, formal, &object_label, Some(&param))
+      {
+        self
+          .diagnostics
+          .push_labeled("type::argument", title, arg_ast.span(), label);
+        all_fit = false;
+      }
+    }
+    all_fit
   }
 }
