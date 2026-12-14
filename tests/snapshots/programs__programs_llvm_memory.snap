@@ -70,7 +70,7 @@ push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=1 bytes=56
 ranges: live=0 allocations=18 bytes=18503
 recursion: live=0 allocations=0 bytes=0
-recursive_result_kinds: live=0 allocations=37 bytes=1217
+recursive_result_kinds: live=0 allocations=45 bytes=1469
 recursive_types: live=0 allocations=1091 bytes=52476
 recursive_types_more: live=0 allocations=515 bytes=36695
 redefined_after_function: live=0 allocations=0 bytes=0

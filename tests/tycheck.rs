@@ -1158,6 +1158,16 @@ mod recursion {
   use super::*;
 
   #[test]
+  fn a_recursive_calls_result_can_use_built_in_methods() {
+    // `rest.push(...)` doesn't make `rest` an object with only `push`: it may be an array.
+    let code = "f grow(n: number, acc: [number]) = if n == 0 { acc } else { let rest = grow(n - 1, acc.push(n)); rest.push(rest.length()) }\nlet r = grow(3, []).length()";
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut checked = TyCheck::new(hir::lower(root));
+    checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    expect_type_for_definition(&checked, "r", Ty::Number(Some(6.0)));
+  }
+
+  #[test]
   fn a_let_named_like_the_function_its_in_is_that_let() {
     // Its name, inside, is the `let` rather than the function (a recursive call).
     let code = "f shadow(n) { let shadow = f(k) = k * 100; shadow(n) }\nlet a = shadow(3)";

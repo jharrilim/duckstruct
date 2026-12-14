@@ -22,6 +22,13 @@ print(show(evens(z + 6, [])))
 f bang(n: number) = if n == 0 { "done" } else { bang(n - 1) + "!" }
 print(bang(z + 3))
 
+// Its length read after the call.
+f grow(n: number, acc: [number]) = if n == 0 { acc } else {
+  let rest = grow(n - 1, acc.push(n));
+  rest.push(rest.length())
+}
+print(show(grow(z + 2, [])))
+
 // From the cases of a `match`.
 f steps(n: number, acc: [number]) = match n {
   0 => acc,

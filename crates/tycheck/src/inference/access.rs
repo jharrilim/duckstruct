@@ -837,6 +837,14 @@ impl TyCheck {
         ) {
           return;
         }
+        // A variable whose value isn't known yet (a recursive call's result, say) used with
+        // a built-in's name (`rest.push(x)`) may be an array or a string, whose methods
+        // those are: it isn't an object with that method alone.
+        if matches!(self.ty_db.expr(object), TypedExpr::VariableRef { .. })
+          && self.is_builtin_method_name(field)
+        {
+          return;
+        }
         if let Some(param_idx) = scope.def(var) {
           self
             .ty_db
