@@ -284,6 +284,7 @@ fn check_kinds(
     Op::UnionTag(v) | Op::UnionMember(v, _) => {
       expect(*v, "a union", |k| matches!(k, Kind::Union(_)))
     }
+    Op::Unbox(v) => expect(*v, "a box", |k| matches!(k, Kind::Boxed(_))),
     Op::IntAdd(a, b) | Op::IntSub(a, b) | Op::IntLt(a, b) | Op::IntEq(a, b) => {
       expect(*a, "an int", |k| k == Kind::Int);
       expect(*b, "an int", |k| k == Kind::Int);
@@ -324,6 +325,7 @@ fn check_kinds(
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
+    Op::MakeBox { boxed, .. } => Some(Kind::Boxed(*boxed)),
     Op::Str(_) | Op::Concat(..) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
     Op::WriteFile(..) => Some(Kind::Number),
     _ => None,

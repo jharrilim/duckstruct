@@ -51,6 +51,12 @@ pub struct LlvmGenerator<'tycheck> {
   tasks: RefCell<Vec<Kind>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
+  /// Boxes (`Kind::Boxed`): each struct instance type that holds itself, by name and type
+  /// arguments, and its value's kind inside (`None` while it's being worked out, then
+  /// `Some(None)` if the backend can't tell it).
+  boxes: RefCell<Vec<(String, Option<Option<Kind>>)>>,
+  /// The structs that hold themselves through their fields, worked out once.
+  holders: RefCell<Option<std::collections::HashSet<String>>>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
@@ -79,6 +85,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       unions: RefCell::new(Vec::new()),
       tasks: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
+      boxes: RefCell::new(Vec::new()),
+      holders: RefCell::new(None),
       memory_report: false,
       address_sanitizer: false,
     }

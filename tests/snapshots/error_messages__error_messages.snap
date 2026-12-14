@@ -998,7 +998,7 @@ error[type::try]: `?` needs a `Result` or an `Option`
  --> main.ds:2:10
   |
 2 | f g(p) = load(p)?
-  |          ^^^^^^^ this is a `Task<_>`
+  |          ^^^^^^^ this is a `Task<Result<string, string>>`
   |
   = help: await it first: `x.await?`
 

@@ -1366,11 +1366,27 @@ impl TyCheck {
         let over_budget = self.inlined_bodies >= MAX_INLINED_BODIES;
         if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
+          // Its result is what the function declares, if it does (and not in terms of its
+          // type parameters, which this call didn't work out).
+          let ty = match self.declared_ret_types.get(lhs) {
+            Some(declared) if !Self::mentions_param(declared) => {
+              let is_async = match self.ty_db.expr(lhs) {
+                TypedExpr::FunctionDef(FunctionDef { body, .. }) => self.ty_db.contains_await(body),
+                _ => false,
+              };
+              if is_async {
+                Ty::Task(Box::new(declared.clone()))
+              } else {
+                declared.clone()
+              }
+            }
+            _ => Ty::Generic,
+          };
           return self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
             def: *lhs,
             ret: ret_idx,
-            ty: Ty::Generic,
+            ty,
           });
         }
 

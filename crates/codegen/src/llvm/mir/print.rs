@@ -36,6 +36,7 @@ impl Display for Kind {
       Kind::Int => write!(f, "int"),
       Kind::Union(id) => write!(f, "union#{}", id),
       Kind::Task(id) => write!(f, "task#{}", id),
+      Kind::Boxed(id) => write!(f, "box#{}", id),
     }
   }
 }
@@ -126,6 +127,8 @@ impl Display for Op {
         value,
       } => write!(f, "union#{}.{} {}", union, member, value),
       Op::UnionTag(v) => write!(f, "tag {}", v),
+      Op::MakeBox { boxed, value } => write!(f, "box#{} {}", boxed, value),
+      Op::Unbox(v) => write!(f, "unbox {}", v),
       Op::UnionMember(v, i) => write!(f, "member {}.{}", v, i),
       Op::IntToNumber(v) => write!(f, "int_to_number {}", v),
       Op::NumberToInt(v) => write!(f, "number_to_int {}", v),

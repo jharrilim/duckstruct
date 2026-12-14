@@ -39,6 +39,11 @@ pub(crate) enum Kind {
   /// it, and its result (see `tasks`). Index into the generator's task registry, which
   /// records the result's kind.
   Task(usize),
+  /// An instance of a struct that holds itself (`List::Cons { tail: List }`), whose values
+  /// nest to a depth known only when the program runs: a pointer to a counted block
+  /// holding the struct's value. Index into the generator's box registry, which records
+  /// that value's kind (an object).
+  Boxed(usize),
 }
 
 impl Kind {
@@ -53,6 +58,7 @@ impl Kind {
       Kind::Int => "i".to_string(),
       Kind::Union(id) => format!("u{}", id),
       Kind::Task(id) => format!("t{}", id),
+      Kind::Boxed(id) => format!("x{}", id),
     }
   }
 }
@@ -243,6 +249,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // that holds itself through an enum (`List::Cons { tail: List }`) has no fixed
       // layout, since its values nest to any depth: unknown here, so values' own kinds
       // decide (each depth is its own kind).
+      // A struct that holds itself: boxed, so its values can nest to any depth.
+      Ty::Instance(name, args) if self.holds_itself(name) => self.box_kind(name, args),
       Ty::Instance(name, _) if self.resolving.borrow().contains(name) => None,
       Ty::Instance(name, args) => {
         self.resolving.borrow_mut().push(name.clone());
@@ -254,9 +262,63 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
   }
 
-  /// A struct that holds itself through its fields' types (an enum variant like
-  /// `List::Cons { tail: List }`), if the program has one.
-  pub(crate) fn self_holding_struct(&self) -> Option<String> {
+  /// The box for instances of struct `name` with type arguments `args`, registered the
+  /// first time it's seen: before its value's kind is worked out, so a field that holds
+  /// the struct again is this box. `None` if the value's kind can't be told (an unknown
+  /// type argument).
+  fn box_kind(&self, name: &str, args: &[Ty]) -> Option<Kind> {
+    let args: Vec<Ty> = args.iter().map(Ty::deconst).collect();
+    let key = format!("{}{:?}", name, args);
+    let found = self.boxes.borrow().iter().position(|(k, _)| *k == key);
+    if let Some(id) = found {
+      return match self.boxes.borrow()[id].1 {
+        Some(None) => None,
+        _ => Some(Kind::Boxed(id)),
+      };
+    }
+    let id = {
+      let mut boxes = self.boxes.borrow_mut();
+      boxes.push((key, None));
+      boxes.len() - 1
+    };
+    let inner = self.instance_kind(name, &args);
+    self.boxes.borrow_mut()[id].1 = Some(inner);
+    inner.map(|_| Kind::Boxed(id))
+  }
+
+  /// The kind of the value in box `id`: an object.
+  pub(crate) fn box_inner(&self, id: usize) -> Kind {
+    self.boxes.borrow()[id]
+      .1
+      .flatten()
+      .expect("a box's value has a kind once it's used")
+  }
+
+  /// `kind`, or the object inside it when it's a box: what type tests, patterns and
+  /// method calls look at.
+  pub(crate) fn seen_through(&self, kind: Kind) -> Kind {
+    match kind {
+      Kind::Boxed(id) => self.box_inner(id),
+      other => other,
+    }
+  }
+
+  /// Whether struct `name` holds itself through its fields' types.
+  pub(crate) fn holds_itself(&self, name: &str) -> bool {
+    if self.holders.borrow().is_none() {
+      let all = self.self_holding_structs();
+      *self.holders.borrow_mut() = Some(all);
+    }
+    self
+      .holders
+      .borrow()
+      .as_ref()
+      .is_some_and(|h| h.contains(name))
+  }
+
+  /// The structs that hold themselves through their fields' types (an enum variant like
+  /// `List::Cons { tail: List }`).
+  fn self_holding_structs(&self) -> std::collections::HashSet<String> {
     let fields = &self.tycheck.struct_fields;
     let holds = |ty: &Ty| -> Vec<String> {
       let mut out = Vec::new();
@@ -273,21 +335,25 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       out
     };
-    fields.keys().find_map(|start| {
-      let mut seen = std::collections::HashSet::new();
-      let mut todo: Vec<String> = fields[start].iter().flat_map(|(_, t)| holds(t)).collect();
-      while let Some(n) = todo.pop() {
-        if n == *start {
-          return Some(start.clone());
-        }
-        if seen.insert(n.clone()) {
-          if let Some(fs) = fields.get(&n) {
-            todo.extend(fs.iter().flat_map(|(_, t)| holds(t)));
+    fields
+      .keys()
+      .filter(|start| {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo: Vec<String> = fields[*start].iter().flat_map(|(_, t)| holds(t)).collect();
+        while let Some(n) = todo.pop() {
+          if n == **start {
+            return true;
+          }
+          if seen.insert(n.clone()) {
+            if let Some(fs) = fields.get(&n) {
+              todo.extend(fs.iter().flat_map(|(_, t)| holds(t)));
+            }
           }
         }
-      }
-      None
-    })
+        false
+      })
+      .cloned()
+      .collect()
   }
 
   /// The kind of a struct instance's value: its declared fields, sorted.
@@ -369,7 +435,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
-      Kind::Task(_) => context.ptr_type(AddressSpace::default()).into(),
+      Kind::Task(_) | Kind::Boxed(_) => context.ptr_type(AddressSpace::default()).into(),
       Kind::Union(_) => {
         let parts: Vec<BasicTypeEnum> = std::iter::once(context.i64_type().into())
           .chain(

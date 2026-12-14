@@ -1,0 +1,44 @@
+// More types that hold themselves: a generic one, two that hold each other, one inside an
+// ordinary struct and called through a trait, and a top-level value of each.
+enum Stack<T> { Empty, Push { top: T, rest: Stack<T> } }
+f depth<T>(s: Stack<T>): number = match s {
+  Stack::Empty => 0,
+  Stack::Push { rest } => 1 + depth(rest),
+}
+f words(s: Stack<string>): string = match s {
+  Stack::Empty => "",
+  Stack::Push { top, rest } => top + " " + words(rest),
+}
+let names = Stack::Push { top: "a", rest: Stack::Push { top: "b", rest: Stack::Empty } }
+print(words(names))
+print(depth(names))
+
+// Two types that hold each other.
+struct Dir { name: string, entries: [Entry] }
+enum Entry { File { size: number }, Sub { dir: Dir } }
+f total(d: Dir): number {
+  for e in d.entries |0| |acc, i| acc + match e {
+    Entry::File { size } => size,
+    Entry::Sub { dir } => total(dir),
+  }
+}
+let tree = Dir { name: "root", entries: [
+  Entry::File { size: 3 },
+  Entry::Sub { dir: Dir { name: "src", entries: [Entry::File { size: 4 }, Entry::File { size: 5 }] } },
+] }
+print(total(tree))
+print(tree.name)
+
+// Inside an ordinary struct, and a trait method on a boxed value.
+enum Expr { Num { n: number }, Add { a: Expr, b: Expr } }
+trait Eval { f eval(self): number; }
+f value(e: Expr): number = match e {
+  Expr::Num { n } => n,
+  Expr::Add { a, b } => value(a) + value(b),
+}
+impl Eval for Expr { f eval(self) = value(self) }
+struct Named { label: string, expr: Expr }
+let sum = Named { label: "sum", expr: Expr::Add { a: Expr::Num { n: 2 }, b: Expr::Add { a: Expr::Num { n: 3 }, b: Expr::Num { n: 4 } } } }
+print(sum.label + " = ${sum.expr.eval()}")
+f chain(n: number): Expr = if n == 0 { Expr::Num { n: 1 } } else { Expr::Add { a: chain(n - 1), b: Expr::Num { n: 1 } } }
+print(chain(500).eval())

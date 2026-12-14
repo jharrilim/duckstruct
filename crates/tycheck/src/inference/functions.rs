@@ -303,6 +303,8 @@ impl TyCheck {
         );
       } else if matches!(body_ty, Ty::Generic) {
         body_ty = declared;
+      } else if let Some(filled) = Self::filled_from(&body_ty, &declared) {
+        body_ty = filled;
       }
     }
     self.type_param_scope = outer_params;
@@ -344,6 +346,21 @@ impl TyCheck {
   /// their arguments are the declared ones (`Result::Err<number, E>`, not `E::A`, nor `_`
   /// for an error type an `Ok` doesn't know). An argument written with a type parameter
   /// keeps what this call worked out.
+  /// `actual` with what it couldn't tell (a recursive call's result, `[]`'s elements) taken
+  /// from the `declared` type it conforms to. `None` if it had nothing to fill in.
+  pub(super) fn filled_from(actual: &Ty, declared: &Ty) -> Option<Ty> {
+    if Self::mentions_param(declared) {
+      return None;
+    }
+    match (actual, declared) {
+      (Ty::Generic, d) => Some(d.clone()),
+      (Ty::Array(ArrayTy::Of(a)), Ty::Array(ArrayTy::Of(d))) if matches!(**a, Ty::Generic) => {
+        Some(Ty::Array(ArrayTy::Of(d.clone())))
+      }
+      _ => None,
+    }
+  }
+
   pub(super) fn with_declared_args(actual: &Ty, declared: &Ty) -> Ty {
     // An async function's declared result is its task's value.
     match (actual, declared) {
@@ -351,6 +368,8 @@ impl TyCheck {
       (Ty::Task(a), d) => return Ty::Task(Box::new(Self::with_declared_args(a, d))),
       _ => {}
     }
+    let filled = Self::filled_from(actual, declared);
+    let actual = filled.as_ref().unwrap_or(actual);
     let declared_members = declared.members();
     let fix = |m: &Ty| -> Ty {
       let Ty::Instance(name, args) = m else {

@@ -78,9 +78,9 @@ f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.firs
   struct's layout comes from its field kinds, so `Pair<number, string>` and `Pair<string,
   number>` are different layouts of `Pair`. Functions already get a version per argument
   kind.
-- A generic type that holds itself (`List<T>`) meets the same limit as a self-holding enum
-  on LLVM: values whose depth is only known at runtime need heap-allocated values, which
-  is future work.
+- A generic type that holds itself (`List<T>`) is boxed on LLVM, as any struct that holds
+  itself is (see [memory-management.md](memory-management.md#runtime-representation)):
+  one box per instantiation.
 
 ## Steps
 

@@ -3,7 +3,7 @@
 //!
 //! - `ds_eq_<kind>(a, b) -> i1`: deep equality. Numbers, booleans and strings as `==` on
 //!   them; arrays by length, then element by element; objects field by field; unions by
-//!   tag, then the member they hold. Neither value is consumed.
+//!   tag, then the member they hold; boxes by what they hold. Neither value is consumed.
 //! - `ds_join_<kind>(a, b) -> array`: a new array of `a`'s elements, then `b`'s (`[1] + [2]`).
 //!   Neither array is consumed; counted elements are `dup`ed into the new one. When the
 //!   arrays' elements are of different kinds (`[1] + ["a"]`), each element is also put into
@@ -103,6 +103,26 @@ impl<'ctx> Rc<'_, 'ctx> {
           all = e(b.build_and(all, r.into_int_value(), "all"))?;
         }
         e(b.build_return(Some(&all)))?;
+      }
+      Kind::Boxed(id) => {
+        // The struct values they hold equal (the same box always is).
+        let inner = self.generator.box_inner(id);
+        let inner_ty = self.generator.kind_type(inner, context);
+        let (pa, pc) = (a.into_pointer_value(), c.into_pointer_value());
+        let same = e(b.build_int_compare(IntPredicate::EQ, pa, pc, "same"))?;
+        let (check, done) = (
+          context.append_basic_block(f, "check"),
+          context.append_basic_block(f, "same"),
+        );
+        e(b.build_conditional_branch(same, done, check))?;
+        b.position_at_end(done);
+        e(b.build_return(Some(&yes)))?;
+        b.position_at_end(check);
+        let x = e(b.build_load(inner_ty, pa, "x"))?;
+        let y = e(b.build_load(inner_ty, pc, "y"))?;
+        let eq = self.equal(inner)?;
+        let r = returned(e(b.build_call(eq, &[x.into(), y.into()], "boxed_eq"))?)?;
+        e(b.build_return(Some(&r)))?;
       }
       Kind::Union(_) => {
         // The same member, and equal there.

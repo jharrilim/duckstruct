@@ -1,0 +1,56 @@
+// Types that hold themselves (a list, a JSON-like value, a search tree), with values
+// built to depths decided when the program runs: on LLVM each lives in a counted box.
+enum List { Nil, Cons { head: number, tail: List } }
+f build(n: number): List = if n == 0 { List::Nil } else { List::Cons { head: n, tail: build(n - 1) } }
+f sum(l: List): number = match l {
+  List::Nil => 0,
+  List::Cons { head, tail } => head + sum(tail),
+}
+print(sum(build(10)))
+print(sum(build(1000)))
+
+enum Json {
+  Null,
+  Bool { value: boolean },
+  Number { value: number },
+  Str { value: string },
+  Array { items: [Json] },
+  Object { fields: [Field] },
+}
+struct Field { key: string, value: Json }
+
+f show(j: Json): string = match j {
+  Json::Null => "null",
+  Json::Bool { value } => if value { "true" } else { "false" },
+  Json::Number { value } => "${value}",
+  Json::Str { value } => "\"" + value + "\"",
+  Json::Array { items } => "[" + (for x in items |""| |acc, i| acc + (if i > 0 { "," } else { "" }) + show(x)) + "]",
+  Json::Object { fields } => "{" + (for p in fields |""| |acc, i| acc + (if i > 0 { "," } else { "" }) + "\"" + p.key + "\":" + show(p.value)) + "}",
+}
+
+f nested(n: number): Json = if n == 0 { Json::Number { value: 0 } } else { Json::Array { items: [Json::Number { value: n }, nested(n - 1)] } }
+
+let doc = Json::Object { fields: [
+  Field { key: "a", value: Json::Null },
+  Field { key: "b", value: Json::Array { items: [Json::Bool { value: true }, Json::Str { value: "hi" }] } },
+] }
+print(show(doc))
+print(show(nested(3)))
+
+enum Tree { Leaf, Node { left: Tree, value: number, right: Tree } }
+f insert(t: Tree, x: number): Tree = match t {
+  Tree::Leaf => Tree::Node { left: Tree::Leaf, value: x, right: Tree::Leaf },
+  Tree::Node { left, value, right } => if x < value {
+    Tree::Node { left: insert(left, x), value, right }
+  } else {
+    Tree::Node { left, value, right: insert(right, x) }
+  },
+}
+f walk(t: Tree): [number] = match t {
+  Tree::Leaf => [],
+  Tree::Node { left, value, right } => walk(left) + [value] + walk(right),
+}
+let t = for x in [5, 2, 8, 1, 9, 3] |Tree::Leaf| |acc, i| insert(acc, x)
+print(for x in walk(t) |""| |acc, i| acc + " ${x}")
+print(insert(Tree::Leaf, 1) == insert(Tree::Leaf, 1))
+print(insert(Tree::Leaf, 1) == insert(Tree::Leaf, 2))

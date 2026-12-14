@@ -15,7 +15,7 @@ closures: live=0 allocations=0 bytes=0
 destructuring: live=0 allocations=3 bytes=121
 empty_array_pattern: live=0 allocations=10 bytes=328
 enums: live=0 allocations=8 bytes=361
-enums_recursive: live=0 allocations=0 bytes=0
+enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=20 bytes=859
 file_errors: live=0 allocations=67 bytes=3091
 for_patterns: live=0 allocations=24 bytes=1056
@@ -58,6 +58,8 @@ objects: live=0 allocations=0 bytes=0
 pattern_literals: live=0 allocations=21 bytes=813
 ranges: live=0 allocations=18 bytes=18503
 recursion: live=0 allocations=0 bytes=0
+recursive_types: live=0 allocations=1098 bytes=52644
+recursive_types_more: live=0 allocations=515 bytes=36695
 remainder: live=0 allocations=1 bytes=72
 rest_anywhere: live=0 allocations=32 bytes=1255
 rest_patterns: live=0 allocations=26 bytes=882

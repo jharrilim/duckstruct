@@ -111,19 +111,6 @@ fn in_file_module(name: &str) -> bool {
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
 /// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
-  lower_program_inner(generator).map_err(|e| match generator.self_holding_struct() {
-    // Values of a type that holds itself (`List::Cons { tail: List }`) built to a depth
-    // decided at runtime would need to live on the heap, which LLVM's by-value layouts
-    // can't express yet: the likely cause.
-    Some(name) => format!(
-      "{}\nnote: `{}` holds itself; the LLVM backend can't yet compile values of such a type whose depth is only known when the program runs",
-      e, name
-    ),
-    None => e,
-  })
-}
-
-fn lower_program_inner(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
   let tycheck = generator.tycheck();
   let externals = generator.external_functions();
   let mut lowerer = Lowerer {
@@ -1222,7 +1209,32 @@ impl Lowerer<'_, '_> {
           _ => Vec::new(),
         };
         let declared = self.generator.declared_field_kinds(name, &args);
-        self.object(b, Some((name, &declared)), &fields, scope)
+        let v = self.object(b, Some((name, &declared)), &fields, scope)?;
+        // A struct that holds itself lives in a box, so its values can nest to any depth.
+        match self
+          .generator
+          .kind_from_ty(&Ty::Instance(name.clone(), args))
+        {
+          Some(Kind::Boxed(id)) => {
+            let inner = self.generator.box_inner(id);
+            if b.kind(v) != inner {
+              return Err(format!(
+                "LLVM backend: this `{}` is {}, but its box holds {}",
+                name,
+                b.kind(v),
+                inner
+              ));
+            }
+            Ok(b.emit(
+              Kind::Boxed(id),
+              Op::MakeBox {
+                boxed: id,
+                value: v,
+              },
+            ))
+          }
+          _ => Ok(v),
+        }
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
         let obj = self.expr(b, object, scope)?;
@@ -1825,7 +1837,7 @@ impl Lowerer<'_, '_> {
         Ok(b.emit(kind, Op::ArrayJoin(l, r)))
       }
       // `==` on arrays and objects compares what they hold.
-      (lk @ (Kind::Array(_) | Kind::Object(_)), rk)
+      (lk @ (Kind::Array(_) | Kind::Object(_) | Kind::Boxed(_)), rk)
         if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
       {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -1905,6 +1917,8 @@ impl Lowerer<'_, '_> {
   /// Whether a value of `kind` passes type test `test`.
   fn kind_passes(&self, kind: Kind, test: &TypeTest) -> bool {
     let tycheck = self.generator.tycheck();
+    // A box is tested as the struct it holds.
+    let kind = self.generator.seen_through(kind);
     // The type key trait impls are registered under, and an object's own field names.
     let (key, fields): (Option<String>, Vec<String>) = match kind {
       Kind::Number => (Some("number".to_string()), Vec::new()),
@@ -2141,6 +2155,10 @@ impl Lowerer<'_, '_> {
 
   /// `obj.field`, switching on a union's members.
   fn read_field(&mut self, b: &mut FunctionBuilder, obj: Var, field: &str) -> Result<Var, String> {
+    if let Kind::Boxed(id) = b.kind(obj) {
+      let inner = b.emit(self.generator.box_inner(id), Op::Unbox(obj));
+      return self.read_field(b, inner, field);
+    }
     if let Kind::Union(_) = b.kind(obj) {
       return self.switch_on_union(b, obj, |lowerer, b, member, _| {
         lowerer.read_field(b, member, field)
@@ -2444,7 +2462,7 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Option<Var>, String> {
-    let type_key = match b.kind(recv) {
+    let type_key = match self.generator.seen_through(b.kind(recv)) {
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         if shape.fields.iter().any(|(name, _)| name == method) {
@@ -2603,20 +2621,64 @@ impl Lowerer<'_, '_> {
   /// Whether a value of kind `from` can be put into `to` by `coerce`: `to` is a union
   /// holding every kind `from` may be.
   fn fits_in(&self, from: Kind, to: Kind) -> bool {
-    let Kind::Union(_) = to else {
-      return false;
+    // `k` goes into `t` as it is, or boxed.
+    let fits_one = |k: Kind, t: Kind| {
+      k == t || matches!(t, Kind::Boxed(id) if self.generator.box_inner(id) == k)
     };
-    let members = self.generator.members(to);
-    self
-      .generator
-      .members(from)
-      .iter()
-      .all(|k| members.contains(k))
+    match (from, to) {
+      (Kind::Array(have), Kind::Array(want)) => {
+        have != want
+          && match (
+            self.generator.array_elem(have),
+            self.generator.array_elem(want),
+          ) {
+            (None, _) => true,
+            (Some(h), Some(w)) => self.fits_in(h, w),
+            (Some(_), None) => false,
+          }
+      }
+      (_, Kind::Boxed(_)) => fits_one(from, to),
+      (_, Kind::Union(_)) => {
+        let members = self.generator.members(to);
+        self
+          .generator
+          .members(from)
+          .iter()
+          .all(|k| members.iter().any(|t| fits_one(*k, *t)))
+      }
+      _ => false,
+    }
   }
 
   /// `v` as a value of `kind`, which it must join with: unchanged, or put into a union.
   fn coerce(&mut self, b: &mut FunctionBuilder, v: Var, kind: Kind) -> Result<Var, String> {
     let from = b.kind(v);
+    // An array into one whose elements are a wider union (`[Json::Null]` as `[Json]`): a
+    // new array, each element converted.
+    if let (Kind::Array(have), Kind::Array(want)) = (from, kind) {
+      if have != want {
+        let empty = b.emit(
+          kind,
+          Op::MakeArray {
+            arr: want,
+            elems: Vec::new(),
+          },
+        );
+        return Ok(b.emit(kind, Op::ArrayJoin(v, empty)));
+      }
+    }
+    // A struct value into the box that holds such values.
+    if let Kind::Boxed(id) = kind {
+      if from == self.generator.box_inner(id) {
+        return Ok(b.emit(
+          kind,
+          Op::MakeBox {
+            boxed: id,
+            value: v,
+          },
+        ));
+      }
+    }
     let Kind::Union(union) = kind else {
       return Ok(v);
     };
@@ -2629,12 +2691,19 @@ impl Lowerer<'_, '_> {
         lowerer.coerce(b, member, kind)
       });
     }
-    let member = self
-      .generator
-      .members(kind)
-      .iter()
-      .position(|k| *k == from)
-      .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+    let members = self.generator.members(kind);
+    let (member, v) = match members.iter().position(|k| *k == from) {
+      Some(m) => (m, v),
+      // A struct value whose union member is its box.
+      None => {
+        let m = members
+          .iter()
+          .position(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from))
+          .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+        let boxed = self.coerce(b, v, members[m])?;
+        (m, boxed)
+      }
+    };
     Ok(b.emit(
       kind,
       Op::MakeUnion {
@@ -2865,6 +2934,20 @@ impl Lowerer<'_, '_> {
     let Some(elem) = elem else {
       return Ok(init);
     };
+    // The accumulator's kind is fixed here, before the body is lowered: a union of the
+    // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
+    // iterations give a `Tree::Node`). Each iteration's value is put into it.
+    let init = match self.generator.kind_from_ty(lp.ty) {
+      Some(whole) if lp.acc_init.is_some() && whole != b.kind(init) => {
+        let both = self.generator.join_or_union(b.kind(init), whole);
+        if matches!(both, Kind::Union(_)) && self.fits_in(b.kind(init), both) {
+          self.coerce(b, init, both)?
+        } else {
+          init
+        }
+      }
+      _ => init,
+    };
     let acc_kind = b.kind(init);
     let len = b.emit(Kind::Int, Op::ArrayLen(xs));
     let start = b.emit(Kind::Int, Op::Int(0));
@@ -2912,11 +2995,13 @@ impl Lowerer<'_, '_> {
     let breaks = self.loops.pop().map(|l| l.breaks).unwrap_or_default();
     let value = value?;
     // A body that always `break`s never goes on to the next element.
-    let body_kind = if self.nevers.contains(&value) {
+    let (value, body_kind) = if self.nevers.contains(&value) {
       b.terminate(super::Terminator::Abort);
-      acc_kind
+      (value, acc_kind)
+    } else if b.kind(value) != acc_kind && self.fits_in(b.kind(value), acc_kind) {
+      (self.coerce(b, value, acc_kind)?, acc_kind)
     } else {
-      b.kind(value)
+      (value, b.kind(value))
     };
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self

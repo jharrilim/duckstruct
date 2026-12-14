@@ -40,6 +40,7 @@ where values are copied and last used, and generates type-specific release code.
 | String literal | private global (`llvm_nul_terminated_string_literal`) | static, must never be freed |
 | Array buffer | `array.rs` (`build_array`, `array_push`) | `[]` has a null buffer |
 | Object, closure | not heap: by-value LLVM structs | contain heap pointers in fields/captures |
+| Box (a struct that holds itself) | `MakeBox` in `mir/emit.rs` (`ds_alloc_rc`) | holds the struct's by-value object |
 
 Numbers and booleans are plain values.
 
@@ -63,6 +64,13 @@ Numbers and booleans are plain values.
 - **Objects and closures** stay by-value structs. They have no count of their own;
   copying one means `dup`-ing its pointer fields (captures), dropping one means
   `drop`-ing them.
+- **Boxes.** An instance of a struct that holds itself through its fields' types
+  (`List::Cons { tail: List }`, `Json::Array { items: [Json] }`) can nest to a depth only
+  known when the program runs, which no by-value layout can hold. Its value is a pointer
+  to a counted block holding the struct's object (`Kind::Boxed`), so a field of the same
+  type is a pointer. Every instance of such a struct is boxed, whatever its depth; reading
+  a field loads the object first (`Unbox`), and type tests, patterns and trait calls look
+  through the box to the struct in it. Two boxes are `==` when what they hold is.
 
 ### `dup` and `drop` per kind
 
@@ -75,6 +83,7 @@ compiled code. Numbers and booleans need nothing.
 | `Array(elem)` | count += 1 on the buffer | count -= 1; at 0, `drop` each of `len` elements (if `elem` needs it), then `free` |
 | `Object(shape)` | `dup` each field that needs it | `drop` each field |
 | `Func(shape)` | `dup` each capture | `drop` each capture |
+| `Boxed(id)` | count += 1 | count -= 1; at 0, `drop` the object it holds, then `free` |
 
 Single-threaded, so counts are plain loads and stores.
 

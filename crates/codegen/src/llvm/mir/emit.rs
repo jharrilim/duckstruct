@@ -803,6 +803,37 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let agg = e(builder.build_insert_value(agg, value(v), *member as u32 + 1, "member"))?;
         Some(agg.into_struct_value().into())
       }
+      Op::MakeBox { boxed, value: v } => {
+        // A counted block the size of the struct value, holding it.
+        let inner = self
+          .generator
+          .kind_type(self.generator.box_inner(*boxed), context);
+        let size = inner.size_of().ok_or("MIR: a box's value has no size")?;
+        let zero = context.i64_type().const_zero();
+        let alloc = module
+          .get_function(crate::llvm::runtime::ALLOC_RC)
+          .ok_or("the runtime's ds_alloc_rc isn't defined")?;
+        let site = e(builder.build_call(alloc, &[size.into(), zero.into(), zero.into()], "box"))?;
+        let p = match site.try_as_basic_value() {
+          ValueKind::Basic(p) => p.into_pointer_value(),
+          _ => return Err("MIR: ds_alloc_rc returned no value".to_string()),
+        };
+        e(builder.build_store(p, value(v)))?;
+        Some(p.into())
+      }
+      Op::Unbox(bx) => {
+        let Kind::Boxed(id) = func.kind(*bx) else {
+          return Err("MIR: unbox of something that isn't a box".to_string());
+        };
+        let inner = self
+          .generator
+          .kind_type(self.generator.box_inner(id), context);
+        Some(e(builder.build_load(
+          inner,
+          values[bx].into_pointer_value(),
+          "unboxed",
+        ))?)
+      }
       Op::UnionTag(u) => Some(e(builder.build_extract_value(
         values[u].into_struct_value(),
         0,

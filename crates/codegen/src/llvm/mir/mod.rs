@@ -251,6 +251,13 @@ pub(crate) enum Op {
   },
   /// Which member a union holds, as an integer (its position among the members).
   UnionTag(Var),
+  /// A new box (`Kind::Boxed(boxed)`) holding `value`, the struct value it boxes.
+  MakeBox {
+    boxed: usize,
+    value: Var,
+  },
+  /// The struct value a box holds.
+  Unbox(Var),
   /// Member `index` of a union. Only meaningful when the tag says it's that one.
   UnionMember(Var, usize),
 
@@ -307,6 +314,8 @@ impl Op {
       | Op::UnionTag(v)
       | Op::UnionMember(v, _)
       | Op::MakeUnion { value: v, .. }
+      | Op::MakeBox { value: v, .. }
+      | Op::Unbox(v)
       | Op::StoreGlobal(_, v)
       | Op::Dup(v)
       | Op::Drop(v)
