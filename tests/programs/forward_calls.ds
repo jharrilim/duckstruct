@@ -1,0 +1,40 @@
+// A function body may call a function defined further down, and the call has that
+// function's type, as it would if it were defined first.
+
+struct P { x: number }
+
+f a(n: number) = b(n) + 1
+f b(n: number) = n * 2
+print(a(3))
+
+// A struct, an object and a string, read where they're returned.
+f made(n: number) = make(n).x + 1
+f make(n: number) = P { x: n }
+f point(n: number) = obj(n).y * 2
+f obj(n: number) = { y: n, z: "z" }
+f shout(s: string) = loud(s).length()
+f loud(s: string) = s + "!"
+print(made(4))
+print(point(5))
+print(shout("hey"))
+
+// A fold whose body calls one: its type must match the starting value.
+f total(xs: [number]) = for x in xs |0| |acc, i| step(acc, x)
+f step(acc: number, x: number) = acc + x
+print(total([1, 2, 3]))
+
+// Functions calling each other.
+f is_even(n: number) = if n == 0 { true } else { is_odd(n - 1) }
+f is_odd(n: number) = if n == 0 { false } else { is_even(n - 1) }
+print(is_even(10))
+print(is_odd(7))
+
+// In a block. (On LLVM, a function made in a block can't yet use one made later in it
+// that captures something, so `second` uses only its parameter.)
+f blocky(m: number) = {
+  f first(x) = second(x).length() + m
+  let k = m * 10
+  f second(x) = x + "!"
+  first("ab") + k
+}
+print(blocky(2))

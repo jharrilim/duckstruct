@@ -577,6 +577,8 @@ impl TyCheck {
     } else {
       Ty::Generic
     };
+    // Its frame is the last: what was checked ahead for its functions is forgotten.
+    self.forget_ahead(scope.depth() - 1);
     scope.pop_frame();
     self.ty_db.alloc(TypedExpr::Block { stmts, ty })
   }

@@ -40,8 +40,8 @@ print(is_even(10))   // true
 ```
 
 Code outside function bodies still runs in order: calling `is_even` above its
-definition is an error. (On the LLVM backend, a function made inside a block can only
-use functions defined before it in that block.)
+definition is an error. (On the LLVM backend, a function made inside a block can use one
+defined after it in that block only if that one captures nothing from the block.)
 
 ## Functions as values and closures
 

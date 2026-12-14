@@ -274,6 +274,20 @@ impl Ty {
     }
   }
 
+  /// This type without the values worked out at compile time, but with an object's
+  /// fields (each without its value).
+  pub fn shape(&self) -> Ty {
+    match self {
+      Ty::Object(Some(fields)) => Ty::Object(Some(
+        fields.iter().map(|(k, t)| (k.clone(), t.shape())).collect(),
+      )),
+      Ty::Array(a) => Ty::array_of(a.element().shape()),
+      Ty::Union(ms) => Ty::union(ms.iter().map(Ty::shape)),
+      Ty::Task(t) => Ty::Task(Box::new(t.shape())),
+      other => other.deconst(),
+    }
+  }
+
   pub fn truthy(&self) -> Truthiness {
     match self {
       Ty::Number(Some(val)) => Truthiness::Known(*val != 0.0),

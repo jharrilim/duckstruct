@@ -133,6 +133,17 @@ pub struct TyCheck {
   /// Hidden names given so far to `let`s in blocks that shadow a name already in scope
   /// (see `infer_block`), numbering each one apart.
   local_shadows: usize,
+  /// Functions defined further down being checked ahead of a call to them (see
+  /// `call_ahead`), so two that call each other don't check each other forever.
+  checking_ahead: Vec<String>,
+  /// What checking ahead found, so a later function is checked once however many calls
+  /// to it there are (rather than once per call, which takes exponential time for
+  /// functions that each call the next one twice): its definition, keyed by where its
+  /// value is and its block's depth, and the type of a call to it, keyed also by the
+  /// call's argument types. Forgotten when that block is left (see `forget_ahead`), as
+  /// a block checked again (in a call with other arguments) may give other types.
+  ahead_defs: HashMap<(DatabaseIdx, usize), TypedDatabaseIdx>,
+  ahead_calls: HashMap<(DatabaseIdx, usize, String), Ty>,
   /// Calls through a variable holding a computed function value (a call's result, a
   /// lambda, a block), keyed by the call, with the variable reference to call through.
   /// The call itself is typed by following the variable's definition, so its `def` is
@@ -278,6 +289,9 @@ impl TyCheck {
       imported_refs: HashSet::default(),
       inlined_bodies: 0,
       local_shadows: 0,
+      checking_ahead: Vec::new(),
+      ahead_defs: HashMap::default(),
+      ahead_calls: HashMap::default(),
       calls_through_variables: HashMap::default(),
       tested_structs: HashSet::default(),
     }
@@ -970,19 +984,83 @@ impl TyCheck {
   /// The functions `stmts` define, in either form: `f name(...) { ... }`, and
   /// `let name = f(...) ...`. (Function bodies in the block can call them before their
   /// definitions.)
-  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<String> {
+  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, Stmt)> {
     stmts
       .iter()
       .filter_map(|stmt| match stmt {
-        Stmt::FunctionDef { name, .. } => Some(name.clone()),
+        Stmt::FunctionDef { name, .. } => Some((name.clone(), stmt.clone())),
         Stmt::VariableDef { name, value, .. }
           if matches!(self.hir_db.get_expr(value), Expr::Function { .. }) =>
         {
-          Some(name.clone())
+          Some((name.clone(), stmt.clone()))
         }
         _ => None,
       })
       .collect()
+  }
+
+  /// The type of a call to `name`, a function its block defines further down, made from
+  /// a function body above it: what the call gives when the definition, checked ahead in
+  /// that block as it stands here, is called with `args`. Only the type: what it's worked
+  /// out to be isn't known, as the call happens later, and the definition's own mistakes
+  /// are reported when it's reached. `_` while that function is already being checked
+  /// ahead (two that call each other).
+  fn call_ahead(
+    &mut self,
+    scope: &Scope,
+    name: &str,
+    args: &Vec<TypedDatabaseIdx>,
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Ty {
+    let Some((stmt, mut block, depth)) = scope.pending_def(name) else {
+      return Ty::Generic;
+    };
+    let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = stmt else {
+      return Ty::Generic;
+    };
+    let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+    let call_key = (value, depth, format!("{:?}", arg_tys));
+    if let Some(ty) = self.ahead_calls.get(&call_key) {
+      return ty.clone();
+    }
+    if self.checking_ahead.iter().any(|n| n == name) {
+      return Ty::Generic;
+    }
+    self.checking_ahead.push(name.to_string());
+    let reported = self.diagnostics.bundle.items.len();
+    let shadows = self.local_shadows;
+    let def = match self.ahead_defs.get(&(value, depth)) {
+      Some(def) => Some(*def),
+      None => {
+        self.infer_stmt(&mut block, Either::Left(&stmt), module_map);
+        let def = block.def(name);
+        if let Some(def) = def {
+          self.ahead_defs.insert((value, depth), def);
+        }
+        def
+      }
+    };
+    let ty = match def {
+      Some(def) => {
+        let mut at_call = scope.clone();
+        let call = self.infer_function_call_impl(&mut at_call, &def, args, ast, module_map);
+        self.ty_db.expr(&call).ty().shape()
+      }
+      None => Ty::Generic,
+    };
+    self.diagnostics.bundle.items.truncate(reported);
+    self.local_shadows = shadows;
+    self.checking_ahead.pop();
+    self.ahead_calls.insert(call_key, ty.clone());
+    ty
+  }
+
+  /// Forgets what checking ahead found for functions of blocks `depth` frames deep or
+  /// deeper (see `ahead_defs`), when such a block is left.
+  pub(super) fn forget_ahead(&mut self, depth: usize) {
+    self.ahead_defs.retain(|(_, d), _| *d < depth);
+    self.ahead_calls.retain(|(_, d, _), _| *d < depth);
   }
 
   /// `name`, a function defined further down, used by code that runs before it.
@@ -1188,9 +1266,15 @@ impl TyCheck {
       }
       TypedExpr::VariableRef { var, ty } => {
         if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
-          // A recursive call from inside the function being inferred: its return type is
-          // not known yet, but keep it a call so code generators still emit it with its
-          // arguments.
+          // A recursive call from inside the function being inferred, or a call to one
+          // defined further down: keep it a call so code generators still emit it with its
+          // arguments. A recursive call's type isn't known yet; a later function's is
+          // worked out by checking it ahead.
+          let ty = if scope.is_late_binding(&var) {
+            Ty::Generic
+          } else {
+            self.call_ahead(scope, &var, args, ast, module_map)
+          };
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
             var: var.clone(),
             ty: Ty::Generic,
@@ -1199,7 +1283,7 @@ impl TyCheck {
             args: args.clone(),
             def: *lhs,
             ret: ret_idx,
-            ty: Ty::Generic,
+            ty,
           });
         }
         match scope.def(&var) {

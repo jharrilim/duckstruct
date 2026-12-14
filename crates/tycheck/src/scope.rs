@@ -19,9 +19,9 @@ pub struct Frame {
   anon_counter: usize,
   /// A function's body (named or not), as opposed to a block or loop.
   function: bool,
-  /// Functions this block defines further down, not checked yet: callable from function
-  /// bodies inside the block before their definitions are reached.
-  pending: std::collections::HashSet<String>,
+  /// Functions this block defines further down, not checked yet, with their definitions:
+  /// callable from function bodies inside the block before their definitions are reached.
+  pending: FxIndexMap<String, hir::stmt::Stmt>,
   /// Names this frame's definitions go by in the typed program, where that isn't the name
   /// written: a top-level `let` that redefines a name gets a hidden one of its own, so the
   /// earlier definition (which code above it, and functions defined before it, still use)
@@ -80,9 +80,33 @@ impl Scope {
     self.frames.push(frame);
   }
 
-  /// Names of functions the current block defines further down (see [`Frame::pending`]).
-  pub fn declare_pending(&mut self, names: impl IntoIterator<Item = String>) {
-    self.current_frame_mut().pending.extend(names);
+  /// Functions the current block defines further down (see [`Frame::pending`]).
+  pub fn declare_pending(&mut self, defs: impl IntoIterator<Item = (String, hir::stmt::Stmt)>) {
+    let pending = &mut self.current_frame_mut().pending;
+    for (name, stmt) in defs {
+      // A name defined twice is the first definition until it's reached.
+      pending.entry(name).or_insert(stmt);
+    }
+  }
+
+  /// A function defined further down an enclosing block, as [`Scope::pending`] finds it:
+  /// its definition, and this scope as it stands in that block (its frames up to that
+  /// one), where the definition can be checked ahead of being reached.
+  ///
+  /// Also the block's depth (its frame's place in this scope).
+  pub fn pending_def(&self, name: &str) -> Option<(hir::stmt::Stmt, Scope, usize)> {
+    for (i, frame) in self.frames.iter().enumerate().rev() {
+      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
+        return None;
+      }
+      if let Some(stmt) = frame.pending.get(name) {
+        let scope = Scope {
+          frames: self.frames[..=i].to_vec(),
+        };
+        return Some((stmt.clone(), scope, i));
+      }
+    }
+    None
   }
 
   /// Where `name` stands as a function defined further down an enclosing block: `None`
@@ -95,7 +119,7 @@ impl Scope {
       if frame.defs.contains_key(name) || frame.args.contains_key(name) {
         return None;
       }
-      if frame.pending.contains(name) {
+      if frame.pending.contains_key(name) {
         return Some(in_function);
       }
       in_function |= frame.function;
@@ -122,6 +146,11 @@ impl Scope {
       id: self.frames.len() - 1,
       ..Frame::default()
     }
+  }
+
+  /// How many frames deep this scope is.
+  pub fn depth(&self) -> usize {
+    self.frames.len()
   }
 
   pub fn pop_frame(&mut self) -> Option<Frame> {
@@ -169,7 +198,7 @@ impl Scope {
 
   pub fn define(&mut self, name: String, idx: TypedDatabaseIdx) {
     let frame = self.current_frame_mut();
-    frame.pending.remove(&name);
+    frame.pending.shift_remove(&name);
     frame.defs.insert(name, idx);
   }
 
