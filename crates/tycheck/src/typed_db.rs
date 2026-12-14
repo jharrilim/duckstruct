@@ -89,6 +89,13 @@ impl TypedDatabase {
     }
   }
 
+  /// Has `name` stand for the definition `binding` (a redefinition's hidden name).
+  pub fn alias(&mut self, name: String, binding: &str) {
+    if let Some(&i) = self.defs.get(binding) {
+      self.defs.insert(name, i);
+    }
+  }
+
   /// The definition named `name`. `""` gives the last top-level expression statement.
   pub fn definition(&self, name: &str) -> Option<&TypedStmt> {
     self.defs.get(name).map(|&i| &self.stmts[i].1)

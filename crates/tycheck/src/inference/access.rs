@@ -398,7 +398,7 @@ impl TyCheck {
       {
         let ty = self.ty_db.expr(&t).ty();
         self.ty_db.alloc(TypedExpr::VariableRef {
-          var: var.to_string(),
+          var: scope.binding_name(var),
           ty,
         })
       }

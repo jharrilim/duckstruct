@@ -403,6 +403,8 @@ impl TyCheck {
       .map(|(_, s)| s.clone())
       .collect();
     scope.declare_pending(self.function_definitions(&top_level));
+    // How many times each top-level name has been defined so far.
+    let mut defined: HashMap<String, usize> = HashMap::new();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
       self.inlined_bodies = 0;
       // A linked module's own statements: what's wrong in them is its own check's to say.
@@ -416,10 +418,24 @@ impl TyCheck {
         _ => None,
       };
       self.check_in(origin.map(str::to_string));
-      let typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
+      let mut typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
       self.check_in(None);
       if let Stmt::Expr(e) = statement {
         self.warn_unused_result(e, &typed_stmt);
+      }
+      // A `let` that redefines a top-level name shadows the earlier definition, which
+      // stays for what uses it: the new one goes by a hidden name of its own.
+      if !stmt_ident.is_empty() {
+        let count = defined.entry(stmt_ident.clone()).or_default();
+        *count += 1;
+        if let (TypedStmt::VariableDef { name, .. }, 2..) = (&mut typed_stmt, *count) {
+          let binding = format!("{}__ds_shadow{}", stmt_ident, *count - 1);
+          *name = binding.clone();
+          scope.rename(stmt_ident.clone(), binding.clone());
+          self.ty_db.define(binding.clone(), typed_stmt);
+          self.ty_db.alias(stmt_ident.clone(), &binding);
+          continue;
+        }
       }
       self.ty_db.define(stmt_ident.clone(), typed_stmt);
     }

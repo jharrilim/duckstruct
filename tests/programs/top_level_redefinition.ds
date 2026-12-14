@@ -1,0 +1,30 @@
+// A top-level `let` that redefines a name shadows the earlier one from there on, as in a
+// block: its value can use what's defined between the two, and the earlier value too.
+// Functions defined before the redefinition keep the earlier value.
+let a = 1
+let n = 2
+let a = n
+print(a)
+
+struct S { n: number }
+let s = S { n: 1 }
+let m = 3
+let s = S { n: m }
+print(s.n)
+
+let b = 10
+f before() = b
+let b = b + 1
+f after() = b
+print(before())
+print(after())
+let b = "eleven"
+print(b)
+
+// Values worked out when the program runs.
+let total = for i in 0..30000 |0| |acc, i| acc + i
+let k = 7
+let total = total + k
+print(total)
+let total = total * 2 > k
+print(total)

@@ -22,6 +22,11 @@ pub struct Frame {
   /// Functions this block defines further down, not checked yet: callable from function
   /// bodies inside the block before their definitions are reached.
   pending: std::collections::HashSet<String>,
+  /// Names this frame's definitions go by in the typed program, where that isn't the name
+  /// written: a top-level `let` that redefines a name gets a hidden one of its own, so the
+  /// earlier definition (which code above it, and functions defined before it, still use)
+  /// keeps its name.
+  renamed: FxIndexMap<String, String>,
 }
 
 impl Frame {
@@ -168,6 +173,25 @@ impl Scope {
     frame.defs.insert(name, idx);
   }
 
+  /// Has the current frame's definition of `name` go by `binding` (see [`Frame::renamed`]).
+  pub fn rename(&mut self, name: String, binding: String) {
+    self.current_frame_mut().renamed.insert(name, binding);
+  }
+
+  /// The name the definition `name` refers to here goes by in the typed program: `name`
+  /// itself unless that definition was given a hidden one.
+  pub fn binding_name(&self, name: &str) -> String {
+    for frame in self.frames.iter().rev() {
+      if frame.defs.contains_key(name) {
+        return frame.renamed.get(name).cloned().unwrap_or(name.to_string());
+      }
+      if frame.args.contains_key(name) {
+        break;
+      }
+    }
+    name.to_string()
+  }
+
   /// Defines variables for the current frame in scope.
   pub fn define_all(&mut self, defs: &FxIndexMap<String, TypedDatabaseIdx>) {
     self.current_frame_mut().defs.extend(defs.clone());
@@ -205,13 +229,20 @@ impl Scope {
     let mut scope = Scope::default();
     let mut args = FxIndexMap::default();
     let mut defs = FxIndexMap::default();
+    let mut renamed: FxIndexMap<String, String> = FxIndexMap::default();
     for frame in self.frames.iter() {
       args.extend(frame.args.clone());
       defs.extend(frame.defs.clone());
+      // A name defined again further in goes by its own name, unless renamed there too.
+      for name in frame.defs.keys().chain(frame.args.keys()) {
+        renamed.shift_remove(name);
+      }
+      renamed.extend(frame.renamed.clone());
     }
     let frame = scope.current_frame_mut();
     frame.defs = defs;
     frame.args = args;
+    frame.renamed = renamed;
     scope
   }
 
