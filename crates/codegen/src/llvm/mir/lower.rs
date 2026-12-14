@@ -50,6 +50,9 @@ struct Lowerer<'g, 't> {
   /// Functions defined with `f name(...)` inside a block (by name): a call to one from its
   /// own body (recursion) when it captures nothing, so has no closure value to call.
   local_functions: HashMap<String, TypedDatabaseIdx>,
+  /// Functions of the blocks being lowered not made yet, as they use something the block
+  /// defines further down: by name, what they still wait for (see `block_needs`).
+  unmade: HashMap<String, Vec<String>>,
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
@@ -122,6 +125,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     assumed: HashMap::new(),
     provisional: Vec::new(),
     local_functions: HashMap::new(),
+    unmade: HashMap::new(),
     blocking: false,
     early_returns: Vec::new(),
     file_coroutines: HashSet::new(),
@@ -1141,27 +1145,63 @@ impl Lowerer<'_, '_> {
       TypedExpr::Block { stmts, .. } => {
         let mut scope = scope.clone();
         let mut last = None;
+        // A function defined in a block (`f name(...)`, or `let name = f(...) ...`) is a
+        // closure over the block's locals. It's made where it's defined, or, when it uses a
+        // function the block defines further down that is itself a closure, once that one
+        // is made. (Making one has no effect, and it can't change, so when doesn't matter
+        // otherwise; code that runs before a function's definition can't use it.)
+        let needs = self.block_needs(stmts, &scope);
+        let outer_unmade = self.unmade.clone();
+        let mut waiting: Vec<(String, TypedDatabaseIdx)> = Vec::new();
+        for stmt in stmts {
+          if let TypedStmt::FunctionDef { name, value, .. } = stmt {
+            self.local_functions.insert(name.clone(), *value);
+          }
+        }
         for stmt in stmts {
           match stmt {
             TypedStmt::Expr(e) => last = Some(self.expr(b, e, &scope)?),
+            TypedStmt::VariableDef { name, value, .. } if needs.contains_key(name) => {
+              waiting.push((name.clone(), *value));
+              last = None;
+            }
             TypedStmt::VariableDef { name, value, .. } => {
               let v = self.expr(b, value, &scope)?;
               scope.insert(name.clone(), v);
               last = None;
             }
-            // A function defined in a block is a closure over the block's locals, as
-            // `let name = f(...) ...` is.
             TypedStmt::FunctionDef { name, value, .. } => {
-              self.local_functions.insert(name.clone(), *value);
-              let v = self.expr(b, value, &scope)?;
-              scope.insert(name.clone(), v);
+              waiting.push((name.clone(), *value));
               last = None;
             }
             TypedStmt::StructDef { .. }
             | TypedStmt::TraitDef { .. }
             | TypedStmt::ImplDef { .. } => {}
           }
+          // Make what's ready, until nothing more is (one made may be what another waits
+          // for); what still waits is recorded, for a call to it before it's made.
+          loop {
+            let ready = waiting.iter().position(|(name, _)| {
+              needs
+                .get(name)
+                .is_none_or(|n| n.iter().all(|x| scope.contains_key(x)))
+            });
+            let Some(i) = ready else { break };
+            let (name, value) = waiting.remove(i);
+            self.unmade.remove(&name);
+            let v = self.expr(b, &value, &scope)?;
+            scope.insert(name, v);
+          }
+          for (name, _) in &waiting {
+            let missing = needs[name]
+              .iter()
+              .filter(|x| !scope.contains_key(*x))
+              .cloned()
+              .collect();
+            self.unmade.insert(name.clone(), missing);
+          }
         }
+        self.unmade = outer_unmade;
         // A block that ends in a `let` (or has nothing) produces 0, like `print`.
         match last {
           Some(v) => Ok(v),
@@ -2321,6 +2361,34 @@ impl Lowerer<'_, '_> {
         }
       }
     }
+    // A block's function not made yet: it uses one defined after this call, or one that
+    // waits for it in turn (functions waiting have all been defined).
+    let called = match callee {
+      TypedExpr::VariableRef { var, .. } => Some(var),
+      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => Some(n),
+      _ => None,
+    };
+    if let Some((name, missing)) = called
+      .filter(|n| !scope.contains_key(*n))
+      .and_then(|n| self.unmade.get(n).map(|m| (n, m)))
+    {
+      let listed = missing
+        .iter()
+        .map(|m| format!("`{}`", m))
+        .collect::<Vec<_>>()
+        .join(", ");
+      return Err(if missing.iter().all(|m| self.unmade.contains_key(m)) {
+        format!(
+          "LLVM backend: `{}` and {} call each other and capture what their block defines, which isn't supported yet",
+          name, listed
+        )
+      } else {
+        format!(
+          "LLVM backend: `{}` can't be called here: it uses {}, defined after this call",
+          name, listed
+        )
+      });
+    }
     let named = match callee {
       TypedExpr::VariableRef { var, .. }
         if !scope.contains_key(var) && !self.globals.contains_key(var) =>
@@ -2356,6 +2424,66 @@ impl Lowerer<'_, '_> {
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// For each function `stmts` (a block) defines (with `f name(...)` or
+  /// `let name = f(...) ...`), what it uses that the block defines
+  /// (and so may not be there yet where it's defined): the block's `let`s, and its
+  /// functions that capture something (directly, or through a function they use), whose
+  /// closures it captures. Functions that capture nothing are called directly, so aren't
+  /// waited for; nor is a function's use of itself.
+  fn block_needs(&self, stmts: &[TypedStmt], scope: &Scope) -> HashMap<String, Vec<String>> {
+    let tycheck = self.generator.tycheck;
+    let lets: HashSet<&String> = stmts
+      .iter()
+      .filter_map(|s| match s {
+        TypedStmt::VariableDef { name, .. } => Some(name),
+        _ => None,
+      })
+      .collect();
+    // What each function's body refers to, other than its parameters and itself.
+    let refs: Vec<(String, HashSet<String>)> = stmts
+      .iter()
+      .filter_map(|s| match s {
+        TypedStmt::FunctionDef { name, value, .. } | TypedStmt::VariableDef { name, value, .. } => {
+          let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(value) else {
+            return None;
+          };
+          let mut names = HashSet::new();
+          self.generator.referenced_names(&fd.body, &mut names);
+          names.retain(|n| n != name && !fd.params.contains_key(n));
+          Some((name.clone(), names))
+        }
+        _ => None,
+      })
+      .collect();
+    let mut capturing: HashSet<String> = refs
+      .iter()
+      .filter(|(_, r)| r.iter().any(|n| scope.contains_key(n) || lets.contains(n)))
+      .map(|(name, _)| name.clone())
+      .collect();
+    loop {
+      let more: Vec<String> = refs
+        .iter()
+        .filter(|(name, r)| !capturing.contains(name) && r.iter().any(|n| capturing.contains(n)))
+        .map(|(name, _)| name.clone())
+        .collect();
+      if more.is_empty() {
+        break;
+      }
+      capturing.extend(more);
+    }
+    refs
+      .into_iter()
+      .map(|(name, r)| {
+        let mut needs: Vec<String> = r
+          .into_iter()
+          .filter(|n| lets.contains(n) || capturing.contains(n))
+          .collect();
+        needs.sort();
+        (name, needs)
+      })
+      .collect()
   }
 
   /// `recv.method(args)` with the receiver already evaluated: an array's built-in method

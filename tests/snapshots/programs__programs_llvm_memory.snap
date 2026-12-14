@@ -21,7 +21,7 @@ equality: live=0 allocations=20 bytes=859
 file_errors: live=0 allocations=67 bytes=3091
 for_patterns: live=0 allocations=24 bytes=1056
 for_shadowed_names: live=0 allocations=7 bytes=786696
-forward_calls: live=0 allocations=2 bytes=57
+forward_calls: live=0 allocations=3 bytes=85
 function_globals: live=0 allocations=0 bytes=0
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
@@ -35,6 +35,7 @@ json_fallback: live=0 allocations=691 bytes=37340
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 large_whole_numbers: live=0 allocations=20 bytes=971
+later_block_functions: live=0 allocations=0 bytes=0
 later_functions: live=0 allocations=4 bytes=134
 local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=1 bytes=32

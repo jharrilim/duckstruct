@@ -29,12 +29,11 @@ f is_odd(n: number) = if n == 0 { false } else { is_even(n - 1) }
 print(is_even(10))
 print(is_odd(7))
 
-// In a block. (On LLVM, a function made in a block can't yet use one made later in it
-// that captures something, so `second` uses only its parameter.)
+// In a block, with a `let` between them.
 f blocky(m: number) = {
-  f first(x) = second(x).length() + m
+  f first(x) = second(x).length() + 1
   let k = m * 10
-  f second(x) = x + "!"
-  first("ab") + k
+  f second(x) = x + k
+  first("ab")
 }
 print(blocky(2))

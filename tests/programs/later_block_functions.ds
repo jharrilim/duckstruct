@@ -1,0 +1,45 @@
+// A function made inside a block can call one its block defines further down, when that
+// one captures something (and so is made only once what it captures is defined).
+
+// A number known only at run time (the recursion is past the checker's inlining limit),
+// so the closures below are made and called then, not worked out while checking.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let base = count(100) - 100
+
+// Each function sees its own `a`, and `first` calls `second`, made after it.
+f chain(m: number) = {
+  let a = m
+  f first(x) = second(x) + a
+  let a = 10 * m
+  f second(x) = x + a
+  first(1)
+}
+print(chain(base + 3))
+
+// `top` waits for `mid`, which waits for `low`; `top` is also kept as a value.
+f stacked(m: number) = {
+  f top(x) = mid(x) * 2
+  let g = 1
+  f mid(x) = low(x) + g
+  let k = m * 100
+  f low(x) = x + k
+  let saved = top
+  saved(1) + top(2)
+}
+print(stacked(base + 2))
+
+// A recursive function calling a later one that captures.
+f countdown(m: number) = {
+  f go(n) = if n <= 0 { 0 } else { go(n - step()) + 1 }
+  f step() = m
+  go(10)
+}
+print(countdown(base + 3))
+
+// A lambda in a `let` calling a later function.
+f lambda(m: number) = {
+  let twice = f(x) = add(add(x))
+  f add(x) = x + m
+  twice(1)
+}
+print(lambda(base + 5))
