@@ -59,7 +59,9 @@ print(apply(f(y) = y * 3, 4))         // 12
 print(twice(f(y) = y + 1)(10))        // 12
 ```
 
-Named functions are values too: `apply(fact, 5)` passes `fact`.
+Named functions are values too: `apply(fact, 5)` passes `fact`. A function value can
+come from anywhere a value can, and be called there: `handlers[0](req)`, or the
+result of a `match` or a fold.
 
 ## Duck constraints
 

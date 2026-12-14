@@ -104,6 +104,12 @@ So a middleware always knows what it's calling, and can use `?` on it.
 The first `wrap` is the outermost: it sees the request first and the response last, as
 Express's first `use` does.
 
+The app applies the middleware when a request comes, by position, rather than folding
+them into one handler ahead of time: middleware `i` is given a handler that runs
+middleware `i + 1` (and the router after the last). On LLVM, a fold whose value is a
+new closure each step, holding the step before's, isn't supported (see gap 3); calling
+them in turn is, and it's what `a.handler()` gives.
+
 There are no type aliases, so the types are written out in full; `Handler` would be the
 first alias if the language gets them (see "Before `http`").
 
@@ -213,7 +219,11 @@ gaps. Each is its own branch, with its tests, before the module:
    against it, and gives its declared result instead of an unknown one.
 3. **A fold whose accumulator is a function** gives a value that "is not a function",
    even through a named function annotated to return `f(number): number`. Applying the
-   middleware list is this fold.
+   middleware list is this fold. **Done** in the checker: a function value from a fold,
+   a `match`, a `while` or an array element can be called, and the call has its type's
+   result. LLVM runs all of these except a fold whose value is a different function from
+   step to step (a closure holding the step before's would need a kind containing
+   itself), and says so; the app applies middleware in turn instead (see "Building an app").
 4. **`Option` of a struct, from `find`, loses its fields**: `routes.find(...)` then
    `value.handle(r)` is "`object` has no method `handle`". The router can fold instead, but
    users will write `find`.

@@ -987,6 +987,26 @@ error[type::arity]: `h` takes 1 argument but 2 were given
 error: could not compile `main.ds` due to 1 error
 
 
+==== calling an array element that isn't a function
+error[type::not_callable]: this is not a function
+ --> main.ds:2:7
+  |
+2 | print(xs[0](3))
+  |       ^^^^^^^^ this is a `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== too many arguments to a function from an array
+error[type::arity]: this function takes 1 argument but 2 were given
+ --> main.ds:2:7
+  |
+2 | print(hs[0](1, 2))
+  |       ^^^^^^^^^^^ expected 1 argument, found 2
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== struct without the method called
 error[type::unknown_field]: struct `R` has no field `handle`
  --> main.ds:3:7

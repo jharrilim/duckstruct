@@ -1239,9 +1239,40 @@ impl TyCheck {
   fn is_runtime_function_value(expr: &TypedExpr) -> bool {
     matches!(
       expr,
-      TypedExpr::Conditional { ty, .. } | TypedExpr::DynamicMethodCall { ty, .. }
+      TypedExpr::Conditional { ty, .. }
+        | TypedExpr::DynamicMethodCall { ty, .. }
+        | TypedExpr::Match { ty, .. }
+        | TypedExpr::For { ty, .. }
+        | TypedExpr::While { ty, .. }
+        | TypedExpr::ArrayElement { ty, .. }
+        | TypedExpr::ArrayElementFromEnd { ty, .. }
+        | TypedExpr::Index { ty, .. }
         if matches!(ty, Ty::Function { .. } | Ty::Generic)
     )
+  }
+
+  /// A call of `callee`, a function value chosen when the program runs (`value` is what
+  /// gives it: a fold's result, an array element, ...). Its type, when that's a function
+  /// type, checks the call's arity and gives its result; otherwise the result isn't known.
+  fn runtime_function_call(
+    &mut self,
+    callee: &TypedDatabaseIdx,
+    value: &TypedExpr,
+    args: &[TypedDatabaseIdx],
+    ast: &ast::expr::FunctionCall,
+  ) -> TypedDatabaseIdx {
+    let Ty::Function { params, ret } = value.ty() else {
+      return self.opaque_call(callee, args);
+    };
+    if params.len() != args.len() {
+      self.push_arity("this function", params.len(), args.len(), ast.span());
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let call = self.opaque_call(callee, args);
+    if let (Some(ret), TypedExpr::FunctionCall { ty, .. }) = (ret, self.ty_db.expr_mut(&call)) {
+      *ty = *ret;
+    }
+    call
   }
 
   /// A reference to `item_name`, another module's item `typed_stmt` in `dep`, with the
@@ -1393,8 +1424,9 @@ impl TyCheck {
       // A `let` that shadows another name, by its hidden name: its value, as below.
       TypedExpr::VariableRef { var, .. } if scope.renamed_def(&var).is_some() => {
         let def = scope.renamed_def(&var).expect("renamed");
-        if Self::is_runtime_function_value(self.ty_db.expr(&def)) {
-          return self.opaque_call(lhs, args);
+        let value = self.ty_db.expr(&def).clone();
+        if Self::is_runtime_function_value(&value) {
+          return self.runtime_function_call(lhs, &value, args, ast);
         }
         let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
         let named = matches!(
@@ -1435,7 +1467,8 @@ impl TyCheck {
           // call it through the variable rather than following (and re-running) its
           // definition.
           Some(def) if Self::is_runtime_function_value(self.ty_db.expr(&def)) => {
-            self.opaque_call(lhs, args)
+            let value = self.ty_db.expr(&def).clone();
+            self.runtime_function_call(lhs, &value, args, ast)
           }
           Some(def) => {
             let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
@@ -1764,7 +1797,9 @@ impl TyCheck {
           }
         }
       }
-      expr if Self::is_runtime_function_value(&expr) => self.opaque_call(lhs, args),
+      expr if Self::is_runtime_function_value(&expr) => {
+        self.runtime_function_call(lhs, &expr, args, ast)
+      }
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
         // A name that isn't defined; anything else in error was reported already.

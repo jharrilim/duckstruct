@@ -2659,7 +2659,14 @@ impl Lowerer<'_, '_> {
       | TypedExpr::FunctionCall { .. }
       | TypedExpr::Block { .. }
       | TypedExpr::Conditional { .. }
-      | TypedExpr::ObjectFieldAccess { .. } => true,
+      | TypedExpr::ObjectFieldAccess { .. }
+      | TypedExpr::Match { .. }
+      | TypedExpr::For { .. }
+      | TypedExpr::While { .. }
+      | TypedExpr::ArrayElement { .. }
+      | TypedExpr::ArrayElementFromEnd { .. }
+      | TypedExpr::Index { .. }
+      | TypedExpr::DynamicMethodCall { .. } => true,
       _ => false,
     };
     if is_value {
@@ -3738,8 +3745,18 @@ impl Lowerer<'_, '_> {
       // union of the functions the iterations produce.
       .filter(|k| !matches!(k, Kind::Union(_)) || *k == acc_kind)
       .ok_or_else(|| {
-        "LLVM backend: `for` body must produce the same kind of value as its initializer"
-          .to_string()
+        if matches!(acc_kind, Kind::Func(_) | Kind::Union(_))
+          && matches!(body_kind, Kind::Func(_) | Kind::Union(_))
+        {
+          // The accumulator's kind is fixed before the body is lowered; a closure holding the
+          // step before's would need a kind that contains itself.
+          "LLVM backend: a `for` whose value is a different function from one step to the \
+           next isn't supported yet: call the functions in turn instead"
+            .to_string()
+        } else {
+          "LLVM backend: `for` body must produce the same kind of value as its initializer"
+            .to_string()
+        }
       })?;
     if !b.is_terminated() {
       b.jump(step, vec![value]);

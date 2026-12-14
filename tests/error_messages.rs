@@ -223,6 +223,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "f run(h: f(string): number) = h(\"a\", \"b\")",
   ),
   (
+    "calling an array element that isn't a function",
+    "let xs = [1, 2]\nprint(xs[0](3))",
+  ),
+  (
+    "too many arguments to a function from an array",
+    "let hs = [f (n: number) = n]\nprint(hs[0](1, 2))",
+  ),
+  (
     "struct without the method called",
     "struct R { path: string }\nlet r = R { path: \"/\" }\nprint(r.handle(1))",
   ),

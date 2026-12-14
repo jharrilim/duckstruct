@@ -1,0 +1,31 @@
+// A function value can come from any expression, and be called: a `match`, a `while`,
+// an array element (folds are in function_folds.ds). The call's result has the
+// function's result type.
+
+// Wrappers applied in turn when it's called, by position: the first is the outermost.
+let wrappers = [
+  f (h: f(number): number) = f (n: number) = h(n) + 1,
+  f (h: f(number): number) = f (n: number) = h(n) * 2,
+]
+f inner(n: number) = n
+f run(i: number, n: number): number =
+  if i == wrappers.length() { inner(n) } else { wrappers[i](f (m: number) = run(i + 1, m))(n) }
+print(run(0, 5))
+
+// From a match.
+f by_name(name: string) = match name {
+  "double" => f (n: number) = n * 2,
+  _ => f (n: number) = n,
+}
+print(by_name("double")(21))
+print(by_name("same")(21))
+
+// From an array.
+let labels = [f (n: number): string = "n=${n}", f (n: number): string = "#${n}"]
+print(labels[1](7))
+let first = labels[0]
+print(first(7).length())
+
+// From a while loop.
+let kept = while false |f (n: number) = n + 100| |h| h
+print(kept(1))

@@ -1,0 +1,23 @@
+// skip-llvm: a fold whose value is a different function from step to step isn't supported on LLVM yet
+// A fold whose value is a function: each step can wrap the one before, or pick another.
+
+// Wrapping a function in each of a list of wrappers, as middleware is applied.
+let wrappers = [
+  f (h: f(number): number) = f (n: number) = h(n) + 1,
+  f (h: f(number): number) = f (n: number) = h(n) * 2,
+]
+let wrapped = for w in wrappers |f (n: number) = n| |h, i| w(h)
+print(wrapped(5))
+
+// The same, in a function annotated to give one.
+f apply(ws: [f(f(number): number): f(number): number], inner: f(number): number): f(number): number =
+  for w in ws |inner| |h, i| w(h)
+print(apply(wrappers, f (n: number) = n - 1)(5))
+
+// Each step's closure keeps that step's element.
+let added = for x in [10, 20] |f (n: number) = n| |h, i| f (n: number) = h(n) + x
+print(added(1))
+
+// A step that picks another function.
+let kept_by_fold = for x in [1, 2] |f (n: number) = n| |h, i| if x == 2 { f (n: number) = n + x } else { h }
+print(kept_by_fold(5))
