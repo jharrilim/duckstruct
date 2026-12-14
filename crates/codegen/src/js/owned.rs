@@ -11,6 +11,13 @@
 //! run time such a push copies an array the first time and tags the copy with a token of
 //! that run of the loop, and only appends in place to an array carrying the token
 //! (`Duckstruct.Lib.Primitive.List.pushOwned`).
+//!
+//! A named function building an array through a parameter is a loop too:
+//! `f build(n, acc) = if n == 0 { acc } else { build(n - 1, acc.push(n)) }`. When its body
+//! uses the parameter at most once on any path, a push onto it may append in place when
+//! it gives the function's result or goes straight back into the same parameter of a call
+//! of the function itself (`owned_param_pushes`). The token is of one call from outside:
+//! the calls that hand the array on keep it, and every other call starts afresh.
 
 use std::collections::{HashMap, HashSet};
 
@@ -75,6 +82,124 @@ pub fn owned_pushes(
   out
 }
 
+/// What may append in place in a named function's body (see the module's documentation).
+#[derive(Default)]
+pub struct OwnedParams {
+  /// Pushes onto a parameter that may append in place.
+  pub pushes: HashSet<TypedDatabaseIdx>,
+  /// Calls of the function itself that hand its parameters' arrays on (keeping the token).
+  pub self_calls: HashSet<TypedDatabaseIdx>,
+}
+
+/// The pushes in `body`, that of the function `name` with `params`, that may append in
+/// place onto its array parameters, and the calls of itself that hand those arrays on.
+/// Empty unless there are some of each.
+pub fn owned_param_pushes(
+  db: &TypedDatabase,
+  name: &str,
+  params: &[String],
+  body: &TypedDatabaseIdx,
+) -> OwnedParams {
+  let mut calls = Vec::new();
+  self_calls(
+    db,
+    body,
+    name,
+    params.len(),
+    &mut HashSet::new(),
+    &mut calls,
+  );
+  // Calls by its name are of itself only when the body binds nothing else to it.
+  let mut names = Counter {
+    db,
+    acc: name,
+    fields: false,
+    rebound: false,
+  };
+  names.uses(body);
+  if calls.is_empty() || names.rebound {
+    return OwnedParams::default();
+  }
+  let mut pushes = HashSet::new();
+  // Each parameter used at most once on any path, with pushes onto it, by position.
+  let mut owned = Vec::new();
+  for (i, param) in params.iter().enumerate() {
+    let mut counter = Counter {
+      db,
+      acc: param,
+      fields: false,
+      rebound: false,
+    };
+    let uses = counter.uses(body);
+    if counter.rebound || uses.get(&None).copied().unwrap_or(0) > 1 {
+      continue;
+    }
+    let mut marked = HashSet::new();
+    tails(db, body, &mut |tail| {
+      mark(db, tail, param, false, &mut marked);
+    });
+    for call in &calls {
+      if let TypedExpr::FunctionCall { args, .. } = db.expr(call) {
+        mark(db, &args[i], param, false, &mut marked);
+      }
+    }
+    if !marked.is_empty() {
+      owned.push((i, param));
+      pushes.extend(marked);
+    }
+  }
+  if owned.is_empty() {
+    return OwnedParams::default();
+  }
+  // A call hands the arrays on when each such parameter's argument is that parameter, or
+  // a push onto it: the call appends in place only onto those.
+  let self_calls: HashSet<TypedDatabaseIdx> = calls
+    .into_iter()
+    .filter(|call| {
+      let TypedExpr::FunctionCall { args, .. } = db.expr(call) else {
+        return false;
+      };
+      owned.iter().all(|(i, param)| {
+        let arg = &args[*i];
+        pushes.contains(arg)
+          || matches!(db.expr(arg), TypedExpr::FunctionParameter { name, .. } if name == *param)
+      })
+    })
+    .collect();
+  if self_calls.is_empty() {
+    return OwnedParams::default();
+  }
+  OwnedParams { pushes, self_calls }
+}
+
+/// The calls in `e` of the function `name` by its name, with `arity` arguments; not
+/// those in functions made in it.
+fn self_calls(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  name: &str,
+  arity: usize,
+  seen: &mut HashSet<TypedDatabaseIdx>,
+  out: &mut Vec<TypedDatabaseIdx>,
+) {
+  if !seen.insert(*e) {
+    return;
+  }
+  match db.expr(e) {
+    TypedExpr::FunctionDef(_) => return,
+    TypedExpr::FunctionCall { def, args, .. }
+      if args.len() == arity
+        && matches!(db.expr(def), TypedExpr::VariableRef { var, .. } if var == name) =>
+    {
+      out.push(*e)
+    }
+    _ => {}
+  }
+  for child in db.expr(e).children() {
+    self_calls(db, &child, name, arity, seen, out);
+  }
+}
+
 /// Marks `e` when it's a push onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
 /// with `field`), or onto such a push's result (`acc.push(x).push(y)`).
 fn mark(
@@ -99,7 +224,11 @@ fn mark(
     return false;
   }
   let onto_acc = match db.expr(object) {
-    TypedExpr::VariableRef { var, .. } if !field => var == acc,
+    TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. }
+      if !field =>
+    {
+      var == acc
+    }
     TypedExpr::ObjectFieldAccess { object: inner, .. } if field => {
       matches!(db.expr(inner), TypedExpr::VariableRef { var, .. } if var == acc)
     }
@@ -147,7 +276,11 @@ impl Counter<'_> {
   fn uses(&mut self, e: &TypedDatabaseIdx) -> Uses {
     let db = self.db;
     match db.expr(e) {
-      TypedExpr::VariableRef { var, .. } if var == self.acc => Uses::from([(None, 1)]),
+      TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. }
+        if var == self.acc =>
+      {
+        Uses::from([(None, 1)])
+      }
       TypedExpr::ObjectFieldAccess { object, field, .. } if self.fields => match db.expr(object) {
         TypedExpr::VariableRef { var, .. } if var == self.acc => {
           Uses::from([(Some(field.clone()), 1)])

@@ -1,0 +1,74 @@
+// On JavaScript, a function building an array through a parameter appends in place where
+// nothing else can see the array. Each of these must give what copying would.
+//
+// (Some results' types are written: LLVM can't yet tell what a call of a function from its
+// own body gives, when the function gives that call's result or uses it.)
+
+// 0, known only at run time (the recursion is past the checker's inlining limit), so the
+// calls below run then rather than being worked out while checking.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// An array as text: LLVM prints only numbers, booleans and strings.
+f show(xs: [number]) = (for x in xs |""| |text, i| if i == 0 { "${x}" } else { text + " ${x}" }) + "."
+
+f build(n: number, acc: [number]) = if n == 0 { acc } else { build(n - 1, acc.push(n)) }
+
+// A starting value from outside isn't changed.
+let start = [9]
+let built = build(z + 3, start)
+print(show(start))
+print(show(built))
+
+// A result used to start another call isn't changed by it.
+let again = build(z + 2, built)
+print(show(built))
+print(show(again))
+
+// The parameter used twice: the length read before the push isn't affected.
+f lengths(n: number, acc: [number]) = if n == 0 { acc } else { let k = acc.length(); lengths(n - 1, acc.push(k)) }
+print(show(lengths(z + 4, [])))
+
+// Handed on unchanged on one branch.
+f evens(xs: [number], i: number, acc: [number]): [number] = if i == xs.length() {
+  acc
+} else if xs[i] % 2 == 0 {
+  evens(xs, i + 1, acc.push(xs[i]))
+} else {
+  evens(xs, i + 1, acc)
+}
+let numbers = [z + 1, 2, 3, 4, 5, 6]
+print(show(evens(numbers, 0, [])))
+print(show(numbers))
+
+// A call that isn't the last thing, its result pushed onto afterwards.
+f wrapped(n: number, acc: [number]): [number] = if n == 0 { acc } else { wrapped(n - 1, acc.push(n)).push(0) }
+print(show(wrapped(z + 3, [])))
+
+// Its result kept twice, then handed to another call.
+f split(n: number, acc: [number]): [number] = if n == 0 { acc } else {
+  let rest = split(n - 1, acc.push(n));
+  let longer = build(1, rest);
+  rest.push(longer.length())
+}
+print(show(split(z + 2, [])))
+
+// Given another array than its own: what it's given isn't changed.
+f from(n: number, acc: [number], other: [number]) = if n == 0 { acc } else { from(n - 1, other.push(n), other) }
+let other = [7]
+print(show(from(z + 2, [], other)))
+print(show(other))
+
+// Made in a block.
+f outer(n: number) = {
+  f inner(k: number, acc: [number]) = if k == 0 { acc } else { inner(k - 1, acc.push(k * 10)) };
+  inner(n, [])
+}
+print(show(outer(z + 3)))
+
+// Its name bound to another function in its body: a call by that name isn't of itself.
+f shadow(n: number, acc: [number]): [number] = if n == 0 { acc } else {
+  f shadow(k: number, xs: [number]) = xs.push(k * 100);
+  shadow(n - 1, acc.push(n))
+}
+print(show(shadow(z + 3, [1])))

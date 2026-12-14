@@ -110,6 +110,11 @@ pub struct JsGenerator<'tycheck> {
   /// Pushes in loops' bodies that may append in place (see `owned`), with the name of the
   /// token of the loop's run they mark arrays with. Filled as each loop is generated.
   owned_pushes: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// Calls of a function by itself that hand on the arrays it may append to in place:
+  /// what they call instead (its body, keeping the token; see `owned`).
+  owned_self_calls: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// How many functions have their own tokens, for naming them.
+  own_counter: Cell<usize>,
   /// Trait methods called on a value whose type is only known at run time
   /// (`Duckstruct.Lib.Traits.call`), and traits tested with `is`: a prelude trait
   /// (`Search`) is registered only when one of these needs it.
@@ -135,6 +140,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
       owned_pushes: RefCell::new(HashMap::new()),
+      owned_self_calls: RefCell::new(HashMap::new()),
+      own_counter: Cell::new(0),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
       sync_wanted: RefCell::new(Vec::new()),
@@ -512,7 +519,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedStmt::TraitDef { .. } => String::new(),
       TypedStmt::ImplDef { .. } => String::new(),
       TypedStmt::FunctionDef { value, .. } => {
-        let (_stmt_name, params, body, _body_hir, _ty) = match self.tycheck.ty_db.expr(value) {
+        let (stmt_name, params, body, _body_hir, _ty) = match self.tycheck.ty_db.expr(value) {
           TypedExpr::FunctionDef(FunctionDef {
             name: n,
             params,
@@ -524,15 +531,55 @@ impl<'tycheck> JsGenerator<'tycheck> {
           _ => unreachable!(),
         };
         let params: Vec<String> = params.iter().map(|(k, _v)| k.clone()).collect();
-        let params = params.join(", ");
         let is_async = self.awaits(body);
+        // Pushes onto its parameters that may append in place (see `owned`): the body
+        // runs in a function of its own, which the calls handing the arrays on call, under
+        // a token of this call. Only here: the body may also be written out where it's
+        // called.
+        let mut own = None;
+        let found = match (is_async, stmt_name) {
+          (false, Some(def_name)) => {
+            owned::owned_param_pushes(&self.tycheck.ty_db, def_name, &params, body)
+          }
+          _ => owned::OwnedParams::default(),
+        };
+        if !found.self_calls.is_empty() {
+          self.own_counter.set(self.own_counter.get() + 1);
+          let n = self.own_counter.get();
+          let (token, own_body) = (format!("__ds_own_f{}", n), format!("__ds_self{}", n));
+          for p in &found.pushes {
+            self.owned_pushes.borrow_mut().insert(*p, token.clone());
+          }
+          for c in &found.self_calls {
+            self
+              .owned_self_calls
+              .borrow_mut()
+              .insert(*c, own_body.clone());
+          }
+          own = Some((token, own_body));
+        }
+        let params = params.join(", ");
         let body_js = self.generate_expr(body);
+        for p in &found.pushes {
+          self.owned_pushes.borrow_mut().remove(p);
+        }
+        for c in &found.self_calls {
+          self.owned_self_calls.borrow_mut().remove(c);
+        }
+        let body_js = self.returning(body, &body_js);
+        let body_js = match own {
+          Some((token, own_body)) => format!(
+            "const {} = {{}}; const {} = ({}) => {{ {} }}; return {}({});",
+            token, own_body, params, body_js, own_body, params
+          ),
+          None => body_js,
+        };
         format!(
           "{}function {}({}) {{ {} }}",
           if is_async { "async " } else { "" },
           name,
           params,
-          self.returning(body, &body_js)
+          body_js
         )
       }
       TypedStmt::Expr(expr) => {
@@ -659,6 +706,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       } => {
         let arg_list: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
         let args_str = arg_list.join(", ");
+        if let Some(own_body) = self.owned_self_calls.borrow().get(expr) {
+          return format!("{}({})", own_body, args_str);
+        }
 
         // A call through a variable holding a computed function value calls that value.
         if let Some(var) = self.tycheck.calls_through_variables.get(expr) {
