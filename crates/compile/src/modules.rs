@@ -56,6 +56,18 @@ pub fn resolve_module_path(
 /// For `use foo::bar` the module is `foo`; for `use subdir::helper::item` the module is `subdir::helper`.
 pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   let mut deps = Vec::new();
+  // `Shape::decode(text)` and `Shape::from_json(value)` read JSON with the `json` module,
+  // which they bring in without a `use`.
+  let decodes = ast.syntax().descendants().any(|node| {
+    node.kind() == syntax::SyntaxKind::PathExpression
+      && ast::expr::Expr::cast(node).is_some_and(|e| match e {
+        ast::expr::Expr::PathExpr(p) => {
+          let segments = p.segments();
+          segments.len() == 2 && matches!(segments[1].as_str(), "decode" | "from_json")
+        }
+        _ => false,
+      })
+  });
   for stmt in ast.stmts() {
     if let ast::Stmt::Use(use_stmt) = stmt {
       if let Some(path) = use_stmt.path() {
@@ -73,6 +85,9 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
         }
       }
     }
+  }
+  if decodes && !deps.iter().any(|d| d == "json") {
+    deps.push("json".to_string());
   }
   deps
 }
@@ -133,7 +148,9 @@ pub fn check_linked(
 fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Diagnostic> {
   use diagnostics::Diagnostic;
   match problem {
-    hir::LinkProblem::Private { at, .. } | hir::LinkProblem::NotFound { at, .. }
+    hir::LinkProblem::Private { at, .. }
+    | hir::LinkProblem::NotFound { at, .. }
+    | hir::LinkProblem::Undecodable { at, .. }
       if at.module.is_some() =>
     {
       None
@@ -154,6 +171,18 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
         at.span,
       )
       .with_primary_label(format!("`{}` isn't in `{}`", item, module)),
+    ),
+    hir::LinkProblem::Undecodable { ty, reason, at } => Some(
+      Diagnostic::error(
+        "type::json_decode",
+        format!("`{}` can't be read from JSON", ty),
+        at.span,
+      )
+      .with_primary_label(reason.clone())
+      .with_note(
+        "JSON gives numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them"
+          .to_string(),
+      ),
     ),
   }
 }

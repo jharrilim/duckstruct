@@ -322,3 +322,48 @@ pub fn compile_field_access_on_elements_of_mixed_objects() {
   let output = fs::read_to_string(dir.path().join("objarr.js")).expect("read output");
   assert!(output.contains("acc + p.w"), "output:\n{}", output);
 }
+
+#[test]
+fn compile_decodes_json_into_a_type_from_another_module() {
+  // The decoder reads the type as its module names it: `Point` here, `shapes/Point` in
+  // the linked program, and `Size` only `shapes` names.
+  let dir = tempfile::tempdir().expect("temp dir");
+  fs::write(
+    dir.path().join("shapes.ds"),
+    "struct Size { w: number }\npub struct Point { x: number, size: Size }",
+  )
+  .expect("write module");
+  let entry = dir.path().join("main.ds");
+  fs::write(
+    &entry,
+    "use shapes::{ Point }\nmatch Point::decode(\"{ \\\"x\\\": 1, \\\"size\\\": { \\\"w\\\": 4 } }\") {\n  Result::Ok { value } => print(value.size.w),\n  Result::Err { error } => print(error.message()),\n}",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = std::process::Command::new("node")
+    .arg(dir.path().join("main.js"))
+    .output()
+    .expect("run node");
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n");
+}
+
+#[test]
+fn compile_reports_a_type_json_cant_give() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("main.ds");
+  fs::write(
+    &entry,
+    "struct Shape { name: string, draw: f(number): number }\nlet s = Shape::decode(\"{}\")",
+  )
+  .expect("write source");
+  let err = Compiler::new()
+    .compile_file(entry, None, TargetLang::Javascript)
+    .expect_err("a function can't be read from JSON");
+  assert!(err.contains("`Shape` can't be read from JSON"), "{}", err);
+  assert!(
+    err.contains("field `draw` of `Shape` is a function"),
+    "{}",
+    err
+  );
+}

@@ -44,6 +44,9 @@ pub struct Database {
   /// For each linked module (and `None`, the program), the linked items its `use`s
   /// import, by their qualified names.
   pub(crate) imported: std::collections::HashMap<Option<String>, std::collections::HashSet<String>>,
+  /// Expressions whose problem linking reported (`Shape::decode` for a type JSON can't
+  /// give), which the checker says nothing more about.
+  pub(crate) reported: std::collections::HashSet<DatabaseIdx>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -182,6 +185,11 @@ impl Database {
     self
       .prelude_start
       .is_some_and(|start| u32::from(idx.into_raw()) >= start)
+  }
+
+  /// Whether linking reported a problem with `idx` already (see `reported`).
+  pub fn already_reported(&self, idx: &DatabaseIdx) -> bool {
+    self.reported.contains(idx)
   }
 
   /// The names of the modules linked into this program, in the order they were linked.

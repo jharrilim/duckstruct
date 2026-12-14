@@ -803,7 +803,6 @@ impl Lowerer<'_, '_> {
     expr: &TypedDatabaseIdx,
     kind: TryKind,
     top_level: bool,
-    ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
     let fail_name = match kind {
@@ -850,11 +849,9 @@ impl Lowerer<'_, '_> {
       .map(|(_, v)| b.kind(*v))
       .reduce(|a, k| self.generator.join_or_union(a, k))
     else {
-      // It always fails: what follows never runs, but still needs a value.
-      let kind = self.generator.kind_from_ty(ty).unwrap_or(Kind::Number);
-      let after = b.block();
-      b.switch_to(after);
-      return Ok(b.emit(kind, Op::Zero));
+      // It always fails: what follows never runs. Where branches join, this one adds
+      // nothing to the kind of their value, as for a `break`.
+      return Ok(self.never_value(b));
     };
     let join = b.block();
     let result = b.block_param(join, kind, None);
@@ -1223,8 +1220,8 @@ impl Lowerer<'_, '_> {
         expr,
         kind,
         top_level,
-        ty,
-      } => self.lower_try(b, expr, *kind, *top_level, ty, scope),
+        ..
+      } => self.lower_try(b, expr, *kind, *top_level, scope),
       // `sync call`: the call's blocking version, which gives its value.
       TypedExpr::Sync { expr, .. } => {
         let outer = std::mem::replace(&mut self.blocking, true);

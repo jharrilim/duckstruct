@@ -1,0 +1,12 @@
+tri: 2 points, x 3, #f00, big, size 7, visible
+sq: 2 points, x 5, green, no note, size large, hidden
+ln: 2 points, x 2, red, no note, size 1, visible
+expected a number at points[1].x
+unknown variant `Blue` at color
+missing field `type` at color
+expected `number | string` at size
+missing field `name`
+expected an object
+expected a value, found end of text at character 10
+6
+expected a number at y

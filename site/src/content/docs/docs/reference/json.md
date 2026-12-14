@@ -112,6 +112,49 @@ match parse("[1, 2, 3]") {
 }
 ```
 
+## Reading into your own types
+
+Every struct and enum can be read from JSON as it's declared. `Type::decode(text)`
+parses the text and reads it as a `Type`, and `Type::from_json(value)` reads a `Json`
+you already have. Each gives a `Result<Type, JsonError>`. They need no `use`, and they
+bring in the `json` module themselves:
+
+```duckstruct
+struct Point { x: number, y: number }
+enum Color { Red, Green, Custom { hex: string } }
+struct Shape { name: string, points: [Point], color: Color, note: Option<string> }
+
+let text = "{ \"name\": \"tri\", \"points\": [{ \"x\": 1, \"y\": 2 }], \"color\": \"Red\" }"
+match Shape::decode(text) {
+  Result::Ok { value } => print(value.name + " at " + value.points[0].x),   // tri at 1
+  Result::Err { error } => print(error.message()),
+}
+match Point::decode("{ \"x\": 1, \"y\": \"2\" }") {
+  Result::Ok { value } => print(value.x),
+  Result::Err { error } => print(error.message()),   // expected a number at y
+}
+```
+
+Each type reads as:
+
+| Type | From |
+|---|---|
+| `number`, `string`, `boolean` | That kind of value |
+| `Json` | Any value, kept as it is |
+| `Option<T>` | `null`, or a missing field, as `Option::None`; else a `T` |
+| `[T]` | An array of `T`s |
+| A struct, or `{ x: T, ... }` | An object with those fields; any others are ignored |
+| An enum | An object whose `"type"` names the variant, with its fields: `{ "type": "Custom", "hex": "#f00" }`. A variant without fields can also be just its name, `"Red"` |
+| `A \| B` | The first of them the value is |
+
+A field of any other type (a function, a trait, a struct with type parameters) can't be
+read, which is an error where `decode` or `from_json` is written.
+
+When the value doesn't fit, `error.message()` says what was expected and where:
+`expected a number at points[2].x`, or `missing field \`name\``. A `JsonError` from
+reading a value has its place in `path` (`points[2].x`, or `""` for the value itself)
+and an `at` of -1; one from parsing has the character in `at`, and an empty `path`.
+
 ## Writing
 
 `stringify(value)` writes a value as compact JSON text, and `pretty(value)` with each

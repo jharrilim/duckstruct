@@ -910,6 +910,14 @@ impl TyCheck {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
     };
+    // A callee whose problem was reported when the program was linked (`Shape::decode`
+    // for a type JSON can't give): nothing more to say about the call.
+    if self.hir_db.already_reported(lhs) {
+      for arg in args {
+        self.infer_value(scope, arg, module_map);
+      }
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     let lhs = match self.hir_db.get_expr(lhs).clone() {
       Expr::VariableRef { var, .. } => {
         let t = self.infer_variable_ref(scope, &var);

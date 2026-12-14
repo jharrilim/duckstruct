@@ -3,6 +3,7 @@ pub use expr::{BinaryOp, Expr, Piece, UnaryOp};
 pub use stmt::Stmt;
 
 mod db;
+mod decode;
 pub mod expr;
 mod link;
 pub mod pat;

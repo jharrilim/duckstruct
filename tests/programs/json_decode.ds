@@ -1,0 +1,72 @@
+// `Type::decode(text)` and `Type::from_json(value)`: JSON read into a program's own
+// types, with an error saying where it doesn't fit.
+
+use json::{ parse, Json, JsonError }
+
+struct Point { x: number, y: number }
+enum Color { Red, Green, Custom { hex: string } }
+struct Shape {
+  name: string,
+  points: [Point],
+  color: Color,
+  note: Option<string>,
+  size: number | string,
+  extra: Json,
+  meta: { visible: boolean },
+}
+enum Tree { Leaf { value: number }, Node { left: Tree, right: Tree } }
+
+f describe(c: Color) = match c {
+  Color::Red => "red",
+  Color::Green => "green",
+  Color::Custom { hex } => hex,
+}
+
+f note(n: Option<string>) = match n {
+  Option::Some { value } => value,
+  Option::None => "no note",
+}
+
+f sum(t: Tree): number = match t {
+  Tree::Leaf { value } => value,
+  Tree::Node { left, right } => sum(left) + sum(right),
+}
+
+f show(r: Result<Shape, JsonError>) = match r {
+  Result::Ok { value } =>
+    value.name + ": " + value.points.length() + " points, x " + value.points[1].x + ", "
+      + describe(value.color) + ", " + note(value.note) + ", size " + value.size
+      + (if value.meta.visible { ", visible" } else { ", hidden" }),
+  Result::Err { error } => error.message(),
+}
+
+let full = "{ \"name\": \"tri\", \"points\": [{ \"x\": 1, \"y\": 2 }, { \"x\": 3, \"y\": 4 }], \"color\": { \"type\": \"Custom\", \"hex\": \"#f00\" }, \"note\": \"big\", \"size\": 7, \"extra\": [1, 2], \"meta\": { \"visible\": true }, \"ignored\": 1 }"
+print(show(Shape::decode(full)))
+
+// A variant without fields by its name; `null` and a missing field are `Option::None`;
+// either member of a union.
+print(show(Shape::decode("{ \"name\": \"sq\", \"points\": [{ \"x\": 0, \"y\": 0 }, { \"x\": 5, \"y\": 0 }], \"color\": \"Green\", \"note\": null, \"size\": \"large\", \"extra\": null, \"meta\": { \"visible\": false } }")))
+print(show(Shape::decode("{ \"name\": \"ln\", \"points\": [{ \"x\": 0, \"y\": 0 }, { \"x\": 2, \"y\": 9 }], \"color\": { \"type\": \"Red\" }, \"size\": 1, \"extra\": {}, \"meta\": { \"visible\": true } }")))
+
+// What doesn't fit, and where.
+print(show(Shape::decode("{ \"name\": \"x\", \"points\": [{ \"x\": 1, \"y\": 2 }, { \"x\": \"3\", \"y\": 4 }] }")))
+print(show(Shape::decode("{ \"name\": \"x\", \"points\": [], \"color\": \"Blue\" }")))
+print(show(Shape::decode("{ \"name\": \"x\", \"points\": [], \"color\": { \"hex\": \"#000\" } }")))
+print(show(Shape::decode("{ \"name\": \"x\", \"points\": [], \"color\": \"Red\", \"size\": true }")))
+print(show(Shape::decode("{ \"points\": [] }")))
+print(show(Shape::decode("[1, 2]")))
+print(show(Shape::decode("{ \"name\": ")))
+
+// From a `Json` value, and a type that holds itself.
+let tree = "{ \"type\": \"Node\", \"left\": { \"type\": \"Leaf\", \"value\": 1 }, \"right\": { \"type\": \"Node\", \"left\": { \"type\": \"Leaf\", \"value\": 2 }, \"right\": { \"type\": \"Leaf\", \"value\": 3 } } }"
+match parse(tree) {
+  Result::Ok { value } => match Tree::from_json(value) {
+    Result::Ok { value } => print(sum(value)),
+    Result::Err { error } => print(error.message()),
+  },
+  Result::Err { error } => print(error.message()),
+}
+match Point::decode("{ \"x\": 1, \"y\": [] }") {
+  Result::Ok { value } => print(value.x),
+  Result::Err { error } => print(error.message()),
+}

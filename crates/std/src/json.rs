@@ -33,10 +33,16 @@ pub enum Json {
 
 pub struct Field { key: string, value: Json }
 
-// What went wrong, and at which character (counted from 0).
-pub struct JsonError { reason: string, at: number }
+// What went wrong: in the text, at which character (counted from 0); or reading a value
+// into a type (`Shape::decode`), where in the value (`points[2].x`), `at` being -1.
+pub struct JsonError { reason: string, at: number, path: string }
 
-impl Error for JsonError { f message(self) = self.reason + " at character " + self.at }
+impl Error for JsonError {
+  f message(self) =
+    if self.at >= 0 { self.reason + " at character " + self.at }
+    else if self.path == "" { self.reason }
+    else { self.reason + " at " + self.path }
+}
 
 // The lexer's tokens and state, and the parser's (see `__lex` and `__step`).
 struct Tok { kind: string, text: string, at: number }
@@ -362,15 +368,15 @@ impl Access for Json {
 // here only where that could differ: see `crates/std/src/js/json.js`.)
 f __parse_text(text: string): Result<Json, JsonError> = {
   let lexed = __lex(text)
-  if lexed.error != "" { Result::Err { error: JsonError { reason: lexed.error, at: lexed.at } } }
+  if lexed.error != "" { Result::Err { error: JsonError { reason: lexed.error, at: lexed.at, path: "" } } }
   else {
     let end = Tok { kind: "end", text: "", at: text.length() }
     let read = for t in lexed.tokens.push(end) |__start()| |p, i| __step(p, t)
-    if read.error != "" { Result::Err { error: JsonError { reason: read.error, at: read.at } } }
+    if read.error != "" { Result::Err { error: JsonError { reason: read.error, at: read.at, path: "" } } }
     else {
       match read.done.get(0) {
         Option::Some { value } => Result::Ok { value },
-        Option::None => Result::Err { error: JsonError { reason: "no value", at: 0 } },
+        Option::None => Result::Err { error: JsonError { reason: "no value", at: 0, path: "" } },
       }
     }
   }

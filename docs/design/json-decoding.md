@@ -1,0 +1,55 @@
+# Reading JSON into a program's own types
+
+## Goal
+
+`json::parse` gives a `Json` value, and the `Access` methods read it a piece at a time.
+Turning it into a struct took a `match` per field. Instead, every struct and enum can be
+read as it's declared:
+
+```duckstruct nocheck
+struct Shape { name: string, points: [Point], color: Option<Color> }
+
+let shape = Shape::decode(text)?          // from text
+let point = Point::from_json(value)?      // from a `Json`
+```
+
+## Decisions
+
+1. **An associated function on the type, not a type argument.** Calls take no type
+   arguments, and `decode<Shape>(text)` would clash with `<` as a comparison. A type
+   taken from an annotation (`let s: Shape = decode(text)?`) works only where an
+   annotation names it, and the checker doesn't send types downward. `Shape::decode` is
+   already a path, like `Option::None`.
+2. **Decoders are Duckstruct, written while linking** (`crates/hir/src/decode.rs`). A
+   path `T::decode` or `T::from_json` for a struct or enum `T` gets a function written
+   from `T`'s declaration, and one for each type its fields reach. The source names
+   types by placeholders (`__ds_jt0`), and is lowered and renamed as the `json`
+   module's code, with the placeholders renamed to the types they stand for, wherever
+   those are defined. Both backends compile them as they would any code: nothing in
+   either is particular to decoding. A recursive type (`Tree`) is a recursive function.
+3. **The decoders go after the `json` module and the last type they read**, ahead of
+   the program's statements that call them, as a top-level call can only reach what's
+   defined before it. Linking now lowers every module and the program before adding
+   their statements, so the decoders can be placed among them.
+4. **Using `decode` brings in `json`**, without a `use` (`collect_use_deps`), as the
+   decoders use `parse`, `Json` and `JsonError`.
+5. **What each type reads from**: `number`, `string`, `boolean` from that kind of value;
+   `Json` from any; `Option<T>` from `null` or a missing field as `None`; `[T]` from an
+   array; a struct or an object type from an object, ignoring other keys; a union from
+   the first member that fits.
+6. **Enums are tagged inside the object**: `{ "type": "Circle", "r": 1 }`, and a variant
+   without fields may be just its name, `"Red"`. That's how hand-written JSON and
+   TypeScript usually write them, rather than `{ "Circle": { "r": 1 } }`.
+7. **Errors say where**: `JsonError` has a `path` (`points[2].x`), and `at` is -1 for an
+   error in reading a value rather than parsing text. `message()` gives
+   `expected a number at points[2].x`. One error type means `?` passes on either.
+8. **A type JSON can't give is an error where `decode` is written** (a function, a
+   trait, a struct with type parameters, anywhere among the fields), naming the field:
+   `` `Shape` can't be read from JSON: field `draw` of `Shape` is a function``. Linking
+   reports it, and marks the call so the checker doesn't report it again.
+
+## Not yet
+
+- Generic structs (`Pair<A, B>::decode` has no way to name the arguments).
+- Writing a struct back to JSON (`json::encode`), by the same rules.
+- Renaming a field to a key (`"first_name"`): there's no syntax for attributes.
