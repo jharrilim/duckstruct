@@ -65,6 +65,7 @@ ranges: live=0 allocations=18 bytes=18503
 recursion: live=0 allocations=0 bytes=0
 recursive_types: live=0 allocations=1091 bytes=52476
 recursive_types_more: live=0 allocations=515 bytes=36695
+redefined_after_function: live=0 allocations=0 bytes=0
 remainder: live=0 allocations=1 bytes=72
 rest_anywhere: live=0 allocations=30 bytes=1205
 rest_patterns: live=0 allocations=24 bytes=828

@@ -1,0 +1,30 @@
+// A function sees the definitions in scope where it's defined, even when it's first
+// called after a name it uses is defined again, and even when it calls a function
+// defined further down.
+
+// In a block.
+f run(m: number) = {
+  let a = m
+  f early(x) = later(x) + a
+  let a = a + 1
+  f later(x) = x * 100
+  early(2)
+}
+print(run(2))
+
+// A closure kept in a `let`.
+f kept(m: number) = {
+  let a = m
+  let add = f(x) = x + a
+  let a = 1000
+  add(1) + a
+}
+print(kept(5))
+
+// At the top level.
+let b = 1
+f top(x) = after(x) + b
+let b = 50
+f after(x) = x * 2
+print(top(4))
+print(b)

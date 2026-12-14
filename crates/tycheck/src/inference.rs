@@ -1410,7 +1410,11 @@ impl TyCheck {
           });
         }
 
-        let scope = &mut closure_scope.extend_frames(scope);
+        // The body sees what was in scope where it was defined, and only for names it
+        // didn't see there (functions its block defines further down, the function
+        // itself), what's in scope here: a name defined again since then still means
+        // the earlier definition in it.
+        let scope = &mut scope.extend_frames(&closure_scope);
 
         // An annotated parameter given an argument of unknown type keeps its written
         // type in the body, rather than becoming unknown.
