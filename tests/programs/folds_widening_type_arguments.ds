@@ -1,0 +1,37 @@
+// skip-llvm: on LLVM a fold's value can't yet take a type its starting value's kind lacks (`Result::Ok` of a `Dog` after one of a `Cat`)
+// A fold that starts from one variant of an enum takes the enum, with every type argument
+// its steps give: starting from `Result::Ok` of a `Cat`, a step giving `Result::Ok` of a
+// `Dog` makes it `Result<Cat | Dog, _>`, and a `match` on it keeps its case for a `Dog`.
+
+struct Cat { name: string }
+struct Dog { name: string }
+
+f as_step(r) = match r {
+  Cat { name } => Result::Ok { value: r },
+  Dog { name } => Result::Ok { value: r },
+}
+
+f turn(c: Cat, n: number) = if n == 2 { Dog { name: "rex" } } else { c }
+
+f go(ns: [number]) = {
+  let last = for n in ns |as_step(Cat { name: "tom" })| |state, i| match state {
+    Result::Ok { value } => match value {
+      Cat { name } => as_step(turn(value, n)),
+      Dog { name } => {
+        print("  still " + name)
+        state
+      },
+    },
+    Result::Err { error } => state,
+  }
+  match last {
+    Result::Ok { value } => match value {
+      Cat { name } => "cat " + name,
+      Dog { name } => "dog " + name,
+    },
+    Result::Err { error } => "error",
+  }
+}
+
+print(go([1]))
+print(go([1, 2, 3]))

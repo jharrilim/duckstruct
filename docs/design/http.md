@@ -364,12 +364,19 @@ Handlers are also tested without a socket, through `a.handler()`.
    - On LLVM, a function declared to give a struct with wider fields than its body builds
      (`Result<Request | Response, Error>`, the body giving `Result::Ok` of a `Request`) now
      converts its value to the declared kind (`wider_declared_results`).
-   - Found, not fixed: a fold's accumulator keeps its starting value's type, and the
-     checker drops `match` cases its body could reach (starting from `Result::Ok` of a
-     `Request`, a case for a `Response` was left out of the JavaScript, with no error).
-     The middleware loop starts from a value declared wide enough. On LLVM, a fold's
-     value can't widen to take a variant its start lacked (an `Err` after starting
-     with an `Ok`).
+   - Found then, and fixed after: a fold that started from one variant of an enum took
+     the enum's type arguments from one look at its body, each from the first variant
+     that knew it, so starting from `Result::Ok` of a `Request`, a step's `Result::Ok`
+     of a `Response` was lost, and the `match` case for it left out of the JavaScript
+     with no error. Now the arguments the variants give are joined, and the body is
+     checked again until they settle (`folds_widening_type_arguments`). A fold over
+     known elements was worked out element by element without the check that the
+     body's type is the accumulator's, so a body giving a `Dog` from a `Cat` ran with
+     its `Dog` case missing; it now gets the same error as over unknown elements. The
+     middleware loop starts from a value declared wide enough all the same.
+   - Found, not fixed: on LLVM, a fold's value can't widen to take a variant its start
+     lacked (an `Err` after starting with an `Ok`, or `Result::Ok` of a `Dog` after one
+     of a `Cat`).
 4. **Docs**: a reference page for `http`, and a guide page building a small JSON API.
    **Done**: `site/src/content/docs/docs/reference/http.md` and
    `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose

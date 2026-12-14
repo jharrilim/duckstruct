@@ -345,32 +345,43 @@ impl TyCheck {
       .map(|t| self.fold_start(t))
       .filter(|s| Some(s) != init_ty.as_ref())
     {
-      let reported = self.diagnostics.bundle.items.len();
-      let shadows = self.local_shadows;
-      self.loop_scopes.push(LoopScope {
-        breaks: Vec::new(),
-        so_far: Some(start.deconst()),
-      });
-      let (_, first) = self.infer_for_shaped_subexprs(
-        scope,
-        &bind_name,
-        &iterable_ty,
-        fold_params,
-        start.deconst(),
-        where_clause,
-        body,
-        module_map,
-      );
-      let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
-      self.diagnostics.bundle.items.truncate(reported);
-      self.local_shadows = shadows;
-      let given = Ty::union(breaks.into_iter().chain([self.ty_db.expr(&first).ty()]));
-      acc_ty = if Self::variants_of(&start, &given) {
-        self.enum_like(&start, &given)
-      } else {
-        start
+      // Checked with what's known so far until that settles: a step may give a type
+      // argument the start didn't have (`Result::Ok` of a `Dog`, starting from one of a
+      // `Cat`), which the next check must see, or a `match` on the accumulator would
+      // leave out its case for it.
+      acc_ty = start.deconst();
+      for _ in 0..4 {
+        let reported = self.diagnostics.bundle.items.len();
+        let shadows = self.local_shadows;
+        self.loop_scopes.push(LoopScope {
+          breaks: Vec::new(),
+          so_far: Some(acc_ty.clone()),
+        });
+        let (_, first) = self.infer_for_shaped_subexprs(
+          scope,
+          &bind_name,
+          &iterable_ty,
+          fold_params,
+          acc_ty.clone(),
+          where_clause,
+          body,
+          module_map,
+        );
+        let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
+        self.diagnostics.bundle.items.truncate(reported);
+        self.local_shadows = shadows;
+        let given = Ty::union(breaks.into_iter().chain([self.ty_db.expr(&first).ty()]));
+        let next = if Self::variants_of(&start, &given) {
+          self.enum_like(&acc_ty, &given)
+        } else {
+          acc_ty.clone()
+        }
+        .deconst();
+        if next.type_eq(&acc_ty) {
+          break;
+        }
+        acc_ty = next;
       }
-      .deconst();
     }
     self.loop_scopes.push(LoopScope {
       breaks: Vec::new(),
@@ -528,9 +539,10 @@ impl TyCheck {
       }
       self.diagnostics.quiet_warnings -= 1;
     }
-    let final_ty = if let Some(dt) = determinate_ty {
-      dt
-    } else {
+    // The body as checked for any element (what the program runs), whose type must be the
+    // accumulator's even when the elements are known: a step the elements alone would
+    // allow may have left out a `match` case the body needs.
+    let checked = {
       let body_ty = self.ty_db.expr(&body_shaped).ty().clone();
       let normal = match &acc_init_typed {
         // A body that always breaks: the loop finishes only when it has nothing to run.
@@ -584,6 +596,12 @@ impl TyCheck {
         }
         _ => gives,
       }
+    };
+    // With the elements known, what they give, unless the body's check failed.
+    let final_ty = match determinate_ty {
+      _ if matches!(checked, Ty::Error) => Ty::Error,
+      Some(dt) => dt,
+      None => checked,
     };
     self.ty_db.alloc(TypedExpr::For {
       binding: bind_name,
@@ -790,8 +808,8 @@ impl TyCheck {
   }
 
   /// `enum_ty`'s variants with the type arguments `ty` (some of its variants) gives them:
-  /// each the first of its members knows (`Result::Ok` knows the first, `Result::Err` the
-  /// second), or else `enum_ty`'s own.
+  /// each what its members know of it, joined (`Result::Ok` of a `Cat` and of a `Dog`
+  /// make the first `Cat | Dog`; `Result::Err` knows the second), with `enum_ty`'s own.
   fn enum_like(&self, enum_ty: &Ty, ty: &Ty) -> Ty {
     let mut known: Vec<Ty> = Vec::new();
     for member in ty.members().into_iter().chain(enum_ty.members()) {
@@ -804,6 +822,8 @@ impl TyCheck {
       for (k, a) in known.iter_mut().zip(args) {
         if matches!(k, Ty::Generic) {
           *k = a;
+        } else if !matches!(a, Ty::Generic) && !k.type_eq(&a) {
+          *k = Ty::union([k.clone(), a]);
         }
       }
     }

@@ -2057,6 +2057,73 @@ mod union_types {
   }
 }
 
+mod fold_types {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn messages(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|e| e.message().to_string())
+      .collect()
+  }
+
+  const PETS: &str = "struct Cat { name: string }\n\
+                      struct Dog { name: string }\n\
+                      f turn(c: Cat, n: number) = if n == 2 { Dog { name: \"rex\" } } else { c }\n";
+
+  #[test]
+  fn a_fold_from_a_variant_keeps_every_type_argument_its_steps_give() {
+    // Starting from `Result::Ok` of a `Cat`, a step gives `Result::Ok` of a `Cat` or
+    // of a `Dog` (two variants, each knowing one type): the `match` on the accumulator
+    // keeps its case for a `Dog`, with nothing unreachable.
+    let tycheck = check(&format!(
+      "{PETS}f wrap(r) = match r {{\n\
+         Cat {{ name }} => Result::Ok {{ value: r }},\n\
+         Dog {{ name }} => Result::Ok {{ value: r }},\n\
+       }}\n\
+       f go(ns: [number]) = for n in ns |wrap(Cat {{ name: \"tom\" }})| |state, i| match state {{\n\
+         Result::Ok {{ value }} => match value {{\n\
+           Cat {{ name }} => wrap(turn(value, n)),\n\
+           Dog {{ name }} => state,\n\
+         }},\n\
+         Result::Err {{ error }} => state,\n\
+       }}\n\
+       let a = go([1, 2])"
+    ));
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_fold_over_known_elements_still_needs_one_type() {
+    // The elements are known, but the body (what runs) gives a `Dog` or a `Cat` from a
+    // `Cat`: the same error as over an array of unknown elements, not a value missing
+    // its `match` case for a `Dog`.
+    let tycheck = check(&format!(
+      "{PETS}let last = for n in [1, 2, 3] |Cat {{ name: \"tom\" }}| |pet, i| match pet {{\n\
+         Cat {{ name }} => turn(pet, n),\n\
+         Dog {{ name }} => pet,\n\
+       }}"
+    ));
+    let found = messages(&tycheck);
+    assert!(
+      found
+        .iter()
+        .any(|e| e.contains("this fold's body and starting value have different types")),
+      "{:?}",
+      found
+    );
+  }
+}
+
 mod trait_types {
   use super::*;
 
