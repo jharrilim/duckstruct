@@ -24,6 +24,7 @@ use crate::CodeGenerator;
 const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
+const JSON_RUNTIME_ID: &str = "json";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -705,6 +706,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if callee == "json/__parse_text" {
+          // `json`'s `parse`: the engine's `JSON.parse`, with the module's own parser
+          // for the text where they could differ.
+          let mut used = self.used_runtime_ids.borrow_mut();
+          used.insert(TRAIT_RUNTIME_ID);
+          used.insert(JSON_RUNTIME_ID);
+          format!("Duckstruct.Lib.Json.parse({}, json$__parse_text)", args_str)
         } else if let Some(js) = self.io_call(callee, &arg_list, self.sync_mode.get()) {
           js
         } else if self.sync_mode.get()

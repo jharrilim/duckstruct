@@ -1,0 +1,12 @@
+{"a":[1,2.5,-50,true,false,null],"b":{"c":"d"}}
+"x\"y\\zé😀"
+{"b":1,"2":2,"a":3,"10":4}
+{"k":1,"k":2}
+[{"k":1},{"k":2,"k":3}]
+{"s":"\"t\": 1","u":["v","w"]}
+lone surrogate in a \u escape at character 7
+lone surrogate in a \u escape at character 7
+expected a value, found `]` at character 6
+expected `:`, found a number at character 5
+malformed number `01` at character 0
+expected a value, found end of text at character 0

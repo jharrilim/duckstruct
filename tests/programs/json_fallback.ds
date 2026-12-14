@@ -1,0 +1,27 @@
+// On JavaScript, `parse` uses `JSON.parse` and hands the text to the module's own parser
+// wherever the two could differ. Each of these must read the same on both backends.
+use json::{ parse, stringify }
+
+f show(text: string) = match parse(text) {
+  Result::Ok { value } => print(stringify(value)),
+  Result::Err { error } => print(error.message()),
+}
+
+// The fast path.
+show("{\"a\": [1, 2.5, -0.5e2, true, false, null], \"b\": {\"c\": \"d\"}}")
+show("\"x\\\"y\\\\z\\u00e9\\ud83d\\ude00\"")
+// Keys JavaScript would reorder: whole numbers come first in its objects.
+show("{\"b\": 1, \"2\": 2, \"a\": 3, \"10\": 4}")
+// A repeated key: both are kept, in order.
+show("{\"k\": 1, \"k\": 2}")
+show("[{\"k\": 1}, {\"k\": 2, \"k\": 3}]")
+// Strings that look like keys don't count as keys.
+show("{\"s\": \"\\\"t\\\": 1\", \"u\": [\"v\", \"w\"]}")
+// A lone surrogate is an error.
+show("\"\\ud800\"")
+show("{\"\\udc00\": 1}")
+// Text that isn't JSON: the module's own messages.
+show("[1, 2,]")
+show("{\"a\" 1}")
+show("01")
+show("")

@@ -54,6 +54,12 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "primitive_string",
     source: include_str!("js/primitive/string.js"),
   },
+  // The `json` module's `parse` through `JSON.parse` (`Duckstruct.Lib.Json`). After
+  // `traits`, whose `tag` it uses.
+  JsRuntimeAsset {
+    id: "json",
+    source: include_str!("js/json.js"),
+  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.

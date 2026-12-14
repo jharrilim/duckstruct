@@ -358,7 +358,9 @@ impl Access for Json {
   f is_null(self) = match self { Json::Null => true, _ => false }
 }
 
-pub f parse(text: string): Result<Json, JsonError> = {
+// The parser itself. (On JavaScript, `parse` calls the engine's `JSON.parse` and comes
+// here only where that could differ: see `crates/std/src/js/json.js`.)
+f __parse_text(text: string): Result<Json, JsonError> = {
   let lexed = __lex(text)
   if lexed.error != "" { Result::Err { error: JsonError { reason: lexed.error, at: lexed.at } } }
   else {
@@ -373,6 +375,8 @@ pub f parse(text: string): Result<Json, JsonError> = {
     }
   }
 }
+
+pub f parse(text: string): Result<Json, JsonError> = __parse_text(text)
 
 pub f stringify(value: Json): string = __write(value, "", "")
 

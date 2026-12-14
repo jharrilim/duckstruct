@@ -53,6 +53,15 @@ writes it, with whitespace around it allowed. That rules out what JavaScript's o
 or `1.`), and one thing it allows: a `\u` escape of half a surrogate pair with no other
 half, which is no character, so no string can hold it everywhere.
 
+An object keeps its fields in the order the text gives them, a key that comes twice
+included (`get` finds the last).
+
+Compiled to JavaScript, `parse` calls the engine's own `JSON.parse`, which is far
+faster, and turns what it gives into `Json` values. Where `JSON.parse` would read the
+text differently (text that isn't JSON, a repeated key, a key that's a whole number,
+which it moves first, or a lone half of a surrogate pair), `parse` reads it itself, so
+it gives the same values and errors on every backend.
+
 ## Reading values
 
 Importing the `Access` trait gives `Json` values these methods. Each gives
