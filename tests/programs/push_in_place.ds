@@ -1,0 +1,59 @@
+// On JavaScript, a push onto a fold's accumulator appends in place where nothing else can
+// see the array. Each of these must give what copying would.
+
+struct S { items: [number], n: number }
+
+// 0, known only at run time (the recursion is past the checker's inlining limit), so the
+// loops below run then rather than being worked out while checking.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// An array as text: LLVM prints only numbers, booleans and strings.
+f show(xs: [number]) = (for x in xs |""| |text, i| if i == 0 { "${x}" } else { text + " ${x}" }) + "."
+
+// A starting value from outside the loop isn't changed.
+let start = [1]
+let grown = for x in z..z + 3 |start| |acc, i| acc.push(x)
+print(show(start))
+print(show(grown))
+
+// Nor is one a struct's field holds.
+let base = [9]
+let state = for x in z..z + 3 |S { items: base, n: 0 }| |s, i| S { items: s.items.push(x), n: s.n + 1 }
+print(show(base))
+print(show(state.items))
+
+// A loop's result used to start another isn't changed by it.
+let again = for x in z + 3..z + 5 |grown| |acc, i| acc.push(x)
+print(show(grown))
+print(show(again))
+
+// The accumulator used twice: the length read before the push isn't affected.
+let lengths = for x in z..z + 4 |[]| |acc, i| { let n = acc.length(); acc.push(n) }
+print(show(lengths))
+
+// A field read twice, in the same struct.
+let twice = for x in z..z + 3 |S { items: [], n: 0 }| |s, i| S { items: s.items.push(x), n: s.items.length() }
+print(show(twice.items))
+print(twice.n)
+
+// Only on one branch.
+let evens = for x in z..z + 7 |[]| |acc, i| if x % 2 == 0 { acc.push(x) } else { acc }
+print(show(evens))
+
+// Chained pushes.
+let pairs = for x in z..z + 3 |[]| |acc, i| acc.push(x).push(x * 10)
+print(show(pairs))
+
+// Kept by a function made in the body: each sees the array as it was.
+let keepers = for x in z..z + 3 |[]| |acc, i| { let size = f() = acc.length(); acc.push(size()) }
+print(show(keepers))
+
+// An inner loop starting from the outer accumulator.
+let nested = for x in z..z + 3 |[]| |acc, i| for y in z..x |acc| |inner, j| inner.push(x * 10 + y)
+print(show(nested))
+
+// Every step's array kept in another fold's result.
+let steps = for x in z..z + 3 |S { items: [], n: 0 }| |s, i| S { items: s.items.push(x), n: s.n + s.items.length() }
+print(show(steps.items))
+print(steps.n)

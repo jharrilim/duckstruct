@@ -1,0 +1,279 @@
+//! Which `push`es in a fold's body may append in place on JavaScript.
+//!
+//! `push` gives a new array, which on JavaScript means copying the old one, so a fold
+//! building an array one element at a time takes quadratic time. A fold's accumulator is
+//! dead once its body has run, though, so a push onto it (or onto one of its fields, when
+//! it's a struct) can append in place when nothing else can see the array: the body uses
+//! that array only there, on any path through it, and the push's result goes straight into
+//! the body's result, so it isn't kept anywhere else either.
+//!
+//! The accumulator's first value comes from outside the loop, so it may be shared: at
+//! run time such a push copies an array the first time and tags the copy with a token of
+//! that run of the loop, and only appends in place to an array carrying the token
+//! (`Duckstruct.Lib.Primitive.List.pushOwned`).
+
+use std::collections::{HashMap, HashSet};
+
+use tycheck::typed_db::{TypedDatabase, TypedDatabaseIdx};
+use tycheck::typed_hir::{FunctionDef, Ty, TypedCaseStep, TypedExpr, TypedStmt};
+
+/// How many times each part of the accumulator is used, on the path through the body that
+/// uses it most: `None` for the whole value, `Some(field)` for a field read out of it.
+type Uses = HashMap<Option<String>, usize>;
+
+/// More than any count that allows appending in place.
+const MANY: usize = 2;
+
+/// The `push` calls in `body`, a fold's with accumulator `acc` of type `acc_ty`, that may
+/// append in place (see the module's documentation). Empty when there are none, or when
+/// `body` binds a name `acc` of its own (which the counting doesn't tell apart).
+pub fn owned_pushes(
+  db: &TypedDatabase,
+  body: &TypedDatabaseIdx,
+  acc: &str,
+  acc_ty: &Ty,
+) -> HashSet<TypedDatabaseIdx> {
+  let fields = match acc_ty {
+    Ty::Array(_) => false,
+    Ty::Instance(..) | Ty::Object(Some(_)) => true,
+    _ => return HashSet::new(),
+  };
+  let mut counter = Counter {
+    db,
+    acc,
+    fields,
+    rebound: false,
+  };
+  let uses = counter.uses(body);
+  if counter.rebound {
+    return HashSet::new();
+  }
+  let used = |part: &Option<String>| uses.get(part).copied().unwrap_or(0);
+  let fits = if fields {
+    used(&None) == 0 && uses.values().all(|n| *n <= 1)
+  } else {
+    used(&None) <= 1
+  };
+  let mut out = HashSet::new();
+  if fits {
+    tails(db, body, &mut |tail| {
+      if fields {
+        // A struct (or object) built as the result: its fields' pushes onto the same
+        // field of the accumulator.
+        if let TypedExpr::StructInstance { fields, .. } | TypedExpr::Object { fields, .. } =
+          db.expr(tail)
+        {
+          for value in fields.values() {
+            mark(db, value, acc, true, &mut out);
+          }
+        }
+      } else {
+        mark(db, tail, acc, false, &mut out);
+      }
+    });
+  }
+  out
+}
+
+/// Marks `e` when it's a push onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
+/// with `field`), or onto such a push's result (`acc.push(x).push(y)`).
+fn mark(
+  db: &TypedDatabase,
+  e: &TypedDatabaseIdx,
+  acc: &str,
+  field: bool,
+  out: &mut HashSet<TypedDatabaseIdx>,
+) -> bool {
+  let TypedExpr::FunctionCall { def, args, .. } = db.expr(e) else {
+    return false;
+  };
+  let TypedExpr::ObjectFieldAccess {
+    object,
+    field: method,
+    ..
+  } = db.expr(def)
+  else {
+    return false;
+  };
+  if method != "push" || args.len() != 1 || !matches!(db.expr(object).ty(), Ty::Array(_)) {
+    return false;
+  }
+  let onto_acc = match db.expr(object) {
+    TypedExpr::VariableRef { var, .. } if !field => var == acc,
+    TypedExpr::ObjectFieldAccess { object: inner, .. } if field => {
+      matches!(db.expr(inner), TypedExpr::VariableRef { var, .. } if var == acc)
+    }
+    _ => false,
+  };
+  if onto_acc || mark(db, object, acc, field, out) {
+    out.insert(*e);
+    true
+  } else {
+    false
+  }
+}
+
+/// Calls `f` with each expression `e` may give its value from: through the branches of
+/// `if`s and `match`es and the last expression of blocks.
+fn tails(db: &TypedDatabase, e: &TypedDatabaseIdx, f: &mut impl FnMut(&TypedDatabaseIdx)) {
+  match db.expr(e) {
+    TypedExpr::Conditional {
+      then_branch,
+      else_branch,
+      ..
+    } => {
+      tails(db, then_branch, f);
+      tails(db, else_branch, f);
+    }
+    TypedExpr::Match { cases, .. } => cases.iter().for_each(|c| tails(db, &c.body, f)),
+    TypedExpr::Block { stmts, .. } => match stmts.last() {
+      Some(TypedStmt::Expr(last)) => tails(db, last, f),
+      _ => f(e),
+    },
+    _ => f(e),
+  }
+}
+
+struct Counter<'a> {
+  db: &'a TypedDatabase,
+  acc: &'a str,
+  /// Whether the accumulator is a struct, whose fields are counted apart.
+  fields: bool,
+  /// Set when the body binds a name `acc` too.
+  rebound: bool,
+}
+
+impl Counter<'_> {
+  fn uses(&mut self, e: &TypedDatabaseIdx) -> Uses {
+    let db = self.db;
+    match db.expr(e) {
+      TypedExpr::VariableRef { var, .. } if var == self.acc => Uses::from([(None, 1)]),
+      TypedExpr::ObjectFieldAccess { object, field, .. } if self.fields => match db.expr(object) {
+        TypedExpr::VariableRef { var, .. } if var == self.acc => {
+          Uses::from([(Some(field.clone()), 1)])
+        }
+        _ => self.uses(object),
+      },
+      // Only one branch runs.
+      TypedExpr::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        let branches = most(self.uses(then_branch), self.uses(else_branch));
+        sum(self.uses(condition), branches)
+      }
+      TypedExpr::Match { subject, cases, .. } => {
+        let mut branches = Uses::new();
+        for case in cases {
+          if case.binding.as_deref() == Some(self.acc) {
+            self.rebound = true;
+          }
+          let mut used = Uses::new();
+          for step in &case.steps {
+            match step {
+              TypedCaseStep::Let(TypedStmt::VariableDef { name, value, .. }) => {
+                self.rebound |= name == self.acc;
+                used = sum(used, self.uses(value));
+              }
+              TypedCaseStep::Let(_) => {}
+              TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => {
+                used = sum(used, self.uses(check));
+              }
+            }
+          }
+          for part in case.literal.iter().chain(&case.guard).chain([&case.body]) {
+            used = sum(used, self.uses(part));
+          }
+          branches = most(branches, used);
+        }
+        sum(self.uses(subject), branches)
+      }
+      TypedExpr::Block { stmts, .. } => {
+        let mut used = Uses::new();
+        for stmt in stmts {
+          match stmt {
+            TypedStmt::VariableDef { name, value, .. }
+            | TypedStmt::FunctionDef { name, value, .. } => {
+              self.rebound |= name == self.acc;
+              used = sum(used, self.uses(value));
+            }
+            TypedStmt::Expr(value) => used = sum(used, self.uses(value)),
+            _ => {}
+          }
+        }
+        used
+      }
+      TypedExpr::For {
+        binding,
+        fold_acc,
+        fold_index,
+        ..
+      } => {
+        let names = [Some(binding), fold_acc.as_ref(), fold_index.as_ref()];
+        self.rebound |= names
+          .iter()
+          .any(|n| n.map(String::as_str) == Some(self.acc));
+        // The body runs any number of times.
+        let used = self.children(e);
+        used
+          .into_iter()
+          .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
+          .collect()
+      }
+      // A function made in the body may keep the accumulator and use it any time.
+      TypedExpr::FunctionDef(FunctionDef { body, params, .. }) => {
+        if params.contains_key(self.acc) {
+          return Uses::new();
+        }
+        let used = self.uses(body);
+        used
+          .into_iter()
+          .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
+          .collect()
+      }
+      // A call follows the function it calls by name, rather than into its body.
+      TypedExpr::FunctionCall { def, args, .. } => {
+        let mut used = Uses::new();
+        match db.expr(def) {
+          TypedExpr::FunctionDef(_) => {}
+          // A method called on the accumulator is given all of it.
+          TypedExpr::ObjectFieldAccess { object, .. } if matches!(db.expr(object), TypedExpr::VariableRef { var, .. } if var == self.acc) =>
+          {
+            used = Uses::from([(None, 1)]);
+          }
+          _ => used = self.uses(def),
+        }
+        for a in args {
+          used = sum(used, self.uses(a));
+        }
+        used
+      }
+      _ => self.children(e),
+    }
+  }
+
+  fn children(&mut self, e: &TypedDatabaseIdx) -> Uses {
+    let mut used = Uses::new();
+    for child in self.db.expr(e).children() {
+      used = sum(used, self.uses(&child));
+    }
+    used
+  }
+}
+
+fn sum(mut a: Uses, b: Uses) -> Uses {
+  for (k, n) in b {
+    *a.entry(k).or_insert(0) += n;
+  }
+  a
+}
+
+fn most(mut a: Uses, b: Uses) -> Uses {
+  for (k, n) in b {
+    let e = a.entry(k).or_insert(0);
+    *e = (*e).max(n);
+  }
+  a
+}

@@ -62,6 +62,7 @@ nested_patterns: live=0 allocations=25 bytes=1027
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 pattern_literals: live=0 allocations=19 bytes=754
+push_in_place: live=0 allocations=112 bytes=4066
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=1 bytes=56
 ranges: live=0 allocations=18 bytes=18503

@@ -1,6 +1,7 @@
 #![allow(dead_code, unused)]
 
 pub mod builtins;
+mod owned;
 
 /// Generate javascript code from the typed hir
 use std::cell::{Cell, RefCell};
@@ -106,6 +107,9 @@ pub struct JsGenerator<'tycheck> {
   /// Ids of the runtime files the generated code calls into (`builtins`, traits, values).
   /// The compile driver reads this after `generate_js` to assemble the prepended runtime.
   used_runtime_ids: RefCell<HashSet<&'static str>>,
+  /// Pushes in loops' bodies that may append in place (see `owned`), with the name of the
+  /// token of the loop's run they mark arrays with. Filled as each loop is generated.
+  owned_pushes: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// Trait methods called on a value whose type is only known at run time
   /// (`Duckstruct.Lib.Traits.call`), and traits tested with `is`: a prelude trait
   /// (`Search`) is registered only when one of these needs it.
@@ -130,6 +134,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       tycheck,
       external_functions: None,
       used_runtime_ids: RefCell::new(HashSet::new()),
+      owned_pushes: RefCell::new(HashMap::new()),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
       sync_wanted: RefCell::new(Vec::new()),
@@ -664,6 +669,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let recv = self.generate_expr(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+          // A push in a loop's body that may append in place (see `owned`).
+          if let Some(token) = self.owned_pushes.borrow().get(expr) {
+            self
+              .used_runtime_ids
+              .borrow_mut()
+              .insert(builtins::LIST_RUNTIME_ID);
+            return format!(
+              "Duckstruct.Lib.Primitive.List.pushOwned({}, {}, {})",
+              recv, args_v[0], token
+            );
+          }
           if let Some(js) = self.builtin(&recv_ty, field, &recv, &args_v) {
             return js;
           }
@@ -952,6 +968,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
           None => String::new(),
         };
+        // Pushes in the body that may append in place, with a token of this run of the
+        // loop to mark the arrays it makes.
+        let mut own_setup = String::new();
+        if let (Some(acc), Some(init)) = (fold_acc, acc_init) {
+          let acc_ty = self.tycheck.ty_db.expr(init).ty();
+          let pushes = owned::owned_pushes(&self.tycheck.ty_db, body, acc, &acc_ty);
+          if !pushes.is_empty() {
+            let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
+            own_setup = format!("const {} = {{}};\n        ", token);
+            let mut owned = self.owned_pushes.borrow_mut();
+            for p in pushes {
+              owned.insert(p, token.clone());
+            }
+          }
+        }
         let body_e = self.generate_expr(body);
         // The loop counts in `__ds_k` and keeps what it's building in `__ds_acc` (or
         // `__ds_out`, with no accumulator). Each iteration names the element, then the
@@ -1006,8 +1037,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           for_loop
         };
         let loop_body = format!(
-          "\n        {}\n        {}\n        return {};\n      ",
-          setup, for_loop, ret_name,
+          "\n        {}{}\n        {}\n        return {};\n      ",
+          own_setup, setup, for_loop, ret_name,
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
