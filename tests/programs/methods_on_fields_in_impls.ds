@@ -1,0 +1,21 @@
+// A trait method's body calls the built-in methods of its struct's fields: a `bytes`
+// field's (`to_text`, from a trait the prelude implements for `bytes`) as well as a
+// string's.
+
+struct Message { body: bytes, title: string }
+
+trait Shown {
+  f text(self);
+  f heading(self);
+}
+
+impl Shown for Message {
+  f text(self) = self.body.to_text()
+  f heading(self) = self.title.to_uppercase()
+}
+
+let m = Message { body: "hello".to_bytes(), title: "greeting" }
+print(m.heading())
+print(match m.text() { Result::Ok { value } => value, Result::Err { error } => "not text" })
+let bad = Message { body: [255].to_bytes(), title: "broken" }
+print(match bad.text() { Result::Ok { value } => value, Result::Err { error } => "not text" })
