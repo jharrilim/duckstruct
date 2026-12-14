@@ -207,11 +207,11 @@ call, as async.md planned for exactly this case. The registry's per-backend
 
 ### The playground
 
-Browsers can't open sockets. The playground already stands in for Node's file functions
-with in-memory files; it does the same for `net` with an in-memory loopback: a program's
-`listen` and `connect` to its own addresses work, as two ends of a pipe, and any other
-address is `NetError::Refused`. So the docs' examples run in the playground, server and
-client together.
+Browsers can't open sockets, so `net` doesn't run in the playground: a program that uses
+it stops at once with a message saying so. (The plan was an in-memory loopback, so a
+program's `listen` and `connect` to its own addresses would work there; that was dropped
+as too much code for the browser alone. `net` is for programs that run on a machine.) The
+docs' examples are still checked, on Node, by `docs_examples`.
 
 ## Tests
 
@@ -251,8 +251,8 @@ client together.
      buffer is full. LLVM's reads a datagram only for a waiting receive, so the system
      keeps them.
    - `NetError::Closed`'s message is "the socket is closed", for all three kinds.
-6. **The playground's loopback**, and docs: a reference page for `net`, examples that run
-   in the playground.
+6. **Docs**: a reference page for `net`. Done, with steps 3 to 5. The playground's
+   loopback was dropped (see "The playground"): it says `net` can't run there instead.
 
 Each step is a commit (or a few) with its tests and docs.
 
@@ -294,8 +294,8 @@ Each step is a commit (or a few) with its tests and docs.
   its own pipe. Addresses (`127.0.0.1`) aren't looked up at all.
 - **Blocking forms on LLVM** await the same tasks, running the scheduler, as `sync` does
   for files, rather than using blocking sockets.
-- **Not done**: the memory report's open-handle count, and the playground's loopback
-  (step 6).
+- **Not done**: the memory report's open-handle count. (The playground's loopback was
+  dropped.)
 
 ## Later
 
@@ -321,4 +321,5 @@ Each step is a commit (or a few) with its tests and docs.
 - **No `sync` on JavaScript**: Node can't block on a socket. (For now an error when the
   program runs, not when it compiles.)
 - **A C runtime for sockets on LLVM**, linked in only when `net` is used.
-- **An in-memory loopback in the playground**, so examples run there.
+- **No `net` in the playground**: a page can't open sockets, and a loopback written for
+  the browser alone isn't worth its code.

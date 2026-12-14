@@ -7,6 +7,8 @@
 // Compiled programs are written for Node: `print` is `console.log`, the `file` module
 // calls `require("fs")`, and a failed `?` at the top level calls `process.exit(1)`. Each
 // gets a stand-in here: output goes back to the page, and files live in memory for the run.
+// The `net` module isn't one of them: a page can't open sockets, so a program that uses it
+// stops with a message saying so.
 
 import init, { compile } from '../../wasm/duckstruct_wasm.js';
 
@@ -51,29 +53,41 @@ class Exit {
 	constructor(readonly code: number) {}
 }
 
-// Files written during the run; reading anything else fails as Node would.
-const files = new Map<string, string>();
+// Files written during the run, as bytes; reading anything else fails as Node would. A
+// read gives bytes, as Node's `readFile` with no encoding gives a `Buffer`: the `file`
+// module checks and decodes the text itself.
+const files = new Map<string, Uint8Array>();
 const notFound = (path: string) =>
 	Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: 'ENOENT' });
 const readFileSync = (path: string) => {
-	const text = files.get(String(path));
-	if (text === undefined) throw notFound(path);
-	return text;
+	const data = files.get(String(path));
+	if (data === undefined) throw notFound(path);
+	return new Uint8Array(data);
 };
-const writeFileSync = (path: string, contents: string) => {
-	files.set(String(path), String(contents));
+const writeFileSync = (path: string, contents: Uint8Array | string) => {
+	const data =
+		typeof contents === 'string' ? new TextEncoder().encode(contents) : new Uint8Array(contents);
+	files.set(String(path), data);
 };
 const fs = {
 	readFileSync,
 	writeFileSync,
 	promises: {
 		readFile: async (path: string) => readFileSync(path),
-		writeFile: async (path: string, contents: string) => writeFileSync(path, contents),
+		writeFile: async (path: string, contents: Uint8Array | string) => writeFileSync(path, contents),
 	},
 };
 
+const NETWORK = new Set(['net', 'dns', 'dgram', 'node:net', 'node:dns', 'node:dgram']);
 const require_ = (name: string) => {
 	if (name === 'fs' || name === 'node:fs') return fs;
+	if (NETWORK.has(name)) {
+		post({
+			kind: 'stderr',
+			text: "the playground can't run programs that use `net`: a page can't open sockets. Compile it with `ds` and run it with Node, or build it with LLVM.",
+		});
+		return process_.exit(1);
+	}
 	throw new Error(`Cannot find module '${name}' in the playground`);
 };
 const process_ = {
