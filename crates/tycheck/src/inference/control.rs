@@ -230,7 +230,7 @@ impl TyCheck {
     bind_name: &str,
     iterable_ty: &Ty,
     fold_params: Option<&(String, String)>,
-    acc_init_typed: Option<&TypedDatabaseIdx>,
+    acc_ty: Ty,
     where_clause: Option<&DatabaseIdx>,
     body: &DatabaseIdx,
     module_map: Option<&ModuleMap<'_>>,
@@ -248,10 +248,7 @@ impl TyCheck {
     scope.define(bind_name.to_string(), element);
     if let Some((acc_n, idx_n)) = fold_params {
       // The accumulator changes every iteration, so only its type carries over from the
-      // initializer, not the initial value (folding `acc` to it would be wrong).
-      let acc_ty = acc_init_typed
-        .map(|t| self.ty_db.expr(t).ty().deconst())
-        .unwrap_or(Ty::Generic);
+      // initializer (`acc_ty`), not the initial value (folding `acc` to it would be wrong).
       scope.define(
         acc_n.clone(),
         self.ty_db.alloc(TypedExpr::VariableRef {
@@ -331,16 +328,53 @@ impl TyCheck {
     }
     let acc_init_typed = acc_init.map(|i| self.infer_expr(scope, i, module_map));
     let init_ty = acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty());
+    // The accumulator's type in the body. Starting from one variant of an enum, it's the
+    // enum, with the type arguments the body gives it: the body is checked once to learn
+    // them (what's wrong in it is reported by the check after), as the variant alone
+    // may not have them (`Option::None`).
+    let mut acc_ty = init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Generic);
+    if let Some(start) = fold_params
+      .and(init_ty.as_ref())
+      .map(|t| self.fold_start(t))
+      .filter(|s| Some(s) != init_ty.as_ref())
+    {
+      let reported = self.diagnostics.bundle.items.len();
+      let shadows = self.local_shadows;
+      self.loop_scopes.push(LoopScope {
+        breaks: Vec::new(),
+        so_far: Some(start.deconst()),
+      });
+      let (_, first) = self.infer_for_shaped_subexprs(
+        scope,
+        &bind_name,
+        &iterable_ty,
+        fold_params,
+        start.deconst(),
+        where_clause,
+        body,
+        module_map,
+      );
+      let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
+      self.diagnostics.bundle.items.truncate(reported);
+      self.local_shadows = shadows;
+      let given = Ty::union(breaks.into_iter().chain([self.ty_db.expr(&first).ty()]));
+      acc_ty = if Self::variants_of(&start, &given) {
+        self.enum_like(&start, &given)
+      } else {
+        start
+      }
+      .deconst();
+    }
     self.loop_scopes.push(LoopScope {
       breaks: Vec::new(),
-      so_far: fold_params.and(init_ty.as_ref()).map(Ty::deconst),
+      so_far: fold_params.map(|_| acc_ty.clone()),
     });
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
       scope,
       &bind_name,
       &iterable_ty,
       fold_params,
-      acc_init_typed.as_ref(),
+      acc_ty,
       where_clause,
       body,
       module_map,
@@ -496,7 +530,12 @@ impl TyCheck {
         _ if matches!(body_ty, Ty::Never) => init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Void),
         Some(init_idx) => {
           let init_ty = self.ty_db.expr(init_idx).ty().clone();
-          if !init_ty.type_eq(&body_ty) {
+          let start = self.fold_start(&init_ty);
+          if start != init_ty && Self::variants_of(&start, &body_ty) {
+            // Started from one variant of an enum: the enum, with the type arguments the
+            // body gives it.
+            self.enum_like(&start, &body_ty).deconst()
+          } else if !init_ty.type_eq(&body_ty) {
             self.diagnostics.push(
               Diagnostic::error(
                 "type::mismatch",
@@ -518,10 +557,25 @@ impl TyCheck {
         None => body_ty.deconst(),
       };
       // What the loop gives when it finishes, or any of its `break`s' values.
-      if shaped_breaks.is_empty() || matches!(normal, Ty::Generic | Ty::Error) {
+      let breaks = shaped_breaks.clone();
+      let gives = if shaped_breaks.is_empty() || matches!(normal, Ty::Generic | Ty::Error) {
         normal
       } else {
         Ty::union(std::iter::once(normal).chain(shaped_breaks))
+      };
+      // Started from one variant of an enum, and gives only its variants: the enum, with
+      // the type arguments they give it (a `break`'s, too).
+      let start = fold_params
+        .and(init_ty.as_ref())
+        .map(|t| self.fold_start(t))
+        .filter(|s| Some(s) != init_ty.as_ref());
+      match start {
+        Some(start) if Self::variants_of(&start, &gives) => {
+          // The `break`s' first: a union keeps one member per variant.
+          let given = Ty::union(breaks.into_iter().chain([gives]));
+          self.enum_like(&start, &given).deconst()
+        }
+        _ => gives,
       }
     };
     self.ty_db.alloc(TypedExpr::For {
@@ -534,6 +588,59 @@ impl TyCheck {
       body: body_shaped,
       ty: final_ty,
     })
+  }
+
+  /// What a fold's accumulator starting as a value of type `ty` may become in its body:
+  /// the enum, when `ty` is one variant of it (`Option::None` may become `Option::Some`);
+  /// otherwise `ty` itself.
+  fn fold_start(&self, ty: &Ty) -> Ty {
+    if let Ty::Instance(name, args) = ty {
+      if let Some((enum_name, _)) = name.rsplit_once("::") {
+        if self.enum_variants.contains_key(enum_name) {
+          return self.enum_ty(enum_name, args);
+        }
+      }
+    }
+    ty.clone()
+  }
+
+  /// Whether every member of `ty` is one of the variants making up `enum_ty`.
+  fn variants_of(enum_ty: &Ty, ty: &Ty) -> bool {
+    let variants = enum_ty.members();
+    ty.members().iter().all(|m| {
+      matches!(m, Ty::Instance(name, _)
+        if variants.iter().any(|v| matches!(v, Ty::Instance(v, _) if v == name)))
+    })
+  }
+
+  /// `enum_ty`'s variants with the type arguments `ty` (some of its variants) gives them:
+  /// each the first of its members knows (`Result::Ok` knows the first, `Result::Err` the
+  /// second), or else `enum_ty`'s own.
+  fn enum_like(&self, enum_ty: &Ty, ty: &Ty) -> Ty {
+    let mut known: Vec<Ty> = Vec::new();
+    for member in ty.members().into_iter().chain(enum_ty.members()) {
+      let Ty::Instance(_, args) = member else {
+        continue;
+      };
+      if known.len() < args.len() {
+        known.resize(args.len(), Ty::Generic);
+      }
+      for (k, a) in known.iter_mut().zip(args) {
+        if matches!(k, Ty::Generic) {
+          *k = a;
+        }
+      }
+    }
+    Ty::union(
+      enum_ty
+        .members()
+        .into_iter()
+        .map(|m| match m {
+          Ty::Instance(name, _) => Ty::Instance(name, known.clone()),
+          other => other,
+        })
+        .collect::<Vec<_>>(),
+    )
   }
 
   pub(super) fn infer_block(

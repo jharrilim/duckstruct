@@ -237,6 +237,25 @@ impl Ty {
           _ => a.union_of(&b),
         }))
       }
+      // Instances of one struct: each type argument either knows (`Option::Some` whose
+      // argument isn't known yet, and an `Option::Some<number>`, are `Option::Some<number>`).
+      (Ty::Instance(a, x), Ty::Instance(b, y)) if a == b && self.type_eq(other) => {
+        let known = |t: &Ty| !matches!(t, Ty::Generic);
+        let args = if x.is_empty() {
+          y.clone()
+        } else if y.is_empty() {
+          x.clone()
+        } else {
+          x.iter()
+            .zip(y)
+            .map(|(p, q)| if known(p) { p.clone() } else { q.clone() })
+            .collect()
+        };
+        Some(Ty::Instance(
+          a.clone(),
+          args.iter().map(Ty::deconst).collect(),
+        ))
+      }
       // A union joins a type that one of its members joins with (`number | string` and
       // `number`), and another union with the same members.
       (Ty::Union(ms), t) | (t, Ty::Union(ms)) => {

@@ -1,0 +1,49 @@
+// A fold may start from one variant of an enum and become another: its accumulator is
+// the enum.
+use json::{ Json, stringify }
+
+enum Light { Off, Dim { level: number }, On }
+
+// 0, known only at run time (the recursion is past the checker's inlining limit).
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+f largest(xs: [number]) = for x in xs |Option::None| |best, i| match best {
+  Option::Some { value } => if x > value { Option::Some { value: x } } else { best },
+  Option::None => Option::Some { value: x },
+}
+f show(o: Option<number>) = match o { Option::Some { value } => "${value}", Option::None => "none" }
+print(show(largest([3, 9, 2])))
+print(show(largest([z + 3, z + 9, z + 2])))
+print(show(largest([])))
+
+// With the result annotated.
+f last_index(keys: [string], want: string) = {
+  let found: Option<number> = for k in keys |Option::None| |acc, i| if k == want { Option::Some { value: i } } else { acc }
+  found
+}
+print(show(last_index(["a", "b", "a"], "a")))
+print(show(last_index(["a", "b"], "c")))
+
+// An enum of this program's.
+f brightest(levels: [number]) = for l in levels |Light::Off| |light, i| if l >= 10 { Light::On } else if l > 0 { Light::Dim { level: l } } else { light }
+f describe(l: Light) = match l { Light::Off => "off", Light::Dim { level } => "dim ${level}", Light::On => "on" }
+print(describe(brightest([z, z + 3])))
+print(describe(brightest([z + 3, z + 12])))
+print(describe(brightest([z])))
+
+// A `Result`, failing at the first negative number.
+f all_positive(xs: [number]) = for x in xs |Result::Ok { value: 0 }| |r, i| match r {
+  Result::Ok { value } => if x < 0 { Result::Err { error: i } } else { Result::Ok { value: value + x } },
+  Result::Err { error } => r,
+}
+f total(r: Result<number, number>) = match r { Result::Ok { value } => "sum ${value}", Result::Err { error } => "negative at ${error}" }
+print(total(all_positive([z + 1, z + 2, z + 3])))
+print(total(all_positive([z + 1, z - 2, z + 3])))
+
+// The json module's enum.
+let items = for x in z..z + 3 |Json::Null| |j, i| match j {
+  Json::Array { items } => Json::Array { items: items.push(Json::Number { value: x }) },
+  _ => Json::Array { items: [Json::Number { value: x }] },
+}
+print(stringify(items))

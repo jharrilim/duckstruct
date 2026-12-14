@@ -3307,6 +3307,21 @@ mod loop_break {
   }
 
   #[test]
+  fn a_fold_starting_from_a_variant_is_the_enum() {
+    let t = check("f largest(xs: [number]) = for x in xs |Option::None| |best, i| match best {\n  Option::Some { value } => if x > value { Option::Some { value: x } } else { best },\n  Option::None => Option::Some { value: x },\n}\nf last(keys: [string], want: string) = for k in keys |Option::None| |acc, i| if k == want { Option::Some { value: i } } else { acc }\nf sum(xs: [number]) = for x in xs |Result::Ok { value: 0 }| |r, i| match r {\n  Result::Ok { value } => if x < 0 { Result::Err { error: \"negative\" } } else { Result::Ok { value: value + x } },\n  Result::Err { error } => r,\n}");
+    // No errors, nor warnings (a `match` case on the accumulator never matching, as when
+    // it was only ever `Option::None`).
+    assert!(
+      t.diagnostics.items().is_empty(),
+      "{:?}",
+      t.diagnostics.items()
+    );
+    assert_eq!(written(&t, "largest"), "f([number]): Option<number>");
+    assert_eq!(written(&t, "last"), "f([string], string): Option<number>");
+    assert_eq!(written(&t, "sum"), "f([number]): Result<number, string>");
+  }
+
+  #[test]
   fn a_break_value_of_another_type_makes_a_union() {
     let t = check("f find(xs: [number]) = for x in xs |Option::None| |acc, i| if x > 2 { break Option::Some { value: x } } else { acc }\nf first(xs: [number]) = for x in xs |0| |acc, i| if x > 2 { break \"big\" } else { acc + x }");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
