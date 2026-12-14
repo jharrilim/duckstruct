@@ -11,7 +11,9 @@ mod prelude;
 pub mod stmt;
 pub mod ty;
 
-pub use link::{link, own_name, qualified, Imports, LinkProblem, Location, Module};
+pub use link::{
+  link, link_standard_library, own_name, qualified, Imports, LinkProblem, Location, Module,
+};
 pub use prelude::{FILE_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE};
 
 pub type DatabaseIdx = data_structures::arena::Idx<Expr>;

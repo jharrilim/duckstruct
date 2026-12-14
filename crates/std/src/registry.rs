@@ -100,13 +100,22 @@ impl std::fmt::Debug for ExternalDescriptor {
   }
 }
 
-/// Parse + lower + typecheck the source for a stdlib module. Shared by every
-/// module so per-module files only carry data, not boilerplate.
-pub(crate) fn build_module_tycheck(
-  name: &str,
-  source: &str,
-  externals: &[ExternalDescriptor],
-) -> Result<TyCheck, String> {
+/// The modules a stdlib module's source `use`s, by name, in the order written.
+pub(crate) fn module_uses(root: &Root) -> Vec<String> {
+  let mut out: Vec<String> = Vec::new();
+  for stmt in root.stmts() {
+    if let ast::Stmt::Use(u) = stmt {
+      if let Some(first) = u.path().and_then(|p| p.segments().first().cloned()) {
+        if !out.contains(&first) {
+          out.push(first);
+        }
+      }
+    }
+  }
+  out
+}
+
+fn parsed(name: &str, source: &str) -> Result<Root, String> {
   let parse = parse(source);
   if !parse.errors.is_empty() {
     return Err(format!(
@@ -114,16 +123,109 @@ pub(crate) fn build_module_tycheck(
       name, parse.errors
     ));
   }
-  let ast = Root::cast(parse.syntax())
-    .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", name))?;
+  Root::cast(parse.syntax())
+    .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", name))
+}
+
+/// The stdlib modules `name` uses, directly or through another, each after those it uses
+/// (the order they're linked in). A module may use only stdlib modules, and none may use
+/// itself through another.
+pub(crate) fn module_dependencies(
+  name: &str,
+  modules: &'static [&'static ModuleDescriptor],
+) -> Result<Vec<&'static ModuleDescriptor>, String> {
+  fn visit(
+    name: &str,
+    modules: &'static [&'static ModuleDescriptor],
+    path: &mut Vec<String>,
+    out: &mut Vec<&'static ModuleDescriptor>,
+  ) -> Result<(), String> {
+    let descriptor: &'static ModuleDescriptor = modules
+      .iter()
+      .copied()
+      .find(|m| m.name == name)
+      .ok_or_else(|| format!("unknown stdlib module: {}", name))?;
+    if path.iter().any(|p| p == name) {
+      return Err(format!(
+        "stdlib modules use each other: {} -> {}",
+        path.join(" -> "),
+        name
+      ));
+    }
+    path.push(name.to_string());
+    for dep in module_uses(&parsed(descriptor.name, descriptor.source)?) {
+      if !modules.iter().any(|m| m.name == dep) {
+        return Err(format!(
+          "stdlib module `{}` uses `{}`, which isn't a stdlib module",
+          name, dep
+        ));
+      }
+      visit(&dep, modules, path, out)?;
+      let dep_descriptor = modules
+        .iter()
+        .copied()
+        .find(|m| m.name == dep)
+        .expect("checked above");
+      if !out.iter().any(|m| m.name == dep) {
+        out.push(dep_descriptor);
+      }
+    }
+    path.pop();
+    Ok(())
+  }
+  let mut out = Vec::new();
+  visit(name, modules, &mut Vec::new(), &mut out)?;
+  Ok(out)
+}
+
+/// Parse + lower + typecheck the source for a stdlib module, linked with the stdlib
+/// modules it uses (from `modules`), whose externals it may also reach through them.
+/// Shared by every module so per-module files only carry data, not boilerplate.
+pub(crate) fn build_module_tycheck(
+  descriptor: &ModuleDescriptor,
+  modules: &'static [&'static ModuleDescriptor],
+) -> Result<TyCheck, String> {
+  let name = descriptor.name;
+  let ast = parsed(name, descriptor.source)?;
+  let deps = module_dependencies(name, modules)?;
   // `file` builds `FileError`s and `net` `NetError`s, which programs using them get in
   // their prelude.
-  let hir = hir::lower_standard_library(ast, name);
+  let hir = if deps.is_empty() {
+    hir::lower_standard_library(ast, name)
+  } else {
+    let linked = deps
+      .iter()
+      .map(|m| {
+        Ok(hir::Module {
+          name: m.name.to_string(),
+          root: parsed(m.name, m.source)?,
+          imports: hir::Imports::new(),
+        })
+      })
+      .collect::<Result<Vec<_>, String>>()?;
+    let (hir, problems) = hir::link_standard_library(ast, name, &hir::Imports::new(), linked);
+    if let Some(problem) = problems.first() {
+      return Err(format!(
+        "stdlib module `{}` can't link what it uses: {:?}",
+        name, problem
+      ));
+    }
+    hir
+  };
   let mut tycheck = TyCheck::new(hir);
-  let externals: Vec<(String, Ty)> = externals
+  // The prelude's built-ins every backend has (`print`), then its own and those of the
+  // modules it uses.
+  let mut externals: Vec<(String, Ty)> = crate::PRELUDE_EXTERNALS
     .iter()
+    .filter(|e| e.backends.contains(Backend::Js) && e.backends.contains(Backend::Llvm))
     .map(|e| (e.name.to_string(), (e.signature)()))
     .collect();
+  externals.extend(
+    std::iter::once(descriptor)
+      .chain(deps.iter().copied())
+      .flat_map(|m| m.externals.iter())
+      .map(|e| (e.name.to_string(), (e.signature)())),
+  );
   tycheck.infer_with_modules(None, None, Some(&externals), Some(crate::PRIMITIVE_METHODS));
   if tycheck.diagnostics.has_errors() {
     return Err(format!(
@@ -133,7 +235,12 @@ pub(crate) fn build_module_tycheck(
         .diagnostics
         .items()
         .iter()
-        .map(|d| d.message().to_string())
+        .map(|d| {
+          // Its line in the module's source, counted from 1.
+          let at = usize::from(d.span().start()).min(descriptor.source.len());
+          let line = descriptor.source[..at].matches('\n').count() + 1;
+          format!("line {}: {}", line, d.message())
+        })
         .collect::<Vec<_>>()
     ));
   }

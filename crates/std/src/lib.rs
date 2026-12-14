@@ -206,12 +206,20 @@ pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
     .iter()
     .find(|m| m.name == name)
     .ok_or_else(|| format!("unknown stdlib module: {}", name))?;
-  let tycheck = build_module_tycheck(descriptor.name, descriptor.source, descriptor.externals)?;
+  let tycheck = build_module_tycheck(descriptor, MODULES)?;
   Ok(StdlibModule {
     name: descriptor.name.to_string(),
     tycheck,
     source: descriptor.source,
   })
+}
+
+/// The stdlib modules `name` uses, directly or through another, each after those it uses:
+/// what's loaded with it, in that order. Empty for an unknown name.
+pub fn stdlib_module_uses(name: &str) -> Vec<&'static str> {
+  registry::module_dependencies(name, MODULES)
+    .map(|deps| deps.iter().map(|m| m.name).collect())
+    .unwrap_or_default()
 }
 
 /// The standard library module whose public items include `name` (`pi` → `math`), for

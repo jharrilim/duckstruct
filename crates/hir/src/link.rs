@@ -89,6 +89,27 @@ pub fn link(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
+  link_as(program, imports, modules, None)
+}
+
+/// `link`, for the standard library module named `module` checked on its own with the
+/// modules it uses: it may declare `opaque struct`s, and gets its own part of the prelude
+/// (`net`'s `NetError`) whether or not it uses itself, as `lower_standard_library` does.
+pub fn link_standard_library(
+  program: ast::Root,
+  module: &str,
+  imports: &Imports,
+  modules: Vec<Module>,
+) -> (Database, Vec<LinkProblem>) {
+  link_as(program, imports, modules, Some(module))
+}
+
+fn link_as(
+  program: ast::Root,
+  imports: &Imports,
+  modules: Vec<Module>,
+  standard_library: Option<&str>,
+) -> (Database, Vec<LinkProblem>) {
   let mut db = Database::default();
   let mut exports: HashMap<String, Exports> = HashMap::new();
   let mut problems = Vec::new();
@@ -153,8 +174,11 @@ pub fn link(
     exports.insert(module.name, given);
   }
 
+  db.standard_library = standard_library.is_some();
   let (stmts, uses) = lower_items(&mut db, program);
+  db.standard_library = false;
   used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
+  used.extend(standard_library.map(str::to_string));
   let own: HashSet<String> = stmts
     .iter()
     .filter_map(item_name)

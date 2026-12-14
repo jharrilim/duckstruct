@@ -234,7 +234,12 @@ gaps. Each is its own branch, with its tests, before the module:
 
 5. **A standard library module can't `use` another.** `http` needs `net`'s functions and
    `Connection`, and `json`'s `Json` and `stringify`. The module loader has to load a
-   module's own `use`s, and keep each module's names to itself.
+   module's own `use`s, and keep each module's names to itself. **Done**: a standard
+   library module's top-level `use`s of others are linked when it's checked on its own,
+   and loaded before it when a program uses it, so a program importing only `http` gets
+   `net`'s runtime on both backends. A cycle, or a `use` of a module that isn't the
+   standard library's, is an error in the library. A standard library module's code can
+   `print`, and its check's errors give their line in its source.
 
 6. **`?` on a call of a function-typed parameter.** With `h: f(string): Result<Res, _>`,
    `h(p)?` is "`?` needs a `Result` or an `Option`", with or without a task, and with the

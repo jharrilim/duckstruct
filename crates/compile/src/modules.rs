@@ -342,6 +342,11 @@ impl Loader<'_> {
       if let Some(name) = self.names.get(&synthetic_path) {
         return Ok(name.clone());
       }
+      // The stdlib modules it uses come first, as a file's do. (Their paths are their
+      // names, so it needs no imports of its own.)
+      for dep in duckstruct_std::stdlib_module_uses(mod_name) {
+        self.load(current_path, dep)?;
+      }
       let stdlib_module = duckstruct_std::load_stdlib_module(mod_name)?;
       let syntax = Root::cast(parse(stdlib_module.source).syntax())
         .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", mod_name))?;
