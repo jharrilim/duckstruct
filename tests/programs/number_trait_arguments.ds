@@ -1,0 +1,19 @@
+// A number passed to a function-typed parameter is a number, even when `number` has
+// trait methods: it fits `number`, and a shape that asks for those methods.
+
+trait Area { f area(shape): number; }
+impl Area for number { f area(n) { n * n } }
+
+f run(h: f(number): number) = h(4)
+f twice(n: number) = n * 2
+print(run(twice))
+
+// The trait in the result: a number is an `Area`.
+f measure(h: f(number): Area) = h(3).area()
+f same(n: number) = n
+print(measure(same))
+
+// A shape with the trait's method: a number has it.
+f apply(h: f({ area: f(): number }): number) = h(5)
+f use_area(s: { area: f(): number }) = s.area()
+print(apply(use_area))

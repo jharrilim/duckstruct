@@ -85,6 +85,7 @@ net_errors: live=0 allocations=224 bytes=11142
 net_many: live=0 allocations=2464 bytes=145788
 net_sync: live=0 allocations=31 bytes=1151
 net_udp: live=0 allocations=255 bytes=11703
+number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=0 bytes=0
 object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0

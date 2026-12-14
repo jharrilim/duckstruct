@@ -2175,6 +2175,26 @@ mod trait_types {
   }
 
   #[test]
+  fn a_number_fits_number_when_number_implements_a_trait() {
+    // `h(2)` checks `2` against `number`, not against `number`'s trait methods.
+    let ok = check(&format!(
+      "{AREA}f run(h: f(number): number) = h(2)\nf twice(n: number) = n * 2\nlet a = run(twice)"
+    ));
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check(&format!(
+      "{AREA}f run(h: f(number): number) = h(\"x\")\nf twice(n: number) = n * 2\nlet a = run(twice)"
+    ));
+    let found = errors(&bad);
+    assert!(
+      found
+        .iter()
+        .any(|e| e.contains("doesn't fit `h`'s parameter")),
+      "{:?}",
+      found
+    );
+  }
+
+  #[test]
   fn a_trait_type_comes_before_its_trait_in_the_file() {
     let ok = check(
       "f describe(shape: Area) { shape.area() }\n\

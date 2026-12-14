@@ -255,9 +255,11 @@ gaps. Each is its own branch, with its tests, before the module:
    trait inside a parameter's type (a function's result, a type argument, a task) is
    checked against the impls, so that handler is refused where it's passed in. A value
    known only as a trait, such as an `Error` from a function type's result, has the
-   trait's methods. Found, not fixed: once `number` implements a trait, a number passed
-   to a parameter typed `number` can be taken for an object of the trait's methods
-   (`expected number, found { area: f(): _ }`).
+   trait's methods. Found then, and fixed after: once `number` implemented a trait, a
+   number passed to a function-typed parameter (`h(2)`, `h: f(number): ...`) was
+   compared as an object of the trait's methods (`expected number, found { area: f():
+   _ }`). It's now compared by its own type first, and as its fields and methods only
+   for a shape-typed parameter (`number_trait_arguments`).
 
 Found while building step 1, and fixed with it:
 
