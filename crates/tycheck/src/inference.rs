@@ -130,6 +130,9 @@ pub struct TyCheck {
   /// Function bodies inlined for calls in the current top-level statement (see
   /// `MAX_INLINED_BODIES`).
   inlined_bodies: usize,
+  /// Hidden names given so far to `let`s in blocks that shadow a name already in scope
+  /// (see `infer_block`), numbering each one apart.
+  local_shadows: usize,
   /// Calls through a variable holding a computed function value (a call's result, a
   /// lambda, a block), keyed by the call, with the variable reference to call through.
   /// The call itself is typed by following the variable's definition, so its `def` is
@@ -274,6 +277,7 @@ impl TyCheck {
       inlining: Vec::new(),
       imported_refs: HashSet::default(),
       inlined_bodies: 0,
+      local_shadows: 0,
       calls_through_variables: HashMap::default(),
       tested_structs: HashSet::default(),
     }

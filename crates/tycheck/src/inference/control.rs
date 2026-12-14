@@ -549,7 +549,22 @@ impl TyCheck {
       .iter()
       .enumerate()
       .map(|(i, stmt)| {
-        let typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
+        // A `let` that shadows a name already in scope (an earlier `let` in this block, or
+        // a parameter or definition around it) goes by a hidden name of its own, which
+        // references after it use: the earlier binding keeps its name, for its value and
+        // for functions defined before (code generators bind each name once in a scope,
+        // and its value can then use the earlier one, as in `let a = a + 1`).
+        let shadows = match stmt {
+          Stmt::VariableDef { name, .. } => scope.def(name).is_some(),
+          _ => false,
+        };
+        let mut typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
+        if let (TypedStmt::VariableDef { name, .. }, true) = (&mut typed, shadows) {
+          self.local_shadows += 1;
+          let binding = format!("{}__ds_local{}", name, self.local_shadows);
+          scope.rename(name.clone(), binding.clone());
+          *name = binding;
+        }
         // A statement before the block's last one gives a value nothing uses.
         if let (Stmt::Expr(e), true) = (stmt, i + 1 < count) {
           self.warn_unused_result(e, &typed);

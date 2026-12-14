@@ -1,0 +1,48 @@
+// A `let` that redefines a name inside a block shadows the earlier one from there on: its
+// value can use the earlier value and what's defined between the two, and functions
+// defined before it keep the earlier value. The values come in as parameters, so the
+// functions run, rather than being worked out while compiling.
+use file::{ read, write }
+
+f g(m: number) = {
+  let a = 1
+  let n = m
+  let a = a + n
+  a
+}
+print(g(2))
+
+f twice(m: number) = {
+  let a = m
+  f before() = a
+  let a = a * 10
+  let a = a + 1
+  before() * 100 + a
+}
+print(twice(3))
+
+f retyped(m: number) = {
+  let s = m * 2
+  let s = "got " + s
+  s
+}
+print(retyped(4))
+
+// In a loop's body, with a `break`.
+f sums(xs) = for x in xs |0| |acc, i| {
+  let x = x * 2
+  if x > 10 { break acc } else {
+    let x = acc + x
+    x
+  }
+}
+print(sums([1, 2, 3, 6, 1]))
+
+// In a function that waits.
+f stored(path, text) {
+  write(path, text).await?;
+  let text = read(path).await?
+  let text = text + "!"
+  text
+}
+print(stored("block_redefinition.txt", "saved").await?)
