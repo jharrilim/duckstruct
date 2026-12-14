@@ -21,7 +21,9 @@ pub struct Frame {
   function: bool,
   /// Functions this block defines further down, not checked yet, with their definitions:
   /// callable from function bodies inside the block before their definitions are reached.
-  pending: FxIndexMap<String, hir::stmt::Stmt>,
+  /// With each, the structs and values the block defines before it, which checking it
+  /// ahead defines first (when they haven't been reached either).
+  pending: FxIndexMap<String, (hir::stmt::Stmt, Vec<hir::stmt::Stmt>)>,
   /// Names this frame's definitions go by in the typed program, where that isn't the name
   /// written: a top-level `let` that redefines a name gets a hidden one of its own, so the
   /// earlier definition (which code above it, and functions defined before it, still use)
@@ -86,11 +88,14 @@ impl Scope {
   }
 
   /// Functions the current block defines further down (see [`Frame::pending`]).
-  pub fn declare_pending(&mut self, defs: impl IntoIterator<Item = (String, hir::stmt::Stmt)>) {
+  pub fn declare_pending(
+    &mut self,
+    defs: impl IntoIterator<Item = (String, hir::stmt::Stmt, Vec<hir::stmt::Stmt>)>,
+  ) {
     let pending = &mut self.current_frame_mut().pending;
-    for (name, stmt) in defs {
+    for (name, stmt, before) in defs {
       // A name defined twice is the first definition until it's reached.
-      pending.entry(name).or_insert(stmt);
+      pending.entry(name).or_insert((stmt, before));
     }
   }
 
@@ -99,16 +104,19 @@ impl Scope {
   /// one), where the definition can be checked ahead of being reached.
   ///
   /// Also the block's depth (its frame's place in this scope).
-  pub fn pending_def(&self, name: &str) -> Option<(hir::stmt::Stmt, Scope, usize)> {
+  pub fn pending_def(
+    &self,
+    name: &str,
+  ) -> Option<(hir::stmt::Stmt, Vec<hir::stmt::Stmt>, Scope, usize)> {
     for (i, frame) in self.frames.iter().enumerate().rev() {
       if frame.defs.contains_key(name) || frame.args.contains_key(name) {
         return None;
       }
-      if let Some(stmt) = frame.pending.get(name) {
+      if let Some((stmt, before)) = frame.pending.get(name) {
         let scope = Scope {
           frames: self.frames[..=i].to_vec(),
         };
-        return Some((stmt.clone(), scope, i));
+        return Some((stmt.clone(), before.clone(), scope, i));
       }
     }
     None

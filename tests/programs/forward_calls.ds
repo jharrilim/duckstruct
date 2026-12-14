@@ -29,11 +29,11 @@ f is_odd(n: number) = if n == 0 { false } else { is_even(n - 1) }
 print(is_even(10))
 print(is_odd(7))
 
-// In a block, with a `let` between them.
+// In a block, with a `let` between them, which the later function uses.
 f blocky(m: number) = {
   f first(x) = second(x).length() + 1
   let k = m * 10
-  f second(x) = x + k
+  f second(x: string) = x + k
   first("ab")
 }
 print(blocky(2))

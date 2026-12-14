@@ -1088,19 +1088,26 @@ impl TyCheck {
   /// The functions `stmts` define, in either form: `f name(...) { ... }`, and
   /// `let name = f(...) ...`. (Function bodies in the block can call them before their
   /// definitions.)
-  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, Stmt)> {
-    stmts
-      .iter()
-      .filter_map(|stmt| match stmt {
-        Stmt::FunctionDef { name, .. } => Some((name.clone(), stmt.clone())),
+  /// The functions `stmts` define, each with the structs and values defined before it
+  /// there (see [`Scope::declare_pending`]).
+  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, Stmt, Vec<Stmt>)> {
+    let mut before: Vec<Stmt> = Vec::new();
+    let mut functions = Vec::new();
+    for stmt in stmts {
+      match stmt {
+        Stmt::FunctionDef { name, .. } => {
+          functions.push((name.clone(), stmt.clone(), before.clone()))
+        }
         Stmt::VariableDef { name, value, .. }
           if matches!(self.hir_db.get_expr(value), Expr::Function { .. }) =>
         {
-          Some((name.clone(), stmt.clone()))
+          functions.push((name.clone(), stmt.clone(), before.clone()))
         }
-        _ => None,
-      })
-      .collect()
+        Stmt::VariableDef { .. } | Stmt::StructDef { .. } => before.push(stmt.clone()),
+        _ => {}
+      }
+    }
+    functions
   }
 
   /// The type of a call to `name`, a function its block defines further down, made from
@@ -1117,7 +1124,7 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Ty {
-    let Some((stmt, mut block, depth)) = scope.pending_def(name) else {
+    let Some((stmt, before, mut block, depth)) = scope.pending_def(name) else {
       return Ty::Generic;
     };
     let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = stmt else {
@@ -1137,6 +1144,19 @@ impl TyCheck {
     let def = match self.ahead_defs.get(&(value, depth)) {
       Some(def) => Some(*def),
       None => {
+        // The structs and values defined between here and it, which it may use, as they
+        // will be when it's reached.
+        for earlier in &before {
+          let defined = match earlier {
+            Stmt::StructDef { name, .. } | Stmt::VariableDef { name, .. } => {
+              block.frame_def(name).is_some()
+            }
+            _ => true,
+          };
+          if !defined {
+            self.infer_stmt(&mut block, Either::Left(earlier), module_map);
+          }
+        }
         self.infer_stmt(&mut block, Either::Left(&stmt), module_map);
         let def = block.def(name);
         if let Some(def) = def {
