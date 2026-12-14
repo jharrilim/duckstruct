@@ -1,0 +1,11 @@
+// A fold that starts from `[]` and fills it, whose last step keeps what it has: the
+// elements it kept are released with it (the memory snapshot checks this on LLVM).
+
+let parts = for s in "/a/b/".split("/") |[]| |acc, i| if s == "" { acc } else { acc.push(s) }
+print(parts.length())
+for p in parts |0| |n, i| { print(p); n + 1 }
+
+f words(text: string): [string] =
+  for w in text.split(" ") |[]| |acc, i| if w.length() < 3 { acc } else { acc.push(w.to_uppercase()) }
+for w in words("the quick brown fox is") |0| |n, i| { print(w); n + 1 }
+

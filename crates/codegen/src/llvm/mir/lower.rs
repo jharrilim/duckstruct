@@ -3775,6 +3775,15 @@ impl Lowerer<'_, '_> {
     let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
     b.jump(header, vec![i_next, next]);
 
+    // An accumulator that started as `[]`, whose body fills it: from the second time round
+    // it holds what the body pushed, so it has the filled array's kind, to be released as
+    // one (with its elements). The empty array it starts as is laid out the same.
+    if let (Kind::Array(started), Kind::Array(filled)) = (acc_kind, finished_kind) {
+      if started != filled && self.generator.array_elem(started).is_none() {
+        b.set_kind(acc, finished_kind);
+        b.set_kind(next, finished_kind);
+      }
+    }
     // The loop's value: what it finished with, or a `break`'s, of any of their kinds.
     b.set_kind(finished_value, finished_kind);
     let kind = breaks
