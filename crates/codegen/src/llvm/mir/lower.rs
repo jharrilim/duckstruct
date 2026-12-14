@@ -1133,6 +1133,9 @@ impl Lowerer<'_, '_> {
           Ty::String(Some(s)) if matches!(node, TypedExpr::FunctionCall { .. }) => {
             return Ok(b.emit(Kind::Str, Op::Str(s.clone())))
           }
+          Ty::Bytes(Some(bytes)) if matches!(node, TypedExpr::FunctionCall { .. }) => {
+            return Ok(b.emit(Kind::Bytes, Op::Bytes(bytes.clone())))
+          }
           _ => {}
         }
       }
@@ -1166,6 +1169,9 @@ impl Lowerer<'_, '_> {
       }
       TypedExpr::String { val, .. } => {
         Ok(b.emit(Kind::Str, Op::Str(val.clone().unwrap_or_default())))
+      }
+      TypedExpr::Bytes { val } => {
+        Ok(b.emit(Kind::Bytes, Op::Bytes(val.clone().unwrap_or_default())))
       }
       TypedExpr::VariableRef { var, ty } => {
         // A reference doesn't re-run the definition, so a known number is safe to inline.
@@ -1546,8 +1552,13 @@ impl Lowerer<'_, '_> {
             b.kind(n)
           ));
         }
-        let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+        let len = Self::length_of(b, xs);
         let len_n = b.emit(Kind::Number, Op::IntToNumber(len));
+        let length_is = if b.kind(xs) == Kind::Bytes {
+          " is out of range: the bytes' length is "
+        } else {
+          " is out of range: the array's length is "
+        };
         // `[]` (in a branch for arrays with elements, say): any index is out of range, and
         // what follows never runs.
         let Some(elem) = elem else {
@@ -1588,7 +1599,7 @@ impl Lowerer<'_, '_> {
           &[
             Piece::Text("index "),
             Piece::Number(n),
-            Piece::Text(" is out of range: the array's length is "),
+            Piece::Text(length_is),
             Piece::Number(len_n),
           ],
         );
@@ -1605,7 +1616,7 @@ impl Lowerer<'_, '_> {
         );
         b.terminate(super::Terminator::Fail(message));
         b.switch_to(ok);
-        let got = b.emit(elem, Op::ArrayGet(xs, i));
+        let got = Self::element_at(b, xs, i, elem);
         self.narrow_to_ty(b, got, ty)
       }
       TypedExpr::ArrayElement { array, index, ty } => {
@@ -1719,6 +1730,7 @@ impl Lowerer<'_, '_> {
       c.literal.map(|l| match tycheck.ty_db.expr(&l).ty() {
         Ty::Number(_) => Some(Kind::Number),
         Ty::String(_) => Some(Kind::Str),
+        Ty::Bytes(_) => Some(Kind::Bytes),
         Ty::Boolean(_) => Some(Kind::Bool),
         _ => None,
       })
@@ -1977,6 +1989,11 @@ impl Lowerer<'_, '_> {
         (_, Some(c)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
         _ => Err(format!("LLVM backend: `{}` does not work on strings", op)),
       },
+      (Kind::Bytes, Kind::Bytes) => match (op, cmp) {
+        (BinaryOp::Add, _) => Ok(b.emit(Kind::Bytes, Op::Concat(l, r))),
+        (_, Some(c @ (CmpOp::Eq | CmpOp::Ne))) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
+        _ => Err(format!("LLVM backend: `{}` does not work on bytes", op)),
+      },
       (Kind::Bool, Kind::Bool) => match cmp {
         Some(c @ (CmpOp::Eq | CmpOp::Ne)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
         _ => Err(format!(
@@ -2056,6 +2073,7 @@ impl Lowerer<'_, '_> {
     let test = match ty {
       Ty::Number(_) => Some(TypeTest::Number),
       Ty::String(_) => Some(TypeTest::String),
+      Ty::Bytes(_) => Some(TypeTest::Bytes),
       Ty::Boolean(_) => Some(TypeTest::Boolean),
       _ => None,
     };
@@ -2100,6 +2118,7 @@ impl Lowerer<'_, '_> {
     let (key, fields): (Option<String>, Vec<String>) = match kind {
       Kind::Number => (Some("number".to_string()), Vec::new()),
       Kind::Str => (Some("string".to_string()), Vec::new()),
+      Kind::Bytes => (Some("bytes".to_string()), Vec::new()),
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
@@ -2113,6 +2132,7 @@ impl Lowerer<'_, '_> {
     match test {
       TypeTest::Number => kind == Kind::Number,
       TypeTest::String => kind == Kind::Str,
+      TypeTest::Bytes => kind == Kind::Bytes,
       TypeTest::Boolean => kind == Kind::Bool,
       TypeTest::Array => matches!(kind, Kind::Array(_)),
       TypeTest::Object => matches!(kind, Kind::Object(_)),
@@ -2843,6 +2863,7 @@ impl Lowerer<'_, '_> {
       }
       Kind::Number => "number".to_string(),
       Kind::Str => "string".to_string(),
+      Kind::Bytes => "bytes".to_string(),
       Kind::Bool => "boolean".to_string(),
       Kind::Array(_) => "array".to_string(),
       _ => return Ok(None),
@@ -3256,9 +3277,30 @@ impl Lowerer<'_, '_> {
 
   /// The element kind of arrays of `kind` (`None` for `[]`), or an error if it isn't an
   /// array.
+  /// How many elements an array has, or bytes, as an integer.
+  fn length_of(b: &mut FunctionBuilder, xs: Var) -> Var {
+    let op = if b.kind(xs) == Kind::Bytes {
+      Op::BytesLen(xs)
+    } else {
+      Op::ArrayLen(xs)
+    };
+    b.emit(Kind::Int, op)
+  }
+
+  /// The element of an array, or byte of bytes, at integer index `i` (checked already).
+  fn element_at(b: &mut FunctionBuilder, xs: Var, i: Var, elem: Kind) -> Var {
+    if b.kind(xs) == Kind::Bytes {
+      b.emit(Kind::Number, Op::ByteAt(xs, i))
+    } else {
+      b.emit(elem, Op::ArrayGet(xs, i))
+    }
+  }
+
   fn array_elem(&self, kind: Kind) -> Result<Option<Kind>, String> {
     match kind {
       Kind::Array(arr) => Ok(self.generator.array_elem(arr)),
+      // Each byte is a number.
+      Kind::Bytes => Ok(Some(Kind::Number)),
       other => Err(format!(
         "LLVM backend: expected an array, but got {}",
         other
@@ -3285,6 +3327,7 @@ impl Lowerer<'_, '_> {
     let xs = self.expr(b, lp.iterable, scope)?;
     let elem = match b.kind(xs) {
       Kind::Array(arr) => self.generator.array_elem(arr),
+      Kind::Bytes => Some(Kind::Number),
       other => {
         return Err(format!(
           "LLVM backend: `for` needs an array to loop over, but got {}",
@@ -3329,7 +3372,7 @@ impl Lowerer<'_, '_> {
       _ => init,
     };
     let acc_kind = b.kind(init);
-    let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+    let len = Self::length_of(b, xs);
     let start = b.emit(Kind::Int, Op::Int(0));
     let header = b.block();
     let body_bb = b.block();
@@ -3349,7 +3392,7 @@ impl Lowerer<'_, '_> {
     b.branch(more, (body_bb, vec![]), (finished, vec![acc]));
 
     b.switch_to(body_bb);
-    let x = b.emit(elem, Op::ArrayGet(xs, i));
+    let x = Self::element_at(b, xs, i, elem);
     b.name(x, lp.binding);
     let mut scope = scope.clone();
     scope.insert(lp.binding.to_string(), x);

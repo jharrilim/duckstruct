@@ -971,6 +971,7 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
     | Expr::PathExpr(_)
     | Expr::NumberLit(_)
     | Expr::StringLit(_)
+    | Expr::BytesLit(_)
     | Expr::BooleanLit(_) => None,
   }
 }

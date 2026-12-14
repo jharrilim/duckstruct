@@ -83,6 +83,11 @@ pub enum Expr {
     s: String,
     ast: ast::expr::Str,
   },
+  /// `b"..."`. One with a problem (`db.byte_problems`) has no bytes.
+  Bytes {
+    bytes: Vec<u8>,
+    ast: ast::expr::ByteStr,
+  },
   Boolean {
     b: bool,
     ast: ast::expr::Boolean,
@@ -231,6 +236,7 @@ impl Expr {
       Expr::Binary { ast, .. } => ast.span(),
       Expr::Number { ast, .. } => ast.span(),
       Expr::String { ast, .. } => ast.span(),
+      Expr::Bytes { ast, .. } => ast.span(),
       Expr::Boolean { ast, .. } => ast.span(),
       Expr::Block { span, .. } => *span,
       Expr::Index { span, .. } | Expr::Range { span, .. } | Expr::Interpolated { span, .. } => {

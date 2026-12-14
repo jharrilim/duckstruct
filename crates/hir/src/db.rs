@@ -56,6 +56,8 @@ pub struct Database {
   /// Where a `use` is written inside a block: it can only be at a file's top level, so
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
+  /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
+  byte_problems: Vec<ast::expr::ByteProblem>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -201,6 +203,11 @@ impl Database {
   /// is wrapped in `Option::Some` or `Result::Ok` even where no `?` in it is reached.
   pub fn try_body(&self, body: &DatabaseIdx) -> Option<bool> {
     self.try_bodies.get(body).copied()
+  }
+
+  /// What's wrong in the program's byte literals.
+  pub fn byte_problems(&self) -> &[ast::expr::ByteProblem] {
+    &self.byte_problems
   }
 
   /// Each `use` written inside a block rather than at a file's top level.
@@ -695,6 +702,13 @@ impl Database {
           s: ast.parse(),
           ast,
         }),
+        ast::Expr::BytesLit(ast) => {
+          let bytes = ast.parse().unwrap_or_else(|problem| {
+            self.byte_problems.push(problem);
+            Vec::new()
+          });
+          self.exprs.alloc(Expr::Bytes { bytes, ast })
+        }
         ast::Expr::BooleanLit(ast) => self.exprs.alloc(Expr::Boolean {
           b: ast.parse(),
           ast,

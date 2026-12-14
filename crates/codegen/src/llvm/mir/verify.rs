@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{BlockId, Function, Kind, Op, Terminator, Var};
+use super::{BlockId, CmpOp, Function, Kind, Op, Terminator, Var};
 
 /// Two kinds a value can flow between: equal, or any two arrays (an empty array of
 /// unknown element kind joins with any array, and both have the same LLVM type; the
@@ -223,8 +223,30 @@ fn check_kinds(
     }
     Op::Not(v) => expect(*v, "a bool", |k| k == Kind::Bool),
     Op::Concat(a, b) => {
-      expect(*a, "a string", |k| k == Kind::Str);
-      expect(*b, "a string", |k| k == Kind::Str);
+      expect(*a, "a string or bytes", |k| {
+        matches!(k, Kind::Str | Kind::Bytes)
+      });
+      if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
+        if ka != kb {
+          errors.push(format!("`{}` joins {} with {}", op, ka, kb));
+        }
+      }
+      if let (Some(ka), Some(d)) = (kind(*a), dest.and_then(kind)) {
+        if ka != d {
+          errors.push(format!(
+            "{} holds {} but `{}` produces {}",
+            dest.expect("a destination"),
+            d,
+            op,
+            ka
+          ));
+        }
+      }
+    }
+    Op::BytesLen(v) => expect(*v, "bytes", |k| k == Kind::Bytes),
+    Op::ByteAt(a, i) => {
+      expect(*a, "bytes", |k| k == Kind::Bytes);
+      expect(*i, "an int index", |k| k == Kind::Int);
     }
     Op::NumberToString(v) => expect(*v, "a number", |k| k == Kind::Number),
     Op::Equal(a, b) => {
@@ -269,7 +291,11 @@ fn check_kinds(
     }
     Op::Compare(_, a, b) => {
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
-        if ka != kb || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str) {
+        let ordered = !matches!(op, Op::Compare(CmpOp::Eq | CmpOp::Ne, ..));
+        if ka != kb
+          || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str | Kind::Bytes)
+          || (ka == Kind::Bytes && ordered)
+        {
           errors.push(format!("`{}` compares {} with {}", op, ka, kb));
         }
       }
@@ -311,13 +337,17 @@ fn check_kinds(
   }
   // Operations with a fixed result kind.
   let result = match op {
-    Op::Number(_) | Op::Arith(..) | Op::Neg(_) | Op::NumberIntrinsic(..) | Op::IntToNumber(_) => {
-      Some(Kind::Number)
-    }
+    Op::Number(_)
+    | Op::Arith(..)
+    | Op::Neg(_)
+    | Op::NumberIntrinsic(..)
+    | Op::IntToNumber(_)
+    | Op::ByteAt(..) => Some(Kind::Number),
     Op::Int(_)
     | Op::IntAdd(..)
     | Op::IntSub(..)
     | Op::ArrayLen(_)
+    | Op::BytesLen(_)
     | Op::UnionTag(_)
     | Op::NumberToInt(_) => Some(Kind::Int),
     Op::Bool(_)
@@ -330,7 +360,8 @@ fn check_kinds(
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),
     Op::MakeBox { boxed, .. } => Some(Kind::Boxed(*boxed)),
-    Op::Str(_) | Op::Concat(..) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
+    Op::Str(_) | Op::NumberToString(_) | Op::ReadFile(_) => Some(Kind::Str),
+    Op::Bytes(_) => Some(Kind::Bytes),
     Op::WriteFile(..) => Some(Kind::Number),
     _ => None,
   };

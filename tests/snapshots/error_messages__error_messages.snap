@@ -137,7 +137,7 @@ error[type::not_indexable]: cannot index a `string`
 1 | print("abc"[0])
   |       ^^^^^ this is a `string`
   |
-  = help: only arrays can be indexed, with `xs[i]`
+  = help: only arrays and bytes can be indexed, with `xs[i]`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -190,12 +190,102 @@ error[type::interpolation]: cannot put a `[number]` in a string
 error: could not compile `main.ds` due to 1 error
 
 
+==== bytes in a string
+error[type::interpolation]: cannot put a `bytes` in a string
+ --> main.ds:2:16
+  |
+2 | print("data: ${data}")
+  |                ^^^^ this is a `bytes`
+  |
+  = help: a string can hold strings, numbers and booleans: write the bytes as text with `.to_text_lossy()`, or as hex with `.to_hex()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== printing bytes
+error[type::print_bytes]: `print` doesn't write bytes
+ --> main.ds:1:7
+  |
+1 | print(b"abc")
+  |       ^^^^^^ this is a `bytes`
+  |
+  = help: print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== comparing bytes by order
+error[type::operand]: cannot compare a `bytes` with a `bytes`
+ --> main.ds:1:7
+  |
+1 | print(b"a" < b"b")
+  |       ^^^^^^^^^^^ `<` compares two numbers or two strings
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== adding a string to bytes
+error[type::operand]: cannot add a `string` to a `bytes`
+ --> main.ds:1:7
+  |
+1 | print(b"a" + "b")
+  |       ^^^^^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== byte index past the end
+error[type::index]: index 2 is past the end of 2 bytes
+ --> main.ds:1:13
+  |
+1 | print(b"ab"[2])
+  |             ^ the last byte is at 1
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== byte literal with an unknown escape
+error[parse::byte_literal]: a byte literal has no `\q` escape
+ --> main.ds:1:11
+  |
+1 | let a = b"\q"
+  |           ^^ unknown escape
+  |
+  = help: the escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\$` and `\xNN`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== byte literal with a short hex escape
+error[parse::byte_literal]: `\x` needs two hex digits
+ --> main.ds:1:11
+  |
+1 | let a = b"\x4"
+  |           ^^^ not a byte
+  |
+  = help: write a byte from `\x00` to `\xff`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== value in a byte literal
+error[parse::byte_literal]: a value can't go in a byte literal
+ --> main.ds:2:14
+  |
+2 | let a = b"id=${id}"
+  |              ^^ `${` starts a value
+  |
+  = help: join bytes with `+`, like `b"id=" + "${id}".to_bytes()`, or write `\$` for a `$`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7
   |
 1 | print(1 + true)
-  |       ^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+  |       ^^^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1120,7 +1210,7 @@ error[type::operand]: cannot add a `number` to a `Task<number>`
  --> main.ds:2:9
   |
 2 | let n = later(1) + 2
-  |         ^^^^^^^^^^^^ `+` adds numbers, joins strings, or joins a string and a number
+  |         ^^^^^^^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
   |
   = help: this is a `Task`: add `await` to wait for its value
 
@@ -1188,7 +1278,7 @@ error[type::type_test]: a pattern's value must be a literal
  --> main.ds:1:42
   |
 1 | f g(p: [number], n: number) { match p { [1 + n, y] => y, _ => 0 } }
-  |                                          ^^^^^ this isn't a number, string or boolean known when compiling
+  |                                          ^^^^^ this isn't a number, string, bytes or boolean known when compiling
 
 error: could not compile `main.ds` due to 1 error
 

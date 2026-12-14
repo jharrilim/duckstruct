@@ -72,6 +72,14 @@ pub(super) fn string_literal(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::String)
 }
 
+pub(super) fn bytes_literal(p: &mut Parser) -> CompletedMarker {
+  p.expect(TokenKind::Bytes);
+
+  let m = p.start();
+  p.bump();
+  m.complete(p, SyntaxKind::Bytes)
+}
+
 pub(super) fn boolean_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Boolean);
 
@@ -159,6 +167,7 @@ pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
           TokenKind::Number
             | TokenKind::Boolean
             | TokenKind::String
+            | TokenKind::Bytes
             | TokenKind::StringStart
             | TokenKind::LeftBracket
             | TokenKind::Identifier
@@ -737,6 +746,7 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
       TokenKind::Identifier
       | TokenKind::Number
       | TokenKind::String
+      | TokenKind::Bytes
       | TokenKind::Boolean
       | TokenKind::Minus,
     ) => case_pattern(p),
@@ -845,9 +855,13 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
         array_pattern(p);
       }
       // A field's literal value (`kind: "circle"`): the field must equal it.
-      Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus)
-        if after_colon =>
-      {
+      Some(
+        TokenKind::Number
+        | TokenKind::String
+        | TokenKind::Bytes
+        | TokenKind::Boolean
+        | TokenKind::Minus,
+      ) if after_colon => {
         let lit = p.start();
         expr(p);
         lit.complete(p, SyntaxKind::LiteralPattern);
@@ -914,7 +928,13 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
         array_pattern(p); // A nested array pattern
       }
       // A literal value (`0`, `"circle"`, `true`, `-1`): the part must equal it.
-      Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus) => {
+      Some(
+        TokenKind::Number
+        | TokenKind::String
+        | TokenKind::Bytes
+        | TokenKind::Boolean
+        | TokenKind::Minus,
+      ) => {
         let lit = p.start();
         expr(p);
         lit.complete(p, SyntaxKind::LiteralPattern);
@@ -1128,6 +1148,7 @@ pub(crate) fn match_expr(p: &mut Parser) -> CompletedMarker {
         | TokenKind::Function
         | TokenKind::Number
         | TokenKind::String
+        | TokenKind::Bytes
         | TokenKind::Boolean
         | TokenKind::Minus,
       ) => {
@@ -1159,7 +1180,13 @@ fn match_case(p: &mut Parser) {
 fn case_pattern(p: &mut Parser) {
   if matches!(
     p.peek(),
-    Some(TokenKind::Number | TokenKind::String | TokenKind::Boolean | TokenKind::Minus)
+    Some(
+      TokenKind::Number
+        | TokenKind::String
+        | TokenKind::Bytes
+        | TokenKind::Boolean
+        | TokenKind::Minus
+    )
   ) {
     let literal = p.start();
     expr(p);

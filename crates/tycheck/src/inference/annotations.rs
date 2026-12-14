@@ -146,6 +146,7 @@ impl TyCheck {
       [name] => match name.as_str() {
         "number" => Ty::Number(None),
         "string" => Ty::String(None),
+        "bytes" => Ty::Bytes(None),
         "boolean" => Ty::Boolean(None),
         "array" => Ty::any_array(),
         "object" => Ty::Object(None),

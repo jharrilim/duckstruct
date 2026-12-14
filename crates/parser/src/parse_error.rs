@@ -59,7 +59,7 @@ impl ParseError {
       return "parse::unmatched_delimiter";
     }
     match self.unrecognized() {
-      Some(Unrecognized::String) => "parse::unterminated_string",
+      Some(Unrecognized::String | Unrecognized::Bytes) => "parse::unterminated_string",
       Some(Unrecognized::Comment) => "parse::unterminated_comment",
       Some(Unrecognized::Character(_)) => "parse::unknown_character",
       None => "parse::expected",
@@ -91,6 +91,7 @@ impl ParseError {
     }
     match self.unrecognized() {
       Some(Unrecognized::String) => return "unterminated string".to_string(),
+      Some(Unrecognized::Bytes) => return "unterminated byte literal".to_string(),
       Some(Unrecognized::Comment) => return "unterminated comment".to_string(),
       Some(Unrecognized::Character(c)) => return format!("unknown character `{}`", c),
       None => {}
@@ -151,6 +152,7 @@ impl ParseError {
     }
     match self.unrecognized() {
       Some(Unrecognized::String) => "this string is never closed".to_string(),
+      Some(Unrecognized::Bytes) => "this byte literal is never closed".to_string(),
       Some(Unrecognized::Comment) => "this comment is never closed".to_string(),
       Some(Unrecognized::Character(_)) => "not part of the language".to_string(),
       None => match self.found {
@@ -203,6 +205,7 @@ impl ParseError {
     }
     match self.unrecognized() {
       Some(Unrecognized::String) => Some("end the string with `\"`".to_string()),
+      Some(Unrecognized::Bytes) => Some("end the byte literal with `\"`".to_string()),
       Some(Unrecognized::Comment) => Some(
         "end the comment with `*/`; a `/*` inside it opens another, which needs its own"
           .to_string(),
@@ -247,7 +250,13 @@ impl ParseError {
       (None, _) => "end of file".to_string(),
       // A name or literal: what's written, not what kind it is.
       (
-        Some(TokenKind::Identifier | TokenKind::Number | TokenKind::String | TokenKind::Boolean),
+        Some(
+          TokenKind::Identifier
+          | TokenKind::Number
+          | TokenKind::String
+          | TokenKind::Bytes
+          | TokenKind::Boolean,
+        ),
         Some(text),
       ) => format!("`{}`", text),
       // A value's closing `}` in a string, which the text after it is lexed with.
@@ -290,6 +299,9 @@ impl ParseError {
     if text.starts_with("/*") {
       return Some(Unrecognized::Comment);
     }
+    if text.starts_with("b\"") {
+      return Some(Unrecognized::Bytes);
+    }
     // A string, or the rest of one after a value's `}`, with no closing quote.
     if text.starts_with('"') || (text.starts_with('}') && text.len() > 1) {
       Some(Unrecognized::String)
@@ -301,6 +313,8 @@ impl ParseError {
 
 enum Unrecognized {
   String,
+  /// A byte literal with no closing quote.
+  Bytes,
   Comment,
   Character(char),
 }

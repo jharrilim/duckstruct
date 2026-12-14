@@ -715,7 +715,11 @@ impl Renamer<'_> {
         self.expr(db, *lhs);
         self.expr(db, *rhs);
       }
-      Expr::Number { .. } | Expr::String { .. } | Expr::Boolean { .. } | Expr::Missing => {}
+      Expr::Number { .. }
+      | Expr::String { .. }
+      | Expr::Bytes { .. }
+      | Expr::Boolean { .. }
+      | Expr::Missing => {}
       Expr::BadPattern { .. } => {}
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.

@@ -51,11 +51,35 @@ match header.slice(2).to_text() {
 | `xs.to_bytes()` | An array of numbers as bytes. Each must be a whole number from 0 to 255; any other stops the program saying which, as an index out of range does. |
 | `a + b` | The two joined. |
 
-No bytes at all is `"".to_bytes()` (or `[].to_bytes()`).
+No bytes at all is `b""`.
 
-No literal syntax at first: `"GET".to_bytes()` and `[1, 2].to_bytes()` cover what a
-literal would, and folding (below) makes them as cheap. A `b"..."` literal, with `\x41`
-escapes, can come later if programs need many.
+### Byte literals
+
+`b"..."` writes bytes directly, as Rust's byte strings do:
+
+```duckstruct nocheck
+let request = b"GET / HTTP/1.0\r\n\r\n"
+let magic = b"\x89PNG\r\n\x1a\n"
+let accented = b"é"          // [195, 169]: a character gives its UTF-8 bytes
+let empty = b""
+```
+
+- **Escapes** are a string's (`\n`, `\t`, `\r`, `\"`, `\\`) plus `\0` and `\xNN`, two
+  hex digits for any byte from `\x00` to `\xff`. A `\x` without two hex digits after it
+  is an error, as is any other escape: a byte literal is often binary data, so a typo
+  shouldn't quietly become a different byte.
+- **Other characters** give their UTF-8 bytes, as `to_bytes()` does. Rust allows only
+  ASCII here; Duckstruct's strings are UTF-8 everywhere already, so there's nothing
+  ambiguous about which bytes `é` is.
+- **No values in them**: `${` in a byte literal is an error saying to join with `+`
+  (`b"id=" + "${id}".to_bytes()`), since a value would have to become text, then bytes,
+  and the program should say how. `\$` writes a `$` as in strings, and a `$` not
+  followed by `{` is just a `$`.
+- **In `match`**, a byte literal is a case, as string literals are:
+  `b"GET" => ...`.
+- **Known while compiling**, like a string literal: `b"abc".length()` is folded to 3.
+- `b` followed by a space and a string is still the name `b` and a string; only `b"`
+  with nothing between is a byte literal.
 
 ### Reading bytes
 
@@ -120,13 +144,15 @@ that doesn't finish`. It's in every program's prelude, as `Result` is.
 
 ## Steps
 
-1. The type: lexer and checker names, `Ty::Bytes`, type cases, `==`, `+`, `for`, errors
-   for `print` and `${}`.
+1. The type: byte literals (lexer, parser, AST, escapes and their errors), the checker's
+   names, `Ty::Bytes`, type cases and `match` literals, `==`, `+`, `for`, errors for
+   `print` and `${}`.
 2. JavaScript backend and runtime helpers; the playground's `console.log` stand-in.
 3. LLVM: `Kind::Bytes`, the buffer, `dup`/`drop`/reuse, the methods, UTF-8 functions.
 4. Methods with folding (`primitive_methods/bytes.rs`), `TextError` in the prelude.
 5. `file::read_bytes`, `file::write_bytes`, `FileError::NotText`.
-6. Docs: a `bytes` section in core types, a reference page, the file page.
+6. Docs: a `bytes` section in core types, a reference page, the file page; byte
+   literals in the site's highlighting grammar and the tree-sitter grammar.
 
 Program tests for each method on both backends, with the memory snapshot at `live=0`,
 and error snapshots for `print(b)`, `${b}`, and an out-of-range byte.
@@ -135,7 +161,8 @@ and error snapshots for `print(b)`, `${b}`, and an out-of-range byte.
 
 - **A primitive type, not `[number]`**, for size, range and speed.
 - **Named `bytes`**, lowercase like the other primitives.
-- **No literal yet**: conversions from strings and arrays fold to constants.
+- **`b"..."` literals**, with `\xNN` escapes, strict about unknown escapes, and taking
+  UTF-8 for other characters.
 - **Bad bytes from an array stop the program** rather than giving a `Result`, as an index
   out of range does: they're a mistake in the program, not something the world did.
 - **Text from bytes is a `Result`** (`to_text`), since bytes from outside may not be text;

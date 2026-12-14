@@ -40,11 +40,22 @@ fn may_be(ty: &Ty, pred: fn(&Ty) -> bool) -> bool {
 }
 
 fn is_compound(ty: &Ty) -> bool {
-  matches!(ty, Ty::Array(_) | Ty::Object(_) | Ty::Instance(..))
+  matches!(
+    ty,
+    Ty::Array(_) | Ty::Bytes(_) | Ty::Object(_) | Ty::Instance(..)
+  )
 }
 
+/// Whether `+` on it isn't JavaScript's own: arrays and bytes join with the runtime's.
 fn is_array(ty: &Ty) -> bool {
-  matches!(ty, Ty::Array(_))
+  matches!(ty, Ty::Array(_) | Ty::Bytes(_))
+}
+
+/// Bytes as a JavaScript expression: a new `Uint8Array` each time it runs, so no two
+/// values share one.
+fn js_bytes(bytes: &[u8]) -> String {
+  let list: Vec<String> = bytes.iter().map(|b| b.to_string()).collect();
+  format!("new Uint8Array([{}])", list.join(", "))
 }
 
 /// control characters escaped.
@@ -81,6 +92,7 @@ fn ty_as_js_literal(ty: &Ty) -> Option<String> {
   match ty {
     // Values worked out at compile time are written in single quotes, literals in double.
     Ty::String(Some(s)) => Some(js_string(s, '\'')),
+    Ty::Bytes(Some(b)) => Some(js_bytes(b)),
     Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
     Ty::Array(ArrayTy::Elements(elts)) => {
       let mut parts = Vec::new();
@@ -302,6 +314,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     match test {
       TypeTest::Number => format!("(typeof ({}) === \"number\")", subject),
       TypeTest::String => format!("(typeof ({}) === \"string\")", subject),
+      TypeTest::Bytes => format!("(({}) instanceof Uint8Array)", subject),
       TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
       TypeTest::Array => format!("Array.isArray({})", subject),
       TypeTest::Object => format!(
@@ -674,7 +687,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
           // A literal case: equal to the literal.
           if let Some(lit) = &case.literal {
-            tests.push(format!("__ds_m === {}", self.generate_expr(lit)));
+            if matches!(self.tycheck.ty_db.expr(lit).ty(), Ty::Bytes(_)) {
+              self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+              tests.push(format!(
+                "{}.equals(__ds_m, {})",
+                VALUES,
+                self.generate_expr(lit)
+              ));
+            } else {
+              tests.push(format!("__ds_m === {}", self.generate_expr(lit)));
+            }
           }
           // An array pattern matches only arrays with at least that many elements (`[]`:
           // exactly none).
@@ -848,6 +870,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       // A number whose value isn't known can't be a literal; only folding produces these.
       TypedExpr::Number { val: None } => "NaN".to_string(),
       TypedExpr::String { val } => js_string(val.as_deref().unwrap_or(""), '"'),
+      TypedExpr::Bytes { val } => js_bytes(val.as_deref().unwrap_or(&[])),
       TypedExpr::Boolean { val } => match val {
         Some(b) => b.to_string(),
         None => "undefined".to_string(),

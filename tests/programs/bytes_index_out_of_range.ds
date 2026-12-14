@@ -1,0 +1,4 @@
+// Reading past the end of bytes stops the program, as for an array.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let data = b"abc"
+print(data[count(100) - 97])

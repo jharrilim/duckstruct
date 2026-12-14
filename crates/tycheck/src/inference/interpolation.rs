@@ -43,7 +43,12 @@ impl TyCheck {
                 self.hir_db.get_expr(value).span(),
               )
               .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
-              .with_help("a string can hold strings, numbers and booleans".to_string()),
+              .with_help(if matches!(ty, Ty::Bytes(_)) {
+                "a string can hold strings, numbers and booleans: write the bytes as text with `.to_text_lossy()`, or as hex with `.to_hex()`"
+                  .to_string()
+              } else {
+                "a string can hold strings, numbers and booleans".to_string()
+              }),
             );
             failed = true;
           }

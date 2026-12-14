@@ -7,6 +7,7 @@ pub enum Expr {
   BinaryExpr(BinaryExpr),
   NumberLit(Number),
   StringLit(Str),
+  BytesLit(ByteStr),
   Interpolated(Interpolated),
   BooleanLit(Boolean),
   ParenExpr(ParenExpr),
@@ -114,6 +115,7 @@ impl Expr {
       SyntaxKind::InfixExpression => Self::BinaryExpr(BinaryExpr(node)),
       SyntaxKind::Number => Self::NumberLit(Number(node)),
       SyntaxKind::String => Self::StringLit(Str(node)),
+      SyntaxKind::Bytes => Self::BytesLit(ByteStr(node)),
       SyntaxKind::InterpolatedString => Self::Interpolated(Interpolated(node)),
       SyntaxKind::Boolean => Self::BooleanLit(Boolean(node)),
       SyntaxKind::ParenExpression => Self::ParenExpr(ParenExpr(node)),
@@ -152,6 +154,7 @@ impl Expr {
       Self::BinaryExpr(expr) => expr.span(),
       Self::NumberLit(expr) => expr.span(),
       Self::StringLit(expr) => expr.span(),
+      Self::BytesLit(expr) => expr.span(),
       Self::Interpolated(expr) => expr.span(),
       Self::BooleanLit(expr) => expr.span(),
       Self::ParenExpr(expr) => expr.span(),
@@ -347,6 +350,105 @@ pub struct Number(SyntaxNode);
 impl Number {
   pub fn parse(&self) -> f64 {
     self.0.first_token().unwrap().text().parse().unwrap()
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `b"..."`, a byte literal.
+#[derive(Debug, Clone)]
+pub struct ByteStr(SyntaxNode);
+
+/// What's wrong in a byte literal, and where: the range of the part, in the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ByteProblem {
+  pub span: TextRange,
+  pub reason: ByteProblemKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ByteProblemKind {
+  /// `\x` without two hex digits after it.
+  BadHex,
+  /// An escape a byte literal doesn't have (`\q`).
+  UnknownEscape(char),
+  /// `${`: a value can't go in a byte literal.
+  Value,
+}
+
+impl ByteStr {
+  /// The bytes: the text between `b"` and `"`, each character as its UTF-8 bytes, with
+  /// the escapes `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\$` and `\xNN` (two hex digits, any
+  /// byte) replaced. Any other escape, a bad `\x`, or a `${`, is the first problem found.
+  pub fn parse(&self) -> Result<Vec<u8>, ByteProblem> {
+    let token = self.0.first_token().unwrap();
+    let start = token.text_range().start() + syntax::TextSize::from(2);
+    let inner = token
+      .text()
+      .strip_prefix("b\"")
+      .unwrap()
+      .strip_suffix('"')
+      .unwrap_or_default();
+    let at = |from: usize, len: usize| {
+      let from = start + syntax::TextSize::try_from(from).unwrap();
+      TextRange::at(from, syntax::TextSize::try_from(len).unwrap())
+    };
+    let mut out = Vec::with_capacity(inner.len());
+    let mut chars = inner.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+      match c {
+        '$' if chars.peek().map(|(_, c)| *c) == Some('{') => {
+          return Err(ByteProblem {
+            span: at(i, 2),
+            reason: ByteProblemKind::Value,
+          });
+        }
+        '\\' => {
+          let Some((_, e)) = chars.next() else {
+            break;
+          };
+          match e {
+            'n' => out.push(b'\n'),
+            't' => out.push(b'\t'),
+            'r' => out.push(b'\r'),
+            '0' => out.push(0),
+            '\\' | '"' | '$' => out.push(e as u8),
+            'x' => {
+              let hex: String = inner[i + 2..].chars().take(2).collect();
+              match (hex.len() == 2)
+                .then(|| u8::from_str_radix(&hex, 16).ok())
+                .flatten()
+              {
+                Some(b) => {
+                  out.push(b);
+                  chars.next();
+                  chars.next();
+                }
+                None => {
+                  return Err(ByteProblem {
+                    span: at(i, 2 + hex.len()),
+                    reason: ByteProblemKind::BadHex,
+                  })
+                }
+              }
+            }
+            other => {
+              return Err(ByteProblem {
+                span: at(i, 1 + other.len_utf8()),
+                reason: ByteProblemKind::UnknownEscape(other),
+              })
+            }
+          }
+        }
+        c => {
+          let mut buf = [0; 4];
+          out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+      }
+    }
+    Ok(out)
   }
 
   pub fn span(&self) -> TextRange {

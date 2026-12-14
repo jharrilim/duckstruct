@@ -1,0 +1,43 @@
+// Bytes: literals, joining, comparing, indexing, looping and matching. `z` is 0, worked
+// out only when the program runs, so these don't all fold while compiling.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+let get = b"GET"
+let request = get + b" /"
+print(request == b"GET /")
+let post = if z == 0 { b"POST" } else { b"GET" }
+print(post == b"POST")
+print(post != get)
+print(post == b"POSX")
+print(b"" == b"")
+
+// Escapes, a 0 inside, and a character's UTF-8 bytes.
+let mixed = post + b"\x00\xff\n\"\$é"
+print(mixed == b"POST\x00\xff\n\"$\xc3\xa9")
+print(mixed[4])
+print(mixed[5])
+print(mixed[z + 10])
+print(for x in mixed |0| |acc, i| acc + x)
+let small = for x in mixed where x < 80 |0| |acc, i| acc + 1
+print(small)
+
+// Joining in a loop.
+let grown = for x in [1, 2, 3] |post| |acc, i| acc + b"!"
+print(grown == b"POST!!!")
+
+f kind(v: bytes | string | number): string = match v {
+  bytes b => "bytes",
+  string s => "text",
+  number => "number",
+}
+print(kind(post) + " " + kind("x") + " " + kind(z))
+
+f method(v: bytes): string = match v {
+  b"GET" => "get",
+  b"POST" => "post",
+  _ => "other",
+}
+print(method(post))
+print(method(get))
+print(method(mixed))

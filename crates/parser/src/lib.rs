@@ -160,6 +160,28 @@ mod tests {
   }
 
   #[test]
+  fn parse_byte_literals() {
+    let code = r#"let a = b"GET\r\n"
+let e = b""
+let c = b"x" + b"\x89""#;
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_byte_literal_in_match_and_patterns() {
+    let code = r#"match m { b"GET" => 1, b"POST" where ok => 2, _ => 3 }
+let { kind: b"a" } = v"#;
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_name_b_then_string_is_not_a_byte_literal() {
+    // `b "x"`: the name `b`, then a string, which can't follow it.
+    let code = r#"let a = b "x""#;
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_let_statement() {
     let code = "let x = 100;";
     parse_snapshot!(code);
@@ -826,6 +848,20 @@ mod tests {
       ] {
         let parsed = parse_terminates(code);
         assert!(!parsed.errors.is_empty(), "expected errors for {:?}", code);
+      }
+    }
+
+    #[test]
+    fn an_unterminated_byte_literal_is_reported() {
+      for code in [r#"let a = b"GET"#, r#"let a = b"x\""#] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors.len(), 1, "{}: {:?}", code, parsed.errors);
+        assert_eq!(parsed.errors[0].code(), "parse::unterminated_string");
+        assert_eq!(parsed.errors[0].message_body(), "unterminated byte literal");
+        assert_eq!(
+          parsed.errors[0].label(),
+          "this byte literal is never closed"
+        );
       }
     }
 

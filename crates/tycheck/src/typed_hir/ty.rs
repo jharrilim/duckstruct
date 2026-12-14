@@ -34,6 +34,8 @@ impl ArrayTy {
 pub enum Ty {
   Number(Option<f64>),
   String(Option<String>),
+  /// `bytes`: raw data, each a number from 0 to 255, with its value when known.
+  Bytes(Option<Vec<u8>>),
   Boolean(Option<bool>),
   Array(ArrayTy),
   Object(Option<FxIndexMap<String, Ty>>),
@@ -129,6 +131,7 @@ impl Ty {
 
   pub fn has_value(&self) -> bool {
     matches!(self, |Ty::Number(Some(_))| Ty::String(Some(_))
+      | Ty::Bytes(Some(_))
       | Ty::Boolean(Some(_))
       | Ty::Array(ArrayTy::Elements(_))
       | Ty::Function {
@@ -142,6 +145,7 @@ impl Ty {
     match (self, other) {
       (Ty::Number(_), Ty::Number(_)) => true,
       (Ty::String(_), Ty::String(_)) => true,
+      (Ty::Bytes(_), Ty::Bytes(_)) => true,
       (Ty::Boolean(_), Ty::Boolean(_)) => true,
       (Ty::Never, Ty::Never) => true,
       // Unions are the same type when they have the same members.
@@ -271,6 +275,7 @@ impl Ty {
     match self {
       Ty::Number(_) => Ty::Number(None),
       Ty::String(_) => Ty::String(None),
+      Ty::Bytes(_) => Ty::Bytes(None),
       Ty::Boolean(_) => Ty::Boolean(None),
       // Values and the length go; what every element is stays.
       Ty::Array(a) => Ty::array_of(a.element().deconst()),
@@ -311,6 +316,7 @@ impl Ty {
     match self {
       Ty::Number(Some(val)) => Truthiness::Known(*val != 0.0),
       Ty::String(Some(val)) => Truthiness::Known(!val.is_empty()),
+      Ty::Bytes(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Boolean(Some(val)) => Truthiness::Known(*val),
       Ty::Array(ArrayTy::Elements(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Object(Some(val)) => Truthiness::Known(!val.is_empty()),
@@ -338,6 +344,10 @@ impl Ty {
         _ => true,
       },
       (Ty::String(req), Ty::String(act)) => match (req, act) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+      },
+      (Ty::Bytes(req), Ty::Bytes(act)) => match (req, act) {
         (Some(a), Some(b)) => a == b,
         _ => true,
       },
@@ -674,6 +684,7 @@ impl Display for Written<'_> {
     match self.0 {
       Ty::Number(_) => write!(f, "number"),
       Ty::String(_) => write!(f, "string"),
+      Ty::Bytes(_) => write!(f, "bytes"),
       Ty::Boolean(_) => write!(f, "boolean"),
       Ty::Array(ArrayTy::Elements(elems)) if elems.is_empty() => write!(f, "[]"),
       Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
@@ -754,6 +765,7 @@ impl Display for Ty {
     match self {
       Ty::Number(Some(n)) => write!(f, "{}", number_text(*n)),
       Ty::String(Some(s)) => write!(f, "'{}'", s),
+      Ty::Bytes(Some(b)) => write!(f, "{}", bytes_text(b)),
       Ty::Boolean(Some(b)) => write!(f, "{}", b),
       Ty::Array(ArrayTy::Elements(a)) => {
         write!(f, "[")?;
@@ -792,6 +804,7 @@ impl Display for Ty {
       }
       Ty::Number(None) => write!(f, "number"),
       Ty::String(None) => write!(f, "string"),
+      Ty::Bytes(None) => write!(f, "bytes"),
       Ty::Boolean(None) => write!(f, "boolean"),
       Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
@@ -841,4 +854,24 @@ fn write_instance(
     })
     .collect();
   write!(f, "{}<{}>", name, shown.join(", "))
+}
+
+/// Known bytes as a byte literal would write them: printable ASCII as itself, the rest as
+/// escapes (`b"GET\r\n\x00"`).
+pub fn bytes_text(bytes: &[u8]) -> String {
+  let mut out = String::from("b\"");
+  for b in bytes {
+    match b {
+      b'\n' => out.push_str("\\n"),
+      b'\t' => out.push_str("\\t"),
+      b'\r' => out.push_str("\\r"),
+      b'"' => out.push_str("\\\""),
+      b'\\' => out.push_str("\\\\"),
+      b'$' => out.push_str("\\$"),
+      0x20..=0x7e => out.push(*b as char),
+      _ => out.push_str(&format!("\\x{:02x}", b)),
+    }
+  }
+  out.push('"');
+  out
 }

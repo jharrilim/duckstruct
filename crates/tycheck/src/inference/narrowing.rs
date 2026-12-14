@@ -140,14 +140,14 @@ impl TyCheck {
         let lit_ty = self.ty_db.expr(&lit).ty();
         if !matches!(
           lit_ty,
-          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
+          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
         ) {
           if !matches!(lit_ty, Ty::Error) {
             self.diagnostics.push_labeled(
               "type::type_test",
               "a `match` case must be a type or a literal value".to_string(),
               self.hir_db.get_expr(&lit_hir).span(),
-              "this isn't a number, string or boolean known when compiling".to_string(),
+              "this isn't a number, string, bytes or boolean known when compiling".to_string(),
             );
           }
           continue;
@@ -249,14 +249,14 @@ impl TyCheck {
             let lit_span = self.hir_db.get_expr(lit_hir).span();
             if !matches!(
               lit_ty,
-              Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Boolean(Some(_))
+              Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
             ) {
               if !matches!(lit_ty, Ty::Error) {
                 self.diagnostics.push_labeled(
                   "type::type_test",
                   "a pattern's value must be a literal".to_string(),
                   lit_span,
-                  "this isn't a number, string or boolean known when compiling".to_string(),
+                  "this isn't a number, string, bytes or boolean known when compiling".to_string(),
                 );
               }
               representable = false;
@@ -559,6 +559,7 @@ impl TyCheck {
         (m, literal),
         (Ty::Number(_), Ty::Number(_))
           | (Ty::String(_), Ty::String(_))
+          | (Ty::Bytes(_), Ty::Bytes(_))
           | (Ty::Boolean(_), Ty::Boolean(_))
       )
     };
@@ -663,6 +664,7 @@ impl TyCheck {
     Some(match ty {
       Ty::Number(None) => TypeTest::Number,
       Ty::String(None) => TypeTest::String,
+      Ty::Bytes(None) => TypeTest::Bytes,
       Ty::Boolean(None) => TypeTest::Boolean,
       Ty::Array(ArrayTy::Of(elem)) if matches!(**elem, Ty::Generic) => TypeTest::Array,
       Ty::Object(None) => TypeTest::Object,
@@ -684,6 +686,7 @@ impl TyCheck {
       (m, TypeTest::Trait(name)) => Some(self.implements(m, name)),
       (Ty::Number(_), TypeTest::Number)
       | (Ty::String(_), TypeTest::String)
+      | (Ty::Bytes(_), TypeTest::Bytes)
       | (Ty::Boolean(_), TypeTest::Boolean)
       | (Ty::Array(_), TypeTest::Array)
       | (Ty::Object(_) | Ty::Instance(..), TypeTest::Object) => Some(true),

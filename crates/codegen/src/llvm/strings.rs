@@ -77,11 +77,21 @@ pub(crate) fn string_literal<'ctx>(
   builder: &Builder<'ctx>,
   text: &str,
 ) -> Result<PointerValue<'ctx>, String> {
+  bytes_literal(context, module, builder, text.as_bytes())
+}
+
+/// Static bytes: laid out as a static string is, the NUL after them unread (bytes may
+/// hold a 0 of their own; their length is the header's).
+pub(crate) fn bytes_literal<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  text: &[u8],
+) -> Result<PointerValue<'ctx>, String> {
   let i8_t = context.i8_type();
   let i32_t = context.i32_type();
   let i64_t = context.i64_type();
   let mut chars: Vec<_> = text
-    .as_bytes()
     .iter()
     .map(|b| i8_t.const_int(*b as u64, false))
     .collect();

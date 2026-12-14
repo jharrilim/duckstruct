@@ -334,6 +334,33 @@ impl TyCheck {
     primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   ) {
     self.primitive_methods = primitive_methods;
+    for problem in self.hir_db.byte_problems().to_vec() {
+      use ast::expr::ByteProblemKind;
+      let (message, label, help) = match problem.reason {
+        ByteProblemKind::BadHex => (
+          "`\\x` needs two hex digits".to_string(),
+          "not a byte".to_string(),
+          "write a byte from `\\x00` to `\\xff`".to_string(),
+        ),
+        ByteProblemKind::UnknownEscape(c) => (
+          format!("a byte literal has no `\\{}` escape", c),
+          "unknown escape".to_string(),
+          "the escapes are `\\n`, `\\t`, `\\r`, `\\0`, `\\\\`, `\\\"`, `\\$` and `\\xNN`"
+            .to_string(),
+        ),
+        ByteProblemKind::Value => (
+          "a value can't go in a byte literal".to_string(),
+          "`${` starts a value".to_string(),
+          "join bytes with `+`, like `b\"id=\" + \"${id}\".to_bytes()`, or write `\\$` for a `$`"
+            .to_string(),
+        ),
+      };
+      self.diagnostics.push(
+        Diagnostic::error("parse::byte_literal", message, problem.span)
+          .with_primary_label(label)
+          .with_help(help),
+      );
+    }
     for span in self.hir_db.misplaced_uses().to_vec() {
       self.diagnostics.push(
         Diagnostic::error(
@@ -701,6 +728,9 @@ impl TyCheck {
       Expr::String { s, .. } => TypedExpr::String {
         val: Some(s.clone()),
       },
+      Expr::Bytes { bytes, .. } => TypedExpr::Bytes {
+        val: Some(bytes.clone()),
+      },
       Expr::Block { stmts, .. } => return self.infer_block(scope, stmts, module_map),
       Expr::Boolean { b, .. } => TypedExpr::Boolean { val: Some(*b) },
       Expr::Binary { op, lhs, rhs, ast } => {
@@ -942,10 +972,30 @@ impl TyCheck {
       }
       _ => self.infer_expr(scope, lhs, module_map),
     };
+    let arg_hirs = args;
     let args = args
       .iter()
       .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
+    // `print` writes text: bytes have none until the program says how (hex, or as UTF-8).
+    if source_name.as_deref() == Some("print") {
+      for (hir, typed) in arg_hirs.iter().zip(&args) {
+        let ty = self.ty_db.expr(typed).ty();
+        if ty.members().iter().any(|m| matches!(m, Ty::Bytes(_))) {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::print_bytes",
+              "`print` doesn't write bytes".to_string(),
+              self.hir_db.get_expr(hir).span(),
+            )
+            .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
+            .with_help(
+              "print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`".to_string(),
+            ),
+          );
+        }
+      }
+    }
     let call = self.infer_function_call_impl(scope, &lhs, &args, ast, module_map);
     // Call through a variable only where the source names it: a parameter stands for its
     // argument while a call is inlined (`g(x)` in `twice(inc)` reaches `inc`), but the

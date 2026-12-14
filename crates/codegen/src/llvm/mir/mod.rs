@@ -135,6 +135,8 @@ pub(crate) enum Op {
   Number(f64),
   Bool(bool),
   Str(String),
+  /// Bytes known while compiling, static as a string constant is.
+  Bytes(Vec<u8>),
 
   // Numbers and booleans.
   Arith(ArithOp, Var, Var),
@@ -143,11 +145,11 @@ pub(crate) enum Op {
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
   NumberIntrinsic(&'static str, Vec<Var>),
   Not(Var),
-  /// Numbers, booleans or strings, by the operands' kind.
+  /// Numbers, booleans or strings, by the operands' kind; bytes, only `==` and `!=`.
   Compare(CmpOp, Var, Var),
 
   // Strings.
-  /// `a + b` on strings.
+  /// `a + b` on strings, or on bytes.
   Concat(Var, Var),
   /// A number as a new string, written as JavaScript writes it (`"count: " + 3`).
   NumberToString(Var),
@@ -156,6 +158,10 @@ pub(crate) enum Op {
     method: crate::llvm::string_methods::StrMethod,
     args: Vec<Var>,
   },
+  /// How many bytes, as an integer.
+  BytesLen(Var),
+  /// The byte at an integer index, as a number. Not checked, as for `ArrayGet`.
+  ByteAt(Var, Var),
   /// Deep equality of two arrays or objects of the same kind (`llvm::values`).
   Equal(Var, Var),
   /// A new array of the first array's elements, then the second's (`[1] + [2]`).
@@ -299,15 +305,20 @@ impl Op {
   /// The variables this operation reads, in order.
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
-      Op::Number(_) | Op::Bool(_) | Op::Str(_) | Op::Int(_) | Op::LoadGlobal(_) | Op::Zero => {
-        Vec::new()
-      }
+      Op::Number(_)
+      | Op::Bool(_)
+      | Op::Str(_)
+      | Op::Bytes(_)
+      | Op::Int(_)
+      | Op::LoadGlobal(_)
+      | Op::Zero => Vec::new(),
       Op::Neg(v)
       | Op::Not(v)
       | Op::Print(v)
       | Op::ReadFile(v)
       | Op::Field(v, _)
       | Op::ArrayLen(v)
+      | Op::BytesLen(v)
       | Op::IntToNumber(v)
       | Op::NumberToInt(v)
       | Op::NumberToString(v)
@@ -336,6 +347,7 @@ impl Op {
       | Op::IntLt(a, b)
       | Op::IntEq(a, b)
       | Op::ArrayGet(a, b)
+      | Op::ByteAt(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
       Op::Call { args, .. } | Op::StrMethod { args, .. } | Op::NumberIntrinsic(_, args) => {

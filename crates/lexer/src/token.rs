@@ -194,6 +194,12 @@ pub enum TokenKind {
   #[token("\"")]
   String,
 
+  /// `b"..."`, a byte literal. Logos only matches `b"`: [`crate::Lexer`] reads the rest,
+  /// to the closing `"`. A `${` in it is text here (a value can't go in one, which the
+  /// compiler reports later).
+  #[token("b\"")]
+  Bytes,
+
   /// `"text ${`: the start of a string with a value in it, up to the first `${`.
   StringStart,
 
@@ -333,6 +339,7 @@ impl fmt::Display for TokenKind {
       Self::Pipe => "`|`",
       Self::Root => "`root`",
       Self::String | Self::StringStart => "a string",
+      Self::Bytes => "a byte literal",
       Self::StringMiddle | Self::StringEnd => "a string's text",
       Self::Comment => "a comment",
       Self::CommentEnd => "`*/`",
@@ -351,6 +358,36 @@ mod tests {
     let token = lexer.next().unwrap();
     assert_eq!(token.kind, kind);
     assert_eq!(token.text, input);
+  }
+
+  #[test]
+  fn lex_byte_literals() {
+    check(r#"b"GET""#, TokenKind::Bytes);
+    check(r#"b"a\"b""#, TokenKind::Bytes);
+    check(r#"b"\x89PNG""#, TokenKind::Bytes);
+    check(r#"b"""#, TokenKind::Bytes);
+    // `${` is text in one: no value goes in.
+    check(r#"b"a ${x} b""#, TokenKind::Bytes);
+  }
+
+  #[test]
+  fn lex_name_b_then_string() {
+    let kinds: Vec<TokenKind> = Lexer::new(r#"b "x""#).map(|t| t.kind).collect();
+    assert_eq!(
+      kinds,
+      [
+        TokenKind::Identifier,
+        TokenKind::Whitespace,
+        TokenKind::String
+      ]
+    );
+    let kinds: Vec<TokenKind> = Lexer::new("bx").map(|t| t.kind).collect();
+    assert_eq!(kinds, [TokenKind::Identifier]);
+  }
+
+  #[test]
+  fn lex_unclosed_byte_literal() {
+    check(r#"b"abc"#, TokenKind::Error);
   }
 
   #[test]

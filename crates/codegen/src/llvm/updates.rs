@@ -225,8 +225,80 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
+  /// `ds_bytes_eq(a, b) -> i1`: whether two bytes values hold the same bytes (`memcmp`
+  /// on the header's lengths: a 0 inside is a byte like any other).
+  pub(crate) fn bytes_equal(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_bytes_eq";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let context = self.context;
+    let (i64_t, i32_t, bool_t) = (context.i64_type(), context.i32_type(), context.bool_type());
+    let ptr_t = context.ptr_type(AddressSpace::default());
+    let memcmp = self.module.get_function("memcmp").unwrap_or_else(|| {
+      let f = self.module.add_function(
+        "memcmp",
+        i32_t.fn_type(&[ptr_t.into(), ptr_t.into(), i64_t.into()], false),
+        None,
+      );
+      f.set_linkage(Linkage::External);
+      f
+    });
+    let str_len = self.str_len()?;
+    let f = self.module.add_function(
+      name,
+      bool_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let entry = context.append_basic_block(f, "entry");
+    let (same_len, compare, differ) = (
+      context.append_basic_block(f, "same_len"),
+      context.append_basic_block(f, "compare"),
+      context.append_basic_block(f, "differ"),
+    );
+    let equal = context.append_basic_block(f, "equal");
+    b.position_at_end(entry);
+    let (l, r) = (
+      f.get_nth_param(0).expect("left").into_pointer_value(),
+      f.get_nth_param(1).expect("right").into_pointer_value(),
+    );
+    let len_of = |p: PointerValue<'ctx>, label: &str| -> Result<IntValue<'ctx>, String> {
+      let site = e(b.build_call(str_len, &[p.into()], label))?;
+      match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Ok(v.into_int_value()),
+        _ => Err("ds_str_len returned no value".to_string()),
+      }
+    };
+    let (ll, rl) = (len_of(l, "left_len")?, len_of(r, "right_len")?);
+    let lens_equal = e(b.build_int_compare(IntPredicate::EQ, ll, rl, "lens_equal"))?;
+    e(b.build_conditional_branch(lens_equal, same_len, differ))?;
+    // No bytes: equal, whatever the pointers are (either may be null).
+    b.position_at_end(same_len);
+    let none = e(b.build_int_compare(IntPredicate::EQ, ll, i64_t.const_zero(), "none"))?;
+    e(b.build_conditional_branch(none, equal, compare))?;
+    b.position_at_end(compare);
+    let site = e(b.build_call(memcmp, &[l.into(), r.into(), ll.into()], "order"))?;
+    let ValueKind::Basic(order) = site.try_as_basic_value() else {
+      return Err("memcmp returned no value".to_string());
+    };
+    let same = e(b.build_int_compare(
+      IntPredicate::EQ,
+      order.into_int_value(),
+      i32_t.const_zero(),
+      "same",
+    ))?;
+    e(b.build_return(Some(&same)))?;
+    b.position_at_end(differ);
+    e(b.build_return(Some(&bool_t.const_zero())))?;
+    b.position_at_end(equal);
+    e(b.build_return(Some(&bool_t.const_all_ones())))?;
+    Ok(f)
+  }
+
   /// `ds_str_len(string) -> i64`: the length in the header (0 for null).
-  fn str_len(&self) -> Result<FunctionValue<'ctx>, String> {
+  pub(crate) fn str_len(&self) -> Result<FunctionValue<'ctx>, String> {
     let name = "ds_str_len";
     if let Some(f) = self.module.get_function(name) {
       return Ok(f);

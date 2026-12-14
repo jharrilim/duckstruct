@@ -513,6 +513,27 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Op::Bool(v) => Some(context.bool_type().const_int(u64::from(*v), false).into()),
       Op::Int(n) => Some(context.i64_type().const_int(*n as u64, true).into()),
       Op::Str(s) => Some(strings::string_literal(context, module, builder, s)?.into()),
+      Op::Bytes(bytes) => Some(strings::bytes_literal(context, module, builder, bytes)?.into()),
+      Op::BytesLen(v) => {
+        let site = e(builder.build_call(self.rc().str_len()?, &[value(v).into()], "bytes_len"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: ds_str_len returned no value".to_string()),
+        }
+      }
+      Op::ByteAt(v, i) => {
+        let i8_t = context.i8_type();
+        let at = unsafe {
+          e(builder.build_gep(
+            i8_t,
+            value(v).into_pointer_value(),
+            &[value(i).into_int_value()],
+            "byte_ptr",
+          ))?
+        };
+        let byte = e(builder.build_load(i8_t, at, "byte"))?.into_int_value();
+        Some(e(builder.build_unsigned_int_to_float(byte, context.f64_type(), "byte_n"))?.into())
+      }
       Op::Arith(a, l, r) => Some(
         e(match a {
           ArithOp::Add => builder.build_float_add(f(l), f(r), ""),
@@ -563,6 +584,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
             values[r].into_pointer_value(),
           );
           Some(strings::compare(context, module, builder, *c, l, r)?.into())
+        }
+        Kind::Bytes => {
+          let site = e(builder.build_call(
+            self.rc().bytes_equal()?,
+            &[value(l).into(), value(r).into()],
+            "bytes_eq",
+          ))?;
+          let ValueKind::Basic(eq) = site.try_as_basic_value() else {
+            return Err("MIR: ds_bytes_eq returned no value".to_string());
+          };
+          match c {
+            CmpOp::Eq => Some(eq),
+            CmpOp::Ne => Some(e(builder.build_not(eq.into_int_value(), "bytes_ne"))?.into()),
+            other => return Err(format!("MIR: `{}` on bytes", other)),
+          }
         }
         other => return Err(format!("MIR: comparing {}", other)),
       },

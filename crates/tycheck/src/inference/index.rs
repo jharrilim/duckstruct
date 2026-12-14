@@ -85,6 +85,31 @@ impl TyCheck {
       },
       // The length isn't known: whether the index is in range is checked when it runs.
       Ty::Array(ArrayTy::Of(elem)) => (**elem).clone(),
+      // A byte, as a number.
+      Ty::Bytes(Some(bytes)) => match known {
+        Some(i) if i >= bytes.len() => {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::index",
+              format!(
+                "index {} is past the end of {} byte{}",
+                i,
+                bytes.len(),
+                if bytes.len() == 1 { "" } else { "s" }
+              ),
+              index_span,
+            )
+            .with_primary_label(match bytes.len() {
+              0 => "there are no bytes".to_string(),
+              n => format!("the last byte is at {}", n - 1),
+            }),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+        Some(i) => Ty::Number(Some(bytes[i] as f64)),
+        None => Ty::Number(None),
+      },
+      Ty::Bytes(None) => Ty::Number(None),
       Ty::Generic | Ty::Error => Ty::Generic,
       // A parameter whose type is still being learned from its uses (`xs.length()` made
       // it an object with a method): each call checks the array it's given.
@@ -97,7 +122,7 @@ impl TyCheck {
             array_span,
           )
           .with_primary_label(format!("this is {}", crate::english::a(other.written())))
-          .with_help("only arrays can be indexed, with `xs[i]`".to_string()),
+          .with_help("only arrays and bytes can be indexed, with `xs[i]`".to_string()),
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }

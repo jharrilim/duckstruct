@@ -1,0 +1,42 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let a = b\"GET\\r\\n\"\nlet e = b\"\"\nlet c = b\"x\" + b\"\\x89\""
+---
+Root@0..53
+  LetStatement@0..19
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "a"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    Bytes@8..19
+      Bytes@8..18 "b\"GET\\r\\n\""
+      Whitespace@18..19 "\n"
+  LetStatement@19..31
+    Let@19..22 "let"
+    Whitespace@22..23 " "
+    Identifier@23..24 "e"
+    Whitespace@24..25 " "
+    Equals@25..26 "="
+    Whitespace@26..27 " "
+    Bytes@27..31
+      Bytes@27..30 "b\"\""
+      Whitespace@30..31 "\n"
+  LetStatement@31..53
+    Let@31..34 "let"
+    Whitespace@34..35 " "
+    Identifier@35..36 "c"
+    Whitespace@36..37 " "
+    Equals@37..38 "="
+    Whitespace@38..39 " "
+    InfixExpression@39..53
+      Bytes@39..44
+        Bytes@39..43 "b\"x\""
+        Whitespace@43..44 " "
+      Plus@44..45 "+"
+      Whitespace@45..46 " "
+      Bytes@46..53
+        Bytes@46..53 "b\"\\x89\""

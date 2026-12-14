@@ -20,6 +20,10 @@ pub(crate) enum Kind {
   Number,
   Bool,
   Str,
+  /// Bytes: a pointer into a counted block laid out as a string's is (a header, then the
+  /// bytes and a NUL no one reads), so `+`, `dup` and `drop` are the string ones. Its
+  /// length is the header's, as bytes may hold a 0.
+  Bytes,
   /// An object or struct instance: index into the generator's shape registry.
   Object(usize),
   /// A function value: index into the generator's function-shape registry, which says
@@ -52,6 +56,7 @@ impl Kind {
       Kind::Number => "n".to_string(),
       Kind::Bool => "b".to_string(),
       Kind::Str => "s".to_string(),
+      Kind::Bytes => "y".to_string(),
       Kind::Object(id) => format!("o{}", id),
       Kind::Func(id) => format!("c{}", id),
       Kind::Array(id) => format!("a{}", id),
@@ -206,6 +211,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Ty::Number(_) => Some(Kind::Number),
       Ty::Boolean(_) => Some(Kind::Bool),
       Ty::String(_) => Some(Kind::Str),
+      Ty::Bytes(_) => Some(Kind::Bytes),
       Ty::Object(Some(fields)) => {
         let mut kinds = fields
           .iter()
@@ -423,7 +429,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     match kind {
       Kind::Number => context.f64_type().into(),
       Kind::Bool => context.bool_type().into(),
-      Kind::Str => context.ptr_type(AddressSpace::default()).into(),
+      Kind::Str | Kind::Bytes => context.ptr_type(AddressSpace::default()).into(),
       Kind::Object(id) => {
         let fields: Vec<BasicTypeEnum> = self
           .shape(id)

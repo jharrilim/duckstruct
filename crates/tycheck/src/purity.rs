@@ -20,6 +20,7 @@ impl TyCheck {
     match self.ty_db.expr(idx) {
       TypedExpr::Number { .. }
       | TypedExpr::String { .. }
+      | TypedExpr::Bytes { .. }
       | TypedExpr::Boolean { .. }
       | TypedExpr::VariableRef { .. }
       | TypedExpr::FunctionParameter { .. }

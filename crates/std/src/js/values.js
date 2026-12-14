@@ -18,6 +18,15 @@ Duckstruct.Lib.Values =
     function equals(a, b) {
       if (a === b) return true;
       if (!isObject(a) || !isObject(b)) return false;
+      // Bytes, byte by byte.
+      if (a instanceof Uint8Array || b instanceof Uint8Array) {
+        if (!(a instanceof Uint8Array && b instanceof Uint8Array)) return false;
+        if (a.length !== b.length) return false;
+        for (var j = 0; j < a.length; j++) {
+          if (a[j] !== b[j]) return false;
+        }
+        return true;
+      }
       if (Array.isArray(a) !== Array.isArray(b)) return false;
       if (Array.isArray(a)) {
         if (a.length !== b.length) return false;
@@ -43,9 +52,15 @@ Duckstruct.Lib.Values =
       return true;
     }
 
-    // `+`: two arrays join into a new array; anything else is JavaScript's `+`.
+    // `+`: two arrays, or two bytes, join into a new one; anything else is JavaScript's `+`.
     function add(a, b) {
       if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
+      if (a instanceof Uint8Array && b instanceof Uint8Array) {
+        var out = new Uint8Array(a.length + b.length);
+        out.set(a, 0);
+        out.set(b, a.length);
+        return out;
+      }
       return a + b;
     }
 
@@ -54,7 +69,8 @@ Duckstruct.Lib.Values =
     // The range is checked first, as the LLVM backend does: `5.5` is out of range.
     function index(xs, i) {
       if (!(i >= 0 && i < xs.length)) {
-        console.error("index " + i + " is out of range: the array's length is " + xs.length);
+        var whose = xs instanceof Uint8Array ? "the bytes' length" : "the array's length";
+        console.error("index " + i + " is out of range: " + whose + " is " + xs.length);
         process.exit(1);
       }
       if (Math.floor(i) !== i) {

@@ -277,11 +277,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== unclosed value in a string
-error[parse::expected]: expected `}`, found `b`
+error[parse::expected]: expected `}`, found `c`
  --> main.ds:1:14
   |
-1 | print("a ${1 b")
-  |              ^ unexpected `b`
+1 | print("a ${1 c")
+  |              ^ unexpected `c`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -296,6 +296,20 @@ error[parse::unterminated_string]: unterminated string
   | |________^ this string is never closed
   |
   = help: end the string with `"`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unterminated byte literal
+error[parse::unterminated_string]: unterminated byte literal
+ --> main.ds:1:9
+  |
+1 |   let a = b"GET
+  |  _________^
+2 | | print(1)
+  | |________^ this byte literal is never closed
+  |
+  = help: end the byte literal with `"`
 
 error: could not compile `main.ds` due to 1 error
 

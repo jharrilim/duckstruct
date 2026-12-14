@@ -81,6 +81,13 @@ impl<'ctx> Rc<'_, 'ctx> {
         ))?;
         e(b.build_return(Some(&r)))?;
       }
+      Kind::Bytes => {
+        let r = e(b.build_call(self.bytes_equal()?, &[a.into(), c.into()], "bytes_eq"))?;
+        let ValueKind::Basic(r) = r.try_as_basic_value() else {
+          return Err("ds_bytes_eq returned no value".to_string());
+        };
+        e(b.build_return(Some(&r)))?;
+      }
       Kind::Str => {
         let r = super::strings::compare(
           context,

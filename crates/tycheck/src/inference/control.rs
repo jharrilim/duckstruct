@@ -307,7 +307,12 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let iterable_typed = self.infer_expr(scope, iterable, module_map);
-    let iterable_ty = self.ty_db.expr(&iterable_typed).ty().clone();
+    let iterable_ty = match self.ty_db.expr(&iterable_typed).ty() {
+      // Each byte, as a number. Known bytes aren't looped over while checking: the loop
+      // runs when the program does.
+      Ty::Bytes(_) => Ty::array_of(Ty::Number(None)),
+      ty => ty,
+    };
     // Only arrays can be looped over (a union with an array member might be one).
     let loopable = |t: &Ty| matches!(t, Ty::Array(_) | Ty::Generic | Ty::Error | Ty::Trait(_));
     if !iterable_ty.members().iter().any(loopable) {

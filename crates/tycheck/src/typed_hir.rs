@@ -55,6 +55,7 @@ impl TypedStmt {
 pub enum TypeTest {
   Number,
   String,
+  Bytes,
   Boolean,
   Array,
   /// Any object, struct instances included.
@@ -71,6 +72,7 @@ impl TypeTest {
     match self {
       TypeTest::Number => Ty::Number(None),
       TypeTest::String => Ty::String(None),
+      TypeTest::Bytes => Ty::Bytes(None),
       TypeTest::Boolean => Ty::Boolean(None),
       TypeTest::Array => Ty::any_array(),
       TypeTest::Object => Ty::Object(None),
@@ -149,6 +151,10 @@ pub enum TypedExpr {
   },
   String {
     val: Option<String>,
+  },
+  /// `b"..."`, or bytes worked out while checking.
+  Bytes {
+    val: Option<Vec<u8>>,
   },
   Boolean {
     val: Option<bool>,
@@ -407,6 +413,7 @@ impl TypedExpr {
       Self::Interpolated { parts, .. } => parts.clone(),
       Self::Number { .. }
       | Self::String { .. }
+      | Self::Bytes { .. }
       | Self::Boolean { .. }
       | Self::VariableRef { .. }
       | Self::FunctionDef(_)
@@ -421,6 +428,7 @@ impl TypedExpr {
     match self {
       Self::Number { val } => Ty::Number(*val),
       Self::String { val } => Ty::String(val.as_ref().cloned()),
+      Self::Bytes { val } => Ty::Bytes(val.as_ref().cloned()),
       Self::Boolean { val } => Ty::Boolean(*val),
       Self::Array { vals: _, ty } => ty.clone(),
       Self::Binary { ty, .. } => ty.clone(),
@@ -458,6 +466,7 @@ impl TypedExpr {
     match self {
       Self::Number { val: _ } => unimplemented!(),
       Self::String { val: _ } => unimplemented!(),
+      Self::Bytes { val: _ } => unimplemented!(),
       Self::Boolean { val: _ } => unimplemented!(),
       Self::Array { vals: _, ty } => ty,
       Self::Binary { ty, .. } => ty,

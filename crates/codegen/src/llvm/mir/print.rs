@@ -30,6 +30,7 @@ impl Display for Kind {
       Kind::Number => write!(f, "number"),
       Kind::Bool => write!(f, "bool"),
       Kind::Str => write!(f, "string"),
+      Kind::Bytes => write!(f, "bytes"),
       Kind::Object(id) => write!(f, "object#{}", id),
       Kind::Func(id) => write!(f, "func#{}", id),
       Kind::Array(id) => write!(f, "array#{}", id),
@@ -80,6 +81,9 @@ impl Display for Op {
       Op::Number(n) => write!(f, "number {}", n),
       Op::Bool(b) => write!(f, "bool {}", b),
       Op::Str(s) => write!(f, "string {:?}", s),
+      Op::Bytes(bytes) => write!(f, "bytes {}", tycheck::typed_hir::bytes_text(bytes)),
+      Op::BytesLen(v) => write!(f, "bytes_len {}", v),
+      Op::ByteAt(v, i) => write!(f, "byte_at {} {}", v, i),
       Op::Arith(op, a, b) => write!(f, "{} {} {}", op, a, b),
       Op::Neg(v) => write!(f, "neg {}", v),
       Op::NumberIntrinsic(name, args) => {

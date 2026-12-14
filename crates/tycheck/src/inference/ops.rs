@@ -262,6 +262,8 @@ impl TyCheck {
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
         // `"count: " + 3`: the number written as text.
         (Ty::String(_), Ty::Number(_)) | (Ty::Number(_), Ty::String(_)) => Ty::String(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Bytes(Some([lhs, rhs].concat())),
+        (Ty::Bytes(_), Ty::Bytes(_) | Ty::Generic) | (Ty::Generic, Ty::Bytes(_)) => Ty::Bytes(None),
         (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {
           Ty::array_elements([lhs, rhs].concat())
         }
@@ -304,6 +306,8 @@ impl TyCheck {
         (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
+        (Ty::Bytes(_), Ty::Bytes(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
@@ -329,6 +333,8 @@ impl TyCheck {
         (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
+        (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
+        (Ty::Bytes(_), Ty::Bytes(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
@@ -386,6 +392,7 @@ impl TyCheck {
     Some(match ty {
       Ty::Number(_) => "number",
       Ty::String(_) => "string",
+      Ty::Bytes(_) => "bytes",
       Ty::Boolean(_) => "boolean",
       Ty::Array(_) => "array",
       Ty::Object(_) | Ty::Instance(..) => "object",
@@ -398,7 +405,7 @@ impl TyCheck {
   }
 
   /// Whether operator `op` takes operands of these types: `+` two numbers, two strings,
-  /// a string and a number, or two arrays; `-`, `*`, `/` two numbers; `<`, `>`, `<=`, `>=`
+  /// a string and a number, two `bytes`, or two arrays; `-`, `*`, `/` two numbers; `<`, `>`, `<=`, `>=`
   /// two numbers or two strings; `==`, `!=` anything. A union fits when any pairing of
   /// its members does; a side whose type isn't known fits anything the other side could
   /// go with.
@@ -415,6 +422,7 @@ impl TyCheck {
         ("string", "string"),
         ("string", "number"),
         ("number", "string"),
+        ("bytes", "bytes"),
         ("array", "array"),
       ],
       hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div | hir::BinaryOp::Rem => {
@@ -469,7 +477,7 @@ impl TyCheck {
           (Some(k), None) | (None, Some(k)) => format!("cannot add {}", crate::english::a(k)),
           (None, None) => "cannot add these".to_string(),
         },
-        "`+` adds numbers, joins strings, or joins a string and a number".to_string(),
+        "`+` adds numbers, joins strings, joins a string and a number, or joins bytes".to_string(),
       ),
       hir::BinaryOp::Sub => (
         match (&l, &r) {

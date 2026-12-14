@@ -50,6 +50,27 @@ impl<'a> Lexer<'a> {
   }
 }
 
+impl Lexer<'_> {
+  /// Reads a byte literal on from its `b"` to the closing `"`. One never closed runs to the
+  /// end, as an error.
+  fn bytes_text(&mut self) -> TokenKind {
+    let rest = self.inner.remainder().as_bytes();
+    let mut i = 0;
+    while i < rest.len() {
+      match rest[i] {
+        b'\\' => i += 2,
+        b'"' => {
+          self.inner.bump(i + 1);
+          return TokenKind::Bytes;
+        }
+        _ => i += 1,
+      }
+    }
+    self.inner.bump(rest.len());
+    TokenKind::Error
+  }
+}
+
 impl<'a> Iterator for Lexer<'a> {
   type Item = Token<'a>;
 
@@ -57,6 +78,7 @@ impl<'a> Iterator for Lexer<'a> {
     let mut kind = self.inner.next()?;
     match kind {
       TokenKind::String => kind = self.string_text(TokenKind::String, TokenKind::StringStart),
+      TokenKind::Bytes => kind = self.bytes_text(),
       TokenKind::LeftBrace => {
         if let Some(open) = self.values.last_mut() {
           *open += 1;

@@ -1,0 +1,75 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "match m { b\"GET\" => 1, b\"POST\" where ok => 2, _ => 3 }\nlet { kind: b\"a\" } = v"
+---
+Root@0..77
+  MatchExpression@0..55
+    Match@0..5 "match"
+    Whitespace@5..6 " "
+    MatchSubject@6..8
+      VariableReference@6..8
+        Identifier@6..7 "m"
+        Whitespace@7..8 " "
+    LeftBrace@8..9 "{"
+    Whitespace@9..10 " "
+    MatchCase@10..21
+      MatchLiteral@10..17
+        Bytes@10..17
+          Bytes@10..16 "b\"GET\""
+          Whitespace@16..17 " "
+      FatArrow@17..19 "=>"
+      Whitespace@19..20 " "
+      Number@20..21
+        Number@20..21 "1"
+    Comma@21..22 ","
+    Whitespace@22..23 " "
+    MatchCase@23..44
+      MatchLiteral@23..31
+        Bytes@23..31
+          Bytes@23..30 "b\"POST\""
+          Whitespace@30..31 " "
+      MatchGuard@31..40
+        Where@31..36 "where"
+        Whitespace@36..37 " "
+        VariableReference@37..40
+          Identifier@37..39 "ok"
+          Whitespace@39..40 " "
+      FatArrow@40..42 "=>"
+      Whitespace@42..43 " "
+      Number@43..44
+        Number@43..44 "2"
+    Comma@44..45 ","
+    Whitespace@45..46 " "
+    MatchCase@46..53
+      MatchPattern@46..48
+        NamedType@46..48
+          Identifier@46..47 "_"
+          Whitespace@47..48 " "
+      FatArrow@48..50 "=>"
+      Whitespace@50..51 " "
+      Number@51..53
+        Number@51..52 "3"
+        Whitespace@52..53 " "
+    RightBrace@53..54 "}"
+    Whitespace@54..55 "\n"
+  LetStatement@55..77
+    Let@55..58 "let"
+    Whitespace@58..59 " "
+    StructPattern@59..74
+      LeftBrace@59..60 "{"
+      Whitespace@60..61 " "
+      Identifier@61..65 "kind"
+      Colon@65..66 ":"
+      Whitespace@66..67 " "
+      LiteralPattern@67..72
+        Bytes@67..72
+          Bytes@67..71 "b\"a\""
+          Whitespace@71..72 " "
+      RightBrace@72..73 "}"
+      Whitespace@73..74 " "
+    Equals@74..75 "="
+    Whitespace@75..76 " "
+    VariableReference@76..77
+      Identifier@76..77 "v"

@@ -65,6 +65,8 @@ pub enum SyntaxKind {
   LeftBracket,
   RightBracket,
   String,
+  /// `b"..."`.
+  Bytes,
   StringStart,
   StringMiddle,
   StringEnd,
@@ -256,6 +258,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::LeftBracket => Self::LeftBracket,
       TokenKind::RightBracket => Self::RightBracket,
       TokenKind::String => Self::String,
+      TokenKind::Bytes => Self::Bytes,
       TokenKind::StringStart => Self::StringStart,
       TokenKind::StringMiddle => Self::StringMiddle,
       TokenKind::StringEnd => Self::StringEnd,

@@ -31,6 +31,14 @@ const MISTAKES: &[(&str, &str)] = &[
   ("standard library function without its use", "print(read(\"notes.txt\"))"),
   ("range of strings", "for c in \"a\"..\"z\" { print(c) }"),
   ("array in a string", "let xs = [1, 2]\nprint(\"xs: ${xs}\")"),
+  ("bytes in a string", "let data = b\"abc\"\nprint(\"data: ${data}\")"),
+  ("printing bytes", "print(b\"abc\")"),
+  ("comparing bytes by order", "print(b\"a\" < b\"b\")"),
+  ("adding a string to bytes", "print(b\"a\" + \"b\")"),
+  ("byte index past the end", "print(b\"ab\"[2])"),
+  ("byte literal with an unknown escape", "let a = b\"\\q\""),
+  ("byte literal with a short hex escape", "let a = b\"\\x4\""),
+  ("value in a byte literal", "let id = 1\nlet a = b\"id=${id}\""),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",
@@ -427,11 +435,12 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "f g(c) {\n  let x = if c { 1 } else { 2 } else { 3 }\n  x\n}",
   ),
   ("empty value in a string", "print(\"a ${} b\")"),
-  ("unclosed value in a string", "print(\"a ${1 b\")"),
+  ("unclosed value in a string", "print(\"a ${1 c\")"),
   (
     "unterminated string after a value",
     "print(\"a ${1} b)\nprint(2)",
   ),
+  ("unterminated byte literal", "let a = b\"GET\nprint(1)"),
   ("unterminated comment", "/* outer /* inner */\nprint(1)"),
   ("comment end with no comment open", "let a = 1 */ 2"),
 ];
