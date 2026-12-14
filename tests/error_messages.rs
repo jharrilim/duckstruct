@@ -339,6 +339,11 @@ const MISTAKES: &[(&str, &str)] = &[
     "while without a state breaking with a value",
     "while true { break 1 }",
   ),
+  // `use` only at a file's top level.
+  (
+    "use inside a function body",
+    "f g() {\n  use json::{ parse }\n  1\n}\nprint(g())",
+  ),
 ];
 
 fn render(code: &str) -> String {

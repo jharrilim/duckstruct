@@ -334,6 +334,20 @@ impl TyCheck {
     primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   ) {
     self.primitive_methods = primitive_methods;
+    for span in self.hir_db.misplaced_uses().to_vec() {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "module::use_in_block",
+          "`use` goes at the top level of a file".to_string(),
+          span,
+        )
+        .with_primary_label("this `use` is inside a block".to_string())
+        .with_help(
+          "move it to the top level: what it imports can then be used anywhere in the file"
+            .to_string(),
+        ),
+      );
+    }
     let mut scope = Scope::default();
     if let Some(prelude_items) = prelude {
       for (name, expr) in prelude_items.iter() {

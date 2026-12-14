@@ -23,6 +23,9 @@ Imports use `use`, naming the module and the items to bring in:
 use helper::{ ONE, double }
 ```
 
+A `use` goes at the top level of a file, not inside a function or other block, and
+what it imports can be used anywhere in the file.
+
 Only items declared `pub` can be imported. In `helper.ds`:
 
 ```duckstruct

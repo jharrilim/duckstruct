@@ -53,6 +53,9 @@ pub struct Database {
   /// The bodies of functions written with a `?`, each with whether the function says it
   /// gives an `Option` (else it gives a `Result`).
   try_bodies: std::collections::HashMap<DatabaseIdx, bool>,
+  /// Where a `use` is written inside a block: it can only be at a file's top level, so
+  /// it's left out, and the checker reports it.
+  misplaced_uses: Vec<TextRange>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -198,6 +201,11 @@ impl Database {
   /// is wrapped in `Option::Some` or `Result::Ok` even where no `?` in it is reached.
   pub fn try_body(&self, body: &DatabaseIdx) -> Option<bool> {
     self.try_bodies.get(body).copied()
+  }
+
+  /// Each `use` written inside a block rather than at a file's top level.
+  pub fn misplaced_uses(&self) -> &[TextRange] {
+    &self.misplaced_uses
   }
 
   /// Whether linking reported a problem with `idx` already (see `reported`).
@@ -1049,6 +1057,10 @@ impl Database {
     let mut out = Vec::new();
     let mut stmts = stmts.into_iter();
     while let Some(stmt) = stmts.next() {
+      if let ast::Stmt::Use(u) = &stmt {
+        self.misplaced_uses.push(u.span());
+        continue;
+      }
       if !matches!(stmt, ast::Stmt::LetElse(_) | ast::Stmt::Guard(_)) {
         out.extend(self.lower_stmts(stmt));
         continue;

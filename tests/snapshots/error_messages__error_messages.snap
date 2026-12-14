@@ -1333,3 +1333,15 @@ error[type::break]: a `while` loop without a state gives nothing
   = help: give the loop a state to break with: `while c |start| |state| body`
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== use inside a function body
+error[module::use_in_block]: `use` goes at the top level of a file
+ --> main.ds:2:3
+  |
+2 |   use json::{ parse }
+  |   ^^^^^^^^^^^^^^^^^^^ this `use` is inside a block
+  |
+  = help: move it to the top level: what it imports can then be used anywhere in the file
+
+error: could not compile `main.ds` due to 1 error
