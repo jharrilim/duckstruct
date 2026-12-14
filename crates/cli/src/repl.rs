@@ -79,6 +79,7 @@ impl ReplSession {
     let hir_db = hir::lower(root.clone());
     let mut tycheck = TyCheck::new(hir_db);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
 
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
 

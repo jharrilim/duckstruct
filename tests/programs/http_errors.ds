@@ -1,0 +1,42 @@
+// A handler's `Err` is a 500, with its message on stderr; a request the server can't
+// read is answered with what's wrong with it, and the connection closed. The server
+// goes on after either.
+
+use net::{ listen, connect }
+use file::{ read }
+use http::{ serve_on, text, Request }
+
+f handle(req: Request) = {
+  if req.path == "/missing" {
+    let contents = read("no/such/file.txt").await?
+    text(200, contents)
+  } else {
+    text(200, "fine")
+  }
+}
+
+// What a connection was sent, without the `\r` of its line ends.
+f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+
+// Sends `request` on a connection of its own and gives what comes back.
+f exchange(address: string, request: string) = {
+  let conn = connect(address).await?
+  conn.write_text(request).await?
+  let answer = conn.read_to_end().await?
+  conn.close()
+  shown(answer)
+}
+
+let listener = listen("127.0.0.1:0").await?
+let serving = serve_on(listener, handle)
+let address = listener.address()
+
+print(exchange(address, "GET /missing HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+print(exchange(address, "nonsense\r\n\r\n").await?)
+print(exchange(address, "GET / HTTP/1.1\r\nno colon\r\n\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n").await?)
+print(exchange(address, "GET / HTTP/1.1\r\nX-Big: " + "a".repeat(17000) + "\r\n\r\n").await?)
+print(exchange(address, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+
+listener.close()

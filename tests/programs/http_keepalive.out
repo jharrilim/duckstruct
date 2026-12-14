@@ -1,0 +1,36 @@
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 5
+
+/one
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 5
+
+/two
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 7
+connection: close
+
+/three
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 5
+connection: close
+
+/old
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 6
+
+/kept
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 6
+connection: close
+
+/last
+

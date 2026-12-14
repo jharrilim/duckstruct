@@ -1,0 +1,33 @@
+// An HTTP/1.1 connection stays open for the next request, and requests sent together
+// are answered in order. `Connection: close`, or HTTP/1.0, closes it after the answer.
+
+use net::{ listen, connect }
+use http::{ serve_on, text, Request }
+
+f handle(req: Request) = text(200, req.path + "\n")
+
+// What a connection was sent, without the `\r` of its line ends.
+f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+
+let listener = listen("127.0.0.1:0").await?
+let serving = serve_on(listener, handle)
+let address = listener.address()
+
+// Three requests at once, the last asking to close: all answered, then the end.
+let conn = connect(address).await?
+conn.write_text("GET /one HTTP/1.1\r\n\r\nGET /two HTTP/1.1\r\n\r\nGET /three HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+print(shown(conn.read_to_end().await?))
+conn.close()
+
+// HTTP/1.0 closes after one, unless it asks to keep the connection.
+let old = connect(address).await?
+old.write_text("GET /old HTTP/1.0\r\n\r\nGET /ignored HTTP/1.0\r\n\r\n").await?
+print(shown(old.read_to_end().await?))
+old.close()
+
+let kept = connect(address).await?
+kept.write_text("GET /kept HTTP/1.0\r\nConnection: keep-alive\r\n\r\nGET /last HTTP/1.0\r\n\r\n").await?
+print(shown(kept.read_to_end().await?))
+kept.close()
+
+listener.close()

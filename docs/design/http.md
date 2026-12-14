@@ -142,7 +142,7 @@ pub struct Pair { name: string, value: string }
 
 Methods: `req.header(name)` (case-insensitive, `Option<string>`), `req.query_value(name)`
 (`Option<string>`), `req.param(name)` (`string`: the router only calls a handler when its
-parameters are there), and `req.text()` (the body as text, `Result<string, HttpError>`).
+parameters are there), and `req.text()` (the body as text, `Result<string, TextError>`).
 
 There's no map type, so headers, query and parameters are arrays of pairs with lookups.
 They're short enough that a search costs nothing that matters. A `Map` in the language
@@ -255,7 +255,30 @@ gaps. Each is its own branch, with its tests, before the module:
    fail when that branch runs; LLVM stops with "can't read field `message` of string".
    Both should report it when checking.
 
+Found while building step 1, and fixed with it:
+
+- **A function checked ahead didn't see the structs and values defined before it.** A
+  function body calling one defined further down has the call typed by checking that
+  function early ("ahead"). That check didn't define the structs and top-level `let`s
+  between the two, so it failed, its errors were dropped (they're the later function's
+  own to report when it's reached), and the call's type became `_`. In `http` that
+  removed a branch: every request was answered 400. Now checking ahead defines them
+  first. (`forward_calls` relied on the old behaviour in one case: `x + k`, with `x` of
+  unknown type and `k` a number, is typed as a number, though `x` could be a string.
+  That's a gap of its own; the test now annotates `x`.)
+- **On JavaScript, a trait method called on `bytes` from code whose types aren't known**
+  (`self.body.to_text()` in an `impl`) wasn't found: the runtime didn't recognise a
+  `Uint8Array` as `bytes`.
+- **A standard library module's types come with their traits**, as an opaque type's do:
+  `req.header(...)` works with only `Request` imported, without importing
+  `RequestParts`.
+
 Smaller, not blocking:
+
+- `+` with an operand of unknown type and a number is typed as a number, though the
+  unknown one could be a string (`"a" + 1` is `"a1"`).
+- Strings have no `replace` and arrays of strings no `join`, and there's no way to read
+  a number from a string; tests and `http` write these as folds.
 
 - `f(string): Res` isn't accepted where `f(string): Task<Res>` is expected. The handler
   type with all four shapes makes this not matter here.
@@ -286,7 +309,13 @@ Handlers are also tested without a socket, through `a.handler()`.
 0. **The checker gaps** above, one branch each.
 1. **The protocol**: reading a request and writing a response over a `Connection`, and a
    plain `serve(address, handler)` that runs one handler for everything. `http_body`,
-   `http_keepalive`, `http_errors` (a handler's `Err`).
+   `http_keepalive`, `http_errors` (a handler's `Err`). **Done**, with `serve_on(listener,
+   handler)` beside `serve`, for a listener already made (the tests listen on port 0 and
+   need its address). `req.text()` gives `bytes.to_text()`'s `Result<string, TextError>`
+   rather than an `HttpError`, which nothing else needs yet. A handler's error goes to
+   stderr through a `net` leaf, `__net_log`, which only modules built on `net` can call.
+   A request line or header line has no length limit of its own until it ends: a client
+   can send one endless line (as with timeouts, below, not for the open internet yet).
 2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
    `http_params`.
 3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`.

@@ -816,6 +816,15 @@ double ds_net_close(double handle) {
   return 1;
 }
 
+/* Writes `text` and a newline to stderr, for modules built on `net` to report what went
+ * wrong (`http`, a handler's error). Gives 1. */
+double ds_net_log(const void *text) {
+  fwrite(text, 1, (size_t)block_length(text), stderr);
+  fputc('\n', stderr);
+  fflush(stderr);
+  return 1;
+}
+
 /* `"a.b.c.d:port"` or `"[v6]:port"`: the socket's own address (`peer` 0) or the other
  * side's, or "" if the handle is closed or it has none. */
 void *ds_net_address(double handle, double peer) {

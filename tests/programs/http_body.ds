@@ -1,0 +1,47 @@
+// An http server reads a request's line, headers, query and body, and answers with
+// its status, headers and body: here, what it was sent.
+
+use net::{ listen, connect, Connection }
+use http::{ serve_on, text, Request, Pair }
+
+f describe(req: Request) = {
+  let agent = match req.header("USER-AGENT") { Option::Some { value } => value, Option::None => "-" }
+  let name = match req.query_value("name") { Option::Some { value } => value, Option::None => "-" }
+  let query = for p in req.query |""| |acc, i| acc + " " + p.name + "=" + p.value
+  let body = match req.text() { Result::Ok { value } => value, Result::Err { error } => "?" }
+  text(200, "${req.method} ${req.path} agent=${agent} name=${name} query:${query} body=${body}")
+}
+
+// A whole number written in digits.
+f digits(s: string) = for c in s.chars() |0| |n, i| n * 10 + "0123456789".index_of(c)
+
+// A response as the client reads it: its head, then as many bytes as it says.
+f response(conn: Connection) = {
+  let head = for i in 0..50 |""| |acc, n| match conn.read_line().await? {
+    Option::Some { value } => if value == "" { break acc } else { acc + value + "\n" },
+    Option::None => break acc,
+  }
+  let length = for line in head.split("\n") |0| |n, i|
+    if line.starts_with("content-length: ") { digits(line.slice(16)) } else { n }
+  let body = conn.read_exact(length).await?
+  head + body.to_text_lossy()
+}
+
+let listener = listen("127.0.0.1:0").await?
+let serving = serve_on(listener, describe)
+let conn = connect(listener.address()).await?
+
+conn.write_text("GET /a%20b?name=duck&x=1+2 HTTP/1.1\r\nHost: here\r\nUser-Agent: test\r\n\r\n").await?
+print(response(conn).await?)
+
+conn.write_text("POST /echo HTTP/1.1\r\nContent-Length: 11\r\n\r\nhello there").await?
+print(response(conn).await?)
+
+// Asked to, the server says to go on before the body is sent.
+conn.write_text("PUT /later HTTP/1.1\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n").await?
+print(response(conn).await?)
+conn.write_text("later").await?
+print(response(conn).await?)
+
+conn.close()
+listener.close()

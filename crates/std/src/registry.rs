@@ -213,6 +213,7 @@ pub(crate) fn build_module_tycheck(
     hir
   };
   let mut tycheck = TyCheck::new(hir);
+  tycheck.stdlib_modules = Some(crate::is_stdlib_module);
   // The prelude's built-ins every backend has (`print`), then its own and those of the
   // modules it uses.
   let mut externals: Vec<(String, Ty)> = crate::PRELUDE_EXTERNALS

@@ -59,6 +59,9 @@ pub struct TyCheck {
   /// The standard library module that exports a name, if any (`pi` → `math`), to suggest
   /// its `use` when the name isn't defined. Set by the compiler, which has the library.
   pub stdlib_exports: Option<fn(&str) -> Option<&'static str>>,
+  /// Whether a linked module is the standard library's (`http`): its traits come with the
+  /// types it declares (see `opaque.rs`). Set by the compiler, which has the library.
+  pub stdlib_modules: Option<fn(&str) -> bool>,
   /// The linked module whose code is being checked (`None`: the program's own). See
   /// [`Diagnostics::context`].
   origin: Option<String>,
@@ -289,6 +292,7 @@ impl TyCheck {
       annotated_params: HashSet::default(),
       learned_elements: HashSet::default(),
       stdlib_exports: None,
+      stdlib_modules: None,
       origin: None,
       entry_call: None,
       module_calls: Vec::new(),

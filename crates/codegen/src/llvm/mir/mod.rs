@@ -118,10 +118,11 @@ pub(crate) enum NetOp {
   Bind,
   SendTo,
   Receive,
+  Log,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 12] = [
+  pub(crate) const ALL: [NetOp; 13] = [
     NetOp::Connect,
     NetOp::Lookup,
     NetOp::Listen,
@@ -134,6 +135,7 @@ impl NetOp {
     NetOp::Bind,
     NetOp::SendTo,
     NetOp::Receive,
+    NetOp::Log,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`).
@@ -157,6 +159,7 @@ impl NetOp {
       NetOp::Bind => "bind",
       NetOp::SendTo => "send_to",
       NetOp::Receive => "receive",
+      NetOp::Log => "log",
     }
   }
 
@@ -164,7 +167,7 @@ impl NetOp {
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
       NetOp::Connect | NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
-      NetOp::Lookup => &[Kind::Str],
+      NetOp::Lookup | NetOp::Log => &[Kind::Str],
       NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive => &[Kind::Number],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read => &[Kind::Number, Kind::Number, Kind::Number],
@@ -173,10 +176,10 @@ impl NetOp {
     }
   }
 
-  /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`,
-  /// which gives a number, and `address`, a string.
+  /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`
+  /// and `log`, which give a number, and `address`, a string.
   pub(crate) fn is_async(self) -> bool {
-    !matches!(self, NetOp::Close | NetOp::Address)
+    !matches!(self, NetOp::Close | NetOp::Log | NetOp::Address)
   }
 }
 

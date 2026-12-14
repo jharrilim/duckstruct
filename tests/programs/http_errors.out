@@ -1,0 +1,42 @@
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: close
+
+Internal Server Error
+HTTP/1.1 400 Bad Request
+content-type: text/plain; charset=utf-8
+content-length: 11
+connection: close
+
+Bad Request
+HTTP/1.1 400 Bad Request
+content-type: text/plain; charset=utf-8
+content-length: 11
+connection: close
+
+Bad Request
+HTTP/1.1 411 Length Required
+content-type: text/plain; charset=utf-8
+content-length: 15
+connection: close
+
+Length Required
+HTTP/1.1 413 Content Too Large
+content-type: text/plain; charset=utf-8
+content-length: 17
+connection: close
+
+Content Too Large
+HTTP/1.1 431 Request Header Fields Too Large
+content-type: text/plain; charset=utf-8
+content-length: 31
+connection: close
+
+Request Header Fields Too Large
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: close
+
+fine

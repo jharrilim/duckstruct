@@ -1,0 +1,14 @@
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 58
+GET /a b agent=test name=duck query: name=duck x=1 2 body=
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 49
+POST /echo agent=- name=- query: body=hello there
+HTTP/1.1 100 Continue
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 43
+PUT /later agent=- name=- query: body=later

@@ -274,6 +274,12 @@ fn close_ty() -> Ty {
   leaf(vec![Ty::Number(None)], Ty::Number(None))
 }
 
+/// `__net_log(text)`: writes `text` and a newline to stderr, and gives 1. Not one of
+/// `net`'s own: it's for modules built on it (`http`, a handler's error).
+fn log_ty() -> Ty {
+  leaf(vec![Ty::String(None)], Ty::Number(None))
+}
+
 fn address_ty() -> Ty {
   leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::String(None))
 }
@@ -304,5 +310,6 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_bind", connect_ty),
     external("__net_send_to", send_to_ty),
     external("__net_receive", handle_ty),
+    external("__net_log", log_ty),
   ],
 };

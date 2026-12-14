@@ -6,7 +6,8 @@
 //!
 //! Its module's own traits, implemented for it there, are its methods: they come with the
 //! value wherever it goes, without importing the trait (`conn.read()` with only
-//! `connect` imported), as a Rust type's inherent methods do.
+//! `connect` imported), as a Rust type's inherent methods do. The same goes for every
+//! type a standard library module declares (`http`'s `req.header(...)`).
 
 use diagnostics::Diagnostic;
 
@@ -25,13 +26,19 @@ impl TyCheck {
     (here.as_deref() != Some(owner)).then(|| owner.replace('/', "::"))
   }
 
-  /// Whether `trait_name`'s methods come with the type `for_type`: an opaque struct's own
-  /// module's trait, implemented for it.
+  /// Whether `trait_name`'s methods come with the type `for_type`: the trait of the module
+  /// that declares the type, implemented for it, when the type is opaque or the module is
+  /// the standard library's.
   pub(super) fn comes_with_type(&self, trait_name: &str, for_type: &str) -> bool {
     let module = |name: &str| name.rsplit_once('/').map(|(m, _)| m.to_string());
-    self.opaque_structs.contains(for_type)
-      && module(for_type).is_some()
-      && module(trait_name) == module(for_type)
+    let Some(owner) = module(for_type) else {
+      return false;
+    };
+    let standard = self
+      .stdlib_modules
+      .is_some_and(|is_std| is_std(&owner.replace('/', "::")));
+    (self.opaque_structs.contains(for_type) || standard)
+      && module(trait_name).as_ref() == Some(&owner)
   }
 
   /// Reports building (`building`) or reading the fields of the opaque struct `name` at

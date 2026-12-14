@@ -134,6 +134,7 @@ pub fn check_linked(
   }
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+  tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
   tycheck.infer_with_modules(
     None,
     (!prelude.is_empty()).then_some(prelude.as_slice()),

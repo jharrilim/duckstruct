@@ -175,6 +175,7 @@ register_stdlib! {
   }
   modules {
     file => file::DESCRIPTOR;
+    http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
     net => net::DESCRIPTOR;

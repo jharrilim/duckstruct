@@ -337,6 +337,12 @@ Duckstruct.Lib.Net =
       });
     }
 
+    // A line on stderr, for modules built on `net` to report what went wrong.
+    function log(text) {
+      process.stderr.write(text + "\n");
+      return 1;
+    }
+
     function close(handle) {
       var entry = handles.get(handle);
       if (!entry || entry.closed) return 0;
@@ -396,5 +402,6 @@ Duckstruct.Lib.Net =
       bind: bind,
       sendTo: sendTo,
       receive: receive,
+      log: log,
     };
   })();

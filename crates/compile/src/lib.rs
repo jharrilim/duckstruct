@@ -252,6 +252,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
@@ -326,6 +327,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<input>", &tycheck));
@@ -464,6 +466,7 @@ impl Compiler {
     let hir = lower(ast);
     let mut tycheck = TyCheck::new(hir);
     tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
+    tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors(source, "<eval>", &tycheck));
