@@ -1,0 +1,56 @@
+// Routes with parameters: `:name` matches one segment, a last `*` the rest of the path.
+// Paths are matched after percent-decoding; the query isn't part of the match, and is
+// read from `req.query`.
+
+use net::{ listen, connect }
+use http::{ app, text, Request, Pair }
+
+let a = app()
+  .get("/users/:id", f (req: Request) = text(200, "user " + req.param("id")))
+  .get("/users/:id/posts/:post", f (req: Request) = text(200, "post " + req.param("post") + " by " + req.param("id")))
+  .get("/files/*", f (req: Request) = text(200, "file [" + req.param("*") + "]"))
+  .get("/search", f (req: Request) = {
+    let q = match req.query_value("q") { Option::Some { value } => value, Option::None => "(none)" }
+    let all = for p in req.query |""| |acc, i| acc + " " + p.name + "=" + p.value
+    text(200, "search " + q + " |" + all)
+  })
+  // Added after `/users/:id`, so never reached for one segment.
+  .get("/users/me", f (req: Request) = text(200, "me"))
+
+let handle = a.handler()
+
+// A request as the server would read it from `target`: the path decoded, the query split.
+f request(path: string, query: [Pair]): Request =
+  Request { method: "GET", target: path, path, query, headers: [], body: b"", params: [], remote: "test" }
+
+f show(req: Request) = match handle(req).await {
+  Result::Ok { value } => print(req.path + " -> " + value.status + " " + value.body.to_text_lossy()),
+  Result::Err { error } => print(req.path + " -> error " + error.message()),
+}
+
+show(request("/users/7", [])).await
+show(request("/users/7/", [])).await
+show(request("/users/me", [])).await
+show(request("/users/7/posts/hello world", [])).await
+show(request("/users", [])).await
+show(request("/files/a/b/c.txt", [])).await
+show(request("/files", [])).await
+show(request("/search", [Pair { name: "q", value: "ducks & geese" }, Pair { name: "page", value: "2" }])).await
+show(request("/search", [])).await
+
+// From the wire: the path decoded a segment at a time before matching (`%2F` stays
+// in its segment), the query split and decoded.
+f body_of(address: string, target: string) = {
+  let conn = connect(address).await?
+  conn.write_text("GET " + target + " HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+  let answer = conn.read_to_end().await?.to_text_lossy()
+  conn.close()
+  answer.split("\r\n\r\n")[1]
+}
+
+let listener = listen("127.0.0.1:0").await?
+let serving = a.listen_on(listener)
+let address = listener.address()
+print(body_of(address, "/users/duck%20d%2Fx/posts/%C3%A9").await?)
+print(body_of(address, "/search?q=two+words&q=again&x").await?)
+listener.close()

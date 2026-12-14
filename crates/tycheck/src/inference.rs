@@ -1699,13 +1699,18 @@ impl TyCheck {
         // the earlier definition in it.
         let scope = &mut scope.extend_frames(&closure_scope);
 
-        // An annotated parameter given an argument of unknown type keeps its written
-        // type in the body, rather than becoming unknown.
+        // An annotated parameter given an argument of unknown type, or an array of
+        // unknown elements (a fold's that started from `[]`), keeps its written type in
+        // the body, rather than becoming unknown.
         let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
           .iter()
           .zip(args.iter().cloned())
           .map(|((name, param), arg)| {
-            let unknown = matches!(self.ty_db.expr(&arg).ty(), Ty::Generic);
+            let unknown = match self.ty_db.expr(&arg).ty() {
+              Ty::Generic => true,
+              Ty::Array(ArrayTy::Of(elem)) => matches!(*elem, Ty::Generic),
+              _ => false,
+            };
             if unknown && self.annotated_params.contains(param) {
               (name.clone(), *param)
             } else {

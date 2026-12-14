@@ -1,0 +1,16 @@
+GET /: 200 content-type=text/plain; charset=utf-8 home
+GET /notes: 200 content-type=text/plain; charset=utf-8 no notes yet
+POST /notes: 201 content-type=text/plain; charset=utf-8 added: a note
+PUT /notes: 405 content-type=text/plain; charset=utf-8 allow=GET, HEAD, POST, DELETE Method Not Allowed
+GET /nowhere: 404 content-type=text/plain; charset=utf-8 Not Found
+GET /broken: error file not found: no/such/file.txt
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 12
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: close
+
+home

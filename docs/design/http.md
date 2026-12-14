@@ -80,6 +80,7 @@ route's handler.
 | `a.wrap(middleware)` | `a` with `middleware` around every route (`use` is a keyword, so not Express's name) |
 | `a.handler()` | the app as one handler, `f(Request): Task<Result<Response, _>>`: routing with the middleware around it, for tests |
 | `a.listen(address)` | a `Task<Result<..., NetError>>` that serves until the listener fails |
+| `a.listen_on(listener)` | the same, on a listener already made (port 0, in tests) |
 
 A handler is a function of a `Request` that gives any of:
 
@@ -130,6 +131,7 @@ first alias if the language gets them (see "Before `http`").
 ```duckstruct nocheck
 pub struct Request {
   method: string,          // "GET", as sent
+  target: string,          // "/users/7?x=1", the path and query as sent, not decoded
   path: string,            // "/users/7", decoded, without the query
   query: [Pair],           // decoded pairs from after the `?`
   headers: [Pair],         // in the order sent; names as sent
@@ -317,7 +319,31 @@ Handlers are also tested without a socket, through `a.handler()`.
    A request line or header line has no length limit of its own until it ends: a client
    can send one endless line (as with timeouts, below, not for the open internet yet).
 2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
-   `http_params`.
+   `http_params`. **Done**, with these changes and additions:
+   - An app's routes are an array of `Route { method, segments, handle }`. On LLVM each
+     closure has a kind of its own, and `push` refused a route whose handler was a
+     different closure. Now `push` widens the array's element kind to a union of both,
+     converting the elements already there (`pushing_different_functions`), and `await`
+     on a value that may or may not be a task awaits whichever it holds. The middleware
+     array of step 3 relies on the same.
+   - `Request` has `target`, the path and query as sent. Routes are matched against its
+     segments, each decoded, so an encoded `/` (`%2F`) stays inside its segment; `path`
+     is decoded whole, for reading.
+   - `req.param(name)` is `""` for a name the route doesn't have.
+   - `HEAD` is answered by the server, not the router: the response to a `HEAD` is
+     written without its body, so `serve` with a plain handler gets it too.
+   - `a.listen_on(listener)`, beside `a.listen(address)`, as `serve_on` is beside
+     `serve`.
+   - An annotated parameter given an array whose elements aren't known (a fold's that
+     started from `[]`) keeps its written type, as it does for an argument of unknown
+     type.
+   - Fixed on the way, on LLVM: a fold that starts from `[]` and fills it leaked the
+     elements it held when its last step kept the accumulator as it was (a path with a
+     trailing `/`). The accumulator kept the empty array's kind, so it was released as
+     an array of nothing. (`folds_skipping_the_last_element`.)
+   - Found, not fixed: pushing an array onto a fold's `[]` (`acc.push([n, n * 10])`) is
+     refused by the checker, which takes the pushed array for an object of array
+     methods.
 3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`.
    `http_middleware`, the rest of `http_errors`.
 4. **Docs**: a reference page for `http`, and a guide page building a small JSON API.

@@ -16,6 +16,9 @@ pub struct Pair { name: string, value: string }
 
 pub struct Request {
   method: string,
+  // The path and query as sent, not decoded: what routes are matched against, a segment
+  // at a time.
+  target: string,
   path: string,
   query: [Pair],
   headers: [Pair],
@@ -31,6 +34,7 @@ trait RequestParts {
   f header(self, name: string);
   f query_value(self, name: string);
   f text(self);
+  f param(self, name: string);
 }
 
 impl RequestParts for Request {
@@ -39,6 +43,12 @@ impl RequestParts for Request {
   f query_value(self, name: string): Option<string> = __lookup(self.query, name, false)
   // The body as text: `Err` if it isn't UTF-8.
   f text(self) = self.body.to_text()
+  // The route's parameter `name` (`:name`, or `*` for the rest of the path); "" if the
+  // route has none of that name.
+  f param(self, name: string): string = match __lookup(self.params, name, false) {
+    Option::Some { value } => value,
+    Option::None => "",
+  }
 }
 
 trait ResponseParts {
@@ -98,6 +108,158 @@ struct Head { headers: [Pair], size: number, status: number }
 let HEAD_LIMIT = 16384
 let BODY_LIMIT = 1048576
 
+// A route: the method it answers, its path's segments (`:name` and a last `*` match
+// any), and its handler.
+struct Route {
+  method: string,
+  segments: [string],
+  handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+}
+
+// An app: its routes, tried in the order they were added.
+pub struct App { routes: [Route] }
+
+// An app with no routes: every request is a 404.
+pub f app(): App = App { routes: [] }
+
+trait Routing {
+  f route(self, method: string, path: string, handle);
+  f get(self, path: string, handle);
+  f post(self, path: string, handle);
+  f put(self, path: string, handle);
+  f patch(self, path: string, handle);
+  f delete(self, path: string, handle);
+  f handler(self);
+  f listen(self, address: string);
+  f listen_on(self, listener: Listener);
+}
+
+impl Routing for App {
+  f route(
+    self,
+    method: string,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App =
+    App { routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }) }
+  f get(
+    self,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App = self.route("GET", path, handle)
+  f post(
+    self,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App = self.route("POST", path, handle)
+  f put(
+    self,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App = self.route("PUT", path, handle)
+  f patch(
+    self,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App = self.route("PATCH", path, handle)
+  f delete(
+    self,
+    path: string,
+    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  ): App = self.route("DELETE", path, handle)
+  // The app as one handler: routing, giving a task of a `Result`. For tests, and for
+  // `serve`.
+  f handler(self) = f (req: Request) = __dispatch(self.routes, req)
+  // Listens on `address` and serves the app until listening fails.
+  f listen(self, address: string) = serve(address, self.handler())
+  // Serves the app on a listener already made, until accepting fails.
+  f listen_on(self, listener: Listener) = serve_on(listener, self.handler())
+}
+
+// A path's segments, without empty ones: `/a//b/` is `["a", "b"]`.
+f __segments(path: string): [string] =
+  for s in path.split("/") |[]| |acc, i| if s == "" { acc } else { acc.push(s) }
+
+// What matching a route's segments against a path's gave.
+struct Match { ok: boolean, params: [Pair] }
+
+f __match(pattern: [string], path: [string]): Match = {
+  let count = pattern.length()
+  let star = count > 0 && pattern[count - 1] == "*"
+  let fits = if star { path.length() >= count - 1 } else { path.length() == count }
+  if !fits { Match { ok: false, params: [] } }
+  else {
+    for i in 0..count |Match { ok: true, params: [] }| |m, n| {
+      let p = pattern[i]
+      if p == "*" { break Match { ok: true, params: m.params.push(Pair { name: "*", value: __rest(path, i) }) } }
+      else if p.starts_with(":") { Match { ok: true, params: m.params.push(Pair { name: p.slice(1), value: path[i] }) } }
+      else if p == path[i] { m }
+      else { break Match { ok: false, params: [] } }
+    }
+  }
+}
+
+// The path's segments from `from` on, joined with `/`.
+f __rest(path: [string], from: number): string =
+  for i in from..path.length() |""| |acc, n| if n == 0 { path[i] } else { acc + "/" + path[i] }
+
+// `parts`, with `separator` between each two.
+f __join(parts: [string], separator: string): string =
+  for p in parts |""| |acc, i| if i == 0 { p } else { acc + separator + p }
+
+// Which route answers: its index, with its parameters, or -1 with the methods of the
+// routes whose path matched.
+struct Found { index: number, params: [Pair], allowed: [string] }
+
+f __dispatch(routes: [Route], req: Request) = {
+  // Matched a segment at a time, each decoded, so an encoded `/` (`%2F`) stays in its
+  // segment.
+  let at = req.target.index_of("?")
+  let raw = if at < 0 { req.target } else { req.target.slice(0, at) }
+  let path = for s in __segments(raw) |[]| |acc, i| acc.push(__decode(s, false))
+  // A `GET` route answers `HEAD` too; the server leaves out the body.
+  let method = if req.method == "HEAD" { "GET" } else { req.method }
+  let found = for r in routes |Found { index: 0 - 1, params: [], allowed: [] }| |acc, i| {
+    let m = __match(r.segments, path)
+    if !m.ok { acc }
+    else if r.method == method { break Found { index: i, params: m.params, allowed: acc.allowed } }
+    else { Found { index: acc.index, params: acc.params, allowed: acc.allowed.push(r.method) } }
+  }
+  if found.index >= 0 {
+    let routed = Request {
+      method: req.method,
+      target: req.target,
+      path: req.path,
+      query: req.query,
+      headers: req.headers,
+      body: req.body,
+      params: found.params,
+      remote: req.remote,
+    }
+    __as_result(routes[found.index].handle(routed).await)
+  } else if found.allowed.length() == 0 {
+    Result::Ok { value: text(404, "Not Found") }
+  } else {
+    Result::Ok { value: text(405, "Method Not Allowed").with_header("allow", __allowed(found.allowed)) }
+  }
+}
+
+// A handler's value as a `Result`.
+f __as_result(r) = match r {
+  Response { status, headers, body } => Result::Ok { value: r },
+  Result::Ok { value } => r,
+  Result::Err { error } => r,
+}
+
+// The methods for an `Allow` header: each once, with `HEAD` after `GET`.
+f __allowed(methods: [string]): string = {
+  let unique = for m in methods |[]| |acc, i| {
+    let seen = for s in acc |false| |found, k| if s == m { break true } else { found }
+    if seen { acc } else if m == "GET" { acc.push("GET").push("HEAD") } else { acc.push(m) }
+  }
+  __join(unique, ", ")
+}
+
 f __serve_connection(
   conn: Connection,
   handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
@@ -107,12 +269,12 @@ f __serve_connection(
     match __read_request(conn, remote).await {
       Read::Got { request, close } => {
         let res = __settle(handle(request).await, request)
-        let wrote = conn.write(__response_bytes(res, close)).await
+        let wrote = conn.write(__response_bytes(res, close, request.method == "HEAD")).await
         let ok = match wrote { Result::Ok { value } => true, Result::Err { error } => false }
         if close || !ok { break n + 1 } else { n + 1 }
       },
       Read::Bad { status } => {
-        let wrote = conn.write(__response_bytes(text(status, __reason(status)), true)).await
+        let wrote = conn.write(__response_bytes(text(status, __reason(status)), true, false)).await
         break n
       },
       Read::End => break n,
@@ -215,6 +377,7 @@ f __read_body(
             Read::Got {
               request: Request {
                 method,
+                target,
                 path: __decode(path, false),
                 query: __query(query),
                 headers,
@@ -280,12 +443,14 @@ f __decode(s: string, plus: boolean): string = {
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
-f __response_bytes(res: Response, close: boolean): bytes = {
+// The response as written: its status line, headers and `Content-Length`, then its body,
+// unless it answers a `HEAD` (`head_only`).
+f __response_bytes(res: Response, close: boolean, head_only: boolean): bytes = {
   let status_line = "HTTP/1.1 " + res.status + " " + __reason(res.status) + "\r\n"
   let head = for h in res.headers |status_line| |acc, i| acc + h.name + ": " + h.value + "\r\n"
   let sized = head + "content-length: " + res.body.length() + "\r\n"
   let ended = if close { sized + "connection: close\r\n\r\n" } else { sized + "\r\n" }
-  ended.to_bytes() + res.body
+  if head_only { ended.to_bytes() } else { ended.to_bytes() + res.body }
 }
 
 f __reason(status: number): string = match status {

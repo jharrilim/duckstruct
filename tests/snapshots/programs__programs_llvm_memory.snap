@@ -37,9 +37,11 @@ function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_functions: live=0 allocations=3 bytes=86
 generics: live=0 allocations=7 bytes=196
 guards: live=0 allocations=56 bytes=2569
-http_body: live=0 allocations=564 bytes=35350
-http_errors: live=0 allocations=748 bytes=117013
-http_keepalive: live=0 allocations=503 bytes=34214
+http_basic: live=0 allocations=409 bytes=25760
+http_body: live=0 allocations=564 bytes=35406
+http_errors: live=0 allocations=748 bytes=117157
+http_keepalive: live=0 allocations=503 bytes=34310
+http_params: live=0 allocations=776 bytes=40384
 if_without_else: live=0 allocations=0 bytes=0
 indexing: live=0 allocations=17 bytes=709
 infinity: live=0 allocations=12 bytes=546

@@ -1,0 +1,49 @@
+// An app answers each request with its first matching route: a route for the path but
+// not the method is a 405 with `Allow`, no route a 404, and a `GET` route answers
+// `HEAD` without the body.
+
+use net::{ listen, connect }
+use file::{ read }
+use http::{ app, text, Request, Response }
+
+let notes = app()
+  .get("/", f (req: Request) = text(200, "home"))
+  .get("/notes", f (req: Request) = {
+    let _ = read("no/such/notes.txt").await
+    text(200, "no notes yet")
+  })
+  .post("/notes", f (req: Request) = text(201, "added: " + req.body.to_text_lossy()))
+  .delete("/notes", f (req: Request) = text(204, ""))
+  .get("/broken", f (req: Request) = {
+    let contents = read("no/such/file.txt").await?
+    text(200, contents)
+  })
+
+// Through the app's handler, with no socket.
+let handle = notes.handler()
+f request(method: string, path: string, body: string): Request =
+  Request { method, target: path, path, query: [], headers: [], body: body.to_bytes(), params: [], remote: "test" }
+
+f shown(r: Response) = {
+  let headers = for h in r.headers |""| |acc, i| acc + " " + h.name + "=" + h.value
+  "${r.status}${headers} ${r.body.to_text_lossy()}"
+}
+
+for c in [["GET", "/"], ["GET", "/notes"], ["POST", "/notes"], ["PUT", "/notes"], ["GET", "/nowhere"], ["GET", "/broken"]] |0| |n, i| {
+  match handle(request(c[0], c[1], "a note")).await {
+    Result::Ok { value } => print("${c[0]} ${c[1]}: ${shown(value)}"),
+    Result::Err { error } => print("${c[0]} ${c[1]}: error ${error.message()}"),
+  }
+  n + 1
+}
+
+// Over a connection: `HEAD` gives the headers of the `GET`, with no body.
+f without_returns(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+
+let listener = listen("127.0.0.1:0").await?
+let serving = notes.listen_on(listener)
+let conn = connect(listener.address()).await?
+conn.write_text("HEAD /notes HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+print(without_returns(conn.read_to_end().await?))
+conn.close()
+listener.close()

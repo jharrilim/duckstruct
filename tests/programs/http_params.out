@@ -1,0 +1,11 @@
+/users/7 -> 200 user 7
+/users/7/ -> 200 user 7
+/users/me -> 200 user me
+/users/7/posts/hello world -> 200 post hello world by 7
+/users -> 404 Not Found
+/files/a/b/c.txt -> 200 file [a/b/c.txt]
+/files -> 200 file []
+/search -> 200 search ducks & geese | q=ducks & geese page=2
+/search -> 200 search (none) |
+post é by duck d/x
+search two words | q=two words q=again x=
