@@ -53,9 +53,12 @@ pub enum LinkProblem {
     item: String,
     at: Location,
   },
-  /// `ty::decode` or `ty::from_json` for a type that can't be read from JSON, and why.
+  /// `ty::decode` or `ty::from_json` for a type that can't be read from JSON (or
+  /// `ty::encode` or `ty::to_json` for one that can't be written as JSON, if `writes`),
+  /// and why.
   Undecodable {
     ty: String,
+    writes: bool,
     reason: String,
     at: Location,
   },
@@ -277,8 +280,9 @@ fn link_decoders(
     return Default::default();
   }
   let (decoders, undecodable) = crate::decode::generate(structs, &requests);
-  for (idx, ty, _) in &at {
-    if let Some((_, reason)) = undecodable.iter().find(|(t, _)| t == ty) {
+  for (idx, ty, method) in &at {
+    let writes = crate::decode::writes(method);
+    if let Some((_, _, reason)) = undecodable.iter().find(|(t, w, _)| t == ty && *w == writes) {
       let span = db.exprs[*idx].span();
       let module = db
         .linked
@@ -288,6 +292,7 @@ fn link_decoders(
       db.reported.insert(*idx);
       problems.push(LinkProblem::Undecodable {
         ty: own_name(ty).to_string(),
+        writes,
         reason: reason.clone(),
         at: Location { module, span },
       });

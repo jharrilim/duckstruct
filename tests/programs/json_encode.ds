@@ -1,0 +1,48 @@
+// `Type::encode(value)` writes a value as JSON text and `Type::to_json(value)` as a
+// `Json`, each type as `Type::decode` reads it back.
+use json::{ pretty, stringify, Json }
+
+struct Point { x: number, y: number }
+enum Color { Red, Green }
+enum Shape { Circle { r: number }, Poly { points: [Point] }, Empty }
+struct Doc {
+  name: string,
+  shapes: [Shape],
+  color: Color,
+  note: Option<string>,
+  size: number | string,
+  extra: Json,
+  at: { line: number },
+  tags: [string],
+}
+enum Tree { Leaf { value: number }, Node { left: Tree, right: Tree } }
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+let d = Doc {
+  name: "d" + z,
+  shapes: [Shape::Circle { r: z + 1 }, Shape::Poly { points: [Point { x: z, y: 2 }] }, Shape::Empty],
+  color: if z == 0 { Color::Green } else { Color::Red },
+  note: if z == 0 { Option::None } else { Option::Some { value: "n" } },
+  size: if z == 0 { "big" } else { z },
+  extra: Json::Bool { value: z == 0 },
+  at: { line: z + 3 },
+  tags: if z == 0 { ["a", "b\"c"] } else { [] },
+}
+print(Doc::encode(d))
+
+// Known when compiling.
+print(Point::encode(Point { x: 1.5, y: -2 }))
+print(stringify(Color::to_json(Color::Red)))
+let e = Doc { name: "e", shapes: [], color: Color::Red, note: Option::Some { value: "hi" }, size: 4, extra: Json::Null, at: { line: 1 }, tags: [] }
+print(Doc::encode(e))
+
+let t = Tree::Node { left: Tree::Leaf { value: z + 1 }, right: Tree::Node { left: Tree::Leaf { value: 2 }, right: Tree::Leaf { value: 3 } } }
+print(pretty(Tree::to_json(t)))
+
+// What's written reads back as the same value.
+match Doc::decode(Doc::encode(d)) {
+  Result::Ok { value } => print(Doc::encode(value) == Doc::encode(d)),
+  Result::Err { error } => print(error.message()),
+}

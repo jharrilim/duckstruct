@@ -1,4 +1,4 @@
-# Reading JSON into a program's own types
+# Reading JSON into a program's own types, and writing them
 
 ## Goal
 
@@ -48,8 +48,25 @@ let point = Point::from_json(value)?      // from a `Json`
    `` `Shape` can't be read from JSON: field `draw` of `Shape` is a function``. Linking
    reports it, and marks the call so the checker doesn't report it again.
 
+## Writing
+
+`Shape::encode(shape)` gives JSON text and `Shape::to_json(shape)` a `Json`, written by
+the same generator from the same declarations, so each type is written as it's read:
+fields in declared order, `None` as `null`, enum variants tagged with `"type"`. They
+can't fail, so give no `Result`.
+
+- **An enum of names alone is written as strings** (`"Red"`): reading takes either, and
+  that's how such an enum is usually written. Once any variant has fields, every variant
+  is an object, so a reader can always look at `"type"`.
+- **A union is written as the member the value is**, found with a `match` on its type.
+  An array type matches any array and an object type no value, so a union with two
+  array types, or with an object type, can't be written (it can still be read: the first
+  member that fits is taken).
+- **An associated function, not `json::encode(value)`**: linking writes the encoders, and
+  only knows a type where the program names it. A generic `encode` would need the
+  checker to choose the encoder by the argument's type.
+
 ## Not yet
 
 - Generic structs (`Pair<A, B>::decode` has no way to name the arguments).
-- Writing a struct back to JSON (`json::encode`), by the same rules.
 - Renaming a field to a key (`"first_name"`): there's no syntax for attributes.

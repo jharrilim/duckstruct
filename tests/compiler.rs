@@ -367,3 +367,28 @@ fn compile_reports_a_type_json_cant_give() {
     err
   );
 }
+
+#[test]
+fn compile_reports_a_type_json_cant_hold_when_writing() {
+  for (source, reason) in [
+    (
+      "struct Shape { name: string, draw: f(number): number }\nlet s = Shape::encode(Shape { name: \"a\", draw: f(x) = x })",
+      "field `draw` of `Shape` is a function",
+    ),
+    // Written, a value's member of the union is found by its type: two array types
+    // can't be told apart. Read, the first that fits is taken, so that's fine.
+    (
+      "struct Row { cells: [number] | [string] }\nlet s = Row::encode(Row { cells: [1] })",
+      "field `cells` of `Row` is a union of arrays",
+    ),
+  ] {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    fs::write(&entry, source).expect("write source");
+    let err = Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .expect_err("JSON can't hold it");
+    assert!(err.contains("can't be written as JSON"), "{}", err);
+    assert!(err.contains(reason), "{}", err);
+  }
+}

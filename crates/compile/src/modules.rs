@@ -57,13 +57,18 @@ pub fn resolve_module_path(
 pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   let mut deps = Vec::new();
   // `Shape::decode(text)` and `Shape::from_json(value)` read JSON with the `json` module,
-  // which they bring in without a `use`.
+  // and `Shape::encode(shape)` and `Shape::to_json(shape)` write it: they bring it in
+  // without a `use`.
   let decodes = ast.syntax().descendants().any(|node| {
     node.kind() == syntax::SyntaxKind::PathExpression
       && ast::expr::Expr::cast(node).is_some_and(|e| match e {
         ast::expr::Expr::PathExpr(p) => {
           let segments = p.segments();
-          segments.len() == 2 && matches!(segments[1].as_str(), "decode" | "from_json")
+          segments.len() == 2
+            && matches!(
+              segments[1].as_str(),
+              "decode" | "from_json" | "encode" | "to_json"
+            )
         }
         _ => false,
       })
@@ -172,18 +177,32 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
       )
       .with_primary_label(format!("`{}` isn't in `{}`", item, module)),
     ),
-    hir::LinkProblem::Undecodable { ty, reason, at } => Some(
-      Diagnostic::error(
-        "type::json_decode",
-        format!("`{}` can't be read from JSON", ty),
-        at.span,
+    hir::LinkProblem::Undecodable {
+      ty,
+      writes,
+      reason,
+      at,
+    } => {
+      let (code, message) = if *writes {
+        (
+          "type::json_encode",
+          format!("`{}` can't be written as JSON", ty),
+        )
+      } else {
+        (
+          "type::json_decode",
+          format!("`{}` can't be read from JSON", ty),
+        )
+      };
+      Some(
+        Diagnostic::error(code, message, at.span)
+          .with_primary_label(reason.clone())
+          .with_note(
+            "JSON holds numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them"
+              .to_string(),
+          ),
       )
-      .with_primary_label(reason.clone())
-      .with_note(
-        "JSON gives numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them"
-          .to_string(),
-      ),
-    ),
+    }
   }
 }
 

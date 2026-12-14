@@ -1,8 +1,11 @@
-//! Decoding JSON into a program's own types: `Shape::decode(text)` and
-//! `Shape::from_json(value)`. Each is a function written in Duckstruct from the type's
+//! Reading JSON into a program's own types, `Shape::decode(text)` and
+//! `Shape::from_json(value)`, and writing them as JSON, `Shape::encode(shape)` and
+//! `Shape::to_json(shape)`. Each is a function written in Duckstruct from the type's
 //! declaration, linked into the program as if the `json` module had it (see
-//! docs/design/json-decoding.md). Its types are written as placeholders (`__ds_jt0`) that
+//! docs/design/json.md). Its types are written as placeholders (`__ds_jt0`) that
 //! linking renames to the types they stand for, wherever those are defined.
+//!
+//! Each type is read from, and written as:
 //!
 //! - `number`, `string`, `boolean`: that kind of JSON value.
 //! - `Json`: any value, as it is.
@@ -11,7 +14,10 @@
 //! - A struct, or `{ x: T }`: an object with those fields; others are ignored.
 //! - An enum: an object whose `"type"` is the variant's name, with its fields; a variant
 //!   without fields may also be just its name, as a string.
-//! - `A | B`: the first that the value is.
+//! - `A | B`: the first that the value is. Written, the one it is (so at most one of them
+//!   can be an array, and none an object type, which the value can't be told apart by).
+//!
+//! An enum whose variants all have no fields is written as their names alone.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,10 +28,15 @@ use crate::ty::{StructField, TypeExpr};
 /// its type parameters and fields.
 pub(crate) type StructInfo = (String, Vec<String>, Vec<StructField>);
 
-/// The methods a type is decoded with.
-pub(crate) const METHODS: [&str; 2] = ["decode", "from_json"];
+/// The methods a type is read from JSON and written as JSON with.
+pub(crate) const METHODS: [&str; 4] = ["decode", "from_json", "encode", "to_json"];
 
-/// The decoders asked for, written out.
+/// Whether `method` writes JSON (else it reads it).
+pub(crate) fn writes(method: &str) -> bool {
+  matches!(method, "encode" | "to_json")
+}
+
+/// The decoders and encoders asked for, written out.
 pub(crate) struct Decoders {
   /// Their source, using the `json` module's names, and the placeholders in `types`.
   pub source: String,
@@ -45,30 +56,35 @@ struct Gen<'a> {
   db: &'a [StructInfo],
   /// Each type's number, given as it's first written.
   ids: HashMap<String, usize>,
-  /// The types numbered but not yet written.
-  pending: Vec<String>,
+  /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
+  asked: HashSet<(String, bool)>,
+  /// Those not yet written.
+  pending: Vec<(String, bool)>,
   /// Each array helper's number, by its element type as written.
   arrays: HashMap<String, usize>,
+  /// Each array-writing helper's number, by its element type as written.
+  written_arrays: HashMap<String, usize>,
   /// Each object-shape helper's number, by its type as written.
   shapes: HashMap<String, usize>,
   out: String,
   fresh: usize,
 }
 
-/// Decoders for `requests`, `(type, method)` with `type` named as in the linked program,
-/// and for each type that can't be decoded, why.
+/// Decoders and encoders for `requests`, `(type, method)` with `type` named as in the
+/// linked program, and for each `(type, writes)` that can't be read or written, why.
 pub(crate) fn generate(
   db: &[StructInfo],
   requests: &[(String, String)],
-) -> (Decoders, Vec<(String, String)>) {
-  let mut problems = Vec::new();
+) -> (Decoders, Vec<(String, bool, String)>) {
+  let mut problems: Vec<(String, bool, String)> = Vec::new();
   let mut ok = Vec::new();
   for (ty, method) in requests {
-    match check_root(db, ty) {
+    let w = writes(method);
+    match check_root(db, ty, w) {
       Ok(()) => ok.push((ty.clone(), method.clone())),
       Err(reason) => {
-        if !problems.iter().any(|(t, _)| t == ty) {
-          problems.push((ty.clone(), reason));
+        if !problems.iter().any(|(t, pw, _)| t == ty && *pw == w) {
+          problems.push((ty.clone(), w, reason));
         }
       }
     }
@@ -76,17 +92,21 @@ pub(crate) fn generate(
   let mut gen = Gen {
     db,
     ids: HashMap::new(),
+    asked: HashSet::new(),
     pending: Vec::new(),
     arrays: HashMap::new(),
+    written_arrays: HashMap::new(),
     shapes: HashMap::new(),
     out: String::from(HELPERS),
     fresh: 0,
   };
   let mut entries = HashMap::new();
   for (ty, method) in &ok {
-    let k = gen.id(ty);
+    let k = gen.ask(ty, writes(method));
     let name = match method.as_str() {
       "decode" => format!("__ds_json_decode{}", k),
+      "encode" => format!("__ds_json_encode{}", k),
+      "to_json" => format!("__ds_json_to{}", k),
       _ => format!("__ds_json_of{}", k),
     };
     if entries
@@ -100,14 +120,24 @@ pub(crate) fn generate(
         "pub f {}(text: string): Result<__ds_jt{}, JsonError> = __ds_json_from{}(parse(text)?, \"\")?\n",
         name, k, k
       ),
+      "encode" => format!(
+        "pub f {}(value: __ds_jt{}): string = stringify(__ds_json_to{}(value))\n",
+        name, k, k
+      ),
+      // The encoder itself.
+      "to_json" => String::new(),
       _ => format!(
         "pub f {}(value: Json): Result<__ds_jt{}, JsonError> = __ds_json_from{}(value, \"\")\n",
         name, k, k
       ),
     };
   }
-  while let Some(ty) = gen.pending.pop() {
-    gen.write_type(&ty);
+  while let Some((ty, encode)) = gen.pending.pop() {
+    if encode {
+      gen.write_encoder(&ty);
+    } else {
+      gen.write_type(&ty);
+    }
   }
   let types = gen
     .ids
@@ -156,17 +186,23 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
   (!variants.is_empty()).then_some(Ok(Def::Enum(variants)))
 }
 
-/// Whether a value of the type named `root` can be read from JSON, and if not, why.
-fn check_root(db: &[StructInfo], root: &str) -> Result<(), String> {
+/// Whether a value of the type named `root` can be read from JSON (or written as JSON, if
+/// `writes`), and if not, why.
+fn check_root(db: &[StructInfo], root: &str, writes: bool) -> Result<(), String> {
   let mut seen = HashSet::new();
   match def(db, root) {
-    Some(Ok(_)) => check_named(db, root, &mut seen),
+    Some(Ok(_)) => check_named(db, root, writes, &mut seen),
     Some(Err(reason)) => Err(reason),
     None => Err(format!("`{}` isn't a struct or an enum", own_name(root))),
   }
 }
 
-fn check_named(db: &[StructInfo], name: &str, seen: &mut HashSet<String>) -> Result<(), String> {
+fn check_named(
+  db: &[StructInfo],
+  name: &str,
+  writes: bool,
+  seen: &mut HashSet<String>,
+) -> Result<(), String> {
   if !seen.insert(name.to_string()) {
     return Ok(());
   }
@@ -174,10 +210,10 @@ fn check_named(db: &[StructInfo], name: &str, seen: &mut HashSet<String>) -> Res
     Some(Ok(Def::Struct(fields))) => fields.iter().collect(),
     Some(Ok(Def::Enum(variants))) => variants.iter().flat_map(|(_, f)| f.iter()).collect(),
     Some(Err(reason)) => return Err(reason),
-    None => return Err(format!("`{}` can't be read from JSON", own_name(name))),
+    None => return Err(format!("`{}` isn't a struct or an enum", own_name(name))),
   };
   for field in fields {
-    check(db, &field.ty, seen).map_err(|what| match what {
+    check(db, &field.ty, writes, seen).map_err(|what| match what {
       Problem::Leaf(what) => format!("field `{}` of `{}` is {}", field.name, own_name(name), what),
       Problem::Inner(reason) => reason,
     })?;
@@ -192,35 +228,70 @@ enum Problem {
   Inner(String),
 }
 
-fn check(db: &[StructInfo], ty: &TypeExpr, seen: &mut HashSet<String>) -> Result<(), Problem> {
+fn check(
+  db: &[StructInfo],
+  ty: &TypeExpr,
+  writes: bool,
+  seen: &mut HashSet<String>,
+) -> Result<(), Problem> {
   match ty {
     TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
       ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean" | "json/Json") => Ok(()),
-      ([p], [inner]) if p == "Option" => check(db, inner, seen),
-      ([p], []) if def(db, p).is_some() => check_named(db, p, seen).map_err(Problem::Inner),
+      ([p], [inner]) if p == "Option" => check(db, inner, writes, seen),
+      ([p], []) if def(db, p).is_some() => check_named(db, p, writes, seen).map_err(Problem::Inner),
       _ => Err(Problem::Leaf(format!(
-        "`{}`, which JSON can't give",
+        "`{}`, which JSON has no form for",
         path.last().map(|p| own_name(p)).unwrap_or("?")
       ))),
     },
-    TypeExpr::Array(t) => check(db, t, seen),
-    TypeExpr::Shape(fields) => fields.iter().try_for_each(|(_, t)| check(db, t, seen)),
-    TypeExpr::Union(members) => members.iter().try_for_each(|t| check(db, t, seen)),
+    TypeExpr::Array(t) => check(db, t, writes, seen),
+    TypeExpr::Shape(fields) => fields
+      .iter()
+      .try_for_each(|(_, t)| check(db, t, writes, seen)),
+    TypeExpr::Union(members) => {
+      // Written, the member a value is is found by its type: arrays (any element type)
+      // all look alike, and an object type is no type a value has.
+      if writes {
+        let arrays = members
+          .iter()
+          .filter(|m| matches!(m, TypeExpr::Array(_)))
+          .count();
+        if arrays > 1 {
+          return Err(Problem::Leaf(
+            "a union of arrays, which a value can't be told apart by".to_string(),
+          ));
+        }
+        if members.iter().any(|m| matches!(m, TypeExpr::Shape(_))) {
+          return Err(Problem::Leaf(
+            "a union with an object type, which a value can't be told apart by".to_string(),
+          ));
+        }
+      }
+      members.iter().try_for_each(|t| check(db, t, writes, seen))
+    }
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
   }
 }
 
 impl Gen<'_> {
-  /// The number of the type named `name`, given (and its decoder to write) if it has none.
+  /// The number of the type named `name`, given if it has none.
   fn id(&mut self, name: &str) -> usize {
     if let Some(k) = self.ids.get(name) {
       return *k;
     }
     let k = self.ids.len();
     self.ids.insert(name.to_string(), k);
-    self.pending.push(name.to_string());
     k
+  }
+
+  /// The number of the type named `name`, with its encoder (if `encode`) or decoder to
+  /// write if it isn't yet.
+  fn ask(&mut self, name: &str, encode: bool) -> usize {
+    if self.asked.insert((name.to_string(), encode)) {
+      self.pending.push((name.to_string(), encode));
+    }
+    self.id(name)
   }
 
   fn fresh(&mut self) -> usize {
@@ -275,7 +346,7 @@ impl Gen<'_> {
             "match {v} {{ Json::Null => Result::Ok {{ value: Option::None }}, _ => match {inner} {{ Result::Ok {{ value: __ds_o{k} }} => Result::Ok {{ value: Option::Some {{ value: __ds_o{k} }} }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }} }}"
           )
         }
-        ([p], _) => format!("__ds_json_from{}({}, {})", self.id(p), v, at),
+        ([p], _) => format!("__ds_json_from{}({}, {})", self.ask(p, false), v, at),
         _ => format!("Result::Ok {{ value: {} }}", v),
       },
       TypeExpr::Array(elem) => {
@@ -425,5 +496,148 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
         );
       }
     }
+  }
+
+  /// An expression giving the `Json` that the value of the expression `v`, a `ty`, is
+  /// written as.
+  fn enc(&mut self, ty: &TypeExpr, v: &str) -> String {
+    match ty {
+      TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
+        ([p], []) if p == "number" => format!("Json::Number {{ value: {} }}", v),
+        ([p], []) if p == "string" => format!("Json::String {{ value: {} }}", v),
+        ([p], []) if p == "boolean" => format!("Json::Bool {{ value: {} }}", v),
+        ([p], []) if p == "json/Json" => v.to_string(),
+        ([p], [inner]) if p == "Option" => {
+          let k = self.fresh();
+          let inner = self.enc(inner, &format!("__ds_s{}", k));
+          format!(
+            "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => Json::Null }}"
+          )
+        }
+        ([p], _) => format!("__ds_json_to{}({})", self.ask(p, true), v),
+        _ => v.to_string(),
+      },
+      TypeExpr::Array(elem) => {
+        let k = self.written_array(elem);
+        format!("__ds_json_tarr{}({})", k, v)
+      }
+      TypeExpr::Shape(fields) => {
+        let fields: Vec<String> = fields
+          .iter()
+          .map(|(name, t)| {
+            let value = self.enc(t, &format!("{}.{}", v, name));
+            format!("Field {{ key: \"{}\", value: {} }}", name, value)
+          })
+          .collect();
+        format!("Json::Object {{ fields: [{}] }}", fields.join(", "))
+      }
+      // The member the value is, by its type.
+      TypeExpr::Union(members) => {
+        let mut cases = Vec::new();
+        for m in members {
+          let k = self.fresh();
+          let name = format!("__ds_m{}", k);
+          match m {
+            TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
+              let inner = self.enc(&args[0], &name);
+              cases.push(format!("Option::Some {{ value: {name} }} => {inner}"));
+              cases.push("Option::None => Json::Null".to_string());
+            }
+            TypeExpr::Array(_) => {
+              let value = self.enc(m, &name);
+              cases.push(format!("[...{name}] => {value}"));
+            }
+            _ => {
+              let written = self.written(m);
+              let value = self.enc(m, &name);
+              cases.push(format!("{written} {name} => {value}"));
+            }
+          }
+        }
+        format!("match {} {{ {} }}", v, cases.join(", "))
+      }
+      TypeExpr::Function { .. } | TypeExpr::Missing => "Json::Null".to_string(),
+    }
+  }
+
+  /// The number of the helper writing an array of `elem`s, written if it's new.
+  fn written_array(&mut self, elem: &TypeExpr) -> usize {
+    let written = self.written(elem);
+    if let Some(k) = self.written_arrays.get(&written) {
+      return *k;
+    }
+    let k = self.written_arrays.len();
+    self.written_arrays.insert(written.clone(), k);
+    let item = self.enc(elem, "x");
+    self.out += &format!(
+      "\npub f __ds_json_tarr{k}(xs: [{written}]): Json = Json::Array {{ items: for x in xs |[]| |acc, i| acc.push({item}) }}\n"
+    );
+    k
+  }
+
+  /// `Field { key, value }` for each of `fields`, read from the variables they're bound to
+  /// (`__ds_c_x`, by `bound`).
+  fn written_fields(
+    &mut self,
+    fields: &[StructField],
+    bound: impl Fn(&str) -> String,
+  ) -> Vec<String> {
+    fields
+      .iter()
+      .map(|field| {
+        let value = self.enc(&field.ty, &bound(&field.name));
+        format!("Field {{ key: \"{}\", value: {} }}", field.name, value)
+      })
+      .collect()
+  }
+
+  /// The encoder of the type named `name`, `__ds_json_to{k}(value)`.
+  fn write_encoder(&mut self, name: &str) {
+    let k = self.id(name);
+    let def = match def(self.db, name) {
+      Some(Ok(def)) => def,
+      _ => return,
+    };
+    let body = match def {
+      Def::Struct(fields) => {
+        let fields = fields.to_vec();
+        let written = self.written_fields(&fields, |f| format!("value.{}", f));
+        format!("Json::Object {{ fields: [{}] }}", written.join(", "))
+      }
+      Def::Enum(variants) => {
+        let variants: Vec<(String, Vec<StructField>)> =
+          variants.into_iter().map(|(v, f)| (v, f.to_vec())).collect();
+        // Names alone, if no variant has fields.
+        let names_only = variants.iter().all(|(_, fields)| fields.is_empty());
+        let mut cases = Vec::new();
+        for (variant, fields) in &variants {
+          if names_only {
+            cases.push(format!(
+              "__ds_jt{k}::{variant} => Json::String {{ value: \"{variant}\" }}"
+            ));
+            continue;
+          }
+          let tag =
+            format!("Field {{ key: \"type\", value: Json::String {{ value: \"{variant}\" }} }}");
+          let mut written = vec![tag];
+          written.extend(self.written_fields(fields, |f| format!("__ds_c_{}", f)));
+          let pattern = if fields.is_empty() {
+            format!("__ds_jt{k}::{variant}")
+          } else {
+            let binds: Vec<String> = fields
+              .iter()
+              .map(|f| format!("{}: __ds_c_{}", f.name, f.name))
+              .collect();
+            format!("__ds_jt{k}::{variant} {{ {} }}", binds.join(", "))
+          };
+          cases.push(format!(
+            "{pattern} => Json::Object {{ fields: [{}] }}",
+            written.join(", ")
+          ));
+        }
+        format!("match value {{\n  {},\n}}", cases.join(",\n  "))
+      }
+    };
+    self.out += &format!("\npub f __ds_json_to{k}(value: __ds_jt{k}): Json = {body}\n");
   }
 }

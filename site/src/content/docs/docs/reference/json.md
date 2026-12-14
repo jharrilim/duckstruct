@@ -1,6 +1,6 @@
 ---
 title: json
-description: Parsing JSON text into Json values, reading their parts, and writing them back.
+description: Parsing JSON text into Json values or your own types, reading their parts, and writing them back.
 ---
 
 ```duckstruct nocheck
@@ -180,3 +180,41 @@ print(pretty(point))
 Numbers are written as `print` writes them. A number that isn't finite (`nan`, or an
 infinity) has no JSON form, so it's written as `null`, as JavaScript's `JSON.stringify`
 does. In strings, `"`, `\` and the control characters are escaped.
+
+## Writing your own types
+
+`Type::encode(value)` writes a struct or enum as compact JSON text, and
+`Type::to_json(value)` gives it as a `Json`, to write with `pretty` or put in another
+value. Neither can fail. Each value is written the way `decode` reads it, so what's
+written reads back as the same value:
+
+```duckstruct
+use json::{ pretty }
+
+struct Point { x: number, y: number }
+enum Color { Red, Green }
+enum Mark { Pin { at: Point }, Line { points: [Point] } }
+struct Map { name: string, color: Color, marks: [Mark], note: Option<string> }
+
+let map = Map {
+  name: "home",
+  color: Color::Green,
+  marks: [Mark::Pin { at: Point { x: 1, y: 2 } }],
+  note: Option::None,
+}
+print(Map::encode(map))
+// {"name":"home","color":"Green","marks":[{"type":"Pin","at":{"x":1,"y":2}}],"note":null}
+print(pretty(Point::to_json(Point { x: 1, y: 2 })))
+// {
+//   "x": 1,
+//   "y": 2
+// }
+```
+
+- A struct's fields are written in the order it declares them.
+- `Option::None` is written as `null`.
+- A variant of an enum is an object with its name in `"type"`, then its fields. An enum
+  whose variants all have no fields, like `Color`, is written as just their names.
+- A value of a union is written as the member it is. So a type whose union has two array
+  types, or an object type, can't be written: the value doesn't say which it is. That's
+  an error where `encode` or `to_json` is written, as is a function or trait field.

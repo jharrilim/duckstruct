@@ -35,6 +35,7 @@ infinity: live=0 allocations=12 bytes=530
 interpolation: live=0 allocations=31 bytes=1229
 json: live=0 allocations=1019 bytes=49705
 json_decode: live=0 allocations=1557 bytes=101736
+json_encode: live=0 allocations=2545 bytes=101868
 json_fallback: live=0 allocations=691 bytes=37340
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0

@@ -1,0 +1,23 @@
+{"name":"d0","shapes":[{"type":"Circle","r":1},{"type":"Poly","points":[{"x":0,"y":2}]},{"type":"Empty"}],"color":"Green","note":null,"size":"big","extra":true,"at":{"line":3},"tags":["a","b\"c"]}
+{"x":1.5,"y":-2}
+"Red"
+{"name":"e","shapes":[],"color":"Red","note":"hi","size":4,"extra":null,"at":{"line":1},"tags":[]}
+{
+  "type": "Node",
+  "left": {
+    "type": "Leaf",
+    "value": 1
+  },
+  "right": {
+    "type": "Node",
+    "left": {
+      "type": "Leaf",
+      "value": 2
+    },
+    "right": {
+      "type": "Leaf",
+      "value": 3
+    }
+  }
+}
+true
