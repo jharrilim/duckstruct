@@ -26,7 +26,8 @@ use crate::ty::{StructField, TypeExpr};
 
 /// A struct (or an enum's variant, `Shape::Circle`) by its name in the linked program:
 /// its type parameters and fields.
-pub(crate) type StructInfo = (String, Vec<String>, Vec<StructField>);
+/// A struct's name, type parameters, fields, and whether it's opaque.
+pub(crate) type StructInfo = (String, Vec<String>, Vec<StructField>, bool);
 
 /// The methods a type is read from JSON and written as JSON with.
 pub(crate) const METHODS: [&str; 4] = ["decode", "from_json", "encode", "to_json"];
@@ -169,8 +170,15 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
     (!params.is_empty()).then(|| format!("`{}` has type parameters", own_name(name)))
   };
   let mut variants = Vec::new();
-  for (n, type_params, fields) in db {
+  for (n, type_params, fields, opaque) in db {
     if n == name {
+      // Its fields are its module's own business, so they can't be read or written.
+      if *opaque {
+        return Some(Err(format!(
+          "`{}` is opaque, so JSON has no form for it",
+          own_name(name)
+        )));
+      }
       return Some(match generic(type_params) {
         Some(reason) => Err(reason),
         None => Ok(Def::Struct(fields)),

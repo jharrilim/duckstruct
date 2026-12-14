@@ -33,6 +33,8 @@ pub enum Stmt {
   StructDef {
     name: String,
     pub_vis: bool,
+    /// `opaque struct`: only its own module's code can build one or read its fields.
+    opaque: bool,
     /// Its type parameters (`struct Pair<A, B>`); an enum's variant has the enum's.
     type_params: Vec<String>,
     fields: Vec<StructField>,

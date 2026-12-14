@@ -42,6 +42,10 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
 pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
   let r = match p.peek() {
     Some(TokenKind::Use) => Some(parsers::use_stmt(p)),
+    Some(TokenKind::Pub) if p.source.opaque_struct_at(1) => Some(parsers::struct_definition(p)),
+    Some(TokenKind::Identifier) if p.source.opaque_struct_at(0) => {
+      Some(parsers::struct_definition(p))
+    }
     Some(TokenKind::Pub) => match p.source.peek_next_kind() {
       Some(TokenKind::Let) => Some(parsers::let_stmt(p)),
       Some(TokenKind::Function) => Some(parsers::function_definition(p)),

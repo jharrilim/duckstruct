@@ -208,6 +208,10 @@ impl TyCheck {
         return self.ty_db.alloc(TypedExpr::Error);
       }
     };
+    if let Some(module) = self.opaque_elsewhere(&struct_name) {
+      self.push_opaque(&struct_name, &module, ast.span(), true);
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     // Exactly the declared fields, each of its declared type.
     let declared = self
       .struct_fields_of(&struct_name, module_map)
@@ -438,6 +442,15 @@ impl TyCheck {
     object_name: Option<String>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    if let Ty::Instance(name, _) = self.ty_db.expr(&typed_object).ty() {
+      if let Some(module) = self.opaque_elsewhere(&name) {
+        // A trait method on it (`c.read()`) is the module's to give, so it's fine.
+        if !self.struct_has_trait_method(&name, field) {
+          self.push_opaque(&name, &module, span, false);
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+      }
+    }
     let field_ty = match self.ty_db.expr(&typed_object).ty() {
       Ty::Object(Some(fields)) => match fields.get(field) {
         Some(ty) => ty.clone(),

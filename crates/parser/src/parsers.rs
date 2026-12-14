@@ -261,11 +261,18 @@ pub(super) fn use_stmt(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UseStatement)
 }
 
-/// `struct Name { ... }` or `pub struct Name { ... }` (pub consumed here when present).
+/// `struct Name { ... }` or `pub struct Name { ... }` (pub consumed here when present),
+/// either perhaps `opaque`: `pub opaque struct Name { ... }`. The `opaque` is its own
+/// node, so the struct's first name is still its own.
 pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   if p.at(TokenKind::Pub) {
     p.bump();
+  }
+  if p.source.opaque_struct_at(0) {
+    let o = p.start();
+    p.bump();
+    o.complete(p, SyntaxKind::Opaque);
   }
   p.expect(TokenKind::Struct);
   p.bump();

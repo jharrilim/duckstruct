@@ -952,6 +952,43 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    fn parse_opaque_struct() {
+      let code = "pub opaque struct Connection { handle: number }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_opaque_struct_without_pub() {
+      let parse = parse("opaque struct Handle { id: number }");
+      assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+      assert!(
+        parse.debug_tree().contains("Opaque@"),
+        "{}",
+        parse.debug_tree()
+      );
+    }
+
+    #[test]
+    fn opaque_is_a_name_elsewhere() {
+      // Not before `struct`, `opaque` is a name like any other.
+      for code in [
+        "let opaque = 1\nopaque + 1",
+        "f opaque(x) = x\nopaque(2)",
+        // A `struct` on the next line is a statement of its own.
+        "let opaque = 1\nopaque\nstruct S { n: number }",
+      ] {
+        let parse = parse(code);
+        assert!(parse.errors.is_empty(), "{}: {:?}", code, parse.errors);
+        assert!(
+          !parse.debug_tree().contains("Opaque@"),
+          "{}",
+          parse.debug_tree()
+        );
+      }
+    }
+
+    #[test]
     fn parse_struct_fields_separated_by_newlines() {
       assert_no_errors("struct Line {\n  from: Point\n  to: Point\n}");
     }

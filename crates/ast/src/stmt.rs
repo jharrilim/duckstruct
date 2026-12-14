@@ -171,6 +171,12 @@ impl StructDef {
       == Some(true)
   }
 
+  /// `opaque struct`: outside the module that declares it, it can't be built, and its
+  /// fields can't be read.
+  pub fn opaque(&self) -> Option<SyntaxNode> {
+    self.0.children().find(|c| c.kind() == SyntaxKind::Opaque)
+  }
+
   pub fn name(&self) -> Option<SyntaxToken> {
     self
       .0

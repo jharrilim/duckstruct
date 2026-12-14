@@ -352,6 +352,11 @@ const MISTAKES: &[(&str, &str)] = &[
     "use inside a function body",
     "f g() {\n  use json::{ parse }\n  1\n}\nprint(g())",
   ),
+  // `opaque struct` is the standard library's alone.
+  (
+    "opaque struct in a program",
+    "pub opaque struct Token { id: number }",
+  ),
 ];
 
 fn render(code: &str) -> String {

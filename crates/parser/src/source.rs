@@ -38,6 +38,24 @@ impl<'l, 'input> Source<'l, 'input> {
     self.peek_nth_kind(1)
   }
 
+  /// Whether the `n`th token from here (skipping trivia) is the name `opaque` and the one
+  /// after it, on the same line, `struct`: `opaque` is a word only there.
+  pub(crate) fn opaque_struct_at(&self, n: usize) -> bool {
+    let mut tokens = self
+      .tokens
+      .iter()
+      .skip(self.cursor)
+      .filter(|t| !t.kind.is_trivia());
+    let Some(word) = tokens.nth(n) else {
+      return false;
+    };
+    word.kind == TokenKind::Identifier
+      && word.text == "opaque"
+      && tokens
+        .next()
+        .is_some_and(|t| t.kind == TokenKind::Struct && t.line == word.line)
+  }
+
   /// The kind of the `n`th token from here, skipping trivia (`0` is the current one).
   pub(crate) fn peek_nth_kind(&self, n: usize) -> Option<TokenKind> {
     self

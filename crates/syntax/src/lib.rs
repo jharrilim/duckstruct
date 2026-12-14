@@ -192,6 +192,8 @@ pub enum SyntaxKind {
   ParenType,
   /// `x: number` inside `struct Name { ... }`.
   StructField,
+  /// The `opaque` of `opaque struct Name { ... }` (a name everywhere else).
+  Opaque,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

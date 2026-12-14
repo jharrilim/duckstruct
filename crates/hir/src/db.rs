@@ -58,6 +58,11 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
   byte_problems: Vec<ast::expr::ByteProblem>,
+  /// Whether the code being lowered is a standard library module's, which may declare
+  /// `opaque struct`s.
+  pub(crate) standard_library: bool,
+  /// Each `opaque` written where it isn't allowed: outside the standard library.
+  misplaced_opaques: Vec<TextRange>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -208,6 +213,12 @@ impl Database {
   /// What's wrong in the program's byte literals.
   pub fn byte_problems(&self) -> &[ast::expr::ByteProblem] {
     &self.byte_problems
+  }
+
+  /// Each `opaque` written outside the standard library, which alone may declare
+  /// `opaque struct`s.
+  pub fn misplaced_opaques(&self) -> &[TextRange] {
+    &self.misplaced_opaques
   }
 
   /// Each `use` written inside a block rather than at a file's top level.
@@ -390,6 +401,7 @@ impl Database {
           Some(Stmt::StructDef {
             name: format!("{}::{}", name.text(), variant.name()?.text()),
             pub_vis: def.is_pub(),
+            opaque: false,
             type_params: def.type_params(),
             fields: variant
               .fields()
@@ -596,6 +608,18 @@ impl Database {
       ast::Stmt::StructDef(ast) => Stmt::StructDef {
         name: ast.name()?.text().to_string(),
         pub_vis: ast.is_pub(),
+        opaque: match ast.opaque() {
+          Some(word) => {
+            if !self.standard_library {
+              let at = word
+                .first_token()
+                .map_or(word.text_range(), |t| t.text_range());
+              self.misplaced_opaques.push(at);
+            }
+            true
+          }
+          None => false,
+        },
         type_params: ast.type_params(),
         fields: ast
           .fields()

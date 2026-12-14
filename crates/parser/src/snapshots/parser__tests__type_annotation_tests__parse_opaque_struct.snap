@@ -1,0 +1,28 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "pub opaque struct Connection { handle: number }"
+---
+Root@0..47
+  StructStatement@0..47
+    Pub@0..3 "pub"
+    Whitespace@3..4 " "
+    Opaque@4..11
+      Identifier@4..10 "opaque"
+      Whitespace@10..11 " "
+    Struct@11..17 "struct"
+    Whitespace@17..18 " "
+    Identifier@18..28 "Connection"
+    Whitespace@28..29 " "
+    LeftBrace@29..30 "{"
+    Whitespace@30..31 " "
+    StructField@31..46
+      Identifier@31..37 "handle"
+      TypeAnnotation@37..46
+        Colon@37..38 ":"
+        Whitespace@38..39 " "
+        NamedType@39..46
+          Identifier@39..45 "number"
+          Whitespace@45..46 " "
+    RightBrace@46..47 "}"

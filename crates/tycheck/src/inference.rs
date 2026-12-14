@@ -11,6 +11,7 @@ mod index;
 mod interpolation;
 mod methods;
 mod narrowing;
+mod opaque;
 mod ops;
 mod patterns;
 mod primitives;
@@ -111,6 +112,11 @@ pub struct TyCheck {
   trait_names: HashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
+  /// The `opaque struct`s (see `opaque.rs`).
+  opaque_structs: HashSet<String>,
+  /// The linked module whose code is being checked (`None`: the program's, the
+  /// prelude's, or the checked file's own).
+  code_module: Option<String>,
   /// Each trait's method signatures as written (parameter and return annotations), which
   /// impl methods inherit.
   pub trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>>,
@@ -278,6 +284,8 @@ impl TyCheck {
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
+      opaque_structs: HashSet::default(),
+      code_module: None,
       annotated_params: HashSet::default(),
       learned_elements: HashSet::default(),
       stdlib_exports: None,
@@ -361,6 +369,7 @@ impl TyCheck {
           .with_help(help),
       );
     }
+    self.report_misplaced_opaques();
     for span in self.hir_db.misplaced_uses().to_vec() {
       self.diagnostics.push(
         Diagnostic::error(
@@ -566,7 +575,11 @@ impl TyCheck {
           pub_vis,
           type_params,
           fields,
+          opaque,
         } => {
+          if *opaque {
+            self.opaque_structs.insert(name.clone());
+          }
           // Its fields may use its type parameters.
           let outer_params = std::mem::replace(&mut self.type_param_scope, type_params.clone());
           let mut declared = Vec::with_capacity(fields.len());
@@ -684,9 +697,21 @@ impl TyCheck {
     // still (a recursive call is followed up to `MAX_CONSTANT_INLINE_DEPTH` levels). When
     // the stack runs low, continue on a newly allocated segment instead of overflowing:
     // threads other than the main one get as little as 2 MiB.
-    stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
+    //
+    // Which module's code it is: an opaque struct's insides are its module's alone.
+    // Calls inline bodies from other modules, so it's set for each expression and put
+    // back after.
+    let hir_db = Rc::clone(&self.hir_db);
+    let module = hir_db.module_of(*expr_idx);
+    let outer = (self.code_module.as_deref() != module)
+      .then(|| std::mem::replace(&mut self.code_module, module.map(str::to_string)));
+    let typed = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
-    })
+    });
+    if let Some(outer) = outer {
+      self.code_module = outer;
+    }
+    typed
   }
 
   fn infer_expr_on_stack(

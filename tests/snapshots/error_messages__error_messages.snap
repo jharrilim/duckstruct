@@ -1435,3 +1435,15 @@ error[module::use_in_block]: `use` goes at the top level of a file
   = help: move it to the top level: what it imports can then be used anywhere in the file
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== opaque struct in a program
+error[type::opaque_outside_std]: `opaque` is only for the standard library
+ --> main.ds:1:5
+  |
+1 | pub opaque struct Token { id: number }
+  |     ^^^^^^ not allowed in a program or its modules
+  |
+  = help: remove `opaque`: a struct of your own can be built and read anywhere
+
+error: could not compile `main.ds` due to 1 error

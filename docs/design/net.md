@@ -141,6 +141,17 @@ connection itself, outside the program, as a file changes when written.
   number into the runtime's table of open sockets. This is new: stdlib modules gain an
   `opaque` struct declaration (not available to programs yet), which the checker
   enforces where the module's code ends.
+
+  Built (step 1): `pub opaque struct Connection { handle: number }`, where `opaque` is a
+  word only right before `struct`. Outside the declaring module's code, a struct
+  literal of it is `type::opaque` ("a `Connection` can't be made here"), and so is
+  reading a field, directly or through a pattern ("a `Connection`'s fields can't be read
+  here"); its module's trait methods (`c.read()`) are fine. JSON has no form for it.
+  Passing it around, `==`, `is` and annotations work as for any struct. The checker
+  knows whose code it's in from the linked module each expression was lowered from, so
+  a module function inlined into a program's call still reads its own fields. `opaque`
+  in a program or one of its modules is `type::opaque_outside_std`: HIR records it
+  unless it's lowering a standard library module.
 - **Closing is explicit.** `close()` closes, and anything still open is closed when the
   program ends. On LLVM, reference counting could close a connection when its last
   copy goes, but JavaScript has nothing that does that dependably, and the two would
@@ -214,11 +225,13 @@ client together.
 ## Steps
 
 0. **`bytes`** (bytes.md).
-1. **Opaque types in stdlib modules**, and the handle table in both runtimes.
+1. **Opaque types in stdlib modules.** Done. (The handle table moved to step 3, which
+   is the first to use it.)
 2. **The LLVM scheduler waits with `poll()`**, the file helper signalling through a pipe.
    No new features: the file tests must pass unchanged.
-3. **TCP client**: `connect`, `lookup`, the reads and writes, `close_write`, `close`,
-   `peer`, `local`, `NetError`; JavaScript and LLVM.
+3. **TCP client**: the handle table in both runtimes; `connect`, `lookup`, the reads
+   and writes, `close_write`, `close`, `peer`, `local`, `NetError`; JavaScript and
+   LLVM.
 4. **TCP server**: `listen`, `accept`, `address`, `close`.
 5. **UDP**: `bind`, `send_to`, `receive`.
 6. **The playground's loopback**, and docs: a reference page for `net`, examples that run

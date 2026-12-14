@@ -104,7 +104,11 @@ pub fn link(
     // the program's spans, which a module's would overlap.
     let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
     let start = db.next_expr();
+    // A module's `opaque`s were reported when it was checked on its own (a standard
+    // library module may have them).
+    db.standard_library = true;
     let (stmts, uses) = lower_items(&mut db, module.root);
+    db.standard_library = false;
     db.linked.push((module.name.clone(), start..db.next_expr()));
     db.ref_expr_hir_idx_by_span = refs;
     uses_file |= uses
@@ -186,8 +190,9 @@ pub fn link(
         name,
         type_params,
         fields,
+        opaque,
         ..
-      } => Some((name.clone(), type_params.clone(), fields.clone())),
+      } => Some((name.clone(), type_params.clone(), fields.clone(), *opaque)),
       _ => None,
     })
     .collect();
@@ -1154,6 +1159,67 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       assert!(temp.starts_with("m/"), "{temp}");
       assert!(db.get_def_by_name(temp).is_some(), "{temp} is defined");
     }
+  }
+
+  #[test]
+  fn an_opaque_struct_has_no_json_form() {
+    // Its fields are its module's own business: JSON can't write them out or fill them in,
+    // whether it's the type asked for or inside it.
+    let field = |name: &str, ty: &str| crate::ty::StructField {
+      name: name.to_string(),
+      ty: crate::ty::TypeExpr::Named {
+        path: vec![ty.to_string()],
+        args: Vec::new(),
+        span: TextRange::default(),
+      },
+    };
+    let structs = vec![
+      (
+        "shop/Ticket".to_string(),
+        Vec::new(),
+        vec![field("id", "number")],
+        true,
+      ),
+      (
+        "Order".to_string(),
+        Vec::new(),
+        vec![field("ticket", "shop/Ticket")],
+        false,
+      ),
+    ];
+    let requests = [
+      ("shop/Ticket".to_string(), "encode".to_string()),
+      ("Order".to_string(), "decode".to_string()),
+    ];
+    let (_, problems) = crate::decode::generate(&structs, &requests);
+    let reasons: Vec<&str> = problems.iter().map(|(_, _, r)| r.as_str()).collect();
+    assert_eq!(
+      reasons,
+      vec![
+        "`Ticket` is opaque, so JSON has no form for it",
+        "`Ticket` is opaque, so JSON has no form for it"
+      ]
+    );
+  }
+
+  #[test]
+  fn opaque_is_the_standard_librarys_alone() {
+    // A module may declare one (the compiler links only the standard library's without
+    // checking them on their own first); the program may not.
+    let (db, _) = linked(
+      "opaque struct Mine { n: number }",
+      &[("shop", "pub opaque struct Ticket { id: number }")],
+    );
+    assert_eq!(db.misplaced_opaques().len(), 1);
+    assert!(
+      crate::lower(root("opaque struct S { n: number }"))
+        .misplaced_opaques()
+        .len()
+        == 1
+    );
+    let std_module =
+      crate::lower_standard_library(root("pub opaque struct S { n: number }"), false);
+    assert!(std_module.misplaced_opaques().is_empty());
   }
 
   #[test]

@@ -4046,3 +4046,115 @@ mod infinity {
     assert_eq!(display("c"), "NaN");
   }
 }
+
+mod opaque_structs {
+  use super::*;
+
+  /// A module as the standard library writes one: its `Ticket` is opaque.
+  const SHOP: &str = "pub opaque struct Ticket { id: number }\n\
+    pub f issue(id: number) = Ticket { id }\n\
+    pub f number_of(t: Ticket) = t.id\n\
+    pub f same(a: Ticket, b: Ticket) = match a { Ticket { id } => id == b.id }\n\
+    pub trait Show { f show(self): string; }\n\
+    impl Show for Ticket { f show(self) = \"ticket \" + self.id }";
+
+  fn root(source: &str) -> Root {
+    let parse = parse(source);
+    assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+    Root::cast(parse.syntax()).unwrap()
+  }
+
+  /// `program` checked with `SHOP` linked in as the module `shop`. (Linking lets a
+  /// module declare `opaque struct`s; the compiler links only the standard library's
+  /// unchecked, as a program's own modules are checked on their own first.)
+  fn errors(program: &str) -> Vec<String> {
+    let module = hir::Module {
+      name: "shop".to_string(),
+      root: root(SHOP),
+      imports: hir::Imports::new(),
+    };
+    let (db, problems) = hir::link(root(program), &hir::Imports::new(), vec![module]);
+    assert!(problems.is_empty(), "{:?}", problems);
+    let mut tycheck = TyCheck::new(db);
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn its_modules_functions_make_and_read_one() {
+    assert_eq!(
+      errors(
+        "use shop::{ issue, number_of, same }\n\
+         let t = issue(3)\n\
+         let n: number = number_of(t)\n\
+         let s: boolean = same(t, issue(3))\n\
+         let e = t == issue(4)\n\
+         let k = t is shop::Ticket"
+      ),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn its_modules_trait_methods_work_on_one() {
+    assert_eq!(
+      errors("use shop::{ issue, Show }\nlet s: string = issue(2).show()"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn a_program_cant_make_one() {
+    assert_eq!(
+      errors("use shop::{ Ticket }\nlet t = Ticket { id: 1 }"),
+      vec!["a `Ticket` can't be made here"]
+    );
+    assert_eq!(
+      errors("let t = shop::Ticket { id: 1 }"),
+      vec!["a `Ticket` can't be made here"]
+    );
+  }
+
+  #[test]
+  fn a_program_cant_read_its_fields() {
+    assert_eq!(
+      errors("use shop::{ issue }\nlet n = issue(1).id"),
+      vec!["a `Ticket`'s fields can't be read here"]
+    );
+    // Nor take it apart.
+    assert_eq!(
+      errors("use shop::{ issue, Ticket }\nlet n = match issue(1) { Ticket { id } => id }"),
+      vec!["a `Ticket`'s fields can't be read here"]
+    );
+  }
+
+  #[test]
+  fn a_parameter_annotated_with_it_still_cant_be_read() {
+    assert_eq!(
+      errors("use shop::{ issue, Ticket }\nf peek(t: Ticket) = t.id\nlet n = peek(issue(1))"),
+      vec!["a `Ticket`'s fields can't be read here"]
+    );
+  }
+
+  #[test]
+  fn a_program_cant_declare_one() {
+    let mut tycheck = TyCheck::new(hir::lower(root(
+      "opaque struct S { n: number }\nlet s = S { n: 1 }",
+    )));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    let errors: Vec<String> = tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect();
+    assert_eq!(errors, vec!["`opaque` is only for the standard library"]);
+  }
+}
