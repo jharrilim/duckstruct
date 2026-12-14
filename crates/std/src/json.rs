@@ -85,9 +85,12 @@ f __is_number(t: string): boolean = {
 f __lex_fail(l: Lex, why: string, at: number): Lex =
   Lex { tokens: l.tokens, mode: l.mode, text: l.text, hex: l.hex, high: l.high, start: l.start, error: why, at }
 
-// `l` in `mode`, with the token so far `text`.
-f __lex_go(l: Lex, mode: number, text: string): Lex =
-  Lex { tokens: l.tokens, mode, text, hex: l.hex, high: l.high, start: l.start, error: "", at: 0 }
+// `l` in `mode`, with `more` added to the token so far. (Taken apart first, so the text
+// is its only owner's and grows in place.)
+f __append(l: Lex, mode: number, more: string): Lex = {
+  let { tokens, text, hex, high, start } = l
+  Lex { tokens, mode, text: text + more, hex, high, start, error: "", at: 0 }
+}
 
 // The number or word `l` is in, ended before character `i`.
 f __lex_end(l: Lex, i: number): Lex =
@@ -118,20 +121,26 @@ f __in_string(l: Lex, c: string, i: number): Lex =
   else if c == "\"" {
     Lex { tokens: l.tokens.push(Tok { kind: "string", text: l.text, at: l.start }), mode: 0, text: "", hex: "", high: 0, start: i, error: "", at: 0 }
   }
-  else if c == "\\" { __lex_go(l, 2, l.text) }
+  else if c == "\\" { __append(l, 2, "") }
   else if __code_of(c) < 32 { __lex_fail(l, "control character in a string", i) }
-  else { __lex_go(l, 1, l.text + c) }
+  else { __append(l, 1, c) }
 
 f __escape(l: Lex, c: string, i: number): Lex =
   if c == "u" { Lex { tokens: l.tokens, mode: 3, text: l.text, hex: "", high: l.high, start: l.start, error: "", at: 0 } }
   else if l.high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-  else if c == "\"" || c == "\\" || c == "/" { __lex_go(l, 1, l.text + c) }
-  else if c == "n" { __lex_go(l, 1, l.text + "\n") }
-  else if c == "t" { __lex_go(l, 1, l.text + "\t") }
-  else if c == "r" { __lex_go(l, 1, l.text + "\r") }
-  else if c == "b" { __lex_go(l, 1, l.text + __from_code(8)) }
-  else if c == "f" { __lex_go(l, 1, l.text + __from_code(12)) }
+  else if c == "\"" || c == "\\" || c == "/" { __append(l, 1, c) }
+  else if c == "n" { __append(l, 1, "\n") }
+  else if c == "t" { __append(l, 1, "\t") }
+  else if c == "r" { __append(l, 1, "\r") }
+  else if c == "b" { __append(l, 1, __from_code(8)) }
+  else if c == "f" { __append(l, 1, __from_code(12)) }
   else { __lex_fail(l, "unknown escape `\\" + c + "`", i) }
+
+// `l` with its `\u` escape done.
+f __unescaped(l: Lex): Lex = {
+  let { tokens, text, start } = l
+  Lex { tokens, mode: 1, text, hex: "", high: 0, start, error: "", at: 0 }
+}
 
 f __hex_digit(l: Lex, c: string, i: number): Lex = {
   let d = __hex_value(c)
@@ -140,16 +149,16 @@ f __hex_digit(l: Lex, c: string, i: number): Lex = {
     Lex { tokens: l.tokens, mode: 3, text: l.text, hex: l.hex + c, high: l.high, start: l.start, error: "", at: 0 }
   } else {
     let code = __hex_number(l.hex + c)
-    let back = Lex { tokens: l.tokens, mode: 1, text: l.text, hex: "", high: 0, start: l.start, error: "", at: 0 }
+    let high = l.high
     if code >= 55296 && code < 56320 {
       // A high surrogate: its low one must come next.
-      if l.high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
+      if high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
       else { Lex { tokens: l.tokens, mode: 1, text: l.text, hex: "", high: code, start: l.start, error: "", at: 0 } }
     } else if code >= 56320 && code < 57344 {
-      if l.high == 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-      else { __lex_go(back, 1, l.text + __from_code(65536 + (l.high - 55296) * 1024 + (code - 56320))) }
-    } else if l.high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
-    else { __lex_go(back, 1, l.text + __from_code(code)) }
+      if high == 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
+      else { __append(__unescaped(l), 1, __from_code(65536 + (high - 55296) * 1024 + (code - 56320))) }
+    } else if high != 0 { __lex_fail(l, "lone surrogate in a \\u escape", i) }
+    else { __append(__unescaped(l), 1, __from_code(code)) }
   }
 }
 
@@ -157,8 +166,8 @@ f __lex_char(l: Lex, c: string, i: number): Lex =
   if l.mode == 1 { __in_string(l, c, i) }
   else if l.mode == 2 { __escape(l, c, i) }
   else if l.mode == 3 { __hex_digit(l, c, i) }
-  else if l.mode == 4 && __number_char(c) { __lex_go(l, 4, l.text + c) }
-  else if l.mode == 5 && __letter(c) { __lex_go(l, 5, l.text + c) }
+  else if l.mode == 4 && __number_char(c) { __append(l, 4, c) }
+  else if l.mode == 5 && __letter(c) { __append(l, 5, c) }
   else { __between(__lex_end(l, i), c, i) }
 
 // Lexing: one character at a time. `mode` is where the lexer is: 0 between tokens, 1 in
@@ -198,28 +207,32 @@ f __fail(p: Parse, t: Tok): Parse = {
 f __add(p: Parse, v: Json): Parse =
   if p.stack.length() == 0 { Parse { stack: [], done: [v], want: "end", error: "", at: 0 } }
   else {
-    let [...below, top] = p.stack
+    // Taken apart first, so the innermost array's items have one owner and grow in place.
+    let { stack, done } = p
+    let [...below, top] = stack
+    let { object, items, fields, key } = top
     Parse {
       stack: below.push(Open {
-        object: top.object,
-        items: if top.object { top.items } else { top.items.push(v) },
-        fields: if top.object { top.fields.push(Field { key: top.key, value: v }) } else { top.fields },
+        object,
+        items: if object { items } else { items.push(v) },
+        fields: if object { fields.push(Field { key, value: v }) } else { fields },
         key: "",
       }),
-      done: p.done, want: ", or close", error: "", at: 0,
+      done, want: ", or close", error: "", at: 0,
     }
   }
 
-f __open(p: Parse, object: boolean, want: string): Parse =
-  Parse { stack: p.stack.push(Open { object, items: [], fields: [], key: "" }), done: p.done, want, error: "", at: 0 }
+f __open(p: Parse, object: boolean, want: string): Parse = {
+  let { stack, done } = p
+  Parse { stack: stack.push(Open { object, items: [], fields: [], key: "" }), done, want, error: "", at: 0 }
+}
 
 // (A key is only wanted inside an object.)
 f __set_key(p: Parse, key: string): Parse = {
-  let [...below, top] = p.stack
-  Parse {
-    stack: below.push(Open { object: top.object, items: top.items, fields: top.fields, key }),
-    done: p.done, want: ":", error: "", at: 0,
-  }
+  let { stack, done } = p
+  let [...below, top] = stack
+  let { object, items, fields } = top
+  Parse { stack: below.push(Open { object, items, fields, key }), done, want: ":", error: "", at: 0 }
 }
 
 // The innermost array or object, closed, as a value of the one around it. (Only called

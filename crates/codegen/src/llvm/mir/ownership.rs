@@ -83,8 +83,33 @@ pub(crate) fn infer_borrowed(
 }
 
 /// The variables some use in `func` consumes.
+///
+/// A variable something read out of it is consumed counts too (`s.items.push(x)`,
+/// `l.text + c`, `Lex { tokens: l.tokens, ... }`, at any depth): borrowed, it would keep
+/// what was read shared, so an update of it copies every time, here or wherever it's
+/// passed on. Owned, it's dropped once read, so what was read is unique.
 fn consumed_vars(func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
   let mut out = HashSet::new();
+  // What each read-out value was read out of, first of all.
+  let mut source: HashMap<Var, Var> = HashMap::new();
+  for block in &func.blocks {
+    for i in &block.insts {
+      if let (
+        Some(dest),
+        Op::Field(from, _)
+        | Op::UnionMember(from, _)
+        | Op::Unbox(from)
+        | Op::ArrayGet(from, _)
+        | Op::ArrayRest(from, _, _),
+      ) = (i.dest, &i.op)
+      {
+        // Not a closure's captures: it's called again, so they stay shared anyway.
+        if !matches!(func.kind(*from), Kind::Func(_)) {
+          source.insert(dest, *source.get(from).unwrap_or(from));
+        }
+      }
+    }
+  }
   for block in &func.blocks {
     for i in &block.insts {
       out.extend(roles(&i.op, borrowed).0);
@@ -100,6 +125,8 @@ fn consumed_vars(func: &Function, borrowed: &Borrowed) -> HashSet<Var> {
       }
     }
   }
+  let read_from: Vec<Var> = out.iter().filter_map(|v| source.get(v).copied()).collect();
+  out.extend(read_from);
   out
 }
 

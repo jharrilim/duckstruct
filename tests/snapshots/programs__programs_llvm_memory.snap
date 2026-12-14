@@ -29,7 +29,7 @@ if_without_else: live=0 allocations=0 bytes=0
 indexing: live=0 allocations=17 bytes=709
 infinity: live=0 allocations=12 bytes=530
 interpolation: live=0 allocations=31 bytes=1229
-json: live=0 allocations=1112 bytes=61606
+json: live=0 allocations=1019 bytes=49705
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 large_whole_numbers: live=0 allocations=20 bytes=971
@@ -57,7 +57,7 @@ negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=25 bytes=1027
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
-pattern_literals: live=0 allocations=21 bytes=813
+pattern_literals: live=0 allocations=19 bytes=754
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=1 bytes=56
 ranges: live=0 allocations=18 bytes=18503
@@ -65,8 +65,8 @@ recursion: live=0 allocations=0 bytes=0
 recursive_types: live=0 allocations=1091 bytes=52476
 recursive_types_more: live=0 allocations=515 bytes=36695
 remainder: live=0 allocations=1 bytes=72
-rest_anywhere: live=0 allocations=32 bytes=1255
-rest_patterns: live=0 allocations=26 bytes=882
+rest_anywhere: live=0 allocations=30 bytes=1205
+rest_patterns: live=0 allocations=24 bytes=828
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
