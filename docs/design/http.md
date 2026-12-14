@@ -1,6 +1,6 @@
 # The `http` module: servers in the shape of Express
 
-Status: planned. Builds on [net.md](net.md) (done) and `json` ([json.md](json.md)). Some
+Status: done (steps 0 to 4 below). Builds on [net.md](net.md) (done) and `json` ([json.md](json.md)). Some
 checker gaps come first (see "Before `http`").
 
 ## Goal
@@ -358,6 +358,9 @@ Handlers are also tested without a socket, through `a.handler()`.
      value can't widen to take a variant its start lacked (an `Err` after starting
      with an `Ok`).
 4. **Docs**: a reference page for `http`, and a guide page building a small JSON API.
+   **Done**: `site/src/content/docs/docs/reference/http.md` and
+   `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose
+   program is checked with the docs' examples and gives the same answers on LLVM.
 
 ## Later
 

@@ -65,7 +65,7 @@ export default defineConfig({
 			},
 			routeMiddleware: './src/routeData.ts',
 			sidebar: [
-				{ label: 'Start here', items: ['guide/intro', 'guide/quickstart'] },
+				{ label: 'Start here', items: ['guide/intro', 'guide/quickstart', 'guide/json-api'] },
 				{
 					label: 'Language',
 					items: [
@@ -89,6 +89,7 @@ export default defineConfig({
 						'docs/reference/json',
 						'docs/reference/math',
 						'docs/reference/net',
+						'docs/reference/http',
 					],
 				},
 				{ label: 'Tooling', items: ['docs/cli'] },
