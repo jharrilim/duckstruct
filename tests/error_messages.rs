@@ -144,6 +144,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct P { x: number, x: string }",
   ),
   ("struct contains itself", "struct P { inner: P }"),
+  (
+    "function names a parameter twice",
+    "f g(a: number, a: number) = a\nprint(g(1, 2))",
+  ),
+  (
+    "anonymous function names a parameter twice",
+    "let h = f(x, y, x) = x\nprint(h(1, 2, 3))",
+  ),
   ("new on something that isn't a struct", "let n = 1\nn { }"),
   // Annotations.
   ("let annotation mismatch", "let n: string = 1"),

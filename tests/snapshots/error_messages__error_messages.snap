@@ -625,6 +625,30 @@ error[type::recursive_struct]: struct `P` contains itself
 error: could not compile `main.ds` due to 1 error
 
 
+==== function names a parameter twice
+error[type::duplicate_parameter]: `g` has two parameters named `a`
+ --> main.ds:1:16
+  |
+1 | f g(a: number, a: number) = a
+  |     -          ^ `a` named again here
+  |     |
+  |     `a` first named here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== anonymous function names a parameter twice
+error[type::duplicate_parameter]: this function has two parameters named `x`
+ --> main.ds:1:17
+  |
+1 | let h = f(x, y, x) = x
+  |           -     ^ `x` named again here
+  |           |
+  |           `x` first named here
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== new on something that isn't a struct
 error[type::not_a_struct]: `n` is not a struct
  --> main.ds:2:1

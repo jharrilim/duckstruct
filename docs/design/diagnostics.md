@@ -86,6 +86,7 @@ filtered. A `ds explain <code>` command could come later. The type checker's:
 | `type::unknown_method` | Calling a method the value doesn't have. |
 | `type::missing_field` | `Struct { ... }` without one of its fields. |
 | `type::duplicate_field` | A struct declaring a field twice. |
+| `type::duplicate_parameter` | A function naming two parameters the same, reported at the second. |
 | `type::recursive_struct` | A struct that contains itself. |
 | `type::not_a_struct` | A struct literal (`Name { ... }`) whose name isn't a struct. |
 | `type::unknown_variant` | `Enum::X` where the enum has no variant `X`. |

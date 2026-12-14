@@ -168,6 +168,29 @@ impl TyCheck {
       .chain(type_params.iter().map(|(n, _)| n.clone()))
       .collect();
     let outer_params = std::mem::replace(&mut self.type_param_scope, in_scope);
+    // A name given to two parameters is reported at the second: the function keeps one
+    // parameter per name, so calls would otherwise be told they pass too many arguments.
+    let tokens: Vec<_> = ast.params().collect();
+    for (i, token) in tokens.iter().enumerate() {
+      if let Some(first) = tokens[..i].iter().find(|t| t.text() == token.text()) {
+        let what = match name {
+          Some(n) => format!("`{}`", n),
+          None => "this function".to_string(),
+        };
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::duplicate_parameter",
+            format!("{} has two parameters named `{}`", what, token.text()),
+            token.text_range(),
+          )
+          .with_primary_label(format!("`{}` named again here", token.text()))
+          .with_label(
+            first.text_range(),
+            format!("`{}` first named here", token.text()),
+          ),
+        );
+      }
+    }
     let params: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
       .enumerate()
@@ -195,7 +218,14 @@ impl TyCheck {
             })
           }),
         };
-        (name.clone(), idx)
+        // A repeated name (reported above) keeps its place under a name no code can
+        // write, so the function still takes as many arguments as it was written with.
+        let key = if params[..i].contains(name) {
+          format!("{}#{}", name, i)
+        } else {
+          name.clone()
+        };
+        (key, idx)
       })
       .collect();
     if let Some(name) = name {
