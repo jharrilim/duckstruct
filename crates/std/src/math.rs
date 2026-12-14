@@ -259,7 +259,7 @@ f ln_of(x: number) = {
   }
 }
 // Whether x is negative, -0 included.
-f signed_of(x: number) = if x < 0 { true } else { x == 0 && 1 / x < 0 }
+f signed_of(x: number) = x < 0 || (x == 0 && 1 / x < 0)
 
 // v with only its top 21 significant bits (fdlibm's SET_LOW_WORD(v, 0): the low 32 of its
 // 64 bits cleared). Exact, as `%` is: products of such numbers are exact too.
@@ -374,10 +374,8 @@ f pow_finish(y: number, t1: number, t2: number, s: number) = {
   let p_h0 = y1 * t1
   let z = p_l + p_h0
   // Past 2^1024, or exactly at it with what's left over above the threshold: overflow.
-  let over = if z > 1024 { true } else { z == 1024 && p_l + 0.00000000000000008008566259537294 > z - p_h0 }
-  let under = if z < -1075 { true } else { z == -1075 && p_l <= z - p_h0 }
-  if over { s * infinity }
-  else if under { s * 0 }
+  if z > 1024 || (z == 1024 && p_l + 0.00000000000000008008566259537294 > z - p_h0) { s * infinity }
+  else if z < -1075 || (z == -1075 && p_l <= z - p_h0) { s * 0 }
   else {
     // z = n + p_h + p_l, with n the whole number nearest z.
     let az = if z < 0 { 0 - z } else { z }

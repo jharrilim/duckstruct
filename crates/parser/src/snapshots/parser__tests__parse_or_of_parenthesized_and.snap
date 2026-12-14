@@ -1,0 +1,24 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: a || (b && c)
+---
+Root@0..13
+  InfixExpression@0..13
+    VariableReference@0..2
+      Identifier@0..1 "a"
+      Whitespace@1..2 " "
+    Or@2..4 "||"
+    Whitespace@4..5 " "
+    ParenExpression@5..13
+      LeftParenthesis@5..6 "("
+      InfixExpression@6..12
+        VariableReference@6..8
+          Identifier@6..7 "b"
+          Whitespace@7..8 " "
+        And@8..10 "&&"
+        Whitespace@10..11 " "
+        VariableReference@11..12
+          Identifier@11..12 "c"
+      RightParenthesis@12..13 ")"

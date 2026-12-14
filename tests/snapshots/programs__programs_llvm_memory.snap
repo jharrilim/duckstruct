@@ -32,6 +32,7 @@ lambda_calculus: live=0 allocations=0 bytes=0
 large_whole_numbers: live=0 allocations=20 bytes=971
 later_functions: live=0 allocations=4 bytes=134
 local_functions: live=0 allocations=2 bytes=65
+logic_parentheses: live=0 allocations=1 bytes=32
 loop_break: live=0 allocations=77 bytes=3254
 loops: live=0 allocations=4 bytes=208
 match: live=0 allocations=3 bytes=174

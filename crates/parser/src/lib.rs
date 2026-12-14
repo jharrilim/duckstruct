@@ -520,6 +520,36 @@ mod tests {
   }
 
   #[test]
+  fn parse_parenthesized_and() {
+    let code = "(a == 1 && a < 2)";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_parenthesized_or() {
+    let code = "(a || b)";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_or_of_parenthesized_and() {
+    let code = "a || (b && c)";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_and_of_parenthesized_or() {
+    let code = "(a || b) && c";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_call_with_parenthesized_logic() {
+    let code = "print(a > 0 || (a == 1 && a < 2))";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_remainder() {
     let code = "1 + 10 % 4 * 2";
     parse_snapshot!(code);

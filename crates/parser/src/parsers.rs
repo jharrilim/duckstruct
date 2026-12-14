@@ -186,9 +186,8 @@ pub(super) fn paren_expr(p: &mut Parser) -> CompletedMarker {
 
   p.bump();
 
-  let op = PrefixOp::LParen;
-  let ((), right_binding_power) = op.binding_power();
-  p.struct_literals(true, |p| expr_binding_power(p, right_binding_power));
+  // Any expression, `&&` and `||` included: the parentheses bound it.
+  p.struct_literals(true, |p| expr_binding_power(p, 0));
 
   p.expect(TokenKind::RightParenthesis);
   p.bump();

@@ -1,0 +1,13 @@
+// `&&` and `||` inside parentheses: the parentheses decide what goes together.
+f check(a: boolean, b: boolean, c: boolean) = {
+  print(a || (b && c))
+  print((a || b) && c)
+  print(!(a && b) || c)
+}
+
+check(true, false, false)
+check(false, true, true)
+check(false, true, false)
+let n = [1][0]
+print(n > 0 && (n == 1 || n == 2))
+print((n > 5 || n < 0) && n == 1)
