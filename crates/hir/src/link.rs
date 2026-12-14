@@ -695,6 +695,24 @@ impl Renamer<'_> {
         self.expr(db, *body);
         self.scopes.pop();
       }
+      Expr::While {
+        condition,
+        state,
+        body,
+        ..
+      } => {
+        if let Some((_, init)) = state {
+          self.expr(db, *init);
+        }
+        // The condition reads the state, too.
+        self.scopes.push(HashSet::new());
+        if let Some((name, _)) = state {
+          self.bind(name);
+        }
+        self.expr(db, *condition);
+        self.expr(db, *body);
+        self.scopes.pop();
+      }
       Expr::PatternRead { temp, .. } => self.rename(temp),
     }
     db.exprs[idx] = e;

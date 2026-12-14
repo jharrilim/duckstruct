@@ -82,6 +82,31 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
     constant elements) is narrowed to it, since other calls with the same argument kinds
     share the version.
 
+## `while`
+
+`while condition |init| |state| body` is a fold with no array: the state starts as
+`init`, and while `condition` holds (reading the state, named after it), the body's
+value replaces it. `while condition body` has no state and gives nothing; with no way
+to give a name a new value, it's for loops driven by what they do (`while true` and a
+`break`, or a condition calling a function).
+
+- **Never worked out while checking.** A `for` loop over known elements is run by the
+  checker, since it ends. A `while` loop may not, so the checker checks the condition
+  and body once, with the state's value unknown (`TyCheck::infer_while`). It isn't
+  pure (`purity.rs`), so nothing folds it away.
+- **The state's type** is the starting value's, without its value, then what the body
+  gives where that's more: `|[]|` with `xs.push(1)` is `[number]`, and from one variant
+  of an enum, the enum. The body is checked again with what's learned (at most a few
+  times, keeping only the last check's errors). `break` values end the loop, so they
+  add to its type, not the state's.
+- **JavaScript:** a `while (true)` in a function, naming the state afresh each time round
+  (`const n = __ds_state`), so a function made in the body keeps that round's value.
+  `break` is the thrown object a `for` loop catches, and pushes onto the state append in
+  place, as in a fold.
+- **LLVM:** a header block taking the state as its parameter, branching on the condition
+  to the body (which jumps back with the new state) or to the exit, as `for` without
+  the index.
+
 ## Array methods in the prelude
 
 11. **`impl ... for array`.** An `impl` names its type with an identifier

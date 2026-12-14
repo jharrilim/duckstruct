@@ -223,6 +223,18 @@ pub enum TypedExpr {
     body: TypedDatabaseIdx,
     ty: Ty,
   },
+  /// `while condition body`, giving nothing, or `while condition |init| |state| body`,
+  /// giving the state: `init`, then each time the body runs (while `condition` holds),
+  /// its value. Never worked out at compile time, as it may not end.
+  While {
+    condition: TypedDatabaseIdx,
+    state: Option<String>,
+    init: Option<TypedDatabaseIdx>,
+    /// The state's type, which the body gives (`Void` without one).
+    state_ty: Ty,
+    body: TypedDatabaseIdx,
+    ty: Ty,
+  },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
     name: String,
@@ -376,6 +388,17 @@ impl TypedExpr {
         out.push(*body);
         out
       }
+      Self::While {
+        condition,
+        init,
+        body,
+        ..
+      } => {
+        let mut out: Vec<_> = init.iter().copied().collect();
+        out.push(*condition);
+        out.push(*body);
+        out
+      }
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -411,7 +434,7 @@ impl TypedExpr {
       Self::Object { ty, .. } => ty.clone(),
       Self::ObjectFieldAccess { ty, .. } => ty.clone(),
       Self::DynamicMethodCall { ty, .. } => ty.clone(),
-      Self::For { ty, .. } => ty.clone(),
+      Self::For { ty, .. } | Self::While { ty, .. } => ty.clone(),
       Self::Is { ty, .. } => ty.clone(),
       Self::Match { ty, .. } => ty.clone(),
       Self::StructConstructor { name } => Ty::Function {
@@ -450,7 +473,7 @@ impl TypedExpr {
       Self::Object { ty, .. } => ty,
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
-      Self::For { ty, .. } => ty,
+      Self::For { ty, .. } | Self::While { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,

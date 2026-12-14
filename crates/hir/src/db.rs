@@ -751,6 +751,23 @@ impl Database {
           })
         }
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
+        ast::Expr::While(ast) => {
+          // A `break` belongs in the body, as in a `for`.
+          self.break_context.push(BreakContext::LoopHead);
+          let condition = self.lower_expr(ast.condition());
+          // Without a name for it (reported when parsing), there's no state.
+          let state = ast.state().map(|name| (name, self.lower_expr(ast.init())));
+          self.break_context.pop();
+          self.break_context.push(BreakContext::LoopBody);
+          let body = self.lower_expr(ast.body());
+          self.break_context.pop();
+          self.exprs.alloc(Expr::While {
+            condition,
+            state,
+            body,
+            ast,
+          })
+        }
         ast::Expr::Match(ast) => {
           let subject = self.lower_expr(ast.subject());
           let cases = ast

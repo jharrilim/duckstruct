@@ -1,0 +1,54 @@
+// `while` loops: never worked out at compile time, as they may not end. With a state,
+// `while condition |init| |state| body` starts the state as `init` and, while the
+// condition holds, replaces it with the body's value; the loop gives the state it ends
+// with. Without one, `while condition body` runs the body for what it does.
+
+// 0, known only at run time.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// An array as text: LLVM prints only numbers, booleans and strings.
+f show(xs: [number]) = (for x in xs |""| |text, i| if i == 0 { "${x}" } else { text + " ${x}" }) + "."
+
+// A number, halved until it's at most 1.
+print(while n > 1 |100| |n| n / 2)
+print(while n > 1 |z + 100| |n| n / 2)
+
+// An object: the steps from 27 to 1, halving or tripling.
+let collatz = while s.n != 1 |{ n: z + 27, steps: 0 }| |s| {
+  { n: if s.n % 2 == 0 { s.n / 2 } else { 3 * s.n + 1 }, steps: s.steps + 1 }
+}
+print(collatz.steps)
+
+// An array, built from nothing.
+print(show(while xs.length() < 5 |[]| |xs| xs.push(xs.length() * xs.length())))
+
+// A string.
+print(while s.length() < z + 7 |""| |s| s + "ab")
+
+// A condition false from the start: the starting value.
+print(while n < 0 |z + 3| |n| n - 1)
+
+// Ended by a `break`, with a value of another type, or the state so far.
+print(while true |z + 1| |n| if n * n > 50 { break n } else { n + 1 })
+print(while true |z| |n| if n > 3 { break "past 3" } else { n + 1 })
+print(while n < 100 |z + 1| |n| if n > 10 { break } else { n * 3 })
+
+// One inside another, the inner reading the outer's state.
+f triangle(rows) = while r.row < rows |{ row: 0, total: 0 }| |r| {
+  { row: r.row + 1, total: r.total + (while c.i <= r.row |{ i: 0, sum: 0 }| |c| { i: c.i + 1, sum: c.sum + 1 }).sum }
+}
+print(triangle(z + 4).total)
+
+// In a function, from its parameter.
+f digits(n: number) = while d.rest > 0 |{ rest: n, count: 0 }| |d| {
+  { rest: (d.rest - d.rest % 10) / 10, count: d.count + 1 }
+}
+print(digits(z + 12345).count)
+
+// Without a state.
+while true {
+  print("once");
+  break
+}
+while z > 0 { print("never") }

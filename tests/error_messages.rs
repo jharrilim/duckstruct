@@ -329,6 +329,16 @@ const MISTAKES: &[(&str, &str)] = &[
     "a field only some of an enum's variants have",
     "enum Shape { Circle { r: number }, Square { side: number } }\nf r_of(s: Shape) = s.r\nprint(r_of(Shape::Circle { r: 1 }))",
   ),
+  // `while` loops.
+  ("while condition not a boolean", "while 1 { print(1) }"),
+  (
+    "while body giving another type than its state",
+    "let s = while n < 3 |0| |n| \"more\"",
+  ),
+  (
+    "while without a state breaking with a value",
+    "while true { break 1 }",
+  ),
 ];
 
 fn render(code: &str) -> String {
@@ -390,6 +400,10 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   (
     "array pattern with a type",
     "f g(xs: [number]) = match xs { array [a, ...rest] => a, _ => 0 }",
+  ),
+  (
+    "while with a starting value but no state",
+    "let n = while x < 3 |0| { x + 1 }",
   ),
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("two trait methods on one line", "trait T { f t(v) f u(v) }"),

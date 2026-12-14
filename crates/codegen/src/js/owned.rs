@@ -355,6 +355,15 @@ impl Counter<'_> {
           .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
           .collect()
       }
+      TypedExpr::While { state, .. } => {
+        self.rebound |= state.as_deref() == Some(self.acc);
+        // The condition and body run any number of times.
+        let used = self.children(e);
+        used
+          .into_iter()
+          .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
+          .collect()
+      }
       // A function made in the body may keep the accumulator and use it any time.
       TypedExpr::FunctionDef(FunctionDef { body, params, .. }) => {
         if params.contains_key(self.acc) {

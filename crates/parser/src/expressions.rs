@@ -147,6 +147,7 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Match) => parsers::match_expr(p),
     Some(TokenKind::Function) => parsers::function_definition(p),
     Some(TokenKind::For) => parsers::for_expr(p),
+    Some(TokenKind::While) => parsers::while_expr(p),
     Some(TokenKind::Break) => parsers::break_expr(p),
     // No longer written: reported, then read as before.
     Some(TokenKind::New) => {

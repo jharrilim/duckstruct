@@ -48,7 +48,7 @@ impl TypedDatabase {
   pub fn contains_break(&self, idx: &TypedDatabaseIdx) -> bool {
     match self.expr(idx) {
       TypedExpr::Break { .. } => true,
-      TypedExpr::For { .. } | TypedExpr::FunctionDef(_) => false,
+      TypedExpr::For { .. } | TypedExpr::While { .. } | TypedExpr::FunctionDef(_) => false,
       e => e.children().iter().any(|c| self.contains_break(c)),
     }
   }

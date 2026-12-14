@@ -198,6 +198,14 @@ pub enum Expr {
     body: Idx<Self>,
     ast: ast::expr::ForExpression,
   },
+  /// `while condition body`, or with a state, `while condition |init| |state| body`.
+  While {
+    condition: Idx<Self>,
+    /// The state's name and starting value.
+    state: Option<(String, Idx<Self>)>,
+    body: Idx<Self>,
+    ast: ast::expr::WhileExpression,
+  },
   /// One binding of a destructuring `let`: read the hidden variable `temp` holding the
   /// destructured value, then follow `steps` (`let { a: [_, b] } = v` reads `b` as field
   /// `a`, then element 1).
@@ -242,6 +250,7 @@ impl Expr {
       Expr::ObjectFieldAccess { ast, .. } => ast.span(),
       Expr::StructLiteral { ast, .. } => ast.span(),
       Expr::For { ast, .. } => ast.span(),
+      Expr::While { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } => *span,
       Expr::BadPattern { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),

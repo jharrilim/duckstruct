@@ -832,6 +832,12 @@ impl TyCheck {
         stmts: Vec::new(),
         ty: Ty::Void,
       },
+      Expr::While {
+        condition,
+        state,
+        body,
+        ast,
+      } => return self.infer_while(scope, condition, state.as_ref(), body, ast, module_map),
       Expr::For {
         binding,
         iterable,

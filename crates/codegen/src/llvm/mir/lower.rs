@@ -1630,6 +1630,17 @@ impl Lowerer<'_, '_> {
         };
         self.for_loop(b, lp, scope)
       }
+      TypedExpr::While {
+        condition,
+        state,
+        init,
+        state_ty,
+        body,
+        ty,
+      } => {
+        let state = state.as_deref().zip(init.as_ref());
+        self.while_loop(b, condition, state, state_ty, body, ty, scope)
+      }
       // `x is T` on its own: known from the kind, or from a union's tag.
       TypedExpr::Is { subject, tests, .. } => {
         let v = self.expr(b, subject, scope)?;
@@ -3385,6 +3396,104 @@ impl Lowerer<'_, '_> {
     b.switch_to(exit);
     // A loop the checker worked out gives one of these kinds, known: that one.
     self.narrow_to_ty(b, result, lp.ty)
+  }
+}
+
+impl Lowerer<'_, '_> {
+  /// `while condition |init| |state| body`: the state, which each time round the body's
+  /// value replaces while the condition holds. Without a state, nothing (a zero).
+  ///
+  /// ```text
+  ///   entry:   jump header(init)
+  ///   header(s): branch condition body finished(s)
+  ///   body:    v = body; jump header(v)
+  ///   exit(result)
+  /// ```
+  #[allow(clippy::too_many_arguments)]
+  fn while_loop(
+    &mut self,
+    b: &mut FunctionBuilder,
+    condition: &TypedDatabaseIdx,
+    state: Option<(&str, &TypedDatabaseIdx)>,
+    state_ty: &Ty,
+    body: &TypedDatabaseIdx,
+    ty: &Ty,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let init = match state {
+      Some((_, init)) => self.expr(b, init, scope)?,
+      None => b.emit(Kind::Number, Op::Number(0.0)),
+    };
+    // The state's kind is fixed before the body is lowered: the one its type gives, when
+    // the starting value fits in it (`|[]|`, building an array of numbers).
+    let init = match self.generator.kind_from_ty(state_ty) {
+      Some(whole)
+        if state.is_some() && whole != b.kind(init) && self.fits_in(b.kind(init), whole) =>
+      {
+        self.coerce(b, init, whole)?
+      }
+      _ => init,
+    };
+    let state_kind = b.kind(init);
+    let header = b.block();
+    let body_bb = b.block();
+    let finished = b.block();
+    let exit = b.block();
+    let s = b.block_param(header, state_kind, state.map(|(name, _)| name));
+    let finished_value = b.block_param(finished, state_kind, None);
+    b.jump(header, vec![init]);
+
+    b.switch_to(header);
+    let mut scope = scope.clone();
+    if let Some((name, _)) = state {
+      scope.insert(name.to_string(), s);
+    }
+    let go = self.expect_bool(b, condition, &scope)?;
+    b.branch(go, (body_bb, vec![]), (finished, vec![s]));
+
+    b.switch_to(body_bb);
+    self.loops.push(LoopExits {
+      so_far: s,
+      breaks: Vec::new(),
+    });
+    let value = self.expr(b, body, &scope);
+    let breaks = self.loops.pop().map(|l| l.breaks).unwrap_or_default();
+    let value = value?;
+    if self.nevers.contains(&value) {
+      // A body that always `break`s never goes round again.
+      b.terminate(super::Terminator::Abort);
+    } else if !b.is_terminated() {
+      let next = if state.is_none() {
+        s
+      } else if b.kind(value) == state_kind {
+        value
+      } else if self.fits_in(b.kind(value), state_kind) {
+        self.coerce(b, value, state_kind)?
+      } else {
+        return Err(
+          "LLVM backend: a `while` loop's body must give the same kind of value as its state"
+            .to_string(),
+        );
+      };
+      b.jump(header, vec![next]);
+    }
+
+    // The loop's value: the state it ended with, or a `break`'s, of any of their kinds.
+    let kind = breaks
+      .iter()
+      .map(|(_, v)| b.kind(*v))
+      .fold(state_kind, |k, v| self.generator.join_or_union(k, v));
+    let result = b.block_param(exit, kind, None);
+    for (end, v) in std::iter::once((finished, finished_value)).chain(breaks) {
+      b.switch_to(end);
+      let v = self.coerce(b, v, kind)?;
+      b.jump(exit, vec![v]);
+    }
+    b.switch_to(exit);
+    if state.is_none() {
+      return Ok(result);
+    }
+    self.narrow_to_ty(b, result, ty)
   }
 }
 

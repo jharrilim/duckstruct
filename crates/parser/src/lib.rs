@@ -495,6 +495,26 @@ mod tests {
   }
 
   #[test]
+  fn parse_while_expression() {
+    let code = "while ready() {\n  step()\n}";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_while_expression_with_state() {
+    // The condition reads the state, named after it; `{` after the condition starts the
+    // body, not a struct literal.
+    let code = "let steps = while n != 1 |27| |n| { if n % 2 == 0 { n / 2 } else { 3 * n + 1 } }";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_while_with_a_start_but_no_state_name() {
+    let code = "while x < 3 |0| { x + 1 }";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_index() {
     let code = "xs[i + 1][0].name";
     parse_snapshot!(code);

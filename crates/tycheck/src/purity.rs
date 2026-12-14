@@ -69,6 +69,8 @@ impl TyCheck {
           && acc_init.iter().all(|a| self.is_pure(a))
           && self.is_pure(body)
       }
+      // It may never end.
+      TypedExpr::While { .. } => false,
       TypedExpr::DynamicMethodCall { .. } => false,
       TypedExpr::FunctionCall { def, args, ret, .. } => {
         if !args.iter().all(|a| self.is_pure(a)) {

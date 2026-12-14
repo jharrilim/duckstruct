@@ -1092,6 +1092,70 @@ impl<'tycheck> JsGenerator<'tycheck> {
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }
+      TypedExpr::While {
+        condition,
+        state,
+        init,
+        body,
+        ..
+      } => {
+        let condition_e = self.generate_expr(condition);
+        let breaks = self.tycheck.ty_db.contains_break(body);
+        let Some(name) = state else {
+          let lp = format!(
+            "while ({}) {{ {}; }}",
+            condition_e,
+            self.generate_expr(body)
+          );
+          let lp = if breaks {
+            format!(
+              "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return; throw __ds_e; }}",
+              lp
+            )
+          } else {
+            lp
+          };
+          return self.iife(self.awaits(expr_idx), "", &lp, "");
+        };
+        // Pushes onto the state that may append in place, as in a fold.
+        let mut own_setup = String::new();
+        if init.is_some() {
+          let ty = self.tycheck.ty_db.expr(expr_idx).ty();
+          let pushes = owned::owned_pushes(&self.tycheck.ty_db, body, name, &ty);
+          if !pushes.is_empty() {
+            let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
+            own_setup = format!("const {} = {{}};\n        ", token);
+            let mut owned = self.owned_pushes.borrow_mut();
+            for p in pushes {
+              owned.insert(p, token.clone());
+            }
+          }
+        }
+        let init_e = init
+          .as_ref()
+          .map(|i| self.generate_expr(i))
+          .unwrap_or_else(|| "undefined".to_string());
+        let body_e = self.generate_expr(body);
+        // The state is in `__ds_state`; each time round it's named afresh, so a function
+        // made in the body keeps the value it had then.
+        let lp = format!(
+          "while (true) {{\n          const {} = __ds_state;\n          if (!({})) break;\n          __ds_state = {};\n        }}",
+          name, condition_e, body_e
+        );
+        let lp = if breaks {
+          format!(
+            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return \"value\" in __ds_e ? __ds_e.value : __ds_state; throw __ds_e; }}",
+            lp
+          )
+        } else {
+          lp
+        };
+        let loop_body = format!(
+          "\n        {}{}\n        return __ds_state;\n      ",
+          own_setup, lp
+        );
+        self.iife(self.awaits(expr_idx), "__ds_state", &loop_body, &init_e)
+      }
       TypedExpr::Await { expr, .. } => self.generate_await(expr),
       // Caught by the loop it ends (see `TypedExpr::For`).
       TypedExpr::Break { value, .. } => {

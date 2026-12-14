@@ -25,6 +25,7 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
         | TokenKind::If
         | TokenKind::Match
         | TokenKind::For
+        | TokenKind::While
         | TokenKind::New
         | TokenKind::LeftBrace
         | TokenKind::LeftBracket

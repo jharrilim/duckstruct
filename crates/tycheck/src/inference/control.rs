@@ -30,7 +30,7 @@ impl TyCheck {
       let d = match problem {
         BreakProblem::OutsideLoop => {
           Diagnostic::error("type::break", "`break` outside a loop".to_string(), at)
-            .with_primary_label("there's no `for` around this for it to end".to_string())
+            .with_primary_label("there's no loop around this for it to end".to_string())
         }
         BreakProblem::InFunction => Diagnostic::error(
           "type::break",
@@ -46,7 +46,9 @@ impl TyCheck {
           "a `break` can only be in a loop's body".to_string(),
           at,
         )
-        .with_primary_label("this is in the loop's array, starting value or `where`".to_string())
+        .with_primary_label(
+          "this is in the loop's head: its array, `where`, condition or starting value".to_string(),
+        )
         .with_note("those are worked out to run the body, not as part of it".to_string()),
       };
       self.diagnostics.push(d);
@@ -588,6 +590,175 @@ impl TyCheck {
       body: body_shaped,
       ty: final_ty,
     })
+  }
+
+  /// `while condition body`, or `while condition |init| |state| body`. The loop may never
+  /// end, so it isn't run here: the condition and body are checked once, the state's
+  /// value unknown, and the loop gives a value of the state's type (or nothing).
+  pub(super) fn infer_while(
+    &mut self,
+    scope: &mut Scope,
+    condition: &DatabaseIdx,
+    state: Option<&(String, DatabaseIdx)>,
+    body: &DatabaseIdx,
+    while_ast: &ast::expr::WhileExpression,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let init = state.map(|(_, init)| self.infer_expr(scope, init, module_map));
+    let init_ty = init.map(|i| self.ty_db.expr(&i).ty());
+    // What the state may become: the enum, starting from one of its variants.
+    let start = init_ty.as_ref().map(|t| self.fold_start(t));
+    let mut state_ty = start.as_ref().map(Ty::deconst);
+    // The state's type is what the body gives it, too (`|[]| |xs| xs.push(1)` holds
+    // numbers): the body is checked with what's known so far until that settles, keeping
+    // only what the last check reports.
+    if state.is_some() {
+      for _ in 0..3 {
+        let reported = self.diagnostics.bundle.items.len();
+        let shadows = self.local_shadows;
+        let (_, body_typed, _) =
+          self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map);
+        self.diagnostics.bundle.items.truncate(reported);
+        self.local_shadows = shadows;
+        // A `break`'s value ends the loop rather than becoming the state.
+        let gives = self.ty_db.expr(&body_typed).ty().deconst();
+        let known = state_ty.clone().unwrap_or(Ty::Generic);
+        let unknown_elements =
+          |t: &Ty| matches!(t, Ty::Array(a) if matches!(a.element(), Ty::Generic));
+        let next = match &start {
+          _ if matches!(gives, Ty::Never | Ty::Error | Ty::Generic) => None,
+          Some(start)
+            if *start != init_ty.clone().unwrap_or(Ty::Generic)
+              && Self::variants_of(start, &gives) =>
+          {
+            Some(self.enum_like(start, &gives).deconst())
+          }
+          // What's not known takes what the body gives (`|[]|`, then `[number]`).
+          _ if matches!(known, Ty::Generic)
+            || (unknown_elements(&known) && matches!(gives, Ty::Array(_))) =>
+          {
+            Some(gives)
+          }
+          _ => known.join(&gives),
+        };
+        match next {
+          Some(next) if next != known => state_ty = Some(next),
+          _ => break,
+        }
+      }
+    }
+    let (condition_typed, body_typed, breaks) =
+      self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map);
+    let condition_ty = self.ty_db.expr(&condition_typed).ty();
+    if !matches!(condition_ty, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::mismatch",
+          "a `while` loop's condition must be a boolean".to_string(),
+          self.hir_db.get_expr(condition).span(),
+        )
+        .with_primary_label(format!(
+          "expected `boolean`, found `{}`",
+          condition_ty.written()
+        )),
+      );
+    }
+    let body_ty = self.ty_db.expr(&body_typed).ty();
+    let kept_state_ty = state_ty.clone().unwrap_or(Ty::Void);
+    let ty = match state_ty {
+      Some(state_ty) => {
+        let fits = matches!(body_ty, Ty::Never | Ty::Error | Ty::Generic)
+          || matches!(state_ty, Ty::Error | Ty::Generic)
+          || state_ty.type_eq(&body_ty)
+          || state_ty
+            .join(&body_ty)
+            .is_some_and(|j| j.type_eq(&state_ty));
+        if !fits {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::mismatch",
+              "this `while` loop's body and starting value have different types".to_string(),
+              self.hir_db.get_expr(body).span(),
+            )
+            .with_primary_label(format!(
+              "the body gives `{}`, but the state is `{}`",
+              body_ty.written(),
+              state_ty.written()
+            ))
+            .with_note(
+              "each time the body runs, its value becomes the state, so they must have one type"
+                .to_string(),
+            ),
+          );
+          Ty::Error
+        } else if breaks.is_empty() {
+          state_ty
+        } else {
+          // What the loop gives when it ends, or any of its `break`s' values.
+          let gives = Ty::union(breaks.into_iter().chain([state_ty.clone()]));
+          match &start {
+            Some(start) if Self::variants_of(start, &gives) => {
+              self.enum_like(start, &gives).deconst()
+            }
+            _ => gives.deconst(),
+          }
+        }
+      }
+      None => {
+        if breaks.iter().any(|b| !matches!(b, Ty::Void | Ty::Error)) {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::break",
+              "a `while` loop without a state gives nothing".to_string(),
+              while_ast.head_span(),
+            )
+            .with_primary_label("a `break` in this loop gives a value".to_string())
+            .with_help(
+              "give the loop a state to break with: `while c |start| |state| body`".to_string(),
+            ),
+          );
+        }
+        Ty::Void
+      }
+    };
+    self.ty_db.alloc(TypedExpr::While {
+      condition: condition_typed,
+      state: state.map(|(name, _)| name.clone()),
+      init,
+      state_ty: kept_state_ty,
+      body: body_typed,
+      ty,
+    })
+  }
+
+  /// A `while` loop's condition and body checked once, its state (if it has one) of type
+  /// `state_ty`, and the types its `break`s give.
+  fn infer_while_parts(
+    &mut self,
+    scope: &mut Scope,
+    condition: &DatabaseIdx,
+    state: Option<&(String, DatabaseIdx)>,
+    state_ty: Option<Ty>,
+    body: &DatabaseIdx,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> (TypedDatabaseIdx, TypedDatabaseIdx, Vec<Ty>) {
+    scope.push_frame();
+    if let Some((name, _)) = state {
+      let value = self.ty_db.alloc(TypedExpr::VariableRef {
+        var: name.clone(),
+        ty: state_ty.clone().unwrap_or(Ty::Generic),
+      });
+      scope.define(name.clone(), value);
+    }
+    let condition_typed = self.infer_expr(scope, condition, module_map);
+    self.loop_scopes.push(LoopScope {
+      breaks: Vec::new(),
+      so_far: Some(state_ty.unwrap_or(Ty::Void)),
+    });
+    let body_typed = self.infer_expr(scope, body, module_map);
+    let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
+    scope.pop_frame();
+    (condition_typed, body_typed, breaks)
   }
 
   /// What a fold's accumulator starting as a value of type `ty` may become in its body:

@@ -1,0 +1,30 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "while ready() {\n  step()\n}"
+---
+Root@0..26
+  WhileExpression@0..26
+    While@0..5 "while"
+    Whitespace@5..6 " "
+    WhileCondition@6..14
+      FunctionCallExpression@6..14
+        VariableReference@6..11
+          Identifier@6..11 "ready"
+        ArgumentList@11..14
+          LeftParenthesis@11..12 "("
+          RightParenthesis@12..13 ")"
+          Whitespace@13..14 " "
+    WhileBody@14..26
+      BlockExpression@14..26
+        LeftBrace@14..15 "{"
+        Whitespace@15..18 "\n  "
+        FunctionCallExpression@18..25
+          VariableReference@18..22
+            Identifier@18..22 "step"
+          ArgumentList@22..25
+            LeftParenthesis@22..23 "("
+            RightParenthesis@23..24 ")"
+            Whitespace@24..25 "\n"
+        RightBrace@25..26 "}"

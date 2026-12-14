@@ -104,6 +104,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         acc_init.iter().for_each(&mut visit);
         visit(body);
       }
+      TypedExpr::While {
+        condition,
+        init,
+        body,
+        ..
+      } => {
+        init.iter().for_each(&mut visit);
+        visit(condition);
+        visit(body);
+      }
       _ => {}
     }
   }

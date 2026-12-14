@@ -1,0 +1,40 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "while x < 3 |0| { x + 1 }"
+---
+Root@0..25
+  WhileExpression@0..25
+    While@0..5 "while"
+    Whitespace@5..6 " "
+    WhileCondition@6..12
+      InfixExpression@6..12
+        VariableReference@6..8
+          Identifier@6..7 "x"
+          Whitespace@7..8 " "
+        LessThan@8..9 "<"
+        Whitespace@9..10 " "
+        Number@10..12
+          Number@10..11 "3"
+          Whitespace@11..12 " "
+    WhileInit@12..16
+      Pipe@12..13 "|"
+      Number@13..14
+        Number@13..14 "0"
+      Pipe@14..15 "|"
+      Whitespace@15..16 " "
+    WhileBody@16..25
+      BlockExpression@16..25
+        LeftBrace@16..17 "{"
+        Whitespace@17..18 " "
+        InfixExpression@18..24
+          VariableReference@18..20
+            Identifier@18..19 "x"
+            Whitespace@19..20 " "
+          Plus@20..21 "+"
+          Whitespace@21..22 " "
+          Number@22..24
+            Number@22..23 "1"
+            Whitespace@23..24 " "
+        RightBrace@24..25 "}"

@@ -512,6 +512,28 @@ fn walk_expr(
       ctx.pop_layer();
       out
     }
+    Expr::While(w) => {
+      for part in [w.condition(), w.init()].into_iter().flatten() {
+        if let Some(loc) = walk_expr(&part, ctx, entry_source, entry_path) {
+          return Some(loc);
+        }
+      }
+      ctx.push_layer();
+      if let (Some(name), Some(tok)) = (w.state(), w.state_token()) {
+        ctx.define(
+          name,
+          BindingSite {
+            file: ctx.current_file.to_path_buf(),
+            range: tok.text_range(),
+          },
+        );
+      }
+      let out = w
+        .body()
+        .and_then(|b| walk_expr(&b, ctx, entry_source, entry_path));
+      ctx.pop_layer();
+      out
+    }
     _ => None,
   }
 }
@@ -933,6 +955,17 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
         }
       }
       for_e.body().and_then(|b| find_let_in_expr(&b, byte_offset))
+    }
+    Expr::While(w) => {
+      if let Some(tok) = w.state_token() {
+        if byte_in_text_range(byte_offset, tok.text_range()) {
+          return None;
+        }
+      }
+      [w.condition(), w.init(), w.body()]
+        .into_iter()
+        .flatten()
+        .find_map(|e| find_let_in_expr(&e, byte_offset))
     }
     Expr::VariableRef(_)
     | Expr::PathExpr(_)

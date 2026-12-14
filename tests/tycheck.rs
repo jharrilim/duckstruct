@@ -648,6 +648,41 @@ mod expressions {
 
 mod loops {
   use super::*;
+
+  #[test]
+  fn a_while_loop_isnt_worked_out() {
+    // It may never end, so its value is only known to be of the state's type.
+    let code = "let a = while n < 3 |0| |n| n + 1";
+    expect_type_for_definition(&tycheck(code), "a", Ty::Number(None));
+  }
+
+  #[test]
+  fn a_while_loops_state_takes_the_type_its_body_gives() {
+    // From `[]`, an array of what's pushed; the loop may also give a `break`'s value.
+    let code = "let a = while xs.length() < 3 |[]| |xs| xs.push(1)\n\
+                let b = while true |0| |n| if n > 3 { break \"done\" } else { n + 1 }";
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut checked = TyCheck::new(hir::lower(root));
+    checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    expect_type_for_definition(&checked, "a", Ty::array_of(Ty::Number(None)));
+    expect_type_for_definition(
+      &checked,
+      "b",
+      Ty::union([Ty::String(None), Ty::Number(None)]),
+    );
+  }
+
+  #[test]
+  fn a_while_loop_without_a_state_gives_nothing() {
+    let checked = tycheck("let a = while false { 1 }");
+    let errors: Vec<_> = checked
+      .diagnostics
+      .items()
+      .iter()
+      .map(|e| e.message().to_string())
+      .collect();
+    assert_eq!(errors, ["this expression has no value"]);
+  }
   use ast::Stmt;
 
   #[test]

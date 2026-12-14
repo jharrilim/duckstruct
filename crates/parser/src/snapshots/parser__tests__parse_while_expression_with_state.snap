@@ -1,0 +1,101 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let steps = while n != 1 |27| |n| { if n % 2 == 0 { n / 2 } else { 3 * n + 1 } }"
+---
+Root@0..80
+  LetStatement@0..80
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..9 "steps"
+    Whitespace@9..10 " "
+    Equals@10..11 "="
+    Whitespace@11..12 " "
+    WhileExpression@12..80
+      While@12..17 "while"
+      Whitespace@17..18 " "
+      WhileCondition@18..25
+        InfixExpression@18..25
+          VariableReference@18..20
+            Identifier@18..19 "n"
+            Whitespace@19..20 " "
+          NotEquals@20..22 "!="
+          Whitespace@22..23 " "
+          Number@23..25
+            Number@23..24 "1"
+            Whitespace@24..25 " "
+      WhileInit@25..30
+        Pipe@25..26 "|"
+        Number@26..28
+          Number@26..28 "27"
+        Pipe@28..29 "|"
+        Whitespace@29..30 " "
+      WhileState@30..34
+        Pipe@30..31 "|"
+        Identifier@31..32
+          Identifier@31..32 "n"
+        Pipe@32..33 "|"
+        Whitespace@33..34 " "
+      WhileBody@34..80
+        BlockExpression@34..80
+          LeftBrace@34..35 "{"
+          Whitespace@35..36 " "
+          ConditionalExpression@36..79
+            If@36..38 "if"
+            Whitespace@38..39 " "
+            ConditionalPredicate@39..50
+              InfixExpression@39..50
+                InfixExpression@39..45
+                  VariableReference@39..41
+                    Identifier@39..40 "n"
+                    Whitespace@40..41 " "
+                  Percent@41..42 "%"
+                  Whitespace@42..43 " "
+                  Number@43..45
+                    Number@43..44 "2"
+                    Whitespace@44..45 " "
+                DoubleEquals@45..47 "=="
+                Whitespace@47..48 " "
+                Number@48..50
+                  Number@48..49 "0"
+                  Whitespace@49..50 " "
+            IfCondition@50..60
+              BlockExpression@50..60
+                LeftBrace@50..51 "{"
+                Whitespace@51..52 " "
+                InfixExpression@52..58
+                  VariableReference@52..54
+                    Identifier@52..53 "n"
+                    Whitespace@53..54 " "
+                  ForwardSlash@54..55 "/"
+                  Whitespace@55..56 " "
+                  Number@56..58
+                    Number@56..57 "2"
+                    Whitespace@57..58 " "
+                RightBrace@58..59 "}"
+                Whitespace@59..60 " "
+            Else@60..64 "else"
+            Whitespace@64..65 " "
+            ElseCondition@65..79
+              BlockExpression@65..79
+                LeftBrace@65..66 "{"
+                Whitespace@66..67 " "
+                InfixExpression@67..77
+                  InfixExpression@67..73
+                    Number@67..69
+                      Number@67..68 "3"
+                      Whitespace@68..69 " "
+                    Asterisk@69..70 "*"
+                    Whitespace@70..71 " "
+                    VariableReference@71..73
+                      Identifier@71..72 "n"
+                      Whitespace@72..73 " "
+                  Plus@73..74 "+"
+                  Whitespace@74..75 " "
+                  Number@75..77
+                    Number@75..76 "1"
+                    Whitespace@76..77 " "
+                RightBrace@77..78 "}"
+                Whitespace@78..79 " "
+          RightBrace@79..80 "}"

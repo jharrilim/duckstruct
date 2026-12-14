@@ -23,6 +23,8 @@ pub enum Expectations {
   Unclosed(TokenKind),
   /// A type before an array pattern (`array [a, b]`), which is written alone.
   TypedArrayPattern,
+  /// A `while` with a starting value, `|init|`, but no `|state|` naming it.
+  WhileState,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -50,6 +52,7 @@ impl ParseError {
       Expectations::BlockBeforeGuardElse => return "parse::block_before_else",
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
+      Expectations::WhileState => return "parse::while_state",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -81,6 +84,9 @@ impl ParseError {
       }
       Expectations::Unclosed(opener) => return format!("unclosed {}", opener),
       Expectations::TypedArrayPattern => return "an array pattern doesn't take a type".to_string(),
+      Expectations::WhileState => {
+        return "this `while` has a starting value but no name for its state".to_string()
+      }
       _ => {}
     }
     match self.unrecognized() {
@@ -100,7 +106,8 @@ impl ParseError {
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
-      | Expectations::TypedArrayPattern => "something else".to_string(),
+      | Expectations::TypedArrayPattern
+      | Expectations::WhileState => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -130,6 +137,7 @@ impl ParseError {
         return "this `else` comes right after the value's block".to_string()
       }
       Expectations::TypedArrayPattern => return "remove this".to_string(),
+      Expectations::WhileState => return "expected `|state|` before this".to_string(),
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -187,6 +195,9 @@ impl ParseError {
       }
       Expectations::TypedArrayPattern => {
         return Some("only an array matches an array pattern: write `[first, ...rest]`".to_string())
+      }
+      Expectations::WhileState => {
+        return Some("name it after the starting value: `while n < 10 |0| |n| n + 1`".to_string())
       }
       _ => {}
     }
@@ -263,7 +274,8 @@ impl ParseError {
       | Expectations::StructLiteralInHeader
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
-      | Expectations::TypedArrayPattern => false,
+      | Expectations::TypedArrayPattern
+      | Expectations::WhileState => false,
     };
     (!expected).then_some(closer)
   }

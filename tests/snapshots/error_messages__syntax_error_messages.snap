@@ -181,6 +181,18 @@ error[parse::typed_array_pattern]: an array pattern doesn't take a type
 error: could not compile `main.ds` due to 1 error
 
 
+==== while with a starting value but no state
+error[parse::while_state]: this `while` has a starting value but no name for its state
+ --> main.ds:1:25
+  |
+1 | let n = while x < 3 |0| { x + 1 }
+  |                         ^ expected `|state|` before this
+  |
+  = help: name it after the starting value: `while n < 10 |0| |n| n + 1`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== trait method without a semicolon
 
 

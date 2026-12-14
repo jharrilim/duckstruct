@@ -171,6 +171,7 @@ pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
             | TokenKind::Match
             | TokenKind::Function
             | TokenKind::For
+            | TokenKind::While
         )
       ));
   if value_follows {
@@ -1342,6 +1343,51 @@ pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
     m.complete(p, SyntaxKind::ObjectFieldValue);
   }
   m.complete(p, SyntaxKind::ObjectField)
+}
+
+/// `while condition body`, or with a state, `while condition |init| |state| body`: the
+/// state starts as `init`, and while `condition` holds, the body's value replaces it.
+pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
+  p.expect(TokenKind::While);
+  let m = p.start();
+  p.bump();
+  {
+    let m = p.start();
+    p.struct_literals(false, expr);
+    m.complete(p, SyntaxKind::WhileCondition);
+  }
+  if p.at(TokenKind::Pipe) {
+    {
+      let m = p.start();
+      p.bump();
+      expr(p);
+      p.expect(TokenKind::Pipe);
+      p.bump();
+      m.complete(p, SyntaxKind::WhileInit);
+    }
+    // Without `|state|`, what follows is still read as the body.
+    if p.at(TokenKind::Pipe) {
+      let m = p.start();
+      p.bump();
+      p.expect(TokenKind::Identifier);
+      {
+        let mm = p.start();
+        p.bump();
+        mm.complete(p, SyntaxKind::Identifier);
+      }
+      p.expect(TokenKind::Pipe);
+      p.bump();
+      m.complete(p, SyntaxKind::WhileState);
+    } else {
+      p.report(crate::parse_error::Expectations::WhileState);
+    }
+  }
+  {
+    let m = p.start();
+    expr(p);
+    m.complete(p, SyntaxKind::WhileBody);
+  }
+  m.complete(p, SyntaxKind::WhileExpression)
 }
 
 pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {

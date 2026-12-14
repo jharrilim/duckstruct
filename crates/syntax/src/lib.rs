@@ -145,6 +145,14 @@ pub enum SyntaxKind {
   ForPipePattern,
   /// `| acc_name , index_name |` before the for-body (fold parameters).
   ForFoldParams,
+  /// `while condition [|init| |state|] body`.
+  WhileExpression,
+  WhileCondition,
+  /// `| init |`: the state's starting value.
+  WhileInit,
+  /// `| state |`: the state's name.
+  WhileState,
+  WhileBody,
   // Patterns
   Pattern,
   StructPattern,

@@ -271,7 +271,7 @@ error[type::break]: `break` outside a loop
  --> main.ds:1:9
   |
 1 | let x = break 1
-  |         ^^^^^ there's no `for` around this for it to end
+  |         ^^^^^ there's no loop around this for it to end
 
 error: could not compile `main.ds` due to 1 error
 
@@ -293,7 +293,7 @@ error[type::break]: a `break` can only be in a loop's body
  --> main.ds:1:37
   |
 1 | let x = for n in [1, 2] { for m in (break [3]) { m } }
-  |                                     ^^^^^ this is in the loop's array, starting value or `where`
+  |                                     ^^^^^ this is in the loop's head: its array, `where`, condition or starting value
   |
   = note: those are worked out to run the body, not as part of it
 
@@ -1297,5 +1297,39 @@ error[type::unknown_field]: `Shape` has no field or method `r`
   |
 2 | f r_of(s: Shape) = s.r
   |                    ^^^ `s` is declared `Shape`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== while condition not a boolean
+error[type::mismatch]: a `while` loop's condition must be a boolean
+ --> main.ds:1:7
+  |
+1 | while 1 { print(1) }
+  |       ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== while body giving another type than its state
+error[type::mismatch]: this `while` loop's body and starting value have different types
+ --> main.ds:1:29
+  |
+1 | let s = while n < 3 |0| |n| "more"
+  |                             ^^^^^^ the body gives `string`, but the state is `number`
+  |
+  = note: each time the body runs, its value becomes the state, so they must have one type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== while without a state breaking with a value
+error[type::break]: a `while` loop without a state gives nothing
+ --> main.ds:1:1
+  |
+1 | while true { break 1 }
+  | ^^^^^^^^^^ a `break` in this loop gives a value
+  |
+  = help: give the loop a state to break with: `while c |start| |state| body`
 
 error: could not compile `main.ds` due to 1 error

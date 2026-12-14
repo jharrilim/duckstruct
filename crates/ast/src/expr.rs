@@ -24,6 +24,7 @@ pub enum Expr {
   Range(Range),
   Conditional(Conditional),
   ForExpression(ForExpression),
+  While(WhileExpression),
   Is(IsExpr),
   Match(MatchExpr),
   Await(PrefixKeyword),
@@ -137,6 +138,7 @@ impl Expr {
       SyntaxKind::IndexExpression => Self::Index(Index(node)),
       SyntaxKind::RangeExpression => Self::Range(Range(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
+      SyntaxKind::WhileExpression => Self::While(WhileExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
       _ => return None,
@@ -167,6 +169,7 @@ impl Expr {
       Self::Range(expr) => expr.span(),
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
+      Self::While(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
@@ -872,6 +875,68 @@ impl Index {
       .children()
       .filter(|c| c.text_range().start() > bracket)
       .find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `while condition body`, or `while condition |init| |state| body`.
+#[derive(Debug, Clone)]
+pub struct WhileExpression(SyntaxNode);
+impl WhileExpression {
+  fn part(&self, kind: SyntaxKind) -> Option<SyntaxNode> {
+    self.0.children().find(|c| c.kind() == kind)
+  }
+
+  pub fn condition(&self) -> Option<Expr> {
+    self
+      .part(SyntaxKind::WhileCondition)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  /// The state's starting value, `|init|`.
+  pub fn init(&self) -> Option<Expr> {
+    self
+      .part(SyntaxKind::WhileInit)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  /// Whether `|init|` is written (its value may still be missing).
+  pub fn has_init(&self) -> bool {
+    self.part(SyntaxKind::WhileInit).is_some()
+  }
+
+  /// The state's name, `|state|`, and where it's written.
+  pub fn state_token(&self) -> Option<SyntaxToken> {
+    self
+      .part(SyntaxKind::WhileState)?
+      .children()
+      .find(|c| c.kind() == SyntaxKind::Identifier)?
+      .first_token()
+  }
+
+  pub fn state(&self) -> Option<String> {
+    self.state_token().map(|t| t.text().to_string())
+  }
+
+  pub fn body(&self) -> Option<Expr> {
+    self
+      .part(SyntaxKind::WhileBody)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  /// From `while` to the end of the condition: where a mistake in the loop as a whole is
+  /// shown.
+  pub fn head_span(&self) -> TextRange {
+    match self.part(SyntaxKind::WhileCondition) {
+      Some(c) => TextRange::new(self.0.text_range().start(), c.text_range().end()),
+      None => self.0.text_range(),
+    }
   }
 
   pub fn span(&self) -> TextRange {

@@ -256,6 +256,36 @@ the outer one. It can only be in a loop's body: not in its array, starting value
 or `where` clause, and not in a function defined inside the loop, which could be
 called after the loop has ended.
 
+### Repeating until something holds
+
+`while condition |init| |state| body` repeats without an array: the state starts
+as `init`, and while `condition` holds, the body's value becomes the new state. The
+loop's value is the state it ends with. The condition and the body read the state by
+its name:
+
+```duckstruct
+let halved = while n > 1 |100| |n| n / 2
+let squares = while xs.length() < 5 |[]| |xs| xs.push(xs.length() * xs.length())
+let collatz = while s.n != 1 |{ n: 27, steps: 0 }| |s| {
+  { n: if s.n % 2 == 0 { s.n / 2 } else { 3 * s.n + 1 }, steps: s.steps + 1 }
+}
+
+print(halved)              // 0.78125
+print(squares.length())    // 5
+print(collatz.steps)       // 111
+```
+
+`break` ends it early, as in a `for` loop: `break value` gives `value`, and a bare
+`break` the state so far.
+
+Without a state, `while condition body` runs the body for what it does, and gives
+nothing. Since a name can't be given a new value, its condition is one that can
+change by itself, like a function reading input, or it's `true` and the body ends the
+loop with `break`.
+
+A `for` loop over values known while compiling is worked out then. A `while` loop
+never is, as it may never end: it always runs when the program does.
+
 ## Destructuring
 
 A `let` can take an object or array apart. `name: alias` binds a field to a
