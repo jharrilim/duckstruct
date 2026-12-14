@@ -231,6 +231,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "let hs = [f (n: number) = n]\nprint(hs[0](1, 2))",
   ),
   (
+    "too many arguments to an array element's function field",
+    "let rs = [{ path: \"/\", handle: f (s: string) = s }]\nlet r = rs[0]\nprint(r.handle(\"a\", \"b\"))",
+  ),
+  (
     "struct without the method called",
     "struct R { path: string }\nlet r = R { path: \"/\" }\nprint(r.handle(1))",
   ),

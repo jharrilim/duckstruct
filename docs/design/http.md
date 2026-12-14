@@ -226,7 +226,12 @@ gaps. Each is its own branch, with its tests, before the module:
    itself), and says so; the app applies middleware in turn instead (see "Building an app").
 4. **`Option` of a struct, from `find`, loses its fields**: `routes.find(...)` then
    `value.handle(r)` is "`object` has no method `handle`". The router can fold instead, but
-   users will write `find`.
+   users will write `find`. **Done**: struct
+   elements already kept their type once gap 1 was fixed; what lost its fields was an
+   array of objects, whose element type was a bare `object`. Objects with the same fields
+   now join field by field, and a call of an object's function field is checked against
+   its type, as a struct's is.
+
 5. **A standard library module can't `use` another.** `http` needs `net`'s functions and
    `Connection`, and `json`'s `Json` and `stringify`. The module loader has to load a
    module's own `use`s, and keep each module's names to itself.

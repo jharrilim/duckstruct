@@ -76,6 +76,7 @@ net_many: live=0 allocations=2464 bytes=145788
 net_sync: live=0 allocations=31 bytes=1151
 net_udp: live=0 allocations=255 bytes=11703
 numbers: live=0 allocations=0 bytes=0
+object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0
 param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754

@@ -1,0 +1,29 @@
+// An object's function field can be called wherever the object comes from: an array
+// element, a loop, `find`. Objects with the same fields keep them when they're put
+// together, so the field's type says what the call takes and gives.
+
+let routes = [
+  { path: "/", handle: f (s: string) = "home " + s },
+  { path: "/about", handle: f (s: string) = "about " + s },
+]
+
+let first = routes[0]
+print(first.handle("x"))
+print(first.handle("x").length())
+
+for r in routes { print(r.handle(r.path)) }
+
+f route(path: string) = match routes.find(f (r) = r.path == path) {
+  Option::Some { value } => value.handle(path),
+  Option::None => "no route for " + path,
+}
+print(route("/about"))
+print(route("/missing"))
+
+// The same with structs.
+struct Route { path: string, handle: f(string): string }
+let typed = [Route { path: "/", handle: f (s: string) = "typed " + s }]
+print(match typed.find(f (r) = r.path == "/") {
+  Option::Some { value } => value.handle("/"),
+  Option::None => "none",
+})

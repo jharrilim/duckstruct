@@ -260,6 +260,17 @@ impl Ty {
           args.iter().map(Ty::deconst).collect(),
         ))
       }
+      // Objects with the same fields join field by field, when each pair does; others are
+      // just objects.
+      (Ty::Object(Some(a)), Ty::Object(Some(b)))
+        if a.len() == b.len() && a.keys().all(|k| b.contains_key(k)) =>
+      {
+        let fields = a
+          .iter()
+          .map(|(k, t)| t.join(&b[k]).map(|j| (k.clone(), j)))
+          .collect::<Option<FxIndexMap<_, _>>>();
+        Some(fields.map_or(Ty::Object(None), |f| Ty::Object(Some(f))))
+      }
       // A union joins a type that one of its members joins with (`number | string` and
       // `number`), and another union with the same members.
       (Ty::Union(ms), t) | (t, Ty::Union(ms)) => {
@@ -279,7 +290,15 @@ impl Ty {
       Ty::Boolean(_) => Ty::Boolean(None),
       // Values and the length go; what every element is stays.
       Ty::Array(a) => Ty::array_of(a.element().deconst()),
-      Ty::Object(_) => Ty::Object(None),
+      // The fields stay, each without its value: an array of objects, or a loop over one,
+      // still knows what its elements have.
+      Ty::Object(Some(fields)) => Ty::Object(Some(
+        fields
+          .iter()
+          .map(|(k, t)| (k.clone(), t.deconst()))
+          .collect(),
+      )),
+      Ty::Object(None) => Ty::Object(None),
       Ty::Function { params, ret } => Ty::Function {
         params: params.iter().map(|p| p.deconst()).collect(),
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),

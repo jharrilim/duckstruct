@@ -1007,6 +1007,16 @@ error[type::arity]: this function takes 1 argument but 2 were given
 error: could not compile `main.ds` due to 1 error
 
 
+==== too many arguments to an array element's function field
+error[type::arity]: field `handle` takes 1 argument but 2 were given
+ --> main.ds:3:7
+  |
+3 | print(r.handle("a", "b"))
+  |       ^^^^^^^^^^^^^^^^^^ expected 1 argument, found 2
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== struct without the method called
 error[type::unknown_field]: struct `R` has no field `handle`
  --> main.ds:3:7

@@ -32,10 +32,11 @@ pub(super) enum MethodTarget {
   },
   /// A field holding a function, which the call follows into.
   Field(TypedDatabaseIdx),
-  /// A struct's field declared with a function type (`handle: f(Request): Response`):
-  /// checked against that type, and called when the program runs.
+  /// A field whose type is a function type (a struct's `handle: f(Request): Response`, or
+  /// an object's known field): checked against that type, and called when the program
+  /// runs. `field` names it in messages.
   FieldSignature {
-    struct_name: String,
+    field: String,
     params: Vec<Ty>,
     ret: Ty,
   },
@@ -119,19 +120,25 @@ impl TyCheck {
         }
       }
     }
-    // A struct whose declared field of that name is a function: whatever the receiver
-    // expression is, the struct's declaration says what the call takes and gives.
-    if let Ty::Instance(name, type_args) = &object_ty {
-      let declared = self
+    // A struct whose declared field of that name is a function, or an object whose type
+    // has one: whatever the receiver expression is, the type says what the call takes and
+    // gives. (An object literal's own function is followed into instead, below.)
+    let typed_field = match &object_ty {
+      Ty::Instance(name, type_args) => self
         .instance_fields(name, type_args, module_map)
-        .and_then(|fields| fields.into_iter().find(|(n, _)| n == method));
-      if let Some((_, Ty::Function { params, ret })) = declared {
-        return MethodTarget::FieldSignature {
-          struct_name: name.clone(),
-          params,
-          ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
-        };
-      }
+        .and_then(|fields| fields.into_iter().find(|(n, _)| n == method))
+        .map(|(_, ty)| (format!("`{}`'s field `{}`", name, method), ty)),
+      Ty::Object(Some(fields)) if !self.is_object_literal(scope, object) => fields
+        .get(method)
+        .map(|ty| (format!("field `{}`", method), ty.clone())),
+      _ => None,
+    };
+    if let Some((field, Ty::Function { params, ret })) = typed_field {
+      return MethodTarget::FieldSignature {
+        field,
+        params,
+        ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+      };
     }
     let unknown = |title: String, label: String| MethodTarget::Missing { title, label };
     let object_fields = |fields: &FxIndexMap<String, TypedDatabaseIdx>| match fields.get(method) {
@@ -329,18 +336,9 @@ impl TyCheck {
       MethodTarget::Field(field) => {
         self.infer_function_call_impl(scope, &field, args, ast, module_map)
       }
-      MethodTarget::FieldSignature {
-        struct_name,
-        params,
-        ret,
-      } => {
+      MethodTarget::FieldSignature { field, params, ret } => {
         if params.len() != args.len() {
-          self.push_arity(
-            &format!("`{}`'s field `{}`", struct_name, method),
-            params.len(),
-            args.len(),
-            ast.span(),
-          );
+          self.push_arity(&field, params.len(), args.len(), ast.span());
           return self.ty_db.alloc(TypedExpr::Error);
         }
         if !self.check_positional_args(method, &params, args, ast, module_map) {
@@ -442,5 +440,17 @@ impl TyCheck {
       }
     }
     all_fit
+  }
+  /// Whether `object` is an object literal, or a variable defined as one: its functions
+  /// are followed into (`MethodTarget::Field`), which sees more than their types.
+  fn is_object_literal(&self, scope: &Scope, object: TypedDatabaseIdx) -> bool {
+    match self.ty_db.expr(&object) {
+      TypedExpr::Object { .. } => true,
+      TypedExpr::VariableRef { var, .. } => matches!(
+        scope.def(var).map(|d| self.ty_db.expr(&d)),
+        Some(TypedExpr::Object { .. })
+      ),
+      _ => false,
+    }
   }
 }
