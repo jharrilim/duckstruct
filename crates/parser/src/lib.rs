@@ -517,6 +517,21 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_for_fold_without_an_index() {
+    parse_snapshot!("for x in xs |0| |acc| acc + x");
+  }
+
+  #[test]
+  fn parse_for_fold_from_the_first_element() {
+    parse_snapshot!("for x in xs || |acc, i| acc + x");
+  }
+
+  #[test]
+  fn parse_for_fold_from_the_first_element_with_where_and_no_index() {
+    parse_snapshot!("for x in xs where x > 0 || |acc| acc + x");
+  }
+
+  #[test]
   fn parse_while_expression() {
     let code = "while ready() {\n  step()\n}";
     parse_snapshot!(code);
@@ -737,6 +752,14 @@ let { kind: b"a" } = v"#;
 
   mod error_tests {
     use super::*;
+
+    #[test]
+    fn an_or_in_a_for_head_is_still_an_or() {
+      let parsed = parse("for x in a || b |0| |acc| acc + x");
+      assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+      assert!(parsed.debug_tree().contains("Or@"));
+      assert!(!parsed.debug_tree().contains("ForFromFirst"));
+    }
 
     #[test]
     fn parse_error_on_incomplete_let_statement() {

@@ -1,0 +1,49 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: for x in xs where x > 0 || |acc| acc + x
+---
+Root@0..40
+  ForExpression@0..40
+    For@0..3 "for"
+    Whitespace@3..4 " "
+    ForPattern@4..6
+      Identifier@4..5 "x"
+      Whitespace@5..6 " "
+    ForInExpression@6..12
+      In@6..8 "in"
+      Whitespace@8..9 " "
+      VariableReference@9..12
+        Identifier@9..11 "xs"
+        Whitespace@11..12 " "
+    ForWhereCondition@12..24
+      Where@12..17 "where"
+      Whitespace@17..18 " "
+      InfixExpression@18..24
+        VariableReference@18..20
+          Identifier@18..19 "x"
+          Whitespace@19..20 " "
+        GreaterThan@20..21 ">"
+        Whitespace@21..22 " "
+        Number@22..24
+          Number@22..23 "0"
+          Whitespace@23..24 " "
+    ForFromFirst@24..27
+      Or@24..26 "||"
+      Whitespace@26..27 " "
+    ForFoldParams@27..33
+      Pipe@27..28 "|"
+      Identifier@28..31
+        Identifier@28..31 "acc"
+      Pipe@31..32 "|"
+      Whitespace@32..33 " "
+    ForBody@33..40
+      InfixExpression@33..40
+        VariableReference@33..37
+          Identifier@33..36 "acc"
+          Whitespace@36..37 " "
+        Plus@37..38 "+"
+        Whitespace@38..39 " "
+        VariableReference@39..40
+          Identifier@39..40 "x"

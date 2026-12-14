@@ -176,20 +176,39 @@ A loop is an expression too. Its value is the last value of the body, and two
 optional parts make it a filter or a fold:
 
 - `where condition` skips elements for which the condition is false.
-- `|init| |acc, i|` starts an accumulator `acc` at `init`; each iteration's body
-  value becomes the new `acc`, and `i` is the element's index.
+- `|init| |acc|` starts an accumulator `acc` at `init`, and each iteration's body
+  value becomes the new `acc`. Name a second one, `|acc, i|`, for the element's index.
   The accumulator's names shadow the element's: in `for i in 0..n |0| |acc, i|`, `i`
   is the index (here the same number as the element).
 
 ```duckstruct
 let xs = [1, 2, 3, 4, 5]
-let total = for x in xs |0| |acc, i| acc + x
-let small_total = for x in xs where x < 4 |0| |acc, i| acc + x
-let doubled = for x in xs |[]| |acc, i| acc.push(x * 2)
+let total = for x in xs |0| |acc| acc + x
+let small_total = for x in xs where x < 4 |0| |acc| acc + x
+let doubled = for x in xs |[]| |acc| acc.push(x * 2)
+let weighted = for x in xs |0| |acc, i| acc + x * i
 
 print(total)              // 15
 print(small_total)        // 6
 print(doubled.length())   // 5
+print(weighted)           // 40
+```
+
+With `||` in place of `|init|`, the fold starts from the first element (the first
+`where` keeps) and runs its body for the rest. There may be no element to start
+from, so the fold gives an `Option`: `Option::Some` of what it built, or
+`Option::None`. What it builds has the elements' type; to build something else, give
+a starting value.
+
+```duckstruct
+f largest(xs: [number]) = for x in xs || |best| if x > best { x } else { best }
+f show(found) = match found {
+  Option::Some { value } => "largest: " + value,
+  Option::None => "no numbers",
+}
+
+print(show(largest([3, 8, 2])))   // largest: 8
+print(show(largest([])))          // no numbers
 ```
 
 ### Ranges
@@ -204,7 +223,7 @@ for i in 0..xs.length() {
   print(i + ": " + xs[i])
 }
 
-let sum = for n in 1..=100 |0| |acc, i| acc + n
+let sum = for n in 1..=100 |0| |acc| acc + n
 print(sum)              // 5050
 print((0..5).length())  // 5
 ```
@@ -220,7 +239,7 @@ In place of a name, a loop can take each element apart with the same patterns as
 
 ```duckstruct
 let points = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: -1, y: 9 }]
-let total = for { x, y } in points where x > 0 |0| |acc, i| acc + x * y
+let total = for { x, y } in points where x > 0 |0| |acc| acc + x * y
 
 for [name, count] in [["apples", 3], ["pears", 5]] {
   print(name + ": " + count)
@@ -236,11 +255,12 @@ types (`Option::Some { value }`). Use `where`, or a `match` in the body, for tho
 
 `break value` ends the loop around it, and `value` becomes the loop's value. A
 bare `break` keeps the value so far: the accumulator in a fold, or the last body
-value.
+value. In a fold that starts from its first element, either is put in an
+`Option::Some`.
 
 ```duckstruct
-f first_big(xs) = for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
-f capped(xs) = for x in xs |0| |acc, i| if acc + x > 15 { break } else { acc + x }
+f first_big(xs) = for x in xs |Option::None| |acc| if x > 10 { break Option::Some { value: x } } else { acc }
+f capped(xs) = for x in xs |0| |acc| if acc + x > 15 { break } else { acc + x }
 f show(found) = match found {
   Option::Some { value } => "first big: " + value,
   Option::None => "none",

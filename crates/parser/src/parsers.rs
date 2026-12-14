@@ -1465,7 +1465,13 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
     m.complete(p, SyntaxKind::ForWhereCondition);
   }
 
-  if p.at(TokenKind::Pipe) {
+  // `|| |acc|`: a fold with no starting value, which starts from the first element. (A
+  // `||` with no `|` after it is an "or", read with the expression before it.)
+  if p.at(TokenKind::Or) {
+    let m = p.start();
+    p.bump();
+    m.complete(p, SyntaxKind::ForFromFirst);
+  } else if p.at(TokenKind::Pipe) {
     let m = p.start();
     p.bump();
 
@@ -1477,6 +1483,7 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
     m.complete(p, SyntaxKind::ForPipePattern);
   }
 
+  // `|acc|` or `|acc, i|`: the index is optional.
   if p.at(TokenKind::Pipe) {
     let m = p.start();
     p.bump();
@@ -1487,13 +1494,14 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
       p.bump();
       mm.complete(p, SyntaxKind::Identifier);
     }
-    p.expect(TokenKind::Comma);
-    p.bump();
-    p.expect(TokenKind::Identifier);
-    {
-      let mm = p.start();
+    if p.at(TokenKind::Comma) {
       p.bump();
-      mm.complete(p, SyntaxKind::Identifier);
+      p.expect(TokenKind::Identifier);
+      {
+        let mm = p.start();
+        p.bump();
+        mm.complete(p, SyntaxKind::Identifier);
+      }
     }
     p.expect(TokenKind::Pipe);
     p.bump();

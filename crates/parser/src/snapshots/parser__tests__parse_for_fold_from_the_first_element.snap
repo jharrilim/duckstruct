@@ -1,0 +1,41 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "for x in xs || |acc, i| acc + x"
+---
+Root@0..31
+  ForExpression@0..31
+    For@0..3 "for"
+    Whitespace@3..4 " "
+    ForPattern@4..6
+      Identifier@4..5 "x"
+      Whitespace@5..6 " "
+    ForInExpression@6..12
+      In@6..8 "in"
+      Whitespace@8..9 " "
+      VariableReference@9..12
+        Identifier@9..11 "xs"
+        Whitespace@11..12 " "
+    ForFromFirst@12..15
+      Or@12..14 "||"
+      Whitespace@14..15 " "
+    ForFoldParams@15..24
+      Pipe@15..16 "|"
+      Identifier@16..19
+        Identifier@16..19 "acc"
+      Comma@19..20 ","
+      Whitespace@20..21 " "
+      Identifier@21..22
+        Identifier@21..22 "i"
+      Pipe@22..23 "|"
+      Whitespace@23..24 " "
+    ForBody@24..31
+      InfixExpression@24..31
+        VariableReference@24..28
+          Identifier@24..27 "acc"
+          Whitespace@27..28 " "
+        Plus@28..29 "+"
+        Whitespace@29..30 " "
+        VariableReference@30..31
+          Identifier@30..31 "x"

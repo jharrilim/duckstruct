@@ -29,7 +29,9 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::NotEquals) => InfixOp::Neq,
       Some(TokenKind::Is) => InfixOp::Is,
       Some(TokenKind::And) => InfixOp::And,
-      Some(TokenKind::Or) => InfixOp::Or,
+      // `|| |acc|` ends a `for` head (a fold with no starting value): `|acc|` can't start
+      // an expression, so this `||` is never an "or".
+      Some(TokenKind::Or) if !p.at_fold_from_first() => InfixOp::Or,
       // On the next line, a `(` starts a new statement in brackets, not a call.
       Some(TokenKind::LeftParenthesis) if p.next_on_same_line() => InfixOp::LParen,
       Some(TokenKind::Period) => InfixOp::Dot,

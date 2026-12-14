@@ -1091,6 +1091,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         iterable,
         where_clause,
         acc_init,
+        from_first,
         fold_acc,
         fold_index,
         body,
@@ -1125,7 +1126,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // accumulator, then the index, as the checker does: a later name shadows an earlier
         // one it shares (in `for i in xs |0| |acc, i|`, `i` is the index), so an earlier
         // one is only declared when nothing shadows it.
-        let (setup, ret_name) = if fold_acc.is_some() {
+        let (setup, ret_name) = if *from_first {
+          // `__ds_has`: whether an element has started the accumulator yet.
+          (
+            "let __ds_acc;\n        let __ds_has = false;".to_string(),
+            "__ds_acc".to_string(),
+          )
+        } else if fold_acc.is_some() {
           let init_e = acc_init
             .as_ref()
             .map(|i| self.generate_expr(i))
@@ -1157,24 +1164,52 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if let Some(idx_n) = fold_index {
           names += &format!("const {} = __ds_k;\n          ", idx_n);
         }
+        // With no starting value, the first element kept starts the accumulator.
+        let start_here = if *from_first {
+          "if (!__ds_has) { __ds_acc = __ds_iter[__ds_k]; __ds_has = true; continue; }\n          "
+        } else {
+          ""
+        };
         let for_loop = format!(
-          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{} = {};\n        }}",
-          names, where_guard, ret_name, body_e,
+          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{}{} = {};\n        }}",
+          names, where_guard, start_here, ret_name, body_e,
         );
+        // What the loop gives: with no starting value, `Option::Some` of it, or
+        // `Option::None` when no element started it.
+        let (some, none) = if *from_first {
+          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+          (
+            format!("{}.tag({{ value: ", TRAITS),
+            " }, \"Option::Some\")".to_string(),
+          )
+        } else {
+          (String::new(), String::new())
+        };
+        let gives = |v: &str| format!("{}{}{}", some, v, none);
+        let finished = if *from_first {
+          format!(
+            "__ds_has ? {} : {}.tag({{}}, \"Option::None\")",
+            gives(&ret_name),
+            TRAITS
+          )
+        } else {
+          ret_name.clone()
+        };
         // A `break` in the body is thrown (it may be inside the functions blocks and
         // `match`es are generated as) and caught here: the innermost loop catches first,
         // and it's the one a `break` ends. A bare one keeps the value so far.
         let for_loop = if self.tycheck.ty_db.contains_break(body) {
           format!(
-            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return \"value\" in __ds_e ? __ds_e.value : {}; throw __ds_e; }}",
-            for_loop, ret_name
+            "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return {}; throw __ds_e; }}",
+            for_loop,
+            gives(&format!("(\"value\" in __ds_e ? __ds_e.value : {})", ret_name))
           )
         } else {
           for_loop
         };
         let loop_body = format!(
           "\n        {}{}\n        {}\n        return {};\n      ",
-          own_setup, setup, for_loop, ret_name,
+          own_setup, setup, for_loop, finished,
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
       }

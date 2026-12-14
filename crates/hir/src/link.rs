@@ -876,7 +876,9 @@ impl Renamer<'_> {
         self.bind_pat(binding);
         if let Some((acc, i)) = fold_params {
           self.bind(acc);
-          self.bind(i);
+          if let Some(i) = i {
+            self.bind(i);
+          }
         }
         if let Some(w) = where_clause {
           self.expr(db, *w);

@@ -1134,8 +1134,18 @@ impl ForExpression {
       .and_then(|c| c.children().find_map(Expr::cast))
   }
 
-  /// Fold parameter names: `| acc , i |` before the body. Requires `acc_init` when present.
-  pub fn fold_params(&self) -> Option<(String, String)> {
+  /// `||` in place of `|init|`: a fold with no starting value, which starts from the first
+  /// element.
+  pub fn from_first(&self) -> bool {
+    self
+      .0
+      .children()
+      .any(|c| c.kind() == SyntaxKind::ForFromFirst)
+  }
+
+  /// Fold parameter names: `| acc |` or `| acc , i |` before the body, after `|init|` or
+  /// `||`.
+  pub fn fold_params(&self) -> Option<(String, Option<String>)> {
     let node = self
       .0
       .children()
@@ -1148,8 +1158,7 @@ impl ForExpression {
       }
     });
     let acc = names.next()?;
-    let idx = names.next()?;
-    Some((acc, idx))
+    Some((acc, names.next()))
   }
 
   /// Identifier token for one of `| acc , i |` fold parameters.

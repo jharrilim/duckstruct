@@ -145,6 +145,8 @@ pub enum SyntaxKind {
   ForWhereCondition,
   ForBody,
   ForPipePattern,
+  /// `||` in a `for` head: a fold with no starting value.
+  ForFromFirst,
   /// `| acc_name , index_name |` before the for-body (fold parameters).
   ForFoldParams,
   /// `while condition [|init| |state|] body`.

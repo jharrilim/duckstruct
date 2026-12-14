@@ -1,0 +1,35 @@
+// A fold with `||` in place of a starting value starts from the first element kept, runs
+// its body for the rest, and gives `Option::Some` of what it built, or `Option::None` when
+// no element was kept. Its index is optional, as in any fold.
+f show(o: Option<number>) = match o {
+  Option::Some { value } => print("some ${value}"),
+  Option::None => print("none"),
+}
+
+f total(xs: [number]) = for x in xs || |acc| acc + x
+f largest(xs: [number]) = for x in xs || |best| if x > best { x } else { best }
+f even_total(xs: [number]) = for x in xs where x % 2 == 0 || |acc| acc + x
+f weighted(xs: [number]) = for x in xs || |acc, i| acc + x * i
+f until_big(xs: [number]) = for x in xs || |acc| if x > 10 { break acc * 100 } else { acc + x }
+
+show(total([1, 2, 3]))
+show(total([]))
+show(largest([3, 8, 2, 9, 4]))
+show(even_total([1, 2, 3, 4]))
+show(even_total([1, 3, 5]))
+show(even_total([7, 6]))
+show(weighted([4, 5, 6]))
+show(until_big([1, 2, 30, 4]))
+show(until_big([1, 2]))
+
+// Known elements, worked out while checking.
+show(for x in [5, 7, 9] || |acc, i| acc * 10 + i)
+
+let words = ["duck", "struct"]
+match for w in words || |s| s + "-" + w {
+  Option::Some { value } => print(value),
+  Option::None => print("no words"),
+}
+
+// A fold with a starting value can leave out its index too.
+print(for x in [1, 2, 3] |10| |acc| acc + x)

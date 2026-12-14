@@ -87,7 +87,7 @@ f remove(req: Request) = {
   let saved = load().await?
   if !saved.notes.any(f (n: Note) = n.id == id) { text(404, "no note " + id) }
   else {
-    let kept = for n in saved.notes where n.id != id |[]| |acc, i| acc.push(n)
+    let kept = for n in saved.notes where n.id != id |[]| |acc| acc.push(n)
     save(Saved { next: saved.next, notes: kept }).await?
     text(200, "deleted " + id)
   }
@@ -186,7 +186,7 @@ f remove(req: Request) = {
   let saved = load().await?
   if !saved.notes.any(f (n: Note) = n.id == id) { text(404, "no note " + id) }
   else {
-    let kept = for n in saved.notes where n.id != id |[]| |acc, i| acc.push(n)
+    let kept = for n in saved.notes where n.id != id |[]| |acc| acc.push(n)
     save(Saved { next: saved.next, notes: kept }).await?
     text(200, "deleted " + id)
   }

@@ -2122,6 +2122,48 @@ mod fold_types {
       found
     );
   }
+
+  fn written(tycheck: &TyCheck, name: &str) -> Option<String> {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+  }
+
+  #[test]
+  fn a_fold_from_the_first_element_gives_an_option_of_the_elements() {
+    let tycheck = check(
+      "f total(xs: [number]) = for x in xs || |acc| acc + x
+       let some = total([1, 2])
+       let known = for x in [1, 2, 3] || |acc, i| acc + x * i",
+    );
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+    assert_eq!(written(&tycheck, "some").as_deref(), Some("Option<number>"));
+    assert_eq!(
+      written(&tycheck, "known").as_deref(),
+      Some("Option<number>")
+    );
+  }
+
+  #[test]
+  fn a_fold_from_the_first_element_builds_a_value_of_the_elements_type() {
+    let tycheck = check("f lengths(xs: [string]) = for x in xs || |acc| acc.length() + x.length()");
+    let found = messages(&tycheck);
+    assert_eq!(
+      found,
+      vec!["this fold's body and elements have different types".to_string()]
+    );
+  }
+
+  #[test]
+  fn a_mistake_in_a_fold_body_is_reported_once() {
+    // The body's own error, not a second one saying the fold's types differ.
+    let tycheck = check("f go(xs: [number]) = for x in xs |0| |acc| acc + missing");
+    assert_eq!(
+      messages(&tycheck),
+      vec!["cannot find `missing` in this scope".to_string()]
+    );
+  }
 }
 
 mod trait_types {

@@ -231,7 +231,7 @@ impl TyCheck {
     scope: &mut Scope,
     bind_name: &str,
     iterable_ty: &Ty,
-    fold_params: Option<&(String, String)>,
+    fold_params: Option<&(String, Option<String>)>,
     acc_ty: Ty,
     where_clause: Option<&DatabaseIdx>,
     body: &DatabaseIdx,
@@ -258,13 +258,15 @@ impl TyCheck {
           ty: acc_ty,
         }),
       );
-      scope.define(
-        idx_n.clone(),
-        self.ty_db.alloc(TypedExpr::VariableRef {
-          var: idx_n.clone(),
-          ty: Ty::Number(None),
-        }),
-      );
+      if let Some(idx_n) = idx_n {
+        scope.define(
+          idx_n.clone(),
+          self.ty_db.alloc(TypedExpr::VariableRef {
+            var: idx_n.clone(),
+            ty: Ty::Number(None),
+          }),
+        );
+      }
     }
     let where_shaped = where_clause.map(|w| self.infer_expr(scope, w, module_map));
     let body_shaped = self.infer_expr(scope, body, module_map);
@@ -280,7 +282,7 @@ impl TyCheck {
     iterable: &DatabaseIdx,
     where_clause: Option<&DatabaseIdx>,
     acc_init: Option<&DatabaseIdx>,
-    fold_params: Option<&(String, String)>,
+    fold_params: Option<&(String, Option<String>)>,
     body: &DatabaseIdx,
     for_ast: &ast::expr::ForExpression,
     module_map: Option<&ModuleMap<'_>>,
@@ -292,7 +294,9 @@ impl TyCheck {
       Pat::Ident { name } => name.clone(),
       _ => return self.ty_db.alloc(TypedExpr::Error),
     };
-    if fold_params.is_some() && acc_init.is_none() {
+    // `||`: the first element kept is the starting value.
+    let from_first = for_ast.from_first();
+    if fold_params.is_some() && acc_init.is_none() && !from_first {
       self.diagnostics.push(
         Diagnostic::error(
           "type::loop_fold",
@@ -301,7 +305,9 @@ impl TyCheck {
         )
         .with_primary_label("`|acc, i|` needs a starting value before it".to_string())
         .with_help(
-          "give the accumulator a starting value: `for x in xs |0| |acc, i| acc + x`".to_string(),
+          "give the accumulator a starting value, `for x in xs |0| |acc| acc + x`, or start \
+           from the first element with `||`: `for x in xs || |acc| acc + x`"
+            .to_string(),
         ),
       );
       return self.ty_db.alloc(TypedExpr::Error);
@@ -333,7 +339,16 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let acc_init_typed = acc_init.map(|i| self.infer_expr(scope, i, module_map));
+    // With no starting value, the first element kept starts the accumulator: here, a
+    // value of the elements' type, which isn't part of the loop that runs.
+    let acc_init_typed = match acc_init {
+      Some(i) => Some(self.infer_expr(scope, i, module_map)),
+      None if from_first => Some(self.ty_db.alloc(TypedExpr::VariableRef {
+        var: bind_name.clone(),
+        ty: Self::join_element_types_for_iterable(&iterable_ty).deconst(),
+      })),
+      None => None,
+    };
     let init_ty = acc_init_typed.as_ref().map(|t| self.ty_db.expr(t).ty());
     // The accumulator's type in the body. Starting from one variant of an enum, it's the
     // enum, with the type arguments the body gives it: the body is checked once to learn
@@ -387,6 +402,7 @@ impl TyCheck {
       breaks: Vec::new(),
       so_far: fold_params.map(|_| acc_ty.clone()),
     });
+    let reported_before_body = self.diagnostics.bundle.items.len();
     let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
       scope,
       &bind_name,
@@ -430,7 +446,8 @@ impl TyCheck {
       self.diagnostics.quiet_warnings += 1;
       {
         let mut determinate_ok = true;
-        let mut running_acc = acc_init_typed;
+        // With no starting value, nothing until the first element kept.
+        let mut running_acc = if from_first { None } else { acc_init_typed };
         let mut last_body: Option<TypedDatabaseIdx> = None;
         // The value of a `break` known to happen: the rest of the array isn't looked at.
         let mut broke: Option<Ty> = None;
@@ -438,12 +455,16 @@ impl TyCheck {
           scope.push_frame();
           scope.define(bind_name.clone(), *elem_idx);
           if let Some((acc_n, idx_n)) = fold_params {
-            let acc_val = running_acc.expect("fold requires initializer");
+            let acc_val = running_acc
+              .or(acc_init_typed)
+              .expect("fold requires initializer");
             scope.define(acc_n.clone(), acc_val);
-            let i_lit = self.ty_db.alloc(TypedExpr::Number {
-              val: Some(k as f64),
-            });
-            scope.define(idx_n.clone(), i_lit);
+            if let Some(idx_n) = idx_n {
+              let i_lit = self.ty_db.alloc(TypedExpr::Number {
+                val: Some(k as f64),
+              });
+              scope.define(idx_n.clone(), i_lit);
+            }
           }
           if let Some(widx) = where_clause {
             let w_typed = self.infer_expr(scope, widx, module_map);
@@ -475,6 +496,12 @@ impl TyCheck {
                 break;
               }
             }
+          }
+          // The first element kept starts the accumulator; the body runs for the rest.
+          if from_first && running_acc.is_none() {
+            running_acc = Some(*elem_idx);
+            scope.pop_frame();
+            continue;
           }
           let so_far = if fold_params.is_some() {
             running_acc.map(|idx| self.ty_db.expr(&idx).ty())
@@ -554,20 +581,53 @@ impl TyCheck {
             // Started from one variant of an enum: the enum, with the type arguments the
             // body gives it.
             self.enum_like(&start, &body_ty).deconst()
+          } else if matches!(body_ty, Ty::Error)
+            || matches!(init_ty, Ty::Error)
+            || (matches!(body_ty, Ty::Generic)
+              && self.diagnostics.bundle.items[reported_before_body..]
+                .iter()
+                .any(|d| d.is_error()))
+          {
+            // A mistake in the body, already reported, left its type unknown.
+            Ty::Error
           } else if !init_ty.type_eq(&body_ty) {
-            self.diagnostics.push(
-              Diagnostic::error(
-                "type::mismatch",
-                "this fold's body and starting value have different types".to_string(),
-                self.hir_db.get_expr(body).span(),
-                )
-              .with_primary_label(format!(
-                "the body gives `{}`, but the starting value is `{}`",
-                body_ty.written(),
-                init_ty.written()
-              ))
-              .with_note("each step's result becomes the next step's accumulator, so they must have one type".to_string()),
+            let (message, label) = if from_first {
+              (
+                "this fold's body and elements have different types",
+                format!(
+                  "the body gives `{}`, but the elements are `{}`",
+                  body_ty.written(),
+                  init_ty.written()
+                ),
+              )
+            } else {
+              (
+                "this fold's body and starting value have different types",
+                format!(
+                  "the body gives `{}`, but the starting value is `{}`",
+                  body_ty.written(),
+                  init_ty.written()
+                ),
+              )
+            };
+            let mut diagnostic = Diagnostic::error(
+              "type::mismatch",
+              message.to_string(),
+              self.hir_db.get_expr(body).span(),
+            )
+            .with_primary_label(label)
+            .with_note(
+              "each step's result becomes the next step's accumulator, so they must have one type"
+                .to_string(),
             );
+            if from_first {
+              diagnostic = diagnostic.with_help(
+                "the first element starts the accumulator: to build something else, give a \
+                 starting value of that type, `|init|`, in place of `||`"
+                  .to_string(),
+              );
+            }
+            self.diagnostics.push(diagnostic);
             Ty::Error
           } else {
             body_ty.deconst()
@@ -603,13 +663,20 @@ impl TyCheck {
       Some(dt) => dt,
       None => checked,
     };
+    // Starting from the first element, there may be none: what was built, if anything.
+    let final_ty = match final_ty {
+      Ty::Error => Ty::Error,
+      ty if from_first => self.enum_ty("Option", &[ty.deconst()]),
+      ty => ty,
+    };
     self.ty_db.alloc(TypedExpr::For {
       binding: bind_name,
       iterable: iterable_typed,
       where_clause: where_shaped,
-      acc_init: acc_init_typed,
+      acc_init: if from_first { None } else { acc_init_typed },
+      from_first,
       fold_acc: fold_params.map(|(a, _)| a.clone()),
-      fold_index: fold_params.map(|(_, i)| i.clone()),
+      fold_index: fold_params.and_then(|(_, i)| i.clone()),
       body: body_shaped,
       ty: final_ty,
     })

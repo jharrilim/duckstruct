@@ -56,6 +56,13 @@ impl<'l, 'input> Parser<'l, 'input> {
     !self.no_struct_literal
   }
 
+  /// Whether a `||` here is followed by `|`: in a `for` head, a fold with no starting value,
+  /// `|| |acc|`.
+  pub(crate) fn at_fold_from_first(&self) -> bool {
+    self.source.peek_nth_kind(0) == Some(TokenKind::Or)
+      && self.source.peek_nth_kind(1) == Some(TokenKind::Pipe)
+  }
+
   /// Whether a `{` here starts an object (`{ name: ...` or `{ name, ...`) rather than a
   /// block.
   pub(crate) fn at_object_start(&self) -> bool {

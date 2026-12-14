@@ -224,6 +224,10 @@ pub enum TypedExpr {
     iterable: TypedDatabaseIdx,
     where_clause: Option<TypedDatabaseIdx>,
     acc_init: Option<TypedDatabaseIdx>,
+    /// `||`: no starting value. The first element kept starts the accumulator, the body
+    /// runs for the rest, and the loop gives `Option::Some` of what it built (a `break`'s
+    /// value, too), or `Option::None` with no element kept.
+    from_first: bool,
     fold_acc: Option<String>,
     fold_index: Option<String>,
     body: TypedDatabaseIdx,

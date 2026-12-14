@@ -1772,6 +1772,7 @@ impl Lowerer<'_, '_> {
         iterable,
         where_clause,
         acc_init,
+        from_first,
         fold_acc,
         fold_index,
         body,
@@ -1782,6 +1783,7 @@ impl Lowerer<'_, '_> {
           iterable,
           where_clause: where_clause.as_ref(),
           acc_init: acc_init.as_ref(),
+          from_first: *from_first,
           fold_acc: fold_acc.as_deref(),
           fold_index: fold_index.as_deref(),
           body,
@@ -3575,19 +3577,44 @@ impl Lowerer<'_, '_> {
       }
       vals.push(((*name).clone(), v));
     }
-    let struct_name = of_struct.map(|(n, _)| n);
+    Ok(self.make_object(b, of_struct.map(|(n, _)| n.as_str()), vals))
+  }
+
+  /// An object of fields already lowered: an instance of struct `struct_name`, or a plain
+  /// object.
+  fn make_object(
+    &mut self,
+    b: &mut FunctionBuilder,
+    struct_name: Option<&str>,
+    mut vals: Vec<(String, Var)>,
+  ) -> Var {
     vals.sort_by(|a, b| a.0.cmp(&b.0));
     let shape = self.generator.intern_shape(Shape {
-      name: struct_name.cloned(),
+      name: struct_name.map(str::to_string),
       fields: vals.iter().map(|(n, v)| (n.clone(), b.kind(*v))).collect(),
     });
-    Ok(b.emit(
+    b.emit(
       Kind::Object(shape),
       Op::MakeObject {
         shape,
         fields: vals.into_iter().map(|(_, v)| v).collect(),
       },
-    ))
+    )
+  }
+
+  /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` of kind
+  /// `option`.
+  fn option(
+    &mut self,
+    b: &mut FunctionBuilder,
+    value: Option<Var>,
+    option: Kind,
+  ) -> Result<Var, String> {
+    let made = match value {
+      Some(v) => self.make_object(b, Some("Option::Some"), vec![("value".to_string(), v)]),
+      None => self.make_object(b, Some("Option::None"), Vec::new()),
+    };
+    self.coerce(b, made, option)
   }
 
   /// The position and kind of `field` in objects of `kind`.
@@ -3645,6 +3672,22 @@ impl Lowerer<'_, '_> {
   /// `for x in xs [where c] [|init|] [|acc, i|] body`: the last body value, or with
   /// `|acc, i|` the accumulator, which each iteration replaces with the body's value.
   ///
+  /// With `||` in place of `|init|`, a loop of its own first finds the first element kept,
+  /// which starts the accumulator, and the loop below runs from the one after. What it
+  /// gives is put in an `Option::Some`, and finding none gives `Option::None`:
+  ///
+  /// ```text
+  ///   entry:   len = len xs; jump find(0)
+  ///   find(j): branch j < len look none
+  ///   look:    x = get xs[j]; [branch c found skip]; jump found
+  ///   skip:    jump find(j + 1)
+  ///   found:   jump header(j + 1, x)
+  ///   ... the loop below, to exit(result) ...
+  ///   exit:    jump done(Option::Some { value: result })
+  ///   none:    jump done(Option::None)
+  ///   done(option)
+  /// ```
+  ///
   /// ```text
   ///   entry:   len = len xs; jump header(0, init)
   ///   header(i, acc): branch i < len body exit(acc)
@@ -3669,24 +3712,79 @@ impl Lowerer<'_, '_> {
         ))
       }
     };
-    let init = match lp.acc_init {
-      Some(i) => self.expr(b, i, scope)?,
-      // Without `|init|`, the loop's value starts as a zero value of its kind (the result
-      // of a loop that never runs).
-      None => match lp.ty {
-        Ty::String(_) => b.emit(Kind::Str, Op::Str(String::new())),
-        Ty::Bytes(_) => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
-        Ty::Void => b.emit(Kind::Number, Op::Number(0.0)),
-        other => match self.generator.kind_from_ty(other) {
-          Some(kind) => b.emit(kind, Op::Zero),
-          None => {
-            return Err(format!(
-              "LLVM backend: `for` loops producing `{}` are not supported",
-              other
-            ))
-          }
+    // With `||`: the `Option` kind the loop gives, where to go with no element kept, and
+    // what's known once the first is found.
+    let mut first = None;
+    let init = if lp.from_first {
+      let option = self.generator.kind_from_ty(lp.ty).ok_or_else(|| {
+        format!(
+          "LLVM backend: `for` loops producing `{}` are not supported",
+          lp.ty
+        )
+      })?;
+      // An empty array whose element kind isn't known has no first element.
+      let Some(elem) = elem else {
+        return self.option(b, None, option);
+      };
+      let len = Self::length_of(b, xs);
+      let zero = b.emit(Kind::Int, Op::Int(0));
+      let find = b.block();
+      let look = b.block();
+      let found = b.block();
+      let none = b.block();
+      let j = b.block_param(find, Kind::Int, Some("j"));
+      b.jump(find, vec![zero]);
+      b.switch_to(find);
+      let more = b.emit(Kind::Bool, Op::IntLt(j, len));
+      b.branch(more, (look, vec![]), (none, vec![]));
+      b.switch_to(look);
+      let x = Self::element_at(b, xs, j, elem);
+      if let Some(w) = lp.where_clause {
+        // The `where` sees the names the body does; the accumulator would be this element.
+        let mut scope = scope.clone();
+        scope.insert(lp.binding.to_string(), x);
+        if let Some(name) = lp.fold_acc {
+          scope.insert(name.to_string(), x);
+        }
+        if let Some(name) = lp.fold_index {
+          let n = b.emit(Kind::Number, Op::IntToNumber(j));
+          scope.insert(name.to_string(), n);
+        }
+        let keep = self.expect_bool(b, w, &scope)?;
+        let skip = b.block();
+        b.branch(keep, (found, vec![]), (skip, vec![]));
+        b.switch_to(skip);
+        let one = b.emit(Kind::Int, Op::Int(1));
+        let j_next = b.emit(Kind::Int, Op::IntAdd(j, one));
+        b.jump(find, vec![j_next]);
+      } else {
+        b.jump(found, vec![]);
+      }
+      b.switch_to(found);
+      let one = b.emit(Kind::Int, Op::Int(1));
+      let start = b.emit(Kind::Int, Op::IntAdd(j, one));
+      first = Some((option, none, len, start));
+      x
+    } else {
+      match lp.acc_init {
+        Some(i) => self.expr(b, i, scope)?,
+        // Without `|init|`, the loop's value starts as a zero value of its kind (the result
+        // of a loop that never runs).
+        None => match lp.ty {
+          Ty::String(_) => b.emit(Kind::Str, Op::Str(String::new())),
+          Ty::Bytes(_) => b.emit(Kind::Bytes, Op::Bytes(Vec::new())),
+          Ty::Void => b.emit(Kind::Number, Op::Number(0.0)),
+          other => match self.generator.kind_from_ty(other) {
+            Some(kind) => b.emit(kind, Op::Zero),
+            None => {
+              return Err(format!(
+                "LLVM backend: `for` loops producing `{}` are not supported",
+                other
+              ))
+            }
+          },
         },
-      },
+      }
     };
     // An empty array whose element kind isn't known never runs the body.
     let Some(elem) = elem else {
@@ -3707,8 +3805,10 @@ impl Lowerer<'_, '_> {
       _ => init,
     };
     let acc_kind = b.kind(init);
-    let len = Self::length_of(b, xs);
-    let start = b.emit(Kind::Int, Op::Int(0));
+    let (len, start) = match first {
+      Some((_, _, len, start)) => (len, start),
+      None => (Self::length_of(b, xs), b.emit(Kind::Int, Op::Int(0))),
+    };
     let header = b.block();
     let body_bb = b.block();
     let step = b.block();
@@ -3813,8 +3913,24 @@ impl Lowerer<'_, '_> {
       b.jump(exit, vec![v]);
     }
     b.switch_to(exit);
-    // A loop the checker worked out gives one of these kinds, known: that one.
-    self.narrow_to_ty(b, result, lp.ty)
+    let Some((option, none, _, _)) = first else {
+      // A loop the checker worked out gives one of these kinds, known: that one.
+      return self.narrow_to_ty(b, result, lp.ty);
+    };
+    // With `||`: what was built, if an element was found to start it.
+    let built = match option_argument(lp.ty) {
+      Some(ty) => self.narrow_to_ty(b, result, &ty)?,
+      None => result,
+    };
+    let done = b.block();
+    let gives = b.block_param(done, option, None);
+    let some = self.option(b, Some(built), option)?;
+    b.jump(done, vec![some]);
+    b.switch_to(none);
+    let nothing = self.option(b, None, option)?;
+    b.jump(done, vec![nothing]);
+    b.switch_to(done);
+    Ok(gives)
   }
 }
 
@@ -3922,10 +4038,19 @@ struct Loop<'a> {
   iterable: &'a TypedDatabaseIdx,
   where_clause: Option<&'a TypedDatabaseIdx>,
   acc_init: Option<&'a TypedDatabaseIdx>,
+  from_first: bool,
   fold_acc: Option<&'a str>,
   fold_index: Option<&'a str>,
   body: &'a TypedDatabaseIdx,
   ty: &'a Ty,
+}
+
+/// `T`, in `Option<T>`.
+fn option_argument(ty: &Ty) -> Option<Ty> {
+  ty.members().iter().find_map(|m| match m {
+    Ty::Instance(name, args) if name.starts_with("Option::") => args.first().cloned(),
+    _ => None,
+  })
 }
 
 /// The LLVM intrinsic a `math` module leaf is, and how many numbers it takes.

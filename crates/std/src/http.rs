@@ -101,7 +101,7 @@ pub f serve_on(
 }
 
 f __lookup(pairs: [Pair], name: string, fold_case: boolean): Option<string> =
-  for p in pairs |Option::None| |found, i| {
+  for p in pairs |Option::None| |found| {
     let here = if fold_case { p.name.to_lowercase() } else { p.name }
     if here == name { break Option::Some { value: p.value } } else { found }
   }
@@ -204,7 +204,7 @@ impl Routing for App {
 // answers or fails; then, if none did, the routing.
 f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>], req: Request): Task<Result<Response, Error>> = {
   let start = __as_step(req)?
-  let last = for stage in stages |start| |state, i| match state {
+  let last = for stage in stages |start| |state| match state {
     Request { method } => __as_step(stage(state).await)?,
     Response { status } => break state,
   }
@@ -224,7 +224,7 @@ f __as_step(r): Result<Request | Response, Error> = match r {
 
 // A path's segments, without empty ones: `/a//b/` is `["a", "b"]`.
 f __segments(path: string): [string] =
-  for s in path.split("/") |[]| |acc, i| if s == "" { acc } else { acc.push(s) }
+  for s in path.split("/") |[]| |acc| if s == "" { acc } else { acc.push(s) }
 
 // What matching a route's segments against a path's gave.
 struct Match { ok: boolean, params: [Pair] }
@@ -262,7 +262,7 @@ f __dispatch(routes: [Route], req: Request) = {
   // segment.
   let at = req.target.index_of("?")
   let raw = if at < 0 { req.target } else { req.target.slice(0, at) }
-  let path = for s in __segments(raw) |[]| |acc, i| acc.push(__decode(s, false))
+  let path = for s in __segments(raw) |[]| |acc| acc.push(__decode(s, false))
   // A `GET` route answers `HEAD` too; the server leaves out the body.
   let method = if req.method == "HEAD" { "GET" } else { req.method }
   let found = for r in routes |Found { index: 0 - 1, params: [], allowed: [] }| |acc, i| {
@@ -299,7 +299,7 @@ f __as_result(r) = match r {
 
 // The methods for an `Allow` header: each once, with `HEAD` after `GET`.
 f __allowed(methods: [string]): string = {
-  let unique = for m in methods |[]| |acc, i| {
+  let unique = for m in methods |[]| |acc| {
     let seen = for s in acc |false| |found, k| if s == m { break true } else { found }
     if seen { acc } else if m == "GET" { acc.push("GET").push("HEAD") } else { acc.push(m) }
   }
@@ -446,7 +446,7 @@ f __digits(s: string): number = {
   let cs = s.trim().chars()
   if cs.length() == 0 { 0 - 1 }
   else {
-    for c in cs |0| |n, i| {
+    for c in cs |0| |n| {
       let d = "0123456789".index_of(c)
       if d < 0 { break 0 - 1 } else { n * 10 + d }
     }
@@ -456,7 +456,7 @@ f __digits(s: string): number = {
 f __query(q: string): [Pair] =
   if q == "" { [] }
   else {
-    for part in q.split("&") |[]| |pairs, i| {
+    for part in q.split("&") |[]| |pairs| {
       if part == "" { pairs }
       else {
         let eq = part.index_of("=")
@@ -493,7 +493,7 @@ f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 // unless it answers a `HEAD` (`head_only`).
 f __response_bytes(res: Response, close: boolean, head_only: boolean): bytes = {
   let status_line = "HTTP/1.1 " + res.status + " " + __reason(res.status) + "\r\n"
-  let head = for h in res.headers |status_line| |acc, i| acc + h.name + ": " + h.value + "\r\n"
+  let head = for h in res.headers |status_line| |acc| acc + h.name + ": " + h.value + "\r\n"
   let sized = head + "content-length: " + res.body.length() + "\r\n"
   let ended = if close { sized + "connection: close\r\n\r\n" } else { sized + "\r\n" }
   if head_only { ended.to_bytes() } else { ended.to_bytes() + res.body }

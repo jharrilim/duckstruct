@@ -115,7 +115,7 @@ instead of stopping the program.
 Loop over an array with `for` (see [Syntax Basics](../syntax/#loops)):
 
 ```duckstruct
-let total = for x in [1, 2, 3] |0| |acc, i| acc + x
+let total = for x in [1, 2, 3] |0| |acc| acc + x
 print(total)   // 6
 ```
 

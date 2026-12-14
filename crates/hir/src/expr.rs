@@ -199,7 +199,8 @@ pub enum Expr {
     iterable: Idx<Self>,
     where_clause: Option<Idx<Self>>,
     acc_init: Option<Idx<Self>>,
-    fold_params: Option<(String, String)>,
+    /// The accumulator's name, and the index's when it's named.
+    fold_params: Option<(String, Option<String>)>,
     body: Idx<Self>,
     ast: ast::expr::ForExpression,
   },

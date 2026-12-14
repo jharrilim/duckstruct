@@ -496,9 +496,9 @@ fn walk_expr(
             },
           );
         }
-        if let Some(idx_tok) = for_e.fold_param_ident_token(&idx_n) {
+        if let Some(idx_tok) = idx_n.as_ref().and_then(|n| for_e.fold_param_ident_token(n)) {
           ctx.define(
-            idx_n,
+            idx_tok.text().to_string(),
             BindingSite {
               file: ctx.current_file.to_path_buf(),
               range: idx_tok.text_range(),
