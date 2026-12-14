@@ -12,7 +12,7 @@ GET /admin:
   -> 200 admin for duck
 GET /broken:
   logged: GET /broken
-  -> error checked failed, file missing
+  -> error file not found: no-such-file.txt
 POST /:
   logged: POST /
   -> 405 Method Not Allowed

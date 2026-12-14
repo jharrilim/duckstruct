@@ -2101,6 +2101,80 @@ mod trait_types {
   }
 
   #[test]
+  fn a_trait_inside_a_function_type_is_checked_against_the_impls() {
+    // `h`'s error must implement `Sized`: a `Sq` does, a string doesn't.
+    let run = "trait Sized { f size(s): number; }\n\
+               struct Sq { side: number }\n\
+               impl Sized for Sq { f size(s) { s.side } }\n\
+               f run(h: f(number): Result<number, Sized>) = match h(2) {\n\
+               Result::Ok { value } => value,\n\
+               Result::Err { error } => error.size(),\n\
+               }\n";
+    let ok = check(&format!(
+      "{run}f risky(n: number) = if n > 1 {{ Result::Err {{ error: Sq {{ side: 3 }} }} }} else {{ Result::Ok {{ value: n }} }}\nlet a = run(risky)"
+    ));
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check(&format!(
+      "{run}f risky(n: number) = if n > 1 {{ Result::Err {{ error: \"big\" }} }} else {{ Result::Ok {{ value: n }} }}\nlet a = run(risky)"
+    ));
+    let found = errors(&bad);
+    assert!(
+      found
+        .iter()
+        .any(|e| e.contains("`risky` doesn't fit `run`'s `h` parameter")),
+      "{:?}",
+      found
+    );
+  }
+
+  #[test]
+  fn a_trait_inside_a_type_argument_or_task_is_checked() {
+    // A task of a `Result` whose error is a string, where a task of one with `Error`
+    // is wanted.
+    let tycheck = check(
+      "use file::{ read }\n\
+       f run(h: f(string): Task<Result<string, Error>>) = h(\"x\")\n\
+       f risky(p: string) = { let t = read(p).await; Result::Err { error: \"no\" } }\n\
+       let a = run(risky)",
+    );
+    let found = errors(&tycheck);
+    assert!(
+      found
+        .iter()
+        .any(|e| e.contains("doesn't fit `run`'s `h` parameter")),
+      "{:?}",
+      found
+    );
+  }
+
+  #[test]
+  fn a_value_known_only_as_a_trait_has_its_methods() {
+    // `error` is only known as an `Error`, from `h`'s type: it has `message()`, and
+    // nothing else.
+    let ok = check(
+      "f run(h: f(number): Result<number, Error>) = match h(2) {\n\
+         Result::Ok { value } => \"ok\",\n\
+         Result::Err { error } => error.message(),\n\
+       }",
+    );
+    assert_eq!(errors(&ok), Vec::<String>::new());
+    let bad = check(
+      "f run(h: f(number): Result<number, Error>) = match h(2) {\n\
+         Result::Ok { value } => \"ok\",\n\
+         Result::Err { error } => error.shout(),\n\
+       }",
+    );
+    let found = errors(&bad);
+    assert!(
+      found
+        .iter()
+        .any(|e| e.contains("`Error` has no field `shout`")),
+      "{:?}",
+      found
+    );
+  }
+
+  #[test]
   fn a_trait_type_comes_before_its_trait_in_the_file() {
     let ok = check(
       "f describe(shape: Area) { shape.area() }\n\

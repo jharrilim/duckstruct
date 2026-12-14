@@ -55,7 +55,7 @@ changes another.
 | `a.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `a` with a route for that method |
 | `a.route(method, path, handler)` | the same, for any method |
 | `a.middleware(m)` | `a` with `m` run on every request, after the middleware added before it |
-| `a.handler()` | the app as one handler, giving a `Task<Result<Response, _>>`: to test it without a socket, or to pass to `serve` |
+| `a.handler()` | the app as one handler, giving a `Task<Result<Response, Error>>`: to test it without a socket, or to pass to `serve` |
 | `a.listen(address)` | a `Task<Result<..., NetError>>` that serves the app until listening fails |
 | `a.listen_on(listener)` | the same, on a [`Listener`](../net/#listener) already made: listen on port `0`, then read the port it got from `address()` |
 
@@ -67,6 +67,11 @@ A handler is a function of a `Request` that gives any of:
 - `Task<Response>`, when it awaits something
 - `Result<Response, E>`, when it uses `?`
 - `Task<Result<Response, E>>`, both
+
+`E` is whatever the handler's `?`s give, and it must implement
+[`Error`](../prelude/#error), as `FileError`, `JsonError` and `NetError` do: the server
+writes its message. A handler that fails with a plain string is an error where it's
+added to the app.
 
 So a handler can read a file, or fail, like any other function. An `Err` that comes out
 of a handler is answered with `500 Internal Server Error`, and its message is written to
@@ -130,7 +135,8 @@ status("GET", "/nowhere").await        // GET /nowhere: 404 Not Found
 A middleware runs on every request before the routes. It's a function of the `Request`
 that gives either the request to pass on, changed or not, or a `Response`, which answers
 the request: the middleware after it and the routes don't run. Like a handler, it can
-wait and can fail, and an `Err` from it is a 500.
+wait and can fail, and an `Err` from it is a 500. Its error must implement `Error`, as a
+handler's must.
 
 The middleware runs in the order added, each given the request the one before passed on.
 

@@ -40,13 +40,14 @@ f named(req: Request) = {
   }
 }
 
-// Fails for `/broken`, after waiting for a file: a task of a `Result`.
+// Fails for `/broken`, with the error of reading a file that isn't there: a task of a
+// `Result`. (Its error has `message()`, as a middleware's or handler's must.)
 f checked(req: Request) = {
-  let found = match read("no-such-file.txt").await {
-    Result::Ok { value } => "found",
-    Result::Err { error } => "missing",
+  if req.path == "/broken" {
+    let found = read("no-such-file.txt").await?
+    print("never: " + found)
   }
-  if req.path == "/broken" { Result::Err { error: "checked failed, file " + found } } else { Result::Ok { value: req } }
+  req
 }
 
 f user(req: Request): string = match req.header("x-user") {
@@ -67,7 +68,7 @@ f show(req: Request) = {
   print(req.method + " " + req.path + ":")
   match handle(req).await {
     Result::Ok { value } => print("  -> " + value.status + " " + value.body.to_text_lossy()),
-    Result::Err { error } => print("  -> error " + error),
+    Result::Err { error } => print("  -> error " + error.message()),
   }
 }
 

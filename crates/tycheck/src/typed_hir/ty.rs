@@ -349,15 +349,25 @@ impl Ty {
   }
 
   /// Whether `actual` can satisfy a use site that expects `required` (structural / use-site rules).
+  /// A trait type takes any value: whether a type implements one needs the checker's impls
+  /// (`assignable_with`).
   pub fn assignable_from(actual: &Ty, required: &Ty) -> bool {
+    Self::assignable_with(actual, required, &|_, _| true)
+  }
+
+  /// `assignable_from`, with `traits(ty, name)` saying whether `ty` implements trait `name`,
+  /// wherever a trait type is in `required` (a function's result, a type argument, ...).
+  pub fn assignable_with(actual: &Ty, required: &Ty, traits: &dyn Fn(&Ty, &str) -> bool) -> bool {
     match (required, actual) {
       (Ty::Generic, _) | (_, Ty::Generic) => true,
       (Ty::Error, _) | (_, Ty::Error) => true,
       // A value that's never there fits anywhere.
       (_, Ty::Never) => true,
       // A union fits where every member does; a value fits a union when it fits a member.
-      (_, Ty::Union(act)) => act.iter().all(|a| Self::assignable_from(a, required)),
-      (Ty::Union(req), _) => req.iter().any(|r| Self::assignable_from(actual, r)),
+      (_, Ty::Union(act)) => act
+        .iter()
+        .all(|a| Self::assignable_with(a, required, traits)),
+      (Ty::Union(req), _) => req.iter().any(|r| Self::assignable_with(actual, r, traits)),
       (Ty::Number(req), Ty::Number(act)) => match (req, act) {
         (Some(a), Some(b)) => a == b,
         _ => true,
@@ -381,13 +391,17 @@ impl Ty {
             && rv
               .iter()
               .zip(av.iter())
-              .all(|(r, a)| Self::assignable_from(a, r))
+              .all(|(r, a)| Self::assignable_with(a, r, traits))
         }
         // `[T]` takes an array whose every element fits `T`.
-        (ArrayTy::Of(r), ArrayTy::Elements(av)) => av.iter().all(|a| Self::assignable_from(a, r)),
-        (ArrayTy::Of(r), ArrayTy::Of(a)) => Self::assignable_from(a, r),
+        (ArrayTy::Of(r), ArrayTy::Elements(av)) => {
+          av.iter().all(|a| Self::assignable_with(a, r, traits))
+        }
+        (ArrayTy::Of(r), ArrayTy::Of(a)) => Self::assignable_with(a, r, traits),
         // Listed elements required, length unknown: only the element type can be checked.
-        (ArrayTy::Elements(rv), ArrayTy::Of(a)) => rv.iter().all(|r| Self::assignable_from(a, r)),
+        (ArrayTy::Elements(rv), ArrayTy::Of(a)) => {
+          rv.iter().all(|r| Self::assignable_with(a, r, traits))
+        }
       },
       (Ty::Object(req), Ty::Object(act)) => match (req, act) {
         (None, _) | (_, None) => true,
@@ -395,7 +409,7 @@ impl Ty {
         // value.
         (Some(rf), Some(af)) => rf.iter().all(|(name, r_ty)| match af.get(name) {
           Some(_) if matches!(r_ty, Ty::Generic) => true,
-          Some(a_ty) => Self::assignable_from(a_ty, r_ty),
+          Some(a_ty) => Self::assignable_with(a_ty, r_ty, traits),
           None => false,
         }),
       },
@@ -415,10 +429,10 @@ impl Ty {
         let params_ok = rp
           .iter()
           .zip(ap.iter())
-          .all(|(r_ty, a_ty)| Self::assignable_from(r_ty, a_ty));
+          .all(|(r_ty, a_ty)| Self::assignable_with(r_ty, a_ty, traits));
         let ret_ok = match (rr, ar) {
           (None, None) => true,
-          (Some(r), Some(a)) => Self::assignable_from(a.as_ref(), r.as_ref()),
+          (Some(r), Some(a)) => Self::assignable_with(a.as_ref(), r.as_ref(), traits),
           _ => true,
         };
         params_ok && ret_ok
@@ -431,17 +445,16 @@ impl Ty {
             || x.iter().zip(y).all(|(want, got)| {
               matches!(want, Ty::Generic | Ty::Param(_))
                 || matches!(got, Ty::Generic)
-                || Self::assignable_from(got, want)
+                || Self::assignable_with(got, want, traits)
             }))
       }
       // A type parameter, inside its declaration, takes anything.
       (Ty::Param(_), _) => true,
       // A task fits where its result does (`Task<Result::Ok<..>>` for a
       // `Task<Result<..>>`).
-      (Ty::Task(r), Ty::Task(a)) => Self::assignable_from(a, r),
-      // Whether a type implements the trait needs the checker's impls (`TyCheck::fits`).
+      (Ty::Task(r), Ty::Task(a)) => Self::assignable_with(a, r, traits),
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
-      (Ty::Trait(_), _) => true,
+      (Ty::Trait(name), a) => traits(a, name),
       (Ty::Void, Ty::Void) => true,
       _ => false,
     }

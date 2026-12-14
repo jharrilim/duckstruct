@@ -1645,6 +1645,34 @@ impl TyCheck {
             self
               .diagnostics
               .push_labeled("type::argument", title, arg_ast.span(), label);
+          } else if Self::mentions_trait_anywhere(&required) {
+            // It fits but for a trait inside the parameter's type (a function's error
+            // type that must implement `Error`, say): checked against the impls.
+            let actual = self.ty_db.expr(arg_idx).ty();
+            if let Some((lacking, trait_name)) = self.trait_misfit(&actual, &required) {
+              misfit = true;
+              let who = if object_label == "anonymous" {
+                "this argument".to_string()
+              } else {
+                format!("`{}`", object_label.trim_start_matches("struct literal "))
+              };
+              self.diagnostics.push(
+                Diagnostic::error(
+                  "type::trait_bound",
+                  format!("{} doesn't fit {}", who, param),
+                  arg_ast.span(),
+                )
+                .with_primary_label(format!(
+                  "`{}` doesn't implement `{}`, which the parameter's type needs here",
+                  lacking.written(),
+                  trait_name
+                ))
+                .with_help(format!(
+                  "use a type that implements `{}`, or add `impl {} for ...` to the type",
+                  trait_name, trait_name
+                )),
+              );
+            }
           }
         }
         if misfit {

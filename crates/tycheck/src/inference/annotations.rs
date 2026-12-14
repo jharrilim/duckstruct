@@ -359,6 +359,43 @@ impl TyCheck {
     }
   }
 
+  /// Whether `ty` has a trait type anywhere in it: inside a function's parameters or
+  /// result, a type argument, a task, a field.
+  pub(super) fn mentions_trait_anywhere(ty: &Ty) -> bool {
+    match ty {
+      Ty::Trait(_) => true,
+      Ty::Union(ms) => ms.iter().any(Self::mentions_trait_anywhere),
+      Ty::Array(ArrayTy::Of(elem)) => Self::mentions_trait_anywhere(elem),
+      Ty::Array(ArrayTy::Elements(es)) => es.iter().any(Self::mentions_trait_anywhere),
+      Ty::Function { params, ret } => {
+        params.iter().any(Self::mentions_trait_anywhere)
+          || ret.as_deref().is_some_and(Self::mentions_trait_anywhere)
+      }
+      Ty::Instance(_, args) => args.iter().any(Self::mentions_trait_anywhere),
+      Ty::Task(t) => Self::mentions_trait_anywhere(t),
+      Ty::Object(Some(fields)) => fields.values().any(Self::mentions_trait_anywhere),
+      _ => false,
+    }
+  }
+
+  /// When `actual` fits `required` but for a trait type inside it: the first type that
+  /// doesn't implement the trait it's in the place of, and the trait.
+  pub(super) fn trait_misfit(&self, actual: &Ty, required: &Ty) -> Option<(Ty, String)> {
+    let first: std::cell::RefCell<Option<(Ty, String)>> = std::cell::RefCell::new(None);
+    let fits = Ty::assignable_with(actual, required, &|a, name| {
+      let ok = self.implements(a, name);
+      if !ok && first.borrow().is_none() {
+        *first.borrow_mut() = Some((a.clone(), name.to_string()));
+      }
+      ok
+    });
+    if fits {
+      None
+    } else {
+      first.into_inner()
+    }
+  }
+
   /// Whether `ty`'s type implements trait `name`: a struct or primitive (`number`,
   /// `string`, `boolean`) needs an `impl` of it; a union, every member; a value of that
   /// trait type does. Objects are duck-typed, as everywhere: an object type fits (its own
@@ -375,18 +412,17 @@ impl TyCheck {
   }
 
   /// Whether a value of type `actual` fits `required` when `required` may have trait types
-  /// in it: `Ty::assignable_from`, with trait types checked against the impls.
+  /// in it: `Ty::assignable_from`, with trait types checked against the impls wherever
+  /// they are.
   pub(super) fn fits(&self, actual: &Ty, required: &Ty) -> bool {
     match (required, actual) {
       (_, Ty::Generic | Ty::Error) => true,
       (Ty::Trait(name), a) => self.implements(a, name),
       (r, Ty::Union(ams)) => ams.iter().all(|a| self.fits(a, r)),
       (Ty::Union(rs), a) => rs.iter().any(|r| self.fits(a, r)),
-      (Ty::Array(ArrayTy::Of(r)), Ty::Array(a)) => match a {
-        ArrayTy::Elements(es) => es.iter().all(|e| self.fits(e, r)),
-        ArrayTy::Of(e) => self.fits(e, r),
-      },
-      _ => Ty::assignable_from(actual, required),
+      // Trait types anywhere inside (a function's result, a type argument): checked
+      // against the impls too.
+      _ => Ty::assignable_with(actual, required, &|a, name| self.implements(a, name)),
     }
   }
 

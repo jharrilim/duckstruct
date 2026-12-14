@@ -81,7 +81,7 @@ pub f redirect(status: number, location: string): Response =
 // Listens on `address` and serves each connection with `handle`, until listening fails.
 pub f serve(
   address: string,
-  handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
   let listener = listen(address).await?
   serve_on(listener, handle).await?
@@ -91,7 +91,7 @@ pub f serve(
 // until accepting fails (the listener is closed, say).
 pub f serve_on(
   listener: Listener,
-  handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
   while true |0| |served| {
     let conn = listener.accept().await?
@@ -125,14 +125,14 @@ let BODY_LIMIT = 1048576
 struct Route {
   method: string,
   segments: [string],
-  handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 }
 
 // An app: its routes, tried in the order they were added, and its middleware, run on
 // each request in the order added before routing.
 pub struct App {
   routes: [Route],
-  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>],
 }
 
 // An app with no routes and no middleware: every request is a 404.
@@ -156,7 +156,7 @@ impl Routing for App {
     self,
     method: string,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = App {
     routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
     stages: self.stages,
@@ -164,32 +164,32 @@ impl Routing for App {
   // The app with `stage` run on each request after the middleware added before it. A
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
-  f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>): App =
+  f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): App =
     App { routes: self.routes, stages: self.stages.push(stage) }
   f get(
     self,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = self.route("GET", path, handle)
   f post(
     self,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = self.route("POST", path, handle)
   f put(
     self,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = self.route("PUT", path, handle)
   f patch(
     self,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = self.route("PATCH", path, handle)
   f delete(
     self,
     path: string,
-    handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+    handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): App = self.route("DELETE", path, handle)
   // The app as one handler: its middleware, then its routing, giving a task of a
   // `Result`. For tests, and for `serve`.
@@ -202,7 +202,7 @@ impl Routing for App {
 
 // The middleware in order, each given the request the one before passed on, until one
 // answers or fails; then, if none did, the routing.
-f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _> | Task<Result<Request | Response, _>>], req: Request): Task<Result<Response, _>> = {
+f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>], req: Request): Task<Result<Response, Error>> = {
   let start = __as_step(req)?
   let last = for stage in stages |start| |state, i| match state {
     Request { method } => __as_step(stage(state).await)?,
@@ -215,7 +215,7 @@ f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request 
 }
 
 // What a middleware gave, as a `Result` of the request it passes on or its response.
-f __as_step(r): Result<Request | Response, _> = match r {
+f __as_step(r): Result<Request | Response, Error> = match r {
   Request { method } => Result::Ok { value: r },
   Response { status } => Result::Ok { value: r },
   Result::Ok { value } => r,
@@ -308,7 +308,7 @@ f __allowed(methods: [string]): string = {
 
 f __serve_connection(
   conn: Connection,
-  handle: f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
   let remote = conn.peer()
   let answered = while true |0| |n| {

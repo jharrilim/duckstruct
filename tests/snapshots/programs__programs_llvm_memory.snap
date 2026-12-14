@@ -41,7 +41,7 @@ http_basic: live=0 allocations=433 bytes=27328
 http_body: live=0 allocations=564 bytes=35406
 http_errors: live=0 allocations=1210 bytes=146837
 http_keepalive: live=0 allocations=503 bytes=34310
-http_middleware: live=0 allocations=234 bytes=11077
+http_middleware: live=0 allocations=210 bytes=10381
 http_params: live=0 allocations=809 bytes=41920
 http_responses: live=0 allocations=435 bytes=22279
 if_without_else: live=0 allocations=0 bytes=0

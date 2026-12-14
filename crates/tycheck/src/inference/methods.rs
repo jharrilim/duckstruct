@@ -190,6 +190,28 @@ impl TyCheck {
         MethodTarget::Dynamic
       }
       TypedExpr::FunctionParameter { .. } => MethodTarget::Learned,
+      // Any other value known only as a trait (an `Error` from a function type's result):
+      // the trait's methods.
+      _ if matches!(object_ty, Ty::Trait(_)) => {
+        let Ty::Trait(trait_name) = &object_ty else {
+          unreachable!()
+        };
+        match self
+          .trait_methods(trait_name, module_map)
+          .into_iter()
+          .find(|(m, _)| m == method)
+        {
+          Some((_, Ty::Function { params, ret })) => MethodTarget::TraitSignature {
+            trait_name: trait_name.clone(),
+            params,
+            ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
+          },
+          _ => unknown(
+            format!("`{}` has no method `{}`", trait_name, method),
+            format!("this is {}", crate::english::a(trait_name)),
+          ),
+        }
+      }
       TypedExpr::VariableRef { var, ty } => match scope.def(var).map(|d| self.ty_db.expr(&d)) {
         Some(TypedExpr::Object { fields, .. }) => object_fields(fields),
         Some(

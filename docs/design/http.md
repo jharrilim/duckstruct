@@ -65,7 +65,7 @@ server.listen("127.0.0.1:8080").await?
 | `a.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `a` with a route for that method |
 | `a.route(method, path, handler)` | the same, for any method |
 | `a.middleware(m)` | `a` with `m` run on every request, after the middleware added before it (`use` is a keyword, so not Express's name) |
-| `a.handler()` | the app as one handler, `f(Request): Task<Result<Response, _>>`: the middleware, then routing, for tests |
+| `a.handler()` | the app as one handler, `f(Request): Task<Result<Response, Error>>`: the middleware, then routing, for tests |
 | `a.listen(address)` | a `Task<Result<..., NetError>>` that serves until the listener fails |
 | `a.listen_on(listener)` | the same, on a listener already made (port 0, in tests) |
 
@@ -78,18 +78,19 @@ A handler is a function of a `Request` that gives any of:
 - `Task<Result<Response, E>>`, both
 
 The parameter that takes handlers is typed with all four:
-`f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>`.
-`E` is left open: it's whatever the handler's `?`s give (`FileError`, `JsonError`, or
-several), and the server only needs it to have `message()`. Checked on both backends, with
-one parameter of this type taking each shape, and an error mixing `FileError` and
+`f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>`.
+`E` is whatever the handler's `?`s give (`FileError`, `JsonError`, or several), and it
+must implement `Error`, since the server writes its `message()`: a handler whose error
+is a plain string is refused where it's passed in. Checked on both backends, with one
+parameter of this type taking each shape, and an error mixing `FileError` and
 `JsonError`.
 
 A middleware is a function of a `Request` that gives the request to pass on, changed or
 not, or a `Response`, which answers the request with nothing after it running. Like a
 handler it can wait and fail, so it gives any of `Request | Response`, a task of that, a
 `Result` of that, or a task of a `Result`. Its parameter type spells out all of them:
-`f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, _>
-| Task<Result<Request | Response, _>>`.
+`f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error>
+| Task<Result<Request | Response, Error>>`.
 
 The app runs the middleware in the order added, in a loop: each gets the request the one
 before passed on. The first to answer or fail ends the loop; if none did, the routes get
@@ -246,7 +247,17 @@ gaps. Each is its own branch, with its tests, before the module:
 8. **An error without `message()` gets past the checker.** A `Result` whose error is a
    plain string, with `error.message()` called on it: JavaScript compiles it and would
    fail when that branch runs; LLVM stops with "can't read field `message` of string".
-   Both should report it when checking.
+   Both should report it when checking. **Done**: by the time it was taken up, a string
+   error's `message()` was reported wherever the checker saw the error's type, through
+   a function type's `_` included. What was left was `http` itself, whose handler type
+   left the error open (`_`) and called `message()` on it, checked once with no handler:
+   a handler failing with a string crashed the server. Now `http` asks for `Error`, and a
+   trait inside a parameter's type (a function's result, a type argument, a task) is
+   checked against the impls, so that handler is refused where it's passed in. A value
+   known only as a trait, such as an `Error` from a function type's result, has the
+   trait's methods. Found, not fixed: once `number` implements a trait, a number passed
+   to a parameter typed `number` can be taken for an object of the trait's methods
+   (`expected number, found { area: f(): _ }`).
 
 Found while building step 1, and fixed with it:
 
@@ -349,7 +360,7 @@ Handlers are also tested without a socket, through `a.handler()`.
      wrong way round, so `Task<Result::Ok<..>>` didn't fit `Task<Result<..>>`. A
      function type giving a variant already fitted one giving its enum.
    - On LLVM, a function declared to give a struct with wider fields than its body builds
-     (`Result<Request | Response, _>`, the body giving `Result::Ok` of a `Request`) now
+     (`Result<Request | Response, Error>`, the body giving `Result::Ok` of a `Request`) now
      converts its value to the declared kind (`wider_declared_results`).
    - Found, not fixed: a fold's accumulator keeps its starting value's type, and the
      checker drops `match` cases its body could reach (starting from `Result::Ok` of a
