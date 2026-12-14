@@ -1,0 +1,7 @@
+// A struct pushed onto an array of that struct, which the checker once rejected for
+// comparing the array's struct with the pushed value's fields alone.
+struct P { x: number }
+f add(ps: [P], x: number): [P] = ps.push(P { x })
+let ps = add(add([], 1), 2)
+print(ps.length())
+print(ps[1].x)

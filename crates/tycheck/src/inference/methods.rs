@@ -262,7 +262,13 @@ impl TyCheck {
         for (i, ((formal, arg_idx), arg_ast)) in
           params.iter().zip(args.iter()).zip(ast.args()).enumerate()
         {
-          let actual = self.structural_view(&self.ty_db.expr(arg_idx).ty(), module_map);
+          // A struct fits a parameter of its own type (`ps.push(P { x: 1 })`, `ps: [P]`),
+          // which its fields alone don't say.
+          let own = self.ty_db.expr(arg_idx).ty();
+          if matches!(own, Ty::Instance(..)) && self.conforms(&own, formal, module_map) {
+            continue;
+          }
+          let actual = self.structural_view(&own, module_map);
           let object_label = Self::argument_object_label(&arg_ast);
           // A built-in method's parameters have no names: by position.
           let param = match (count, i) {
