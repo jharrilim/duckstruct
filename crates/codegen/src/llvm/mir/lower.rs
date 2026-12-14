@@ -2664,6 +2664,10 @@ impl Lowerer<'_, '_> {
             elems: Vec::new(),
           },
         );
+        // `[]`: nothing to convert, so the empty array of the wanted kind is it.
+        if self.generator.array_elem(have).is_none() {
+          return Ok(empty);
+        }
         return Ok(b.emit(kind, Op::ArrayJoin(v, empty)));
       }
     }

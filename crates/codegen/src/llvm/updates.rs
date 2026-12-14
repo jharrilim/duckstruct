@@ -86,7 +86,12 @@ impl<'ctx> Rc<'_, 'ctx> {
     let has_room = e(b.build_int_compare(IntPredicate::ULT, len, capacity, "has_room"))?;
     e(b.build_conditional_branch(has_room, write, grow))?;
     b.position_at_end(grow);
+    // Twice the room, and at least 4: a unique buffer can have room for none (an empty
+    // array widened from `[]`), which doubling would leave with none.
     let doubled = e(b.build_int_mul(capacity, i64_t.const_int(2, false), "doubled"))?;
+    let four = i64_t.const_int(4, false);
+    let small = e(b.build_int_compare(IntPredicate::ULT, doubled, four, "small"))?;
+    let doubled = e(b.build_select(small, four, doubled, "new_capacity"))?.into_int_value();
     let grown = self.grow(&b, data, size, capacity, doubled)?;
     e(b.build_unconditional_branch(write))?;
     b.position_at_end(write);

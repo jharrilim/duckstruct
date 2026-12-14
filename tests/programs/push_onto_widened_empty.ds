@@ -1,0 +1,13 @@
+// A state whose array field starts as `[]` and is only ever pushed onto in place: on
+// LLVM the empty array has no room, and growing it must still make some. A branch that
+// gives the state back unchanged makes the state owned, so the push is in place.
+struct Tok { kind: string, text: string }
+struct Lex { tokens: [Tok], error: string }
+f step(l: Lex, c: string): Lex =
+  if c == "[" || c == "]" { Lex { tokens: l.tokens.push(Tok { kind: c, text: c }), error: "" } }
+  else { l }
+f kinds(t: string): string = {
+  let l = for c in t.chars() |Lex { tokens: [], error: "" }| |l, i| step(l, c)
+  for k in l.tokens |""| |acc, i| acc + k.kind
+}
+print(kinds("[ [] ] x []"))
