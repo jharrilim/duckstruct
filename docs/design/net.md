@@ -228,7 +228,10 @@ client together.
 1. **Opaque types in stdlib modules.** Done. (The handle table moved to step 3, which
    is the first to use it.)
 2. **The LLVM scheduler waits with `poll()`**, the file helper signalling through a pipe.
-   No new features: the file tests must pass unchanged.
+   No new features: the file tests must pass unchanged. Done: `ds_io_wait` polls the
+   pipe's read end, reads what's in it, then takes the done list. The helper lists a job
+   before writing its byte, so none is missed; a byte whose job an earlier wait already
+   took only means one more wait. `async_files_many` keeps 100 jobs in flight.
 3. **TCP client**: the handle table in both runtimes; `connect`, `lookup`, the reads
    and writes, `close_write`, `close`, `peer`, `local`, `NetError`; JavaScript and
    LLVM.

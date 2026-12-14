@@ -1,0 +1,19 @@
+// Many file jobs in flight at once: the helper thread finishes them faster than the
+// scheduler wakes, so one wake finds several finished, and a later one none.
+use file::{ read, write }
+
+let names = for i in 0..100 |[]| |acc, n| acc.push("many-" + i + ".txt")
+let writes = for name in names |[]| |acc, i| acc.push(write(name, name + "!"))
+let written = await writes
+print(for r in written |0| |sum, i| match r {
+  Result::Ok { value } => sum + value,
+  Result::Err { error } => sum,
+})
+let reads = for name in names |[]| |acc, i| acc.push(read(name))
+let texts = await reads
+print(for r in texts |0| |sum, i| match r {
+  Result::Ok { value } => sum + value.length(),
+  Result::Err { error } => sum,
+})
+let [first, ...] = texts
+print(first?)

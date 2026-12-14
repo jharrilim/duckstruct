@@ -7,6 +7,7 @@ array_methods_on_parameters: live=0 allocations=3 bytes=1160
 array_search: live=0 allocations=22 bytes=855
 arrays: live=0 allocations=5 bytes=198
 async_files: live=0 allocations=217 bytes=11406
+async_files_many: live=0 allocations=1608 bytes=93974
 async_fire_and_forget: live=0 allocations=29 bytes=1469
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=1 bytes=27

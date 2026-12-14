@@ -9,11 +9,18 @@
 //!   are only ever changed on the main thread.
 //! - The helper thread (started by the first job) waits for jobs, runs the stdlib's
 //!   blocking `f_read`/`f_write` (the read allocates its string; the memory report's
-//!   counters are atomic for that), and puts each finished job on the done list.
+//!   counters are atomic for that), puts each finished job on the done list, and then
+//!   writes a byte to a pipe.
 //! - When nothing is ready to run, the scheduler waits for finished jobs (`ds_io_wait`):
-//!   each one's result goes into its task, which finishes, waking what waits on it.
+//!   it `poll()`s the pipe's read end, empties it, and takes the done list. Each job's
+//!   result goes into its task, which finishes, waking what waits on it. `poll()` is
+//!   what sockets will be waited with too (docs/design/net.md), so one wait can cover
+//!   both.
 //!
-//! One mutex guards both lists; the helper waits on `work`, the main thread on `done`.
+//! One mutex guards both lists, and the helper waits for work on a condition variable.
+//! A job is listed before its byte is written, and the main thread reads the pipe before
+//! taking the list, so no finished job is missed. A byte read after its job was already
+//! taken only makes one wait find an empty list and wait again.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -43,7 +50,11 @@ const WORKER: &str = "ds_io_worker";
 const STARTED: &str = "ds_io_started";
 const MUTEX: &str = "ds_io_mutex";
 const WORK: &str = "ds_io_work";
-const DONE: &str = "ds_io_done";
+/// The pipe the helper writes a byte to for each finished job: its ends' descriptors.
+const PIPE_READ: &str = "ds_io_pipe_read";
+const PIPE_WRITE: &str = "ds_io_pipe_write";
+/// The byte written.
+const BYTE: &str = "ds_io_byte";
 const WORK_HEAD: &str = "ds_io_work_head";
 const WORK_TAIL: &str = "ds_io_work_tail";
 const DONE_HEAD: &str = "ds_io_done_head";
@@ -51,6 +62,11 @@ const DONE_HEAD: &str = "ds_io_done_head";
 /// Bytes for a `pthread_mutex_t` or `pthread_cond_t`: more than any platform uses (macOS's
 /// mutex is 64).
 const SYNC_BYTES: u64 = 128;
+
+/// `poll()`'s "can read" event, the same on Linux and macOS.
+const POLLIN: u64 = 1;
+/// How many of the pipe's bytes one wait reads: any number empties it eventually.
+const DRAIN_BYTES: u64 = 64;
 
 const READ: u64 = 0;
 const WRITE: u64 = 1;
@@ -172,6 +188,13 @@ impl<'ctx> Io<'_, 'ctx> {
     self.call(b, wait, &[c.into(), mutex.into()]).map(|_| ())
   }
 
+  /// The `i32` descriptor in global `name`.
+  fn fd(&self, b: &Builder<'ctx>, name: &str) -> Result<IntValue<'ctx>, String> {
+    let i32_t = self.context.i32_type();
+    let at = self.global(name, i32_t.into());
+    Ok(e(b.build_load(i32_t, at, "fd"))?.into_int_value())
+  }
+
   fn signal(&self, b: &Builder<'ctx>, cond: &str) -> Result<(), String> {
     let i32_t = self.context.i32_type();
     let c = e(b.build_load(self.ptr_t(), self.ptr_global(cond), "cond"))?;
@@ -253,21 +276,33 @@ impl<'ctx> Io<'_, 'ctx> {
         .ok_or("f_write gave no value")?;
       e(b.build_store(io.field(b, job, 5)?, n))?;
       e(b.build_unconditional_branch(ran))?;
-      // Done: onto the done list (in any order), and tell the main thread.
+      // Done: onto the done list (in any order), and then a byte down the pipe to tell
+      // the main thread.
       b.position_at_end(ran);
       let mutex = io.lock(b)?;
       let done_head = io.ptr_global(DONE_HEAD);
       let first = e(b.build_load(ptr_t, done_head, "first"))?;
       e(b.build_store(io.field(b, job, 6)?, first))?;
       e(b.build_store(done_head, job))?;
-      io.signal(b, DONE)?;
       io.unlock(b, mutex)?;
+      let i64_t = ctx.i64_type();
+      let write = io.libc(
+        "write",
+        i64_t.fn_type(&[ctx.i32_type().into(), ptr_t.into(), i64_t.into()], false),
+      );
+      let fd = io.fd(b, PIPE_WRITE)?;
+      let byte = io.global(BYTE, ctx.i8_type().into());
+      io.call(
+        b,
+        write,
+        &[fd.into(), byte.into(), i64_t.const_int(1, false).into()],
+      )?;
       e(b.build_unconditional_branch(take)).map(|_| ())
     })
   }
 
-  /// `ds_io_start()`: the first time, set up the lists' mutex and condition variables and
-  /// start the helper thread.
+  /// `ds_io_start()`: the first time, set up the lists' mutex, the helper's condition
+  /// variable and the pipe, and start the helper thread.
   fn start(&self) -> Result<FunctionValue<'ctx>, String> {
     let ty = self.context.void_type().fn_type(&[], false);
     let worker = self.worker()?;
@@ -294,7 +329,14 @@ impl<'ctx> Io<'_, 'ctx> {
       };
       sync(MUTEX, "pthread_mutex_init")?;
       sync(WORK, "pthread_cond_init")?;
-      sync(DONE, "pthread_cond_init")?;
+      let fds = e(b.build_array_alloca(i32_t, i32_t.const_int(2, false), "fds"))?;
+      let pipe = io.libc("pipe", i32_t.fn_type(&[ptr_t.into()], false));
+      io.call(b, pipe, &[fds.into()])?;
+      for (i, name) in [PIPE_READ, PIPE_WRITE].into_iter().enumerate() {
+        let at = unsafe { e(b.build_gep(i32_t, fds, &[i32_t.const_int(i as u64, false)], "end"))? };
+        let fd = e(b.build_load(i32_t, at, "fd"))?;
+        e(b.build_store(io.global(name, i32_t.into()), fd))?;
+      }
       let thread = e(b.build_alloca(i64_t, "thread"))?;
       let create = io.libc(
         "pthread_create",
@@ -376,25 +418,74 @@ impl<'ctx> Io<'_, 'ctx> {
 
   /// `ds_io_wait()`: wait until a job has finished, then complete every finished one:
   /// its result into its task, which finishes, and the job's references released.
+  ///
+  /// The wait is `poll()` on the pipe's read end. Once it can be read, the bytes in it
+  /// are read (at most `DRAIN_BYTES`, without blocking, as it holds some), and then the
+  /// done list taken. An empty list (its jobs taken by an earlier wait), or a `poll()`
+  /// cut short by a signal, waits again.
   pub(crate) fn wait(&self) -> Result<FunctionValue<'ctx>, String> {
     let ty = self.context.void_type().fn_type(&[], false);
     self.defined(WAIT, ty, |io, b, f| {
       let ctx = io.context;
-      let (i64_t, ptr_t) = (ctx.i64_type(), io.ptr_t());
-      let [check, sleep, take] = ["check", "sleep", "take"].map(|n| ctx.append_basic_block(f, n));
+      let (i64_t, i32_t, i16_t, ptr_t) =
+        (ctx.i64_type(), ctx.i32_type(), ctx.i16_type(), io.ptr_t());
+      // `struct pollfd { int fd; short events; short revents; }`, and room to drain into.
+      let pollfd_t = ctx.struct_type(&[i32_t.into(), i16_t.into(), i16_t.into()], false);
+      let pollfd = e(b.build_alloca(pollfd_t, "pollfd"))?;
+      let drained = e(b.build_array_alloca(
+        ctx.i8_type(),
+        i64_t.const_int(DRAIN_BYTES, false),
+        "drained",
+      ))?;
+      let [sleep, drain, take] = ["sleep", "drain", "take"].map(|n| ctx.append_basic_block(f, n));
+      e(b.build_unconditional_branch(sleep))?;
+      b.position_at_end(sleep);
+      let fd = io.fd(b, PIPE_READ)?;
+      e(b.build_store(e(b.build_struct_gep(pollfd_t, pollfd, 0, "fd"))?, fd))?;
+      let events = e(b.build_struct_gep(pollfd_t, pollfd, 1, "events"))?;
+      e(b.build_store(events, i16_t.const_int(POLLIN, false)))?;
+      let revents = e(b.build_struct_gep(pollfd_t, pollfd, 2, "revents"))?;
+      e(b.build_store(revents, i16_t.const_zero()))?;
+      let poll = io.libc(
+        "poll",
+        i32_t.fn_type(&[ptr_t.into(), i64_t.into(), i32_t.into()], false),
+      );
+      let ready = io
+        .call(
+          b,
+          poll,
+          &[
+            pollfd.into(),
+            i64_t.const_int(1, false).into(),
+            i32_t.const_all_ones().into(),
+          ],
+        )?
+        .ok_or("poll gave no value")?
+        .into_int_value();
+      let ready = e(b.build_int_compare(IntPredicate::SGT, ready, i32_t.const_zero(), "ready"))?;
+      e(b.build_conditional_branch(ready, drain, sleep))?;
+      b.position_at_end(drain);
+      let read = io.libc(
+        "read",
+        i64_t.fn_type(&[i32_t.into(), ptr_t.into(), i64_t.into()], false),
+      );
+      io.call(
+        b,
+        read,
+        &[
+          fd.into(),
+          drained.into(),
+          i64_t.const_int(DRAIN_BYTES, false).into(),
+        ],
+      )?;
       let mutex = io.lock(b)?;
-      e(b.build_unconditional_branch(check))?;
-      b.position_at_end(check);
       let done_head = io.ptr_global(DONE_HEAD);
       let first = e(b.build_load(ptr_t, done_head, "first"))?.into_pointer_value();
-      let none = e(b.build_is_null(first, "none"))?;
-      e(b.build_conditional_branch(none, sleep, take))?;
-      b.position_at_end(sleep);
-      io.wait_on(b, DONE, mutex)?;
-      e(b.build_unconditional_branch(check))?;
-      b.position_at_end(take);
       e(b.build_store(done_head, ptr_t.const_null()))?;
       io.unlock(b, mutex)?;
+      let none = e(b.build_is_null(first, "none"))?;
+      e(b.build_conditional_branch(none, sleep, take))?;
+      b.position_at_end(take);
       // Each finished job.
       let [head, body, end] = ["each", "complete", "end"].map(|n| ctx.append_basic_block(f, n));
       e(b.build_unconditional_branch(head))?;
