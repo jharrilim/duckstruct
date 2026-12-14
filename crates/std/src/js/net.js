@@ -1,13 +1,18 @@
-// The `net` module's leaves on Node: TCP connections and servers, each a handle (a number)
-// into a table here. Each async leaf gives a promise of `{ ok, n, data, code }` (see
-// crates/std/src/net.rs), and never rejects: failures are `ok: false` with Node's error
-// code, or `CLOSED` for a handle that's been closed.
+// The `net` module's leaves on Node: TCP connections and servers, and UDP sockets, each a
+// handle (a number) into a table here. Each async leaf gives a promise of `{ ok, n, data,
+// text }` (see crates/std/src/net.rs), and never rejects: failures are `ok: false` with
+// Node's error code in `text`, or `CLOSED` for a handle that's been closed. A datagram
+// received has its sender in `text`.
 //
 // A connection keeps the bytes that have arrived and no read has taken yet, and its
 // waiting reads in order, so line and length reads mix without losing data. It reads from
 // the socket only while a read waits (it's paused otherwise), so a slow reader leaves data
 // with the system rather than piling it up here. An idle socket or server doesn't keep the
 // program running: each is `ref`'d only while something waits on it.
+//
+// A UDP socket can't be paused on Node, so datagrams that arrive while no receive waits
+// are kept, up to `KEPT_DATAGRAMS`; past that they're dropped, as the system drops them
+// when its own buffer is full (UDP promises no delivery).
 //
 // Loaded only when a program uses `net`. All assignments are idempotent so the same file
 // may be embedded multiple times.
@@ -19,19 +24,21 @@ Duckstruct.Lib.Net =
   (function () {
     var net = require("net");
     var dns = require("dns");
+    var dgram = require("dgram");
+    var KEPT_DATAGRAMS = 1024;
     var EMPTY = new Uint8Array(0);
     // The most one `read()` gives.
     var READ_MAX = 65536;
     var handles = new Map();
     var next = 1;
 
-    function ok(n, data) {
-      return { ok: true, n: n, data: data || EMPTY, code: "" };
+    function ok(n, data, text) {
+      return { ok: true, n: n, data: data || EMPTY, text: text || "" };
     }
     function fail(code) {
-      return { ok: false, n: 0, data: EMPTY, code: String(code || "EIO") };
+      return { ok: false, n: 0, data: EMPTY, text: String(code || "EIO") };
     }
-    var END = { ok: true, n: 1, data: EMPTY, code: "" };
+    var END = { ok: true, n: 1, data: EMPTY, text: "" };
 
     // Bytes of our own, not a view of Node's buffer (bytes are never changed once made).
     function own(view) {
@@ -243,11 +250,105 @@ Duckstruct.Lib.Net =
       });
     }
 
+    function refreshDatagrams(entry) {
+      if (entry.receives.length > 0 || entry.sending > 0) entry.socket.ref();
+      else entry.socket.unref();
+    }
+
+    // A UDP socket on `host:port`, of the kind (IPv6 or not) of the host's address.
+    function bind(host, port) {
+      return dns.promises.lookup(host).then(
+        function (found) {
+          return new Promise(function (resolve) {
+            var socket = dgram.createSocket(found.family === 6 ? "udp6" : "udp4");
+            var entry = {
+              kind: "datagrams",
+              socket: socket,
+              closed: false,
+              error: null,
+              arrived: [],
+              receives: [],
+              sending: 0,
+            };
+            socket.on("message", function (message, from) {
+              var got = ok(0, own(message), show(from.address, from.port));
+              if (entry.receives.length > 0) entry.receives.shift()(got);
+              else if (entry.arrived.length < KEPT_DATAGRAMS) entry.arrived.push(got);
+              refreshDatagrams(entry);
+            });
+            var failed = function (err) {
+              resolve(fail(err.code));
+            };
+            socket.once("error", failed);
+            socket.bind({ address: found.address, port: Number(port), exclusive: true }, function () {
+              socket.removeListener("error", failed);
+              socket.on("error", function (err) {
+                entry.error = err.code || "EIO";
+                entry.receives.splice(0).forEach(function (resolve) {
+                  resolve(fail(entry.error));
+                });
+                refreshDatagrams(entry);
+              });
+              var id = next++;
+              handles.set(id, entry);
+              refreshDatagrams(entry);
+              resolve(ok(id));
+            });
+          });
+        },
+        function (err) {
+          return fail(err.code);
+        }
+      );
+    }
+
+    function datagrams(handle) {
+      var entry = handles.get(handle);
+      return entry && entry.kind === "datagrams" && !entry.closed ? entry : null;
+    }
+
+    // `data` to `host` (an address, not a name) at `port`: how many bytes, once sent.
+    function sendTo(handle, data, host, port) {
+      var entry = datagrams(handle);
+      if (!entry) return Promise.resolve(fail("CLOSED"));
+      return new Promise(function (resolve) {
+        entry.sending++;
+        refreshDatagrams(entry);
+        var message = Buffer.from(data.buffer, data.byteOffset, data.length);
+        entry.socket.send(message, Number(port), host, function (err) {
+          entry.sending--;
+          if (!entry.closed) refreshDatagrams(entry);
+          if (entry.closed) resolve(fail("CLOSED"));
+          else if (err) resolve(fail(err.code));
+          else resolve(ok(data.length));
+        });
+      });
+    }
+
+    // The next datagram, and who sent it.
+    function receive(handle) {
+      var entry = datagrams(handle);
+      if (!entry) return Promise.resolve(fail("CLOSED"));
+      if (entry.arrived.length > 0) return Promise.resolve(entry.arrived.shift());
+      if (entry.error) return Promise.resolve(fail(entry.error));
+      return new Promise(function (resolve) {
+        entry.receives.push(resolve);
+        refreshDatagrams(entry);
+      });
+    }
+
     function close(handle) {
       var entry = handles.get(handle);
       if (!entry || entry.closed) return 0;
       entry.closed = true;
       handles.delete(handle);
+      if (entry.kind === "datagrams") {
+        entry.socket.close();
+        entry.receives.splice(0).forEach(function (resolve) {
+          resolve(fail("CLOSED"));
+        });
+        return 1;
+      }
       if (entry.kind === "listener") {
         entry.server.close();
         entry.accepts.forEach(function (resolve) {
@@ -273,6 +374,11 @@ Duckstruct.Lib.Net =
         var a = entry.server.address();
         return a ? show(a.address, a.port) : "";
       }
+      if (entry.kind === "datagrams") {
+        if (peer) return "";
+        var mine = entry.socket.address();
+        return show(mine.address, mine.port);
+      }
       var s = entry.socket;
       return peer ? show(s.remoteAddress, s.remotePort) : show(s.localAddress, s.localPort);
     }
@@ -287,5 +393,8 @@ Duckstruct.Lib.Net =
       closeWrite: closeWrite,
       close: close,
       address: address,
+      bind: bind,
+      sendTo: sendTo,
+      receive: receive,
     };
   })();

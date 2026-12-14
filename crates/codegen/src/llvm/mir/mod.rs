@@ -115,10 +115,13 @@ pub(crate) enum NetOp {
   CloseWrite,
   Close,
   Address,
+  Bind,
+  SendTo,
+  Receive,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 9] = [
+  pub(crate) const ALL: [NetOp; 12] = [
     NetOp::Connect,
     NetOp::Lookup,
     NetOp::Listen,
@@ -128,6 +131,9 @@ impl NetOp {
     NetOp::CloseWrite,
     NetOp::Close,
     NetOp::Address,
+    NetOp::Bind,
+    NetOp::SendTo,
+    NetOp::Receive,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`).
@@ -148,15 +154,19 @@ impl NetOp {
       NetOp::CloseWrite => "close_write",
       NetOp::Close => "close",
       NetOp::Address => "address",
+      NetOp::Bind => "bind",
+      NetOp::SendTo => "send_to",
+      NetOp::Receive => "receive",
     }
   }
 
   /// What it takes.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      NetOp::Connect | NetOp::Listen => &[Kind::Str, Kind::Str],
+      NetOp::Connect | NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup => &[Kind::Str],
-      NetOp::Accept | NetOp::CloseWrite | NetOp::Close => &[Kind::Number],
+      NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive => &[Kind::Number],
+      NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write => &[Kind::Number, Kind::Bytes],
       NetOp::Address => &[Kind::Number, Kind::Number],

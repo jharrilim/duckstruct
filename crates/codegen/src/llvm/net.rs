@@ -7,9 +7,9 @@
 //!   `read`, ...) makes a task first, takes a reference to it for the runtime, and passes
 //!   it as the first argument. Numbers are passed as doubles, strings and bytes as their
 //!   counted blocks, which the runtime copies (it holds no reference to them).
-//! - The runtime finishes a task by calling `ds_net_finish(task, ok, n, data, code)`, which
-//!   is defined here: it makes the `{ ok, n, data, code }` object, puts it in the task,
-//!   finishes the task and releases the runtime's reference. `data` and `code` are blocks
+//! - The runtime finishes a task by calling `ds_net_finish(task, ok, n, data, text)`, which
+//!   is defined here: it makes the `{ ok, n, data, text }` object, puts it in the task,
+//!   finishes the task and releases the runtime's reference. `data` and `text` are blocks
 //!   the runtime made with `ds_net_block(text, length)`, also defined here, and the task
 //!   takes them over.
 //! - Neither callback is called while a leaf's call is running: the runtime keeps results
@@ -102,7 +102,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
   }
 
   /// The declarations the scheduler uses (`ds_net_wait`, `ds_net_pending`), and the
-  /// callbacks for tasks of kind `task` (the leaves' `Task<{ ok, n, data, code }>`).
+  /// callbacks for tasks of kind `task` (the leaves' `Task<{ ok, n, data, text }>`).
   pub(crate) fn define(&self, task: Kind) -> Result<(), String> {
     let (i64_t, i32_t) = (self.context.i64_type(), self.context.i32_type());
     self.external(WAIT, i32_t.fn_type(&[i32_t.into()], false));
@@ -152,7 +152,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     })
   }
 
-  /// `ds_net_finish(ptr task, int64_t ok, double n, ptr data, ptr code)`: the outcome
+  /// `ds_net_finish(ptr task, int64_t ok, double n, ptr data, ptr text)`: the outcome
   /// into the task, which finishes; then the runtime's reference to it is released.
   fn finish(&self, task_kind: Kind) -> Result<(), String> {
     let ctx = self.context;
@@ -194,7 +194,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
           "ok" => (ok.into(), Kind::Bool),
           "n" => (param(2), Kind::Number),
           "data" => (param(3), Kind::Bytes),
-          "code" => (param(4), Kind::Str),
+          "text" => (param(4), Kind::Str),
           other => {
             return Err(format!(
               "LLVM backend: a net leaf's outcome has a field `{}`",

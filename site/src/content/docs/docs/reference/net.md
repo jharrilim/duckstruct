@@ -1,10 +1,10 @@
 ---
 title: net
-description: TCP connections and servers.
+description: TCP connections and servers, and UDP sockets.
 ---
 
 ```duckstruct nocheck
-use net::{ connect, listen, lookup, Connection, Listener }
+use net::{ connect, listen, bind, lookup, Connection, Listener, Socket, Datagram }
 ```
 
 `net` is a builtin module: `use net::...` means this one, not a `net.ds` of your own.
@@ -13,11 +13,12 @@ use net::{ connect, listen, lookup, Connection, Listener }
 |---|---|
 | `connect(address: string)` | a `Task<Result<Connection, NetError>>`: a connection to `address` |
 | `listen(address: string)` | a `Task<Result<Listener, NetError>>`: a server listening on `address` |
+| `bind(address: string)` | a `Task<Result<Socket, NetError>>`: a UDP socket on `address` |
 | `lookup(host: string)` | a `Task<Result<[string], NetError>>`: the addresses a name stands for |
 
 An address is a string: `"127.0.0.1:8080"`, `"[::1]:8080"` (IPv6, in brackets), or
-`"example.com:80"`, whose name is looked up when connecting. Port `0` in `listen` asks for
-any free port, and `address()` says which one it got.
+`"example.com:80"`, whose name is looked up when connecting. Port `0` in `listen` or `bind`
+asks for any free port, and `address()` says which one it got.
 
 Like files, these are async: `await` them (see [Async](../../async/)). Their values are
 `Result`s, which `?` takes apart (see [Errors](../../errors/)).
@@ -85,6 +86,39 @@ program running.
 | `address()` | the address it listens on, with the port it got |
 | `close()` | stops listening: a waiting `accept` gives `NetError::Closed` |
 
+## `Socket`
+
+A UDP socket sends and receives datagrams: messages that arrive whole or not at all, from
+and to any address, with no connection.
+
+| Method | Gives |
+|---|---|
+| `send_to(data: bytes, address: string)` | a `Task<Result<number, NetError>>`: how many bytes, once sent. A name in `address` is looked up, and its first address of the socket's kind (IPv6 or not) used |
+| `receive()` | a `Task<Result<Datagram, NetError>>`: the next datagram (up to 64 KiB) |
+| `address()` | the address it's bound to, with the port it got |
+| `close()` | closes it: a waiting `receive` gives `NetError::Closed` |
+
+A `Datagram` is `{ data: bytes, from: string }`: what was sent, and the address it came
+from, to answer to.
+
+```duckstruct
+use net::{ bind }
+
+let server = bind("127.0.0.1:0").await?
+let client = bind("127.0.0.1:0").await?
+
+client.send_to(b"ping", server.address()).await?
+let ping = server.receive().await?
+server.send_to(b"pong", ping.from).await?
+print(client.receive().await?.data.to_text_lossy())   // pong
+client.close()
+server.close()
+```
+
+Nothing promises a datagram arrives, or arrives once, or in order: a protocol on UDP
+says what to do about that. On JavaScript, datagrams that arrive while nothing receives
+are kept, up to 1024; on LLVM the system keeps them, up to its own limit.
+
 ## `NetError`
 
 When something goes wrong, the `Result` is an `Err` holding a `NetError`:
@@ -99,7 +133,7 @@ enum NetError {
   Reset { address: string },           // the other side went away
   InUse { address: string },           // something already listens there
   Denied { address: string },          // not allowed (a port below 1024, say)
-  Closed,                              // the connection is closed, or ended too soon
+  Closed,                              // it's closed, or the connection ended too soon
   NotText { at: number },              // read_line on bytes that aren't UTF-8, from byte `at`
   Failed { address: string, code: string },  // anything else, with the system's name for it
 }

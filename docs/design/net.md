@@ -239,7 +239,18 @@ client together.
 
    Steps 3 and 4 were done together, so each is tested against the other. Done; see
    "What steps 3 and 4 built" below.
-5. **UDP**: `bind`, `send_to`, `receive`.
+5. **UDP**: `bind`, `send_to`, `receive`. Done:
+   - `receive` gives a `Datagram`, a plain (not opaque) struct `{ data, from }`.
+   - `send_to` looks a name up in the module (`lookup`'s leaf, which takes an address
+     at once) and sends to its first address of the socket's kind, so the send leaves
+     take only addresses.
+   - The leaves' outcome field `code` became `text`: a failure's code, or a datagram's
+     sender.
+   - Node can't pause a UDP socket, so its runtime keeps up to 1024 datagrams that
+     arrive while nothing receives, and drops the rest, as a system does when its
+     buffer is full. LLVM's reads a datagram only for a waiting receive, so the system
+     keeps them.
+   - `NetError::Closed`'s message is "the socket is closed", for all three kinds.
 6. **The playground's loopback**, and docs: a reference page for `net`, examples that run
    in the playground.
 
@@ -249,10 +260,11 @@ Each step is a commit (or a few) with its tests and docs.
 
 - **The module is duckstruct** (`crates/std/src/net.rs`): it takes addresses apart,
   turns failures into `NetError`s, and makes `Connection`s and `Listener`s. Below it,
-  each backend implements nine leaves (`__net_connect`, `__net_read`, ...). Every leaf
-  that waits gives `Task<{ ok, n, data, code }>`: `n` is a handle, a count of bytes, or 1
+  each backend implements the leaves (`__net_connect`, `__net_read`, ...). Every leaf
+  that waits gives `Task<{ ok, n, data, text }>`: `n` is a handle, a count of bytes, or 1
   for the end of what the other side sends; `data` is bytes read (a lookup's addresses,
-  a line each); `code` is Node's name for the failure, or `CLOSED`. Both backends give the
+  a line each); `text` is Node's name for the failure, or `CLOSED` (called `code` until
+  step 5, which uses it for a datagram's sender too). Both backends give the
   same codes, so the module's one mapping makes the same errors on each.
 - **One read leaf with a mode** (some, exactly `n`, a line, to the end), so each runtime
   serves reads from its buffer the same way.

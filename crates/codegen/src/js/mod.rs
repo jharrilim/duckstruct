@@ -238,6 +238,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       "__net_close_write" => ("closeWrite", true),
       "__net_close" => ("close", false),
       "__net_address" => ("address", false),
+      "__net_bind" => ("bind", true),
+      "__net_send_to" => ("sendTo", true),
+      "__net_receive" => ("receive", true),
       _ => return None,
     };
     if waits && blocking {

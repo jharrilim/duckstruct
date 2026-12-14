@@ -96,7 +96,7 @@ impl Error for NetError {
     NetError::Reset { address } => "connection reset by " + address,
     NetError::InUse { address } => "address already in use: " + address,
     NetError::Denied { address } => "not allowed to use " + address,
-    NetError::Closed => "the connection is closed",
+    NetError::Closed => "the socket is closed",
     NetError::NotText { at } => "not UTF-8 text, from byte " + at,
     NetError::Failed { address, code } => "network error " + code + " with " + address,
   }

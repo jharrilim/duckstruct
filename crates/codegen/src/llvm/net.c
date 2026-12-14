@@ -1,4 +1,4 @@
-/* The `net` module's sockets for programs compiled through LLVM (see docs/design/net.md
+/* The `net` module's sockets (TCP and UDP) for programs compiled through LLVM (see docs/design/net.md
  * and crates/codegen/src/llvm/net.rs, the program's side). Linked into a program that uses
  * `net`; everything here runs on the program's main thread, except name lookups.
  *
@@ -46,18 +46,20 @@
 #endif
 
 /* The program's side (net.rs). */
-extern void ds_net_finish(void *task, int64_t ok, double n, void *data, void *code);
+extern void ds_net_finish(void *task, int64_t ok, double n, void *data, void *text);
 extern void *ds_net_block(const char *text, int64_t length);
 
 /* The most one `read()` gives, and how much is read from a socket at a time. */
 #define CHUNK 65536
 #define MAX_SLOTS 65536
+/* Room for `"[v6 address]:port"` and its NUL. */
+#define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
 
-enum kind { CONNECTING, CONNECTION, LISTENER };
+enum kind { CONNECTING, CONNECTION, LISTENER, DATAGRAMS };
 enum mode { SOME, EXACT, LINE, TO_END };
 enum write_kind { WRITE, CLOSE_WRITE };
 
-/* A queued read, write or accept. */
+/* A queued read, write or accept; for UDP, a receive (a read) or a send (a write). */
 typedef struct op {
   struct op *next;
   void *task;
@@ -65,6 +67,8 @@ typedef struct op {
   int64_t n;   /* an exact read's count */
   char *data;  /* a write's bytes */
   int64_t len, off;
+  struct sockaddr_storage to; /* where a send goes */
+  socklen_t to_len;
 } op;
 
 typedef struct {
@@ -95,11 +99,12 @@ typedef struct done {
   double n;
   char *data; /* malloc'd, or NULL */
   int64_t len;
-  const char *code;
+  const char *code; /* a failure's code, or "" */
+  char *from;       /* a datagram's sender: malloc'd, or NULL */
 } done;
 
 /* A name lookup for the helper thread. */
-enum lookup_for { FOR_CONNECT, FOR_LISTEN, FOR_LOOKUP };
+enum lookup_for { FOR_CONNECT, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
 typedef struct job {
   struct job *next;
   int for_what;
@@ -192,6 +197,7 @@ static void ready(void *task, int ok, double n, char *data, int64_t len, const c
   d->data = data;
   d->len = len;
   d->code = code;
+  d->from = NULL;
   if (ready_tail) ready_tail->next = d;
   else ready_head = d;
   ready_tail = d;
@@ -471,6 +477,84 @@ static void start_listen(void *task, struct addrinfo *found) {
   fail(task, code);
 }
 
+/* A UDP socket on the first of `found` it can be bound to. */
+static void start_bind(void *task, struct addrinfo *found) {
+  const char *code = "ENOTFOUND";
+  for (struct addrinfo *a = found; a; a = a->ai_next) {
+    int fd = socket(a->ai_family, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd < 0) {
+      code = errno_name(errno);
+      continue;
+    }
+    if (bind(fd, a->ai_addr, a->ai_addrlen) == 0) {
+      nonblocking(fd);
+      int64_t i = new_slot(DATAGRAMS, fd);
+      if (i < 0) fail(task, "EMFILE");
+      else succeed(task, handle_of(i));
+      freeaddrinfo(found);
+      return;
+    }
+    code = errno_name(errno);
+    close(fd);
+  }
+  freeaddrinfo(found);
+  fail(task, code);
+}
+
+/* `"a.b.c.d:port"` or `"[v6]:port"` into `text` (`ADDRESS_TEXT` long): its length. */
+static int show_address(const struct sockaddr_storage *at, char *text) {
+  char host[INET6_ADDRSTRLEN];
+  if (at->ss_family == AF_INET6) {
+    const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)at;
+    inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
+    return snprintf(text, ADDRESS_TEXT, "[%s]:%d", host, ntohs(a->sin6_port));
+  }
+  const struct sockaddr_in *a = (const struct sockaddr_in *)at;
+  inet_ntop(AF_INET, &a->sin_addr, host, sizeof host);
+  return snprintf(text, ADDRESS_TEXT, "%s:%d", host, ntohs(a->sin_port));
+}
+
+/* Receives the next datagram for the first waiting receive. */
+static void receive_datagram(sock *s) {
+  struct sockaddr_storage from;
+  socklen_t size = sizeof from;
+  char *data = must(malloc(CHUNK));
+  ssize_t got = recvfrom(s->fd, data, CHUNK, 0, (struct sockaddr *)&from, &size);
+  if (got < 0) {
+    free(data);
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
+    op *r = pop(&s->reads);
+    fail(r->task, errno_name(errno));
+    free_op(r);
+    return;
+  }
+  op *r = pop(&s->reads);
+  data = must(realloc(data, got > 0 ? (size_t)got : 1));
+  ready(r->task, 1, 0, data, got, "");
+  char text[ADDRESS_TEXT];
+  int len = show_address(&from, text);
+  ready_tail->from = copy(text, len + 1);
+  free_op(r);
+}
+
+/* Sends the queued datagrams, in order, while the system takes them. */
+static void send_datagrams(sock *s) {
+  op *w;
+  while ((w = s->writes.head)) {
+    ssize_t sent = sendto(s->fd, w->data, (size_t)w->len, 0, (struct sockaddr *)&w->to, w->to_len);
+    if (sent < 0) {
+      if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
+      fail(w->task, errno_name(errno));
+    } else {
+      succeed(w->task, (double)w->len);
+    }
+    free_op(pop(&s->writes));
+  }
+}
+
+/* Whether looking up for `for_what` is for a socket of our own (`listen`, `bind`). */
+static int passive(int for_what) { return for_what == FOR_LISTEN || for_what == FOR_BIND; }
+
 /* A lookup's addresses, one a line. */
 static void finish_lookup(void *task, struct addrinfo *found) {
   int64_t len = 0, cap = 64;
@@ -510,6 +594,8 @@ static void resolved(int for_what, void *task, struct addrinfo *found, int err) 
     start_connect(task, found);
   } else if (for_what == FOR_LISTEN) {
     start_listen(task, found);
+  } else if (for_what == FOR_BIND) {
+    start_bind(task, found);
   } else {
     finish_lookup(task, found);
   }
@@ -533,7 +619,7 @@ static void *lookup_worker(void *unused) {
     work_head = j->next;
     if (!work_head) work_tail = NULL;
     pthread_mutex_unlock(&lookup_mutex);
-    j->err = resolve(j->host, j->port, j->for_what == FOR_LISTEN ? AI_PASSIVE : 0, &j->found);
+    j->err = resolve(j->host, j->port, passive(j->for_what) ? AI_PASSIVE : 0, &j->found);
     pthread_mutex_lock(&lookup_mutex);
     j->next = found_head;
     found_head = j;
@@ -548,7 +634,7 @@ static void *lookup_worker(void *unused) {
 /* Looks `host` up, for `for_what`: at once if it's an address, else on the helper. */
 static void look_up(int for_what, void *task, const char *host, const char *port) {
   struct addrinfo *found = NULL;
-  int flags = AI_NUMERICHOST | (for_what == FOR_LISTEN ? AI_PASSIVE : 0);
+  int flags = AI_NUMERICHOST | (passive(for_what) ? AI_PASSIVE : 0);
   int err = resolve(host, port, flags, &found);
   if (err != EAI_NONAME) {
     resolved(for_what, task, found, err);
@@ -674,6 +760,52 @@ void ds_net_close_write(void *task, double handle) {
   push(&s->writes, new_op(task, CLOSE_WRITE));
 }
 
+void ds_net_bind(void *task, const void *host, const void *port) {
+  setup();
+  pending++;
+  char *h = copy_block(host), *p = copy_block(port);
+  look_up(FOR_BIND, task, h, p);
+  free(h);
+  free(p);
+}
+
+/* `data` to `host` (an address, not a name: the module looks names up) at `port`. */
+void ds_net_send_to(void *task, double handle, const void *data, const void *host,
+                    const void *port) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != DATAGRAMS) {
+    fail(task, "CLOSED");
+    return;
+  }
+  char *h = copy_block(host), *p = copy_block(port);
+  struct addrinfo *found = NULL;
+  int err = resolve(h, p, AI_NUMERICHOST, &found);
+  free(h);
+  free(p);
+  if (err != 0) {
+    fail(task, lookup_error_name(err));
+    return;
+  }
+  op *w = new_op(task, WRITE);
+  memcpy(&w->to, found->ai_addr, found->ai_addrlen);
+  w->to_len = found->ai_addrlen;
+  freeaddrinfo(found);
+  w->len = block_length(data);
+  w->data = copy(data, w->len);
+  push(&s->writes, w);
+}
+
+void ds_net_receive(void *task, double handle) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != DATAGRAMS) {
+    fail(task, "CLOSED");
+    return;
+  }
+  push(&s->reads, new_op(task, 0));
+}
+
 double ds_net_close(double handle) {
   sock *s = lookup_handle(handle);
   if (!s) return 0;
@@ -690,22 +822,12 @@ void *ds_net_address(double handle, double peer) {
   sock *s = lookup_handle(handle);
   struct sockaddr_storage at;
   socklen_t size = sizeof at;
-  char host[INET6_ADDRSTRLEN], text[INET6_ADDRSTRLEN + 16];
+  char text[ADDRESS_TEXT];
   int got = !s ? -1
             : peer != 0 ? getpeername(s->fd, (struct sockaddr *)&at, &size)
                         : getsockname(s->fd, (struct sockaddr *)&at, &size);
   if (got < 0) return ds_net_block("", 0);
-  int len;
-  if (at.ss_family == AF_INET6) {
-    struct sockaddr_in6 *a = (struct sockaddr_in6 *)&at;
-    inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
-    len = snprintf(text, sizeof text, "[%s]:%d", host, ntohs(a->sin6_port));
-  } else {
-    struct sockaddr_in *a = (struct sockaddr_in *)&at;
-    inet_ntop(AF_INET, &a->sin_addr, host, sizeof host);
-    len = snprintf(text, sizeof text, "%s:%d", host, ntohs(a->sin_port));
-  }
-  return ds_net_block(text, len);
+  return ds_net_block(text, show_address(&at, text));
 }
 
 int64_t ds_net_pending(void) { return pending; }
@@ -737,6 +859,7 @@ static short interest(int64_t i) {
   if (!s->used || s->fd < 0) return 0;
   if (s->kind == CONNECTING) return POLLOUT;
   if (s->kind == LISTENER) return s->accepts.head ? POLLIN : 0;
+  if (s->kind == DATAGRAMS) return (s->reads.head ? POLLIN : 0) | (s->writes.head ? POLLOUT : 0);
   short events = 0;
   if (s->reads.head && !s->eof && !s->error) events |= POLLIN;
   if (s->writes.head) events |= POLLOUT;
@@ -753,10 +876,12 @@ static int deliver(void) {
     while (d) {
       done *next = d->next;
       void *data = ds_net_block(d->data ? d->data : "", d->len);
-      void *code = ds_net_block(d->code, (int64_t)strlen(d->code));
+      const char *said = d->from ? d->from : d->code;
+      void *text = ds_net_block(said, (int64_t)strlen(said));
       pending--;
-      ds_net_finish(d->task, d->ok, d->n, data, code);
+      ds_net_finish(d->task, d->ok, d->n, data, text);
       free(d->data);
+      free(d->from);
       free(d);
       d = next;
       any = 1;
@@ -803,6 +928,9 @@ int ds_net_wait(int fd) {
         connected(i);
       } else if (s->kind == LISTENER) {
         accept_one(s);
+      } else if (s->kind == DATAGRAMS) {
+        if (s->writes.head && (revents & (POLLOUT | POLLERR))) send_datagrams(s);
+        if (s->reads.head && (revents & (POLLIN | POLLERR))) receive_datagram(s);
       } else {
         if (s->writes.head && (revents & (POLLOUT | POLLERR | POLLHUP))) send_writes(s);
         if (s->reads.head && (revents & (POLLIN | POLLERR | POLLHUP))) {

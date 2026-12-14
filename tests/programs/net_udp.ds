@@ -1,0 +1,42 @@
+// UDP: datagrams between two sockets in one program, each kept whole and told apart, with
+// who sent it; a name looked up to send to; and what goes wrong.
+use net::{ bind }
+
+let a = bind("127.0.0.1:0").await?
+let b = bind("127.0.0.1:0").await?
+print(a.address().starts_with("127.0.0.1:"))
+
+print(a.send_to(b"ping", b.address()).await?)
+let got = b.receive().await?
+print(got.data.to_text_lossy())
+print(got.from == a.address())
+
+// Datagrams stay whole, in order, an empty one included.
+for text in ["one", "", "three"] |0| |n, i| {
+  b.send_to(text.to_bytes(), a.address()).await?
+  n + 1
+}
+for _ in 0..3 |0| |n, i| {
+  let d = a.receive().await?
+  print("[" + d.data.to_text_lossy() + "] " + d.data.length())
+  n + 1
+}
+
+// A receive started before anything is sent waits for it.
+let waiting = a.receive()
+let port = a.address().split(":")[1]
+b.send_to(b"by name", "localhost:" + port).await?
+print(waiting.await?.data.to_text_lossy())
+
+f describe(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+print(describe(a.send_to(b"x", "nowhere").await))
+print(describe(bind(a.address()).await) == "address already in use: " + a.address())
+a.close()
+print(describe(a.receive().await))
+print(describe(a.send_to(b"x", b.address()).await))
+print(a.address())
+print(a.close())
+b.close()

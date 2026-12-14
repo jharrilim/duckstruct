@@ -1,16 +1,19 @@
-//! Standard library `net` module: TCP connections and servers (see docs/design/net.md).
+//! Standard library `net` module: TCP connections and servers, and UDP sockets (see
+//! docs/design/net.md).
 //!
-//! `connect`, `lookup` and `listen` are async and give `Result`s, with a `NetError` (which
-//! programs using the module get in their prelude) when they fail. A `Connection` and a
-//! `Listener` are opaque: a handle into the runtime's table of open sockets, which only
-//! this module's code reads. Their methods are the module's traits, which come with them.
+//! `connect`, `lookup`, `listen` and `bind` are async and give `Result`s, with a `NetError`
+//! (which programs using the module get in their prelude) when they fail. A `Connection`, a
+//! `Listener` and a `Socket` are opaque: a handle into the runtime's table of open sockets,
+//! which only this module's code reads. Their methods are the module's traits, which come
+//! with them.
 //!
 //! Addresses (`"host:port"`) are taken apart here, so both backends agree on what one is.
 //! Everything else is a built-in leaf each backend implements by name: the async ones
-//! give `{ ok, n, data, code }`, where `n` is a handle, a count of bytes, or 1 for the end
-//! of what the other side sends, `data` is bytes read (or a lookup's addresses, a line
-//! each), and `code` is the system's name for what went wrong (`ECONNREFUSED`, ...), as
-//! Node names it, or `CLOSED` for a handle that's been closed.
+//! give `{ ok, n, data, text }`, where `n` is a handle, a count of bytes, or 1 for the end
+//! of what the other side sends, and `data` is bytes read (or a lookup's addresses, a line
+//! each). `text` is, when it failed, the system's name for what went wrong
+//! (`ECONNREFUSED`, ...), as Node names it, or `CLOSED` for a handle that's been closed;
+//! and for a datagram received, who sent it.
 
 use tycheck::typed_hir::Ty;
 use tycheck::FxIndexMap;
@@ -22,6 +25,10 @@ const SOURCE: &str = r#"
 // accepted connection's peer.
 pub opaque struct Connection { handle: number, label: string }
 pub opaque struct Listener { handle: number, label: string }
+pub opaque struct Socket { handle: number, label: string }
+
+// A datagram received: its bytes, and the address of the socket that sent it.
+pub struct Datagram { data: bytes, from: string }
 
 pub f connect(address: string): Task<Result<Connection, NetError>> = {
   let a = __address(address)
@@ -29,14 +36,14 @@ pub f connect(address: string): Task<Result<Connection, NetError>> = {
   else {
     let r = await __net_connect(a.host, a.port)
     if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.code, address, a.host) } }
+    else { Result::Err { error: __net_error(r.text, address, a.host) } }
   }
 }
 
 pub f lookup(host: string): Task<Result<[string], NetError>> = {
   let r = await __net_lookup(host)
   if r.ok { Result::Ok { value: r.data.to_text_lossy().split("\n") } }
-  else { Result::Err { error: __net_error(r.code, host, host) } }
+  else { Result::Err { error: __net_error(r.text, host, host) } }
 }
 
 pub f listen(address: string): Task<Result<Listener, NetError>> = {
@@ -45,7 +52,7 @@ pub f listen(address: string): Task<Result<Listener, NetError>> = {
   else {
     let r = await __net_listen(a.host, a.port)
     if r.ok { Result::Ok { value: Listener { handle: r.n, label: address } } }
-    else { Result::Err { error: __net_error(r.code, address, a.host) } }
+    else { Result::Err { error: __net_error(r.text, address, a.host) } }
   }
 }
 
@@ -65,18 +72,18 @@ trait Stream {
 impl Stream for Connection {
   f read(self): Task<Result<Option<bytes>, NetError>> = {
     let r = await __net_read(self.handle, 0, 0)
-    if !r.ok { Result::Err { error: __net_error(r.code, self.label, "") } }
+    if !r.ok { Result::Err { error: __net_error(r.text, self.label, "") } }
     else if r.n == 1 { Result::Ok { value: Option::None } }
     else { Result::Ok { value: Option::Some { value: r.data } } }
   }
   f read_exact(self, n: number): Task<Result<bytes, NetError>> = {
     let r = await __net_read(self.handle, 1, n)
     if r.ok { Result::Ok { value: r.data } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f read_line(self): Task<Result<Option<string>, NetError>> = {
     let r = await __net_read(self.handle, 2, 0)
-    if !r.ok { Result::Err { error: __net_error(r.code, self.label, "") } }
+    if !r.ok { Result::Err { error: __net_error(r.text, self.label, "") } }
     else if r.n == 1 { Result::Ok { value: Option::None } }
     else {
       let at = r.data.__text_error_at()
@@ -87,22 +94,22 @@ impl Stream for Connection {
   f read_to_end(self): Task<Result<bytes, NetError>> = {
     let r = await __net_read(self.handle, 3, 0)
     if r.ok { Result::Ok { value: r.data } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f write(self, data: bytes): Task<Result<number, NetError>> = {
     let r = await __net_write(self.handle, data)
     if r.ok { Result::Ok { value: r.n } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f write_text(self, text: string): Task<Result<number, NetError>> = {
     let r = await __net_write(self.handle, text.to_bytes())
     if r.ok { Result::Ok { value: r.n } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f close_write(self): Task<Result<boolean, NetError>> = {
     let r = await __net_close_write(self.handle)
     if r.ok { Result::Ok { value: true } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f close(self): boolean = __net_close(self.handle) > 0
   f peer(self): string = __net_address(self.handle, 1)
@@ -119,10 +126,63 @@ impl Server for Listener {
   f accept(self): Task<Result<Connection, NetError>> = {
     let r = await __net_accept(self.handle)
     if r.ok { Result::Ok { value: Connection { handle: r.n, label: __net_address(r.n, 1) } } }
-    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f address(self): string = __net_address(self.handle, 0)
   f close(self): boolean = __net_close(self.handle) > 0
+}
+
+pub f bind(address: string): Task<Result<Socket, NetError>> = {
+  let a = __address(address)
+  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  else {
+    let r = await __net_bind(a.host, a.port)
+    if r.ok { Result::Ok { value: Socket { handle: r.n, label: address } } }
+    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+  }
+}
+
+trait Datagrams {
+  f send_to(self, data: bytes, address: string);
+  f receive(self);
+  f address(self);
+  f close(self);
+}
+
+impl Datagrams for Socket {
+  // A name is looked up first, and sent to at its first address of the socket's kind
+  // (IPv6 or not).
+  f send_to(self, data: bytes, address: string): Task<Result<number, NetError>> = {
+    let a = __address(address)
+    if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+    else {
+      let found = await __net_lookup(a.host)
+      if !found.ok { Result::Err { error: __net_error(found.text, address, a.host) } }
+      else {
+        let v6 = __net_address(self.handle, 0).starts_with("[")
+        let host = __pick(found.data.to_text_lossy().split("\n"), v6)
+        let r = await __net_send_to(self.handle, data, host, a.port)
+        if r.ok { Result::Ok { value: r.n } }
+        else { Result::Err { error: __net_error(r.text, address, a.host) } }
+      }
+    }
+  }
+  f receive(self): Task<Result<Datagram, NetError>> = {
+    let r = await __net_receive(self.handle)
+    if r.ok { Result::Ok { value: Datagram { data: r.data, from: r.text } } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+  }
+  f address(self): string = __net_address(self.handle, 0)
+  f close(self): boolean = __net_close(self.handle) > 0
+}
+
+// The first of `addresses` that is IPv6 if `v6`, and IPv4 if not; or the first, if none is.
+f __pick(addresses: [string], v6: boolean): string = {
+  let fits = addresses.find(f (a) = a.contains(":") == v6)
+  match fits {
+    Option::Some { value } => value,
+    Option::None => addresses[0],
+  }
 }
 
 // `"host:port"`, or `"[v6 host]:port"`: its parts, and whether it is one. A port is a
@@ -158,13 +218,13 @@ f __net_error(code: string, address: string, host: string): NetError =
   else { NetError::Failed { address, code } }
 "#;
 
-/// `{ ok, n, data, code }`: what an async leaf's task gives.
+/// `{ ok, n, data, text }`: what an async leaf's task gives.
 fn outcome() -> Ty {
   let mut fields = FxIndexMap::default();
   fields.insert("ok".to_string(), Ty::Boolean(None));
   fields.insert("n".to_string(), Ty::Number(None));
   fields.insert("data".to_string(), Ty::Bytes(None));
-  fields.insert("code".to_string(), Ty::String(None));
+  fields.insert("text".to_string(), Ty::String(None));
   Ty::Task(Box::new(Ty::Object(Some(fields))))
 }
 
@@ -198,6 +258,18 @@ fn write_ty() -> Ty {
   leaf(vec![Ty::Number(None), Ty::Bytes(None)], outcome())
 }
 
+fn send_to_ty() -> Ty {
+  leaf(
+    vec![
+      Ty::Number(None),
+      Ty::Bytes(None),
+      Ty::String(None),
+      Ty::String(None),
+    ],
+    outcome(),
+  )
+}
+
 fn close_ty() -> Ty {
   leaf(vec![Ty::Number(None)], Ty::Number(None))
 }
@@ -229,5 +301,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_close_write", handle_ty),
     external("__net_close", close_ty),
     external("__net_address", address_ty),
+    external("__net_bind", connect_ty),
+    external("__net_send_to", send_to_ty),
+    external("__net_receive", handle_ty),
   ],
 };

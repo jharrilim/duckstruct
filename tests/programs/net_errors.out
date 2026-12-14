@@ -9,8 +9,8 @@ true
 true
 ok
 not text from byte 0
-the connection is closed
-the connection is closed
-the connection is closed
+the socket is closed
+the socket is closed
+the socket is closed
 true
-the connection is closed
+the socket is closed

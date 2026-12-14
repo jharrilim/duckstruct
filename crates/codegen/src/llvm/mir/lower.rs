@@ -136,6 +136,40 @@ fn in_file_module(name: &str) -> bool {
   name.starts_with("file/")
 }
 
+/// `k` spelled out for an error message: a task's result, a union's members and an
+/// object's fields, a few levels deep.
+fn debug_kind(g: &LlvmGenerator<'_>, k: Kind, depth: usize) -> String {
+  if depth > 4 {
+    return k.to_string();
+  }
+  match k {
+    Kind::Task(id) => format!("{}<{}>", k, debug_kind(g, g.task_result(id), depth + 1)),
+    Kind::Union(_) => format!(
+      "{}[{}]",
+      k,
+      g.members(k)
+        .into_iter()
+        .map(|m| debug_kind(g, m, depth + 1))
+        .collect::<Vec<_>>()
+        .join(" | ")
+    ),
+    Kind::Object(id) => {
+      let s = g.shape(id);
+      format!(
+        "{}:{}{{{}}}",
+        k,
+        s.name.unwrap_or_default(),
+        s.fields
+          .into_iter()
+          .map(|(n, fk)| format!("{}: {}", n, debug_kind(g, fk, depth + 1)))
+          .collect::<Vec<_>>()
+          .join(", ")
+      )
+    }
+    _ => k.to_string(),
+  }
+}
+
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
 /// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
@@ -243,8 +277,12 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
       let kind = lowerer.globals[&name];
       if generator.join_kinds(kind, b.kind(v)).is_none() {
         return Err(format!(
-          "LLVM backend: global `{}` has the wrong value type",
-          name
+          "LLVM backend: global `{}` has the wrong value type: {} for {} ({} vs {})",
+          name,
+          b.kind(v),
+          kind,
+          debug_kind(generator, b.kind(v), 0),
+          debug_kind(generator, kind, 0)
         ));
       }
       b.emit_void(Op::StoreGlobal(name, v));
@@ -538,6 +576,14 @@ impl Lowerer<'_, '_> {
     let (result, ret) = match declared {
       None => (result, body_kind),
       Some(d) => match self.generator.join_kinds(d, body_kind) {
+        // What it declares, when its value converts to that: a body whose union holds
+        // narrower versions of the declared members (`Result::Err` of some of an enum's
+        // variants beside one of any) gives what callers, and a task of it, expect.
+        Some(_)
+          if d != body_kind && matches!(d, Kind::Union(_)) && self.can_coerce(body_kind, d) =>
+        {
+          (self.coerce(&mut b, result, d)?, d)
+        }
         Some(k) if k == body_kind => (result, k),
         // Kinds that join, but not to the body's own (its union's members differ in how
         // they were built from the declared one's): its value, converted.
@@ -3304,16 +3350,33 @@ impl Lowerer<'_, '_> {
       });
     }
     let members = self.generator.members(kind);
-    let (member, v) = match members.iter().position(|k| *k == from) {
-      Some(m) => (m, v),
+    let boxed_member = members
+      .iter()
+      .position(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from));
+    let (member, v) = match (members.iter().position(|k| *k == from), boxed_member) {
+      (Some(m), _) => (m, v),
       // A struct value whose union member is its box.
-      None => {
-        let m = members
-          .iter()
-          .position(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from))
-          .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+      (None, Some(m)) => {
         let boxed = self.coerce(b, v, members[m])?;
         (m, boxed)
+      }
+      // An object of a member's name whose fields are narrower (`Result::Err` holding some
+      // of an enum's variants, for one holding any): that member, each field converted.
+      (None, None) => {
+        let (target, shape) = self
+          .rebuilt_member(from, kind)
+          .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+        let mut fields = Vec::new();
+        for (field, field_kind) in self.generator.shape(shape).fields {
+          let f = self.read_field(b, v, &field)?;
+          fields.push(self.coerce(b, f, field_kind)?);
+        }
+        let rebuilt = b.emit(target, Op::MakeObject { shape, fields });
+        let m = members
+          .iter()
+          .position(|k| *k == target)
+          .ok_or_else(|| format!("LLVM backend: {} isn't one of the kinds of {}", from, kind))?;
+        (m, rebuilt)
       }
     };
     Ok(b.emit(
@@ -3324,6 +3387,31 @@ impl Lowerer<'_, '_> {
         value: v,
       },
     ))
+  }
+
+  /// Whether [`Lowerer::coerce`] can make a value of kind `from` into one of kind `to`.
+  fn can_coerce(&self, from: Kind, to: Kind) -> bool {
+    if from == to {
+      return true;
+    }
+    match (from, to) {
+      (Kind::Array(_), Kind::Array(_)) => true,
+      (_, Kind::Boxed(id)) => self.generator.box_inner(id) == from,
+      (Kind::Union(_), Kind::Union(_)) => self
+        .generator
+        .members(from)
+        .into_iter()
+        .all(|m| self.can_coerce(m, to)),
+      (_, Kind::Union(_)) => {
+        let members = self.generator.members(to);
+        members.contains(&from)
+          || members
+            .iter()
+            .any(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from))
+          || self.rebuilt_member(from, to).is_some()
+      }
+      _ => false,
+    }
   }
 
   /// A call to version `func`, remembering its result as provisional if `ret` is assumed.
