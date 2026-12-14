@@ -1,0 +1,51 @@
+// What goes wrong with connections: addresses that aren't, a port nothing listens on, one
+// already taken, using a closed connection, and a line that isn't text.
+use net::{ connect, listen, Listener }
+
+f describe(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+
+for address in ["nowhere", "127.0.0.1", "127.0.0.1:", "127.0.0.1:http", "127.0.0.1:65536", "[::1:80", "a:b:1"] |0| |n, i| {
+  print(describe(connect(address).await))
+  n + 1
+}
+
+// A port that was being listened on, and isn't any more.
+let gone = listen("127.0.0.1:0").await?
+let address = gone.address()
+gone.close()
+print(describe(connect(address).await) == "connection refused by " + address)
+
+// A port that's taken.
+let server = listen("127.0.0.1:0").await?
+let taken = server.address()
+print(describe(listen(taken).await) == "address already in use: " + taken)
+
+f serve(listener: Listener) = {
+  let conn = listener.accept().await?
+  conn.write(b"fine\n\xff\xfe\n").await?
+  conn.close_write().await?
+  conn.read_to_end().await?
+}
+
+let served = serve(server)
+let conn = connect(taken).await?
+print(describe(conn.read_line().await))
+print(match conn.read_line().await {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => match error {
+    NetError::NotText { at } => "not text from byte " + at,
+    _ => "some other error",
+  },
+})
+// Reading more than there is.
+print(describe(conn.read_exact(10).await))
+conn.close()
+print(describe(conn.read().await))
+print(describe(conn.write_text("late").await))
+print(conn.peer() == "")
+let _ = served.await
+server.close()
+print(describe(server.accept().await))

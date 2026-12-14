@@ -209,7 +209,8 @@ impl TyCheck {
   }
 
   /// The trait method a call on `receiver_ty` calls. Only traits in scope in the code
-  /// being checked count: its own, the prelude's, and those it imports (Rust's rule).
+  /// being checked count: its own, the prelude's, and those it imports (Rust's rule),
+  /// besides an opaque type's own (`opaque.rs`).
   pub(super) fn lookup_trait_method(
     &self,
     receiver_ty: &Ty,
@@ -241,7 +242,9 @@ impl TyCheck {
       if expected_args != arg_count {
         continue;
       }
-      if self.hir_db.in_scope(self.origin.as_deref(), trait_name) {
+      if self.hir_db.in_scope(self.origin.as_deref(), trait_name)
+        || self.comes_with_type(trait_name, &for_type)
+      {
         in_scope.push((trait_name, *fn_idx, include_receiver));
       } else {
         elsewhere.get_or_insert(trait_name);

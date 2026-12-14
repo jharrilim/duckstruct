@@ -65,6 +65,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "json",
     source: include_str!("js/json.js"),
   },
+  // The `net` module's sockets on Node (`Duckstruct.Lib.Net`).
+  JsRuntimeAsset {
+    id: "net",
+    source: include_str!("js/net.js"),
+  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.
@@ -172,6 +177,7 @@ register_stdlib! {
     file => file::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
+    net => net::DESCRIPTOR;
   }
 }
 

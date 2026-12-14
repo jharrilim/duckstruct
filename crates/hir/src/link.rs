@@ -92,14 +92,15 @@ pub fn link(
   let mut db = Database::default();
   let mut exports: HashMap<String, Exports> = HashMap::new();
   let mut problems = Vec::new();
-  let mut uses_file = false;
+  // The modules used, by the program or a module: those with a part of the prelude add it.
+  let mut used: Vec<String> = Vec::new();
   // What the `json` module's own code calls its items, for the decoders written into it.
   let mut json_names = None;
   // Each module's statements, added once the decoders they and the program ask for are
   // written: those go right after the `json` module, ahead of any use.
   let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
   for module in modules {
-    uses_file |= module.name == "file";
+    used.push(module.name.clone());
     // A module's references aren't the program's: hover and go to definition look up
     // the program's spans, which a module's would overlap.
     let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
@@ -111,9 +112,7 @@ pub fn link(
     db.standard_library = false;
     db.linked.push((module.name.clone(), start..db.next_expr()));
     db.ref_expr_hir_idx_by_span = refs;
-    uses_file |= uses
-      .iter()
-      .any(|u| u.path.first().is_some_and(|m| m == "file"));
+    used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
 
     let mut names: HashMap<String, String> = HashMap::new();
     let mut given = Exports::default();
@@ -155,9 +154,7 @@ pub fn link(
   }
 
   let (stmts, uses) = lower_items(&mut db, program);
-  uses_file |= uses
-    .iter()
-    .any(|u| u.path.first().is_some_and(|m| m == "file"));
+  used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
   let own: HashSet<String> = stmts
     .iter()
     .filter_map(item_name)
@@ -247,7 +244,7 @@ pub fn link(
       db.uses.push((path, None));
     }
   }
-  db.lower_prelude(uses_file);
+  db.lower_prelude(&used);
   (db, problems)
 }
 
@@ -1218,7 +1215,7 @@ pub f unit(): Shape = Shape::Square { side: 1 }
         == 1
     );
     let std_module =
-      crate::lower_standard_library(root("pub opaque struct S { n: number }"), false);
+      crate::lower_standard_library(root("pub opaque struct S { n: number }"), "shop");
     assert!(std_module.misplaced_opaques().is_empty());
   }
 

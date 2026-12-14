@@ -4056,7 +4056,11 @@ mod opaque_structs {
     pub f number_of(t: Ticket) = t.id\n\
     pub f same(a: Ticket, b: Ticket) = match a { Ticket { id } => id == b.id }\n\
     pub trait Show { f show(self): string; }\n\
-    impl Show for Ticket { f show(self) = \"ticket \" + self.id }";
+    impl Show for Ticket { f show(self) = \"ticket \" + self.id }\n\
+    trait Own { f next(self): number; }\n\
+    impl Own for Ticket { f next(self) = self.id + 1 }\n\
+    pub struct Plain { n: number }\n\
+    impl Own for Plain { f next(self) = self.n + 1 }";
 
   fn root(source: &str) -> Root {
     let parse = parse(source);
@@ -4106,6 +4110,20 @@ mod opaque_structs {
     assert_eq!(
       errors("use shop::{ issue, Show }\nlet s: string = issue(2).show()"),
       Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn its_modules_own_traits_come_with_it() {
+    // `Own` isn't imported, or even public: its methods are `Ticket`'s own.
+    assert_eq!(
+      errors("use shop::{ issue }\nlet n: number = issue(2).next()"),
+      Vec::<String>::new()
+    );
+    // Not so for a struct that isn't opaque.
+    assert_eq!(
+      errors("use shop::{ Plain }\nlet n = Plain { n: 1 }.next()"),
+      vec!["`next` comes from trait `Own`, which isn't in scope"]
     );
   }
 

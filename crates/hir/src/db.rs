@@ -99,14 +99,17 @@ impl Database {
   }
 
   /// The prelude's items this program didn't define itself, after its own definitions.
-  pub(crate) fn lower_prelude(&mut self, with_file: bool) {
+  /// `modules` are the modules the program uses: each standard library module among
+  /// them adds its part (`MODULE_PRELUDES`).
+  pub(crate) fn lower_prelude(&mut self, modules: &[String]) {
     self.prelude_start = Some(self.next_expr());
     let refs = self.ref_expr_hir_idx_by_span.clone();
-    let source = if with_file {
-      format!("{}{}", crate::PRELUDE, crate::FILE_PRELUDE)
-    } else {
-      crate::PRELUDE.to_string()
-    };
+    let mut source = crate::PRELUDE.to_string();
+    for (module, part) in crate::MODULE_PRELUDES {
+      if modules.iter().any(|m| m == module) {
+        source.push_str(part);
+      }
+    }
     let parse = parser::parse(&source);
     debug_assert!(
       parse.errors.is_empty(),

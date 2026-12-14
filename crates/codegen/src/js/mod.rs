@@ -26,6 +26,8 @@ const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const JSON_RUNTIME_ID: &str = "json";
+/// The `net` module's leaves (`Duckstruct.Lib.Net`).
+const NET_RUNTIME_ID: &str = "net";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -218,8 +220,63 @@ impl<'tycheck> JsGenerator<'tycheck> {
         "((p, c) => {{ try {{ {}.writeFileSync(p, c); return {{ ok: true, bytes: c.length, code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({}, {})",
         fs, failed, args[0], args[1]
       ),
-      _ => return None,
+      _ => return self.net_call(callee, args, blocking),
     })
+  }
+
+  /// The `net` module's leaves (`__net_connect(host, port)`, ...): `Duckstruct.Lib.Net`'s
+  /// functions. Node can't wait for a socket without giving way to its event loop, so in
+  /// a blocking version (for `sync`) the async ones fail when the program runs.
+  fn net_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
+    let (function, waits) = match callee {
+      "__net_connect" => ("connect", true),
+      "__net_lookup" => ("lookup", true),
+      "__net_listen" => ("listen", true),
+      "__net_accept" => ("accept", true),
+      "__net_read" => ("read", true),
+      "__net_write" => ("write", true),
+      "__net_close_write" => ("closeWrite", true),
+      "__net_close" => ("close", false),
+      "__net_address" => ("address", false),
+      _ => return None,
+    };
+    if waits && blocking {
+      return Some(format!(
+        "(() => {{ console.error({}); process.exit(1); }})()",
+        js_string(
+          "`sync` can't wait for the network on JavaScript: Node has no blocking sockets, so `await` it instead",
+          '"'
+        )
+      ));
+    }
+    self.used_runtime_ids.borrow_mut().insert(NET_RUNTIME_ID);
+    Some(format!(
+      "Duckstruct.Lib.Net.{}({})",
+      function,
+      args.join(", ")
+    ))
+  }
+
+  /// The top-level name of the function `def` is, when it's a top-level function: named,
+  /// and the program's definition of that name is the same function (the same body). A
+  /// function of another kind with the same name, a trait method `size` beside a
+  /// `let size`, say, isn't it.
+  fn top_level_function(&self, def: &TypedDatabaseIdx) -> Option<&str> {
+    let TypedExpr::FunctionDef(FunctionDef {
+      name: Some(n),
+      body_hir,
+      ..
+    }) = self.tycheck.ty_db.expr(def)
+    else {
+      return None;
+    };
+    match self.tycheck.ty_db.definition(n) {
+      Some(TypedStmt::FunctionDef { value, .. }) => match self.tycheck.ty_db.expr(value) {
+        TypedExpr::FunctionDef(own) if own.body_hir == *body_hir => Some(n.as_str()),
+        _ => None,
+      },
+      _ => None,
+    }
   }
 
   /// A call to `def`'s blocking version (`name__sync`), queued to be emitted. Only a
@@ -227,11 +284,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// fails when the program runs.
   fn blocking_call(&self, def: &TypedDatabaseIdx, args_str: &str) -> String {
     let name = match self.tycheck.ty_db.expr(def) {
-      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. })
-        if self.tycheck.ty_db.definition(n).is_some() =>
-      {
-        Some(n.clone())
-      }
+      TypedExpr::FunctionDef(_) => self.top_level_function(def).map(str::to_string),
       TypedExpr::VariableRef { var, .. } if self.tycheck.ty_db.definition(var).is_some() => {
         Some(var.clone())
       }
@@ -818,10 +871,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           self.blocking_call(def, &args_str)
         } else {
           let lhs = match self.tycheck.ty_db.expr(def) {
-            TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. })
-              if self.tycheck.ty_db.definition(n).is_some() =>
-            {
-              js_name(n)
+            TypedExpr::FunctionDef(_) if self.top_level_function(def).is_some() => {
+              js_name(self.top_level_function(def).unwrap_or_default())
             }
             TypedExpr::VariableRef { var, .. } => js_name(var),
             TypedExpr::StructConstructor { name } => name.clone(),

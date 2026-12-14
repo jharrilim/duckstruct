@@ -1,0 +1,22 @@
+// skip-js: Node has no blocking sockets (net_sync_js is what `sync` does there)
+// `sync` on the network's calls blocks until each is done, on LLVM, as for files: a
+// connection to a listener, accepted and written to, one blocking step at a time.
+use net::{ connect, listen, Listener, Connection }
+
+f open() = listen("127.0.0.1:0").await
+f dial(address: string) = connect(address).await
+f take(server: Listener) = server.accept().await
+f send(conn: Connection, text: string) = conn.write_text(text).await
+f line(conn: Connection) = conn.read_line().await
+
+let server = (sync open())?
+let client = (sync dial(server.address()))?
+let accepted = (sync take(server))?
+print((sync send(client, "hello\n"))?)
+print(match (sync line(accepted))? {
+  Option::Some { value } => value,
+  Option::None => "nothing",
+})
+client.close()
+accepted.close()
+server.close()

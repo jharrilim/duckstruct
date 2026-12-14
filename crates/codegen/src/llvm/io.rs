@@ -58,6 +58,8 @@ const BYTE: &str = "ds_io_byte";
 const WORK_HEAD: &str = "ds_io_work_head";
 const WORK_TAIL: &str = "ds_io_work_tail";
 const DONE_HEAD: &str = "ds_io_done_head";
+/// The done list one wait took, for its completing (only the main thread uses it).
+const TAKEN: &str = "ds_io_taken";
 
 /// Bytes for a `pthread_mutex_t` or `pthread_cond_t`: more than any platform uses (macOS's
 /// mutex is 64).
@@ -423,6 +425,11 @@ impl<'ctx> Io<'_, 'ctx> {
   /// are read (at most `DRAIN_BYTES`, without blocking, as it holds some), and then the
   /// done list taken. An empty list (its jobs taken by an earlier wait), or a `poll()`
   /// cut short by a signal, waits again.
+  ///
+  /// With sockets (`llvm::net`, whose `ds_net_wait` is then declared), the socket
+  /// runtime does the `poll()`, on its sockets and the pipe (once the helper has started
+  /// and made it) together. It finishes socket tasks itself, so its having finished one is
+  /// a reason to return too.
   pub(crate) fn wait(&self) -> Result<FunctionValue<'ctx>, String> {
     let ty = self.context.void_type().fn_type(&[], false);
     self.defined(WAIT, ty, |io, b, f| {
@@ -441,6 +448,41 @@ impl<'ctx> Io<'_, 'ctx> {
       e(b.build_unconditional_branch(sleep))?;
       b.position_at_end(sleep);
       let fd = io.fd(b, PIPE_READ)?;
+      // With sockets: whether the socket runtime finished a task, to return if the pipe
+      // has nothing.
+      let mut net_progress = None;
+      if let Some(net_wait) = io.module.get_function(super::net::WAIT) {
+        let started = io.global(STARTED, i64_t.into());
+        let started = e(b.build_load(i64_t, started, "started"))?.into_int_value();
+        let started =
+          e(b.build_int_compare(IntPredicate::NE, started, i64_t.const_zero(), "has_pipe"))?;
+        let watched = e(b.build_select(started, fd, i32_t.const_all_ones(), "watched"))?;
+        let bits = io
+          .call(b, net_wait, &[watched.into()])?
+          .ok_or("ds_net_wait gave no value")?
+          .into_int_value();
+        let bit = |n: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+          let set = e(b.build_and(bits, i32_t.const_int(n, false), name))?;
+          e(b.build_int_compare(IntPredicate::NE, set, i32_t.const_zero(), name))
+        };
+        let (progress, readable) = (bit(1, "net_progress")?, bit(2, "pipe_readable")?);
+        let returned = ctx.append_basic_block(f, "net_done");
+        let idle = ctx.append_basic_block(f, "net_idle");
+        e(b.build_conditional_branch(readable, drain, idle))?;
+        b.position_at_end(idle);
+        e(b.build_conditional_branch(progress, returned, sleep))?;
+        b.position_at_end(returned);
+        e(b.build_return(None))?;
+        net_progress = Some((progress, returned));
+      }
+      if let Some((progress, returned)) = net_progress {
+        // An empty done list returns if sockets made progress, and otherwise waits again.
+        b.position_at_end(drain);
+        io.drain_and_take(b, f, fd, drained, take, |b| {
+          e(b.build_conditional_branch(progress, returned, sleep)).map(|_| ())
+        })?;
+        return io.complete_all(b, f, take);
+      }
       e(b.build_store(e(b.build_struct_gep(pollfd_t, pollfd, 0, "fd"))?, fd))?;
       let events = e(b.build_struct_gep(pollfd_t, pollfd, 1, "events"))?;
       e(b.build_store(events, i16_t.const_int(POLLIN, false)))?;
@@ -465,27 +507,68 @@ impl<'ctx> Io<'_, 'ctx> {
       let ready = e(b.build_int_compare(IntPredicate::SGT, ready, i32_t.const_zero(), "ready"))?;
       e(b.build_conditional_branch(ready, drain, sleep))?;
       b.position_at_end(drain);
-      let read = io.libc(
-        "read",
-        i64_t.fn_type(&[i32_t.into(), ptr_t.into(), i64_t.into()], false),
-      );
-      io.call(
-        b,
-        read,
-        &[
-          fd.into(),
-          drained.into(),
-          i64_t.const_int(DRAIN_BYTES, false).into(),
-        ],
-      )?;
-      let mutex = io.lock(b)?;
-      let done_head = io.ptr_global(DONE_HEAD);
-      let first = e(b.build_load(ptr_t, done_head, "first"))?.into_pointer_value();
-      e(b.build_store(done_head, ptr_t.const_null()))?;
-      io.unlock(b, mutex)?;
-      let none = e(b.build_is_null(first, "none"))?;
-      e(b.build_conditional_branch(none, sleep, take))?;
+      io.drain_and_take(b, f, fd, drained, take, |b| {
+        e(b.build_unconditional_branch(sleep)).map(|_| ())
+      })?;
+      io.complete_all(b, f, take)
+    })
+  }
+
+  /// In `ds_io_wait`, at the end of the block that found the pipe readable: reads what's
+  /// in it, and takes the done list. Goes on to `take` with the list's first job (the
+  /// phi there), or, if the list was empty, to what `empty` branches to.
+  fn drain_and_take(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    fd: IntValue<'ctx>,
+    drained: PointerValue<'ctx>,
+    take: inkwell::basic_block::BasicBlock<'ctx>,
+    empty: impl FnOnce(&Builder<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    let io = self;
+    let ctx = io.context;
+    let (i64_t, i32_t, ptr_t) = (ctx.i64_type(), ctx.i32_type(), io.ptr_t());
+    let read = io.libc(
+      "read",
+      i64_t.fn_type(&[i32_t.into(), ptr_t.into(), i64_t.into()], false),
+    );
+    io.call(
+      b,
+      read,
+      &[
+        fd.into(),
+        drained.into(),
+        i64_t.const_int(DRAIN_BYTES, false).into(),
+      ],
+    )?;
+    let mutex = io.lock(b)?;
+    let done_head = io.ptr_global(DONE_HEAD);
+    let first = e(b.build_load(ptr_t, done_head, "first"))?.into_pointer_value();
+    e(b.build_store(done_head, ptr_t.const_null()))?;
+    io.unlock(b, mutex)?;
+    e(b.build_store(io.ptr_global(TAKEN), first))?;
+    let none = e(b.build_is_null(first, "none"))?;
+    let nothing = ctx.append_basic_block(f, "nothing_done");
+    e(b.build_conditional_branch(none, nothing, take))?;
+    b.position_at_end(nothing);
+    empty(b)
+  }
+
+  /// In `ds_io_wait`, from `take`: completes each job on the list taken (in `TAKEN`), and
+  /// returns.
+  fn complete_all(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    take: inkwell::basic_block::BasicBlock<'ctx>,
+  ) -> Result<(), String> {
+    let io = self;
+    let ctx = io.context;
+    let (i64_t, ptr_t) = (ctx.i64_type(), io.ptr_t());
+    {
       b.position_at_end(take);
+      let first = e(b.build_load(ptr_t, io.ptr_global(TAKEN), "first"))?.into_pointer_value();
       // Each finished job.
       let [head, body, end] = ["each", "complete", "end"].map(|n| ctx.append_basic_block(f, n));
       e(b.build_unconditional_branch(head))?;
@@ -512,7 +595,7 @@ impl<'ctx> Io<'_, 'ctx> {
       e(b.build_unconditional_branch(head))?;
       b.position_at_end(end);
       e(b.build_return(None)).map(|_| ())
-    })
+    }
   }
 
   /// A finished job's result into its task, which finishes; then the references the job

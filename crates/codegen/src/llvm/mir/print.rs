@@ -108,6 +108,10 @@ impl Display for Op {
       Op::AwaitBlocking(t) => write!(f, "await_blocking {}", t),
       Op::ReadFileAsync(p) => write!(f, "read_file_async {}", p),
       Op::WriteFileAsync(p, c) => write!(f, "write_file_async {} {}", p, c),
+      Op::Net(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "net.{} {}", op.name(), args.join(" "))
+      }
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),

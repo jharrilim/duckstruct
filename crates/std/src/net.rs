@@ -1,0 +1,233 @@
+//! Standard library `net` module: TCP connections and servers (see docs/design/net.md).
+//!
+//! `connect`, `lookup` and `listen` are async and give `Result`s, with a `NetError` (which
+//! programs using the module get in their prelude) when they fail. A `Connection` and a
+//! `Listener` are opaque: a handle into the runtime's table of open sockets, which only
+//! this module's code reads. Their methods are the module's traits, which come with them.
+//!
+//! Addresses (`"host:port"`) are taken apart here, so both backends agree on what one is.
+//! Everything else is a built-in leaf each backend implements by name: the async ones
+//! give `{ ok, n, data, code }`, where `n` is a handle, a count of bytes, or 1 for the end
+//! of what the other side sends, `data` is bytes read (or a lookup's addresses, a line
+//! each), and `code` is the system's name for what went wrong (`ECONNREFUSED`, ...), as
+//! Node names it, or `CLOSED` for a handle that's been closed.
+
+use tycheck::typed_hir::Ty;
+use tycheck::FxIndexMap;
+
+use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
+
+const SOURCE: &str = r#"
+// `label` is the address errors name: the one connected or listened to as written, or an
+// accepted connection's peer.
+pub opaque struct Connection { handle: number, label: string }
+pub opaque struct Listener { handle: number, label: string }
+
+pub f connect(address: string): Task<Result<Connection, NetError>> = {
+  let a = __address(address)
+  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  else {
+    let r = await __net_connect(a.host, a.port)
+    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
+    else { Result::Err { error: __net_error(r.code, address, a.host) } }
+  }
+}
+
+pub f lookup(host: string): Task<Result<[string], NetError>> = {
+  let r = await __net_lookup(host)
+  if r.ok { Result::Ok { value: r.data.to_text_lossy().split("\n") } }
+  else { Result::Err { error: __net_error(r.code, host, host) } }
+}
+
+pub f listen(address: string): Task<Result<Listener, NetError>> = {
+  let a = __address(address)
+  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  else {
+    let r = await __net_listen(a.host, a.port)
+    if r.ok { Result::Ok { value: Listener { handle: r.n, label: address } } }
+    else { Result::Err { error: __net_error(r.code, address, a.host) } }
+  }
+}
+
+trait Stream {
+  f read(self);
+  f read_exact(self, n: number);
+  f read_line(self);
+  f read_to_end(self);
+  f write(self, data: bytes);
+  f write_text(self, text: string);
+  f close_write(self);
+  f close(self);
+  f peer(self);
+  f local(self);
+}
+
+impl Stream for Connection {
+  f read(self): Task<Result<Option<bytes>, NetError>> = {
+    let r = await __net_read(self.handle, 0, 0)
+    if !r.ok { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else if r.n == 1 { Result::Ok { value: Option::None } }
+    else { Result::Ok { value: Option::Some { value: r.data } } }
+  }
+  f read_exact(self, n: number): Task<Result<bytes, NetError>> = {
+    let r = await __net_read(self.handle, 1, n)
+    if r.ok { Result::Ok { value: r.data } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f read_line(self): Task<Result<Option<string>, NetError>> = {
+    let r = await __net_read(self.handle, 2, 0)
+    if !r.ok { Result::Err { error: __net_error(r.code, self.label, "") } }
+    else if r.n == 1 { Result::Ok { value: Option::None } }
+    else {
+      let at = r.data.__text_error_at()
+      if at < 0 { Result::Ok { value: Option::Some { value: r.data.to_text_lossy() } } }
+      else { Result::Err { error: NetError::NotText { at } } }
+    }
+  }
+  f read_to_end(self): Task<Result<bytes, NetError>> = {
+    let r = await __net_read(self.handle, 3, 0)
+    if r.ok { Result::Ok { value: r.data } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f write(self, data: bytes): Task<Result<number, NetError>> = {
+    let r = await __net_write(self.handle, data)
+    if r.ok { Result::Ok { value: r.n } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f write_text(self, text: string): Task<Result<number, NetError>> = {
+    let r = await __net_write(self.handle, text.to_bytes())
+    if r.ok { Result::Ok { value: r.n } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f close_write(self): Task<Result<boolean, NetError>> = {
+    let r = await __net_close_write(self.handle)
+    if r.ok { Result::Ok { value: true } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f close(self): boolean = __net_close(self.handle) > 0
+  f peer(self): string = __net_address(self.handle, 1)
+  f local(self): string = __net_address(self.handle, 0)
+}
+
+trait Server {
+  f accept(self);
+  f address(self);
+  f close(self);
+}
+
+impl Server for Listener {
+  f accept(self): Task<Result<Connection, NetError>> = {
+    let r = await __net_accept(self.handle)
+    if r.ok { Result::Ok { value: Connection { handle: r.n, label: __net_address(r.n, 1) } } }
+    else { Result::Err { error: __net_error(r.code, self.label, "") } }
+  }
+  f address(self): string = __net_address(self.handle, 0)
+  f close(self): boolean = __net_close(self.handle) > 0
+}
+
+// `"host:port"`, or `"[v6 host]:port"`: its parts, and whether it is one. A port is a
+// whole number from 0 to 65535, written in digits.
+f __address(address: string) = {
+  let bracketed = address.starts_with("[")
+  let close = address.index_of("]")
+  let parts = address.split(":")
+  let host =
+    if bracketed { if close > 0 { address.slice(1, close) } else { "" } }
+    else if parts.length() == 2 { parts[0] }
+    else { "" }
+  let port =
+    if bracketed {
+      if close > 0 && address.slice(close + 1).starts_with(":") { address.slice(close + 2) } else { "" }
+    }
+    else if parts.length() == 2 { parts[1] }
+    else { "" }
+  let digits = port.chars().all(f (c) = "0123456789".contains(c))
+  let sized = port.length() > 0 && (port.length() < 5 || (port.length() == 5 && port <= "65535"))
+  { ok: host != "" && digits && sized, host, port }
+}
+
+f __net_error(code: string, address: string, host: string): NetError =
+  if code == "ENOTFOUND" { NetError::NotFound { host } }
+  else if code == "ECONNREFUSED" { NetError::Refused { address } }
+  else if code == "ENETUNREACH" || code == "EHOSTUNREACH" { NetError::Unreachable { address } }
+  else if code == "ETIMEDOUT" { NetError::TimedOut { address } }
+  else if code == "ECONNRESET" || code == "EPIPE" { NetError::Reset { address } }
+  else if code == "EADDRINUSE" { NetError::InUse { address } }
+  else if code == "EACCES" || code == "EPERM" { NetError::Denied { address } }
+  else if code == "CLOSED" { NetError::Closed }
+  else { NetError::Failed { address, code } }
+"#;
+
+/// `{ ok, n, data, code }`: what an async leaf's task gives.
+fn outcome() -> Ty {
+  let mut fields = FxIndexMap::default();
+  fields.insert("ok".to_string(), Ty::Boolean(None));
+  fields.insert("n".to_string(), Ty::Number(None));
+  fields.insert("data".to_string(), Ty::Bytes(None));
+  fields.insert("code".to_string(), Ty::String(None));
+  Ty::Task(Box::new(Ty::Object(Some(fields))))
+}
+
+fn leaf(params: Vec<Ty>, ret: Ty) -> Ty {
+  Ty::Function {
+    params,
+    ret: Some(Box::new(ret)),
+  }
+}
+
+fn connect_ty() -> Ty {
+  leaf(vec![Ty::String(None), Ty::String(None)], outcome())
+}
+
+fn lookup_ty() -> Ty {
+  leaf(vec![Ty::String(None)], outcome())
+}
+
+fn handle_ty() -> Ty {
+  leaf(vec![Ty::Number(None)], outcome())
+}
+
+fn read_ty() -> Ty {
+  leaf(
+    vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
+    outcome(),
+  )
+}
+
+fn write_ty() -> Ty {
+  leaf(vec![Ty::Number(None), Ty::Bytes(None)], outcome())
+}
+
+fn close_ty() -> Ty {
+  leaf(vec![Ty::Number(None)], Ty::Number(None))
+}
+
+fn address_ty() -> Ty {
+  leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::String(None))
+}
+
+/// The leaves, with what each is called and its signature.
+const fn external(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
+  ExternalDescriptor {
+    name,
+    backends: BackendSet::ALL,
+    signature,
+  }
+}
+
+pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
+  name: "net",
+  source: SOURCE,
+  globals: &[],
+  externals: &[
+    external("__net_connect", connect_ty),
+    external("__net_lookup", lookup_ty),
+    external("__net_listen", connect_ty),
+    external("__net_accept", handle_ty),
+    external("__net_read", read_ty),
+    external("__net_write", write_ty),
+    external("__net_close_write", handle_ty),
+    external("__net_close", close_ty),
+    external("__net_address", address_ty),
+  ],
+};

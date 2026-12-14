@@ -102,6 +102,74 @@ pub(crate) struct Block {
   pub(crate) term: Terminator,
 }
 
+/// The `net` module's leaves (`__net_connect`, ...), which the C socket runtime implements
+/// (`llvm::net`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NetOp {
+  Connect,
+  Lookup,
+  Listen,
+  Accept,
+  Read,
+  Write,
+  CloseWrite,
+  Close,
+  Address,
+}
+
+impl NetOp {
+  pub(crate) const ALL: [NetOp; 9] = [
+    NetOp::Connect,
+    NetOp::Lookup,
+    NetOp::Listen,
+    NetOp::Accept,
+    NetOp::Read,
+    NetOp::Write,
+    NetOp::CloseWrite,
+    NetOp::Close,
+    NetOp::Address,
+  ];
+
+  /// The leaf `name` is (`__net_read` is `Read`).
+  pub(crate) fn leaf(name: &str) -> Option<NetOp> {
+    let name = name.strip_prefix("__net_")?;
+    NetOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__net_`, and the C function's without `ds_net_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      NetOp::Connect => "connect",
+      NetOp::Lookup => "lookup",
+      NetOp::Listen => "listen",
+      NetOp::Accept => "accept",
+      NetOp::Read => "read",
+      NetOp::Write => "write",
+      NetOp::CloseWrite => "close_write",
+      NetOp::Close => "close",
+      NetOp::Address => "address",
+    }
+  }
+
+  /// What it takes.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      NetOp::Connect | NetOp::Listen => &[Kind::Str, Kind::Str],
+      NetOp::Lookup => &[Kind::Str],
+      NetOp::Accept | NetOp::CloseWrite | NetOp::Close => &[Kind::Number],
+      NetOp::Read => &[Kind::Number, Kind::Number, Kind::Number],
+      NetOp::Write => &[Kind::Number, Kind::Bytes],
+      NetOp::Address => &[Kind::Number, Kind::Number],
+    }
+  }
+
+  /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`,
+  /// which gives a number, and `address`, a string.
+  pub(crate) fn is_async(self) -> bool {
+    !matches!(self, NetOp::Close | NetOp::Address)
+  }
+}
+
 /// One instruction, defining `dest` if it produces a value.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inst {
@@ -208,6 +276,8 @@ pub(crate) enum Op {
   ReadFileAsync(Var),
   /// `file::write(path, contents)` in async code: a task for a write the helper does.
   WriteFileAsync(Var, Var),
+  /// A `net` module leaf (`llvm::net`): for most, a task the socket runtime finishes.
+  Net(NetOp, Vec<Var>),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -360,7 +430,8 @@ impl Op {
       Op::Call { args, .. }
       | Op::StrMethod { args, .. }
       | Op::BytesMethod { args, .. }
-      | Op::NumberIntrinsic(_, args) => args.clone(),
+      | Op::NumberIntrinsic(_, args)
+      | Op::Net(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

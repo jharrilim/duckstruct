@@ -17,7 +17,8 @@ use tycheck::{
 };
 
 use super::{
-  ArithOp, BlockId, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, Op, Program, Var,
+  ArithOp, BlockId, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, NetOp, Op, Program,
+  Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -537,7 +538,10 @@ impl Lowerer<'_, '_> {
     let (result, ret) = match declared {
       None => (result, body_kind),
       Some(d) => match self.generator.join_kinds(d, body_kind) {
-        Some(k) => (result, k),
+        Some(k) if k == body_kind => (result, k),
+        // Kinds that join, but not to the body's own (its union's members differ in how
+        // they were built from the declared one's): its value, converted.
+        Some(k) => (self.coerce(&mut b, result, k)?, k),
         // Declared a union, but this version's body gives only some of its members (its
         // argument kinds decided an `is` test): wrap the value in the union callers expect.
         None if matches!(d, Kind::Union(_)) => {
@@ -2533,6 +2537,32 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, Kind::Number)?);
           }
           return Ok(b.emit(Kind::Number, Op::NumberIntrinsic(name, xs)));
+        }
+        // The `net` module's leaves: the socket runtime's (`llvm::net`). Most give a task,
+        // which a blocking version awaits like any other, running the scheduler.
+        (leaf, args)
+          if is_external && NetOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = NetOp::leaf(leaf).unwrap_or(NetOp::Close);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          let kind = match op {
+            NetOp::Close => Kind::Number,
+            NetOp::Address => Kind::Str,
+            _ => match self.generator.kind_from_ty(ty) {
+              Some(task @ Kind::Task(_)) => task,
+              _ => {
+                return Err(format!(
+                  "LLVM backend: `{}` gives a {}, which isn't a task with a layout",
+                  leaf,
+                  ty.written()
+                ))
+              }
+            },
+          };
+          return Ok(b.emit(kind, Op::Net(op, xs)));
         }
         // `file::read` and `file::write` give `Result`s: tasks of them for work the file
         // helper thread does, or in a blocking version the `Result` itself.

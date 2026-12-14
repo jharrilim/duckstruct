@@ -59,6 +59,7 @@ math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
 math_pow: live=0 allocations=18 bytes=1275
 math_trig: live=0 allocations=20 bytes=1021
+method_named_like_a_variable: live=0 allocations=0 bytes=0
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 mixed_variant_fields: live=0 allocations=4 bytes=264
@@ -67,6 +68,10 @@ nan_comparisons: live=0 allocations=0 bytes=0
 narrowing: live=0 allocations=6 bytes=260
 negative_zero: live=0 allocations=6 bytes=187
 nested_patterns: live=0 allocations=25 bytes=1043
+net_echo: live=0 allocations=224 bytes=13944
+net_errors: live=0 allocations=224 bytes=11982
+net_many: live=0 allocations=2464 bytes=162428
+net_sync: live=0 allocations=31 bytes=1151
 numbers: live=0 allocations=0 bytes=0
 objects: live=0 allocations=0 bytes=0
 param_named_like_a_global: live=0 allocations=4 bytes=114

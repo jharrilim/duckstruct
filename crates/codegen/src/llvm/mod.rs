@@ -25,6 +25,7 @@ mod io;
 mod kinds;
 mod mir;
 mod module;
+pub mod net;
 mod rc;
 mod runtime;
 mod string_methods;

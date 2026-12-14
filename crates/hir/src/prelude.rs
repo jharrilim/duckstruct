@@ -70,3 +70,39 @@ impl Error for FileError {
   }
 }
 "#;
+
+/// The `net` module's part of the prelude: `NetError`, for programs that use the module.
+pub const NET_PRELUDE: &str = r#"
+enum NetError {
+  InvalidAddress { address: string },
+  NotFound { host: string },
+  Refused { address: string },
+  Unreachable { address: string },
+  TimedOut { address: string },
+  Reset { address: string },
+  InUse { address: string },
+  Denied { address: string },
+  Closed,
+  NotText { at: number },
+  Failed { address: string, code: string },
+}
+impl Error for NetError {
+  f message(self) = match self {
+    NetError::InvalidAddress { address } => "not an address: " + address,
+    NetError::NotFound { host } => "no such host: " + host,
+    NetError::Refused { address } => "connection refused by " + address,
+    NetError::Unreachable { address } => "can't reach " + address,
+    NetError::TimedOut { address } => "timed out connecting to " + address,
+    NetError::Reset { address } => "connection reset by " + address,
+    NetError::InUse { address } => "address already in use: " + address,
+    NetError::Denied { address } => "not allowed to use " + address,
+    NetError::Closed => "the connection is closed",
+    NetError::NotText { at } => "not UTF-8 text, from byte " + at,
+    NetError::Failed { address, code } => "network error " + code + " with " + address,
+  }
+}
+"#;
+
+/// The parts of the prelude a standard library module adds to the programs that use it
+/// (and to the module itself): each module's name, and its part.
+pub const MODULE_PRELUDES: &[(&str, &str)] = &[("file", FILE_PRELUDE), ("net", NET_PRELUDE)];

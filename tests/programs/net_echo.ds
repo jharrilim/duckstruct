@@ -1,0 +1,49 @@
+// A server and a client in one program, over a local TCP connection: lines, exact
+// lengths, reading until the other side is done (`close_write`), and addresses.
+use net::{ connect, listen, lookup, Listener, Connection }
+
+// Answers each line with its length, until the client is done sending; then a goodbye.
+f serve(server: Listener) = {
+  let conn = server.accept().await?
+  let header = conn.read_exact(5).await?
+  conn.write_text("header " + header.to_text_lossy() + "\n").await?
+  let count = for _ in 0..10 |0| |n, i| match conn.read_line().await? {
+    Option::Some { value } => {
+      conn.write_text(value + " has " + value.length() + "\n").await?
+      n + 1
+    },
+    Option::None => n,
+  }
+  conn.write_text("bye after " + count + "\n").await?
+  conn.close_write().await?
+  conn.close()
+}
+
+let server = listen("127.0.0.1:0").await?
+let address = server.address()
+print(address.starts_with("127.0.0.1:"))
+let served = serve(server)
+
+let conn = connect(address).await?
+print(conn.peer() == address)
+print(conn.local().starts_with("127.0.0.1:"))
+conn.write("HELLO".to_bytes()).await?
+print(match conn.read_line().await? {
+  Option::Some { value } => value,
+  Option::None => "nothing",
+})
+conn.write_text("one\r\ntwo\nthree").await?
+conn.close_write().await?
+let reply = conn.read_to_end().await?
+print(reply.to_text_lossy())
+// Once the other side is done, reads give nothing more.
+print(match conn.read().await? {
+  Option::Some { value } => "more",
+  Option::None => "done",
+})
+print(conn.close())
+print(conn.close())
+served.await?
+server.close()
+
+print(lookup("127.0.0.1").await?[0])

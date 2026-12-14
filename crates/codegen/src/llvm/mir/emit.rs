@@ -92,13 +92,38 @@ pub(crate) fn build_module<'ctx>(
     .flat_map(|f| f.blocks.iter())
     .flat_map(|b| b.insts.iter())
     .any(|i| matches!(i.op, Op::ReadFileAsync(_) | Op::WriteFileAsync(..)));
+  // Sockets (`llvm::net`): the kind of task the leaves give, if any does. The scheduler
+  // waits for them in the same wait as for files, so that's generated for either.
+  let net_task = program
+    .functions
+    .iter()
+    .chain([&program.main])
+    .flat_map(|f| f.blocks.iter().map(move |b| (f, b)))
+    .flat_map(|(f, b)| b.insts.iter().map(move |i| (f, i)))
+    .find_map(|(f, i)| match (&i.op, i.dest) {
+      (Op::Net(op, _), Some(dest)) if op.is_async() => Some(f.kind(dest)),
+      _ => None,
+    });
+  if let Some(task) = net_task {
+    crate::llvm::net::Net {
+      generator,
+      context,
+      module: &module,
+    }
+    .define(task)?;
+  }
+  let uses_files = uses_io;
+  let uses_io = uses_io || net_task.is_some();
   if uses_io {
     let io = crate::llvm::io::Io {
       generator,
       context,
       module: &module,
     };
-    io.submit()?;
+    // Without file work, only the wait: its pipe is never made, so it waits on sockets.
+    if uses_files {
+      io.submit()?;
+    }
     io.wait()?;
   }
   // Tasks are run by the scheduler, which `main` runs once the top level is done.
@@ -732,6 +757,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
         )?
         .into(),
       ),
+      Op::Net(op, args) => {
+        let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
+        Some(
+          crate::llvm::net::Net {
+            generator: self.generator,
+            context,
+            module,
+          }
+          .emit(builder, *op, dest_kind()?, &args)?,
+        )
+      }
       Op::WriteFileAsync(p, c) => Some(
         crate::llvm::io::submit_job(
           self.generator,

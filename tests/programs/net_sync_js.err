@@ -1,0 +1,1 @@
+`sync` can't wait for the network on JavaScript: Node has no blocking sockets, so `await` it instead

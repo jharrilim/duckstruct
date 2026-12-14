@@ -236,11 +236,54 @@ client together.
    and writes, `close_write`, `close`, `peer`, `local`, `NetError`; JavaScript and
    LLVM.
 4. **TCP server**: `listen`, `accept`, `address`, `close`.
+
+   Steps 3 and 4 were done together, so each is tested against the other. Done; see
+   "What steps 3 and 4 built" below.
 5. **UDP**: `bind`, `send_to`, `receive`.
 6. **The playground's loopback**, and docs: a reference page for `net`, examples that run
    in the playground.
 
 Each step is a commit (or a few) with its tests and docs.
+
+## What steps 3 and 4 built
+
+- **The module is duckstruct** (`crates/std/src/net.rs`): it takes addresses apart,
+  turns failures into `NetError`s, and makes `Connection`s and `Listener`s. Below it,
+  each backend implements nine leaves (`__net_connect`, `__net_read`, ...). Every leaf
+  that waits gives `Task<{ ok, n, data, code }>`: `n` is a handle, a count of bytes, or 1
+  for the end of what the other side sends; `data` is bytes read (a lookup's addresses,
+  a line each); `code` is Node's name for the failure, or `CLOSED`. Both backends give the
+  same codes, so the module's one mapping makes the same errors on each.
+- **One read leaf with a mode** (some, exactly `n`, a line, to the end), so each runtime
+  serves reads from its buffer the same way.
+- **An opaque type's own module's traits come with it.** `conn.read()` works with only
+  `connect` imported: a method from a trait of the module that declares an opaque type,
+  implemented for that type, needs no `use` (the traits themselves aren't `pub`).
+- **JavaScript**: a runtime file (`net.js`), with the handle table, buffers and read
+  queues. A socket is paused whenever no read waits, rather than past 1 MiB, which is
+  simpler and holds back a fast sender just the same; and `ref`'d only while something
+  waits on it.
+- **`sync` on JavaScript fails when the program runs**, with a message, not at compile
+  time: the checker doesn't know which backend it's checking for. Making it a compile
+  error is left for when the registry's `BackendSet` learns about blocking.
+- **LLVM's socket runtime is C** (`crates/codegen/src/llvm/net.c`), compiled and linked
+  in with programs that use `net`, where the rest of the runtime is generated IR. The
+  system's headers give each platform's errno values, `struct sockaddr` layouts and flags,
+  which IR would have to spell out per platform; C runtimes are also what most compilers
+  use. The boundary is narrow: C calls back `ds_net_finish` to finish a task and
+  `ds_net_block` to make a string or bytes, both generated, and only from
+  `ds_net_wait`, which the scheduler calls, so no task finishes inside a leaf's call.
+- **The scheduler's one wait**: with sockets, `ds_io_wait` calls `ds_net_wait(fd)`, which
+  `poll()`s the sockets with work and the file helper's pipe together, finishes socket
+  tasks, and says whether the pipe can be read. The scheduler keeps waiting while
+  `ds_net_pending()` (tasks the C runtime holds) isn't 0.
+- **Handles** are a slot's index plus 1, plus 65536 times the slot's generation.
+- **Name lookups run on a thread of the net runtime's own**, not the file helper, with
+  its own pipe. Addresses (`127.0.0.1`) aren't looked up at all.
+- **Blocking forms on LLVM** await the same tasks, running the scheduler, as `sync` does
+  for files, rather than using blocking sockets.
+- **Not done**: the memory report's open-handle count, and the playground's loopback
+  (step 6).
 
 ## Later
 
@@ -263,5 +306,7 @@ Each step is a commit (or a few) with its tests and docs.
 - **Explicit `close()`**, closing what's left at exit, rather than closing on the last
   reference, which only LLVM could do.
 - **`poll()` in the scheduler** rather than `epoll`/`kqueue` or libuv.
-- **No `sync` on JavaScript**: Node can't block on a socket.
+- **No `sync` on JavaScript**: Node can't block on a socket. (For now an error when the
+  program runs, not when it compiles.)
+- **A C runtime for sockets on LLVM**, linked in only when `net` is used.
 - **An in-memory loopback in the playground**, so examples run there.

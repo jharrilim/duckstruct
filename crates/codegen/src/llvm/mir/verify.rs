@@ -297,6 +297,26 @@ fn check_kinds(
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
     }
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
+    Op::Net(net, args) => {
+      if args.len() != net.params().len() {
+        errors.push(format!(
+          "`{}` takes {} arguments, not {}",
+          op,
+          net.params().len(),
+          args.len()
+        ));
+      }
+      for (a, want) in args.iter().zip(net.params()) {
+        if let Some(k) = kind(*a) {
+          if k != *want {
+            errors.push(format!(
+              "`{}` needs {} for {}, but it is {}",
+              op, want, a, k
+            ));
+          }
+        }
+      }
+    }
     Op::WriteFileAsync(p, c) => {
       expect(*p, "a string path", |k| k == Kind::Str);
       expect(*c, "string or bytes contents", |k| {

@@ -25,10 +25,26 @@ use codegen::llvm::LlvmGenerator;
 
 /// Link an object file to an executable using the system linker (clang or cc).
 #[cfg(feature = "llvm")]
-fn link_object_to_executable(obj_path: &Path, exe_path: &Path) -> Result<(), String> {
+/// Links the program's object into an executable. A program using `net` is linked with the
+/// socket runtime too, which is C (`codegen::llvm::net`): it's written beside the object
+/// and compiled in the same command.
+fn link_object_to_executable(
+  obj_path: &Path,
+  exe_path: &Path,
+  uses_net: bool,
+) -> Result<(), String> {
+  let net_source = obj_path.with_extension("net.c");
+  if uses_net {
+    std::fs::write(&net_source, codegen::llvm::net::RUNTIME_C)
+      .map_err(|e| format!("couldn't write {}: {}", net_source.display(), e))?;
+  }
   for linker in ["clang", "cc"] {
-    let status = match Command::new(linker)
-      .arg(obj_path)
+    let mut command = Command::new(linker);
+    command.arg(obj_path);
+    if uses_net {
+      command.arg(&net_source).arg("-O2").arg("-pthread");
+    }
+    let status = match command
       .arg("-o")
       .arg(exe_path)
       .arg("-lc")
@@ -418,7 +434,8 @@ impl Compiler {
               .parent()
               .unwrap()
               .join(executable_name.as_deref().unwrap_or("index"));
-            link_object_to_executable(&obj_path, &exe_path)?;
+            let uses_net = deps.iter().any(|m| m.name == "net");
+            link_object_to_executable(&obj_path, &exe_path, uses_net)?;
             println!("{} => {}", entry_path.display(), exe_path.display());
           }
           (generator.generate_llvm()?, Some(obj_path))

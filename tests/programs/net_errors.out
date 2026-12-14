@@ -1,0 +1,16 @@
+not an address: nowhere
+not an address: 127.0.0.1
+not an address: 127.0.0.1:
+not an address: 127.0.0.1:http
+not an address: 127.0.0.1:65536
+not an address: [::1:80
+not an address: a:b:1
+true
+true
+ok
+not text from byte 0
+the connection is closed
+the connection is closed
+the connection is closed
+true
+the connection is closed

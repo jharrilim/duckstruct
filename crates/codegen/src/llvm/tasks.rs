@@ -367,6 +367,17 @@ impl<'ctx> Tasks<'_, 'ctx> {
     };
     let i64_t = self.context.i64_type();
     let n = e(b.build_load(i64_t, pending.as_pointer_value(), "pending"))?.into_int_value();
+    // Tasks the socket runtime holds count too (`llvm::net`).
+    let n = match self.module.get_function(super::net::PENDING) {
+      Some(net_pending) => {
+        let held = match e(b.build_call(net_pending, &[], "net_pending"))?.try_as_basic_value() {
+          inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
+          _ => return Err("ds_net_pending gave no value".to_string()),
+        };
+        e(b.build_int_add(n, held, "pending"))?
+      }
+      None => n,
+    };
     let busy = e(b.build_int_compare(IntPredicate::NE, n, i64_t.const_zero(), "busy"))?;
     let f = b
       .get_insert_block()

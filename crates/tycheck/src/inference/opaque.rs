@@ -3,6 +3,10 @@
 //! the module's code, one can't be built and its fields can't be read, so a program can't
 //! make one up or depend on what's in it. Everything else works as for any struct: it can
 //! be passed around, compared, tested with `is`, and named in annotations.
+//!
+//! Its module's own traits, implemented for it there, are its methods: they come with the
+//! value wherever it goes, without importing the trait (`conn.read()` with only
+//! `connect` imported), as a Rust type's inherent methods do.
 
 use diagnostics::Diagnostic;
 
@@ -19,6 +23,15 @@ impl TyCheck {
     let (owner, _) = name.rsplit_once('/')?;
     let here = self.code_module.as_deref().map(|m| m.replace("::", "/"));
     (here.as_deref() != Some(owner)).then(|| owner.replace('/', "::"))
+  }
+
+  /// Whether `trait_name`'s methods come with the type `for_type`: an opaque struct's own
+  /// module's trait, implemented for it.
+  pub(super) fn comes_with_type(&self, trait_name: &str, for_type: &str) -> bool {
+    let module = |name: &str| name.rsplit_once('/').map(|(m, _)| m.to_string());
+    self.opaque_structs.contains(for_type)
+      && module(for_type).is_some()
+      && module(trait_name) == module(for_type)
   }
 
   /// Reports building (`building`) or reading the fields of the opaque struct `name` at

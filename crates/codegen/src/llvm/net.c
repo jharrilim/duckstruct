@@ -1,0 +1,818 @@
+/* The `net` module's sockets for programs compiled through LLVM (see docs/design/net.md
+ * and crates/codegen/src/llvm/net.rs, the program's side). Linked into a program that uses
+ * `net`; everything here runs on the program's main thread, except name lookups.
+ *
+ * - Open sockets are a table of slots. A handle is a slot's index plus 1, plus 65536 times
+ *   the slot's generation, which goes up each time the slot is freed: so 0 is never one,
+ *   and a closed handle never names the socket that takes its slot next.
+ * - Each leaf that waits (`ds_net_connect`, `ds_net_read`, ...) gets a task, and the
+ *   reference to it the program took for us. Its work is queued on its socket, and the
+ *   socket watched with `poll()` for as long as there is some. Every task's result goes on
+ *   the ready list first, even one known at once, and only `ds_net_wait` hands results
+ *   over (`ds_net_finish`), so the program never sees a task finish inside a leaf's call.
+ * - A connection keeps the bytes that have arrived and no read has taken yet, and its
+ *   waiting reads in order. It reads from the socket only while a read waits, so a slow
+ *   reader leaves data with the system. Writes, and `close_write`, go out in order.
+ * - A name that isn't an address (`"localhost"`) is looked up on a helper thread, as
+ *   `getaddrinfo` blocks; the thread writes a byte to a pipe for each one it's done, and
+ *   `ds_net_wait` watches the pipe too.
+ * - Strings and bytes from the program are counted blocks: a pointer to the payload, with
+ *   the length 16 bytes before it. They're copied; nothing here keeps them.
+ *
+ * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
+ * module's code turns both backends' into the same `NetError`. A closed handle's is
+ * `CLOSED`. */
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+/* The program's side (net.rs). */
+extern void ds_net_finish(void *task, int64_t ok, double n, void *data, void *code);
+extern void *ds_net_block(const char *text, int64_t length);
+
+/* The most one `read()` gives, and how much is read from a socket at a time. */
+#define CHUNK 65536
+#define MAX_SLOTS 65536
+
+enum kind { CONNECTING, CONNECTION, LISTENER };
+enum mode { SOME, EXACT, LINE, TO_END };
+enum write_kind { WRITE, CLOSE_WRITE };
+
+/* A queued read, write or accept. */
+typedef struct op {
+  struct op *next;
+  void *task;
+  int what;    /* a read's mode, or a write's kind */
+  int64_t n;   /* an exact read's count */
+  char *data;  /* a write's bytes */
+  int64_t len, off;
+} op;
+
+typedef struct {
+  op *head, *tail;
+} queue;
+
+typedef struct {
+  int used;
+  int64_t gen;
+  int kind;
+  int fd;
+  /* Bytes that have arrived and no read has taken: buf[start..len]. */
+  char *buf;
+  int64_t start, len, cap;
+  int eof;
+  const char *error;
+  queue reads, writes, accepts;
+  /* While connecting: the task, and the addresses left to try. */
+  void *task;
+  struct addrinfo *addrs, *next_addr;
+} sock;
+
+/* A result to hand over. */
+typedef struct done {
+  struct done *next;
+  void *task;
+  int ok;
+  double n;
+  char *data; /* malloc'd, or NULL */
+  int64_t len;
+  const char *code;
+} done;
+
+/* A name lookup for the helper thread. */
+enum lookup_for { FOR_CONNECT, FOR_LISTEN, FOR_LOOKUP };
+typedef struct job {
+  struct job *next;
+  int for_what;
+  char *host, *port;
+  void *task;
+  struct addrinfo *found;
+  int err;
+} job;
+
+static sock *slots;
+static int64_t slot_count;
+static done *ready_head, *ready_tail;
+/* Tasks held: queued work, lookups, connects, and results not yet handed over. */
+static int64_t pending;
+
+static int set_up;
+static pthread_mutex_t lookup_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t lookup_work = PTHREAD_COND_INITIALIZER;
+static job *work_head, *work_tail, *found_head;
+static int lookup_started;
+static int lookup_pipe[2];
+static int64_t resolving;
+
+static void *must(void *p) {
+  if (!p) {
+    fputs("duckstruct: out of memory in the net runtime\n", stderr);
+    abort();
+  }
+  return p;
+}
+
+static void setup(void) {
+  if (set_up) return;
+  set_up = 1;
+  /* A write to a connection the other side closed fails with EPIPE instead. */
+  signal(SIGPIPE, SIG_IGN);
+}
+
+static int64_t block_length(const void *block) { return ((const int64_t *)block)[-2]; }
+
+static char *copy_block(const void *block) {
+  int64_t len = block_length(block);
+  char *s = must(malloc((size_t)len + 1));
+  memcpy(s, block, (size_t)len);
+  s[len] = 0;
+  return s;
+}
+
+static const char *errno_name(int err) {
+  switch (err) {
+  case ECONNREFUSED: return "ECONNREFUSED";
+  case ECONNRESET: return "ECONNRESET";
+  case ECONNABORTED: return "ECONNABORTED";
+  case EPIPE: return "EPIPE";
+  case ETIMEDOUT: return "ETIMEDOUT";
+  case ENETUNREACH: return "ENETUNREACH";
+  case EHOSTUNREACH: return "EHOSTUNREACH";
+  case EADDRINUSE: return "EADDRINUSE";
+  case EADDRNOTAVAIL: return "EADDRNOTAVAIL";
+  case EACCES: return "EACCES";
+  case EPERM: return "EPERM";
+  case EAFNOSUPPORT: return "EAFNOSUPPORT";
+  case EMFILE: return "EMFILE";
+  case ENFILE: return "ENFILE";
+  case ENOBUFS: return "ENOBUFS";
+  case ENOMEM: return "ENOMEM";
+  case EINVAL: return "EINVAL";
+  case ENETDOWN: return "ENETDOWN";
+  default: return "EIO";
+  }
+}
+
+static const char *lookup_error_name(int err) {
+  switch (err) {
+  case EAI_AGAIN: return "EAI_AGAIN";
+  case EAI_FAIL: return "EAI_FAIL";
+  case EAI_MEMORY: return "ENOMEM";
+  case EAI_SYSTEM: return errno_name(errno);
+  default: return "ENOTFOUND"; /* EAI_NONAME, EAI_NODATA, ... */
+  }
+}
+
+/* Puts a result on the ready list, taking `data` over. */
+static void ready(void *task, int ok, double n, char *data, int64_t len, const char *code) {
+  done *d = must(malloc(sizeof *d));
+  d->next = NULL;
+  d->task = task;
+  d->ok = ok;
+  d->n = n;
+  d->data = data;
+  d->len = len;
+  d->code = code;
+  if (ready_tail) ready_tail->next = d;
+  else ready_head = d;
+  ready_tail = d;
+}
+
+static void succeed(void *task, double n) { ready(task, 1, n, NULL, 0, ""); }
+static void fail(void *task, const char *code) { ready(task, 0, 0, NULL, 0, code); }
+
+static void push(queue *q, op *o) {
+  o->next = NULL;
+  if (q->tail) q->tail->next = o;
+  else q->head = o;
+  q->tail = o;
+}
+
+static op *pop(queue *q) {
+  op *o = q->head;
+  if (o) {
+    q->head = o->next;
+    if (!q->head) q->tail = NULL;
+  }
+  return o;
+}
+
+static op *new_op(void *task, int what) {
+  op *o = must(calloc(1, sizeof *o));
+  o->task = task;
+  o->what = what;
+  return o;
+}
+
+static void free_op(op *o) {
+  free(o->data);
+  free(o);
+}
+
+/* Fails every op in `q` with `code`. */
+static void fail_all(queue *q, const char *code) {
+  op *o;
+  while ((o = pop(q))) {
+    fail(o->task, code);
+    free_op(o);
+  }
+}
+
+static double handle_of(int64_t i) { return (double)(slots[i].gen * MAX_SLOTS + i + 1); }
+
+/* The open socket `handle` names (not one still connecting), or NULL. */
+static sock *lookup_handle(double handle) {
+  if (!(handle >= 1)) return NULL;
+  int64_t h = (int64_t)handle - 1;
+  int64_t i = h % MAX_SLOTS, gen = h / MAX_SLOTS;
+  if (i >= slot_count) return NULL;
+  sock *s = &slots[i];
+  if (!s->used || s->gen != gen || s->kind == CONNECTING) return NULL;
+  return s;
+}
+
+/* A free slot for `fd`, or -1 if the table is full (the fd is then closed). */
+static int64_t new_slot(int kind, int fd) {
+  int64_t i;
+  for (i = 0; i < slot_count; i++)
+    if (!slots[i].used) break;
+  if (i == slot_count) {
+    if (slot_count == MAX_SLOTS) {
+      close(fd);
+      return -1;
+    }
+    int64_t count = slot_count ? slot_count * 2 : 16;
+    if (count > MAX_SLOTS) count = MAX_SLOTS;
+    slots = must(realloc(slots, (size_t)count * sizeof *slots));
+    memset(slots + slot_count, 0, (size_t)(count - slot_count) * sizeof *slots);
+    slot_count = count;
+  }
+  int64_t gen = slots[i].gen;
+  memset(&slots[i], 0, sizeof slots[i]);
+  slots[i].used = 1;
+  slots[i].gen = gen;
+  slots[i].kind = kind;
+  slots[i].fd = fd;
+  return i;
+}
+
+static void free_slot(sock *s) {
+  if (s->fd >= 0) close(s->fd);
+  free(s->buf);
+  if (s->addrs) freeaddrinfo(s->addrs);
+  int64_t gen = s->gen;
+  memset(s, 0, sizeof *s);
+  s->gen = gen + 1;
+}
+
+static void nonblocking(int fd) {
+  int flags = fcntl(fd, F_GETFL, 0);
+  fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+}
+
+/* Copies `len` bytes at `at` into a new allocation. */
+static char *copy(const char *at, int64_t len) {
+  char *d = must(malloc(len ? (size_t)len : 1));
+  memcpy(d, at, (size_t)len);
+  return d;
+}
+
+/* Gives each waiting read, in order, what it can have. */
+static void serve_reads(sock *s) {
+  while (s->reads.head) {
+    op *r = s->reads.head;
+    char *at = s->buf + s->start;
+    int64_t have = s->len - s->start;
+    if (s->error) {
+      fail(r->task, s->error);
+    } else if (r->what == SOME) {
+      if (have > 0) {
+        int64_t n = have < CHUNK ? have : CHUNK;
+        ready(r->task, 1, 0, copy(at, n), n, "");
+        s->start += n;
+      } else if (s->eof) {
+        succeed(r->task, 1);
+      } else {
+        return;
+      }
+    } else if (r->what == EXACT) {
+      if (have >= r->n) {
+        ready(r->task, 1, 0, copy(at, r->n), r->n, "");
+        s->start += r->n;
+      } else if (s->eof) {
+        fail(r->task, "CLOSED");
+      } else {
+        return;
+      }
+    } else if (r->what == LINE) {
+      char *nl = have > 0 ? memchr(at, '\n', (size_t)have) : NULL;
+      if (nl) {
+        int64_t end = nl - at;
+        int64_t kept = end > 0 && at[end - 1] == '\r' ? end - 1 : end;
+        ready(r->task, 1, 0, copy(at, kept), kept, "");
+        s->start += end + 1;
+      } else if (!s->eof) {
+        return;
+      } else if (have == 0) {
+        succeed(r->task, 1);
+      } else {
+        ready(r->task, 1, 0, copy(at, have), have, "");
+        s->start += have;
+      }
+    } else {
+      if (!s->eof) return;
+      ready(r->task, 1, 0, copy(at, have), have, "");
+      s->start += have;
+    }
+    free_op(pop(&s->reads));
+  }
+  if (s->start == s->len) s->start = s->len = 0;
+}
+
+/* Reads what has arrived into the buffer. */
+static void receive(sock *s) {
+  if (s->start > 0) {
+    memmove(s->buf, s->buf + s->start, (size_t)(s->len - s->start));
+    s->len -= s->start;
+    s->start = 0;
+  }
+  if (s->cap - s->len < CHUNK) {
+    s->cap = s->len + CHUNK;
+    s->buf = must(realloc(s->buf, (size_t)s->cap));
+  }
+  ssize_t got = recv(s->fd, s->buf + s->len, CHUNK, 0);
+  if (got > 0) s->len += got;
+  else if (got == 0) s->eof = 1;
+  else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) s->error = errno_name(errno);
+}
+
+/* Writes what it can of the queued writes, in order. */
+static void send_writes(sock *s) {
+  op *w;
+  while ((w = s->writes.head)) {
+    if (w->what == CLOSE_WRITE) {
+      if (shutdown(s->fd, SHUT_WR) == 0 || errno == ENOTCONN) succeed(w->task, 0);
+      else fail(w->task, errno_name(errno));
+      free_op(pop(&s->writes));
+      continue;
+    }
+    if (w->off < w->len) {
+      ssize_t sent = send(s->fd, w->data + w->off, (size_t)(w->len - w->off), MSG_NOSIGNAL);
+      if (sent < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
+        fail_all(&s->writes, errno_name(errno));
+        return;
+      }
+      w->off += sent;
+      if (w->off < w->len) return;
+    }
+    succeed(w->task, (double)w->len);
+    free_op(pop(&s->writes));
+  }
+}
+
+/* Starts connecting to the next address left, or fails with `code` if none is. */
+static void connect_next(sock *s, const char *code) {
+  while (s->next_addr) {
+    struct addrinfo *a = s->next_addr;
+    s->next_addr = a->ai_next;
+    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) {
+      code = errno_name(errno);
+      continue;
+    }
+    nonblocking(fd);
+    if (connect(fd, a->ai_addr, a->ai_addrlen) == 0 || errno == EINPROGRESS) {
+      s->fd = fd;
+      return;
+    }
+    code = errno_name(errno);
+    close(fd);
+  }
+  fail(s->task, code);
+  s->fd = -1;
+  free_slot(s);
+}
+
+static void start_connect(void *task, struct addrinfo *found) {
+  int64_t i = new_slot(CONNECTING, -1);
+  if (i < 0) {
+    freeaddrinfo(found);
+    fail(task, "EMFILE");
+    return;
+  }
+  sock *s = &slots[i];
+  s->task = task;
+  s->addrs = found;
+  s->next_addr = found;
+  connect_next(s, "ENOTFOUND");
+}
+
+/* Whether a connect has finished, and if it has, its result. */
+static void connected(int64_t i) {
+  sock *s = &slots[i];
+  int err = 0;
+  socklen_t size = sizeof err;
+  if (getsockopt(s->fd, SOL_SOCKET, SO_ERROR, &err, &size) < 0) err = errno;
+  if (err == 0) {
+    s->kind = CONNECTION;
+    freeaddrinfo(s->addrs);
+    s->addrs = s->next_addr = NULL;
+    succeed(s->task, handle_of(i));
+    s->task = NULL;
+    return;
+  }
+  close(s->fd);
+  s->fd = -1;
+  connect_next(s, errno_name(err));
+}
+
+static void start_listen(void *task, struct addrinfo *found) {
+  const char *code = "ENOTFOUND";
+  for (struct addrinfo *a = found; a; a = a->ai_next) {
+    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) {
+      code = errno_name(errno);
+      continue;
+    }
+    int on = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    if (bind(fd, a->ai_addr, a->ai_addrlen) == 0 && listen(fd, 128) == 0) {
+      nonblocking(fd);
+      int64_t i = new_slot(LISTENER, fd);
+      if (i < 0) fail(task, "EMFILE");
+      else succeed(task, handle_of(i));
+      freeaddrinfo(found);
+      return;
+    }
+    code = errno_name(errno);
+    close(fd);
+  }
+  freeaddrinfo(found);
+  fail(task, code);
+}
+
+/* A lookup's addresses, one a line. */
+static void finish_lookup(void *task, struct addrinfo *found) {
+  int64_t len = 0, cap = 64;
+  char *text = must(malloc((size_t)cap));
+  for (struct addrinfo *a = found; a; a = a->ai_next) {
+    char address[INET6_ADDRSTRLEN];
+    const void *raw = a->ai_family == AF_INET6
+                          ? (const void *)&((struct sockaddr_in6 *)a->ai_addr)->sin6_addr
+                          : (const void *)&((struct sockaddr_in *)a->ai_addr)->sin_addr;
+    if (!inet_ntop(a->ai_family, raw, address, sizeof address)) continue;
+    int64_t n = (int64_t)strlen(address);
+    /* Once each. */
+    int seen = 0;
+    for (int64_t at = 0; at < len && !seen;) {
+      char *end = memchr(text + at, '\n', (size_t)(len - at));
+      int64_t line = (end ? end - text : len) - at;
+      seen = line == n && memcmp(text + at, address, (size_t)n) == 0;
+      at += line + 1;
+    }
+    if (seen) continue;
+    if (len + n + 2 > cap) {
+      cap = (len + n + 2) * 2;
+      text = must(realloc(text, (size_t)cap));
+    }
+    if (len > 0) text[len++] = '\n';
+    memcpy(text + len, address, (size_t)n);
+    len += n;
+  }
+  freeaddrinfo(found);
+  ready(task, 1, 0, text, len, "");
+}
+
+static void resolved(int for_what, void *task, struct addrinfo *found, int err) {
+  if (err != 0) {
+    fail(task, lookup_error_name(err));
+  } else if (for_what == FOR_CONNECT) {
+    start_connect(task, found);
+  } else if (for_what == FOR_LISTEN) {
+    start_listen(task, found);
+  } else {
+    finish_lookup(task, found);
+  }
+}
+
+static int resolve(const char *host, const char *port, int flags, struct addrinfo **found) {
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof hints);
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = flags | AI_NUMERICSERV;
+  return getaddrinfo(host, port, &hints, found);
+}
+
+static void *lookup_worker(void *unused) {
+  (void)unused;
+  for (;;) {
+    pthread_mutex_lock(&lookup_mutex);
+    while (!work_head) pthread_cond_wait(&lookup_work, &lookup_mutex);
+    job *j = work_head;
+    work_head = j->next;
+    if (!work_head) work_tail = NULL;
+    pthread_mutex_unlock(&lookup_mutex);
+    j->err = resolve(j->host, j->port, j->for_what == FOR_LISTEN ? AI_PASSIVE : 0, &j->found);
+    pthread_mutex_lock(&lookup_mutex);
+    j->next = found_head;
+    found_head = j;
+    pthread_mutex_unlock(&lookup_mutex);
+    char byte = 1;
+    while (write(lookup_pipe[1], &byte, 1) < 0 && errno == EINTR) {
+    }
+  }
+  return NULL;
+}
+
+/* Looks `host` up, for `for_what`: at once if it's an address, else on the helper. */
+static void look_up(int for_what, void *task, const char *host, const char *port) {
+  struct addrinfo *found = NULL;
+  int flags = AI_NUMERICHOST | (for_what == FOR_LISTEN ? AI_PASSIVE : 0);
+  int err = resolve(host, port, flags, &found);
+  if (err != EAI_NONAME) {
+    resolved(for_what, task, found, err);
+    return;
+  }
+  if (!lookup_started) {
+    lookup_started = 1;
+    if (pipe(lookup_pipe) < 0) {
+      fail(task, errno_name(errno));
+      lookup_started = 0;
+      return;
+    }
+    nonblocking(lookup_pipe[0]);
+    pthread_t thread;
+    pthread_create(&thread, NULL, lookup_worker, NULL);
+    pthread_detach(thread);
+  }
+  job *j = must(calloc(1, sizeof *j));
+  j->for_what = for_what;
+  j->host = must(strdup(host));
+  j->port = must(strdup(port));
+  j->task = task;
+  resolving++;
+  pthread_mutex_lock(&lookup_mutex);
+  if (work_tail) work_tail->next = j;
+  else work_head = j;
+  work_tail = j;
+  pthread_cond_signal(&lookup_work);
+  pthread_mutex_unlock(&lookup_mutex);
+}
+
+/* The lookups the helper has finished. */
+static void take_lookups(void) {
+  char drained[64];
+  while (read(lookup_pipe[0], drained, sizeof drained) > 0) {
+  }
+  pthread_mutex_lock(&lookup_mutex);
+  job *j = found_head;
+  found_head = NULL;
+  pthread_mutex_unlock(&lookup_mutex);
+  while (j) {
+    job *next = j->next;
+    resolving--;
+    resolved(j->for_what, j->task, j->found, j->err);
+    free(j->host);
+    free(j->port);
+    free(j);
+    j = next;
+  }
+}
+
+/* The leaves. */
+
+void ds_net_connect(void *task, const void *host, const void *port) {
+  setup();
+  pending++;
+  char *h = copy_block(host), *p = copy_block(port);
+  look_up(FOR_CONNECT, task, h, p);
+  free(h);
+  free(p);
+}
+
+void ds_net_listen(void *task, const void *host, const void *port) {
+  setup();
+  pending++;
+  char *h = copy_block(host), *p = copy_block(port);
+  look_up(FOR_LISTEN, task, h, p);
+  free(h);
+  free(p);
+}
+
+void ds_net_lookup(void *task, const void *host) {
+  setup();
+  pending++;
+  char *h = copy_block(host);
+  look_up(FOR_LOOKUP, task, h, "0");
+  free(h);
+}
+
+void ds_net_accept(void *task, double handle) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != LISTENER) {
+    fail(task, "CLOSED");
+    return;
+  }
+  push(&s->accepts, new_op(task, 0));
+}
+
+void ds_net_read(void *task, double handle, double mode, double n) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) {
+    fail(task, "CLOSED");
+    return;
+  }
+  op *r = new_op(task, (int)mode);
+  r->n = n > 0 ? (int64_t)n : 0;
+  push(&s->reads, r);
+  serve_reads(s);
+}
+
+void ds_net_write(void *task, double handle, const void *data) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) {
+    fail(task, "CLOSED");
+    return;
+  }
+  op *w = new_op(task, WRITE);
+  w->len = block_length(data);
+  w->data = copy(data, w->len);
+  push(&s->writes, w);
+}
+
+void ds_net_close_write(void *task, double handle) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) {
+    fail(task, "CLOSED");
+    return;
+  }
+  push(&s->writes, new_op(task, CLOSE_WRITE));
+}
+
+double ds_net_close(double handle) {
+  sock *s = lookup_handle(handle);
+  if (!s) return 0;
+  fail_all(&s->reads, "CLOSED");
+  fail_all(&s->writes, "CLOSED");
+  fail_all(&s->accepts, "CLOSED");
+  free_slot(s);
+  return 1;
+}
+
+/* `"a.b.c.d:port"` or `"[v6]:port"`: the socket's own address (`peer` 0) or the other
+ * side's, or "" if the handle is closed or it has none. */
+void *ds_net_address(double handle, double peer) {
+  sock *s = lookup_handle(handle);
+  struct sockaddr_storage at;
+  socklen_t size = sizeof at;
+  char host[INET6_ADDRSTRLEN], text[INET6_ADDRSTRLEN + 16];
+  int got = !s ? -1
+            : peer != 0 ? getpeername(s->fd, (struct sockaddr *)&at, &size)
+                        : getsockname(s->fd, (struct sockaddr *)&at, &size);
+  if (got < 0) return ds_net_block("", 0);
+  int len;
+  if (at.ss_family == AF_INET6) {
+    struct sockaddr_in6 *a = (struct sockaddr_in6 *)&at;
+    inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
+    len = snprintf(text, sizeof text, "[%s]:%d", host, ntohs(a->sin6_port));
+  } else {
+    struct sockaddr_in *a = (struct sockaddr_in *)&at;
+    inet_ntop(AF_INET, &a->sin_addr, host, sizeof host);
+    len = snprintf(text, sizeof text, "%s:%d", host, ntohs(a->sin_port));
+  }
+  return ds_net_block(text, len);
+}
+
+int64_t ds_net_pending(void) { return pending; }
+
+/* Accepts a waiting connection for the first waiting accept. */
+static void accept_one(sock *s) {
+  int fd = accept(s->fd, NULL, NULL);
+  if (fd < 0) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR || errno == ECONNABORTED) return;
+    op *a = pop(&s->accepts);
+    fail(a->task, errno_name(errno));
+    free_op(a);
+    return;
+  }
+  nonblocking(fd);
+  /* `new_slot` may move the table. */
+  int64_t self = s - slots;
+  int64_t i = new_slot(CONNECTION, fd);
+  s = &slots[self];
+  op *a = pop(&s->accepts);
+  if (i < 0) fail(a->task, "EMFILE");
+  else succeed(a->task, handle_of(i));
+  free_op(a);
+}
+
+/* What `poll()` should watch the socket in slot `i` for: 0 for nothing. */
+static short interest(int64_t i) {
+  sock *s = &slots[i];
+  if (!s->used || s->fd < 0) return 0;
+  if (s->kind == CONNECTING) return POLLOUT;
+  if (s->kind == LISTENER) return s->accepts.head ? POLLIN : 0;
+  short events = 0;
+  if (s->reads.head && !s->eof && !s->error) events |= POLLIN;
+  if (s->writes.head) events |= POLLOUT;
+  return events;
+}
+
+/* Hands every result over. The list is taken first: a task's finishing may run code that
+ * calls the leaves, which add to a new one. */
+static int deliver(void) {
+  int any = 0;
+  while (ready_head) {
+    done *d = ready_head;
+    ready_head = ready_tail = NULL;
+    while (d) {
+      done *next = d->next;
+      void *data = ds_net_block(d->data ? d->data : "", d->len);
+      void *code = ds_net_block(d->code, (int64_t)strlen(d->code));
+      pending--;
+      ds_net_finish(d->task, d->ok, d->n, data, code);
+      free(d->data);
+      free(d);
+      d = next;
+      any = 1;
+    }
+  }
+  return any;
+}
+
+int ds_net_wait(int fd) {
+  setup();
+  int64_t watched = 0;
+  for (int64_t i = 0; i < slot_count; i++)
+    if (interest(i)) watched++;
+  int extra = (fd >= 0) + (resolving > 0);
+  struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
+  int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
+  nfds_t n = 0;
+  if (fd >= 0) fds[n++] = (struct pollfd){.fd = fd, .events = POLLIN};
+  if (resolving > 0) fds[n++] = (struct pollfd){.fd = lookup_pipe[0], .events = POLLIN};
+  nfds_t first_socket = n;
+  for (int64_t i = 0; i < slot_count; i++) {
+    short events = interest(i);
+    if (!events) continue;
+    which[n - first_socket] = i;
+    fds[n++] = (struct pollfd){.fd = slots[i].fd, .events = events};
+  }
+  int readable = 0;
+  if (n == 0 && !ready_head) {
+    fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
+    abort();
+  }
+  int got = poll(fds, n, ready_head ? 0 : -1);
+  if (got > 0) {
+    nfds_t k = 0;
+    if (fd >= 0) readable = fds[k++].revents != 0;
+    if (resolving > 0 && fds[k++].revents) take_lookups();
+    for (nfds_t at = first_socket; at < n; at++) {
+      short revents = fds[at].revents;
+      if (!revents) continue;
+      int64_t i = which[at - first_socket];
+      sock *s = &slots[i];
+      if (!s->used || s->fd != fds[at].fd) continue;
+      if (s->kind == CONNECTING) {
+        connected(i);
+      } else if (s->kind == LISTENER) {
+        accept_one(s);
+      } else {
+        if (s->writes.head && (revents & (POLLOUT | POLLERR | POLLHUP))) send_writes(s);
+        if (s->reads.head && (revents & (POLLIN | POLLERR | POLLHUP))) {
+          receive(s);
+          serve_reads(s);
+        }
+      }
+    }
+  }
+  free(fds);
+  free(which);
+  return deliver() | (readable ? 2 : 0);
+}

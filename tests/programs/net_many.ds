@@ -1,0 +1,42 @@
+// Many connections at once: each client sends a line and reads the answer, while the server
+// answers each connection in a task of its own.
+use net::{ connect, listen, Listener, Connection }
+
+f answer(conn: Connection) = {
+  let line = conn.read_line().await?
+  let text = match line {
+    Option::Some { value } => value,
+    Option::None => "",
+  }
+  conn.write_text(text + text + "\n").await?
+  conn.close()
+}
+
+f serve(listener: Listener, count: number) = {
+  let handlers = for _ in 0..count |[]| |acc, i| acc.push(answer(listener.accept().await?))
+  let answered = await handlers
+  for r in answered |0| |n, i| match r {
+    Result::Ok { value } => n + 1,
+    Result::Err { error } => n,
+  }
+}
+
+f client(address: string, i: number) = {
+  let conn = connect(address).await?
+  conn.write_text("c" + i + "\n").await?
+  let reply = conn.read_to_end().await?
+  conn.close()
+  reply.length()
+}
+
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let served = serve(listener, 40)
+let clients = for i in 0..40 |[]| |acc, n| acc.push(client(address, i))
+let replies = await clients
+print(for r in replies |0| |sum, i| match r {
+  Result::Ok { value } => sum + value,
+  Result::Err { error } => sum,
+})
+print(served.await?)
+listener.close()
