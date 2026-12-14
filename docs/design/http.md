@@ -11,9 +11,9 @@ Modelled on Express (`app.get(path, handler)`, `app.listen(address)`), changed w
 duckstruct's values make something simpler:
 
 - **A handler returns its response.** Express's handler writes into `res`, and one that
-  forgets to send leaves the request hanging. Here a handler gives back a `Response`, or a
-  `Task<Response>` when it waits on something, so it can't forget, and testing it is
-  calling it.
+  forgets to send leaves the request hanging. Here a handler gives back a `Response`, so it
+  can't forget, and testing it is calling it. It can wait (`Task`), and it can fail
+  (`Result`): `?` works in a handler as in any function, and an `Err` is a 500.
 - **Middleware wraps handlers; there's no `next`.** Express passes `next` because the
   response is written, not returned. A duckstruct middleware is a function from handler to
   handler: it can run code before, decide not to call the handler, and look at or change
@@ -27,28 +27,40 @@ backend: this is also a test of the language.
 ## The model at a glance
 
 ```duckstruct nocheck
-use http::{ app, Handler, Request, Response, text, json }
-use json::{ Json, Field }
+use http::{ app, Request, Response, text, json }
+use file::{ read }
+use json::{ parse }
 
-// Middleware: a function from a handler to a handler.
-f logged(handle: Handler) = f (req: Request) = {
-  let res = handle(req).await
+// Middleware: a function from a handler to a handler. The handler it gets always gives
+// `Task<Result<Response, _>>`, whatever shape the route's own handler has.
+f logged(handle: f(Request): Task<Result<Response, _>>) = f (req: Request) = {
+  let res = handle(req).await?          // an error goes on out, to become a 500
   print("${req.method} ${req.path} ${res.status}")
   res
 }
 
-f signed_in(handle: Handler) = f (req: Request) = match req.header("authorization") {
-  Option::Some { value } => handle(req).await,
-  Option::None => text(401, "sign in"),
+f signed_in(handle: f(Request): Task<Result<Response, _>>) = f (req: Request) =
+  match req.header("authorization") {
+    Option::Some { value } => handle(req).await,
+    Option::None => text(401, "sign in"),
+  }
+
+// Middleware that answers one kind of error itself.
+f missing_is_404(handle: f(Request): Task<Result<Response, _>>) = f (req: Request) = {
+  let res = handle(req).await
+  match res {
+    Result::Err { error: FileError::NotFound { path } } => text(404, "no ${path}"),
+    _ => res,
+  }
 }
 
 let server = app()
   .wrap(logged)
+  .wrap(missing_is_404)
   .get("/", f (req) = text(200, "hello"))
-  .get("/users/:id", f (req) = json(200, Json::Object { fields: [
-    Field { key: "id", value: Json::String { value: req.param("id") } },
-  ] }))
-  .post("/admin/notes", signed_in(f (req) = text(201, req.body.to_text_lossy())))
+  .get("/notes/:name", f (req) = text(200, read("notes/" + req.param("name")).await?))
+  .post("/echo", f (req) = json(200, parse(req.text()?)?))
+  .post("/admin/notes", signed_in(f (req) = text(201, req.text()?)))
 
 server.listen("127.0.0.1:8080").await?
 ```
@@ -66,15 +78,34 @@ route's handler.
 | `a.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `a` with a route for that method |
 | `a.route(method, path, handler)` | the same, for any method |
 | `a.wrap(middleware)` | `a` with `middleware` around every route (`use` is a keyword, so not Express's name) |
-| `a.handler()` | the `Handler` the app is: routing with the middleware around it, for tests |
+| `a.handler()` | the app as one handler, `f(Request): Task<Result<Response, _>>`: routing with the middleware around it, for tests |
 | `a.listen(address)` | a `Task<Result<..., NetError>>` that serves until the listener fails |
 
-A `Handler` is `f(Request): Response | Task<Response>`: a handler can wait or not, and the
-same parameter takes both. (Checked on both backends: one parameter of this type runs a
-plain closure and one that awaits a file read.)
+A handler is a function of a `Request` that gives any of:
 
-A `Middleware` is `f(Handler): Handler`. The first `wrap` is the outermost: it sees the
-request first and the response last, as Express's first `use` does.
+- `Response`
+- `Task<Response>`, when it awaits something
+- `Result<Response, E>`, when it uses `?` (a function that uses `?` wraps its value in
+  `Ok` itself, so the handler still ends with `text(...)`)
+- `Task<Result<Response, E>>`, both
+
+The parameter that takes handlers is typed with all four:
+`f(Request): Response | Task<Response> | Result<Response, _> | Task<Result<Response, _>>`.
+`E` is left open: it's whatever the handler's `?`s give (`FileError`, `JsonError`, or
+several), and the server only needs it to have `message()`. Checked on both backends, with
+one parameter of this type taking each shape, and an error mixing `FileError` and
+`JsonError`.
+
+The app turns each handler into one shape, `f(Request): Task<Result<Response, _>>`, before
+anything else sees it. A middleware takes a handler of that shape and gives a handler of
+any of the four; the app turns that into the one shape again for the next middleware out.
+So a middleware always knows what it's calling, and can use `?` on it.
+
+The first `wrap` is the outermost: it sees the request first and the response last, as
+Express's first `use` does.
+
+There are no type aliases, so the types are written out in full; `Handler` would be the
+first alias if the language gets them (see "Before `http`").
 
 ### Routes
 
@@ -151,19 +182,23 @@ otherwise ignored: the server goes on.
 
 ### Errors
 
-- A handler can't give `Result` in this design: `Handler` is `Response | Task<Response>`.
-  For `?` inside a handler, `fallible(f)` turns a `f(Request): Task<Result<Response, E>>`
-  into a `Handler` that gives 500 for an `Err`, printing its `message()` to stderr and
-  sending no detail to the client. (To be checked in step 3: whether `E` can stay any type
-  with `message()`.)
+- An `Err` that reaches the server, past every middleware, is a 500. Its `message()` is
+  printed to stderr, with the method and path; the client gets no detail, as with
+  Express's default error handler.
+- `Err` is for what the handler didn't plan for. A handler that means to answer 404 or
+  400 returns `text(404, ...)`, an `Ok`.
+- A middleware can turn errors into responses (`missing_is_404` above), which is what
+  Express's four-argument error middleware is for.
+- `HttpError { status, message }`, an error whose status the server uses, could come
+  later; the design doesn't need it.
 - `listen` gives `Err` only for the listener itself: `InUse`, `InvalidAddress`, ...
 - A runtime error inside a handler (dividing a `bytes` out of range, ...) ends the
   program, as it would anywhere else; duckstruct has no way to catch one.
 
 ## Before `http`: checker gaps it runs into
 
-Trying this design's shape against today's compiler (December 2026) turned up five gaps.
-Each is its own branch, with its tests, before the module:
+Trying this design's shape against today's compiler (December 2026) turned up these
+gaps. Each is its own branch, with its tests, before the module:
 
 1. **A struct's function field can't be called.** `struct R { handle: f(string): string }`,
    then `r.handle("x")`: "`R` has no method `handle`". An object's function field works.
@@ -182,8 +217,26 @@ Each is its own branch, with its tests, before the module:
    `Connection`, and `json`'s `Json` and `stringify`. The module loader has to load a
    module's own `use`s, and keep each module's names to itself.
 
-A smaller one, not blocking: `f(string): Res` isn't accepted where `f(string): Task<Res>`
-is expected. The union handler type above makes this not matter here.
+6. **`?` on a call of a function-typed parameter.** With `h: f(string): Result<Res, _>`,
+   `h(p)?` is "`?` needs a `Result` or an `Option`", with or without a task, and with the
+   error named. Middleware with `?` is this.
+7. **A variant isn't accepted for its enum inside a function type.** A handler giving
+   only `Result::Ok { ... }` has type `f(string): Result::Ok<Res, _>`, which doesn't fit
+   `f(string): Result<Res, _>`, nor `Task<Result::Ok<...>>` a `Task<Result<...>>`.
+   Values already widen this way; function types and tasks should too.
+8. **An error without `message()` gets past the checker.** A `Result` whose error is a
+   plain string, with `error.message()` called on it: JavaScript compiles it and would
+   fail when that branch runs; LLVM stops with "can't read field `message` of string".
+   Both should report it when checking.
+
+Smaller, not blocking:
+
+- `f(string): Res` isn't accepted where `f(string): Task<Res>` is expected. The handler
+  type with all four shapes makes this not matter here.
+- `FileError` and the other prelude errors can't be named in a type annotation ("cannot
+  find type `FileError`"), though they can in patterns.
+- No type aliases: middleware signatures spell out
+  `f(Request): Task<Result<Response, _>>`. A `type Handler = ...` would read better.
 
 ## Tests
 
@@ -197,7 +250,8 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_keepalive`: two requests on one connection, `Connection: close`, HTTP/1.0.
 - `http_middleware`: order of `wrap`s, one that answers early, one that changes the
   response, one on a single route.
-- `http_errors`: bad request lines, an oversized head, `fallible` giving 500.
+- `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
+  a middleware answering an error, an error from a middleware's own `?`.
 
 Handlers are also tested without a socket, through `a.handler()`.
 
@@ -206,11 +260,11 @@ Handlers are also tested without a socket, through `a.handler()`.
 0. **The checker gaps** above, one branch each.
 1. **The protocol**: reading a request and writing a response over a `Connection`, and a
    plain `serve(address, handler)` that runs one handler for everything. `http_body`,
-   `http_keepalive`, `http_errors` (without `fallible`).
+   `http_keepalive`, `http_errors` (a handler's `Err`).
 2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
    `http_params`.
-3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`,
-   `fallible`. `http_middleware`, the rest of `http_errors`.
+3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`.
+   `http_middleware`, the rest of `http_errors`.
 4. **Docs**: a reference page for `http`, and a guide page building a small JSON API.
 
 ## Later
@@ -233,7 +287,13 @@ Handlers are also tested without a socket, through `a.handler()`.
 - **Responses are returned, and middleware wraps.** No `res` to mutate, no `next` to call
   once: a handler is an ordinary function, and so is middleware.
 - **`wrap`, not `use`**, since `use` is a keyword.
-- **Handlers can be sync or async**, through the `Response | Task<Response>` type.
+- **Handlers can wait and can fail**: any of `Response`, `Task<Response>`,
+  `Result<Response, E>`, `Task<Result<...>>`, through one parameter type. `?` works in
+  handlers, and an `Err` is a 500 with its message on stderr. (The first draft allowed
+  only the first two, with a `fallible` wrapper for `?`; trying `Result` showed one type
+  takes all four on both backends.)
+- **Middleware sees one shape**, `Task<Result<Response, _>>`, so it can use `?` and match
+  errors.
 - **405 for a known path with another method**, unlike Express.
 - **Bodies are read whole**, up to a limit, with `Content-Length`; chunked bodies later.
 - **All in duckstruct over `net`**: no new leaves, so both backends get it at once, and the
