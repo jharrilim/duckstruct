@@ -52,6 +52,8 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.is_finite()` | Whether `x` is neither `nan` nor an infinity |
 | `x.sqrt()` | The square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan` |
 | `x.exp()` | `e` to the power `x`: `(0).exp()` is `1` |
+| `x.log2()` | The base-2 logarithm of `x`: `(8).log2()` is `3`, and `(10).log2()` is `3.321928094887362` |
+| `x.log10()` | The base-10 logarithm of `x`: `(1000).log10()` is `3` |
 | `x.pow(y)` | `x` to the power `y`: `(2).pow(10)` is `1024`, `(2).pow(0.5)` is `1.4142135623730951`, and `(-8).pow(1 / 3)` is `nan` (a negative number's powers are whole-number powers only) |
 | `x.ln()` | The natural logarithm of `x` (the power `e` is raised to, to give `x`): `(1).ln()` is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan` |
 
@@ -69,7 +71,8 @@ print(distance(3, 4))   // 5
 
 Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
 `(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` or `ln` of a
-negative number.
+negative number. `log2` and `log10` are like `ln`: `nan` for a negative number, and
+`-infinity` for zero.
 
 `pow`'s special cases are C's: `x.pow(0)` is `1` and `(1).pow(y)` is `1` for every `x` and
 `y`, `nan` included; `(-1).pow(infinity)` is `1`; and zero to a negative power is an
@@ -85,10 +88,10 @@ Like the constants, a method called on numbers known when compiling is worked ou
 Every method gives the same number on either backend, and when it's worked out while
 compiling, to the last digit. A program prints the same thing however it's compiled.
 
-`sqrt` is correctly rounded: the nearest number to the true square root. `exp`, `ln` and
-`pow` are within one unit in the last place of the true value, and are the nearest number
+`sqrt` is correctly rounded: the nearest number to the true square root. `exp`, `ln`,
+`log2`, `log10` and `pow` are within one unit in the last place of the true value, and are the nearest number
 for most inputs. They're written in duckstruct, from the algorithms of fdlibm (the library
-Java's `StrictMath` uses), so `(1).exp()` is `2.7182818284590455`, as it is in Java,
-where `e` itself is `2.718281828459045`. `pow` gives fdlibm's results except for a base
+Java's `StrictMath` uses; `log2` and `log10` from FreeBSD's, which build on it), so `(1).exp()` is `2.7182818284590455`, as it is in Java,
+where `e` itself is `2.718281828459045`. `log2` of a power of two and `log10` of a power of ten are whole numbers exactly. `pow` gives fdlibm's results except for a base
 within a millionth of 1 raised to a power above 2^31, where fdlibm can be hundreds of
 units off and duckstruct stays within one.

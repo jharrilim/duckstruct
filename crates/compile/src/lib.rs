@@ -671,6 +671,27 @@ mod tests {
     );
   }
 
+  /// `log2` and `log10` of known numbers are worked out when compiling.
+  #[test]
+  fn js_log2_and_log10_of_known_numbers_are_worked_out() {
+    let out = Compiler::new()
+      .compile_js_source(
+        "use math::{ Math }\nprint((10).log2())\nprint((2).log10())\n",
+        &plain(),
+      )
+      .expect("compile ok");
+    assert!(
+      out.js.contains("console.log(3.321928094887362)"),
+      "{}",
+      out.js
+    );
+    assert!(
+      out.js.contains("console.log(0.3010299956639812)"),
+      "{}",
+      out.js
+    );
+  }
+
   /// A module that would have to be read from a file is refused, by name.
   #[test]
   fn js_source_refuses_file_modules() {

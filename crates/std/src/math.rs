@@ -44,6 +44,8 @@ pub trait Math {
   f exp(self): number;
   f ln(self): number;
   f pow(self, exponent: number): number;
+  f log2(self): number;
+  f log10(self): number;
 }
 
 impl Math for number {
@@ -62,6 +64,8 @@ impl Math for number {
   f exp(self) = exp_of(self)
   f ln(self) = ln_of(self)
   f pow(self, exponent) = pow_of(self, exponent)
+  f log2(self) = log_in(self, false)
+  f log10(self) = log_in(self, true)
 }
 
 f nan_of(x: number) = x != x
@@ -258,6 +262,46 @@ f ln_of(x: number) = {
     s * (hfsq + r) + k * ln2_lo - hfsq + g + k * ln2_hi
   }
 }
+// log2(x), or log10(x) when `ten` (FreeBSD's log2 and log10, as musl had them): x = 2^k m as
+// for ln, ln(m) as hi + lo with hi to 21 significant bits, so the product with 1 / ln 2 or
+// 1 / ln 10 keeps extra precision; then k, or k log10(2), added in two parts.
+f log_in(x: number, ten: boolean) =
+  if nan_of(x) || x < 0 { nan }
+  else if x == 0 { 0 - infinity }
+  else if x == infinity { x }
+  else if x == 1 { 0 }
+  else {
+    let tiny = x < 1 / two_to(1022)
+    let n = if tiny { x * two_to(54) } else { x }
+    let e = floor_log2(n)
+    let m0 = n * power_of_two(0 - e)
+    let wide = m0 >= 1.4142131805419922
+    let m = if wide { m0 / 2 } else { m0 }
+    let k = (if wide { e + 1 } else { e }) - (if tiny { 54 } else { 0 })
+    let g = m - 1
+    let hfsq = 0.5 * g * g
+    let s = g / (2 + g)
+    let z = s * s
+    let w = z * z
+    let t1 = w * (0.3999999999940942 + w * (0.22222198432149784 + w * 0.15313837699209373))
+    let t2 = z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
+    let r = t2 + t1
+    let hi = high_part(g - hfsq)
+    let lo = g - hi - hfsq + s * (hfsq + r)
+    if ten {
+      let val_hi = hi * 0.4342944818781689
+      let y = k * 0.30102999566361177
+      let val_lo = k * 0.0000000000003694239077158931 + (lo + hi) * 0.000000000025082946711645275 + lo * 0.4342944818781689
+      let sum = y + val_hi
+      val_lo + ((y - sum) + val_hi) + sum
+    } else {
+      let val_hi = hi * 1.4426950407214463
+      let val_lo = (lo + hi) * 0.00000000016751713164886512 + lo * 1.4426950407214463
+      let sum = k + val_hi
+      val_lo + ((k - sum) + val_hi) + sum
+    }
+  }
+
 // Whether x is negative, -0 included.
 f signed_of(x: number) = x < 0 || (x == 0 && 1 / x < 0)
 
