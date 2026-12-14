@@ -1,0 +1,46 @@
+// A function calling itself, whose result's type isn't written: what the call gives is
+// found from what the function gives, also when its result is used straight away or its
+// calls are joined with each other first.
+
+// 0, known only at run time (the recursion is past the checker's inlining limit), so the
+// calls below run then rather than being worked out while checking.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+// An array as text: LLVM prints only numbers, booleans and strings.
+f show(xs: [number]) = (for x in xs |""| |text, i| if i == 0 { "${x}" } else { text + " ${x}" }) + "."
+
+// Pushed onto right after the call.
+f wrapped(n: number, acc: [number]) = if n == 0 { acc } else { wrapped(n - 1, acc.push(n)).push(0) }
+print(show(wrapped(z + 3, [])))
+
+// Two calls joined first, then with the array.
+f evens(n: number, acc: [number]) = if n == 0 { acc } else if n % 2 == 0 { evens(n - 1, acc.push(n)) } else { evens(n - 1, acc) }
+print(show(evens(z + 6, [])))
+
+// A string, added to after the call.
+f bang(n: number) = if n == 0 { "done" } else { bang(n - 1) + "!" }
+print(bang(z + 3))
+
+// From the cases of a `match`.
+f steps(n: number, acc: [number]) = match n {
+  0 => acc,
+  _ => steps(n - 1, acc.push(n * 10)),
+}
+print(show(steps(z + 3, [])))
+
+// An `Option`, the call in the last branch.
+f find(xs: [number], i: number) = if i == xs.length() {
+  Option::None
+} else if xs[i] > 2 {
+  Option::Some { value: xs[i] }
+} else {
+  find(xs, i + 1)
+}
+f says(o: Option<number>) = match o { Option::Some { value } => "found ${value}", Option::None => "none" }
+print(says(find([z + 1, 2, 5, 7], 0)))
+print(says(find([z + 1], 0)))
+
+// Starting from `[]`, built after the call.
+f upto(n: number) = if n == 0 { [] } else { upto(n - 1).push(n) }
+print(show(upto(z + 4)))

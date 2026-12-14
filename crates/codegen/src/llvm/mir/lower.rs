@@ -351,22 +351,79 @@ impl Lowerer<'_, '_> {
       self.in_progress.insert(llvm_name.clone());
     }
     let mut func = self.lower_body(&llvm_name, def, closure, arg_kinds, declared, coroutine);
-    self.in_progress.remove(&llvm_name);
     if declared.is_none() {
-      if let Ok(f) = &func {
-        if self.assumed.remove(&llvm_name).is_some_and(|k| k != f.ret) {
-          // Recursive calls assumed another kind; lower again with the real one.
-          self.ret_kinds.insert(llvm_name.clone(), f.ret);
-          func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine);
-        }
+      if let Some(assumed) = self.assumed.remove(&llvm_name) {
+        func = self.settle_recursion(
+          &llvm_name, def, closure, arg_kinds, coroutine, assumed, func,
+        );
       }
     }
+    self.in_progress.remove(&llvm_name);
     let func = func?;
     // A function declared to return `[]` may return an array with elements.
     self.ret_kinds.insert(llvm_name.clone(), func.ret);
     let ret = func.ret;
     self.functions.push(func);
     Ok((llvm_name, ret, false))
+  }
+
+  /// A version whose recursive calls assumed it returns `assumed` (a number, unless a
+  /// join showed otherwise), lowered as `first`: when that isn't what it returned (or it
+  /// failed, the assumption making it use a number where it can't), lowered again
+  /// assuming each other kind it may return, until one gives that kind back. Tried in
+  /// turn: the kinds `first` returned other than the assumed one, then the arguments'
+  /// (an accumulator's is often the result's), then a string, a boolean and an empty
+  /// array; and after any attempt giving another kind, that kind (`[]`, say, giving an
+  /// array of numbers). Failing that, lowered with the kind `first` returned, or `first`'s
+  /// error.
+  #[allow(clippy::too_many_arguments)]
+  fn settle_recursion(
+    &mut self,
+    llvm_name: &str,
+    def: &FunctionDef,
+    closure: Option<usize>,
+    arg_kinds: &[Kind],
+    coroutine: bool,
+    assumed: Kind,
+    first: Result<Function, String>,
+  ) -> Result<Function, String> {
+    if first.as_ref().is_ok_and(|f| f.ret == assumed) {
+      return first;
+    }
+    let mut candidates: Vec<Kind> = Vec::new();
+    if let Ok(f) = &first {
+      candidates.extend(
+        self
+          .generator
+          .members(f.ret)
+          .into_iter()
+          .filter(|k| *k != assumed),
+      );
+    }
+    candidates.extend(arg_kinds.iter().copied());
+    let empty = Kind::Array(self.generator.intern_array(None));
+    candidates.extend([Kind::Str, Kind::Bool, empty]);
+    let mut candidates: std::collections::VecDeque<Kind> = candidates.into();
+    let mut tried = vec![assumed];
+    while let Some(guess) = candidates.pop_front() {
+      if tried.contains(&guess) || tried.len() > 12 {
+        continue;
+      }
+      tried.push(guess);
+      self.assumed.insert(llvm_name.to_string(), guess);
+      let attempt = self.lower_body(llvm_name, def, closure, arg_kinds, None, coroutine);
+      let settled = self.assumed.remove(llvm_name).unwrap_or(guess);
+      if let Ok(f) = attempt {
+        if f.ret == settled {
+          return Ok(f);
+        }
+        candidates.push_front(f.ret);
+      }
+    }
+    // Recursive calls assumed another kind; lower again with the one it returned.
+    let f = first?;
+    self.ret_kinds.insert(llvm_name.to_string(), f.ret);
+    self.lower_body(llvm_name, def, closure, arg_kinds, Some(f.ret), coroutine)
   }
 
   fn lower_body(

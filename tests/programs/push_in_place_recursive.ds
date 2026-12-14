@@ -1,8 +1,5 @@
 // On JavaScript, a function building an array through a parameter appends in place where
 // nothing else can see the array. Each of these must give what copying would.
-//
-// (Some results' types are written: LLVM can't yet tell what a call of a function from its
-// own body gives, when the function gives that call's result or uses it.)
 
 // 0, known only at run time (the recursion is past the checker's inlining limit), so the
 // calls below run then rather than being worked out while checking.
@@ -30,7 +27,7 @@ f lengths(n: number, acc: [number]) = if n == 0 { acc } else { let k = acc.lengt
 print(show(lengths(z + 4, [])))
 
 // Handed on unchanged on one branch.
-f evens(xs: [number], i: number, acc: [number]): [number] = if i == xs.length() {
+f evens(xs: [number], i: number, acc: [number]) = if i == xs.length() {
   acc
 } else if xs[i] % 2 == 0 {
   evens(xs, i + 1, acc.push(xs[i]))
@@ -42,11 +39,11 @@ print(show(evens(numbers, 0, [])))
 print(show(numbers))
 
 // A call that isn't the last thing, its result pushed onto afterwards.
-f wrapped(n: number, acc: [number]): [number] = if n == 0 { acc } else { wrapped(n - 1, acc.push(n)).push(0) }
+f wrapped(n: number, acc: [number]) = if n == 0 { acc } else { wrapped(n - 1, acc.push(n)).push(0) }
 print(show(wrapped(z + 3, [])))
 
 // Its result kept twice, then handed to another call.
-f split(n: number, acc: [number]): [number] = if n == 0 { acc } else {
+f split(n: number, acc: [number]) = if n == 0 { acc } else {
   let rest = split(n - 1, acc.push(n));
   let longer = build(1, rest);
   rest.push(longer.length())
