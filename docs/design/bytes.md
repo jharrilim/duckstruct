@@ -1,6 +1,6 @@
 # Bytes: a primitive type for raw data
 
-Status: planned. Comes before the `net` module ([net.md](net.md)), which needs it.
+Status: done. Comes before the `net` module ([net.md](net.md)), which needs it.
 
 ## Goal
 
@@ -88,18 +88,26 @@ let empty = b""
 | `b.length()` | How many bytes |
 | `b[i]` | The byte at `i`, a number; out of range stops the program, as for arrays |
 | `b.slice(start, end)` | The bytes from `start` up to `end` (clamped; `end` defaults to the end) |
-| `b.index_of(x)` | Where `x` (a byte, or `bytes`) first starts, or `-1` |
+| `b.index_of(x)` | Where the bytes `x` first start, or `-1` (one byte is `b"\n"`, say) |
 | `b.contains(x)`, `b.starts_with(x)`, `b.ends_with(x)` | Whether it does |
-| `b.split(sep)` | The pieces between each `sep` (`bytes`) |
+| `b.split(sep)` | The pieces between each `sep` (`bytes`; each byte alone for `b""`) |
 | `b.to_text()` | `Result<string, TextError>`: the bytes as UTF-8 text, or where they aren't |
 | `b.to_text_lossy()` | Text, with each invalid sequence replaced by `�` (U+FFFD), as browsers do |
 | `b.to_array()` | The bytes as `[number]` |
 | `b.to_hex()` | Lowercase hex, two digits a byte: `"cafe"` |
 | `for x in b` | Each byte, as a number |
 
-`TextError` is `{ at: number }`, the first byte that isn't part of a valid character,
-and implements `Error`: `message()` says `not UTF-8: byte 1 (195) starts a character
-that doesn't finish`. It's in every program's prelude, as `Result` is.
+`TextError` is `{ at: number, byte: number }`: the first byte that isn't part of a valid
+character, and its value. It implements `Error`: `message()` says `not UTF-8: the
+character at byte 1 (195) isn't valid`. It's in every program's prelude, as `Result`
+is, and so is `to_text` itself: `impl ToText for bytes`, written with `to_text_lossy`
+and a built-in `__text_error_at` (where the bytes stop being UTF-8, or -1), so neither
+backend builds a `Result` itself.
+
+An invalid part of UTF-8 is a "maximal subpart", as the Unicode standard defines it: the
+longest start of a valid character there, or else one byte. `to_text_lossy` puts one
+U+FFFD for each, as `TextDecoder` and Rust's `String::from_utf8_lossy` do, so the
+backends and the checker's folding agree.
 
 ### Everything else
 
@@ -116,13 +124,16 @@ that doesn't finish`. It's in every program's prelude, as `Result` is.
 
 - **JavaScript:** a `Uint8Array`, never changed once made. `+` and `slice` copy (with
   `slice()`, not `subarray()`, so two values never share memory that one could change).
-  `to_bytes()` uses `TextEncoder`; `to_text()` uses `TextDecoder` with `fatal: true`,
-  finding the failing byte itself for the error; `to_text_lossy()` the same without it.
-- **LLVM:** a counted buffer with the usual header `{ count, length, capacity }` and the
-  bytes after it, as strings have but without the NUL. The value is a pointer past the
-  header (`Kind::Bytes`); no bytes is a null pointer, as `[]` is. `dup`, `drop` and
-  reuse are the string ones; `+` appends in place when the count is 1. UTF-8 checking and
-  decoding are runtime functions in `strings.rs`'s style.
+  `to_bytes()` uses `TextEncoder`, and `to_text_lossy()` `TextDecoder`;
+  `__text_error_at` checks each character itself.
+- **LLVM:** a counted block laid out exactly as a string's: the header
+  `{ count, length, capacity }`, the bytes, and a NUL after them that nothing reads
+  (bytes may hold a 0 of their own: the length is the header's). The value is a pointer
+  past the header (`Kind::Bytes`). Since the layouts match, `+`, `dup`, `drop` and reuse
+  are the string ones, `s.to_bytes()` shares the string's block, and so does
+  `to_text_lossy()` of bytes that are valid UTF-8. Equality is `memcmp`, searching
+  `memmem`; the methods are generated functions (`bytes_methods.rs`), as strings' are.
+  Files are written by the header's length, not `strlen`, so a 0 byte is written too.
 - **Memory report:** byte buffers count as allocations, like strings, so tests can keep
   showing `live=0`.
 

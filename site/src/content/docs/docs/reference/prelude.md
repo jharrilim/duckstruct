@@ -46,14 +46,24 @@ An error that can describe itself. When `?` at the top level of a program meets 
 `Err` whose error implements `Error`, the program stops with its message;
 [`FileError`](../file/#fileerror) is one.
 
+## `TextError`
+
+```duckstruct nocheck
+struct TextError { at: number, byte: number }
+```
+
+Why bytes aren't UTF-8 text: what [`b.to_text()`](../bytes/#text) gives when they
+aren't. It implements `Error`.
+
 ## Methods
 
-Strings and arrays have methods without a `use`: see [Strings](../strings/) and
-[Arrays](../arrays/).
+Strings, bytes and arrays have methods without a `use`: see [Strings](../strings/),
+[Bytes](../bytes/) and [Arrays](../arrays/).
 
 ## Using your own
 
-The prelude's `Option`, `Result`, `Error` and its array traits are written in
+The prelude's `Option`, `Result`, `Error`, `TextError` and its traits for arrays and
+bytes are written in
 Duckstruct, and a program can define its own instead. A program that defines its own
 `Option`, say, keeps its own, and then the prelude items that use `Option`, such as
 `xs.get(i)` and `xs.find(keep)`, aren't there.

@@ -1,6 +1,6 @@
 ---
 title: Core Types and Collections
-description: Numbers, strings, booleans, arrays, objects, structs and literal types.
+description: Numbers, strings, booleans, bytes, arrays, objects, structs and literal types.
 ---
 
 You don't have to write types in Duckstruct: the compiler works out what every
@@ -48,6 +48,32 @@ string directly: put in the parts of it you want, like `${xs.length()}` or `${p.
 
 Strings have methods for taking them apart, such as `s.length()`, `s.split(",")` and
 `s.trim()`: see [Strings](../reference/strings/) for all of them.
+
+## Bytes
+
+`bytes` is raw data: numbers from 0 to 255, such as a file holds before anything says
+it's text. A byte literal is a string with a `b` right before it:
+
+```duckstruct
+let request = b"GET / HTTP/1.0\r\n\r\n"
+let magic = b"\x89PNG\r\n"
+let accented = b"é"       // its UTF-8 bytes: 195, 169
+let empty = b""
+
+print(magic.length())     // 6
+print(accented[0])        // 195
+print(request + empty == request)   // true
+```
+
+A byte literal has a string's escapes, plus `\0` and `\xNN` for any byte, from `\x00`
+to `\xff`. Other characters give their UTF-8 bytes. Any other escape is an error, since
+a typo in binary data shouldn't quietly become a different byte, and so is `${...}`:
+join bytes with `+` instead. (`b "x"`, with a space, is a name `b` and then a string.)
+
+Bytes aren't text: they can't be printed or put in a string until the program says
+how, with `b.to_text()`, `b.to_text_lossy()` or `b.to_hex()`. See
+[Bytes](../reference/bytes/) for their methods, and [`file`](../reference/file/) for
+reading and writing them.
 
 ## Arrays
 

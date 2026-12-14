@@ -9,6 +9,15 @@
         { "name": "comment.line.double-slash.duckstruct", "match": "//.*$" },
         { "include": "#block-comment" },
         {
+          "name": "string.quoted.double.bytes.duckstruct",
+          "begin": "\\b(b)\"",
+          "beginCaptures": { "1": { "name": "storage.type.string.duckstruct" } },
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.duckstruct", "match": "\\\\(x[0-9a-fA-F]{2}|.)" }
+          ]
+        },
+        {
           "name": "string.quoted.double.duckstruct",
           "begin": "\"",
           "end": "\"",

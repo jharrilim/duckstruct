@@ -3158,7 +3158,10 @@ mod statement_order {
       .collect();
     // The prelude's impls (`Search` and `Get` for arrays, `Error` for `TextError`, `ToText`
     // for bytes) come first, before the program's own.
-    assert_eq!(kinds, ["impl", "impl", "impl", "impl", "expr", "impl", "expr"]);
+    assert_eq!(
+      kinds,
+      ["impl", "impl", "impl", "impl", "expr", "impl", "expr"]
+    );
   }
 }
 

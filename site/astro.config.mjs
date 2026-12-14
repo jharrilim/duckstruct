@@ -83,6 +83,7 @@ export default defineConfig({
 					items: [
 						'docs/reference/prelude',
 						'docs/reference/strings',
+						'docs/reference/bytes',
 						'docs/reference/arrays',
 						'docs/reference/file',
 						'docs/reference/json',
