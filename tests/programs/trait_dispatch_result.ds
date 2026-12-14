@@ -1,0 +1,28 @@
+// A trait method called on an enum value whose variant isn't known is dispatched when the
+// program runs, and typed by the trait's signature: so a `match` on its result keeps
+// every case the signature allows.
+enum Shape { Dot, Box { items: [number] } }
+struct Named { name: string, shape: Shape }
+
+trait First { f first(self): Option<number>; }
+
+impl First for Shape {
+  f first(self) = match self {
+    Shape::Box { items } => items.get(0),
+    _ => Option::None,
+  }
+}
+
+let all = [Named { name: "dot", shape: Shape::Dot }, Named { name: "box", shape: Shape::Box { items: [7, 8] } }]
+
+f first_of(name: string) = {
+  let r = match all.find(f(n) = n.name == name) {
+    Option::Some { value } => value.shape.first(),
+    Option::None => Option::None,
+  }
+  match r { Option::Some { value } => value, Option::None => -1 }
+}
+
+print(first_of("box"))
+print(first_of("dot"))
+print(first_of("none"))

@@ -342,7 +342,25 @@ impl TyCheck {
       MethodTarget::Dynamic => self.make_dynamic_method_call(object, method, args, None),
       MethodTarget::Dispatch(trait_name, first_impl) => {
         self.record_method_call(ast, first_impl);
-        self.make_dynamic_method_call(object, method, args, trait_name)
+        // Typed by the trait's signature, which every impl's result fits, when it declares
+        // one: unknown, a `match` arm's type would be taken for another arm's (a `None`).
+        let ret = trait_name.as_ref().and_then(|t| {
+          self
+            .trait_methods(t, module_map)
+            .into_iter()
+            .find(|(m, _)| m == method)
+            .and_then(|(_, ty)| match ty {
+              Ty::Function { ret: Some(ret), .. } if !matches!(*ret, Ty::Generic) => Some(*ret),
+              _ => None,
+            })
+        });
+        let call = self.make_dynamic_method_call(object, method, args, trait_name);
+        if let (Some(ret), TypedExpr::DynamicMethodCall { ty, .. }) =
+          (ret, self.ty_db.expr_mut(&call))
+        {
+          *ty = ret;
+        }
+        call
       }
       MethodTarget::Refused((code, title, label, help)) => {
         self.diagnostics.push(
