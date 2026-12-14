@@ -40,6 +40,7 @@ match_patterns: live=0 allocations=10 bytes=331
 math_exp_ln: live=0 allocations=2 bytes=528
 math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
+math_pow: live=0 allocations=72 bytes=3662
 methods: live=0 allocations=0 bytes=0
 mixed_arrays: live=0 allocations=1 bytes=120
 modules: live=0 allocations=9 bytes=428

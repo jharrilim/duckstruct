@@ -52,6 +52,7 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.is_finite()` | Whether `x` is neither `nan` nor an infinity |
 | `x.sqrt()` | The square root of `x`: `(16).sqrt()` is `4`, and `(-1).sqrt()` is `nan` |
 | `x.exp()` | `e` to the power `x`: `(0).exp()` is `1` |
+| `x.pow(y)` | `x` to the power `y`: `(2).pow(10)` is `1024`, `(2).pow(0.5)` is `1.4142135623730951`, and `(-8).pow(1 / 3)` is `nan` (a negative number's powers are whole-number powers only) |
 | `x.ln()` | The natural logarithm of `x` (the power `e` is raised to, to give `x`): `(1).ln()` is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan` |
 
 ```duckstruct
@@ -69,6 +70,11 @@ print(distance(3, 4))   // 5
 Apart from `is_nan` and `is_finite`, a method given a `nan` gives `nan` back:
 `(3).max(nan)` is `nan`. So does `clamp` with `low` above `high`, and `sqrt` or `ln` of a
 negative number.
+
+`pow`'s special cases are C's: `x.pow(0)` is `1` and `(1).pow(y)` is `1` for every `x` and
+`y`, `nan` included; `(-1).pow(infinity)` is `1`; and zero to a negative power is an
+infinity, negative for `-0` and an odd power (`(-0).pow(-3)` is `-infinity`). JavaScript's
+`**` gives `nan` for some of these; duckstruct gives C's answer on both backends.
 An infinity stays one: `infinity.floor()` is `infinity`.
 
 Like the constants, a method called on numbers known when compiling is worked out then,
@@ -79,8 +85,10 @@ Like the constants, a method called on numbers known when compiling is worked ou
 Every method gives the same number on either backend, and when it's worked out while
 compiling, to the last digit. A program prints the same thing however it's compiled.
 
-`sqrt` is correctly rounded: the nearest number to the true square root. `exp` and `ln`
-are within one unit in the last place of the true value, and are the nearest number for
-most inputs. They're written in duckstruct, from the algorithms of fdlibm (the library
+`sqrt` is correctly rounded: the nearest number to the true square root. `exp`, `ln` and
+`pow` are within one unit in the last place of the true value, and are the nearest number
+for most inputs. They're written in duckstruct, from the algorithms of fdlibm (the library
 Java's `StrictMath` uses), so `(1).exp()` is `2.7182818284590455`, as it is in Java,
-where `e` itself is `2.718281828459045`.
+where `e` itself is `2.718281828459045`. `pow` gives fdlibm's results except for a base
+within a millionth of 1 raised to a power above 2^31, where fdlibm can be hundreds of
+units off and duckstruct stays within one.

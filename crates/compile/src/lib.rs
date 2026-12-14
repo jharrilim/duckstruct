@@ -32,6 +32,8 @@ fn link_object_to_executable(obj_path: &Path, exe_path: &Path) -> Result<(), Str
       .arg("-o")
       .arg(exe_path)
       .arg("-lc")
+      // `%` on numbers is C's `fmod`, in the math library.
+      .arg("-lm")
       .status()
     {
       Ok(s) => s,
@@ -643,6 +645,27 @@ mod tests {
     );
     assert!(
       out.js.contains("console.log(2.302585092994046)"),
+      "{}",
+      out.js
+    );
+  }
+
+  /// `pow` of known numbers is worked out when compiling.
+  #[test]
+  fn js_pow_of_known_numbers_is_worked_out() {
+    let out = Compiler::new()
+      .compile_js_source(
+        "use math::{ Math }\nprint((2).pow(0.5))\nprint((7).pow(2.5))\n",
+        &plain(),
+      )
+      .expect("compile ok");
+    assert!(
+      out.js.contains("console.log(1.4142135623730951)"),
+      "{}",
+      out.js
+    );
+    assert!(
+      out.js.contains("console.log(129.64181424216494)"),
       "{}",
       out.js
     );
