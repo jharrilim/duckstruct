@@ -236,7 +236,11 @@ fn check_kinds(
     }
     Op::StrMethod { method, args } => {
       if let Some(s) = args.first() {
-        expect(*s, "a string", |k| k == Kind::Str);
+        if method.takes_a_number_first() {
+          expect(*s, "a number", |k| k == Kind::Number);
+        } else {
+          expect(*s, "a string", |k| k == Kind::Str);
+        }
       }
       for a in args.iter().skip(1) {
         if method.takes_numbers() {

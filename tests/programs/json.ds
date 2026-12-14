@@ -1,0 +1,55 @@
+// The `json` module: parsing text into `Json` values, reading their parts, and writing
+// them back, compact and indented.
+use json::{ parse, stringify, pretty, Json, Field, Access }
+
+f show(text: string) = match parse(text) {
+  Result::Ok { value } => print(stringify(value)),
+  Result::Err { error } => print("error: " + error.message()),
+}
+
+// Every kind of value, and whitespace between tokens.
+show(" { \"a\" : [ 1 , -2.5e1 , 0.125 , 1E-3 ] ,\n\t\"b\" : true , \"c\" : false , \"d\" : null , \"e\" : { } , \"f\" : [ ] } ")
+show("\"plain\"")
+show("-0")
+// Escapes, in and out: control characters come back as `\u00XX`.
+show("\"q\\\" b\\\\ s\\/ \\b\\f\\n\\r\\t \\u0041\\u00e9\\u20ac \\ud83e\\udd86\"")
+
+match parse("{\"name\": \"duck\", \"size\": 3, \"tags\": [\"a\", \"b\"], \"size\": 4, \"none\": null}") {
+  Result::Ok { value } => {
+    print(pretty(value))
+    // A repeated key: the last one counts.
+    match value.get("size") { Option::Some { value } => print(stringify(value)), Option::None => print("no size") }
+    match value.get("missing") { Option::Some { value } => print("found?"), Option::None => print("no missing") }
+    match value.get("name") {
+      Option::Some { value } => match value.as_string() { Option::Some { value } => print(value + "!"), Option::None => print("not a string") },
+      Option::None => print("no name"),
+    }
+    match value.get("tags") {
+      Option::Some { value } => {
+        match value.at(1) { Option::Some { value } => print(stringify(value)), Option::None => print("no second tag") }
+        match value.at(5) { Option::Some { value } => print("fifth?"), Option::None => print("no fifth tag") }
+        match value.as_array() { Option::Some { value } => print(value.length()), Option::None => print("not an array") }
+      },
+      Option::None => print("no tags"),
+    }
+    match value.get("none") { Option::Some { value } => print(value.is_null()), Option::None => print("no none") }
+    match value.as_number() { Option::Some { value } => print("a number?"), Option::None => print("not a number") }
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+// Built in code, and written: a number that isn't finite is `null`.
+let built = Json::Object { fields: [
+  Field { key: "n", value: Json::Number { value: 1 / 3 } },
+  Field { key: "inf", value: Json::Number { value: 1 / 0 } },
+  Field { key: "list", value: Json::Array { items: [Json::Bool { value: false }, Json::String { value: "tab\there" }] } },
+] }
+print(stringify(built))
+
+// What's wrong, and where.
+for bad in ["", "  ", "[1,]", "{\"a\" 1}", "{\"a\":1,}", "{1:2}", "01", "1.", "-", "1e", "[1 2]", "\"abc", "\"a\nb\"", "nul", "tru", "[1]]", "\"\\x\"", "\"\\u12g4\"", "\"\\ud800\"", "\"\\udc00\"", "[", "{\"a\":"] {
+  match parse(bad) {
+    Result::Ok { value } => print("parsed?? " + stringify(value)),
+    Result::Err { error } => print(error.message()),
+  }
+}

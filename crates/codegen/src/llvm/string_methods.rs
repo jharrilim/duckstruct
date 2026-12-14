@@ -42,6 +42,13 @@ pub(crate) enum StrMethod {
   Repeat,
   ToUppercase,
   ToLowercase,
+  /// The `json` module's leaves, not methods (they're not in `ALL`): `__parse_number(s)`,
+  /// the number written in `s` (`strtod`); `__code_of(s)`, the code of `s`'s first
+  /// character, or -1 for `""`; `__from_code(n)`, the character with code `n`, a Unicode
+  /// scalar value (the module never gives a surrogate or anything past `0x10FFFF`).
+  ParseNumber,
+  CodeOf,
+  FromCode,
 }
 
 impl StrMethod {
@@ -74,11 +81,30 @@ impl StrMethod {
       StrMethod::Repeat => "repeat",
       StrMethod::ToUppercase => "to_uppercase",
       StrMethod::ToLowercase => "to_lowercase",
+      StrMethod::ParseNumber => "__parse_number",
+      StrMethod::CodeOf => "__code_of",
+      StrMethod::FromCode => "__from_code",
     }
   }
 
   pub(crate) fn from_name(name: &str) -> Option<StrMethod> {
     StrMethod::ALL.iter().copied().find(|m| m.name() == name)
+  }
+
+  /// The `json` module's leaf `name`.
+  pub(crate) fn leaf(name: &str) -> Option<StrMethod> {
+    [
+      StrMethod::ParseNumber,
+      StrMethod::CodeOf,
+      StrMethod::FromCode,
+    ]
+    .into_iter()
+    .find(|m| m.name() == name)
+  }
+
+  /// Whether its first argument is a number rather than a string (`__from_code`).
+  pub(crate) fn takes_a_number_first(self) -> bool {
+    self == StrMethod::FromCode
   }
 
   /// Whether its arguments (after the string) are numbers; otherwise they're strings.
@@ -384,6 +410,95 @@ impl<'ctx> Rc<'_, 'ctx> {
         rc.store_string(b, data, jv, piece)?;
         let arr = rc.array_value(b, data, pieces)?;
         e(b.build_return(Some(&arr))).map(|_| ())
+      }),
+      StrMethod::ParseNumber => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+        let strtod = rc.libc("strtod", f64_t.fn_type(&[ptr.into(), ptr.into()], false));
+        let site = e(b.build_call(
+          strtod,
+          &[param_ptr(f, 0).into(), ptr.const_null().into()],
+          "n",
+        ))?;
+        let n = returned(site)?;
+        e(b.build_return(Some(&n))).map(|_| ())
+      }),
+      StrMethod::CodeOf => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+        let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
+        let s = param_ptr(f, 0);
+        let len = rc.byte_len(b, s)?;
+        // Byte `k`, or the NUL after the bytes when the string is shorter: never past it.
+        let byte = |k: u64| -> Result<IntValue<'ctx>, String> {
+          let k = i64_t.const_int(k, false);
+          let short = e(b.build_int_compare(IntPredicate::ULT, len, k, "short"))?;
+          let at = e(b.build_select(short, len, k, "at"))?.into_int_value();
+          let p = rc.byte_ptr(b, s, at)?;
+          let v = e(b.build_load(i8_t, p, "byte"))?.into_int_value();
+          e(b.build_int_z_extend(v, i64_t, "byte"))
+        };
+        let (b0, b1, b2, b3) = (byte(0)?, byte(1)?, byte(2)?, byte(3)?);
+        let c = |v: u64| i64_t.const_int(v, false);
+        let low6 = |v: IntValue<'ctx>, shift: u64| -> Result<IntValue<'ctx>, String> {
+          let m = e(b.build_and(v, c(0x3F), "low"))?;
+          e(b.build_left_shift(m, c(shift), "shifted"))
+        };
+        let or = |x: IntValue<'ctx>, y: IntValue<'ctx>| e(b.build_or(x, y, "or"));
+        let lead = |mask: u64, shift: u64| -> Result<IntValue<'ctx>, String> {
+          let m = e(b.build_and(b0, c(mask), "lead"))?;
+          e(b.build_left_shift(m, c(shift), "lead"))
+        };
+        let two = or(lead(0x1F, 6)?, low6(b1, 0)?)?;
+        let three = or(or(lead(0x0F, 12)?, low6(b1, 6)?)?, low6(b2, 0)?)?;
+        let four = or(
+          or(or(lead(0x07, 18)?, low6(b1, 12)?)?, low6(b2, 6)?)?,
+          low6(b3, 0)?,
+        )?;
+        let lt = |v: u64, name: &str| e(b.build_int_compare(IntPredicate::ULT, b0, c(v), name));
+        let code = e(b.build_select(lt(0xF0, "not4")?, three, four, "code"))?.into_int_value();
+        let code = e(b.build_select(lt(0xE0, "not3")?, two, code, "code"))?.into_int_value();
+        let code = e(b.build_select(lt(0x80, "ascii")?, b0, code, "code"))?.into_int_value();
+        let n = e(b.build_signed_int_to_float(code, f64_t, "n"))?;
+        let empty = e(b.build_int_compare(IntPredicate::EQ, len, c(0), "empty"))?;
+        let r = e(b.build_select(empty, f64_t.const_float(-1.0), n, "r"))?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::FromCode => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
+        let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
+        let code = f.get_nth_param(0).unwrap().into_float_value();
+        let cp = e(b.build_float_to_unsigned_int(code, i64_t, "cp"))?;
+        let c = |v: u64| i64_t.const_int(v, false);
+        let lt = |v: u64, name: &str| e(b.build_int_compare(IntPredicate::ULT, cp, c(v), name));
+        // How many bytes: 1 below 0x80, 2 below 0x800, 3 below 0x10000, else 4.
+        let n = e(b.build_select(lt(0x10000, "not4")?, c(3), c(4), "n"))?.into_int_value();
+        let n = e(b.build_select(lt(0x800, "not3")?, c(2), n, "n"))?.into_int_value();
+        let n = e(b.build_select(lt(0x80, "ascii")?, c(1), n, "n"))?.into_int_value();
+        // Byte j of an n-byte character: the lead marker and the top bits for j = 0, then
+        // 10 and six bits each, the top ones first.
+        let buf = e(b.build_array_alloca(i8_t, c(4), "buf"))?;
+        let six = c(6);
+        for j in 0..4u64 {
+          // shift = 6 * (n - 1 - j), when j < n; bytes past n aren't copied.
+          let rest = e(b.build_int_sub(n, c(1 + j), "rest"))?;
+          let shift = e(b.build_int_mul(rest, six, "shift"))?;
+          let top = e(b.build_right_shift(cp, shift, false, "top"))?;
+          let v = if j == 0 {
+            // 0, 0xC0, 0xE0, 0xF0 for 1 to 4 bytes.
+            let marks = [0u64, 0xC0, 0xE0, 0xF0];
+            let mut mark = c(marks[3]);
+            for (k, m) in marks.iter().enumerate().take(3).rev() {
+              let is = e(b.build_int_compare(IntPredicate::EQ, n, c(k as u64 + 1), "is"))?;
+              mark = e(b.build_select(is, c(*m), mark, "mark"))?.into_int_value();
+            }
+            e(b.build_or(top, mark, "lead"))?
+          } else {
+            let low = e(b.build_and(top, c(0x3F), "low"))?;
+            e(b.build_or(low, c(0x80), "cont"))?
+          };
+          let v = e(b.build_int_truncate(v, i8_t, "byte"))?;
+          let p = rc.byte_ptr(b, buf, c(j))?;
+          e(b.build_store(p, v))?;
+        }
+        let out = rc.new_string(b, n)?;
+        e(b.build_memcpy(out, 1, buf, 1, n))?;
+        e(b.build_return(Some(&out))).map(|_| ())
       }),
     }
   }

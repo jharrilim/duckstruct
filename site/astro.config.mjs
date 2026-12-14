@@ -85,6 +85,7 @@ export default defineConfig({
 						'docs/reference/strings',
 						'docs/reference/arrays',
 						'docs/reference/file',
+						'docs/reference/json',
 						'docs/reference/math',
 					],
 				},

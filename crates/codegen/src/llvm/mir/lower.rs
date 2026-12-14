@@ -2231,6 +2231,26 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
+        // The `json` module's leaves: string helpers beside the string methods.
+        (leaf, [x])
+          if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
+        {
+          let m = crate::llvm::string_methods::StrMethod::leaf(leaf)
+            .unwrap_or(crate::llvm::string_methods::StrMethod::Length);
+          use crate::llvm::string_methods::StrMethod::*;
+          let (takes, gives) = match m {
+            FromCode => (Kind::Number, Kind::Str),
+            _ => (Kind::Str, Kind::Number),
+          };
+          let x = self.expect_kind(b, x, scope, takes)?;
+          return Ok(b.emit(
+            gives,
+            Op::StrMethod {
+              method: m,
+              args: vec![x],
+            },
+          ));
+        }
         // The `math` module's leaves: LLVM's intrinsics, which become the C library's
         // functions or single instructions.
         (leaf, args)
@@ -2422,9 +2442,9 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf => Kind::Number,
+          Length | IndexOf | ParseNumber | CodeOf => Kind::Number,
           Contains | StartsWith | EndsWith => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase => Kind::Str,
+          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode => Kind::Str,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
         return Ok(b.emit(

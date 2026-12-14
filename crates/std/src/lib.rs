@@ -159,6 +159,7 @@ register_stdlib! {
   }
   modules {
     file => file::DESCRIPTOR;
+    json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
   }
 }

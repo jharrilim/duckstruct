@@ -1,0 +1,45 @@
+{"a":[1,-25,0.125,0.001],"b":true,"c":false,"d":null,"e":{},"f":[]}
+"plain"
+0
+"q\" b\\ s/ \b\f\n\r\t Aé€ 🦆"
+{
+  "name": "duck",
+  "size": 3,
+  "tags": [
+    "a",
+    "b"
+  ],
+  "size": 4,
+  "none": null
+}
+4
+no missing
+duck!
+"b"
+no fifth tag
+2
+true
+not a number
+{"n":0.3333333333333333,"inf":null,"list":[false,"tab\there"]}
+expected a value, found end of text at character 0
+expected a value, found end of text at character 2
+expected a value, found `]` at character 3
+expected `:`, found a number at character 5
+expected a string key, found `}` at character 7
+expected a string key or `}`, found a number at character 1
+malformed number `01` at character 0
+malformed number `1.` at character 0
+malformed number `-` at character 0
+malformed number `1e` at character 0
+expected `,` or a closing bracket, found a number at character 3
+unterminated string at character 0
+control character in a string at character 2
+unexpected `nul` at character 0
+unexpected `tru` at character 0
+expected the end of the text, found `]` at character 3
+unknown escape `\x` at character 2
+malformed \u escape at character 5
+lone surrogate in a \u escape at character 7
+lone surrogate in a \u escape at character 6
+expected a value or `]`, found end of text at character 1
+expected a value, found end of text at character 5
