@@ -20,6 +20,7 @@ case_conversion: live=0 allocations=55 bytes=2081
 closures: live=0 allocations=0 bytes=0
 declarations_before_called_functions: live=0 allocations=54 bytes=2165
 destructuring: live=0 allocations=2 bytes=88
+empty_array_of_structs: live=0 allocations=32 bytes=1373
 empty_array_pattern: live=0 allocations=7 bytes=232
 enum_in_option_field: live=0 allocations=57 bytes=1774
 enums: live=0 allocations=8 bytes=361

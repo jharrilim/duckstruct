@@ -571,6 +571,13 @@ impl Lowerer<'_, '_> {
       func.ret = ret;
       return Ok(func);
     }
+    // A body that never ends gives nothing to fit what it declares.
+    if let Some(ret) = declared.filter(|_| self.nevers.contains(&result)) {
+      b.terminate(super::Terminator::Abort);
+      let mut func = b.finish();
+      func.ret = ret;
+      return Ok(func);
+    }
     let body_kind = b.kind(result);
     let mismatch = || {
       format!(
@@ -1212,6 +1219,9 @@ impl Lowerer<'_, '_> {
   /// `await` on one value: a task's result, or the value itself. A union with tasks among
   /// its members (a handler that may or may not wait) awaits whichever it holds.
   fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    if self.nevers.contains(&v) {
+      return Ok(v);
+    }
     match b.kind(v) {
       Kind::Task(id) => {
         let result = self.generator.task_result(id);
@@ -2542,6 +2552,10 @@ impl Lowerer<'_, '_> {
 
   /// `obj.field`, switching on a union's members.
   fn read_field(&mut self, b: &mut FunctionBuilder, obj: Var, field: &str) -> Result<Var, String> {
+    // An element of `[]`, say: the program has stopped already.
+    if self.nevers.contains(&obj) {
+      return Ok(obj);
+    }
     if let Kind::Boxed(id) = b.kind(obj) {
       let inner = b.emit(self.generator.box_inner(id), Op::Unbox(obj));
       return self.read_field(b, inner, field);
@@ -2835,6 +2849,9 @@ impl Lowerer<'_, '_> {
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
     }
+    if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
+      return Ok(*never);
+    }
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
@@ -3047,6 +3064,9 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    if self.nevers.contains(&recv) {
+      return Ok(recv);
+    }
     if let Kind::Union(_) = b.kind(recv) {
       return self.switch_on_union(b, recv, |lowerer, b, member, _| {
         lowerer.method_call(b, member, method, trait_name, args, ty, scope)
@@ -3260,6 +3280,9 @@ impl Lowerer<'_, '_> {
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
     }
+    if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
+      return Ok(Some(*never));
+    }
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
     Ok(Some(self.emit_call(b, func, arg_vars, ret, assumed)))
@@ -3275,9 +3298,16 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    if self.nevers.contains(&value) {
+      return Ok(value);
+    }
     let mut arg_vars = Vec::with_capacity(args.len());
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
+    }
+    // An argument that never arrives: nor is the call made.
+    if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
+      return Ok(*never);
     }
     self.call_with(b, value, arg_vars, ty)
   }

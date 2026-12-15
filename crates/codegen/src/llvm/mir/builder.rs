@@ -166,7 +166,29 @@ impl FunctionBuilder {
     self.func.coroutine
   }
 
-  pub(crate) fn finish(self) -> Function {
+  /// The function built. Blocks nothing reaches are emptied: lowering goes on in one after
+  /// the program has stopped (an element of `[]`), where it may use values that the blocks
+  /// that do run hold.
+  pub(crate) fn finish(mut self) -> Function {
+    let mut reached = vec![false; self.func.blocks.len()];
+    let mut next = vec![BlockId(0)];
+    while let Some(BlockId(i)) = next.pop() {
+      if !std::mem::replace(&mut reached[i as usize], true) {
+        next.extend(
+          self.func.blocks[i as usize]
+            .term
+            .targets()
+            .iter()
+            .map(|t| t.block),
+        );
+      }
+    }
+    for (block, reached) in self.func.blocks.iter_mut().zip(reached) {
+      if !reached {
+        block.insts.clear();
+        block.term = Terminator::Abort;
+      }
+    }
     self.func
   }
 }

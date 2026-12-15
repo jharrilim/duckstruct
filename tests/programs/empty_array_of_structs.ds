@@ -1,0 +1,47 @@
+// An empty array in a struct whose elements can't be told from their type alone (they hold
+// functions): code that would use an element, after checking there is one, still compiles.
+
+struct Route { name: string, handle: f(string): string }
+struct Routes { all: [Route] }
+
+f none(): Routes = Routes { all: [] }
+
+f find(routes: [Route], name: string): number =
+  for r in routes |0 - 1| |found, i| if r.name == name { break i } else { found }
+
+f shout(s: string): string = s.to_uppercase() + "!"
+
+f answer(routes: [Route], name: string): string {
+  let i = find(routes, name)
+  if i >= 0 { shout(routes[i].handle(name)) } else { "nothing for " + name }
+}
+
+struct Later { name: string, handle: f(string): Task<string> }
+struct Laters { all: [Later] }
+
+f no_laters(): Laters = Laters { all: [] }
+
+// The last of them, whether or not there is one: the program would stop if it ran.
+f last(routes: [Later], name: string): Task<string> = routes[routes.length() - 1].handle(name)
+
+f waited(routes: [Later], name: string) {
+  let count = routes.length()
+  if count > 0 {
+    shout(last(routes, name).await) + routes[0].handle(name).await
+  } else {
+    "nobody waits for " + name
+  }
+}
+
+f slowly(s: string) {
+  let t = no_laters()
+  let rest = waited(t.all, s).await
+  s + ", " + rest
+}
+
+print(answer(none().all, "a"))
+print(waited(no_laters().all, "b").await)
+let one = Routes { all: none().all.push(Route { name: "a", handle: f(s: string) = s + " found" }) }
+print(answer(one.all, "a"))
+print(waited(no_laters().all.push(Later { name: "c", handle: slowly }), "c").await)
+print(answer(one.all, "b"))
