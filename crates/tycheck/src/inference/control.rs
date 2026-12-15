@@ -269,10 +269,7 @@ impl TyCheck {
     scope.push_frame();
     let elem_ty = Self::join_element_types_for_iterable(iterable_ty);
     let learned = matches!(elem_ty, Ty::Object(None) | Ty::Generic);
-    let element = self.ty_db.alloc(TypedExpr::VariableRef {
-      var: bind_name.to_string(),
-      ty: elem_ty,
-    });
+    let element = self.alloc_binding(bind_name, elem_ty);
     if learned {
       self.learned_elements.insert(element);
     }
@@ -280,21 +277,9 @@ impl TyCheck {
     if let Some((acc_n, idx_n)) = fold_params {
       // The accumulator changes every iteration, so only its type carries over from the
       // initializer (`acc_ty`), not the initial value (folding `acc` to it would be wrong).
-      scope.define(
-        acc_n.clone(),
-        self.ty_db.alloc(TypedExpr::VariableRef {
-          var: acc_n.clone(),
-          ty: acc_ty,
-        }),
-      );
+      scope.define(acc_n.clone(), self.alloc_binding(acc_n, acc_ty));
       if let Some(idx_n) = idx_n {
-        scope.define(
-          idx_n.clone(),
-          self.ty_db.alloc(TypedExpr::VariableRef {
-            var: idx_n.clone(),
-            ty: Ty::Number(None),
-          }),
-        );
+        scope.define(idx_n.clone(), self.alloc_binding(idx_n, Ty::Number(None)));
       }
     }
     let where_shaped = where_clause.map(|w| self.infer_expr(scope, w, module_map));
@@ -487,12 +472,7 @@ impl TyCheck {
         Ty::Array(ArrayTy::Elements(elem_tys)) => Some(
           elem_tys
             .iter()
-            .map(|ty| {
-              self.ty_db.alloc(TypedExpr::VariableRef {
-                var: bind_name.clone(),
-                ty: ty.clone(),
-              })
-            })
+            .map(|ty| self.alloc_binding(&bind_name, ty.clone()))
             .collect(),
         ),
         _ => None,
@@ -911,10 +891,7 @@ impl TyCheck {
   ) -> (TypedDatabaseIdx, TypedDatabaseIdx, Vec<Ty>) {
     scope.push_frame();
     if let Some((name, _)) = state {
-      let value = self.ty_db.alloc(TypedExpr::VariableRef {
-        var: name.clone(),
-        ty: state_ty.clone().unwrap_or(Ty::Generic),
-      });
+      let value = self.alloc_binding(name, state_ty.clone().unwrap_or(Ty::Generic));
       scope.define(name.clone(), value);
     }
     let condition_typed = self.infer_expr(scope, condition, module_map);
@@ -984,14 +961,36 @@ impl TyCheck {
     )
   }
 
+  /// A hidden name of its own for a `let` in a block that shadows `name`.
+  fn hidden_name(&mut self, name: &str) -> String {
+    self.local_shadows += 1;
+    format!("{}__ds_local{}", name, self.local_shadows)
+  }
+
   pub(super) fn infer_block(
     &mut self,
     scope: &mut Scope,
     stmts: &[Stmt],
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let functions = self.function_definitions(stmts);
+    let functions: Vec<_> = functions
+      .into_iter()
+      .map(|(name, def)| {
+        // One held by a `let` that will go by a hidden name (below) does already to the
+        // functions before it, which would otherwise refer to what it shadows.
+        let first = stmts.iter().find_map(|stmt| match stmt {
+          Stmt::VariableDef { name: n, .. } if *n == name => Some(true),
+          Stmt::FunctionDef { name: n, .. } if *n == name => Some(false),
+          _ => None,
+        });
+        let hidden = first == Some(true) && scope.is_present(&name);
+        let hidden = hidden.then(|| self.hidden_name(&name));
+        (name, def, hidden)
+      })
+      .collect();
     scope.push_frame();
-    scope.declare_pending(self.function_definitions(stmts));
+    scope.declare_pending(functions);
     let count = stmts.len();
     let stmts = stmts
       .iter()
@@ -1002,14 +1001,23 @@ impl TyCheck {
         // references after it use: the earlier binding keeps its name, for its value and
         // for functions defined before (code generators bind each name once in a scope,
         // and its value can then use the earlier one, as in `let a = a + 1`).
-        let (shadows, before) = match stmt {
-          Stmt::VariableDef { name, .. } => (scope.is_present(name), scope.frame_def(name)),
-          _ => (false, None),
+        let (shadows, reserved, before) = match stmt {
+          Stmt::VariableDef { name, .. } => {
+            let reserved = scope.reserved_name(name);
+            let shadows = match scope.is_pending_here(name) {
+              true => reserved.is_some(),
+              false => scope.is_present(name),
+            };
+            (shadows, reserved, scope.frame_def(name))
+          }
+          _ => (false, None, None),
         };
         let mut typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
         if let (TypedStmt::VariableDef { name, .. }, true) = (&mut typed, shadows) {
-          self.local_shadows += 1;
-          let binding = format!("{}__ds_local{}", name, self.local_shadows);
+          let binding = match reserved {
+            Some(binding) => binding.to_string(),
+            None => self.hidden_name(name),
+          };
           scope.rename(name.clone(), binding.clone(), before);
           *name = binding;
         }

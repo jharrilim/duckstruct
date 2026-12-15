@@ -30,6 +30,7 @@ impl TyCheck {
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
+      Some(Later::own(name)),
       &type_params,
       &params,
       &param_types,
@@ -45,7 +46,10 @@ impl TyCheck {
         self.param_defaults.insert(func_value, defaults);
       }
     }
-    scope.define(name.to_string(), func_value);
+    if scope.define_function(name.to_string(), func_value) {
+      // What the bodies that call it were found to give was with the one before.
+      self.repeats.forget();
+    }
     TypedStmt::FunctionDef {
       name: name.to_string(),
       value: func_value,
@@ -134,6 +138,7 @@ impl TyCheck {
     &mut self,
     scope: &mut Scope,
     name: &Option<String>,
+    own: Option<Rc<Later>>,
     type_params: &[(String, Option<String>)],
     params: &[String],
     param_types: &[Option<hir::ty::TypeExpr>],
@@ -237,10 +242,9 @@ impl TyCheck {
         (key, idx)
       })
       .collect();
-    if let Some(name) = name {
-      scope.push_named_frame(name.to_string());
-    } else {
-      scope.push_function_frame();
+    match &own {
+      Some(own) => scope.push_named_frame(own),
+      None => scope.push_function_frame(),
     }
     scope.define_args(&params);
     self.report_default_problems(body);
@@ -381,6 +385,9 @@ impl TyCheck {
     });
     scope.pop_frame();
     let idx = self.ty_db.alloc(expr);
+    if let Some(own) = own {
+      own.reach(idx);
+    }
     if let Some(ret) = generic_ret {
       self.generic_ret_types.insert(idx, ret);
     }

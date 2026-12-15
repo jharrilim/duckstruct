@@ -126,6 +126,8 @@ impl TyCheck {
       let fn_idx = self.infer_function(
         scope,
         &Some(method.name.clone()),
+        // It's called as a method: its name alone isn't it, in its body or anywhere.
+        None,
         &type_params,
         &params,
         &param_types,

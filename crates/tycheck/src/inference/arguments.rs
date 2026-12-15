@@ -298,7 +298,7 @@ impl TyCheck {
             self.infer_function_call_impl(scope, &function, &vec![], &no_arguments, module_map);
           // One of the wrong type is reported where it's written.
           let definition = match self.ty_db.expr(&function) {
-            TypedExpr::VariableRef { var, .. } => scope.def(var).unwrap_or(function),
+            TypedExpr::VariableRef { .. } => self.referent(scope, function).unwrap_or(function),
             _ => function,
           };
           let wrong = self
@@ -356,20 +356,20 @@ impl TyCheck {
       _ => return None,
     };
     // A call to itself, or to one defined further down.
-    if scope.is_late_binding(name) {
+    if let Some(function) = scope.without_definition(name) {
+      if let Some(pending) = &function.pending {
+        let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = &pending.stmt
+        else {
+          return None;
+        };
+        return self.written_signature(name, value);
+      }
       return self
         .defining
         .iter()
         .rev()
         .find(|(n, _)| n == name)
         .map(|(_, signature)| signature.clone());
-    }
-    if let Some((pending, _)) = scope.pending_def(name) {
-      let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = &pending.stmt
-      else {
-        return None;
-      };
-      return self.written_signature(name, value);
     }
     // Not a parameter, which stands for another function at each call.
     if !scope.is_definition(name) {

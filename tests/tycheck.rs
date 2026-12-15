@@ -4934,3 +4934,125 @@ mod closure_shadowing {
     expect(&format!("{add}{other}"), number(8.0));
   }
 }
+
+/// A function's body means by a name the function its block defines further down, or the
+/// function itself, whatever else is called that further out or where it's called from.
+mod later_function_names {
+  use super::*;
+
+  fn expect(code: &str, value: f64) {
+    expect_type_for_definition(&tycheck(code), "r", Ty::Number(Some(value)));
+  }
+
+  const G: &str = "f g() {\n f a() = later()\n f later() = 2\n a()\n}\n";
+
+  #[test]
+  fn a_later_function_wins_over_an_outer_one() {
+    expect(&format!("f later() = 1\n{G}let r = g()"), 2.0);
+    expect(&format!("let later = \"no\"\n{G}let r = g()"), 2.0);
+    expect(&format!("{G}f later() = 1\nlet r = g()"), 2.0);
+  }
+
+  #[test]
+  fn a_later_function_wins_over_a_parameter_around_it() {
+    let g = G.replace("g()", "g(later)");
+    expect(&format!("{g}let r = g(1)"), 2.0);
+  }
+
+  #[test]
+  fn a_later_function_wins_over_the_callers_names() {
+    let g = "f g(x) = later(x)\nf later(x) = x + 1\n";
+    let local = "f main() {\n let later = \"no\"\n let r = g(1)\n r\n}\nlet r = main()";
+    expect(&format!("{g}{local}"), 2.0);
+    let param = "f main(later) = g(1)\nlet r = main(\"no\")";
+    expect(&format!("{g}{param}"), 2.0);
+    // Through a closure made in the called body, and as a value.
+    let closure = "f g(x) {\n let h = f() = later(x)\n h()\n}\nf later(x) = x + 1\n";
+    expect(&format!("{closure}{local}"), 2.0);
+    let value = "f g(x) {\n let k = later\n k(x)\n}\nf later(x) = x + 1\n";
+    expect(&format!("{value}{local}"), 2.0);
+  }
+
+  /// One held by a `let` too, whose own value still has what it shadows.
+  #[test]
+  fn a_later_function_can_be_a_let() {
+    let g = G.replace("f later()", "let later = f()");
+    expect(&format!("f later() = 1\n{g}let r = g()"), 2.0);
+    let g = "f g() {\n f a() = later()\n let later = f() = later() + 10\n a()\n}\n";
+    expect(&format!("f later() = 1\n{g}let r = g()"), 11.0);
+    expect(&format!("{g}f later() = 1\nlet r = g()"), 11.0);
+  }
+
+  #[test]
+  fn a_returned_closure_keeps_a_later_function() {
+    let g = "f g() {\n f a() = later()\n f later() = 2\n a\n}\n";
+    expect(&format!("f later() = 1\n{g}let h = g()\nlet r = h()"), 2.0);
+  }
+
+  #[test]
+  fn a_block_checked_again_has_later_functions_of_its_own() {
+    let g = "f g(n) {\n f a() = later()\n f later() = n + 1\n a()\n}\n";
+    expect(&format!("{g}let r = g(1) * 10 + g(2)"), 23.0);
+  }
+
+  const FACT: &str = "f fact(n) = if n == 0 { 1 } else { n * fact(n - 1) }\n";
+
+  #[test]
+  fn recursion_is_to_the_function_itself() {
+    let inner = format!("f g() {{\n{FACT}fact(3)\n}}\n");
+    expect(&format!("f fact(n) = 100\n{inner}let r = g()"), 6.0);
+    expect(&format!("{inner}f fact(n) = 100\nlet r = g()"), 6.0);
+    let main = "f main(fact) = fact3()\nf fact3() = fact(3)\nlet r = main(\"no\")";
+    expect(&format!("{FACT}{main}"), 6.0);
+    // From a closure in it, and held by a `let`.
+    let down = "f down(n) {\n let h = f() = if n == 0 { 0 } else { down(n - 1) + 1 }\n h()\n}\n";
+    let inner = format!("f g() {{\n{down}down(3)\n}}\n");
+    expect(&format!("f down(n) = 50\n{inner}let r = g()"), 3.0);
+    let held = FACT.replace("f fact(n)", "let fact = f(n)");
+    let held = format!("f g() {{\n{held}fact(3)\n}}\nf main(fact) = g()\n");
+    expect(&format!("{held}let r = main(\"no\")"), 6.0);
+  }
+
+  #[test]
+  fn mutual_recursion_is_between_the_functions_of_the_block() {
+    let both = "f even(n) = if n == 0 { 1 } else { odd(n - 1) }\n\
+      f odd(n) = if n == 0 { 0 } else { even(n - 1) }\n";
+    let inner = format!("f g() {{\n{both}even(4) * 10 + even(3)\n}}\n");
+    let outer = "f even(n) = 7\nf odd(n) = 8\n";
+    expect(&format!("{outer}{inner}let r = g()"), 10.0);
+    let main = "f main(odd) {\n let even = \"no\"\n go()\n}\n";
+    let go = "f go() = even(4) * 10 + even(3)\n";
+    expect(&format!("{both}{go}{main}let r = main(1)"), 10.0);
+  }
+
+  /// A function given to another that has one of the same name in its closure.
+  #[test]
+  fn a_function_argument_is_the_callers() {
+    let main = "f main() {\n f later(x) = x + 1\n apply(later)\n}\nlet r = main()";
+    let apply = "f apply(h) = h(1)\n";
+    let later = "f later(x) = x + 100\n";
+    expect(&format!("{apply}{later}{main}"), 2.0);
+    expect(&format!("{later}{apply}{main}"), 2.0);
+  }
+
+  /// Not the outer one, which isn't what it'll call later.
+  #[test]
+  fn a_call_that_comes_to_a_function_before_its_definition_is_an_error() {
+    let g = "f g() {\n f a() = later()\n let r = a()\n f later() = 2\n r\n}\n";
+    let checked = tycheck(&format!("f later() = 1\n{g}let r = g()"));
+    let errors: Vec<_> = checked
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message())
+      .collect();
+    assert!(
+      !errors.is_empty()
+        && errors
+          .iter()
+          .all(|t| *t == "`later` is used before its definition"),
+      "{:?}",
+      errors
+    );
+  }
+}

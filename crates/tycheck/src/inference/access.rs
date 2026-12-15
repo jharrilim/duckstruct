@@ -423,11 +423,13 @@ impl TyCheck {
       // The function being checked (a recursive call), or one defined further down the
       // block, used from a function body: what it is isn't known yet, but it's referred to
       // by name.
-      Reference::Unfinished => {
-        return self.ty_db.alloc(TypedExpr::VariableRef {
-          var: var.to_string(),
+      Reference::Unfinished(function) => {
+        let reference = self.ty_db.alloc(TypedExpr::VariableRef {
+          var: function.hidden.as_deref().unwrap_or(var).to_string(),
           ty: Ty::Generic,
-        })
+        });
+        self.refers.insert(reference, Refers::Later(function));
+        return reference;
       }
       Reference::Missing => return self.ty_db.alloc(TypedExpr::Error),
       Reference::Argument(arg) => return arg,
@@ -454,10 +456,39 @@ impl TyCheck {
       return def;
     }
     let ty = self.ty_db.expr(&def).ty();
-    self.ty_db.alloc(TypedExpr::VariableRef {
+    let reference = self.ty_db.alloc(TypedExpr::VariableRef {
       var: renamed.unwrap_or(var).to_string(),
       ty,
-    })
+    });
+    self.refers.insert(reference, Refers::To(def));
+    reference
+  }
+
+  /// What a binding that stands for no other expression (a loop's element, a narrowed
+  /// name) is defined as: a reference to itself.
+  pub(super) fn alloc_binding(&mut self, name: &str, ty: Ty) -> TypedDatabaseIdx {
+    let binding = self.ty_db.alloc(TypedExpr::VariableRef {
+      var: name.to_string(),
+      ty,
+    });
+    self.refers.insert(binding, Refers::To(binding));
+    binding
+  }
+
+  /// What the variable `reference` is defined as, when that's known: what its name meant
+  /// where it's written, which needn't be what it means in `scope` (in the body of a
+  /// function it's an argument of).
+  pub(super) fn referent(
+    &self,
+    scope: &Scope,
+    reference: TypedDatabaseIdx,
+  ) -> Option<TypedDatabaseIdx> {
+    match (self.refers.get(&reference), self.ty_db.expr(&reference)) {
+      (Some(Refers::To(def)), _) => Some(*def),
+      (Some(Refers::Later(function)), _) => scope.definition_of(function),
+      (None, TypedExpr::VariableRef { var, .. }) => scope.def(var),
+      _ => None,
+    }
   }
 
   pub(super) fn infer_object_field_access(
@@ -786,7 +817,7 @@ impl TyCheck {
     for _ in 0..32 {
       match self.ty_db.expr(&idx) {
         TypedExpr::Object { .. } => return true,
-        TypedExpr::VariableRef { var, .. } => match scope.def(var) {
+        TypedExpr::VariableRef { .. } => match self.referent(scope, idx) {
           Some(def) if def != idx => idx = def,
           _ => return false,
         },
@@ -871,7 +902,7 @@ impl TyCheck {
         // `a.b.c`: constrain field `c` of whatever `a.b` is. `a` may be the object literal
         // itself or a reference to the `let` holding it.
         let inner_object = match self.ty_db.expr(object) {
-          TypedExpr::VariableRef { var, .. } => scope.def(var).unwrap_or(*object),
+          TypedExpr::VariableRef { .. } => self.referent(scope, *object).unwrap_or(*object),
           _ => *object,
         };
         if let TypedExpr::Object { fields, .. } = self.ty_db.expr(&inner_object) {
@@ -900,7 +931,8 @@ impl TyCheck {
           );
         }
       }
-      TypedExpr::FunctionParameter { name: var, .. } | TypedExpr::VariableRef { var, .. } => {
+      parameter_or_variable @ (TypedExpr::FunctionParameter { .. }
+      | TypedExpr::VariableRef { .. }) => {
         // A struct instance's fields are declared, an array's methods are built in or
         // given by impls, and a union's or trait-typed value's were checked where they're
         // read: there's no constraint to learn.
@@ -913,12 +945,15 @@ impl TyCheck {
         // A variable whose value isn't known yet (a recursive call's result, say) used with
         // a built-in's name (`rest.push(x)`) may be an array or a string, whose methods
         // those are: it isn't an object with that method alone.
-        if matches!(self.ty_db.expr(object), TypedExpr::VariableRef { .. })
-          && self.is_builtin_method_name(field)
-        {
+        let is_variable = matches!(parameter_or_variable, TypedExpr::VariableRef { .. });
+        if is_variable && self.is_builtin_method_name(field) {
           return;
         }
-        if let Some(param_idx) = scope.def(var) {
+        let learned = match is_variable {
+          true => self.referent(scope, *object),
+          false => Some(*object),
+        };
+        if let Some(param_idx) = learned {
           self
             .ty_db
             .edit_ty(&param_idx, |original_ty| match original_ty {

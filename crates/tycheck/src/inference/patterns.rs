@@ -65,7 +65,7 @@ impl TyCheck {
       }
       match self.ty_db.expr(&idx) {
         TypedExpr::FunctionParameter { .. } => return !self.annotated_params.contains(&idx),
-        TypedExpr::VariableRef { var, .. } => match scope.def(var) {
+        TypedExpr::VariableRef { .. } => match self.referent(scope, idx) {
           Some(def) if def != idx => idx = def,
           _ => return false,
         },

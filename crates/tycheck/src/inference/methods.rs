@@ -215,22 +215,24 @@ impl TyCheck {
           ),
         }
       }
-      TypedExpr::VariableRef { var, ty } => match scope.def(var).map(|d| self.ty_db.expr(&d)) {
-        Some(TypedExpr::Object { fields, .. }) => object_fields(fields),
-        Some(
-          TypedExpr::Unresolved
-          | TypedExpr::VariableRef { .. }
-          | TypedExpr::FunctionParameter { .. },
-        )
-        | None => MethodTarget::Dynamic,
-        // Its type isn't known (`let y = await x` with `x` an unannotated parameter): it
-        // may have the method, so the call is dispatched when the program runs.
-        Some(_) if matches!(ty, Ty::Generic) => MethodTarget::Dynamic,
-        Some(_) => unknown(
-          format!("`{}` has no method `{}`", ty.written(), method),
-          format!("`{}` is {}", var, crate::english::a(ty.written())),
-        ),
-      },
+      TypedExpr::VariableRef { var, ty } => {
+        match self.referent(scope, object).map(|d| self.ty_db.expr(&d)) {
+          Some(TypedExpr::Object { fields, .. }) => object_fields(fields),
+          Some(
+            TypedExpr::Unresolved
+            | TypedExpr::VariableRef { .. }
+            | TypedExpr::FunctionParameter { .. },
+          )
+          | None => MethodTarget::Dynamic,
+          // Its type isn't known (`let y = await x` with `x` an unannotated parameter): it
+          // may have the method, so the call is dispatched when the program runs.
+          Some(_) if matches!(ty, Ty::Generic) => MethodTarget::Dynamic,
+          Some(_) => unknown(
+            format!("`{}` has no method `{}`", ty.written(), method),
+            format!("`{}` is {}", var, crate::english::a(ty.written())),
+          ),
+        }
+      }
       TypedExpr::Object { fields, .. } => object_fields(fields),
       // Anything else (a field read, a call's result): a type that can't have the method
       // is an error; one that may is dispatched when the program runs.
@@ -477,8 +479,8 @@ impl TyCheck {
   fn is_object_literal(&self, scope: &Scope, object: TypedDatabaseIdx) -> bool {
     match self.ty_db.expr(&object) {
       TypedExpr::Object { .. } => true,
-      TypedExpr::VariableRef { var, .. } => matches!(
-        scope.def(var).map(|d| self.ty_db.expr(&d)),
+      TypedExpr::VariableRef { .. } => matches!(
+        self.referent(scope, object).map(|d| self.ty_db.expr(&d)),
         Some(TypedExpr::Object { .. })
       ),
       _ => false,

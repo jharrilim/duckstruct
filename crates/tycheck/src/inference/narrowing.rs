@@ -202,10 +202,7 @@ impl TyCheck {
       // The case's scope: the narrowed bindings, then a pattern's names, then the body.
       scope.push_frame();
       for (var, ty) in &bindings {
-        let binding = self.ty_db.alloc(TypedExpr::VariableRef {
-          var: var.clone(),
-          ty: ty.clone(),
-        });
+        let binding = self.alloc_binding(var, ty.clone());
         scope.define(var.clone(), binding);
       }
       // A pattern's names and tests, in order. A test that may fail makes the case cover
@@ -328,10 +325,7 @@ impl TyCheck {
               tests: tests.clone(),
               ty: Ty::Boolean(known),
             });
-            let narrowed = self.ty_db.alloc(TypedExpr::VariableRef {
-              var: var.clone(),
-              ty: passes.unwrap_or(part_ty),
-            });
+            let narrowed = self.alloc_binding(var, passes.unwrap_or(part_ty));
             scope.define(var.clone(), narrowed);
             steps.push(TypedCaseStep::Is {
               var: var.clone(),
@@ -803,10 +797,7 @@ impl TyCheck {
     }
     scope.push_frame();
     for (var, ty) in bindings {
-      let binding = self.ty_db.alloc(TypedExpr::VariableRef {
-        var: var.clone(),
-        ty: ty.clone(),
-      });
+      let binding = self.alloc_binding(var, ty.clone());
       scope.define(var.clone(), binding);
     }
     let typed = self.infer_expr(scope, expr, module_map);

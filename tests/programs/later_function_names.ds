@@ -1,0 +1,94 @@
+// A function's body means by a name the function its block defines further down, or the
+// function itself, whatever else is called that further out or where it's called from.
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+f later(x) = x + 100
+
+// Over an outer function: with a known argument, then with one known when it runs.
+f over_outer(n) {
+  f a(x) = later(x)
+  f later(x) = x + 1
+  a(n)
+}
+let r1 = over_outer(1)
+print(r1)
+print(over_outer(z + 1))
+
+// Over a parameter.
+f over_param(later) {
+  f a(x) = later(x)
+  f later(x) = x + 2
+  a(1)
+}
+let r2 = over_param(0)
+print(r2)
+print(over_param(z))
+
+// Held by a `let`, whose own value has the one it shadows.
+f held(n) {
+  f a(x) = later(x)
+  let later = f(x) = later(x) + 1000
+  a(n)
+}
+let r3 = held(1)
+print(r3)
+print(held(z + 1))
+
+// The caller's names aren't the called function's.
+f calls(x) = further(x)
+f further(x) = x + 3
+f caller(n) {
+  let further = "the caller's"
+  let r = calls(n)
+  "${r} ${further}"
+}
+let r4 = caller(1)
+print(r4)
+print(caller(z + 1))
+
+// Returned from its block.
+f returns() {
+  f a() = later()
+  f later() = "returned"
+  a
+}
+let returned = returns()
+let r5 = returned()
+print(r5)
+
+// Recursion, under an outer function of the same name.
+f fact(n) = 0 - n
+f recursive(n) {
+  f fact(n) = if n == 0 { 1 } else { n * fact(n - 1) }
+  fact(n)
+}
+let r6 = recursive(5)
+print(r6)
+print(recursive(z + 5))
+print(fact(5))
+
+// Mutual recursion, the same way.
+f even(n) = "outer even"
+f odd(n) = "outer odd"
+f mutual(n) {
+  f even(n) = if n == 0 { "even" } else { odd(n - 1) }
+  f odd(n) = if n == 0 { "odd" } else { even(n - 1) }
+  even(n)
+}
+let r7 = mutual(4)
+print(r7)
+let r8 = mutual(7)
+print(r8)
+print(mutual(z + 7))
+
+// A function given to one that knows another of that name.
+f apply(h, x) = h(x)
+f gives(n) {
+  f later(x) = x + 4
+  apply(later, n)
+}
+let r9 = gives(1)
+print(r9)
+print(gives(z + 1))

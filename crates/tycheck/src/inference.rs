@@ -29,7 +29,7 @@ use std::rc::Rc;
 use crate::diagnostics::{CallPath, Diagnostics};
 use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
-use crate::scope::{PendingDef, Scope};
+use crate::scope::{Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
 use crate::typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
@@ -55,6 +55,15 @@ pub struct TraitSignature {
   pub defaults: Vec<Option<String>>,
   pub param_types: Vec<Option<hir::ty::TypeExpr>>,
   pub ret: Option<hir::ty::TypeExpr>,
+}
+
+/// What a variable refers to.
+#[derive(Debug)]
+enum Refers {
+  /// What it's defined as.
+  To(TypedDatabaseIdx),
+  /// A function that had no definition yet where it's written.
+  Later(Rc<Later>),
 }
 
 #[derive(Debug)]
@@ -147,6 +156,9 @@ pub struct TyCheck {
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
+  /// What each variable refers to: what its name means where it's written. Where a call's
+  /// body comes to it as an argument, the same name can mean something else.
+  refers: HashMap<TypedDatabaseIdx, Refers>,
   /// References to another module's items (`use m::{x}`, `m::x`). Their `var` names the
   /// item in that module, so a call through one is typed from the item's signature rather
   /// than by looking the name up here, where it could be a different function.
@@ -164,7 +176,7 @@ pub struct TyCheck {
   local_shadows: usize,
   /// Functions defined further down being checked ahead of a call to them (see
   /// `call_ahead`), so two that call each other don't check each other forever.
-  checking_ahead: Vec<String>,
+  checking_ahead: Vec<DatabaseIdx>,
   /// What checking ahead found, so a later function is checked once however many calls
   /// to it there are (rather than once per call, which takes exponential time for
   /// functions that each call the next one twice): its definition, keyed by where its
@@ -330,6 +342,7 @@ impl TyCheck {
       repeats: repeats::Repeats::default(),
       local_shadows: 0,
       checking_ahead: Vec::new(),
+      refers: HashMap::default(),
       ahead_defs: HashMap::default(),
       ahead_calls: HashMap::default(),
       calls_through_variables: HashMap::default(),
@@ -502,7 +515,9 @@ impl TyCheck {
       .into_iter()
       .map(|(_, s)| s.clone())
       .collect();
-    scope.declare_pending(self.function_definitions(&top_level));
+    let functions = self.function_definitions(&top_level).into_iter();
+    // A `let` that defines a name first keeps it.
+    scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
     // How many times each top-level name has been defined so far.
     let mut defined: HashMap<String, usize> = HashMap::new();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
@@ -557,6 +572,7 @@ impl TyCheck {
           ty,
         } => {
           let value_span = self.hir_db.get_expr(value).span();
+          scope.start_let(name);
           let value = self.infer_value(scope, value, module_map);
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
@@ -775,7 +791,7 @@ impl TyCheck {
         // An undefined name. (A call's callee is looked up without this, so calling an
         // undefined function reports the call's own error, with its suggestions.)
         if matches!(self.ty_db.expr(&t), TypedExpr::Error) && scope.def(var).is_none() {
-          if scope.pending(var) == Some(false) {
+          if scope.is_too_early(var) {
             self.push_used_before_definition(var, ast.span());
           } else {
             let mut d = Diagnostic::error(
@@ -827,6 +843,7 @@ impl TyCheck {
         return self.infer_function(
           scope,
           name,
+          name.as_deref().map(Later::own),
           type_params,
           params,
           param_types,
@@ -1165,37 +1182,41 @@ impl TyCheck {
     functions
   }
 
-  /// The type of a call to `name`, a function its block defines further down, made from
-  /// a function body above it: what the call gives when the definition, checked ahead in
-  /// that block as it stands here, is called with `args`. Only the type: what it's worked
+  /// The type of a call to `function`, which the block `depth` deep defines further down,
+  /// made from a function body above it: what the call gives when the definition, checked
+  /// ahead in that block as it stands here, is called with `args`. Only the type: what it's worked
   /// out to be isn't known, as the call happens later, and the definition's own mistakes
   /// are reported when it's reached. `_` while that function is already being checked
   /// ahead (two that call each other).
   fn call_ahead(
     &mut self,
     scope: &Scope,
-    name: &str,
+    function: &Later,
+    depth: usize,
     args: &Vec<TypedDatabaseIdx>,
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Ty {
     // It depends on which functions are being checked ahead.
     self.repeats.note_one_off();
-    let Some((pending, depth)) = scope.pending_def(name) else {
+    let Some(pending) = &function.pending else {
       return Ty::Generic;
     };
-    let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = pending.stmt else {
+    let (Stmt::FunctionDef { name, value, .. } | Stmt::VariableDef { name, value, .. }) =
+      &pending.stmt
+    else {
       return Ty::Generic;
     };
+    let value = *value;
     let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
     let call_key = (value, depth, format!("{:?}", arg_tys));
     if let Some(ty) = self.ahead_calls.get(&call_key) {
       return ty.clone();
     }
-    if self.checking_ahead.iter().any(|n| n == name) {
+    if self.checking_ahead.contains(&value) {
       return Ty::Generic;
     }
-    self.checking_ahead.push(name.to_string());
+    self.checking_ahead.push(value);
     let reported = self.diagnostics.bundle.items.len();
     let shadows = self.local_shadows;
     let start = self.start_check();
@@ -1382,8 +1403,8 @@ impl TyCheck {
     }
     match self.ty_db.expr(&idx) {
       TypedExpr::FunctionDef(_) => Some(vec![idx]),
-      TypedExpr::VariableRef { var, .. } => {
-        let def = scope.renamed_def(var).or_else(|| scope.plain_def(var))?;
+      TypedExpr::VariableRef { .. } => {
+        let def = self.referent_of(scope, idx)?;
         if def == idx {
           return None;
         }
@@ -1441,14 +1462,24 @@ impl TyCheck {
           Some(defs)
         }
       },
-      TypedExpr::VariableRef { var, .. } => {
-        let def = scope.renamed_def(var).or_else(|| scope.plain_def(var))?;
+      TypedExpr::VariableRef { .. } => {
+        let def = self.referent_of(scope, idx)?;
         if def == idx {
           return None;
         }
         self.array_function_defs(scope, def, at, depth + 1)
       }
       _ => None,
+    }
+  }
+
+  /// As [`TyCheck::referent`], by the variable's name as code generators will see it.
+  fn referent_of(&self, scope: &Scope, variable: TypedDatabaseIdx) -> Option<TypedDatabaseIdx> {
+    match self.ty_db.expr(&variable) {
+      TypedExpr::VariableRef { var, .. } if !self.refers.contains_key(&variable) => {
+        scope.renamed_def(var).or_else(|| scope.plain_def(var))
+      }
+      _ => self.referent(scope, variable),
     }
   }
 
@@ -1747,33 +1778,19 @@ impl TyCheck {
       TypedExpr::VariableRef { var, .. } if self.imported_refs.contains(lhs) => {
         self.call_by_signature(lhs, &var, args, ast)
       }
-      // A `let` that shadows another name, by its hidden name: its value, as below.
-      TypedExpr::VariableRef { var, .. } if scope.renamed_def(&var).is_some() => {
-        let def = scope.renamed_def(&var).expect("renamed");
-        let value = self.ty_db.expr(&def).clone();
-        if Self::is_runtime_function_value(&value) {
-          return self.runtime_function_call(scope, lhs, def, &value, args, ast, module_map);
-        }
-        let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
-        let named = matches!(
-          self.ty_db.expr(&def),
-          TypedExpr::FunctionDef(FunctionDef { name: Some(_), .. })
-        );
-        if !named && matches!(self.ty_db.expr(&call), TypedExpr::FunctionCall { .. }) {
-          self.calls_through_variables.insert(call, *lhs);
-        }
-        call
-      }
       TypedExpr::VariableRef { var, .. } => {
-        if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
-          // A recursive call from inside the function being inferred, or a call to one
-          // defined further down: keep it a call so code generators still emit it with its
-          // arguments. A recursive call's type isn't known yet; a later function's is
-          // worked out by checking it ahead.
-          let ty = if scope.is_late_binding(&var) {
-            Ty::Generic
-          } else {
-            self.call_ahead(scope, &var, args, ast, module_map)
+        // A recursive call from inside the function being inferred, or a call to one
+        // defined further down: keep it a call so code generators still emit it with its
+        // arguments. A recursive call's type isn't known yet; a later function's is
+        // worked out by checking it ahead.
+        let unfinished = match self.refers.get(lhs) {
+          Some(Refers::Later(function)) => scope.unfinished(function),
+          _ => None,
+        };
+        if let Some(Unfinished { function, block }) = unfinished {
+          let ty = match block {
+            Some(depth) => self.call_ahead(scope, &function, depth, args, ast, module_map),
+            None => Ty::Generic,
           };
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
             var: var.clone(),
@@ -1786,7 +1803,7 @@ impl TyCheck {
             ty,
           });
         }
-        match scope.plain_def(&var) {
+        match self.referent_of(scope, *lhs) {
           // A reference that is its own definition (an imported item bound by `use`).
           Some(def) if def == *lhs => self.call_by_signature(lhs, &var, args, ast),
           // The variable holds a function chosen at runtime (an if/else of functions, say):
@@ -2161,8 +2178,8 @@ impl TyCheck {
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
         // A name that isn't defined; anything else in error was reported already.
-        if let Some(name) = Self::function_call_callee_display_name(ast)
-          .filter(|name| scope.pending(name) == Some(false))
+        if let Some(name) =
+          Self::function_call_callee_display_name(ast).filter(|name| scope.is_too_early(name))
         {
           self.push_used_before_definition(&name, ast.span());
           return self.ty_db.alloc(TypedExpr::Error);

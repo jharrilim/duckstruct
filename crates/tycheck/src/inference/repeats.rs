@@ -8,8 +8,10 @@
 //!
 //! - the function, and what's known of each argument ([`TyCheck::arguments_key`]): its
 //!   type, values included, and whatever else of the expression the body can tell apart;
-//! - what the names mean that the body takes from its caller's scope, rather than from
-//!   its closure: itself, and functions defined after it ([`Watch`]);
+//! - what the names mean that the body takes from its caller's scope, as its closure
+//!   doesn't have them ([`Watch`]). It has itself and the functions defined after it: what
+//!   those are is settled once they're defined, and a body that comes to one before that
+//!   isn't kept;
 //! - the types of the expressions it can refer to, which learning a parameter's type from
 //!   its uses changes ([`crate::typed_db::TypedDatabase::changed`]);
 //! - the structs, traits and impls defined so far (defining one forgets everything kept);
@@ -136,10 +138,10 @@ impl TyCheck {
     }
     let start = self.start_check();
     self.repeats.within += 1;
-    // The body sees what was in scope where it was defined, and only for names it didn't
-    // see there (functions its block defines further down, the function itself), what's in
-    // scope here: a name defined again since then still means the earlier definition in
-    // it.
+    // The body sees what was in scope where it was defined, functions its block defines
+    // further down and the function itself included, and only for names it didn't see there
+    // what's in scope here: a name defined again since then still means the earlier
+    // definition in it.
     let (mut called, watch) = scope.called(closure_scope);
     called.push_frame();
     called.define_args(bindings);
@@ -431,9 +433,31 @@ impl TyCheck {
         }
         // Any other variable is followed by its name.
         TypedExpr::VariableRef { var, .. } => {
-          let itself = scope.def(var) == Some(*arg) || scope.plain_def(var) == Some(*arg);
-          key.extend([2, flags, u8::from(itself)]);
+          key.extend([2, flags]);
           write_text(&mut key, var);
+          match self.refers.get(arg) {
+            Some(Refers::To(def)) => {
+              let raw = u32::from(def.into_raw());
+              refers_before = refers_before.max(raw + 1);
+              key.extend([1, u8::from(def == arg)]);
+              key.extend(raw.to_le_bytes());
+            }
+            // These are kept as long as the checker is, so no other is ever there.
+            Some(Refers::Later(function)) => {
+              let reached = scope.definition_of(function);
+              key.extend([2, u8::from(reached.is_some())]);
+              key.extend((Rc::as_ptr(function) as usize).to_le_bytes());
+              if let Some(def) = reached {
+                let raw = u32::from(def.into_raw());
+                refers_before = refers_before.max(raw + 1);
+                key.extend(raw.to_le_bytes());
+              }
+            }
+            None => {
+              let itself = scope.def(var) == Some(*arg) || scope.plain_def(var) == Some(*arg);
+              key.extend([0, u8::from(itself)]);
+            }
+          }
         }
         // Anything else may be looked into.
         _ => {
@@ -763,6 +787,40 @@ mod tests {
     let tycheck = check(&source);
     assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(1.0)));
     assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(1.0)));
+  }
+
+  /// So are the functions defined after `g`, and `g` itself.
+  #[test]
+  fn a_callers_name_like_a_later_function_is_not_part_of_what_is_repeated() {
+    let g = "f g(x) = if x == 0 { later(x) } else { g(x - 1) }\nf later(x) = x + 1\n";
+    let other = "f other() {\nlet later = 5\ng(1)\n}\nf another(g) = other()\n";
+    let source = format!("{g}{other}let a = g(1)\nlet b = another(2)\nlet c = g(1)");
+    let tycheck = check(&source);
+    assert!(!tycheck.diagnostics.has_errors());
+    for name in ["a", "b", "c"] {
+      assert_eq!(ty_of(&tycheck, name), Ty::Number(Some(1.0)));
+    }
+    assert_eq!(body_of(&tycheck, "a"), body_of(&tycheck, "c"));
+  }
+
+  /// A function that calls one defined again gives what the latest does.
+  #[test]
+  fn a_call_is_checked_again_once_a_function_it_calls_is_redefined() {
+    let source = "f g() {\nf a() = later()\nf later() = 1\nlet x = a()\n\
+      f later() = 2\nx * 10 + a()\n}\nlet r = g()";
+    assert_eq!(ty_of(&check(source), "r"), Ty::Number(Some(12.0)));
+  }
+
+  /// Two functions of the same name are different arguments.
+  #[test]
+  fn a_function_argument_is_told_apart_by_what_it_is() {
+    let source = "f ap(h) = h(1)\n\
+      f one() {\nf k(x) = x + 1\nap(k)\n}\n\
+      f two() {\nf k(x) = x + 2\nap(k)\n}\n\
+      let a = one()\nlet b = two()";
+    let tycheck = check(source);
+    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(2.0)));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(3.0)));
   }
 
   #[test]

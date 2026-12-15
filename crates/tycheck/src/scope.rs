@@ -18,6 +18,43 @@ pub struct PendingDef {
   pub before: Vec<Rc<hir::stmt::Stmt>>,
 }
 
+/// A function that code inside it, or above it in its block, can name before it's defined.
+/// The closures of that code share this, as what they mean by the name is this function
+/// wherever they're called from, and whenever: once it's defined, its definition.
+#[derive(Debug)]
+pub struct Later {
+  name: Rc<str>,
+  /// For one its block defines further down; otherwise only its own body can name it.
+  pub pending: Option<PendingDef>,
+  /// The hidden name its definition will go by (see [`Frame::renamed`]), if it's to.
+  pub hidden: Option<Rc<str>>,
+  def: Cell<Option<Reached>>,
+}
+
+/// The definition a [`Later`] function has now.
+#[derive(Debug, Clone, Copy)]
+struct Reached {
+  def: TypedDatabaseIdx,
+  is_let: bool,
+}
+
+impl Later {
+  /// The function named `name` that's about to be checked.
+  pub fn own(name: &str) -> Rc<Later> {
+    Rc::new(Later {
+      name: name.into(),
+      pending: None,
+      hidden: None,
+      def: Cell::new(None),
+    })
+  }
+
+  /// Says what it's defined as, for one no block has further down.
+  pub fn reach(&self, def: TypedDatabaseIdx) {
+    self.def.set(Some(Reached { def, is_let: false }));
+  }
+}
+
 /// What names stand for. The names are shared, as a closure has a copy of every name it
 /// can see.
 type Names<T> = FxIndexMap<Rc<str>, T>;
@@ -26,8 +63,8 @@ type Names<T> = FxIndexMap<Rc<str>, T>;
 /// like blocks, functions, and loops.
 #[derive(Debug, Default, Clone)]
 pub struct Frame {
-  /// Optionally defined for functions to allow for recursion detection.
-  name: Option<String>,
+  /// The function this is the body of, for one that can name itself.
+  own: Option<Rc<Later>>,
   id: usize,
   defs: Names<TypedDatabaseIdx>,
   args: Names<TypedDatabaseIdx>,
@@ -37,7 +74,18 @@ pub struct Frame {
   function: bool,
   /// Functions this block defines further down, not checked yet, with their definitions:
   /// callable from function bodies inside the block before their definitions are reached.
-  pending: Names<Rc<PendingDef>>,
+  pending: Names<Rc<Later>>,
+  /// Those whose definitions have been reached since.
+  reached: Names<Rc<Later>>,
+  /// The `let` whose value is being checked, when the name in there is still what's
+  /// around this block, though it's one of `pending`.
+  valuing: Option<Rc<str>>,
+  /// A copy of a block, for checking one of `pending` before it's reached: what's defined
+  /// here isn't so for closures made in the block itself.
+  ahead: bool,
+  /// For a closure's captured names (see [`Scope::flatten`]): the functions without a
+  /// definition yet where it was made. A name is in only one of these, `defs` and `args`.
+  captured: Names<Rc<Later>>,
   /// Names this frame's definitions go by in the typed program, where that isn't the name
   /// written: a top-level `let` that redefines a name gets a hidden one of its own, so the
   /// earlier definition (which code above it, and functions defined before it, still use)
@@ -161,11 +209,11 @@ struct Taken {
 }
 
 /// What code that uses a name refers to.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Reference<'a> {
   /// A function without a definition yet, which can be called all the same: the one being
   /// checked, or one defined further down.
-  Unfinished,
+  Unfinished(Rc<Later>),
   /// A `let`, a function, a loop or pattern's binding, or a narrowed name, and the name it
   /// goes by in the typed program where that's a hidden one ([`Frame::renamed`]).
   Definition {
@@ -174,6 +222,29 @@ pub enum Reference<'a> {
     renamed: Option<&'a str>,
   },
   Argument(TypedDatabaseIdx),
+  Missing,
+}
+
+/// Where a function without a definition yet stands.
+#[derive(Debug, Clone)]
+pub struct Unfinished {
+  pub function: Rc<Later>,
+  /// The depth (the frame's place in the scope) of the block that defines it further
+  /// down: `None` when it's being checked.
+  pub block: Option<usize>,
+}
+
+/// What looking a name up finds: the innermost thing called that.
+#[derive(Debug)]
+enum Found<'a> {
+  /// A definition or an argument of this frame.
+  Given(&'a Frame),
+  /// A function that had no definition where the closure was made, and has one now.
+  Reached(&'a Later, Reached),
+  /// A function without a definition yet, where it may be called.
+  Unfinished(Unfinished),
+  /// One its block defines further down, named by code that runs before that.
+  TooEarly(&'a Rc<Later>),
   Missing,
 }
 
@@ -196,6 +267,12 @@ impl Frame {
   /// What `name`, as written in the typed program, refers to in this frame (see
   /// [`Scope::plain_def`]).
   fn plain_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
+    if let Some(later) = self.captured.get(name) {
+      return match later.hidden {
+        Some(_) => self.plain.get(name).copied(),
+        None => later.def.get().map(|reached| reached.def),
+      };
+    }
     let def = if self.renamed.contains_key(name) {
       // With neither, it was defined around this frame before.
       self.plain.get(name).or_else(|| self.args.get(name))
@@ -209,9 +286,32 @@ impl Frame {
   fn forget(&mut self, name: &str) {
     self.defs.shift_remove(name);
     self.args.shift_remove(name);
+    self.captured.shift_remove(name);
     self.lets.shift_remove(name);
     self.plain.shift_remove(name);
     self.renamed.shift_remove(name);
+  }
+
+  fn gives(&self, name: &str) -> bool {
+    self.defs.contains_key(name) || self.args.contains_key(name)
+  }
+
+  /// Whether it has anything called `name`, defined yet or not.
+  fn has(&self, name: &str) -> bool {
+    self.gives(name)
+      || self.captured.contains_key(name)
+      || self.pending.contains_key(name)
+      || self.own.as_ref().is_some_and(|own| *own.name == *name)
+  }
+
+  /// Has `name` mean a function without a definition yet in this flattened frame, given
+  /// what the name written still refers to where that goes by a hidden one.
+  fn capture(&mut self, name: &Rc<str>, later: &Rc<Later>, plain: Option<TypedDatabaseIdx>) {
+    self.forget(name);
+    if let Some(plain) = plain {
+      self.plain.insert(Rc::clone(name), plain);
+    }
+    self.captured.insert(Rc::clone(name), Rc::clone(later));
   }
 }
 
@@ -249,11 +349,13 @@ impl Scope {
     self.frames.push(Rc::new(self.new_frame()));
   }
 
-  /// Creates a new frame with a name. This is used for named functions.
-  pub fn push_named_frame(&mut self, name: String) {
-    let mut frame = self.new_named_frame(name);
-    frame.function = true;
-    self.frames.push(Rc::new(frame));
+  /// A frame for the body of `function`, which can name itself. One its block had further
+  /// down, and is checking now, is the same to the closures that have it already.
+  pub fn push_named_frame(&mut self, function: &Rc<Later>) {
+    let pending = self.current_frame().pending.get(&function.name);
+    let own = Rc::clone(pending.unwrap_or(function));
+    self.push_function_frame();
+    self.current_frame_mut().own = Some(own);
   }
 
   /// A frame for the body of a function without a name.
@@ -263,30 +365,43 @@ impl Scope {
     self.frames.push(Rc::new(frame));
   }
 
-  /// Functions the current block defines further down (see [`Frame::pending`]).
-  pub fn declare_pending(&mut self, defs: impl IntoIterator<Item = (String, PendingDef)>) {
+  /// Functions the current block defines further down (see [`Frame::pending`]), each with
+  /// the hidden name it'll go by, if it will.
+  pub fn declare_pending(
+    &mut self,
+    defs: impl IntoIterator<Item = (String, PendingDef, Option<String>)>,
+  ) {
     let pending = &mut self.current_frame_mut().pending;
-    for (name, def) in defs {
+    for (name, def, hidden) in defs {
+      let name: Rc<str> = name.into();
       // A name defined twice is the first definition until it's reached.
-      pending.entry(name.into()).or_insert_with(|| Rc::new(def));
+      pending.entry(Rc::clone(&name)).or_insert_with(|| {
+        Rc::new(Later {
+          name,
+          pending: Some(def),
+          hidden: hidden.map(Into::into),
+          def: Cell::new(None),
+        })
+      });
     }
   }
 
-  /// A function defined further down an enclosing block, as [`Scope::pending`] finds it,
-  /// and the block's depth (its frame's place in this scope).
-  pub fn pending_def(&self, name: &str) -> Option<(Rc<PendingDef>, usize)> {
-    for (i, frame) in self.frames.iter().enumerate().rev() {
-      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
-        self.note(name, i);
-        return None;
-      }
-      if let Some(def) = frame.pending.get(name) {
-        self.note_unsettled(i);
-        return Some((Rc::clone(def), i));
-      }
+  /// Whether the current block has a function called `name` that isn't reached yet.
+  pub fn is_pending_here(&self, name: &str) -> bool {
+    self.current_frame().pending.contains_key(name)
+  }
+
+  /// The hidden name it will go by, if it was given one.
+  pub fn reserved_name(&self, name: &str) -> Option<Rc<str>> {
+    self.current_frame().pending.get(name)?.hidden.clone()
+  }
+
+  /// Notes that the value of the current block's `let name` is being checked next: in it,
+  /// the name is still what it shadows, if it shadows anything.
+  pub fn start_let(&mut self, name: &str) {
+    if self.reserved_name(name).is_some() && self.is_shadowed(name) {
+      self.current_frame_mut().valuing = Some(name.into());
     }
-    self.note(name, 0);
-    None
   }
 
   /// This scope with `closure`'s frames on top, for checking the body of a function called
@@ -324,18 +439,26 @@ impl Scope {
   /// Everything looking `name` up here can give, or `None` while it's a function still
   /// being checked, or one not reached yet.
   fn meaning(&self, name: &str) -> Option<Meaning> {
-    let (frame, unfinished) = self.look_up(name);
-    if unfinished.is_some() {
-      return None;
-    }
-    let definition = frame.and_then(|f| f.defs.get(name)).copied();
+    let (def, definition, is_let, renamed) = match self.find(name) {
+      Found::Unfinished(_) | Found::TooEarly(_) => return None,
+      Found::Missing => (None, false, false, None),
+      Found::Reached(later, reached) => {
+        let hidden = later.hidden.clone();
+        (Some(reached.def), true, reached.is_let, hidden)
+      }
+      Found::Given(frame) => match frame.defs.get(name) {
+        Some(def) => {
+          let renamed = frame.renamed.get(name).cloned();
+          (Some(*def), true, frame.lets.contains_key(name), renamed)
+        }
+        None => (frame.args.get(name).copied(), false, false, None),
+      },
+    };
     Some(Meaning {
-      def: definition.or_else(|| frame?.args.get(name).copied()),
-      definition: definition.is_some(),
-      is_let: definition.is_some() && frame.is_some_and(|f| f.lets.contains_key(name)),
-      renamed: definition
-        .and(frame)
-        .and_then(|f| f.renamed.get(name).cloned()),
+      def,
+      definition,
+      is_let,
+      renamed,
       plain: self.plain_def(name),
       hidden: self.renamed_def(name),
     })
@@ -343,12 +466,17 @@ impl Scope {
 
   /// What code here that uses `name` refers to.
   pub fn reference(&self, name: &str) -> Reference<'_> {
-    let (frame, unfinished) = self.look_up(name);
-    if unfinished == Some(true) {
-      return Reference::Unfinished;
-    }
-    let Some(frame) = frame else {
-      return Reference::Missing;
+    let frame = match self.find(name) {
+      Found::Unfinished(unfinished) => return Reference::Unfinished(unfinished.function),
+      Found::TooEarly(_) | Found::Missing => return Reference::Missing,
+      Found::Reached(later, Reached { def, is_let }) => {
+        return Reference::Definition {
+          def,
+          is_let,
+          renamed: later.hidden.as_deref(),
+        }
+      }
+      Found::Given(frame) => frame,
     };
     match frame.defs.get(name) {
       Some(def) => Reference::Definition {
@@ -360,34 +488,117 @@ impl Scope {
     }
   }
 
-  /// The innermost frame that defines `name` or has an argument called that, and whether,
-  /// before that, it's a function without a definition yet: `Some(true)` for one being
-  /// checked ([`Scope::is_late_binding`]), or defined further down where it may be called
-  /// ([`Scope::pending`]), `Some(false)` where it may not.
-  fn look_up(&self, name: &str) -> (Option<&Frame>, Option<bool>) {
+  /// The innermost thing called `name`. Code that runs before its block defines a function
+  /// called that can still mean something around the block.
+  fn find(&self, name: &str) -> Found<'_> {
     let mut in_function = false;
-    let mut unfinished = None;
+    let mut too_early = None;
     for (i, frame) in self.frames.iter().enumerate().rev() {
-      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
+      if frame.gives(name) {
         self.note(name, i);
-        return (Some(frame), unfinished);
+        return Found::Given(frame);
       }
-      if frame.name.as_deref() == Some(name) {
+      if let Some(later) = frame.captured.get(name) {
+        if later.def.get().is_some() {
+          self.note(name, i);
+        }
+        return self.stands(later);
+      }
+      if let Some(own) = frame.own.as_ref().filter(|own| *own.name == *name) {
         self.note_unsettled(i);
-        unfinished = Some(true);
-      } else if unfinished.is_none() && frame.pending.contains_key(name) {
-        self.note_unsettled(i);
-        unfinished = Some(in_function);
+        return Found::Unfinished(Unfinished {
+          function: Rc::clone(own),
+          block: None,
+        });
+      }
+      if let Some(later) = frame.pending.get(name) {
+        if frame.valuing.as_deref() != Some(name) {
+          self.note_unsettled(i);
+          if in_function {
+            return Found::Unfinished(Unfinished {
+              function: Rc::clone(later),
+              block: Some(i),
+            });
+          }
+          too_early = too_early.or(Some(later));
+        }
       }
       in_function |= frame.function;
     }
     self.note(name, 0);
-    (None, unfinished)
+    too_early.map_or(Found::Missing, Found::TooEarly)
   }
 
-  /// Whether `name` is a definition or an argument here, whatever it is.
+  /// What `later` is by now, for code called from here: its definition, or where the code
+  /// that's yet to define it stands.
+  fn stands<'a>(&self, later: &'a Rc<Later>) -> Found<'a> {
+    if let Some(reached) = later.def.get() {
+      return Found::Reached(later, reached);
+    }
+    let is_it = |other: &Rc<Later>| Rc::ptr_eq(other, later);
+    let unfinished = |block| {
+      Found::Unfinished(Unfinished {
+        function: Rc::clone(later),
+        block,
+      })
+    };
+    let mut in_function = false;
+    for (i, frame) in self.frames.iter().enumerate().rev() {
+      if frame.own.as_ref().is_some_and(is_it) {
+        self.note_unsettled(i);
+        return unfinished(None);
+      }
+      if frame.pending.get(&later.name).is_some_and(is_it) {
+        self.note_unsettled(i);
+        return match in_function {
+          true => unfinished(Some(i)),
+          false => Found::TooEarly(later),
+        };
+      }
+      // Checked ahead, which only this copy of its block knows.
+      if frame.reached.get(&later.name).is_some_and(is_it) {
+        self.note_unsettled(i);
+        if let Some(def) = frame.defs.get(&later.name) {
+          let is_let = frame.lets.contains_key(&later.name);
+          return Found::Reached(later, Reached { def: *def, is_let });
+        }
+      }
+      in_function |= frame.function;
+    }
+    self.note_unsettled(0);
+    unfinished(None)
+  }
+
+  /// The definition `later` has by now, for code called from here.
+  pub fn definition_of(&self, later: &Rc<Later>) -> Option<TypedDatabaseIdx> {
+    match self.stands(later) {
+      Found::Reached(_, reached) => Some(reached.def),
+      _ => None,
+    }
+  }
+
+  /// Where `later` stands, if it has no definition yet and can be called from here.
+  pub fn unfinished(&self, later: &Rc<Later>) -> Option<Unfinished> {
+    match self.stands(later) {
+      Found::Unfinished(unfinished) => Some(unfinished),
+      _ => None,
+    }
+  }
+
+  /// The function without a definition yet that `name` refers to, if it does, even from
+  /// code that can't call it as it runs before its definition.
+  pub fn without_definition(&self, name: &str) -> Option<Rc<Later>> {
+    match self.find(name) {
+      Found::TooEarly(later) => Some(Rc::clone(later)),
+      Found::Unfinished(unfinished) => Some(unfinished.function),
+      _ => None,
+    }
+  }
+
+  /// Whether `name` is anything here: a definition, an argument or a function that's yet
+  /// to be defined.
   pub fn is_present(&self, name: &str) -> bool {
-    let at = self.find(name);
+    let at = self.frames.iter().rposition(|f| f.has(name));
     if let Some(watch) = &self.watch {
       watch.note(name, at.unwrap_or(0), PRESENCE);
     }
@@ -395,6 +606,22 @@ impl Scope {
       taken.note(name);
     }
     at.is_some()
+  }
+
+  /// Whether `name` is anything around the current block where it's written, whatever the
+  /// callers of the function it's in have.
+  fn is_shadowed(&self, name: &str) -> bool {
+    let block = self.frames.len() - 1;
+    // The body this block is in: not one called from further in, when it's checked ahead.
+    let mut watch = self.watch.as_ref();
+    while let Some(called) = watch.filter(|watch| watch.base > block) {
+      watch = called.outer.as_ref();
+    }
+    let around = &self.frames[watch.map_or(0, |watch| watch.base)..block];
+    around.iter().any(|frame| match &frame.taken {
+      Some(taken) => taken.own.contains_key(name),
+      None => frame.has(name),
+    })
   }
 
   /// What a body called from here, checked just now under `watch`, took from this scope:
@@ -427,41 +654,23 @@ impl Scope {
   }
 
   /// This scope as it stands in the block `depth` deep: its frames up to that one, where
-  /// a function [`Scope::pending_def`] finds can be checked ahead of being reached.
+  /// a function the block defines further down ([`Unfinished`]) can be checked ahead of
+  /// being reached.
   pub fn up_to(&self, depth: usize) -> Scope {
-    Scope {
+    let mut scope = Scope {
       frames: self.frames[..=depth].to_vec(),
       watch: self.watch.clone(),
-    }
+    };
+    let block = scope.current_frame_mut();
+    block.ahead = true;
+    block.valuing = None;
+    scope
   }
 
-  /// Where `name` stands as a function defined further down an enclosing block: `None`
-  /// if it isn't one (it's defined, or not declared at all); `Some(true)` from inside a
-  /// function body within that block, where it may be called; `Some(false)` from code
-  /// that runs before its definition.
-  pub fn pending(&self, name: &str) -> Option<bool> {
-    let mut in_function = false;
-    for (i, frame) in self.frames.iter().enumerate().rev() {
-      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
-        self.note(name, i);
-        return None;
-      }
-      if frame.pending.contains_key(name) {
-        self.note_unsettled(i);
-        return Some(in_function);
-      }
-      in_function |= frame.function;
-    }
-    self.note(name, 0);
-    None
-  }
-
-  pub fn new_named_frame(&self, name: String) -> Frame {
-    Frame {
-      name: Some(name),
-      id: self.frames.len() - 1,
-      ..Default::default()
-    }
+  /// Whether `name` is a function its block defines further down, used by code that runs
+  /// before that.
+  pub fn is_too_early(&self, name: &str) -> bool {
+    matches!(self.find(name), Found::TooEarly(_))
   }
 
   fn new_frame(&self) -> Frame {
@@ -503,43 +712,65 @@ impl Scope {
   /// True when `name` resolves to a definition (a `let`, function or loop binding) rather
   /// than to a call's argument.
   pub fn is_definition(&self, name: &str) -> bool {
-    self
-      .found(name)
-      .is_some_and(|frame| frame.defs.contains_key(name))
-  }
-
-  /// The innermost frame with a definition or an argument called `name`.
-  fn found(&self, name: &str) -> Option<&Frame> {
-    let at = self.find(name);
-    self.note(name, at.unwrap_or(0));
-    at.map(|i| &*self.frames[i])
-  }
-
-  fn find(&self, name: &str) -> Option<usize> {
-    self
-      .frames
-      .iter()
-      .rposition(|f| f.defs.contains_key(name) || f.args.contains_key(name))
+    match self.find(name) {
+      Found::Given(frame) => frame.defs.contains_key(name),
+      Found::Reached(..) => true,
+      _ => false,
+    }
   }
 
   pub fn define(&mut self, name: String, idx: TypedDatabaseIdx) {
-    let frame = self.current_frame_mut();
-    frame.pending.shift_remove(&*name);
-    frame.lets.swap_remove(&*name);
-    frame.defs.insert(name.into(), idx);
+    self.define_as(name.into(), idx, false);
   }
 
   /// Defines `name` as a `let` (see [`Scope::is_let`]).
   pub fn define_let(&mut self, name: String, idx: TypedDatabaseIdx) {
-    self.define(name.clone(), idx);
-    self.current_frame_mut().lets.insert(name.into(), ());
+    self.define_as(name.into(), idx, true);
+  }
+
+  fn define_as(&mut self, name: Rc<str>, idx: TypedDatabaseIdx, is_let: bool) {
+    let frame = self.current_frame_mut();
+    frame.valuing = None;
+    if let Some(later) = frame.pending.shift_remove(&name) {
+      if !frame.ahead {
+        later.def.set(Some(Reached { def: idx, is_let }));
+      }
+      frame.reached.insert(Rc::clone(&name), later);
+    }
+    if is_let {
+      frame.lets.insert(Rc::clone(&name), ());
+    } else {
+      frame.lets.swap_remove(&name);
+    }
+    frame.defs.insert(name, idx);
+  }
+
+  /// Defines `name` as a function. Whether that changed what it is to closures that had it
+  /// before: one defined again has them call the latest, as the name is the same one.
+  pub fn define_function(&mut self, name: String, idx: TypedDatabaseIdx) -> bool {
+    let frame = self.current_frame();
+    let earlier = match frame.ahead {
+      true => None,
+      false => frame.reached.get(&*name).cloned(),
+    };
+    self.define(name, idx);
+    let reached = Reached {
+      def: idx,
+      is_let: false,
+    };
+    if let Some(later) = &earlier {
+      later.def.set(Some(reached));
+    }
+    earlier.is_some()
   }
 
   /// True when `name` resolves to a `let` binding.
   pub fn is_let(&self, name: &str) -> bool {
-    self
-      .found(name)
-      .is_some_and(|frame| frame.defs.contains_key(name) && frame.lets.contains_key(name))
+    match self.find(name) {
+      Found::Given(frame) => frame.defs.contains_key(name) && frame.lets.contains_key(name),
+      Found::Reached(_, reached) => reached.is_let,
+      _ => false,
+    }
   }
 
   /// Has the current frame's definition of `name` go by `binding` (see [`Frame::renamed`]).
@@ -569,12 +800,21 @@ impl Scope {
     if !binding.contains(HIDDEN) {
       return None;
     }
-    let at = self
-      .frames
-      .iter()
-      .rposition(|frame| frame.hidden.contains_key(binding));
-    self.note(binding, at.unwrap_or(0));
-    self.frames[at?].hidden.get(binding).copied()
+    let written = &binding[..binding.find(HIDDEN)?];
+    let captured = |frame: &Frame| {
+      let later = frame.captured.get(written)?;
+      later
+        .hidden
+        .as_deref()
+        .filter(|hidden| *hidden == binding)?;
+      later.def.get().map(|reached| reached.def)
+    };
+    let found = self.frames.iter().enumerate().rev().find_map(|(i, frame)| {
+      let def = frame.hidden.get(binding).copied();
+      def.or_else(|| captured(frame)).map(|def| (i, def))
+    });
+    self.note(binding, found.map_or(0, |(i, _)| i));
+    found.map(|(_, def)| def)
   }
 
   /// The definition `name`, as written in the typed program, refers to: as [`Scope::def`],
@@ -601,52 +841,60 @@ impl Scope {
     self.current_frame_mut().args.extend(args);
   }
 
-  pub fn is_late_binding(&self, name: &str) -> bool {
-    // Unless something inside it is named so too: a parameter, or a `let`.
-    for (i, frame) in self.frames.iter().enumerate().rev() {
-      if frame.defs.contains_key(name) || frame.args.contains_key(name) {
-        self.note(name, i);
-        return false;
-      }
-      if frame.name.as_deref() == Some(name) {
-        self.note_unsettled(i);
-        return true;
-      }
-    }
-    self.note(name, 0);
-    false
-  }
-
   /// Looks up a definition to see if it's in scope. Definitions are anything defined by "let",
   /// or function parameters.
   pub fn def(&self, name: &str) -> Option<TypedDatabaseIdx> {
-    let frame = self.found(name)?;
-    frame
-      .defs
-      .get(name)
-      .or_else(|| frame.args.get(name))
-      .copied()
+    match self.find(name) {
+      Found::Given(frame) => frame
+        .defs
+        .get(name)
+        .or_else(|| frame.args.get(name))
+        .copied(),
+      Found::Reached(_, reached) => Some(reached.def),
+      _ => None,
+    }
   }
 
   /// This scope with all of its frames flattened into one, for a closure to capture. Every
   /// name means there what it does here: the innermost frame that gives it says, whether
-  /// that's by a definition or a parameter.
+  /// that's by a definition or a parameter, or it's a function without a definition yet.
   pub fn flatten(&self) -> Scope {
-    let mut frames = self.frames.iter();
     // The outermost has the most names, and is as it will be: the others' go over it.
-    let mut flat = match frames.next() {
-      Some(outermost) => Frame {
-        defs: outermost.defs.clone(),
-        args: outermost.args.clone(),
-        renamed: outermost.renamed.clone(),
-        hidden: outermost.hidden.clone(),
-        plain: outermost.plain.clone(),
-        lets: outermost.lets.clone(),
-        ..Frame::global()
-      },
-      None => Frame::global(),
+    let outermost = &self.frames[0];
+    let mut flat = Frame {
+      defs: outermost.defs.clone(),
+      args: outermost.args.clone(),
+      captured: outermost.captured.clone(),
+      renamed: outermost.renamed.clone(),
+      hidden: outermost.hidden.clone(),
+      plain: outermost.plain.clone(),
+      lets: outermost.lets.clone(),
+      ..Frame::global()
     };
-    for frame in frames {
+    for (i, frame) in self.frames.iter().enumerate() {
+      // What isn't defined yet gives way to what is, in the same frame.
+      let valued = |name: &&Rc<str>| frame.valuing.as_ref() != Some(*name);
+      let pending = frame.pending.iter().filter(|(name, _)| valued(name));
+      let own = frame.own.iter().map(|own| (&own.name, own));
+      for (name, later) in pending.chain(own).filter(|(name, _)| !frame.gives(name)) {
+        let plain = later.hidden.as_ref().and_then(|_| flat.plain_def(name));
+        // The outermost has many, none of which it has anything else for.
+        if i == 0 {
+          flat.captured.insert(Rc::clone(name), Rc::clone(later));
+          continue;
+        }
+        flat.capture(name, later, plain);
+      }
+      if i == 0 {
+        continue;
+      }
+      for (name, later) in &frame.captured {
+        let plain = later.hidden.as_ref().and_then(|_| {
+          let here = frame.plain.get(name).copied();
+          here.or_else(|| flat.plain_def(name))
+        });
+        flat.capture(name, later, plain);
+      }
       for (name, arg) in &frame.args {
         flat.forget(name);
         flat.args.insert(Rc::clone(name), *arg);
@@ -687,12 +935,14 @@ impl Scope {
     }
   }
 
-  /// The names the frames from `base` on give themselves: those they define, and
+  /// The names the frames from `base` on give themselves: those they define (or will), and
   /// parameters.
   fn own_names(&self, base: usize) -> Names<()> {
     let mut own: Names<()> = FxIndexMap::default();
     for frame in self.frames.iter().skip(base) {
-      for name in frame.args.keys().chain(frame.defs.keys()) {
+      let later = frame.captured.keys().chain(frame.pending.keys());
+      let later = later.chain(frame.own.iter().map(|own| &own.name));
+      for name in later.chain(frame.args.keys()).chain(frame.defs.keys()) {
         // A closure's are those it had from the body it was made in.
         let given = match &frame.taken {
           Some(taken) => taken.own.contains_key(name),
@@ -700,7 +950,11 @@ impl Scope {
         };
         // What the name written means, where it's another definition than the one that goes
         // by a hidden name here, may still be the caller's to say.
-        let plain_is_outside = frame.renamed.contains_key(name)
+        let hidden = |later: &Rc<Later>| later.hidden.is_some();
+        let goes_by_another = frame.renamed.contains_key(name)
+          || frame.captured.get(name).is_some_and(hidden)
+          || frame.pending.get(name).is_some_and(hidden);
+        let plain_is_outside = goes_by_another
           && !frame.plain.contains_key(name)
           && !frame.args.contains_key(name)
           && !own.contains_key(name);
@@ -878,7 +1132,10 @@ mod tests {
 
     let flattened = scope.flatten();
     for scope in [&scope, &flattened] {
-      assert_eq!(scope.reference("arg_in_let"), Reference::Argument(inner));
+      assert!(matches!(
+        scope.reference("arg_in_let"),
+        Reference::Argument(arg) if arg == inner
+      ));
       assert!(!scope.is_let("arg_in_let"));
       assert_eq!(scope.def("let_in_arg"), Some(inner));
       assert!(scope.is_let("let_in_arg"));
@@ -965,10 +1222,78 @@ mod tests {
   #[test]
   pub fn test_a_body_that_takes_an_unfinished_function_is_unsettled() {
     let mut caller = Scope::default();
-    caller.push_named_frame("g".to_string());
+    caller.push_named_frame(&Later::own("g"));
     let (body, watch) = caller.called(&Scope::default());
-    assert_eq!(body.reference("g"), Reference::Unfinished);
+    assert!(matches!(body.reference("g"), Reference::Unfinished(_)));
     assert!(caller.taken_by(&watch).is_none());
+  }
+
+  fn pending(name: &str) -> (String, PendingDef, Option<String>) {
+    let def = PendingDef {
+      stmt: hir::stmt::Stmt::Use {
+        path: Vec::new(),
+        items: Vec::new(),
+      },
+      before: Vec::new(),
+    };
+    (name.to_string(), def, None)
+  }
+
+  /// A closure made before a function is defined has that one, not one further out or the
+  /// caller's, and its definition once there is one, wherever it's called from.
+  #[test]
+  pub fn test_a_closure_has_functions_defined_after_it() {
+    let mut ty_db = mock_ty_db();
+    let (outer, later, callers) = (ty_db.mock_ty(), ty_db.mock_ty(), ty_db.mock_ty());
+    let mut scope = Scope::default();
+    scope.define("later".to_string(), outer);
+    scope.push_frame();
+    scope.declare_pending([pending("later")]);
+    scope.push_function_frame();
+    let closure = scope.flatten();
+    scope.pop_frame();
+
+    // Code in the block runs before the definition; a function in it, after.
+    let (called, _) = scope.called(&closure);
+    assert!(called.is_too_early("later"));
+    assert_eq!(called.def("later"), None);
+    scope.push_function_frame();
+    let (called, watch) = scope.called(&closure);
+    assert!(matches!(
+      called.reference("later"),
+      Reference::Unfinished(_)
+    ));
+    assert!(scope.taken_by(&watch).is_none());
+    scope.pop_frame();
+
+    // Checked ahead, it's defined only in that copy of the block.
+    let mut ahead = scope.up_to(1);
+    ahead.define("later".to_string(), callers);
+    assert_eq!(ahead.called(&closure).0.def("later"), Some(callers));
+    assert!(scope.called(&closure).0.is_too_early("later"));
+
+    scope.define("later".to_string(), later);
+    let mut caller = Scope::default();
+    caller.define_let("later".to_string(), callers);
+    let (called, watch) = caller.called(&closure);
+    assert_eq!(called.def("later"), Some(later));
+    let taken = caller.taken_by(&watch).expect("settled");
+    assert_eq!(taken.definitions().count(), 0);
+  }
+
+  /// A function's closure has the function itself, over anything else of its name.
+  #[test]
+  pub fn test_a_closure_has_the_function_it_is_of() {
+    let mut ty_db = mock_ty_db();
+    let (outer, itself) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let mut scope = Scope::default();
+    scope.define("g".to_string(), outer);
+    let own = Later::own("g");
+    scope.push_named_frame(&own);
+    let closure = scope.flatten();
+    scope.pop_frame();
+    own.reach(itself);
+    assert_eq!(scope.called(&closure).0.def("g"), Some(itself));
   }
 
   /// A closure made in a called body has the caller's names as its own: looking one of
