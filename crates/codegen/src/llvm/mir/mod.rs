@@ -490,6 +490,8 @@ pub(crate) enum Op {
   // Globals (by source name).
   LoadGlobal(String),
   StoreGlobal(String, Var),
+  /// The same for one that may have a value already, which is released.
+  ReplaceGlobal(String, Var),
 
   // Reference counting of strings and arrays, inserted by the ownership pass.
   Dup(Var),
@@ -548,6 +550,7 @@ impl Op {
       | Op::MakeBox { value: v, .. }
       | Op::Unbox(v)
       | Op::StoreGlobal(_, v)
+      | Op::ReplaceGlobal(_, v)
       | Op::Dup(v)
       | Op::Drop(v)
       | Op::Await(v)

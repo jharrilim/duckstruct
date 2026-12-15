@@ -97,6 +97,8 @@ pub struct TyCheck {
   trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: HashMap<TypedDatabaseIdx, DatabaseIdx>,
+  /// See [`TyCheck::uses_block_names`].
+  block_methods: HashSet<TypedDatabaseIdx>,
   /// The trait method calls in the checked file's own code (not a linked module's): where
   /// each method's name is written, and the impl it calls. For hover and go to definition.
   pub method_calls: Vec<(TextRange, TypedDatabaseIdx)>,
@@ -309,6 +311,7 @@ impl TyCheck {
       impl_registry: HashSet::default(),
       trait_impl_methods: HashMap::default(),
       impl_method_sources: HashMap::default(),
+      block_methods: HashSet::default(),
       method_calls: Vec::new(),
       struct_names,
       struct_params,
@@ -733,12 +736,13 @@ impl TyCheck {
           methods,
         } => {
           self.repeats.forget();
-          self.validate_trait_impl(scope, trait_name, for_type, methods, module_map);
+          let methods = self.validate_trait_impl(scope, trait_name, for_type, methods, module_map);
           self.repeats.forget();
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::ImplDef {
             trait_name: trait_name.clone(),
             for_type: for_type.clone(),
+            methods,
             value,
           }
         }

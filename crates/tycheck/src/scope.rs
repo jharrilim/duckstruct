@@ -707,6 +707,11 @@ impl Scope {
     }
   }
 
+  /// Whether something inside the top level has anything called `name`.
+  pub fn is_in_block(&self, name: &str) -> bool {
+    self.frames[1..].iter().any(|frame| frame.has(name))
+  }
+
   /// How many frames deep this scope is.
   pub fn depth(&self) -> usize {
     self.frames.len()

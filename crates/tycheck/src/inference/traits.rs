@@ -41,6 +41,7 @@ impl TyCheck {
       .is_some_and(|idx| matches!(self.ty_db.expr(&idx), TypedExpr::StructConstructor { .. }))
   }
 
+  /// Checks an impl, and gives its methods' functions.
   pub(super) fn validate_trait_impl(
     &mut self,
     scope: &mut Scope,
@@ -48,7 +49,7 @@ impl TyCheck {
     for_type: &str,
     methods: &[hir::stmt::ImplMethod],
     module_map: Option<&ModuleMap<'_>>,
-  ) {
+  ) -> Vec<TypedDatabaseIdx> {
     let fallback_span = methods
       .first()
       .and_then(|m| match self.hir_db.get_expr(&m.value) {
@@ -64,7 +65,7 @@ impl TyCheck {
         fallback_span,
         "a second implementation".to_string(),
       );
-      return;
+      return Vec::new();
     }
     self.impl_registry.insert(impl_key);
     // An impl for an enum is one for each of its variants (each a struct at runtime).
@@ -88,7 +89,7 @@ impl TyCheck {
         .with_primary_label(format!("`{for_type}` is not a struct or a primitive type"))
         .with_help("implement traits for structs, `number`, `string` or `boolean`".to_string()),
       );
-      return;
+      return Vec::new();
     }
 
     let Some(required_methods) = self.trait_requirements.get(trait_name).cloned() else {
@@ -98,7 +99,7 @@ impl TyCheck {
         fallback_span,
         "in this impl".to_string(),
       );
-      return;
+      return Vec::new();
     };
 
     let mut impl_signatures = FxIndexMap::default();
@@ -137,6 +138,10 @@ impl TyCheck {
         module_map,
       );
       self.impl_method_sources.insert(fn_idx, method.value);
+      // Any name written in it counts, though it may be one of its own.
+      if ast.identifiers().any(|name| scope.is_in_block(name.text())) {
+        self.block_methods.insert(fn_idx);
+      }
       impl_signatures.insert(method.name.clone(), params.len());
       method_spans.insert(method.name.clone(), ast.span());
       impl_method_idxs.insert(method.name.clone(), fn_idx);
@@ -193,6 +198,7 @@ impl TyCheck {
         }
       }
     }
+    impl_method_idxs.into_values().collect()
   }
 
   pub(super) fn make_dynamic_method_call(
@@ -418,8 +424,19 @@ impl TyCheck {
         )
       })
       .collect();
-    out.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    out.sort_by(|a, b| (&a.0, &a.1, &a.4).cmp(&(&b.0, &b.1, &b.4)));
     out
+  }
+
+  /// Whether the trait method `method` may use names of a block its impl is in, so that it
+  /// can only be made there.
+  pub fn uses_block_names(&self, method: &TypedDatabaseIdx) -> bool {
+    self.block_methods.contains(method)
+  }
+
+  /// Whether `def` is a trait method's function.
+  pub fn is_method(&self, def: &TypedDatabaseIdx) -> bool {
+    self.impl_method_sources.contains_key(def)
   }
 
   /// Every trait and its method names, sorted, so output is stable.

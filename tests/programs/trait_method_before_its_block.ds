@@ -1,0 +1,12 @@
+// A method that uses its block's names, called though the block never ran: the program stops
+// with why and status 1.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+trait Tripled { f tripled(self) }
+
+if count(100) > 200 {
+  let three = count(3)
+  impl Tripled for number { f tripled(self) = self * three }
+  print("made")
+}
+print("on")
+print(count(100).tripled())

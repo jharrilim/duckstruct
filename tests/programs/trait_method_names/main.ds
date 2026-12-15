@@ -1,0 +1,64 @@
+// The names in a trait's method mean what they do where it's written, not where it's
+// called: a caller's parameters and locals of the same names are its own.
+use shapes::{ Square, Area }
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+struct P { x: number }
+f bump(n) = n + 10
+trait T { f up(self) }
+impl T for P { f up(self) = bump(self.x) }
+f g(bump) {
+  let p = P { x: bump }
+  p.up() + 1
+}
+print(g(z + 1))
+
+// The prelude's traits: one the program implements, and its own methods.
+struct Missing { what: string }
+f describe(what) = "no ${what} here"
+impl Error for Missing { f message(self) = describe(self.what) }
+f complain(describe) {
+  let error = Missing { what: "item ${describe}" }
+  error.message()
+}
+print(complain(z + 2))
+f search(self, keep, i) {
+  let xs = [self, keep, i]
+  let found = match xs.find(f(x) = x > i) { Option::Some { value } => value, Option::None => 0 }
+  let second = match xs.get(i - 5) { Option::Some { value } => value, Option::None => 0 }
+  let read = match "${keep}".to_number() { Option::Some { value } => value, Option::None => 0 }
+  found + second + read + (if xs.any(f(x) = x == i) { 100 } else { 0 })
+}
+print(search(z + 5, z + 7, z + 6))
+
+// A linked module's.
+f measure(side, times, square) {
+  let s = Square { side }
+  s.area() + times + square
+}
+print(measure(z + 3, z + 1, z + 1))
+
+// An enum's, called where the variant is known and where it isn't.
+enum Shape { Dot { at: number }, Line { from: number, to: number } }
+trait Size { f size(self): number }
+impl Size for Shape {
+  f size(self): number = match self {
+    Shape::Dot { at } => bump(at),
+    Shape::Line { from, to } => bump(to - from),
+  }
+}
+f size_of(shape: Shape) = shape.size()
+f sizes(bump) {
+  let dot = Shape::Dot { at: bump }
+  let line = Shape::Line { from: bump, to: bump + 5 }
+  dot.size() * 100 + size_of(line) + size_of(dot)
+}
+print(sizes(z + 1))
+
+// A method with the name of something built in.
+trait Printed { f print(self) }
+impl Printed for P { f print(self) = self.x + 1 }
+let printed = P { x: z + 4 }
+print(printed.print())

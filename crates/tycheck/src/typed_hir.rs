@@ -34,6 +34,8 @@ pub enum TypedStmt {
   ImplDef {
     trait_name: String,
     for_type: String,
+    /// Its methods' functions.
+    methods: Vec<TypedDatabaseIdx>,
     value: TypedDatabaseIdx,
   },
   Expr(TypedDatabaseIdx),

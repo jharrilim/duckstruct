@@ -1,0 +1,15 @@
+// An async trait method that uses its block's names, awaited and run by `sync`.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+f fetch(job: number | Task<number>) = job.await + 1
+
+struct Page { id: number }
+trait Load { f load(self) }
+let page = {
+  let label = "page ${count(3)} "
+  impl Load for Page { f load(self) = label + fetch(self.id).await }
+  Page { id: count(7) }
+}
+print(page.load().await)
+print(sync page.load())
+f load_any(item: Load) = item.load().await
+print(sync load_any(page))

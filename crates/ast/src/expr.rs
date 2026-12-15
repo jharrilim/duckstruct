@@ -702,6 +702,15 @@ impl Function {
       .map(|t| t.into_node().unwrap().first_token().unwrap())
   }
 
+  /// Every name written in it: those it uses, and its own.
+  pub fn identifiers(&self) -> impl Iterator<Item = SyntaxToken> {
+    self
+      .0
+      .descendants_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .filter(|token| token.kind() == SyntaxKind::Identifier)
+  }
+
   pub fn body(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }

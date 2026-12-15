@@ -217,12 +217,39 @@ pub struct JsGenerator<'tycheck> {
   /// (`Duckstruct.Lib.Traits.call`), and traits tested with `is`: a prelude trait
   /// (`Search`) is registered only when one of these needs it.
   dynamic_trait_uses: RefCell<HashSet<String>>,
+  /// Trait methods called so in a blocking version, which calls theirs.
+  blocking_trait_uses: RefCell<HashSet<String>>,
   /// Generating a blocking version of a function (`name__sync`, for `sync`): `await` is
   /// direct, and calls to async functions call their blocking versions.
   sync_mode: Cell<bool>,
-  /// Top-level functions whose blocking versions the generated code calls, in the order
+  /// Functions the generated code calls beside the program's definitions, in the order
   /// first needed; each is emitted once.
-  sync_wanted: RefCell<Vec<String>>,
+  wanted: RefCell<Vec<Wanted>>,
+  /// What each trait method called or registered so far goes by in the output.
+  method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// The type each trait method's impl is for (an enum, rather than its variants).
+  method_types: HashMap<TypedDatabaseIdx, String>,
+}
+
+/// A function the output needs beside the program's definitions.
+#[derive(Debug, Clone, PartialEq)]
+enum Wanted {
+  /// The blocking version of the top-level function of this name.
+  Blocking(String),
+  /// A trait method, as a top-level function.
+  Method(TypedDatabaseIdx),
+  /// A trait method's blocking version.
+  BlockingMethod(TypedDatabaseIdx),
+}
+
+/// The traits and impls registered with the trait runtime so far.
+#[derive(Default)]
+struct Registrations {
+  js: Vec<String>,
+  traits: HashSet<String>,
+  impls: HashSet<(String, String, String)>,
+  /// Those of `impls` whose blocking versions are.
+  blocking: HashSet<(String, String, String)>,
 }
 
 impl<'tycheck> CodeGenerator for JsGenerator<'tycheck> {
@@ -233,6 +260,14 @@ impl<'tycheck> CodeGenerator for JsGenerator<'tycheck> {
 
 impl<'tycheck> JsGenerator<'tycheck> {
   pub fn new(tycheck: &'tycheck TyCheck) -> Self {
+    let method_types = tycheck
+      .trait_impls()
+      .into_iter()
+      .map(|(for_type, _, fn_idx, ..)| {
+        let own = for_type.split("::").next().unwrap_or_default();
+        (fn_idx, own.to_string())
+      })
+      .collect();
     Self {
       tycheck,
       external_functions: None,
@@ -242,8 +277,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
       owned_self_calls: RefCell::new(HashMap::new()),
       own_counter: Cell::new(0),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
+      blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
-      sync_wanted: RefCell::new(Vec::new()),
+      wanted: RefCell::new(Vec::new()),
+      method_names: RefCell::new(HashMap::new()),
+      method_types,
     }
   }
 
@@ -302,10 +340,205 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
+  /// Has `wanted` emitted, once.
+  fn want(&self, wanted: Wanted) {
+    let mut all = self.wanted.borrow_mut();
+    if !all.contains(&wanted) {
+      all.push(wanted);
+    }
+  }
+
+  /// The JavaScript function that `def` is, when it's a trait's method, queued to be
+  /// emitted: a top-level one, as the method's names mean what they do where it's written,
+  /// not where it's called. It's called `P$up$1`: its type, its name and a number, which
+  /// no other name has (a `$` from a module's path has a name after it).
+  fn method_name(&self, def: &TypedDatabaseIdx) -> Option<String> {
+    let for_type = self.method_types.get(def)?;
+    let TypedExpr::FunctionDef(FunctionDef { name, .. }) = self.tycheck.ty_db.expr(def) else {
+      return None;
+    };
+    self.want(Wanted::Method(*def));
+    let mut names = self.method_names.borrow_mut();
+    let n = names.len() + 1;
+    let js = names.entry(*def).or_insert_with(|| {
+      let method = name.as_deref().unwrap_or_default();
+      format!("{}${}${}", for_type.replace('/', "$"), method, n)
+    });
+    Some(js.clone())
+  }
+
+  /// A trait method as the function `name`, or its blocking version as `name__sync`.
+  fn generate_method(&self, name: &str, def: &TypedDatabaseIdx, blocking: bool) -> String {
+    if blocking {
+      return self.generate_blocking_fn(name, def);
+    }
+    let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(def)
+    else {
+      return String::new();
+    };
+    let was = self.sync_mode.replace(false);
+    let body_js = self.generate_expr(body);
+    let is_async = self.awaits(body);
+    self.sync_mode.set(was);
+    format!(
+      "{}function {}({}) {{ {} }}",
+      if is_async { "async " } else { "" },
+      name,
+      js_params(params.keys()),
+      self.returning(body, &body_js)
+    )
+  }
+
+  /// An impl in a block: those of its methods that use the block's names are made there,
+  /// and kept in the top-level variables they're called by.
+  fn generate_local_methods(&self, methods: &[TypedDatabaseIdx]) -> String {
+    let mut out = Vec::new();
+    for def in methods {
+      if !self.tycheck.uses_block_names(def) {
+        continue;
+      }
+      let Some(name) = self.method_name(def) else {
+        continue;
+      };
+      out.push(format!(
+        "{} = {};",
+        name,
+        self.generate_method("", def, false)
+      ));
+      if self.is_async_def(def) {
+        self.want(Wanted::BlockingMethod(*def));
+        let blocking = self.generate_method("", def, true);
+        out.push(format!("{}__sync = {};", name, blocking));
+      }
+    }
+    out.join(" ")
+  }
+
+  /// Emits what's wanted from the `from`th on into `body`: emitting one may need more.
+  /// How many have been emitted.
+  fn generate_wanted(&self, from: usize, body: &mut Vec<String>) -> usize {
+    let mut i = from;
+    loop {
+      let Some(wanted) = self.wanted.borrow().get(i).cloned() else {
+        return i;
+      };
+      i += 1;
+      let (def, blocking) = match wanted {
+        Wanted::Blocking(name) => {
+          if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(&name) {
+            body.push(self.generate_blocking_fn(&js_name(&name), value));
+          }
+          continue;
+        }
+        Wanted::Method(def) => (def, false),
+        Wanted::BlockingMethod(def) => (def, true),
+      };
+      // One that uses its block's names is made there.
+      if !self.tycheck.uses_block_names(&def) {
+        let name = self.method_name(&def).unwrap_or_default();
+        body.push(self.generate_method(&name, &def, blocking));
+      }
+    }
+  }
+
+  /// The variables holding the methods made in blocks (see `generate_local_methods`):
+  /// until the block runs, a function that stops the program, saying so.
+  fn local_method_variables(&self) -> Option<String> {
+    let wanted = self.wanted.borrow().clone();
+    let variables: Vec<String> = wanted
+      .iter()
+      .filter_map(|wanted| {
+        let (def, blocking) = match wanted {
+          Wanted::Method(def) => (def, ""),
+          Wanted::BlockingMethod(def) => (def, "__sync"),
+          Wanted::Blocking(_) => return None,
+        };
+        let TypedExpr::FunctionDef(FunctionDef { name, .. }) = self.tycheck.ty_db.expr(def) else {
+          return None;
+        };
+        if !self.tycheck.uses_block_names(def) {
+          return None;
+        }
+        Some(format!(
+          "{}{} = {}.unmade({})",
+          self.method_name(def)?,
+          blocking,
+          TRAITS,
+          js_string(name.as_deref().unwrap_or_default(), '"')
+        ))
+      })
+      .collect();
+    if variables.is_empty() {
+      return None;
+    }
+    self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+    Some(format!("let {};", variables.join(", ")))
+  }
+
+  /// `receiver.method(args)` where the receiver's type isn't known: an async trait
+  /// method's blocking version when `blocking`.
+  fn generate_dynamic_call(
+    &self,
+    receiver: &TypedDatabaseIdx,
+    method: &str,
+    args: &[TypedDatabaseIdx],
+    trait_name: Option<&str>,
+    blocking: bool,
+  ) -> String {
+    // The checker didn't know the receiver's type (a parameter, say), so it may be an
+    // array: an array satisfies a duck type through its built-in methods.
+    let recv = self.generate_expr(receiver);
+    if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
+      return js;
+    }
+    // A trait method: the implementation for the value's type, found when the program
+    // runs (or else the value's own method).
+    if self.tycheck.is_trait_method(method) {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+      self
+        .dynamic_trait_uses
+        .borrow_mut()
+        .insert(method.to_string());
+      if blocking {
+        self
+          .blocking_trait_uses
+          .borrow_mut()
+          .insert(method.to_string());
+      }
+      let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+      // Within its trait, when that's known: another may give the type a method of
+      // the same name.
+      let within = match (trait_name, blocking) {
+        (Some(t), _) => format!(", {}", js_string(t, '"')),
+        (None, true) => ", undefined".to_string(),
+        (None, false) => String::new(),
+      };
+      return format!(
+        "{}.call({}, {}, [{}]{}{})",
+        TRAITS,
+        recv,
+        js_string(method, '"'),
+        args_v.join(", "),
+        within,
+        if blocking { ", true" } else { "" }
+      );
+    }
+    let args_str = args
+      .iter()
+      .map(|a| self.generate_expr(a))
+      .collect::<Vec<_>>()
+      .join(", ");
+    format!("{}.{}({})", recv, method, args_str)
+  }
+
   /// A call to `def`'s blocking version (`name__sync`), queued to be emitted. Only a
-  /// named top-level function has one; calling another async function value blocking
-  /// fails when the program runs.
+  /// named top-level function or a trait's method has one; calling another async function
+  /// value blocking fails when the program runs.
   fn blocking_call(&self, def: &TypedDatabaseIdx, args_str: &str) -> String {
+    if let Some(name) = self.method_name(def) {
+      self.want(Wanted::BlockingMethod(*def));
+      return format!("{}__sync({})", name, args_str);
+    }
     let name = match self.tycheck.ty_db.expr(def) {
       TypedExpr::FunctionDef(_) => self.top_level_function(def).map(str::to_string),
       TypedExpr::VariableRef { var, .. } if self.tycheck.ty_db.definition(var).is_some() => {
@@ -315,10 +548,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
     };
     match name {
       Some(n) => {
-        if !self.sync_wanted.borrow().contains(&n) {
-          self.sync_wanted.borrow_mut().push(n.clone());
-        }
-        format!("{}__sync({})", js_name(&n), args_str)
+        let js = js_name(&n);
+        self.want(Wanted::Blocking(n));
+        format!("{}__sync({})", js, args_str)
       }
       None => format!(
         "(() => {{ throw new Error({}); }})()",
@@ -448,22 +680,24 @@ impl<'tycheck> JsGenerator<'tycheck> {
         body.push(js);
       }
     }
-    // Blocking versions of the functions that `sync` (or another blocking version) calls,
-    // a linked module's included; emitting one may need more.
-    let mut i = 0;
-    while i < self.sync_wanted.borrow().len() {
-      let name = self.sync_wanted.borrow()[i].clone();
-      if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(&name) {
-        body.push(self.generate_blocking_fn(&name, value));
-      }
-      i += 1;
-    }
-    // Traits and their implementations, registered first so they're in place before
-    // anything runs: a call on a value whose type isn't known until then is dispatched to
-    // them, and `x is Trait` checks against them.
-    // In the same scope as the program's functions, which they call: inside the async
+    // Beside the definitions: the trait methods that are called, and blocking versions of
+    // the functions that `sync` (or another blocking version) calls, a linked module's
+    // included. And traits and their implementations, registered first so they're in place
+    // before anything runs: a call on a value whose type isn't known until then is
+    // dispatched to them, and `x is Trait` checks against them. Each may need more of the
+    // other.
+    // All in the same scope as the program's functions, which they call: inside the async
     // function a top level that awaits runs in.
-    let registrations = self.trait_registrations();
+    let mut registered = Registrations::default();
+    let mut emitted = 0;
+    loop {
+      emitted = self.generate_wanted(emitted, &mut body);
+      if !self.register_traits(&mut registered) {
+        break;
+      }
+    }
+    let mut registrations = registered.js;
+    registrations.splice(0..0, self.local_method_variables());
     if top_level_awaits {
       let all: Vec<String> = registrations.into_iter().chain(body).collect();
       stmts.push(format!("(async () => {{\n{}\n}})();", all.join("\n")));
@@ -474,11 +708,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
     stmts.join("\n")
   }
 
-  /// The program's traits and impls, registered with the trait runtime. A prelude trait
-  /// and its impls only when the generated code dispatches one of its methods at run time
-  /// (or tests for it with `is`): calls on a known type call the impl directly. Generating
-  /// an impl may dispatch more, so this goes on until nothing new is needed.
-  fn trait_registrations(&self) -> Vec<String> {
+  /// Registers with the trait runtime the program's traits and impls that aren't yet; a
+  /// prelude trait and its impls only when the generated code dispatches one of its
+  /// methods at run time (or tests for it with `is`): calls on a known type call the
+  /// method directly. Whether there were any.
+  fn register_traits(&self, done: &mut Registrations) -> bool {
     let needed = |trait_name: &str, methods: &[String]| {
       let uses = self.dynamic_trait_uses.borrow();
       !self.tycheck.hir_db.is_prelude(trait_name)
@@ -493,48 +727,66 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .map(|(_, ms)| ms.clone())
         .unwrap_or_default()
     };
-    let mut out: Vec<String> = Vec::new();
-    let mut done_traits: HashSet<String> = HashSet::new();
-    let mut done_impls: HashSet<(String, String, String)> = HashSet::new();
-    loop {
-      let mut added = false;
-      for (trait_name, methods) in &traits {
-        if done_traits.contains(trait_name) || !needed(trait_name, methods) {
-          continue;
-        }
-        done_traits.insert(trait_name.clone());
-        added = true;
-        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-        let methods: Vec<String> = methods.iter().map(|m| js_string(m, '"')).collect();
-        out.push(format!(
-          "{}.trait({}, [{}]);",
-          TRAITS,
-          js_string(trait_name, '"'),
-          methods.join(", ")
-        ));
+    let before = done.js.len();
+    for (trait_name, methods) in &traits {
+      if done.traits.contains(trait_name) || !needed(trait_name, methods) {
+        continue;
       }
-      for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
-        let key = (for_type.clone(), method.clone(), trait_name.clone());
-        if done_impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
-          continue;
-        }
-        done_impls.insert(key);
-        added = true;
-        self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-        out.push(format!(
-          "{}.impl({}, {}, {}, {}, {});",
+      done.traits.insert(trait_name.clone());
+      let methods: Vec<String> = methods.iter().map(|m| js_string(m, '"')).collect();
+      done.js.push(format!(
+        "{}.trait({}, [{}]);",
+        TRAITS,
+        js_string(trait_name, '"'),
+        methods.join(", ")
+      ));
+    }
+    for (for_type, method, fn_idx, takes_receiver, trait_name) in self.tycheck.trait_impls() {
+      let key = (for_type.clone(), method.clone(), trait_name.clone());
+      if done.impls.contains(&key)
+        && !done.blocking.contains(&key)
+        && self.is_async_def(&fn_idx)
+        && self.blocking_trait_uses.borrow().contains(&method)
+      {
+        let name = self.method_name(&fn_idx).unwrap_or_default();
+        self.want(Wanted::BlockingMethod(fn_idx));
+        done.js.push(format!(
+          "{}.blocking({}, {}, (...args) => {}__sync(...args), {});",
           TRAITS,
           js_string(&for_type, '"'),
           js_string(&method, '"'),
-          self.generate_expr(&fn_idx),
-          takes_receiver,
+          name,
           js_string(&trait_name, '"')
         ));
+        done.blocking.insert(key);
+        continue;
       }
-      if !added {
-        return out;
+      if done.impls.contains(&key) || !needed(&trait_name, &methods_of(&trait_name)) {
+        continue;
       }
+      done.impls.insert(key);
+      let name = self.method_name(&fn_idx).unwrap_or_default();
+      // One made in a block isn't there yet.
+      let function = if self.tycheck.uses_block_names(&fn_idx) {
+        format!("(...args) => {}(...args)", name)
+      } else {
+        name
+      };
+      done.js.push(format!(
+        "{}.impl({}, {}, {}, {}, {});",
+        TRAITS,
+        js_string(&for_type, '"'),
+        js_string(&method, '"'),
+        function,
+        takes_receiver,
+        js_string(&trait_name, '"')
+      ));
     }
+    let added = done.js.len() > before;
+    if added {
+      self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
+    }
+    added
   }
 
   /// Whether `def` (a function definition) is async: its body contains `await`.
@@ -587,7 +839,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
     )
   }
 
-  /// `function name__sync(params) { ... }`: `def`'s blocking version.
+  /// `function name__sync(params) { ... }`: `def`'s blocking version, for the JavaScript
+  /// name `name`.
   fn generate_blocking_fn(&self, name: &str, def: &TypedDatabaseIdx) -> String {
     let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(def)
     else {
@@ -598,7 +851,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self.sync_mode.set(was);
     format!(
       "function {}__sync({}) {{ {} }}",
-      js_name(name),
+      name,
       js_params(params.keys()),
       self.returning(body, &body_js)
     )
@@ -614,7 +867,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       TypedStmt::StructDef { .. } => String::new(),
       TypedStmt::TraitDef { .. } => String::new(),
-      TypedStmt::ImplDef { .. } => String::new(),
+      TypedStmt::ImplDef { methods, .. } => self.generate_local_methods(methods),
       TypedStmt::FunctionDef { value, .. } => {
         let (stmt_name, params, body, _body_hir, _ty) = match self.tycheck.ty_db.expr(value) {
           TypedExpr::FunctionDef(FunctionDef {
@@ -860,6 +1113,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
           return format!("{}.{}({})", recv, field, args_str);
         }
 
+        let blocking =
+          self.sync_mode.get() && matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Task(_));
+        // A trait's method, for a receiver of a known type (before the names below, which
+        // it may have too).
+        if let Some(method) = self.method_name(def) {
+          return if blocking {
+            self.blocking_call(def, &args_str)
+          } else {
+            format!("{}({})", method, args_str)
+          };
+        }
+
         let callee = match self.tycheck.ty_db.expr(def) {
           TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.as_deref().unwrap_or(""),
           TypedExpr::VariableRef { var, .. } => var.as_str(),
@@ -886,9 +1151,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           used.insert(TRAIT_RUNTIME_ID);
           used.insert(JSON_RUNTIME_ID);
           format!("Duckstruct.Lib.Json.parse({}, json$__parse_text)", args_str)
-        } else if self.sync_mode.get()
-          && matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Task(_))
-        {
+        } else if blocking {
           // In a blocking version, an async call runs to completion.
           self.blocking_call(def, &args_str)
         } else {
@@ -916,44 +1179,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         args,
         trait_name,
         ..
-      } => {
-        // The checker didn't know the receiver's type (a parameter, say), so it may be an
-        // array: an array satisfies a duck type through its built-in methods.
-        let recv = self.generate_expr(receiver);
-        if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
-          return js;
-        }
-        // A trait method: the implementation for the value's type, found when the program
-        // runs (or else the value's own method).
-        if self.tycheck.is_trait_method(method) {
-          self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
-          self
-            .dynamic_trait_uses
-            .borrow_mut()
-            .insert(method.to_string());
-          let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-          // Within its trait, when that's known: another may give the type a method of
-          // the same name.
-          let within = trait_name
-            .as_ref()
-            .map(|t| format!(", {}", js_string(t, '"')))
-            .unwrap_or_default();
-          return format!(
-            "{}.call({}, {}, [{}]{})",
-            TRAITS,
-            recv,
-            js_string(method, '"'),
-            args_v.join(", "),
-            within
-          );
-        }
-        let args_str = args
-          .iter()
-          .map(|a| self.generate_expr(a))
-          .collect::<Vec<_>>()
-          .join(", ");
-        format!("{}.{}({})", recv, method, args_str)
-      }
+      } => self.generate_dynamic_call(
+        receiver,
+        method,
+        args,
+        trait_name.as_deref(),
+        self.sync_mode.get(),
+      ),
       TypedExpr::Number { val: Some(val) } => tycheck::typed_hir::number_text(*val),
       // A number whose value isn't known can't be a literal; only folding produces these.
       TypedExpr::Number { val: None } => "NaN".to_string(),
@@ -1346,6 +1578,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let args_str = arg_list.join(", ");
           self.blocking_call(def, &args_str)
         }
+        TypedExpr::DynamicMethodCall {
+          receiver,
+          method,
+          args,
+          trait_name,
+          ..
+        } => self.generate_dynamic_call(receiver, method, args, trait_name.as_deref(), true),
         _ => self.generate_expr(expr),
       },
       // `"a ${x} b"`: joined with `+`, which writes numbers and booleans as `print` does.

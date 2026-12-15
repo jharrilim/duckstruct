@@ -1,0 +1,68 @@
+// An impl in a block can use the block's names, wherever its methods are called.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+
+trait Scaled { f scaled(self) }
+struct P { x: number }
+f through(s: Scaled) = s.scaled() + 1
+
+let p = {
+  let by = count(100)
+  f times(n) = n * by
+  impl Scaled for P { f scaled(self) = times(self.x) }
+  let inner = P { x: by }
+  print(inner.scaled())
+  P { x: 2 }
+}
+f of_p(p: P) = p.scaled() + 2
+print(p.scaled())
+print(through(p))
+print(of_p(p))
+
+// It may use functions further down, that call each other.
+trait Parity { f parity(self, yes: string) }
+{
+  let zero = count(0)
+  let suffix = "!${zero}"
+  impl Parity for P {
+    f parity(self, yes) = if even(self.x) { yes + suffix } else { "odd" + suffix }
+  }
+  f even(n) = if n == zero { true } else { odd(n - 1) }
+  f odd(n) = if n == zero { false } else { even(n - 1) }
+  print(p.parity("even"))
+}
+print(P { x: count(7) }.parity("even"))
+
+// A block whose value is known still makes its methods.
+trait Plus { f plus(self) }
+let known = {
+  let k = 3
+  impl Plus for P { f plus(self) = self.x + k }
+  5
+}
+print(known)
+print(P { x: count(10) }.plus())
+
+// In a loop, they have the names of the last time round.
+trait Named { f named(self) }
+for s in (for i in 0..count(100) { "time ${i}" }) {
+  impl Named for P { f named(self) = s + "/" + self.x }
+  if s == "time 1" { print(p.named()) }
+}
+print(p.named())
+
+// In a branch.
+trait Tripled { f tripled(self) }
+if count(100) > 4 {
+  let three = count(3)
+  impl Tripled for number { f tripled(self) = self * three }
+  print("made")
+}
+print(count(4).tripled())
+
+// A block's function with a method's name is another one.
+f both(k) {
+  f plus(p) = p.x * k
+  let p = P { x: k }
+  p.plus() + plus(p)
+}
+print(both(count(10)))

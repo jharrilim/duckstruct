@@ -850,6 +850,18 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_store(*ptr, value(v)))?;
         None
       }
+      Op::ReplaceGlobal(name, v) => {
+        let (ptr, kind) = global_ptrs
+          .get(name)
+          .ok_or_else(|| format!("MIR: unknown global {}", name))?;
+        // (Releasing one without a value yet, all zeros, does nothing.)
+        let before = e(builder.build_load(self.generator.kind_type(*kind, context), *ptr, name))?;
+        e(builder.build_store(*ptr, value(v)))?;
+        if let Some(drop) = self.rc().drop(*kind)? {
+          e(builder.build_call(drop, &[before.into()], ""))?;
+        }
+        None
+      }
       Op::IntAdd(a, b) => Some(
         e(builder.build_int_add(values[a].into_int_value(), values[b].into_int_value(), ""))?
           .into(),

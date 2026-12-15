@@ -1,0 +1,5 @@
+f times(a, b) = a * b
+f square(n) = times(n, n)
+pub struct Square { side: number }
+pub trait Area { f area(self) }
+impl Area for Square { f area(self) = square(self.side) }

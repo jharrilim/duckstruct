@@ -93,6 +93,9 @@ struct Lowerer<'g, 't> {
   /// Expressions whose value nothing uses (statements): a plain loop there builds no
   /// array of its body's values.
   discarded: HashSet<TypedDatabaseIdx>,
+  /// The kind of each trait method made in a block, once lowered: a closure of the block's
+  /// names it uses, kept in a global (see `make_method`).
+  block_methods: HashMap<TypedDatabaseIdx, Kind>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -203,12 +206,26 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     loops: Vec::new(),
     nevers: HashSet::new(),
     discarded: HashSet::new(),
+    block_methods: HashMap::new(),
   };
+  // Whether any impl in a block uses the block's names.
+  let in_blocks = tycheck
+    .trait_impls()
+    .iter()
+    .any(|(_, _, method, ..)| tycheck.uses_block_names(method));
   let mut globals = Vec::new();
   let mut main_steps: Vec<(Option<String>, TypedDatabaseIdx)> = Vec::new();
   let mut eager: Vec<(String, TypedDatabaseIdx, Vec<Kind>)> = Vec::new();
 
   for (name, stmt) in tycheck.ty_db.defs_iter() {
+    if let (true, TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value)) = (in_blocks, stmt)
+    {
+      // Its methods' kinds, for what calls them from here on. Failing that (it may need
+      // the kind of a global further down), once all the globals' are known.
+      if lowerer.makes_methods(value) {
+        let _ = lowerer.probe_methods(stmt);
+      }
+    }
     match stmt {
       TypedStmt::VariableDef { value, .. } => {
         if externals.contains_key(name) {
@@ -264,6 +281,16 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     }
   }
 
+  if in_blocks {
+    for (_, stmt) in tycheck.ty_db.defs_iter() {
+      if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
+        if lowerer.makes_methods(value) {
+          lowerer.probe_methods(stmt)?;
+        }
+      }
+    }
+  }
+
   for (name, value, kinds) in &eager {
     if let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(value) {
       let ret_ty = match &def.ty {
@@ -306,6 +333,25 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   let zero = b.emit(Kind::Number, Op::Number(0.0));
   b.ret(zero);
 
+  let mut methods: Vec<(String, Kind)> = lowerer
+    .block_methods
+    .iter()
+    .map(|(def, kind)| (lowerer.method_global(def), *kind))
+    .collect();
+  methods.sort_by(|a, b| a.0.cmp(&b.0));
+  for (name, kind) in methods {
+    globals.push(Global {
+      name: is_made(&name),
+      kind: Kind::Bool,
+      init: GlobalInit::Bool(false),
+    });
+    globals.push(Global {
+      name,
+      kind,
+      init: GlobalInit::Zero,
+    });
+  }
+
   Ok(Program {
     globals,
     functions: lowerer.functions,
@@ -313,7 +359,155 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   })
 }
 
+/// The global saying whether the method kept in global `method` has been made.
+fn is_made(method: &str) -> String {
+  format!("{}$made", method)
+}
+
 impl Lowerer<'_, '_> {
+  /// Whether evaluating `value` makes trait methods in a block (see `make_method`) whose
+  /// kinds aren't known yet.
+  fn makes_methods(&self, value: &TypedDatabaseIdx) -> bool {
+    let tycheck = self.generator.tycheck();
+    let mut seen = HashSet::new();
+    let mut stack = vec![*value];
+    while let Some(idx) = stack.pop() {
+      if !seen.insert(idx) {
+        continue;
+      }
+      let expr = tycheck.ty_db.expr(&idx);
+      if let TypedExpr::Block { stmts, .. } = expr {
+        let found = stmts.iter().any(|stmt| match stmt {
+          TypedStmt::ImplDef { methods, .. } => methods
+            .iter()
+            .any(|m| tycheck.uses_block_names(m) && !self.block_methods.contains_key(m)),
+          _ => false,
+        });
+        if found {
+          return true;
+        }
+      }
+      stack.extend(expr.children());
+    }
+    false
+  }
+
+  /// Learns the kinds of the methods top-level statement `stmt` makes, by lowering it as
+  /// `probe_kind` does. If it can't be, what it got to is forgotten.
+  fn probe_methods(&mut self, stmt: &TypedStmt) -> Result<(), String> {
+    if let TypedStmt::Expr(value) = stmt {
+      self.discarded.insert(*value);
+    }
+    let lowered = self.functions.len();
+    let ret_kinds = self.ret_kinds.clone();
+    let in_progress = self.in_progress.clone();
+    let assumed = self.assumed.clone();
+    let provisional = self.provisional.clone();
+    let local_functions = self.local_functions.clone();
+    let functions_around = self.functions_around.clone();
+    let unmade = self.unmade.clone();
+    let groups = self.groups.clone();
+    let early_returns = self.early_returns.clone();
+    let file_coroutines = self.file_coroutines.clone();
+    let block_methods = self.block_methods.clone();
+    let blocking = self.blocking;
+    let result = self.probe_kind(stmt.value());
+    if result.is_err() {
+      self.functions.truncate(lowered);
+      self.ret_kinds = ret_kinds;
+      self.in_progress = in_progress;
+      self.assumed = assumed;
+      self.provisional = provisional;
+      self.local_functions = local_functions;
+      self.functions_around = functions_around;
+      self.unmade = unmade;
+      self.groups = groups;
+      self.early_returns = early_returns;
+      self.file_coroutines = file_coroutines;
+      self.block_methods = block_methods;
+      self.blocking = blocking;
+    }
+    result.map(|_| ())
+  }
+
+  /// The global that the trait method `def`, made in a block, is kept in. No name in a
+  /// program has a `$` and a number after it.
+  fn method_global(&self, def: &TypedDatabaseIdx) -> String {
+    let name = match self.generator.tycheck().ty_db.expr(def) {
+      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => n.as_str(),
+      _ => "",
+    };
+    format!("{}${}", name, u32::from(def.into_raw()))
+  }
+
+  /// Makes `def`, a trait method that uses names of the block its impl is in: a closure,
+  /// kept in a global as it can be called wherever its trait's methods can.
+  fn make_method(
+    &mut self,
+    b: &mut FunctionBuilder,
+    def: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<(), String> {
+    let name = self.method_global(def);
+    let v = self.closure(b, def, Some(name.clone()), scope)?;
+    let kind = b.kind(v);
+    if *self.block_methods.entry(*def).or_insert(kind) != kind {
+      return Err(format!(
+        "LLVM backend: the method `{}` uses names of its block that have different types each time the block runs",
+        name.split('$').next().unwrap_or_default()
+      ));
+    }
+    let made = b.emit(Kind::Bool, Op::Bool(true));
+    b.emit_void(Op::StoreGlobal(is_made(&name), made));
+    b.emit_void(Op::ReplaceGlobal(name, v));
+    Ok(())
+  }
+
+  /// Calls the trait method `def`, whose name is `method`, with arguments already lowered
+  /// (the receiver first, if it takes it).
+  fn call_trait_method(
+    &mut self,
+    b: &mut FunctionBuilder,
+    method: &str,
+    def: &TypedDatabaseIdx,
+    arg_vars: Vec<Var>,
+    ty: &Ty,
+  ) -> Result<Var, String> {
+    if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
+      return Ok(*never);
+    }
+    let tycheck = self.generator.tycheck();
+    if !tycheck.uses_block_names(def) {
+      let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(def) else {
+        return Err(format!("LLVM backend: `{}` has no definition", method));
+      };
+      let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
+      let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
+      return Ok(self.emit_call(b, func, arg_vars, ret, assumed));
+    }
+    let Some(kind) = self.block_methods.get(def).copied() else {
+      return Err(format!(
+        "LLVM backend: `{}` can't be called here: the block its impl is in, whose names it uses, hasn't run",
+        method
+      ));
+    };
+    // The block may not have run (one in an `if`, say).
+    let name = self.method_global(def);
+    let made = b.emit(Kind::Bool, Op::LoadGlobal(is_made(&name)));
+    let (ready, stop) = (b.block(), b.block());
+    b.branch(made, (ready, vec![]), (stop, vec![]));
+    b.switch_to(stop);
+    let message = format!(
+      "`{}` was called before the block its impl is in, whose names it uses, ran",
+      method
+    );
+    let message = self.fail_message(b, &[Piece::Text(&message)]);
+    b.terminate(super::Terminator::Fail(message));
+    b.switch_to(ready);
+    let value = b.emit(kind, Op::LoadGlobal(name));
+    self.call_with(b, value, arg_vars, ty)
+  }
+
   /// The kind `value` evaluates to, found by lowering it into a builder that's then
   /// discarded (function versions it needs are kept: `main` needs them too).
   fn probe_kind(&mut self, value: &TypedDatabaseIdx) -> Result<Kind, String> {
@@ -1499,9 +1693,13 @@ impl Lowerer<'_, '_> {
               waiting.push((name.clone(), *value));
               last = None;
             }
-            TypedStmt::StructDef { .. }
-            | TypedStmt::TraitDef { .. }
-            | TypedStmt::ImplDef { .. } => {}
+            // Methods that use the block's names are made as its functions are.
+            TypedStmt::ImplDef { methods, .. } => {
+              for method in methods.iter().filter(|m| tycheck.uses_block_names(m)) {
+                waiting.push((self.method_global(method), *method));
+              }
+            }
+            TypedStmt::StructDef { .. } | TypedStmt::TraitDef { .. } => {}
           }
           // Make what's ready, until nothing more is (one made may be what another waits
           // for); what still waits is recorded, for a call to it before it's made.
@@ -1514,6 +1712,10 @@ impl Lowerer<'_, '_> {
             let Some(i) = ready else { break };
             let (name, value) = waiting.remove(i);
             self.unmade.remove(&value);
+            if tycheck.is_method(&value) {
+              self.make_method(b, &value, &scope)?;
+              continue;
+            }
             let v = self.expr(b, &value, &scope)?;
             scope.insert(name, v);
           }
@@ -1618,40 +1820,8 @@ impl Lowerer<'_, '_> {
         self.method_call(b, recv, method, trait_name.as_deref(), args, ty, scope)
       }
       TypedExpr::FunctionDef(fd) => {
-        self.record_functions_around(idx);
-        // A lambda captures the locals its body refers to (other than its parameters); a
-        // member of a group, what any of them refers to.
-        let names: Vec<String> = match self.groups.get(idx) {
-          Some(group) => group.captures.clone(),
-          None => {
-            let mut names = HashSet::new();
-            self.generator.referenced_names(&fd.body, &mut names);
-            names
-              .into_iter()
-              .filter(|n| !fd.params.contains_key(n))
-              .collect()
-          }
-        };
-        let mut captured: Vec<(String, Var)> = names
-          .into_iter()
-          .filter_map(|n| scope.get(&n).map(|v| (n, *v)))
-          .collect();
-        captured.sort_by(|a, b| a.0.cmp(&b.0));
-        let shape = self.generator.intern_func(FuncShape {
-          def: *idx,
-          name: fd.name.clone().or_else(|| self.local_function_name(idx)),
-          captures: captured
-            .iter()
-            .map(|(n, v)| (n.clone(), b.kind(*v)))
-            .collect(),
-        })?;
-        Ok(b.emit(
-          Kind::Func(shape),
-          Op::MakeFunc {
-            shape,
-            captures: captured.into_iter().map(|(_, v)| v).collect(),
-          },
-        ))
+        let name = fd.name.clone().or_else(|| self.local_function_name(idx));
+        self.closure(b, idx, name, scope)
       }
       TypedExpr::Array {
         vals: Some(vals), ..
@@ -2645,6 +2815,16 @@ impl Lowerer<'_, '_> {
     let externals = self.generator.external_functions();
     let callee = tycheck.ty_db.expr(def);
 
+    // A trait's method, whatever else has its name here.
+    if let (true, TypedExpr::FunctionDef(fd)) = (tycheck.is_method(def), callee) {
+      let mut arg_vars = Vec::with_capacity(args.len());
+      for a in args {
+        arg_vars.push(self.expr(b, a, scope)?);
+      }
+      let method = fd.name.as_deref().unwrap_or_default();
+      return self.call_trait_method(b, method, def, arg_vars, ty);
+    }
+
     // A built-in by name; or one of the linked `file` module's functions, which are.
     let (builtin, from_file) = match callee {
       TypedExpr::VariableRef { var, .. } => match file_builtin(var) {
@@ -2885,6 +3065,54 @@ impl Lowerer<'_, '_> {
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
   }
 
+  /// The value of function `def`, called `name`, made here: a closure holding what it
+  /// captures.
+  fn closure(
+    &mut self,
+    b: &mut FunctionBuilder,
+    def: &TypedDatabaseIdx,
+    name: Option<String>,
+    scope: &Scope,
+  ) -> Result<Var, String> {
+    let TypedExpr::FunctionDef(fd) = self.generator.tycheck().ty_db.expr(def) else {
+      return Err("LLVM backend: function value without a definition".to_string());
+    };
+    self.record_functions_around(def);
+    // A lambda captures the locals its body refers to (other than its parameters); a
+    // member of a group, what any of them refers to.
+    let names: Vec<String> = match self.groups.get(def) {
+      Some(group) => group.captures.clone(),
+      None => {
+        let mut names = HashSet::new();
+        self.generator.referenced_names(&fd.body, &mut names);
+        names
+          .into_iter()
+          .filter(|n| !fd.params.contains_key(n))
+          .collect()
+      }
+    };
+    let mut captured: Vec<(String, Var)> = names
+      .into_iter()
+      .filter_map(|n| scope.get(&n).map(|v| (n, *v)))
+      .collect();
+    captured.sort_by(|a, b| a.0.cmp(&b.0));
+    let shape = self.generator.intern_func(FuncShape {
+      def: *def,
+      name,
+      captures: captured
+        .iter()
+        .map(|(n, v)| (n.clone(), b.kind(*v)))
+        .collect(),
+    })?;
+    Ok(b.emit(
+      Kind::Func(shape),
+      Op::MakeFunc {
+        shape,
+        captures: captured.into_iter().map(|(_, v)| v).collect(),
+      },
+    ))
+  }
+
   /// The functions `stmts` (a block) defines, with `f name(...)` or `let name = f(...) ...`.
   fn block_functions(&self, stmts: &[TypedStmt]) -> Vec<(String, TypedDatabaseIdx)> {
     stmts
@@ -2941,20 +3169,29 @@ impl Lowerer<'_, '_> {
         _ => None,
       })
       .collect();
-    // What each function's body refers to, other than its parameters and itself.
+    // What each function's body refers to, other than its parameters and itself. And each
+    // trait method's that's made in the block.
     let refs: Vec<(String, HashSet<String>)> = stmts
       .iter()
-      .filter_map(|s| match s {
+      .flat_map(|s| match s {
         TypedStmt::FunctionDef { name, value, .. } | TypedStmt::VariableDef { name, value, .. } => {
-          let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(value) else {
-            return None;
-          };
-          let mut names = HashSet::new();
-          self.generator.referenced_names(&fd.body, &mut names);
-          names.retain(|n| n != name && !fd.params.contains_key(n));
-          Some((name.clone(), names))
+          vec![(name.clone(), *value)]
         }
-        _ => None,
+        TypedStmt::ImplDef { methods, .. } => methods
+          .iter()
+          .filter(|m| tycheck.uses_block_names(m))
+          .map(|m| (self.method_global(m), *m))
+          .collect(),
+        _ => Vec::new(),
+      })
+      .filter_map(|(name, value)| {
+        let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(&value) else {
+          return None;
+        };
+        let mut names = HashSet::new();
+        self.generator.referenced_names(&fd.body, &mut names);
+        names.retain(|n| *n != name && !fd.params.contains_key(n));
+        Some((name, names))
       })
       .collect();
     let mut capturing: HashSet<String> = refs
@@ -3329,9 +3566,6 @@ impl Lowerer<'_, '_> {
     else {
       return Ok(None);
     };
-    let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(&fn_idx) else {
-      return Ok(None);
-    };
     let mut arg_vars = Vec::with_capacity(args.len() + 1);
     if takes_receiver {
       arg_vars.push(recv);
@@ -3339,12 +3573,9 @@ impl Lowerer<'_, '_> {
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
     }
-    if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
-      return Ok(Some(*never));
-    }
-    let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
-    let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
-    Ok(Some(self.emit_call(b, func, arg_vars, ret, assumed)))
+    self
+      .call_trait_method(b, method, &fn_idx, arg_vars, ty)
+      .map(Some)
   }
 
   /// Call function value `value`: a direct call to the version of its function for what

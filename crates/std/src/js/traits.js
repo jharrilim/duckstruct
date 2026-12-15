@@ -48,6 +48,19 @@ Duckstruct.Lib.Traits =
         var ofTrait = (byTrait[trait] = byTrait[trait] || {});
         (ofTrait[type] = ofTrait[type] || {})[method] = found;
       },
+      // Registers `fn` as the blocking version (for `sync`) of `method`, registered before.
+      blocking: function (type, method, fn, trait) {
+        byTrait[trait][type][method].blocking = fn;
+      },
+      // What a method that uses names of the block its impl is in is until that block runs.
+      unmade: function (method) {
+        return function () {
+          console.error(
+            "`" + method + "` was called before the block its impl is in, whose names it uses, ran",
+          );
+          process.exit(1);
+        };
+      },
       // Records trait `name`'s methods, for `implements`.
       trait: function (name, methods) {
         traits[name] = methods;
@@ -75,12 +88,13 @@ Duckstruct.Lib.Traits =
         );
       },
       // Calls `method` on `recv`: the implementation for its type (`trait`'s, when given),
-      // or else its own method.
-      call: function (recv, method, args, trait) {
+      // or else its own method. `blocking`: its blocking version, if it has one.
+      call: function (recv, method, args, trait, blocking) {
         var table = trait === undefined ? impls : byTrait[trait] || {};
         var found = (table[typeKey(recv)] || {})[method];
         if (found) {
-          return found.fn.apply(null, found.takesReceiver ? [recv].concat(args) : args);
+          var fn = (blocking && found.blocking) || found.fn;
+          return fn.apply(null, found.takesReceiver ? [recv].concat(args) : args);
         }
         return recv[method].apply(recv, args);
       },

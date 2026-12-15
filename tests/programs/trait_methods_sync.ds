@@ -1,0 +1,33 @@
+// `sync` runs an async trait method to completion, whether or not its receiver's type is
+// known where it's called.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+
+f fetch(job: number | Task<number>) = job.await + 1
+
+struct Page { id: number }
+struct Saved { id: number }
+trait Load {
+  f load(self)
+  f twice(self)
+}
+impl Load for Page {
+  f load(self) = fetch(self.id).await
+  f twice(self) = self.load().await + 1
+}
+impl Load for Saved {
+  f load(self) = self.id
+  f twice(self) = self.id * 2
+}
+let page = Page { id: count(100) }
+let saved = Saved { id: count(100) }
+
+print(page.load().await)
+print(sync page.load())
+print(page.twice().await)
+print(sync page.twice())
+
+f load_page(page: Page) = page.load().await
+print(sync load_page(page))
+f load_any(item: Load) = item.load().await
+print(sync load_any(page))
+print(sync load_any(saved))

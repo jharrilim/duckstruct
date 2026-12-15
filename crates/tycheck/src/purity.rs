@@ -111,6 +111,8 @@ impl TyCheck {
   fn is_pure_stmt(&self, stmt: &TypedStmt) -> bool {
     match stmt {
       TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => self.is_pure(e),
+      // Makes the methods that use the block's names, for calls outside it too.
+      TypedStmt::ImplDef { methods, .. } => !methods.iter().any(|m| self.uses_block_names(m)),
       _ => true,
     }
   }

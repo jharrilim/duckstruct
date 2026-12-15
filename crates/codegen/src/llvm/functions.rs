@@ -38,6 +38,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
         }
       }
+      // A trait's method: not by its name, and it has what it uses itself.
+      TypedExpr::FunctionDef(_) if self.tycheck.is_method(idx) => {}
       // A named function (called by name, as the checker records calls) is referred to by
       // its name too: a lambda calling a function defined in its block captures it.
       TypedExpr::FunctionDef(fd) => {
