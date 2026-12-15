@@ -1,5 +1,5 @@
 //! LLVM codegen for standard library builtins (e.g. `print`, `file::read`, `file::write`).
-//! Implementations are emitted into the module; link with `-lc` for libc (`printf`, `fopen`, …).
+//! Implementations are emitted into the module; link with `-lc` for libc (`dprintf`, `fopen`, …).
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -516,10 +516,15 @@ pub fn add_print_implementation<'ctx>(
     r.map_err(|err| err.to_string())
   }
   let ptr_t = context.ptr_type(AddressSpace::default());
-  let printf_fn = module.get_function("printf").unwrap_or_else(|| {
+  // Straight to file descriptor 1, not through stdio's `stdout`: a line reaches a pipe
+  // or file when it's printed (as `console.log`'s does), not when the buffer fills or the
+  // program exits, and it keeps its place among stderr's lines, which are written the
+  // same way. `print` in `mir::emit` uses this declaration too.
+  let i32_t = context.i32_type();
+  let dprintf_fn = module.get_function("dprintf").unwrap_or_else(|| {
     let f = module.add_function(
-      "printf",
-      context.i32_type().fn_type(&[ptr_t.into()], true),
+      "dprintf",
+      i32_t.fn_type(&[i32_t.into(), ptr_t.into()], true),
       None,
     );
     f.set_linkage(Linkage::External);
@@ -554,7 +559,12 @@ pub fn add_print_implementation<'ctx>(
     "shown",
   ))?;
   let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
-  e(builder.build_call(printf_fn, &[line_fmt.into(), text.into()], "printf"))?;
+  let stdout_fd = i32_t.const_int(1, false);
+  e(builder.build_call(
+    dprintf_fn,
+    &[stdout_fd.into(), line_fmt.into(), text.into()],
+    "dprintf",
+  ))?;
   e(builder.build_return(Some(&f64_type.const_float(0.0))))?;
   Ok(())
 }

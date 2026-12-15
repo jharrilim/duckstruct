@@ -16,7 +16,7 @@ source_filename = "main"
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @bool_true = private unnamed_addr constant [5 x i8] c"true\00", align 1
 @bool_false = private unnamed_addr constant [6 x i8] c"false\00", align 1
-@printf_s_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
+@print_s_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 
 declare ptr @malloc(i64)
 
@@ -70,7 +70,7 @@ entry:
   %bits = bitcast double %0 to i64
   %negative_zero = icmp eq i64 %bits, -9223372036854775808
   %shown = select i1 %negative_zero, ptr @print_negative_zero, ptr %text
-  %printf = call i32 (ptr, ...) @printf(ptr @print_line_fmt, ptr %shown)
+  %dprintf = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_line_fmt, ptr %shown)
   ret double 0.000000e+00
 }
 
@@ -209,13 +209,13 @@ declare i32 @atoi(ptr)
 
 declare ptr @memset(ptr, i32, i64)
 
-declare i32 @printf(ptr, ...)
+declare i32 @dprintf(i32, ptr, ...)
 
 define double @f_show(double %0) {
 bb0:
   %1 = fcmp olt double %0, 2.000000e+00
   %bool_str = select i1 %1, ptr @bool_true, ptr @bool_false
-  %2 = call i32 (ptr, ...) @printf(ptr @printf_s_fmt, ptr %bool_str)
+  %2 = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_s_fmt, ptr %bool_str)
   ret double 0.000000e+00
 }
 

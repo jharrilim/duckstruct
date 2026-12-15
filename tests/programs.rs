@@ -260,3 +260,65 @@ fn programs_llvm_memory() {
   });
   insta::assert_snapshot!(reports.into_inner().join("\n"));
 }
+
+/// `print` writes each line as it's printed, whatever stdout is, as `console.log` does: a
+/// long-running program (a server) that's piped or sent to a file shows its lines while it
+/// runs, and keeps them when it's stopped with a signal. This one prints, then waits for a
+/// connection that never comes; the line must reach the pipe while it waits.
+#[cfg(feature = "llvm")]
+#[test]
+fn llvm_print_reaches_a_pipe_while_the_program_runs() {
+  use std::io::BufRead;
+  use std::process::Stdio;
+  use std::time::Duration;
+
+  let program = Program {
+    name: "print_while_waiting".to_string(),
+    modules: Vec::new(),
+    source: r#"use net::{ listen, Listener }
+
+f open() = listen("127.0.0.1:0").await
+f take(server: Listener) = server.accept().await
+
+print("waiting")
+print(1.5)
+print(true)
+let server = (sync open())?
+let accepted = (sync take(server))?
+print("connected")
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("build");
+  let mut child = Command::new(exe)
+    .current_dir(dir.path())
+    .stdout(Stdio::piped())
+    .spawn()
+    .expect("start the program");
+  let stdout = child.stdout.take().expect("stdout");
+  let (lines_tx, lines_rx) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    for line in std::io::BufReader::new(stdout).lines().take(3) {
+      let _ = lines_tx.send(line.expect("read a line"));
+    }
+  });
+  let mut got = Vec::new();
+  for _ in 0..3 {
+    match lines_rx.recv_timeout(Duration::from_secs(10)) {
+      Ok(line) => got.push(line),
+      Err(_) => break,
+    }
+  }
+  let still_running = child.try_wait().expect("check the program").is_none();
+  let _ = child.kill();
+  let _ = child.wait();
+  assert!(still_running, "the program ended instead of waiting");
+  assert_eq!(
+    got,
+    ["waiting", "1.5", "true"],
+    "lines printed before the wait"
+  );
+}

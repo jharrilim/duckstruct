@@ -450,14 +450,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
   /// `print(value)` for a number, boolean or string, each followed by a newline.
   fn print(&self, kind: Kind, value: BasicValueEnum<'ctx>) -> Result<(), String> {
     let builder = self.builder;
-    let printf = || {
-      self
-        .module
-        .get_function("printf")
-        .ok_or_else(|| "LLVM backend: printf not declared (include print in externals)".to_string())
+    // `dprintf(1, …)`, declared with the number `print` (`stdlib::add_print_implementation`
+    // says why it isn't `printf`).
+    let print_line = |text: BasicValueEnum<'ctx>| -> Result<(), String> {
+      let dprintf = self.module.get_function("dprintf").ok_or_else(|| {
+        "LLVM backend: dprintf not declared (include print in externals)".to_string()
+      })?;
+      let fmt = e(builder.build_global_string_ptr("%s\n", "print_s_fmt"))?.as_pointer_value();
+      let stdout_fd = self.context.i32_type().const_int(1, false);
+      e(builder.build_call(dprintf, &[stdout_fd.into(), fmt.into(), text.into()], ""))?;
+      Ok(())
     };
-    let line_fmt =
-      || e(builder.build_global_string_ptr("%s\n", "printf_s_fmt")).map(|g| g.as_pointer_value());
     match kind {
       // Numbers print like JavaScript (`3`, `0.5`), which the stdlib's print does.
       Kind::Number => {
@@ -469,7 +472,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_call(print, &[value.into()], ""))?;
       }
       Kind::Str => {
-        e(builder.build_call(printf()?, &[line_fmt()?.into(), value.into()], ""))?;
+        print_line(value)?;
       }
       Kind::Bool => {
         let true_str = e(builder.build_global_string_ptr("true", "bool_true"))?;
@@ -480,7 +483,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           false_str.as_pointer_value(),
           "bool_str",
         ))?;
-        e(builder.build_call(printf()?, &[line_fmt()?.into(), text.into()], ""))?;
+        print_line(text)?;
       }
       _ => {
         return Err("LLVM backend: print expects a number, boolean or string argument".to_string())
