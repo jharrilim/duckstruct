@@ -116,7 +116,7 @@ pub enum NetError {
   NotFound { host: string },        // a name with no addresses (ENOTFOUND, EAI_NONAME)
   Refused { address: string },      // ECONNREFUSED
   Unreachable { address: string },  // ENETUNREACH, EHOSTUNREACH
-  TimedOut { address: string },     // ETIMEDOUT (the system's own connect timeout)
+  TimedOut { address: string },     // ETIMEDOUT (the system's own connect timeout, or `http`'s)
   Reset { address: string },        // ECONNRESET, EPIPE: the other side went away
   InUse { address: string },        // EADDRINUSE
   Denied { address: string },       // EACCES, EPERM: a port below 1024, say

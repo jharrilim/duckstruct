@@ -106,13 +106,36 @@ impl Error for NetError {
     NetError::NotFound { host } => "no such host: " + host,
     NetError::Refused { address } => "connection refused by " + address,
     NetError::Unreachable { address } => "can't reach " + address,
-    NetError::TimedOut { address } => "timed out connecting to " + address,
+    NetError::TimedOut { address } => "timed out waiting for " + address,
     NetError::Reset { address } => "connection reset by " + address,
     NetError::InUse { address } => "address already in use: " + address,
     NetError::Denied { address } => "not allowed to use " + address,
     NetError::Closed => "the socket is closed",
     NetError::NotText { at } => "not UTF-8 text, from byte " + at,
     NetError::Failed { address, code } => "network error " + code + " with " + address,
+  }
+}
+"#;
+
+/// The `http` module's part of the prelude, after `net`'s: `HttpError`, why a `Client` got no
+/// response.
+pub const HTTP_PRELUDE: &str = r#"
+enum HttpError {
+  Network { error: NetError },
+  InvalidUrl { url: string },
+  Unsupported { url: string },
+  InvalidRequest { problem: string },
+  BadResponse { url: string, problem: string },
+  TooLarge { url: string },
+}
+impl Error for HttpError {
+  f message(self) = match self {
+    HttpError::Network { error } => error.message(),
+    HttpError::InvalidUrl { url } => "not an http:// URL: " + url,
+    HttpError::Unsupported { url } => "https isn't supported yet: " + url,
+    HttpError::InvalidRequest { problem } => problem,
+    HttpError::BadResponse { url, problem } => "bad response from " + url + ": " + problem,
+    HttpError::TooLarge { url } => "the response is too large: " + url,
   }
 }
 "#;
@@ -141,5 +164,6 @@ impl Error for SqliteError {
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("file", FILE_PRELUDE),
   ("net", NET_PRELUDE),
+  ("http", HTTP_PRELUDE),
   ("sqlite", SQLITE_PRELUDE),
 ];

@@ -1,16 +1,17 @@
-//! Standard library `http` module: HTTP/1.1 servers (see docs/design/http.md).
+//! Standard library `http` module: HTTP/1.1 servers and clients (see docs/design/http.md).
 //!
 //! Native only, as `net` is (docs/design/targets.md). Written in duckstruct over `net`,
 //! with no built-ins of its own: a request is read from
 //! a `Connection` line by line (`read_line`) and its body with `read_exact`, and a response
 //! is written as one `bytes`. A handler is a function of a `Request` that gives a
 //! `Response`, or a task of one, or a `Result` of one (or a task of that): `?` works in
-//! it, and an `Err` is a 500.
+//! it, and an `Err` is a 500. A `Client` gives the same `Response`, or an `HttpError`, which
+//! programs using the module get in their prelude.
 
 use crate::registry::{BackendSet, ModuleDescriptor};
 
-const SOURCE: &str = r#"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently }
+const SOURCE: &str = r##"
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within }
 use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
@@ -54,10 +55,16 @@ impl RequestParts for Request {
 }
 
 trait ResponseParts {
+  f header(self, name: string);
+  f text(self);
   f with_header(self, name: string, value: string);
 }
 
 impl ResponseParts for Response {
+  // The first header of that name, matched without regard to case.
+  f header(self, name: string): Option<string> = __lookup(self.headers, name.to_lowercase(), true)
+  // The body as text: `Err` if it isn't UTF-8.
+  f text(self) = self.body.to_text()
   f with_header(self, name: string, value: string): Response =
     Response { status: self.status, headers: self.headers.push(Pair { name, value }), body: self.body }
 }
@@ -526,6 +533,259 @@ f __decode(s: string, plus: boolean): string = {
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
+// What sends requests to servers. Each request is a connection of its own, over `http://`
+// only. A response is given whatever its status, and a redirect isn't followed.
+pub struct Client {
+  // What a URL starting with `/` is added to: "http://127.0.0.1:8080".
+  base: string = "",
+  // Sent with every request.
+  headers: [Pair] = [],
+  // How long a request may take, from looking the host up to the end of the response, in
+  // milliseconds: 0 is no limit.
+  timeout: number = 30000,
+  // The most bytes a response's body may have: 0 is no limit.
+  max_body: number = 16777216,
+}
+
+trait Requests {
+  f with_header(self, name: string, value: string);
+  f get(self, url: string);
+  f delete(self, url: string);
+  f post(self, url: string, value: Json);
+  f put(self, url: string, value: Json);
+  f patch(self, url: string, value: Json);
+  f request(self, method: string, url: string, body: bytes, content_type: string);
+}
+
+impl Requests for Client {
+  // The client sending one more header.
+  f with_header(self, name: string, value: string): Client =
+    Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body }
+  f get(self, url: string): Task<Result<Response, HttpError>> = __request(self, "GET", url, b"", "")
+  f delete(self, url: string): Task<Result<Response, HttpError>> = __request(self, "DELETE", url, b"", "")
+  // `value` is sent as JSON.
+  f post(self, url: string, value: Json): Task<Result<Response, HttpError>> =
+    __request(self, "POST", url, stringify(value).to_bytes(), "application/json")
+  f put(self, url: string, value: Json): Task<Result<Response, HttpError>> =
+    __request(self, "PUT", url, stringify(value).to_bytes(), "application/json")
+  f patch(self, url: string, value: Json): Task<Result<Response, HttpError>> =
+    __request(self, "PATCH", url, stringify(value).to_bytes(), "application/json")
+  // Any method and body. A `content_type` of "" sends none.
+  f request(self, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> =
+    __request(self, method.to_uppercase(), url, body, content_type)
+}
+
+// What `url_encode` leaves as it is.
+let __URL_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+
+// `text` as one part of a URL, a path's segment or a query's name or value: each byte but
+// letters, digits and `-._~` as `%` and two hex digits.
+pub f url_encode(text: string): string =
+  for b in text.to_bytes() |""| |acc| {
+    let at = if b < 128 { __URL_PLAIN.index_of([b].to_bytes().to_text_lossy()) } else { 0 - 1 }
+    if at >= 0 { acc + __URL_PLAIN.slice(at, at + 1) } else { acc + "%" + [b].to_bytes().to_hex().to_uppercase() }
+  }
+
+f __request(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> = {
+  let whole =
+    if !url.starts_with("/") { url }
+    else if client.base.ends_with("/") { client.base.slice(0, client.base.length() - 1) + url }
+    else { client.base + url }
+  let to = __parse_url(whole)?
+  let sent = __request_bytes(client.headers, method, to, body, content_type)?
+  let conn = __network(__connect_within(to.address, client.timeout).await)?
+  let wrote = __network(conn.write(sent).await)
+  // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
+  let got = __read_response(conn, whole, method == "HEAD", client.max_body).await
+  conn.close()
+  match got {
+    Result::Ok { value } => value,
+    Result::Err { error } => {
+      let _ = wrote?
+      got?
+    },
+  }
+}
+
+f __network<T>(r: Result<T, NetError>): Result<T, HttpError> = match r {
+  Result::Ok { value } => Result::Ok { value },
+  Result::Err { error } => Result::Err { error: HttpError::Network { error } },
+}
+
+// `r`, of reading part of `url`'s response: one that ends too soon, or has a line too long to
+// take, is the response's fault and not the network's.
+f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = match r {
+  Result::Ok { value } => Result::Ok { value },
+  Result::Err { error: NetError::Closed } => Result::Err { error: HttpError::BadResponse { url, problem: "it ends in the middle of its body" } },
+  Result::Err { error: NetError::Failed { address, code } } => {
+    if code == "EMSGSIZE" { Result::Err { error: HttpError::BadResponse { url, problem: "a line is too long" } } }
+    else { Result::Err { error: HttpError::Network { error: NetError::Failed { address, code } } } }
+  },
+  Result::Err { error } => Result::Err { error: HttpError::Network { error } },
+}
+
+struct Url { host: string, address: string, target: string }
+
+// `http://host:port/path?query`, without its `#fragment`. Every character must be one a
+// request can be written with.
+f __parse_url(url: string): Result<Url, HttpError> = {
+  let start = url.slice(0, 8).to_lowercase()
+  if start == "https://" { Result::Err { error: HttpError::Unsupported { url } } }
+  else if !start.starts_with("http://") || !url.to_bytes().to_array().all(f (b) = b > 32 && b < 127) {
+    Result::Err { error: HttpError::InvalidUrl { url } }
+  }
+  else {
+    let rest = url.slice(7).split("#")[0]
+    let slash = rest.index_of("/")
+    let question = rest.index_of("?")
+    let at = if slash < 0 || (question >= 0 && question < slash) { question } else { slash }
+    let host = if at < 0 { rest } else { rest.slice(0, at) }
+    let path = if at < 0 { "/" } else { rest.slice(at) }
+    let target = if path.starts_with("/") { path } else { "/" + path }
+    let has_port = if host.starts_with("[") { !host.ends_with("]") } else { host.contains(":") }
+    if host == "" || host.starts_with(":") || host.contains("@") { Result::Err { error: HttpError::InvalidUrl { url } } }
+    else { Result::Ok { value: Url { host, address: if has_port { host } else { host + ":80" }, target } } }
+  }
+}
+
+// Whether `name` can be a header's name, or a method.
+f __is_token(name: string): boolean =
+  name != "" && name.to_bytes().to_array().all(f (b) = b > 32 && b < 127 && b != 58)
+
+// The request as written. How the message is framed is the client's own business, so
+// headers that say so are left out; the rest of `headers` win over what it would send.
+f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content_type: string): Result<bytes, HttpError> = {
+  let bad = headers.find(f (h: Pair) = !__is_token(h.name) || h.value.contains("\r") || h.value.contains("\n"))
+  match bad {
+    Option::Some { value } => Result::Err { error: HttpError::InvalidRequest { problem: "can't send the header `" + value.name + "`: it has a line break, or a name that isn't one" } },
+    Option::None => {
+      if !__is_token(method) { Result::Err { error: HttpError::InvalidRequest { problem: "not a method: " + method } } }
+      else if content_type.contains("\r") || content_type.contains("\n") {
+        Result::Err { error: HttpError::InvalidRequest { problem: "the content type has a line break" } }
+      }
+      else {
+        let first = method + " " + to.target + " HTTP/1.1\r\n"
+        let host = if __has(headers, "host") { first } else { first + "host: " + to.host + "\r\n" }
+        let own = for h in headers |host| |acc| {
+          let name = h.name.to_lowercase()
+          if name == "content-length" || name == "transfer-encoding" || name == "connection" { acc }
+          else { acc + h.name + ": " + h.value + "\r\n" }
+        }
+        let typed = if content_type == "" || __has(headers, "content-type") { own } else { own + "content-type: " + content_type + "\r\n" }
+        let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
+        let sized = if takes_body || body.length() > 0 { typed + "content-length: " + body.length() + "\r\n" } else { typed }
+        Result::Ok { value: (sized + "connection: close\r\n\r\n").to_bytes() + body }
+      }
+    },
+  }
+}
+
+f __has(headers: [Pair], name: string): boolean = match __lookup(headers, name, true) {
+  Option::Some { value } => true,
+  Option::None => false,
+}
+
+struct Answer { status: number, headers: [Pair] }
+
+f __read_response(conn: Connection, url: string, head_only: boolean, limit: number): Task<Result<Response, HttpError>> = {
+  let answer = __read_answer(conn, url).await?
+  let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
+    Option::Some { value } => value.to_lowercase().ends_with("chunked"),
+    Option::None => false,
+  }
+  // -1 when it doesn't say: the body is then all there is until the server closes.
+  let length = match __lookup(answer.headers, "content-length", true) {
+    Option::Some { value } => {
+      let n = __digits(value)
+      if n < 0 { Result::Err { error: HttpError::BadResponse { url, problem: "its content-length isn't a number" } }? } else { n }
+    },
+    Option::None => 0 - 1,
+  }
+  let body =
+    if head_only || answer.status == 204 || answer.status == 304 { b"" }
+    else if chunked { __read_chunks(conn, url, limit).await? }
+    else if length < 0 { __read_rest(conn, url, limit).await? }
+    else if limit > 0 && length > limit { Result::Err { error: HttpError::TooLarge { url } }? }
+    else if length == 0 { b"" }
+    else { __received(conn.read_exact(length).await, url)? }
+  Response { status: answer.status, headers: answer.headers, body }
+}
+
+// The status and headers, after any that only say one is coming (`100 Continue`).
+f __read_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> = {
+  let last = for i in 0..10 |Answer { status: 100, headers: [] }| |acc, n| {
+    let answer = __read_one_answer(conn, url).await?
+    if answer.status < 200 { answer } else { break answer }
+  }
+  if last.status < 200 { Result::Err { error: HttpError::BadResponse { url, problem: "it never gave a final status" } }? }
+  else { last }
+}
+
+f __read_one_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> = {
+  let line = match __received(__read_line_within(conn, HEAD_LIMIT).await, url)? { Option::Some { value } => value, Option::None => "" }
+  let parts = line.split(" ")
+  let status = if parts.length() >= 2 && parts[0].starts_with("HTTP/1.") { __digits(parts[1]) } else { 0 }
+  let head = if status < 100 || status > 599 { Head { headers: [], size: 0, status: 0 } } else { __read_headers(conn, line.length() + 2).await }
+  let problem =
+    if head.status == 200 { "" }
+    else if line == "" { "the server closed without answering" }
+    else if head.status == 0 { "it isn't HTTP/1.1" }
+    else if head.status == 431 { "its headers are too long" }
+    else { "its headers don't parse" }
+  if head.status == 408 { Result::Err { error: HttpError::Network { error: NetError::TimedOut { address: conn.peer() } } }? }
+  else if problem != "" { Result::Err { error: HttpError::BadResponse { url, problem } }? }
+  else { Answer { status, headers: head.headers } }
+}
+
+f __read_rest(conn: Connection, url: string, limit: number): Task<Result<bytes, HttpError>> = {
+  while true |b""| |data| {
+    match __network(conn.read().await)? {
+      Option::Some { value } => {
+        if limit > 0 && data.length() + value.length() > limit { Result::Err { error: HttpError::TooLarge { url } }? }
+        else { data + value }
+      },
+      Option::None => break data,
+    }
+  }
+}
+
+// A chunked body: chunks, each after its length in hex, to one of length 0; then perhaps
+// more headers, and an empty line.
+f __read_chunks(conn: Connection, url: string, limit: number): Task<Result<bytes, HttpError>> = {
+  while true |b""| |data| {
+    let size = __hex_digits(__chunk_line(conn, url).await?.split(";")[0].trim())
+    if size < 0 { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk's length isn't a number" } }? }
+    else if size == 0 {
+      let after = __read_headers(conn, 0).await
+      break data
+    }
+    else if limit > 0 && data.length() + size > limit { Result::Err { error: HttpError::TooLarge { url } }? }
+    else {
+      let chunk = __received(conn.read_exact(size).await, url)?
+      let end = __chunk_line(conn, url).await?
+      if end != "" { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk is longer than its length" } }? }
+      else { data + chunk }
+    }
+  }
+}
+
+f __chunk_line(conn: Connection, url: string): Task<Result<string, HttpError>> = {
+  match __received(__read_line_within(conn, 1024).await, url)? {
+    Option::Some { value } => value,
+    Option::None => Result::Err { error: HttpError::BadResponse { url, problem: "it ends in the middle of its body" } }?,
+  }
+}
+
+// A whole number written in up to 8 hex digits, or -1.
+f __hex_digits(s: string): number =
+  if s == "" || s.length() > 8 { 0 - 1 }
+  else {
+    for c in s.chars() |0| |n| {
+      let d = __hex(c)
+      if d < 0 { break 0 - 1 } else { n * 16 + d }
+    }
+  }
+
 // The response as written: its status line, headers and `Content-Length`, then its body,
 // unless it answers a `HEAD` (`head_only`).
 f __response_bytes(res: Response, close: boolean, head_only: boolean): bytes = {
@@ -558,7 +818,7 @@ f __reason(status: number): string = match status {
   503 => "Service Unavailable",
   _ => "",
 }
-"#;
+"##;
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "http",

@@ -34,7 +34,19 @@ pub f connect(address: string): Task<Result<Connection, NetError>> = {
   let a = __address(address)
   if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
   else {
-    let r = await __net_connect(a.host, a.port)
+    let r = await __net_connect(a.host, a.port, 0)
+    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
+    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+  }
+}
+
+// `connect`, for `http`: gives up `ms` milliseconds from now, and what's read from and
+// written to the connection fails with `TimedOut` from then on too. 0 is no limit.
+pub f __connect_within(address: string, ms: number): Task<Result<Connection, NetError>> = {
+  let a = __address(address)
+  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  else {
+    let r = await __net_connect(a.host, a.port, ms)
     if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
     else { Result::Err { error: __net_error(r.text, address, a.host) } }
   }
@@ -258,7 +270,15 @@ fn leaf(params: Vec<Ty>, ret: Ty) -> Ty {
   }
 }
 
+/// `__net_connect(host, port, ms)`: `ms` is how long it may take, or 0.
 fn connect_ty() -> Ty {
+  leaf(
+    vec![Ty::String(None), Ty::String(None), Ty::Number(None)],
+    outcome(),
+  )
+}
+
+fn listen_ty() -> Ty {
   leaf(vec![Ty::String(None), Ty::String(None)], outcome())
 }
 
@@ -334,14 +354,14 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   externals: &[
     external("__net_connect", connect_ty),
     external("__net_lookup", lookup_ty),
-    external("__net_listen", connect_ty),
+    external("__net_listen", listen_ty),
     external("__net_accept", handle_ty),
     external("__net_read", read_ty),
     external("__net_write", write_ty),
     external("__net_close_write", handle_ty),
     external("__net_close", close_ty),
     external("__net_address", address_ty),
-    external("__net_bind", connect_ty),
+    external("__net_bind", listen_ty),
     external("__net_send_to", send_to_ty),
     external("__net_receive", handle_ty),
     external("__net_log", log_ty),

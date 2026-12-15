@@ -21,7 +21,8 @@
  *
  * - A connection can have limits on how long it waits (`ds_net_limit`): a time its reads
  *   fail after, and how long its writes may go without the other side taking anything.
- *   `poll()` waits no longer than the nearest one.
+ *   `poll()` waits no longer than the nearest one. Connecting can have one too, from the
+ *   name's lookup on, which the connection's reads and writes then start with.
  *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
@@ -98,9 +99,11 @@ typedef struct {
    * it does, when to try again by `now_ms()`, or 0. */
   int patient;
   int64_t retry_at;
-  /* While connecting: the task, and the addresses left to try. */
+  /* While connecting: the task, the addresses left to try, and by `now_ms()`, when to give
+   * up and when to go on to the next address, or 0 for never. */
   void *task;
   struct addrinfo *addrs, *next_addr;
+  int64_t connect_by, try_by;
 } sock;
 
 /* A result to hand over. */
@@ -119,9 +122,11 @@ typedef struct done {
 enum lookup_for { FOR_CONNECT, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
 typedef struct job {
   struct job *next;
+  struct job *next_waiting; /* in `waiting`, which only the main thread uses */
   int for_what;
   char *host, *port;
-  void *task;
+  void *task; /* NULL once it has failed for taking too long */
+  int64_t by; /* when it does, by `now_ms()`, or 0 */
   struct addrinfo *found;
   int err;
 } job;
@@ -139,6 +144,7 @@ static job *work_head, *work_tail, *found_head;
 static int lookup_started;
 static int lookup_pipe[2];
 static int64_t resolving;
+static job *waiting;
 
 static void *must(void *p) {
   if (!p) {
@@ -161,6 +167,16 @@ static int64_t now_ms(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000 + 1;
 }
+
+/* `ms` from a program as a whole number of milliseconds: 0 for no limit, else at least 1,
+ * and at most a year, so that no sum overflows. */
+static int64_t wait_of(double ms) {
+  const double year = 365.0 * 24 * 3600 * 1000;
+  return !(ms > 0) ? 0 : ms < 1 ? 1 : ms > year ? (int64_t)year : (int64_t)ms;
+}
+
+/* `wait` from now, by `now_ms()`, or 0 for no limit. */
+static int64_t deadline(int64_t wait) { return wait ? now_ms() + wait : 0; }
 
 static int64_t block_length(const void *block) { return ((const int64_t *)block)[-2]; }
 
@@ -431,6 +447,13 @@ static void connect_next(sock *s, const char *code) {
     nonblocking(fd);
     if (connect(fd, a->ai_addr, a->ai_addrlen) == 0 || errno == EINPROGRESS) {
       s->fd = fd;
+      /* An equal share of the time left, so one that never answers leaves some for the
+       * others. */
+      if (s->connect_by) {
+        int64_t now = now_ms(), left = s->connect_by - now, count = 1;
+        for (struct addrinfo *n = s->next_addr; n; n = n->ai_next) count++;
+        s->try_by = now + (left > 0 ? left / count : 0);
+      }
       return;
     }
     code = errno_name(errno);
@@ -441,7 +464,7 @@ static void connect_next(sock *s, const char *code) {
   free_slot(s);
 }
 
-static void start_connect(void *task, struct addrinfo *found) {
+static void start_connect(void *task, struct addrinfo *found, int64_t by) {
   int64_t i = new_slot(CONNECTING, -1);
   if (i < 0) {
     freeaddrinfo(found);
@@ -452,6 +475,7 @@ static void start_connect(void *task, struct addrinfo *found) {
   s->task = task;
   s->addrs = found;
   s->next_addr = found;
+  s->connect_by = by;
   connect_next(s, "ENOTFOUND");
 }
 
@@ -465,6 +489,7 @@ static void connected(int64_t i) {
     s->kind = CONNECTION;
     freeaddrinfo(s->addrs);
     s->addrs = s->next_addr = NULL;
+    s->read_by = s->write_by = s->connect_by;
     succeed(s->task, handle_of(i));
     s->task = NULL;
     return;
@@ -609,11 +634,11 @@ static void finish_lookup(void *task, struct addrinfo *found) {
   ready(task, 1, 0, text, len, "");
 }
 
-static void resolved(int for_what, void *task, struct addrinfo *found, int err) {
+static void resolved(int for_what, void *task, struct addrinfo *found, int err, int64_t by) {
   if (err != 0) {
     fail(task, lookup_error_name(err));
   } else if (for_what == FOR_CONNECT) {
-    start_connect(task, found);
+    start_connect(task, found, by);
   } else if (for_what == FOR_LISTEN) {
     start_listen(task, found);
   } else if (for_what == FOR_BIND) {
@@ -653,13 +678,14 @@ static void *lookup_worker(void *unused) {
   return NULL;
 }
 
-/* Looks `host` up, for `for_what`: at once if it's an address, else on the helper. */
-static void look_up(int for_what, void *task, const char *host, const char *port) {
+/* Looks `host` up, for `for_what`: at once if it's an address, else on the helper. `by` is
+ * when to give up, by `now_ms()`, or 0 for never. */
+static void look_up(int for_what, void *task, const char *host, const char *port, int64_t by) {
   struct addrinfo *found = NULL;
   int flags = AI_NUMERICHOST | (passive(for_what) ? AI_PASSIVE : 0);
   int err = resolve(host, port, flags, &found);
   if (err != EAI_NONAME) {
-    resolved(for_what, task, found, err);
+    resolved(for_what, task, found, err, by);
     return;
   }
   if (!lookup_started) {
@@ -679,6 +705,9 @@ static void look_up(int for_what, void *task, const char *host, const char *port
   j->host = must(strdup(host));
   j->port = must(strdup(port));
   j->task = task;
+  j->by = by;
+  j->next_waiting = waiting;
+  waiting = j;
   resolving++;
   pthread_mutex_lock(&lookup_mutex);
   if (work_tail) work_tail->next = j;
@@ -700,7 +729,11 @@ static void take_lookups(void) {
   while (j) {
     job *next = j->next;
     resolving--;
-    resolved(j->for_what, j->task, j->found, j->err);
+    job **at = &waiting;
+    while (*at != j) at = &(*at)->next_waiting;
+    *at = j->next_waiting;
+    if (j->task) resolved(j->for_what, j->task, j->found, j->err, j->by);
+    else if (j->err == 0) freeaddrinfo(j->found);
     free(j->host);
     free(j->port);
     free(j);
@@ -710,11 +743,13 @@ static void take_lookups(void) {
 
 /* The leaves. */
 
-void ds_net_connect(void *task, const void *host, const void *port) {
+/* Connects, giving up `ms` milliseconds from now (0: never). The connection's reads and
+ * writes then fail at that time too, until `ds_net_limit` says otherwise. */
+void ds_net_connect(void *task, const void *host, const void *port, double ms) {
   setup();
   pending++;
   char *h = copy_block(host), *p = copy_block(port);
-  look_up(FOR_CONNECT, task, h, p);
+  look_up(FOR_CONNECT, task, h, p, deadline(wait_of(ms)));
   free(h);
   free(p);
 }
@@ -723,7 +758,7 @@ void ds_net_listen(void *task, const void *host, const void *port) {
   setup();
   pending++;
   char *h = copy_block(host), *p = copy_block(port);
-  look_up(FOR_LISTEN, task, h, p);
+  look_up(FOR_LISTEN, task, h, p, 0);
   free(h);
   free(p);
 }
@@ -732,7 +767,7 @@ void ds_net_lookup(void *task, const void *host) {
   setup();
   pending++;
   char *h = copy_block(host);
-  look_up(FOR_LOOKUP, task, h, "0");
+  look_up(FOR_LOOKUP, task, h, "0", 0);
   free(h);
 }
 
@@ -788,7 +823,7 @@ void ds_net_bind(void *task, const void *host, const void *port) {
   setup();
   pending++;
   char *h = copy_block(host), *p = copy_block(port);
-  look_up(FOR_BIND, task, h, p);
+  look_up(FOR_BIND, task, h, p, 0);
   free(h);
   free(p);
 }
@@ -852,10 +887,7 @@ double ds_net_limit(double handle, double what, double ms) {
     return 1;
   }
   if (!s || s->kind != CONNECTION) return 0;
-  /* At least 1, and at most a year, so that no sum overflows. */
-  const double year = 365.0 * 24 * 3600 * 1000;
-  int64_t wait = !(ms > 0) ? 0 : ms < 1 ? 1 : ms > year ? (int64_t)year : (int64_t)ms;
-  int64_t by = wait ? now_ms() + wait : 0;
+  int64_t wait = wait_of(ms), by = deadline(wait);
   if (what != 0) {
     s->write_within = wait;
     s->write_by = by;
@@ -953,23 +985,37 @@ static int until_limit(void) {
     if (s->reads.head && s->read_by && (!by || s->read_by < by)) by = s->read_by;
     if (s->writes.head && s->write_by && (!by || s->write_by < by)) by = s->write_by;
     if (s->accepts.head && s->retry_at && (!by || s->retry_at < by)) by = s->retry_at;
+    if (s->kind == CONNECTING && s->try_by && (!by || s->try_by < by)) by = s->try_by;
   }
+  for (job *j = waiting; j; j = j->next_waiting)
+    if (j->task && j->by && (!by || j->by < by)) by = j->by;
   if (!by) return -1;
   int64_t left = by - now_ms();
   return left <= 0 ? 0 : left > 1000000 ? 1000000 : (int)left;
 }
 
-/* Fails the reads and writes whose limit has passed. */
+/* Fails the reads, writes, connects and lookups whose limit has passed. */
 static void expire(void) {
   int64_t now = 0;
   for (int64_t i = 0; i < slot_count; i++) {
     sock *s = &slots[i];
+    if (s->used && s->kind == CONNECTING && s->try_by && now_ms() >= s->try_by) {
+      close(s->fd);
+      s->fd = -1;
+      connect_next(s, "ETIMEDOUT");
+      continue;
+    }
     int reads = s->used && s->reads.head && s->read_by;
     int writes = s->used && s->writes.head && s->write_by;
     if (!reads && !writes) continue;
     if (!now) now = now_ms();
     if (reads && now >= s->read_by) fail_all(&s->reads, "ETIMEDOUT");
     if (writes && now >= s->write_by) fail_all(&s->writes, "ETIMEDOUT");
+  }
+  for (job *j = waiting; j; j = j->next_waiting) {
+    if (!j->task || !j->by || now_ms() < j->by) continue;
+    fail(j->task, "ETIMEDOUT");
+    j->task = NULL;
   }
 }
 

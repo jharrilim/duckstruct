@@ -169,7 +169,8 @@ impl NetOp {
   /// What it takes.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      NetOp::Connect | NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
+      NetOp::Connect => &[Kind::Str, Kind::Str, Kind::Number],
+      NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log => &[Kind::Str],
       NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive => &[Kind::Number],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],

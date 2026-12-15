@@ -1,0 +1,150 @@
+// skip-js: `net` and `http` need a native build
+// A client's requests, answered by a `Server`, and by one that writes whatever it's told to:
+// bodies with a length, in chunks, and up to the end; and answers that aren't any good.
+
+use net::{ listen, Listener }
+use http::{ Server, Client, text, json, send, Request, Response, url_encode }
+
+struct Duck { name: string, quacks: number }
+
+f shown(r: Result<Response, HttpError>): string = match r {
+  Result::Ok { value } => "${value.status} ${value.body.to_text_lossy()}",
+  Result::Err { error } => "error: ${error.message()}",
+}
+
+f echoed(req: Request): Response {
+  let kind = match req.header("content-type") { Option::Some { value } => value, Option::None => "no type" }
+  let extra = match req.header("x-duck") { Option::Some { value } => value, Option::None => "no duck" }
+  text(200, "${req.method} ${req.target} (${kind}, ${extra}) ${req.body.to_text_lossy()}").with_header("X-Seen", "yes")
+}
+
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let serving = Server {}
+  .get("/hello/:name", f(req: Request) = text(200, "hello, " + req.param("name")))
+  .get("/host", f(req: Request) = text(200, match req.header("host") { Option::Some { value } => if value == address { "the host" } else { "another host" }, Option::None => "no host" }))
+  .get("/*", echoed)
+  .post("/*", echoed)
+  .put("/*", echoed)
+  .patch("/*", echoed)
+  .delete("/*", echoed)
+  .listen_on(listener)
+
+let client = Client { base: "http://" + address }
+let duck = Duck::to_json(Duck { name: "Dot", quacks: 3 })
+
+// Each method, and what it sends.
+print(shown(client.get("/a?b=c&d#part").await))
+print(shown(client.post("/ducks", duck).await))
+print(shown(client.put("/ducks/1", duck).await))
+print(shown(client.patch("/ducks/1", duck).await))
+print(shown(client.delete("/ducks/1").await))
+print(shown(client.request("post", "/note", "quack".to_bytes(), "text/plain").await))
+print(shown(client.get("/hello/" + url_encode("Döt & co/100%")).await))
+print(shown(client.get("/host").await))
+
+// A whole URL, with the base's slash or not, and without a path.
+print(shown(Client {}.get("http://${address}/whole").await))
+print(shown(Client { base: "HTTP://${address}/" }.get("/slash").await))
+print(shown(Client {}.get("http://${address}?q=1").await))
+
+// Headers sent each time, and in an answer. Ones about the message itself aren't sent.
+let marked = client.with_header("X-Duck", "Dot").with_header("Content-Length", "900").with_header("content-type", "duck/json")
+print(shown(marked.get("/marked").await))
+print(shown(marked.post("/marked", duck).await))
+let res = client.get("/seen").await?
+print(match res.header("x-seen") { Option::Some { value } => value, Option::None => "no" })
+print(res.text()?)
+
+// An answer is an answer, whatever its status, and `HEAD`'s has no body.
+print(client.request("PROPFIND", "/a", b"", "").await?.status)
+print(shown(client.request("HEAD", "/hello/duck", b"", "").await))
+
+// Several at once.
+let all = [client.get("/hello/a"), client.get("/hello/b"), client.get("/hello/c")].await
+print(all.length())
+for r in all { print(shown(r)) }
+listener.close()
+
+// Gives one connection `reply`, once it has sent a request, and closes it if `ends`.
+f reply_once(listener: Listener, reply: string, ends: boolean) {
+  let conn = listener.accept().await?
+  let asked = while true |""| |line| {
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "" { break line } else { value },
+      Option::None => break line,
+    }
+  }
+  conn.write_text(reply).await?
+  if ends { conn.close() } else { false }
+}
+
+f told(with: Client, method: string, reply: string, ends: boolean): Task<Result<string, NetError>> {
+  let raw = listen("127.0.0.1:0").await?
+  let replying = reply_once(raw, reply, ends)
+  let address = raw.address()
+  let got = with.request(method, "http://${address}/", b"", "").await
+  raw.close()
+  // The port is another each time.
+  shown(got).split(address).join("HOST")
+}
+
+let small = Client { max_body: 10, timeout: 5000 }
+let replies = [
+  // Bodies: with a length, up to the end, in chunks, and none.
+  "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nquack and more",
+  "HTTP/1.0 200 OK\r\n\r\nto the end",
+  "HTTP/1.1 200\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nqua\r\nA;x=y\r\nck, quack!\r\n0\r\nX-Last: 1\r\n\r\n",
+  "HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n",
+  "HTTP/1.1 302 Found\r\nLocation: /there\r\nContent-Length: 0\r\n\r\n",
+  "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+  // Answers that aren't any good.
+  "",
+  "quack\r\n\r\n",
+  "HTTP/1.1 quack\r\n\r\n",
+  "HTTP/1.1 200 OK\r\nno colon\r\n\r\n",
+  "HTTP/1.1 200 OK\r\nContent-Length: many\r\n\r\n",
+  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nquack\r\n0\r\n\r\n",
+  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nqua\r\n",
+  "HTTP/1.1 200 OK\r\nX: " + "a".repeat(17000) + "\r\n\r\n",
+  "HTTP/1.1 100 Continue\r\n\r\n".repeat(11),
+  "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nqua",
+  "HTTP/1.1 200 " + "a".repeat(17000) + "\r\n\r\n",
+]
+for r in replies { print(told(Client { timeout: 5000 }, "GET", r, true).await?) }
+print(told(Client {}, "HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", false).await?)
+
+// More than `max_body`, however it's sent.
+print(told(small, "GET", "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n", false).await?)
+print(told(small, "GET", "HTTP/1.1 200 OK\r\n\r\nquack quack", false).await?)
+print(told(small, "GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nquack \r\n5\r\nquack\r\n0\r\n\r\n", false).await?)
+print(told(small, "GET", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\njust right", false).await?)
+
+// A server that stops: before its answer, in its headers, and in its body.
+f timed(reply: string): Task<Result<boolean, NetError>> {
+  let raw = listen("127.0.0.1:0").await?
+  let replying = reply_once(raw, reply, false)
+  let got = Client { timeout: 200 }.get("http://" + raw.address()).await
+  raw.close()
+  match got {
+    Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => true,
+    _ => false,
+  }
+}
+print(timed("").await?)
+print(timed("HTTP/1.1 200 OK\r\nX: 1\r\n").await?)
+print(timed("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nqua").await?)
+
+// No server there, and requests that can't be sent.
+let gone = listen("127.0.0.1:0").await?
+let nowhere = gone.address()
+gone.close()
+print(shown(Client {}.get("http://" + nowhere).await).split(nowhere).join("HOST"))
+for url in ["https://example.com/", "ftp://example.com/", "/no/base", "", "http://", "http:///path", "http://a b/", "http://me:secret@example.com/", "http://127.0.0.1/ä", "http://127.0.0.1:port/"] {
+  print(shown(Client {}.get(url).await))
+}
+print(shown(client.with_header("X-A", "1\r\nX-B: 2").get("/").await))
+print(shown(client.with_header("X A", "1").get("/").await))
+print(shown(client.request("GET /x", "/", b"", "").await))
+print(shown(client.request("POST", "/", b"", "text/plain\r\nX-B: 2").await))

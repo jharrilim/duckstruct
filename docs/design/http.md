@@ -1,4 +1,4 @@
-# The `http` module: servers in the shape of Express
+# The `http` module: servers in the shape of Express, and a client
 
 Status: done (steps 0 to 4 below). Builds on [net.md](net.md) (done) and `json` ([json.md](json.md)). Some
 checker gaps come first (see "Before `http`").
@@ -222,6 +222,33 @@ for them, `first` is still the plan.
 - A runtime error inside a handler (dividing a `bytes` out of range, ...) ends the
   program, as it would anywhere else; duckstruct has no way to catch one.
 
+### The client
+
+`Client` is `Server`'s other side: a struct built with a literal, with defaulted fields
+(`base`, `headers`, `timeout`, `max_body`), whose requests give the same `Response` a
+handler does.
+
+- **Every response is an `Ok`.** The server did answer; what a 404 means is the caller's
+  to say. `HttpError` is for when there's no response to give: `Network { error }` wraps
+  `net`'s error, and `BadResponse` says what was wrong with what came back.
+- **`post`, `put` and `patch` take `Json`**, the common case; `request` takes any method,
+  bytes and content type.
+- **One connection a request**, with `connection: close`. Keeping connections needs a pool,
+  shared and changed by requests, which an immutable `Client` has nowhere to put.
+- **One `timeout` for the whole request**, so a server that answers a byte at a time can't
+  hold it past that. `net`'s runtime takes it when connecting (`__connect_within`): it
+  covers the name's lookup and each address tried (each gets an equal share of what's
+  left), and then the connection's reads and writes have the same deadline. The system's
+  lookup can't be stopped: one that takes too long is given up on, and its result dropped.
+- **Nothing a program passes can add to the message.** A URL with a space, a control
+  character or a byte outside ASCII, or a header with a line break, is an error; the
+  headers that frame a message are always the client's own.
+- **No `https://`**: an error that says so, not a request sent in the clear.
+
+A response's body is read by its `Transfer-Encoding: chunked`, then its `Content-Length`,
+then to the end of the connection; there's none for `HEAD`, 204 and 304. Up to ten `1xx`
+answers before the real one are skipped.
+
 ## Before `http`: checker gaps it runs into
 
 Trying this design's shape against today's compiler (December 2026) turned up these
@@ -430,8 +457,8 @@ Handlers are also tested without a socket, through `s.handler()`.
 
 ## Later
 
-- **A client**: `get(url)`, `request(...)`. Then tests can use it, and programs can call
-  other servers.
+- **More of the client** (see "The client"): following redirects, keeping a connection for
+  the next request, and streaming bodies.
 - **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
   [async.md](async.md)).
 - **Chunked request bodies**, streaming responses, and server-sent events.
@@ -442,7 +469,7 @@ Handlers are also tested without a socket, through `s.handler()`.
 - **Mounting** one server's routes under a path of another (`s.mount("/api", api)`), Express's
   `Router`.
 - **Static files** from a folder, and cookies.
-- **TLS**, which needs a library in each backend; and HTTP/2, which isn't planned.
+- **TLS**, which needs a library, for servers and for the client's `https://`; and HTTP/2, which isn't planned.
 
 ## Decisions
 

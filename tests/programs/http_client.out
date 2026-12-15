@@ -1,0 +1,62 @@
+200 GET /a?b=c&d (no type, no duck) 
+200 POST /ducks (application/json, no duck) {"name":"Dot","quacks":3}
+200 PUT /ducks/1 (application/json, no duck) {"name":"Dot","quacks":3}
+200 PATCH /ducks/1 (application/json, no duck) {"name":"Dot","quacks":3}
+200 DELETE /ducks/1 (no type, no duck) 
+200 POST /note (text/plain, no duck) quack
+200 hello, Döt & co/100%
+200 the host
+200 GET /whole (no type, no duck) 
+200 GET /slash (no type, no duck) 
+200 GET /?q=1 (no type, no duck) 
+200 GET /marked (duck/json, Dot) 
+200 POST /marked (duck/json, Dot) {"name":"Dot","quacks":3}
+yes
+GET /seen (no type, no duck) 
+405
+200 
+3
+200 hello, a
+200 hello, b
+200 hello, c
+200 quack
+200 to the end
+200 quack, quack!
+204 
+302 
+200 ok
+error: bad response from http://HOST/: the server closed without answering
+error: bad response from http://HOST/: it isn't HTTP/1.1
+error: bad response from http://HOST/: it isn't HTTP/1.1
+error: bad response from http://HOST/: its headers don't parse
+error: bad response from http://HOST/: its content-length isn't a number
+error: bad response from http://HOST/: a chunk's length isn't a number
+error: bad response from http://HOST/: a chunk is longer than its length
+error: bad response from http://HOST/: it ends in the middle of its body
+error: bad response from http://HOST/: its headers are too long
+error: bad response from http://HOST/: it never gave a final status
+error: bad response from http://HOST/: it ends in the middle of its body
+error: bad response from http://HOST/: a line is too long
+200 
+error: the response is too large: http://HOST/
+error: the response is too large: http://HOST/
+error: the response is too large: http://HOST/
+200 just right
+true
+true
+true
+error: connection refused by HOST
+error: https isn't supported yet: https://example.com/
+error: not an http:// URL: ftp://example.com/
+error: not an http:// URL: /no/base
+error: not an http:// URL: 
+error: not an http:// URL: http://
+error: not an http:// URL: http:///path
+error: not an http:// URL: http://a b/
+error: not an http:// URL: http://me:secret@example.com/
+error: not an http:// URL: http://127.0.0.1/ä
+error: not an address: 127.0.0.1:port
+error: can't send the header `X-A`: it has a line break, or a name that isn't one
+error: can't send the header `X A`: it has a line break, or a name that isn't one
+error: not a method: GET /X
+error: the content type has a line break

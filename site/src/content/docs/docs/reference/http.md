@@ -1,10 +1,11 @@
 ---
 title: http
-description: HTTP/1.1 servers, with routes, path parameters, middleware, and responses as values.
+description: HTTP/1.1 servers, with routes, path parameters, middleware, and responses as values; and a client.
 ---
 
 ```duckstruct nocheck
 use http::{ Server, Timeouts, serve, serve_on, text, html, json, send, redirect, Request, Response, Pair }
+use http::{ Client, url_encode }
 ```
 
 `http` is a builtin module: `use http::...` means this one, not an `http.ds` of your own.
@@ -12,11 +13,12 @@ It's written in Duckstruct over [`net`](../net/), and like it needs a native bui
 see [Targets](../../cli/#targets).
 
 A `Server` is built from routes, each a method, a path and a handler. A handler is an
-ordinary function: it gets a `Request` and gives back a `Response`.
+ordinary function: it gets a `Request` and gives back a `Response`. A
+[`Client`](#client) sends requests, and gets the same `Response` back.
 
 ```duckstruct
-use http::{ Server, text, Request }
-use net::{ listen, connect }
+use http::{ Server, Client, text, Request }
+use net::{ listen }
 
 let server = Server {}
   .get("/", f(req: Request) = text(200, "hello"))
@@ -25,17 +27,10 @@ let server = Server {}
 let listener = listen("127.0.0.1:0").await?
 let serving = server.listen_on(listener)
 
-// A client, by hand: one request on a connection of its own.
-let conn = connect(listener.address()).await?
-conn.write_text("GET /hello/duck HTTP/1.1\r\nConnection: close\r\n\r\n").await?
-print(conn.read_to_end().await?.to_text_lossy())
-// HTTP/1.1 200 OK
-// content-type: text/plain; charset=utf-8
-// content-length: 11
-// connection: close
-//
-// hello, duck
-conn.close()
+let client = Client { base: "http://" + listener.address() }
+let res = client.get("/hello/duck").await?
+print(res.status)    // 200
+print(res.text()?)   // hello, duck
 listener.close()
 ```
 
@@ -215,6 +210,8 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 | `send(status, body: bytes, content_type: string)` | any bytes, with that content type |
 | `redirect(status, location: string)` | an empty body, with a `location` header |
 | `res.with_header(name, value)` | `res` with the header added |
+| `res.header(name)` | the header's value, an `Option<string>`; names are matched without regard to case |
+| `res.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
 
 The server adds `content-length`, and `connection: close` when the connection is closing.
 
@@ -277,3 +274,102 @@ The time a handler takes isn't limited. `serve` and `serve_on` use the defaults.
 `serve(address, handler)` serves every request with one handler, for a program that
 routes by itself; `serve_on(listener, handler)` does the same on a listener already made.
 `s.listen(address)` is `serve(address, s.handler())`.
+
+## `Client`
+
+A `Client` sends requests to servers. `Client {}` is one with nothing set, and each field
+can be given when it's built:
+
+| Field | Default | What it is |
+|---|---|---|
+| `base` | `""` | what a URL starting with `/` is added to, such as `"http://127.0.0.1:8080"` |
+| `headers` | `[]` | `Pair`s sent with every request |
+| `timeout` | `30000` | how long a request may take, in milliseconds, from looking up the host to the end of the response; `0` is no limit |
+| `max_body` | `16777216` | the most bytes a response's body may have; `0` is no limit |
+
+| Method | What it does |
+|---|---|
+| `c.get(url)`, `c.delete(url)` | sends a request with no body |
+| `c.post(url, value)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
+| `c.request(method, url, body, content_type)` | sends any method and any bytes; a `content_type` of `""` sends none |
+| `c.with_header(name, value)` | gives a new `Client` that sends one more header |
+
+All but the last give a `Task<Result<Response, HttpError>>`.
+
+```duckstruct
+use http::{ Server, Client, json, Request, Response }
+use net::{ listen }
+
+struct Duck { name: string, quacks: number }
+
+// Answers with the JSON it was sent.
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .post("/ducks", f(req: Request) = Response { status: 201, headers: [], body: req.body })
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address(), timeout: 5000 }
+  .with_header("authorization", "duck")
+let res = client.post("/ducks", Duck::to_json(Duck { name: "Dot", quacks: 3 })).await?
+
+print(res.status)                         // 201
+print(Duck::decode(res.text()?)?.name)    // Dot
+listener.close()
+```
+
+**Any response is an `Ok`**, whatever its status: a 404 is an answer, so check
+`res.status`. A redirect isn't followed: it's a response with a `location` header.
+
+**URLs** start with `http://`, or with `/` when the client has a `base`. `https://` isn't
+supported yet, and gives `HttpError::Unsupported`. A URL is sent as written, and a space or
+a character outside ASCII in it is an error, so pass any text you put in one through
+`url_encode`:
+
+```duckstruct
+use http::{ url_encode }
+
+print("/search?q=" + url_encode("bread & butter"))   // /search?q=bread%20%26%20butter
+```
+
+**Each request is a connection of its own**, closed once the response is read. Requests can
+run at the same time: `[client.get("/a"), client.get("/b")].await`. The client sends `host`,
+`connection` and `content-length` itself. A `host` or `content-type` header of your own
+is sent instead of the client's, but ones that say how the message is sent
+(`content-length`, `transfer-encoding`, `connection`) are left out.
+
+**Bodies** are read whole, whether the server gives their length, sends them in chunks, or
+closes the connection at the end.
+
+## `HttpError`
+
+```duckstruct nocheck
+enum HttpError {
+  Network { error: NetError },                   // couldn't connect, timed out, was cut off
+  InvalidUrl { url: string },
+  Unsupported { url: string },                   // https
+  InvalidRequest { problem: string },            // a line break in a header, say
+  BadResponse { url: string, problem: string },  // what came back isn't HTTP/1.1
+  TooLarge { url: string },                      // more than `max_body`
+}
+```
+
+A program that uses `http` has `HttpError` without importing it, and
+[`NetError`](../net/#neterror) with it. Like it, `HttpError` implements
+[`Error`](../prelude/#error). A request that took longer than `timeout` is a
+`NetError::TimedOut`:
+
+```duckstruct
+use http::{ Client }
+use net::{ listen }
+
+// It takes connections, but never answers them.
+let silent = listen("127.0.0.1:0").await?
+
+let hasty = Client { timeout: 100 }
+match hasty.get("http://" + silent.address()).await {
+  Result::Ok { value } => print(value.status),
+  Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => print("too slow"),
+  Result::Err { error } => print(error.message()),
+}   // too slow
+silent.close()
+```

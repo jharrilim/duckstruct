@@ -130,7 +130,7 @@ enum NetError {
   NotFound { host: string },           // a name with no addresses
   Refused { address: string },         // nothing listens there
   Unreachable { address: string },     // no route to it
-  TimedOut { address: string },        // the system gave up connecting
+  TimedOut { address: string },        // it took too long to connect
   Reset { address: string },           // the other side went away
   InUse { address: string },           // something already listens there
   Denied { address: string },          // not allowed (a port below 1024, say)
