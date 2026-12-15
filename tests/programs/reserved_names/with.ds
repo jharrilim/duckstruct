@@ -1,0 +1,2 @@
+// A module named by a word JavaScript reserves.
+pub f var(with: number) = with * 10

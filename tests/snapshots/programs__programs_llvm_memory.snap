@@ -118,6 +118,7 @@ recursive_types: live=0 allocations=1091 bytes=52476
 recursive_types_more: live=0 allocations=515 bytes=36695
 redefined_after_function: live=0 allocations=0 bytes=0
 remainder: live=0 allocations=0 bytes=0
+reserved_names: live=0 allocations=49 bytes=2614
 rest_anywhere: live=0 allocations=30 bytes=1205
 rest_patterns: live=0 allocations=31 bytes=1065
 returned_closures: live=0 allocations=1 bytes=27

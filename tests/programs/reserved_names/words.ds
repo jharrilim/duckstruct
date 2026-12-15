@@ -1,0 +1,7 @@
+// A module whose items have names JavaScript reserves: `pub` ones, and one only it uses.
+f void(n: number) = n + 1
+pub f delete(n: number) = void(n) * 2
+pub f static(n: number) = for i in 0..n |0| |sum| sum + i
+pub enum Switch { On { case: number }, Off }
+pub let null = static(4) + 1
+pub f package(try: number, catch: number = void(null)) = try * 100 + catch

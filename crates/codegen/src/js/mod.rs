@@ -82,10 +82,93 @@ fn js_string(s: &str, quote: char) -> String {
   out
 }
 
-/// A name as a JavaScript identifier: a linked module's item (`lib/shapes/square`) with
-/// `$` for `/` (`lib$shapes$square`), which no duckstruct name can have.
+/// Names duckstruct allows that a binding can't have in the JavaScript output.
+/// (JavaScript's other reserved words, such as `new` and `await`, are duckstruct's too.)
+const RESERVED_NAMES: &[&str] = &[
+  // Reserved words, strict mode's and modules' included.
+  "arguments",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "eval",
+  "export",
+  "extends",
+  "finally",
+  "function",
+  "implements",
+  "import",
+  "instanceof",
+  "interface",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "with",
+  "yield",
+  // Globals a script can't declare again.
+  "Infinity",
+  "NaN",
+  "undefined",
+  // Parameters of the function Node runs a file in.
+  "__dirname",
+  "__filename",
+  "exports",
+  "module",
+  "require",
+  // What the generated code and its runtime use.
+  "Array",
+  "Duckstruct",
+  "Error",
+  "JSON",
+  "Math",
+  "Number",
+  "Object",
+  "Promise",
+  "String",
+  "Symbol",
+  "TextDecoder",
+  "TextEncoder",
+  "Uint8Array",
+  "console",
+  "process",
+];
+
+/// The JavaScript identifier for a binding (a function, parameter, variable or name in a
+/// pattern), wherever it's bound or used. Not for fields, which keep their names. No name
+/// a program writes has a `$`, so these can't clash with another:
+///
+/// - a linked module's item (`lib/shapes/square`) has `$` for `/` (`lib$shapes$square`);
+/// - a name JavaScript reserves (`with`) starts with `$` (`$with`). Nothing else does: the
+///   compiler's own names with a `$` in them (`__ds_default_arg$connect$port`) start with
+///   `__ds_`, or with their module's name.
 fn js_name(name: &str) -> String {
-  name.replace('/', "$")
+  if RESERVED_NAMES.contains(&name) {
+    format!("${}", name)
+  } else {
+    name.replace('/', "$")
+  }
+}
+
+/// A function's parameters, as JavaScript identifiers separated by commas.
+fn js_params<'a>(names: impl Iterator<Item = &'a String>) -> String {
+  names.map(|n| js_name(n)).collect::<Vec<_>>().join(", ")
 }
 
 fn ty_as_js_literal(ty: &Ty) -> Option<String> {
@@ -356,12 +439,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           continue;
         }
       }
-      let emit_name = js_name(name);
       if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
         top_level_awaits |= self.tycheck.ty_db.contains_await(value);
       }
       // Definitions with nothing to run (a struct, a trait) give nothing.
-      let js = self.generate_stmt(&emit_name, stmt);
+      let js = self.generate_stmt(name, stmt);
       if !js.is_empty() {
         body.push(js);
       }
@@ -372,7 +454,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     while i < self.sync_wanted.borrow().len() {
       let name = self.sync_wanted.borrow()[i].clone();
       if let Some(TypedStmt::FunctionDef { value, .. }) = self.tycheck.ty_db.definition(&name) {
-        body.push(self.generate_blocking_fn(&js_name(&name), value));
+        body.push(self.generate_blocking_fn(&name, value));
       }
       i += 1;
     }
@@ -506,7 +588,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   /// `function name__sync(params) { ... }`: `def`'s blocking version.
-  fn generate_blocking_fn(&self, emit_name: &str, def: &TypedDatabaseIdx) -> String {
+  fn generate_blocking_fn(&self, name: &str, def: &TypedDatabaseIdx) -> String {
     let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = self.tycheck.ty_db.expr(def)
     else {
       return String::new();
@@ -514,16 +596,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let was = self.sync_mode.replace(true);
     let body_js = self.generate_expr(body);
     self.sync_mode.set(was);
-    let params: Vec<&str> = params.keys().map(String::as_str).collect();
     format!(
       "function {}__sync({}) {{ {} }}",
-      emit_name,
-      params.join(", "),
+      js_name(name),
+      js_params(params.keys()),
       self.returning(body, &body_js)
     )
   }
 
+  /// `stmt`, binding the duckstruct name `name` if it's a definition.
   pub fn generate_stmt(&self, name: &str, stmt: &TypedStmt) -> String {
+    let name = js_name(name);
     match stmt {
       TypedStmt::VariableDef { value, .. } => {
         let value = self.generate_expr(value);
@@ -572,7 +655,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
           own = Some((token, own_body));
         }
-        let params = params.join(", ");
+        let params = js_params(params.iter());
         let body_js = self.generate_expr(body);
         for p in &found.pushes {
           self.owned_pushes.borrow_mut().remove(p);
@@ -632,7 +715,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
     let expr = match expr_node {
       TypedExpr::VariableRef { var, .. } => js_name(var),
-      TypedExpr::FunctionParameter { name, ty } => name.to_string(),
+      TypedExpr::FunctionParameter { name, .. } => js_name(name),
       // `x is T` decided at runtime (a known answer is written as `true`/`false` above).
       TypedExpr::Is { subject, tests, .. } => {
         let subject = self.generate_expr(subject);
@@ -948,11 +1031,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ty,
         closure_scope,
       }) => {
-        let params: Vec<String> = params.iter().map(|(k, v)| k.clone()).collect();
         let params_str = if params.len() == 1 {
-          params.join("")
+          js_params(params.keys())
         } else {
-          format!("({})", params.join(", "))
+          format!("({})", js_params(params.keys()))
         };
         // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
         // when the body pauses.
@@ -1093,16 +1175,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
           later.iter().any(|l| l.map(String::as_str) == Some(name))
         };
         if !shadowed(binding, &[fold_acc.as_ref(), fold_index.as_ref()]) {
-          names += &format!("const {} = __ds_iter[__ds_k];\n          ", binding);
+          names += &format!(
+            "const {} = __ds_iter[__ds_k];\n          ",
+            js_name(binding)
+          );
         }
         if let Some(acc_n) = fold_acc
           .as_ref()
           .filter(|a| !shadowed(a, &[fold_index.as_ref()]))
         {
-          names += &format!("const {} = __ds_acc;\n          ", acc_n);
+          names += &format!("const {} = __ds_acc;\n          ", js_name(acc_n));
         }
         if let Some(idx_n) = fold_index {
-          names += &format!("const {} = __ds_k;\n          ", idx_n);
+          names += &format!("const {} = __ds_k;\n          ", js_name(idx_n));
         }
         // With no starting value, the first element kept starts the accumulator.
         let start_here = if *from_first {
@@ -1208,7 +1293,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // made in the body keeps the value it had then.
         let lp = format!(
           "while (true) {{\n          const {} = __ds_state;\n          if (!({})) break;\n          __ds_state = {};\n        }}",
-          name, condition_e, body_e
+          js_name(name), condition_e, body_e
         );
         let lp = if breaks {
           format!(

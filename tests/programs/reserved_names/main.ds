@@ -1,0 +1,125 @@
+// Names JavaScript reserves but duckstruct doesn't, bound in every way a name can be: the
+// JavaScript output renames them. Fields keep their names.
+use words::{ delete, static, Switch, null, package }
+use with::{ var }
+
+// Read when the program runs, so the checker can't work the rest out.
+struct Input { n: number }
+let this = match Input::decode("{\"n\": 3}") {
+  Result::Ok { value } => value.n,
+  Result::Err { error } => 0,
+}
+print(this)
+
+// Parameters, a fold's state and index, and loop variables.
+f app(x, with) = for k in 0..x |0| |a| a + with
+print(app(this, 3))
+f function(class: number, arguments: number) = class * 10 + arguments
+print(function(this, 4))
+print(for case in 0..this |0| |const, do| const + case * 10 + do)
+for yield in 0..this { print(yield) }
+print(for eval in 1..=this |1| |return| return * eval)
+print(while typeof < 50 |this| |typeof| typeof * 2)
+
+// `let`s, at the top level and in a block, with a function in one.
+let undefined = this + 1
+let module = undefined + 1
+print(module)
+let block = {
+  let var = this * 2
+  f super(throw: number) = throw + var
+  super(1)
+}
+print(block)
+
+// Destructuring, and patterns' names with a guard.
+let [public, ...private] = for i in 0..this i + undefined
+print(public)
+print(private.length())
+let { try, catch: finally } = { try: this, catch: this + 1 }
+print(try * 10 + finally)
+f describe(import: Switch) = match import {
+  Switch::On { case } where case > 5 => "bright ${case}",
+  Switch::On { case: export } => "on ${export}",
+  Switch::Off => "off",
+}
+print(describe(Switch::On { case: this }))
+print(describe(Switch::On { case: this * 2 }))
+print(describe(Switch::Off))
+f size(of: number | string) = match of {
+  number debugger => debugger,
+  string private => private.length(),
+}
+print(size(this))
+
+// Functions as values, keeping a name from outside.
+f twice(implements, n: number) = implements(implements(n))
+print(twice(f(interface) = interface + this, 1))
+f adder(protected: number) = f(extends: number, instanceof: number) =
+  protected + extends * instanceof
+print(adder(this)(2, 5))
+
+// Parameters with defaults, and arguments given by name, in an order of their own too.
+f named(x, with) = for k in 0..x |0| |a| a + with
+print(named(2, with=this))
+f return(class: number, with: number = this * 2, default = undefined) =
+  class * 100 + with * 10 + default
+print(return(this))
+print(return(1, with=this))
+f told(void: number) {
+  print("told ${void}")
+  void
+}
+print(return(default=told(this), class=told(this + 1)))
+print(package(this))
+print(package(catch=told(1), try=this))
+f yielded(case: Task<string> | string, else_: string = "!") = case.await + else_
+print(sync yielded("${this}"))
+
+// A function that builds an array through a parameter, calling itself.
+f continue(n: number, default: [number]): [number] = if n == 0 {
+  default
+} else {
+  continue(n - 1, default.push(n))
+}
+print(continue(this, []).length())
+
+// An async function, run blocking.
+f switch(null: Task<string> | string) = null.await.length()
+print(sync switch("abcd"))
+
+// From modules.
+print(delete(this))
+print(static(this))
+print(null)
+print(var(this))
+
+// What the output itself uses, and names close to the new ones.
+f Math(console: number, Object: number) = console - Object
+print(Math(this, 1))
+let Duckstruct = [this, this]
+print(Duckstruct == [this, this + 0])
+let _with = 1
+let with_ = 2
+let with = 3
+print(_with * 100 + with_ * 10 + with)
+
+// Fields, in objects and structs, and a method.
+struct Words { class: number, with: number = 7 }
+trait Deleted { f delete(self, new_class: number): number }
+impl Deleted for Words { f delete(self, void: number) = self.class * void + self.with }
+let words = Words { class: this }
+print(words.class + words.with)
+print(words.delete(2))
+print({ function: this, var: 1 }.function)
+
+// A trait method's parameters, with a default and by name.
+trait Scaled { f scale(self, with: number = this, var: number = 1): number }
+impl Scaled for Words { f scale(self, with, var) = self.class * with + var }
+struct Other { n: number }
+impl Scaled for Other { f scale(self, function, new_) = self.n - function * new_ }
+print(words.scale())
+print(words.scale(var=told(5), with=told(this + 1)))
+f scaled(import: Scaled) = import.scale(var=this)
+print(scaled(words))
+print(scaled(Other { n: this }))
