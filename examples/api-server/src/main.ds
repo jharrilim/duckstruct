@@ -1,0 +1,56 @@
+// A small JSON API: run it, then try it with curl (see examples/README.md).
+use http::{ app, text, json, Request }
+
+// What the API reads and answers with. Every struct can be written as JSON
+// (`Type::to_json`) and read from it (`Type::decode`), as it's declared.
+struct Greeting { message: string }
+struct Sum { a: number, b: number, sum: number }
+struct Duck { name: string, quacks: number }
+struct Problem { error: string }
+
+// Middleware: runs before every route. This one logs the request and passes it on.
+f logged(req: Request) = {
+  print(req.method + " " + req.path)
+  req
+}
+
+// A 400 answer, as JSON.
+f bad_request(why: string) = json(400, Problem::to_json(Problem { error: why }))
+
+// GET /hello/:name
+f hello(req: Request) =
+  json(200, Greeting::to_json(Greeting { message: "hello, " + req.param("name") }))
+
+// A query parameter's number: `/add?a=1&b=2`.
+f number_in(req: Request, name: string) = match req.query_value(name) {
+  Option::Some { value } => value.to_number(),
+  Option::None => Option::None,
+}
+
+// GET /add?a=..&b=..
+f add(req: Request) = match number_in(req, "a") {
+  Option::Some { value: a } => match number_in(req, "b") {
+    Option::Some { value: b } => json(200, Sum::to_json(Sum { a, b, sum: a + b })),
+    Option::None => bad_request("`b` must be a number"),
+  },
+  Option::None => bad_request("`a` must be a number"),
+}
+
+// POST /ducks, with a body like {"name": "Daisy", "quacks": 3}: read into a `Duck`.
+f make_duck(req: Request) = match Duck::decode(req.body.to_text_lossy()) {
+  Result::Ok { value } =>
+    if value.quacks < 0 { bad_request("a duck can't quack less than never") }
+    else { json(201, Duck::to_json(value)) },
+  Result::Err { error } => bad_request(error.message()),
+}
+
+let server = app()
+  .middleware(logged)
+  .get("/", f (req: Request) = text(200, "try /hello/duck, /add?a=1&b=2, or POST /ducks"))
+  .get("/hello/:name", hello)
+  .get("/add", add)
+  .post("/ducks", make_duck)
+
+let address = "127.0.0.1:8080"
+print("listening on http://" + address)
+server.listen(address).await?
