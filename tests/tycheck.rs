@@ -4826,3 +4826,111 @@ mod opaque_structs {
     assert_eq!(errors, vec!["`opaque` is only for the standard library"]);
   }
 }
+
+/// A closure's names are what they are where it's made: the innermost of each, be it a
+/// parameter or a definition.
+mod closure_shadowing {
+  use super::*;
+
+  fn text(value: &str) -> Ty {
+    Ty::String(Some(value.to_string()))
+  }
+
+  fn number(value: f64) -> Ty {
+    Ty::Number(Some(value))
+  }
+
+  fn expect(code: &str, ty: Ty) {
+    expect_type_for_definition(&tycheck(code), "r", ty);
+  }
+
+  const G: &str = "f g(x) {\n let h = f() = x\n h()\n}\n";
+
+  #[test]
+  fn a_parameter_wins_over_an_outer_let() {
+    expect(&format!("let x = 1\n{G}let r = g(\"a\")"), text("a"));
+  }
+
+  #[test]
+  fn a_parameter_wins_over_an_outer_function() {
+    let g = "f g(x) {\n let h = f() = x + 1\n h()\n}\n";
+    expect(&format!("f x() = 1\n{g}let r = g(8)"), number(9.0));
+  }
+
+  /// These were errors: the outer `let` isn't a function, or an object with that field.
+  #[test]
+  fn a_parameter_is_used_as_what_it_is() {
+    let call = "let op = 1\nf g(op) {\n let h = f(n) = op(n)\n h(2)\n}\n";
+    expect(&format!("{call}let r = g(f(n) = n + 1)"), number(3.0));
+    let field = "let p = { b: 1 }\nf g(p) {\n let h = f() = p.a\n h()\n}\n";
+    expect(&format!("{field}let r = g({{ a: 2 }})"), number(2.0));
+  }
+
+  #[test]
+  fn a_let_wins_over_an_outer_parameter() {
+    let g = "f g(x) {\n let x = \"b\"\n let h = f() = x\n h()\n}\n";
+    expect(&format!("{g}let r = g(1)"), text("b"));
+    expect(&format!("let x = 2\n{g}let r = g(1)"), text("b"));
+  }
+
+  /// A closure made before the `let` has the parameter, as does the `let`'s own value.
+  #[test]
+  fn a_let_over_a_parameter_leaves_earlier_closures_alone() {
+    let g = "f g(x) {\n\
+      let before = f() = x\n\
+      let x = x + 1\n\
+      let after = f() = x\n\
+      before() * 10 + after()\n\
+      }\n";
+    expect(&format!("let x = 100\n{g}let r = g(2)"), number(23.0));
+  }
+
+  #[test]
+  fn nested_closures_have_the_innermost_of_each_name() {
+    let source = "let x = 1\nlet y = 2\n\
+      f g(x) {\n\
+      let h = f() {\n\
+      let k = f(y) {\n\
+      let m = f() = x * 100 + y\n\
+      let x = 7\n\
+      let n = f() = x * 100 + y\n\
+      m() * 1000 + n()\n\
+      }\n\
+      k(5)\n\
+      }\n\
+      h()\n\
+      }\n\
+      let r = g(3)";
+    expect(source, number(305705.0));
+  }
+
+  #[test]
+  fn a_parameter_wins_over_a_let_of_the_function_around_it() {
+    let source = "f g(x) {\n\
+      let x = 2\n\
+      let h = f(x) {\n let k = f() = x\n k()\n }\n\
+      let i = f() = x\n\
+      h(3) * 10 + i()\n\
+      }\n\
+      let r = g(1)";
+    expect(source, number(32.0));
+  }
+
+  #[test]
+  fn a_returned_closure_keeps_its_parameter() {
+    let source = "let x = 1\nf g(x) = f() = x\nlet h = g(\"a\")\nlet r = h()";
+    expect(source, text("a"));
+  }
+
+  #[test]
+  fn a_callers_names_are_not_the_called_functions() {
+    let local = "f main() {\n let x = 7\n g(\"a\")\n}\nlet r = main()";
+    expect(&format!("{G}{local}"), text("a"));
+    let param = "f main(x) {\n g(\"a\")\n}\nlet r = main(7)";
+    expect(&format!("{G}{param}"), text("a"));
+    // Where the types differ, it was an error.
+    let add = "f g(x) {\n let h = f() = x * 2\n h()\n}\n";
+    let other = "f main() {\n let x = \"no\"\n g(4)\n}\nlet r = main()";
+    expect(&format!("{add}{other}"), number(8.0));
+  }
+}

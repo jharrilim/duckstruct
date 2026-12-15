@@ -1,0 +1,104 @@
+// What a closure captures is the innermost thing of that name where it's made: a parameter
+// or a `let`, whichever is further in.
+
+let x = 1
+let y = "outer y"
+let op = 1
+let p = { b: 1 }
+f named() = 1
+
+// A parameter over an outer `let`.
+f param_over_let(x) {
+  let h = f() = x
+  h()
+}
+let r1 = param_over_let("a")
+print(r1)
+print(x)
+
+// A parameter over an outer `let` that couldn't be used the same way, or a function.
+f calls(op) {
+  let h = f(n) = op(n)
+  h(2)
+}
+let r2 = calls(f(n) = n + 1)
+print(r2)
+f reads(p) {
+  let h = f() = p.a
+  h()
+}
+let r3 = reads({ a: "field" })
+print(r3)
+f adds(named) {
+  let h = f() = named + 1
+  h()
+}
+let r4 = adds(8)
+print(r4)
+
+// A `let` over an outer parameter, which a closure made before it still has.
+f let_over_param(x) {
+  let before = f() = x
+  let x = "${x}!"
+  let after = f() = x
+  "${before()} ${after()}"
+}
+let r5 = let_over_param("b")
+print(r5)
+
+// Nested closures, each with a parameter or a `let` of its own.
+f nested(x) {
+  let h = f() {
+    let k = f(y) {
+      let m = f() = "${x} ${y}"
+      let x = "inner"
+      let n = f() = "${x} ${y}"
+      "${m()}, ${n()}"
+    }
+    k(5)
+  }
+  h()
+}
+let r6 = nested("c")
+print(r6)
+f param_over_inner_let(x) {
+  let x = 2
+  let h = f(x) {
+    let k = f() = x
+    k()
+  }
+  let i = f() = x
+  "${h(x + 1)} ${i()}"
+}
+let r7 = param_over_inner_let("d")
+print(r7)
+
+// A closure that's returned.
+f makes(x) = f() = x
+let made = makes("e")
+let r8 = made()
+print(r8)
+
+// The caller's own names aren't the called function's.
+f caller_let() {
+  let x = 7
+  let r = param_over_let("f")
+  "${r} ${x}"
+}
+let r9 = caller_let()
+print(r9)
+f caller_param(x) {
+  let r = param_over_let("g")
+  "${r} ${x}"
+}
+let r10 = caller_param(8)
+print(r10)
+
+// Values only known when it runs.
+f shows(x) {
+  let h = f() { print(x) }
+  h()
+}
+for x in ["h", "i"] {
+  shows("${x}${y}")
+}

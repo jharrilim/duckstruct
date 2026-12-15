@@ -753,6 +753,18 @@ mod tests {
     assert_eq!(ty_of(&tycheck, "c"), Ty::Number(Some(2.0)));
   }
 
+  /// `g`'s closure has `g`'s own parameter, whatever its callers name so.
+  #[test]
+  fn a_callers_name_like_a_parameter_is_not_part_of_what_is_repeated() {
+    let g = "f g(x) {\nlet h = f() = x\nh()\n}\n";
+    let source = format!("{g}let a = g(1)\nlet x = 5\nlet b = g(1)");
+    assert!(shares(&source));
+    let source = format!("{g}f other() {{\nlet x = 5\ng(1)\n}}\nlet a = g(1)\nlet b = other()");
+    let tycheck = check(&source);
+    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(1.0)));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(1.0)));
+  }
+
   #[test]
   fn a_mistake_is_reported_for_each_call_that_makes_it() {
     let source = "f g(x) = x.y\nf h(p) = g(p)\nlet a = h(1)\nlet b = h(1)";

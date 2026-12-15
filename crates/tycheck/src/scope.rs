@@ -79,26 +79,15 @@ struct Needs {
   meaning: bool,
   /// Whether it's there at all: a `let` in the body goes by a hidden name if it is.
   presence: bool,
-  /// That it's not a definition: it's a parameter inside the body, which a definition
-  /// around it would win over in a closure made there ([`Scope::flatten`] lists
-  /// definitions and parameters apart).
-  no_definition: bool,
 }
 
 const MEANING: Needs = Needs {
   meaning: true,
   presence: false,
-  no_definition: false,
 };
 const PRESENCE: Needs = Needs {
   meaning: false,
   presence: true,
-  no_definition: false,
-};
-const NO_DEFINITION: Needs = Needs {
-  meaning: false,
-  presence: false,
-  no_definition: true,
 };
 
 impl Watch {
@@ -116,7 +105,6 @@ impl Watch {
     let (known, outermost) = &mut names[name];
     known.meaning |= needs.meaning;
     known.presence |= needs.presence;
-    known.no_definition |= needs.no_definition;
     *outermost = at.min(*outermost);
   }
 
@@ -151,7 +139,6 @@ pub struct FromCaller(Vec<(Rc<str>, Needed)>);
 struct Needed {
   meaning: Option<Meaning>,
   present: Option<bool>,
-  no_definition: bool,
 }
 
 impl FromCaller {
@@ -170,13 +157,7 @@ impl FromCaller {
 struct Taken {
   watch: Rc<Watch>,
   /// Names the body itself defines, and its parameters.
-  own: Names<Own>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Own {
-  Definition,
-  Parameter,
+  own: Names<()>,
 }
 
 /// What code that uses a name refers to.
@@ -205,14 +186,32 @@ struct Meaning {
   renamed: Option<Rc<str>>,
   plain: Option<TypedDatabaseIdx>,
   hidden: Option<TypedDatabaseIdx>,
-  /// The definition a closure made here would have by this name (see
-  /// [`Needs::no_definition`]).
-  captured: Option<TypedDatabaseIdx>,
 }
 
 impl Frame {
   pub fn global() -> Frame {
     Frame::default()
+  }
+
+  /// What `name`, as written in the typed program, refers to in this frame (see
+  /// [`Scope::plain_def`]).
+  fn plain_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
+    let def = if self.renamed.contains_key(name) {
+      // With neither, it was defined around this frame before.
+      self.plain.get(name).or_else(|| self.args.get(name))
+    } else {
+      self.defs.get(name).or_else(|| self.args.get(name))
+    };
+    def.copied()
+  }
+
+  /// Forgets what `name` means, for a frame further in to say (see [`Scope::flatten`]).
+  fn forget(&mut self, name: &str) {
+    self.defs.shift_remove(name);
+    self.args.shift_remove(name);
+    self.lets.shift_remove(name);
+    self.plain.shift_remove(name);
+    self.renamed.shift_remove(name);
   }
 }
 
@@ -339,7 +338,6 @@ impl Scope {
         .and_then(|f| f.renamed.get(name).cloned()),
       plain: self.plain_def(name),
       hidden: self.renamed_def(name),
-      captured: self.captured(name),
     })
   }
 
@@ -387,20 +385,6 @@ impl Scope {
     (None, unfinished)
   }
 
-  /// The innermost definition of `name` here, whatever parameters are named so.
-  fn captured(&self, name: &str) -> Option<TypedDatabaseIdx> {
-    let mut frames = self.frames.iter().rev();
-    frames.find_map(|f| f.defs.get(name)).copied()
-  }
-
-  /// Whether nothing here defines `name` (it may be a parameter).
-  fn lacks_definition(&self, name: &str) -> bool {
-    if let Some(watch) = &self.watch {
-      watch.note(name, 0, NO_DEFINITION);
-    }
-    self.captured(name).is_none()
-  }
-
   /// Whether `name` is a definition or an argument here, whatever it is.
   pub fn is_present(&self, name: &str) -> bool {
     let at = self.find(name);
@@ -422,16 +406,12 @@ impl Scope {
     let names = watch.names.borrow();
     let mut taken = Vec::with_capacity(names.len());
     for (name, (needs, _)) in names.iter() {
-      if needs.no_definition && !self.lacks_definition(name) {
-        return None;
-      }
       let needed = Needed {
         meaning: match needs.meaning {
           true => Some(self.meaning(name)?),
           false => None,
         },
         present: needs.presence.then(|| self.is_present(name)),
-        no_definition: needs.no_definition,
       };
       taken.push((name.clone(), needed));
     }
@@ -441,8 +421,7 @@ impl Scope {
   /// Whether a body called from here would take the same from this scope.
   pub fn gives(&self, taken: &FromCaller) -> bool {
     taken.0.iter().all(|(name, needed)| {
-      (!needed.no_definition || self.lacks_definition(name))
-        && needed.present.is_none_or(|p| self.is_present(name) == p)
+      needed.present.is_none_or(|p| self.is_present(name) == p)
         && (needed.meaning.is_none() || self.meaning(name) == needed.meaning)
     })
   }
@@ -602,15 +581,9 @@ impl Scope {
   /// except where a `let` defined it again under a hidden name, when it's the one before.
   pub fn plain_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
     for (i, frame) in self.frames.iter().enumerate().rev() {
-      let def = if frame.renamed.contains_key(name) {
-        // With neither, it was defined around this frame before.
-        frame.plain.get(name).or_else(|| frame.args.get(name))
-      } else {
-        frame.defs.get(name).or_else(|| frame.args.get(name))
-      };
-      if let Some(def) = def {
+      if let Some(def) = frame.plain_def(name) {
         self.note(name, i);
-        return Some(*def);
+        return Some(def);
       }
     }
     self.note(name, 0);
@@ -655,9 +628,9 @@ impl Scope {
       .copied()
   }
 
-  /// Return a new function scope with all of the frames flattened into one.
-  /// Any args defined in the non-topmost frame will become defs in the new
-  /// scope's topmost frame. This is useful for closure capture.
+  /// This scope with all of its frames flattened into one, for a closure to capture. Every
+  /// name means there what it does here: the innermost frame that gives it says, whether
+  /// that's by a definition or a parameter.
   pub fn flatten(&self) -> Scope {
     let mut frames = self.frames.iter();
     // The outermost has the most names, and is as it will be: the others' go over it.
@@ -674,28 +647,29 @@ impl Scope {
       None => Frame::global(),
     };
     for frame in frames {
-      for name in frame.defs.keys().chain(frame.args.keys()) {
-        flat.lets.swap_remove(name);
-        // What a name renamed here stood for before; one renamed further out but defined
-        // here stands for this.
-        if !frame.renamed.contains_key(name) {
-          flat.plain.shift_remove(name);
-        }
-        // A name defined again further in goes by its own name, unless renamed there too.
-        flat.renamed.shift_remove(name);
+      for (name, arg) in &frame.args {
+        flat.forget(name);
+        flat.args.insert(Rc::clone(name), *arg);
       }
-      let shared = |names: &Names<TypedDatabaseIdx>| -> Vec<_> {
-        names.iter().map(|(n, def)| (Rc::clone(n), *def)).collect()
-      };
+      for (name, def) in &frame.defs {
+        // What the name written still refers to, if this goes by a hidden one.
+        let plain = frame.renamed.contains_key(name).then(|| {
+          let here = frame.plain.get(name).or_else(|| frame.args.get(name));
+          here.copied().or_else(|| flat.plain_def(name))
+        });
+        flat.forget(name);
+        flat.defs.insert(Rc::clone(name), *def);
+        if let Some(Some(plain)) = plain {
+          flat.plain.insert(Rc::clone(name), plain);
+        }
+      }
       flat
         .lets
         .extend(frame.lets.keys().map(|n| (Rc::clone(n), ())));
-      flat.args.extend(shared(&frame.args));
-      flat.defs.extend(shared(&frame.defs));
-      flat.hidden.extend(shared(&frame.hidden));
-      for (name, def) in &frame.plain {
-        flat.plain.entry(Rc::clone(name)).or_insert(*def);
-      }
+      let hidden = frame.hidden.iter();
+      flat
+        .hidden
+        .extend(hidden.map(|(n, def)| (Rc::clone(n), *def)));
       let renamed = frame.renamed.iter();
       flat
         .renamed
@@ -715,23 +689,25 @@ impl Scope {
 
   /// The names the frames from `base` on give themselves: those they define, and
   /// parameters.
-  fn own_names(&self, base: usize) -> Names<Own> {
-    let mut own: Names<Own> = FxIndexMap::default();
+  fn own_names(&self, base: usize) -> Names<()> {
+    let mut own: Names<()> = FxIndexMap::default();
     for frame in self.frames.iter().skip(base) {
-      // A closure's: those it had from the body it was made in.
-      let given = |name: &Rc<str>| match &frame.taken {
-        Some(taken) => taken.own.contains_key(name),
-        None => true,
-      };
-      for name in frame.args.keys().filter(|n| given(n)) {
-        own.entry(name.clone()).or_insert(Own::Parameter);
-      }
-      for name in frame.defs.keys().filter(|n| given(n)) {
-        if frame.renamed.contains_key(name) && !frame.plain.contains_key(name) {
-          // What the name written means there is still the caller's to say.
-          own.shift_remove(name);
+      for name in frame.args.keys().chain(frame.defs.keys()) {
+        // A closure's are those it had from the body it was made in.
+        let given = match &frame.taken {
+          Some(taken) => taken.own.contains_key(name),
+          None => true,
+        };
+        // What the name written means, where it's another definition than the one that goes
+        // by a hidden name here, may still be the caller's to say.
+        let plain_is_outside = frame.renamed.contains_key(name)
+          && !frame.plain.contains_key(name)
+          && !frame.args.contains_key(name)
+          && !own.contains_key(name);
+        if given && !plain_is_outside {
+          own.insert(name.clone(), ());
         } else {
-          own.insert(name.clone(), Own::Definition);
+          own.shift_remove(name);
         }
       }
     }
@@ -767,15 +743,13 @@ impl Scope {
 impl Taken {
   /// Notes that a captured `name` was looked up.
   fn note(&self, name: &str) {
-    let needs = match self.own.get(name) {
-      Some(Own::Definition) => return,
-      Some(Own::Parameter) => NO_DEFINITION,
-      None => MEANING,
-    };
+    if self.own.contains_key(name) {
+      return;
+    }
     // The body it was made in may be done, though one around it isn't.
     let mut watch = Some(&self.watch);
     while let Some(w) = watch {
-      w.note(name, 0, needs);
+      w.note(name, 0, MEANING);
       watch = w.outer.as_ref();
     }
   }
@@ -888,6 +862,51 @@ mod tests {
     assert_eq!(flattened.def("x"), Some(mock_ty2));
   }
 
+  /// Flattened, every name means what it did, by a definition or a parameter.
+  #[test]
+  pub fn test_flattened_scope_has_the_innermost_of_each_name() {
+    let mut ty_db = mock_ty_db();
+    let (outer, inner) = (ty_db.mock_ty(), ty_db.mock_ty());
+    let arg = |name: &str, idx| index_map!(name.to_string() => idx);
+
+    let mut scope = Scope::default();
+    scope.define_let("arg_in_let".to_string(), outer);
+    scope.define_args(&arg("let_in_arg", outer));
+    scope.push_frame();
+    scope.define_args(&arg("arg_in_let", inner));
+    scope.define_let("let_in_arg".to_string(), inner);
+
+    let flattened = scope.flatten();
+    for scope in [&scope, &flattened] {
+      assert_eq!(scope.reference("arg_in_let"), Reference::Argument(inner));
+      assert!(!scope.is_let("arg_in_let"));
+      assert_eq!(scope.def("let_in_arg"), Some(inner));
+      assert!(scope.is_let("let_in_arg"));
+    }
+  }
+
+  /// A `let` under a hidden name leaves the name written to what's around it, flattened
+  /// or not.
+  #[test]
+  pub fn test_flattened_scope_keeps_what_a_renamed_let_shadows() {
+    let mut ty_db = mock_ty_db();
+    let (one, two, three) = (ty_db.mock_ty(), ty_db.mock_ty(), ty_db.mock_ty());
+    let mut scope = Scope::default();
+    scope.define_let("x".to_string(), one);
+    scope.push_frame();
+    scope.define_args(&index_map!("x".to_string() => two));
+    scope.push_frame();
+    scope.define_let("x".to_string(), three);
+    scope.rename("x".to_string(), "x__ds_local1".to_string(), None);
+
+    let flattened = scope.flatten();
+    for scope in [&scope, &flattened] {
+      assert_eq!(scope.def("x"), Some(three));
+      assert_eq!(scope.plain_def("x"), Some(two));
+      assert_eq!(scope.renamed_def("x__ds_local1"), Some(three));
+    }
+  }
+
   /// A call's body, checked from one scope, stands for a call from another only when the
   /// names it took from the first mean the same there.
   #[test]
@@ -978,9 +997,9 @@ mod tests {
     let mut other = caller.clone();
     other.define("taken".to_string(), two);
     assert!(!other.gives(&taken));
-    // A definition around a parameter wins over it in a closure, so there mustn't be one.
+    // The body's own parameter is its own in a closure, whatever is named so around it.
     let mut other = caller.clone();
     other.define("argument".to_string(), two);
-    assert!(!other.gives(&taken));
+    assert!(other.gives(&taken));
   }
 }
