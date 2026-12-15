@@ -1,7 +1,7 @@
 # The `sqlite` module: a database in a file
 
-Status: the module (`crates/std/src/sqlite.rs`), `from_row` and the reference page are
-built; the showcase is next (see Steps). Builds on opaque handles ([net.md](net.md)) and
+Status: built: the module (`crates/std/src/sqlite.rs`), `from_row`, the reference page and
+the showcase (see Steps). Builds on opaque handles ([net.md](net.md)) and
 the generated readers of [json.md](json.md).
 
 ## Goal
@@ -246,10 +246,10 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
 5. **Docs:** a reference page, `site/src/content/docs/docs/reference/sqlite.md`, listed
    in `site/astro.config.mjs`. Built.
 6. **The showcase:** `examples/api-server` keeps its ducks in a table (`POST /ducks`
-   adds one, `GET /ducks` lists them), listens on `0.0.0.0` at `env("PORT")` (or 8080
-   when it isn't set), and gets a short guide to deploying it to Heroku. The simplest way
-   to deploy is a container that builds the native program on Linux, which Heroku runs
-   with `heroku container:push`.
+   adds one, `GET /ducks` lists them), listens on `0.0.0.0` at `env("PORT")` (or only on
+   this machine, at 8080, when it isn't set), and has a `Dockerfile` that builds the
+   native program on Linux. Built. How to deploy it to a particular host is left out of
+   this repo.
 
 ## Later
 

@@ -37,13 +37,17 @@ program in `output/llvm/`; that needs a `ds` built with `cargo build --features 
 
 ## api-server
 
-A small JSON API with the `http` module. It shows routes with path parameters
-(`/hello/:name`), query parameters read as numbers (`/add?a=1&b=2`), a JSON body read
-into a struct (`POST /ducks`), answers written as JSON, and a middleware that logs each
-request.
+A small JSON API with the `http` module that keeps ducks in a SQLite database with the
+`sqlite` module. It shows:
 
-It's set up for the LLVM backend, so it builds a native program; that needs a `ds` built
-with `cargo build --features llvm`.
+- routes with path parameters (`/hello/:name`), and query parameters read as numbers
+  (`/add?a=1&b=2`);
+- a JSON body read into a struct and added to a table (`POST /ducks`);
+- rows read into structs and answered as JSON (`GET /ducks`, `GET /ducks/:id`);
+- a middleware that logs each request, and settings read from the environment.
+
+It needs a native build, so it's set up for the LLVM backend; that takes a `ds` built with
+`cargo build --features llvm`.
 
 **Run it:**
 
@@ -58,20 +62,38 @@ ds compile examples/api-server
 It listens on `http://127.0.0.1:8080` until it's stopped. Then, from another terminal:
 
 ```bash
-curl http://127.0.0.1:8080/hello/duck
+curl -d '{"name": "Daisy", "quacks": 3}' http://127.0.0.1:8080/ducks
+```
+
+```bash
+curl http://127.0.0.1:8080/ducks
+```
+
+```bash
+curl http://127.0.0.1:8080/ducks/1
 ```
 
 ```bash
 curl "http://127.0.0.1:8080/add?a=1.5&b=2"
 ```
 
+The first answers `{"id":1,"name":"Daisy","quacks":3}` (with status 201), the second
+`{"ducks":[{"id":1,"name":"Daisy","quacks":3}]}`, and the last `{"a":1.5,"b":2,"sum":3.5}`.
+A number that isn't one, or a body that isn't a duck, gets a `400` with the reason as JSON,
+and a duck or a path that isn't there gets a `404`.
+
+Two environment variables change how it runs:
+
+- `DATABASE` is the database's file (`ducks.db` in the current directory if it isn't set).
+- `PORT` is the port to listen on, for connections from anywhere rather than only this
+  machine.
+
+**Or run it in a container,** with nothing to install but Docker. This builds `ds` too:
+
 ```bash
-curl -X POST -d '{"name": "Daisy", "quacks": 3}' http://127.0.0.1:8080/ducks
+docker build -f examples/api-server/Dockerfile -t ducks .
 ```
 
-They answer `{"message":"hello, duck"}`, `{"a":1.5,"b":2,"sum":3.5}` and
-`{"name":"Daisy","quacks":3}` (with status 201). A number that isn't one, or a body that
-isn't a duck, gets a `400` with the reason as JSON, and a path with no route gets `404`.
-
-It has to be built with LLVM: `http` needs a native build, and doesn't compile to
-JavaScript.
+```bash
+docker run --rm -p 8080:8080 ducks
+```

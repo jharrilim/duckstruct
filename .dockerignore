@@ -1,0 +1,10 @@
+# What building the compiler and the examples in a container needs (see
+# examples/api-server/Dockerfile). Everything else stays out, `target/` above all.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!crates
+!examples
+examples/**/output
+examples/**/*.db
