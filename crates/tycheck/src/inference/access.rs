@@ -322,6 +322,22 @@ impl TyCheck {
         };
         bindings.insert(p.clone(), bound);
       }
+      // `T | [T]`: each type the value may have goes to the member written for it (`[3]` to
+      // `[T]`), and to the bare `T` when there's none. With two bare parameters (`A | B`)
+      // there's no telling which one it is, so neither is bound.
+      (Ty::Union(ds), a) => {
+        let (bare, written): (Vec<&Ty>, Vec<&Ty>) =
+          ds.iter().partition(|d| matches!(d, Ty::Param(_)));
+        for a in a.members() {
+          let fits =
+            |d: &&&Ty| Ty::assignable_from(&a, &Self::substitute(d, &FxIndexMap::default()));
+          if let Some(d) = written.iter().find(fits) {
+            Self::bind_params(d, &a, bindings);
+          } else if let [param] = bare[..] {
+            Self::bind_params(param, &a, bindings);
+          }
+        }
+      }
       (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Of(a))) => Self::bind_params(d, a, bindings),
       (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Elements(es))) => {
         for e in es {

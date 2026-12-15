@@ -232,3 +232,6 @@ print(show(3))                                      // the number 3
 Each type parameter stands for one type at a call: `same(1, "x")` is an error, since
 `T` can't be both `number` and `string`. A declared result like `Pair<B, A>` is checked
 at each call, with the parameters' types in place.
+
+In a union such as `T | [T]` or `T | Task<T>`, `T` is worked out from whichever member the
+argument is: both `3` and `[3]` make it `number`.

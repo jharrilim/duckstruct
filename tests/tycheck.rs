@@ -3304,6 +3304,73 @@ mod generic_functions {
     let bad = check("f same<T>(a: T, b: T) = [a, b]\nlet x = same(1, \"y\")");
     assert!(bad.diagnostics.has_errors());
   }
+
+  fn codes(code: &str) -> Vec<String> {
+    check(code)
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.code.to_string())
+      .collect()
+  }
+
+  #[test]
+  fn a_type_parameter_in_a_union_is_bound_through_either_member() {
+    let written = |code: &str| {
+      let t = check(code);
+      assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
+      let x = t.ty_db.definition_expr("x").map(|e| e.ty());
+      x.map(|t| t.written().to_string()).unwrap_or_default()
+    };
+    let wrap = "struct Box<T> { it: T }\nf wrap<T>(x: T | [T], y: T): Box<T> = Box { it: y }\n";
+    assert_eq!(written(&format!("{wrap}let x = wrap(1, 2)")), "Box<number>");
+    assert_eq!(
+      written(&format!("{wrap}let x = wrap([\"a\"], \"b\")")),
+      "Box<string>"
+    );
+    let settled = "f settled<T>(x: T | Task<T>): Task<T> = await x\n";
+    assert_eq!(
+      written(&format!("{settled}let x = settled(\"a\")")),
+      "Task<string>"
+    );
+    assert_eq!(
+      written(&format!("{settled}let x = settled(settled(\"a\"))")),
+      "Task<string>"
+    );
+    // In a struct's field.
+    let slot = "struct Slot<T> { held: T | [T] }\n";
+    assert_eq!(
+      written(&format!("{slot}let x = Slot {{ held: 1 }}")),
+      "Slot<number>"
+    );
+    assert_eq!(
+      written(&format!("{slot}let x = Slot {{ held: [1] }}")),
+      "Slot<number>"
+    );
+  }
+
+  #[test]
+  fn a_type_parameter_in_a_union_still_stands_for_one_type() {
+    let both = "f both<T>(x: T | [T], y: T): T = y\n";
+    for call in ["both(3, \"a\")", "both([3], \"a\")"] {
+      assert_eq!(
+        codes(&format!("{both}let x = {call}")),
+        ["type::type_param"]
+      );
+    }
+    // The result is checked with what the call gave `T`: here it's the array.
+    assert_eq!(
+      codes("f whole<T>(x: T | [T]): T = x\nlet x = whole([1])"),
+      ["type::mismatch"]
+    );
+    // No bare `T`: only what the members say fits.
+    assert_eq!(
+      codes("f count<T>(x: number | [T]): number = 1\nlet x = count(\"s\")"),
+      ["type::argument"]
+    );
+    // Which of two bare parameters a value is can't be told, so neither is bound.
+    assert!(codes("f either<A, B>(x: A | B, y: A): A = y\nlet x = either(1, \"s\")").is_empty());
+  }
 }
 
 mod task_types {

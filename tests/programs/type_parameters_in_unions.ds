@@ -1,0 +1,57 @@
+// A type parameter in a union (`T | [T]`) stands for whatever the argument gives it:
+// through the member written for it (`[T]` for an array), or as the argument itself.
+f first_of<T>(x: T | [T], empty: T): T = match x {
+  [a, ..._] => a,
+  [] => empty,
+  _ => x,
+}
+print(first_of(3, 0) + 1)
+print(first_of([4, 5], 0) + 1)
+print(first_of("one", "") + "!")
+print(first_of(["two", "three"], "") + "!")
+
+// A value or a task of one, with the same result either way.
+f settled<T>(x: T | Task<T>): Task<T> = await x
+print(settled("a").await + "!")
+print(settled(settled("b")).await + "!")
+print(settled(2).await + settled(settled(3)).await)
+
+// Beside a type of its own, and with the parameter used again.
+f or_else<T>(x: T | Option<T>, other: T): T = match x {
+  Option::Some { value } => value,
+  Option::None => other,
+  _ => x,
+}
+let none: Option<number> = Option::None
+print(or_else(Option::Some { value: 1 }, 9))
+print(or_else(none, 9))
+print(or_else(2, 9))
+
+// With a bound: the parameter is used through its trait in both cases.
+trait Describe { f describe(self): string; }
+impl Describe for number { f describe(self) = "number " + self }
+impl Describe for string { f describe(self) = "string " + self }
+f describe_all<T: Describe>(x: T | [T]): string = match x {
+  [...items] => for i in items |""| |acc, n| acc + i.describe() + ";",
+  _ => x.describe(),
+}
+print(describe_all(1))
+print(describe_all(["p", "q"]))
+
+// In a struct's field.
+struct Slot<T> { held: T | [T], size: number }
+f size_of(s) = s.size
+print(size_of(Slot { held: 1, size: 1 }))
+print(size_of(Slot { held: ["x", "y"], size: 2 }))
+
+// Values only known when the program runs.
+struct Input { n: number, names: [string] }
+let input = Input::decode("{\"n\": 7, \"names\": [\"ann\", \"bo\"]}")
+match input {
+  Result::Ok { value } => {
+    print(first_of(value.n, 0) + 1)
+    print(first_of(value.names, "") + "!")
+    print(settled(value.n).await + 1)
+  },
+  Result::Err { error } => print(error.message()),
+}

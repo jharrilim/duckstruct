@@ -82,7 +82,20 @@ impl TyCheck {
         params: params.iter().map(sub).collect(),
         ret: ret.as_ref().map(|r| Box::new(sub(r))),
       },
-      Ty::Union(members) => Ty::union(members.iter().map(sub).collect::<Vec<_>>()),
+      Ty::Union(members) => {
+        let subbed: Vec<Ty> = members.iter().map(sub).collect();
+        // `T | [T]` with `T` unknown takes anything: a union would drop the unknown member
+        // and leave only the array.
+        let unknown = members
+          .iter()
+          .zip(&subbed)
+          .any(|(m, s)| matches!((m, s), (Ty::Param(_), Ty::Generic)));
+        if unknown {
+          Ty::Generic
+        } else {
+          Ty::union(subbed)
+        }
+      }
       Ty::Task(t) => Ty::Task(Box::new(sub(t))),
       other => other.clone(),
     }
