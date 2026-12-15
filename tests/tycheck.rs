@@ -2187,6 +2187,18 @@ mod fold_types {
   }
 
   #[test]
+  fn a_fold_from_an_empty_array_can_push_arrays() {
+    // The pushed array is checked as an array, not as an object of array methods, also
+    // when another step keeps the accumulator as it was.
+    let tycheck = check(
+      "f pairs(ns: [number]) = for n in ns |[]| |acc| if n == 0 { acc } else { acc.push([n, n * 10]) }\n\
+       let ps = pairs([1, 0, 2])\n\
+       let nested = for n in [1, 2, 0] |[]| |acc| if n == 0 { acc } else { acc.push([n]) }",
+    );
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+  }
+
+  #[test]
   fn a_mistake_in_a_fold_body_is_reported_once() {
     // The body's own error, not a second one saying the fold's types differ.
     let tycheck = check("f go(xs: [number]) = for x in xs |0| |acc| acc + missing");

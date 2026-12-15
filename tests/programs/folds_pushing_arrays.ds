@@ -1,0 +1,15 @@
+// A fold that starts from `[]` and pushes arrays onto it builds an array of arrays,
+// including when a step keeps the accumulator as it was.
+f pairs(ns: [number]) = for n in ns |[]| |acc| if n == 0 { acc } else { acc.push([n, n * 10]) }
+
+for p in pairs([1, 0, 2]) print(p[0] + p[1])
+print(pairs([]).length())
+
+// Known elements, worked out while checking.
+let nested = for n in [1, 2, 3, 0] |[]| |acc| if n == 0 { acc } else { acc.push([n, n * 10]) }
+print(nested.length())
+print(nested[2][1])
+
+// Arrays of strings, and the inner arrays built by a loop of their own.
+let words = for w in ["a", "bc"] |[]| |acc| acc.push(for c in w.split("") c + "!")
+for ws in words print(ws.length())

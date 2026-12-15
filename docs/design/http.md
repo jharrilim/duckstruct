@@ -346,9 +346,11 @@ Handlers are also tested without a socket, through `a.handler()`.
      elements it held when its last step kept the accumulator as it was (a path with a
      trailing `/`). The accumulator kept the empty array's kind, so it was released as
      an array of nothing. (`folds_skipping_the_last_element`.)
-   - Found, not fixed: pushing an array onto a fold's `[]` (`acc.push([n, n * 10])`) is
-     refused by the checker, which takes the pushed array for an object of array
-     methods.
+   - Found then, and fixed after: pushing an array onto a fold's `[]`
+     (`acc.push([n, n * 10])`) was refused by the checker, which took the pushed array
+     for an object of array methods. It was the cause of the number trait bug (an
+     argument for a function-typed parameter, here `push`'s, compared as an object of
+     methods before its own type), and its fix fixed this too (`folds_pushing_arrays`).
 3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`.
    `http_middleware`, the rest of `http_errors`. **Done**, with these changes:
    - Middleware is a step before routing, `a.middleware(m)`, not a wrapper around the

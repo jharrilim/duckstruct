@@ -28,6 +28,7 @@ file_errors: live=0 allocations=67 bytes=3251
 fold_from_variant: live=0 allocations=31 bytes=1255
 fold_unchanged_branch: live=0 allocations=5 bytes=328
 folds_from_the_first_element: live=0 allocations=28 bytes=1038
+folds_pushing_arrays: live=0 allocations=23 bytes=1111
 folds_skipping_the_last_element: live=0 allocations=19 bytes=689
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
 for_patterns: live=0 allocations=24 bytes=1056
