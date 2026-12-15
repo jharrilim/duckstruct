@@ -21,9 +21,11 @@ closures: live=0 allocations=0 bytes=0
 declarations_before_called_functions: live=0 allocations=54 bytes=2165
 destructuring: live=0 allocations=3 bytes=121
 empty_array_pattern: live=0 allocations=10 bytes=328
+enum_in_option_field: live=0 allocations=57 bytes=1774
 enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=20 bytes=859
+field_named_as_method: live=0 allocations=10 bytes=339
 file_errors: live=0 allocations=67 bytes=3251
 fold_from_variant: live=0 allocations=31 bytes=1255
 fold_unchanged_branch: live=0 allocations=5 bytes=328

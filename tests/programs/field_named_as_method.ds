@@ -1,0 +1,31 @@
+// A field with the same name as a trait's method: `x.message()` is the method, when the
+// field isn't a function, in a struct, an enum's variant and a union of them.
+struct Oops { code: number, message: string }
+impl Error for Oops { f message(self) = "oops: " + self.message }
+
+enum Bad { Failed { code: number, message: string }, Closed }
+impl Error for Bad {
+  f message(self) = match self {
+    Bad::Failed { code, message } => message + " (${code})",
+    Bad::Closed => "closed",
+  }
+}
+
+f go(n: number): Result<number, Bad | Oops> =
+  if n > 3 { Result::Err { error: Oops { code: n, message: "a lot" } } }
+  else if n > 2 { Result::Err { error: Bad::Failed { code: n, message: "big" } } }
+  else if n > 1 { Result::Err { error: Bad::Closed } }
+  else { Result::Ok { value: n } }
+
+f say(n: number): string = match go(n) {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => error.message(),
+}
+
+for n in [1, 2, 3, 4] { print(say(n)) }
+
+// A field that holds a function is what's called.
+trait Greeter { f greet(self); }
+struct Loud { greet: f(): string }
+f shout(name: string): Loud = Loud { greet: f () = name + "!" }
+for name in ["Daisy", "Donald"] { print(shout(name).greet()) }

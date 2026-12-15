@@ -1,0 +1,31 @@
+// A struct whose `Option` field holds an enum, made with a different variant in each
+// branch, or by a loop and its `break`: each is the one declared type.
+enum Bad { Failed { code: number, text: string }, Large { column: string }, Closed }
+struct Reading { rows: [string], error: Option<Bad> }
+
+f why(r: Reading): string = match r.error {
+  Option::Some { value: Bad::Failed { code, text } } => "failed ${code}: " + text,
+  Option::Some { value: Bad::Large { column } } => "large: " + column,
+  Option::Some { value: Bad::Closed } => "closed",
+  Option::None => "${r.rows.length()} rows",
+}
+
+f branches(n: number): Reading =
+  if n == 0 { Reading { rows: ["a"], error: Option::None } }
+  else { Reading { rows: [], error: Option::Some { value: Bad::Large { column: "c${n}" } } } }
+
+f failure(n: number): Bad = if n > 5 { Bad::Closed } else { Bad::Failed { code: n, text: "t${n}" } }
+
+f read(n: number, stop: number): Reading =
+  while true |Reading { rows: [], error: Option::None }| |acc| {
+    let at = acc.rows.length()
+    if at == n { break acc }
+    else if at == stop { break Reading { rows: [], error: Option::Some { value: failure(n) } } }
+    else if at == 4 { break Reading { rows: [], error: Option::Some { value: Bad::Large { column: "c${n}" } } } }
+    else { Reading { rows: acc.rows.push("r${n}"), error: Option::None } }
+  }
+
+for n in [0, 1, 2] { print(why(branches(n))) }
+for n in [3, 5, 6, 7] { print(why(read(n, n - 3))) }
+print(why(read(9, 8)))
+print(why(read(2, 8)))

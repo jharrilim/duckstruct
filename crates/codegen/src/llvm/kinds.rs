@@ -300,6 +300,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .expect("a box's value has a kind once it's used")
   }
 
+  /// Whether a value of `kind` can be called: a function, or one of several.
+  pub(crate) fn is_callable(&self, kind: Kind) -> bool {
+    match kind {
+      Kind::Union(_) => self.members(kind).into_iter().all(|k| self.is_callable(k)),
+      other => matches!(other, Kind::Func(_)),
+    }
+  }
+
   /// `kind`, or the object inside it when it's a box: what type tests, patterns and
   /// method calls look at.
   pub(crate) fn seen_through(&self, kind: Kind) -> Kind {

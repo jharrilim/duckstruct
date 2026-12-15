@@ -1146,7 +1146,13 @@ impl Lowerer<'_, '_> {
           .iter()
           .zip(&failure_shape.fields)
           .all(|((n, want), (m, got))| {
-            n == m && (want == got || self.generator.join_or_union(*want, *got) == *want)
+            n == m
+              && (want == got
+                || self.generator.join_or_union(*want, *got) == *want
+                // A field whose own fields are narrower (`Option::Some` of one variant,
+                // for an `Option` of the enum), converted in turn.
+                || (matches!(got, Kind::Object(_) | Kind::Union(_))
+                  && self.can_coerce(*got, *want)))
           });
       fits.then_some((k, id))
     })
@@ -2209,7 +2215,8 @@ impl Lowerer<'_, '_> {
 
   /// `v`, a union, as its one member of type `ty` when the checker knows the value has it
   /// (an element of a mixed array whose position fixes its type): the union's other
-  /// members can't occur, so the program aborts on them. Anything else is `v` as it is.
+  /// members can't occur, so the program aborts on them. A union of one struct's layouts
+  /// is converted to the type's. Anything else is `v` as it is.
   fn narrow_to_ty(&mut self, b: &mut FunctionBuilder, v: Var, ty: &Ty) -> Result<Var, String> {
     let Kind::Union(_) = b.kind(v) else {
       return Ok(v);
@@ -2229,6 +2236,11 @@ impl Lowerer<'_, '_> {
       // Another type with one kind (a struct, say): the member of that kind.
       None => match self.generator.kind_from_ty(ty) {
         Some(kind) if !matches!(kind, Kind::Union(_)) => {
+          // Every member is that struct, some with narrower fields (an `Option` field
+          // known to be `Some`, from one branch): any can occur, and is converted.
+          if self.widens_to(b.kind(v), kind) {
+            return self.coerce(b, v, kind);
+          }
           (0..members.len()).filter(|i| members[*i] == kind).collect()
         }
         _ => return Ok(v),
@@ -3152,7 +3164,7 @@ impl Lowerer<'_, '_> {
 
   /// `recv.method(args)` as a direct call to the trait implementation for `recv`'s type
   /// (a struct, `number`, `string`, `boolean` or `array`), if there is one and `recv` has
-  /// no field of that name.
+  /// no field of that name holding a function.
   #[allow(clippy::too_many_arguments)]
   fn trait_method_call(
     &mut self,
@@ -3167,7 +3179,13 @@ impl Lowerer<'_, '_> {
     let type_key = match self.generator.seen_through(b.kind(recv)) {
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
-        if shape.fields.iter().any(|(name, _)| name == method) {
+        // A field holding a function is what's called; one that can't be called
+        // (`message: string`) leaves the name to the method.
+        if shape
+          .fields
+          .iter()
+          .any(|(name, kind)| name == method && self.generator.is_callable(*kind))
+        {
           return Ok(None);
         }
         match shape.name {
