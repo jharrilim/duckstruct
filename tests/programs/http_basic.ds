@@ -1,13 +1,13 @@
 // skip-js: `file`, `net` and `http` need a native build
-// An app answers each request with its first matching route: a route for the path but
+// A server answers each request with its first matching route: a route for the path but
 // not the method is a 405 with `Allow`, no route a 404, and a `GET` route answers
 // `HEAD` without the body.
 
 use net::{ listen, connect }
 use file::{ read }
-use http::{ app, text, Request, Response }
+use http::{ Server, text, Request, Response }
 
-let notes = app()
+let notes = Server {}
   .get("/", f (req: Request) = text(200, "home"))
   .get("/notes", f (req: Request) = {
     let _ = read("no/such/notes.txt").await
@@ -20,7 +20,7 @@ let notes = app()
     text(200, contents)
   })
 
-// Through the app's handler, with no socket.
+// Through the server's handler, with no socket.
 let handle = notes.handler()
 f request(method: string, path: string, body: string): Request =
   Request { method, target: path, path, query: [], headers: [], body: body.to_bytes(), params: [], remote: "test" }

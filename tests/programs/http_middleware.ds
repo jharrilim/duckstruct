@@ -3,7 +3,7 @@
 // request to pass on, changed or not, or a response, which answers it without the rest
 // or the routes; an `Err` is answered with a 500 by the server.
 
-use http::{ app, text, Request, Response, Pair }
+use http::{ Server, text, Request, Response, Pair }
 use file::{ read }
 
 f request(method: string, path: string, headers: [Pair]): Request =
@@ -56,7 +56,7 @@ f user(req: Request): string = match req.header("x-user") {
   Option::None => "nobody",
 }
 
-let handle = app()
+let handle = Server {}
   .middleware(logged)
   .middleware(signed_in)
   .middleware(named)
@@ -80,8 +80,9 @@ show(request("GET", "/admin", [Pair { name: "Authorization", value: "duck" }])).
 show(request("GET", "/broken", [])).await
 show(request("POST", "/", [])).await
 
-// An app with no middleware routes as before.
-match app().get("/", f (req: Request) = text(200, "plain")).handler()(request("GET", "/", [])).await {
+// A server with no middleware routes as before.
+let plain = Server {}.get("/", f (req: Request) = text(200, "plain")).handler()
+match plain(request("GET", "/", [])).await {
   Result::Ok { value } => print("plain: " + value.body.to_text_lossy()),
   Result::Err { error } => print("plain: error"),
 }

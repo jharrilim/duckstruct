@@ -50,7 +50,7 @@ http_basic: live=0 allocations=433 bytes=27871
 http_body: live=0 allocations=567 bytes=36758
 http_errors: live=0 allocations=1378 bytes=212137
 http_keepalive: live=0 allocations=506 bytes=35934
-http_middleware: live=0 allocations=210 bytes=10380
+http_middleware: live=0 allocations=203 bytes=10094
 http_params: live=0 allocations=809 bytes=42608
 http_responses: live=0 allocations=435 bytes=22647
 http_timeouts: live=0 allocations=2546 bytes=160163704
@@ -131,6 +131,7 @@ string_escapes: live=0 allocations=1 bytes=30
 string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
+struct_defaults: live=0 allocations=55 bytes=2756
 struct_function_fields: live=0 allocations=27 bytes=1099
 structs: live=0 allocations=1 bytes=30
 task_types: live=0 allocations=119 bytes=6799

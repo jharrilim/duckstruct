@@ -179,7 +179,7 @@ impl FunctionType {
   }
 }
 
-/// A `name: Type` field in `struct Name { ... }`.
+/// A `name: Type` or `name: Type = default` field in `struct Name { ... }`.
 #[derive(Debug, Clone)]
 pub struct StructField(pub(crate) SyntaxNode);
 
@@ -190,6 +190,17 @@ impl StructField {
 
   pub fn ty(&self) -> Option<TypeExpr> {
     annotation_of(&self.0)
+  }
+
+  /// The value a struct literal that leaves the field out gives it, if there's one.
+  pub fn default(&self) -> Option<crate::Expr> {
+    self.0.children().find_map(crate::Expr::cast)
+  }
+
+  /// The field read as a function of no parameters that gives its default, declared to
+  /// return the field's type.
+  pub fn as_function(&self) -> crate::expr::Function {
+    crate::expr::Function(self.0.clone())
   }
 
   pub fn span(&self) -> TextRange {

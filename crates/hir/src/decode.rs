@@ -413,6 +413,7 @@ impl Gen<'_> {
       .map(|(name, ty)| StructField {
         name: name.clone(),
         ty: ty.clone(),
+        default: None,
       })
       .collect();
     let (reads, made) = self.fields(&fields);

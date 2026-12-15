@@ -296,7 +296,7 @@ pub(super) fn struct_definition(p: &mut Parser) -> CompletedMarker {
         break;
       }
       Some(TokenKind::Identifier) => {
-        struct_field(p);
+        struct_field(p, true);
         if p.at(TokenKind::Comma) {
           p.bump();
         }
@@ -408,7 +408,7 @@ fn enum_variant(p: &mut Parser) -> CompletedMarker {
           break;
         }
         Some(TokenKind::Identifier) => {
-          struct_field(p);
+          struct_field(p, false);
           if p.at(TokenKind::Comma) {
             p.bump();
           }
@@ -425,8 +425,9 @@ fn enum_variant(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::EnumVariant)
 }
 
-/// `name: Type` inside `struct Name { ... }`.
-fn struct_field(p: &mut Parser) -> CompletedMarker {
+/// `name: Type` inside `struct Name { ... }`, or with a default value where `defaults`
+/// allows one (a struct's field, not an enum variant's): `name: Type = value`.
+fn struct_field(p: &mut Parser, defaults: bool) -> CompletedMarker {
   let m = p.start();
   p.expect(TokenKind::Identifier);
   p.bump();
@@ -434,6 +435,10 @@ fn struct_field(p: &mut Parser) -> CompletedMarker {
     type_annotation(p);
   } else {
     p.expected(TokenKind::Colon);
+  }
+  if defaults && p.at(TokenKind::Equals) {
+    p.bump();
+    expr(p);
   }
   m.complete(p, SyntaxKind::StructField)
 }

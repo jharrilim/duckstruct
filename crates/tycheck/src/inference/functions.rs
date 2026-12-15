@@ -240,6 +240,8 @@ impl TyCheck {
     let mut generic_ret = None;
     let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
+    // A struct field's default: what's said of it is about the field.
+    let default_of = self.hir_db.default_of(body).map(str::to_string);
     // An async function's annotation is what its calls give, `Task<T>`; its body gives the
     // `T`.
     let resolved = ret
@@ -247,6 +249,28 @@ impl TyCheck {
       .map(|annotation| (annotation, self.resolve_type(annotation, module_map)));
     let resolved = match resolved {
       Some((annotation, Ty::Task(inner))) if is_async => Some((annotation, *inner)),
+      Some((annotation, other))
+        if is_async && default_of.is_some() && !matches!(other, Ty::Error | Ty::Generic) =>
+      {
+        let field = default_of.as_deref().unwrap_or_default();
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::mismatch",
+            format!("the default of `{}` can't wait for a task", field),
+            self.hir_db.get_expr(body).span(),
+          )
+          .with_primary_label("this awaits".to_string())
+          .with_label(
+            self.type_span(annotation),
+            format!("`{}` is declared `{}` here", field, other.written()),
+          )
+          .with_help(format!(
+            "await the value before building the struct, and give it as `{}: ...`",
+            field
+          )),
+        );
+        None
+      }
       Some((annotation, other)) if is_async && !matches!(other, Ty::Error | Ty::Generic) => {
         let what = name
           .as_deref()
@@ -279,25 +303,28 @@ impl TyCheck {
           .as_deref()
           .map(|n| format!("`{}`", n))
           .unwrap_or_else(|| "this function".to_string());
-        self.diagnostics.push(
-          Diagnostic::error(
-            "type::mismatch",
+        let (title, declared_here) = match &default_of {
+          Some(field) => (
+            format!("the default of `{}` has the wrong type", field),
+            format!("`{}` is declared `{}` here", field, declared.written()),
+          ),
+          None => (
             format!("{} returns the wrong type", what),
-            self.hir_db.get_expr(body).span(),
-          )
-          .with_primary_label(format!(
-            "expected `{}`, found `{}`",
-            declared.written(),
-            body_ty.written()
-          ))
-          .with_label(
-            self.type_span(annotation),
             format!(
               "{} is declared to return `{}` here",
               what,
               declared.written()
             ),
           ),
+        };
+        self.diagnostics.push(
+          Diagnostic::error("type::mismatch", title, self.hir_db.get_expr(body).span())
+            .with_primary_label(format!(
+              "expected `{}`, found `{}`",
+              declared.written(),
+              body_ty.written()
+            ))
+            .with_label(self.type_span(annotation), declared_here),
         );
       } else if matches!(body_ty, Ty::Generic) {
         body_ty = declared;

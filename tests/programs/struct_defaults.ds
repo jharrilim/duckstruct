@@ -1,0 +1,61 @@
+// Fields left out of a struct literal get their defaults: worked out for each literal, after
+// the fields it gives, with the names the struct's own place has.
+
+struct Input { size: number }
+let input = match Input::decode("{\"size\": 5}") { Result::Ok { value } => value, Result::Err { error } => Input { size: 0 } }
+let limit = input.size
+
+f noted(what: string, n: number): number {
+  print("making " + what)
+  n
+}
+
+struct Inner { depth: number = limit * 2, names: [string] = [] }
+
+struct Options {
+  first: number = noted("first", limit),
+  name: string,
+  second: number = noted("second", 2),
+  inner: Inner = Inner {},
+  grow: f(number): number = f(x: number) = x + limit,
+  nick: Option<string> = Option::None,
+}
+
+trait Show { f show(self): string }
+impl Show for Options {
+  f show(self): string {
+    let nick = match self.nick { Option::Some { value } => value, Option::None => "no nick" }
+    "${self.name}: ${self.first} ${self.second} ${self.inner.depth} ${self.inner.names.length()} ${self.grow(1)} ${nick}"
+  }
+}
+
+// A parameter called `limit` isn't the default's `limit`.
+f make(limit: number): Options = Options { name: "made ${limit}" }
+let made = make(input.size + 4)
+print(made.show())
+
+// The fields given come first, and a default that isn't needed isn't worked out.
+let given = Options { second: noted("my second", input.size), name: "given", inner: Inner { names: ["a", "b"] }, nick: Option::Some { value: "g" } }
+print(given.show())
+
+// Every field has a default.
+print(Inner {}.depth)
+print(Inner {} == Inner { names: [], depth: 10 })
+
+// In a loop, each time.
+let depths = for i in 0..input.size - 2 |0| |sum| sum + Options { name: "loop" }.second
+print(depths)
+
+// A struct in a function: its defaults can use what's around it.
+f local(k: number): number {
+  struct Near { v: number = k * 2, w: number = 1 }
+  let a = Near {}
+  let b = Near { v: 100 }
+  a.v + a.w + b.v + b.w
+}
+print(local(input.size))
+
+// A generic one, and a default that's a list of the struct itself.
+struct Tree<T> { value: T, children: [Tree<T>] = [] }
+let tree = Tree { value: input.size, children: [Tree { value: 1 }, Tree { value: 2 }] }
+print(tree.children.length() + tree.children[1].value + tree.children[0].children.length())

@@ -63,6 +63,8 @@ pub struct Database {
   pub(crate) standard_library: bool,
   /// Each `opaque` written where it isn't allowed: outside the standard library.
   misplaced_opaques: Vec<TextRange>,
+  /// The body of each function that gives a struct field's default, with the field's name.
+  default_bodies: std::collections::HashMap<DatabaseIdx, String>,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -81,6 +83,12 @@ enum BreakContext {
   LoopBody,
   LoopHead,
   Function,
+}
+
+/// The function that gives the default of `field` in `struct_name`: a name no program can
+/// write.
+fn default_function(struct_name: &str, field: &str) -> String {
+  format!("__ds_default${}${}", struct_name, field)
 }
 
 impl Database {
@@ -211,6 +219,11 @@ impl Database {
   /// is wrapped in `Option::Some` or `Result::Ok` even where no `?` in it is reached.
   pub fn try_body(&self, body: &DatabaseIdx) -> Option<bool> {
     self.try_bodies.get(body).copied()
+  }
+
+  /// For the body of a function that gives a struct field's default, the field's name.
+  pub fn default_of(&self, body: &DatabaseIdx) -> Option<&str> {
+    self.default_bodies.get(body).map(String::as_str)
   }
 
   /// What's wrong in the program's byte literals.
@@ -412,6 +425,7 @@ impl Database {
                 Some(StructField {
                   name: field.name()?,
                   ty: TypeExpr::lower(field.ty()),
+                  default: None,
                 })
               })
               .collect(),
@@ -419,7 +433,48 @@ impl Database {
         })
         .collect();
     }
-    self.lower_stmt(ast).into_iter().collect()
+    // `struct S { a: number = 1 }`: a function for each default, right after the struct.
+    // A literal that leaves the field out calls it, so the default is worked out each time,
+    // and its names mean what they do where the struct is.
+    let mut defaults = Vec::new();
+    if let ast::Stmt::StructDef(def) = &ast {
+      if let Some(name) = def.name() {
+        let params = def.type_params();
+        for field in def.fields().filter(|f| f.default().is_some()) {
+          defaults.extend(self.lower_default(name.text(), &params, &field));
+        }
+      }
+    }
+    self.lower_stmt(ast).into_iter().chain(defaults).collect()
+  }
+
+  /// The function that gives `field`'s default, declared to return the field's type, which
+  /// may use the struct's type parameters.
+  fn lower_default(
+    &mut self,
+    struct_name: &str,
+    type_params: &[String],
+    field: &ast::ty::StructField,
+  ) -> Option<Stmt> {
+    let field_name = field.name()?;
+    let name = default_function(struct_name, &field_name);
+    let ret = field.ty().map(|t| TypeExpr::lower(Some(t)));
+    let body = self.lower_function_body(field.default(), ret.as_ref());
+    self.default_bodies.insert(body, field_name);
+    let value = self.exprs.alloc(Expr::Function {
+      name: Some(name.clone()),
+      type_params: type_params.iter().map(|p| (p.clone(), None)).collect(),
+      params: Vec::new(),
+      param_types: Vec::new(),
+      ret,
+      body,
+      ast: field.as_function(),
+    });
+    Some(Stmt::FunctionDef {
+      name,
+      value,
+      pub_vis: false,
+    })
   }
 
   /// `let <pattern>(: Type) = value` becomes a hidden `let` holding the value (with the
@@ -608,32 +663,39 @@ impl Database {
       }
       // Only at the top level (`lower_stmts`).
       ast::Stmt::EnumDef(_) => return None,
-      ast::Stmt::StructDef(ast) => Stmt::StructDef {
-        name: ast.name()?.text().to_string(),
-        pub_vis: ast.is_pub(),
-        opaque: match ast.opaque() {
-          Some(word) => {
-            if !self.standard_library {
-              let at = word
-                .first_token()
-                .map_or(word.text_range(), |t| t.text_range());
-              self.misplaced_opaques.push(at);
+      ast::Stmt::StructDef(ast) => {
+        let struct_name = ast.name()?;
+        Stmt::StructDef {
+          name: struct_name.text().to_string(),
+          pub_vis: ast.is_pub(),
+          opaque: match ast.opaque() {
+            Some(word) => {
+              if !self.standard_library {
+                let at = word
+                  .first_token()
+                  .map_or(word.text_range(), |t| t.text_range());
+                self.misplaced_opaques.push(at);
+              }
+              true
             }
-            true
-          }
-          None => false,
-        },
-        type_params: ast.type_params(),
-        fields: ast
-          .fields()
-          .filter_map(|field| {
-            Some(StructField {
-              name: field.name()?,
-              ty: TypeExpr::lower(field.ty()),
+            None => false,
+          },
+          type_params: ast.type_params(),
+          fields: ast
+            .fields()
+            .filter_map(|field| {
+              let name = field.name()?;
+              Some(StructField {
+                default: field
+                  .default()
+                  .map(|_| default_function(struct_name.text(), &name)),
+                name,
+                ty: TypeExpr::lower(field.ty()),
+              })
             })
-          })
-          .collect(),
-      },
+            .collect(),
+        }
+      }
       ast::Stmt::TraitDef(ast) => Stmt::TraitDef {
         name: ast.name()?.text().to_string(),
         methods: ast
@@ -1261,19 +1323,8 @@ impl Database {
 
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
     let name = ast.name().map(|name| name.text().to_string());
-    self.break_context.push(BreakContext::Function);
-    self.tries_in.push(false);
-    let body = ast.body();
-    self.function_body_next = matches!(body, Some(ast::Expr::Block(_)));
-    let body = self.lower_expr(body);
-    self.function_body_next = false;
-    self.break_context.pop();
-    if self.tries_in.pop() == Some(true) {
-      let option = ast.return_type().is_some_and(|t| {
-        matches!(TypeExpr::lower(Some(t)), TypeExpr::Named { path, .. } if path.last().is_some_and(|s| s == "Option"))
-      });
-      self.try_bodies.insert(body, option);
-    }
+    let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
+    let body = self.lower_function_body(ast.body(), ret.as_ref());
     let expr = Expr::Function {
       body,
       name,
@@ -1284,10 +1335,29 @@ impl Database {
         .into_iter()
         .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
         .collect(),
-      ret: ast.return_type().map(|t| TypeExpr::lower(Some(t))),
+      ret,
       ast,
     };
     self.exprs.alloc(expr)
+  }
+
+  /// `body`, as the body of a function declared to return `ret`.
+  fn lower_function_body(
+    &mut self,
+    body: Option<ast::Expr>,
+    ret: Option<&TypeExpr>,
+  ) -> DatabaseIdx {
+    self.break_context.push(BreakContext::Function);
+    self.tries_in.push(false);
+    self.function_body_next = matches!(body, Some(ast::Expr::Block(_)));
+    let body = self.lower_expr(body);
+    self.function_body_next = false;
+    self.break_context.pop();
+    if self.tries_in.pop() == Some(true) {
+      let option = matches!(ret, Some(TypeExpr::Named { path, .. }) if path.last().is_some_and(|s| s == "Option"));
+      self.try_bodies.insert(body, option);
+    }
+    body
   }
 
   fn lower_binary(&mut self, ast: ast::expr::BinaryExpr) -> DatabaseIdx {

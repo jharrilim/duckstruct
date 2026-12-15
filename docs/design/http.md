@@ -7,8 +7,8 @@ checker gaps come first (see "Before `http`").
 
 A program can serve HTTP/1.1 in a few lines, on both backends, with the same results:
 routes for methods and paths, path parameters, middleware, and responses as values.
-Modelled on Express (`app.get(path, handler)`, `app.listen(address)`), changed where
-duckstruct's values make something simpler:
+Modelled on Express (`server.get(path, handler)`, `server.listen(address)`), changed
+where duckstruct's values make something simpler:
 
 - **A handler returns its response.** Express's handler writes into `res`, and one that
   forgets to send leaves the request hanging. Here a handler gives back a `Response`, so it
@@ -18,8 +18,8 @@ duckstruct's values make something simpler:
   `next` because the response is written, not returned. A duckstruct middleware is a
   function of the request that gives either the request to pass on (changed or not) or a
   response, which answers it: `req -> signed_in -> handler` is a straight line.
-- **Building an app gives values.** `app.get(...)` gives a new `App`, so routes are added
-  by chaining, and the same pieces can be put together twice.
+- **Building a server gives values.** `server.get(...)` gives a new `Server`, so routes
+  are added by chaining, and the same pieces can be put together twice.
 
 The module is written in duckstruct over `net`, with no new runtime code in either
 backend: this is also a test of the language.
@@ -27,7 +27,7 @@ backend: this is also a test of the language.
 ## The model at a glance
 
 ```duckstruct nocheck
-use http::{ app, Request, Response, text, json }
+use http::{ Server, Request, Response, text, json }
 use file::{ read }
 use json::{ parse }
 
@@ -44,7 +44,7 @@ f signed_in(req: Request) =
     Option::None => text(401, "sign in"),
   }
 
-let server = app()
+let server = Server {}
   .middleware(logged)
   .middleware(signed_in)
   .get("/", f(req) = text(200, "hello"))
@@ -57,17 +57,17 @@ server.listen("127.0.0.1:8080").await?
 
 ## The API
 
-### Building an app
+### Building a server
 
-| Function or method | Gives |
+| Expression | Gives |
 |---|---|
-| `app()` | an `App` with no routes and no middleware |
-| `a.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `a` with a route for that method |
-| `a.route(method, path, handler)` | the same, for any method |
-| `a.middleware(m)` | `a` with `m` run on every request, after the middleware added before it (`use` is a keyword, so not Express's name) |
-| `a.handler()` | the app as one handler, `f(Request): Task<Result<Response, Error>>`: the middleware, then routing, for tests |
-| `a.listen(address)` | a `Task<Result<..., NetError>>` that serves until the listener fails |
-| `a.listen_on(listener)` | the same, on a listener already made (port 0, in tests) |
+| `Server {}` | a server with no routes and no middleware (each field's default) |
+| `s.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `s` with a route for that method |
+| `s.route(method, path, handler)` | the same, for any method |
+| `s.middleware(m)` | `s` with `m` run on every request, after the middleware added before it (`use` is a keyword, so not Express's name) |
+| `s.handler()` | the server as one handler, `f(Request): Task<Result<Response, Error>>`: the middleware, then routing, for tests |
+| `s.listen(address)` | a `Task<Result<..., NetError>>` that serves until the listener fails |
+| `s.listen_on(listener)` | the same, on a listener already made (port 0, in tests) |
 
 A handler is a function of a `Request` that gives any of:
 
@@ -92,7 +92,7 @@ handler it can wait and fail, so it gives any of `Request | Response`, a task of
 `f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error>
 | Task<Result<Request | Response, Error>>`.
 
-The app runs the middleware in the order added, in a loop: each gets the request the one
+The server runs the middleware in the order added, in a loop: each gets the request the one
 before passed on. The first to answer or fail ends the loop; if none did, the routes get
 the last request. An `Err` from a middleware is a 500, as a handler's is.
 
@@ -178,7 +178,8 @@ otherwise ignored: the server goes on.
 
 ### Timeouts
 
-`Timeouts { idle, request, response }`, in milliseconds, set with `app().timeouts(...)`:
+`Timeouts { idle, request, response }`, in milliseconds, set with `.timeouts(...)`. Each has a default, so
+`Timeouts { idle: 5000 }` changes only one:
 
 - **`idle`** (60 s): for a request's first line, on a new connection or a kept one. Past
   it the connection is closed without an answer, as one left idle would be.
@@ -243,8 +244,8 @@ gaps. Each is its own branch, with its tests, before the module:
    a `match`, a `while` or an array element can be called, and the call has its type's
    result. LLVM runs all of these except a fold whose value is a different function from
    step to step (a closure holding the step before's would need a kind containing
-   itself), and says so. The app runs its middleware in a loop instead (see "Building an
-   app").
+   itself), and says so. The server runs its middleware in a loop instead (see
+   "Building a server").
 4. **`Option` of a struct, from `find`, loses its fields**: `routes.find(...)` then
    `value.handle(r)` is "`object` has no method `handle`". The router can fold instead, but
    users will write `find`. **Done**: struct
@@ -348,7 +349,7 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
   an error from a middleware's own `?` giving 500.
 
-Handlers are also tested without a socket, through `a.handler()`.
+Handlers are also tested without a socket, through `s.handler()`.
 
 ## Steps
 
@@ -362,9 +363,9 @@ Handlers are also tested without a socket, through `a.handler()`.
    stderr through a `net` leaf, `__net_log`, which only modules built on `net` can call.
    A request line or header line had no length limit of its own until it ended. **Fixed
    after**: see "Too much at once".
-2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
+2. **The router**: `Server` (first called `app`), routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
    `http_params`. **Done**, with these changes and additions:
-   - An app's routes are an array of `Route { method, segments, handle }`. On LLVM each
+   - A server's routes are an array of `Route { method, segments, handle }`. On LLVM each
      closure has a kind of its own, and `push` refused a route whose handler was a
      different closure. Now `push` widens the array's element kind to a union of both,
      converting the elements already there (`pushing_different_functions`), and `await`
@@ -376,7 +377,7 @@ Handlers are also tested without a socket, through `a.handler()`.
    - `req.param(name)` is `""` for a name the route doesn't have.
    - `HEAD` is answered by the server, not the router: the response to a `HEAD` is
      written without its body, so `serve` with a plain handler gets it too.
-   - `a.listen_on(listener)`, beside `a.listen(address)`, as `serve_on` is beside
+   - `s.listen_on(listener)`, beside `s.listen(address)`, as `serve_on` is beside
      `serve`.
    - An annotated parameter given an array whose elements aren't known (a fold's that
      started from `[]`) keeps its written type, as it does for an argument of unknown
@@ -392,12 +393,12 @@ Handlers are also tested without a socket, through `a.handler()`.
      methods before its own type), and its fix fixed this too (`folds_pushing_arrays`).
 3. **Middleware and helpers**: `wrap`, `json`, `html`, `redirect`, `with_header`.
    `http_middleware`, the rest of `http_errors`. **Done**, with these changes:
-   - Middleware is a step before routing, `a.middleware(m)`, not a wrapper around the
-     handler, `a.wrap(m)`. Wrapping needed the middleware nested, either built when the
-     app is (a fold whose value is a new closure each step, gap 3's limit on LLVM) or
+   - Middleware is a step before routing, `s.middleware(m)`, not a wrapper around the
+     handler, `s.wrap(m)`. Wrapping needed the middleware nested, either built when the
+     server is (a fold whose value is a new closure each step, gap 3's limit on LLVM) or
      when a request comes (a function calling itself through a closure and the
      middleware, whose result kind LLVM can't settle). A step in a line needs neither:
-     the app runs the middleware in a loop. What it gives up is under "Later".
+     the server runs the middleware in a loop. What it gives up is under "Later".
    - `with_header` came with step 1. `http_responses` tests the helpers.
    - Gap 7 is fixed: a task fitted where its required result fitted the task's, the
      wrong way round, so `Task<Result::Ok<..>>` didn't fit `Task<Result<..>>`. A
@@ -434,24 +435,28 @@ Handlers are also tested without a socket, through `a.handler()`.
 - **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
   [async.md](async.md)).
 - **Chunked request bodies**, streaming responses, and server-sent events.
-- **Middleware after the handler**: an `a.after(m)` whose `m` gets the response (or the
+- **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an
   error into a 404. With it, Express's four-argument error middleware.
 - **Middleware for one route**, beside a handler calling a check itself.
-- **Mounting** one app under a path of another (`a.mount("/api", api)`), Express's
+- **Mounting** one server's routes under a path of another (`s.mount("/api", api)`), Express's
   `Router`.
 - **Static files** from a folder, and cookies.
 - **TLS**, which needs a library in each backend; and HTTP/2, which isn't planned.
 
 ## Decisions
 
-- **Express's shape, not Go's.** Routes and middleware read as a list of what the app
-  does; Go's single handler with `if`s is what step 1's `serve` gives anyone who wants it.
+- **Express's shape, not Go's.** Routes and middleware read as a list of what the
+  server does; Go's single handler with `if`s is what step 1's `serve` gives anyone who wants it.
 - **Responses are returned, and middleware is a step before the handler.** No `res` to
   mutate, no `next` to call once: a handler is an ordinary function, and so is
   middleware, passing the request on or answering it. (The first design had middleware
   wrap the handler, from handler to handler; nesting it is what LLVM couldn't compile,
   and a line of steps is simpler to read.)
+- **A `Server`, not an `app()`.** The module first copied Express's name too. What it
+  makes is a server, and a struct is built with a literal, as any struct is:
+  `Server {}`. Structs got default field values for it
+  ([struct-defaults.md](struct-defaults.md)).
 - **`middleware`, not `use`**, since `use` is a keyword.
 - **Handlers can wait and can fail**: any of `Response`, `Task<Response>`,
   `Result<Response, E>`, `Task<Result<...>>`, through one parameter type. `?` works in

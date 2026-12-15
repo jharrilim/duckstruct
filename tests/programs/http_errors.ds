@@ -5,7 +5,7 @@
 
 use net::{ listen, connect }
 use file::{ read }
-use http::{ app, serve_on, text, Request }
+use http::{ Server, serve_on, text, Request }
 
 f handle(req: Request) {
   if req.path == "/missing" {
@@ -54,11 +54,11 @@ print(exchange(address, "GET / HTTP/1.1\r\nX-Big: " + "a".repeat(17000)).await?)
 print(exchange(address, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
 listener.close()
 
-// The same through an app: the middleware's error and the handler's are both 500s.
-let app_listener = listen("127.0.0.1:0").await?
-let app_serving = app().middleware(locked).get("/*", handle).listen_on(app_listener)
-let app_address = app_listener.address()
-print(exchange(app_address, "GET /guarded HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
-print(exchange(app_address, "GET /missing HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
-print(exchange(app_address, "GET /open HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
-app_listener.close()
+// The same through a `Server`: the middleware's error and the handler's are both 500s.
+let server_listener = listen("127.0.0.1:0").await?
+let server_serving = Server {}.middleware(locked).get("/*", handle).listen_on(server_listener)
+let server_address = server_listener.address()
+print(exchange(server_address, "GET /guarded HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+print(exchange(server_address, "GET /missing HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+print(exchange(server_address, "GET /open HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+server_listener.close()

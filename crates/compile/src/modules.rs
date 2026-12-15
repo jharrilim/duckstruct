@@ -1208,6 +1208,16 @@ impl Double for number { f double(self) = self * 2 }
     assert!(out.contains("module::native_only"), "{}", out);
   }
 
+  /// A module's struct can be built with nothing but its defaults elsewhere, and they can
+  /// use what's private to it.
+  #[test]
+  fn defaults_use_their_own_modules_items() {
+    let main = "use pond::{ Pond }\nlet depth = \"mine\"\nlet n: number = Pond {}.depth\n";
+    let pond = "let depth = 3\npub struct Pond { depth: number = depth }\n";
+    let (_, out) = check(main, &[("src/pond.ds", pond)]);
+    assert_eq!(out, "");
+  }
+
   /// `Duck::from_row(row)` is written for a struct whose fields are what columns hold,
   /// wherever it's declared, and brings in `sqlite` without a `use`.
   #[test]

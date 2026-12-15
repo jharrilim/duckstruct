@@ -1,0 +1,61 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "struct Options {\n  name: string,\n  retries: number = 1 + 2\n  inner: Inner = Inner {},\n}"
+---
+Root@0..87
+  StructStatement@0..87
+    Struct@0..6 "struct"
+    Whitespace@6..7 " "
+    Identifier@7..14 "Options"
+    Whitespace@14..15 " "
+    LeftBrace@15..16 "{"
+    Whitespace@16..19 "\n  "
+    StructField@19..31
+      Identifier@19..23 "name"
+      TypeAnnotation@23..31
+        Colon@23..24 ":"
+        Whitespace@24..25 " "
+        NamedType@25..31
+          Identifier@25..31 "string"
+    Comma@31..32 ","
+    Whitespace@32..35 "\n  "
+    StructField@35..61
+      Identifier@35..42 "retries"
+      TypeAnnotation@42..51
+        Colon@42..43 ":"
+        Whitespace@43..44 " "
+        NamedType@44..51
+          Identifier@44..50 "number"
+          Whitespace@50..51 " "
+      Equals@51..52 "="
+      Whitespace@52..53 " "
+      InfixExpression@53..61
+        Number@53..55
+          Number@53..54 "1"
+          Whitespace@54..55 " "
+        Plus@55..56 "+"
+        Whitespace@56..57 " "
+        Number@57..61
+          Number@57..58 "2"
+          Whitespace@58..61 "\n  "
+    StructField@61..84
+      Identifier@61..66 "inner"
+      TypeAnnotation@66..74
+        Colon@66..67 ":"
+        Whitespace@67..68 " "
+        NamedType@68..74
+          Identifier@68..73 "Inner"
+          Whitespace@73..74 " "
+      Equals@74..75 "="
+      Whitespace@75..76 " "
+      StructLiteralExpression@76..84
+        VariableReference@76..82
+          Identifier@76..81 "Inner"
+          Whitespace@81..82 " "
+        LeftBrace@82..83 "{"
+        RightBrace@83..84 "}"
+    Comma@84..85 ","
+    Whitespace@85..86 "\n"
+    RightBrace@86..87 "}"

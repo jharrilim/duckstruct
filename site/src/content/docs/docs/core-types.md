@@ -150,12 +150,41 @@ print(p.x * p.y)
 ```
 
 `Point { ... }` must give exactly the declared fields, each of its declared
-type; a missing, extra or mistyped field is a compile error. Right after `if`,
+type (one with a [default](#default-values) can be left out); a missing, extra or mistyped field is a compile error. Right after `if`,
 `match` or `for ... in`, the `{` starts the body, so a struct literal there needs
 brackets: `if p == (Point { x: 3, y: 4 }) { ... }`. A struct instance
 still works anywhere a function only needs its fields (see
 [duck constraints](../functions-and-traits/#duck-constraints)), and traits can be
 implemented for structs (see [Traits](../functions-and-traits/#traits)).
+
+### Default values
+
+A field can have a default, after `=`. A struct literal that leaves the field out gets it:
+
+```duckstruct
+struct Options {
+  name: string,
+  retries: number = 3,
+  tags: [string] = [],
+}
+
+let o = Options { name: "ducks" }
+print(o.retries)         // 3
+print(o.tags.length())   // 0
+print(Options { name: "geese", retries: 0 }.retries)   // 0
+```
+
+When every field has one, the struct can be built with nothing: `Options {}`.
+
+- A default is any expression of the field's type, checked where it's written. It can use
+  whatever a function written next to the struct could, but not the struct's other fields,
+  and it can't `await`.
+- It's worked out each time a literal leaves the field out, after the fields the literal
+  gives, and not at all when the literal gives the field.
+- Only a struct literal uses it. Reading a struct from JSON
+  ([`decode`](../reference/json/#reading-into-your-own-types)) or a database row still
+  needs every field.
+- An enum variant's fields can't have defaults.
 
 ## Enums
 

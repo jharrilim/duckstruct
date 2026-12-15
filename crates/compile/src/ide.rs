@@ -284,7 +284,10 @@ fn walk_stmt(
         range: name_tok.text_range(),
       };
       ctx.define(name_tok.text().to_string(), site);
-      None
+      def
+        .fields()
+        .filter_map(|field| field.default())
+        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
     }
     // The enum, and each variant as `Enum::Variant`, go to their names.
     Stmt::EnumDef(def) => {
@@ -815,9 +818,11 @@ fn find_let_in_stmt(
       }
       f.body().and_then(|b| find_let_in_expr(&b, byte_offset))
     }
-    Stmt::StructDef(_) | Stmt::EnumDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => {
-      None
-    }
+    Stmt::StructDef(def) => def
+      .fields()
+      .filter_map(|field| field.default())
+      .find_map(|value| find_let_in_expr(&value, byte_offset)),
+    Stmt::EnumDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => None,
     Stmt::LetElse(def) => {
       if let Some(nt) = def.binding() {
         if byte_in_text_range(byte_offset, nt.text_range()) {
@@ -1418,6 +1423,22 @@ mod tests {
     let def = r.definition.expect("goto area");
     assert!(def.uri.ends_with("lib/shapes.ds"), "{}", def.uri);
     assert_eq!((def.range.start.line, def.range.start.character), (2, 25));
+  }
+
+  /// A name in a struct field's default is a use like any other.
+  #[test]
+  fn ide_hover_and_goto_in_a_default() {
+    let src = "let limit = 5\nstruct S { a: number = limit }\nprint(S {}.a)\n";
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(&main_ds, src).unwrap();
+    let (line, col) = byte_offset_to_line_character_utf16(src, src.rfind("limit").unwrap());
+    let r = ide_query_at_position(src, &main_ds, None, line, col);
+    assert_eq!(
+      r.hover.as_deref(),
+      Some("**main**\n\n```duckstruct\n5\n```")
+    );
+    assert_eq!(r.definition.expect("goto limit").range.start.line, 0);
   }
 
   /// In one file, a method call goes to the impl's method there.

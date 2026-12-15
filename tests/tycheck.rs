@@ -4496,6 +4496,64 @@ mod infinity {
   }
 }
 
+mod struct_defaults {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let t = tycheck(code);
+    t.diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn a_field_with_a_default_can_be_left_out() {
+    let t = tycheck("struct S { a: number = 1 + 2, b: string }\nlet x = S { b: \"q\" }.a");
+    expect_type_for_definition(&t, "x", Ty::Number(None));
+    assert_eq!(
+      errors("struct S { a: number = 1, b: string }\nlet x = S { a: 2 }"),
+      ["missing field `b` in `S`"]
+    );
+  }
+
+  #[test]
+  fn a_defaults_names_are_the_structs() {
+    // The parameter `n` is a string; the default's `n` isn't that one.
+    assert_eq!(
+      errors("let n = 5\nstruct S { a: number = n }\nf make(n: string) = S {}\nmake(\"x\").a"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn a_default_is_checked_where_its_written() {
+    // Once, whether or not a literal uses it.
+    assert_eq!(
+      errors("struct S { a: number = \"x\" }"),
+      ["the default of `a` has the wrong type"]
+    );
+    assert_eq!(
+      errors("struct S { a: number = \"x\" }\nlet s = S {}\nlet t = S {}"),
+      ["the default of `a` has the wrong type"]
+    );
+  }
+
+  #[test]
+  fn a_generic_structs_parameters_come_from_its_defaults_too() {
+    let code = |ty: &str| {
+      format!("struct Box<T> {{ item: T = 1, all: [T] = [] }}\nlet b: Box<{ty}> = Box {{}}")
+    };
+    assert_eq!(errors(&code("number")), Vec::<String>::new());
+    assert_eq!(
+      errors(&code("string")),
+      ["the value of `b` doesn't match its declared type"]
+    );
+  }
+}
+
 mod opaque_structs {
   use super::*;
 

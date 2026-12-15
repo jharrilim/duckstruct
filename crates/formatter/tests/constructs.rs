@@ -85,6 +85,20 @@ fn blocks_on_one_line_keep_their_semicolons() {
 }
 
 #[test]
+fn default_values() {
+  check(
+    "struct S { a:number=1+2, b : [string]=[] c: f(number):number=f(x)=x }",
+    "struct S { a: number = 1 + 2, b: [string] = [], c: f(number): number = f(x) = x }\n",
+  );
+  unchanged("struct S {\n  // why\n  a: number = 1, // one\n  b: Inner = Inner {},\n}\n");
+  check_narrow(
+    "struct S {\n  names: [string] = [\"duck\", \"goose\", \"swan\"],\n}",
+    "struct S {\n  names: [string] = [\n    \"duck\",\n    \"goose\",\n    \"swan\",\n  ],\n}\n",
+  );
+  unchanged("let server = Server {}\n  .get(\"/\", home)\n  .listen(address)\n");
+}
+
+#[test]
 fn declarations() {
   check(
     "pub opaque  struct Pair< A,B >{ a:A b:B }",

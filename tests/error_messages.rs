@@ -140,6 +140,22 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("struct field missing", "struct P { x: number }\nP { }"),
   (
+    "struct field missing beside one with a default",
+    "struct P { x: number, y: number = 0 }\nP { }",
+  ),
+  (
+    "default of the wrong type",
+    "struct P { x: number = \"a\" }\nP { }",
+  ),
+  (
+    "default that awaits",
+    "f g(later: Task<number>) {\n  struct P { x: number = later.await }\n  P {}\n}",
+  ),
+  (
+    "default using another field",
+    "struct P { x: number = 1, y: number = x }",
+  ),
+  (
     "unknown struct field written",
     "struct P { x: number }\nP { x: 1, y: 2 }",
   ),

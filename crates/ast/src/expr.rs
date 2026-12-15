@@ -690,10 +690,9 @@ impl Function {
       .0
       .children_with_tokens()
       .find(|t| t.kind() == SyntaxKind::ArgumentList)
-      .unwrap()
-      .into_node()
-      .unwrap()
-      .children_with_tokens()
+      .and_then(SyntaxElement::into_node)
+      .into_iter()
+      .flat_map(|list| list.children_with_tokens())
       .filter(|token| token.kind() == SyntaxKind::VariableReference)
       .map(|t| t.into_node().unwrap().first_token().unwrap())
   }
@@ -725,10 +724,9 @@ impl FunctionCall {
       .0
       .children_with_tokens()
       .find(|t| t.kind() == SyntaxKind::ArgumentList)
-      .unwrap()
-      .into_node()
-      .unwrap()
-      .children()
+      .and_then(SyntaxElement::into_node)
+      .into_iter()
+      .flat_map(|list| list.children())
       .filter_map(Expr::cast)
   }
 
@@ -827,6 +825,12 @@ impl StructLiteral {
       .children()
       .filter(|c| c.kind() == SyntaxKind::ObjectField)
       .map(|c| (Self::field_key(&c), Self::field_value(&c)))
+  }
+
+  /// The literal read as a call without arguments, for the calls that give the fields it
+  /// leaves out their defaults.
+  pub fn as_call(&self) -> FunctionCall {
+    FunctionCall(self.0.clone())
   }
 
   fn field_key(field_node: &SyntaxNode) -> String {

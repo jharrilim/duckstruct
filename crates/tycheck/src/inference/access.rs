@@ -227,6 +227,23 @@ impl TyCheck {
       }
       typed_values.push(typed);
     }
+    // The fields left out that have a default: a call of the function that gives it, which
+    // was checked against the field's type where it's written.
+    let defaults = self
+      .struct_defaults
+      .get(&struct_name)
+      .cloned()
+      .unwrap_or_default();
+    let mut defaulted = FxIndexMap::default();
+    for (field, declared_ty) in &declared {
+      let Some(function) = defaults.get(field).filter(|_| !fields.contains_key(field)) else {
+        continue;
+      };
+      let callee = self.infer_variable_ref(scope, function);
+      let call = self.infer_function_call_impl(scope, &callee, &vec![], &ast.as_call(), module_map);
+      Self::bind_params(declared_ty, &self.ty_db.expr(&call).ty(), &mut bindings);
+      defaulted.insert(field.clone(), call);
+    }
     let mut typed_fields = FxIndexMap::default();
     for ((field, value), typed) in fields.iter().zip(typed_values) {
       let value_span = self.hir_db.get_expr(value).span();
@@ -264,7 +281,7 @@ impl TyCheck {
     }
     let missing: Vec<&str> = declared
       .iter()
-      .filter(|(n, _)| !fields.contains_key(n))
+      .filter(|(n, _)| !fields.contains_key(n) && !defaulted.contains_key(n))
       .map(|(n, _)| n.as_str())
       .collect();
     if !missing.is_empty() {
@@ -282,7 +299,12 @@ impl TyCheck {
         )
         .with_primary_label(format!("missing {}", names))
         .with_help(format!(
-          "every field of `{}` needs a value: add {}",
+          "{} `{}` needs a value: add {}",
+          if defaults.is_empty() {
+            "every field of"
+          } else {
+            "every field without a default in"
+          },
           struct_name,
           missing
             .iter()
@@ -292,6 +314,7 @@ impl TyCheck {
         )),
       );
     }
+    typed_fields.extend(defaulted);
     let args = if params.is_empty() {
       Vec::new()
     } else {

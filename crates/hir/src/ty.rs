@@ -51,9 +51,11 @@ impl TypeExpr {
   }
 }
 
-/// A `name: Type` field in `struct Name { ... }`.
+/// A `name: Type` or `name: Type = default` field in `struct Name { ... }`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructField {
   pub name: String,
   pub ty: TypeExpr,
+  /// The name of the function that gives its default, defined next to the struct.
+  pub default: Option<String>,
 }

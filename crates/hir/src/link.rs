@@ -674,6 +674,9 @@ impl Renamer<'_> {
         self.scopes.push(type_params.iter().cloned().collect());
         for f in fields {
           self.ty(&mut f.ty);
+          if let Some(d) = &mut f.default {
+            self.rename(d);
+          }
         }
         self.scopes.pop();
         self.rename(name);
@@ -1266,6 +1269,7 @@ pub f unit(): Shape = Shape::Square { side: 1 }
         args: Vec::new(),
         span: TextRange::default(),
       },
+      default: None,
     };
     let structs = vec![
       (

@@ -1,8 +1,8 @@
 // skip-js: `net` and `http` need a native build
 // The response helpers: each sets its content type, and `redirect` a `location` with an
-// empty body. Through an app's handler, and over the wire for the bytes sent.
+// empty body. Through a server's handler, and over the wire for the bytes sent.
 
-use http::{ app, text, html, json, redirect, send, Request, Response }
+use http::{ Server, text, html, json, redirect, send, Request, Response }
 use json::{ Json, Field }
 use net::{ listen, connect }
 
@@ -13,7 +13,7 @@ let notes = Json::Array {
   ],
 }
 
-let a = app()
+let a = Server {}
   .get("/", f (req: Request) = html(200, "<h1>Notes</h1>"))
   .get("/notes", f (req: Request) = json(200, notes))
   .get("/old", f (req: Request) = redirect(301, "/notes"))

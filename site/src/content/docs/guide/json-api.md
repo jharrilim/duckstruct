@@ -125,12 +125,12 @@ f json_bodies(req: Request) =
   }
 ```
 
-## 4) The app
+## 4) The server
 
-The app is the middleware and the routes, in order:
+The server is the middleware and the routes, in order:
 
 ```duckstruct nocheck
-let notes = app()
+let notes = Server {}
   .middleware(logged)
   .middleware(json_bodies)
   .get("/notes", list)
@@ -144,12 +144,12 @@ its method is a 405 (`PUT /notes`, say), without anything more to write.
 
 ## 5) Trying it without a server
 
-`notes.handler()` is the whole app as one function: give it a `Request`, get back a task
-of its `Result`. That's how to test an app, with no socket and no client. Here's the
+`notes.handler()` is the whole server as one function: give it a `Request`, get back a
+task of its `Result`. That's how to test a server, with no socket and no client. Here's the
 whole program, with a few requests at the end:
 
 ```duckstruct
-use http::{ app, text, json, Request, Pair }
+use http::{ Server, text, json, Request, Pair }
 use file::{ read, write }
 
 struct Note { id: string, title: string, done: boolean }
@@ -215,7 +215,7 @@ f json_bodies(req: Request) =
     Option::None => text(415, "send JSON"),
   }
 
-let notes = app()
+let notes = Server {}
   .middleware(logged)
   .middleware(json_bodies)
   .get("/notes", list)

@@ -138,17 +138,21 @@ fn reads(db: &[StructInfo], name: &str) -> Result<Vec<(String, String)>, String>
   }
   fields
     .iter()
-    .map(|StructField { name: field, ty }| {
-      let reader = match ty {
-        TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
-          column(&args[0]).map(|c| format!("maybe_{}", c))
-        }
-        ty => column(ty).map(str::to_string),
-      };
-      reader
-        .map(|r| (field.clone(), r))
-        .ok_or_else(|| format!("field `{}` of `{}` isn't a type a column holds", field, own))
-    })
+    .map(
+      |StructField {
+         name: field, ty, ..
+       }| {
+        let reader = match ty {
+          TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
+            column(&args[0]).map(|c| format!("maybe_{}", c))
+          }
+          ty => column(ty).map(str::to_string),
+        };
+        reader
+          .map(|r| (field.clone(), r))
+          .ok_or_else(|| format!("field `{}` of `{}` isn't a type a column holds", field, own))
+      },
+    )
     .collect()
 }
 

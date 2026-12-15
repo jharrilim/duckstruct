@@ -994,6 +994,25 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    fn parse_struct_with_default_values() {
+      // Any expression, up to the next field: commas between fields are optional.
+      let code = "struct Options {\n  name: string,\n  retries: number = 1 + 2\n  inner: Inner = Inner {},\n}";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_error_default_value_missing_or_in_a_variant() {
+      for code in [
+        "struct S { a: number = }",
+        "struct S { a = 1 }",
+        "enum E { A { n: number = 1 } }",
+      ] {
+        assert!(!parse(code).errors.is_empty(), "{}", code);
+      }
+    }
+
+    #[test]
     fn parse_opaque_struct() {
       let code = "pub opaque struct Connection { handle: number }";
       assert_no_errors(code);

@@ -30,7 +30,7 @@ print(inc(41))                     // 42
 
 | Position | Example |
 |---|---|
-| Struct fields | `struct Point { x: number, y: number }` |
+| Struct fields | `struct Point { x: number, y: number = 0 }` |
 | Function parameters | `f dist2(p: Point, scale)` |
 | Return types | `f area(s): number { ... }`, `f twice(x): number = x * 2` |
 | Lambdas | `f(x: number): number = x + 1` |

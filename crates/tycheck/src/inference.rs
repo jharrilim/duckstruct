@@ -115,6 +115,9 @@ pub struct TyCheck {
   trait_names: HashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
+  /// For each struct with defaults, the fields that have one, each with the function that
+  /// gives it.
+  struct_defaults: FxIndexMap<String, FxIndexMap<String, String>>,
   /// The `opaque struct`s (see `opaque.rs`).
   opaque_structs: HashSet<String>,
   /// The linked module whose code is being checked (`None`: the program's, the
@@ -287,6 +290,7 @@ impl TyCheck {
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
+      struct_defaults: FxIndexMap::default(),
       opaque_structs: HashSet::default(),
       code_module: None,
       annotated_params: HashSet::default(),
@@ -628,6 +632,11 @@ impl TyCheck {
           }
           self.type_param_scope = outer_params;
           self.struct_fields.insert(name.clone(), declared);
+          let defaults = fields
+            .iter()
+            .filter_map(|f| Some((f.name.clone(), f.default.clone()?)))
+            .collect();
+          self.struct_defaults.insert(name.clone(), defaults);
           let ctor = self
             .ty_db
             .alloc(TypedExpr::StructConstructor { name: name.clone() });

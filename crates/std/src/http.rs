@@ -82,14 +82,12 @@ pub f redirect(status: number, location: string): Response =
 // How long a server waits for a client, in milliseconds: 0 is no limit.
 pub struct Timeouts {
   // For a connection's next request: its first line.
-  idle: number,
+  idle: number = 60000,
   // For the rest of the request, however steadily it's arriving.
-  request: number,
+  request: number = 30000,
   // For the client to take more of a response.
-  response: number,
+  response: number = 30000,
 }
-
-f __default_timeouts(): Timeouts = Timeouts { idle: 60000, request: 30000, response: 30000 }
 
 // Listens on `address` and serves each connection with `handle`, until listening fails.
 pub f serve(
@@ -106,7 +104,7 @@ pub f serve_on(
   listener: Listener,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
-  __serve_within(listener, handle, __default_timeouts()).await?
+  __serve_within(listener, handle, Timeouts {}).await?
 }
 
 f __serve_within(
@@ -150,16 +148,14 @@ struct Route {
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 }
 
-// An app: its routes, tried in the order they were added, and its middleware, run on
-// each request in the order added before routing.
-pub struct App {
-  routes: [Route],
-  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>],
-  limits: Timeouts,
+// A server: its routes, tried in the order they were added, and its middleware, run on
+// each request in the order added before routing. `Server {}` has neither, and answers
+// every request with a 404.
+pub struct Server {
+  routes: [Route] = [],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>] = [],
+  limits: Timeouts = Timeouts {},
 }
-
-// An app with no routes and no middleware: every request is a 404.
-pub f app(): App = App { routes: [], stages: [], limits: __default_timeouts() }
 
 trait Routing {
   f route(self, method: string, path: string, handle);
@@ -175,58 +171,58 @@ trait Routing {
   f listen_on(self, listener: Listener);
 }
 
-impl Routing for App {
+impl Routing for Server {
   f route(
     self,
     method: string,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = App {
+  ): Server = Server {
     routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
     stages: self.stages,
     limits: self.limits,
   }
-  // The app with `stage` run on each request after the middleware added before it. A
+  // The server with `stage` run on each request after the middleware added before it. A
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
-  f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): App =
-    App { routes: self.routes, stages: self.stages.push(stage), limits: self.limits }
-  // The app waiting for clients no longer than `limits`.
-  f timeouts(self, limits: Timeouts): App = App { routes: self.routes, stages: self.stages, limits }
+  f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): Server =
+    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits }
+  // The server waiting for clients no longer than `limits`.
+  f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits }
   f get(
     self,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = self.route("GET", path, handle)
+  ): Server = self.route("GET", path, handle)
   f post(
     self,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = self.route("POST", path, handle)
+  ): Server = self.route("POST", path, handle)
   f put(
     self,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = self.route("PUT", path, handle)
+  ): Server = self.route("PUT", path, handle)
   f patch(
     self,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = self.route("PATCH", path, handle)
+  ): Server = self.route("PATCH", path, handle)
   f delete(
     self,
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
-  ): App = self.route("DELETE", path, handle)
-  // The app as one handler: its middleware, then its routing, giving a task of a
+  ): Server = self.route("DELETE", path, handle)
+  // The server as one handler: its middleware, then its routing, giving a task of a
   // `Result`. For tests, and for `serve`.
   f handler(self) = f (req: Request) = __run(self.routes, self.stages, req)
-  // Listens on `address` and serves the app until listening fails.
+  // Listens on `address` and serves requests until listening fails.
   f listen(self, address: string) = {
     let listener = listen(address).await?
     __serve_within(listener, self.handler(), self.limits).await?
   }
-  // Serves the app on a listener already made, until accepting fails.
+  // Serves requests on a listener already made, until accepting fails.
   f listen_on(self, listener: Listener) = __serve_within(listener, self.handler(), self.limits)
 }
 

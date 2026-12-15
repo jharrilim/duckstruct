@@ -244,10 +244,10 @@ fn programs_llvm() {
 fn http_server_out_of_file_handles() {
   let source = r#"
 use net::{ listen, connect, Connection }
-use http::{ app, text, Request }
+use http::{ Server, text, Request }
 
 let listener = listen("127.0.0.1:0").await?
-let serving = app().get("/", f(req: Request) = text(200, "hello")).listen_on(listener)
+let serving = Server {}.get("/", f(req: Request) = text(200, "hello")).listen_on(listener)
 let address = listener.address()
 
 let none: [Connection] = []

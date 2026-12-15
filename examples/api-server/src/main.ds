@@ -1,6 +1,6 @@
 // A small JSON API that keeps ducks in a SQLite database: run it, then try it with curl
 // (see examples/README.md).
-use http::{ app, text, json, Request }
+use http::{ Server, text, json, Request }
 use os::{ env }
 use sqlite::{ open }
 
@@ -84,7 +84,7 @@ f add_duck(req: Request) = match NewDuck::decode(req.body.to_text_lossy()) {
   Result::Err { error } => problem(400, error.message()),
 }
 
-let server = app()
+let server = Server {}
   .middleware(logged)
   .get("/", f(req: Request) = text(200, "try /ducks, /hello/duck, or /add?a=1&b=2"))
   .get("/hello/:name", hello)

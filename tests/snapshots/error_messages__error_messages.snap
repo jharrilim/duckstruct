@@ -667,6 +667,54 @@ error[type::missing_field]: missing field `x` in `P`
 error: could not compile `main.ds` due to 1 error
 
 
+==== struct field missing beside one with a default
+error[type::missing_field]: missing field `x` in `P`
+ --> main.ds:2:1
+  |
+2 | P { }
+  | ^^^^^ missing `x`
+  |
+  = help: every field without a default in `P` needs a value: add `x: ...`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== default of the wrong type
+error[type::mismatch]: the default of `x` has the wrong type
+ --> main.ds:1:24
+  |
+1 | struct P { x: number = "a" }
+  |               ------   ^^^ expected `number`, found `string`
+  |               |
+  |               `x` is declared `number` here
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== default that awaits
+error[type::mismatch]: the default of `x` can't wait for a task
+ --> main.ds:2:26
+  |
+2 |   struct P { x: number = later.await }
+  |                 ------   ^^^^^^^^^^^ this awaits
+  |                 |
+  |                 `x` is declared `number` here
+  |
+  = help: await the value before building the struct, and give it as `x: ...`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== default using another field
+error[type::undefined]: cannot find `x` in this scope
+ --> main.ds:1:39
+  |
+1 | struct P { x: number = 1, y: number = x }
+  |                                       ^ not found in this scope
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unknown struct field written
 error[type::unknown_field]: struct `P` has no field `y`
  --> main.ds:2:14

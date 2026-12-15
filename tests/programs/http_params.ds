@@ -4,9 +4,9 @@
 // read from `req.query`.
 
 use net::{ listen, connect }
-use http::{ app, text, Request, Pair }
+use http::{ Server, text, Request, Pair }
 
-let a = app()
+let a = Server {}
   .get("/users/:id", f (req: Request) = text(200, "user " + req.param("id")))
   .get("/users/:id/posts/:post", f (req: Request) = text(200, "post " + req.param("post") + " by " + req.param("id")))
   .get("/files/*", f (req: Request) = text(200, "file [" + req.param("*") + "]"))

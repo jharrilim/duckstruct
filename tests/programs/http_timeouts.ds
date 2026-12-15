@@ -5,7 +5,7 @@
 // served meanwhile, and a handler may take longer than any of the limits.
 
 use net::{ listen, connect, Connection }
-use http::{ app, text, send, Request, Timeouts }
+use http::{ Server, text, send, Request, Timeouts }
 
 // What a connection was sent, without the `\r` of its line ends.
 f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
@@ -23,7 +23,7 @@ f exchange(address: string, request: string) {
 // Waits about `ms` milliseconds: for a connection that a server closes after that long.
 f pause(ms: number) {
   let listener = listen("127.0.0.1:0").await?
-  let serving = app().timeouts(Timeouts { idle: ms, request: 0, response: 0 }).listen_on(listener)
+  let serving = Server {}.timeouts(Timeouts { idle: ms, request: 0, response: 0 }).listen_on(listener)
   let conn = connect(listener.address()).await?
   let rest = conn.read_to_end().await?
   conn.close()
@@ -37,7 +37,7 @@ f slow(req: Request) {
 }
 
 let listener = listen("127.0.0.1:0").await?
-let a = app()
+let a = Server {}
   .timeouts(Timeouts { idle: 500, request: 500, response: 500 })
   .get("/", f(req: Request) = text(200, "hello"))
   .get("/slow", slow)

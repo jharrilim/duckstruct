@@ -355,7 +355,9 @@ impl Printer<'_> {
         self.joined(node, " ")
       }
       // `key: value`, `name: Type`, `T: Trait`
-      ObjectField | StructField | ShapeTypeField | TypeParam => self.field(node),
+      ObjectField | ShapeTypeField | TypeParam => self.field(node),
+      // `name: Type = default`, laid out as a `let`'s value is
+      StructField => self.let_statement(node),
       // `|acc, i|`
       ForFoldParams => self.fold_parameters(node),
 
@@ -438,7 +440,8 @@ impl Printer<'_> {
     concat(docs)
   }
 
-  /// `let pattern: Type = value`, and perhaps `else { ... }`.
+  /// `let pattern: Type = value`, and perhaps `else { ... }`; or a struct's field,
+  /// `name: Type = value`.
   fn let_statement(&self, node: &SyntaxNode) -> Doc {
     let mut docs: Vec<Doc> = Vec::new();
     let mut after_equals = false;
