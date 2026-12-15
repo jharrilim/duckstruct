@@ -1,0 +1,9 @@
+[package]
+name = "formatter"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+parser = { path = "../parser" }
+syntax = { path = "../syntax" }
+unicode-width = "0.2"

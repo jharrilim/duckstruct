@@ -44,6 +44,19 @@ struct TargetSection {
   link: Option<bool>,
 }
 
+/// The `[fmt]` section: how `ds fmt` lays code out. What isn't set is up to the formatter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FmtSettings {
+  /// The columns lines should fit in.
+  pub width: Option<usize>,
+  /// Whether statements end with `;`.
+  pub semicolons: Option<bool>,
+}
+
+/// The narrowest `width` that `[fmt]` can ask for.
+pub const MIN_FMT_WIDTH: usize = 20;
+
 /// Manifest schema. First property is `entrypoint`. Optional `output` configures the output directory.
 /// Optional `[target]` section with `backend = "js"` or `backend = "llvm"` (default: "js").
 #[derive(Debug, serde::Deserialize)]
@@ -59,6 +72,10 @@ pub struct Manifest {
   /// Optional [target] section. When present, backend selects codegen (default: "js").
   #[serde(default)]
   target: Option<TargetSection>,
+  /// Optional [fmt] section, read by [`Manifest::fmt_settings`]: a mistake in it stops
+  /// `ds fmt`, not a compile.
+  #[serde(default)]
+  fmt: Option<toml::Value>,
 }
 
 impl Manifest {
@@ -70,6 +87,23 @@ impl Manifest {
       .and_then(|t| t.backend.as_deref())
       .unwrap_or("js");
     s.parse().unwrap_or(Backend::Js)
+  }
+
+  /// The `[fmt]` section's settings, or what's wrong with them.
+  pub fn fmt_settings(&self) -> Result<FmtSettings, String> {
+    let Some(section) = &self.fmt else {
+      return Ok(FmtSettings::default());
+    };
+    let settings: FmtSettings = section
+      .clone()
+      .try_into()
+      .map_err(|e: toml::de::Error| format!("Invalid [fmt] section: {}", e.message()))?;
+    match settings.width {
+      Some(width) if width < MIN_FMT_WIDTH => Err(format!(
+        "Invalid [fmt] section: `width` must be at least {MIN_FMT_WIDTH}, not {width}"
+      )),
+      _ => Ok(settings),
+    }
   }
 
   /// When backend is llvm, whether to link the object file to an executable. Default: false.
@@ -234,6 +268,26 @@ backend = "llvm"
 "#,
     );
     assert!(!m.link_executable());
+  }
+
+  #[test]
+  fn test_fmt_settings() {
+    let settings = |section: &str| {
+      Manifest::from(format!("entrypoint = \"main.ds\"\n{section}").as_str()).fmt_settings()
+    };
+    assert_eq!(settings(""), Ok(FmtSettings::default()));
+    assert_eq!(
+      settings("[fmt]\nwidth = 80\nsemicolons = true"),
+      Ok(FmtSettings {
+        width: Some(80),
+        semicolons: Some(true)
+      })
+    );
+    let error = |section: &str| settings(section).unwrap_err();
+    assert!(error("[fmt]\nsemicolon = true").contains("unknown field `semicolon`"));
+    assert!(error("[fmt]\nsemicolons = \"yes\"").contains("expected a boolean"));
+    assert!(error("[fmt]\nwidth = 5").contains("at least 20"));
+    assert!(error("[fmt]\nwidth = -5").contains("Invalid [fmt] section"));
   }
 
   #[test]

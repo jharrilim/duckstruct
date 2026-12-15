@@ -32,6 +32,37 @@ Default project output locations:
 
 Aliases: `ds c`, `ds build`
 
+### `ds fmt [paths]`
+
+Formats `.ds` files in place, so everyone's code is laid out the same way. With
+no paths, it formats the whole project (or the current directory, outside one).
+A directory means every `.ds` file in it, except in hidden directories and
+`node_modules`.
+
+```bash
+ds fmt                # the whole project
+ds fmt src/main.ds    # one file
+ds fmt --check        # change nothing; list unformatted files and fail if any
+```
+
+Use `ds fmt --check` in CI. A file with syntax errors is reported and left as it
+is, and the others are still formatted.
+
+Formatting changes only how code looks: the result is checked to be the same
+program before it's written. A few things are up to you, and stay as you wrote
+them:
+
+- A `{ ... }` stays over several lines if its first item or statement is on a
+  line of its own. Start it on the same line to have it joined up when it fits.
+- A chain of two or more method calls written with each on its own line stays so.
+- So does an `if` written with each branch on its own line, when every line fits.
+
+Two settings go in the `[fmt]` section of [`duckstruct.toml`](#duckstructtoml).
+
+Editors can format text that isn't saved yet: `ds fmt -` reads stdin and writes
+stdout, and `--stdin-path <file>` says which file it is, to find its project's
+settings.
+
 ### `ds check`
 
 This command is intended for editor integrations: it prints **LSP-style JSON**
@@ -89,4 +120,11 @@ link = true
 
 # Used as the executable name when linking (optional)
 name = "my-tool"
+
+[fmt]
+# The columns `ds fmt` fits lines in (default: 100, at least 20)
+width = 100
+
+# Whether statements end with `;` (default: false, only where one is needed)
+semicolons = false
 ```

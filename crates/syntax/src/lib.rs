@@ -4,6 +4,7 @@ use num_traits::{FromPrimitive, ToPrimitive};
 use rowan::Language;
 pub use rowan::TextRange;
 pub use rowan::TextSize;
+pub use rowan::WalkEvent;
 
 #[derive(Debug, Copy, Clone, PartialEq, FromPrimitive, ToPrimitive, Eq, PartialOrd, Ord, Hash)]
 pub enum SyntaxKind {

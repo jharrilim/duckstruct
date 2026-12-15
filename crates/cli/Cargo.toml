@@ -10,6 +10,7 @@ codegen = { path = "../codegen" }
 compile = { path = "../compile" }
 duckstruct-std = { path = "../std" }
 diagnostics = { path = "../diagnostics" }
+formatter = { path = "../formatter" }
 hir = { path = "../hir" }
 home = "0.5.4"
 parser = { path = "../parser" }

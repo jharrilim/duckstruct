@@ -43,6 +43,21 @@ enum Command {
     json: bool,
   },
 
+  /// Format Duckstruct files in place.
+  ///
+  /// The `[fmt]` section of a project's duckstruct.toml sets the `width` and `semicolons`.
+  Fmt {
+    /// Files, or directories to format every .ds file in (default: the current project).
+    /// `-` formats stdin to stdout
+    paths: Vec<PathBuf>,
+    /// Change nothing: list the files that aren't formatted, and fail if there are any
+    #[arg(long)]
+    check: bool,
+    /// With `-`, the file that stdin is the text of, to find its project's settings
+    #[arg(long, value_name = "FILE")]
+    stdin_path: Option<PathBuf>,
+  },
+
   /// IDE support: hover types, go-to-definition, symbol export (JSON).
   Ide {
     #[command(subcommand)]
@@ -94,6 +109,18 @@ pub fn run() -> Result<()> {
         project,
       } => commands::ide::run_query(file, line, character, project),
       IdeSub::Symbols { project } => commands::ide::run_symbols(project),
+    }
+    return Ok(());
+  }
+
+  if let Some(Command::Fmt {
+    paths,
+    check,
+    stdin_path,
+  }) = args.command
+  {
+    if !commands::fmt::run(paths, check, stdin_path) {
+      std::process::exit(1);
     }
     return Ok(());
   }
