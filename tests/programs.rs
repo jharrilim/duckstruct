@@ -236,6 +236,68 @@ fn programs_llvm() {
   check_all("llvm", run_llvm);
 }
 
+/// An `http` server that runs out of file handles goes on once connections close. The
+/// program opens connections to itself until one fails. Each takes two handles, so with one
+/// of two limits next to each other it's the server that runs out first.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn http_server_out_of_file_handles() {
+  let source = r#"
+use net::{ listen, connect, Connection }
+use http::{ app, text, Request }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = app().get("/", f(req: Request) = text(200, "hello")).listen_on(listener)
+let address = listener.address()
+
+let none: [Connection] = []
+let open = for _ in 0..100 |none| |acc, i| match connect(address).await {
+  Result::Ok { value } => acc.push(value),
+  Result::Err { error } => break acc,
+}
+print(if open.length() < 100 { "ran out" } else { "never ran out" })
+for c in open |0| |n, i| {
+  c.close()
+  n + 1
+}
+
+let conn = connect(address).await?
+conn.write_text("GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+match conn.read_line().await? {
+  Option::Some { value } => print(value),
+  Option::None => print("closed"),
+}
+conn.close()
+listener.close()
+"#;
+  let program = Program {
+    name: "http_server_out_of_file_handles".to_string(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    modules: Vec::new(),
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let mut waited = false;
+  for limit in [30, 31] {
+    let (stdout, stderr) = run_with_stderr(
+      Command::new("sh")
+        .arg("-c")
+        .arg(format!("ulimit -n {} && exec \"$0\"", limit))
+        .arg(&exe),
+    )
+    .expect("runs");
+    assert_eq!(
+      stdout, "ran out\nHTTP/1.1 200 OK\n",
+      "with {} handles",
+      limit
+    );
+    waited |= stderr.contains("no file handles left (EMFILE)");
+  }
+  assert!(waited, "the server never ran out of handles");
+}
+
 /// How much each program allocates on LLVM, and that it frees all of it: every program
 /// must end with nothing live (globals are released before the count). Each line of the
 /// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are

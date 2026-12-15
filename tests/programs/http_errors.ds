@@ -7,7 +7,7 @@ use net::{ listen, connect }
 use file::{ read }
 use http::{ app, serve_on, text, Request }
 
-f handle(req: Request) = {
+f handle(req: Request) {
   if req.path == "/missing" {
     let contents = read("no/such/file.txt").await?
     text(200, contents)
@@ -17,7 +17,7 @@ f handle(req: Request) = {
 }
 
 // Fails with its own `?` for `/guarded`, before any route.
-f locked(req: Request) = {
+f locked(req: Request) {
   if req.path == "/guarded" {
     let key = read("no/such/key.txt").await?
     print("never: " + key)
@@ -29,7 +29,7 @@ f locked(req: Request) = {
 f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
 
 // Sends `request` on a connection of its own and gives what comes back.
-f exchange(address: string, request: string) = {
+f exchange(address: string, request: string) {
   let conn = connect(address).await?
   conn.write_text(request).await?
   let answer = conn.read_to_end().await?
@@ -47,6 +47,10 @@ print(exchange(address, "GET / HTTP/1.1\r\nno colon\r\n\r\n").await?)
 print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n").await?)
 print(exchange(address, "POST / HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n").await?)
 print(exchange(address, "GET / HTTP/1.1\r\nX-Big: " + "a".repeat(17000) + "\r\n\r\n").await?)
+// Lines that are too long and never end, the first and a header: answered without waiting for
+// the rest.
+print(exchange(address, "GET /" + "a".repeat(17000)).await?)
+print(exchange(address, "GET / HTTP/1.1\r\nX-Big: " + "a".repeat(17000)).await?)
 print(exchange(address, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
 listener.close()
 

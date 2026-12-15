@@ -34,6 +34,18 @@ content-length: 31
 connection: close
 
 Request Header Fields Too Large
+HTTP/1.1 431 Request Header Fields Too Large
+content-type: text/plain; charset=utf-8
+content-length: 31
+connection: close
+
+Request Header Fields Too Large
+HTTP/1.1 431 Request Header Fields Too Large
+content-type: text/plain; charset=utf-8
+content-length: 31
+connection: close
+
+Request Header Fields Too Large
 HTTP/1.1 200 OK
 content-type: text/plain; charset=utf-8
 content-length: 4

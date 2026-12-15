@@ -83,13 +83,7 @@ impl Stream for Connection {
   }
   f read_line(self): Task<Result<Option<string>, NetError>> = {
     let r = await __net_read(self.handle, 2, 0)
-    if !r.ok { Result::Err { error: __net_error(r.text, self.label, "") } }
-    else if r.n == 1 { Result::Ok { value: Option::None } }
-    else {
-      let at = r.data.__text_error_at()
-      if at < 0 { Result::Ok { value: Option::Some { value: r.data.to_text_lossy() } } }
-      else { Result::Err { error: NetError::NotText { at } } }
-    }
+    if r.ok { __line(r.data, r.n == 1) } else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f read_to_end(self): Task<Result<bytes, NetError>> = {
     let r = await __net_read(self.handle, 3, 0)
@@ -175,6 +169,27 @@ impl Datagrams for Socket {
   f address(self): string = __net_address(self.handle, 0)
   f close(self): boolean = __net_close(self.handle) > 0
 }
+
+// `conn.read_line()`, failing with `EMSGSIZE` for a line longer than `limit` bytes as soon as
+// that many have arrived, so no more of it is kept: what `http` reads requests with. 0 is no
+// limit.
+pub f __read_line_within(conn: Connection, limit: number): Task<Result<Option<string>, NetError>> = {
+  let r = await __net_read(conn.handle, 2, limit)
+  if r.ok { __line(r.data, r.n == 1) } else { Result::Err { error: __net_error(r.text, conn.label, "") } }
+}
+
+// A line read, or `None` at the end.
+f __line(data: bytes, end: boolean): Result<Option<string>, NetError> =
+  if end { Result::Ok { value: Option::None } }
+  else {
+    let at = data.__text_error_at()
+    if at < 0 { Result::Ok { value: Option::Some { value: data.to_text_lossy() } } }
+    else { Result::Err { error: NetError::NotText { at } } }
+  }
+
+// `listener.accept()` waits while the system has no file handles left for a connection,
+// rather than failing: for a server whose connections will close in time.
+pub f __accept_patiently(listener: Listener): number = __net_limit(listener.handle, 2, 1)
 
 // For modules built on this one (`http`): limits how long `conn` waits. The reads waiting
 // `ms` milliseconds from now fail with `TimedOut`, however much has arrived by then, as do
@@ -288,9 +303,9 @@ fn log_ty() -> Ty {
   leaf(vec![Ty::String(None)], Ty::Number(None))
 }
 
-/// `__net_limit(handle, writes, ms)`: how long reads (`writes` 0) or writes (1) may wait.
-/// Gives 1, or 0 for a closed handle. For `http`'s timeouts, through `__limit_reads` and
-/// `__limit_writes`.
+/// `__net_limit(handle, what, n)`: how long a connection's reads (`what` 0) or writes (1)
+/// may wait, or whether a listener waits for file handles (2). Gives 1, or 0 for a closed
+/// handle. For `http`, through `__limit_reads`, `__limit_writes` and `__accept_patiently`.
 fn limit_ty() -> Ty {
   leaf(
     vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],

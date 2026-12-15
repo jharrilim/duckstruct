@@ -69,7 +69,7 @@ typedef struct op {
   struct op *next;
   void *task;
   int what;    /* a read's mode, or a write's kind */
-  int64_t n;   /* an exact read's count */
+  int64_t n;   /* an exact read's count, or the longest line a line read takes (0: any) */
   char *data;  /* a write's bytes */
   int64_t len, off;
   struct sockaddr_storage to; /* where a send goes */
@@ -94,6 +94,10 @@ typedef struct {
   /* When waiting reads and writes fail, by `now_ms()`, or 0 for never; and how long a
    * write may go without progress, which sets `write_by` again each time there is some. */
   int64_t read_by, write_by, write_within;
+  /* A listener that waits for file handles when there are none (`ds_net_limit`), and while
+   * it does, when to try again by `now_ms()`, or 0. */
+  int patient;
+  int64_t retry_at;
   /* While connecting: the task, and the addresses left to try. */
   void *task;
   struct addrinfo *addrs, *next_addr;
@@ -346,7 +350,9 @@ static void serve_reads(sock *s) {
       }
     } else if (r->what == LINE) {
       char *nl = have > 0 ? memchr(at, '\n', (size_t)have) : NULL;
-      if (nl) {
+      if (r->n > 0 && (nl ? nl - at : have) > r->n) {
+        fail(r->task, "EMSGSIZE");
+      } else if (nl) {
         int64_t end = nl - at;
         int64_t kept = end > 0 && at[end - 1] == '\r' ? end - 1 : end;
         ready(r->task, 1, 0, copy(at, kept), kept, "");
@@ -834,17 +840,23 @@ double ds_net_close(double handle) {
   return 1;
 }
 
-/* Limits how long a connection waits. Its reads (`writes` 0): those still waiting `ms`
+/* Limits how long a connection waits. Its reads (`what` 0): those still waiting `ms`
  * milliseconds from now fail with ETIMEDOUT. Its writes (1): they fail once the other side
- * has taken nothing for `ms`. 0 is no limit. Gives 1, or 0 if the handle is closed. */
-double ds_net_limit(double handle, double writes, double ms) {
+ * has taken nothing for `ms`. 0 is no limit. And for a listener (2), whether its accepts
+ * wait for file handles rather than fail. Gives 1, or 0 if the handle is closed. */
+double ds_net_limit(double handle, double what, double ms) {
   sock *s = lookup_handle(handle);
+  if (what == 2) {
+    if (!s || s->kind != LISTENER) return 0;
+    s->patient = ms != 0;
+    return 1;
+  }
   if (!s || s->kind != CONNECTION) return 0;
   /* At least 1, and at most a year, so that no sum overflows. */
   const double year = 365.0 * 24 * 3600 * 1000;
   int64_t wait = !(ms > 0) ? 0 : ms < 1 ? 1 : ms > year ? (int64_t)year : (int64_t)ms;
   int64_t by = wait ? now_ms() + wait : 0;
-  if (writes != 0) {
+  if (what != 0) {
     s->write_within = wait;
     s->write_by = by;
   } else {
@@ -878,11 +890,27 @@ void *ds_net_address(double handle, double peer) {
 
 int64_t ds_net_pending(void) { return pending; }
 
+/* Has a listener with no file handles left for a connection try again shortly, and says so
+ * on stderr, at most once a minute. The connections waiting stay with the system. */
+static void wait_for_handles(sock *s, const char *code) {
+  static int64_t said;
+  int64_t now = now_ms();
+  s->retry_at = now + 50;
+  if (said && now - said < 60000) return;
+  said = now;
+  fprintf(stderr, "net: no file handles left (%s): new connections wait for others to close\n", code);
+  fflush(stderr);
+}
+
 /* Accepts a waiting connection for the first waiting accept. */
 static void accept_one(sock *s) {
   int fd = accept(s->fd, NULL, NULL);
   if (fd < 0) {
     if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR || errno == ECONNABORTED) return;
+    if (s->patient && (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM)) {
+      wait_for_handles(s, errno_name(errno));
+      return;
+    }
     op *a = pop(&s->accepts);
     fail(a->task, errno_name(errno));
     free_op(a);
@@ -893,6 +921,10 @@ static void accept_one(sock *s) {
   int64_t self = s - slots;
   int64_t i = new_slot(CONNECTION, fd);
   s = &slots[self];
+  if (i < 0 && s->patient) {
+    wait_for_handles(s, "EMFILE");
+    return;
+  }
   op *a = pop(&s->accepts);
   if (i < 0) fail(a->task, "EMFILE");
   else succeed(a->task, handle_of(i));
@@ -904,7 +936,7 @@ static short interest(int64_t i) {
   sock *s = &slots[i];
   if (!s->used || s->fd < 0) return 0;
   if (s->kind == CONNECTING) return POLLOUT;
-  if (s->kind == LISTENER) return s->accepts.head ? POLLIN : 0;
+  if (s->kind == LISTENER) return s->accepts.head && !s->retry_at ? POLLIN : 0;
   if (s->kind == DATAGRAMS) return (s->reads.head ? POLLIN : 0) | (s->writes.head ? POLLOUT : 0);
   short events = 0;
   if (s->reads.head && !s->eof && !s->error) events |= POLLIN;
@@ -920,6 +952,7 @@ static int until_limit(void) {
     if (!s->used) continue;
     if (s->reads.head && s->read_by && (!by || s->read_by < by)) by = s->read_by;
     if (s->writes.head && s->write_by && (!by || s->write_by < by)) by = s->write_by;
+    if (s->accepts.head && s->retry_at && (!by || s->retry_at < by)) by = s->retry_at;
   }
   if (!by) return -1;
   int64_t left = by - now_ms();
@@ -966,6 +999,9 @@ static int deliver(void) {
 
 int ds_net_wait(int fd) {
   setup();
+  /* Listeners that have waited long enough for file handles are watched again. */
+  for (int64_t i = 0; i < slot_count; i++)
+    if (slots[i].retry_at && now_ms() >= slots[i].retry_at) slots[i].retry_at = 0;
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
@@ -983,7 +1019,7 @@ int ds_net_wait(int fd) {
     fds[n++] = (struct pollfd){.fd = slots[i].fd, .events = events};
   }
   int readable = 0;
-  if (n == 0 && !ready_head) {
+  if (n == 0 && !ready_head && until_limit() < 0) {
     fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
     abort();
   }

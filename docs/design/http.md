@@ -194,6 +194,17 @@ can be cancelled, and would make two tasks and a timer for every read. `http` se
 with `net`'s `__limit_reads` and `__limit_writes`, which aren't documented for programs:
 for them, `first` is still the plan.
 
+### Too much at once
+
+- **A line that doesn't end**: `net`'s `read_line` keeps what has arrived until the line
+  ends. `http` reads with `__read_line_within`, which fails (`EMSGSIZE`, a 431) as soon as
+  more has arrived than is left of the head's 16 KiB.
+- **No file handles left**: `accept` fails with `EMFILE`, which would end the server. `http`
+  makes its listener wait instead (`__accept_patiently`): it tries again every 50 ms, the
+  connections waiting with the system, and says so on stderr at most once a minute.
+  `net`'s own `accept` still gives the error: a program using it may have nothing that
+  would ever close.
+
 ### Errors
 
 - An `Err` that reaches the server, past every middleware, is a 500. Its `message()` is
@@ -349,8 +360,8 @@ Handlers are also tested without a socket, through `a.handler()`.
    need its address). `req.text()` gives `bytes.to_text()`'s `Result<string, TextError>`
    rather than an `HttpError`, which nothing else needs yet. A handler's error goes to
    stderr through a `net` leaf, `__net_log`, which only modules built on `net` can call.
-   A request line or header line has no length limit of its own until it ends: a client
-   can send one endless line (see "Later": not for the open internet yet).
+   A request line or header line had no length limit of its own until it ended. **Fixed
+   after**: see "Too much at once".
 2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
    `http_params`. **Done**, with these changes and additions:
    - An app's routes are an array of `Route { method, segments, handle }`. On LLVM each
@@ -420,11 +431,6 @@ Handlers are also tested without a socket, through `a.handler()`.
 
 - **A client**: `get(url)`, `request(...)`. Then tests can use it, and programs can call
   other servers.
-- **A limit on a line's length as it's read**: the 16 KiB for a request's head is only
-  checked once a line ends, so one endless line takes memory until its time limit passes
-  (300 MB in a second, over loopback).
-- **Running out of file handles**: `accept` then fails with `EMFILE`, which ends the
-  server. It should wait for a connection to close and go on.
 - **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
   [async.md](async.md)).
 - **Chunked request bodies**, streaming responses, and server-sent events.

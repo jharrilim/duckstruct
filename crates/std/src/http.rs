@@ -10,7 +10,7 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r#"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently }
 use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
@@ -114,6 +114,7 @@ f __serve_within(
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   timeouts: Timeouts,
 ) = {
+  let _ = __accept_patiently(listener)
   while true |0| |served| {
     let conn = listener.accept().await?
     let _ = __serve_connection(conn, handle, timeouts)
@@ -372,7 +373,7 @@ f __settle(r, req: Request) = match r {
 // is; one that starts a request and doesn't finish it in time gets a 408.
 f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Read> = {
   let _ = __limit_reads(conn, timeouts.idle)
-  match conn.read_line().await {
+  match __read_line_within(conn, HEAD_LIMIT).await {
     Result::Ok { value: Option::Some { value: line } } => {
       let _ = __limit_reads(conn, timeouts.request)
       let parts = line.split(" ")
@@ -383,13 +384,16 @@ f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Rea
         else { __read_body(conn, parts[0], parts[1], parts[2], head.headers, remote).await }
       }
     },
+    Result::Err { error: NetError::Failed { address, code } } => if code == "EMSGSIZE" { Read::Bad { status: 431 } } else { Read::End },
     _ => Read::End,
   }
 }
 
 f __read_headers(conn: Connection, size: number): Task<Head> = {
   let head = for i in 0..101 |Head { headers: [], size, status: 0 }| |acc, n| {
-    match conn.read_line().await {
+    // What's left for the line, and at least one byte: 0 would be no limit.
+    let left = if acc.size < HEAD_LIMIT { HEAD_LIMIT - acc.size } else { 1 }
+    match __read_line_within(conn, left).await {
       Result::Ok { value: Option::Some { value: h } } => {
         if h == "" { break Head { headers: acc.headers, size: acc.size, status: 200 } }
         else {
@@ -404,6 +408,10 @@ f __read_headers(conn: Connection, size: number): Task<Head> = {
         }
       },
       Result::Err { error: NetError::TimedOut { address } } => break Head { headers: acc.headers, size: acc.size, status: 408 },
+      Result::Err { error: NetError::Failed { address, code } } => {
+        let status = if code == "EMSGSIZE" { 431 } else { 400 }
+        break Head { headers: acc.headers, size: acc.size, status }
+      },
       _ => break Head { headers: acc.headers, size: acc.size, status: 400 },
     }
   }

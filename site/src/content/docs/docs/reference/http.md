@@ -234,7 +234,7 @@ print(moved.headers.length())     // 2
 `http` speaks HTTP/1.1, the part a server behind a proxy or for local tools needs:
 
 - A request's head (its first line and headers) can be up to 16 KiB: more is answered
-  with `431`. A line that doesn't parse is `400`. Both close the connection.
+  with `431`, as soon as that much has arrived. A line that doesn't parse is `400`. Both close the connection.
 - A body is read whole, with `Content-Length`, up to 1 MiB (`413` above that). A chunked
   body (`Transfer-Encoding: chunked`) is answered with `411` for now.
 - `Expect: 100-continue` is answered with `100 Continue` before the body is read.
@@ -244,6 +244,9 @@ print(moved.headers.length())     // 2
 
 Each connection is served in a task of its own, so a slow client holds only its own
 connection. A connection that fails is closed, and the server goes on.
+
+With more connections at once than the system gives a program file handles, the server says
+so on stderr and leaves new ones waiting until others close.
 
 ## Timeouts
 
@@ -267,10 +270,6 @@ let a = app()
 ```
 
 The time a handler takes isn't limited. `serve` and `serve_on` use the defaults.
-
-Two things still make a server unfit to face the open internet without a proxy in front:
-one line of a request can be any length until it ends, and takes memory as it grows; and a
-server that runs out of file handles, from too many connections at once, stops.
 
 ## Without routes
 
