@@ -977,15 +977,9 @@ impl TyCheck {
     let functions: Vec<_> = functions
       .into_iter()
       .map(|(name, def)| {
-        // One held by a `let` that will go by a hidden name (below) does already to the
-        // functions before it, which would otherwise refer to what it shadows.
-        let first = stmts.iter().find_map(|stmt| match stmt {
-          Stmt::VariableDef { name: n, .. } if *n == name => Some(true),
-          Stmt::FunctionDef { name: n, .. } if *n == name => Some(false),
-          _ => None,
-        });
-        let hidden = first == Some(true) && scope.is_present(&name);
-        let hidden = hidden.then(|| self.hidden_name(&name));
+        // One that will go by a hidden name (below) does already to the functions before
+        // it, which would otherwise refer to what it shadows.
+        let hidden = scope.is_present(&name).then(|| self.hidden_name(&name));
         (name, def, hidden)
       })
       .collect();
@@ -996,13 +990,14 @@ impl TyCheck {
       .iter()
       .enumerate()
       .map(|(i, stmt)| {
-        // A `let` that shadows a name already in scope (an earlier `let` in this block, or
-        // a parameter or definition around it) goes by a hidden name of its own, which
-        // references after it use: the earlier binding keeps its name, for its value and
-        // for functions defined before (code generators bind each name once in a scope,
-        // and its value can then use the earlier one, as in `let a = a + 1`).
+        // A `let` or function that shadows a name already in scope (an earlier one in this
+        // block, or a parameter or definition around it) goes by a hidden name of its own,
+        // which references after it use: the earlier binding keeps its name, for a `let`'s
+        // value, for what runs before and for functions defined before (code generators
+        // bind each name once in a scope, all through it, and its value can then use the
+        // earlier one, as in `let a = a + 1`).
         let (shadows, reserved, before) = match stmt {
-          Stmt::VariableDef { name, .. } => {
+          Stmt::VariableDef { name, .. } | Stmt::FunctionDef { name, .. } => {
             let reserved = scope.reserved_name(name);
             let shadows = match scope.is_pending_here(name) {
               true => reserved.is_some(),
@@ -1012,8 +1007,29 @@ impl TyCheck {
           }
           _ => (false, None, None),
         };
-        let mut typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
-        if let (TypedStmt::VariableDef { name, .. }, true) = (&mut typed, shadows) {
+        // A function calls itself by its name, which it needs to have by then.
+        let (mut typed, reserved) = match stmt {
+          Stmt::FunctionDef {
+            name,
+            value,
+            pub_vis,
+          } => {
+            let hidden = match reserved {
+              None if shadows => Some(self.hidden_name(name).into()),
+              reserved => reserved,
+            };
+            let def =
+              self.infer_function_def(scope, name, value, *pub_vis, hidden.clone(), module_map);
+            (def, hidden)
+          }
+          _ => {
+            let typed = self.infer_stmt(scope, Either::Left(stmt), module_map);
+            (typed, reserved)
+          }
+        };
+        if let (TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. }, true) =
+          (&mut typed, shadows)
+        {
           let binding = match reserved {
             Some(binding) => binding.to_string(),
             None => self.hidden_name(name),

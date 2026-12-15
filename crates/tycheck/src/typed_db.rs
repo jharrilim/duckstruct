@@ -17,6 +17,9 @@ pub struct TypedDatabase {
   /// The expressions whose type was changed after they were made (a parameter's, learned
   /// from how its function uses it), in order, one entry per change.
   changed: Vec<TypedDatabaseIdx>,
+  /// What each call calls, as written, where the checker followed it to the function that
+  /// is (the call's `def`): a name, or an expression that gives the function.
+  callees: FxIndexMap<TypedDatabaseIdx, TypedDatabaseIdx>,
   /// What's been worked out of each expression, by its index: whether it awaits, and
   /// whether it's pure (see [`Known`]).
   known: RefCell<Vec<Known>>,
@@ -40,6 +43,20 @@ impl TypedDatabase {
     &self.exprs[*idx]
   }
 
+  /// What `call` calls, as written, when its `def` is the function that was found to be.
+  pub fn callee(&self, call: &TypedDatabaseIdx) -> Option<TypedDatabaseIdx> {
+    self.callees.get(call).copied()
+  }
+
+  pub(crate) fn set_callee(&mut self, call: TypedDatabaseIdx, callee: TypedDatabaseIdx) {
+    self.callees.insert(call, callee);
+  }
+
+  /// Whether `holds` for anything evaluated as a part of `idx`.
+  fn any_part(&self, idx: &TypedDatabaseIdx, holds: impl Fn(&TypedDatabaseIdx) -> bool) -> bool {
+    self.expr(idx).children().iter().any(&holds) || self.callee(idx).is_some_and(|c| holds(&c))
+  }
+
   /// Whether evaluating `idx` pauses: it contains an `await` outside any function defined
   /// in it. A function whose body does is async.
   pub fn contains_await(&self, idx: &TypedDatabaseIdx) -> bool {
@@ -48,7 +65,7 @@ impl TypedDatabase {
       |known| &mut known.awaits,
       || match self.expr(idx) {
         TypedExpr::Await { .. } => true,
-        e => e.children().iter().any(|c| self.contains_await(c)),
+        _ => self.any_part(idx, |c| self.contains_await(c)),
       },
     )
   }
@@ -87,7 +104,7 @@ impl TypedDatabase {
       TypedExpr::Try {
         top_level: false, ..
       } => true,
-      e => e.children().iter().any(|c| self.contains_try(c)),
+      _ => self.any_part(idx, |c| self.contains_try(c)),
     }
   }
 
@@ -97,7 +114,7 @@ impl TypedDatabase {
     match self.expr(idx) {
       TypedExpr::Break { .. } => true,
       TypedExpr::For { .. } | TypedExpr::While { .. } | TypedExpr::FunctionDef(_) => false,
-      e => e.children().iter().any(|c| self.contains_break(c)),
+      _ => self.any_part(idx, |c| self.contains_break(c)),
     }
   }
 

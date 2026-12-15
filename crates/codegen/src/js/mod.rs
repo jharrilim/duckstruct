@@ -892,6 +892,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           // In a blocking version, an async call runs to completion.
           self.blocking_call(def, &args_str)
         } else {
+          // As it's written, where a function's definition isn't to be had by its name: a
+          // copy of it here could mean other things by the names it uses.
+          let written = match self.tycheck.ty_db.expr(def) {
+            TypedExpr::FunctionDef(_) => self.tycheck.ty_db.callee(expr_idx),
+            _ => None,
+          };
+          let def = &written.unwrap_or(*def);
           let lhs = match self.tycheck.ty_db.expr(def) {
             TypedExpr::FunctionDef(_) if self.top_level_function(def).is_some() => {
               js_name(self.top_level_function(def).unwrap_or_default())

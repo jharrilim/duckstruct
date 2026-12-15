@@ -39,19 +39,22 @@ struct Reached {
 }
 
 impl Later {
-  /// The function named `name` that's about to be checked.
-  pub fn own(name: &str) -> Rc<Later> {
+  /// The function named `name` that's about to be checked, which no block has further
+  /// down, and the hidden name it'll go by, if it will.
+  pub fn own(name: &str, hidden: Option<Rc<str>>) -> Rc<Later> {
     Rc::new(Later {
       name: name.into(),
       pending: None,
-      hidden: None,
+      hidden,
       def: Cell::new(None),
     })
   }
 
-  /// Says what it's defined as, for one no block has further down.
+  /// Says what it's defined as, for one no block has further down: that one says itself.
   pub fn reach(&self, def: TypedDatabaseIdx) {
-    self.def.set(Some(Reached { def, is_let: false }));
+    if self.pending.is_none() {
+      self.def.set(Some(Reached { def, is_let: false }));
+    }
   }
 }
 
@@ -204,8 +207,10 @@ impl FromCaller {
 #[derive(Debug)]
 struct Taken {
   watch: Rc<Watch>,
-  /// Names the body itself defines, and its parameters.
-  own: Names<()>,
+  /// Names the body itself defines, and its parameters, each with whether that's all the
+  /// name means: where the definition goes by a hidden name, what the name written refers
+  /// to may still be the caller's to say.
+  own: Names<bool>,
 }
 
 /// What code that uses a name refers to.
@@ -257,6 +262,22 @@ struct Meaning {
   renamed: Option<Rc<str>>,
   plain: Option<TypedDatabaseIdx>,
   hidden: Option<TypedDatabaseIdx>,
+}
+
+/// Whether `name` in the typed program is the name `written` in the source, or a hidden one
+/// for it.
+pub fn is_name_for(name: &str, written: &str) -> bool {
+  let rest = name.strip_prefix(written);
+  rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(HIDDEN))
+}
+
+/// The name in the source that `name`, in the typed program, is for.
+pub fn written_name(name: &str) -> &str {
+  // Names the compiler makes up start so.
+  match name.find(HIDDEN) {
+    Some(at) if at > 0 => &name[..at],
+    _ => name,
+  }
 }
 
 impl Frame {
@@ -349,13 +370,19 @@ impl Scope {
     self.frames.push(Rc::new(self.new_frame()));
   }
 
-  /// A frame for the body of `function`, which can name itself. One its block had further
-  /// down, and is checking now, is the same to the closures that have it already.
+  /// The function `name` that the current block defines next, going by `hidden` if that's
+  /// given. One the block had further down is the same to the closures that have it already.
+  pub fn next_function(&self, name: &str, hidden: Option<Rc<str>>) -> Rc<Later> {
+    match self.current_frame().pending.get(name) {
+      Some(pending) => Rc::clone(pending),
+      None => Later::own(name, hidden),
+    }
+  }
+
+  /// A frame for the body of `function`, which can name itself.
   pub fn push_named_frame(&mut self, function: &Rc<Later>) {
-    let pending = self.current_frame().pending.get(&function.name);
-    let own = Rc::clone(pending.unwrap_or(function));
     self.push_function_frame();
-    self.current_frame_mut().own = Some(own);
+    self.current_frame_mut().own = Some(Rc::clone(function));
   }
 
   /// A frame for the body of a function without a name.
@@ -745,25 +772,6 @@ impl Scope {
     frame.defs.insert(name, idx);
   }
 
-  /// Defines `name` as a function. Whether that changed what it is to closures that had it
-  /// before: one defined again has them call the latest, as the name is the same one.
-  pub fn define_function(&mut self, name: String, idx: TypedDatabaseIdx) -> bool {
-    let frame = self.current_frame();
-    let earlier = match frame.ahead {
-      true => None,
-      false => frame.reached.get(&*name).cloned(),
-    };
-    self.define(name, idx);
-    let reached = Reached {
-      def: idx,
-      is_let: false,
-    };
-    if let Some(later) = &earlier {
-      later.def.set(Some(reached));
-    }
-    earlier.is_some()
-  }
-
   /// True when `name` resolves to a `let` binding.
   pub fn is_let(&self, name: &str) -> bool {
     match self.find(name) {
@@ -936,20 +944,18 @@ impl Scope {
   }
 
   /// The names the frames from `base` on give themselves: those they define (or will), and
-  /// parameters.
-  fn own_names(&self, base: usize) -> Names<()> {
-    let mut own: Names<()> = FxIndexMap::default();
+  /// parameters (see [`Taken::own`]).
+  fn own_names(&self, base: usize) -> Names<bool> {
+    let mut own: Names<bool> = FxIndexMap::default();
     for frame in self.frames.iter().skip(base) {
       let later = frame.captured.keys().chain(frame.pending.keys());
       let later = later.chain(frame.own.iter().map(|own| &own.name));
       for name in later.chain(frame.args.keys()).chain(frame.defs.keys()) {
         // A closure's are those it had from the body it was made in.
         let given = match &frame.taken {
-          Some(taken) => taken.own.contains_key(name),
-          None => true,
+          Some(taken) => taken.own.get(name).copied(),
+          None => Some(true),
         };
-        // What the name written means, where it's another definition than the one that goes
-        // by a hidden name here, may still be the caller's to say.
         let hidden = |later: &Rc<Later>| later.hidden.is_some();
         let goes_by_another = frame.renamed.contains_key(name)
           || frame.captured.get(name).is_some_and(hidden)
@@ -957,12 +963,11 @@ impl Scope {
         let plain_is_outside = goes_by_another
           && !frame.plain.contains_key(name)
           && !frame.args.contains_key(name)
-          && !own.contains_key(name);
-        if given && !plain_is_outside {
-          own.insert(name.clone(), ());
-        } else {
-          own.shift_remove(name);
-        }
+          && own.get(name) != Some(&true);
+        match given {
+          Some(all) => own.insert(name.clone(), all && !plain_is_outside),
+          None => own.shift_remove(name),
+        };
       }
     }
     own
@@ -997,7 +1002,7 @@ impl Scope {
 impl Taken {
   /// Notes that a captured `name` was looked up.
   fn note(&self, name: &str) {
-    if self.own.contains_key(name) {
+    if self.own.get(name) == Some(&true) {
       return;
     }
     // The body it was made in may be done, though one around it isn't.
@@ -1222,7 +1227,7 @@ mod tests {
   #[test]
   pub fn test_a_body_that_takes_an_unfinished_function_is_unsettled() {
     let mut caller = Scope::default();
-    caller.push_named_frame(&Later::own("g"));
+    caller.push_named_frame(&Later::own("g", None));
     let (body, watch) = caller.called(&Scope::default());
     assert!(matches!(body.reference("g"), Reference::Unfinished(_)));
     assert!(caller.taken_by(&watch).is_none());
@@ -1288,7 +1293,7 @@ mod tests {
     let (outer, itself) = (ty_db.mock_ty(), ty_db.mock_ty());
     let mut scope = Scope::default();
     scope.define("g".to_string(), outer);
-    let own = Later::own("g");
+    let own = Later::own("g", None);
     scope.push_named_frame(&own);
     let closure = scope.flatten();
     scope.pop_frame();

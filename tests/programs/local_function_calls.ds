@@ -1,0 +1,102 @@
+// Calling a function defined in a block runs it where it was made: what's called the same
+// around the call isn't what its body means. The values are known only when it runs.
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+
+f outer(x) = x + 100
+
+// The caller has a parameter, or a loop's name, like one the function uses.
+f captures(k) {
+  f a(x) = x + k
+  f b(k) = a(k)
+  let looped = for k in [10, 20] |0| |t, i| { t + a(k) }
+  "${b(9)} ${looped}"
+}
+print(captures(z + 1))
+
+// Or like a function it calls.
+f calls(k) {
+  f a(x) = x + k
+  f c(x) = a(x) + k
+  f b(k, a) = c(k) + a
+  b(9, 4)
+}
+print(calls(z + 1))
+f calls_outer(k) {
+  f call(x) = outer(x)
+  f b(outer) = call(outer)
+  b(k)
+}
+print(calls_outer(z + 2))
+
+// Held by a `let`, with and without another of that name around it.
+f held(k) {
+  let a = f(x) = x + k
+  let outer = f(x) = x * k
+  f b(k) = "${a(k)} ${outer(k)}"
+  b(9)
+}
+print(held(z + 2))
+
+// In an object.
+f in_object(k) {
+  f a(x) = x + k
+  let o = { m: a }
+  f b(k) = o.m(k)
+  b(9)
+}
+print(in_object(z + 1))
+
+// Given by a call, which is made once, and by a block.
+f made(k) {
+  f make(n) {
+    print("made")
+    f add(x) = x + n
+    add
+  }
+  make(k + 1)(3)
+}
+print(made(z + 1))
+print(made(1))
+f from_block(k) = {
+  let q = k * 2
+  f(x) = x + q
+}(3)
+print(from_block(z + 2))
+
+// What runs before a block defines a function has what's around it by that name.
+f before(n) {
+  let k = outer(n)
+  f outer(x) = x + 1
+  k + outer(0)
+}
+print(before(z))
+print(before(0))
+f before_param(a) {
+  let b = a + 1
+  f a(x) = x + 1
+  b + a(0)
+}
+print(before_param(z + 2))
+
+// Recursion goes by the function's own name.
+f recursive(n) {
+  let before = outer(0)
+  f outer(n) = if n == 0 { 1 } else { n * outer(n - 1) }
+  f b(outer) = fact(outer)
+  f fact(n) = outer(n)
+  "${before} ${b(n)}"
+}
+print(recursive(z + 5))
+
+// Defined again: functions made before have the first.
+f again(k) {
+  f b() = a(0)
+  f a(x) = x + k
+  let m = b()
+  f a(x) = x + k + 1
+  "${m} ${b()} ${a(0)}"
+}
+print(again(z + 1))
+print(again(1))

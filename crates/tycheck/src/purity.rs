@@ -78,7 +78,8 @@ impl TyCheck {
       TypedExpr::While { .. } => false,
       TypedExpr::DynamicMethodCall { .. } => false,
       TypedExpr::FunctionCall { def, args, ret, ty } => {
-        if !args.iter().all(|a| self.is_pure(a)) {
+        let callee = self.ty_db.callee(idx);
+        if !args.iter().chain(&callee).all(|a| self.is_pure(a)) {
           return false;
         }
         match self.ty_db.expr(def) {

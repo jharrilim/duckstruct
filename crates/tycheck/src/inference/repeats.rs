@@ -803,12 +803,12 @@ mod tests {
     assert_eq!(body_of(&tycheck, "a"), body_of(&tycheck, "c"));
   }
 
-  /// A function that calls one defined again gives what the latest does.
+  /// A function that calls one defined again still calls the first.
   #[test]
-  fn a_call_is_checked_again_once_a_function_it_calls_is_redefined() {
+  fn a_call_of_a_redefined_function_is_to_the_first() {
     let source = "f g() {\nf a() = later()\nf later() = 1\nlet x = a()\n\
       f later() = 2\nx * 10 + a()\n}\nlet r = g()";
-    assert_eq!(ty_of(&check(source), "r"), Ty::Number(Some(12.0)));
+    assert_eq!(ty_of(&check(source), "r"), Ty::Number(Some(11.0)));
   }
 
   /// Two functions of the same name are different arguments.

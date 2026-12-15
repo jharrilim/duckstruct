@@ -379,7 +379,12 @@ impl Counter<'_> {
       TypedExpr::FunctionCall { def, args, .. } => {
         let mut used = Uses::new();
         match db.expr(def) {
-          TypedExpr::FunctionDef(_) => {}
+          // What's written there, if it isn't a name.
+          TypedExpr::FunctionDef(_) => {
+            if let Some(callee) = db.callee(e) {
+              used = self.uses(&callee);
+            }
+          }
           // A method called on the accumulator is given all of it.
           TypedExpr::ObjectFieldAccess { object, .. } if matches!(db.expr(object), TypedExpr::VariableRef { var, .. } if var == self.acc) =>
           {

@@ -29,7 +29,7 @@ use std::rc::Rc;
 use crate::diagnostics::{CallPath, Diagnostics};
 use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
-use crate::scope::{Later, PendingDef, Scope, Unfinished};
+use crate::scope::{is_name_for, written_name, Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
 use crate::typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
@@ -617,7 +617,7 @@ impl TyCheck {
           name,
           value,
           pub_vis,
-        } => self.infer_function_def(scope, name, value, *pub_vis, module_map),
+        } => self.infer_function_def(scope, name, value, *pub_vis, None, module_map),
         Stmt::StructDef {
           name,
           pub_vis,
@@ -843,7 +843,7 @@ impl TyCheck {
         return self.infer_function(
           scope,
           name,
-          name.as_deref().map(Later::own),
+          name.as_deref().map(|name| Later::own(name, None)),
           type_params,
           params,
           param_types,
@@ -1084,16 +1084,56 @@ impl TyCheck {
         }
       }
     }
-    let call = self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map);
+    self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map)
+  }
+
+  /// A call of `callee`, as written at `callee_hir`, with `args` lined up with its
+  /// parameters.
+  fn infer_written_call(
+    &mut self,
+    scope: &mut Scope,
+    callee_hir: &DatabaseIdx,
+    callee: &TypedDatabaseIdx,
+    args: &Vec<TypedDatabaseIdx>,
+    ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let call = self.infer_function_call_impl(scope, callee, args, ast, module_map);
     // Call through a variable only where the source names it: a parameter stands for its
     // argument while a call is inlined (`g(x)` in `twice(inc)` reaches `inc`), but the
     // call is compiled where the parameter is in scope, not the argument's variable.
-    let named_here = matches!(
-      (self.ty_db.expr(&lhs), &source_name),
-      (TypedExpr::VariableRef { var, .. }, Some(name)) if var == name
-    );
+    let hir_db = Rc::clone(&self.hir_db);
+    let named_here = match (self.ty_db.expr(callee), hir_db.get_expr(callee_hir)) {
+      (TypedExpr::VariableRef { var, .. }, Expr::VariableRef { var: name, .. }) => {
+        is_name_for(var, name)
+      }
+      _ => false,
+    };
     if !named_here {
       self.calls_through_variables.remove(&call);
+    }
+    // The function the call was followed to, where that isn't what's written.
+    let followed = match self.ty_db.expr(&call) {
+      TypedExpr::FunctionCall { def, .. } if def != callee => *def,
+      _ => return call,
+    };
+    if !matches!(self.ty_db.expr(&followed), TypedExpr::FunctionDef(_)) {
+      return call;
+    }
+    let written = match self.ty_db.expr(callee) {
+      TypedExpr::VariableRef { .. } => named_here,
+      // A function that's called gives the one to call, or a block does: it's made there,
+      // with what it captures.
+      TypedExpr::FunctionCall { .. } | TypedExpr::Block { .. } => {
+        self.calls_through_variables.insert(call, *callee);
+        true
+      }
+      // A function in an object, rather than a trait's method.
+      TypedExpr::ObjectFieldAccess { .. } => !self.impl_method_sources.contains_key(&followed),
+      _ => false,
+    };
+    if written {
+      self.ty_db.set_callee(call, *callee);
     }
     call
   }
@@ -1881,7 +1921,7 @@ impl TyCheck {
       }) => {
         if args.len() != params.len() {
           let what = match &name {
-            Some(n) => format!("`{}`", n),
+            Some(n) => format!("`{}`", written_name(n)),
             None => "this function".to_string(),
           };
           self.push_arity(&what, params.len(), args.len(), ast.span());
@@ -1965,7 +2005,8 @@ impl TyCheck {
             Some(AstExpr::VariableRef(v)) => Some(v.name()),
             _ => None,
           };
-          let param = match name.clone().or(called) {
+          let name = name.as_deref().map(|n| written_name(n).to_string());
+          let param = match name.or(called) {
             Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
             None => format!("this function's `{}` parameter", param_name),
           };
@@ -2101,7 +2142,9 @@ impl TyCheck {
           None => checked_body_ty,
         };
         let callee_name = match self.ty_db.expr(lhs) {
-          TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.clone(),
+          TypedExpr::FunctionDef(FunctionDef { name, .. }) => {
+            name.as_deref().map(|n| written_name(n).to_string())
+          }
           _ => None,
         };
         if !self.generic_result_fits(

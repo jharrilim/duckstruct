@@ -8,6 +8,7 @@ impl TyCheck {
     name: &str,
     value: &DatabaseIdx,
     pub_vis: bool,
+    hidden: Option<Rc<str>>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedStmt {
     let (type_params, params, param_types, ret, body, ast) =
@@ -27,10 +28,11 @@ impl TyCheck {
     if let Some(signature) = self.written_signature(name, value) {
       self.defining.push((name.to_string(), signature));
     }
+    let own = scope.next_function(name, hidden);
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
-      Some(Later::own(name)),
+      Some(own),
       &type_params,
       &params,
       &param_types,
@@ -46,10 +48,7 @@ impl TyCheck {
         self.param_defaults.insert(func_value, defaults);
       }
     }
-    if scope.define_function(name.to_string(), func_value) {
-      // What the bodies that call it were found to give was with the one before.
-      self.repeats.forget();
-    }
+    scope.define(name.to_string(), func_value);
     TypedStmt::FunctionDef {
       name: name.to_string(),
       value: func_value,
@@ -375,8 +374,10 @@ impl TyCheck {
         .map(|(_, v)| self.ty_db.expr(v).ty())
         .collect(),
     };
+    // The name it goes by in the typed program.
+    let hidden = own.as_ref().and_then(|own| own.hidden.as_deref());
     let expr = TypedExpr::FunctionDef(FunctionDef {
-      name: name.clone(),
+      name: hidden.map(str::to_string).or_else(|| name.clone()),
       params,
       body: body_idx,
       body_hir: *body,

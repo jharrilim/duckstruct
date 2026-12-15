@@ -4995,6 +4995,37 @@ mod later_function_names {
     expect(&format!("{g}let r = g(1) * 10 + g(2)"), 23.0);
   }
 
+  /// So too in a function called by one that has the name: it's the caller's that isn't
+  /// the function's to see.
+  #[test]
+  fn a_let_in_a_called_body_has_what_it_shadows_there() {
+    let s = "f s(q) {\n let p = q\n f r() {\n let p = f() = 8 + p\n p()\n }\n r()\n}\n";
+    expect(&format!("{s}f main(p) = s(1)\nlet r = main(\"no\")"), 9.0);
+  }
+
+  /// Code that runs before the definition has what's around the block, and functions made
+  /// before it's defined again have the first.
+  #[test]
+  fn a_function_in_a_block_starts_where_it_is_defined() {
+    let g = "f g() {\n let a = later()\n f later() = 2\n a * 10 + later()\n}\n";
+    expect(&format!("f later() = 1\n{g}let r = g()"), 12.0);
+    let g = "f g() {\n f a() = later()\n f later() = 1\n f later() = 2\n a() * 10 + later()\n}\n";
+    expect(&format!("{g}let r = g()"), 12.0);
+  }
+
+  /// A function's messages name it as it's written.
+  #[test]
+  fn a_message_has_the_written_name_of_a_function_that_shadows() {
+    let checked = tycheck("f later(x) = x\nf g() {\n f later(x) = x\n later(1, 2)\n}");
+    let errors: Vec<_> = checked
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message())
+      .collect();
+    assert_eq!(errors, ["`later` takes 1 argument but 2 were given"]);
+  }
+
   const FACT: &str = "f fact(n) = if n == 0 { 1 } else { n * fact(n - 1) }\n";
 
   #[test]

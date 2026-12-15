@@ -214,12 +214,12 @@ impl TyCheck {
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }
-      return self.infer_function_call_impl(scope, callee, args, ast, module_map);
+      return self.infer_written_call(scope, callee_hir, callee, args, ast, module_map);
     };
     // As it's written: nothing to match, or too few or too many for a function without
     // defaults, which the call reports.
     if named.is_none() && (args.len() == signature.params.len() || !signature.has_defaults()) {
-      return self.infer_function_call_impl(scope, callee, args, ast, module_map);
+      return self.infer_written_call(scope, callee_hir, callee, args, ast, module_map);
     }
     let at = match signature.matched(&arguments, ast.span()) {
       Ok(at) => at,
@@ -230,8 +230,9 @@ impl TyCheck {
     };
     scope.push_frame();
     let matched = self.put_in_order(scope, callee, &signature, &at, args, ast, module_map);
-    let call = self.infer_function_call_impl(
+    let call = self.infer_written_call(
       scope,
+      callee_hir,
       &matched.callee,
       &matched.args,
       &matched.ast,
@@ -382,7 +383,9 @@ impl TyCheck {
         let params: Vec<String> = f.params.keys().cloned().collect();
         // Held by a variable, it's a value, which is given all its arguments.
         let defaults = match self.param_defaults.get(&def) {
-          Some(defaults) if f.name.as_ref() == Some(name) => defaults.as_slice(),
+          Some(defaults) if f.name.as_deref().is_some_and(|f| is_name_for(f, name)) => {
+            defaults.as_slice()
+          }
           _ => &[],
         };
         Some(CallSignature::new(format!("`{}`", name), &params, defaults))
