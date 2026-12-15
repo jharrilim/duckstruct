@@ -57,6 +57,7 @@ changes another.
 | `a.route(method, path, handler)` | the same, for any method |
 | `a.middleware(m)` | `a` with `m` run on every request, after the middleware added before it |
 | `a.handler()` | the app as one handler, giving a `Task<Result<Response, Error>>`: to test it without a socket, or to pass to `serve` |
+| `a.timeouts(limits)` | the app with [limits](#timeouts) on how long it waits for a client |
 | `a.listen(address)` | a `Task<Result<..., NetError>>` that serves the app until listening fails |
 | `a.listen_on(listener)` | the same, on a [`Listener`](../net/#listener) already made: listen on port `0`, then read the port it got from `address()` |
 
@@ -244,9 +245,32 @@ print(moved.headers.length())     // 2
 Each connection is served in a task of its own, so a slow client holds only its own
 connection. A connection that fails is closed, and the server goes on.
 
-There are no timeouts yet: a client that connects and sends nothing holds its
-connection until the program ends. That's fine for local tools and behind a proxy, but
-not yet for the open internet.
+## Timeouts
+
+The server doesn't wait for a client for ever. It has three limits, in milliseconds:
+
+| Limit | Default | How long the server waits | What happens then |
+|---|---|---|---|
+| `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
+| `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
+| `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
+
+`a.timeouts(limits)` gives the app with limits of your own. All three are given, and `0`
+is no limit.
+
+```duckstruct
+use http::{ app, text, Request, Timeouts }
+
+let a = app()
+  .timeouts(Timeouts { idle: 5000, request: 10000, response: 10000 })
+  .get("/", f(req: Request) = text(200, "quack"))
+```
+
+The time a handler takes isn't limited. `serve` and `serve_on` use the defaults.
+
+Two things still make a server unfit to face the open internet without a proxy in front:
+one line of a request can be any length until it ends, and takes memory as it grows; and a
+server that runs out of file handles, from too many connections at once, stops.
 
 ## Without routes
 

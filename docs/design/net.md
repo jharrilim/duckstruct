@@ -302,7 +302,7 @@ Each step is a commit (or a few) with its tests and docs.
 - **Timeouts and cancelling.** Async's phase 3 brings `first([...])`, which gives the
   first task to finish and cancels the rest: with a `sleep(ms)` task, that's a timeout on
   any operation (`first([conn.read(), sleep(5000)])`), so `net` needs no timeout
-  options of its own. Until then the system's own connect timeout applies.
+  options of its own. (`http` didn't wait for it: see "Timeouts" in http.md.) Until then the system's own connect timeout applies.
 - **`http`**, a module on `net` and `bytes`: a client first, then a server.
 - **`tls`**: Node's `tls` on JavaScript; on LLVM it needs a TLS library (OpenSSL, or
   rustls through a C interface), a new dependency to decide on then.

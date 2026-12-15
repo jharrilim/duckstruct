@@ -10,7 +10,7 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r#"
-use net::{ listen, Listener, Connection }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes }
 use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
@@ -79,6 +79,18 @@ pub f json(status: number, value: Json): Response =
 pub f redirect(status: number, location: string): Response =
   Response { status, headers: [Pair { name: "location", value: location }], body: b"" }
 
+// How long a server waits for a client, in milliseconds: 0 is no limit.
+pub struct Timeouts {
+  // For a connection's next request: its first line.
+  idle: number,
+  // For the rest of the request, however steadily it's arriving.
+  request: number,
+  // For the client to take more of a response.
+  response: number,
+}
+
+f __default_timeouts(): Timeouts = Timeouts { idle: 60000, request: 30000, response: 30000 }
+
 // Listens on `address` and serves each connection with `handle`, until listening fails.
 pub f serve(
   address: string,
@@ -94,9 +106,17 @@ pub f serve_on(
   listener: Listener,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
+  __serve_within(listener, handle, __default_timeouts()).await?
+}
+
+f __serve_within(
+  listener: Listener,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  timeouts: Timeouts,
+) = {
   while true |0| |served| {
     let conn = listener.accept().await?
-    let _ = __serve_connection(conn, handle)
+    let _ = __serve_connection(conn, handle, timeouts)
     served + 1
   }
 }
@@ -134,14 +154,16 @@ struct Route {
 pub struct App {
   routes: [Route],
   stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>],
+  limits: Timeouts,
 }
 
 // An app with no routes and no middleware: every request is a 404.
-pub f app(): App = App { routes: [], stages: [] }
+pub f app(): App = App { routes: [], stages: [], limits: __default_timeouts() }
 
 trait Routing {
   f route(self, method: string, path: string, handle);
   f middleware(self, stage);
+  f timeouts(self, limits: Timeouts);
   f get(self, path: string, handle);
   f post(self, path: string, handle);
   f put(self, path: string, handle);
@@ -161,12 +183,15 @@ impl Routing for App {
   ): App = App {
     routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
     stages: self.stages,
+    limits: self.limits,
   }
   // The app with `stage` run on each request after the middleware added before it. A
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
   f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): App =
-    App { routes: self.routes, stages: self.stages.push(stage) }
+    App { routes: self.routes, stages: self.stages.push(stage), limits: self.limits }
+  // The app waiting for clients no longer than `limits`.
+  f timeouts(self, limits: Timeouts): App = App { routes: self.routes, stages: self.stages, limits }
   f get(
     self,
     path: string,
@@ -196,9 +221,12 @@ impl Routing for App {
   // `Result`. For tests, and for `serve`.
   f handler(self) = f (req: Request) = __run(self.routes, self.stages, req)
   // Listens on `address` and serves the app until listening fails.
-  f listen(self, address: string) = serve(address, self.handler())
+  f listen(self, address: string) = {
+    let listener = listen(address).await?
+    __serve_within(listener, self.handler(), self.limits).await?
+  }
   // Serves the app on a listener already made, until accepting fails.
-  f listen_on(self, listener: Listener) = serve_on(listener, self.handler())
+  f listen_on(self, listener: Listener) = __serve_within(listener, self.handler(), self.limits)
 }
 
 // The middleware in order, each given the request the one before passed on, until one
@@ -306,10 +334,12 @@ f __allowed(methods: [string]): string = {
 f __serve_connection(
   conn: Connection,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  timeouts: Timeouts,
 ) = {
   let remote = conn.peer()
+  let _ = __limit_writes(conn, timeouts.response)
   let answered = while true |0| |n| {
-    match __read_request(conn, remote).await {
+    match __read_request(conn, remote, timeouts).await {
       Read::Got { request, close } => {
         let res = __settle(handle(request).await, request)
         let wrote = conn.write(__response_bytes(res, close, request.method == "HEAD")).await
@@ -338,9 +368,13 @@ f __settle(r, req: Request) = match r {
   },
 }
 
-f __read_request(conn: Connection, remote: string): Task<Read> = {
+// A connection that sends no request in time is closed without an answer, as an idle one
+// is; one that starts a request and doesn't finish it in time gets a 408.
+f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Read> = {
+  let _ = __limit_reads(conn, timeouts.idle)
   match conn.read_line().await {
     Result::Ok { value: Option::Some { value: line } } => {
+      let _ = __limit_reads(conn, timeouts.request)
       let parts = line.split(" ")
       if parts.length() != 3 || !parts[2].starts_with("HTTP/1.") { Read::Bad { status: 400 } }
       else {
@@ -369,6 +403,7 @@ f __read_headers(conn: Connection, size: number): Task<Head> = {
           }
         }
       },
+      Result::Err { error: NetError::TimedOut { address } } => break Head { headers: acc.headers, size: acc.size, status: 408 },
       _ => break Head { headers: acc.headers, size: acc.size, status: 400 },
     }
   }
@@ -431,6 +466,7 @@ f __read_body(
               close,
             }
           },
+          Result::Err { error: NetError::TimedOut { address } } => Read::Bad { status: 408 },
           Result::Err { error } => Read::End,
         }
       }
@@ -509,6 +545,7 @@ f __reason(status: number): string = match status {
   403 => "Forbidden",
   404 => "Not Found",
   405 => "Method Not Allowed",
+  408 => "Request Timeout",
   411 => "Length Required",
   413 => "Content Too Large",
   431 => "Request Header Fields Too Large",

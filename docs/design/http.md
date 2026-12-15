@@ -176,6 +176,24 @@ Each connection runs in its own task, so a slow client holds only its own connec
 failure on one connection (it's reset, it sends nonsense) ends that connection and is
 otherwise ignored: the server goes on.
 
+### Timeouts
+
+`Timeouts { idle, request, response }`, in milliseconds, set with `app().timeouts(...)`:
+
+- **`idle`** (60 s): for a request's first line, on a new connection or a kept one. Past
+  it the connection is closed without an answer, as one left idle would be.
+- **`request`** (30 s): for the headers and body together. A deadline, not a wait for each
+  read, so a client sending a byte at a time gains nothing. Past it, 408 and a close.
+- **`response`** (30 s): for the client to take *some* of what's being written. Not a
+  deadline: a long download is fine while it moves.
+
+They were going to wait for async's `first([...])` and `sleep`. They're deadlines in
+`net`'s C runtime instead: each connection has a time its waiting reads fail by and one
+for its writes, and `poll()` waits no longer than the nearest. `first` needs tasks that
+can be cancelled, and would make two tasks and a timer for every read. `http` sets them
+with `net`'s `__limit_reads` and `__limit_writes`, which aren't documented for programs:
+for them, `first` is still the plan.
+
 ### Errors
 
 - An `Err` that reaches the server, past every middleware, is a 500. Its `message()` is
@@ -315,6 +333,7 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_middleware`: the order middleware runs in, one that answers early, one that
   changes the request, one that waits and fails.
 - `http_responses`: `html`, `json`, `redirect`, `send`, `with_header`.
+- `http_timeouts`: silent, idle, dripping and stuck clients, beside ones served in time.
 - `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
   an error from a middleware's own `?` giving 500.
 
@@ -331,7 +350,7 @@ Handlers are also tested without a socket, through `a.handler()`.
    rather than an `HttpError`, which nothing else needs yet. A handler's error goes to
    stderr through a `net` leaf, `__net_log`, which only modules built on `net` can call.
    A request line or header line has no length limit of its own until it ends: a client
-   can send one endless line (as with timeouts, below, not for the open internet yet).
+   can send one endless line (see "Later": not for the open internet yet).
 2. **The router**: `app`, routes, parameters, 404/405, `HEAD`, `listen`. `http_basic`,
    `http_params`. **Done**, with these changes and additions:
    - An app's routes are an array of `Route { method, segments, handle }`. On LLVM each
@@ -401,9 +420,13 @@ Handlers are also tested without a socket, through `a.handler()`.
 
 - **A client**: `get(url)`, `request(...)`. Then tests can use it, and programs can call
   other servers.
-- **Timeouts**: for reading a request and for keeping an idle connection. Needs async's
-  `first` and `sleep` (phase 3 of [async.md](async.md)). Until then a client that sends
-  nothing holds its connection forever, so this isn't for the open internet yet.
+- **A limit on a line's length as it's read**: the 16 KiB for a request's head is only
+  checked once a line ends, so one endless line takes memory until its time limit passes
+  (300 MB in a second, over loopback).
+- **Running out of file handles**: `accept` then fails with `EMFILE`, which ends the
+  server. It should wait for a connection to close and go on.
+- **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
+  [async.md](async.md)).
 - **Chunked request bodies**, streaming responses, and server-sent events.
 - **Middleware after the handler**: an `a.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an

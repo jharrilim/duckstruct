@@ -2684,7 +2684,7 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           let kind = match op {
-            NetOp::Close | NetOp::Log => Kind::Number,
+            NetOp::Close | NetOp::Log | NetOp::Limit => Kind::Number,
             NetOp::Address => Kind::Str,
             _ => match self.generator.kind_from_ty(ty) {
               Some(task @ Kind::Task(_)) => task,

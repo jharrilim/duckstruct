@@ -19,6 +19,10 @@
  * - Strings and bytes from the program are counted blocks: a pointer to the payload, with
  *   the length 16 bytes before it. They're copied; nothing here keeps them.
  *
+ * - A connection can have limits on how long it waits (`ds_net_limit`): a time its reads
+ *   fail after, and how long its writes may go without the other side taking anything.
+ *   `poll()` waits no longer than the nearest one.
+ *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
  * `CLOSED`. */
@@ -39,6 +43,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef MSG_NOSIGNAL
@@ -86,6 +91,9 @@ typedef struct {
   int eof;
   const char *error;
   queue reads, writes, accepts;
+  /* When waiting reads and writes fail, by `now_ms()`, or 0 for never; and how long a
+   * write may go without progress, which sets `write_by` again each time there is some. */
+  int64_t read_by, write_by, write_within;
   /* While connecting: the task, and the addresses left to try. */
   void *task;
   struct addrinfo *addrs, *next_addr;
@@ -141,6 +149,13 @@ static void setup(void) {
   set_up = 1;
   /* A write to a connection the other side closed fails with EPIPE instead. */
   signal(SIGPIPE, SIG_IGN);
+}
+
+/* Milliseconds on a clock that only goes forward. Never 0. */
+static int64_t now_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000 + 1;
 }
 
 static int64_t block_length(const void *block) { return ((const int64_t *)block)[-2]; }
@@ -389,6 +404,7 @@ static void send_writes(sock *s) {
         return;
       }
       w->off += sent;
+      if (s->write_within) s->write_by = now_ms() + s->write_within;
       if (w->off < w->len) return;
     }
     succeed(w->task, (double)w->len);
@@ -747,6 +763,8 @@ void ds_net_write(void *task, double handle, const void *data) {
   op *w = new_op(task, WRITE);
   w->len = block_length(data);
   w->data = copy(data, w->len);
+  /* The wait starts with the first write queued. */
+  if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
   push(&s->writes, w);
 }
 
@@ -816,6 +834,25 @@ double ds_net_close(double handle) {
   return 1;
 }
 
+/* Limits how long a connection waits. Its reads (`writes` 0): those still waiting `ms`
+ * milliseconds from now fail with ETIMEDOUT. Its writes (1): they fail once the other side
+ * has taken nothing for `ms`. 0 is no limit. Gives 1, or 0 if the handle is closed. */
+double ds_net_limit(double handle, double writes, double ms) {
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) return 0;
+  /* At least 1, and at most a year, so that no sum overflows. */
+  const double year = 365.0 * 24 * 3600 * 1000;
+  int64_t wait = !(ms > 0) ? 0 : ms < 1 ? 1 : ms > year ? (int64_t)year : (int64_t)ms;
+  int64_t by = wait ? now_ms() + wait : 0;
+  if (writes != 0) {
+    s->write_within = wait;
+    s->write_by = by;
+  } else {
+    s->read_by = by;
+  }
+  return 1;
+}
+
 /* Writes `text` and a newline to stderr, for modules built on `net` to report what went
  * wrong (`http`, a handler's error). Gives 1. */
 double ds_net_log(const void *text) {
@@ -875,6 +912,34 @@ static short interest(int64_t i) {
   return events;
 }
 
+/* How long `poll()` may wait before a limit passes, in milliseconds: -1 for ever. */
+static int until_limit(void) {
+  int64_t by = 0;
+  for (int64_t i = 0; i < slot_count; i++) {
+    sock *s = &slots[i];
+    if (!s->used) continue;
+    if (s->reads.head && s->read_by && (!by || s->read_by < by)) by = s->read_by;
+    if (s->writes.head && s->write_by && (!by || s->write_by < by)) by = s->write_by;
+  }
+  if (!by) return -1;
+  int64_t left = by - now_ms();
+  return left <= 0 ? 0 : left > 1000000 ? 1000000 : (int)left;
+}
+
+/* Fails the reads and writes whose limit has passed. */
+static void expire(void) {
+  int64_t now = 0;
+  for (int64_t i = 0; i < slot_count; i++) {
+    sock *s = &slots[i];
+    int reads = s->used && s->reads.head && s->read_by;
+    int writes = s->used && s->writes.head && s->write_by;
+    if (!reads && !writes) continue;
+    if (!now) now = now_ms();
+    if (reads && now >= s->read_by) fail_all(&s->reads, "ETIMEDOUT");
+    if (writes && now >= s->write_by) fail_all(&s->writes, "ETIMEDOUT");
+  }
+}
+
 /* Hands every result over. The list is taken first: a task's finishing may run code that
  * calls the leaves, which add to a new one. */
 static int deliver(void) {
@@ -922,7 +987,7 @@ int ds_net_wait(int fd) {
     fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
     abort();
   }
-  int got = poll(fds, n, ready_head ? 0 : -1);
+  int got = poll(fds, n, ready_head ? 0 : until_limit());
   if (got > 0) {
     nfds_t k = 0;
     if (fd >= 0) readable = fds[k++].revents != 0;
@@ -949,6 +1014,7 @@ int ds_net_wait(int fd) {
       }
     }
   }
+  expire();
   free(fds);
   free(which);
   return deliver() | (readable ? 2 : 0);

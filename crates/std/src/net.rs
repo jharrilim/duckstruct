@@ -176,6 +176,14 @@ impl Datagrams for Socket {
   f close(self): boolean = __net_close(self.handle) > 0
 }
 
+// For modules built on this one (`http`): limits how long `conn` waits. The reads waiting
+// `ms` milliseconds from now fail with `TimedOut`, however much has arrived by then, as do
+// later ones that what has arrived can't answer, until the next limit is set. 0 is no limit.
+pub f __limit_reads(conn: Connection, ms: number): number = __net_limit(conn.handle, 0, ms)
+
+// Writes fail with `TimedOut` once the other side has taken nothing for `ms` milliseconds.
+pub f __limit_writes(conn: Connection, ms: number): number = __net_limit(conn.handle, 1, ms)
+
 // The first of `addresses` that is IPv6 if `v6`, and IPv4 if not; or the first, if none is.
 f __pick(addresses: [string], v6: boolean): string = {
   let fits = addresses.find(f (a) = a.contains(":") == v6)
@@ -280,6 +288,16 @@ fn log_ty() -> Ty {
   leaf(vec![Ty::String(None)], Ty::Number(None))
 }
 
+/// `__net_limit(handle, writes, ms)`: how long reads (`writes` 0) or writes (1) may wait.
+/// Gives 1, or 0 for a closed handle. For `http`'s timeouts, through `__limit_reads` and
+/// `__limit_writes`.
+fn limit_ty() -> Ty {
+  leaf(
+    vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
+    Ty::Number(None),
+  )
+}
+
 fn address_ty() -> Ty {
   leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::String(None))
 }
@@ -312,5 +330,6 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_send_to", send_to_ty),
     external("__net_receive", handle_ty),
     external("__net_log", log_ty),
+    external("__net_limit", limit_ty),
   ],
 };

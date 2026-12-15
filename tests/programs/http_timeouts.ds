@@ -1,0 +1,122 @@
+// skip-js: `net` and `http` need a native build
+// A server gives up on a client that keeps it waiting: one that sends nothing, or nothing
+// more, is closed without an answer; one that starts a request and doesn't finish it, however
+// steadily it sends, gets a 408; one that doesn't take its response is closed. Others are
+// served meanwhile, and a handler may take longer than any of the limits.
+
+use net::{ listen, connect, Connection }
+use http::{ app, text, send, Request, Timeouts }
+
+// What a connection was sent, without the `\r` of its line ends.
+f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+
+// Sends `request` on a connection of its own, and gives what comes back before the server
+// closes it.
+f exchange(address: string, request: string) {
+  let conn = connect(address).await?
+  conn.write_text(request).await?
+  let answer = conn.read_to_end().await?
+  conn.close()
+  shown(answer)
+}
+
+// Waits about `ms` milliseconds: for a connection that a server closes after that long.
+f pause(ms: number) {
+  let listener = listen("127.0.0.1:0").await?
+  let serving = app().timeouts(Timeouts { idle: ms, request: 0, response: 0 }).listen_on(listener)
+  let conn = connect(listener.address()).await?
+  let rest = conn.read_to_end().await?
+  conn.close()
+  listener.close()
+  rest.length()
+}
+
+f slow(req: Request) {
+  pause(700).await?
+  text(200, "slept")
+}
+
+let listener = listen("127.0.0.1:0").await?
+let a = app()
+  .timeouts(Timeouts { idle: 500, request: 500, response: 500 })
+  .get("/", f(req: Request) = text(200, "hello"))
+  .get("/slow", slow)
+  .get(
+    "/big",
+    f(req: Request) = send(200, "0123456789abcdef".repeat(2000000).to_bytes(), "text/plain"),
+  )
+  .post("/echo", f(req: Request) = send(200, req.body, "text/plain"))
+let serving = a.listen_on(listener)
+let address = listener.address()
+
+// All at once: nothing at all; part of a first line; a request, then nothing; headers that
+// stop; a body that stops.
+let silent = exchange(address, "")
+let part = exchange(address, "GET /")
+let idle = exchange(address, "GET / HTTP/1.1\r\n\r\n")
+let headers = exchange(address, "GET / HTTP/1.1\r\nHost: a\r\n")
+let body = exchange(address, "POST /echo HTTP/1.1\r\nContent-Length: 10\r\n\r\nhalf")
+print("silent: [" + silent.await? + "]")
+print("part of a line: [" + part.await? + "]")
+print(idle.await?)
+print(headers.await?)
+print(body.await?)
+
+// A body sent a byte at a time, the last after the limit: 408, though no byte was long
+// after the one before.
+let drip = connect(address).await?
+let dripped = drip.read_line()
+drip.write_text("POST /echo HTTP/1.1\r\nContent-Length: 3\r\n\r\n").await?
+for i in 0..3 |0| |n| {
+  pause(230).await?
+  n + drip.write_text("x").await?
+}
+match dripped.await? {
+  Option::Some { value } => print("drip: " + value),
+  Option::None => print("drip: no answer"),
+}
+drip.close()
+
+// Each request on a connection has the limits afresh: these take longer than one in all.
+let kept = connect(address).await?
+for i in 0..3 |0| |n| {
+  pause(200).await?
+  kept.write_text("GET / HTTP/1.1\r\n\r\n").await?
+  match kept.read_line().await? {
+    Option::Some { value } => print("kept: " + value),
+    Option::None => print("kept: closed"),
+  }
+  n + kept
+    .read_exact(
+      "content-type: text/plain; charset=utf-8\r\ncontent-length: 5\r\n\r\nhello".length(),
+    ).await?
+    .length()
+}
+kept.close()
+
+// The handler's own time isn't limited.
+print(exchange(address, "GET /slow HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+
+// 32 MB, and nothing taken: cut off. While it waits, another client is served.
+let stuck = connect(address).await?
+stuck.write_text("GET /big HTTP/1.1\r\n\r\n").await?
+print(exchange(address, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+pause(900).await?
+match stuck.read_exact(32000000).await {
+  Result::Ok { value } => print("stuck: sent whole"),
+  Result::Err { error } => print("stuck: cut off"),
+}
+stuck.close()
+
+// Taken a piece at a time, for longer than the limit in all: sent whole.
+let steady = connect(address).await?
+steady.write_text("GET /big HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+let taken = for i in 0..8 |0| |n| {
+  pause(100).await?
+  n + steady.read_exact(3000000).await?.length()
+}
+let total = taken + steady.read_to_end().await?.length()
+print(if total > 32000000 { "steady: sent whole" } else { "steady: cut off" })
+steady.close()
+
+listener.close()

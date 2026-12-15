@@ -98,7 +98,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
       });
     }
     let ty = match op {
-      NetOp::Close | NetOp::Log => f64_t.fn_type(&params, false),
+      NetOp::Close | NetOp::Log | NetOp::Limit => f64_t.fn_type(&params, false),
       NetOp::Address => ptr_t.fn_type(&params, false),
       _ => self.context.void_type().fn_type(&params, false),
     };
@@ -233,7 +233,8 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
   }
 
   /// A leaf's call, with its arguments' values. One that waits gives its new task (one
-  /// reference for the caller, one for the runtime); `close` a number; `address` a string.
+  /// reference for the caller, one for the runtime); `close`,
+  /// `log` and `limit` a number; `address` a string.
   pub(crate) fn emit(
     &self,
     b: &Builder<'ctx>,
