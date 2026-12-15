@@ -42,6 +42,9 @@ A small JSON API with the `http` module. It shows routes with path parameters
 into a struct (`POST /ducks`), answers written as JSON, and a middleware that logs each
 request.
 
+It's set up for the LLVM backend, so it builds a native program; that needs a `ds` built
+with `cargo build --features llvm`.
+
 **Run it:**
 
 ```bash
@@ -49,7 +52,7 @@ ds compile examples/api-server
 ```
 
 ```bash
-node examples/api-server/output/js/index.js
+./examples/api-server/output/llvm/api-server
 ```
 
 It listens on `http://127.0.0.1:8080` until it's stopped. Then, from another terminal:
@@ -70,5 +73,6 @@ They answer `{"message":"hello, duck"}`, `{"a":1.5,"b":2,"sum":3.5}` and
 `{"name":"Daisy","quacks":3}` (with status 201). A number that isn't one, or a body that
 isn't a duck, gets a `400` with the reason as JSON, and a path with no route gets `404`.
 
-To build it as a native program instead, add a `[target]` with `backend = "llvm"` and
-`link = true` to its `duckstruct.toml`, as `reading-a-file` has. It answers the same.
+To run it with Node instead, remove the `[target]` section from its `duckstruct.toml`, so
+it compiles to JavaScript, then run `node examples/api-server/output/js/index.js`. It
+answers the same.
