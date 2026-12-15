@@ -8,11 +8,13 @@ pub mod expr;
 mod link;
 pub mod pat;
 mod prelude;
+mod rows;
 pub mod stmt;
 pub mod ty;
 
 pub use link::{
-  link, link_standard_library, own_name, qualified, Imports, LinkProblem, Location, Module,
+  link, link_standard_library, own_name, qualified, Conversion, Imports, LinkProblem, Location,
+  Module,
 };
 pub use prelude::{FILE_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE};
 

@@ -52,27 +52,32 @@ pub fn resolve_module_path(
   }
 }
 
+/// Where `ast` first writes a path to one of `methods` on a type (`Shape::decode`).
+fn method_path(ast: &Root, methods: &[&str]) -> Option<syntax::TextRange> {
+  ast.syntax().descendants().find_map(|node| {
+    if node.kind() != syntax::SyntaxKind::PathExpression {
+      return None;
+    }
+    let range = node.text_range();
+    match ast::expr::Expr::cast(node)? {
+      ast::expr::Expr::PathExpr(p) => {
+        let segments = p.segments();
+        (segments.len() == 2 && methods.contains(&segments[1].as_str())).then_some(range)
+      }
+      _ => None,
+    }
+  })
+}
+
 /// Collect module names that are used in the given AST.
 /// For `use foo::bar` the module is `foo`; for `use subdir::helper::item` the module is `subdir::helper`.
 pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   let mut deps = Vec::new();
   // `Shape::decode(text)` and `Shape::from_json(value)` read JSON with the `json` module,
   // and `Shape::encode(shape)` and `Shape::to_json(shape)` write it: they bring it in
-  // without a `use`.
-  let decodes = ast.syntax().descendants().any(|node| {
-    node.kind() == syntax::SyntaxKind::PathExpression
-      && ast::expr::Expr::cast(node).is_some_and(|e| match e {
-        ast::expr::Expr::PathExpr(p) => {
-          let segments = p.segments();
-          segments.len() == 2
-            && matches!(
-              segments[1].as_str(),
-              "decode" | "from_json" | "encode" | "to_json"
-            )
-        }
-        _ => false,
-      })
-  });
+  // without a `use`. So does `Duck::from_row(row)` the `sqlite` module.
+  let decodes = method_path(ast, &["decode", "from_json", "encode", "to_json"]).is_some();
+  let reads_rows = method_path(ast, &["from_row"]).is_some();
   for stmt in ast.stmts() {
     if let ast::Stmt::Use(use_stmt) = stmt {
       if let Some(path) = use_stmt.path() {
@@ -93,6 +98,9 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   }
   if decodes && !deps.iter().any(|d| d == "json") {
     deps.push("json".to_string());
+  }
+  if reads_rows && !deps.iter().any(|d| d == "sqlite") {
+    deps.push("sqlite".to_string());
   }
   deps
 }
@@ -176,7 +184,7 @@ fn native_only_uses(
 ) -> Vec<diagnostics::Diagnostic> {
   use diagnostics::Diagnostic;
   let unsupported = |name: &str| duckstruct_std::module_supports(name, backend) == Some(false);
-  let uses: Vec<(String, _)> = program
+  let mut uses: Vec<(String, _)> = program
     .stmts()
     .filter_map(|stmt| match stmt {
       ast::Stmt::Use(u) => {
@@ -186,6 +194,12 @@ fn native_only_uses(
       _ => None,
     })
     .collect();
+  // `Duck::from_row` uses `sqlite` without a `use`.
+  if let Some(span) = method_path(program, &["from_row"]) {
+    if !uses.iter().any(|(name, _)| name == "sqlite") {
+      uses.push(("sqlite".to_string(), span));
+    }
+  }
   let refuse = |name: &str, span, through: Option<&str>| {
     let message = match through {
       None => format!("`{}` can't be compiled to JavaScript", name),
@@ -227,7 +241,7 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
   match problem {
     hir::LinkProblem::Private { at, .. }
     | hir::LinkProblem::NotFound { at, .. }
-    | hir::LinkProblem::Undecodable { at, .. }
+    | hir::LinkProblem::Unconvertible { at, .. }
       if at.module.is_some() =>
     {
       None
@@ -249,30 +263,34 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
       )
       .with_primary_label(format!("`{}` isn't in `{}`", item, module)),
     ),
-    hir::LinkProblem::Undecodable {
+    hir::LinkProblem::Unconvertible {
       ty,
-      writes,
+      conversion,
       reason,
       at,
     } => {
-      let (code, message) = if *writes {
-        (
+      let json = "JSON holds numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them";
+      let (code, message, note) = match conversion {
+        hir::Conversion::ToJson => (
           "type::json_encode",
           format!("`{}` can't be written as JSON", ty),
-        )
-      } else {
-        (
+          json,
+        ),
+        hir::Conversion::FromJson => (
           "type::json_decode",
           format!("`{}` can't be read from JSON", ty),
-        )
+          json,
+        ),
+        hir::Conversion::FromRow => (
+          "type::from_row",
+          format!("`{}` can't be read from a row", ty),
+          "a row is read into a struct whose fields are each a `number`, `string`, `boolean` or `bytes`, or an `Option` of one",
+        ),
       };
       Some(
         Diagnostic::error(code, message, at.span)
           .with_primary_label(reason.clone())
-          .with_note(
-            "JSON holds numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them"
-              .to_string(),
-          ),
+          .with_note(note.to_string()),
       )
     }
   }
@@ -1188,6 +1206,63 @@ impl Double for number { f double(self) = self * 2 }
     assert!(out.contains("error["), "{}", out);
     let (_, out) = check(&program(good), &[]);
     assert!(out.contains("module::native_only"), "{}", out);
+  }
+
+  /// `Duck::from_row(row)` is written for a struct whose fields are what columns hold,
+  /// wherever it's declared, and brings in `sqlite` without a `use`.
+  #[test]
+  fn from_row_reads_structs_of_columns() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let main = "use ducks::{ Duck }\nuse sqlite::{ Row }\nf name(row: Row): Result<string, SqliteError> = {\n  let d = Duck::from_row(row)?\n  d.name\n}\n";
+    let ducks = "pub struct Duck { id: number, name: string, nick: Option<string> }\n";
+    let (_, out) = check_for(main, &[("src/ducks.ds", ducks)], llvm);
+    assert_eq!(out, "");
+    // Its result is checked as the struct's.
+    let wrong = main.replace("d.name", "d.id");
+    let (_, out) = check_for(&wrong, &[("src/ducks.ds", ducks)], llvm);
+    assert!(out.contains("error["), "{}", out);
+    // Without a `use`, natively, and not for JavaScript.
+    let bare = "struct N { n: number }\nlet read = N::from_row\n";
+    let (_, out) = check_for(bare, &[], llvm);
+    assert_eq!(out, "");
+    let (_, out) = check(bare, &[]);
+    assert!(out.contains("module::native_only"), "{}", out);
+    assert!(out.contains("N::from_row"), "{}", out);
+  }
+
+  #[test]
+  fn from_row_says_why_a_type_cant_be_read() {
+    let cases = [
+      (
+        "struct T { id: number, at: { x: number } }",
+        "field `at` of `T` isn't a type a column holds",
+      ),
+      (
+        "struct T { tags: [string] }",
+        "field `tags` of `T` isn't a type a column holds",
+      ),
+      (
+        "struct T { n: Option<Option<number>> }",
+        "field `n` of `T` isn't a type a column holds",
+      ),
+      (
+        "struct T { n: number | string }",
+        "field `n` of `T` isn't a type a column holds",
+      ),
+      ("enum T { A, B }", "`T` isn't a struct"),
+      ("struct T<A> { a: A }", "`T` has type parameters"),
+    ];
+    for (decl, why) in cases {
+      let main = format!("{}\nlet read = T::from_row\n", decl);
+      let (_, out) = check_for(&main, &[], duckstruct_std::Backend::Llvm);
+      assert!(
+        out.contains("error[type::from_row]: `T` can't be read from a row"),
+        "{}",
+        out
+      );
+      assert!(out.contains(why), "{}", out);
+      assert_eq!(out.matches("error[").count(), 1, "{}", out);
+    }
   }
 
   /// JavaScript runs in the browser: a module that needs the system is an error there,

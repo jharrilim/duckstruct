@@ -1,0 +1,81 @@
+// skip-js: `sqlite` needs a native build
+// `Type::from_row(row)`: a row read into a program's own struct.
+use sqlite::{ open, Row }
+
+struct Duck {
+  id: number,
+  name: string,
+  lost: boolean,
+  photo: bytes,
+  nick: Option<string>,
+  weight: Option<number>,
+  ringed: Option<boolean>,
+  mark: Option<bytes>,
+}
+struct Count { n: number }
+
+f or_none(o) = match o { Option::Some { value } => "${value}", Option::None => "none" }
+f marked(o: Option<bytes>): string = match o { Option::Some { value } => value.to_hex(), Option::None => "none" }
+
+f show(r: Result<Duck, SqliteError>): string = match r {
+  Result::Ok { value: d } =>
+    "${d.id} " + d.name + (if d.lost { " lost " } else { " home " }) + d.photo.to_hex() + " "
+      + or_none(d.nick) + " " + or_none(d.weight) + " " + or_none(d.ringed) + " " + marked(d.mark),
+  Result::Err { error } => match error {
+    SqliteError::Mismatch { column, expected, found } => "[" + column + "] " + error.message(),
+    _ => "another error: " + error.message(),
+  },
+}
+
+let db = open(":memory:")?
+db.exec("create table ducks (id integer primary key, name, lost, photo, nick, weight, ringed, mark)")?
+let insert = "insert into ducks (name, lost, photo, nick, weight, ringed, mark) values (?, ?, ?, ?, ?, ?, ?)"
+db.run(insert, ["Daisy", true, b"\x00\xff", "Day", 1.5, false, b"\x01"])?
+db.run(insert, ["Dônald 🦆", false, b"", Option::None, Option::None, Option::None, Option::None])?
+for row in db.query("select * from ducks order by id", [])? { print(show(Duck::from_row(row))) }
+
+// Columns the struct doesn't name are ignored, and one missing for an `Option` is `None`.
+// The first of two with a name is read.
+for row in db.query("select 7 as extra, 2 as lost, x'' as photo, 'a' as name, 'b' as name, 3 as id", [])? {
+  print(show(Duck::from_row(row)))
+}
+
+// What doesn't fit: each is the first such field, in the struct's order.
+for columns in [
+  "'1' as id",
+  "null as id",
+  "1 as name",
+  "1 as id",
+  "1 as id, 2 as name",
+  "1 as id, x'00' as name",
+  "1 as id, cast(x'ff' as text) as name",
+  "1 as id, 'a' as name, 'true' as lost",
+  "1 as id, 'a' as name, 0 as lost, 'text' as photo",
+  "1 as id, 'a' as name, 0 as lost, x'' as photo, 5 as nick",
+  "1 as id, 'a' as name, 0 as lost, x'' as photo, 'x' as weight",
+] {
+  for row in db.query("select " + columns, [])? { print(show(Duck::from_row(row))) }
+}
+
+// With `?`, through a function, and `query_one`'s row.
+f count(row: Row): Result<number, SqliteError> = {
+  let c = Count::from_row(row)?
+  c.n
+}
+match db.query_one("select count(*) as n from ducks", [])? {
+  Option::Some { value } => print(count(value)?),
+  Option::None => print("no row"),
+}
+
+// As a value, like any function.
+f all(rows: [Row], read): [string] = for row in rows |[]| |out| match read(row) {
+  Result::Ok { value } => out.push("read ${value.n}"),
+  Result::Err { error } => out.push(error.message()),
+}
+for line in all(db.query("select 1 as n union all select 'two' union all select 3", [])?, Count::from_row) { print(line) }
+
+// A type can be read from JSON too.
+match Count::decode("{ \"n\": 5 }") {
+  Result::Ok { value } => print(value.n),
+  Result::Err { error } => print(error.message()),
+}

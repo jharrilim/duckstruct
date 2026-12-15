@@ -123,14 +123,14 @@ pub const SQLITE_PRELUDE: &str = r#"
 enum SqliteError {
   Failed { code: number, message: string },
   TooLarge { column: string },
-  Mismatch { column: string, expected: string },
+  Mismatch { column: string, expected: string, found: string },
   Closed,
 }
 impl Error for SqliteError {
   f message(self) = match self {
     SqliteError::Failed { code, message } => message,
     SqliteError::TooLarge { column } => "column " + column + ": an integer too large for a number",
-    SqliteError::Mismatch { column, expected } => "column " + column + ": expected " + expected,
+    SqliteError::Mismatch { column, expected, found } => "column " + column + ": expected " + expected + ", found " + found,
     SqliteError::Closed => "the database is closed",
   }
 }

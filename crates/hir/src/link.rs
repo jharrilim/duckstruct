@@ -53,15 +53,25 @@ pub enum LinkProblem {
     item: String,
     at: Location,
   },
-  /// `ty::decode` or `ty::from_json` for a type that can't be read from JSON (or
-  /// `ty::encode` or `ty::to_json` for one that can't be written as JSON, if `writes`),
-  /// and why.
-  Undecodable {
+  /// `ty::decode`, `ty::from_row` or the like for a type that doesn't have that
+  /// conversion, and why.
+  Unconvertible {
     ty: String,
-    writes: bool,
+    conversion: Conversion,
     reason: String,
     at: Location,
   },
+}
+
+/// A conversion written from a type's declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Conversion {
+  /// `ty::decode` and `ty::from_json`.
+  FromJson,
+  /// `ty::encode` and `ty::to_json`.
+  ToJson,
+  /// `ty::from_row`.
+  FromRow,
 }
 
 /// `name`, an item of `module`, as it's called in a linked program.
@@ -115,10 +125,11 @@ fn link_as(
   let mut problems = Vec::new();
   // The modules used, by the program or a module: those with a part of the prelude add it.
   let mut used: Vec<String> = Vec::new();
-  // What the `json` module's own code calls its items, for the decoders written into it.
-  let mut json_names = None;
-  // Each module's statements, added once the decoders they and the program ask for are
-  // written: those go right after the `json` module, ahead of any use.
+  // What the `json` and `sqlite` modules' own code calls its items, for the functions
+  // written into them.
+  let mut module_names: HashMap<String, HashMap<String, String>> = HashMap::new();
+  // Each module's statements, added once the functions they and the program ask for are
+  // written: those go right after their module, ahead of any use.
   let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
   for module in modules {
     used.push(module.name.clone());
@@ -161,8 +172,8 @@ fn link_as(
       problems: &mut problems,
     };
     renamer.import(&uses);
-    if module.name == "json" {
-      json_names = Some(renamer.names.clone());
+    if matches!(module.name.as_str(), "json" | "sqlite") {
+      module_names.insert(module.name.clone(), renamer.names.clone());
     }
     let imported = std::mem::take(&mut renamer.imported);
     db.imported.insert(Some(module.name.clone()), imported);
@@ -217,48 +228,49 @@ fn link_as(
       _ => None,
     })
     .collect();
-  let (decoders, types) = link_decoders(&mut db, &structs, json_names, &exports, &mut problems);
-  // The decoders go after the `json` module and every type they read, so before the
-  // first statement after those.
+  let generated = link_generated(&mut db, &structs, module_names, &exports, &mut problems);
   let modules_end: usize = linked_stmts.iter().map(|(_, s)| s.len()).sum();
   let mut all: Vec<Stmt> = Vec::new();
-  let mut after = 0;
+  let mut module_ends: HashMap<String, usize> = HashMap::new();
   for (name, module_stmts) in linked_stmts {
     all.extend(module_stmts);
-    if name == "json" {
-      after = all.len();
-    }
+    module_ends.insert(name, all.len());
   }
   all.extend(stmts);
-  for (i, stmt) in all.iter().enumerate() {
-    if let Stmt::StructDef { name, .. } = stmt {
-      let enum_name = name.split_once("::").map(|(e, _)| e);
-      if types.contains(name) || enum_name.is_some_and(|e| types.contains(e)) {
-        after = after.max(i + 1);
+  // Generated functions go after their module and every type they convert, so before the
+  // first statement after those.
+  let mut generated: Vec<(usize, Vec<Stmt>)> = generated
+    .into_iter()
+    .map(|g| {
+      let mut after = module_ends.get(g.module).copied().unwrap_or(0);
+      for (i, stmt) in all.iter().enumerate() {
+        if let Stmt::StructDef { name, .. } = stmt {
+          let enum_name = name.split_once("::").map(|(e, _)| e);
+          if g.types.contains(name) || enum_name.is_some_and(|e| g.types.contains(e)) {
+            after = after.max(i + 1);
+          }
+        }
+      }
+      (after, g.stmts)
+    })
+    .collect();
+  let count = all.len();
+  let mut add_after = |db: &mut Database, i: usize| {
+    for (after, stmts) in &mut generated {
+      if *after == i {
+        std::mem::take(stmts).into_iter().for_each(|s| add(db, s));
       }
     }
-  }
-  let mut decoders = Some(decoders);
-  let count = all.len();
+  };
   for (i, stmt) in all.into_iter().enumerate() {
-    if i == after {
-      decoders
-        .take()
-        .into_iter()
-        .flatten()
-        .for_each(|d| add(&mut db, d));
-    }
+    add_after(&mut db, i);
     // The program's result is its own last expression, not a module's.
     if i == modules_end {
       db.defs.shift_remove("");
     }
     add(&mut db, stmt);
   }
-  decoders
-    .take()
-    .into_iter()
-    .flatten()
-    .for_each(|d| add(&mut db, d));
+  add_after(&mut db, count);
   if modules_end == count {
     db.defs.shift_remove("");
   }
@@ -272,70 +284,125 @@ fn link_as(
   (db, problems)
 }
 
-/// `Shape::decode` and `Shape::from_json` wherever they're written: decoders written for
-/// them (`crate::decode`) as the `json` module's statements, to add after its own, each
-/// path then naming its decoder. One for a type that can't be decoded is reported, and
-/// names nothing.
-fn link_decoders(
+/// Functions written for the program's types, as `module`'s: its statements, to add after
+/// the module's own and those declaring `types`.
+struct Generated {
+  module: &'static str,
+  stmts: Vec<Stmt>,
+  types: HashSet<String>,
+}
+
+/// `Shape::decode`, `Shape::from_row` and the like wherever they're written: functions
+/// written for them (`crate::decode`, as the `json` module's, and `crate::rows`, as
+/// `sqlite`'s), each path then naming its function. One for a type that can't be converted
+/// is reported, and names nothing. `module_names` is what each of those modules' own code
+/// calls its items. (Without the module, only when the program isn't compiled, as in
+/// tests, there's nothing to write them with.)
+fn link_generated(
   db: &mut Database,
   structs: &[crate::decode::StructInfo],
-  json_names: Option<HashMap<String, String>>,
+  mut module_names: HashMap<String, HashMap<String, String>>,
   exports: &HashMap<String, Exports>,
   problems: &mut Vec<LinkProblem>,
-) -> (Vec<Stmt>, HashSet<String>) {
-  let mut requests: Vec<(String, String)> = Vec::new();
-  let mut at: Vec<(DatabaseIdx, String, String)> = Vec::new();
+) -> Vec<Generated> {
+  let mut json: Vec<(DatabaseIdx, String, String)> = Vec::new();
+  let mut rows: Vec<(DatabaseIdx, String, String)> = Vec::new();
   for (idx, expr) in db.exprs.iter() {
     if let Expr::PathRef { path, .. } = expr {
       if let [ty, method] = path.as_slice() {
         if crate::decode::METHODS.contains(&method.as_str()) {
-          at.push((idx, ty.clone(), method.clone()));
-          if !requests.contains(&(ty.clone(), method.clone())) {
-            requests.push((ty.clone(), method.clone()));
-          }
+          json.push((idx, ty.clone(), method.clone()));
+        } else if method == crate::rows::METHOD {
+          rows.push((idx, ty.clone(), method.clone()));
         }
       }
     }
   }
-  // Without the `json` module (only when the program isn't compiled, as in tests), there's
-  // nothing to read JSON with.
-  let Some(json_names) = json_names else {
-    return Default::default();
-  };
-  if requests.is_empty() {
-    return Default::default();
-  }
-  let (decoders, undecodable) = crate::decode::generate(structs, &requests);
-  for (idx, ty, method) in &at {
-    let writes = crate::decode::writes(method);
-    if let Some((_, _, reason)) = undecodable.iter().find(|(t, w, _)| t == ty && *w == writes) {
-      let span = db.exprs[*idx].span();
-      let module = db
-        .linked
-        .iter()
-        .find(|(_, range)| range.contains(&u32::from(idx.into_raw())))
-        .map(|(name, _)| name.clone());
-      db.reported.insert(*idx);
-      problems.push(LinkProblem::Undecodable {
-        ty: own_name(ty).to_string(),
-        writes,
-        reason: reason.clone(),
-        at: Location { module, span },
-      });
+  let mut out = Vec::new();
+  if let Some(names) = module_names.remove("json").filter(|_| !json.is_empty()) {
+    let mut requests: Vec<(String, String)> = Vec::new();
+    for (_, ty, method) in &json {
+      let request = (ty.clone(), method.clone());
+      if !requests.contains(&request) {
+        requests.push(request);
+      }
     }
+    let (decoders, undecodable) = crate::decode::generate(structs, &requests);
+    for (idx, ty, method) in &json {
+      let writes = crate::decode::writes(method);
+      if let Some((_, _, reason)) = undecodable.iter().find(|(t, w, _)| t == ty && *w == writes) {
+        let conversion = if writes {
+          Conversion::ToJson
+        } else {
+          Conversion::FromJson
+        };
+        problems.push(unconvertible(db, *idx, ty, conversion, reason));
+      }
+    }
+    out.push(add_generated(db, "json", decoders, json, names, exports));
   }
+  if let Some(names) = module_names.remove("sqlite").filter(|_| !rows.is_empty()) {
+    let mut requests: Vec<String> = Vec::new();
+    for (_, ty, _) in &rows {
+      if !requests.contains(ty) {
+        requests.push(ty.clone());
+      }
+    }
+    let (readers, unreadable) = crate::rows::generate(structs, &requests);
+    for (idx, ty, _) in &rows {
+      if let Some((_, reason)) = unreadable.iter().find(|(t, _)| t == ty) {
+        problems.push(unconvertible(db, *idx, ty, Conversion::FromRow, reason));
+      }
+    }
+    out.push(add_generated(db, "sqlite", readers, rows, names, exports));
+  }
+  out
+}
+
+/// The problem with the path `idx`, asking for a `conversion` that `ty` doesn't have.
+fn unconvertible(
+  db: &mut Database,
+  idx: DatabaseIdx,
+  ty: &str,
+  conversion: Conversion,
+  reason: &str,
+) -> LinkProblem {
+  let span = db.exprs[idx].span();
+  let module = db
+    .linked
+    .iter()
+    .find(|(_, range)| range.contains(&u32::from(idx.into_raw())))
+    .map(|(name, _)| name.clone());
+  db.reported.insert(idx);
+  LinkProblem::Unconvertible {
+    ty: own_name(ty).to_string(),
+    conversion,
+    reason: reason.to_string(),
+    at: Location { module, span },
+  }
+}
+
+/// `decoders` lowered into `db` as `module`'s (whose own code calls its items `names`), and
+/// each of the paths `at` naming the function written for it.
+fn add_generated(
+  db: &mut Database,
+  module: &'static str,
+  decoders: crate::decode::Decoders,
+  at: Vec<(DatabaseIdx, String, String)>,
+  mut names: HashMap<String, String>,
+  exports: &HashMap<String, Exports>,
+) -> Generated {
   let root = ast::Root::cast(parser::parse(&decoders.source).syntax()).expect("a root");
   let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
   let start = db.next_expr();
   let (stmts, _) = lower_items(db, root);
-  db.linked.push(("json".to_string(), start..db.next_expr()));
+  db.linked.push((module.to_string(), start..db.next_expr()));
   db.ref_expr_hir_idx_by_span = refs;
-  let mut names = json_names;
   let types = decoders.types.values().cloned().collect();
   names.extend(decoders.types);
   for stmt in &stmts {
     if let Some((name, _)) = item_name(stmt) {
-      names.insert(name.clone(), qualified("json", &name));
+      names.insert(name.clone(), qualified(module, &name));
     }
   }
   let mut ignored = Vec::new();
@@ -345,7 +412,7 @@ fn link_decoders(
     imports: &Imports::new(),
     imported: HashSet::new(),
     scopes: Vec::new(),
-    at: Some("json".to_string()),
+    at: Some(module.to_string()),
     problems: &mut ignored,
   };
   let stmts: Vec<Stmt> = stmts
@@ -355,11 +422,15 @@ fn link_decoders(
   for (idx, ty, method) in at {
     if let Some(name) = decoders.entries.get(&(ty, method)) {
       if let Expr::PathRef { path, .. } = &mut db.exprs[idx] {
-        *path = vec![qualified("json", name)];
+        *path = vec![qualified(module, name)];
       }
     }
   }
-  (stmts, types)
+  Generated {
+    module,
+    stmts,
+    types,
+  }
 }
 
 /// A `use` statement: the module's path, the names it imports, and where it's written.

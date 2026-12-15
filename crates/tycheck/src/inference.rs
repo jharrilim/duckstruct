@@ -843,6 +843,10 @@ impl TyCheck {
         fields,
         ast,
       } => return self.infer_struct_literal(scope, type_expr, fields, ast, module_map),
+      // A path whose problem was reported when the program was linked.
+      Expr::PathRef { .. } if self.hir_db.already_reported(expr_idx) => {
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
       Expr::PathRef { path, ast } => {
         let t = match self.enum_variant_value(path, ast.span()) {
           Some(variant) => variant,

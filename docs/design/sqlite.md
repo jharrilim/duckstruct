@@ -1,8 +1,8 @@
 # The `sqlite` module: a database in a file
 
-Status: the module is built (`crates/std/src/sqlite.rs`); `from_row`, the reference page
-and the showcase are next (see Steps). Builds on opaque handles ([net.md](net.md)) and the generated readers of
-[json.md](json.md).
+Status: the module (`crates/std/src/sqlite.rs`) and `from_row` are built; the reference
+page and the showcase are next (see Steps). Builds on opaque handles ([net.md](net.md)) and
+the generated readers of [json.md](json.md).
 
 ## Goal
 
@@ -113,7 +113,7 @@ SQLite doesn't check that text is UTF-8, which a `string` must be: text that isn
 ### Reading rows into types
 
 `Type::from_row(row)` gives a `Result<Type, SqliteError>`, written from the type's
-declaration as `Type::from_json` is, by the same generator (`crates/hir/src/decode.rs`).
+declaration as `Type::from_json` is (by `crates/hir/src/rows.rs`, linked in the same way).
 Using it brings in `sqlite` without a `use`, as `decode` brings in `json`.
 
 Each field is read from the column of its name:
@@ -122,13 +122,14 @@ Each field is read from the column of its name:
 |---|---|
 | `number` | an integer or real |
 | `string` | text |
-| `boolean` | an integer: `0` is `false`, anything else `true` |
+| `boolean` | an integer or real: `0` is `false`, anything else `true` |
 | `bytes` | a blob |
 | `Option<T>` | `NULL` (or no such column) is `Option::None`, else as `T` |
 
-Columns the type doesn't name are ignored. A row is flat, so a field of another type
-(a struct, an array, an enum) is an error where `from_row` is written, as a function
-field is for `from_json`. A column of the wrong kind, or missing for a field that isn't
+Columns the type doesn't name are ignored, and the first is read if several have a
+field's name. A row is flat, so a field of another type (a struct, an array, an enum, a
+union) is an error where `from_row` is written, as a function field is for `from_json`.
+So is a type that isn't a struct. A column of the wrong kind, or missing for a field that isn't
 an `Option`, is `SqliteError::Mismatch`.
 
 ### Errors
@@ -140,14 +141,15 @@ pub enum SqliteError {
   // An integer too large for a number, in this column.
   TooLarge { column: string },
   // A row read into a type: this column is missing, or isn't what the field needs.
-  Mismatch { column: string, expected: string },
+  // `expected` and `found` are for people: "a number", and "NULL" or "no such column".
+  Mismatch { column: string, expected: string, found: string },
   // The database was closed.
   Closed,
 }
 ```
 
 It implements `Error`: `message()` gives `no such table: geese`,
-`column quacks: expected a number`, and so on. The module adds it in a prelude of its own,
+`column quacks: expected a number, found NULL`, and so on. The module adds it in a prelude of its own,
 as `net` adds `NetError`.
 
 ### Transactions
@@ -240,7 +242,7 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
 3. **The module:** the bundled SQLite compiled once and cached, `sqlite.c`, linking
    generalised from `uses_net`, and `Db`, `open`, `close`, `exec`, `run`, `query`,
    `query_one`, `Value`, `Row`, `SqliteError` over the leaves. Built.
-4. **`from_row`**, from the JSON generator, with its errors.
+4. **`from_row`**, written from a struct as the JSON readers are, with its errors. Built.
 5. **Docs:** a reference page, `site/src/content/docs/docs/reference/sqlite.md`, listed
    in `site/astro.config.mjs`.
 6. **The showcase:** `examples/api-server` keeps its ducks in a table (`POST /ducks`
@@ -288,7 +290,7 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
 - **One number type, with an error beyond 2^53**, rather than giving integers as text
   or adding an integer type. Wrong values never come back silently, and SQLite rarely
   holds integers that large outside IDs. They can be stored as text.
-- **`from_row` from the JSON generator**, rather than reading rows through
+- **`from_row` generated as the JSON readers are**, rather than reading rows through
   `Type::from_json`. Rows have booleans as `0` and `1`, and blobs, which JSON can't
-  express, and a row is flat, so its rules differ; the generator already knows how to
-  write a reader per type.
+  express, and a row is flat, so its rules differ. Its generator is a small one of its
+  own, sharing the step that links what's written into the program.

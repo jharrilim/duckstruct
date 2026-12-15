@@ -1,0 +1,19 @@
+1 Daisy lost 00ff Day 1.5 false 01
+2 Dônald 🦆 home  none none none none
+3 a lost  none none none none
+[id] column id: expected a number, found text
+[id] column id: expected a number, found NULL
+[id] column id: expected a number, found no such column
+[name] column name: expected text, found no such column
+[name] column name: expected text, found a number
+[name] column name: expected text, found bytes
+[name] column name: expected text, found bytes
+[lost] column lost: expected 0 or 1, found text
+[photo] column photo: expected bytes, found text
+[nick] column nick: expected text, found a number
+[weight] column weight: expected a number, found text
+2
+read 1
+column n: expected a number, found text
+read 3
+5

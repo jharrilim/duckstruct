@@ -120,6 +120,7 @@ side_effects: live=0 allocations=0 bytes=0
 small_numbers: live=0 allocations=2 bytes=64
 sqlite_basic: live=0 allocations=111 bytes=6191
 sqlite_errors: live=0 allocations=76 bytes=4471
+sqlite_from_row: live=0 allocations=222 bytes=15876
 sqlite_values: live=0 allocations=352 bytes=19734
 string_basics: live=0 allocations=144 bytes=5749
 string_escapes: live=0 allocations=1 bytes=30
