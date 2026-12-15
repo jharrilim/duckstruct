@@ -2578,7 +2578,7 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
-        // The `json` module's leaves: string helpers beside the string methods.
+        // The `json` and `os` modules' leaves: string helpers beside the string methods.
         (leaf, [x])
           if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
         {
@@ -2587,6 +2587,8 @@ impl Lowerer<'_, '_> {
           use crate::llvm::string_methods::StrMethod::*;
           let (takes, gives) = match m {
             FromCode => (Kind::Number, Kind::Str),
+            EnvHas => (Kind::Str, Kind::Bool),
+            EnvGet => (Kind::Str, Kind::Str),
             _ => (Kind::Str, Kind::Number),
           };
           let x = self.expect_kind(b, x, scope, takes)?;
@@ -3122,8 +3124,8 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | ParseNumber | CodeOf | ToNumber => Kind::Number,
-          Contains | StartsWith | EndsWith | IsDecimal => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join => Kind::Str,
+          Contains | StartsWith | EndsWith | IsDecimal | EnvHas => Kind::Bool,
+          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet => Kind::Str,
           ToBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

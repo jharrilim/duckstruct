@@ -91,6 +91,8 @@ const require_ = (name: string) => {
 	throw new Error(`Cannot find module '${name}' in the playground`);
 };
 const process_ = {
+	// A page has no environment: the `os` module's `env` finds every variable unset.
+	env: {} as Record<string, string>,
 	// Report the exit now: the throw that stops the program may only reach the page as an
 	// unhandled rejection, after the run has looked finished.
 	exit: (code = 0) => {

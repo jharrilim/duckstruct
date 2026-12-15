@@ -93,6 +93,7 @@ number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=0 bytes=0
 object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0
+os_env: live=0 allocations=1 bytes=106
 param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754
 push_in_place: live=0 allocations=112 bytes=4066

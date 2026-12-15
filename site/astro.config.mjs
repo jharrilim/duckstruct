@@ -90,6 +90,7 @@ export default defineConfig({
 						'docs/reference/math',
 						'docs/reference/net',
 						'docs/reference/http',
+						'docs/reference/os',
 					],
 				},
 				{ label: 'Tooling', items: ['docs/cli'] },

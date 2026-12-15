@@ -60,6 +60,10 @@ pub(crate) enum StrMethod {
   ParseNumber,
   CodeOf,
   FromCode,
+  /// The `os` module's leaves: `__env_has(name)`, whether the environment variable is set,
+  /// and `__env_get(name)`, its value (`""` when it isn't). `getenv`, copied.
+  EnvHas,
+  EnvGet,
 }
 
 impl StrMethod {
@@ -102,6 +106,8 @@ impl StrMethod {
       StrMethod::ParseNumber => "__parse_number",
       StrMethod::CodeOf => "__code_of",
       StrMethod::FromCode => "__from_code",
+      StrMethod::EnvHas => "__env_has",
+      StrMethod::EnvGet => "__env_get",
     }
   }
 
@@ -109,12 +115,14 @@ impl StrMethod {
     StrMethod::ALL.iter().copied().find(|m| m.name() == name)
   }
 
-  /// The `json` module's leaf `name`.
+  /// The `json` or `os` module's leaf `name`.
   pub(crate) fn leaf(name: &str) -> Option<StrMethod> {
     [
       StrMethod::ParseNumber,
       StrMethod::CodeOf,
       StrMethod::FromCode,
+      StrMethod::EnvHas,
+      StrMethod::EnvGet,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -557,6 +565,28 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_return(Some(&out))).map(|_| ())
         },
       ),
+      StrMethod::EnvHas => self.str_fn(&name, bool_t.into(), &[ptr.into()], |rc, b, f| {
+        let getenv = rc.libc("getenv", ptr.fn_type(&[ptr.into()], false));
+        let v = returned(e(b.build_call(getenv, &[param_ptr(f, 0).into()], "v"))?)?;
+        let set = e(b.build_is_not_null(v.into_pointer_value(), "set"))?;
+        e(b.build_return(Some(&set))).map(|_| ())
+      }),
+      // A copy, owned by the caller: the environment's own may change.
+      StrMethod::EnvGet => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+        let i64_t = rc.context.i64_type();
+        let getenv = rc.libc("getenv", ptr.fn_type(&[ptr.into()], false));
+        let v =
+          returned(e(b.build_call(getenv, &[param_ptr(f, 0).into()], "v"))?)?.into_pointer_value();
+        let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(v, "set"))?)?;
+        b.position_at_end(missing);
+        let empty = rc.new_string(b, i64_t.const_zero())?;
+        e(b.build_return(Some(&empty)))?;
+        b.position_at_end(found);
+        let strlen = rc.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
+        let len = returned(e(b.build_call(strlen, &[v.into()], "len"))?)?.into_int_value();
+        let r = rc.call_ptr(b, rc.str_from()?, &[v.into(), len.into()])?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
       StrMethod::CodeOf => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
         let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
         let s = param_ptr(f, 0);

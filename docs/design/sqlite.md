@@ -238,7 +238,7 @@ in `docs_examples`; they use `":memory:"` or a file they write.
 
 1. **Environment variables**, separate and first: `env(name)` gives an `Option<string>`
    (`process.env` on JavaScript, `getenv` on LLVM). The showcase needs it for Heroku's
-   `PORT`; it's useful anyway.
+   `PORT`; it's useful anyway. Built: the `os` module, `use os::{ env }`.
 2. **The module on JavaScript:** `Db`, `open`, `close`, `exec`, `run`, `query`,
    `query_one`, `Value`, `Row`, `SqliteError`, over the leaves and `node:sqlite`.
 3. **`from_row`**, from the JSON generator, with its errors.

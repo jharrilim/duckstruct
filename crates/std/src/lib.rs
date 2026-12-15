@@ -179,6 +179,7 @@ register_stdlib! {
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
     net => net::DESCRIPTOR;
+    os => os::DESCRIPTOR;
   }
 }
 

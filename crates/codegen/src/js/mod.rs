@@ -857,6 +857,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if let Some(f) = math_leaf(callee) {
           // The `math` module's leaves: JavaScript's own `Math` functions.
           format!("Math.{}({})", f, args_str)
+        } else if callee == "__env_has" {
+          // The `os` module's leaves. A page has no environment (`process`).
+          format!(
+            "(typeof process !== \"undefined\" && process.env[{}] !== undefined)",
+            args_str
+          )
+        } else if callee == "__env_get" {
+          format!(
+            "((typeof process !== \"undefined\" && process.env[{}]) || \"\")",
+            args_str
+          )
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
