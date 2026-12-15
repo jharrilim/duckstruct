@@ -29,7 +29,7 @@ db.exec("create table if not exists ducks (
 )")?
 
 // Middleware: runs before every route. This one logs the request and passes it on.
-f logged(req: Request) = {
+f logged(req: Request) {
   print(req.method + " " + req.path)
   req
 }
@@ -57,14 +57,14 @@ f add(req: Request) = match number_in(req, "a") {
 }
 
 // GET /ducks. A `?` that fails here is answered with a 500, and its message logged.
-f list_ducks(req: Request) = {
+f list_ducks(req: Request) {
   let rows = db.query("select * from ducks order by id", [])?
   let ducks = for row in rows |[]| |ducks| ducks.push(Duck::from_row(row)?)
   json(200, Flock::to_json(Flock { ducks }))
 }
 
 // GET /ducks/:id
-f one_duck(req: Request) = {
+f one_duck(req: Request) {
   let id = req.param("id")
   match db.query_one("select * from ducks where id = ?", [id])? {
     Option::Some { value: row } => json(200, Duck::to_json(Duck::from_row(row)?)),
@@ -86,7 +86,7 @@ f add_duck(req: Request) = match NewDuck::decode(req.body.to_text_lossy()) {
 
 let server = app()
   .middleware(logged)
-  .get("/", f (req: Request) = text(200, "try /ducks, /hello/duck, or /add?a=1&b=2"))
+  .get("/", f(req: Request) = text(200, "try /ducks, /hello/duck, or /add?a=1&b=2"))
   .get("/hello/:name", hello)
   .get("/add", add)
   .get("/ducks", list_ducks)

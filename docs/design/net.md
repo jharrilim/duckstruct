@@ -18,7 +18,7 @@ HTTP, TLS and WebSockets are later modules built on this one (see "Later").
 use net::{ connect, listen, Connection }
 
 // A client
-f fetch(host: string): Task<Result<string, NetError>> = {
+f fetch(host: string): Task<Result<string, NetError>> {
   let conn = await connect("${host}:80")?
   await conn.write_text("GET / HTTP/1.0\r\nHost: ${host}\r\n\r\n")?
   let reply = await conn.read_to_end()?
@@ -27,7 +27,7 @@ f fetch(host: string): Task<Result<string, NetError>> = {
 }
 
 // A server: each connection is served while the next is accepted
-f serve(conn: Connection) = {
+f serve(conn: Connection) {
   let line = await conn.read_line()?
   match line {
     Option::Some { value } => await conn.write_text("you said: ${value}\n")?,

@@ -83,7 +83,7 @@ trait's methods, import the trait:
 // lib/shapes.ds
 pub enum Shape { Circle { r: number }, Square { side: number } }
 
-pub trait Area { f area(self): number; }
+pub trait Area { f area(self): number }
 
 impl Area for Shape {
   f area(self) = match self {

@@ -28,7 +28,7 @@ Like files, these are async: `await` them (see [Async](../../async/)). Their val
 use net::{ connect, listen, Listener }
 
 // Answers one connection: each line back in capitals, until the client is done.
-f serve(server: Listener) = {
+f serve(server: Listener) {
   let conn = server.accept().await?
   let lines = for _ in 0..100 |0| |n, i| match conn.read_line().await? {
     Option::Some { value } => {

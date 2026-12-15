@@ -7,7 +7,6 @@ for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] print(fib(n))
 
 // With a fold: `|{ a: 0, b: 1 }|` starts the accumulator, and each step gives the
 // next one, moving the pair one place along the sequence for every item in `steps`.
-f fib_fold(steps) =
-  (for s in steps |{ a: 0, b: 1 }| |acc, i| { a: acc.b, b: acc.a + acc.b }).a
+f fib_fold(steps) = (for s in steps |{ a: 0, b: 1 }| |acc, i| { a: acc.b, b: acc.a + acc.b }).a
 
 print(fib_fold([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]))

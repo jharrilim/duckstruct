@@ -35,7 +35,7 @@ the same on both backends:
 ```duckstruct
 // lib/shapes.ds
 pub struct Circle { r: number }
-pub trait Area { f area(self); }
+pub trait Area { f area(self) }
 impl Area for Circle { f area(self) = self.r * self.r * 3 }
 f square(x) = x * x
 pub f ring(outer, inner) = square(outer) - square(inner)

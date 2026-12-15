@@ -78,7 +78,7 @@ with an ordinary value instead, use a [guard](../syntax/#guards):
 The built-in `Error` trait gives an error a message:
 
 ```duckstruct nocheck
-trait Error { f message(self): string; }
+trait Error { f message(self): string }
 ```
 
 Implement it for your error types. An `impl` for an enum covers every variant:

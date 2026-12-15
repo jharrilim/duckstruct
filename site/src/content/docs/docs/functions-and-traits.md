@@ -115,7 +115,7 @@ against it: its arguments must fit, and its result has the declared type.
 ```duckstruct
 struct Button { label: string, on_press: f(string): string }
 
-let save = Button { label: "Save", on_press: f (who: string) = "saved by " + who }
+let save = Button { label: "Save", on_press: f(who: string) = "saved by " + who }
 print(save.on_press("Ada"))          // saved by Ada
 print(save.on_press("Ada").length()) // 11
 ```
@@ -130,7 +130,7 @@ implementation.
 
 ```duckstruct
 trait Area {
-  f area(shape);
+  f area(shape)
 }
 
 struct Rect {
@@ -157,7 +157,7 @@ which every implementation then follows:
 
 ```duckstruct
 trait Scale {
-  f scale(shape, factor: number): number;
+  f scale(shape, factor: number): number
 }
 
 struct Square {
@@ -179,7 +179,7 @@ One function then works for every implementation:
 
 ```duckstruct
 trait Area {
-  f area(shape): number;
+  f area(shape): number
 }
 
 struct Square {
@@ -217,7 +217,7 @@ lets it use a trait's methods:
 
 ```duckstruct
 struct Pair<A, B> { first: A, second: B }
-trait Describe { f describe(self): string; }
+trait Describe { f describe(self): string }
 impl Describe for number { f describe(self) = "the number " + self }
 
 f swap<A, B>(p: Pair<A, B>): Pair<B, A> = Pair { first: p.second, second: p.first }

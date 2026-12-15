@@ -23,7 +23,7 @@ use sqlite::{ open, SqliteError }
 
 struct Duck { id: number, name: string, quacks: number, lost: boolean }
 
-f main(): Result<number, SqliteError> = {
+f main(): Result<number, SqliteError> {
   let db = open("ducks.db")?
   db.exec("create table if not exists ducks (
     id integer primary key, name text not null, quacks integer, lost integer)")?

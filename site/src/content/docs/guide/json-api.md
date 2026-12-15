@@ -62,15 +62,15 @@ Listing gives every note. A route parameter, `:id` in the route's path, is read 
 ```duckstruct nocheck
 struct Listing { notes: [Note] }
 
-f list(req: Request) = {
+f list(req: Request) {
   let saved = load().await?
   json(200, Listing::to_json(Listing { notes: saved.notes }))
 }
 
-f one(req: Request) = {
+f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
-  match saved.notes.find(f (n: Note) = n.id == id) {
+  match saved.notes.find(f(n: Note) = n.id == id) {
     Option::Some { value } => json(200, Note::to_json(value)),
     Option::None => text(404, "no note " + id),
   }
@@ -93,10 +93,10 @@ f create(req: Request) = match NewNote::decode(req.text()?) {
   },
 }
 
-f remove(req: Request) = {
+f remove(req: Request) {
   let id = req.param("id")
   let saved = load().await?
-  if !saved.notes.any(f (n: Note) = n.id == id) { text(404, "no note " + id) }
+  if !saved.notes.any(f(n: Note) = n.id == id) { text(404, "no note " + id) }
   else {
     let kept = for n in saved.notes where n.id != id |[]| |acc| acc.push(n)
     save(Saved { next: saved.next, notes: kept }).await?
@@ -112,7 +112,7 @@ or a response, which answers the request there. This one prints each request, an
 next turns away a `POST` whose body isn't JSON:
 
 ```duckstruct nocheck
-f logged(req: Request) = {
+f logged(req: Request) {
   print(req.method + " " + req.path)
   req
 }
@@ -168,15 +168,15 @@ f load() = match read(store).await {
 
 f save(saved: Saved) = write(store, Saved::encode(saved)).await?
 
-f list(req: Request) = {
+f list(req: Request) {
   let saved = load().await?
   json(200, Listing::to_json(Listing { notes: saved.notes }))
 }
 
-f one(req: Request) = {
+f one(req: Request) {
   let id = req.param("id")
   let saved = load().await?
-  match saved.notes.find(f (n: Note) = n.id == id) {
+  match saved.notes.find(f(n: Note) = n.id == id) {
     Option::Some { value } => json(200, Note::to_json(value)),
     Option::None => text(404, "no note " + id),
   }
@@ -192,10 +192,10 @@ f create(req: Request) = match NewNote::decode(req.text()?) {
   },
 }
 
-f remove(req: Request) = {
+f remove(req: Request) {
   let id = req.param("id")
   let saved = load().await?
-  if !saved.notes.any(f (n: Note) = n.id == id) { text(404, "no note " + id) }
+  if !saved.notes.any(f(n: Note) = n.id == id) { text(404, "no note " + id) }
   else {
     let kept = for n in saved.notes where n.id != id |[]| |acc| acc.push(n)
     save(Saved { next: saved.next, notes: kept }).await?
@@ -203,7 +203,7 @@ f remove(req: Request) = {
   }
 }
 
-f logged(req: Request) = {
+f logged(req: Request) {
   print(req.method + " " + req.path)
   req
 }
@@ -223,7 +223,7 @@ let notes = app()
   .post("/notes", create)
   .delete("/notes/:id", remove)
 
-f call(method: string, path: string, body: string) = {
+f call(method: string, path: string, body: string) {
   let headers = [Pair { name: "Content-Type", value: "application/json" }]
   let req = Request { method, target: path, path, query: [], headers, body: body.to_bytes(), params: [], remote: "test" }
   match notes.handler()(req).await {

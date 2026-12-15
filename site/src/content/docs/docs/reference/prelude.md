@@ -39,7 +39,7 @@ wrong, such as [`read`](../file/) gives. `?` passes an `Err` on; see
 ## `Error`
 
 ```duckstruct nocheck
-trait Error { f message(self): string; }
+trait Error { f message(self): string }
 ```
 
 An error that can describe itself. When `?` at the top level of a program meets an

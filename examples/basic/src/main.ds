@@ -7,10 +7,9 @@
 // This is a person.
 let Person = f(name) = {
   name: name,
-};
+}
 
-let p = Person("duck");
+let p = Person("duck")
 
-let greeting = "hello, " + p.name;
-print(greeting);
-
+let greeting = "hello, " + p.name
+print(greeting)

@@ -32,7 +32,7 @@ use file::{ read }
 use json::{ parse }
 
 // Middleware: a function of the request, giving the request to pass on or a response.
-f logged(req: Request) = {
+f logged(req: Request) {
   print("${req.method} ${req.path}")
   req
 }
@@ -47,10 +47,10 @@ f signed_in(req: Request) =
 let server = app()
   .middleware(logged)
   .middleware(signed_in)
-  .get("/", f (req) = text(200, "hello"))
-  .get("/notes/:name", f (req) = text(200, read("notes/" + req.param("name")).await?))
-  .post("/echo", f (req) = json(200, parse(req.text()?)?))
-  .post("/admin/notes", f (req) = text(201, req.text()?))
+  .get("/", f(req) = text(200, "hello"))
+  .get("/notes/:name", f(req) = text(200, read("notes/" + req.param("name")).await?))
+  .post("/echo", f(req) = json(200, parse(req.text()?)?))
+  .post("/admin/notes", f(req) = text(201, req.text()?))
 
 server.listen("127.0.0.1:8080").await?
 ```
@@ -203,7 +203,7 @@ gaps. Each is its own branch, with its tests, before the module:
    struct's function-typed field is checked against the field's type, its arguments by
    position, and has its declared result, wherever the struct comes from.
 2. **Using fields of a function-typed parameter's result narrows it.** In
-   `f (s: string): Res = { let r = h(s); print(r.status); r }`, with `h: f(string): Res`,
+   `f(s: string): Res { let r = h(s); print(r.status); r }`, with `h: f(string): Res`,
    `r` becomes `{ status: _ }` and the closure "returns the wrong type". Without the
    `print`, or without the closure's annotation, it compiles. Middleware is exactly this.
    **Done**, with 6: a call of a parameter annotated with a function type is checked

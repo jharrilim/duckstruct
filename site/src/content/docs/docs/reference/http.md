@@ -19,8 +19,8 @@ use http::{ app, text, Request }
 use net::{ listen, connect }
 
 let server = app()
-  .get("/", f (req: Request) = text(200, "hello"))
-  .get("/hello/:name", f (req: Request) = text(200, "hello, " + req.param("name")))
+  .get("/", f(req: Request) = text(200, "hello"))
+  .get("/hello/:name", f(req: Request) = text(200, "hello, " + req.param("name")))
 
 let listener = listen("127.0.0.1:0").await?
 let serving = server.listen_on(listener)
@@ -83,7 +83,7 @@ the handler didn't plan for: one that means to answer 404 gives `text(404, ...)`
 use http::{ app, text, Request }
 use file::{ read }
 
-let a = app().get("/notes/:name", f (req: Request) =
+let a = app().get("/notes/:name", f(req: Request) =
   text(200, read("notes/" + req.param("name") + ".txt").await?))
 
 // `handler()` is the app as one function: call it with a request to test it.
@@ -114,11 +114,11 @@ match a.handler()(req).await {
 use http::{ app, text, Request }
 
 let a = app()
-  .get("/users/:id", f (req: Request) = text(200, "user " + req.param("id")))
-  .get("/files/*", f (req: Request) = text(200, "file " + req.param("*")))
-  .post("/users", f (req: Request) = text(201, "made"))
+  .get("/users/:id", f(req: Request) = text(200, "user " + req.param("id")))
+  .get("/files/*", f(req: Request) = text(200, "file " + req.param("*")))
+  .post("/users", f(req: Request) = text(201, "made"))
 
-f status(method: string, path: string) = {
+f status(method: string, path: string) {
   let req = Request { method, target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
   match a.handler()(req).await {
     Result::Ok { value } => print(method + " " + path + ": " + value.status + " " + value.body.to_text_lossy()),
@@ -145,7 +145,7 @@ The middleware runs in the order added, each given the request the one before pa
 use http::{ app, text, Request, Pair }
 
 // Passes every request on as it is.
-f logged(req: Request) = {
+f logged(req: Request) {
   print(req.method + " " + req.path)
   req
 }
@@ -161,9 +161,9 @@ f signed_in(req: Request) =
 let a = app()
   .middleware(logged)
   .middleware(signed_in)
-  .get("/admin", f (req: Request) = text(200, "welcome"))
+  .get("/admin", f(req: Request) = text(200, "welcome"))
 
-f status(headers: [Pair]) = {
+f status(headers: [Pair]) {
   let req = Request { method: "GET", target: "/admin", path: "/admin", query: [], headers, body: b"", params: [], remote: "test" }
   match a.handler()(req).await {
     Result::Ok { value } => print(value.status),

@@ -120,7 +120,7 @@ left:
 
 ```duckstruct
 struct Point { x: number }
-trait Named { f name(v): string; }
+trait Named { f name(v): string }
 impl Named for Point { f name(p) { "point" } }
 
 f describe(v: number | string | Point) {

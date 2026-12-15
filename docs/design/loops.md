@@ -120,10 +120,10 @@ to give a name a new value, it's for loops driven by what they do (`while true` 
 
 ```duckstruct
 trait Search {
-  f find(self, keep);
-  f any(self, test);
-  f all(self, test);
-  f position(self, keep);
+  f find(self, keep)
+  f any(self, test)
+  f all(self, test)
+  f position(self, keep)
 }
 impl Search for array {
   f find(self, keep) =
