@@ -1,7 +1,7 @@
 # The `sqlite` module: a database in a file
 
-Status: the module (`crates/std/src/sqlite.rs`) and `from_row` are built; the reference
-page and the showcase are next (see Steps). Builds on opaque handles ([net.md](net.md)) and
+Status: the module (`crates/std/src/sqlite.rs`), `from_row` and the reference page are
+built; the showcase is next (see Steps). Builds on opaque handles ([net.md](net.md)) and
 the generated readers of [json.md](json.md).
 
 ## Goal
@@ -244,7 +244,7 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
    `query_one`, `Value`, `Row`, `SqliteError` over the leaves. Built.
 4. **`from_row`**, written from a struct as the JSON readers are, with its errors. Built.
 5. **Docs:** a reference page, `site/src/content/docs/docs/reference/sqlite.md`, listed
-   in `site/astro.config.mjs`.
+   in `site/astro.config.mjs`. Built.
 6. **The showcase:** `examples/api-server` keeps its ducks in a table (`POST /ducks`
    adds one, `GET /ducks` lists them), listens on `0.0.0.0` at `env("PORT")` (or 8080
    when it isn't set), and gets a short guide to deploying it to Heroku. The simplest way

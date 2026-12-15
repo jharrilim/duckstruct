@@ -2,9 +2,9 @@
 //! `node` is installed, runs without throwing. Keeps the docs honest as the language
 //! changes.
 //!
-//! An example that uses a module needing a native build (`file`, `net`, `http`, `os`)
-//! can't compile to JavaScript: it's checked for LLVM instead, and not run (LLVM runs
-//! only in Docker).
+//! An example that uses a module needing a native build (`file`, `net`, `http`, `os`,
+//! `sqlite`) can't compile to JavaScript: it's checked for LLVM instead, and not run (LLVM
+//! runs only in Docker).
 //!
 //! Fence markers after the language:
 //! - ```duckstruct fails: the example shows an error, so it must not compile.

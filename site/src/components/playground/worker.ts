@@ -7,7 +7,7 @@
 // Compiled programs run in a browser or in Node alike: `print` is `console.log`, and a
 // failed `?` at the top level calls `process.exit(1)`. Each gets a stand-in here, so
 // output goes back to the page. Modules that need the system (`file`, `net`, `http`,
-// `os`) don't compile to JavaScript, so there's nothing else to stand in for.
+// `os`, `sqlite`) don't compile to JavaScript, so there's nothing else to stand in for.
 
 import init, { compile } from '../../wasm/duckstruct_wasm.js';
 
@@ -52,8 +52,8 @@ class Exit {
 	constructor(readonly code: number) {}
 }
 
-// Compiled programs need no Node modules: `file`, `net`, `http` and `os` don't compile to
-// JavaScript. Anything asking for one is a bug in the compiler.
+// Compiled programs need no Node modules: `file`, `net`, `http`, `os` and `sqlite` don't
+// compile to JavaScript. Anything asking for one is a bug in the compiler.
 const require_ = (name: string) => {
 	throw new Error(`Cannot find module '${name}' in the playground`);
 };

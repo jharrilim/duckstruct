@@ -60,9 +60,9 @@ The two backends are for two places a program runs:
 - **JavaScript** (the default) is for the browser. Node runs it too.
 
 Modules that need the system a program runs on, [`file`](../reference/file/),
-[`net`](../reference/net/), [`http`](../reference/http/) and
-[`os`](../reference/os/), need a native build. Compiling a program that uses one to
-JavaScript is an error:
+[`net`](../reference/net/), [`http`](../reference/http/), [`os`](../reference/os/) and
+[`sqlite`](../reference/sqlite/), need a native build. Compiling a program that uses one
+to JavaScript is an error:
 
 ```duckstruct fails
 use file::{ read }

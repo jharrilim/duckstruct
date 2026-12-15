@@ -91,6 +91,7 @@ export default defineConfig({
 						'docs/reference/net',
 						'docs/reference/http',
 						'docs/reference/os',
+						'docs/reference/sqlite',
 					],
 				},
 				{ label: 'Tooling', items: ['docs/cli'] },
