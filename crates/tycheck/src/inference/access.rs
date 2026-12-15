@@ -392,13 +392,17 @@ impl TyCheck {
       // the definition's type, rather than being the defining expression itself: otherwise
       // code generators re-run that expression (and its side effects) at every use. Its
       // value is still in the type, so folding is unaffected. Call arguments (while
-      // following a call into its body) still resolve to the argument expression.
+      // following a call into its body) still resolve to the argument expression, and so
+      // does another binding that is just a variable (a narrowed name, say). A `let` that
+      // is just another variable is still referred to by its own name: that variable may
+      // be shadowed where this one is used (`let a = value` then a pattern binding `value`).
       Some(t)
         if scope.is_definition(var)
-          && !matches!(
-            self.ty_db.expr(&t),
-            TypedExpr::VariableRef { .. } | TypedExpr::Error
-          ) =>
+          && match self.ty_db.expr(&t) {
+            TypedExpr::Error => false,
+            TypedExpr::VariableRef { .. } => scope.is_let(var),
+            _ => true,
+          } =>
       {
         let ty = self.ty_db.expr(&t).ty();
         self.ty_db.alloc(TypedExpr::VariableRef {

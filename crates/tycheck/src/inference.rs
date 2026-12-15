@@ -562,7 +562,7 @@ impl TyCheck {
               );
             }
           }
-          scope.define(name.clone(), value);
+          scope.define_let(name.clone(), value);
           TypedStmt::VariableDef {
             name: name.clone(),
             value,

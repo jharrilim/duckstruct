@@ -61,6 +61,7 @@ lambda_calculus: live=0 allocations=0 bytes=0
 large_whole_numbers: live=0 allocations=20 bytes=971
 later_block_functions: live=0 allocations=0 bytes=0
 later_functions: live=0 allocations=4 bytes=134
+let_alias_of_shadowed_binding: live=0 allocations=5 bytes=160
 local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=1 bytes=32
 loop_break: live=0 allocations=79 bytes=3463

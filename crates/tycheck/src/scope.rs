@@ -34,6 +34,9 @@ pub struct Frame {
   /// For a name this frame renamed, the definition it had here before, which the name
   /// written still refers to (a `let` defining it again goes by a hidden name).
   plain: FxIndexMap<String, TypedDatabaseIdx>,
+  /// The definitions here that are `let`s, as opposed to functions, loop or pattern
+  /// bindings and narrowed names.
+  lets: std::collections::HashSet<String>,
 }
 
 impl Frame {
@@ -212,7 +215,32 @@ impl Scope {
   pub fn define(&mut self, name: String, idx: TypedDatabaseIdx) {
     let frame = self.current_frame_mut();
     frame.pending.shift_remove(&name);
+    frame.lets.remove(&name);
     frame.defs.insert(name, idx);
+  }
+
+  /// Defines `name` as a `let` (see [`Scope::is_let`]).
+  pub fn define_let(&mut self, name: String, idx: TypedDatabaseIdx) {
+    self.define(name.clone(), idx);
+    self.current_frame_mut().lets.insert(name);
+  }
+
+  /// True when `name` resolves to a `let` binding.
+  pub fn is_let(&self, name: &str) -> bool {
+    self
+      .frames
+      .iter()
+      .rev()
+      .find_map(|frame| {
+        if frame.defs.contains_key(name) {
+          Some(frame.lets.contains(name))
+        } else if frame.args.contains_key(name) {
+          Some(false)
+        } else {
+          None
+        }
+      })
+      .unwrap_or(false)
   }
 
   /// Has the current frame's definition of `name` go by `binding` (see [`Frame::renamed`]).
@@ -324,7 +352,12 @@ impl Scope {
     let mut renamed: FxIndexMap<String, String> = FxIndexMap::default();
     let mut hidden = FxIndexMap::default();
     let mut plain: FxIndexMap<String, TypedDatabaseIdx> = FxIndexMap::default();
+    let mut lets = std::collections::HashSet::new();
     for frame in self.frames.iter() {
+      for name in frame.defs.keys().chain(frame.args.keys()) {
+        lets.remove(name);
+      }
+      lets.extend(frame.lets.iter().cloned());
       args.extend(frame.args.clone());
       defs.extend(frame.defs.clone());
       hidden.extend(frame.hidden.clone());
@@ -350,6 +383,7 @@ impl Scope {
     frame.renamed = renamed;
     frame.hidden = hidden;
     frame.plain = plain;
+    frame.lets = lets;
     scope
   }
 

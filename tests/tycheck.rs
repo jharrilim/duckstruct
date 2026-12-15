@@ -2574,6 +2574,45 @@ mod matching {
   }
 
   #[test]
+  fn a_let_of_a_pattern_binding_keeps_its_name_where_the_binding_is_shadowed() {
+    // `let a = value` is just a variable; the inner pattern binds `value` again. `a` in
+    // `a + value` must still be `a`, not the outer `value` written under a name that now
+    // means the inner one.
+    let tycheck = check(
+      "enum Maybe { Some { value: number }, None }\n\
+       f pick(x, y) = match x {\n\
+         Maybe::Some { value } => {\n\
+           let a = value\n\
+           match y {\n\
+             Maybe::Some { value } => a + value,\n\
+             Maybe::None => a,\n\
+           }\n\
+         },\n\
+         Maybe::None => 0,\n\
+       }",
+    );
+    assert_eq!(messages(&tycheck, true), Vec::<String>::new());
+    use tycheck::typed_hir::TypedExpr;
+    let Some(TypedExpr::FunctionDef(def)) = tycheck.ty_db.definition_expr("pick") else {
+      panic!("`pick` isn't a function");
+    };
+    let name = |idx| match tycheck.ty_db.expr(idx) {
+      TypedExpr::VariableRef { var, .. } => var.clone(),
+      e => format!("{:?}", e),
+    };
+    let mut sums = Vec::new();
+    let mut todo = vec![def.body];
+    while let Some(idx) = todo.pop() {
+      let e = tycheck.ty_db.expr(&idx);
+      if let TypedExpr::Binary { lhs, rhs, .. } = e {
+        sums.push((name(lhs), name(rhs)));
+      }
+      todo.extend(e.children());
+    }
+    assert_eq!(sums, vec![("a".to_string(), "value".to_string())]);
+  }
+
+  #[test]
   fn an_unknown_subject_falls_back_at_runtime() {
     // No case for strings, but `v`'s type isn't known: not an error, checked at runtime.
     let tycheck = check("f m(v) { match v { number => 1 } }");
