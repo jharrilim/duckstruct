@@ -29,6 +29,7 @@ fold_from_variant: live=0 allocations=31 bytes=1255
 fold_unchanged_branch: live=0 allocations=5 bytes=328
 folds_from_the_first_element: live=0 allocations=28 bytes=1038
 folds_skipping_the_last_element: live=0 allocations=19 bytes=689
+folds_widening_type_arguments: live=0 allocations=14 bytes=482
 for_patterns: live=0 allocations=24 bytes=1056
 for_shadowed_names: live=0 allocations=7 bytes=786696
 forward_calls: live=0 allocations=3 bytes=85

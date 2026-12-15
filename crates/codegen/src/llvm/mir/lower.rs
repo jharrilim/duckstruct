@@ -3382,6 +3382,15 @@ impl Lowerer<'_, '_> {
         return Ok(b.emit(kind, Op::MakeObject { shape, fields }));
       }
     }
+    // A union of such structs (`Result::Ok` of a `Cat`, or one of a `Dog`) into the
+    // wider one (one of a `Cat | Dog`): each member converted.
+    if let (Kind::Union(_), Kind::Object(_)) = (from, kind) {
+      if self.can_coerce(from, kind) {
+        return self.switch_on_union(b, v, |lowerer, b, member, _| {
+          lowerer.coerce(b, member, kind)
+        });
+      }
+    }
     let Kind::Union(union) = kind else {
       return Ok(v);
     };
@@ -3434,6 +3443,14 @@ impl Lowerer<'_, '_> {
     ))
   }
 
+  /// Whether `from` goes into `to` as a struct whose fields are wider: one struct, or a
+  /// union of them (`Result::Ok` of a `Cat` into one of a `Cat | Dog`).
+  fn widens_to(&self, from: Kind, to: Kind) -> bool {
+    matches!(to, Kind::Object(_))
+      && matches!(from, Kind::Object(_) | Kind::Union(_))
+      && self.can_coerce(from, to)
+  }
+
   /// Whether [`Lowerer::coerce`] can make a value of kind `from` into one of kind `to`.
   fn can_coerce(&self, from: Kind, to: Kind) -> bool {
     if from == to {
@@ -3442,6 +3459,11 @@ impl Lowerer<'_, '_> {
     match (from, to) {
       (Kind::Array(_), Kind::Array(_)) => true,
       (Kind::Object(_), Kind::Object(_)) => self.rebuilt_member(from, to).is_some(),
+      (Kind::Union(_), Kind::Object(_)) => self
+        .generator
+        .members(from)
+        .into_iter()
+        .all(|m| self.can_coerce(m, to)),
       (_, Kind::Boxed(id)) => self.generator.box_inner(id) == from,
       (Kind::Union(_), Kind::Union(_)) => self
         .generator
@@ -3613,6 +3635,21 @@ impl Lowerer<'_, '_> {
         fields: vals.into_iter().map(|(_, v)| v).collect(),
       },
     )
+  }
+
+  /// The kind of a value of type `ty`, or of a union, of the members that have one: a
+  /// member with no kind (`Result::Err` of an unknown error) is never a value made.
+  fn kind_of_possible(&self, ty: &Ty) -> Option<Kind> {
+    if let Some(kind) = self.generator.kind_from_ty(ty) {
+      return Some(kind);
+    }
+    let Ty::Union(_) = ty else {
+      return None;
+    };
+    ty.members()
+      .iter()
+      .filter_map(|m| self.generator.kind_from_ty(m))
+      .reduce(|a, b| self.generator.join_or_union(a, b))
   }
 
   /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` of kind
@@ -3814,7 +3851,16 @@ impl Lowerer<'_, '_> {
     // The accumulator's kind is fixed here, before the body is lowered: a union of the
     // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
     // iterations give a `Tree::Node`). Each iteration's value is put into it.
-    let init = match self.generator.kind_from_ty(lp.ty) {
+    let init = match self.kind_of_possible(lp.ty) {
+      // The loop's kind itself, when the start converts into it (`Result::Ok` of a `Cat`
+      // into one of a `Cat | Dog`).
+      Some(whole)
+        if lp.acc_init.is_some()
+          && whole != b.kind(init)
+          && self.widens_to(b.kind(init), whole) =>
+      {
+        self.coerce(b, init, whole)?
+      }
       Some(whole) if lp.acc_init.is_some() && whole != b.kind(init) => {
         let both = self.generator.join_or_union(b.kind(init), whole);
         if matches!(both, Kind::Union(_)) && self.fits_in(b.kind(init), both) {
@@ -3892,7 +3938,9 @@ impl Lowerer<'_, '_> {
     let (value, body_kind) = if self.nevers.contains(&value) {
       b.terminate(super::Terminator::Abort);
       (value, acc_kind)
-    } else if b.kind(value) != acc_kind && self.fits_in(b.kind(value), acc_kind) {
+    } else if b.kind(value) != acc_kind
+      && (self.fits_in(b.kind(value), acc_kind) || self.widens_to(b.kind(value), acc_kind))
+    {
       (self.coerce(b, value, acc_kind)?, acc_kind)
     } else {
       (value, b.kind(value))

@@ -374,9 +374,13 @@ Handlers are also tested without a socket, through `a.handler()`.
      body's type is the accumulator's, so a body giving a `Dog` from a `Cat` ran with
      its `Dog` case missing; it now gets the same error as over unknown elements. The
      middleware loop starts from a value declared wide enough all the same.
-   - Found, not fixed: on LLVM, a fold's value can't widen to take a variant its start
-     lacked (an `Err` after starting with an `Ok`, or `Result::Ok` of a `Dog` after one
-     of a `Cat`).
+   - Found then, and fixed after: on LLVM, a fold's value couldn't widen to take a
+     variant its start lacked (an `Err` after starting with an `Ok`, or `Result::Ok` of
+     a `Dog` after one of a `Cat`). The fold's type had no LLVM kind when one of its
+     members couldn't have one (`Result::Err` of an unknown error), so the accumulator
+     kept its start's. It now takes the kind of the members that have one, and a
+     union of structs of one name converts into the one whose fields are wider
+     (`folds_widening_type_arguments`, on both backends).
 4. **Docs**: a reference page for `http`, and a guide page building a small JSON API.
    **Done**: `site/src/content/docs/docs/reference/http.md` and
    `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose

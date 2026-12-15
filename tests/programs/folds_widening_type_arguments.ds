@@ -1,4 +1,3 @@
-// skip-llvm: on LLVM a fold's value can't yet take a type its starting value's kind lacks (`Result::Ok` of a `Dog` after one of a `Cat`)
 // A fold that starts from one variant of an enum takes the enum, with every type argument
 // its steps give: starting from `Result::Ok` of a `Cat`, a step giving `Result::Ok` of a
 // `Dog` makes it `Result<Cat | Dog, _>`, and a `match` on it keeps its case for a `Dog`.
@@ -35,3 +34,21 @@ f go(ns: [number]) = {
 
 print(go([1]))
 print(go([1, 2, 3]))
+
+// Starting from `Result::Ok`, a step may give a `Result::Err`, a variant the start lacks.
+f step(n: number) = if n > 2 { Result::Err { error: "too big: " + n } } else { Result::Ok { value: n * 10 } }
+
+f checked(ns: [number]) = {
+  let last = for n in ns |Result::Ok { value: 0 }| |state| match state {
+    Result::Ok { value } => step(n),
+    Result::Err { error } => state,
+  }
+  match last {
+    Result::Ok { value } => "ok " + value,
+    Result::Err { error } => "error " + error,
+  }
+}
+
+print(checked([1, 2]))
+print(checked([1, 5, 2]))
+print(checked([]))
