@@ -5,6 +5,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use codegen::llvm::{net, sqlite};
 
@@ -32,9 +33,14 @@ pub(crate) fn link_executable(
   exe_path: &Path,
   modules: &[&str],
 ) -> Result<(), String> {
+  // One that runs, not only starts: under emulation (an x86-64 container on an ARM
+  // machine), starting a program that isn't there can look like it worked.
   let compiler = COMPILERS
     .into_iter()
-    .find(|c| Command::new(c).arg("--version").output().is_ok())
+    .find(|c| {
+      let version = Command::new(c).arg("--version").output();
+      version.is_ok_and(|o| o.status.success())
+    })
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let mut parts = Parts::default();
   for module in modules {
@@ -102,9 +108,11 @@ fn sqlite_object(compiler: &str, obj_path: &Path) -> Result<PathBuf, String> {
   }
   eprintln!("Compiling SQLite (only the first time)...");
   std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {}", dir.display(), e))?;
-  // Made under names of this process's own, then renamed: another `ds` doing the same
-  // never sees, or leaves, half a file.
-  let own = |name: &str| dir.join(format!("{}-{}", std::process::id(), name));
+  // Made under names of this compile's own, then renamed: another one at the same time, in
+  // this process or not, never sees, or leaves, half a file.
+  static COMPILES: AtomicUsize = AtomicUsize::new(0);
+  let nth = COMPILES.fetch_add(1, Ordering::Relaxed);
+  let own = |name: &str| dir.join(format!("{}-{}-{}", std::process::id(), nth, name));
   let (source, header, made) = (own("sqlite3.c"), own("sqlite3.h"), own("sqlite3.o"));
   write(&source, sqlite::SQLITE_C)?;
   write(&header, sqlite::SQLITE_H)?;
@@ -121,8 +129,9 @@ fn sqlite_object(compiler: &str, obj_path: &Path) -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(&header);
     let _ = std::fs::remove_file(&made);
     return Err(format!(
-      "couldn't compile SQLite with {}:\n{}",
+      "couldn't compile SQLite with {} ({}):\n{}",
       compiler,
+      output.status,
       String::from_utf8_lossy(&output.stderr)
     ));
   }

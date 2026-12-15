@@ -17,7 +17,11 @@ use inkwell::OptimizationLevel;
 
 use super::LlvmGenerator;
 
-/// A target machine for the host, which both optimization and object emission use.
+/// A target machine for the host's system and architecture, which both optimization and
+/// object emission use. It's for any processor of that architecture, not this one with
+/// its extensions: programs are copied to other machines (a container built here and run
+/// on a server), where an instruction the processor lacks would kill them. The code can be
+/// loaded at any address, as the executables systems' C compilers link by default are.
 fn host_target_machine() -> Result<TargetMachine, String> {
   Target::initialize_native(&InitializationConfig::default())
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
@@ -26,22 +30,13 @@ fn host_target_machine() -> Result<TargetMachine, String> {
   let target =
     Target::from_triple(&triple).map_err(|e| format!("Failed to get target for triple: {}", e))?;
 
-  let cpu = TargetMachine::get_host_cpu_name();
-  let cpu_str = cpu
-    .to_str()
-    .map_err(|e| format!("Invalid host CPU name: {:?}", e))?;
-  let features = TargetMachine::get_host_cpu_features();
-  let features_str = features
-    .to_str()
-    .map_err(|e| format!("Invalid host CPU features: {:?}", e))?;
-
   target
     .create_target_machine(
       &triple,
-      cpu_str,
-      features_str,
+      "generic",
+      "",
       OptimizationLevel::Default,
-      RelocMode::Default,
+      RelocMode::PIC,
       CodeModel::Default,
     )
     .ok_or_else(|| "Failed to create target machine".to_string())
