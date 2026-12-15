@@ -62,8 +62,8 @@ Strings, bytes and arrays have methods without a `use`: see [Strings](../strings
 
 ## Using your own
 
-The prelude's `Option`, `Result`, `Error`, `TextError` and its traits for arrays and
-bytes are written in
+The prelude's `Option`, `Result`, `Error`, `TextError` and its traits for arrays,
+strings and bytes are written in
 Duckstruct, and a program can define its own instead. A program that defines its own
 `Option`, say, keeps its own, and then the prelude items that use `Option`, such as
-`xs.get(i)` and `xs.find(keep)`, aren't there.
+`xs.get(i)`, `xs.find(keep)` and `s.to_number()`, aren't there.

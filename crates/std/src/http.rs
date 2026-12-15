@@ -249,10 +249,6 @@ f __match(pattern: [string], path: [string]): Match = {
 f __rest(path: [string], from: number): string =
   for i in from..path.length() |""| |acc, n| if n == 0 { path[i] } else { acc + "/" + path[i] }
 
-// `parts`, with `separator` between each two.
-f __join(parts: [string], separator: string): string =
-  for p in parts |""| |acc, i| if i == 0 { p } else { acc + separator + p }
-
 // Which route answers: its index, with its parameters, or -1 with the methods of the
 // routes whose path matched.
 struct Found { index: number, params: [Pair], allowed: [string] }
@@ -303,7 +299,7 @@ f __allowed(methods: [string]): string = {
     let seen = for s in acc |false| |found, k| if s == m { break true } else { found }
     if seen { acc } else if m == "GET" { acc.push("GET").push("HEAD") } else { acc.push(m) }
   }
-  __join(unique, ", ")
+  unique.join(", ")
 }
 
 f __serve_connection(

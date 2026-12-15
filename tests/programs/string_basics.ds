@@ -1,0 +1,30 @@
+// `replace` swaps every occurrence; `""` goes between each two characters and at both
+// ends, as in JavaScript and Rust. `join` puts a separator between an array of strings'
+// elements. `to_number` reads decimal notation only, giving `None` for anything else.
+use file::{ read, write }
+
+f show(n) = match n { Option::Some { value } => "" + value, Option::None => "none" }
+
+// Strings the program reads from a file, so nothing is known until it runs.
+let text = "a-b-c|abc||aaa|12.5|-1e3| 3|0x10||.5|+.5|1.|1e|Infinity|7"
+let _ = sync write("words.txt", text)
+let words = match sync read("words.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => ["?"] }
+
+print(words[0].replace("-", "+"))
+print(words[1].replace("", "."))
+print(words[2].replace("", "."))
+print(words[3].replace("a", "$&"))
+print(words[3].replace("aa", "b"))
+print(words[1].replace("z", "y"))
+
+print(["x", "y", "z"].join(", "))
+print(words[0].split("-").join(""))
+let none: [string] = []
+print("[" + none.join(",") + "]")
+print("[" + ["only"].join(", ") + "]")
+
+print(for w in words |""| |acc, i| if i < 4 { acc } else { acc + show(w.to_number()) + ";" })
+print(match words[4].to_number() { Option::Some { value } => value + 1, Option::None => 0 })
+
+let numbers = for w in words where w.to_number() != Option::None { w }
+print(numbers.join(" "))

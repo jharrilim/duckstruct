@@ -3406,10 +3406,10 @@ mod statement_order {
       })
       .collect();
     // The prelude's impls (`Search` and `Get` for arrays, `Error` for `TextError`, `ToText`
-    // for bytes) come first, before the program's own.
+    // for bytes, `Replace` and `ToNumber` for strings) come first, before the program's own.
     assert_eq!(
       kinds,
-      ["impl", "impl", "impl", "impl", "expr", "impl", "expr"]
+      ["impl", "impl", "impl", "impl", "impl", "impl", "expr", "impl", "expr"]
     );
   }
 }
@@ -3761,6 +3761,27 @@ mod array_search {
       .errors()
       .map(|d| d.message.clone())
       .collect()
+  }
+
+  #[test]
+  fn known_strings_give_known_results() {
+    let t = check(
+      "let a = \"a-b\".replace(\"-\", \"+\")\n\
+       let b = [\"x\", \"y\"].join(\", \")\n\
+       let c = \"1.5\".to_number()\n\
+       let d = \" 1\".to_number()",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "'a+b'");
+    assert_eq!(display(&t, "b"), "'x, y'");
+    assert_eq!(display(&t, "c"), "Option::Some<number>");
+    assert_eq!(display(&t, "d"), "Option::None");
+  }
+
+  #[test]
+  fn join_takes_an_array_of_strings() {
+    let t = check("let a = [1, 2].join(\",\")");
+    assert_eq!(errors(&t).len(), 1, "{:?}", errors(&t));
   }
 
   #[test]

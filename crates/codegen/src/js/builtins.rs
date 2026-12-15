@@ -37,6 +37,8 @@ pub fn call(
   use PrimitiveReceiverKind::*;
   Some(match (receiver, method) {
     (Array, "length") => (format!("{}.length", recv), None),
+    // An array of strings: the same as JavaScript's.
+    (Array, "join") => (format!("{}.join({})", recv, args.join(", ")), None),
     // Duckstruct's `push` returns a new array, unlike JavaScript's.
     (Array, "push") => (
       format!(
@@ -54,7 +56,7 @@ pub fn call(
     (
       String,
       m @ ("length" | "slice" | "index_of" | "split" | "chars" | "trim" | "repeat" | "to_uppercase"
-      | "to_lowercase"),
+      | "to_lowercase" | "__is_decimal" | "__to_number"),
     ) => (
       format!(
         "Duckstruct.Lib.Primitive.Str.{}({})",

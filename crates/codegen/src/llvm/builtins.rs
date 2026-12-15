@@ -5,7 +5,7 @@
 use tycheck::primitive_methods::PrimitiveReceiverKind;
 
 /// The built-in methods of arrays.
-pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push", "to_bytes"];
+pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push", "to_bytes", "join"];
 
 /// Whether the LLVM backend implements built-in `method` of `receiver`.
 pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {

@@ -10,6 +10,7 @@ arrays are immutable, so `push` gives a new one.
 | --- | --- |
 | `xs.length()` | how many elements |
 | `xs.push(x)` | a new array with `x` added at the end |
+| `xs.join(sep)` | an array of strings' elements in one string, with `sep` between each two |
 | `xs.get(i)` | `Option::Some { value }` with the element at index `i`, or `Option::None` |
 | `xs.find(keep)` | `Option::Some { value }` with the first element `keep` accepts, or `Option::None` |
 | `xs.position(keep)` | `Option::Some { value }` with that element's index, or `Option::None` |
@@ -22,6 +23,14 @@ the first element that settles the answer.
 When the array is known as the program is compiled, so are these methods' results: the
 checker works out that `xs.any(big)` below is `true`, and warns about a `match` case
 that can't happen, as for any other value it knows.
+
+```duckstruct
+print(["a", "b", "c"].join(", "))   // a, b, c
+print("1 2 3".split(" ").join("+")) // 1+2+3
+```
+
+`join` takes an array of strings; make one of numbers into strings first, with
+`for n in ns { "" + n }`.
 
 ## Taking elements out
 
@@ -60,7 +69,7 @@ print(xs.all(big))         // false
 
 ## Where they come from
 
-`length` and `push` are built into the compiler. The others are written in Duckstruct,
+`length`, `push` and `join` are built into the compiler. The others are written in Duckstruct,
 in the [prelude](../prelude/): `get` in its `Get` trait and the searches in its `Search`
 trait, as `impl Search for array`, using
 [`break`](../../syntax/#leaving-a-loop-early). A program can give arrays methods

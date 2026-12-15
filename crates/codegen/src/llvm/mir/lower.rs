@@ -3001,6 +3001,24 @@ impl Lowerer<'_, '_> {
           Ok(b.emit(Kind::Number, Op::IntToNumber(len)))
         }
         ("to_bytes", []) => self.array_to_bytes(b, recv, elem),
+        ("join", [sep]) => {
+          let sep = self.expr(b, sep, scope)?;
+          match elem {
+            // `[]`: nothing to join.
+            None => Ok(b.emit(Kind::Str, Op::Str(String::new()))),
+            Some(Kind::Str) => Ok(b.emit(
+              Kind::Str,
+              Op::StrMethod {
+                method: crate::llvm::string_methods::StrMethod::Join,
+                args: vec![recv, sep],
+              },
+            )),
+            Some(other) => Err(format!(
+              "LLVM backend: `join` takes an array of strings, not of {}",
+              other
+            )),
+          }
+        }
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;
           let mut recv = recv;
@@ -3103,9 +3121,9 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | ParseNumber | CodeOf => Kind::Number,
-          Contains | StartsWith | EndsWith => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode => Kind::Str,
+          Length | IndexOf | ParseNumber | CodeOf | ToNumber => Kind::Number,
+          Contains | StartsWith | EndsWith | IsDecimal => Kind::Bool,
+          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join => Kind::Str,
           ToBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

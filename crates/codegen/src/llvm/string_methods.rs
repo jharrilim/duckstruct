@@ -46,6 +46,13 @@ pub(crate) enum StrMethod {
   ToLowercase,
   /// The string's UTF-8 bytes: the same block, as bytes are laid out as a string is.
   ToBytes,
+  /// `__is_decimal()`: whether the string writes a number in decimal notation.
+  IsDecimal,
+  /// `__to_number()`: the number a decimal string writes (`strtod`).
+  ToNumber,
+  /// An array's `join(sep)`, not a string's (it's not in `ALL`): the array of strings is
+  /// the first argument.
+  Join,
   /// The `json` module's leaves, not methods (they're not in `ALL`): `__parse_number(s)`,
   /// the number written in `s` (`strtod`); `__code_of(s)`, the code of `s`'s first
   /// character, or -1 for `""`; `__from_code(n)`, the character with code `n`, a Unicode
@@ -70,6 +77,8 @@ impl StrMethod {
     StrMethod::ToUppercase,
     StrMethod::ToLowercase,
     StrMethod::ToBytes,
+    StrMethod::IsDecimal,
+    StrMethod::ToNumber,
   ];
 
   pub(crate) fn name(self) -> &'static str {
@@ -87,6 +96,9 @@ impl StrMethod {
       StrMethod::ToUppercase => "to_uppercase",
       StrMethod::ToLowercase => "to_lowercase",
       StrMethod::ToBytes => "to_bytes",
+      StrMethod::IsDecimal => "__is_decimal",
+      StrMethod::ToNumber => "__to_number",
+      StrMethod::Join => "join",
       StrMethod::ParseNumber => "__parse_number",
       StrMethod::CodeOf => "__code_of",
       StrMethod::FromCode => "__from_code",
@@ -106,6 +118,11 @@ impl StrMethod {
     ]
     .into_iter()
     .find(|m| m.name() == name)
+  }
+
+  /// Whether its first argument is an array of strings rather than a string (`join`).
+  pub(crate) fn takes_an_array(self) -> bool {
+    self == StrMethod::Join
   }
 
   /// Whether its first argument is a number rather than a string (`__from_code`).
@@ -129,7 +146,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       self.context.bool_type(),
     );
     let array_t: BasicTypeEnum = super::array::array_type(self.context).into();
-    let name = format!("ds_str_{}", method.name());
+    let name = format!("ds_str_{}", method.name().trim_start_matches('_'));
     match method {
       StrMethod::Length => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
         let s = param_ptr(f, 0);
@@ -423,16 +440,123 @@ impl<'ctx> Rc<'_, 'ctx> {
         let arr = rc.array_value(b, data, pieces)?;
         e(b.build_return(Some(&arr))).map(|_| ())
       }),
-      StrMethod::ParseNumber => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+      StrMethod::ParseNumber | StrMethod::ToNumber => {
+        self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+          let strtod = rc.libc("strtod", f64_t.fn_type(&[ptr.into(), ptr.into()], false));
+          let site = e(b.build_call(
+            strtod,
+            &[param_ptr(f, 0).into(), ptr.const_null().into()],
+            "n",
+          ))?;
+          let n = returned(site)?;
+          e(b.build_return(Some(&n))).map(|_| ())
+        })
+      }
+      // Whether `strtod` reads the whole string, and the string is decimal: it starts with
+      // a digit or `.`, after a sign or none (not spaces, `inf` or `nan`), and has no `x`
+      // (not hexadecimal). The rest of decimal's grammar is `strtod`'s own.
+      StrMethod::IsDecimal => self.str_fn(&name, bool_t.into(), &[ptr.into()], |rc, b, f| {
+        let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
+        let s = param_ptr(f, 0);
+        let len = rc.byte_len(b, s)?;
+        let byte = |k: u64| -> Result<IntValue<'ctx>, String> {
+          let k = i64_t.const_int(k, false);
+          let short = e(b.build_int_compare(IntPredicate::ULT, len, k, "short"))?;
+          let at = e(b.build_select(short, len, k, "at"))?.into_int_value();
+          let p = rc.byte_ptr(b, s, at)?;
+          e(b.build_load(i8_t, p, "byte")).map(|v| v.into_int_value())
+        };
+        let (c0, c1) = (byte(0)?, byte(1)?);
+        let is = |c: IntValue<'ctx>, v: u8| {
+          e(b.build_int_compare(IntPredicate::EQ, c, i8_t.const_int(v as u64, false), "is"))
+        };
+        let starts_number = |c: IntValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+          let from0 = e(b.build_int_compare(
+            IntPredicate::UGE,
+            c,
+            i8_t.const_int(b'0' as u64, false),
+            "from0",
+          ))?;
+          let to9 = e(b.build_int_compare(
+            IntPredicate::ULE,
+            c,
+            i8_t.const_int(b'9' as u64, false),
+            "to9",
+          ))?;
+          let digit = e(b.build_and(from0, to9, "digit"))?;
+          e(b.build_or(digit, is(c, b'.')?, "starts"))
+        };
+        let signed = e(b.build_or(is(c0, b'+')?, is(c0, b'-')?, "signed"))?;
+        let after_sign = e(b.build_and(signed, starts_number(c1)?, "after_sign"))?;
+        let start_ok = e(b.build_or(starts_number(c0)?, after_sign, "start_ok"))?;
+        let strpbrk = rc.libc("strpbrk", ptr.fn_type(&[ptr.into(), ptr.into()], false));
+        let xs = e(b.build_global_string_ptr("xX", "hex_marks"))?.as_pointer_value();
+        let hex = returned(e(b.build_call(strpbrk, &[s.into(), xs.into()], "hex"))?)?;
+        let not_hex = e(b.build_is_null(hex.into_pointer_value(), "not_hex"))?;
         let strtod = rc.libc("strtod", f64_t.fn_type(&[ptr.into(), ptr.into()], false));
-        let site = e(b.build_call(
-          strtod,
-          &[param_ptr(f, 0).into(), ptr.const_null().into()],
-          "n",
+        let end_slot = e(b.build_alloca(ptr, "end_slot"))?;
+        e(b.build_call(strtod, &[s.into(), end_slot.into()], "n"))?;
+        let end = e(b.build_load(ptr, end_slot, "end"))?.into_pointer_value();
+        let whole = rc.byte_ptr(b, s, len)?;
+        let read_all = e(b.build_int_compare(
+          IntPredicate::EQ,
+          e(b.build_ptr_to_int(end, i64_t, "end"))?,
+          e(b.build_ptr_to_int(whole, i64_t, "whole"))?,
+          "read_all",
         ))?;
-        let n = returned(site)?;
-        e(b.build_return(Some(&n))).map(|_| ())
+        let ok = e(b.build_and(start_ok, not_hex, "ok"))?;
+        let ok = e(b.build_and(ok, read_all, "ok"))?;
+        e(b.build_return(Some(&ok))).map(|_| ())
       }),
+      // Measured, then written: each element, and the separator after all but the last.
+      StrMethod::Join => self.str_fn(
+        &name,
+        ptr.into(),
+        &[array_t.into(), ptr.into()],
+        |rc, b, f| {
+          let i64_t = rc.context.i64_type();
+          let arr = f.get_nth_param(0).unwrap().into_struct_value();
+          let sep = param_ptr(f, 1);
+          let (data, n) = super::array::array_parts(b, arr)?;
+          let lsep = rc.byte_len(b, sep)?;
+          let one = i64_t.const_int(1, false);
+          let element =
+            |b: &Builder<'ctx>, i: IntValue<'ctx>| -> Result<PointerValue<'ctx>, String> {
+              let slot = unsafe { e(b.build_gep(rc.ptr_t(), data, &[i], "slot"))? };
+              e(b.build_load(rc.ptr_t(), slot, "piece")).map(|v| v.into_pointer_value())
+            };
+          // The separator's bytes after element `i`: none after the last.
+          let gap = |b: &Builder<'ctx>, i: IntValue<'ctx>| -> Result<IntValue<'ctx>, String> {
+            let next = e(b.build_int_add(i, one, "next"))?;
+            let last = e(b.build_int_compare(IntPredicate::EQ, next, n, "last"))?;
+            e(b.build_select(last, i64_t.const_zero(), lsep, "gap")).map(|v| v.into_int_value())
+          };
+          let total = e(b.build_alloca(i64_t, "total"))?;
+          e(b.build_store(total, i64_t.const_zero()))?;
+          rc.each_index(b, f, n, |b, i| {
+            let piece = element(b, i)?;
+            let t = e(b.build_load(i64_t, total, "t"))?.into_int_value();
+            let t = e(b.build_int_add(t, rc.byte_len(b, piece)?, "t"))?;
+            let t = e(b.build_int_add(t, gap(b, i)?, "t"))?;
+            e(b.build_store(total, t)).map(|_| ())
+          })?;
+          let size = e(b.build_load(i64_t, total, "size"))?.into_int_value();
+          let out = rc.new_string(b, size)?;
+          e(b.build_store(total, i64_t.const_zero()))?;
+          rc.each_index(b, f, n, |b, i| {
+            let piece = element(b, i)?;
+            let len = rc.byte_len(b, piece)?;
+            let at = e(b.build_load(i64_t, total, "at"))?.into_int_value();
+            e(b.build_memcpy(rc.byte_ptr(b, out, at)?, 1, piece, 1, len))?;
+            let at = e(b.build_int_add(at, len, "at"))?;
+            let g = gap(b, i)?;
+            e(b.build_memcpy(rc.byte_ptr(b, out, at)?, 1, sep, 1, g))?;
+            let at = e(b.build_int_add(at, g, "at"))?;
+            e(b.build_store(total, at)).map(|_| ())
+          })?;
+          e(b.build_return(Some(&out))).map(|_| ())
+        },
+      ),
       StrMethod::CodeOf => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
         let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
         let s = param_ptr(f, 0);

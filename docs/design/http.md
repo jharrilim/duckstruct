@@ -289,8 +289,11 @@ Smaller, not blocking:
   body with the argument types they have, as a call by name does
   (`function_values_by_argument`); `+` itself is unchanged, since typing it as unknown
   lost what folds and recursion over numbers know.
-- Strings have no `replace` and arrays of strings no `join`, and there's no way to read
-  a number from a string; tests and `http` write these as folds.
+- Fixed after: strings had no `replace` and arrays of strings no `join`, and there was
+  no way to read a number from a string. `join` is built in on both backends; the
+  prelude writes `replace` with `split` and `join`, and `to_number` (an `Option`) with a
+  hidden `__to_number` that reads decimal notation alone, the same on both. `http`'s
+  `Content-Length` keeps its own `__digits`, as a length is digits only.
 
 - `f(string): Res` isn't accepted where `f(string): Task<Res>` is expected. The handler
   type with all four shapes makes this not matter here.

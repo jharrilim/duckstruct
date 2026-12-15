@@ -59,6 +59,14 @@ Duckstruct.Lib.Primitive.Str =
           return c.toLowerCase();
         }).join("");
       },
+      // Decimal notation only, as on LLVM: JavaScript's own `Number` also reads `""`,
+      // spaces, `0x10` and `Infinity`.
+      __is_decimal: function (s) {
+        return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
+      },
+      __to_number: function (s) {
+        return Number(s);
+      },
       repeat: function (s, n) {
         return n > 0 ? s.repeat(Math.floor(n)) : "";
       },

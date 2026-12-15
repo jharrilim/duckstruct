@@ -45,6 +45,27 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     array::array_push_evaluate,
   ),
   method(
+    Array,
+    "join",
+    1,
+    array::array_join_signature,
+    array::array_join_evaluate,
+  ),
+  method(
+    Str,
+    "__is_decimal",
+    0,
+    string::is_decimal_signature,
+    string::is_decimal_evaluate,
+  ),
+  method(
+    Str,
+    "__to_number",
+    0,
+    string::to_number_signature,
+    string::to_number_evaluate,
+  ),
+  method(
     Str,
     "length",
     0,

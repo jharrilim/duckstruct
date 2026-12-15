@@ -274,7 +274,9 @@ fn check_kinds(
     }
     Op::StrMethod { method, args } => {
       if let Some(s) = args.first() {
-        if method.takes_a_number_first() {
+        if method.takes_an_array() {
+          expect(*s, "an array", |k| matches!(k, Kind::Array(_)));
+        } else if method.takes_a_number_first() {
           expect(*s, "a number", |k| k == Kind::Number);
         } else {
           expect(*s, "a string", |k| k == Kind::Str);

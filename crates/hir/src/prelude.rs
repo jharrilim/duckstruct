@@ -35,6 +35,19 @@ impl ToText for bytes {
   }
 }
 
+trait Replace { f replace(self, from: string, to: string); }
+impl Replace for string {
+  f replace(self, from: string, to: string): string =
+    if from != "" { self.split(from).join(to) }
+    else if self.length() == 0 { to }
+    else { to + self.chars().join(to) + to }
+}
+trait ToNumber { f to_number(self); }
+impl ToNumber for string {
+  f to_number(self) =
+    if self.__is_decimal() { Option::Some { value: self.__to_number() } } else { Option::None }
+}
+
 trait Get {
   f get(self, i: number);
 }
@@ -49,6 +62,7 @@ impl Get for array {
 pub(crate) const USES: &[(&str, &[&str])] = &[
   ("Search", &["Option"]),
   ("Get", &["Option"]),
+  ("ToNumber", &["Option"]),
   ("ToText", &["Result", "TextError"]),
 ];
 

@@ -11,6 +11,7 @@
 //! | `s.chars()` | its characters |
 //! | `s.trim()` | without ASCII whitespace (space, tab, newlines, form feed) at either end |
 //! | `s.repeat(n)` | `n` copies joined (`""` for `n` of 0 or less; `n` rounded down) |
+//! | `s.__is_decimal()`, `s.__to_number()` | whether `s` writes a number in decimal (see [`decimal`]), and that number: the prelude's `to_number` is written with them |
 //! | `s.to_uppercase()`, `s.to_lowercase()` | each character in upper or lower case, by Unicode's mappings without a locale; one may become several (`ß` to `SS`) |
 //!
 //! Case is converted one character at a time, so context doesn't change a mapping: `Σ`
@@ -187,6 +188,65 @@ pub(super) fn to_lowercase_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
       .flat_map(char::to_lowercase)
       .collect::<String>(),
   ))
+}
+
+/// The number `s` writes, when it's decimal notation as both backends read it: a sign or
+/// none, digits with a `.` among or after them (or a `.` and digits), and an exponent
+/// (`e` or `E`, a sign or none, digits) or none. Nothing else: no spaces, `0x`, `_`,
+/// `Infinity` or `NaN`.
+pub fn decimal(s: &str) -> Option<f64> {
+  let b = s.as_bytes();
+  let mut i = 0;
+  if matches!(b.first(), Some(b'+' | b'-')) {
+    i += 1;
+  }
+  let digits = |i: &mut usize| {
+    let from = *i;
+    while b.get(*i).is_some_and(u8::is_ascii_digit) {
+      *i += 1;
+    }
+    *i - from
+  };
+  let mut n = digits(&mut i);
+  if b.get(i) == Some(&b'.') {
+    i += 1;
+    n += digits(&mut i);
+  }
+  if n == 0 {
+    return None;
+  }
+  if matches!(b.get(i), Some(b'e' | b'E')) {
+    i += 1;
+    if matches!(b.get(i), Some(b'+' | b'-')) {
+      i += 1;
+    }
+    if digits(&mut i) == 0 {
+      return None;
+    }
+  }
+  if i != b.len() {
+    return None;
+  }
+  // Rust reads `+.5` and `1.` as the backends do.
+  s.parse().ok()
+}
+
+pub(super) fn is_decimal_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::Boolean(None))
+}
+
+pub(super) fn is_decimal_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(Ty::Boolean(Some(decimal(known_str(recv)?).is_some())))
+}
+
+pub(super) fn to_number_signature(recv: &Ty) -> Option<Ty> {
+  method(recv, vec![], Ty::Number(None))
+}
+
+pub(super) fn to_number_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
+  Some(Ty::Number(Some(
+    decimal(known_str(recv)?).unwrap_or(f64::NAN),
+  )))
 }
 
 pub(super) fn repeat_signature(recv: &Ty) -> Option<Ty> {

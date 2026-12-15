@@ -1,4 +1,5 @@
-//! Arrays' built-in methods: `length` and `push`.
+//! Arrays' built-in methods: `length`, `push`, and `join` (an array of strings' elements
+//! with `sep` between each two, `""` for none).
 
 use tycheck::typed_hir::{ArrayTy, Ty};
 
@@ -40,6 +41,39 @@ pub(super) fn array_push_signature(recv: &Ty) -> Option<Ty> {
     // Duckstruct's `.push` returns the array (unlike JS-native `Array.prototype.push`).
     ret: Some(Box::new(Ty::array_of(elem))),
   })
+}
+
+pub(super) fn array_join_signature(recv: &Ty) -> Option<Ty> {
+  // Strings only (`[]`, and elements not known yet, may be): a number's text is `"" + n`.
+  if !matches!(recv, Ty::Array(_))
+    || !matches!(
+      array_element_ty(recv),
+      Ty::String(_) | Ty::Generic | Ty::Never
+    )
+  {
+    return None;
+  }
+  Some(Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::String(None))),
+  })
+}
+
+pub(super) fn array_join_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let Some(Ty::String(Some(sep))) = args.first() else {
+    return None;
+  };
+  let Ty::Array(ArrayTy::Elements(elems)) = recv else {
+    return None;
+  };
+  let parts = elems
+    .iter()
+    .map(|e| match e {
+      Ty::String(Some(s)) => Some(s.as_str()),
+      _ => None,
+    })
+    .collect::<Option<Vec<_>>>()?;
+  Some(Ty::String(Some(parts.join(sep))))
 }
 
 /// `[1, 2].push(3)` folds to the constant array `[1, 2, 3]` so codegen can emit a literal.

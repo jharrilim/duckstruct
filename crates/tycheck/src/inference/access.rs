@@ -626,8 +626,9 @@ impl TyCheck {
                 span,
               )
               .with_primary_label(label);
-              // The built-in methods it does have, if any.
-              let methods: Vec<String> = self
+              // The methods it does have, if any: built in, then from the prelude's
+              // traits (`replace`, ...).
+              let mut methods: Vec<String> = self
                 .primitive_methods
                 .unwrap_or_default()
                 .iter()
@@ -640,6 +641,12 @@ impl TyCheck {
                 })
                 .map(|d| format!("`{}`", d.name))
                 .collect();
+              methods.extend(
+                self
+                  .implemented_methods(primitive)
+                  .into_iter()
+                  .map(|(name, _)| format!("`{}`", name)),
+              );
               if !methods.is_empty() {
                 // `bytes` is already plural.
                 let many = match primitive {
