@@ -1,0 +1,102 @@
+// Functions a block's `let`s hold call themselves, each other and the block's other
+// functions, whether or not they capture anything. The values are known only when it runs.
+
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let z = count(100) - 100
+f apply(h, x) = h(x)
+
+// One calling itself, without and with a capture.
+f itself(n) {
+  let s = f(k) = if k <= 0 { 3 } else { s(k - 1) + 1 }
+  let t = f(k) = if k <= 0 { n } else { t(k - 1) + 1 }
+  "${s(n)} ${t(n)}"
+}
+print(itself(z + 2))
+
+// A `let` one and an `f` one calling each other, called by either name.
+f pair(n) {
+  let s = f(k) = if k <= 0 { "s" } else { q(k - 1) + "a" }
+  f q(k) = if k <= 0 { "q" } else { s(k - 1) + "b" }
+  "${s(n)} ${q(n)}"
+}
+print(pair(z + 3))
+
+// Two `let` ones, without and with a capture.
+f lets(n) {
+  let s = f(k) = if k <= 0 { 3 } else { q(k - 1) }
+  let q = f(k) = if k <= 0 { 6 } else { s(k - 1) }
+  let t = f(k) = if k <= 0 { n } else { u(k - 1) + 1 }
+  let u = f(k) = if k <= 0 { 6 } else { t(k - 1) + n }
+  "${s(n)} ${t(n)}"
+}
+print(lets(z + 3))
+
+// A pair in the body of one of a pair.
+f nested(n) {
+  let s = f(n) = if n <= 0 { 3 } else { q(n - 1) }
+  f q(n) = if n <= 0 { 6 } else {
+    let t = s(n - 1)
+    let r = f(n) = if n <= 0 { 6 } else { u(n - 1) }
+    let u = f(n) = if n <= 0 { 2 } else { r(n - 1) }
+    t + u(1)
+  }
+  s(n)
+}
+print(nested(z + 2))
+
+// In a block that isn't a function's.
+let top = {
+  let s = f(n) = if n <= 0 { 3 } else { q(n - 1) }
+  f q(n) = if n <= 0 { 6 } else { s(n - 1) }
+  s(z + 3)
+}
+print(top)
+
+// Given to another function, by their own bodies and by a function made in one.
+f given(n) {
+  f a(k) = if k <= 0 { 3 } else { apply(a, k - 1) + 1 }
+  f b(k) = if k <= 0 { 6 } else { apply(c, k - 1) + 2 }
+  let c = f(k) = if k <= 0 { 9 } else { apply(f(j) = b(j) + a(j), k - 1) }
+  "${a(n)} ${b(n)}"
+}
+print(given(z + 2))
+print(given(z + 3))
+
+// Returned from their block.
+f returned(n) {
+  let s = f(k) = if k <= 0 { 3 } else { q(k - 1) }
+  let q = f(k) = if k <= 0 { n } else { s(k - 1) }
+  { s: s, q: q }
+}
+let o = returned(z + 9)
+print(o.s(z + 3))
+print(o.q(z + 3))
+
+// A function called from where another of its names is something else.
+f called(n) {
+  f h(n) = if n <= 0 { 100 } else { h(n - 1) + 7 }
+  h(n)
+}
+f calling(n) {
+  f h(n) = if n <= 0 { 1 } else { h(n - 1) + 1 }
+  h(called(n))
+}
+print(calling(z + 2))
+f waiting(n) {
+  f h(k) = q(k) + 1
+  let w = called(n)
+  let q = f(k) = k * 2
+  h(w)
+}
+print(waiting(z + 2))
+
+// What's used only by a function that's given to another, not called.
+f uses(n) {
+  f s(k) = if k <= 0 { n } else { q(k - 1) }
+  f q(k) = if k <= 0 { 6 } else {
+    f r(j) = s(j) + 1
+    apply(r, k - 1)
+  }
+  s(n)
+}
+print(uses(z + 4))

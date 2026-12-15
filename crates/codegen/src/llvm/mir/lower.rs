@@ -26,6 +26,9 @@ use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 /// visible after them in their own block.
 type Scope = HashMap<String, Var>;
 
+/// Functions defined in blocks: name to definition.
+type LocalFunctions = std::rc::Rc<HashMap<String, TypedDatabaseIdx>>;
+
 /// Functions a block defines that call each other (directly or through one another) and
 /// capture what the block defines. None captures another, which would make a reference
 /// cycle: each captures what any of them uses (`captures`), and a member's body makes the
@@ -60,12 +63,16 @@ struct Lowerer<'g, 't> {
   /// of a recursive call whose kind was assumed, and the version called. A conditional
   /// joining one with another kind gives it that kind, as the type checker does.
   provisional: Vec<HashMap<Var, String>>,
-  /// Functions defined with `f name(...)` inside a block (by name): a call to one from its
-  /// own body (recursion) when it captures nothing, so has no closure value to call.
-  local_functions: HashMap<String, TypedDatabaseIdx>,
+  /// The functions of the blocks around what's being lowered (by name), defined with
+  /// `f name(...)` or `let name = f(...) ...`: what a name means where it isn't in scope,
+  /// as a function that captures nothing isn't given a closure of itself or the others.
+  local_functions: LocalFunctions,
+  /// What `local_functions` is for the body of each function made in a block or another
+  /// function, by that body: those around its definition, not around a call to it.
+  functions_around: HashMap<TypedDatabaseIdx, LocalFunctions>,
   /// Functions of the blocks being lowered not made yet, as they use something the block
-  /// defines further down: by name, what they still wait for (see `block_needs`).
-  unmade: HashMap<String, Vec<String>>,
+  /// defines further down: by definition, what they still wait for (see `block_needs`).
+  unmade: HashMap<TypedDatabaseIdx, Vec<String>>,
   /// The group of each block function in one (see `Group`), by its definition.
   groups: HashMap<TypedDatabaseIdx, std::rc::Rc<Group>>,
   /// Lowering a blocking version (for `sync`): calls to async functions call their
@@ -186,7 +193,8 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     in_progress: HashSet::new(),
     assumed: HashMap::new(),
     provisional: Vec::new(),
-    local_functions: HashMap::new(),
+    local_functions: LocalFunctions::default(),
+    functions_around: HashMap::new(),
     unmade: HashMap::new(),
     groups: HashMap::new(),
     blocking: false,
@@ -491,9 +499,18 @@ impl Lowerer<'_, '_> {
     declared: Option<Kind>,
     coroutine: bool,
   ) -> Result<Function, String> {
-    self.in_own_function(|this| {
+    // Its names mean what they do where it's defined, wherever it's called from.
+    let around = self
+      .functions_around
+      .get(&def.body)
+      .cloned()
+      .unwrap_or_default();
+    let outer = std::mem::replace(&mut self.local_functions, around);
+    let func = self.in_own_function(|this| {
       this.lower_body_inner(llvm_name, def, closure, arg_kinds, declared, coroutine)
-    })
+    });
+    self.local_functions = outer;
+    func
   }
 
   fn lower_body_inner(
@@ -1372,11 +1389,14 @@ impl Lowerer<'_, '_> {
           b.name(v, var);
           return Ok(v);
         }
-        if let Some(stmt) = tycheck.ty_db.own_definition(var) {
-          // A top-level function used as a value captures nothing.
-          if let TypedExpr::FunctionDef(_) = tycheck.ty_db.expr(stmt.value()) {
+        let local = self.local_functions.get(var).copied();
+        let own = || tycheck.ty_db.own_definition(var).map(|stmt| *stmt.value());
+        if let Some(def) = local.or_else(own) {
+          // A top-level function used as a value captures nothing, nor does a block's that
+          // isn't in scope where it's used (in its own body, or another's).
+          if let TypedExpr::FunctionDef(_) = tycheck.ty_db.expr(&def) {
             let shape = self.generator.intern_func(FuncShape {
-              def: *stmt.value(),
+              def,
               name: Some(var.clone()),
               captures: Vec::new(),
             })?;
@@ -1448,11 +1468,15 @@ impl Lowerer<'_, '_> {
         let mut needs = self.block_needs(stmts, &scope);
         self.group_functions(stmts, &mut needs);
         let outer_unmade = self.unmade.clone();
+        let outer_functions = self.local_functions.clone();
         let mut waiting: Vec<(String, TypedDatabaseIdx)> = Vec::new();
-        for stmt in stmts {
-          if let TypedStmt::FunctionDef { name, value, .. } = stmt {
-            self.local_functions.insert(name.clone(), *value);
-          }
+        let functions = self.block_functions(stmts);
+        if !functions.is_empty() {
+          std::rc::Rc::make_mut(&mut self.local_functions).extend(functions.iter().cloned());
+        }
+        // (One can be called before it's made, if it captures nothing.)
+        for (_, value) in &functions {
+          self.record_functions_around(value);
         }
         for (k, stmt) in stmts.iter().enumerate() {
           match stmt {
@@ -1489,20 +1513,21 @@ impl Lowerer<'_, '_> {
             });
             let Some(i) = ready else { break };
             let (name, value) = waiting.remove(i);
-            self.unmade.remove(&name);
+            self.unmade.remove(&value);
             let v = self.expr(b, &value, &scope)?;
             scope.insert(name, v);
           }
-          for (name, _) in &waiting {
+          for (name, value) in &waiting {
             let missing = needs[name]
               .iter()
               .filter(|x| !scope.contains_key(*x))
               .cloned()
               .collect();
-            self.unmade.insert(name.clone(), missing);
+            self.unmade.insert(*value, missing);
           }
         }
         self.unmade = outer_unmade;
+        self.local_functions = outer_functions;
         // A block that ends in a `let` (or has nothing) produces 0, like `print`.
         match last {
           Some(v) => Ok(v),
@@ -1593,6 +1618,7 @@ impl Lowerer<'_, '_> {
         self.method_call(b, recv, method, trait_name.as_deref(), args, ty, scope)
       }
       TypedExpr::FunctionDef(fd) => {
+        self.record_functions_around(idx);
         // A lambda captures the locals its body refers to (other than its parameters); a
         // member of a group, what any of them refers to.
         let names: Vec<String> = match self.groups.get(idx) {
@@ -1613,7 +1639,7 @@ impl Lowerer<'_, '_> {
         captured.sort_by(|a, b| a.0.cmp(&b.0));
         let shape = self.generator.intern_func(FuncShape {
           def: *idx,
-          name: fd.name.clone(),
+          name: fd.name.clone().or_else(|| self.local_function_name(idx)),
           captures: captured
             .iter()
             .map(|(n, v)| (n.clone(), b.kind(*v)))
@@ -2792,26 +2818,28 @@ impl Lowerer<'_, '_> {
     };
     if let Some((name, missing)) = called
       .filter(|n| !scope.contains_key(*n))
-      .and_then(|n| self.unmade.get(n).map(|m| (n, m)))
+      .and_then(|n| self.still_waits_for(n).map(|m| (n, m)))
     {
       let listed = missing
         .iter()
         .map(|m| format!("`{}`", m))
         .collect::<Vec<_>>()
         .join(", ");
-      return Err(if missing.iter().all(|m| self.unmade.contains_key(m)) {
-        // (Functions waiting for each other are a group, made together: these wait for
-        // something further down.)
-        format!(
+      return Err(
+        if missing.iter().all(|m| self.still_waits_for(m).is_some()) {
+          // (Functions waiting for each other are a group, made together: these wait for
+          // something further down.)
+          format!(
           "LLVM backend: `{}` can't be called here: it uses {}, which uses what's defined after this call",
           name, listed
         )
-      } else {
-        format!(
-          "LLVM backend: `{}` can't be called here: it uses {}, defined after this call",
-          name, listed
-        )
-      });
+        } else {
+          format!(
+            "LLVM backend: `{}` can't be called here: it uses {}, defined after this call",
+            name, listed
+          )
+        },
+      );
     }
     let named = match callee {
       TypedExpr::VariableRef { var, .. }
@@ -2855,6 +2883,47 @@ impl Lowerer<'_, '_> {
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// The functions `stmts` (a block) defines, with `f name(...)` or `let name = f(...) ...`.
+  fn block_functions(&self, stmts: &[TypedStmt]) -> Vec<(String, TypedDatabaseIdx)> {
+    stmts
+      .iter()
+      .filter_map(|s| match s {
+        TypedStmt::FunctionDef { name, value, .. } | TypedStmt::VariableDef { name, value, .. }
+          if matches!(
+            self.generator.tycheck.ty_db.expr(value),
+            TypedExpr::FunctionDef(_)
+          ) =>
+        {
+          Some((name.clone(), *value))
+        }
+        _ => None,
+      })
+      .collect()
+  }
+
+  /// Has the body of function `def`, defined here, use the local functions there are here.
+  fn record_functions_around(&mut self, def: &TypedDatabaseIdx) {
+    if let TypedExpr::FunctionDef(fd) = self.generator.tycheck.ty_db.expr(def) {
+      self
+        .functions_around
+        .insert(fd.body, self.local_functions.clone());
+    }
+  }
+
+  /// The name of local function `def`, which a `let` gives it if it has none of its own.
+  fn local_function_name(&self, def: &TypedDatabaseIdx) -> Option<String> {
+    self
+      .local_functions
+      .iter()
+      .find(|(_, value)| *value == def)
+      .map(|(name, _)| name.clone())
+  }
+
+  /// What local function `name` still waits for, if it isn't made yet.
+  fn still_waits_for(&self, name: &str) -> Option<&Vec<String>> {
+    self.unmade.get(self.local_functions.get(name)?)
   }
 
   /// For each function `stmts` (a block) defines (with `f name(...)` or
@@ -2922,17 +2991,7 @@ impl Lowerer<'_, '_> {
   /// waits for rather than for each other.
   fn group_functions(&mut self, stmts: &[TypedStmt], needs: &mut HashMap<String, Vec<String>>) {
     let tycheck = self.generator.tycheck;
-    let functions: Vec<(String, TypedDatabaseIdx)> = stmts
-      .iter()
-      .filter_map(|s| match s {
-        TypedStmt::FunctionDef { name, value, .. } | TypedStmt::VariableDef { name, value, .. }
-          if matches!(tycheck.ty_db.expr(value), TypedExpr::FunctionDef(_)) =>
-        {
-          Some((name.clone(), *value))
-        }
-        _ => None,
-      })
-      .collect();
+    let functions = self.block_functions(stmts);
     // The block's functions each reaches through what it waits for.
     let reach = |from: &str| {
       let mut seen: HashSet<String> = HashSet::new();

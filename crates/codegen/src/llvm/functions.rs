@@ -29,6 +29,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         for st in stmts {
           match st {
             TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => visit(e),
+            // (By its body: its name is the block's own.)
+            TypedStmt::FunctionDef { value, .. } => match self.tycheck.ty_db.expr(value) {
+              TypedExpr::FunctionDef(fd) => visit(&fd.body),
+              _ => visit(value),
+            },
             _ => {}
           }
         }

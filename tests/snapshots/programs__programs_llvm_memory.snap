@@ -71,6 +71,7 @@ later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
 later_functions: live=0 allocations=2 bytes=67
 let_alias_of_shadowed_binding: live=0 allocations=36 bytes=2044
+let_function_recursion: live=0 allocations=10 bytes=293
 local_function_calls: live=0 allocations=10 bytes=310
 local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=0 bytes=0
