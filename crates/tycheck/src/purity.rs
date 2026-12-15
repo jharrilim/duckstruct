@@ -8,13 +8,13 @@
 
 use crate::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{Ty, TypedExpr, TypedStmt},
+  typed_hir::{ArrayTy, Ty, TypedCaseStep, TypedExpr, TypedMatchCase, TypedStmt},
   TyCheck,
 };
 
 impl TyCheck {
-  /// True when evaluating `idx` has no side effects, so it can be replaced by its
-  /// compile-time value. Conservative: calls the checker couldn't follow into a body
+  /// True when evaluating `idx` has no side effects and can't stop the program, so it can be
+  /// replaced by its compile-time value. Conservative: calls the checker couldn't follow into a body
   /// (builtins like `print`, recursive calls, dynamic method calls) count as impure.
   pub fn is_pure(&self, idx: &TypedDatabaseIdx) -> bool {
     match self.ty_db.expr(idx) {
@@ -34,12 +34,9 @@ impl TyCheck {
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
       TypedExpr::Match { subject, cases, .. } => {
-        self.is_pure(subject) && cases.iter().all(|c| self.is_pure(&c.body))
+        self.is_pure(subject) && cases.iter().all(|c| self.is_pure_case(c))
       }
-      TypedExpr::Block { stmts, .. } => stmts.iter().all(|s| match s {
-        TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => self.is_pure(e),
-        _ => true,
-      }),
+      TypedExpr::Block { stmts, .. } => stmts.iter().all(|s| self.is_pure_stmt(s)),
       TypedExpr::Conditional {
         condition,
         then_branch,
@@ -50,7 +47,10 @@ impl TyCheck {
         fields.values().all(|v| self.is_pure(v))
       }
       TypedExpr::ObjectFieldAccess { object, .. } => self.is_pure(object),
-      TypedExpr::Index { array, index, .. } => self.is_pure(array) && self.is_pure(index),
+      // One out of range stops the program.
+      TypedExpr::Index { array, index, .. } => {
+        self.is_pure(array) && self.is_pure(index) && self.is_index_in_range(array, index)
+      }
       TypedExpr::Range { start, end, .. } => self.is_pure(start) && self.is_pure(end),
       TypedExpr::Interpolated { parts, .. } => parts.iter().all(|p| self.is_pure(p)),
       TypedExpr::ArrayElement { array, .. }
@@ -73,16 +73,23 @@ impl TyCheck {
       // It may never end.
       TypedExpr::While { .. } => false,
       TypedExpr::DynamicMethodCall { .. } => false,
-      TypedExpr::FunctionCall { def, args, ret, .. } => {
+      TypedExpr::FunctionCall { def, args, ret, ty } => {
         if !args.iter().all(|a| self.is_pure(a)) {
           return false;
         }
         match self.ty_db.expr(def) {
-          // Built-in methods on arrays (`.length()`, `.push(x)`) only compute a value.
-          TypedExpr::ObjectFieldAccess { object, .. }
-            if matches!(self.ty_db.expr(object).ty(), Ty::Array(_)) =>
+          // Built-in methods (`.length()`, `.push(x)`) only compute a value. (A trait's
+          // method on one of these is called as the function it is, not as a field.) But
+          // an array holding a number that isn't a byte stops the program at `to_bytes`,
+          // so that has to have been worked out.
+          TypedExpr::ObjectFieldAccess { object, field, .. }
+            if matches!(
+              self.ty_db.expr(object).ty(),
+              Ty::Array(_) | Ty::String(_) | Ty::Bytes(_)
+            ) =>
           {
-            self.is_pure(object)
+            let may_stop = field == "to_bytes" && matches!(self.ty_db.expr(object).ty(), Ty::Array(_));
+            self.is_pure(object) && (!may_stop || ty.has_value())
           }
           // Otherwise `ret` is the callee's body as inferred for this call, when the
           // checker followed the call into it. A builtin (`print`), a recursive call or a
@@ -93,6 +100,35 @@ impl TyCheck {
           },
         }
       }
+    }
+  }
+
+  fn is_pure_stmt(&self, stmt: &TypedStmt) -> bool {
+    match stmt {
+      TypedStmt::Expr(e) | TypedStmt::VariableDef { value: e, .. } => self.is_pure(e),
+      _ => true,
+    }
+  }
+
+  /// A `match` case: its pattern's parts and guard are evaluated to see whether it matches.
+  fn is_pure_case(&self, case: &TypedMatchCase) -> bool {
+    case.steps.iter().all(|step| match step {
+      TypedCaseStep::Let(stmt) => self.is_pure_stmt(stmt),
+      TypedCaseStep::Check(check) | TypedCaseStep::Is { check, .. } => self.is_pure(check),
+    }) && case.guard.iter().all(|g| self.is_pure(g))
+      && self.is_pure(&case.body)
+  }
+
+  /// Whether `array[index]` is known to be an element, however the program runs.
+  fn is_index_in_range(&self, array: &TypedDatabaseIdx, index: &TypedDatabaseIdx) -> bool {
+    let length = match self.ty_db.expr(array).ty() {
+      Ty::Array(ArrayTy::Elements(elems)) => elems.len(),
+      Ty::Bytes(Some(bytes)) => bytes.len(),
+      _ => return false,
+    };
+    match self.ty_db.expr(index).ty() {
+      Ty::Number(Some(i)) => i >= 0.0 && i < length as f64 && i.fract() == 0.0,
+      _ => false,
     }
   }
 }

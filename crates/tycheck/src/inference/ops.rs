@@ -261,7 +261,9 @@ impl TyCheck {
         (Ty::Generic, Ty::String(_)) => Ty::String(None),
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
         // `"count: " + 3`: the number written as text.
-        (Ty::String(_), Ty::Number(_)) | (Ty::Number(_), Ty::String(_)) => Ty::String(None),
+        (l @ Ty::String(_), r @ Ty::Number(_)) | (l @ Ty::Number(_), r @ Ty::String(_)) => {
+          Ty::String(l.known_text().zip(r.known_text()).map(|(l, r)| l + &r))
+        }
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Bytes(Some([lhs, rhs].concat())),
         (Ty::Bytes(_), Ty::Bytes(_) | Ty::Generic) | (Ty::Generic, Ty::Bytes(_)) => Ty::Bytes(None),
         (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs))) => {

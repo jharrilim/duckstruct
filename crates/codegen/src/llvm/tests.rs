@@ -346,7 +346,8 @@ fn llvm_ir_recursive_function_calls_itself() {
 
 #[test]
 fn llvm_ir_boolean_function_returns_i1() {
-  let ir = llvm_for("f is_big(n) { n > 2 }\nis_big(3)");
+  // Called through `show` so `is_big` runs at runtime instead of folding to a constant.
+  let ir = llvm_ir_with_prelude("f is_big(n) { n > 2 }\nf show(n) { print(is_big(n)) }\nshow(3)");
   assert!(ir.contains("define i1 @f_is_big(double"), "ir:\n{}", ir);
 }
 

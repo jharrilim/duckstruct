@@ -1,0 +1,6 @@
+// The call's result is known, but an index in it that's out of range still stops the program.
+let i = while s < 7 |0| |s| s + 1
+f third(xs: [number], i: number) { xs[i]; 3 }
+print("before")
+print(third([1, 2], i))
+print("after")

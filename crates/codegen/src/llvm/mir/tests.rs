@@ -371,3 +371,30 @@ f dec(x) { x - 1 }
 f show(c: boolean) { let g = if c { inc } else { dec }; print(g(1)) }"
   ));
 }
+
+#[test]
+fn lower_known_values_to_constants() {
+  // Everything here is worked out while compiling, so `main` only prints constants.
+  assert_snapshot!(mir_for(
+    "let name = \"duck\"
+let n = 7
+print(\"hello, \" + name)
+print(\"${n} ${name}s\")
+print(name.to_uppercase())
+print(n == 7)
+let doubled = for x in [1, 2, 3] x * 2
+print(doubled[1])
+let o = { tag: name + \"!\" }
+print(o.tag)"
+  ));
+}
+
+#[test]
+fn lower_keeps_what_a_known_value_does_on_the_way() {
+  // The results are known, but `side()` prints.
+  assert_snapshot!(mir_for(
+    "f side() { print(\"side\"); \"lit\" }
+print(side() + \"!\")
+print(if side() == \"lit\" { \"yes\" } else { \"no\" })"
+  ));
+}

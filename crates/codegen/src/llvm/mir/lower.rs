@@ -1251,6 +1251,76 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// Whether `node` works something out, which a value known while compiling can replace. A
+  /// literal is already as plain as it gets, and an array or object is better built from
+  /// its parts (each replaced on its own). Reading an array out of something shares it,
+  /// where its value would be another copy.
+  fn may_replace(node: &TypedExpr) -> bool {
+    let reads = matches!(
+      node,
+      TypedExpr::ObjectFieldAccess { .. }
+        | TypedExpr::Index { .. }
+        | TypedExpr::ArrayElement { .. }
+        | TypedExpr::ArrayElementFromEnd { .. }
+        | TypedExpr::ArrayRest { .. }
+    );
+    match node {
+      TypedExpr::Binary { .. }
+      | TypedExpr::Unary { .. }
+      | TypedExpr::Block { .. }
+      | TypedExpr::Conditional { .. }
+      | TypedExpr::FunctionCall { .. }
+      | TypedExpr::Interpolated { .. }
+      | TypedExpr::Is { .. }
+      | TypedExpr::Match { .. }
+      | TypedExpr::For { .. } => true,
+      _ => reads && !matches!(node.ty(), Ty::Array(_)),
+    }
+  }
+
+  /// The value that `ty` says is known while compiling, when it's one an operation can hold:
+  /// a number, boolean, string or bytes, or an array of one of those.
+  fn known_value(&mut self, b: &mut FunctionBuilder, ty: &Ty) -> Option<Var> {
+    let Ty::Array(ArrayTy::Elements(elems)) = ty else {
+      return Self::known_scalar(b, ty);
+    };
+    let kind = match elems.first() {
+      Some(first) => Some(Self::scalar_kind(first)?),
+      None => None,
+    };
+    if !elems.iter().all(|e| Self::scalar_kind(e) == kind) {
+      return None;
+    }
+    let elems = elems
+      .iter()
+      .map(|e| Self::known_scalar(b, e))
+      .collect::<Option<Vec<Var>>>()?;
+    let arr = self.generator.intern_array(kind);
+    Some(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
+  }
+
+  /// The kind of the known number, boolean, string or bytes that `ty` is the type of.
+  fn scalar_kind(ty: &Ty) -> Option<Kind> {
+    match ty {
+      Ty::Number(Some(_)) => Some(Kind::Number),
+      Ty::Boolean(Some(_)) => Some(Kind::Bool),
+      Ty::String(Some(_)) => Some(Kind::Str),
+      Ty::Bytes(Some(_)) => Some(Kind::Bytes),
+      _ => None,
+    }
+  }
+
+  fn known_scalar(b: &mut FunctionBuilder, ty: &Ty) -> Option<Var> {
+    let op = match ty {
+      Ty::Number(Some(v)) => Op::Number(*v),
+      Ty::Boolean(Some(v)) => Op::Bool(*v),
+      Ty::String(Some(s)) => Op::Str(s.clone()),
+      Ty::Bytes(Some(bytes)) => Op::Bytes(bytes.clone()),
+      _ => return None,
+    };
+    Some(b.emit(Self::scalar_kind(ty)?, op))
+  }
+
   fn expr_value(
     &mut self,
     b: &mut FunctionBuilder,
@@ -1261,46 +1331,9 @@ impl Lowerer<'_, '_> {
     let node = tycheck.ty_db.expr(idx);
 
     // Replace with the compile-time value only when evaluating it does nothing else.
-    if matches!(
-      node,
-      TypedExpr::Binary { .. }
-        | TypedExpr::Unary { .. }
-        | TypedExpr::Block { .. }
-        | TypedExpr::Conditional { .. }
-        | TypedExpr::FunctionCall { .. }
-    ) {
-      let ty = node.ty();
-      if ty.has_value() && tycheck.is_pure(idx) {
-        match &ty {
-          Ty::Number(Some(v)) => return Ok(b.emit(Kind::Number, Op::Number(*v))),
-          Ty::String(Some(s)) if matches!(node, TypedExpr::FunctionCall { .. }) => {
-            return Ok(b.emit(Kind::Str, Op::Str(s.clone())))
-          }
-          Ty::Bytes(Some(bytes)) if matches!(node, TypedExpr::FunctionCall { .. }) => {
-            return Ok(b.emit(Kind::Bytes, Op::Bytes(bytes.clone())))
-          }
-          _ => {}
-        }
-      }
-      // A pure call producing an array of known numbers builds that array directly.
-      if let (TypedExpr::FunctionCall { .. }, Ty::Array(ArrayTy::Elements(elems))) = (node, &ty) {
-        let numbers: Option<Vec<f64>> = elems
-          .iter()
-          .map(|e| match e {
-            Ty::Number(Some(n)) => Some(*n),
-            _ => None,
-          })
-          .collect();
-        if let (Some(numbers), true) = (numbers, tycheck.is_pure(idx)) {
-          let elems: Vec<Var> = numbers
-            .iter()
-            .map(|n| b.emit(Kind::Number, Op::Number(*n)))
-            .collect();
-          let arr = self
-            .generator
-            .intern_array((!elems.is_empty()).then_some(Kind::Number));
-          return Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }));
-        }
+    if Self::may_replace(node) && node.ty().has_value() && tycheck.is_pure(idx) {
+      if let Some(v) = self.known_value(b, &node.ty()) {
+        return Ok(v);
       }
     }
 
@@ -1317,9 +1350,9 @@ impl Lowerer<'_, '_> {
         Ok(b.emit(Kind::Bytes, Op::Bytes(val.clone().unwrap_or_default())))
       }
       TypedExpr::VariableRef { var, ty } => {
-        // A reference doesn't re-run the definition, so a known number is safe to inline.
-        if let Ty::Number(Some(v)) = ty {
-          return Ok(b.emit(Kind::Number, Op::Number(*v)));
+        // A reference doesn't re-run the definition, so a known value is safe to inline.
+        if let Some(v) = Self::known_scalar(b, ty) {
+          return Ok(v);
         }
         if let Some(v) = scope.get(var) {
           return Ok(*v);

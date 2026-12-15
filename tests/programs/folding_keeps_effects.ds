@@ -1,0 +1,22 @@
+// A result worked out while compiling never hides what working it out does.
+
+f noisy(x) { print("checked"); false }
+struct P { a: number }
+let p = P { a: 1 }
+
+// A guard runs, though every case gives a known result.
+print(match p { P { a } where noisy(a) => 5, _ => 5 })
+print(match p { P { a } where noisy(a) => "x", _ => "y" })
+
+f side() { print("side"); "lit" }
+print(side() + "!")
+print("${side()} text")
+print([side(), "b"][1])
+print({ a: side(), b: "known" }.b)
+print(if side() == "lit" { "yes" } else { "no" })
+print((for x in [1, 2] { print("round ${x}"); x * 2 })[1])
+
+// A trait's method with a built-in's receiver is the program's own code.
+trait Shout { f shout(self) }
+impl Shout for string { f shout(self) { print("shouting"); self + "!" } }
+print("hey".shout())

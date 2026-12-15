@@ -121,11 +121,20 @@ impl TyCheck {
             ),
           );
         }
-        if boolean {
+        let branch = if boolean {
           self.infer_narrowed(scope, then_branch, &narrowed.then, module_map)
         } else {
           self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map)
+        };
+        if self.is_pure(&condition) {
+          return branch;
         }
+        // Which branch runs is known, but the condition still has to: `if save(x) { ... }`.
+        let ty = self.ty_db.expr(&branch).ty();
+        self.ty_db.alloc(TypedExpr::Block {
+          stmts: vec![TypedStmt::Expr(condition), TypedStmt::Expr(branch)],
+          ty,
+        })
       }
       // A condition whose type isn't known yet (a parameter, say) may be a boolean at
       // runtime, so check both branches as for an unknown boolean.

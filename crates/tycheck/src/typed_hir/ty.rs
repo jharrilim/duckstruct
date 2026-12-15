@@ -121,6 +121,23 @@ impl Ty {
       .unwrap_or_else(|| Ty::union([self.clone(), other.clone()]))
   }
 
+  /// What a known value reads as in a string (`"${n}"`, `"a" + n`), when that's certain to
+  /// be what the program would write. Only whole numbers are: how others are written is up
+  /// to the program's own code (`0.1`, `1e21`, and `-0`, which is `0` in a string).
+  pub(crate) fn known_text(&self) -> Option<String> {
+    const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
+    match self {
+      Ty::String(text) => text.clone(),
+      Ty::Boolean(Some(b)) => Some(b.to_string()),
+      Ty::Number(Some(n))
+        if n.fract() == 0.0 && n.abs() <= MAX_WHOLE && !(*n == 0.0 && n.is_sign_negative()) =>
+      {
+        Some(number_text(*n))
+      }
+      _ => None,
+    }
+  }
+
   /// The members of a union, or the type itself.
   pub fn members(&self) -> Vec<Ty> {
     match self {

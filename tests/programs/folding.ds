@@ -1,0 +1,39 @@
+// Values the compiler works out print as ones worked out when the program runs.
+
+let name = "duck"
+let n = 7
+let greeting = "hello, " + name
+print(greeting)
+print("${n} ${name}s, ${n == 7}, ${1.5 + 0.25}")
+print("${n * 1000000} ${-n} ${0 * -1} ${1 / 4}")
+print("n: " + n + "!")
+print(name.length() + "héllo".length())
+print(name.to_uppercase() + "a-b-c".split("-")[1])
+print("a,b".split(",").join("+"))
+print("  x ".trim())
+print("héllo".to_bytes().length())
+print("hi".to_bytes().to_hex())
+
+let doubled = for x in [1, 2, 3] x * 2
+print(doubled.length())
+print(doubled[1])
+print((for x in ["a", "b"] x + "!").join(" "))
+print((for x in [1, 2, 3] x > 1)[0])
+print(for x in [1, 2, 3] |""| |acc| acc + x)
+print(doubled.push(8)[3])
+
+let duck = { name: "Daisy" + "!", tags: ["a", "b"], even: n == 8 }
+print(duck.name)
+print(duck.tags.join(" "))
+print(duck.even)
+print(match n { 7 => "seven" })
+print(n is number)
+print(if n > 5 { "big" } else { "small" })
+print("tab\tquote\" $ ${"nested ${n}"}")
+
+// The same text, kept in more than one place and added to.
+let copy = greeting
+let longer = copy + "!"
+let texts = [greeting, copy, longer]
+print(texts.join(", "))
+print(greeting)

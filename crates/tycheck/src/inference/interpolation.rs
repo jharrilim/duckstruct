@@ -52,18 +52,7 @@ impl TyCheck {
             );
             failed = true;
           }
-          known = match (known, &ty) {
-            (Some(mut k), Ty::String(Some(s))) => {
-              k.push_str(s);
-              Some(k)
-            }
-            (Some(mut k), Ty::Boolean(Some(b))) => {
-              k.push_str(if *b { "true" } else { "false" });
-              Some(k)
-            }
-            // A number is written when the program runs, as `print` writes it.
-            _ => None,
-          };
+          known = known.zip(ty.known_text()).map(|(k, text)| k + &text);
           typed
         }
       };

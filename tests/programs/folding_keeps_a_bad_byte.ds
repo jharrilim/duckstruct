@@ -1,0 +1,6 @@
+// The call's result is known, but a number in it that isn't a byte still stops the program.
+let n = while s < 300 |0| |s| s + 1
+f third(n: number) { [n].to_bytes(); 3 }
+print("before")
+print(third(n))
+print("after")

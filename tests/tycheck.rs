@@ -2678,7 +2678,8 @@ mod operand_rules {
     let tycheck = check("let a = \"n: \" + 3\nlet b = 0.5 + \"x\"");
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
-    assert_eq!(ty("a"), Some(Ty::String(None)));
+    assert_eq!(ty("a"), Some(Ty::String(Some("n: 3".to_string()))));
+    // How a fraction is written is left to the program.
     assert_eq!(ty("b"), Some(Ty::String(None)));
   }
 
@@ -3933,7 +3934,7 @@ mod array_search {
        let b: string = fs[0](\"b\")",
     );
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
-    assert_eq!(display(&t, "a"), "string");
+    assert_eq!(display(&t, "a"), "'a1'");
   }
 
   #[test]
@@ -4440,16 +4441,23 @@ mod interpolation {
   }
 
   #[test]
-  fn known_text_and_booleans_are_joined_when_compiling() {
+  fn known_text_booleans_and_whole_numbers_are_joined_when_compiling() {
     let t = check(
       r#"let name = "Ada"
 let a = "hi ${name}, ${true}"
 let b = "n: ${1}"
+let c = "n: " + -2
+let d = "n: ${1.5}"
+let e = "n: ${-0}"
 f g(x: number) = "x is ${x}""#,
     );
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(display(&t, "a"), "'hi Ada, true'");
-    assert_eq!(display(&t, "b"), "string");
+    assert_eq!(display(&t, "b"), "'n: 1'");
+    assert_eq!(display(&t, "c"), "'n: -2'");
+    // The program writes these.
+    assert_eq!(display(&t, "d"), "string");
+    assert_eq!(display(&t, "e"), "string");
     assert_eq!(display(&t, "g"), "(number) => string");
   }
 
