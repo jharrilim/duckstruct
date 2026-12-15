@@ -1,4 +1,3 @@
-// skip-js: `file` needs a native build
 // Dividing by zero gives infinity or NaN, as in JavaScript, whether it's worked out
 // when compiling or when the program runs.
 print(1 / 0)
@@ -8,11 +7,11 @@ print(2.5 % 0)
 let big = 1 / 0
 print(big > 1000000)
 
-// Only known when it runs: the file doesn't exist, so `zero` is 0.
-use file::{ read }
-let zero = match read("missing.txt").await {
-  Result::Ok { value } => value.length(),
-  Result::Err { error } => 0,
+// Only known when it runs: the checker doesn't decode, so `zero` is any number to it.
+struct Input { zero: number }
+let zero = match Input::decode("{\"zero\": 0}") {
+  Result::Ok { value } => value.zero,
+  Result::Err { error } => 1,
 }
 print(1 / zero)
 print(-1 / zero)

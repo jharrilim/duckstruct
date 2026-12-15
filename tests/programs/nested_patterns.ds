@@ -1,17 +1,30 @@
-// skip-js: `file` needs a native build
 // A part of a pattern can name a type: the case matches only when the part has it, and
 // the part's own pattern takes it apart as that type.
-use file::{ read }
+
+enum LoadError { NotFound { path: string }, Denied { path: string }, Failed { path: string } }
+impl Error for LoadError {
+  f message(self) = match self {
+    LoadError::NotFound { path } => "not found: " + path,
+    LoadError::Denied { path } => "not allowed: " + path,
+    LoadError::Failed { path } => "couldn't use file: " + path,
+  }
+}
 
 f describe(r) = match r {
   Result::Ok { value } => "ok: " + value,
-  Result::Err { error: FileError::NotFound { path } } => "missing " + path,
-  Result::Err { error: FileError::Denied { path } } => "denied " + path,
+  Result::Err { error: LoadError::NotFound { path } } => "missing " + path,
+  Result::Err { error: LoadError::Denied { path } } => "denied " + path,
   Result::Err { error } => error.message(),
 }
-print(describe(read("nope.txt").await))
-print(describe(Result::Err { error: FileError::Denied { path: "secret" } }))
-print(describe(Result::Err { error: FileError::Failed { path: "x" } }))
+
+// Which error it is, is only known when the program runs: the checker doesn't decode.
+f load(json: string) = match LoadError::decode(json) {
+  Result::Ok { value } => Result::Err { error: value },
+  Result::Err { error } => Result::Ok { value: "no error" },
+}
+print(describe(load("{\"type\": \"NotFound\", \"path\": \"nope.txt\"}")))
+print(describe(Result::Err { error: LoadError::Denied { path: "secret" } }))
+print(describe(Result::Err { error: LoadError::Failed { path: "x" } }))
 print(describe(Result::Ok { value: "hi" }))
 
 enum Shape { Circle { r: number }, Square { side: number } }

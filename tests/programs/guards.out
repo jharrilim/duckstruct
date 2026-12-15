@@ -13,4 +13,4 @@ false
 -1
 40
 one
-file not found: missing.txt
+unexpected `missing` at character 0

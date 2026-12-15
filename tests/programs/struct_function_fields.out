@@ -2,4 +2,4 @@ home x
 home /
 home /;hi from /hello;
 8
-file not found: missing.txt
+unexpected `missing` at character 0

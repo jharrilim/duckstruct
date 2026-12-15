@@ -1,8 +1,6 @@
-// skip-js: `file` needs a native build
 // Guards: `let ... else` and `guard ... else` at the top of a function's body. The
 // statements after one are the case where it holds; its `else` block gives the
 // function's value otherwise.
-use file::{ read, write }
 
 f parse(input) = if input == "" {
   Result::Err { error: "empty" }
@@ -41,10 +39,15 @@ f double_first_big(xs: [number]): number {
   value * 2
 }
 
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
 // `?` in an `else` block, and a guard after an `await`.
-f first_line(path) {
-  let text = read(path).await?;
-  guard text != "" else { read("missing.txt").await? }
+f first_line(json: string) {
+  let text = fetch(json).await?.text;
+  guard text != "" else { fetch("missing").await?.text }
   let [line, ..._] = text.split("\n") else { "" }
   line
 }
@@ -63,10 +66,8 @@ print(is_origin({ x: 0, y: 0 }))
 print(is_origin({ x: 0, y: 1 }))
 print(double_first_big([1, 2]))
 print(double_first_big([1, 20, 30]))
-write("lines.txt", "one\ntwo").await?
-write("blank.txt", "").await?
-print(first_line("lines.txt").await?)
-print(match first_line("blank.txt").await {
+print(first_line("{\"text\": \"one\\ntwo\"}").await?)
+print(match first_line("{\"text\": \"\"}").await {
   Result::Ok { value } => value,
   Result::Err { error } => error.message(),
 })

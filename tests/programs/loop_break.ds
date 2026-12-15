@@ -1,9 +1,7 @@
-// skip-js: `file` needs a native build
 // `break` ends the innermost loop around it: `break value` gives a fold that value, a
 // bare `break` keeps its value so far (the accumulator in a fold, the array built so far
 // in a plain loop). The arrays come in as
 // parameters, so the loops run, rather than being worked out while compiling.
-use file::{ read, write }
 
 f first_big(xs) =
   for x in xs |Option::None| |acc, i| if x > 10 { break Option::Some { value: x } } else { acc }
@@ -36,11 +34,16 @@ f classify(xs) =
     _ => "last " + x,
   }
 
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
 // In an async function: a `break` after an `await` in the same body.
-f first_with(paths, word) =
-  for p in paths |"none"| |acc, i| {
-    let text = read(p).await?;
-    if text.contains(word) { break p } else { acc }
+f first_with(files, word) =
+  for file in files |"none"| |acc, i| {
+    let text = fetch(file.json).await?.text;
+    if text.contains(word) { break file.path } else { acc }
   }
 
 print(show(first_big([3, 12, 40])))
@@ -54,7 +57,9 @@ print(joined_until(["a", "b", "stop", "c"], "stop"))
 print(joined_until(["a", "b"], "stop"))
 print(classify([1, 2, 0, 3]))
 print(classify([1, 2]))
-write("a.txt", "plain").await?
-write("b.txt", "has the word").await?
-write("c.txt", "word again").await?
-print(first_with(["a.txt", "b.txt", "c.txt"], "word").await?)
+let files = [
+  { path: "a.txt", json: "{\"text\": \"plain\"}" },
+  { path: "b.txt", json: "{\"text\": \"has the word\"}" },
+  { path: "c.txt", json: "{\"text\": \"word again\"}" },
+]
+print(first_with(files, "word").await?)

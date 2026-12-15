@@ -1,7 +1,5 @@
-// skip-js: `file` needs a native build
 // A program whose top level awaits runs inside an async function: trait impls that call
 // its functions are registered there too, so they can see them.
-use file::{ read }
 
 enum Shape { Circle { r: number }, Square { side: number } }
 f square(x) = x * x
@@ -16,7 +14,12 @@ impl Area for Shape {
 // Which variant isn't known when compiling: the impl is picked when the program runs.
 f area_of(s: Shape) = s.area()
 
-let found = match read("missing.txt").await {
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
+let found = match fetch("missing").await {
   Result::Ok { value } => "found",
   Result::Err { error } => "missing",
 }

@@ -1,15 +1,13 @@
-// skip-js: `file` needs a native build
 // `replace` swaps every occurrence; `""` goes between each two characters and at both
 // ends, as in JavaScript and Rust. `join` puts a separator between an array of strings'
 // elements. `to_number` reads decimal notation only, giving `None` for anything else.
-use file::{ read, write }
 
 f show(n) = match n { Option::Some { value } => "" + value, Option::None => "none" }
 
-// Strings the program reads from a file, so nothing is known until it runs.
-let text = "a-b-c|abc||aaa|12.5|-1e3| 3|0x10||.5|+.5|1.|1e|Infinity|7"
-let _ = sync write("words.txt", text)
-let words = match sync read("words.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => [] }
+// Strings the program decodes, so nothing is known until it runs.
+struct Input { text: string }
+let input = Input::decode("{\"text\": \"a-b-c|abc||aaa|12.5|-1e3| 3|0x10||.5|+.5|1.|1e|Infinity|7\"}")
+let words = match input { Result::Ok { value } => value.text.split("|"), Result::Err { error } => [] }
 
 print(words[0].replace("-", "+"))
 print(words[1].replace("", "."))

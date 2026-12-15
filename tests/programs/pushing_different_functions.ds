@@ -1,9 +1,11 @@
-// skip-js: `file` needs a native build
 // An array built by `push` can hold functions that are different closures, alone or in
 // structs, and calling one through the array runs the right one. A handler typed to give
 // a value, a task, or a `Result` of either, is awaited for whichever it gives.
 
-use file::{ read }
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
 
 let k = 10
 let fs = [f (n: number) = n + 1].push(f (n: number) = n * k)
@@ -24,12 +26,12 @@ f add(routes: [Route], name: string, handle: f(string): Res | Task<Res> | Result
 
 let routes = add(add(add([], "plain", f (s: string) = Res { status: 200 }),
   "waits", f (s: string) = {
-    let _ = read("missing").await
+    let _ = fetch("missing").await
     Res { status: s.length() + k }
   }),
   "fails", f (s: string) = {
-    let contents = read("missing").await?
-    Res { status: contents.length() }
+    let page = fetch("missing").await?
+    Res { status: page.text.length() }
   })
 
 for r in routes |0| |n, i| {

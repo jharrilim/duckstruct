@@ -1,17 +1,21 @@
-// skip-js: `file` needs a native build
 // `Task<T>` written in annotations: an async function declares what its calls give, and
 // a type parameter binds through a task's value.
-use file::{ read, write }
+use json::{ JsonError }
 
-f load(path: string): Task<Result<string, FileError>> {
-  let text = read(path).await?;
-  text.trim()
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
+f load(json: string): Task<Result<string, JsonError>> {
+  let page = fetch(json).await?;
+  page.text.trim()
 }
 f wait_for<T>(t: Task<T>): Task<T> = await t
-f start(path): Task<Result<string, FileError>> = load(path)
+f start(json): Task<Result<string, JsonError>> = load(json)
 
-write("a.txt", "  hi  ").await?
-let job: Task<Result<string, FileError>> = load("a.txt")
+let hi = "{\"text\": \"  hi  \"}"
+let job: Task<Result<string, JsonError>> = load(hi)
 print(job.await?)
-print(wait_for(load("a.txt")).await?)
-print(start("a.txt").await?)
+print(wait_for(load(hi)).await?)
+print(start(hi).await?)

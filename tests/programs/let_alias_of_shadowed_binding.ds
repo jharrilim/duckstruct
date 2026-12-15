@@ -1,7 +1,5 @@
-// skip-js: `file` needs a native build
 // `let a = value` names the outer pattern's `value`; the inner pattern binds `value`
 // again. `a + value` adds the outer one to the inner one, not the inner one to itself.
-use file::{ read, write }
 
 f pick(x, y) = match x {
   Option::Some { value } => {
@@ -14,9 +12,10 @@ f pick(x, y) = match x {
   Option::None => 0,
 }
 
-// Numbers the program reads from a file, so the checker can't work the sums out.
-let _ = sync write("numbers.txt", "1.5|2|x")
-let words = match sync read("numbers.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => [] }
+// Numbers the program decodes, so the checker can't work the sums out.
+struct Input { text: string }
+let input = Input::decode("{\"text\": \"1.5|2|x\"}")
+let words = match input { Result::Ok { value } => value.text.split("|"), Result::Err { error } => [] }
 
 print(pick(words[0].to_number(), words[1].to_number()))
 print(pick(words[1].to_number(), words[0].to_number()))

@@ -1,4 +1,3 @@
-// skip-js: `file` needs a native build
 // A program with modules, linked into it on both backends: functions and their private
 // helpers, types, traits and their impls (for a module's type and for numbers), a module
 // that uses another, a function passed in, and the standard library's modules. A method
@@ -7,7 +6,7 @@ use shapes::{ ring, Shape, Area, Double, grow, apply }
 use sizes::{ size_of }
 use geometry::units::{ inches }
 use math::{ pi }
-use file::{ read }
+use json::{ parse }
 
 print(ring(3, 2))
 let circle = Shape::Circle { r: 2 }
@@ -27,8 +26,10 @@ f area_of(s: Shape) = s.area()
 print(area_of(Shape::Square { side: 5 }))
 print(size_of(circle))
 
-let text = match read("missing.txt").await {
-  Result::Ok { value } => value,
+// The top level waits, so the program runs inside an async function.
+f fetch(text: string | Task<string>) = parse(text.await)
+let text = match fetch("missing").await {
+  Result::Ok { value } => "parsed",
   Result::Err { error } => error.message(),
 }
 print(text)

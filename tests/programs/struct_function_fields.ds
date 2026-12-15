@@ -1,8 +1,6 @@
-// skip-js: `file` needs a native build
 // A struct's field declared with a function type is called like a method, wherever the
 // struct comes from: a variable, a parameter, an array. The field's type says what the
 // call takes and gives.
-use file::{ read }
 
 struct Route { path: string, handle: f(string): string }
 
@@ -20,10 +18,15 @@ print(for r in routes |""| |all, i| all + r.handle(r.path) + ";")
 let length = home.handle("abc").length()
 print(length)
 
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
 // An async one.
 struct Loader { load: f(string): Task<string> }
-let loader = Loader { load: f (path: string) = match read(path).await {
-  Result::Ok { value } => value,
+let loader = Loader { load: f (json: string) = match fetch(json).await {
+  Result::Ok { value } => value.text,
   Result::Err { error } => error.message(),
 } }
-print(loader.load("missing.txt").await)
+print(loader.load("missing").await)

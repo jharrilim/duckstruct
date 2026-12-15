@@ -1,6 +1,4 @@
-// skip-js: `file` needs a native build
 // Strings with values in them: `${value}` puts a string, number or boolean in its place.
-use file::{ read }
 let name = "Ada"
 let n = 3
 print("hello ${name}, you have ${n} messages")
@@ -27,10 +25,11 @@ lines ${n}")
 let line = for i in 1..=3 |""| |acc, k| "${acc}[${i}]"
 print(line)
 
-// A boolean and a number-or-string only known when it runs: the file doesn't exist.
-let size = match read("missing.txt").await {
-  Result::Ok { value } => value.length(),
-  Result::Err { error } => 5,
+// A boolean and a number-or-string only known when it runs: the checker doesn't decode.
+struct Input { size: number }
+let size = match Input::decode("{\"size\": 5}") {
+  Result::Ok { value } => value.size,
+  Result::Err { error } => 0,
 }
 let big = size > 3
 print("size ${size}, big: ${big}, either: ${either(big)} ${either(!big)}")

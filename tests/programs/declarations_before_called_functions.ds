@@ -1,5 +1,5 @@
-// skip-js: `file` needs a native build
-use file::{ read }
+// Gives its argument from a task of its own, for something to wait for.
+f pause(n: number | Task<number>) = n.await
 
 // `serve` is checked where it's defined, and checks `next` ahead, which checks `parse`
 // ahead: all before the enum, struct and value they use are reached.
@@ -17,7 +17,7 @@ f serve(names: [string]) = for name in names |0| |n, i| {
 }
 
 f next(name: string): Task<Read> = {
-  let _ = read("missing").await
+  let _ = pause(1).await
   if name == "" { Read::Bad { status: 400 } } else { parse(name).await }
 }
 
@@ -26,7 +26,7 @@ struct Parsed { text: string, size: number }
 let LIMIT = 3
 
 f parse(name: string): Task<Read> = {
-  let _ = read("missing").await
+  let _ = pause(1).await
   let parsed = Parsed { text: name, size: name.length() }
   if parsed.size > LIMIT { Read::Bad { status: 413 } } else { Read::Got { text: parsed.text } }
 }

@@ -42,10 +42,19 @@ exist is the one place LLVM can't go: the browser.
 - `tests/docs_examples.rs`: an example that uses one is checked for LLVM, not compiled to
   JavaScript or run.
 
+A language test (one that isn't about a native-only module) should run on both backends,
+so it gets its values and tasks without `file`:
+
+- **Values the checker can't fold**: decode a literal, `Input::decode("{\"size\": 5}")`.
+- **A failing `Result`**: decode something malformed.
+- **A task to await**: a function that awaits a `T | Task<T>` is async even when it's given
+  a plain `T`, as in `f pause(n: number | Task<number>) = n.await`. Awaiting its task
+  suspends the caller on both backends, though not for long (see below).
+
 ## Gap
 
-Many language tests (`guards`, `task_types`, `interpolation`, ...) used `file` only as a
-source of values the checker can't fold, or of tasks to await. They run on LLVM only
-until JavaScript has its own sources of both: `Type::decode` of a literal gives values the
-checker can't fold, and a browser module with a task (a timer) would give something to
-await.
+Nothing on both backends gives a task that stays unfinished for a while: the tasks above
+are done by the time their call returns on LLVM, and within a few microtasks in
+JavaScript. `async_fire_and_forget` needs one (work still going when the program's own
+statements end), so it uses `file` and runs on LLVM only, as do the `async_files` tests
+of several tasks overlapping. A timer on both backends would close this.

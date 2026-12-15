@@ -1,8 +1,6 @@
-// skip-js: `file` needs a native build
 // Calling a parameter annotated with a function type gives the type's declared result,
 // so what's done with the result is checked against it: its fields, `?` on a `Result`,
 // and `.await` on a `Task`.
-use file::{ read }
 
 struct Res { status: number, body: string }
 
@@ -31,6 +29,11 @@ f show(r) = match r {
 print(show(status_of(found, "/")))
 print(show(status_of(found, "/x")))
 
+// Reads a page from its JSON in a task of its own: the checker can't work out what's in
+// it, and JSON that isn't a page is an `Err`.
+struct Page { text: string }
+f fetch(json: string | Task<string>) = Page::decode(json.await)
+
 // `.await` then `?` on a task of one, in a closure kept in a `let`: the closure captures
 // `h`, though it's only used inside the `?`.
 f loads(h: f(string): Task<Result<Res, _>>) = f (path: string) = {
@@ -38,10 +41,10 @@ f loads(h: f(string): Task<Result<Res, _>>) = f (path: string) = {
   res.body.length()
 }
 let reader = loads(f (p: string) = {
-  let text = read(p).await?
+  let text = fetch(p).await?.text
   Res { status: 200, body: text }
 })
-match reader("missing.txt").await {
+match reader("missing").await {
   Result::Ok { value } => print(value),
   Result::Err { error } => print(error.message()),
 }
