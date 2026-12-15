@@ -1,3 +1,4 @@
+// skip-js: `file`, `net` and `http` need a native build
 // An app answers each request with its first matching route: a route for the path but
 // not the method is a 405 with `Allow`, no route a 404, and a `GET` route answers
 // `HEAD` without the body.

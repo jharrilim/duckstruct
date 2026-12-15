@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Dividing by zero gives infinity or NaN, as in JavaScript, whether it's worked out
 // when compiling or when the program runs.
 print(1 / 0)

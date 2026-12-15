@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A file that isn't there, read with `?` at the top level: the program stops with the
 // error's message and status 1.
 use file::{ read }

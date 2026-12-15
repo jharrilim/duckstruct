@@ -2,6 +2,10 @@
 //! `node` is installed, runs without throwing. Keeps the docs honest as the language
 //! changes.
 //!
+//! An example that uses a module needing a native build (`file`, `net`, `http`, `os`)
+//! can't compile to JavaScript: it's checked for LLVM instead, and not run (LLVM runs
+//! only in Docker).
+//!
 //! Fence markers after the language:
 //! - ```duckstruct fails: the example shows an error, so it must not compile.
 //! - ```duckstruct nocheck: skipped (e.g. imports that need other files).
@@ -71,6 +75,19 @@ fn examples() -> Vec<Example> {
   examples
 }
 
+/// The errors checking the program at `entry` for LLVM gives, if any.
+fn native_check_errors(entry: &Path) -> Option<String> {
+  let source = fs::read_to_string(entry).expect("read example");
+  let root = ast::Root::cast(parser::parse(&source).syntax()).expect("example parses");
+  match compile::check_file(root, entry, None, duckstruct_std::Backend::Llvm) {
+    Err(e) => Some(String::from(e)),
+    Ok((tycheck, _)) if tycheck.diagnostics.has_errors() => {
+      Some(format!("{:?}", tycheck.diagnostics.bundle.items))
+    }
+    Ok(_) => None,
+  }
+}
+
 #[test]
 fn docs_examples_compile_and_run() {
   let has_node = Command::new("node").arg("--version").output().is_ok();
@@ -82,13 +99,21 @@ fn docs_examples_compile_and_run() {
     let dir = tempfile::tempdir().expect("temp dir");
     let entry = dir.path().join("main.ds");
     fs::write(&entry, &example.code).expect("write example");
-    let compiled = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+    let compiled = Compiler::new().compile_file(entry.clone(), None, TargetLang::Javascript);
     match (example.marker.as_str(), compiled) {
       ("fails", Ok(())) => failures.push(format!(
         "{}: marked `fails` but compiled:\n{}",
         example.location, example.code
       )),
       ("fails", Err(_)) => {}
+      (_, Err(e)) if e.contains("module::native_only") => {
+        if let Some(e) = native_check_errors(&entry) {
+          failures.push(format!(
+            "{}: doesn't check for LLVM:\n{}\n{}",
+            example.location, example.code, e
+          ));
+        }
+      }
       (_, Err(e)) => failures.push(format!(
         "{}: doesn't compile:\n{}\n{}",
         example.location, example.code, e

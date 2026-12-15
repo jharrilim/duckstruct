@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Calling an async function without `await` starts it at once and goes on; the program
 // ends only when every task has finished. (Writes can finish in any order, so this only
 // prints what happens in a fixed order.)

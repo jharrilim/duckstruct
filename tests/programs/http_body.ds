@@ -1,3 +1,4 @@
+// skip-js: `net` and `http` need a native build
 // An http server reads a request's line, headers, query and body, and answers with
 // its status, headers and body: here, what it was sent.
 

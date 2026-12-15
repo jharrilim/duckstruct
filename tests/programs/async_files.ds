@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Async file I/O: `await` pauses for a task's value, an array or object of tasks is
 // awaited all at once, and `sync` runs any async call blocking. Reads and writes give
 // `Result`s, taken apart with `?`.

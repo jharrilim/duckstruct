@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Calling a parameter annotated with a function type gives the type's declared result,
 // so what's done with the result is checked against it: its fields, `?` on a `Result`,
 // and `.await` on a `Task`.

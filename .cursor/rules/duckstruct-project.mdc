@@ -41,6 +41,14 @@ Project commands live in the root **`Runtfile`** and run with **`runt`** (`runt 
 - **`runt docker test --llvm`** runs the LLVM codegen tests (`--features llvm`). These run only in Docker, never on the host; see the LLVM codegen tests rule.
 - **`runt lint`** checks formatting and runs clippy; **`runt fmt`** formats the workspace.
 
+## Targets
+
+LLVM builds native programs; JavaScript output is for the **browser only**. Nothing is built
+for Node (it still runs JavaScript output in tests). Modules that need the system (`file`,
+`net`, `http`, `os`, and future ones like `sqlite`) are LLVM only, and compiling one to
+JavaScript is the `module::native_only` error. Don't design or add Node-side features. See
+`docs/design/targets.md`.
+
 ## Type system
 
 duckstruct uses **constraint-style type checking on function parameters** (requirements on parameters rather than only nominal types). When changing inference, diagnostics, or call typing, preserve that model and align with existing `tycheck` / parser behavior instead of assuming a conventional nominal-only system.

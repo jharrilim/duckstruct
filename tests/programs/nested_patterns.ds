@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A part of a pattern can name a type: the case matches only when the part has it, and
 // the part's own pattern takes it apart as that type.
 use file::{ read }

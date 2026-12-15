@@ -8,6 +8,7 @@ use net::{ connect, listen, bind, lookup, Connection, Listener, Socket, Datagram
 ```
 
 `net` is a builtin module: `use net::...` means this one, not a `net.ds` of your own.
+It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
 |---|---|
@@ -116,8 +117,8 @@ server.close()
 ```
 
 Nothing promises a datagram arrives, or arrives once, or in order: a protocol on UDP
-says what to do about that. On JavaScript, datagrams that arrive while nothing receives
-are kept, up to 1024; on LLVM the system keeps them, up to its own limit.
+says what to do about that. Datagrams that arrive while nothing receives are kept by
+the system, up to its own limit.
 
 ## `NetError`
 
@@ -143,5 +144,4 @@ A program that uses `net` has `NetError` without importing it. It implements
 [`Error`](../prelude/#error), so `?` at the top level stops the program with a message
 such as `connection refused by 127.0.0.1:9`.
 
-On JavaScript, `sync` on a `net` call ends the program with an error: Node has no
-blocking sockets. On LLVM it blocks until the call is done.
+`sync` on a `net` call blocks until the call is done.

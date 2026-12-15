@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A program with modules, linked into it on both backends: functions and their private
 // helpers, types, traits and their impls (for a module's type and for numbers), a module
 // that uses another, a function passed in, and the standard library's modules. A method

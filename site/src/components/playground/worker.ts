@@ -4,11 +4,10 @@
 // next run starts or the run takes too long, so a program that never ends, or a compiler
 // panic, takes nothing else down.
 //
-// Compiled programs are written for Node: `print` is `console.log`, the `file` module
-// calls `require("fs")`, and a failed `?` at the top level calls `process.exit(1)`. Each
-// gets a stand-in here: output goes back to the page, and files live in memory for the run.
-// The `net` module isn't one of them: a page can't open sockets, so a program that uses it
-// stops with a message saying so.
+// Compiled programs run in a browser or in Node alike: `print` is `console.log`, and a
+// failed `?` at the top level calls `process.exit(1)`. Each gets a stand-in here, so
+// output goes back to the page. Modules that need the system (`file`, `net`, `http`,
+// `os`) don't compile to JavaScript, so there's nothing else to stand in for.
 
 import init, { compile } from '../../wasm/duckstruct_wasm.js';
 
@@ -53,46 +52,12 @@ class Exit {
 	constructor(readonly code: number) {}
 }
 
-// Files written during the run, as bytes; reading anything else fails as Node would. A
-// read gives bytes, as Node's `readFile` with no encoding gives a `Buffer`: the `file`
-// module checks and decodes the text itself.
-const files = new Map<string, Uint8Array>();
-const notFound = (path: string) =>
-	Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: 'ENOENT' });
-const readFileSync = (path: string) => {
-	const data = files.get(String(path));
-	if (data === undefined) throw notFound(path);
-	return new Uint8Array(data);
-};
-const writeFileSync = (path: string, contents: Uint8Array | string) => {
-	const data =
-		typeof contents === 'string' ? new TextEncoder().encode(contents) : new Uint8Array(contents);
-	files.set(String(path), data);
-};
-const fs = {
-	readFileSync,
-	writeFileSync,
-	promises: {
-		readFile: async (path: string) => readFileSync(path),
-		writeFile: async (path: string, contents: Uint8Array | string) => writeFileSync(path, contents),
-	},
-};
-
-const NETWORK = new Set(['net', 'dns', 'dgram', 'node:net', 'node:dns', 'node:dgram']);
+// Compiled programs need no Node modules: `file`, `net`, `http` and `os` don't compile to
+// JavaScript. Anything asking for one is a bug in the compiler.
 const require_ = (name: string) => {
-	if (name === 'fs' || name === 'node:fs') return fs;
-	if (NETWORK.has(name)) {
-		post({
-			kind: 'stderr',
-			text: "the playground can't run programs that use `net`: a page can't open sockets. Compile it with `ds` and run it with Node, or build it with LLVM.",
-		});
-		return process_.exit(1);
-	}
 	throw new Error(`Cannot find module '${name}' in the playground`);
 };
 const process_ = {
-	// A page has no environment: the `os` module's `env` finds every variable unset.
-	env: {} as Record<string, string>,
 	// Report the exit now: the throw that stops the program may only reach the page as an
 	// unhandled rejection, after the run has looked finished.
 	exit: (code = 0) => {
@@ -100,7 +65,6 @@ const process_ = {
 		throw new Exit(code);
 	},
 };
-const Buffer_ = { byteLength: (s: string) => new TextEncoder().encode(String(s)).length };
 
 function failed(e: unknown) {
 	if (!(e instanceof Exit)) post({ kind: 'stderr', text: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
@@ -118,16 +82,15 @@ self.onmessage = async (event: MessageEvent<string>) => {
 	if (result.diagnostics) post({ kind: result.ok ? 'warning' : 'error', text: result.diagnostics });
 	if (!result.ok) return post({ kind: 'exit', code: 1 });
 	try {
-		new Function('require', 'process', 'Buffer', 'console', result.js)(
+		new Function('require', 'process', 'console', result.js)(
 			require_,
 			process_,
-			Buffer_,
 			console_,
 		);
 	} catch (e) {
 		failed(e);
 	}
-	// The program's async part (file reads and writes) settles in microtasks, all of them
+	// The program's async part (what it awaits) settles in microtasks, all of them
 	// before a timer fires: then it has finished.
 	setTimeout(() => post({ kind: 'exit', code: 0 }), 0);
 };

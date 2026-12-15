@@ -1,3 +1,4 @@
+// skip-js: `net` needs a native build
 // A server and a client in one program, over a local TCP connection: lines, exact
 // lengths, reading until the other side is done (`close_write`), and addresses.
 use net::{ connect, listen, lookup, Listener, Connection }

@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A `let` that redefines a name inside a block shadows the earlier one from there on: its
 // value can use the earlier value and what's defined between the two, and functions
 // defined before it keep the earlier value. The values come in as parameters, so the

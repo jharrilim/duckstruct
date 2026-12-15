@@ -73,6 +73,5 @@ They answer `{"message":"hello, duck"}`, `{"a":1.5,"b":2,"sum":3.5}` and
 `{"name":"Daisy","quacks":3}` (with status 201). A number that isn't one, or a body that
 isn't a duck, gets a `400` with the reason as JSON, and a path with no route gets `404`.
 
-To run it with Node instead, remove the `[target]` section from its `duckstruct.toml`, so
-it compiles to JavaScript, then run `node examples/api-server/output/js/index.js`. It
-answers the same.
+It has to be built with LLVM: `http` needs a native build, and doesn't compile to
+JavaScript.

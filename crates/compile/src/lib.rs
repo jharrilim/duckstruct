@@ -610,14 +610,15 @@ mod tests {
 
   /// Standard library modules load without reading files.
   #[test]
-  fn js_source_uses_stdlib_modules() {
-    let out = Compiler::new()
+  fn js_source_refuses_native_only_modules() {
+    let err = Compiler::new()
       .compile_js_source(
         "use file::{ read }\nprint(read(\"a.txt\").await?)",
         &plain(),
       )
-      .expect("compile ok");
-    assert!(out.js.contains("readFile"), "{}", out.js);
+      .map(|_| ())
+      .expect_err("`file` doesn't compile to JavaScript");
+    assert!(err.contains("module::native_only"), "{}", err);
   }
 
   /// A standard library module's code is linked into the program, by its qualified names.

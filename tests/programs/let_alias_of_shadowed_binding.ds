@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // `let a = value` names the outer pattern's `value`; the inner pattern binds `value`
 // again. `a + value` adds the outer one to the inner one, not the inner one to itself.
 use file::{ read, write }

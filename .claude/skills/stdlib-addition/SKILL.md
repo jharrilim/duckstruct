@@ -1,13 +1,19 @@
 ---
 name: stdlib-addition
-description: Add to duckstruct's standard library - a built-in method on strings, arrays or bytes, a prelude trait method written in duckstruct, or a standard library module or one of its leaves - so both backends (JavaScript and LLVM) agree, the checker folds it, and docs and tests cover it. Use when asked to add or change a method like `replace`, `join` or `to_number`, a prelude type or trait, or a module such as `json`, `math` or `http`.
+description: Add to duckstruct's standard library - a built-in method on strings, arrays or bytes, a prelude trait method written in duckstruct, or a standard library module or one of its leaves - so the backends it's for (JavaScript for the browser, LLVM for native programs) agree, the checker folds it, and docs and tests cover it. Use when asked to add or change a method like `replace`, `join` or `to_number`, a prelude type or trait, or a module such as `json`, `math` or `http`.
 ---
 
 # Adding to the standard library
 
-Every addition has to work the same on both backends, fold at compile time when its inputs are
-known, and be documented and tested. Most of the work is deciding where it lives; the wiring
-after that is mechanical.
+Every addition has to work the same on each backend it's for, fold at compile time when its
+inputs are known, and be documented and tested. Most of the work is deciding where it lives;
+the wiring after that is mechanical.
+
+**Which backends:** JavaScript output is for the browser only (`docs/design/targets.md`). Pure
+computation (methods, `json`, `math`) goes on both. Anything that needs the system (files,
+sockets, the environment, a database) is a module with `backends: BackendSet::LLVM`, and has
+no JavaScript side at all: compiling it to JavaScript is the `module::native_only` error.
+Never implement anything on Node.
 
 ## 1. Decide where it lives
 
@@ -16,7 +22,7 @@ after that is mechanical.
 | **Built-in method** | `crates/std/src/primitive_methods/` (signature and compile-time result), then each backend | It needs speed, or something the language can't write (`join` measures and copies once; `split` needs `strstr`). |
 | **Prelude method** | `crates/hir/src/prelude.rs`, as a trait and an `impl ... for string` (or `array`, `bytes`) | It can be written in duckstruct from existing methods (`replace` is `split` then `join`; `get`, `find`). Both backends then agree for free. |
 | **Hidden helper** | A built-in method whose name starts with `__` (`__is_decimal`, `__text_error_at`), called by a prelude method | A prelude method needs one small piece the language lacks. `__` names stay out of the "has the methods" help. |
-| **Module** | `crates/std/src/<name>.rs`: a `ModuleDescriptor` with its duckstruct `SOURCE` and its `externals` (leaves), registered in `register_stdlib!` in `crates/std/src/lib.rs` | It needs a `use` (`file`, `json`, `http`). A module's leaves are visible only inside its own source. |
+| **Module** | `crates/std/src/<name>.rs`: a `ModuleDescriptor` with its `backends`, its duckstruct `SOURCE` and its `externals` (leaves), registered in `register_stdlib!` in `crates/std/src/lib.rs` | It needs a `use` (`file`, `json`, `http`). A module's leaves are visible only inside its own source. |
 
 Prefer the prelude, with a hidden helper if needed, over a big built-in. Every prelude method
 is code neither backend can get wrong.
@@ -97,9 +103,10 @@ Add the trait and impl to `PRELUDE` in `crates/hir/src/prelude.rs`. Pitfalls:
 
 - **The signature** goes in the module's `externals` (an `ExternalDescriptor` with name,
   backends and signature).
-- **JavaScript:** add the callee to the chain in `generate_expr` in
-  `crates/codegen/src/js/mod.rs` (`__parse_number`, `math_leaf`, `net_call`). Runtime helpers
-  go in `crates/std/src/js/` and are loaded through `used_runtime_ids`.
+- **JavaScript** (only for a module on both backends): add the callee to the chain in
+  `generate_expr` in `crates/codegen/src/js/mod.rs` (`__parse_number`, `math_leaf`). Runtime
+  helpers go in `crates/std/src/js/` and are loaded through `used_runtime_ids`. It must run in
+  a browser: no `require`, no `process`.
 - **LLVM:** reuse a `StrMethod` through `StrMethod::leaf` (json), an intrinsic
   (`math_intrinsic`), or a `NetOp` with its C runtime (`net.c`, which is linked only into
   programs that use `net`).
@@ -109,12 +116,13 @@ Add the trait and impl to `PRELUDE` in `crates/hir/src/prelude.rs`. Pitfalls:
 ## 5. Tests
 
 - **A program test,** `tests/programs/<name>.ds` with its expected `<name>.out`, runs on both
-  backends. Read inputs at runtime, or the checker folds everything and the backend code never
-  runs. A dependable way is to write a file and read it back:
+  backends (a native-only module's test starts `// skip-js: `x` needs a native build`). Read
+  inputs at runtime, or the checker folds everything and the backend code never runs. Decoding
+  a literal works on both backends, since the checker can't fold it:
   ```duckstruct
-  use file::{ read, write }
-  let _ = sync write("words.txt", "a|b|12.5")
-  let words = match sync read("words.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => [] }
+  struct Input { text: string }
+  let input = match Input::decode("{\"text\": \"a|b|12.5\"}") { Result::Ok { value } => value, Result::Err { error } => Input { text: "" } }
+  let words = input.text.split("|")
   ```
   Cover edge cases on purpose: `""`, an empty array, non-ASCII text, separators longer than
   one character, and inputs each backend's native function would read differently. Write the

@@ -9,6 +9,17 @@ module for the server, [`json`](../../docs/reference/json/) for reading and writ
 bodies, and [`file`](../../docs/reference/file/) to keep the notes between runs. It
 assumes a project made with `ds init`, as in the [Quickstart](../quickstart/).
 
+A server is a native program, so build it with LLVM: in `duckstruct.toml`, set
+
+```toml
+[target]
+backend = "llvm"
+link = true
+name = "notes"
+```
+
+(see [Targets](../../docs/cli/#targets)).
+
 ## 1) The data
 
 A note has an id, a title, and whether it's done. Everything saved lives in one file,
@@ -261,7 +272,7 @@ Compile and run it, then try it from another terminal with `curl`:
 
 ```bash
 ds compile .
-node output/js/index.js
+./output/llvm/notes
 ```
 
 ```bash
@@ -270,8 +281,6 @@ curl localhost:8080/notes
 curl -X DELETE localhost:8080/notes/1
 ```
 
-The same program compiles to a native executable with the LLVM backend (see the
-[CLI Reference](../../docs/cli/)), and answers the same way.
 
 ## Next steps
 

@@ -26,8 +26,6 @@ const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const JSON_RUNTIME_ID: &str = "json";
-/// The `net` module's leaves (`Duckstruct.Lib.Net`).
-const NET_RUNTIME_ID: &str = "net";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -197,72 +195,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
       ),
       _ => format!("(await {})", inner),
     }
-  }
-
-  /// The built-in file leaves `__io_read(path)` and `__io_write(path, data)`: waiting
-  /// (a promise), or blocking in a blocking version. Each gives `{ ok, data | bytes, code }`,
-  /// `data` being the file's bytes (a `Uint8Array` over the `Buffer`'s memory, which
-  /// nothing else holds) and `code` Node's name for the failure (`ENOENT`, ...).
-  fn io_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
-    let fs = "require(\"fs\")";
-    let failed = "(e) => ({ ok: false, data: new Uint8Array(0), bytes: 0, code: String(e.code) })";
-    let read = "(buf) => ({ ok: true, data: new Uint8Array(buf.buffer, buf.byteOffset, buf.length), code: \"\" })";
-    Some(match (callee, blocking) {
-      ("__io_read", false) => format!(
-        "{}.promises.readFile({}).then({}, {})",
-        fs, args[0], read, failed
-      ),
-      ("__io_read", true) => format!(
-        "((p) => {{ try {{ return ({})({}.readFileSync(p)); }} catch (e) {{ return ({})(e); }} }})({})",
-        read, fs, failed, args[0]
-      ),
-      ("__io_write", false) => format!(
-        "((p, c) => {}.promises.writeFile(p, c).then(() => ({{ ok: true, bytes: c.length, code: \"\" }}), {}))({}, {})",
-        fs, failed, args[0], args[1]
-      ),
-      ("__io_write", true) => format!(
-        "((p, c) => {{ try {{ {}.writeFileSync(p, c); return {{ ok: true, bytes: c.length, code: \"\" }}; }} catch (e) {{ return ({})(e); }} }})({}, {})",
-        fs, failed, args[0], args[1]
-      ),
-      _ => return self.net_call(callee, args, blocking),
-    })
-  }
-
-  /// The `net` module's leaves (`__net_connect(host, port)`, ...): `Duckstruct.Lib.Net`'s
-  /// functions. Node can't wait for a socket without giving way to its event loop, so in
-  /// a blocking version (for `sync`) the async ones fail when the program runs.
-  fn net_call(&self, callee: &str, args: &[String], blocking: bool) -> Option<String> {
-    let (function, waits) = match callee {
-      "__net_connect" => ("connect", true),
-      "__net_lookup" => ("lookup", true),
-      "__net_listen" => ("listen", true),
-      "__net_accept" => ("accept", true),
-      "__net_read" => ("read", true),
-      "__net_write" => ("write", true),
-      "__net_close_write" => ("closeWrite", true),
-      "__net_close" => ("close", false),
-      "__net_address" => ("address", false),
-      "__net_bind" => ("bind", true),
-      "__net_send_to" => ("sendTo", true),
-      "__net_receive" => ("receive", true),
-      "__net_log" => ("log", false),
-      _ => return None,
-    };
-    if waits && blocking {
-      return Some(format!(
-        "(() => {{ console.error({}); process.exit(1); }})()",
-        js_string(
-          "`sync` can't wait for the network on JavaScript: Node has no blocking sockets, so `await` it instead",
-          '"'
-        )
-      ));
-    }
-    self.used_runtime_ids.borrow_mut().insert(NET_RUNTIME_ID);
-    Some(format!(
-      "Duckstruct.Lib.Net.{}({})",
-      function,
-      args.join(", ")
-    ))
   }
 
   /// The top-level name of the function `def` is, when it's a top-level function: named,
@@ -857,17 +789,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if let Some(f) = math_leaf(callee) {
           // The `math` module's leaves: JavaScript's own `Math` functions.
           format!("Math.{}({})", f, args_str)
-        } else if callee == "__env_has" {
-          // The `os` module's leaves. A page has no environment (`process`).
-          format!(
-            "(typeof process !== \"undefined\" && process.env[{}] !== undefined)",
-            args_str
-          )
-        } else if callee == "__env_get" {
-          format!(
-            "((typeof process !== \"undefined\" && process.env[{}]) || \"\")",
-            args_str
-          )
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
@@ -882,8 +803,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
           used.insert(TRAIT_RUNTIME_ID);
           used.insert(JSON_RUNTIME_ID);
           format!("Duckstruct.Lib.Json.parse({}, json$__parse_text)", args_str)
-        } else if let Some(js) = self.io_call(callee, &arg_list, self.sync_mode.get()) {
-          js
         } else if self.sync_mode.get()
           && matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Task(_))
         {
@@ -1333,15 +1252,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } => {
           let arg_list: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
           let args_str = arg_list.join(", ");
-          let callee = match self.tycheck.ty_db.expr(def) {
-            TypedExpr::VariableRef { var, .. } => var.as_str(),
-            TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => n.as_str(),
-            _ => "",
-          };
-          match self.io_call(callee, &arg_list, true) {
-            Some(js) => js,
-            None => self.blocking_call(def, &args_str),
-          }
+          self.blocking_call(def, &args_str)
         }
         _ => self.generate_expr(expr),
       },

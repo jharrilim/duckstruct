@@ -1,9 +1,0 @@
-// skip-llvm: `sync` blocks there (net_sync)
-// `sync` on a network call on JavaScript ends the program with an error: Node can't wait
-// for a socket without giving way to its event loop.
-use net::{ listen }
-
-f open() = listen("127.0.0.1:0").await
-print("before")
-let r = sync open()
-print("after")

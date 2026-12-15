@@ -8,6 +8,7 @@ use file::{ read, write, read_bytes, write_bytes }
 ```
 
 `file` is a builtin module: `use file::...` means this one, not a `file.ds` of your own.
+It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
 |---|---|

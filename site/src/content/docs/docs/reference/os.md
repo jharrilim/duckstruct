@@ -10,6 +10,7 @@ use os::{ env }
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a program can learn from the system it runs on, which for now is its
 environment variables.
+It needs a native build: see [Targets](../../cli/#targets).
 
 ## Environment variables
 
@@ -21,8 +22,7 @@ A variable set to `""` is `Option::Some` with an empty value, not `Option::None`
 that's empty or holds `=` is never set.
 
 The environment is the one the program runs in, so `env` is never worked out when the
-program is compiled. In the browser playground there's no environment, and every
-variable is `Option::None`.
+program is compiled.
 
 A server takes the port to listen on from `PORT`, as hosts like Heroku set it, and uses
 its own when it isn't set:

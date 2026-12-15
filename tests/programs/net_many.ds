@@ -1,3 +1,4 @@
+// skip-js: `net` needs a native build
 // Many connections at once: each client sends a line and reads the answer, while the server
 // answers each connection in a task of its own.
 use net::{ connect, listen, Listener, Connection }

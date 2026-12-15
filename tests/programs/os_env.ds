@@ -1,3 +1,4 @@
+// skip-js: `os` needs a native build
 // `env` reads the environment the program runs in. `PATH` is set everywhere these tests
 // run, but its value differs, so only whether it's set is printed.
 use os::{ env }

@@ -65,11 +65,6 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "json",
     source: include_str!("js/json.js"),
   },
-  // The `net` module's sockets on Node (`Duckstruct.Lib.Net`).
-  JsRuntimeAsset {
-    id: "net",
-    source: include_str!("js/net.js"),
-  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.
@@ -181,6 +176,15 @@ register_stdlib! {
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
   }
+}
+
+/// Whether standard library module `name` can be compiled for `backend`: `None` if
+/// there's no such module. `file`, `net`, `http` and `os` need a native build.
+pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
+  MODULES
+    .iter()
+    .find(|m| m.name == name)
+    .map(|m| m.backends.contains(backend))
 }
 
 /// Returns true if the given module name is a standard library module

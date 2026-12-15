@@ -1,3 +1,4 @@
+// skip-js: `net` and `http` need a native build
 // The response helpers: each sets its content type, and `redirect` a `location` with an
 // empty body. Through an app's handler, and over the wire for the bytes sent.
 

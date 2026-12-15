@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A program whose top level awaits runs inside an async function: trait impls that call
 // its functions are registered there too, so they can see them.
 use file::{ read }

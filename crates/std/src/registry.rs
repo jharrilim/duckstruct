@@ -41,8 +41,7 @@ impl BackendSet {
     js: true,
     llvm: false,
   };
-  /// LLVM-only items; reserved for future descriptors.
-  #[allow(dead_code)]
+  /// LLVM-only items: modules that need the system a native program runs on.
   pub const LLVM: Self = Self {
     js: false,
     llvm: true,
@@ -60,10 +59,13 @@ impl BackendSet {
 /// type-checked on demand to produce the `TyCheck` that the compiler links against.
 /// `globals` let a module contribute prelude items; usually empty. `externals` are
 /// built-in functions only the module's own source can call (backends implement them by
-/// name), such as `file`'s `__io_read`.
+/// name), such as `file`'s `__io_read`. `backends` are the targets it can be compiled for:
+/// JavaScript output runs in the browser (docs/design/targets.md), so a module that needs
+/// the system (files, sockets, the environment) is `BackendSet::LLVM`.
 #[derive(Debug)]
 pub struct ModuleDescriptor {
   pub name: &'static str,
+  pub backends: BackendSet,
   pub source: &'static str,
   pub globals: &'static [GlobalDescriptor],
   pub externals: &'static [ExternalDescriptor],

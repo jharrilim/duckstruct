@@ -1,3 +1,4 @@
+// skip-js: `net` needs a native build
 // What goes wrong with connections: addresses that aren't, a port nothing listens on, one
 // already taken, using a closed connection, and a line that isn't text.
 use net::{ connect, listen, Listener }

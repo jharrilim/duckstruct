@@ -41,14 +41,16 @@ If compilation succeeds, Duckstruct also typechecked your program. If it fails,
 you should see human-readable diagnostics in the terminal.
 
 By default, JavaScript is emitted to `output/js/index.js` (relative to the
-directory that contains `duckstruct.toml`). Run it with Node:
+directory that contains `duckstruct.toml`), for a web page. You can also run it
+with Node:
 
 ```bash
 node output/js/index.js
 ```
 
-To compile to a native executable instead, set the LLVM backend in
-`duckstruct.toml` (see the [CLI Reference](../../docs/cli/)).
+A program that reads files, serves HTTP or reads environment variables is a
+native program: set the LLVM backend in `duckstruct.toml` (see
+[Targets](../../docs/cli/#targets)).
 
 ## 4) Next steps
 

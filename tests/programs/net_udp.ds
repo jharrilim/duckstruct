@@ -1,3 +1,4 @@
+// skip-js: `net` needs a native build
 // UDP: datagrams between two sockets in one program, each kept whole and told apart, with
 // who sent it; a name looked up to send to; and what goes wrong.
 use net::{ bind }

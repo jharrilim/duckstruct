@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // `break` ends the innermost loop around it: `break value` gives a fold that value, a
 // bare `break` keeps its value so far (the accumulator in a fold, the array built so far
 // in a plain loop). The arrays come in as

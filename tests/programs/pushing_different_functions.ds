@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // An array built by `push` can hold functions that are different closures, alone or in
 // structs, and calling one through the array runs the right one. A handler typed to give
 // a value, a task, or a `Result` of either, is awaited for whichever it gives.

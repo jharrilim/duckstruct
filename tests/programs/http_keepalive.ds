@@ -1,3 +1,4 @@
+// skip-js: `net` and `http` need a native build
 // An HTTP/1.1 connection stays open for the next request, and requests sent together
 // are answered in order. `Connection: close`, or HTTP/1.0, closes it after the answer.
 

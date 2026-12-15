@@ -4,9 +4,9 @@
 //! - `__env_has(name)`: whether the variable is set (to anything, `""` included).
 //! - `__env_get(name)`: its value, or `""` when it isn't set.
 //!
-//! Neither is worked out when compiling: the environment is the one the program runs in.
-//! The module refuses names the platforms read differently before asking either leaf: an
-//! empty name, and one with `=` (Node finds `A=B` when `A` is set; `getenv` doesn't).
+//! Native only (docs/design/targets.md): `getenv`, on LLVM. Neither is worked out when
+//! compiling: the environment is the one the program runs in. The module refuses an empty
+//! name, and one with `=`, which no variable can have, before asking either leaf.
 
 use tycheck::typed_hir::Ty;
 
@@ -23,6 +23,7 @@ pub f env(name: string): Option<string> =
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "os",
+  backends: BackendSet::LLVM,
   source: SOURCE,
   globals: &[],
   externals: &[

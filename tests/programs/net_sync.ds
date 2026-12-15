@@ -1,4 +1,4 @@
-// skip-js: Node has no blocking sockets (net_sync_js is what `sync` does there)
+// skip-js: `net` needs a native build
 // `sync` on the network's calls blocks until each is done, on LLVM, as for files: a
 // connection to a listener, accepted and written to, one blocking step at a time.
 use net::{ connect, listen, Listener, Connection }

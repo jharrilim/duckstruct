@@ -5,8 +5,8 @@ Status: planned. Builds on opaque handles ([net.md](net.md)) and the generated r
 
 ## Goal
 
-Programs can keep data in a SQLite database, a single file, on both backends, with the
-same results and errors: open one, change it, and read rows back into the program's own
+Native programs (LLVM; JavaScript is for the browser, see [targets.md](targets.md)) can
+keep data in a SQLite database, a single file: open one, change it, and read rows back into the program's own
 types. It's meant for local tools, single-machine servers, tests, and a showcase: the
 API server example keeping its ducks in a table, deployed to Heroku. (A Heroku dyno's
 disk is wiped when it restarts, so data there doesn't last. That's fine for a demo; a
@@ -72,9 +72,9 @@ array of `string | number | boolean`, which the checker already allows. Values n
 into the SQL text, so there's no injection to guard against.
 
 More parameters than `?`s is SQLite's own error (`column index out of range`). Fewer is
-not: SQLite binds the missing ones as `NULL`, on both backends. Refusing that too would
-need the statement's count of `?`s, which `sqlite3_bind_parameter_count` gives on LLVM
-but `node:sqlite` doesn't expose; see "Open questions".
+not: SQLite binds the missing ones as `NULL`. Refusing that too would need the
+statement's count of `?`s, which `sqlite3_bind_parameter_count` gives; see "Open
+questions".
 
 Named parameters (`:name`) come later, if wanted.
 
@@ -96,7 +96,7 @@ pub struct Row { columns: [string], values: [Value] }
 
 **Integers and reals are both `number`s**, as duckstruct has one number type. An
 integer a number can't hold exactly, beyond ±2^53, is `SqliteError::TooLarge` with its
-column, rather than a value that's silently off. Node's `node:sqlite` stops there too.
+column, rather than a value that's silently off.
 Store such values as text.
 
 ### Reading rows into types
@@ -148,8 +148,8 @@ a function value cleanly; it's under "Later".
 ## How it's built
 
 The module is written in duckstruct over small leaves that step through a statement,
-the way `http` is written over `net`. Both backends implement only the leaves, so rows,
-parameters, errors and `from_row` behave the same on each.
+the way `http` is written over `net`. The C runtime implements only the leaves, so rows,
+parameters, errors and `from_row` are written once, in duckstruct.
 
 | Leaf | Does |
 |---|---|
@@ -162,22 +162,6 @@ parameters, errors and `from_row` behave the same on each.
 | `__sqlite_column(stmt, i)` | column `i` of the current row as a `Value` |
 | `__sqlite_finish(stmt)` | the changes and last row id, and frees the statement |
 | `__sqlite_error(db)` | the last error's code and message |
-
-### JavaScript
-
-Node has SQLite built in, as `node:sqlite` (Node 22.5 and later; this repository's Node
-is 26), so there's no npm dependency. A runtime file, loaded only when a program uses the
-module, keeps a table of `DatabaseSync` objects and statements by handle.
-
-- **Statements:** `prepare` gives a `StatementSync`. `setReturnArrays(true)` and
-  `iterate()` step through rows as arrays, and `columns()` gives their names.
-- **Results:** `run()` gives `{ changes, lastInsertRowid }`.
-- **Booleans:** Node can't bind them (`ERR_INVALID_ARG_TYPE`), so the module turns them
-  into `1` and `0` before binding.
-- **Large integers:** reading one throws `ERR_OUT_OF_RANGE`; the leaf gives
-  `SqliteError::TooLarge` for it.
-- **Errors:** Node's carry `errcode` and `errstr`; the message is SQLite's own
-  (`no such table: nope`), as `sqlite3_errmsg` gives on LLVM.
 
 ### LLVM
 
@@ -199,27 +183,23 @@ showcase simple. Bundling it is a new third-party dependency, approved (December
   takes one `uses_net` flag. It becomes a list each module gives: the C sources to
   compile beside the program, the cached objects, and the flags. `net` and `sqlite` are
   its first two entries.
-- **Versions.** Node's SQLite and the bundled one may be different versions. Tests avoid
-  anything that depends on the version: `sqlite_version()`, and messages that changed
-  between releases.
 
 ### Blocking
 
 Every call is an ordinary function, not a task: SQLite works on a local file and answers
-in microseconds to milliseconds. Node's `DatabaseSync` blocks too. On LLVM, a query
-holds the scheduler while it runs, so other tasks, such as an `http` server's other
+in microseconds to milliseconds. A query holds the scheduler while it runs, so other tasks, such as an `http` server's other
 connections, wait for it. That's the right trade for a local file. A long query would
 show it; moving queries to the file helper thread is under "Later".
 
-### The playground
+### JavaScript
 
-A browser has no SQLite, so a program using `sqlite` stops at once in the playground with
-a message saying so, as one using `net` does. The docs' examples still run, on Node,
-in `docs_examples`; they use `":memory:"` or a file they write.
+None: `sqlite` needs a native build, as `file` and `net` do (see
+[targets.md](targets.md)). Compiling a program that uses it to JavaScript is the
+`module::native_only` error.
 
 ## Tests
 
-- **Program tests** (`tests/programs/`) on both backends:
+- **Program tests** (`tests/programs/`, with `// skip-js`), run on LLVM in Docker:
   - creating tables, inserting, updating and deleting, with the `changes` and `last_id`
     each gives;
   - each kind of value both ways: numbers (integer and real), text (with non-ASCII and
@@ -232,26 +212,26 @@ in `docs_examples`; they use `":memory:"` or a file they write.
   Every line of the memory snapshot must stay `live=0`.
 - **Checker tests:** `from_row` on a type with a field it can't read is an error where
   it's written.
-- **Docs examples** in the new reference page, run by `docs_examples`.
+- **Docs examples** in the new reference page, checked for LLVM by `docs_examples`.
 
 ## Steps
 
 1. **Environment variables**, separate and first: `env(name)` gives an `Option<string>`
-   (`process.env` on JavaScript, `getenv` on LLVM). The showcase needs it for Heroku's
-   `PORT`; it's useful anyway. Built: the `os` module, `use os::{ env }`.
-2. **The module on JavaScript:** `Db`, `open`, `close`, `exec`, `run`, `query`,
-   `query_one`, `Value`, `Row`, `SqliteError`, over the leaves and `node:sqlite`.
-3. **`from_row`**, from the JSON generator, with its errors.
-4. **LLVM:** the bundled SQLite compiled once and cached, `sqlite.c`, and linking
-   generalised from `uses_net`.
+   (`getenv`). The showcase needs it for Heroku's `PORT`; it's useful anyway. Built:
+   the `os` module, `use os::{ env }`.
+2. **Native only:** JavaScript is for the browser ([targets.md](targets.md)). Built:
+   `file`, `net`, `http` and `os` no longer compile to JavaScript.
+3. **The module:** the bundled SQLite compiled once and cached, `sqlite.c`, linking
+   generalised from `uses_net`, and `Db`, `open`, `close`, `exec`, `run`, `query`,
+   `query_one`, `Value`, `Row`, `SqliteError` over the leaves.
+4. **`from_row`**, from the JSON generator, with its errors.
 5. **Docs:** a reference page, `site/src/content/docs/docs/reference/sqlite.md`, listed
    in `site/astro.config.mjs`.
 6. **The showcase:** `examples/api-server` keeps its ducks in a table (`POST /ducks`
    adds one, `GET /ducks` lists them), listens on `0.0.0.0` at `env("PORT")` (or 8080
    when it isn't set), and gets a short guide to deploying it to Heroku. The simplest way
    to deploy is a container that builds the native program on Linux, which Heroku runs
-   with `heroku container:push`. The JavaScript build also works, with a `package.json`
-   for Heroku's Node buildpack.
+   with `heroku container:push`.
 
 ## Later
 
@@ -259,8 +239,7 @@ in `docs_examples`; they use `":memory:"` or a file they write.
   over `net`, and needs:
   - reading and writing big-endian integers in `bytes`;
   - SHA-256, HMAC, PBKDF2, base64 and random bytes, for Postgres's SCRAM-SHA-256 login;
-  - TLS, which Heroku Postgres requires (`node:tls` on JavaScript, a TLS library on
-    LLVM).
+  - TLS, which Heroku Postgres requires (a TLS library).
 - **`db.transaction(f)`**, committing or rolling back.
 - **Named parameters** (`:name`), read from a struct.
 - **Queries on the helper thread** on LLVM, if a long one holding the scheduler matters.
@@ -271,9 +250,8 @@ in `docs_examples`; they use `":memory:"` or a file they write.
 ## Open questions
 
 - **Too few parameters.** Should `run` and `query` refuse fewer parameters than `?`s,
-  rather than binding `NULL` as SQLite does? On JavaScript the module would have to count
-  the `?`s in the SQL itself, skipping those in strings and comments, since
-  `node:sqlite` doesn't give the count.
+  rather than binding `NULL` as SQLite does? `sqlite3_bind_parameter_count` gives the
+  count to check against.
 
 ## Decisions
 
@@ -285,16 +263,15 @@ in `docs_examples`; they use `":memory:"` or a file they write.
     install. That suits the Heroku showcase.
   - Cons: `ds` grows by about 9 MB, the first build of a program using it is slow until
     the object is cached, and it's third-party code in the repository.
-- **Written in duckstruct over step-by-step leaves**, as `http` is over `net`. Both
-  backends implement only the leaves, so rows, parameters and errors can't differ
-  between them. The cost is building rows in duckstruct a value at a time, which is
+- **Written in duckstruct over step-by-step leaves**, as `http` is over `net`. The C
+  runtime implements only the leaves, so rows, parameters and errors are the module's
+  own. The cost is building rows in duckstruct a value at a time, which is
   small next to SQLite's own work.
 - **Calls block, rather than giving tasks.** It's simpler to use: no `.await` on every
-  query, and no `sync`. It matches Node's `DatabaseSync`, and SQLite on a local file is
-  fast. The cost is that, on LLVM, a slow query holds up other tasks while it runs.
+  query, and no `sync`. SQLite on a local file is fast. The cost is that a slow query holds up other tasks while it runs.
 - **Parameters as a plain array of values.** `["Daisy", 3]` reads naturally, needs no
   wrapper per value, and the checker already types mixed arrays as unions. Booleans and
-  `Option` are converted by the module, the same on both backends.
+  `Option` are converted by the module.
 - **One number type, with an error beyond 2^53**, rather than giving integers as text
   or adding an integer type. Wrong values never come back silently, and SQLite rarely
   holds integers that large outside IDs. They can be stored as text.

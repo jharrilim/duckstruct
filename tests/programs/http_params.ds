@@ -1,3 +1,4 @@
+// skip-js: `net` and `http` need a native build
 // Routes with parameters: `:name` matches one segment, a last `*` the rest of the path.
 // Paths are matched after percent-decoding; the query isn't part of the match, and is
 // read from `req.query`.

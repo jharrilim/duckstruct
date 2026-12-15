@@ -7,12 +7,12 @@
 //! which only this module's code reads. Their methods are the module's traits, which come
 //! with them.
 //!
-//! Addresses (`"host:port"`) are taken apart here, so both backends agree on what one is.
-//! Everything else is a built-in leaf each backend implements by name: the async ones
+//! Native only (docs/design/targets.md). Addresses (`"host:port"`) are taken apart here.
+//! Everything else is a built-in leaf the LLVM backend implements by name, in `net.c`: the async ones
 //! give `{ ok, n, data, text }`, where `n` is a handle, a count of bytes, or 1 for the end
 //! of what the other side sends, and `data` is bytes read (or a lookup's addresses, a line
 //! each). `text` is, when it failed, the system's name for what went wrong
-//! (`ECONNREFUSED`, ...), as Node names it, or `CLOSED` for a handle that's been closed;
+//! (`ECONNREFUSED`, ...), or `CLOSED` for a handle that's been closed;
 //! and for a datagram received, who sent it.
 
 use tycheck::typed_hir::Ty;
@@ -295,6 +295,7 @@ const fn external(name: &'static str, signature: fn() -> Ty) -> ExternalDescript
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "net",
+  backends: BackendSet::LLVM,
   source: SOURCE,
   globals: &[],
   externals: &[

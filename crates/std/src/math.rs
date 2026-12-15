@@ -143,6 +143,7 @@ const LEAVES: [(&str, usize); 18] = [
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "math",
+  backends: BackendSet::ALL,
   source: SOURCE,
   globals: &[],
   externals: &[

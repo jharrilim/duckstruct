@@ -1,3 +1,4 @@
+// skip-js: `file`, `net` and `http` need a native build
 // A handler's `Err` is a 500, with its message on stderr, and so is a middleware's; a
 // request the server can't read is answered with what's wrong with it, and the
 // connection closed. The server goes on after any of them.

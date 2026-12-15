@@ -2,11 +2,11 @@
 //!
 //! Each is async and gives a `Result`: the text or bytes read, or the number of bytes
 //! written, or a `FileError` (which programs using the module get in their prelude). A
-//! `read` of a file that isn't UTF-8 is `FileError::NotText`. Each awaits a built-in leaf
-//! the backends implement by name, in a waiting form and a blocking one (for `sync`),
-//! giving `{ ok, data | bytes, code }`: `data` is the file's bytes, and `code` the
-//! system's name for what went wrong (`ENOENT`, ...). The LLVM backend implements the four
-//! functions themselves, with the same results.
+//! `read` of a file that isn't UTF-8 is `FileError::NotText`. Native only
+//! (docs/design/targets.md): the LLVM backend implements the four functions themselves.
+//! The source's leaves (`__io_read`, `__io_write`) give `{ ok, data | bytes, code }`:
+//! `data` is the file's bytes, and `code` the system's name for what went wrong
+//! (`ENOENT`, ...).
 
 use tycheck::typed_hir::Ty;
 use tycheck::FxIndexMap;
@@ -66,6 +66,7 @@ fn io_write_ty() -> Ty {
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "file",
+  backends: BackendSet::LLVM,
   source: SOURCE,
   globals: &[],
   externals: &[

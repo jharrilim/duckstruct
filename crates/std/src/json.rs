@@ -391,6 +391,7 @@ pub f pretty(value: Json): string = __write(value, "  ", "\n")
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "json",
+  backends: BackendSet::ALL,
   source: SOURCE,
   globals: &[],
   externals: &[

@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Many file jobs in flight at once: the helper thread finishes them faster than the
 // scheduler wakes, so one wake finds several finished, and a later one none.
 use file::{ read, write }

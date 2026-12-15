@@ -51,6 +51,25 @@ Running `ds` with no subcommand starts the REPL.
 
 Typecheck and evaluate a small snippet, printing an inferred type string.
 
+## Targets
+
+The two backends are for two places a program runs:
+
+- **LLVM** builds a native program: a command-line tool or a server. Set
+  `backend = "llvm"` (and `link = true` for an executable).
+- **JavaScript** (the default) is for the browser. Node runs it too.
+
+Modules that need the system a program runs on, [`file`](../reference/file/),
+[`net`](../reference/net/), [`http`](../reference/http/) and
+[`os`](../reference/os/), need a native build. Compiling a program that uses one to
+JavaScript is an error:
+
+```duckstruct fails
+use file::{ read }
+
+print(read("notes.txt").await?)   // error: `file` can't be compiled to JavaScript
+```
+
 ## `duckstruct.toml`
 
 Common keys:

@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A struct's field declared with a function type is called like a method, wherever the
 // struct comes from: a variable, a parameter, an array. The field's type says what the
 // call takes and gives.

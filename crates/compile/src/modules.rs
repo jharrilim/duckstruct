@@ -118,6 +118,22 @@ pub fn check_linked(
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
 ) -> TyCheck {
+  let native_only = native_only_uses(&program, modules, backend);
+  let mut tycheck = check_linked_module(program, imports, modules, backend);
+  for d in native_only {
+    tycheck.diagnostics.push(d);
+  }
+  tycheck
+}
+
+/// [`check_linked`] without the check that the modules it uses can be compiled for
+/// `backend`: for a module of the program's own, which the program's check reports for.
+fn check_linked_module(
+  program: Root,
+  imports: &hir::Imports,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> TyCheck {
   let linked = modules
     .iter()
     .map(|m| hir::Module {
@@ -148,6 +164,61 @@ pub fn check_linked(
     }
   }
   tycheck
+}
+
+/// An error for each standard library module the program uses, itself or through a
+/// module of its own, that can't be compiled for `backend`. JavaScript output runs in the
+/// browser (docs/design/targets.md), where there are no files, sockets or environment.
+fn native_only_uses(
+  program: &Root,
+  modules: &[LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> Vec<diagnostics::Diagnostic> {
+  use diagnostics::Diagnostic;
+  let unsupported = |name: &str| duckstruct_std::module_supports(name, backend) == Some(false);
+  let uses: Vec<(String, _)> = program
+    .stmts()
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::Use(u) => {
+        let first = u.path()?.segments().first()?.clone();
+        Some((first, u.span()))
+      }
+      _ => None,
+    })
+    .collect();
+  let refuse = |name: &str, span, through: Option<&str>| {
+    let message = match through {
+      None => format!("`{}` can't be compiled to JavaScript", name),
+      Some(m) => format!(
+        "`{}`, which `{}` uses, can't be compiled to JavaScript",
+        name, m
+      ),
+    };
+    Diagnostic::error("module::native_only", message, span)
+      .with_primary_label(format!("`{}` needs a native build", name))
+      .with_help(
+        "JavaScript output runs in the browser, which has no files, sockets or environment: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)",
+      )
+  };
+  let mut out: Vec<Diagnostic> = uses
+    .iter()
+    .filter(|(name, _)| unsupported(name))
+    .map(|(name, span)| refuse(name, *span, None))
+    .collect();
+  // One the program reaches only through a module of its own: shown at the `use` of a
+  // module of its own (which one can't be told from here, so the first).
+  let direct: HashSet<&str> = uses.iter().map(|(n, _)| n.as_str()).collect();
+  let through = uses
+    .iter()
+    .find(|(n, _)| !duckstruct_std::is_stdlib_module(n));
+  if let Some((own, span)) = through {
+    for m in modules {
+      if unsupported(&m.name) && !direct.contains(m.name.as_str()) {
+        out.push(refuse(&m.name, *span, Some(own)));
+      }
+    }
+  }
+  out
 }
 
 /// An import that can't be linked, as an error in the program; `None` for one in a module.
@@ -399,7 +470,7 @@ impl Loader<'_> {
 
     // Checked on its own (linked with the modules loaded so far, which include those it
     // uses), for its own mistakes: reported once, here.
-    let dep_tycheck = check_linked(
+    let dep_tycheck = check_linked_module(
       dep_ast.clone(),
       &imports,
       &self.modules,
@@ -807,6 +878,15 @@ mod linked_tests {
   /// `main` checked with `modules` (path, source) linked in, from a temporary project:
   /// its diagnostics, rendered without colors.
   pub(crate) fn check(main: &str, modules: &[(&str, &str)]) -> (TyCheck, String) {
+    check_for(main, modules, duckstruct_std::Backend::Js)
+  }
+
+  /// [`check`], for `backend`.
+  pub(crate) fn check_for(
+    main: &str,
+    modules: &[(&str, &str)],
+    backend: duckstruct_std::Backend,
+  ) -> (TyCheck, String) {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path();
     fs::write(
@@ -826,7 +906,7 @@ mod linked_tests {
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     let program = Root::cast(parsed.syntax()).unwrap();
     let (imports, deps) = load_modules(&main_path, Some(root), &program).expect("modules load");
-    let tycheck = check_linked(program, &imports, &deps, duckstruct_std::Backend::Js);
+    let tycheck = check_linked(program, &imports, &deps, backend);
     let mut files = source_files(&deps);
     // Paths relative to the project, so the output doesn't depend on the temporary dir.
     for f in files.values_mut() {
@@ -1076,10 +1156,44 @@ impl Double for number { f double(self) = self * 2 }
     let (tycheck, out) = check("use math::{ pi }\npi * 2\n", &[]);
     assert_eq!(out, "");
     assert_eq!(last_value(&tycheck), "6.283185307179586");
-    let (_, out) = check(
+    let (_, out) = check_for(
       "use file::{ read }\nlet text = read(\"notes.txt\").await\nprint(text)\n",
       &[],
+      duckstruct_std::Backend::Llvm,
     );
     assert_eq!(out, "");
+  }
+
+  /// JavaScript runs in the browser: a module that needs the system is an error there,
+  /// where the program uses it, or at its `use` of the module of its own that does.
+  #[test]
+  fn native_only_modules_are_refused_on_javascript() {
+    let (_, out) = check(
+      "use file::{ read }\nlet text = read(\"notes.txt\").await\n",
+      &[],
+    );
+    assert!(
+      out.contains("error[module::native_only]: `file` can't be compiled to JavaScript"),
+      "{}",
+      out
+    );
+    let store = (
+      "src/store.ds",
+      "use file::{ read }\npub f load() = read(\"notes.txt\")\n",
+    );
+    let (_, out) = check("use store::{ load }\nlet text = load().await\n", &[store]);
+    assert!(
+      out.contains("`file`, which `store` uses, can't be compiled to JavaScript"),
+      "{}",
+      out
+    );
+    let (_, out) = check_for(
+      "use store::{ load }\nlet text = load().await\n",
+      &[store],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert_eq!(out, "");
+    let (_, out) = check("use math::{ pi }\nuse json::{ parse }\nprint(pi)\n", &[]);
+    assert!(!out.contains("native_only"), "{}", out);
   }
 }

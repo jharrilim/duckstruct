@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Reading and writing files as bytes, and reading text that isn't UTF-8.
 use file::{ read, write, read_bytes, write_bytes }
 

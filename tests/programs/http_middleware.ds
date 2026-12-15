@@ -1,3 +1,4 @@
+// skip-js: `file` and `http` need a native build
 // Middleware runs on each request in the order added, before routing. Each gives the
 // request to pass on, changed or not, or a response, which answers it without the rest
 // or the routes; an `Err` is answered with a 500 by the server.

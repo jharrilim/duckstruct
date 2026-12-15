@@ -8,7 +8,8 @@ use http::{ app, serve, serve_on, text, html, json, send, redirect, Request, Res
 ```
 
 `http` is a builtin module: `use http::...` means this one, not an `http.ds` of your own.
-It's written in Duckstruct over [`net`](../net/), so it works the same on every backend.
+It's written in Duckstruct over [`net`](../net/), and like it needs a native build:
+see [Targets](../../cli/#targets).
 
 An app is built from routes, each a method, a path and a handler. A handler is an
 ordinary function: it gets a `Request` and gives back a `Response`.

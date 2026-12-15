@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // Strings with values in them: `${value}` puts a string, number or boolean in its place.
 use file::{ read }
 let name = "Ada"

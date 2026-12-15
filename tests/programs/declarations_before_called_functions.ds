@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 use file::{ read }
 
 // `serve` is checked where it's defined, and checks `next` ahead, which checks `parse`

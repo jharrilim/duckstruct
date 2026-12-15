@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // `replace` swaps every occurrence; `""` goes between each two characters and at both
 // ends, as in JavaScript and Rust. `join` puts a separator between an array of strings'
 // elements. `to_number` reads decimal notation only, giving `None` for anything else.

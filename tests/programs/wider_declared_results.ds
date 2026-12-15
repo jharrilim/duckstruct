@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // A function declared to give a struct with wider fields than its body builds
 // (`Result<Cat | Dog, _>`, the body giving `Result::Ok` of a `Cat`) gives what it
 // declares; and a task of an enum's variant is taken where a task of the enum is wanted.

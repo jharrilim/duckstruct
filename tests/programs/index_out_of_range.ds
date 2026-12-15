@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // An index only known when the program runs, out of range: the program stops with why
 // and status 1.
 use file::{ read }

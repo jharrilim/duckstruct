@@ -1,3 +1,4 @@
+// skip-js: `file` needs a native build
 // `Task<T>` written in annotations: an async function declares what its calls give, and
 // a type parameter binds through a task's value.
 use file::{ read, write }
