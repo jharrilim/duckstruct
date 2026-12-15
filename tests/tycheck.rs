@@ -3764,6 +3764,36 @@ mod array_search {
   }
 
   #[test]
+  fn an_empty_array_joins_to_the_other_branchs_elements() {
+    // `[]` has no elements to differ: an `if` or `match` with it in one branch is still an
+    // array of strings. (Checked with the parameters unknown: a call with known ones takes
+    // one branch.)
+    let t = check(
+      "f words(s: string, keep: boolean) = {\n\
+         let ws = if keep { s.split(\" \") } else { [] }\n\
+         let a: [number] = ws\n\
+       }\n\
+       f pick(s: string, n: number) = {\n\
+         let ws = match n { 0 => [], _ => s.split(\",\") }\n\
+         let b: [number] = ws\n\
+       }",
+    );
+    let found: Vec<String> = t
+      .diagnostics
+      .items()
+      .iter()
+      .filter_map(|d| d.label.clone())
+      .collect();
+    assert_eq!(
+      found,
+      [
+        "expected `[number]`, found `[string]`",
+        "expected `[number]`, found `[string]`"
+      ]
+    );
+  }
+
+  #[test]
   fn known_strings_give_known_results() {
     let t = check(
       "let a = \"a-b\".replace(\"-\", \"+\")\n\

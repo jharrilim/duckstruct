@@ -232,6 +232,14 @@ impl Ty {
         };
         Some(Ty::Function { params, ret })
       }
+      // `[]` has no elements to differ: it joins to the other side's element type
+      // (`[string]` and `[]` to `[string]`).
+      (Ty::Array(ArrayTy::Elements(es)), Ty::Array(other))
+      | (Ty::Array(other), Ty::Array(ArrayTy::Elements(es)))
+        if es.is_empty() =>
+      {
+        Some(Ty::array_of(other.element().deconst()))
+      }
       // Arrays join to an array of their elements' union (`[1]` and `["a"]` to
       // `[number | string]`); an unknown element type stays unknown.
       (Ty::Array(a), Ty::Array(b)) => {

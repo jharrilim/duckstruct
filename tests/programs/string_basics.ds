@@ -8,7 +8,7 @@ f show(n) = match n { Option::Some { value } => "" + value, Option::None => "non
 // Strings the program reads from a file, so nothing is known until it runs.
 let text = "a-b-c|abc||aaa|12.5|-1e3| 3|0x10||.5|+.5|1.|1e|Infinity|7"
 let _ = sync write("words.txt", text)
-let words = match sync read("words.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => ["?"] }
+let words = match sync read("words.txt") { Result::Ok { value } => value.split("|"), Result::Err { error } => [] }
 
 print(words[0].replace("-", "+"))
 print(words[1].replace("", "."))
