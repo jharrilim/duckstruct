@@ -24,7 +24,8 @@ import {
 	Location,
 	Range,
 	Position,
-	CancellationToken
+	CancellationToken,
+	TextEdit
 } from 'vscode-languageserver/node';
 
 import {
@@ -77,7 +78,8 @@ connection.onInitialize((params: InitializeParams) => {
 				resolveProvider: true
 			},
 			hoverProvider: true,
-			definitionProvider: true
+			definitionProvider: true,
+			documentFormattingProvider: true
 		}
 	};
 	if (hasWorkspaceFolderCapability) {
@@ -237,24 +239,45 @@ function ideLocationToLsp(loc: IdeLocationJson): Location {
 const DS_TIMEOUT_MS = 10_000;
 
 /**
- * The `ds` process running for each slot (`check:<uri>`, `ide:hover`, `ide:definition`).
+ * The `ds` process running for each slot (`check:<uri>`, `fmt:<uri>`, `ide:hover`,
+ * `ide:definition`).
  * Starting another in the same slot kills the old one: only the latest request's answer
  * is wanted, and a request the editor has moved on from shouldn't keep a type check
  * running. So at most one process runs per slot.
  */
 const runningDs: Map<string, ChildProcess> = new Map();
 
+/** What a `ds` run that ended by itself printed, and its exit status. */
+interface DsOutput {
+	stdout: string;
+	code: number | null;
+}
+
 /**
  * Run `ds` with `args`, writing `source` to its stdin; resolves to its trimmed stdout, or
- * null if it failed, was cancelled, timed out or printed nothing. Killed with SIGKILL, so
- * a process stuck in a runaway computation can't ignore it.
+ * null if it failed to run, was cancelled, timed out or printed nothing.
  */
-function runDs(
+async function runDs(
 	duckstructPath: string,
 	args: string[],
 	source: string,
 	opts: { slot: string; token?: CancellationToken; env?: NodeJS.ProcessEnv }
 ): Promise<string | null> {
+	const out = await spawnDs(duckstructPath, args, source, opts);
+	return out?.stdout.trim() || null;
+}
+
+/**
+ * Run `ds` with `args`, writing `source` to its stdin; resolves to null if it failed to
+ * run, was cancelled or timed out. Killed with SIGKILL, so a process stuck in a runaway
+ * computation can't ignore it.
+ */
+function spawnDs(
+	duckstructPath: string,
+	args: string[],
+	source: string,
+	opts: { slot: string; token?: CancellationToken; env?: NodeJS.ProcessEnv }
+): Promise<DsOutput | null> {
 	runningDs.get(opts.slot)?.kill('SIGKILL');
 	if (opts.token?.isCancellationRequested) {
 		return Promise.resolve(null);
@@ -268,7 +291,7 @@ function runDs(
 		let stdout = '';
 		let stderr = '';
 		let settled = false;
-		const finish = (out: string | null) => {
+		const finish = (out: DsOutput | null) => {
 			if (settled) {
 				return;
 			}
@@ -301,12 +324,11 @@ function runDs(
 			connection.console.error(`duckstruct (${duckstructPath}): ${err.message}`);
 			finish(null);
 		});
-		child.on('close', () => {
+		child.on('close', (code) => {
 			if (stderr.trim()) {
 				connection.console.warn(`duckstruct: ${stderr.trim()}`);
 			}
-			const out = stdout.trim();
-			finish(out || null);
+			finish({ stdout, code });
 		});
 		// The process may already be gone (killed, or failed to start).
 		child.stdin.on('error', () => {});
@@ -507,6 +529,61 @@ connection.onDefinition(async (params, token): Promise<Location | null> => {
 	}
 	return ideLocationToLsp(q.definition);
 });
+
+// "Format Document", and formatting on save when the editor's `editor.formatOnSave` is on.
+// The style is the project's (`[fmt]` in duckstruct.toml), not the editor's tab settings.
+connection.onDocumentFormatting(async (params, token): Promise<TextEdit[] | null> => {
+	const uri = params.textDocument.uri;
+	const doc = documents.get(uri);
+	if (!uri.startsWith('file:') || !doc) {
+		return null;
+	}
+	const settings = await getDocumentSettings(uri);
+	const duckstructPath = settings.duckstructPath || defaultSettings.duckstructPath;
+	const version = doc.version;
+	const source = doc.getText();
+	const out = await spawnDs(
+		duckstructPath,
+		['fmt', '-', '--stdin-path', fileURLToPath(uri)],
+		source,
+		{ slot: `fmt:${uri}`, token }
+	);
+	// It fails on a syntax error, which is already shown as a diagnostic. And an edit made
+	// for text that has changed since would undo that change.
+	if (!out || out.code !== 0 || documents.get(uri)?.version !== version) {
+		return null;
+	}
+	return changedLines(doc, source, out.stdout);
+});
+
+/**
+ * The edit that turns `before` (the text of `doc`) into `after`, leaving out the lines that
+ * are the same at the start and end, so the cursor and folds there stay put.
+ */
+function changedLines(doc: TextDocument, before: string, after: string): TextEdit[] {
+	if (before === after) {
+		return [];
+	}
+	const shorter = Math.min(before.length, after.length);
+	let start = 0;
+	while (start < shorter && before[start] === after[start]) {
+		start++;
+	}
+	// Back to the start of the line: an edit must not split a `\r\n` or a surrogate pair.
+	start = start === 0 ? 0 : before.lastIndexOf('\n', start - 1) + 1;
+	let same = 0;
+	while (
+		same < shorter - start &&
+		before[before.length - 1 - same] === after[after.length - 1 - same]
+	) {
+		same++;
+	}
+	// And on to the end of one.
+	const lineEnd = before.indexOf('\n', before.length - same);
+	same = lineEnd === -1 ? 0 : before.length - (lineEnd + 1);
+	const range = Range.create(doc.positionAt(start), doc.positionAt(before.length - same));
+	return [TextEdit.replace(range, after.slice(start, after.length - same))];
+}
 
 // Duckstruct keywords and stdlib for completion
 const KEYWORD_ITEMS: CompletionItem[] = [

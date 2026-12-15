@@ -39,6 +39,13 @@
 				"path": "./syntaxes/duckstruct.tmLanguage.json"
 			}
 		],
+		"configurationDefaults": {
+			"[duckstruct]": {
+				"editor.tabSize": 2,
+				"editor.insertSpaces": true,
+				"editor.formatOnSave": true
+			}
+		},
 		"configuration": {
 			"type": "object",
 			"title": "Duckstruct language server",
@@ -64,7 +71,7 @@
 					"scope": "resource",
 					"type": "string",
 					"default": "ds",
-					"description": "Path to the Duckstruct CLI binary used for diagnostics (`check --json`). Default `ds` uses PATH; use an absolute path to the `ds` you build (e.g. from `cargo metadata` target_directory/debug/ds when CARGO_TARGET_DIR redirects workspace target/debug)."
+					"description": "Path to the Duckstruct CLI binary used for diagnostics (`check --json`), hovers and formatting (`fmt`). Default `ds` uses PATH; use an absolute path to the `ds` you build (e.g. from `cargo metadata` target_directory/debug/ds when CARGO_TARGET_DIR redirects workspace target/debug)."
 				}
 			}
 		}
