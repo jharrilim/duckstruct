@@ -281,8 +281,14 @@ Found while building step 1, and fixed with it:
 
 Smaller, not blocking:
 
-- `+` with an operand of unknown type and a number is typed as a number, though the
-  unknown one could be a string (`"a" + 1` is `"a1"`).
+- Fixed after: `+` with an operand of unknown type and a number is typed as a number,
+  though the unknown one could be a string (`"a" + 1` is `"a1"`). A call by name checks
+  the body with the real arguments, so that only went wrong where a function value was
+  judged by its type alone: given for a function-typed parameter (`apply(inc, "a")`,
+  `g: f(string): string`) or called through an array element. Both now check the
+  body with the argument types they have, as a call by name does
+  (`function_values_by_argument`); `+` itself is unchanged, since typing it as unknown
+  lost what folds and recursion over numbers know.
 - Strings have no `replace` and arrays of strings no `join`, and there's no way to read
   a number from a string; tests and `http` write these as folds.
 

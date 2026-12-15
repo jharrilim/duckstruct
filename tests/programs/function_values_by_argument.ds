@@ -1,0 +1,21 @@
+// A function value whose parameter isn't annotated gives what its body does with the
+// arguments it gets: `f(x) = x + 1` gives a number for a number and a string for a
+// string. Given for a function-typed parameter, or called through an array or an `if`,
+// it's checked with the types it gets there, as a call by its name is.
+f apply(g: f(string): string, s: string) = g(s)
+f apply_number(g: f(number): number, n: number) = g(n)
+
+let inc = f(x) = x + 1
+print(apply(inc, "a"))
+print(apply_number(inc, 41))
+
+let steps = [inc, f(x) = x + x]
+let first: string = steps[0]("b")
+let second: string = steps[1]("c")
+print(first)
+print(second)
+print(steps[1](21))
+
+f pick(loud: boolean) = if loud { f(s) = s + "!" } else { f(s) = s + "." }
+let said: string = pick(true)("hi")
+print(said)

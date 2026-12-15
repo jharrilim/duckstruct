@@ -1275,15 +1275,22 @@ impl TyCheck {
     )
   }
 
-  /// A call of `callee`, a function value chosen when the program runs (`value` is what
+  /// A call of `callee`, a function value chosen when the program runs (`value_idx`
   /// gives it: a fold's result, an array element, ...). Its type, when that's a function
   /// type, checks the call's arity and gives its result; otherwise the result isn't known.
+  /// When the checker sees every function it can be, the result is what they give with
+  /// these arguments, as for a call by name: a function's type alone says what it gives
+  /// for any argument, so less (`f(x) = x + 1` gives a string for a string).
+  #[allow(clippy::too_many_arguments)]
   fn runtime_function_call(
     &mut self,
+    scope: &Scope,
     callee: &TypedDatabaseIdx,
+    value_idx: TypedDatabaseIdx,
     value: &TypedExpr,
     args: &[TypedDatabaseIdx],
     ast: &ast::expr::FunctionCall,
+    module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
     let Ty::Function { params, ret } = value.ty() else {
       return self.opaque_call(callee, args);
@@ -1292,11 +1299,241 @@ impl TyCheck {
       self.push_arity("this function", params.len(), args.len(), ast.span());
       return self.ty_db.alloc(TypedExpr::Error);
     }
+    let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
+    let ret = match self.result_through(scope, value_idx, &arg_tys, module_map) {
+      Some(ty) if !matches!(ty, Ty::Error) => Some(Box::new(ty)),
+      _ => ret,
+    };
     let call = self.opaque_call(callee, args);
     if let (Some(ret), TypedExpr::FunctionCall { ty, .. }) = (ret, self.ty_db.expr_mut(&call)) {
       *ty = *ret;
     }
     call
+  }
+
+  /// The function definitions value `idx` can be, when the checker can see every one: a
+  /// definition, a name for one, an element of an array of them, either branch of an
+  /// `if`. `None` when any may be something it can't see into (a parameter, a call's
+  /// result).
+  fn function_defs_of(
+    &self,
+    scope: &Scope,
+    idx: TypedDatabaseIdx,
+    depth: usize,
+  ) -> Option<Vec<TypedDatabaseIdx>> {
+    if depth > 8 {
+      return None;
+    }
+    match self.ty_db.expr(&idx) {
+      TypedExpr::FunctionDef(_) => Some(vec![idx]),
+      TypedExpr::VariableRef { var, .. } => {
+        let def = scope.renamed_def(var).or_else(|| scope.plain_def(var))?;
+        if def == idx {
+          return None;
+        }
+        self.function_defs_of(scope, def, depth + 1)
+      }
+      TypedExpr::Conditional {
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        let mut defs = self.function_defs_of(scope, *then_branch, depth + 1)?;
+        defs.extend(self.function_defs_of(scope, *else_branch, depth + 1)?);
+        Some(defs)
+      }
+      // An element: the one at a known position, or any of them.
+      TypedExpr::Index { array, index, .. } => {
+        let at = match self.ty_db.expr(index).ty() {
+          Ty::Number(Some(n)) if n >= 0.0 && n.fract() == 0.0 => Some(n as usize),
+          _ => None,
+        };
+        self.array_function_defs(scope, *array, at, depth + 1)
+      }
+      TypedExpr::ArrayElement { array, index, .. } => {
+        self.array_function_defs(scope, *array, Some(*index), depth + 1)
+      }
+      TypedExpr::ArrayElementFromEnd { array, .. } => {
+        self.array_function_defs(scope, *array, None, depth + 1)
+      }
+      _ => None,
+    }
+  }
+
+  /// The function definitions the elements of array `idx` are (the one at `at`, if
+  /// given), as [`TyCheck::function_defs_of`].
+  fn array_function_defs(
+    &self,
+    scope: &Scope,
+    idx: TypedDatabaseIdx,
+    at: Option<usize>,
+    depth: usize,
+  ) -> Option<Vec<TypedDatabaseIdx>> {
+    if depth > 8 {
+      return None;
+    }
+    match self.ty_db.expr(&idx) {
+      TypedExpr::Array {
+        vals: Some(vals), ..
+      } => match at {
+        Some(k) => self.function_defs_of(scope, *vals.get(k)?, depth + 1),
+        None => {
+          let mut defs = Vec::new();
+          for v in vals {
+            defs.extend(self.function_defs_of(scope, *v, depth + 1)?);
+          }
+          Some(defs)
+        }
+      },
+      TypedExpr::VariableRef { var, .. } => {
+        let def = scope.renamed_def(var).or_else(|| scope.plain_def(var))?;
+        if def == idx {
+          return None;
+        }
+        self.array_function_defs(scope, def, at, depth + 1)
+      }
+      _ => None,
+    }
+  }
+
+  /// What function definition `def` gives called with arguments of types `arg_tys`: its
+  /// body checked with them, as a call checks it, but quietly (what goes wrong in there
+  /// is the caller's to report, from the result). `None` where that can't be worked out
+  /// here: a different number of arguments, a function already being checked (a
+  /// recursive one), or the checking budget spent.
+  fn result_for(
+    &mut self,
+    scope: &Scope,
+    def: TypedDatabaseIdx,
+    arg_tys: &[Ty],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let TypedExpr::FunctionDef(FunctionDef {
+      params,
+      body,
+      body_hir,
+      closure_scope,
+      ..
+    }) = self.ty_db.expr(&def).clone()
+    else {
+      return None;
+    };
+    if params.len() != arg_tys.len()
+      || self.inlining.contains(&def)
+      || self.inlined_bodies >= MAX_INLINED_BODIES
+    {
+      return None;
+    }
+    let mut scope = scope.extend_frames(&closure_scope);
+    let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
+      .iter()
+      .zip(arg_tys)
+      .map(|((name, param), ty)| {
+        // An annotated parameter keeps its written type for an argument of unknown type.
+        let arg = if matches!(ty, Ty::Generic) && self.annotated_params.contains(param) {
+          *param
+        } else {
+          self.ty_db.alloc(TypedExpr::VariableRef {
+            var: name.clone(),
+            ty: ty.clone(),
+          })
+        };
+        (name.clone(), arg)
+      })
+      .collect();
+    scope.push_frame();
+    scope.define_args(&bindings);
+    self.inlining.push(def);
+    self.inlined_bodies += 1;
+    let reported = self.diagnostics.bundle.items.len();
+    let shadows = self.local_shadows;
+    self.diagnostics.quiet_warnings += 1;
+    let (_, ty) = self.infer_function_body(&mut scope, &body_hir, module_map);
+    self.diagnostics.quiet_warnings -= 1;
+    let failed = self.diagnostics.bundle.items[reported..]
+      .iter()
+      .any(|d| d.is_error());
+    self.diagnostics.bundle.items.truncate(reported);
+    self.local_shadows = shadows;
+    self.inlining.pop();
+    if failed {
+      return Some(Ty::Error);
+    }
+    let ty = match self.declared_ret_types.get(&def) {
+      Some(declared) => Self::with_declared_args(&ty, declared),
+      None => ty,
+    };
+    Some(if self.ty_db.contains_await(&body) {
+      Ty::Task(Box::new(ty))
+    } else {
+      ty
+    })
+  }
+
+  /// The type function value `arg` (of type `actual`) has for a parameter of function
+  /// type `required`: a function whose parameters it doesn't say (`f(x) = x + 1`), checked
+  /// with the parameter's argument types, gives what it does with them (a string for a
+  /// string), not what its type says it gives for any. Anything else, and one that
+  /// can't take them, as it is.
+  fn function_for(
+    &mut self,
+    scope: &Scope,
+    arg: TypedDatabaseIdx,
+    actual: Ty,
+    required: &Ty,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Ty {
+    let (
+      Ty::Function {
+        params: wanted,
+        ret: Some(_),
+      },
+      Ty::Function { params: have, .. },
+    ) = (required, &actual)
+    else {
+      return actual;
+    };
+    if wanted.len() != have.len()
+      || !have.iter().any(|p| matches!(p, Ty::Generic))
+      || wanted
+        .iter()
+        .any(|p| Self::mentions_param(p) || matches!(p, Ty::Generic))
+    {
+      return actual;
+    }
+    // One that can't take them (`f(x) = x * 2` for a string) as its type says, which
+    // doesn't fit.
+    match self.result_through(scope, arg, wanted, module_map) {
+      Some(ret) if !matches!(ret, Ty::Error) => Ty::Function {
+        params: wanted.clone(),
+        ret: Some(Box::new(ret)),
+      },
+      _ => actual,
+    }
+  }
+
+  /// What a call of `callee` with arguments of types `arg_tys` gives, from each function
+  /// it can be, checked with those arguments (as [`TyCheck::result_for`]): `None` unless
+  /// the checker sees every function it can be.
+  fn result_through(
+    &mut self,
+    scope: &Scope,
+    callee: TypedDatabaseIdx,
+    arg_tys: &[Ty],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let defs = self.function_defs_of(scope, callee, 0)?;
+    let mut results = Vec::with_capacity(defs.len());
+    for def in defs {
+      results.push(self.result_for(scope, def, arg_tys, module_map)?);
+    }
+    if results.iter().any(|t| matches!(t, Ty::Error)) {
+      return Some(Ty::Error);
+    }
+    Some(match results.len() {
+      1 => results.pop().expect("one result"),
+      _ => Ty::union(results),
+    })
   }
 
   /// A reference to `item_name`, another module's item `typed_stmt` in `dep`, with the
@@ -1450,7 +1687,7 @@ impl TyCheck {
         let def = scope.renamed_def(&var).expect("renamed");
         let value = self.ty_db.expr(&def).clone();
         if Self::is_runtime_function_value(&value) {
-          return self.runtime_function_call(lhs, &value, args, ast);
+          return self.runtime_function_call(scope, lhs, def, &value, args, ast, module_map);
         }
         let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
         let named = matches!(
@@ -1492,7 +1729,7 @@ impl TyCheck {
           // definition.
           Some(def) if Self::is_runtime_function_value(self.ty_db.expr(&def)) => {
             let value = self.ty_db.expr(&def).clone();
-            self.runtime_function_call(lhs, &value, args, ast)
+            self.runtime_function_call(scope, lhs, def, &value, args, ast, module_map)
           }
           Some(def) => {
             let call = self.infer_function_call_impl(scope, &def, args, ast, module_map);
@@ -1625,6 +1862,7 @@ impl TyCheck {
           } else {
             self.ty_db.expr(arg_idx).ty()
           };
+          let actual = self.function_for(scope, *arg_idx, actual, &required, module_map);
           let object_label = Self::argument_object_label(&arg_ast);
           // The function by its name, or the name it's called by (`let moo = f(a) ...`).
           let called = match ast.func() {
@@ -1855,7 +2093,7 @@ impl TyCheck {
         }
       }
       expr if Self::is_runtime_function_value(&expr) => {
-        self.runtime_function_call(lhs, &expr, args, ast)
+        self.runtime_function_call(scope, lhs, *lhs, &expr, args, ast, module_map)
       }
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {

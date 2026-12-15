@@ -3764,6 +3764,33 @@ mod array_search {
   }
 
   #[test]
+  fn a_function_value_gives_what_its_body_does_with_the_arguments() {
+    // `x + 1` with a string is a string: `inc` fits a parameter of strings, and a call
+    // through an array gives a string, though `inc`'s type says a number for an unknown
+    // argument.
+    let t = check(
+      "f apply(g: f(string): string, s: string) = g(s)\n\
+       let inc = f(x) = x + 1\n\
+       let a = apply(inc, \"a\")\n\
+       let fs = [inc]\n\
+       let b: string = fs[0](\"b\")",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "string");
+  }
+
+  #[test]
+  fn a_function_value_that_cant_take_a_parameters_arguments_doesnt_fit_it() {
+    // Reported at the argument, not inside the function.
+    let t = check(
+      "f apply(g: f(string): string, s: string) = g(s)\n\
+       let dbl = f(x) = x * 2\n\
+       let a = apply(dbl, \"a\")",
+    );
+    assert_eq!(errors(&t), ["`dbl` doesn't fit `apply`'s `g` parameter"]);
+  }
+
+  #[test]
   fn an_annotation_can_leave_a_part_unsaid() {
     let t = check("f twice(g: f(_): number, x) = g(g(x))\nlet a = twice(f(n) = n + 1, 1)\nlet b = twice(f(s) = \"no\", 1)");
     assert_eq!(
