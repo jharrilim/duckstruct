@@ -188,7 +188,7 @@ does for sockets. It's linked only into programs that use `sqlite`.
 **SQLite itself is bundled**: its single-file C source, which is public domain, is kept
 in the repository and compiled into programs that use the module. So a program carries
 its own SQLite and needs nothing installed where it runs. That's what makes the Heroku
-showcase simple. Bundling it is a new third-party dependency, to approve before step 4.
+showcase simple. Bundling it is a new third-party dependency, approved (December 2026).
 
 - **Compiled once.** `sqlite3.c` is about 9 MB of C and takes tens of seconds to compile.
   `ds` compiles it the first time a program needs it and keeps the object in a cache
