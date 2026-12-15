@@ -1,0 +1,21 @@
+// skip-js: `file` needs a native build
+// Arguments that wait, given by name: they run in the order written.
+
+use file::{ read }
+
+struct Input { n: number, text: string }
+let input = match Input::decode("{\"n\": 3, \"text\": \"duck\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, text: "" },
+}
+f tick(s: string): Task<string> {
+  let nothing = read("no/such/file").await
+  print("tick " + s)
+  s
+}
+f later(s: string, after: string = "."): Task<string> {
+  let got = tick(s).await
+  got + after
+}
+f pair(a: string, b: string, c = input.text) = a + b + c
+print(pair(b=later(input.text).await, a=later("goose", after="!").await))

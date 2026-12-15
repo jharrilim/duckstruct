@@ -69,6 +69,16 @@ f double(x) = x * 2
 print(add(1, double(4)))
 ```
 
+A parameter can have a default, and an argument can be given by name (see
+[Optional parameters](../functions-and-traits/#optional-parameters)):
+
+```duckstruct
+f price(amount, tax = 2, tip = 0) = amount + tax + tip
+
+print(price(10))          // 12
+print(price(10, tip=3))   // 15
+```
+
 A function without a name is a value, so it can be stored, passed and returned.
 See [Functions and Traits](../functions-and-traits/) for closures.
 

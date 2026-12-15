@@ -1,0 +1,138 @@
+// Parameters with defaults, and arguments given by name, in functions and trait methods.
+// `input` is read when the program runs, so calls that use it are too.
+
+struct Input { n: number, text: string }
+let input = match Input::decode("{\"n\": 3, \"text\": \"duck\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, text: "" },
+}
+f foo(x, y, z) = "${x} ${y} ${z}"
+print(foo(10, z=20, y=50))
+print(foo(z=1, x=2, y=3))
+f rep(text: string, times: number = 2, sep: string = "-") {
+  for i in 0..times |""| |acc, n| {
+    if n == 0 { text } else { acc + sep + text }
+  }
+}
+print(rep("a"))
+print(rep("a", 3))
+print(rep("a", sep="+"))
+print(rep(sep="/", text="b", times=3))
+
+// A default's names are those around the function, not around the call.
+let limit = 5
+f lim(n: number = limit * 2) = n
+f g() {
+  let limit = 1
+  lim() + limit
+}
+print(g())
+
+// Calls to itself, and to a function further down.
+f sum(n: number, acc: number = 0): number = if n == 0 { acc } else { sum(n - 1, acc=acc + n) }
+print(sum(4))
+print(sum(300))
+f down(n: number, by: number = 2): number = if n <= 0 { n } else { down(n - by) }
+print(down(301))
+f early(n) = later(n)
+f later(n, more = 10) = n + more
+print(early(1))
+
+// A function in a function.
+f outer(k) {
+  f inner(a, b = k * 2) = a + b
+  inner(1) + inner(b=1, a=100)
+}
+print(outer(5))
+
+// Arguments run in the order written.
+f say(x) {
+  print("say ${x}")
+  x
+}
+f show(a, b, c = "d") = "${a}${b}${c}"
+print(show(b=say(1), a=say(2)))
+print(show(say(3), c=say(4), b=say(5)))
+
+// A parameter without a default after one with.
+f odd(a = 1, b) = a * 10 + b
+print(odd(b=2))
+print(odd(3, 4))
+
+// A function as a default, and as a named argument.
+f app(x, op = f(x) = x * 3) = op(x)
+print(app(2))
+print(app(2, op=f(y) = y + 1))
+f wait_for(n: number, extra: number = 1) {
+  let v = n
+  v + extra
+}
+print(wait_for(extra=2, n=1))
+
+// A method's names and defaults are its trait's.
+trait Greet { f hi(self, name: string = "you", mark = "!"): string }
+struct A { w: string }
+struct B { n: number }
+impl Greet for A { f hi(self, name, mark) = self.w + " " + name + mark }
+impl Greet for B { f hi(self, who, m) = "${self.n} " + who + m }
+print(A { w: "hello" }.hi())
+print(A { w: "hello" }.hi("duck"))
+print(B { n: 1 }.hi(mark="?"))
+f each(g: Greet) = g.hi(mark=".")
+print(each(A { w: "yo" }))
+print(each(B { n: 2 }))
+let gs = [A { w: "x" }, B { n: 3 }]
+for g in gs { print(g.hi("them")) }
+
+// A function held by a `let`, and a generic one.
+let lam = f(p, q) = p - q
+print(lam(q=1, p=5))
+f gen<T>(x: T, xs: [T] = []) = xs.push(x).length()
+print(gen(1))
+print(gen("a", ["b"]))
+
+// With values known only when the program runs, and arguments that do something.
+trait Make {
+  f join(self, a: string, b: string = "b", c: string = "c"): string
+  f next(self, by: number = 1): Pen
+}
+struct Pen { at: number }
+impl Make for Pen {
+  f join(self, a, b, c) = "${self.at}:${a}${b}${c}"
+  f next(self, by) {
+    print("next ${by}")
+    Pen { at: self.at + by }
+  }
+}
+f said(s: string): string {
+  print("said " + s)
+  s
+}
+let pen = Pen { at: input.n }
+print(pen.next().next(by=2).join(c=said("C"), a=said("A")))
+print(pen.next(by=input.n).join(said("x"), c=said("z"), b=said("y")))
+f pair(a: string, b: string, c = input.text) = a + b + c
+enum Bad { No { why: string } }
+impl Error for Bad { f message(self) = match self { Bad::No { why } => why } }
+f check(s: string, ok: boolean = true): Result<string, Bad> = if ok {
+  Result::Ok { value: s }
+} else {
+  Result::Err { error: Bad::No { why: s } }
+}
+f both(): Result<string, Bad> = pair(b=check("b")?, a=check("a", ok=input.n > 5)?)
+match both() {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print("bad " + error.message()),
+}
+f fact(n: number, so_far: number = 1): number = if n <= 1 {
+  so_far
+} else {
+  fact(so_far=so_far * n, n=n - 1)
+}
+print(fact(input.n + 2))
+f xs_len() = input.n
+f many(xs: [string] = [input.text, "swan"], upto: number = xs_len()) = xs.join(",") + upto
+print(many())
+print(many(upto=9))
+print(many(["a"]))
+for i in 0..input.n { print(pair("${i}", b=input.text, c="")) }

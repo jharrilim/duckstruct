@@ -4,6 +4,7 @@
 
 mod access;
 mod annotations;
+mod arguments;
 mod control;
 mod coverage;
 mod functions;
@@ -48,6 +49,9 @@ pub enum Either<A, B> {
 /// parameters) and return type.
 #[derive(Debug, Clone)]
 pub struct TraitSignature {
+  pub params: Vec<String>,
+  /// For each parameter with a default, the function that gives it.
+  pub defaults: Vec<Option<String>>,
   pub param_types: Vec<Option<hir::ty::TypeExpr>>,
   pub ret: Option<hir::ty::TypeExpr>,
 }
@@ -118,6 +122,13 @@ pub struct TyCheck {
   /// For each struct with defaults, the fields that have one, each with the function that
   /// gives it.
   struct_defaults: FxIndexMap<String, FxIndexMap<String, String>>,
+  /// For each function with parameter defaults, the functions that give them, lined up
+  /// with its parameters.
+  param_defaults: HashMap<TypedDatabaseIdx, Vec<Option<String>>>,
+  /// The named functions being checked, outermost first, for calls to themselves.
+  defining: Vec<(String, arguments::CallSignature)>,
+  /// How many arguments have been worked out before their call, to keep their order.
+  arguments_before: usize,
   /// The `opaque struct`s (see `opaque.rs`).
   opaque_structs: HashSet<String>,
   /// The linked module whose code is being checked (`None`: the program's, the
@@ -247,6 +258,8 @@ impl TyCheck {
               (
                 m.name.clone(),
                 TraitSignature {
+                  params: m.params.clone(),
+                  defaults: m.defaults.clone(),
                   param_types: m.param_types.clone(),
                   ret: m.ret.clone(),
                 },
@@ -291,6 +304,9 @@ impl TyCheck {
       trait_names,
       struct_fields: FxIndexMap::default(),
       struct_defaults: FxIndexMap::default(),
+      param_defaults: HashMap::default(),
+      defining: Vec::new(),
+      arguments_before: 0,
       opaque_structs: HashSet::default(),
       code_module: None,
       annotated_params: HashSet::default(),
@@ -662,6 +678,8 @@ impl TyCheck {
             signatures.insert(
               method.name.clone(),
               TraitSignature {
+                params: method.params.clone(),
+                defaults: method.defaults.clone(),
                 param_types: method.param_types.clone(),
                 ret: method.ret.clone(),
               },
@@ -791,6 +809,7 @@ impl TyCheck {
         ret,
         body,
         ast,
+        ..
       } => {
         return self.infer_function(
           scope,
@@ -996,6 +1015,7 @@ impl TyCheck {
       Expr::VariableRef { var, .. } => Some(var.clone()),
       _ => None,
     };
+    let callee_hir = *lhs;
     // A callee whose problem was reported when the program was linked (`Shape::decode`
     // for a type JSON can't give): nothing more to say about the call.
     if self.hir_db.already_reported(lhs) {
@@ -1038,7 +1058,7 @@ impl TyCheck {
         }
       }
     }
-    let call = self.infer_function_call_impl(scope, &lhs, &args, ast, module_map);
+    let call = self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map);
     // Call through a variable only where the source names it: a parameter stands for its
     // argument while a call is inlined (`g(x)` in `twice(inc)` reaches `inc`), but the
     // call is compiled where the parameter is in scope, not the argument's variable.
@@ -1816,6 +1836,15 @@ impl TyCheck {
             None => "this function".to_string(),
           };
           self.push_arity(&what, params.len(), args.len(), ast.span());
+          // Here it's a value (`let g = foo`, or an argument): its defaults aren't used.
+          if self.param_defaults.contains_key(lhs) {
+            if let Some(d) = self.diagnostics.bundle.items.last_mut() {
+              d.help.push(format!(
+                "{}'s defaults are only for calls of it by its own name: here it's a value, which is given all its arguments",
+                what
+              ));
+            }
+          }
           return self.ty_db.alloc(TypedExpr::Error);
         }
 

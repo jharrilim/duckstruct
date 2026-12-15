@@ -1218,6 +1218,19 @@ impl Double for number { f double(self) = self * 2 }
     assert_eq!(out, "");
   }
 
+  /// So do a function's and a method's, called by an imported name or a path, with names
+  /// and without.
+  #[test]
+  fn parameter_defaults_use_their_own_modules_items() {
+    let pond = "let depth = 3\npub f dig(to: number = depth, by = twice(depth)): number = to + by\nf twice(n) = n * 2\npub struct Pond { at: number }\npub trait Dig { f dug(self, to: number = depth): number }\nimpl Dig for Pond { f dug(self, to) = self.at + to }\n";
+    let files = [("src/pond.ds", pond)];
+    let main = "use pond::{ dig, Pond, Dig }\nlet depth = \"mine\"\nlet a: number = dig() + dig(by=1) + pond::dig(to=1)\nlet b: number = Pond { at: 1 }.dug() + Pond { at: 1 }.dug(to=2)\n";
+    let (_, out) = check(main, &files);
+    assert_eq!(out, "");
+    let (_, out) = check("use pond::{ dig }\ndig(of=1)\n", &files);
+    assert!(out.contains("`dig` has no parameter `of`"), "{}", out);
+  }
+
   /// `Duck::from_row(row)` is written for a struct whose fields are what columns hold,
   /// wherever it's declared, and brings in `sqlite` without a `use`.
   #[test]

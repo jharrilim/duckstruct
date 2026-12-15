@@ -56,6 +56,12 @@ impl<'l, 'input> Parser<'l, 'input> {
     !self.no_struct_literal
   }
 
+  /// Whether an argument given by name starts here: `name=`.
+  pub(crate) fn at_named_argument(&self) -> bool {
+    self.source.peek_nth_kind(0) == Some(TokenKind::Identifier)
+      && self.source.peek_nth_kind(1) == Some(TokenKind::Equals)
+  }
+
   /// Whether a `||` here is followed by `|`: in a `for` head, a fold with no starting value,
   /// `|| |acc|`.
   pub(crate) fn at_fold_from_first(&self) -> bool {

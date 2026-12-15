@@ -195,6 +195,10 @@ pub enum SyntaxKind {
   ParenType,
   /// `x: number` inside `struct Name { ... }`.
   StructField,
+  /// A parameter's default, `= value`, after its name and type.
+  ParameterDefault,
+  /// An argument given by its parameter's name: `name=value`.
+  NamedArgument,
   /// The `opaque` of `opaque struct Name { ... }` (a name everywhere else).
   Opaque,
 }

@@ -1,4 +1,4 @@
-pub use db::Database;
+pub use db::{Database, DefaultOf, DefaultProblem};
 pub use expr::{BinaryOp, Expr, Piece, UnaryOp};
 pub use stmt::Stmt;
 

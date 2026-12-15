@@ -4496,6 +4496,149 @@ mod infinity {
   }
 }
 
+mod optional_parameters {
+  use super::*;
+
+  fn errors(code: &str) -> Vec<String> {
+    let t = tycheck(code);
+    t.diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  const FOO: &str = "f foo(x, y = 2, z = 3) = [x, y, z]\n";
+
+  fn foo(call: &str) -> Vec<String> {
+    errors(&format!("{FOO}let a = {call}"))
+  }
+
+  #[test]
+  fn arguments_go_to_the_parameters_they_name() {
+    for (call, gives) in [
+      ("foo(1)", [1.0, 2.0, 3.0]),
+      ("foo(1, 5)", [1.0, 5.0, 3.0]),
+      ("foo(1, z=5)", [1.0, 2.0, 5.0]),
+      ("foo(1, z=5, y=4)", [1.0, 4.0, 5.0]),
+      ("foo(z=5, x=4)", [4.0, 2.0, 5.0]),
+    ] {
+      let t = tycheck(&format!("{FOO}let a = {call}"));
+      let elements = gives.iter().map(|n| Ty::Number(Some(*n))).collect();
+      expect_type_for_definition(&t, "a", Ty::array_elements(elements));
+    }
+  }
+
+  #[test]
+  fn arguments_that_dont_fit_the_parameters() {
+    assert_eq!(foo("foo()"), ["`foo` isn't given `x`"]);
+    assert_eq!(foo("foo(y=1)"), ["`foo` isn't given `x`"]);
+    assert_eq!(
+      foo("foo(1, 2, 3, 4)"),
+      ["`foo` takes 1 to 3 arguments but 4 were given"]
+    );
+    assert_eq!(foo("foo(1, w=2)"), ["`foo` has no parameter `w`"]);
+    assert_eq!(foo("foo(1, x=2)"), ["`x` is given twice"]);
+    assert_eq!(foo("foo(1, y=2, y=3)"), ["`y` is given twice"]);
+    assert_eq!(
+      foo("foo(x=1, 2)"),
+      ["an argument without a name comes after one with a name"]
+    );
+    // Without names or defaults, as ever.
+    assert_eq!(
+      errors("f g(a, b) = a\ng(1)"),
+      ["`g` takes 2 arguments but 1 was given"]
+    );
+  }
+
+  #[test]
+  fn an_argument_given_by_name_is_checked_where_its_written() {
+    let code = "f g(a: number, b: string) = a\ng(b=1, a=2)";
+    let t = tycheck(code);
+    let items = t.diagnostics.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+      items[0].message(),
+      "this argument doesn't fit `g`'s `b` parameter"
+    );
+    assert_eq!(&code[items[0].span], "1");
+  }
+
+  /// Held by a name or passed on, a function is given all its arguments, in order.
+  #[test]
+  fn a_function_thats_a_value_has_no_defaults_or_names() {
+    assert_eq!(
+      foo("{ let g = foo\n g(1) }"),
+      ["`foo` takes 3 arguments but 1 was given"]
+    );
+    assert_eq!(foo("{ let g = foo\n g(1, 2, 3) }"), Vec::<String>::new());
+    assert_eq!(
+      errors("f ap(h) = h(x=1)"),
+      ["this call can't take arguments by name"]
+    );
+    assert_eq!(
+      errors("let g = f(a = 1) = a"),
+      ["only a function defined by name can have defaults"]
+    );
+  }
+
+  #[test]
+  fn a_defaults_names_are_the_functions() {
+    let limit = "let limit = 5\nf g(n = limit) = n\n";
+    let t = tycheck(&format!(
+      "{limit}f h(limit: string) = g()\nlet a = h(\"x\")"
+    ));
+    expect_type_for_definition(&t, "a", Ty::Number(Some(5.0)));
+    // Another parameter isn't one of them, though one outside has its name.
+    assert_eq!(
+      errors("let a = 1\nf g(a, b = a) = b\ng(1)"),
+      ["the default of `b` can't use `a`"]
+    );
+    assert_eq!(
+      errors("f g(a, b = f(a) = a) = b(a)\ng(1)"),
+      Vec::<String>::new()
+    );
+  }
+
+  #[test]
+  fn a_default_is_checked_where_its_written() {
+    let wrong = ["the default of `a` has the wrong type"];
+    assert_eq!(errors("f g(a: number = \"x\") = a"), wrong);
+    assert_eq!(errors("f g(a: number = \"x\") = a\ng()\ng()"), wrong);
+    assert_eq!(
+      errors("f g(a = nope) = a\ng()"),
+      ["cannot find `nope` in this scope"]
+    );
+  }
+
+  #[test]
+  fn functions_calling_themselves_or_later_ones() {
+    let t = tycheck(
+      "f sum(n, acc = 0) = if n == 0 { acc } else { sum(n - 1, acc=acc + n) }\nlet a = sum(4)\nf early(n) = later(b=n)\nf later(a = 10, b) = a - b\nlet b = early(1)",
+    );
+    expect_type_for_definition(&t, "a", Ty::Number(Some(10.0)));
+    expect_type_for_definition(&t, "b", Ty::Number(Some(9.0)));
+  }
+
+  /// A method's names and defaults are its trait's, whatever an impl calls its parameters.
+  #[test]
+  fn a_methods_are_its_traits() {
+    let code = |call: &str| {
+      errors(&format!(
+        "trait T {{ f m(self, a: number, b: number = 1): number }}\nstruct S {{ x: number }}\nimpl T for S {{ f m(self, p, q) = p + q }}\nlet s = S {{ x: 1 }}\nf go(t: T) = t.m(b=1, a=2)\n{call}"
+      ))
+    };
+    assert_eq!(code("s.m(1) + s.m(b=2, a=1) + go(s)"), Vec::<String>::new());
+    assert_eq!(code("s.m()"), ["method `m` of `T` isn't given `a`"]);
+    assert_eq!(code("s.m(p=1)"), ["method `m` of `T` has no parameter `p`"]);
+    assert_eq!(
+      errors("trait T { f m(self, a): number }\nimpl T for number { f m(self, a = 1) = a }"),
+      ["a method's defaults are its trait's"]
+    );
+  }
+}
+
 mod struct_defaults {
   use super::*;
 

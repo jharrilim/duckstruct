@@ -42,6 +42,43 @@ print(is_even(10))   // true
 Code outside function bodies still runs in order: calling `is_even` above its
 definition is an error.
 
+### Optional parameters
+
+A parameter can have a default, after `=`. A call that leaves it out gets the default:
+
+```duckstruct
+f connect(host: string, port: number = 80, retries: number = 3) = "${host}:${port} (${retries})"
+
+print(connect("pond"))         // pond:80 (3)
+print(connect("pond", 8080))   // pond:8080 (3)
+```
+
+- A default is any expression of the parameter's type, checked where it's written. It can
+  use whatever is around the function, but not the function's other parameters, and it
+  can't `await`.
+- It's worked out at each call that leaves the argument out, after the arguments the call
+  gives.
+- Only functions defined with a name can have them, and [trait methods](#traits).
+
+### Named arguments
+
+An argument can say which parameter it's for, with `name=value`. Named arguments can be in
+any order, and come after the ones without a name:
+
+```duckstruct
+f connect(host: string, port: number = 80, retries: number = 3) = "${host}:${port} (${retries})"
+f area(width, height) = width * height
+
+print(connect("pond", retries=5))   // pond:80 (5)
+print(area(height=2, width=10))     // 20
+```
+
+The arguments are worked out in the order they're written.
+
+Names and defaults are for calling a function by its own name, or a trait's method. A
+function held by another name, such as a parameter or `let g = connect`, is given all its
+arguments in order, and so are built-in functions like `print`.
+
 ## Functions as values and closures
 
 `f(params) = body` (or `f(params) { body }`) without a name is a function
@@ -169,6 +206,26 @@ impl Scale for Square {
 }
 
 print(Square { side: 2 }.scale(10))   // 20
+```
+
+They can also give parameters [defaults](#optional-parameters). Defaults and the names used
+for [named arguments](#named-arguments) are the trait's, whatever an implementation calls
+its parameters:
+
+```duckstruct
+trait Greet {
+  f greet(self, name: string, greeting: string = "hello"): string
+}
+
+struct Duck { mark: string }
+
+impl Greet for Duck {
+  f greet(self, who, word) = word + " " + who + self.mark
+}
+
+let duck = Duck { mark: "!" }
+print(duck.greet("goose"))                   // hello goose!
+print(duck.greet("goose", greeting="bye"))   // bye goose!
 ```
 
 ### Traits as types

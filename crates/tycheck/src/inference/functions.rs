@@ -20,9 +20,13 @@ impl TyCheck {
           ret,
           body,
           ast,
+          ..
         } => (type_params, params, param_types, ret, body, ast),
         _ => unreachable!("Function definition must be a function"),
       };
+    if let Some(signature) = self.written_signature(name, value) {
+      self.defining.push((name.to_string(), signature));
+    }
     let func_value = self.infer_function(
       scope,
       &Some(name.to_string()),
@@ -34,6 +38,13 @@ impl TyCheck {
       &ast,
       module_map,
     );
+    self.defining.pop();
+    if let Expr::Function { defaults, .. } = self.hir_db.get_expr(value) {
+      if defaults.iter().any(Option::is_some) {
+        let defaults = defaults.clone();
+        self.param_defaults.insert(func_value, defaults);
+      }
+    }
     scope.define(name.to_string(), func_value);
     TypedStmt::FunctionDef {
       name: name.to_string(),
@@ -232,7 +243,8 @@ impl TyCheck {
       scope.push_function_frame();
     }
     scope.define_args(&params);
-    let (body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
+    self.report_default_problems(body);
+    let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
     // `f name(...): Type`: the body must produce that type. When the body's type isn't
     // known here, the function is taken to return the declared type.
     // A declared result written with type parameters, checked at each call against what
@@ -240,8 +252,12 @@ impl TyCheck {
     let mut generic_ret = None;
     let mut declared_ret = None;
     let is_async = self.ty_db.contains_await(&body_idx);
-    // A struct field's default: what's said of it is about the field.
-    let default_of = self.hir_db.default_of(body).map(str::to_string);
+    // A field's or parameter's default: what's said of it is about that.
+    let default_of = self.hir_db.default_of(body).cloned();
+    if default_of.is_some() && matches!(self.hir_db.get_expr(body), Expr::Missing) {
+      body_idx = self.ty_db.alloc(TypedExpr::Error);
+      body_ty = Ty::Error;
+    }
     // An async function's annotation is what its calls give, `Task<T>`; its body gives the
     // `T`.
     let resolved = ret
@@ -252,7 +268,7 @@ impl TyCheck {
       Some((annotation, other))
         if is_async && default_of.is_some() && !matches!(other, Ty::Error | Ty::Generic) =>
       {
-        let field = default_of.as_deref().unwrap_or_default();
+        let field = default_of.as_ref().map_or("", |d| d.name());
         self.diagnostics.push(
           Diagnostic::error(
             "type::mismatch",
@@ -264,10 +280,18 @@ impl TyCheck {
             self.type_span(annotation),
             format!("`{}` is declared `{}` here", field, other.written()),
           )
-          .with_help(format!(
-            "await the value before building the struct, and give it as `{}: ...`",
-            field
-          )),
+          .with_help(match &default_of {
+            Some(hir::DefaultOf::Parameter(name)) => {
+              format!(
+                "await the value before the call, and give it as `{}=...`",
+                name
+              )
+            }
+            _ => format!(
+              "await the value before building the struct, and give it as `{}: ...`",
+              field
+            ),
+          }),
         );
         None
       }
@@ -304,10 +328,13 @@ impl TyCheck {
           .map(|n| format!("`{}`", n))
           .unwrap_or_else(|| "this function".to_string());
         let (title, declared_here) = match &default_of {
-          Some(field) => (
-            format!("the default of `{}` has the wrong type", field),
-            format!("`{}` is declared `{}` here", field, declared.written()),
-          ),
+          Some(of) => {
+            let field = of.name();
+            (
+              format!("the default of `{}` has the wrong type", field),
+              format!("`{}` is declared `{}` here", field, declared.written()),
+            )
+          }
           None => (
             format!("{} returns the wrong type", what),
             format!(

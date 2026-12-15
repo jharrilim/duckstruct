@@ -48,7 +48,7 @@ generics: live=0 allocations=7 bytes=196
 guards: live=0 allocations=101 bytes=5372
 http_basic: live=0 allocations=433 bytes=27871
 http_body: live=0 allocations=567 bytes=36758
-http_client: live=0 allocations=10413 bytes=795673
+http_client: live=0 allocations=11429 bytes=857747
 http_errors: live=0 allocations=1378 bytes=212137
 http_keepalive: live=0 allocations=506 bytes=35934
 http_middleware: live=0 allocations=203 bytes=10094
@@ -101,6 +101,8 @@ number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=0 bytes=0
 object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0
+optional_params: live=0 allocations=88 bytes=4348
+optional_params_async: live=0 allocations=74 bytes=4231
 os_env: live=0 allocations=1 bytes=106
 param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754

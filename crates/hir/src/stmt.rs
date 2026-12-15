@@ -7,6 +7,8 @@ pub struct TraitMethodSig {
   pub params: Vec<String>,
   /// Each parameter's annotated type, lined up with `params`.
   pub param_types: Vec<Option<TypeExpr>>,
+  /// For each parameter with a default, the function that gives it.
+  pub defaults: Vec<Option<String>>,
   pub ret: Option<TypeExpr>,
 }
 

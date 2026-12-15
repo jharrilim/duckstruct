@@ -115,6 +115,7 @@ impl TyCheck {
             ret,
             body,
             ast,
+            ..
           } => (type_params, params, param_types, ret, body, ast),
           _ => continue,
         };

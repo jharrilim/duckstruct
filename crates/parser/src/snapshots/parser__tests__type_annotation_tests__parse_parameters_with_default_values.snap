@@ -1,0 +1,125 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "f g(a, b: number = 1 + 2, c = S { x: 1 }, d = f(x) = x) = a\ntrait T { f m(self, a: string = \"x\"): string }"
+---
+Root@0..106
+  NamedFunctionExpression@0..60
+    Function@0..1 "f"
+    Whitespace@1..2 " "
+    Identifier@2..3 "g"
+    ArgumentList@3..56
+      LeftParenthesis@3..4 "("
+      VariableReference@4..5
+        Identifier@4..5 "a"
+      Comma@5..6 ","
+      Whitespace@6..7 " "
+      VariableReference@7..8
+        Identifier@7..8 "b"
+      TypeAnnotation@8..17
+        Colon@8..9 ":"
+        Whitespace@9..10 " "
+        NamedType@10..17
+          Identifier@10..16 "number"
+          Whitespace@16..17 " "
+      ParameterDefault@17..24
+        Equals@17..18 "="
+        Whitespace@18..19 " "
+        InfixExpression@19..24
+          Number@19..21
+            Number@19..20 "1"
+            Whitespace@20..21 " "
+          Plus@21..22 "+"
+          Whitespace@22..23 " "
+          Number@23..24
+            Number@23..24 "2"
+      Comma@24..25 ","
+      Whitespace@25..26 " "
+      VariableReference@26..28
+        Identifier@26..27 "c"
+        Whitespace@27..28 " "
+      ParameterDefault@28..40
+        Equals@28..29 "="
+        Whitespace@29..30 " "
+        StructLiteralExpression@30..40
+          VariableReference@30..32
+            Identifier@30..31 "S"
+            Whitespace@31..32 " "
+          LeftBrace@32..33 "{"
+          Whitespace@33..34 " "
+          ObjectField@34..39
+            ObjectFieldKey@34..35
+              Identifier@34..35 "x"
+            Colon@35..36 ":"
+            Whitespace@36..37 " "
+            ObjectFieldValue@37..39
+              Number@37..39
+                Number@37..38 "1"
+                Whitespace@38..39 " "
+          RightBrace@39..40 "}"
+      Comma@40..41 ","
+      Whitespace@41..42 " "
+      VariableReference@42..44
+        Identifier@42..43 "d"
+        Whitespace@43..44 " "
+      ParameterDefault@44..54
+        Equals@44..45 "="
+        Whitespace@45..46 " "
+        AnonymousFunctionExpression@46..54
+          Function@46..47 "f"
+          ArgumentList@47..51
+            LeftParenthesis@47..48 "("
+            VariableReference@48..49
+              Identifier@48..49 "x"
+            RightParenthesis@49..50 ")"
+            Whitespace@50..51 " "
+          Equals@51..52 "="
+          Whitespace@52..53 " "
+          VariableReference@53..54
+            Identifier@53..54 "x"
+      RightParenthesis@54..55 ")"
+      Whitespace@55..56 " "
+    Equals@56..57 "="
+    Whitespace@57..58 " "
+    VariableReference@58..60
+      Identifier@58..59 "a"
+      Whitespace@59..60 "\n"
+  TraitStatement@60..106
+    Trait@60..65 "trait"
+    Whitespace@65..66 " "
+    Identifier@66..67 "T"
+    Whitespace@67..68 " "
+    LeftBrace@68..69 "{"
+    Whitespace@69..70 " "
+    TraitMethodSignature@70..105
+      Function@70..71 "f"
+      Whitespace@71..72 " "
+      Identifier@72..73 "m"
+      ArgumentList@73..96
+        LeftParenthesis@73..74 "("
+        VariableReference@74..78
+          Identifier@74..78 "self"
+        Comma@78..79 ","
+        Whitespace@79..80 " "
+        VariableReference@80..81
+          Identifier@80..81 "a"
+        TypeAnnotation@81..90
+          Colon@81..82 ":"
+          Whitespace@82..83 " "
+          NamedType@83..90
+            Identifier@83..89 "string"
+            Whitespace@89..90 " "
+        ParameterDefault@90..95
+          Equals@90..91 "="
+          Whitespace@91..92 " "
+          String@92..95
+            String@92..95 "\"x\""
+        RightParenthesis@95..96 ")"
+      TypeAnnotation@96..105
+        Colon@96..97 ":"
+        Whitespace@97..98 " "
+        NamedType@98..105
+          Identifier@98..104 "string"
+          Whitespace@104..105 " "
+    RightBrace@105..106 "}"

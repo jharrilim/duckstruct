@@ -1,0 +1,88 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "g(1, b=2 + 3, c=S { x: 1 }, d=f(x) = x)\nx.m(a=b == c)"
+---
+Root@0..53
+  FunctionCallExpression@0..40
+    VariableReference@0..1
+      Identifier@0..1 "g"
+    ArgumentList@1..40
+      LeftParenthesis@1..2 "("
+      Number@2..3
+        Number@2..3 "1"
+      Comma@3..4 ","
+      Whitespace@4..5 " "
+      NamedArgument@5..12
+        Identifier@5..6 "b"
+        Equals@6..7 "="
+        InfixExpression@7..12
+          Number@7..9
+            Number@7..8 "2"
+            Whitespace@8..9 " "
+          Plus@9..10 "+"
+          Whitespace@10..11 " "
+          Number@11..12
+            Number@11..12 "3"
+      Comma@12..13 ","
+      Whitespace@13..14 " "
+      NamedArgument@14..26
+        Identifier@14..15 "c"
+        Equals@15..16 "="
+        StructLiteralExpression@16..26
+          VariableReference@16..18
+            Identifier@16..17 "S"
+            Whitespace@17..18 " "
+          LeftBrace@18..19 "{"
+          Whitespace@19..20 " "
+          ObjectField@20..25
+            ObjectFieldKey@20..21
+              Identifier@20..21 "x"
+            Colon@21..22 ":"
+            Whitespace@22..23 " "
+            ObjectFieldValue@23..25
+              Number@23..25
+                Number@23..24 "1"
+                Whitespace@24..25 " "
+          RightBrace@25..26 "}"
+      Comma@26..27 ","
+      Whitespace@27..28 " "
+      NamedArgument@28..38
+        Identifier@28..29 "d"
+        Equals@29..30 "="
+        AnonymousFunctionExpression@30..38
+          Function@30..31 "f"
+          ArgumentList@31..35
+            LeftParenthesis@31..32 "("
+            VariableReference@32..33
+              Identifier@32..33 "x"
+            RightParenthesis@33..34 ")"
+            Whitespace@34..35 " "
+          Equals@35..36 "="
+          Whitespace@36..37 " "
+          VariableReference@37..38
+            Identifier@37..38 "x"
+      RightParenthesis@38..39 ")"
+      Whitespace@39..40 "\n"
+  FunctionCallExpression@40..53
+    ObjectFieldAccessExpression@40..43
+      VariableReference@40..41
+        Identifier@40..41 "x"
+      Period@41..42 "."
+      ObjectFieldKey@42..43
+        Identifier@42..43 "m"
+    ArgumentList@43..53
+      LeftParenthesis@43..44 "("
+      NamedArgument@44..52
+        Identifier@44..45 "a"
+        Equals@45..46 "="
+        InfixExpression@46..52
+          VariableReference@46..48
+            Identifier@46..47 "b"
+            Whitespace@47..48 " "
+          DoubleEquals@48..50 "=="
+          Whitespace@50..51 " "
+          VariableReference@51..52
+            Identifier@51..52 "c"
+      RightParenthesis@52..53 ")"

@@ -128,7 +128,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== missing comma between parameters
-error[parse::expected]: expected one of `:`, `,` or `)`, found `b`
+error[parse::expected]: expected one of `:`, `=`, `,` or `)`, found `b`
  --> main.ds:1:7
   |
 1 | f g(a b) { a }

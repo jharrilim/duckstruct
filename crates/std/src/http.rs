@@ -547,33 +547,42 @@ pub struct Client {
   max_body: number = 16777216,
 }
 
+// What `get` and `delete` send when they aren't given a body.
+pub struct NoBody {}
+
 trait Requests {
   f with_header(self, name: string, value: string);
-  f get(self, url: string);
-  f delete(self, url: string);
-  f post(self, url: string, value: Json);
-  f put(self, url: string, value: Json);
-  f patch(self, url: string, value: Json);
-  f request(self, method: string, url: string, body: bytes, content_type: string);
+  f get(self, url: string, body: Json | NoBody = NoBody {});
+  f delete(self, url: string, body: Json | NoBody = NoBody {});
+  f post(self, url: string, body: Json);
+  f put(self, url: string, body: Json);
+  f patch(self, url: string, body: Json);
+  f request(self, method: string, url: string, body: bytes = b"", content_type: string = "");
 }
 
 impl Requests for Client {
   // The client sending one more header.
   f with_header(self, name: string, value: string): Client =
     Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body }
-  f get(self, url: string): Task<Result<Response, HttpError>> = __request(self, "GET", url, b"", "")
-  f delete(self, url: string): Task<Result<Response, HttpError>> = __request(self, "DELETE", url, b"", "")
-  // `value` is sent as JSON.
-  f post(self, url: string, value: Json): Task<Result<Response, HttpError>> =
-    __request(self, "POST", url, stringify(value).to_bytes(), "application/json")
-  f put(self, url: string, value: Json): Task<Result<Response, HttpError>> =
-    __request(self, "PUT", url, stringify(value).to_bytes(), "application/json")
-  f patch(self, url: string, value: Json): Task<Result<Response, HttpError>> =
-    __request(self, "PATCH", url, stringify(value).to_bytes(), "application/json")
+  f get(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "GET", url, body)
+  f delete(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "DELETE", url, body)
+  // `body` is sent as JSON.
+  f post(self, url: string, body: Json): Task<Result<Response, HttpError>> =
+    __request(self, "POST", url, stringify(body).to_bytes(), "application/json")
+  f put(self, url: string, body: Json): Task<Result<Response, HttpError>> =
+    __request(self, "PUT", url, stringify(body).to_bytes(), "application/json")
+  f patch(self, url: string, body: Json): Task<Result<Response, HttpError>> =
+    __request(self, "PATCH", url, stringify(body).to_bytes(), "application/json")
   // Any method and body. A `content_type` of "" sends none.
   f request(self, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> =
     __request(self, method.to_uppercase(), url, body, content_type)
 }
+
+f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> =
+  match body {
+    NoBody {} => __request(client, method, url, b"", ""),
+    Json json => __request(client, method, url, stringify(json).to_bytes(), "application/json"),
+  }
 
 // What `url_encode` leaves as it is.
 let __URL_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"

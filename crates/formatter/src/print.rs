@@ -358,6 +358,8 @@ impl Printer<'_> {
       ObjectField | ShapeTypeField | TypeParam => self.field(node),
       // `name: Type = default`, laid out as a `let`'s value is
       StructField => self.let_statement(node),
+      // ` = default`, after a parameter
+      ParameterDefault => concat([text(" "), self.let_statement(node)]),
       // `|acc, i|`
       ForFoldParams => self.fold_parameters(node),
 
@@ -687,7 +689,14 @@ impl Printer<'_> {
       }
       let is_colon = part.kind() == SyntaxKind::Colon;
       match items.last_mut() {
-        Some((docs, _)) if continues || is_colon || part.kind() == SyntaxKind::TypeAnnotation => {
+        Some((docs, _))
+          if continues
+            || is_colon
+            || matches!(
+              part.kind(),
+              SyntaxKind::TypeAnnotation | SyntaxKind::ParameterDefault
+            ) =>
+        {
           docs.push(self.part(part));
         }
         _ => items.push((
@@ -791,7 +800,11 @@ impl Printer<'_> {
     let Some((last, rest)) = items.split_last() else {
       return spread;
     };
-    let last_kind = node.children().last().map(|n| n.kind());
+    // What a named argument's value is decides, as for one without a name.
+    let last_kind = node.children().last().map(|n| match n.kind() {
+      SyntaxKind::NamedArgument => n.children().last().map_or(n.kind(), |v| v.kind()),
+      kind => kind,
+    });
     if !self.can_close_around(open, last, last_kind, close)
       || !rest
         .iter()

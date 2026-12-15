@@ -233,6 +233,9 @@ handler does.
   `net`'s error, and `BadResponse` says what was wrong with what came back.
 - **`post`, `put` and `patch` take `Json`**, the common case; `request` takes any method,
   bytes and content type.
+- **`get` and `delete` can take `Json` too**, since some servers read a body there. The
+  parameter is `body: Json | NoBody = NoBody {}`: a default of `Json::Null` would leave no
+  way to send `null`.
 - **One connection a request**, with `connection: close`. Keeping connections needs a pool,
   shared and changed by requests, which an immutable `Client` has nowhere to put.
 - **One `timeout` for the whole request**, so a server that answers a byte at a time can't

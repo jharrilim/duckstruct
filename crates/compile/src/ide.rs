@@ -263,6 +263,16 @@ fn walk_stmt(
       let Expr::Function(func) = func_expr else {
         return None;
       };
+      // Its parameters' defaults, which don't see the parameters.
+      if let Some(loc) = func
+        .param_defaults()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.value())
+        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
+      {
+        return Some(loc);
+      }
       ctx.push_layer();
       for p in func.params() {
         let site = BindingSite {
@@ -320,7 +330,12 @@ fn walk_stmt(
         range: name_tok.text_range(),
       };
       ctx.define(name_tok.text().to_string(), site);
-      None
+      def
+        .methods()
+        .flat_map(|method| method.param_defaults())
+        .flatten()
+        .filter_map(|d| d.value())
+        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
     }
     Stmt::ImplDef(_) => None,
     Stmt::Use(u) => {
@@ -816,7 +831,12 @@ fn find_let_in_stmt(
           return None;
         }
       }
-      f.body().and_then(|b| find_let_in_expr(&b, byte_offset))
+      f.param_defaults()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.value())
+        .chain(f.body())
+        .find_map(|e| find_let_in_expr(&e, byte_offset))
     }
     Stmt::StructDef(def) => def
       .fields()
@@ -1439,6 +1459,24 @@ mod tests {
       Some("**main**\n\n```duckstruct\n5\n```")
     );
     assert_eq!(r.definition.expect("goto limit").range.start.line, 0);
+  }
+
+  /// So is one in a parameter's default, and in an argument given by name.
+  #[test]
+  fn ide_hover_and_goto_in_a_parameters_default() {
+    let src = "let limit = 5\nf g(of: string, n: number = limit) = n\nlet other = 1\nprint(g(\"a\", n=other))\n";
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::write(&main_ds, src).unwrap();
+    for (name, hover, line) in [("limit", "5", 0), ("other", "1", 2)] {
+      let (at_line, at_col) = byte_offset_to_line_character_utf16(src, src.rfind(name).unwrap());
+      let r = ide_query_at_position(src, &main_ds, None, at_line, at_col);
+      assert_eq!(
+        r.hover,
+        Some(format!("**main**\n\n```duckstruct\n{hover}\n```"))
+      );
+      assert_eq!(r.definition.expect("goto").range.start.line, line);
+    }
   }
 
   /// In one file, a method call goes to the impl's method there.

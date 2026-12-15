@@ -130,7 +130,7 @@ impl Expr {
       SyntaxKind::AnonymousFunctionExpression => Self::Function(Function(node)),
       SyntaxKind::NamedFunction => Self::Function(Function(node)),
       SyntaxKind::NamedFunctionExpression => Self::Function(Function(node)),
-      SyntaxKind::FunctionCallExpression => Self::FunctionCall(FunctionCall(node)),
+      SyntaxKind::FunctionCallExpression => Self::FunctionCall(FunctionCall::new(node)),
       SyntaxKind::BlockExpression => Self::Block(Block(node)),
       SyntaxKind::ArrayExpression => Self::Array(Array(node)),
       SyntaxKind::ConditionalExpression => Self::Conditional(Conditional(node)),
@@ -652,6 +652,11 @@ impl PathExpr {
 #[derive(Debug, Clone)]
 pub struct Function(pub(crate) SyntaxNode);
 impl Function {
+  /// Each parameter's default, lined up with `params`.
+  pub fn param_defaults(&self) -> Vec<Option<crate::ty::ParameterDefault>> {
+    crate::ty::param_defaults(&self.0)
+  }
+
   /// Each parameter's annotated type, lined up with [`Function::params`].
   pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
     self
@@ -713,25 +718,96 @@ impl From<FunctionDef> for Function {
 }
 
 #[derive(Debug, Clone)]
-pub struct FunctionCall(SyntaxNode);
+pub struct FunctionCall {
+  node: SyntaxNode,
+  /// For a call whose arguments were put in its parameters' order: each one's expression,
+  /// or the call itself for a parameter left to its default.
+  in_order: Option<Vec<Expr>>,
+}
+
+/// A call's argument as written: `value`, or `name=value`.
+#[derive(Debug, Clone)]
+pub struct Argument {
+  pub name: Option<SyntaxToken>,
+  pub value: Option<Expr>,
+  pub span: TextRange,
+}
+
 impl FunctionCall {
-  pub fn func(&self) -> Option<Expr> {
-    self.0.children().find_map(Expr::cast)
+  pub(crate) fn new(node: SyntaxNode) -> Self {
+    Self {
+      node,
+      in_order: None,
+    }
   }
 
+  /// The call with its arguments in its parameters' order, for checking them: `at` gives
+  /// each parameter's argument by its place as written, or `None` for a default.
+  pub fn reordered(&self, at: &[Option<usize>]) -> Self {
+    let written: Vec<Expr> = self.args().collect();
+    let in_order = at
+      .iter()
+      .map(|i| {
+        i.and_then(|i| written.get(i).cloned())
+          .unwrap_or_else(|| Expr::FunctionCall(Self::new(self.node.clone())))
+      })
+      .collect();
+    Self {
+      node: self.node.clone(),
+      in_order: Some(in_order),
+    }
+  }
+
+  pub fn func(&self) -> Option<Expr> {
+    self.node.children().find_map(Expr::cast)
+  }
+
+  /// The arguments' expressions, those given by name among them.
   pub fn args(&self) -> impl Iterator<Item = Expr> {
     self
-      .0
-      .children_with_tokens()
+      .in_order
+      .clone()
+      .unwrap_or_else(|| {
+        self
+          .arguments()
+          .into_iter()
+          .filter_map(|a| a.value)
+          .collect()
+      })
+      .into_iter()
+  }
+
+  /// The arguments as written, with their names.
+  pub fn arguments(&self) -> Vec<Argument> {
+    self
+      .node
+      .children()
       .find(|t| t.kind() == SyntaxKind::ArgumentList)
-      .and_then(SyntaxElement::into_node)
       .into_iter()
       .flat_map(|list| list.children())
-      .filter_map(Expr::cast)
+      .filter_map(|child| {
+        let span = child.text_range();
+        if child.kind() != SyntaxKind::NamedArgument {
+          return Expr::cast(child).map(|value| Argument {
+            name: None,
+            value: Some(value),
+            span,
+          });
+        }
+        Some(Argument {
+          name: child
+            .children_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .find(|t| t.kind() == SyntaxKind::Identifier),
+          value: child.children().find_map(Expr::cast),
+          span,
+        })
+      })
+      .collect()
   }
 
   pub fn span(&self) -> TextRange {
-    self.0.text_range()
+    self.node.text_range()
   }
 }
 
@@ -830,7 +906,7 @@ impl StructLiteral {
   /// The literal read as a call without arguments, for the calls that give the fields it
   /// leaves out their defaults.
   pub fn as_call(&self) -> FunctionCall {
-    FunctionCall(self.0.clone())
+    FunctionCall::new(self.0.clone())
   }
 
   fn field_key(field_node: &SyntaxNode) -> String {

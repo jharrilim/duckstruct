@@ -373,6 +373,11 @@ impl ImplDef {
 pub struct TraitMethodSignature(SyntaxNode);
 
 impl TraitMethodSignature {
+  /// Each parameter's default, lined up with `params`.
+  pub fn param_defaults(&self) -> Vec<Option<crate::ty::ParameterDefault>> {
+    crate::ty::param_defaults(&self.0)
+  }
+
   /// Each parameter's annotated type, lined up with [`TraitMethodSignature::params`].
   pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
     self
@@ -438,10 +443,15 @@ impl ImplMethod {
   }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FunctionDef(pub(crate) SyntaxNode);
 
 impl FunctionDef {
+  /// Each parameter's default, lined up with `params`.
+  pub fn param_defaults(&self) -> Vec<Option<crate::ty::ParameterDefault>> {
+    crate::ty::param_defaults(&self.0)
+  }
+
   /// Each parameter's annotated type, lined up with [`FunctionDef::params`].
   pub fn param_types(&self) -> Vec<Option<crate::ty::TypeExpr>> {
     self

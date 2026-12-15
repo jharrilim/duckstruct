@@ -224,6 +224,93 @@ pub(crate) fn annotation_of(node: &SyntaxNode) -> Option<TypeExpr> {
     .and_then(|a| a.children().find_map(TypeExpr::cast))
 }
 
+/// A parameter's default value: the `= value` of `f g(a: number = value)`.
+#[derive(Debug, Clone)]
+pub struct ParameterDefault {
+  node: SyntaxNode,
+  /// Its parameter's name.
+  pub name: String,
+}
+
+impl ParameterDefault {
+  pub fn value(&self) -> Option<crate::Expr> {
+    self.node.children().find_map(crate::Expr::cast)
+  }
+
+  /// The default read as a function of no parameters that gives its value.
+  pub fn as_function(&self) -> crate::expr::Function {
+    crate::expr::Function(self.node.clone())
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.node.text_range()
+  }
+
+  /// Where the default uses one of `names` (its function's parameters), which it can't
+  /// see, with the name. A function inside the default may have parameters of its own.
+  pub fn use_of(&self, names: &[String]) -> Option<(TextRange, String)> {
+    self
+      .node
+      .descendants()
+      .filter(|n| {
+        n.kind() == SyntaxKind::VariableReference
+          && n.parent().is_none_or(|p| !is_parameter_list(&p))
+      })
+      .find_map(|n| {
+        let name = first_identifier(&n)?;
+        let own = n
+          .ancestors()
+          .take_while(|a| *a != self.node)
+          .filter(|a| a.kind() != SyntaxKind::FunctionCallExpression)
+          .flat_map(|a| a.children())
+          .filter(is_parameter_list)
+          .flat_map(|list| list.children())
+          .filter(|p| p.kind() == SyntaxKind::VariableReference)
+          .any(|p| first_identifier(&p).as_ref() == Some(&name));
+        (!own && names.contains(&name)).then(|| (n.text_range(), name))
+      })
+  }
+}
+
+/// Whether `node` is a function's parameters, not a call's arguments.
+fn is_parameter_list(node: &SyntaxNode) -> bool {
+  node.kind() == SyntaxKind::ArgumentList
+    && node
+      .parent()
+      .is_some_and(|p| p.kind() != SyntaxKind::FunctionCallExpression)
+}
+
+/// For a function (or a trait's method), each parameter's default, in parameter order
+/// (`None` for a parameter without one).
+pub(crate) fn param_defaults(function: &SyntaxNode) -> Vec<Option<ParameterDefault>> {
+  let mut defaults: Vec<Option<ParameterDefault>> = Vec::new();
+  let mut name = String::new();
+  let Some(list) = function
+    .children()
+    .find(|c| c.kind() == SyntaxKind::ArgumentList)
+  else {
+    return defaults;
+  };
+  for child in list.children() {
+    match child.kind() {
+      SyntaxKind::VariableReference => {
+        name = first_identifier(&child).unwrap_or_default();
+        defaults.push(None);
+      }
+      SyntaxKind::ParameterDefault => {
+        if let Some(last) = defaults.last_mut() {
+          *last = Some(ParameterDefault {
+            node: child,
+            name: name.clone(),
+          });
+        }
+      }
+      _ => {}
+    }
+  }
+  defaults
+}
+
 /// For a function's `ArgumentList`, each parameter's annotated type, in parameter order
 /// (`None` for an unannotated parameter). A parameter's annotation is the
 /// `TypeAnnotation` right after its `VariableReference`.

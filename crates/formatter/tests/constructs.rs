@@ -99,6 +99,23 @@ fn default_values() {
 }
 
 #[test]
+fn parameter_defaults_and_named_arguments() {
+  check(
+    "f foo( x:number,y : number=1+2,z=[] )=x\ntrait T { f m(self,a:string=\"b\"):string }",
+    "f foo(x: number, y: number = 1 + 2, z = []) = x\ntrait T { f m(self, a: string = \"b\"): string }\n",
+  );
+  check(
+    "print(foo( 10,z = 20 , y= a==b ))",
+    "print(foo(10, z=20, y=a == b))\n",
+  );
+  unchanged("server.get(\"/\", handler=f(req) {\n  let a = 1\n  a\n})\n");
+  check_narrow(
+    "f connect(address: string, timeout: number = 30000, retries = 3) = address",
+    "f connect(\n  address: string,\n  timeout: number = 30000,\n  retries = 3,\n) = address\n",
+  );
+}
+
+#[test]
 fn declarations() {
   check(
     "pub opaque  struct Pair< A,B >{ a:A b:B }",

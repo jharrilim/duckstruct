@@ -604,9 +604,19 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
   }
 }
 
-/// A function definition's parameters: `(a, b: Type, ...)`. Produces the same
-/// `ArgumentList` of `VariableReference`s as an unannotated list always has, with a
-/// `TypeAnnotation` after each annotated parameter.
+/// The value of a parameter's default or a named argument, after its `=`.
+fn value_after_equals(p: &mut Parser) {
+  if p.at(TokenKind::Comma) || p.at(TokenKind::RightParenthesis) {
+    p.report(crate::parse_error::Expectations::ValueAfterEquals);
+  } else {
+    p.struct_literals(true, expr);
+  }
+}
+
+/// A function definition's parameters: `(a, b: Type, c: Type = value, ...)`. Produces the
+/// same `ArgumentList` of `VariableReference`s as an unannotated list always has, with a
+/// `TypeAnnotation` after each annotated parameter, then a `ParameterDefault` for one with
+/// a default.
 pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftParenthesis);
   let m = p.start();
@@ -623,6 +633,12 @@ pub(crate) fn parameter_list(p: &mut Parser) -> CompletedMarker {
         param.complete(p, SyntaxKind::VariableReference);
         if p.at(TokenKind::Colon) {
           type_annotation(p);
+        }
+        if p.at(TokenKind::Equals) {
+          let default = p.start();
+          p.bump();
+          value_after_equals(p);
+          default.complete(p, SyntaxKind::ParameterDefault);
         }
         if p.at(TokenKind::Comma) {
           p.bump();
@@ -1070,7 +1086,15 @@ pub(crate) fn argument_list(p: &mut Parser) -> CompletedMarker {
         }
         on_expr = true;
         if !list_item_progressed(p, TokenKind::RightParenthesis, |p| {
-          p.struct_literals(true, expr);
+          if p.at_named_argument() {
+            let named = p.start();
+            p.bump();
+            p.bump();
+            value_after_equals(p);
+            named.complete(p, SyntaxKind::NamedArgument);
+          } else {
+            p.struct_literals(true, expr);
+          }
         }) {
           break m.complete(p, SyntaxKind::ArgumentList);
         }

@@ -290,8 +290,9 @@ can be given when it's built:
 | Method | What it does |
 |---|---|
 | `c.get(url)`, `c.delete(url)` | sends a request with no body |
-| `c.post(url, value)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
-| `c.request(method, url, body, content_type)` | sends any method and any bytes; a `content_type` of `""` sends none |
+| `c.get(url, body)`, `c.delete(url, body)` | sends a `Json` value too, for servers that read one |
+| `c.post(url, body)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
+| `c.request(method, url, body, content_type)` | sends any method and any bytes; `body` can be left out, and so can `content_type`, which sends none |
 | `c.with_header(name, value)` | gives a new `Client` that sends one more header |
 
 All but the last give a `Task<Result<Response, HttpError>>`.

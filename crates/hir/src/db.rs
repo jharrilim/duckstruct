@@ -63,8 +63,55 @@ pub struct Database {
   pub(crate) standard_library: bool,
   /// Each `opaque` written where it isn't allowed: outside the standard library.
   misplaced_opaques: Vec<TextRange>,
-  /// The body of each function that gives a struct field's default, with the field's name.
-  default_bodies: std::collections::HashMap<DatabaseIdx, String>,
+  /// The body of each function that gives a default, with what it's the default of.
+  default_bodies: std::collections::HashMap<DatabaseIdx, DefaultOf>,
+  /// The function about to be lowered is a definition (`f g(...)`), whose parameters may
+  /// have defaults, or an impl's method, whose trait says them.
+  function_is: FunctionIs,
+  /// The parameter defaults that can't be, by the body of the function that gives the
+  /// default or (on one that may not have them) of the function itself.
+  default_problems: std::collections::HashMap<DatabaseIdx, Vec<DefaultProblem>>,
+}
+
+/// What a function that gives a default gives it to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefaultOf {
+  /// A struct's field, by its name.
+  Field(String),
+  /// A function's parameter, by its name.
+  Parameter(String),
+}
+
+impl DefaultOf {
+  pub fn name(&self) -> &str {
+    match self {
+      Self::Field(name) | Self::Parameter(name) => name,
+    }
+  }
+}
+
+/// A parameter default that can't be, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefaultProblem {
+  /// `f g(a, b = a)`: `b`'s default uses the parameter `a`.
+  UsesParameter {
+    span: TextRange,
+    of: String,
+    uses: String,
+  },
+  /// On a function that's a value (`f (a = 1) = a`), which is called without its
+  /// definition being known.
+  OnValue { span: TextRange },
+  /// On an impl's method: the trait's has them.
+  InImpl { span: TextRange },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum FunctionIs {
+  #[default]
+  Value,
+  Definition,
+  ImplMethod,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -89,6 +136,28 @@ enum BreakContext {
 /// write.
 fn default_function(struct_name: &str, field: &str) -> String {
   format!("__ds_default${}${}", struct_name, field)
+}
+
+/// The name a trait's method goes by in `parameter_default`.
+fn method_function(trait_name: &str, method: &str) -> String {
+  format!("{}${}", trait_name, method)
+}
+
+/// For each of a function's parameters, the function that gives its default, if it has one.
+fn default_names(
+  function: &str,
+  defaults: &[Option<ast::ty::ParameterDefault>],
+) -> Vec<Option<String>> {
+  defaults
+    .iter()
+    .map(|d| d.as_ref().map(|d| parameter_default(function, &d.name)))
+    .collect()
+}
+
+/// The function that gives the default of `parameter` of the function `function` (or of a
+/// trait's method).
+fn parameter_default(function: &str, parameter: &str) -> String {
+  format!("__ds_default_arg${}${}", function, parameter)
 }
 
 impl Database {
@@ -221,9 +290,15 @@ impl Database {
     self.try_bodies.get(body).copied()
   }
 
-  /// For the body of a function that gives a struct field's default, the field's name.
-  pub fn default_of(&self, body: &DatabaseIdx) -> Option<&str> {
-    self.default_bodies.get(body).map(String::as_str)
+  /// For the body of a function that gives a default, what it's the default of.
+  pub fn default_of(&self, body: &DatabaseIdx) -> Option<&DefaultOf> {
+    self.default_bodies.get(body)
+  }
+
+  /// What's wrong with the parameter defaults of the function with this body, or with the
+  /// default it gives.
+  pub fn default_problems(&self, body: &DatabaseIdx) -> &[DefaultProblem] {
+    self.default_problems.get(body).map_or(&[], Vec::as_slice)
   }
 
   /// What's wrong in the program's byte literals.
@@ -439,42 +514,125 @@ impl Database {
     let mut defaults = Vec::new();
     if let ast::Stmt::StructDef(def) = &ast {
       if let Some(name) = def.name() {
-        let params = def.type_params();
+        let params: Vec<_> = def.type_params().into_iter().map(|p| (p, None)).collect();
         for field in def.fields().filter(|f| f.default().is_some()) {
-          defaults.extend(self.lower_default(name.text(), &params, &field));
+          let Some(field_name) = field.name() else {
+            continue;
+          };
+          let function = default_function(name.text(), &field_name);
+          let ty = field.ty().map(|t| TypeExpr::lower(Some(t)));
+          let of = DefaultOf::Field(field_name);
+          let value = field.default();
+          defaults.push(self.lower_default(function, of, &params, ty, value, field.as_function()));
         }
       }
     }
-    self.lower_stmt(ast).into_iter().chain(defaults).collect()
+    // A parameter's default is the same, before the function, which may call itself.
+    let mut before = Vec::new();
+    match &ast {
+      ast::Stmt::FunctionDef(def) => {
+        if let Some(name) = def.name() {
+          let types = def.param_types();
+          let params = def.params().map(|p| p.text().to_string()).collect();
+          let type_params = ast::expr::Function::from(def.clone()).type_params();
+          before = self.lower_parameter_defaults(
+            name.text(),
+            &type_params,
+            params,
+            types,
+            def.param_defaults(),
+          );
+        }
+      }
+      ast::Stmt::TraitDef(def) => {
+        for method in def.methods() {
+          let (Some(name), Some(method_name)) = (def.name(), method.name()) else {
+            continue;
+          };
+          before.extend(self.lower_parameter_defaults(
+            &method_function(name.text(), method_name.text()),
+            &[],
+            method.params().map(|p| p.text().to_string()).collect(),
+            method.param_types(),
+            method.param_defaults(),
+          ));
+        }
+      }
+      _ => {}
+    }
+    before.extend(self.lower_stmt(ast));
+    before.extend(defaults);
+    before
   }
 
-  /// The function that gives `field`'s default, declared to return the field's type, which
-  /// may use the struct's type parameters.
+  /// The functions that give a function's parameters' defaults.
+  fn lower_parameter_defaults(
+    &mut self,
+    function: &str,
+    type_params: &[(String, Option<String>)],
+    params: Vec<String>,
+    types: Vec<Option<ast::ty::TypeExpr>>,
+    defaults: Vec<Option<ast::ty::ParameterDefault>>,
+  ) -> Vec<Stmt> {
+    let mut stmts = Vec::new();
+    for (ty, default) in types.into_iter().zip(defaults) {
+      let Some(default) = default else {
+        continue;
+      };
+      let problem = default
+        .use_of(&params)
+        .map(|(span, uses)| DefaultProblem::UsesParameter {
+          span,
+          of: default.name.clone(),
+          uses,
+        });
+      let value = default.value().filter(|_| problem.is_none());
+      let stmt = self.lower_default(
+        parameter_default(function, &default.name),
+        DefaultOf::Parameter(default.name.clone()),
+        type_params,
+        ty.map(|t| TypeExpr::lower(Some(t))),
+        value,
+        default.as_function(),
+      );
+      if let (Some(problem), Stmt::FunctionDef { value, .. }) = (problem, &stmt) {
+        if let Expr::Function { body, .. } = &self.exprs[*value] {
+          self.default_problems.insert(*body, vec![problem]);
+        }
+      }
+      stmts.push(stmt);
+    }
+    stmts
+  }
+
+  /// The function `name`, which gives the default `value` of `of`, declared to return its
+  /// type `ret`, which may use the type parameters of what it's in.
   fn lower_default(
     &mut self,
-    struct_name: &str,
-    type_params: &[String],
-    field: &ast::ty::StructField,
-  ) -> Option<Stmt> {
-    let field_name = field.name()?;
-    let name = default_function(struct_name, &field_name);
-    let ret = field.ty().map(|t| TypeExpr::lower(Some(t)));
-    let body = self.lower_function_body(field.default(), ret.as_ref());
-    self.default_bodies.insert(body, field_name);
+    name: String,
+    of: DefaultOf,
+    type_params: &[(String, Option<String>)],
+    ret: Option<TypeExpr>,
+    value: Option<ast::Expr>,
+    ast: ast::expr::Function,
+  ) -> Stmt {
+    let body = self.lower_function_body(value, ret.as_ref());
+    self.default_bodies.insert(body, of);
     let value = self.exprs.alloc(Expr::Function {
       name: Some(name.clone()),
-      type_params: type_params.iter().map(|p| (p.clone(), None)).collect(),
+      type_params: type_params.to_vec(),
       params: Vec::new(),
       param_types: Vec::new(),
+      defaults: Vec::new(),
       ret,
       body,
-      ast: field.as_function(),
+      ast,
     });
-    Some(Stmt::FunctionDef {
+    Stmt::FunctionDef {
       name,
       value,
       pub_vis: false,
-    })
+    }
   }
 
   /// `let <pattern>(: Type) = value` becomes a hidden `let` holding the value (with the
@@ -644,8 +802,10 @@ impl Database {
       },
       ast::Stmt::FunctionDef(ast) => {
         let pub_vis = ast.is_pub();
+        let name = ast.name()?.text().to_string();
+        self.function_is = FunctionIs::Definition;
         Stmt::FunctionDef {
-          name: ast.name()?.text().to_string(),
+          name,
           value: self.lower_function(ast.into()),
           pub_vis,
         }
@@ -696,29 +856,39 @@ impl Database {
             .collect(),
         }
       }
-      ast::Stmt::TraitDef(ast) => Stmt::TraitDef {
-        name: ast.name()?.text().to_string(),
-        methods: ast
-          .methods()
-          .map(|method| TraitMethodSig {
-            name: method
-              .name()
-              .map(|token| token.text().to_string())
-              .unwrap_or_default(),
-            params: method
-              .params()
-              .map(|param| param.text().to_string())
-              .collect(),
-            param_types: method
-              .param_types()
-              .into_iter()
-              .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
-              .collect(),
-            ret: method.return_type().map(|t| TypeExpr::lower(Some(t))),
-          })
-          .collect(),
-        pub_vis: ast.is_pub(),
-      },
+      ast::Stmt::TraitDef(ast) => {
+        let trait_name = ast.name()?.text().to_string();
+        Stmt::TraitDef {
+          name: trait_name.clone(),
+          methods: ast
+            .methods()
+            .map(|method| TraitMethodSig {
+              name: method
+                .name()
+                .map(|token| token.text().to_string())
+                .unwrap_or_default(),
+              params: method
+                .params()
+                .map(|param| param.text().to_string())
+                .collect(),
+              param_types: method
+                .param_types()
+                .into_iter()
+                .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+                .collect(),
+              defaults: default_names(
+                &method_function(
+                  &trait_name,
+                  method.name().as_ref().map_or("", |token| token.text()),
+                ),
+                &method.param_defaults(),
+              ),
+              ret: method.return_type().map(|t| TypeExpr::lower(Some(t))),
+            })
+            .collect(),
+          pub_vis: ast.is_pub(),
+        }
+      }
       ast::Stmt::ImplDef(ast) => Stmt::ImplDef {
         trait_name: ast.trait_name()?.text().to_string(),
         for_type: ast.target_type()?.text().to_string(),
@@ -727,6 +897,7 @@ impl Database {
           .filter_map(|method| {
             let function = method.function_def()?;
             let name = function.name()?.text().to_string();
+            self.function_is = FunctionIs::ImplMethod;
             let value = self.lower_function(function.into());
             Some(ImplMethod { name, value })
           })
@@ -1323,8 +1494,24 @@ impl Database {
 
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
     let name = ast.name().map(|name| name.text().to_string());
+    let mut defaults = ast.param_defaults();
+    let function_is = std::mem::take(&mut self.function_is);
+    let mut problems = Vec::new();
+    if function_is != FunctionIs::Definition {
+      for default in defaults.iter_mut().filter_map(Option::take) {
+        let span = default.span();
+        problems.push(match function_is {
+          FunctionIs::ImplMethod => DefaultProblem::InImpl { span },
+          _ => DefaultProblem::OnValue { span },
+        });
+      }
+    }
+    let defaults = default_names(name.as_deref().unwrap_or_default(), &defaults);
     let ret = ast.return_type().map(|t| TypeExpr::lower(Some(t)));
     let body = self.lower_function_body(ast.body(), ret.as_ref());
+    if !problems.is_empty() {
+      self.default_problems.insert(body, problems);
+    }
     let expr = Expr::Function {
       body,
       name,
@@ -1335,6 +1522,7 @@ impl Database {
         .into_iter()
         .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
         .collect(),
+      defaults,
       ret,
       ast,
     };

@@ -686,6 +686,9 @@ impl Renamer<'_> {
           for t in m.param_types.iter_mut().flatten() {
             self.ty(t);
           }
+          for d in m.defaults.iter_mut().flatten() {
+            self.rename(d);
+          }
           if let Some(r) = &mut m.ret {
             self.ty(r);
           }
@@ -737,6 +740,9 @@ impl Renamer<'_> {
         for m in methods {
           for t in m.param_types.iter_mut().flatten() {
             self.ty(t);
+          }
+          for d in m.defaults.iter_mut().flatten() {
+            self.rename(d);
           }
           if let Some(r) = &mut m.ret {
             self.ty(r);
@@ -857,6 +863,7 @@ impl Renamer<'_> {
         type_params,
         params,
         param_types,
+        defaults,
         ret,
         body,
         ..
@@ -865,6 +872,9 @@ impl Renamer<'_> {
         // is bound by its block.
         if let Some(n) = name {
           self.rename(n);
+        }
+        for d in defaults.iter_mut().flatten() {
+          self.rename(d);
         }
         for (_, bound) in type_params.iter_mut() {
           if let Some(b) = bound {

@@ -140,6 +140,9 @@ pub enum Expr {
     params: Vec<String>,
     /// Each parameter's annotated type, lined up with `params`.
     param_types: Vec<Option<crate::ty::TypeExpr>>,
+    /// For each parameter with a default, the function that gives it: lined up with
+    /// `params`, or empty when none has one.
+    defaults: Vec<Option<String>>,
     /// The annotated return type.
     ret: Option<crate::ty::TypeExpr>,
     body: Idx<Self>,

@@ -13,16 +13,28 @@ f shown(r: Result<Response, HttpError>): string = match r {
 }
 
 f echoed(req: Request): Response {
-  let kind = match req.header("content-type") { Option::Some { value } => value, Option::None => "no type" }
-  let extra = match req.header("x-duck") { Option::Some { value } => value, Option::None => "no duck" }
-  text(200, "${req.method} ${req.target} (${kind}, ${extra}) ${req.body.to_text_lossy()}").with_header("X-Seen", "yes")
+  let kind = match req.header("content-type") {
+    Option::Some { value } => value,
+    Option::None => "no type",
+  }
+  let extra = match req.header("x-duck") {
+    Option::Some { value } => value,
+    Option::None => "no duck",
+  }
+  text(
+    200,
+    "${req.method} ${req.target} (${kind}, ${extra}) ${req.body.to_text_lossy()}",
+  ).with_header("X-Seen", "yes")
 }
 
 let listener = listen("127.0.0.1:0").await?
 let address = listener.address()
 let serving = Server {}
   .get("/hello/:name", f(req: Request) = text(200, "hello, " + req.param("name")))
-  .get("/host", f(req: Request) = text(200, match req.header("host") { Option::Some { value } => if value == address { "the host" } else { "another host" }, Option::None => "no host" }))
+  .get("/host", f(req: Request) = text(200, match req.header("host") {
+    Option::Some { value } => if value == address { "the host" } else { "another host" },
+    Option::None => "no host",
+  }))
   .get("/*", echoed)
   .post("/*", echoed)
   .put("/*", echoed)
@@ -39,6 +51,10 @@ print(shown(client.post("/ducks", duck).await))
 print(shown(client.put("/ducks/1", duck).await))
 print(shown(client.patch("/ducks/1", duck).await))
 print(shown(client.delete("/ducks/1").await))
+// `get` and `delete` can have a body; `request` can do without one.
+print(shown(client.get("/search", duck).await))
+print(shown(client.delete("/ducks", body=duck).await))
+print(shown(client.request("patch", "/note").await))
 print(shown(client.request("post", "/note", "quack".to_bytes(), "text/plain").await))
 print(shown(client.get("/hello/" + url_encode("Döt & co/100%")).await))
 print(shown(client.get("/host").await))
@@ -49,7 +65,10 @@ print(shown(Client { base: "HTTP://${address}/" }.get("/slash").await))
 print(shown(Client {}.get("http://${address}?q=1").await))
 
 // Headers sent each time, and in an answer. Ones about the message itself aren't sent.
-let marked = client.with_header("X-Duck", "Dot").with_header("Content-Length", "900").with_header("content-type", "duck/json")
+let marked = client
+  .with_header("X-Duck", "Dot")
+  .with_header("Content-Length", "900")
+  .with_header("content-type", "duck/json")
 print(shown(marked.get("/marked").await))
 print(shown(marked.post("/marked", duck).await))
 let res = client.get("/seen").await?
@@ -118,7 +137,14 @@ print(told(Client {}, "HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", fa
 // More than `max_body`, however it's sent.
 print(told(small, "GET", "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n", false).await?)
 print(told(small, "GET", "HTTP/1.1 200 OK\r\n\r\nquack quack", false).await?)
-print(told(small, "GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nquack \r\n5\r\nquack\r\n0\r\n\r\n", false).await?)
+print(
+  told(
+    small,
+    "GET",
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nquack \r\n5\r\nquack\r\n0\r\n\r\n",
+    false,
+  ).await?,
+)
 print(told(small, "GET", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\njust right", false).await?)
 
 // A server that stops: before its answer, in its headers, and in its body.
@@ -141,7 +167,18 @@ let gone = listen("127.0.0.1:0").await?
 let nowhere = gone.address()
 gone.close()
 print(shown(Client {}.get("http://" + nowhere).await).split(nowhere).join("HOST"))
-for url in ["https://example.com/", "ftp://example.com/", "/no/base", "", "http://", "http:///path", "http://a b/", "http://me:secret@example.com/", "http://127.0.0.1/ä", "http://127.0.0.1:port/"] {
+for url in [
+  "https://example.com/",
+  "ftp://example.com/",
+  "/no/base",
+  "",
+  "http://",
+  "http:///path",
+  "http://a b/",
+  "http://me:secret@example.com/",
+  "http://127.0.0.1/ä",
+  "http://127.0.0.1:port/",
+] {
   print(shown(Client {}.get(url).await))
 }
 print(shown(client.with_header("X-A", "1\r\nX-B: 2").get("/").await))

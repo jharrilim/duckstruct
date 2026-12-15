@@ -25,6 +25,8 @@ pub enum Expectations {
   TypedArrayPattern,
   /// A `while` with a starting value, `|init|`, but no `|state|` naming it.
   WhileState,
+  /// Nothing after the `=` of a parameter's default or a named argument.
+  ValueAfterEquals,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -53,6 +55,7 @@ impl ParseError {
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
       Expectations::WhileState => return "parse::while_state",
+      Expectations::ValueAfterEquals => return "parse::expected",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -87,6 +90,7 @@ impl ParseError {
       Expectations::WhileState => {
         return "this `while` has a starting value but no name for its state".to_string()
       }
+      Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
       _ => {}
     }
     match self.unrecognized() {
@@ -108,7 +112,8 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
-      | Expectations::WhileState => "something else".to_string(),
+      | Expectations::WhileState
+      | Expectations::ValueAfterEquals => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -139,6 +144,7 @@ impl ParseError {
       }
       Expectations::TypedArrayPattern => return "remove this".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
+      Expectations::ValueAfterEquals => return "expected a value before this".to_string(),
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -284,7 +290,8 @@ impl ParseError {
       | Expectations::BlockBeforeGuardElse
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
-      | Expectations::WhileState => false,
+      | Expectations::WhileState
+      | Expectations::ValueAfterEquals => false,
     };
     (!expected).then_some(closer)
   }

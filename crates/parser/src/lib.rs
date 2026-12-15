@@ -1002,6 +1002,40 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    fn parse_parameters_with_default_values() {
+      let code = "f g(a, b: number = 1 + 2, c = S { x: 1 }, d = f(x) = x) = a\ntrait T { f m(self, a: string = \"x\"): string }";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_named_arguments() {
+      let code = "g(1, b=2 + 3, c=S { x: 1 }, d=f(x) = x)\nx.m(a=b == c)";
+      assert_no_errors(code);
+      parse_snapshot!(code);
+    }
+
+    #[test]
+    fn parse_error_default_or_argument_without_a_value() {
+      for code in [
+        "f g(a = ) = a",
+        "f g(a: number = , b) = a",
+        "g(a=)",
+        "g(a=, 1)",
+      ] {
+        let messages: Vec<String> = parse(code)
+          .errors
+          .iter()
+          .map(|e| e.message_body())
+          .collect();
+        assert_eq!(messages, ["expected a value after `=`"], "{}", code);
+      }
+      for code in ["g(1=2)", "g(a.b=2)"] {
+        assert!(!parse(code).errors.is_empty(), "{}", code);
+      }
+    }
+
+    #[test]
     fn parse_error_default_value_missing_or_in_a_variant() {
       for code in [
         "struct S { a: number = }",

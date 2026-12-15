@@ -3,6 +3,9 @@
 200 PUT /ducks/1 (application/json, no duck) {"name":"Dot","quacks":3}
 200 PATCH /ducks/1 (application/json, no duck) {"name":"Dot","quacks":3}
 200 DELETE /ducks/1 (no type, no duck) 
+200 GET /search (application/json, no duck) {"name":"Dot","quacks":3}
+200 DELETE /ducks (application/json, no duck) {"name":"Dot","quacks":3}
+200 PATCH /note (no type, no duck) 
 200 POST /note (text/plain, no duck) quack
 200 hello, Döt & co/100%
 200 the host
