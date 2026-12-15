@@ -1,0 +1,59 @@
+// skip-js: `sqlite` needs a native build
+// Every kind of value, into a database and back.
+use sqlite::{ open, Value, Db }
+
+f show(v: Value): string = match v {
+  Value::Null => "null",
+  Value::Number { value } => "number ${value}",
+  Value::Text { value } => "text ${value.length()} '${value}'",
+  Value::Bytes { value } => "bytes ${value.length()} " + value.to_hex(),
+}
+
+let db = open(":memory:")?
+db.exec("create table vs (id integer primary key, v)")?
+
+// What SQLite stored it as, and what it reads back as.
+f back(db: Db): Result<string, SqliteError> = match db.query_one("select typeof(v), v from vs order by id desc", [])? {
+  Option::Some { value: row } => show(row.values[0]) + ": " + show(row.values[1]),
+  Option::None => "no row",
+}
+
+for n in [0, 3, -7, 2.5, 9007199254740992, -9007199254740992, 123456789012345678901234567890, 1 / 0] {
+  db.run("insert into vs (v) values (?)", [n])?
+  print(back(db)?)
+}
+// `nan` isn't a value SQLite stores.
+db.run("insert into vs (v) values (?)", [0 / 0])?
+print(back(db)?)
+for s in ["", "plain", "héllo 🦆", "it's; -- ?", "12"] {
+  db.run("insert into vs (v) values (?)", [s])?
+  print(back(db)?)
+}
+for b in [true, false] {
+  db.run("insert into vs (v) values (?)", [b])?
+  print(back(db)?)
+}
+for b in [b"", b"\x00\xff\x00", b"text"] {
+  db.run("insert into vs (v) values (?)", [b])?
+  print(back(db)?)
+}
+for o in [Option::None, Option::Some { value: 4 }] {
+  db.run("insert into vs (v) values (?)", [o])?
+  print(back(db)?)
+}
+
+// Several kinds in one call, and numbers for parameters used twice.
+for row in db.query("select ?, ?, ?, ?, ?", ["a", 1.5, true, b"\x01", Option::None])? {
+  for v in row.values { print(show(v)) }
+}
+for row in db.query("select ?1 || ?2 || ?1 as joined", ["x", "y"])? {
+  print(row.columns[0] + " " + show(row.values[0]))
+}
+// A NUL in text is kept; text that isn't UTF-8 is bytes.
+for row in db.query("select cast(x'610062' as text), cast(x'ff41' as text)", [])? {
+  match row.values[0] {
+    Value::Text { value } => print(value.to_bytes().to_hex()),
+    _ => print("not text"),
+  }
+  print(show(row.values[1]))
+}

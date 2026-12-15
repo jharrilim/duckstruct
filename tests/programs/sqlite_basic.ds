@@ -1,0 +1,71 @@
+// skip-js: `sqlite` needs a native build
+// A database in a file: making a table, changing rows, reading them, and finding them
+// there when it's opened again.
+use sqlite::{ open, Value, Row }
+
+f show(v: Value): string = match v {
+  Value::Null => "null",
+  Value::Number { value } => "${value}",
+  Value::Text { value } => "'${value}'",
+  Value::Bytes { value } => "x" + value.to_hex(),
+}
+
+f line(row: Row): string =
+  for name in row.columns |""| |acc, i| {
+    let comma = if i == 0 { "" } else { ", " }
+    acc + comma + name + "=" + show(row.values[i])
+  }
+
+let db = open("ducks.db")?
+print(db.exec("
+  -- A comment, and two statements.
+  create table ducks (id integer primary key, name text not null unique, quacks integer);
+  create index by_quacks on ducks (quacks);
+")?)
+
+for name in ["Daisy", "Donald", "Della"] {
+  let made = db.run("insert into ducks (name, quacks) values (?, ?)", [name, name.length()])?
+  print("${made.changes} ${made.last_id}")
+}
+for row in db.query("select * from ducks order by id", [])? { print(line(row)) }
+
+// `changes` is what this statement changed, even after ones that change nothing.
+print(db.run("update ducks set quacks = quacks + ? where quacks = ?", [10, 5])?.changes)
+print(db.run("update ducks set quacks = 0 where name = ?", ["nobody"])?.changes)
+print(db.run("create table ponds (name text)", [])?.changes)
+print(db.exec("delete from ducks where quacks = 6; create table lakes (name text)")?)
+print(db.exec("")?)
+
+// One row, or none; and a row's columns by name.
+f quacks(row: Row): string = match row.get("quacks") {
+  Option::Some { value } => show(value),
+  Option::None => "no such column",
+}
+print(match db.query_one("select quacks from ducks order by id", [])? {
+  Option::Some { value } => quacks(value),
+  Option::None => "no row",
+})
+print(match db.query_one("select name from ducks", [])? {
+  Option::Some { value } => quacks(value),
+  Option::None => "no row",
+})
+print(match db.query_one("select * from ducks where id = ?", [99])? {
+  Option::Some { value } => quacks(value),
+  Option::None => "no row",
+})
+print(db.query("select * from ponds", [])?.length())
+
+// A transaction undone, and one kept.
+db.exec("begin; delete from ducks; rollback")?
+db.exec("begin")?
+db.run("insert into ducks (name) values (?)", ["Dewey"])?
+db.exec("commit")?
+
+// The same database, through two handles: then closed, and opened again.
+let other = open("ducks.db")?
+print(other.query("select * from ducks", [])?.length())
+print(db.close())
+print(db.close())
+print(other.close())
+let again = open("ducks.db")?
+for row in again.query("select * from ducks order by id", [])? { print(line(row)) }

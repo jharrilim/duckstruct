@@ -28,6 +28,7 @@ mod module;
 pub mod net;
 mod rc;
 mod runtime;
+pub mod sqlite;
 mod string_methods;
 mod strings;
 mod tasks;

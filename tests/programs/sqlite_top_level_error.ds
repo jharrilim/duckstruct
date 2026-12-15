@@ -1,0 +1,7 @@
+// skip-js: `sqlite` needs a native build
+// A `?` at the top level ends the program with the error's message.
+use sqlite::{ open }
+let db = open(":memory:")?
+print("open")
+db.run("insert into geese values (1)", [])?
+print("not reached")

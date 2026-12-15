@@ -112,6 +112,10 @@ impl Display for Op {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "net.{} {}", op.name(), args.join(" "))
       }
+      Op::Sqlite(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "sqlite.{} {}", op.name(), args.join(" "))
+      }
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),

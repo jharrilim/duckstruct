@@ -117,6 +117,29 @@ impl Error for NetError {
 }
 "#;
 
+/// The `sqlite` module's part of the prelude: `SqliteError`, for programs that use the
+/// module.
+pub const SQLITE_PRELUDE: &str = r#"
+enum SqliteError {
+  Failed { code: number, message: string },
+  TooLarge { column: string },
+  Mismatch { column: string, expected: string },
+  Closed,
+}
+impl Error for SqliteError {
+  f message(self) = match self {
+    SqliteError::Failed { code, message } => message,
+    SqliteError::TooLarge { column } => "column " + column + ": an integer too large for a number",
+    SqliteError::Mismatch { column, expected } => "column " + column + ": expected " + expected,
+    SqliteError::Closed => "the database is closed",
+  }
+}
+"#;
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
-pub const MODULE_PRELUDES: &[(&str, &str)] = &[("file", FILE_PRELUDE), ("net", NET_PRELUDE)];
+pub const MODULE_PRELUDES: &[(&str, &str)] = &[
+  ("file", FILE_PRELUDE),
+  ("net", NET_PRELUDE),
+  ("sqlite", SQLITE_PRELUDE),
+];

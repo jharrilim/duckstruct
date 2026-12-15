@@ -1,13 +1,14 @@
 # The `sqlite` module: a database in a file
 
-Status: planned. Builds on opaque handles ([net.md](net.md)) and the generated readers of
+Status: the module is built (`crates/std/src/sqlite.rs`); `from_row`, the reference page
+and the showcase are next (see Steps). Builds on opaque handles ([net.md](net.md)) and the generated readers of
 [json.md](json.md).
 
 ## Goal
 
 Native programs (LLVM; JavaScript is for the browser, see [targets.md](targets.md)) can
-keep data in a SQLite database, a single file: open one, change it, and read rows back into the program's own
-types. It's meant for local tools, single-machine servers, tests, and a showcase: the
+keep data in a SQLite database, a single file: open one, change it, and read rows back
+into the program's own types. It's meant for local tools, single-machine servers, tests, and a showcase: the
 API server example keeping its ducks in a table, deployed to Heroku. (A Heroku dyno's
 disk is wiped when it restarts, so data there doesn't last. That's fine for a demo; a
 real deployment there wants Postgres, under "Later".)
@@ -35,7 +36,7 @@ f main(): Result<number, SqliteError> = {
     print(duck.name + " quacks " + duck.quacks + " times")
   }
   db.close()
-  Result::Ok { value: 0 }
+  0
 }
 ```
 
@@ -50,7 +51,8 @@ f main(): Result<number, SqliteError> = {
 
 A `Db` is an opaque handle, as a `net` `Connection` is: only the module makes one, it can
 be passed around and copied, and every copy is the same database. Anything still open is
-closed when the program ends.
+closed when the program ends. While another process has the file locked, a call waits up to
+5 seconds for it, then fails with SQLite's `database is locked`.
 
 ### Changing and reading
 
@@ -65,16 +67,22 @@ closed when the program ends.
 pub struct Changed { changes: number, last_id: number }
 ```
 
+`changes` is 0 after a statement that changes no rows, where SQLite's own count stays at
+the statement's before. `last_id` is the row id of the last row inserted through this `Db`
+(0 before any); one past 2^53 is the nearest number, since the row is already in.
+
+`run` and `query` take exactly one statement, and refuse a second one, which SQLite would
+leave out without a word.
+
 **Parameters** are an array, one element per `?`, in order. Each is a `number`, `string`,
 `boolean` (stored as `1` or `0`, as SQLite has no booleans), `bytes` (a blob), or an
 `Option` of one of those, where `Option::None` is `NULL`. `["Daisy", 3, false]` is an
 array of `string | number | boolean`, which the checker already allows. Values never go
 into the SQL text, so there's no injection to guard against.
 
-More parameters than `?`s is SQLite's own error (`column index out of range`). Fewer is
-not: SQLite binds the missing ones as `NULL`. Refusing that too would need the
-statement's count of `?`s, which `sqlite3_bind_parameter_count` gives; see "Open
-questions".
+Too many or too few parameters is an error, `SqliteError::Failed` with SQLite's code 25 for
+one out of range. (SQLite itself would bind missing ones as `NULL`.) `nan` is stored as
+`NULL`, as SQLite has no value for it.
 
 Named parameters (`:name`) come later, if wanted.
 
@@ -96,8 +104,11 @@ pub struct Row { columns: [string], values: [Value] }
 
 **Integers and reals are both `number`s**, as duckstruct has one number type. An
 integer a number can't hold exactly, beyond ±2^53, is `SqliteError::TooLarge` with its
-column, rather than a value that's silently off.
-Store such values as text.
+column, rather than a value that's silently off. Store such values as text. A whole number
+goes in as an integer.
+
+SQLite doesn't check that text is UTF-8, which a `string` must be: text that isn't reads as
+`Value::Bytes`.
 
 ### Reading rows into types
 
@@ -154,14 +165,19 @@ parameters, errors and `from_row` are written once, in duckstruct.
 | Leaf | Does |
 |---|---|
 | `__sqlite_open(path)`, `__sqlite_close(db)` | open and close, by handle |
-| `__sqlite_exec(db, sql)` | runs statements without parameters |
-| `__sqlite_prepare(db, sql)` | a statement handle, or an error |
-| `__sqlite_bind(stmt, i, value)` | sets parameter `i` (a number, string, bytes, or null) |
-| `__sqlite_step(stmt)` | `1` for a row, `0` when done, `-1` for an error |
-| `__sqlite_columns(stmt)` | the column names |
-| `__sqlite_column(stmt, i)` | column `i` of the current row as a `Value` |
-| `__sqlite_finish(stmt)` | the changes and last row id, and frees the statement |
-| `__sqlite_error(db)` | the last error's code and message |
+| `__sqlite_exec(db, sql)` | runs statements without parameters: the rows changed |
+| `__sqlite_prepare(db, sql)` | makes `sql` the database's statement: how many parameters it takes |
+| `__sqlite_bind_null(db, i)`, `_bind_number`, `_bind_text`, `_bind_bytes` | sets parameter `i` |
+| `__sqlite_step(db)` | `1` for a row, `0` when done, `-1` for an error |
+| `__sqlite_columns(db)`, `__sqlite_name(db, i)` | how many columns, and their names |
+| `__sqlite_too_large(db)` | the row's first column whose integer is too large, or `-1` |
+| `__sqlite_kind(db, i)`, then `_number`, `_text` or `_bytes` | what column `i` of the row holds, and its value |
+| `__sqlite_changes(db)`, `__sqlite_last_id(db)` | the rows changed, and the last row id |
+| `__sqlite_finish(db)` | frees the statement |
+| `__sqlite_code(db)`, `__sqlite_message(db)` | the last error (`-1`: the database is closed) |
+
+They take the database, not a statement: a call runs one to its end and nothing else runs
+meanwhile, so each database has at most one. All of them give a number, a string or bytes.
 
 ### LLVM
 
@@ -176,19 +192,19 @@ showcase simple. Bundling it is a new third-party dependency, approved (December
 
 - **Compiled once.** `sqlite3.c` is about 9 MB of C and takes tens of seconds to compile.
   `ds` compiles it the first time a program needs it and keeps the object in a cache
-  directory, keyed by SQLite's version and the C compiler, so later builds only link.
+  directory (`$DUCKSTRUCT_CACHE`, or `duckstruct` in the user's cache directory), keyed by
+  SQLite's source, its options and the C compiler, so later builds only link.
 - **Options:** `SQLITE_OMIT_LOAD_EXTENSION`, so it doesn't need `-ldl`, and the rest of
   SQLite's defaults.
-- **Linking generally.** Today `link_object_to_executable` (`crates/compile/src/lib.rs`)
-  takes one `uses_net` flag. It becomes a list each module gives: the C sources to
-  compile beside the program, the cached objects, and the flags. `net` and `sqlite` are
-  its first two entries.
+- **Linking generally.** `link_executable` (`crates/compile/src/link.rs`) adds up what each
+  module a program uses needs: C sources to compile beside the program, objects already
+  compiled, and flags. `net` and `sqlite` are its two entries.
 
 ### Blocking
 
 Every call is an ordinary function, not a task: SQLite works on a local file and answers
-in microseconds to milliseconds. A query holds the scheduler while it runs, so other tasks, such as an `http` server's other
-connections, wait for it. That's the right trade for a local file. A long query would
+in microseconds to milliseconds. A query holds the scheduler while it runs, so other
+tasks, such as an `http` server's other connections, wait for it. That's the right trade for a local file. A long query would
 show it; moving queries to the file helper thread is under "Later".
 
 ### JavaScript
@@ -206,7 +222,7 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
     empty strings), booleans, blobs (empty ones too), and `NULL` through `Option`;
   - `from_row`, including a missing column and a wrong kind;
   - errors: bad SQL, a constraint failing (code 19), too many parameters, an integer
-    beyond 2^53, and using a closed database; and too few parameters binding `NULL`;
+    beyond 2^53, too few parameters, and using a closed database;
   - a database in a file, written, closed, opened again and read back.
 
   Every line of the memory snapshot must stay `live=0`.
@@ -223,7 +239,7 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
    `file`, `net`, `http` and `os` no longer compile to JavaScript.
 3. **The module:** the bundled SQLite compiled once and cached, `sqlite.c`, linking
    generalised from `uses_net`, and `Db`, `open`, `close`, `exec`, `run`, `query`,
-   `query_one`, `Value`, `Row`, `SqliteError` over the leaves.
+   `query_one`, `Value`, `Row`, `SqliteError` over the leaves. Built.
 4. **`from_row`**, from the JSON generator, with its errors.
 5. **Docs:** a reference page, `site/src/content/docs/docs/reference/sqlite.md`, listed
    in `site/astro.config.mjs`.
@@ -247,12 +263,6 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
 - **Writing rows from types:** `Type::insert_params(value)`, giving a struct's fields as
   parameters in declared order.
 
-## Open questions
-
-- **Too few parameters.** Should `run` and `query` refuse fewer parameters than `?`s,
-  rather than binding `NULL` as SQLite does? `sqlite3_bind_parameter_count` gives the
-  count to check against.
-
 ## Decisions
 
 - **SQLite before Postgres.** It's much less work: no network, login or TLS. It's useful
@@ -268,7 +278,10 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
   own. The cost is building rows in duckstruct a value at a time, which is
   small next to SQLite's own work.
 - **Calls block, rather than giving tasks.** It's simpler to use: no `.await` on every
-  query, and no `sync`. SQLite on a local file is fast. The cost is that a slow query holds up other tasks while it runs.
+  query, and no `sync`. SQLite on a local file is fast. The cost is that a slow query holds
+  up other tasks while it runs.
+- **A wrong number of parameters is an error**, too few as well as too many. A missing one
+  is far more often a mistake than a `NULL`, which `Option::None` says plainly.
 - **Parameters as a plain array of values.** `["Daisy", 3]` reads naturally, needs no
   wrapper per value, and the checker already types mixed arrays as unions. Booleans and
   `Option` are converted by the module.

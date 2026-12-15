@@ -26,7 +26,7 @@ exist is the one place LLVM can't go: the browser.
 ## What it means
 
 - A standard library module says which backends it supports (`ModuleDescriptor::backends`).
-  `file`, `net`, `http` and `os` are LLVM only; `json`, `math` and the prelude are on both.
+  `file`, `net`, `http`, `os` and `sqlite` are LLVM only; `json`, `math` and the prelude are on both.
 - Compiling a program that uses a native-only module to JavaScript is an error,
   `module::native_only`, at its `use` (or at its `use` of the module of its own that uses
   one). The error says to build with LLVM.

@@ -1,0 +1,29 @@
+text 7 'integer': number 0
+text 7 'integer': number 3
+text 7 'integer': number -7
+text 4 'real': number 2.5
+text 7 'integer': number 9007199254740992
+text 7 'integer': number -9007199254740992
+text 4 'real': number 1.2345678901234568e+29
+text 4 'real': number Infinity
+text 4 'null': null
+text 4 'text': text 0 ''
+text 4 'text': text 5 'plain'
+text 4 'text': text 7 'héllo 🦆'
+text 4 'text': text 10 'it's; -- ?'
+text 4 'text': text 2 '12'
+text 7 'integer': number 1
+text 7 'integer': number 0
+text 4 'blob': bytes 0 
+text 4 'blob': bytes 3 00ff00
+text 4 'blob': bytes 4 74657874
+text 4 'null': null
+text 7 'integer': number 4
+text 1 'a'
+number 1.5
+number 1
+bytes 1 01
+null
+joined text 3 'xyx'
+610062
+bytes 2 ff41

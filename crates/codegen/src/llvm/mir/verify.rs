@@ -299,16 +299,21 @@ fn check_kinds(
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
     }
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
-    Op::Net(net, args) => {
-      if args.len() != net.params().len() {
+    Op::Net(..) | Op::Sqlite(..) => {
+      let (params, args) = match op {
+        Op::Net(net, args) => (net.params(), args),
+        Op::Sqlite(sqlite, args) => (sqlite.params(), args),
+        _ => return,
+      };
+      if args.len() != params.len() {
         errors.push(format!(
           "`{}` takes {} arguments, not {}",
           op,
-          net.params().len(),
+          params.len(),
           args.len()
         ));
       }
-      for (a, want) in args.iter().zip(net.params()) {
+      for (a, want) in args.iter().zip(params) {
         if let Some(k) = kind(*a) {
           if k != *want {
             errors.push(format!(

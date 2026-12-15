@@ -199,6 +199,11 @@ fn build_llvm(
   program: &Program,
   dir: &Path,
 ) -> Result<std::path::PathBuf, String> {
+  // SQLite, compiled for the programs that use it, is kept with the tests' own files.
+  std::env::set_var(
+    "DUCKSTRUCT_CACHE",
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
+  );
   fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
   fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
   write_modules(program, &dir.join("src"))?;

@@ -54,12 +54,16 @@ pub(crate) struct Net<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> Net<'a, 'ctx> {
-  fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
+  pub(super) fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
     self.context.ptr_type(AddressSpace::default())
   }
 
   /// A function of the C runtime's.
-  fn external(&self, name: &str, ty: inkwell::types::FunctionType<'ctx>) -> FunctionValue<'ctx> {
+  pub(super) fn external(
+    &self,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+  ) -> FunctionValue<'ctx> {
     self.module.get_function(name).unwrap_or_else(|| {
       let f = self.module.add_function(name, ty, None);
       f.set_linkage(Linkage::External);
@@ -67,7 +71,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     })
   }
 
-  fn call(
+  pub(super) fn call(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -107,7 +111,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     let (i64_t, i32_t) = (self.context.i64_type(), self.context.i32_type());
     self.external(WAIT, i32_t.fn_type(&[i32_t.into()], false));
     self.external(PENDING, i64_t.fn_type(&[], false));
-    self.block()?;
+    self.block(BLOCK)?;
     self.finish(task)
   }
 
@@ -128,12 +132,12 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     body(&b, f)
   }
 
-  /// `ds_net_block(const char *text, int64_t length) -> ptr`: a counted block (a string's
+  /// `name(const char *text, int64_t length) -> ptr`, for a C runtime: a counted block (a string's
   /// or bytes') holding a copy of `text`, then a NUL, with its count at 1.
-  fn block(&self) -> Result<(), String> {
+  pub(super) fn block(&self, name: &str) -> Result<(), String> {
     let (i64_t, ptr_t) = (self.context.i64_type(), self.ptr_t());
     let ty = ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false);
-    self.exported(BLOCK, ty, |b, f| {
+    self.exported(name, ty, |b, f| {
       let text = f.get_nth_param(0).expect("text").into_pointer_value();
       let len = f.get_nth_param(1).expect("length").into_int_value();
       let alloc = self

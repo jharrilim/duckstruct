@@ -1164,6 +1164,32 @@ impl Double for number { f double(self) = self * 2 }
     assert_eq!(out, "");
   }
 
+  /// `sqlite` gives its error type without importing it, checks what's passed as a
+  /// parameter, keeps a `Db`'s handle to itself, and needs a native build.
+  #[test]
+  fn sqlite_checks_its_callers() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let program = |rest: &str| {
+      format!(
+        "use sqlite::{{ open }}\nf go(): Result<number, SqliteError> = {{\n  let db = open(\"a.db\")?\n  {}\n}}\n",
+        rest
+      )
+    };
+    let good = "db.run(\"select ?, ?, ?\", [1, \"a\", Option::None])?.changes";
+    let (_, out) = check_for(&program(good), &[], llvm);
+    assert_eq!(out, "");
+    let (_, out) = check_for(
+      &program("db.run(\"select ?\", [{ a: 1 }])?.changes"),
+      &[],
+      llvm,
+    );
+    assert!(out.contains("error[type::argument]"), "{}", out);
+    let (_, out) = check_for(&program("db.handle"), &[], llvm);
+    assert!(out.contains("error["), "{}", out);
+    let (_, out) = check(&program(good), &[]);
+    assert!(out.contains("module::native_only"), "{}", out);
+  }
+
   /// JavaScript runs in the browser: a module that needs the system is an error there,
   /// where the program uses it, or at its `use` of the module of its own that does.
   #[test]

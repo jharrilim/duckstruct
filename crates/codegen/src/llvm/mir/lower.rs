@@ -18,7 +18,7 @@ use tycheck::{
 
 use super::{
   ArithOp, BlockId, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, NetOp, Op, Program,
-  Var,
+  SqliteOp, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -2651,6 +2651,18 @@ impl Lowerer<'_, '_> {
             },
           };
           return Ok(b.emit(kind, Op::Net(op, xs)));
+        }
+        // The `sqlite` module's leaves: calls of its C runtime (`llvm::sqlite`).
+        (leaf, args)
+          if is_external
+            && SqliteOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = SqliteOp::leaf(leaf).unwrap_or(SqliteOp::Close);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
         }
         // `file::read` and `file::write` give `Result`s: tasks of them for work the file
         // helper thread does, or in a blocking version the `Result` itself.

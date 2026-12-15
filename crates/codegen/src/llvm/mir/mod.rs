@@ -183,6 +183,127 @@ impl NetOp {
   }
 }
 
+/// The `sqlite` module's leaves (`__sqlite_open`, ...), which a C runtime over SQLite
+/// implements (`llvm::sqlite`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SqliteOp {
+  Open,
+  Close,
+  Code,
+  Message,
+  Exec,
+  Prepare,
+  BindNull,
+  BindNumber,
+  BindText,
+  BindBytes,
+  Step,
+  Columns,
+  Name,
+  TooLarge,
+  Kind,
+  Number,
+  Text,
+  Bytes,
+  Changes,
+  LastId,
+  Finish,
+}
+
+impl SqliteOp {
+  const ALL: [SqliteOp; 21] = [
+    SqliteOp::Open,
+    SqliteOp::Close,
+    SqliteOp::Code,
+    SqliteOp::Message,
+    SqliteOp::Exec,
+    SqliteOp::Prepare,
+    SqliteOp::BindNull,
+    SqliteOp::BindNumber,
+    SqliteOp::BindText,
+    SqliteOp::BindBytes,
+    SqliteOp::Step,
+    SqliteOp::Columns,
+    SqliteOp::Name,
+    SqliteOp::TooLarge,
+    SqliteOp::Kind,
+    SqliteOp::Number,
+    SqliteOp::Text,
+    SqliteOp::Bytes,
+    SqliteOp::Changes,
+    SqliteOp::LastId,
+    SqliteOp::Finish,
+  ];
+
+  /// The leaf `name` is (`__sqlite_step` is `Step`).
+  pub(crate) fn leaf(name: &str) -> Option<SqliteOp> {
+    let name = name.strip_prefix("__sqlite_")?;
+    SqliteOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__sqlite_`, and the C function's without `ds_sqlite_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      SqliteOp::Open => "open",
+      SqliteOp::Close => "close",
+      SqliteOp::Code => "code",
+      SqliteOp::Message => "message",
+      SqliteOp::Exec => "exec",
+      SqliteOp::Prepare => "prepare",
+      SqliteOp::BindNull => "bind_null",
+      SqliteOp::BindNumber => "bind_number",
+      SqliteOp::BindText => "bind_text",
+      SqliteOp::BindBytes => "bind_bytes",
+      SqliteOp::Step => "step",
+      SqliteOp::Columns => "columns",
+      SqliteOp::Name => "name",
+      SqliteOp::TooLarge => "too_large",
+      SqliteOp::Kind => "kind",
+      SqliteOp::Number => "number",
+      SqliteOp::Text => "text",
+      SqliteOp::Bytes => "bytes",
+      SqliteOp::Changes => "changes",
+      SqliteOp::LastId => "last_id",
+      SqliteOp::Finish => "finish",
+    }
+  }
+
+  /// What it takes: the database's handle first, for all but `open`.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      SqliteOp::Open => &[Kind::Str],
+      SqliteOp::Close
+      | SqliteOp::Code
+      | SqliteOp::Message
+      | SqliteOp::Step
+      | SqliteOp::Columns
+      | SqliteOp::TooLarge
+      | SqliteOp::Changes
+      | SqliteOp::LastId
+      | SqliteOp::Finish => &[Kind::Number],
+      SqliteOp::Exec | SqliteOp::Prepare => &[Kind::Number, Kind::Str],
+      SqliteOp::BindNull
+      | SqliteOp::Name
+      | SqliteOp::Kind
+      | SqliteOp::Number
+      | SqliteOp::Text
+      | SqliteOp::Bytes => &[Kind::Number, Kind::Number],
+      SqliteOp::BindNumber => &[Kind::Number, Kind::Number, Kind::Number],
+      SqliteOp::BindText => &[Kind::Number, Kind::Number, Kind::Str],
+      SqliteOp::BindBytes => &[Kind::Number, Kind::Number, Kind::Bytes],
+    }
+  }
+
+  /// What it gives.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      SqliteOp::Message | SqliteOp::Name | SqliteOp::Text => Kind::Str,
+      SqliteOp::Bytes => Kind::Bytes,
+      _ => Kind::Number,
+    }
+  }
+}
+
 /// One instruction, defining `dest` if it produces a value.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inst {
@@ -291,6 +412,8 @@ pub(crate) enum Op {
   WriteFileAsync(Var, Var),
   /// A `net` module leaf (`llvm::net`): for most, a task the socket runtime finishes.
   Net(NetOp, Vec<Var>),
+  /// A `sqlite` module leaf (`llvm::sqlite`).
+  Sqlite(SqliteOp, Vec<Var>),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -444,7 +567,8 @@ impl Op {
       | Op::StrMethod { args, .. }
       | Op::BytesMethod { args, .. }
       | Op::NumberIntrinsic(_, args)
-      | Op::Net(_, args) => args.clone(),
+      | Op::Net(_, args)
+      | Op::Sqlite(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

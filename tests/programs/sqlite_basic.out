@@ -1,0 +1,23 @@
+0
+1 1
+1 2
+1 3
+id=1, name='Daisy', quacks=5
+id=2, name='Donald', quacks=6
+id=3, name='Della', quacks=5
+2
+0
+0
+1
+0
+15
+no such column
+no row
+0
+3
+true
+false
+true
+id=1, name='Daisy', quacks=15
+id=3, name='Della', quacks=15
+id=4, name='Dewey', quacks=null

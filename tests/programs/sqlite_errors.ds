@@ -1,0 +1,49 @@
+// skip-js: `sqlite` needs a native build
+// What goes wrong, as a `SqliteError`; and the database still works after each.
+use sqlite::{ open }
+
+f why(e: SqliteError): string = match e {
+  SqliteError::Failed { code, message } => "failed ${code}: " + message,
+  SqliteError::TooLarge { column } => "too large: " + column,
+  SqliteError::Mismatch { column, expected } => "mismatch",
+  SqliteError::Closed => "closed",
+}
+f ran(r): string = match r { Result::Ok { value } => "ok", Result::Err { error } => why(error) }
+
+let db = open(":memory:")?
+db.exec("create table ducks (id integer primary key, name text not null unique, big integer)")?
+db.run("insert into ducks (name) values (?)", ["Daisy"])?
+
+print(ran(db.exec("selct 1")))
+print(ran(db.query("select * from geese", [])))
+print(ran(db.run("insert into ducks (name) values (?)", ["Daisy"])))
+print(ran(db.run("insert into ducks (name) values (?)", [Option::None])))
+
+// Too many parameters, and too few, which SQLite would take as `NULL`s.
+print(ran(db.run("insert into ducks (name) values (?)", ["a", "b"])))
+print(ran(db.run("insert into ducks (name, big) values (?, ?)", ["a"])))
+print(ran(db.exec("insert into ducks (name) values (?)")))
+
+// One statement at a time, but for `exec`.
+print(ran(db.run("delete from ducks; delete from ducks", [])))
+print(ran(db.run("-- nothing", [])))
+print(ran(db.run("select 1; -- just a comment", [])))
+
+// An integer a number can't hold.
+db.exec("insert into ducks (name, big) values ('Big', 9007199254740993)")?
+print(ran(db.query("select name, big from ducks", [])))
+print(ran(db.query("select name, big from ducks where big is null", [])))
+
+// An earlier statement of several stays done.
+print(ran(db.exec("insert into ducks (name) values ('Dora'); oops")))
+print(db.query("select * from ducks where name = 'Dora'", [])?.length())
+
+print(ran(open("no/such/directory/ducks.db")))
+print(db.close())
+print(ran(db.exec("select 1")))
+print(ran(db.run("select 1", [])))
+print(ran(db.query("select 1", [])))
+// A closed handle isn't the database opened next.
+let next = open(":memory:")?
+print(ran(db.query_one("select 1", [])))
+print(ran(next.query_one("select 1", [])))

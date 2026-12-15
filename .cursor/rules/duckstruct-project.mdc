@@ -45,7 +45,7 @@ Project commands live in the root **`Runtfile`** and run with **`runt`** (`runt 
 
 LLVM builds native programs; JavaScript output is for the **browser only**. Nothing is built
 for Node (it still runs JavaScript output in tests). Modules that need the system (`file`,
-`net`, `http`, `os`, and future ones like `sqlite`) are LLVM only, and compiling one to
+`net`, `http`, `os`, `sqlite`) are LLVM only, and compiling one to
 JavaScript is the `module::native_only` error. Don't design or add Node-side features. See
 `docs/design/targets.md`.
 

@@ -1,0 +1,21 @@
+failed 1: near "selct": syntax error
+failed 1: no such table: geese
+failed 19: UNIQUE constraint failed: ducks.name
+failed 19: NOT NULL constraint failed: ducks.name
+failed 25: wrong number of parameters: the statement takes 1, not 2
+failed 25: wrong number of parameters: the statement takes 2, not 1
+failed 25: `exec` takes no parameters: use `run` or `query`
+failed 21: more than one statement: use `exec`, or a call for each
+failed 21: there's no statement in the SQL
+ok
+too large: big
+ok
+failed 1: near "oops": syntax error
+1
+failed 14: unable to open database file
+true
+closed
+closed
+closed
+closed
+ok

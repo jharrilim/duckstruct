@@ -175,11 +175,13 @@ register_stdlib! {
     math => math::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
+    sqlite => sqlite::DESCRIPTOR;
   }
 }
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
-/// there's no such module. `file`, `net`, `http` and `os` need a native build.
+/// there's no such module. `file`, `net`, `http`, `os` and
+/// `sqlite` need a native build.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

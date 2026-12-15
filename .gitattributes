@@ -1,0 +1,2 @@
+# Third-party source: left out of diffs and language statistics.
+crates/codegen/vendor/** linguist-vendored -diff
