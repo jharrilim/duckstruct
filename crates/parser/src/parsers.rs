@@ -224,7 +224,8 @@ pub(super) fn use_path(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UsePath)
 }
 
-/// Brace-enclosed list of imported item names: `{ ONE, double }`.
+/// Brace-enclosed list of imported item names: `{ ONE, double }`. A trailing comma is
+/// allowed.
 fn use_list(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   if p.at(TokenKind::Identifier) {
@@ -234,6 +235,9 @@ fn use_list(p: &mut Parser) -> CompletedMarker {
   }
   while p.at(TokenKind::Comma) {
     p.bump();
+    if p.at(TokenKind::RightBrace) {
+      break;
+    }
     if p.at(TokenKind::Identifier) {
       p.bump();
     } else {

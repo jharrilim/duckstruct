@@ -1,0 +1,23 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "use helper::{ ONE, double, }"
+---
+Root@0..28
+  UseStatement@0..28
+    Use@0..3 "use"
+    Whitespace@3..4 " "
+    UsePath@4..10
+      Identifier@4..10 "helper"
+    DoubleColon@10..12 "::"
+    LeftBrace@12..13 "{"
+    Whitespace@13..14 " "
+    UseList@14..27
+      Identifier@14..17 "ONE"
+      Comma@17..18 ","
+      Whitespace@18..19 " "
+      Identifier@19..25 "double"
+      Comma@25..26 ","
+      Whitespace@26..27 " "
+    RightBrace@27..28 "}"

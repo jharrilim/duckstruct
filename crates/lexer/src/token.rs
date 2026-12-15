@@ -225,7 +225,8 @@ pub enum TokenKind {
   #[regex(r"[a-zA-Z_][a-zA-Z\d_]*")]
   Identifier,
 
-  #[regex(r"[ \n\f\t]+")]
+  /// `\r` too, so files with Windows line endings (`\r\n`) read the same.
+  #[regex(r"[ \r\n\f\t]+")]
   Whitespace,
 
   /// `// to the end of the line`, or `/* between these */`, which can hold other

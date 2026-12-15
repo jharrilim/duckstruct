@@ -638,6 +638,25 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_use_with_trailing_comma() {
+    parse_snapshot!("use helper::{ ONE, double, }");
+    assert_eq!(parse("use helper::{ ONE, double, }").errors, []);
+    assert_ne!(parse("use helper::{ , }").errors, []);
+    assert_ne!(parse("use helper::{ ONE,, }").errors, []);
+  }
+
+  #[test]
+  fn parse_windows_line_endings() {
+    let code = "let a = 1 // one\r\nlet b = [\r\n  a,\r\n]\r\n\r\nprint(b)\r\n";
+    let parsed = parse(code);
+    assert_eq!(parsed.errors, []);
+    assert_eq!(parsed.syntax().text().to_string(), code);
+    assert_eq!(parsed.syntax().children().count(), 3);
+    // A `\r\n` ends a statement as `\n` does: this `(` isn't a call.
+    assert_eq!(parse("a\r\n(b)").syntax().children().count(), 2);
+  }
+
+  #[test]
   fn parse_use_path_two_segments() {
     let code = "use std::collections::{map};";
     parse_snapshot!(code);
