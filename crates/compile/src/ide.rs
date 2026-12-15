@@ -1282,11 +1282,12 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
     if dep.name.contains("::") {
       // synthetic std path segment
     }
-    let dep_path = if duckstruct_std::is_stdlib_module(&dep.name) {
+    // The standard library's have no file, and aren't checked on their own.
+    let Some(dep_tycheck) = &dep.tycheck else {
       continue;
-    } else {
-      resolve_module_path(&entry_path, &dep.name, Some(project_root)).map_err(|e| e.to_string())?
     };
+    let dep_path =
+      resolve_module_path(&entry_path, &dep.name, Some(project_root)).map_err(|e| e.to_string())?;
     let dep_src = std::fs::read_to_string(&dep_path)
       .map_err(|e| format!("Failed to read {}: {}", dep_path.display(), e))?;
     let dep_parse = parse(&dep_src);
@@ -1297,7 +1298,7 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
           &dep_path,
           &dep_src,
           &dep.name,
-          &dep.tycheck,
+          dep_tycheck,
         ));
       }
     }

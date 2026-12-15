@@ -1,6 +1,8 @@
 mod operators;
 mod ty;
 
+use std::borrow::Cow;
+
 use crate::{scope::Scope, typed_db::TypedDatabaseIdx};
 use data_structures::FxIndexMap;
 use hir::DatabaseIdx;
@@ -428,41 +430,72 @@ impl TypedExpr {
     }
   }
 
+  /// [`TypedExpr::ty`], where it's one the expression holds rather than made from what it
+  /// holds.
+  fn held_ty(&self) -> Option<&Ty> {
+    match self {
+      Self::Array { ty, .. }
+      | Self::Binary { ty, .. }
+      | Self::Unary { ty, .. }
+      | Self::VariableRef { ty, .. }
+      | Self::Block { ty, .. }
+      | Self::FunctionDef(FunctionDef { ty, .. })
+      | Self::FunctionCall { ty, .. }
+      | Self::FunctionParameter { ty, .. }
+      | Self::Conditional { ty, .. }
+      | Self::Object { ty, .. }
+      | Self::ObjectFieldAccess { ty, .. }
+      | Self::DynamicMethodCall { ty, .. }
+      | Self::For { ty, .. }
+      | Self::While { ty, .. }
+      | Self::Is { ty, .. }
+      | Self::Match { ty, .. }
+      | Self::ArrayElement { ty, .. }
+      | Self::Index { ty, .. }
+      | Self::Range { ty, .. }
+      | Self::Interpolated { ty, .. }
+      | Self::ArrayRest { ty, .. }
+      | Self::Await { ty, .. }
+      | Self::Sync { ty, .. }
+      | Self::Try { ty, .. }
+      | Self::Break { ty, .. }
+      | Self::ArrayElementFromEnd { ty, .. } => Some(ty),
+      Self::Number { .. }
+      | Self::String { .. }
+      | Self::Bytes { .. }
+      | Self::Boolean { .. }
+      | Self::StructConstructor { .. }
+      | Self::StructInstance { .. }
+      | Self::Unresolved
+      | Self::Error => None,
+    }
+  }
+
+  /// [`TypedExpr::ty`], to look at: copied only where the expression doesn't hold it.
+  pub fn ty_ref(&self) -> Cow<'_, Ty> {
+    match self.held_ty() {
+      Some(ty) => Cow::Borrowed(ty),
+      None => Cow::Owned(self.ty()),
+    }
+  }
+
   pub fn ty(&self) -> Ty {
+    if let Some(ty) = self.held_ty() {
+      return ty.clone();
+    }
     match self {
       Self::Number { val } => Ty::Number(*val),
       Self::String { val } => Ty::String(val.as_ref().cloned()),
       Self::Bytes { val } => Ty::Bytes(val.as_ref().cloned()),
       Self::Boolean { val } => Ty::Boolean(*val),
-      Self::Array { vals: _, ty } => ty.clone(),
-      Self::Binary { ty, .. } => ty.clone(),
-      Self::Unary { ty, .. } => ty.clone(),
-      Self::VariableRef { ty, .. } => ty.clone(),
-      Self::Block { ty, .. } => ty.clone(),
-      Self::FunctionDef(FunctionDef { ty, .. }) => ty.clone(),
-      Self::FunctionCall { ty, .. } => ty.clone(),
-      Self::FunctionParameter { ty, .. } => ty.clone(),
-      Self::Conditional { ty, .. } => ty.clone(),
-      Self::Object { ty, .. } => ty.clone(),
-      Self::ObjectFieldAccess { ty, .. } => ty.clone(),
-      Self::DynamicMethodCall { ty, .. } => ty.clone(),
-      Self::For { ty, .. } | Self::While { ty, .. } => ty.clone(),
-      Self::Is { ty, .. } => ty.clone(),
-      Self::Match { ty, .. } => ty.clone(),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
         ret: Some(Box::new(Ty::Instance(name.clone(), Vec::new()))),
       },
       Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
-      Self::ArrayElement { ty, .. } => ty.clone(),
-      Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty.clone(),
-      Self::ArrayRest { ty, .. } => ty.clone(),
-      Self::Await { ty, .. } | Self::Sync { ty, .. } => ty.clone(),
-      Self::Try { ty, .. } => ty.clone(),
-      Self::Break { ty, .. } => ty.clone(),
-      Self::ArrayElementFromEnd { ty, .. } => ty.clone(),
-      Self::Unresolved => Ty::Generic,
       Self::Error => Ty::Error,
+      // `Unresolved`: any other holds its type.
+      _ => Ty::Generic,
     }
   }
 

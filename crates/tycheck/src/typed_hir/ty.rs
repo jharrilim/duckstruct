@@ -140,9 +140,14 @@ impl Ty {
 
   /// The members of a union, or the type itself.
   pub fn members(&self) -> Vec<Ty> {
+    self.each().to_vec()
+  }
+
+  /// [`Ty::members`], to look at.
+  pub fn each(&self) -> &[Ty] {
     match self {
-      Ty::Union(ms) => ms.clone(),
-      other => vec![other.clone()],
+      Ty::Union(ms) => ms,
+      other => std::slice::from_ref(other),
     }
   }
 
@@ -299,8 +304,8 @@ impl Ty {
       // A union joins a type that one of its members joins with (`number | string` and
       // `number`), and another union with the same members.
       (Ty::Union(ms), t) | (t, Ty::Union(ms)) => {
-        let joined = Ty::union(ms.iter().cloned().chain(t.members()));
-        (joined.members().len() == ms.len()).then_some(joined)
+        let joined = Ty::union(ms.iter().chain(t.each()).cloned());
+        (joined.each().len() == ms.len()).then_some(joined)
       }
       _ if self.type_eq(other) => Some(self.deconst()),
       _ => None,

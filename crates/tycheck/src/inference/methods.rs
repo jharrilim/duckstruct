@@ -125,9 +125,8 @@ impl TyCheck {
     // gives. (An object literal's own function is followed into instead, below.)
     let typed_field = match &object_ty {
       Ty::Instance(name, type_args) => self
-        .instance_fields(name, type_args, module_map)
-        .and_then(|fields| fields.into_iter().find(|(n, _)| n == method))
-        .map(|(_, ty)| (format!("`{}`'s field `{}`", name, method), ty)),
+        .instance_field(name, type_args, method, module_map)
+        .map(|ty| (format!("`{}`'s field `{}`", name, method), ty)),
       Ty::Object(Some(fields)) if !self.is_object_literal(scope, object) => fields
         .get(method)
         .map(|ty| (format!("field `{}`", method), ty.clone())),
@@ -149,6 +148,10 @@ impl TyCheck {
       ),
     };
     let receiver = self.ty_db.expr(&object).clone();
+    if matches!(receiver, TypedExpr::VariableRef { .. }) {
+      // Followed by its name, below, whatever its type.
+      self.repeats.note_one_off();
+    }
     match &receiver {
       // A trait-typed parameter: only the trait's methods.
       TypedExpr::FunctionParameter {
@@ -274,7 +277,7 @@ impl TyCheck {
     }
     if let Some(ast::Expr::ObjectFieldAccess(access)) = ast.func() {
       if let Some(span) = access.field_span() {
-        self.method_calls.push((span, impl_fn));
+        self.note_method_call(span, impl_fn);
       }
     }
   }

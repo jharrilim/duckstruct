@@ -36,7 +36,7 @@ impl TyCheck {
     typed_object: &TypedDatabaseIdx,
     field: &str,
   ) -> bool {
-    let ty = self.ty_db.expr(typed_object).ty();
+    let ty = self.ty_db.expr(typed_object).ty_ref();
     self.lookup_primitive_descriptor(&ty, field).is_some()
   }
 }

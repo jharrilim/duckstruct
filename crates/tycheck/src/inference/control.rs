@@ -396,6 +396,9 @@ impl TyCheck {
     // them (what's wrong in it is reported by the check after), as the variant alone
     // may not have them (`Option::None`).
     let mut acc_ty = init_ty.as_ref().map(Ty::deconst).unwrap_or(Ty::Generic);
+    // The check that settled it, when that can stand for the one after: checking twice at
+    // each loop would double the checks of a body for every loop it's inside.
+    let mut settled = None;
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
       .map(|t| self.fold_start(t))
@@ -409,12 +412,13 @@ impl TyCheck {
       for _ in 0..4 {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
+        let start_of_check = self.start_check();
         self.loop_scopes.push(LoopScope {
           breaks: Vec::new(),
           so_far: Some(acc_ty.clone()),
           maps: false,
         });
-        let (_, first) = self.infer_for_shaped_subexprs(
+        let (where_first, first) = self.infer_for_shaped_subexprs(
           scope,
           &bind_name,
           &iterable_ty,
@@ -425,40 +429,49 @@ impl TyCheck {
           module_map,
         );
         let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
-        self.diagnostics.bundle.items.truncate(reported);
-        self.local_shadows = shadows;
-        let given = Ty::union(breaks.into_iter().chain([self.ty_db.expr(&first).ty()]));
+        let given = Ty::union(breaks.iter().cloned().chain([self.ty_db.expr(&first).ty()]));
         let next = if Self::variants_of(&start, &given) {
           self.enum_like(&acc_ty, &given)
         } else {
           acc_ty.clone()
         }
         .deconst();
-        if next.type_eq(&acc_ty) {
+        let is_settled = next.type_eq(&acc_ty);
+        if is_settled && self.stands_for_next(&start_of_check) {
+          settled = Some((reported, where_first, first, breaks));
+          break;
+        }
+        self.diagnostics.bundle.items.truncate(reported);
+        self.local_shadows = shadows;
+        if is_settled {
           break;
         }
         acc_ty = next;
       }
     }
-    // A plain loop's bare `break` gives the array so far, which is already the loop's
-    // type: it adds nothing.
-    self.loop_scopes.push(LoopScope {
-      breaks: Vec::new(),
-      so_far: fold_params.map(|_| acc_ty.clone()),
-      maps: fold_params.is_none(),
-    });
-    let reported_before_body = self.diagnostics.bundle.items.len();
-    let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
-      scope,
-      &bind_name,
-      &iterable_ty,
-      fold_params,
-      acc_ty,
-      where_clause,
-      body,
-      module_map,
-    );
-    let shaped_breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
+    let (reported_before_body, where_shaped, body_shaped, shaped_breaks) =
+      settled.unwrap_or_else(|| {
+        // A plain loop's bare `break` gives the array so far, which is already the loop's
+        // type: it adds nothing.
+        self.loop_scopes.push(LoopScope {
+          breaks: Vec::new(),
+          so_far: fold_params.map(|_| acc_ty.clone()),
+          maps: fold_params.is_none(),
+        });
+        let reported = self.diagnostics.bundle.items.len();
+        let (where_shaped, body_shaped) = self.infer_for_shaped_subexprs(
+          scope,
+          &bind_name,
+          &iterable_ty,
+          fold_params,
+          acc_ty,
+          where_clause,
+          body,
+          module_map,
+        );
+        let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
+        (reported, where_shaped, body_shaped, breaks)
+      });
     let mut determinate_ty: Option<Ty> = None;
     // Each element, when the array's are all known: a literal's own, or for any other
     // array whose type lists them (a variable holding `[3, 12, 40]`, a parameter given
@@ -755,14 +768,16 @@ impl TyCheck {
     // The state's type is what the body gives it, too (`|[]| |xs| xs.push(1)` holds
     // numbers): the body is checked with what's known so far until that settles, keeping
     // only what the last check reports.
+    // (That check, when it can stand for the one after, as in a fold.)
+    let mut settled = None;
     if state.is_some() {
       for _ in 0..3 {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
-        let (_, body_typed, _) =
+        let start_of_check = self.start_check();
+        let parts =
           self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map);
-        self.diagnostics.bundle.items.truncate(reported);
-        self.local_shadows = shadows;
+        let body_typed = parts.1;
         // A `break`'s value ends the loop rather than becoming the state.
         let gives = self.ty_db.expr(&body_typed).ty().deconst();
         let known = state_ty.clone().unwrap_or(Ty::Generic);
@@ -784,14 +799,23 @@ impl TyCheck {
           }
           _ => known.join(&gives),
         };
+        let next = next.filter(|next| *next != known);
+        if next.is_none() && self.stands_for_next(&start_of_check) {
+          settled = Some(parts);
+          break;
+        }
+        self.diagnostics.bundle.items.truncate(reported);
+        self.local_shadows = shadows;
         match next {
-          Some(next) if next != known => state_ty = Some(next),
-          _ => break,
+          Some(next) => state_ty = Some(next),
+          None => break,
         }
       }
     }
-    let (condition_typed, body_typed, breaks) =
-      self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map);
+    let (condition_typed, body_typed, breaks) = match settled {
+      Some(parts) => parts,
+      None => self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map),
+    };
     let condition_ty = self.ty_db.expr(&condition_typed).ty();
     if !matches!(condition_ty, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
       self.diagnostics.push(
@@ -979,7 +1003,7 @@ impl TyCheck {
         // for functions defined before (code generators bind each name once in a scope,
         // and its value can then use the earlier one, as in `let a = a + 1`).
         let (shadows, before) = match stmt {
-          Stmt::VariableDef { name, .. } => (scope.def(name).is_some(), scope.frame_def(name)),
+          Stmt::VariableDef { name, .. } => (scope.is_present(name), scope.frame_def(name)),
           _ => (false, None),
         };
         let mut typed = self.infer_stmt(scope, Either::Left(stmt), module_map);

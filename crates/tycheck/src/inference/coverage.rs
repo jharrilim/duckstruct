@@ -271,10 +271,7 @@ impl TyCheck {
     }
     let ty = match &atom.ty {
       Ty::Instance(struct_name, args) => self
-        .instance_fields(struct_name, args, module_map)?
-        .into_iter()
-        .find(|(n, _)| n == name)?
-        .1
+        .instance_field(struct_name, args, name, module_map)?
         .deconst(),
       Ty::Object(Some(fields)) => fields.get(name)?.deconst(),
       _ => return None,

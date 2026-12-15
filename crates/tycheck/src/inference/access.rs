@@ -1,4 +1,5 @@
 use super::*;
+use crate::scope::Reference;
 use diagnostics::Diagnostic;
 
 /// Help for a task used where its value is needed.
@@ -418,40 +419,45 @@ impl TyCheck {
   }
 
   pub(super) fn infer_variable_ref(&mut self, scope: &mut Scope, var: &str) -> TypedDatabaseIdx {
-    // The function being checked (a recursive call), or one defined further down the block,
-    // used from a function body: what it is isn't known yet, but it's referred to by name.
-    if scope.is_late_binding(var) || scope.pending(var) == Some(true) {
-      return self.ty_db.alloc(TypedExpr::VariableRef {
-        var: var.to_string(),
-        ty: Ty::Generic,
-      });
-    }
-    match scope.def(var) {
-      // A use of a `let` (or function, or loop binding) refers to the binding by name, with
-      // the definition's type, rather than being the defining expression itself: otherwise
-      // code generators re-run that expression (and its side effects) at every use. Its
-      // value is still in the type, so folding is unaffected. Call arguments (while
-      // following a call into its body) still resolve to the argument expression, and so
-      // does another binding that is just a variable (a narrowed name, say). A `let` that
-      // is just another variable is still referred to by its own name: that variable may
-      // be shadowed where this one is used (`let a = value` then a pattern binding `value`).
-      Some(t)
-        if scope.is_definition(var)
-          && match self.ty_db.expr(&t) {
-            TypedExpr::Error => false,
-            TypedExpr::VariableRef { .. } => scope.is_let(var),
-            _ => true,
-          } =>
-      {
-        let ty = self.ty_db.expr(&t).ty();
-        self.ty_db.alloc(TypedExpr::VariableRef {
-          var: scope.binding_name(var),
-          ty,
+    let (def, is_let, renamed) = match scope.reference(var) {
+      // The function being checked (a recursive call), or one defined further down the
+      // block, used from a function body: what it is isn't known yet, but it's referred to
+      // by name.
+      Reference::Unfinished => {
+        return self.ty_db.alloc(TypedExpr::VariableRef {
+          var: var.to_string(),
+          ty: Ty::Generic,
         })
       }
-      Some(t) => t,
-      None => self.ty_db.alloc(TypedExpr::Error),
+      Reference::Missing => return self.ty_db.alloc(TypedExpr::Error),
+      Reference::Argument(arg) => return arg,
+      Reference::Definition {
+        def,
+        is_let,
+        renamed,
+      } => (def, is_let, renamed),
+    };
+    // A use of a `let` (or function, or loop binding) refers to the binding by name, with
+    // the definition's type, rather than being the defining expression itself: otherwise
+    // code generators re-run that expression (and its side effects) at every use. Its
+    // value is still in the type, so folding is unaffected. Call arguments (while
+    // following a call into its body) still resolve to the argument expression, and so
+    // does another binding that is just a variable (a narrowed name, say). A `let` that
+    // is just another variable is still referred to by its own name: that variable may
+    // be shadowed where this one is used (`let a = value` then a pattern binding `value`).
+    let by_name = match self.ty_db.expr(&def) {
+      TypedExpr::Error => false,
+      TypedExpr::VariableRef { .. } => is_let,
+      _ => true,
+    };
+    if !by_name {
+      return def;
     }
+    let ty = self.ty_db.expr(&def).ty();
+    self.ty_db.alloc(TypedExpr::VariableRef {
+      var: renamed.unwrap_or(var).to_string(),
+      ty,
+    })
   }
 
   pub(super) fn infer_object_field_access(
@@ -485,10 +491,11 @@ impl TyCheck {
     object_name: Option<String>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    if let Ty::Instance(name, _) = self.ty_db.expr(&typed_object).ty() {
-      if let Some(module) = self.opaque_elsewhere(&name) {
+    if let Ty::Instance(name, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
+      if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.
-        if !self.struct_has_trait_method(&name, field) {
+        if !self.struct_has_trait_method(name, field) {
+          let name = name.clone();
           self.push_opaque(&name, &module, span, false);
           return self.ty_db.alloc(TypedExpr::Error);
         }
@@ -523,11 +530,8 @@ impl TyCheck {
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
       // A struct instance's field has its declared type.
-      Ty::Instance(name, args) => match self
-        .instance_fields(&name, &args, module_map)
-        .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
-      {
-        Some((_, ty)) => ty,
+      Ty::Instance(name, args) => match self.instance_field(&name, &args, field, module_map) {
+        Some(ty) => ty,
         // Not a field, but a trait method on this struct (`p.area()`): call dispatch
         // resolves it.
         None if self.struct_has_trait_method(&name, field) => Ty::Generic,
@@ -564,9 +568,7 @@ impl TyCheck {
           .map(|m| match m {
             Ty::Object(Some(fields)) => fields.get(field).cloned().unwrap_or(Ty::Generic),
             Ty::Instance(name, args) => self
-              .instance_fields(name, args, module_map)
-              .and_then(|fields| fields.into_iter().find(|(n, _)| n == field))
-              .map(|(_, ty)| ty)
+              .instance_field(name, args, field, module_map)
               .unwrap_or(Ty::Generic),
             _ => Ty::Generic,
           })
@@ -829,9 +831,7 @@ impl TyCheck {
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {
         Ty::Instance(variant, args) => {
-          self
-            .instance_fields(variant, args, None)
-            .is_some_and(|fields| fields.iter().any(|(n, _)| n == field))
+          self.instance_field(variant, args, field, None).is_some()
             || self
               .trait_impl_methods
               .keys()
@@ -905,7 +905,7 @@ impl TyCheck {
         // given by impls, and a union's or trait-typed value's were checked where they're
         // read: there's no constraint to learn.
         if matches!(
-          self.ty_db.expr(object).ty(),
+          *self.ty_db.expr(object).ty_ref(),
           Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_)
         ) {
           return;

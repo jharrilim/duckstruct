@@ -17,6 +17,7 @@ mod ops;
 mod patterns;
 mod primitives;
 mod ranges;
+mod repeats;
 mod tasks;
 mod traits;
 mod tries;
@@ -25,10 +26,10 @@ use diagnostics::Diagnostic;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::diagnostics::Diagnostics;
+use crate::diagnostics::{CallPath, Diagnostics};
 use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
-use crate::scope::Scope;
+use crate::scope::{PendingDef, Scope};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
 use crate::typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
@@ -68,11 +69,11 @@ pub struct TyCheck {
   pub stdlib_modules: Option<fn(&str) -> bool>,
   /// The linked module whose code is being checked (`None`: the program's own). See
   /// [`Diagnostics::context`].
-  origin: Option<String>,
+  origin: Option<Rc<str>>,
   /// The call in the program's own code that led into the module code being checked.
   entry_call: Option<syntax::TextRange>,
-  /// The calls made in modules' code since then, outermost first, each with its module.
-  module_calls: Vec<(String, syntax::TextRange)>,
+  /// The calls made in modules' code since then.
+  module_calls: CallPath,
   #[allow(unused)]
   pub diagnostics: Diagnostics,
   /// Types at **use sites** for variable and path reference HIR expressions.
@@ -133,7 +134,7 @@ pub struct TyCheck {
   opaque_structs: HashSet<String>,
   /// The linked module whose code is being checked (`None`: the program's, the
   /// prelude's, or the checked file's own).
-  code_module: Option<String>,
+  code_module: Option<Rc<str>>,
   /// Each trait's method signatures as written (parameter and return annotations), which
   /// impl methods inherit.
   pub trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>>,
@@ -150,9 +151,14 @@ pub struct TyCheck {
   /// item in that module, so a call through one is typed from the item's signature rather
   /// than by looking the name up here, where it could be a different function.
   imported_refs: HashSet<TypedDatabaseIdx>,
+  /// Each call's arguments as they're written, by the callee's expression: a call is checked
+  /// once for each check of the body it's in, and reading them goes through its syntax.
+  written_arguments: HashMap<DatabaseIdx, Rc<[ast::expr::Argument]>>,
   /// Function bodies inlined for calls in the current top-level statement (see
   /// `MAX_INLINED_BODIES`).
   inlined_bodies: usize,
+  /// What checking function bodies for calls found, for the calls that would find the same.
+  repeats: repeats::Repeats,
   /// Hidden names given so far to `let`s in blocks that shadow a name already in scope
   /// (see `infer_block`), numbering each one apart.
   local_shadows: usize,
@@ -315,11 +321,13 @@ impl TyCheck {
       stdlib_modules: None,
       origin: None,
       entry_call: None,
-      module_calls: Vec::new(),
+      module_calls: CallPath::default(),
       trait_signatures,
       inlining: Vec::new(),
       imported_refs: HashSet::default(),
+      written_arguments: HashMap::default(),
       inlined_bodies: 0,
+      repeats: repeats::Repeats::default(),
       local_shadows: 0,
       checking_ahead: Vec::new(),
       ahead_defs: HashMap::default(),
@@ -331,7 +339,7 @@ impl TyCheck {
 
   /// Marks the code being checked as `origin`'s (a linked module's; `None`, the
   /// program's), returning what it was before.
-  pub(crate) fn check_in(&mut self, origin: Option<String>) -> Option<String> {
+  pub(crate) fn check_in(&mut self, origin: Option<Rc<str>>) -> Option<Rc<str>> {
     let before = std::mem::replace(&mut self.origin, origin);
     self.diagnostics.context = self
       .origin
@@ -509,7 +517,7 @@ impl TyCheck {
         }
         _ => None,
       };
-      self.check_in(origin.map(str::to_string));
+      self.check_in(origin.map(Rc::from));
       let before = scope.frame_def(stmt_ident);
       let mut typed_stmt = self.infer_stmt(&mut scope, Either::Left(statement), module_map);
       self.check_in(None);
@@ -601,9 +609,7 @@ impl TyCheck {
           fields,
           opaque,
         } => {
-          if *opaque {
-            self.opaque_structs.insert(name.clone());
-          }
+          let mut changes = *opaque && self.opaque_structs.insert(name.clone());
           // Its fields may use its type parameters.
           let outer_params = std::mem::replace(&mut self.type_param_scope, type_params.clone());
           let mut declared = Vec::with_capacity(fields.len());
@@ -647,12 +653,18 @@ impl TyCheck {
             declared.push((field.name.clone(), ty));
           }
           self.type_param_scope = outer_params;
+          changes |= self.struct_fields.get(name) != Some(&declared);
           self.struct_fields.insert(name.clone(), declared);
           let defaults = fields
             .iter()
             .filter_map(|f| Some((f.name.clone(), f.default.clone()?)))
             .collect();
+          changes |= self.struct_defaults.get(name) != Some(&defaults);
           self.struct_defaults.insert(name.clone(), defaults);
+          // One defined in a function's body is defined again, the same, at each call.
+          if changes {
+            self.repeats.forget();
+          }
           let ctor = self
             .ty_db
             .alloc(TypedExpr::StructConstructor { name: name.clone() });
@@ -691,6 +703,7 @@ impl TyCheck {
             .map(|method| (method.name.clone(), method.params.len()))
             .collect();
           self.trait_requirements.insert(name.clone(), requirements);
+          self.repeats.forget();
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::TraitDef {
             name: name.clone(),
@@ -703,7 +716,9 @@ impl TyCheck {
           for_type,
           methods,
         } => {
+          self.repeats.forget();
           self.validate_trait_impl(scope, trait_name, for_type, methods, module_map);
+          self.repeats.forget();
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::ImplDef {
             trait_name: trait_name.clone(),
@@ -735,7 +750,7 @@ impl TyCheck {
     let hir_db = Rc::clone(&self.hir_db);
     let module = hir_db.module_of(*expr_idx);
     let outer = (self.code_module.as_deref() != module)
-      .then(|| std::mem::replace(&mut self.code_module, module.map(str::to_string)));
+      .then(|| std::mem::replace(&mut self.code_module, module.map(Rc::from)));
     let typed = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
@@ -775,9 +790,7 @@ impl TyCheck {
             self.diagnostics.push(d);
           }
         }
-        self
-          .expr_ty_at_use_site
-          .insert(*expr_idx, self.ty_db.expr(&t).ty().clone());
+        self.note_use(*expr_idx, t);
         return t;
       }
       Expr::Number { n, .. } => TypedExpr::Number { val: Some(*n) },
@@ -880,9 +893,7 @@ impl TyCheck {
           Some(variant) => variant,
           None => self.infer_path_ref(scope, path, module_map),
         };
-        self
-          .expr_ty_at_use_site
-          .insert(*expr_idx, self.ty_db.expr(&t).ty().clone());
+        self.note_use(*expr_idx, t);
         return t;
       }
       Expr::PatternRead { temp, steps, span } => {
@@ -1024,15 +1035,13 @@ impl TyCheck {
       }
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let lhs = match self.hir_db.get_expr(lhs).clone() {
-      Expr::VariableRef { var, .. } => {
-        let t = self.infer_variable_ref(scope, &var);
-        self
-          .expr_ty_at_use_site
-          .insert(*lhs, self.ty_db.expr(&t).ty().clone());
+    let lhs = match &source_name {
+      Some(var) => {
+        let t = self.infer_variable_ref(scope, var);
+        self.note_use(*lhs, t);
         t
       }
-      _ => self.infer_expr(scope, lhs, module_map),
+      None => self.infer_expr(scope, lhs, module_map),
     };
     let arg_hirs = args;
     let args = args
@@ -1043,7 +1052,7 @@ impl TyCheck {
     if source_name.as_deref() == Some("print") {
       for (hir, typed) in arg_hirs.iter().zip(&args) {
         let ty = self.ty_db.expr(typed).ty();
-        if ty.members().iter().any(|m| matches!(m, Ty::Bytes(_))) {
+        if ty.each().iter().any(|m| matches!(m, Ty::Bytes(_))) {
           self.diagnostics.push(
             Diagnostic::error(
               "type::print_bytes",
@@ -1123,24 +1132,33 @@ impl TyCheck {
   }
 
   /// The functions `stmts` define, in either form: `f name(...) { ... }`, and
-  /// `let name = f(...) ...`. (Function bodies in the block can call them before their
-  /// definitions.)
-  /// The functions `stmts` define, each with the structs and values defined before it
-  /// there (see [`Scope::declare_pending`]).
-  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, Stmt, Vec<Stmt>)> {
-    let mut before: Vec<Stmt> = Vec::new();
+  /// `let name = f(...) ...`, each with the structs and values defined before it there.
+  /// Function bodies in the block can call them before their definitions (see
+  /// [`Scope::declare_pending`]).
+  pub(super) fn function_definitions(&self, stmts: &[Stmt]) -> Vec<(String, PendingDef)> {
+    let is_function = |stmt: &Stmt| match stmt {
+      Stmt::FunctionDef { .. } => true,
+      Stmt::VariableDef { value, .. } => {
+        matches!(self.hir_db.get_expr(value), Expr::Function { .. })
+      }
+      _ => false,
+    };
+    // Most blocks have none.
+    let Some(last) = stmts.iter().rposition(is_function) else {
+      return Vec::new();
+    };
+    let mut before: Vec<Rc<Stmt>> = Vec::new();
+    let pending = |stmt: &Stmt, before: &[Rc<Stmt>]| PendingDef {
+      stmt: stmt.clone(),
+      before: before.to_vec(),
+    };
     let mut functions = Vec::new();
-    for stmt in stmts {
+    for stmt in &stmts[..=last] {
       match stmt {
-        Stmt::FunctionDef { name, .. } => {
-          functions.push((name.clone(), stmt.clone(), before.clone()))
+        Stmt::FunctionDef { name, .. } | Stmt::VariableDef { name, .. } if is_function(stmt) => {
+          functions.push((name.clone(), pending(stmt, &before)))
         }
-        Stmt::VariableDef { name, value, .. }
-          if matches!(self.hir_db.get_expr(value), Expr::Function { .. }) =>
-        {
-          functions.push((name.clone(), stmt.clone(), before.clone()))
-        }
-        Stmt::VariableDef { .. } | Stmt::StructDef { .. } => before.push(stmt.clone()),
+        Stmt::VariableDef { .. } | Stmt::StructDef { .. } => before.push(Rc::new(stmt.clone())),
         _ => {}
       }
     }
@@ -1161,10 +1179,12 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Ty {
-    let Some((stmt, before, mut block, depth)) = scope.pending_def(name) else {
+    // It depends on which functions are being checked ahead.
+    self.repeats.note_one_off();
+    let Some((pending, depth)) = scope.pending_def(name) else {
       return Ty::Generic;
     };
-    let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = stmt else {
+    let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = pending.stmt else {
       return Ty::Generic;
     };
     let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
@@ -1178,13 +1198,15 @@ impl TyCheck {
     self.checking_ahead.push(name.to_string());
     let reported = self.diagnostics.bundle.items.len();
     let shadows = self.local_shadows;
+    let start = self.start_check();
     let def = match self.ahead_defs.get(&(value, depth)) {
       Some(def) => Some(*def),
       None => {
+        let mut block = scope.up_to(depth);
         // The structs and values defined between here and it, which it may use, as they
         // will be when it's reached.
-        for earlier in &before {
-          let defined = match earlier {
+        for earlier in &pending.before {
+          let defined = match &**earlier {
             Stmt::StructDef { name, .. } | Stmt::VariableDef { name, .. } => {
               block.frame_def(name).is_some()
             }
@@ -1194,7 +1216,7 @@ impl TyCheck {
             self.infer_stmt(&mut block, Either::Left(earlier), module_map);
           }
         }
-        self.infer_stmt(&mut block, Either::Left(&stmt), module_map);
+        self.infer_stmt(&mut block, Either::Left(&pending.stmt), module_map);
         let def = block.def(name);
         if let Some(def) = def {
           self.ahead_defs.insert((value, depth), def);
@@ -1214,6 +1236,7 @@ impl TyCheck {
     self.local_shadows = shadows;
     self.checking_ahead.pop();
     self.ahead_calls.insert(call_key, ty.clone());
+    self.note_ahead(&start);
     ty
   }
 
@@ -1451,13 +1474,14 @@ impl TyCheck {
     else {
       return None;
     };
-    if params.len() != arg_tys.len()
-      || self.inlining.contains(&def)
-      || self.inlined_bodies >= MAX_INLINED_BODIES
-    {
+    if params.len() != arg_tys.len() {
       return None;
     }
-    let mut scope = scope.extend_frames(&closure_scope);
+    let depth = self.inlining.iter().filter(|f| **f == def).count();
+    self.note_followed(def, true, depth);
+    if depth > 0 || self.inlined_bodies >= MAX_INLINED_BODIES {
+      return None;
+    }
     let bindings: FxIndexMap<String, TypedDatabaseIdx> = params
       .iter()
       .zip(arg_tys)
@@ -1474,21 +1498,15 @@ impl TyCheck {
         (name.clone(), arg)
       })
       .collect();
-    scope.push_frame();
-    scope.define_args(&bindings);
-    self.inlining.push(def);
-    self.inlined_bodies += 1;
     let reported = self.diagnostics.bundle.items.len();
     let shadows = self.local_shadows;
-    self.diagnostics.quiet_warnings += 1;
-    let (_, ty) = self.infer_function_body(&mut scope, &body_hir, module_map);
-    self.diagnostics.quiet_warnings -= 1;
+    let (_, ty) =
+      self.check_called_body(scope, def, &closure_scope, &bindings, &body_hir, module_map);
     let failed = self.diagnostics.bundle.items[reported..]
       .iter()
       .any(|d| d.is_error());
     self.diagnostics.bundle.items.truncate(reported);
     self.local_shadows = shadows;
-    self.inlining.pop();
     if failed {
       return Some(Ty::Error);
     }
@@ -1593,16 +1611,15 @@ impl TyCheck {
   }
 
   /// A call of `callee`, a reference to a function whose body isn't followed here: typed
-  /// from its function type `ty`.
+  /// from its function type.
   fn call_by_signature(
     &mut self,
     callee: &TypedDatabaseIdx,
     var: &str,
-    ty: Ty,
     args: &[TypedDatabaseIdx],
     ast: &ast::expr::FunctionCall,
   ) -> TypedDatabaseIdx {
-    let Ty::Function { ret, params, .. } = ty else {
+    let Ty::Function { ret, params, .. } = self.ty_db.expr(callee).ty() else {
       return self.ty_db.alloc(TypedExpr::Error);
     };
     if args.len() != params.len() {
@@ -1665,12 +1682,27 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let lhs_expr = self.ty_db.expr(lhs);
-
     // Need to try to travel through the callee expression to find a function definition
     // to invoke. A function definition can be returned from a variable reference, the
     // result of a function call, the end of a block, or just the function definition itself.
-    match lhs_expr.clone() {
+    let lhs_expr = match self.ty_db.expr(lhs) {
+      // Nearly every call comes to one of these, whose types can be large, and are only
+      // looked at (where they are) below: they're left out of the copy.
+      TypedExpr::FunctionDef(def) => TypedExpr::FunctionDef(FunctionDef {
+        name: def.name.clone(),
+        params: def.params.clone(),
+        body: def.body,
+        body_hir: def.body_hir,
+        closure_scope: def.closure_scope.clone(),
+        ty: Ty::Generic,
+      }),
+      TypedExpr::VariableRef { var, ty: _ } => TypedExpr::VariableRef {
+        var: var.clone(),
+        ty: Ty::Generic,
+      },
+      other => other.clone(),
+    };
+    match lhs_expr {
       // A parameter annotated with a function type (`h: f(string): Res`): the call is
       // checked against that type, and gives its declared result.
       TypedExpr::FunctionParameter {
@@ -1712,8 +1744,8 @@ impl TyCheck {
         );
         self.ty_db.alloc(TypedExpr::Error)
       }
-      TypedExpr::VariableRef { var, ty } if self.imported_refs.contains(lhs) => {
-        self.call_by_signature(lhs, &var, ty, args, ast)
+      TypedExpr::VariableRef { var, .. } if self.imported_refs.contains(lhs) => {
+        self.call_by_signature(lhs, &var, args, ast)
       }
       // A `let` that shadows another name, by its hidden name: its value, as below.
       TypedExpr::VariableRef { var, .. } if scope.renamed_def(&var).is_some() => {
@@ -1732,7 +1764,7 @@ impl TyCheck {
         }
         call
       }
-      TypedExpr::VariableRef { var, ty } => {
+      TypedExpr::VariableRef { var, .. } => {
         if scope.is_late_binding(&var) || scope.pending(&var) == Some(true) {
           // A recursive call from inside the function being inferred, or a call to one
           // defined further down: keep it a call so code generators still emit it with its
@@ -1756,7 +1788,7 @@ impl TyCheck {
         }
         match scope.plain_def(&var) {
           // A reference that is its own definition (an imported item bound by `use`).
-          Some(def) if def == *lhs => self.call_by_signature(lhs, &var, ty, args, ast),
+          Some(def) if def == *lhs => self.call_by_signature(lhs, &var, args, ast),
           // The variable holds a function chosen at runtime (an if/else of functions, say):
           // call it through the variable rather than following (and re-running) its
           // definition.
@@ -1905,6 +1937,11 @@ impl TyCheck {
             self.ty_db.expr(arg_idx).ty()
           };
           let actual = self.function_for(scope, *arg_idx, actual, &required, module_map);
+          // Most arguments fit: how messages name things is only worked out for the rest.
+          let has_trait = Self::mentions_trait_anywhere(&required);
+          if Ty::assignable_from(&actual, &required) && !has_trait {
+            continue;
+          }
           let object_label = Self::argument_object_label(&arg_ast);
           // The function by its name, or the name it's called by (`let moo = f(a) ...`).
           let called = match ast.func() {
@@ -1925,7 +1962,7 @@ impl TyCheck {
             self
               .diagnostics
               .push_labeled("type::argument", title, arg_ast.span(), label);
-          } else if Self::mentions_trait_anywhere(&required) {
+          } else if has_trait {
             // It fits but for a trait inside the parameter's type (a function's error
             // type that must implement `Error`, say): checked against the impls.
             let actual = self.ty_db.expr(arg_idx).ty();
@@ -1961,8 +1998,7 @@ impl TyCheck {
         // A generic function's type parameters must each stand for one type.
         let formals: Vec<TypedDatabaseIdx> = params.values().skip(receivers).copied().collect();
         let written_args: Vec<TypedDatabaseIdx> = args.iter().skip(receivers).copied().collect();
-        let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
-        if !self.type_params_agree(&formals, &written_args, &spans) {
+        if !self.type_params_agree(&formals, &written_args, ast) {
           return self.ty_db.alloc(TypedExpr::Error);
         }
 
@@ -1973,8 +2009,9 @@ impl TyCheck {
         // unknown or the recursion is already deep, emit a call whose result is unknown. The
         // same goes for any call once this statement has inlined its budget of bodies.
         let depth = self.inlining.iter().filter(|idx| **idx == *lhs).count();
-        let all_args_known = args.iter().all(|a| self.ty_db.expr(a).ty().has_value());
+        let all_args_known = args.iter().all(|a| self.ty_db.expr(a).ty_ref().has_value());
         let over_budget = self.inlined_bodies >= MAX_INLINED_BODIES;
+        self.note_followed(*lhs, !all_args_known, depth);
         if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
           // Its result is what the function declares, if it does (and not in terms of its
@@ -2001,12 +2038,6 @@ impl TyCheck {
           });
         }
 
-        // The body sees what was in scope where it was defined, and only for names it
-        // didn't see there (functions its block defines further down, the function
-        // itself), what's in scope here: a name defined again since then still means
-        // the earlier definition in it.
-        let scope = &mut scope.extend_frames(&closure_scope);
-
         // An annotated parameter given an argument of unknown type, or an array of
         // unknown elements (a fold's that started from `[]`), keeps its written type in
         // the body, rather than becoming unknown.
@@ -2014,9 +2045,9 @@ impl TyCheck {
           .iter()
           .zip(args.iter().cloned())
           .map(|((name, param), arg)| {
-            let unknown = match self.ty_db.expr(&arg).ty() {
+            let unknown = match &*self.ty_db.expr(&arg).ty_ref() {
               Ty::Generic => true,
-              Ty::Array(ArrayTy::Of(elem)) => matches!(*elem, Ty::Generic),
+              Ty::Array(ArrayTy::Of(elem)) => matches!(**elem, Ty::Generic),
               _ => false,
             };
             if unknown && self.annotated_params.contains(param) {
@@ -2026,35 +2057,27 @@ impl TyCheck {
             }
           })
           .collect();
-        let params: FxIndexMap<String, TypedDatabaseIdx> = params
-          .iter()
-          .zip(args.iter().cloned())
-          .map(|((name, _), arg)| (name.clone(), arg))
-          .collect();
 
-        scope.push_frame();
-        scope.define_args(&bindings);
-        self.inlining.push(*lhs);
-        self.inlined_bodies += 1;
-        // Warnings come from checking the definition, not this call's version of it.
-        self.diagnostics.quiet_warnings += 1;
         // A call from the program's own code into a module's: what goes wrong in there is
         // reported at this call.
         // A call within a module's code is on the way there.
         let entry_call = self.entry_call;
-        let from_module = self.origin.clone();
-        match &from_module {
+        let module_calls = self.module_calls.clone();
+        match &self.origin {
           None if self.hir_db.module_of(body_hir).is_some() => self.entry_call = Some(ast.span()),
-          Some(module) => self.module_calls.push((module.clone(), ast.span())),
+          Some(module) => self.module_calls = module_calls.then(Rc::clone(module), ast.span()),
           None => {}
         }
-        let (body, checked_body_ty) = self.infer_function_body(scope, &body_hir, module_map);
-        if from_module.is_some() {
-          self.module_calls.pop();
-        }
+        let (body, checked_body_ty) = self.check_called_body(
+          scope,
+          *lhs,
+          &closure_scope,
+          &bindings,
+          &body_hir,
+          module_map,
+        );
+        self.module_calls = module_calls;
         self.entry_call = entry_call;
-        self.inlining.pop();
-        self.diagnostics.quiet_warnings -= 1;
         // Its declared result's type arguments, in what this call gives.
         let body_ty = match self.declared_ret_types.get(lhs) {
           Some(declared) => Self::with_declared_args(&checked_body_ty, declared),
@@ -2073,7 +2096,6 @@ impl TyCheck {
           ast.span(),
           module_map,
         ) {
-          scope.pop_frame();
           return self.ty_db.alloc(TypedExpr::Error);
         }
         // Whether it's async is the definition's to say: this call's version of the body
@@ -2085,7 +2107,7 @@ impl TyCheck {
           _ => self.ty_db.contains_await(&body),
         };
         let expr = TypedExpr::FunctionCall {
-          args: params.clone().values().copied().collect(),
+          args: args.clone(),
           ty: if is_async {
             Ty::Task(Box::new(body_ty))
           } else {
@@ -2094,7 +2116,6 @@ impl TyCheck {
           ret: body,
           def: *lhs,
         };
-        scope.pop_frame();
         self.ty_db.alloc(expr)
       }
       TypedExpr::Unresolved => self.opaque_call(lhs, args),

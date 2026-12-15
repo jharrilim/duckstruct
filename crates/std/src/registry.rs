@@ -55,8 +55,8 @@ impl BackendSet {
   }
 }
 
-/// Describes an importable stdlib module (e.g. `file`). The `source` is parsed and
-/// type-checked on demand to produce the `TyCheck` that the compiler links against.
+/// Describes an importable stdlib module (e.g. `file`), whose `source` is parsed and
+/// linked into the programs that use it.
 /// `globals` let a module contribute prelude items; usually empty. `externals` are
 /// built-in functions only the module's own source can call (backends implement them by
 /// name), such as `file`'s `__io_read`. `backends` are the targets it can be compiled for:
@@ -117,7 +117,7 @@ pub(crate) fn module_uses(root: &Root) -> Vec<String> {
   out
 }
 
-fn parsed(name: &str, source: &str) -> Result<Root, String> {
+pub(crate) fn parsed(name: &str, source: &str) -> Result<Root, String> {
   let parse = parse(source);
   if !parse.errors.is_empty() {
     return Err(format!(
@@ -180,19 +180,18 @@ pub(crate) fn module_dependencies(
   Ok(out)
 }
 
-/// Parse + lower + typecheck the source for a stdlib module, linked with the stdlib
-/// modules it uses (from `modules`), whose externals it may also reach through them.
-/// Shared by every module so per-module files only carry data, not boilerplate.
-pub(crate) fn build_module_tycheck(
+/// Parse + lower the source for a stdlib module, linked with the stdlib modules it uses
+/// (from `modules`).
+pub(crate) fn build_module_hir(
   descriptor: &ModuleDescriptor,
   modules: &'static [&'static ModuleDescriptor],
-) -> Result<TyCheck, String> {
+) -> Result<hir::Database, String> {
   let name = descriptor.name;
   let ast = parsed(name, descriptor.source)?;
   let deps = module_dependencies(name, modules)?;
   // `file` builds `FileError`s and `net` `NetError`s, which programs using them get in
   // their prelude.
-  let hir = if deps.is_empty() {
+  Ok(if deps.is_empty() {
     hir::lower_standard_library(ast, name)
   } else {
     let linked = deps
@@ -213,8 +212,19 @@ pub(crate) fn build_module_tycheck(
       ));
     }
     hir
-  };
-  let mut tycheck = TyCheck::new(hir);
+  })
+}
+
+/// [`build_module_hir`] + typecheck. The module may also reach the externals of the
+/// modules it uses through them. Shared by every module so per-module files only carry
+/// data, not boilerplate.
+pub(crate) fn build_module_tycheck(
+  descriptor: &ModuleDescriptor,
+  modules: &'static [&'static ModuleDescriptor],
+) -> Result<TyCheck, String> {
+  let name = descriptor.name;
+  let deps = module_dependencies(name, modules)?;
+  let mut tycheck = TyCheck::new(build_module_hir(descriptor, modules)?);
   tycheck.stdlib_modules = Some(crate::is_stdlib_module);
   // The prelude's built-ins every backend has (`print`), then its own and those of the
   // modules it uses.

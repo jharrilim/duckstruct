@@ -178,7 +178,12 @@ impl TyCheck {
     ast: &ast::expr::FunctionCall,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let arguments = ast.arguments();
+    let arguments = Rc::clone(
+      self
+        .written_arguments
+        .entry(*callee_hir)
+        .or_insert_with(|| ast.arguments().into()),
+    );
     // A syntax error, already reported: the arguments don't line up with `args`.
     if arguments.iter().any(|a| a.value.is_none()) {
       return self.ty_db.alloc(TypedExpr::Error);
@@ -191,7 +196,7 @@ impl TyCheck {
         let (object, field) = (*object, field.clone());
         self.method_signature(scope, object, &field, &arguments, module_map)
       }
-      _ => self.function_signature(scope, callee_hir),
+      _ => self.function_signature(scope, callee_hir, named.is_some()),
     };
     let Some(signature) = signature else {
       if let (Some(named), false) = (named, matches!(self.ty_db.expr(callee), TypedExpr::Error)) {
@@ -337,8 +342,14 @@ impl TyCheck {
     reference
   }
 
-  /// The signature of the function `callee` names, if it's called by its own name.
-  fn function_signature(&self, scope: &Scope, callee: &DatabaseIdx) -> Option<CallSignature> {
+  /// The signature of the function `callee` names, if it's called by its own name, and
+  /// when it may matter: an argument is `named`, or there are defaults to use.
+  fn function_signature(
+    &self,
+    scope: &Scope,
+    callee: &DatabaseIdx,
+    named: bool,
+  ) -> Option<CallSignature> {
     let name = match self.hir_db.get_expr(callee) {
       Expr::VariableRef { var, .. } => var,
       Expr::PathRef { path, .. } if path.len() == 1 => &path[0],
@@ -353,13 +364,12 @@ impl TyCheck {
         .find(|(n, _)| n == name)
         .map(|(_, signature)| signature.clone());
     }
-    if scope.pending(name).is_some() {
-      let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }, ..) =
-        scope.pending_def(name)?
+    if let Some((pending, _)) = scope.pending_def(name) {
+      let (Stmt::FunctionDef { value, .. } | Stmt::VariableDef { value, .. }) = &pending.stmt
       else {
         return None;
       };
-      return self.written_signature(name, &value);
+      return self.written_signature(name, value);
     }
     // Not a parameter, which stands for another function at each call.
     if !scope.is_definition(name) {
@@ -367,6 +377,7 @@ impl TyCheck {
     }
     let def = scope.def(name)?;
     match self.ty_db.expr(&def) {
+      TypedExpr::FunctionDef(_) if !named && !self.param_defaults.contains_key(&def) => None,
       TypedExpr::FunctionDef(f) => {
         let params: Vec<String> = f.params.keys().cloned().collect();
         // Held by a variable, it's a value, which is given all its arguments.
@@ -401,7 +412,7 @@ impl TyCheck {
     module_map: Option<&ModuleMap<'_>>,
   ) -> Option<CallSignature> {
     let named = arguments.iter().any(|a| a.name.is_some());
-    let mut signatures: Vec<(String, CallSignature)> = self
+    let signatures: Vec<(String, CallSignature)> = self
       .trait_signatures
       .iter()
       .filter_map(|(trait_name, methods)| {
@@ -409,6 +420,9 @@ impl TyCheck {
         // Without a receiver, it isn't called on a value with arguments of its own.
         let params = signature.params.get(1..)?;
         let defaults = signature.defaults.get(1..).unwrap_or(&[]);
+        if !named && defaults.iter().all(Option::is_none) {
+          return None;
+        }
         let what = format!("method `{}` of `{}`", method, trait_name);
         Some((
           trait_name.clone(),
@@ -416,11 +430,10 @@ impl TyCheck {
         ))
       })
       .collect();
+    if signatures.is_empty() {
+      return None;
+    }
     if !named {
-      signatures.retain(|(_, s)| s.has_defaults());
-      if signatures.is_empty() {
-        return None;
-      }
       // One that takes just these arguments.
       let target = self.resolve_method(scope, object, method, arguments.len(), module_map);
       if matches!(

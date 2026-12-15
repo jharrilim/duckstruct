@@ -198,7 +198,7 @@ impl TyCheck {
   ) -> (TypedDatabaseIdx, Ty) {
     // A body is checked as the code of the module it's written in: a linked module's
     // function, or the program's own (a function value it passes in).
-    let origin = self.hir_db.module_of(*body).map(str::to_string);
+    let origin = self.hir_db.module_of(*body).map(Rc::from);
     let before = self.check_in(origin);
     let checked = self.infer_function_body_here(scope, body, module_map);
     self.check_in(before);

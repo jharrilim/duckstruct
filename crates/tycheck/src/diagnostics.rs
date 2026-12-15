@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use diagnostics::{
   emit_human_string, Diagnostic, DiagnosticBundle, HumanEmitConfig, SecondaryLabel, Severity,
   TextRange,
@@ -19,6 +21,9 @@ pub struct Diagnostics {
   /// The prefixes linked modules' items are qualified with (`lib/shapes/`), taken out of
   /// messages so items are called by their own names.
   pub qualifiers: Vec<String>,
+  /// How many errors have been found, those not recorded included: one found before, or in
+  /// a module's code no call of the program's led to.
+  pub errors_found: usize,
 }
 
 impl Diagnostics {
@@ -46,6 +51,9 @@ impl Diagnostics {
   fn add(&mut self, diagnostic: Diagnostic) {
     if self.quiet_warnings > 0 && diagnostic.severity == diagnostics::Severity::Warning {
       return;
+    }
+    if diagnostic.severity == Severity::Error {
+      self.errors_found += 1;
     }
     let mut diagnostic = diagnostic;
     if let Some(here) = &self.context {
@@ -136,24 +144,50 @@ impl Diagnostics {
 /// Where in a linked module's code the checker is (see [`Diagnostics::context`]).
 #[derive(Debug, Clone)]
 pub struct InModule {
-  pub module: String,
+  pub module: Rc<str>,
   /// The call in the program's own code that led there.
   pub call: Option<TextRange>,
-  /// The calls in modules' code on the way, outermost first, each with its module.
-  pub through: Vec<(String, TextRange)>,
+  /// The calls in modules' code on the way.
+  pub through: CallPath,
+}
+
+/// The calls made in modules' code on the way to somewhere, each with its module: the last
+/// one, and the path before it. (Every call checked is added to it and noted, so it's
+/// shared rather than copied.)
+#[derive(Debug, Clone, Default)]
+pub struct CallPath(Option<Rc<(CallPath, Rc<str>, TextRange)>>);
+
+impl CallPath {
+  /// This path, and then the call at `span` in `module`.
+  pub fn then(&self, module: Rc<str>, span: TextRange) -> CallPath {
+    CallPath(Some(Rc::new((self.clone(), module, span))))
+  }
+
+  /// The calls, outermost first.
+  fn calls(&self) -> Vec<(&str, TextRange)> {
+    let mut calls = Vec::new();
+    let mut path = self;
+    while let Some(last) = &path.0 {
+      calls.push((&*last.1, last.2));
+      path = &last.0;
+    }
+    calls.reverse();
+    calls
+  }
 }
 
 /// `diagnostic`, found in a module's code, reported at `call`, the call in the program
 /// that led there: the calls on the way and the mistake are shown in the modules' files.
 fn at_call(diagnostic: Diagnostic, here: &InModule, call: TextRange) -> Diagnostic {
-  let module = here.module.as_str();
+  let module = &*here.module;
   let mut labels: Vec<SecondaryLabel> = here
     .through
-    .iter()
+    .calls()
+    .into_iter()
     .map(|(m, span)| SecondaryLabel {
-      span: *span,
+      span,
       message: "called on the way".to_string(),
-      file: Some(m.clone()),
+      file: Some(m.to_string()),
     })
     .collect();
   labels.push(SecondaryLabel {

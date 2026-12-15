@@ -11,7 +11,7 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let span = self.hir_db.get_expr(expr).span();
     let typed = self.infer_expr(scope, expr, module_map);
-    if matches!(self.ty_db.expr(&typed).ty(), Ty::Void) {
+    if matches!(*self.ty_db.expr(&typed).ty_ref(), Ty::Void) {
       self.push_no_value(span);
     }
     typed
@@ -414,9 +414,9 @@ impl TyCheck {
   pub(super) fn operands_fit(op: &hir::BinaryOp, lhs: &Ty, rhs: &Ty) -> bool {
     if matches!(lhs, Ty::Union(_)) || matches!(rhs, Ty::Union(_)) {
       return lhs
-        .members()
+        .each()
         .iter()
-        .any(|l| rhs.members().iter().any(|r| Self::operands_fit(op, l, r)));
+        .any(|l| rhs.each().iter().any(|r| Self::operands_fit(op, l, r)));
     }
     let takes: &[(&str, &str)] = match op {
       hir::BinaryOp::Add => &[
@@ -448,9 +448,8 @@ impl TyCheck {
   /// Whether `==` between these is always false: both kinds are known and no pairing of
   /// them is the same kind of value.
   fn never_equal(lhs: &Ty, rhs: &Ty) -> bool {
-    let kinds = |t: &Ty| -> Option<Vec<&'static str>> {
-      t.members().iter().map(Self::operand_kind).collect()
-    };
+    let kinds =
+      |t: &Ty| -> Option<Vec<&'static str>> { t.each().iter().map(Self::operand_kind).collect() };
     match (kinds(lhs), kinds(rhs)) {
       (Some(l), Some(r)) => !l.iter().any(|k| r.contains(k)),
       _ => false,

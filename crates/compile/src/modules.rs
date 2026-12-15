@@ -105,10 +105,12 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   deps
 }
 
-/// Result of loading a single module: name and type-checked state (includes HIR).
+/// Result of loading a single module: its name, syntax and type-checked state.
 pub struct LoadedModule {
   pub name: String,
-  pub tycheck: TyCheck,
+  /// It checked on its own (includes HIR): `None` for a standard library module, which
+  /// is only checked as part of the program (see [`duckstruct_std::load_stdlib_module`]).
+  pub tycheck: Option<TyCheck>,
   /// Its path and source, for errors in the program that point into it.
   pub file: diagnostics::SourceFile,
   /// Its syntax, for linking it into a program.
@@ -432,16 +434,14 @@ impl Loader<'_> {
       if let Some(name) = self.names.get(&synthetic_path) {
         return Ok(name.clone());
       }
+      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name)?;
       // The stdlib modules it uses come first, as a file's do. (Their paths are their
       // names, so it needs no imports of its own.)
-      for dep in duckstruct_std::stdlib_module_uses(mod_name) {
+      for dep in &stdlib_module.uses {
         self.load(current_path, dep)?;
       }
-      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name)?;
-      let syntax = Root::cast(parse(stdlib_module.source).syntax())
-        .ok_or_else(|| format!("Failed to build AST for stdlib module `{}`", mod_name))?;
       self.modules.push(LoadedModule {
-        syntax,
+        syntax: stdlib_module.syntax,
         imports: hir::Imports::new(),
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
@@ -449,7 +449,7 @@ impl Loader<'_> {
           uri: None,
         },
         name: stdlib_module.name.clone(),
-        tycheck: stdlib_module.tycheck,
+        tycheck: None,
       });
       self
         .names
@@ -508,7 +508,7 @@ impl Loader<'_> {
     let absolute = std::path::absolute(&dep_path).unwrap_or_else(|_| dep_path.clone());
     self.modules.push(LoadedModule {
       name: name.clone(),
-      tycheck: dep_tycheck,
+      tycheck: Some(dep_tycheck),
       syntax: dep_ast,
       imports,
       file: diagnostics::SourceFile {
@@ -620,6 +620,8 @@ pub let ONE = 1;
     let dep = &deps[0];
     let def = dep
       .tycheck
+      .as_ref()
+      .expect("checked on its own")
       .ty_db
       .definition("ONE")
       .expect("helper should define ONE");
@@ -669,6 +671,8 @@ pub let TWO = 2;
     let dep = &deps[0];
     let def = dep
       .tycheck
+      .as_ref()
+      .expect("checked on its own")
       .ty_db
       .definition("TWO")
       .expect("subdir/helper should define TWO");
@@ -718,6 +722,8 @@ pub let foo = 42;
     let dep = &deps[0];
     let def = dep
       .tycheck
+      .as_ref()
+      .expect("checked on its own")
       .ty_db
       .definition("foo")
       .expect("foo module should define foo");
@@ -767,6 +773,8 @@ pub let THREE = 3;
     let dep = &deps[0];
     let def = dep
       .tycheck
+      .as_ref()
+      .expect("checked on its own")
       .ty_db
       .definition("THREE")
       .expect("lib::util should define THREE");
@@ -801,16 +809,9 @@ read(0)
     let (_entry_hir, deps) = result.unwrap();
     assert_eq!(deps.len(), 1, "expected one dependency (file)");
     assert_eq!(deps[0].name, "file");
-    let def = deps[0]
-      .tycheck
-      .ty_db
-      .definition("read")
-      .expect("file module should define read");
-    let is_pub = match def {
-      tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis, .. } => *pub_vis,
-      _ => false,
-    };
-    assert!(is_pub, "read should be public");
+    assert_eq!(deps[0].file.path, "std::file");
+    // Nothing of its own to report: it's only checked as part of a program.
+    assert!(deps[0].tycheck.is_none());
   }
 
   /// `pub struct` is exported and visible as `TypedStmt::StructDef` with `pub_vis`.
@@ -844,6 +845,8 @@ use helper::{Foo};
       .expect("helper dep");
     let def = dep
       .tycheck
+      .as_ref()
+      .expect("checked on its own")
       .ty_db
       .definition("Foo")
       .expect("helper should define Foo");

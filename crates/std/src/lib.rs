@@ -82,12 +82,14 @@ pub fn js_runtime_for_ids(ids: &std::collections::HashSet<&'static str>) -> Stri
 use registry::build_module_tycheck;
 use tycheck::typed_hir::Ty;
 
-/// Result of loading a stdlib module: name and type-checked state.
+/// Result of loading a stdlib module: its name and syntax, for linking into a program.
 /// The compile crate converts this into its LoadedModule when needed.
 #[derive(Debug)]
 pub struct StdlibModule {
   pub name: String,
-  pub tycheck: tycheck::TyCheck,
+  pub syntax: ast::Root,
+  /// The stdlib modules its source `use`s, in the order written.
+  pub uses: Vec<String>,
   /// The module's duckstruct source, for showing its lines in errors.
   pub source: &'static str,
 }
@@ -206,28 +208,33 @@ pub fn module_external_signatures(name: &str) -> Vec<(String, Ty)> {
     .collect()
 }
 
-/// Load a standard library module by name. Returns the module's name and
-/// type-checked TyCheck. Fails if the name is not a known stdlib module or
-/// if the module fails to build (e.g. parse/typecheck error).
-pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
-  let descriptor = MODULES
+fn stdlib_module(name: &str) -> Result<&'static registry::ModuleDescriptor, String> {
+  MODULES
     .iter()
+    .copied()
     .find(|m| m.name == name)
-    .ok_or_else(|| format!("unknown stdlib module: {}", name))?;
-  let tycheck = build_module_tycheck(descriptor, MODULES)?;
+    .ok_or_else(|| format!("unknown stdlib module: {}", name))
+}
+
+/// Load a standard library module by name. Fails if the name is not a known stdlib
+/// module, or if its source doesn't parse. It isn't checked on its own, as a program's
+/// module is: it's the same in every program, so whether it has mistakes is for the tests
+/// to say ([`check_stdlib_module`]).
+pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
+  let descriptor = stdlib_module(name)?;
+  let syntax = registry::parsed(descriptor.name, descriptor.source)?;
   Ok(StdlibModule {
     name: descriptor.name.to_string(),
-    tycheck,
+    uses: registry::module_uses(&syntax),
+    syntax,
     source: descriptor.source,
   })
 }
 
-/// The stdlib modules `name` uses, directly or through another, each after those it uses:
-/// what's loaded with it, in that order. Empty for an unknown name.
-pub fn stdlib_module_uses(name: &str) -> Vec<&'static str> {
-  registry::module_dependencies(name, MODULES)
-    .map(|deps| deps.iter().map(|m| m.name).collect())
-    .unwrap_or_default()
+/// A standard library module type-checked on its own, linked with the modules it uses.
+/// Fails if it has mistakes.
+pub fn check_stdlib_module(name: &str) -> Result<tycheck::TyCheck, String> {
+  build_module_tycheck(stdlib_module(name)?, MODULES)
 }
 
 /// The standard library module whose public items include `name` (`pi` → `math`), for
@@ -237,16 +244,16 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
   let exports = EXPORTS.get_or_init(|| {
     let mut out = Vec::new();
     for m in MODULES.iter() {
-      let Ok(module) = load_stdlib_module(m.name) else {
+      let Ok(module) = registry::build_module_hir(m, MODULES) else {
         continue;
       };
-      for (def, stmt) in module.tycheck.ty_db.defs_iter() {
+      for (def, stmt) in module.defs_iter() {
         let public = matches!(
           stmt,
-          tycheck::typed_hir::TypedStmt::VariableDef { pub_vis: true, .. }
-            | tycheck::typed_hir::TypedStmt::FunctionDef { pub_vis: true, .. }
-            | tycheck::typed_hir::TypedStmt::StructDef { pub_vis: true, .. }
-            | tycheck::typed_hir::TypedStmt::TraitDef { pub_vis: true, .. }
+          hir::Stmt::VariableDef { pub_vis: true, .. }
+            | hir::Stmt::FunctionDef { pub_vis: true, .. }
+            | hir::Stmt::StructDef { pub_vis: true, .. }
+            | hir::Stmt::TraitDef { pub_vis: true, .. }
         );
         if public {
           out.push((def.clone(), m.name));
@@ -355,11 +362,9 @@ mod tests {
 
   #[test]
   fn load_file_module_exposes_pub_read_write() {
-    let m = load_stdlib_module("file").expect("file module loads");
-    assert_eq!(m.name, "file");
+    let checked = check_stdlib_module("file").expect("file module checks");
     for name in &["read", "write", "read_bytes", "write_bytes"] {
-      let def = m
-        .tycheck
+      let def = checked
         .ty_db
         .definition(name)
         .unwrap_or_else(|| panic!("file module should define `{}`", name));
@@ -369,6 +374,24 @@ mod tests {
       );
       assert!(is_pub, "`{}` should be pub", name);
     }
+  }
+
+  /// A module isn't checked when a program uses it, so this is where its mistakes show.
+  #[test]
+  fn every_module_checks_without_errors() {
+    for m in MODULES {
+      if let Err(message) = check_stdlib_module(m.name) {
+        panic!("{}", message);
+      }
+    }
+  }
+
+  #[test]
+  fn a_loaded_module_lists_the_modules_it_uses() {
+    let m = load_stdlib_module("http").expect("http module loads");
+    assert_eq!(m.name, "http");
+    assert!(m.uses.iter().any(|u| u == "net"), "{:?}", m.uses);
+    assert!(load_stdlib_module("math").expect("math").uses.is_empty());
   }
 
   #[test]

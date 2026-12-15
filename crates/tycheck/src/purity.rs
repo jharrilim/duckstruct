@@ -17,6 +17,10 @@ impl TyCheck {
   /// replaced by its compile-time value. Conservative: calls the checker couldn't follow into a body
   /// (builtins like `print`, recursive calls, dynamic method calls) count as impure.
   pub fn is_pure(&self, idx: &TypedDatabaseIdx) -> bool {
+    self.ty_db.is_pure(idx, || self.work_out_pure(idx))
+  }
+
+  fn work_out_pure(&self, idx: &TypedDatabaseIdx) -> bool {
     match self.ty_db.expr(idx) {
       TypedExpr::Number { .. }
       | TypedExpr::String { .. }

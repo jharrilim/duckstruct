@@ -10,7 +10,8 @@ Status: done (steps 1 to 7). The Modules and Imports page describes it for users
   root (or the entry's directory) when that's taken (`geometry::shapes`). Each file's
   `use` paths are mapped to those names, since a path means the module beside the file.
   Each module is also checked on its own, linked with the modules it uses, so its own
-  mistakes are reported once, against it.
+  mistakes are reported once, against it. (Not the standard library's, which are the same
+  in every program: the `duckstruct-std` tests check those.)
 - A trait method can be called where its trait is in scope: the file's own traits, the
   prelude's, and those it imports (`type::trait_not_in_scope` otherwise, naming the
   import to add). Two traits in scope giving a type the same method is an error at the

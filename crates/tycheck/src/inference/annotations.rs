@@ -126,6 +126,30 @@ impl TyCheck {
     )
   }
 
+  /// [`TyCheck::instance_fields`]'s field `field`.
+  pub(super) fn instance_field(
+    &self,
+    name: &str,
+    args: &[Ty],
+    field: &str,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> Option<Ty> {
+    let Some(fields) = self.struct_fields.get(name) else {
+      let fields = self.instance_fields(name, args, module_map)?;
+      return fields.into_iter().find(|(n, _)| n == field).map(|f| f.1);
+    };
+    let (_, ty) = fields.iter().find(|(n, _)| n == field)?;
+    let params = self.params_of(name, module_map);
+    if params.is_empty() || !Self::mentions_param(ty) {
+      return Some(ty.clone());
+    }
+    let bindings = params
+      .into_iter()
+      .zip(args.iter().cloned().chain(std::iter::repeat(Ty::Generic)))
+      .collect();
+    Some(Self::substitute(ty, &bindings))
+  }
+
   /// `E::X` where enum `E` has no variant `X`.
   pub(super) fn push_no_variant(&mut self, enum_name: &str, variant: &str, span: TextRange) {
     let variants: Vec<String> = self

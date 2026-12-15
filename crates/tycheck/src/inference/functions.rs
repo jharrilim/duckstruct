@@ -125,7 +125,7 @@ impl TyCheck {
         ))
       }
     };
-    self.ty_db.expr_mut(param_idx).replace_ty(next);
+    self.ty_db.edit_ty(param_idx, |_| next.clone());
     Ok(())
   }
 
@@ -537,7 +537,7 @@ impl TyCheck {
     &mut self,
     formals: &[TypedDatabaseIdx],
     args: &[TypedDatabaseIdx],
-    arg_spans: &[TextRange],
+    ast: &ast::expr::FunctionCall,
   ) -> bool {
     let mut bound: FxIndexMap<String, (Ty, usize)> = FxIndexMap::default();
     for (i, (formal, arg)) in formals.iter().zip(args).enumerate() {
@@ -550,6 +550,7 @@ impl TyCheck {
         match bound.get(&param) {
           Some((earlier, _)) if !earlier.type_eq(&ty) => {
             let (earlier, at) = bound[&param].clone();
+            let arg_spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
             let mut d = Diagnostic::error(
               "type::type_param",
               format!(

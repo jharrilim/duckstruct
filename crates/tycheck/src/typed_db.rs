@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use crate::typed_hir::{Ty, TypedExpr, TypedStmt};
 use data_structures::arena::{Arena, Idx};
 use data_structures::FxIndexMap;
@@ -12,6 +14,21 @@ pub struct TypedDatabase {
   stmts: Vec<(String, TypedStmt)>,
   /// Index into `stmts` of each named definition, and of the last expression under `""`.
   defs: FxIndexMap<String, usize>,
+  /// The expressions whose type was changed after they were made (a parameter's, learned
+  /// from how its function uses it), in order, one entry per change.
+  changed: Vec<TypedDatabaseIdx>,
+  /// What's been worked out of each expression, by its index: whether it awaits, and
+  /// whether it's pure (see [`Known`]).
+  known: RefCell<Vec<Known>>,
+}
+
+/// Answers about an expression that don't change once it's made, kept as working them out
+/// looks through everything in it: an argument is part of each place the body it's given
+/// to uses it, so walking from a call's result can meet it any number of times.
+#[derive(Debug, Default, Clone, Copy)]
+struct Known {
+  awaits: Option<bool>,
+  pure: Option<bool>,
 }
 
 impl TypedDatabase {
@@ -26,10 +43,41 @@ impl TypedDatabase {
   /// Whether evaluating `idx` pauses: it contains an `await` outside any function defined
   /// in it. A function whose body does is async.
   pub fn contains_await(&self, idx: &TypedDatabaseIdx) -> bool {
-    match self.expr(idx) {
-      TypedExpr::Await { .. } => true,
-      e => e.children().iter().any(|c| self.contains_await(c)),
+    self.known(
+      idx,
+      |known| &mut known.awaits,
+      || match self.expr(idx) {
+        TypedExpr::Await { .. } => true,
+        e => e.children().iter().any(|c| self.contains_await(c)),
+      },
+    )
+  }
+
+  /// Whether `idx` is pure, as `work_out` says the first time it's asked (see
+  /// [`crate::TyCheck::is_pure`]).
+  pub(crate) fn is_pure(&self, idx: &TypedDatabaseIdx, work_out: impl FnOnce() -> bool) -> bool {
+    self.known(idx, |known| &mut known.pure, work_out)
+  }
+
+  fn known(
+    &self,
+    idx: &TypedDatabaseIdx,
+    answer: impl Fn(&mut Known) -> &mut Option<bool>,
+    work_out: impl FnOnce() -> bool,
+  ) -> bool {
+    let at = u32::from(idx.into_raw()) as usize;
+    if let Some(known) = self.known.borrow_mut().get_mut(at) {
+      if let Some(known) = *answer(known) {
+        return known;
+      }
     }
+    let found = work_out();
+    let mut all = self.known.borrow_mut();
+    if all.len() <= at {
+      all.resize(self.exprs.len(), Known::default());
+    }
+    *answer(&mut all[at]) = Some(found);
+    found
   }
 
   /// Whether evaluating `idx` may return early through a `?` (outside any function defined
@@ -55,10 +103,6 @@ impl TypedDatabase {
 
   pub fn expr_mut(&mut self, idx: &TypedDatabaseIdx) -> &mut TypedExpr {
     &mut self.exprs[*idx]
-  }
-
-  pub fn expr_replace(&mut self, idx: &TypedDatabaseIdx, expr: TypedExpr) {
-    self.exprs[*idx] = expr;
   }
 
   // Used for when lifetimes are the same
@@ -124,9 +168,24 @@ impl TypedDatabase {
     self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
   }
 
+  /// Changes the type of an expression already in use to what `edit_fn` makes of it.
   pub fn edit_ty(&mut self, idx: &TypedDatabaseIdx, mut edit_fn: impl FnMut(Ty) -> Ty) {
     let expr = self.expr_mut(idx);
-    let ty = edit_fn(expr.ty());
-    expr.replace_ty(ty);
+    let old = expr.ty();
+    let ty = edit_fn(old.clone());
+    if ty != old {
+      expr.replace_ty(ty);
+      self.changed.push(*idx);
+    }
+  }
+
+  /// The changes [`TypedDatabase::edit_ty`] has made.
+  pub fn changed(&self) -> &[TypedDatabaseIdx] {
+    &self.changed
+  }
+
+  /// Where the next expression will be.
+  pub fn next_expr(&self) -> u32 {
+    self.exprs.len() as u32
   }
 }
