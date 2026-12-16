@@ -26,6 +26,7 @@ use std::process::Command;
 
 use compile::{Compiler, TargetLang};
 
+mod random;
 #[cfg(feature = "llvm")]
 mod tls;
 
@@ -172,26 +173,35 @@ fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, 
   );
 }
 
+/// Whether `node` is installed, to run JavaScript with. Says so when it isn't.
+fn has_node() -> bool {
+  let found = Command::new("node").arg("--version").output().is_ok();
+  if !found {
+    eprintln!("skipping JavaScript programs: `node` isn't installed");
+  }
+  found
+}
+
+fn run_js(program: &Program, dir: &Path) -> Result<String, String> {
+  let entry = dir.join("main.ds");
+  fs::write(&entry, &program.source).map_err(|e| e.to_string())?;
+  write_modules(program, dir)?;
+  Compiler::new()
+    .compile_file(entry, None, TargetLang::Javascript)
+    .map_err(|e| format!("compile error:\n{}", e))?;
+  run(
+    program,
+    Command::new("node")
+      .arg(dir.join("main.js"))
+      .current_dir(dir),
+  )
+}
+
 #[test]
 fn programs_javascript() {
-  if Command::new("node").arg("--version").output().is_err() {
-    eprintln!("skipping JavaScript programs: `node` isn't installed");
-    return;
+  if has_node() {
+    check_all("js", run_js);
   }
-  check_all("js", |program, dir| {
-    let entry = dir.join("main.ds");
-    fs::write(&entry, &program.source).map_err(|e| e.to_string())?;
-    write_modules(program, dir)?;
-    Compiler::new()
-      .compile_file(entry, None, TargetLang::Javascript)
-      .map_err(|e| format!("compile error:\n{}", e))?;
-    run(
-      program,
-      Command::new("node")
-        .arg(dir.join("main.js"))
-        .current_dir(dir),
-    )
-  });
 }
 
 /// Compile `program` with `compiler` as a linked LLVM executable in `dir`, returning its
