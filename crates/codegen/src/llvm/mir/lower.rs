@@ -1631,6 +1631,21 @@ impl Lowerer<'_, '_> {
     if self.let_go.contains(idx) && matches!(b.kind(v), Kind::Task(_)) {
       b.emit_void(Op::LetGo(v));
     }
+    // A call of a function that never comes back (one that ends with `os::exit`), or a wait
+    // for one: nothing after it runs.
+    let node = self.generator.tycheck().ty_db.expr(idx);
+    let comes_back = !matches!(node.ty(), Ty::Never)
+      || !matches!(
+        node,
+        TypedExpr::FunctionCall { .. }
+          | TypedExpr::DynamicMethodCall { .. }
+          | TypedExpr::Await { .. }
+          | TypedExpr::Sync { .. }
+      );
+    if !comes_back && !self.nevers.contains(&v) {
+      b.terminate(super::Terminator::Abort);
+      return Ok(self.never_value(b));
+    }
     // A version is shared by every call with its argument kinds, so it gives what any of
     // them may (a union); the checker may know which member this call gives (a loop over
     // constant elements that `break`s, say).
@@ -3062,6 +3077,21 @@ impl Lowerer<'_, '_> {
           b.terminate(super::Terminator::Fail(message));
           return Ok(self.never_value(b));
         }
+        // `os`'s `exit`, which has checked the status.
+        ("__os_exit", [status]) if is_external => {
+          let status = self.expect_kind(b, status, scope, Kind::Number)?;
+          b.terminate(super::Terminator::Exit(status));
+          return Ok(self.never_value(b));
+        }
+        ("__os_arg_count", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Number,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::ArgCount,
+              args: vec![],
+            },
+          ));
+        }
         // The `json` and `os` modules' leaves: string helpers beside the string methods.
         (leaf, [x])
           if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
@@ -3070,7 +3100,7 @@ impl Lowerer<'_, '_> {
             .unwrap_or(crate::llvm::string_methods::StrMethod::Length);
           use crate::llvm::string_methods::StrMethod::*;
           let (takes, gives) = match m {
-            FromCode => (Kind::Number, Kind::Str),
+            FromCode | Arg => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
             EnvGet => (Kind::Str, Kind::Str),
             _ => (Kind::Str, Kind::Number),
@@ -3759,9 +3789,11 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | ParseNumber | CodeOf | ToNumber => Kind::Number,
+          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet => Kind::Str,
+          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg => {
+            Kind::Str
+          }
           ToBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

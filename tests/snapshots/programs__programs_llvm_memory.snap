@@ -128,6 +128,7 @@ objects: live=0 allocations=0 bytes=0
 operators_on_unknown_values: live=0 allocations=248 bytes=16403
 optional_params: live=0 allocations=83 bytes=4167
 optional_params_async: live=0 allocations=74 bytes=4231
+os_args: live=0 allocations=1 bytes=27
 os_env: live=0 allocations=1 bytes=106
 own_error: live=0 allocations=75 bytes=5118
 own_error_trait: live=0 allocations=37 bytes=2203

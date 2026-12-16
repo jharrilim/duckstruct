@@ -227,7 +227,7 @@ one program for each file.
 
 ## Later
 
-- `os::args()`, and `ds run . -- a b` to pass them.
+- `os::args()`, and `ds run . -- a b` to pass them. Built since: see [process.md](process.md).
 - Running files' tests at the same time.
 - `ds test` on both backends at once, for a module meant for either.
 - Opening a JavaScript project's page in a browser.

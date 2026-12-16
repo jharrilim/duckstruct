@@ -406,6 +406,107 @@ fn programs_have_only_what_they_use_of_a_module() {
   assert_eq!(uses("neither", neither), (false, false, false));
 }
 
+/// `os::args` gives what the program was started with, and `os::exit` ends it with any status,
+/// wherever it's called: what was printed before is there, and nothing after runs.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn args_and_exit() {
+  use std::ffi::OsStr;
+  use std::os::unix::ffi::OsStrExt;
+
+  let source = r#"
+use os::{ args, exit }
+use time::{ sleep }
+
+trait Ends { f end(self); }
+struct Job { status: number }
+impl Ends for Job { f end(self) = exit(self.status) }
+f die(why: string) = { print(why); exit(3) }
+f later(n: number) = { sleep(1).await; exit(n) }
+f maybe(n: number) = { sleep(1).await; if n > 1 { exit(n) }; n }
+f call(g: f(number): number, n: number) = g(n)
+f number(s: string): number = match s.to_number() {
+  Option::Some { value } => value,
+  Option::None => die("not a number: " + s),
+}
+
+let given = args()
+print(given)
+let what = given[0]
+let n = number(given[1])
+if what == "here" { exit(n) }
+if what == "method" { Job { status: n }.end() }
+if what == "closure" { call(f(x) = exit(x), n) }
+if what == "loop" { for i in 0..300 { if i == n { exit(i) } } }
+if what == "field" { let o = { a: exit(n), b: 1 }; print(o.b) }
+if what == "await" { let v = later(n).await; print("not here") }
+if what == "named" { let t = later(n); let v = t.await; print("not here") }
+if what == "several" { let r = await [later(n), later(n)]; print("not here") }
+if what == "let_go" { let _ = later(n); sleep(10000).await; print("not here") }
+if what == "sync" { sync later(n); print("not here") }
+if what == "maybe" { print(maybe(n).await) }
+let kept: string = if what == "maybe" { "kept" } else { exit(99) }
+print(kept)
+"#;
+  let program = Program {
+    name: "args_and_exit".to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let ends = |args: &[&OsStr]| {
+    let out = Command::new(&exe).args(args).output().expect("runs");
+    let text = |b: &[u8]| String::from_utf8(b.to_vec()).expect("UTF-8");
+    (text(&out.stdout), text(&out.stderr), out.status.code())
+  };
+  for place in [
+    "here", "method", "closure", "loop", "field", "await", "named", "several", "let_go", "sync",
+  ] {
+    let (out, err, status) = ends(&[place.as_ref(), "7".as_ref()]);
+    assert_eq!(out, format!("[\"{}\", \"7\"]\n", place));
+    assert_eq!((err.as_str(), status), ("", Some(7)), "{}", place);
+  }
+  let here = |status: &str| ends(&["here".as_ref(), status.as_ref()]);
+  assert_eq!(here("0").2, Some(0));
+  assert_eq!(here("255").2, Some(255));
+  for wrong in ["256", "-1", "1.5"] {
+    let (_, err, status) = here(wrong);
+    let says = format!(
+      "an exit status is a whole number from 0 to 255, not {}\n",
+      wrong
+    );
+    assert!(err.starts_with(&says), "{}", err);
+    assert_eq!(status, Some(1));
+  }
+  // A function that never comes back, where a value is needed.
+  let (out, _, status) = here("x");
+  assert_eq!(out, "[\"here\", \"x\"]\nnot a number: x\n");
+  assert_eq!(status, Some(3));
+  let (out, _, status) = ends(&["maybe".as_ref(), "1".as_ref()]);
+  assert_eq!(
+    (out.as_str(), status),
+    ("[\"maybe\", \"1\"]\n1\nkept\n", Some(0))
+  );
+  // Arguments as they are: empty, with spaces, not ASCII, and not UTF-8.
+  let odd = OsStr::from_bytes(b"a\xffb");
+  let (out, _, _) = ends(&[
+    "here".as_ref(),
+    "0".as_ref(),
+    "".as_ref(),
+    "a b".as_ref(),
+    "h\u{e9}".as_ref(),
+    odd,
+  ]);
+  assert_eq!(
+    out,
+    "[\"here\", \"0\", \"\", \"a b\", \"h\u{e9}\", \"a\u{fffd}b\"]\n"
+  );
+}
+
 /// How much each program allocates on LLVM, and that it frees all of it: every program
 /// must end with nothing live (globals are released before the count). Each line of the
 /// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are

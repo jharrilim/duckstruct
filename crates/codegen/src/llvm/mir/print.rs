@@ -195,6 +195,7 @@ impl Display for Terminator {
       Terminator::Abort => write!(f, "abort"),
       Terminator::Cancelled => write!(f, "cancelled"),
       Terminator::Fail(v) => write!(f, "fail {}", v),
+      Terminator::Exit(v) => write!(f, "exit {}", v),
       Terminator::Unset => write!(f, "<unterminated>"),
     }
   }
