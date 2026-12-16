@@ -163,16 +163,17 @@ pub(crate) enum NetOp {
   Turned,
   Within,
   /// The `os` module's, about a child (`process.c`): starting it, why that failed, its
-  /// stdin's, stdout's or stderr's handle, waiting for its end, and ending it.
+  /// stdin's, stdout's or stderr's handle, waiting for its end, asking it to, and ending it.
   Spawn,
   Problem,
   Stream,
   Ended,
+  Stop,
   End,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 26] = [
+  pub(crate) const ALL: [NetOp; 27] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -198,6 +199,7 @@ impl NetOp {
     NetOp::Problem,
     NetOp::Stream,
     NetOp::Ended,
+    NetOp::Stop,
     NetOp::End,
   ];
 
@@ -212,6 +214,7 @@ impl NetOp {
       "__os_problem" => return Some(NetOp::Problem),
       "__os_stream" => return Some(NetOp::Stream),
       "__os_ended" => return Some(NetOp::Ended),
+      "__os_stop" => return Some(NetOp::Stop),
       "__os_end" => return Some(NetOp::End),
       _ => {}
     }
@@ -247,6 +250,7 @@ impl NetOp {
       NetOp::Problem => "problem",
       NetOp::Stream => "stream",
       NetOp::Ended => "ended",
+      NetOp::Stop => "stop",
       NetOp::End => "end",
     }
   }
@@ -263,6 +267,7 @@ impl NetOp {
       | NetOp::Receive
       | NetOp::Sleep
       | NetOp::Ended
+      | NetOp::Stop
       | NetOp::End
       | NetOp::Within => &[Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
@@ -311,6 +316,7 @@ impl NetOp {
         | NetOp::Within
         | NetOp::Spawn
         | NetOp::Stream
+        | NetOp::Stop
         | NetOp::End
     )
   }

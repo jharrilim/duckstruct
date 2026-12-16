@@ -1,0 +1,114 @@
+// skip-js: `os` needs a native build
+// Programs that are read from, written to and stopped while they run.
+use os::{ spawn, run, Exit, Stdio }
+use time::{ within }
+
+f how(e: Exit): string = match e {
+  Exit::Success => "success",
+  Exit::Code { code } => "code ${code}",
+  Exit::Signal { name } => name,
+}
+f line(r: Result<Option<string>, ProcessError>): string = match r {
+  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
+  Result::Err { error } => "error: " + error.message(),
+}
+f ended(r: Result<Exit, ProcessError>): string = match r {
+  Result::Ok { value } => how(value),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+print("-- lines as they come")
+with let c = spawn("sh", ["-c", "echo one; echo; printf 'no newline'; exit 4"])? {
+  for _ in 0..4 { print(line(c.read_line().await)) }
+  // The same each time, however late.
+  print(ended(c.wait().await))
+  print(ended(c.wait().await))
+  print(c.stop())
+}
+
+print("-- a conversation")
+with let c = spawn("sh", ["-c", "while read line; do echo \"you said $line\"; done; echo bye"], stdin=Stdio::Pipe)? {
+  for word in ["quack", "honk"] {
+    c.write_text(word + "\n").await?
+    print(line(c.read_line().await))
+  }
+  c.close_write().await?
+  print(line(c.read_line().await))
+  print(line(c.read_line().await))
+  print(match c.write_text("more").await { Result::Ok { value } => "written", Result::Err { error } => error.message() })
+  print(ended(c.wait().await))
+}
+
+print("-- both streams")
+with let c = spawn("sh", ["-c", "echo out; echo err >&2; printf 'the rest' >&2"], stderr=Stdio::Pipe)? {
+  print(line(c.stderr().read_line().await))
+  print(c.stderr().read_to_end().await?.to_text_lossy())
+  match c.read().await? {
+    Option::Some { value } => print(value.to_text_lossy().trim()),
+    Option::None => print("nothing"),
+  }
+  print(match c.read().await? { Option::Some { value } => "more", Option::None => "the end" })
+}
+
+print("-- streams that aren't pipes")
+with let c = spawn("sh", ["-c", "cat; echo to our own"], stdout=Stdio::Inherit)? {
+  print(ended(c.wait().await))
+  print(line(c.read_line().await))
+  print(line(c.stderr().read_line().await))
+  print(match c.write_text("a").await { Result::Ok { value } => "written", Result::Err { error } => error.message() })
+}
+with let c = spawn("sh", ["-c", "echo nowhere; echo nowhere >&2"], stdout=Stdio::Null, stderr=Stdio::Null)? {
+  print(ended(c.wait().await))
+}
+
+print("-- not text")
+with let c = spawn("printf", ["ab\\377\nc\n"])? {
+  print(line(c.read_line().await))
+  print(line(c.read_line().await))
+}
+
+print("-- stopping")
+with let c = spawn("sleep", ["60"])? {
+  print(c.stop())
+  print(ended(c.wait().await))
+}
+// One that does something first when it's asked to.
+with let c = spawn("sh", ["-c", "trap 'echo tidying; exit 5' TERM; echo ready; while true; do sleep 0.05; done"])? {
+  print(line(c.read_line().await))
+  c.stop()
+  print(line(c.read_line().await))
+  print(ended(c.wait().await))
+}
+let c = spawn("sleep", ["60"])?
+let waiting = c.wait()
+print(c.close())
+print(ended(waiting.await))
+print(c.close())
+print(c.stop())
+print(ended(c.wait().await))
+print(line(c.read_line().await))
+
+print("-- left running")
+with let c = spawn("sh", ["-c", "echo $$ > pid; echo ready; exec sleep 60"])? { c.read_line().await? }
+let gone = "for i in 1 2 3 4 5 6 7 8 9; do kill -0 $(cat pid) 2>/dev/null || { echo gone; exit; }; sleep 0.2; done; echo there"
+print(run("sh", ["-c", gone]).await?.text().trim())
+
+print("-- waiting no longer than")
+with let c = spawn("sh", ["-c", "sleep 0.5; echo late"])? {
+  print(match within(50, c.read_line()).await { Result::Ok { value } => line(value), Result::Err { error } => error.message() })
+  // What was cancelled took nothing.
+  print(line(c.read_line().await))
+}
+
+print("-- sync")
+with let c = spawn("sh", ["-c", "cat; exit 6"], stdin=Stdio::Pipe)? {
+  let _ = sync c.write_text("all at once")
+  let _ = sync c.close_write()
+  print(line(sync c.read_line()))
+  print(ended(sync c.wait()))
+}
+
+match spawn("surely-not-there") {
+  Result::Ok { value } => print(value.close()),
+  Result::Err { error } => print(error.message()),
+}
