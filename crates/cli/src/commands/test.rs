@@ -19,6 +19,8 @@ use super::run::{backend_of, command, not_started, project_around, shown};
 pub struct Options {
   pub path: Option<PathBuf>,
   pub target: Option<Backend>,
+  /// What to build the tests for: dev, unless `--release`.
+  pub profile: manifest::Profile,
   /// Run only the tests whose names have this in them.
   pub only: Option<String>,
   /// How long a test may take, in seconds.
@@ -151,14 +153,13 @@ fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
     Some(target) => target,
     None => backend_of(root.as_deref())?,
   };
-  let dir = compile::run_dir(file, root.as_deref(), "test")?;
+  let purpose = format!("test-{}", options.profile.as_str());
+  let dir = compile::run_dir(file, root.as_deref(), &purpose)?;
   // Its path as it's given, so that messages have it.
-  let program = Compiler::new().reusing_builds().compile_tests(
-    file.to_path_buf(),
-    root,
-    TargetLang::from(backend),
-    &dir,
-  )?;
+  let program = Compiler::new()
+    .reusing_builds()
+    .with_profile(options.profile)
+    .compile_tests(file.to_path_buf(), root, TargetLang::from(backend), &dir)?;
   println!("{}", file.display());
   let word = made_up_word();
   let mut counts = Counts::default();

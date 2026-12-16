@@ -28,8 +28,9 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 }
 
 /// Where to build the program whose entry is `entry` to run it, `purpose` being `run` or
-/// `test`: in its project's output directory, or in the cache for a file on its own. Each
-/// build replaces the one before.
+/// `test` and the profile (`run-dev`, `test-release`): in its project's output directory,
+/// or in the cache for a file on its own. Each build replaces the one before for the same
+/// purpose, so switching profiles keeps both builds.
 pub fn run_dir(
   entry: &Path,
   project_root: Option<&Path>,

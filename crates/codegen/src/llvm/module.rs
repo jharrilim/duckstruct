@@ -17,13 +17,18 @@ use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
 
 use super::LlvmGenerator;
+use crate::OptLevel;
 
 /// A target machine for the host's system and architecture, which both optimization and
 /// object emission use. It's for any processor of that architecture, not this one with
 /// its extensions: programs are copied to other machines (a container built here and run
 /// on a server), where an instruction the processor lacks would kill them. The code can be
 /// loaded at any address, as the executables systems' C compilers link by default are.
-fn host_target_machine() -> Result<TargetMachine, String> {
+///
+/// At `OptLevel::None` it selects instructions with LLVM's fast selector, which is what
+/// makes unoptimized IR quick to compile: the default one spends longer on it than on
+/// optimized IR, there being more of it.
+fn host_target_machine(level: OptLevel) -> Result<TargetMachine, String> {
   Target::initialize_native(&InitializationConfig::default())
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
 
@@ -36,7 +41,10 @@ fn host_target_machine() -> Result<TargetMachine, String> {
       &triple,
       "generic",
       "",
-      OptimizationLevel::Default,
+      match level {
+        OptLevel::None => OptimizationLevel::None,
+        OptLevel::Full => OptimizationLevel::Default,
+      },
       RelocMode::PIC,
       CodeModel::Default,
     )
@@ -75,18 +83,24 @@ fn keep_to_itself(module: &Module) {
 
 /// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
 /// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
-/// what the program never uses is dropped. The
+/// what the program never uses is dropped. At `OptLevel::None` the pipeline is
+/// `default<O0>`, which optimizes nothing but still lowers coroutines (async functions),
+/// which LLVM's coroutine passes must do at every level. The
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
 ///
 /// With `address_sanitizer`, every defined function is also instrumented for
 /// AddressSanitizer (the `asan` pass), so the object must be linked with
 /// `-fsanitize=address`.
-pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), String> {
+pub(crate) fn optimize(
+  module: &Module,
+  level: OptLevel,
+  address_sanitizer: bool,
+) -> Result<(), String> {
   module
     .verify()
     .map_err(|e| format!("LLVM backend produced invalid IR: {}", e.to_string_lossy()))?;
-  let machine = host_target_machine()?;
+  let machine = host_target_machine(level)?;
   // Optimize for the machine the object is compiled for: without its data layout, LLVM
   // assumes a default one (where, for one, 64-bit integers are only 4-byte aligned).
   module.set_triple(&machine.get_triple());
@@ -103,7 +117,11 @@ pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), S
     f.add_attribute(AttributeLoc::Function, frame_pointer);
   }
   // First, so that no time goes into optimizing what's dropped.
-  let mut passes = "globaldce,default<O2>".to_string();
+  let mut passes = match level {
+    OptLevel::None => "globaldce,default<O0>",
+    OptLevel::Full => "globaldce,default<O2>",
+  }
+  .to_string();
   if address_sanitizer {
     let kind = Attribute::get_named_enum_kind_id("sanitize_address");
     let attribute = module.get_context().create_enum_attribute(kind, 0);
@@ -131,8 +149,12 @@ pub(crate) fn uses(module: &Module, name: &str) -> bool {
   })
 }
 
-pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {
-  host_target_machine()?
+pub(crate) fn emit_object_file(
+  module: &Module,
+  level: OptLevel,
+  path: &Path,
+) -> Result<(), String> {
+  host_target_machine(level)?
     .write_to_file(module, FileType::Object, path)
     .map_err(|e| format!("Failed to write object file: {}", e))
 }

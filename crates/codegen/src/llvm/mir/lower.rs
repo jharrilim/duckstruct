@@ -694,8 +694,11 @@ impl Lowerer<'_, '_> {
       llvm_name.push_str("__sync");
     }
     if !self.source_names.contains_key(&llvm_name) {
-      // A function value's own name, if it has one: `lambda` stands in for none.
+      // A function value's own name, if it has one: `lambda` stands in for none. A test's
+      // body is the top of the test, as the runner that calls it is (see `backtrace`).
+      let hir = &self.generator.tycheck().hir_db;
       let source = match &def.name {
+        _ if hir.is_test_body(def.body_hir) => crate::llvm::backtrace::TEST_BODY.to_string(),
         Some(_) => name.to_string(),
         None => "a closure".to_string(),
       };

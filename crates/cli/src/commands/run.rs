@@ -4,19 +4,26 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use compile::manifest::{self, Backend};
+use compile::manifest::{self, Backend, Profile};
 use compile::{Compiler, TargetLang};
 
-/// Compiles the program at `path` (the current project, without one) and runs it, giving the
-/// status to exit with. The program gets `args` as its arguments. Where it can, this process becomes the program, so its input, its
+/// Compiles the program at `path` (the current project, without one) for `profile` and runs
+/// it, giving the status to exit with. The program gets `args` as its arguments. Where it can, this process becomes the program, so its input, its
 /// signals and its status are its own, and this returns only if it didn't start.
-pub fn run(path: Option<PathBuf>, target: Option<Backend>, args: &[OsString]) -> i32 {
+pub fn run(
+  path: Option<PathBuf>,
+  target: Option<Backend>,
+  profile: Profile,
+  args: &[OsString],
+) -> i32 {
   let built = find(path.as_deref()).and_then(|program| {
     let backend = target.unwrap_or(program.backend);
-    let dir = compile::run_dir(&program.entry, program.root.as_deref(), "run")?;
+    let purpose = format!("run-{}", profile.as_str());
+    let dir = compile::run_dir(&program.entry, program.root.as_deref(), &purpose)?;
     let built = Compiler::new()
       .exiting_after(true)
       .reusing_builds()
+      .with_profile(profile)
       .compile_to_run(program.entry, program.root, TargetLang::from(backend), &dir)?;
     let mut program = command(&built, backend);
     program.args(args);

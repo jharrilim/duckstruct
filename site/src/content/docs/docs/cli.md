@@ -30,6 +30,10 @@ Default project output locations:
 - JavaScript: `output/js/index.js` (unless `output` is set in `duckstruct.toml`)
 - LLVM: `output/llvm/index.ll` (when configured)
 
+A native program is built with the [release profile](#profiles), optimized to run fast.
+`ds compile --dev` builds it with the dev profile instead, into `output/llvm-dev/`, beside
+the release build.
+
 Aliases: `ds c`, `ds build`
 
 ### `ds run [path]`
@@ -42,6 +46,7 @@ ds run                       # the current project
 ds run hello.ds              # one file
 ds run --target llvm         # as a native program, whatever the project is for
 ds run . -- one two          # with arguments for the program
+ds run --release             # optimized, as `ds compile` builds it
 ```
 
 A project runs as what it's built for: the native program, or JavaScript, which
@@ -50,8 +55,11 @@ can. You see only what the program prints, and its exit status is the program's.
 What follows `--` is the program's own: a native one reads it with
 [`os::args`](../reference/os/#arguments).
 
-What it builds goes in the project's `output/run`, or the user's cache directory for a
-file on its own.
+A native program is built with the [dev profile](#profiles), which compiles several times
+faster than `ds compile` does; `--release` builds it as `ds compile` does.
+
+What it builds goes in the project's `output/run-dev` (or `output/run-release`), or the
+user's cache directory for a file on its own.
 
 ### `ds test [path]`
 
@@ -107,6 +115,28 @@ Running `ds` with no subcommand starts the REPL.
 
 Typecheck and evaluate a small snippet, printing an inferred type string.
 
+## Profiles
+
+A native program is built for one of two profiles, which decide how much LLVM optimizes it:
+
+| Profile | Used by | Optimizes | |
+|---|---|---|---|
+| `dev` | `ds run`, `ds test`, `ds compile --dev` | `none` | Compiles fast: a large program in a fraction of the time |
+| `release` | `ds compile`, `ds run --release`, `ds test --release` | `full` | Runs fast: what you ship |
+
+A program does the same whichever it's built with. A dev build runs slower, most of all in
+code that does a lot of small steps, like reading and writing JSON (around three times
+slower), and its backtraces have more in them, as nothing is folded into what calls it.
+
+Change what a profile does in [`duckstruct.toml`](#duckstructtoml):
+
+```toml
+[profile.dev]
+optimize = "full"   # "none" (the default for dev) or "full"
+```
+
+JavaScript is built the same way for both.
+
 ## Targets
 
 The two backends are for two places a program runs:
@@ -152,4 +182,11 @@ width = 100
 
 # Whether statements end with `;` (default: false, only where one is needed)
 semicolons = false
+
+# LLVM-only: how much each profile optimizes, "none" or "full" (see Profiles)
+[profile.dev]
+optimize = "none"
+
+[profile.release]
+optimize = "full"
 ```

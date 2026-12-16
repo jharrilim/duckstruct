@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 
+use compile::manifest::Profile;
 use compile::{Compiler, TargetLang};
 
-/// Run the compile command. Compiles the file or project at the given path, printing any
-/// failure's diagnostics to stderr. Returns whether the compile succeeded.
-pub fn run(path: PathBuf) -> bool {
+/// Run the compile command. Compiles the file or project at the given path for `profile`,
+/// printing any failure's diagnostics to stderr. Returns whether the compile succeeded.
+pub fn run(path: PathBuf, profile: Profile) -> bool {
   let result = match compile::resolve_entry_and_project_root(&path) {
     Ok((entry_path, project_root)) => {
       let target = match &project_root {
@@ -17,6 +18,7 @@ pub fn run(path: PathBuf) -> bool {
       Compiler::new()
         .exiting_after(true)
         .reusing_builds()
+        .with_profile(profile)
         .compile_file(entry_path, project_root, target)
     }
     Err(err) => Err(err),

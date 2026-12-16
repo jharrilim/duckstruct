@@ -58,6 +58,9 @@ pub struct Database {
   /// The bodies of functions written with a `?`, each with whether the function says it
   /// gives an `Option` (else it gives a `Result`).
   try_bodies: data_structures::FxHashMap<DatabaseIdx, bool>,
+  /// The bodies of the functions that are tests' bodies (`test "name" { ... }`), when
+  /// tests are run.
+  test_bodies: data_structures::FxHashSet<DatabaseIdx>,
   /// Where a `use` is written inside a block: it can only be at a file's top level, so
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
@@ -313,6 +316,11 @@ impl Database {
         _ => None,
       })
       .collect()
+  }
+
+  /// Whether `body` is a test's body (`test "name" { ... }`), which the test runner calls.
+  pub fn is_test_body(&self, body: DatabaseIdx) -> bool {
+    self.test_bodies.contains(&body)
   }
 
   /// Whether `idx` was lowered from the prelude.
@@ -1482,6 +1490,9 @@ impl Database {
     let body = self.lower_expr(test.body().map(ast::Expr::Function));
     if self.tests == Tests::Checked {
       return vec![Stmt::Expr(name), Stmt::Expr(body)];
+    }
+    if let Expr::Function { body, .. } = &self.exprs[body] {
+      self.test_bodies.insert(*body);
     }
     let call = self.lower_as_if("__case(0, 0)", test.keyword_span());
     if let Expr::FunctionCall { args, .. } = &mut self.exprs[call] {
