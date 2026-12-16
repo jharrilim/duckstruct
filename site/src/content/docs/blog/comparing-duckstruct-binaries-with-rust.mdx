@@ -22,6 +22,12 @@ expect findings like these to change as it does.
 
 ## The comparison
 
+:::note[Updated]
+Duckstruct now prints a backtrace when a program fails, as Rust does. The section on
+binary size now says how much of Rust's size is its backtraces, and the run-time numbers
+were measured again with Duckstruct's backtraces in place.
+:::
+
 We wrote three small programs twice, once in Duckstruct and once in Rust, compiled both
 through LLVM 21, and read the IR. Rust was built at its most optimized settings: whole-program
 link-time optimization, one codegen unit, `panic = "abort"`.
@@ -70,7 +76,7 @@ start:
 | Lines in `main`, word program | 5 | 1,387 |
 | Smallest stripped binary | 14 KB | 289 KB |
 | Split 16,000 words read at run time | 4.7M instructions | 3.2–3.3M instructions |
-| Start up and exit | 284K instructions | 410K instructions |
+| Start up and exit | 283K instructions | 410K instructions |
 
 ## How Rust was built
 
@@ -210,7 +216,7 @@ fn main() { println!("fib(18) = {}", fib(18)); }
 Both print `fib(18) = 2584`. Rust calls `fib(18)` when the program runs: LLVM inlines some
 of the recursion but doesn't fold it.
 
-## The binaries are about 20 times smaller
+## The binaries are about 20 times smaller, mostly because of backtraces
 
 Duckstruct generates its small runtime as part of the program and links only libc. Rust
 links its standard library: formatting, panics, backtraces. Built for size, Rust's
@@ -226,7 +232,40 @@ programs were 289 to 306 KB stripped; each Duckstruct program was 14 KB.
 	caption="The fib program. Built for speed, Rust keeps its symbols."
 />
 
-## When inputs arrive at run time, Rust leads by up to 1.8 times
+Most of that difference is backtraces. Of the 224 KB of code in Rust's fib program built
+for size, 172 KB is what prints a backtrace when the program panics: reading the
+program's debug information, decompressing it and demangling names. Formatting is 10 KB,
+panicking 3 KB, and everything else, the program included, 39 KB.
+
+<Bars
+	rows={[
+		{ label: 'Backtraces', value: 171566, text: '172 KB' },
+		{ label: 'Everything else', value: 39055, text: '39 KB' },
+		{ label: 'Formatting', value: 10230, text: '10 KB' },
+		{ label: 'Panicking', value: 2794, text: '3 KB' },
+	]}
+	caption="The code in Rust's fib program built for size, by what it's for."
+/>
+
+Duckstruct now prints [backtraces](../../docs/errors/#backtraces) too, in a different way.
+Each function that calls another keeps a frame pointer, and the program carries a small
+table of where each function starts and its name. When it fails, it walks the frames and
+looks up each one. That costs about 3 KB, and only in a program that can fail. The three
+programs here fold to a single print, can't fail, and carry none of it.
+
+Rust's 172 KB buys more than Duckstruct's 3 KB:
+
+- **Where it failed.** Rust's panic message names the file, line and column. Duckstruct's
+  does for a failed `assert`, but not yet for an index out of range.
+- **Every frame.** With debug information, Rust's backtrace shows the file and line of
+  each frame, including functions that were inlined. Duckstruct's doesn't show functions
+  LLVM inlined into their callers.
+
+Built for size and stripped, though, Rust's binary has no names left to print: its
+backtrace is empty. Duckstruct's table is part of the program's data, so stripping leaves
+it.
+
+## When inputs arrive at run time, Rust leads by up to 1.5 times
 
 With the inputs read from an environment variable, nothing can be folded, so this compares
 the code each compiler generates. Instruction counts come from Valgrind and don't vary
@@ -235,9 +274,14 @@ between runs; times are the median of 15 runs, interleaved.
 | Program | Duckstruct | Rust, tuned | What decides it |
 | --- | --- | --- | --- |
 | Split 16,000 words, keep the longest | 4.7M instructions | 3.3M (speed), 3.2M (size) | Duckstruct copies each word into a string of its own; Rust borrows slices of the text. |
-| fib(27) | 7.9M instructions | 8.0M with `f64`, 6.4M with `u64` | Over doubles, the same recursion. |
-| fib(38), time | 194 ms | 193 ms with `f64`, 109 ms with `u64` | Every Duckstruct number is a double. |
-| Start up and exit | 284K instructions | 410K instructions | Duckstruct has no runtime to set up beyond libc. |
+| fib(27) | 8.9M instructions | 8.0M with `f64`, 6.4M with `u64` | Over doubles, the same recursion, but Duckstruct keeps a frame pointer in each call. |
+| fib(38), time | 166 ms | 193 ms with `f64`, 113 ms with `u64` | Every Duckstruct number is a double. |
+| Start up and exit | 283K instructions | 410K instructions | Duckstruct has no runtime to set up beyond libc. |
+
+The frame pointers that Duckstruct's backtraces walk cost two instructions in each call
+that keeps one: 12% more instructions for fib(27), and under 1% for the word split. Even
+so, Duckstruct's fib(38) ran faster than Rust's `f64` version every time we measured.
+We haven't found out why, so we don't count that as a win.
 
 The word split took 7.3 million instructions before this round of work, 40% of it in
 `malloc`, one call per word. Duckstruct's runtime now gives out small blocks from its own
@@ -262,9 +306,10 @@ pool of freed blocks, in a few loads and stores each.
 
 ## Where Duckstruct still loses
 
-- **Every number is a double.** Rust's `u64` fib is 1.8 times faster than Duckstruct's;
-  against Rust's `f64` version, the two are even. Integer types, written like
-  `12345i32`, are planned.
+- **Every number is a double.** Rust's `u64` fib is 1.5 times faster than Duckstruct's.
+  Integer types, written like `12345i32`, are planned.
+- **Backtraces say less.** Duckstruct's name functions, without files or lines, and leave
+  out functions that were inlined.
 - **Splitting copies each word.** Strings carry a header before their characters and end
   in a NUL for libc, so a view into the middle of one would need a new string layout.
   Walking the string directly, when a `split` is only looped over, would get most of the
@@ -277,7 +322,7 @@ pool of freed blocks, in a few loads and stores each.
 
 ## How this was measured
 
-Duckstruct at commit `2253f59` on its development branch, with its LLVM 21 backend.
+Duckstruct at commit `b0096e9` on its development branch, with its LLVM 21 backend.
 Rust 1.97.0 with the flags above. Both on x86-64 Linux. Lines in `main` count lines of
 the optimized `.ll` each compiler wrote. Instruction counts are Valgrind's `callgrind`,
 for the whole process. Sizes are of the linked binaries. The Rust programs follow the
