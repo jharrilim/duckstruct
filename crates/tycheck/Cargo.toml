@@ -13,6 +13,7 @@ hir = { path = "../hir" }
 syntax = { path = "../syntax" }
 distance = "0.4.0"
 stacker = "0.1.25"
+imbl = { version = "7.1", default-features = false }
 
 [dev-dependencies]
 parser = { path = "../parser" }
