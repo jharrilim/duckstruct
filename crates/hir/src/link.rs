@@ -120,7 +120,9 @@ fn link_as(
   modules: Vec<Module>,
   standard_library: Option<&str>,
 ) -> (Database, Vec<LinkProblem>) {
+  // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
+  db.hidden_prelude = crate::prelude::hidden_by(&program);
   let mut exports: HashMap<String, Exports> = HashMap::new();
   let mut problems = Vec::new();
   // The modules used, by the program or a module: those with a part of the prelude add it.
@@ -146,7 +148,7 @@ fn link_as(
     db.ref_expr_hir_idx_by_span = refs;
     used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
 
-    let mut names: HashMap<String, String> = HashMap::new();
+    let mut names = db.hidden_prelude.clone();
     let mut given = Exports::default();
     for stmt in &stmts {
       let Some((name, public)) = item_name(stmt) else {
@@ -473,6 +475,24 @@ fn add(db: &mut Database, stmt: Stmt) {
     }
     Stmt::Use { .. } => {}
   }
+}
+
+/// A statement of the prelude's, meaning by each item's name the prelude's own where the
+/// program's hides it.
+pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
+  if db.hidden_prelude.is_empty() {
+    return stmt;
+  }
+  let mut renamer = Renamer {
+    names: db.hidden_prelude.clone(),
+    exports: &HashMap::new(),
+    imports: &Imports::new(),
+    imported: HashSet::new(),
+    scopes: Vec::new(),
+    at: None,
+    problems: &mut Vec::new(),
+  };
+  renamer.top_level(db, stmt)
 }
 
 /// The name a top-level statement defines, and whether it's `pub`.

@@ -166,6 +166,16 @@ fn js_name(name: &str) -> String {
   }
 }
 
+/// A field's name in an object literal. `{ __proto__: v }` would set what the object
+/// inherits from, where `{ ["__proto__"]: v }` makes a field, read as any other is.
+fn js_field(name: &str) -> &str {
+  if name == "__proto__" {
+    "[\"__proto__\"]"
+  } else {
+    name
+  }
+}
+
 /// A function's parameters, as JavaScript identifiers separated by commas.
 fn js_params<'a>(names: impl Iterator<Item = &'a String>) -> String {
   names.map(|n| js_name(n)).collect::<Vec<_>>().join(", ")
@@ -187,7 +197,7 @@ fn ty_as_js_literal(ty: &Ty) -> Option<String> {
     Ty::Object(Some(o)) => {
       let mut parts = Vec::new();
       for (k, t) in o.iter() {
-        parts.push(format!("{}: {}", k, ty_as_js_literal(t)?));
+        parts.push(format!("{}: {}", js_field(k), ty_as_js_literal(t)?));
       }
       Some(format!("{{ {} }}", parts.join(", ")))
     }
@@ -1310,7 +1320,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::Object { fields, .. } => {
         let fields = fields
           .iter()
-          .map(|(k, v)| format!("{}: {}", k, self.generate_expr(v)))
+          .map(|(k, v)| format!("{}: {}", js_field(k), self.generate_expr(v)))
           .collect::<Vec<_>>()
           .join(", ");
         format!("{{ {} }}", fields)
@@ -1325,7 +1335,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedExpr::StructInstance { name, fields, .. } => {
         let fields = fields
           .iter()
-          .map(|(k, v)| format!("{}: {}", k, self.generate_expr(v)))
+          .map(|(k, v)| format!("{}: {}", js_field(k), self.generate_expr(v)))
           .collect::<Vec<_>>()
           .join(", ");
         // An instance of a struct with trait impls carries its struct's name (not as a

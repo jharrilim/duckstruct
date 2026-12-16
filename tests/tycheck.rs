@@ -4007,6 +4007,57 @@ mod array_search {
   }
 }
 
+/// A program's own `Error` hides the prelude's, which the prelude's and the modules' error
+/// types still implement; only the same trait stands in for it.
+mod own_error {
+  use super::*;
+
+  fn errors_of(code: &str) -> Vec<String> {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut t = TyCheck::new(hir::lower(root));
+    t.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    t.diagnostics
+      .items()
+      .iter()
+      .filter(|d| d.is_error())
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  const FAILS: &str =
+    "\nf g(b: bytes) = match b.to_text() { Result::Ok { value } => value, Result::Err { error } => error.message() }\nlet a = g(b\"\\xff\")";
+
+  #[test]
+  fn can_be_anything() {
+    for own in [
+      "struct Error { code: number }\nlet e = Error { code: 1 }",
+      "enum Error { Bad, Worse }\nlet e = Error::Bad",
+      "trait Error { f code(self): number; }\nimpl Error for number { f code(self) = self }\nlet e = 4.code()",
+      "trait Error { f message(self): number; }\nimpl Error for number { f message(self) = self }\nlet e = 4.message()",
+      "f Error(code) = code\nlet e = Error(1)",
+      "let Error = 1\nlet e = Error + 1",
+    ] {
+      let code = format!("{own}{FAILS}");
+      assert_eq!(errors_of(&code), Vec::<String>::new(), "{own}");
+    }
+  }
+
+  #[test]
+  fn the_same_trait_stands_in_for_the_preludes() {
+    let code = "trait Error { f message(self): string; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" }\nf show(e: Error) = e.message()\nf g(b: bytes) = match b.to_text() { Result::Ok { value } => value, Result::Err { error } => show(error) }\nlet a = g(b\"\\xff\")\nf r(n: number): Result<number, Mine> = Result::Ok { value: n }\nlet b = r(1)?";
+    assert_eq!(errors_of(code), Vec::<String>::new());
+  }
+
+  #[test]
+  fn isnt_what_a_failed_try_reports() {
+    let code = "trait Error { f message(self): string; f code(self): number; }\nstruct Mine { a: number }\nimpl Error for Mine { f message(self) = \"mine\" f code(self) = 1 }\nf r(n: number): Result<number, Mine> = Result::Ok { value: n }\nlet b = r(1)?";
+    assert_eq!(
+      errors_of(code),
+      vec!["`?` at the top level can't report `Mine`: it doesn't implement the prelude's `Error`"]
+    );
+  }
+}
+
 /// `let ... else` and `guard ... else` (docs/design/guards.md): the statements after one
 /// are the case where it holds, its `else` block the other.
 mod guards {

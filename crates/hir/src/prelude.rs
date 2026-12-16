@@ -1,6 +1,13 @@
 //! The prelude: types every program has without a `use`, written in duckstruct and lowered
 //! into each program before its own code is checked (see docs/design/errors.md). A program
-//! that defines an item of the same name (its own `Option`, say) keeps its own.
+//! that defines an item of the same name (its own `Option`, say) keeps its own, and goes
+//! without the prelude's, except for `Error`, which is then hidden (`hidden_by`).
+
+use std::collections::HashMap;
+
+use crate::stmt::Stmt;
+use crate::ty::TypeExpr;
+use crate::Database;
 
 /// The prelude's source.
 pub const PRELUDE: &str = r#"
@@ -65,6 +72,48 @@ pub(crate) const USES: &[(&str, &[&str])] = &[
   ("ToNumber", &["Option"]),
   ("ToText", &["Result", "TextError"]),
 ];
+
+/// What the prelude's `Error` is called in a program that has an `Error` of its own, as a
+/// module's item would be: the prelude's error types, and the modules', still implement it.
+const HIDDEN_ERROR: &str = "prelude/Error";
+
+/// The prelude's items that `program`'s own don't replace but hide, each with what it's
+/// called instead: `Error`, unless the program's is the same trait, which stands in for it.
+pub(crate) fn hidden_by(program: &ast::Root) -> HashMap<String, String> {
+  let hidden = program.stmts().any(|stmt| {
+    let name = match &stmt {
+      ast::Stmt::EnumDef(def) => def.name(),
+      ast::Stmt::StructDef(def) => def.name(),
+      ast::Stmt::TraitDef(def) => def.name(),
+      ast::Stmt::VariableDef(def) => def.name(),
+      ast::Stmt::FunctionDef(def) => def.name(),
+      _ => None,
+    };
+    name.is_some_and(|n| n.text() == "Error")
+      && !Database::default()
+        .lower_stmts(stmt)
+        .iter()
+        .any(is_the_error_trait)
+  });
+  hidden
+    .then(|| ("Error".to_string(), HIDDEN_ERROR.to_string()))
+    .into_iter()
+    .collect()
+}
+
+/// Whether `stmt` declares a trait with just the prelude's `Error`'s method.
+fn is_the_error_trait(stmt: &Stmt) -> bool {
+  let Stmt::TraitDef { methods, .. } = stmt else {
+    return false;
+  };
+  matches!(methods.as_slice(), [m] if m.name == "message"
+  && m.params == ["self"]
+  && match &m.ret {
+    None => true,
+    Some(TypeExpr::Named { path, .. }) => path == &["string"],
+    Some(_) => false,
+  })
+}
 
 /// What a program that uses the `file` module has too (as has the module): why a file
 /// couldn't be read or written.

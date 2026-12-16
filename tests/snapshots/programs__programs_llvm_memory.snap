@@ -28,6 +28,7 @@ enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=20 bytes=859
 field_named_as_method: live=0 allocations=10 bytes=339
+field_named_proto: live=0 allocations=96 bytes=4594
 file_errors: live=0 allocations=67 bytes=3251
 fold_from_variant: live=0 allocations=31 bytes=1255
 fold_unchanged_branch: live=0 allocations=5 bytes=328
@@ -108,6 +109,8 @@ objects: live=0 allocations=0 bytes=0
 optional_params: live=0 allocations=88 bytes=4348
 optional_params_async: live=0 allocations=74 bytes=4231
 os_env: live=0 allocations=1 bytes=106
+own_error: live=0 allocations=75 bytes=5118
+own_error_trait: live=0 allocations=37 bytes=2203
 param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754
 push_in_place: live=0 allocations=110 bytes=4012

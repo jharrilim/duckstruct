@@ -304,6 +304,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Oops { why: string }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
   ),
   (
+    "`?` at the top level with an `Error` of the program's own",
+    "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
+  ),
+  (
     "ignored Result",
     "f r(n: number): Result<number, string> = Result::Ok { value: n }\nr(1)\nlet _ = r(2)",
   ),

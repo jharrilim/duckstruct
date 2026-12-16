@@ -28,6 +28,9 @@ pub struct Database {
   destructure_count: usize,
   /// The prelude's definitions in this program (`lower_prelude`).
   prelude_names: std::collections::HashSet<String>,
+  /// What the prelude's items that the program's own hide are called instead
+  /// (`crate::prelude::hidden_by`).
+  pub(crate) hidden_prelude: std::collections::HashMap<String, String>,
   /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
   pub discarded: std::collections::HashSet<Idx<Expr>>,
   /// Where the expression being lowered is: in which loops' bodies or heads, and which
@@ -210,7 +213,8 @@ impl Database {
       if let Some(name) = &name {
         let defined = |name: &str| {
           let prefix = format!("{}::", name);
-          self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix))
+          !self.hidden_prelude.contains_key(name)
+            && (self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix)))
         };
         let uses = crate::prelude::USES
           .iter()
@@ -221,6 +225,7 @@ impl Database {
         }
       }
       for lowered in self.lower_stmts(stmt) {
+        let lowered = crate::link::rename_hidden(self, lowered);
         let name = match &lowered {
           Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => name.clone(),
           // An impl for one of the prelude's own types, or of one of its own traits (not
@@ -354,6 +359,12 @@ impl Database {
   /// Whether `name` is the prelude's (not the program's).
   pub fn is_prelude(&self, name: &str) -> bool {
     self.prelude_names.contains(name)
+  }
+
+  /// What the prelude's item `name` is called in this program: another name when the
+  /// program has its own `name`, which hides it.
+  pub fn prelude_name<'a>(&'a self, name: &'a str) -> &'a str {
+    self.hidden_prelude.get(name).map_or(name, String::as_str)
   }
 
   /// Adds a named definition. A `let` that redefines a name is kept after everything

@@ -1257,6 +1257,18 @@ error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement
 error: could not compile `main.ds` due to 1 error
 
 
+==== `?` at the top level with an `Error` of the program's own
+error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement the prelude's `Error`
+ --> main.ds:5:11
+  |
+5 | print(r(1)?)
+  |           ^ an error here ends the program with its message
+  |
+  = help: this program's own `Error` hides the prelude's: rename it, then implement the prelude's for this type
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== ignored Result
 warning[type::unused_result]: this `Result` is never looked at
  --> main.ds:2:1

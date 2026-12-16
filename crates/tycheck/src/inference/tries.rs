@@ -114,22 +114,38 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         }
         TryKind::Result => {
-          let error_trait = Ty::Trait("Error".to_string());
+          let name = self.hir_db.prelude_name("Error");
+          let hidden = name != "Error";
+          let error_trait = Ty::Trait(name.to_string());
           if !matches!(error, Ty::Generic) && !self.fits(&error, &error_trait) {
+            let (whose, help) = if hidden {
+              (
+                "the prelude's `Error`",
+                "this program's own `Error` hides the prelude's: rename it, then implement \
+                 the prelude's for this type"
+                  .to_string(),
+              )
+            } else {
+              (
+                "`Error`",
+                format!(
+                  "implement `Error` for it: `impl Error for {} {{ f message(self) = ... }}`",
+                  error.written()
+                ),
+              )
+            };
             self.diagnostics.push(
               Diagnostic::error(
                 "type::try",
                 format!(
-                  "`?` at the top level can't report `{}`: it doesn't implement `Error`",
-                  error.written()
+                  "`?` at the top level can't report `{}`: it doesn't implement {}",
+                  error.written(),
+                  whose
                 ),
                 question,
               )
               .with_primary_label("an error here ends the program with its message".to_string())
-              .with_help(format!(
-                "implement `Error` for it: `impl Error for {} {{ f message(self) = ... }}`",
-                error.written()
-              )),
+              .with_help(help),
             );
             return self.ty_db.alloc(TypedExpr::Error);
           }

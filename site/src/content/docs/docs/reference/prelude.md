@@ -68,3 +68,14 @@ strings and bytes are written in
 Duckstruct, and a program can define its own instead. A program that defines its own
 `Option`, say, keeps its own, and then the prelude items that use `Option`, such as
 `xs.get(i)`, `xs.find(keep)` and `s.to_number()`, aren't there.
+
+Your own `Error`, whatever it is, only hides the prelude's. `TextError`, `JsonError` and
+the others still implement the prelude's, so their `message()` is there. Two things need
+the prelude's `Error`, and so don't work with your own:
+
+- `?` at the top level of a program can't report your own error types, as they can't
+  implement the prelude's `Error`.
+- A parameter of your `Error` type doesn't take a `JsonError`, say.
+
+A trait with just `f message(self): string` is the same as the prelude's, and takes its
+place in both.

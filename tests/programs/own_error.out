@@ -1,0 +1,9 @@
+bad
+worse
+hi
+not an input: expected a string at text
+expected `,` or a closing bracket, found end of text at character 2
+ok
+not UTF-8: the character at byte 0 (255) isn't valid
+4
+no shape has a side of -1

@@ -1,0 +1,16 @@
+// JavaScript's `{ __proto__: v }` sets what an object inherits from; here it's a field.
+struct P { __proto__: string, b: number }
+f show(o) = print(o.__proto__)
+let p = match P::decode("{\"__proto__\": \"x\", \"b\": 2}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => P { __proto__: error.message(), b: 0 },
+}
+show(p)
+let o = { __proto__: p.b, c: p.b }
+print(o.__proto__)
+print(o == { __proto__: p.b, c: p.b })
+print(o == { __proto__: p.b + 1, c: p.b })
+let { __proto__, c } = o
+print(__proto__ + c)
+show({ __proto__: 5, c: 1 })
+print(P::encode(p))

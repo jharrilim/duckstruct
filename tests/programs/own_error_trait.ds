@@ -1,0 +1,25 @@
+// A trait of the program's called `Error` with other methods than the prelude's.
+struct Input { text: string }
+trait Error {
+  f message(self): string;
+  f code(self): number;
+}
+struct Missing { what: string }
+struct Denied { who: string }
+impl Error for Missing {
+  f message(self) = self.what + " is missing"
+  f code(self) = 404
+}
+impl Error for Denied {
+  f message(self) = self.who + " may not"
+  f code(self) = 403
+}
+
+f show(e: Error) = print("${e.code()}: ${e.message()}")
+show(Missing { what: "it" })
+show(Denied { who: "they" })
+for e in [Missing { what: "this" }, Denied { who: "you" }] { show(e) }
+print(match Input::decode("{\"text\": true}") {
+  Result::Ok { value } => value.text,
+  Result::Err { error } => error.message(),
+})

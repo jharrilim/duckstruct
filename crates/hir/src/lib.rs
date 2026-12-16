@@ -26,6 +26,7 @@ pub type DatabaseIdx = data_structures::arena::Idx<Expr>;
 /// definitions: each prelude item the program doesn't define itself.
 pub fn lower(ast: ast::Root) -> Database {
   let mut db = Database::default();
+  db.hidden_prelude = prelude::hidden_by(&ast);
   db.lower(ast);
   let used: Vec<String> = db
     .uses
