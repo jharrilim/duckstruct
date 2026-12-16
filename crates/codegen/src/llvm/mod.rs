@@ -73,6 +73,8 @@ pub struct LlvmGenerator<'tycheck> {
   tasks: RefCell<Vec<Kind>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
+  /// The structs whose boxes' values are being worked out, innermost last.
+  boxing: RefCell<Vec<String>>,
   /// Boxes (`Kind::Boxed`): each struct instance type that holds itself, by name and type
   /// arguments, and its value's kind inside (`None` while it's being worked out, then
   /// `Some(None)` if the backend can't tell it).
@@ -111,6 +113,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       unions: RefCell::new(Vec::new()),
       tasks: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
+      boxing: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
       holders: RefCell::new(None),
       cancels: Cell::new(false),

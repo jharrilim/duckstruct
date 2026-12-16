@@ -92,8 +92,8 @@ Lowering (`mir/lower.rs`) makes every decision about the program:
   combination (and, for a closure that captured something, per function shape), on
   first use.
 - **Return kinds the type checker didn't pin down** are learned by lowering the body: a
-  recursive call met along the way assumes a number (or, joined with a branch of another
-  kind, that kind). If the body then returns something else, or fails (using the
+  recursive call met along the way assumes what the function's own type gives, if that has
+  a kind, else a number (or, joined with a branch of another kind, that kind). If the body then returns something else, or fails (using the
   assumed number as an array, say), it is lowered again assuming other kinds in turn
   (`settle_recursion`: what it returned, the arguments', then a string, a boolean and
   an empty array), until one gives back the kind assumed; else with the kind it first
