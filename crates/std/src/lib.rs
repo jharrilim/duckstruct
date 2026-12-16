@@ -65,6 +65,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "json",
     source: include_str!("js/json.js"),
   },
+  // The `time` module's timer (`Duckstruct.Lib.Time`).
+  JsRuntimeAsset {
+    id: "time",
+    source: include_str!("js/time.js"),
+  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.
@@ -175,6 +180,7 @@ register_stdlib! {
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
+    time => time::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
     sqlite => sqlite::DESCRIPTOR;

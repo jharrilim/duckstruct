@@ -139,6 +139,7 @@ returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
+sleep: live=0 allocations=120 bytes=5018
 small_numbers: live=0 allocations=2 bytes=64
 sqlite_basic: live=0 allocations=111 bytes=6191
 sqlite_errors: live=0 allocations=76 bytes=4471

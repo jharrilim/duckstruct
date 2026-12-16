@@ -286,7 +286,7 @@ f __net_error(code: string, address: string, host: string): NetError =
 "#;
 
 /// `{ ok, n, data, text }`: what an async leaf's task gives.
-fn outcome() -> Ty {
+pub(crate) fn outcome() -> Ty {
   let mut fields = FxIndexMap::default();
   fields.insert("ok".to_string(), Ty::Boolean(None));
   fields.insert("n".to_string(), Ty::Number(None));

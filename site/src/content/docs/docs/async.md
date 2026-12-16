@@ -70,6 +70,9 @@ let both = await { a: read("a.txt"), b: read("b.txt") }
 print(a? + " " + b? + " " + both.b?)
 ```
 
+To wait for a time rather than for work, use [`sleep`](../reference/time/), from the `time`
+module.
+
 ## Fire and forget
 
 Leaving out `await` starts the work and carries on without waiting for it. The program

@@ -26,6 +26,9 @@
  * - A connection can be over TLS (`ds_net_connect_tls`, with `tls.c`, in a program compiled
  *   with `DS_TLS`): once connected it's a `HANDSHAKE` until the two sides agree. From then
  *   on only `receive`, `send_writes` and closing differ: what's in the buffer is decrypted.
+ * - Timers (`ds_net_sleep`, for the `time` module) are tasks in a heap, the first due on
+ *   top. `poll()` waits no longer than for that one.
+ *
  * - A connection its user is done with, but whose other side would take more, can be kept
  *   (`ds_net_keep`) for whoever next wants one to the same place (`ds_net_take`), which
  *   saves connecting, and TLS's handshake. Those kept wait for nothing, so they don't keep
@@ -175,6 +178,16 @@ typedef struct job {
   int err;
 } job;
 
+/* A task that finishes at a time, by `now_ms()`; and how many timers were set before it, as
+ * those due together go off in the order they were set. */
+typedef struct {
+  void *task;
+  int64_t at, nth;
+} timer;
+
+/* A heap: `timers[i]` is due before `timers[2 * i + 1]` and `timers[2 * i + 2]`. */
+static timer *timers;
+static int64_t timer_count, timer_room, timers_set;
 static sock *slots;
 static int64_t slot_count;
 static done *ready_head, *ready_tail;
@@ -962,6 +975,42 @@ void ds_net_listen(void *task, const void *host, const void *port) {
   free(p);
 }
 
+static int due_before(timer a, timer b) { return a.at != b.at ? a.at < b.at : a.nth < b.nth; }
+
+/* Puts `t` in place `i` of the heap, or where it belongs above or below that. */
+static void place_timer(int64_t i, timer t) {
+  while (i > 0 && due_before(t, timers[(i - 1) / 2])) {
+    timers[i] = timers[(i - 1) / 2];
+    i = (i - 1) / 2;
+  }
+  for (;;) {
+    int64_t next = 2 * i + 1;
+    if (next + 1 < timer_count && due_before(timers[next + 1], timers[next])) next++;
+    if (next >= timer_count || !due_before(timers[next], t)) break;
+    timers[i] = timers[next];
+    i = next;
+  }
+  timers[i] = t;
+}
+
+/* Finishes `task` once `ms` milliseconds have passed, or at once if that's none. */
+void ds_net_sleep(void *task, double ms) {
+  setup();
+  pending++;
+  if (!(ms > 0)) {
+    succeed(task, 0);
+    return;
+  }
+  if (timer_count == timer_room) {
+    timer_room = timer_room ? timer_room * 2 : 16;
+    timers = must(realloc(timers, (size_t)timer_room * sizeof *timers));
+  }
+  /* (Part of this millisecond has gone already.) */
+  timer t = {task, now_ms() + wait_of(ms) + 1, timers_set++};
+  timer_count++;
+  place_timer(timer_count - 1, t);
+}
+
 void ds_net_lookup(void *task, const void *host) {
   setup();
   pending++;
@@ -1267,7 +1316,7 @@ static short interest(int64_t i) {
 
 /* How long `poll()` may wait before a limit passes, in milliseconds: -1 for ever. */
 static int until_limit(void) {
-  int64_t by = 0;
+  int64_t by = timer_count ? timers[0].at : 0;
   for (int64_t i = 0; i < slot_count; i++) {
     sock *s = &slots[i];
     if (!s->used) continue;
@@ -1285,10 +1334,15 @@ static int until_limit(void) {
   return left <= 0 ? 0 : left > 1000000 ? 1000000 : (int)left;
 }
 
-/* Fails the reads, writes, connects and lookups whose limit has passed, and closes the
- * connections kept long enough. */
+/* Fails the reads, writes, connects and lookups whose limit has passed, closes the
+ * connections kept long enough, and finishes the timers that are due. */
 static void expire(void) {
   int64_t now = 0;
+  while (timer_count && now_ms() >= timers[0].at) {
+    succeed(timers[0].task, 0);
+    timer_count--;
+    if (timer_count) place_timer(0, timers[timer_count]);
+  }
   for (int64_t i = 0; i < slot_count; i++) {
     sock *s = &slots[i];
     if (s->used && s->kind == CONNECTING && s->try_by && now_ms() >= s->try_by) {

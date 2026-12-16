@@ -24,6 +24,7 @@ const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const JSON_RUNTIME_ID: &str = "json";
+const TIME_RUNTIME_ID: &str = "time";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -1170,6 +1171,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if callee == "__time_sleep" {
+          self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
+          let sync = if self.sync_mode.get() { "Sync" } else { "" };
+          format!("Duckstruct.Lib.Time.sleep{}({})", sync, args_str)
         } else if callee == "json/__parse_text" {
           // `json`'s `parse`: the engine's `JSON.parse`, with the module's own parser
           // for the text where they could differ.

@@ -26,7 +26,7 @@ exist is the one place LLVM can't go: the browser.
 ## What it means
 
 - A standard library module says which backends it supports (`ModuleDescriptor::backends`).
-  `file`, `net`, `http`, `os` and `sqlite` are LLVM only; `json`, `math` and the prelude are on both.
+  `file`, `net`, `http`, `os` and `sqlite` are LLVM only; `json`, `math`, `time` and the prelude are on both.
 - Compiling a program that uses a native-only module to JavaScript is an error,
   `module::native_only`, at its `use` (or at its `use` of the module of its own that uses
   one). The error says to build with LLVM.
@@ -51,10 +51,10 @@ so it gets its values and tasks without `file`:
   a plain `T`, as in `f pause(n: number | Task<number>) = n.await`. Awaiting its task
   suspends the caller on both backends, though not for long (see below).
 
-## Gap
+## Gap, closed
 
-Nothing on both backends gives a task that stays unfinished for a while: the tasks above
-are done by the time their call returns on LLVM, and within a few microtasks in
-JavaScript. `async_fire_and_forget` needs one (work still going when the program's own
-statements end), so it uses `file` and runs on LLVM only, as do the `async_files` tests
-of several tasks overlapping. A timer on both backends would close this.
+Nothing on both backends gave a task that stays unfinished for a while: the tasks above are
+done by the time their call returns on LLVM, and within a few microtasks in JavaScript. So
+`async_fire_and_forget` (work still going when the program's own statements end), and the
+`async_files` tests of several tasks overlapping, use `file` and run on LLVM only. `time`'s
+`sleep` is such a task, and its test (`tests/programs/sleep.ds`) covers both, on both.

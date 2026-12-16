@@ -88,6 +88,7 @@ export default defineConfig({
 						'docs/reference/file',
 						'docs/reference/json',
 						'docs/reference/math',
+						'docs/reference/time',
 						'docs/reference/net',
 						'docs/reference/http',
 						'docs/reference/os',

@@ -123,10 +123,12 @@ pub(crate) enum NetOp {
   Limit,
   Keep,
   Take,
+  /// The `time` module's: a timer, which the same runtime waits for.
+  Sleep,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 17] = [
+  pub(crate) const ALL: [NetOp; 18] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -144,10 +146,14 @@ impl NetOp {
     NetOp::Limit,
     NetOp::Keep,
     NetOp::Take,
+    NetOp::Sleep,
   ];
 
-  /// The leaf `name` is (`__net_read` is `Read`).
+  /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
   pub(crate) fn leaf(name: &str) -> Option<NetOp> {
+    if name == "__time_sleep" {
+      return Some(NetOp::Sleep);
+    }
     let name = name.strip_prefix("__net_")?;
     NetOp::ALL.into_iter().find(|op| op.name() == name)
   }
@@ -172,6 +178,7 @@ impl NetOp {
       NetOp::Limit => "limit",
       NetOp::Keep => "keep",
       NetOp::Take => "take",
+      NetOp::Sleep => "sleep",
     }
   }
 
@@ -181,7 +188,9 @@ impl NetOp {
       NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log => &[Kind::Str],
-      NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive => &[Kind::Number],
+      NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive | NetOp::Sleep => {
+        &[Kind::Number]
+      }
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write => &[Kind::Number, Kind::Bytes],

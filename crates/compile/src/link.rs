@@ -95,8 +95,15 @@ pub(crate) fn link_executable(
     })
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let mut parts = Parts::default();
+  // `time` waits with the `net` runtime.
+  let mut modules: Vec<&str> = modules
+    .iter()
+    .map(|m| if *m == "time" { "net" } else { m })
+    .collect();
+  modules.sort_unstable();
+  modules.dedup();
   for module in modules {
-    match *module {
+    match module {
       "net" => {
         let source = obj_path.with_extension("net.c");
         write(&source, net::RUNTIME_C)?;

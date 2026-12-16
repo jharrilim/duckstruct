@@ -171,7 +171,8 @@ use file::{ read }
 
 See the Reference section for what each builtin module has:
 [`file`](../reference/file/) for reading and writing files,
-[`json`](../reference/json/) for parsing and writing JSON, and
+[`json`](../reference/json/) for parsing and writing JSON,
+[`time`](../reference/time/) for waiting, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 

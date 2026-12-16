@@ -1,6 +1,6 @@
 # Cancelling tasks
 
-Status: step 1 (`with let`) is built. This is phase 3 of [async.md](async.md).
+Status: steps 1 (`with let`) and 2 (`sleep`) are built. This is phase 3 of [async.md](async.md).
 
 ## Goal
 
@@ -176,7 +176,8 @@ Cancelling a task that's waiting on the system has to end that wait:
 ### The timer
 
 `sleep` goes in the `net` runtime (`net.c`), which already waits for the nearest of many
-deadlines. A program that uses `time` is linked with it. In JavaScript it's `setTimeout`.
+deadlines. The timers are a heap, as a server with a limit on its handlers sets one for each
+request. A program that uses `time` is linked with it. In JavaScript it's `setTimeout`.
 
 That also closes the gap noted in [targets.md](targets.md): nothing on both backends gives a
 task that stays unfinished for a while, so some tests of tasks only run natively.
@@ -213,7 +214,7 @@ Each is a branch with its tests and docs, and is useful without the next.
    block of `let x = e`, then `Expr::Closing`, which holds the body and the call that closes
    `x`. JavaScript writes that as `try` and `finally`; natively the call is made on each way
    out, as it's lowered.
-2. **`time::sleep`**, on both backends.
+2. **`time::sleep`**, on both backends. Done.
 3. **Cancelling and `within`**, natively and in JavaScript.
 4. **`Timeouts { handler }`.**
 
