@@ -1,6 +1,7 @@
 // A fold with `||` in place of a starting value starts from the first element kept, runs
 // its body for the rest, and gives `Option::Some` of what it built, or `Option::None` when
-// no element was kept. Its index is optional, as in any fold.
+// no element was kept. Its index is optional, as in any fold. Each runs on elements decoded
+// when the program runs, and some on elements known while checking too.
 f show(o: Option<number>) = match o {
   Option::Some { value } => print("some ${value}"),
   Option::None => print("none"),
@@ -31,5 +32,25 @@ match for w in words || |s| s + "-" + w {
   Option::None => print("no words"),
 }
 
+// Elements decoded when the program runs.
+struct Input { ns: [number], none: [number], odd: [number], big: [number], words: [string] }
+let input = match Input::decode("{\"ns\": [3, 8, 2, 9, 4], \"none\": [], \"odd\": [1, 3, 5], \"big\": [1, 2, 30, 4], \"words\": [\"duck\", \"struct\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { ns: [], none: [], odd: [], big: [], words: [] },
+}
+show(total(input.ns))
+show(total(input.none))
+show(largest(input.ns))
+show(even_total(input.ns))
+show(even_total(input.odd))
+show(weighted(input.ns))
+show(until_big(input.big))
+show(until_big(input.ns))
+match for w in input.words || |s| s + "-" + w {
+  Option::Some { value } => print(value),
+  Option::None => print("no words"),
+}
+
 // A fold with a starting value can leave out its index too.
 print(for x in [1, 2, 3] |10| |acc| acc + x)
+print(for x in input.ns |10| |acc| acc + x)

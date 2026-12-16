@@ -1,6 +1,7 @@
 // A function sees the definitions in scope where it's defined, even when it's first
 // called after a name it uses is defined again, and even when it calls a function
-// defined further down.
+// defined further down. Each is called on a number known while checking, and on one
+// decoded when the program runs.
 
 // In a block.
 f run(m: number) = {
@@ -28,3 +29,13 @@ let b = 50
 f after(x) = x * 2
 print(top(4))
 print(b)
+
+// On a number decoded when the program runs.
+struct Input { m: number }
+let input = match Input::decode("{\"m\": 3}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { m: 0 },
+}
+print(run(input.m))
+print(kept(input.m))
+print(top(input.m))

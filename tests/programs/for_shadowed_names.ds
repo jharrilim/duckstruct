@@ -1,6 +1,7 @@
 // A `for` loop's accumulator names shadow its element's name: in `|acc, i|`, an `i` that
 // is also the element's name is the index, in the body and in `where`. The long loops
-// run when the program does; the short ones are worked out when compiling.
+// run when the program does, on a length it decodes; the short ones are worked out when
+// compiling.
 f long(n: number) = {
   let xs = for k in 0..n |[]| |acc, j| acc.push(k * 10)
   print(for i in 0..n |0| |acc, i| acc + i)
@@ -11,7 +12,12 @@ f long(n: number) = {
   print(for i in xs |0| |i, i| i * 2)
   print(for i in xs |0| |acc, i| if i == 5 { break acc } else { acc + i })
 }
-long(30000)
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 30000}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+long(input.n)
 
 print(for i in [10, 20, 30] |0| |acc, i| acc + i)
 print(for i in [10, 20, 30] where i > 0 |0| |acc, i| acc + i)

@@ -1,3 +1,4 @@
+// folds: a regression for a checker rejection
 // A struct pushed onto an array of that struct, which the checker once rejected for
 // comparing the array's struct with the pushed value's fields alone.
 struct P { x: number }

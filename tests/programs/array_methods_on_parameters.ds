@@ -18,3 +18,14 @@ report([4, 5, 6, 7])
 // An object with its own `push` keeps it.
 f use_push(p) { print(p.push(21)) }
 use_push({ push: f(x) = x * 2 })
+
+// The same, on arrays and a number decoded when the program runs.
+struct Input { xs: [number], n: number }
+let input = match Input::decode("{\"xs\": [1, 2], \"n\": 100}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { xs: [], n: 0 },
+}
+print(last(input.xs))
+show(input.xs)
+grow(input.n)
+report(input.xs)

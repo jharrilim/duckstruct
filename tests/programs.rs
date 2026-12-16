@@ -13,6 +13,10 @@
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`.
 //!
+//! Each program must print something worked out when it runs, or start with a
+//! `// folds: reason` line saying it's about what the checker decides (see
+//! `programs_print_what_they_work_out_when_they_run`).
+//!
 //! A program that ends with an error has a `name.err` too: what it must write to stderr,
 //! ending with status 1 (a `?` at the top level on an `Err`).
 //!
@@ -101,12 +105,16 @@ fn write_modules(program: &Program, dir: &Path) -> Result<(), String> {
 
 /// The reason a program skips `backend`, from a leading `// skip-<backend>: reason` line.
 fn skip_reason(program: &Program, backend: &str) -> Option<String> {
-  let marker = format!("// skip-{}:", backend);
+  leading_comment(program, &format!("// skip-{}:", backend))
+}
+
+/// The rest of a leading comment line of `program` that starts with `marker`.
+fn leading_comment(program: &Program, marker: &str) -> Option<String> {
   program
     .source
     .lines()
     .take_while(|l| l.starts_with("//"))
-    .find_map(|l| l.strip_prefix(&marker).map(|r| r.trim().to_string()))
+    .find_map(|l| l.strip_prefix(marker).map(|r| r.trim().to_string()))
 }
 
 /// Run `program`'s compiled `cmd` and return its stdout, or a description of what went
@@ -219,6 +227,124 @@ fn programs_javascript() {
   if has_node() {
     check_all("js", run_js);
   }
+}
+
+/// The checker folds whatever it knows, so a program whose inputs are all literals compiles
+/// to nothing but `console.log(<constant>)`, and neither backend's code for what it tests
+/// runs. Every program must print something worked out when it runs (read its inputs with
+/// `Input::decode("{...}")`), unless it's about what the checker decides and says so with a
+/// leading `// folds: reason` line. A program that fails on purpose (a `.err`) does its
+/// failing when it runs, so it counts.
+#[test]
+fn programs_print_what_they_work_out_when_they_run() {
+  let mut constant = Vec::new();
+  for program in programs() {
+    if program.failure.is_some()
+      || skip_reason(&program, "js").is_some()
+      || leading_comment(&program, "// folds:").is_some()
+    {
+      continue;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    fs::write(&entry, &program.source).expect("write program");
+    write_modules(&program, dir.path()).expect("write modules");
+    // A program that doesn't compile fails `programs_javascript`, which says why.
+    if Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .is_err()
+    {
+      continue;
+    }
+    let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
+    if prints_only_constants(&js) {
+      constant.push(program.name);
+    }
+  }
+  assert!(
+    constant.is_empty(),
+    "these programs compile to nothing but constant prints, so no backend runs what they \
+     test: decode their inputs when they run, or start them with `// folds: reason` if \
+     they're about what the checker decides:\n  {}",
+    constant.join("\n  ")
+  );
+}
+
+/// Whether `js` prints something, and every `console.log` in it prints a literal.
+fn prints_only_constants(js: &str) -> bool {
+  let args = console_log_args(js);
+  !args.is_empty() && args.iter().all(|a| is_js_literal(a.trim()))
+}
+
+/// The argument text of each `console.log(...)` in `js`.
+fn console_log_args(js: &str) -> Vec<&str> {
+  const CALL: &str = "console.log(";
+  let bytes = js.as_bytes();
+  let mut args = Vec::new();
+  let mut from = 0;
+  while let Some(at) = js[from..].find(CALL) {
+    let start = from + at + CALL.len();
+    let (mut depth, mut quote, mut i) = (1, None, start);
+    while depth > 0 && i < bytes.len() {
+      let c = bytes[i];
+      match quote {
+        Some(_) if c == b'\\' => i += 1,
+        Some(q) if c == q => quote = None,
+        Some(_) => {}
+        None if matches!(c, b'\'' | b'"' | b'`') => quote = Some(c),
+        None if c == b'(' => depth += 1,
+        None if c == b')' => depth -= 1,
+        None => {}
+      }
+      i += 1;
+    }
+    args.push(&js[start..i.saturating_sub(1)]);
+    from = i;
+  }
+  args
+}
+
+/// Whether `s` is a JavaScript number, boolean or quoted string, as the JavaScript backend
+/// writes a folded value.
+fn is_js_literal(s: &str) -> bool {
+  let unsigned = s.strip_prefix('-').unwrap_or(s);
+  if matches!(s, "true" | "false" | "NaN") || unsigned == "Infinity" {
+    return true;
+  }
+  if unsigned.starts_with(|c: char| c.is_ascii_digit())
+    && unsigned
+      .chars()
+      .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
+  {
+    return true;
+  }
+  let Some(q) = s.chars().next().filter(|&c| c == '\'' || c == '"') else {
+    return false;
+  };
+  let Some(inner) = s[1..].strip_suffix(q) else {
+    return false;
+  };
+  let mut escaped = false;
+  inner.chars().all(|c| {
+    let ok = escaped || c != q;
+    escaped = !escaped && c == '\\';
+    ok
+  })
+}
+
+#[test]
+fn constant_prints_are_told_apart() {
+  assert!(prints_only_constants(
+    "console.log(7);\nconsole.log(-0.5);\nconsole.log('a\\'b');\nconsole.log(\"x\");\nconsole.log(-Infinity);"
+  ));
+  assert!(!prints_only_constants(""));
+  assert!(!prints_only_constants(
+    "console.log(1);\nconsole.log(n * 2);"
+  ));
+  assert!(!prints_only_constants("console.log('a' + b);"));
+  assert!(!prints_only_constants(
+    "console.log(Duckstruct.Lib.Values.printed(f(1)));"
+  ));
 }
 
 /// Compile `program` with `compiler` as a linked LLVM executable in `dir`, returning its

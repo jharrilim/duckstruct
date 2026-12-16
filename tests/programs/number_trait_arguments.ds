@@ -1,3 +1,4 @@
+// folds: what the checker decides, that a number fits a function-typed parameter
 // A number passed to a function-typed parameter is a number, even when `number` has
 // trait methods: it fits `number`, and a shape that asks for those methods.
 

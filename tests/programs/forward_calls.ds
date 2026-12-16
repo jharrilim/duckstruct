@@ -1,3 +1,4 @@
+// folds: what the checker decides, the type of a call to a function defined further down
 // A function body may call a function defined further down, and the call has that
 // function's type, as it would if it were defined first.
 

@@ -1,4 +1,5 @@
-// A top-level `let` named after the method it calls: the call is still the method's.
+// A top-level `let` named after the method it calls: the call is still the method's. On a
+// box known while checking, and on one made from a number decoded when the program runs.
 struct Box { n: number }
 trait Measure { f size(self): number; }
 impl Measure for Box { f size(self) = self.n }
@@ -6,5 +7,16 @@ impl Measure for Box { f size(self) = self.n }
 let size = Box { n: 3 }.size()
 print(size)
 let box = Box { n: 4 }
+let doubled = box.size() * 2
+print(doubled)
+
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 5}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+let size = Box { n: input.n }.size()
+print(size)
+let box = Box { n: input.n + 1 }
 let doubled = box.size() * 2
 print(doubled)

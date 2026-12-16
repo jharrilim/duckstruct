@@ -1,5 +1,6 @@
 // What a closure captures is the innermost thing of that name where it's made: a parameter
-// or a `let`, whichever is further in.
+// or a `let`, whichever is further in. On values known while checking, and at the end on
+// values decoded when the program runs.
 
 let x = 1
 let y = "outer y"
@@ -94,11 +95,28 @@ f caller_param(x) {
 let r10 = caller_param(8)
 print(r10)
 
-// Values only known when it runs.
+// Values only known when it runs: each closure above, made and called by the backend.
+struct Input { xs: [string], word: string, one: number }
+let input = match Input::decode("{\"xs\": [\"h\", \"i\"], \"word\": \"j\", \"one\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { xs: [], word: "", one: 0 },
+}
 f shows(x) {
   let h = f() { print(x) }
   h()
 }
-for x in ["h", "i"] {
+for x in input.xs {
   shows("${x}${y}")
 }
+let word = input.word
+let one = input.one
+print(param_over_let(word))
+print(calls(f(n) = n + one))
+print(reads({ a: word }))
+print(adds(one))
+print(let_over_param(word))
+print(nested(word))
+print(param_over_inner_let(word))
+let made_now = makes(word)
+print(made_now())
+print(caller_param(word))

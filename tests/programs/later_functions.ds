@@ -1,5 +1,6 @@
 // A function body can call any function defined in its block, before or after it, in
-// either form; code that runs (like the calls at the end) still runs in order.
+// either form; code that runs (like the calls at the end) still runs in order. The last
+// calls are on a number decoded when the program runs.
 f describe(n) { label(n) + " (" + parity(n) + ")" }
 
 f even(n) { if n == 0 { true } else { odd(n - 1) } }
@@ -14,3 +15,10 @@ f show(k) {
 }
 print(describe(4))
 show(7)
+
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 4}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0 },
+}
+show(input.n)

@@ -1,4 +1,5 @@
-// `%`: the remainder after dividing, worked out at compile time or at run time.
+// `%`: the remainder after dividing, worked out while checking on numbers known then, and
+// by each backend on the same numbers decoded when the program runs.
 f rem(a, b) = a % b
 print(rem(7, 3))
 print(rem(-7, 3))
@@ -11,3 +12,18 @@ let evens = for x in [1, 2, 3, 4, 5, 6] where x % 2 == 0 |0| |acc, i| acc + x
 print(evens)
 f is_odd(n) = n % 2 == 1
 print(is_odd(9))
+
+// The same, on numbers decoded when the program runs.
+struct Input { seven: number, three: number, half: number, xs: [number] }
+let { seven, three, half, xs } = match Input::decode("{\"seven\": 7, \"three\": 3, \"half\": 7.5, \"xs\": [1, 2, 3, 4, 5, 6]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { seven: 0, three: 1, half: 0, xs: [] },
+}
+print(rem(seven, three))
+print(rem(-seven, three))
+print(rem(half, 2))
+print((seven + three) % 4)
+print(1 + (seven + three) % 4 * 2)
+print(for x in xs where x % 2 == 0 |0| |acc, i| acc + x)
+print(is_odd(seven + 2))
+print(is_odd(three - 1))

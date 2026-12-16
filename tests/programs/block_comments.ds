@@ -1,3 +1,4 @@
+// folds: comments are the lexer's; what's left of the program is the checker's to work out
 /* Block comments: between `/*` and `*/`, over as many lines as they like.
    They can hold `//`, "quotes" and other block comments. */
 let a = 1 /* in the middle of a line */ + 2

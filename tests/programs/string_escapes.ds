@@ -1,4 +1,6 @@
-// Escapes in strings: newline, tab, quote, backslash; others stand for themselves.
+// Escapes in strings: newline, tab, quote, backslash; others stand for themselves. Each is
+// printed as it is, which the checker works out, and joined onto a string decoded when the
+// program runs, which each backend's own string has to be right for.
 print("line one\nline two")
 print("a\tb")
 print("say \"hi\"")
@@ -6,3 +8,16 @@ print("back\\slash")
 print("\q")
 f show(s) { print(s + "\t|"); print(s == "say \"hi\"") }
 show("x\"y")
+
+struct Input { empty: string, quoted: string }
+let { empty, quoted } = match Input::decode("{\"empty\": \"\", \"quoted\": \"x\\\"y\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { empty: "?", quoted: "?" },
+}
+print(empty + "line one\nline two")
+print(empty + "a\tb")
+print(empty + "say \"hi\"")
+print(empty + "back\\slash")
+print(empty + "\q")
+show(quoted)
+show(empty + "say \"hi\"")

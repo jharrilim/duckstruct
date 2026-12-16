@@ -6,3 +6,13 @@ back\slash
 q
 x"y	|
 false
+line one
+line two
+a	b
+say "hi"
+back\slash
+q
+x"y	|
+false
+say "hi"	|
+true

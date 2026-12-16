@@ -1,3 +1,5 @@
+// Recursive functions: on numbers known while checking, and on the same numbers decoded
+// when the program runs.
 f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }
 f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
 
@@ -7,3 +9,11 @@ f show(n) {
 }
 show(10)
 print(fact(5))
+
+struct Input { five: number, ten: number }
+let { five, ten } = match Input::decode("{\"five\": 5, \"ten\": 10}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { five: 0, ten: 0 },
+}
+show(ten)
+print(fact(five))

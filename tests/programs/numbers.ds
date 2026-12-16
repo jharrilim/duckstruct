@@ -1,3 +1,6 @@
+// Arithmetic, and how its results print: on numbers known while checking, which it works
+// out then, and on the same numbers decoded when the program runs, which each backend works
+// out.
 print(1 + 2 * 3)
 print(10 / 4)
 print(0.1 + 0.2)
@@ -11,3 +14,15 @@ f show(n) {
   print(0 - n / 0)
 }
 show(1)
+
+struct Input { one: number, seven: number, ten: number, tenth: number }
+let { one, seven, ten, tenth } = match Input::decode("{\"one\": 1, \"seven\": 7, \"ten\": 10, \"tenth\": 0.1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { one: 0, seven: 0, ten: 0, tenth: 0 },
+}
+print(one + 2 * 3)
+print(ten / 4)
+print(tenth + 0.2)
+print(seven - ten)
+print(one / 3)
+show(one)

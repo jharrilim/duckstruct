@@ -1,3 +1,5 @@
+// A trait method called on a struct that implements it: one with nothing in it, which prints
+// the same whatever happens, and one with a name decoded when the program runs.
 trait Speak {
   f speak(x);
 }
@@ -13,3 +15,14 @@ f show(n) {
   d.speak()
 }
 show(1)
+
+struct Cat { name: string }
+impl Speak for Cat {
+  f speak(x) { print(x.name + ": meow") }
+}
+struct Input { name: string }
+let input = match Input::decode("{\"name\": \"Tom\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { name: "" },
+}
+Cat { name: input.name }.speak()

@@ -1,4 +1,5 @@
-// `&&` and `||` inside parentheses: the parentheses decide what goes together.
+// `&&` and `||` inside parentheses: the parentheses decide what goes together. On values
+// known while checking, and on the same values decoded when the program runs.
 f check(a: boolean, b: boolean, c: boolean) = {
   print(a || (b && c))
   print((a || b) && c)
@@ -11,3 +12,14 @@ check(false, true, false)
 let n = [1][0]
 print(n > 0 && (n == 1 || n == 2))
 print((n > 5 || n < 0) && n == 1)
+
+struct Input { yes: boolean, no: boolean, one: number }
+let { yes, no, one } = match Input::decode("{\"yes\": true, \"no\": false, \"one\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { yes: false, no: true, one: 0 },
+}
+check(yes, no, no)
+check(no, yes, yes)
+check(no, yes, no)
+print(one > 0 && (one == 1 || one == 2))
+print((one > 5 || one < 0) && one == 1)

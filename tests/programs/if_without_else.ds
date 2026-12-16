@@ -1,9 +1,19 @@
+// An `if` without an `else` runs its body only when its test holds: for a level known while
+// checking, and for one decoded when the program runs.
 f warn(level) {
   if level > 3 {
-    print("too high")
+    print("too high: ${level}")
   }
 }
 
 warn(5)
 warn(1)
+
+struct Input { high: number, low: number }
+let { high, low } = match Input::decode("{\"high\": 5, \"low\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { high: 0, low: 0 },
+}
+warn(high)
+warn(low)
 print("done")
