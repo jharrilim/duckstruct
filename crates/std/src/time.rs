@@ -1,9 +1,10 @@
-//! Standard library `time` module: waiting (see docs/design/cancelling.md).
+//! Standard library `time` module: waiting (see docs/design/cancelling.md), and what time it is.
 //!
 //! On both backends. `within` cancels: natively that's `cancel.c`, and in JavaScript
 //! `js/tasks.js`. `sleep` is over one leaf: natively the `net` runtime's, which already
 //! waits for the nearest of many deadlines (`NetOp::Sleep`), and in JavaScript a timer
-//! (`js/time.js`).
+//! (`js/time.js`). `now` is another: the system's clock, natively `clock_gettime` and in
+//! JavaScript `Date.now()`.
 
 use tycheck::typed_hir::Ty;
 
@@ -15,6 +16,9 @@ const SOURCE: &str = r#"
 pub f sleep(ms: number) = {
   let _ = await __time_sleep(ms)
 }
+
+// What time it is: how many milliseconds since 1970 began (UTC), a whole number.
+pub f now(): number = __time_now()
 
 // Why `within` gave up.
 pub struct TookTooLong { ms: number }
@@ -37,6 +41,14 @@ fn sleep_ty() -> Ty {
   }
 }
 
+/// `__time_now()`: whole milliseconds since 1970 began.
+fn now_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::Number(None))),
+  }
+}
+
 /// `__time_within(ms, task)`: a task that ends when `task` does (`ok`), or after `ms`
 /// milliseconds with `task` cancelled.
 fn within_ty() -> Ty {
@@ -56,6 +68,11 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__time_sleep",
       backends: BackendSet::ALL,
       signature: sleep_ty,
+    },
+    ExternalDescriptor {
+      name: "__time_now",
+      backends: BackendSet::ALL,
+      signature: now_ty,
     },
     ExternalDescriptor {
       name: "__time_within",

@@ -26,7 +26,7 @@ and HTTP/2. See "Later".
 | **Library** | Mbed TLS 4.1, bundled as source | the system's OpenSSL; rustls; BearSSL |
 | **Trusted certificates** | the system's, or `SSL_CERT_FILE` | Mozilla's list, bundled |
 | **Turning checks off** | not possible | an `insecure` option |
-| **`net`** | no new public functions yet | a public `connect_tls` |
+| **`net`** | no new public functions yet (`connect_tls` came later) | a public `connect_tls` |
 
 ### 1. The library: Mbed TLS 4.1, bundled
 
@@ -77,6 +77,10 @@ it, a server of your own with a certificate of your own, is `SSL_CERT_FILE`.
 `http` reaches TLS through a hidden `__connect_tls_within`, beside `__connect_within`. A
 public one can come when something needs it (Postgres will, and it starts TLS partway
 through a connection, so designing for it now would be a guess).
+
+Built since: `connect_tls(address)`, for a Discord bot, whose WebSocket starts with TLS. It's
+`__connect_tls_within` with no limit, as `connect` has none: `within` gives it one. Starting
+TLS on an open connection is still to come.
 
 ## What the program sees
 

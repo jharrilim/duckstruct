@@ -69,6 +69,10 @@ pub(crate) enum StrMethod {
   /// in `ARGC` and `ARGV`.
   ArgCount,
   Arg,
+  /// The `time` module's `__time_now()`: whole milliseconds since 1970 began. Here with the
+  /// other leaves that need only the C library, so a program that asks the time isn't linked
+  /// with `net.c`.
+  Now,
 }
 
 /// The globals `main` keeps its parameters in, in a program that reads its arguments.
@@ -119,6 +123,7 @@ impl StrMethod {
       StrMethod::EnvGet => "__env_get",
       StrMethod::ArgCount => "__os_arg_count",
       StrMethod::Arg => "__os_arg",
+      StrMethod::Now => "__time_now",
     }
   }
 
@@ -625,6 +630,27 @@ impl<'ctx> Rc<'_, 'ctx> {
         let n = e(b.build_select(none, i32_t.const_zero(), n, "n"))?.into_int_value();
         let n = e(b.build_signed_int_to_float(n, f64_t, "count"))?;
         e(b.build_return(Some(&n))).map(|_| ())
+      }),
+      // `clock_gettime(CLOCK_REALTIME)`: that clock is 0, and a `timespec` two 64-bit
+      // numbers, on every system this builds for.
+      StrMethod::Now => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {
+        let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());
+        let spec_t = rc.context.struct_type(&[i64_t.into(), i64_t.into()], false);
+        let spec = e(b.build_alloca(spec_t, "spec"))?;
+        e(b.build_store(spec, spec_t.const_zero()))?;
+        let gettime = rc.libc(
+          "clock_gettime",
+          i32_t.fn_type(&[i32_t.into(), ptr.into()], false),
+        );
+        e(b.build_call(gettime, &[i32_t.const_zero().into(), spec.into()], ""))?;
+        let read = e(b.build_load(spec_t, spec, "time"))?.into_struct_value();
+        let seconds = e(b.build_extract_value(read, 0, "seconds"))?.into_int_value();
+        let nanos = e(b.build_extract_value(read, 1, "nanos"))?.into_int_value();
+        let whole = e(b.build_int_mul(seconds, i64_t.const_int(1000, false), "whole"))?;
+        let part = e(b.build_int_unsigned_div(nanos, i64_t.const_int(1_000_000, false), "part"))?;
+        let ms = e(b.build_int_add(whole, part, "ms"))?;
+        let ms = e(b.build_signed_int_to_float(ms, f64_t, "now"))?;
+        e(b.build_return(Some(&ms))).map(|_| ())
       }),
       StrMethod::Arg => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
         let i64_t = rc.context.i64_type();

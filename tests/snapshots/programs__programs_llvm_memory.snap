@@ -23,6 +23,7 @@ bytes: live=0 allocations=3 bytes=119
 bytes_files: live=0 allocations=63 bytes=2950
 bytes_methods: live=0 allocations=33 bytes=1224
 case_conversion: live=0 allocations=55 bytes=2081
+clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=87 bytes=5686
 closures: live=0 allocations=0 bytes=0
 declarations_before_called_functions: live=0 allocations=54 bytes=2165

@@ -3187,6 +3187,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        ("__time_now", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Number,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::Now,
+              args: vec![],
+            },
+          ));
+        }
         // The `json` and `os` modules' leaves: string helpers beside the string methods.
         (leaf, [x])
           if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
@@ -3884,7 +3893,7 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount => Kind::Number,
+          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg => {
             Kind::Str

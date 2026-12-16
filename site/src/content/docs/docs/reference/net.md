@@ -1,10 +1,10 @@
 ---
 title: net
-description: TCP connections and servers, and UDP sockets.
+description: TCP connections, TLS, servers, and UDP sockets.
 ---
 
 ```duckstruct nocheck
-use net::{ connect, listen, bind, lookup, Connection, Listener, Socket, Datagram }
+use net::{ connect, connect_tls, listen, bind, lookup, Connection, Listener, Socket, Datagram }
 ```
 
 `net` is a builtin module: `use net::...` means this one, not a `net.ds` of your own.
@@ -13,6 +13,7 @@ It needs a native build: see [Targets](../../cli/#targets).
 | Function | Gives |
 |---|---|
 | `connect(address: string)` | a `Task<Result<Connection, NetError>>`: a connection to `address` |
+| `connect_tls(address: string)` | the same, over TLS: see [below](#connecting-over-tls) |
 | `listen(address: string)` | a `Task<Result<Listener, NetError>>`: a server listening on `address` |
 | `bind(address: string)` | a `Task<Result<Socket, NetError>>`: a UDP socket on `address` |
 | `lookup(host: string)` | a `Task<Result<[string], NetError>>`: the addresses a name stands for |
@@ -52,6 +53,40 @@ server.close()
 
 [`with let`](../../syntax/#closing-what-you-open-with-let) closes each connection when its
 block ends, also when a `?` in it gives up.
+
+## Connecting over TLS
+
+`connect_tls` connects as `connect` does, then agrees on keys with the server, so nobody
+between can read or change what's sent. It gives the same `Connection`:
+
+```duckstruct
+use net::{ connect_tls }
+
+f first_line(host: string) = with let conn = connect_tls(host + ":443").await? {
+  conn.write_text("HEAD / HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n").await?
+  conn.read_line().await?
+}
+
+match first_line("example.com").await {
+  Result::Ok { value } => print(value),   // Option::Some { value: "HTTP/1.1 200 OK" }
+  Result::Err { error } => print(error.message()),
+}
+```
+
+It's for protocols other than HTTP. For an `https://` URL, use [`http`'s `Client`](../http/#client),
+which uses the same TLS.
+
+- The version is TLS 1.2 or 1.3, and TLS starts as soon as it's connected.
+- The server must prove it's the host in `address`, with a certificate from an authority the
+  system trusts. If it can't, the error is `NetError::Untrusted`, and nothing you write is
+  sent. This can't be turned off. [`Client`](../http/#client) says where the trusted
+  certificates come from, and how to trust others.
+- It has no time limit for a server that connects but never answers. Give it one with
+  [`within`](../time/#within): `within(5000, connect_tls(address)).await??`.
+- A server that closes the connection without ending TLS gives `NetError::Insecure` when you
+  read to the end, as part of what it sent may be missing.
+
+There's no `listen` over TLS.
 
 ## `Connection`
 

@@ -200,13 +200,13 @@ fn tls_connections() {
 fn tls_frees_its_connections() {
   let servers = Servers::start();
   let source = r#"
-use net::{ __connect_tls_within }
+use net::{ connect_tls }
 use os::{ env }
 
 let port = match env("PORT") { Option::Some { value } => value, Option::None => "" }
 
 f once(): Task<Result<number, NetError>> = {
-  let conn = __connect_tls_within("localhost:" + port, 5000).await?
+  let conn = connect_tls("localhost:" + port).await?
   conn.write_text("hello\n").await?
   let said = conn.read_to_end().await?
   conn.close()
@@ -237,19 +237,64 @@ print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)";
   assert!(peak < 16_000, "it took {} kB", peak);
 }
 
+/// `connect_tls` gives `connect`'s errors as well as TLS's, and as it has no limit of its own,
+/// `within` gives up on a server that never answers the handshake.
+#[test]
+fn connect_tls_gives_up() {
+  let servers = Servers::start();
+  let source = r#"
+use net::{ connect_tls, listen }
+use os::{ env }
+use time::{ within }
+
+f why(address: string): Task<string> = match connect_tls(address).await {
+  Result::Ok { value } => { value.close(); "connected" },
+  Result::Err { error } => error.message(),
+}
+
+print(why("nowhere").await)
+let gone = listen("127.0.0.1:0").await?
+let address = gone.address()
+gone.close()
+print(why(address).await == "connection refused by " + address)
+for name in ["SILENT", "EXPIRED", "FINE"] {
+  let port = match env(name) { Option::Some { value } => value, Option::None => "" }
+  print(match within(1500, why("localhost:" + port)).await {
+    Result::Ok { value } => value,
+    Result::Err { error } => error.message(),
+  })
+}
+"#;
+  let (_dir, exe) = build("connect_tls_gives_up", source);
+  let (stdout, stderr) = run_with_stderr(
+    Command::new(&exe)
+      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("SILENT", servers.port("silent"))
+      .env("EXPIRED", servers.port("expired"))
+      .env("FINE", servers.port("tls13")),
+  )
+  .expect("runs");
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+  assert_eq!(
+    stdout,
+    "not an address: nowhere\ntrue\ntook longer than 1500 ms\n\
+     can't trust localhost: its certificate has expired\nconnected\n"
+  );
+}
+
 /// More than fits in a TLS record, or in what the system holds, both ways at once, with
 /// reads of every kind.
 #[test]
 fn tls_carries_a_lot() {
   let servers = Servers::start();
   let source = r#"
-use net::{ __connect_tls_within }
+use net::{ connect_tls }
 use os::{ env }
 
 f port(name: string): string = match env(name) { Option::Some { value } => "localhost:" + value, Option::None => "" }
 
 f download(): Task<Result<string, NetError>> = {
-  let conn = __connect_tls_within(port("BIG"), 20000).await?
+  let conn = connect_tls(port("BIG")).await?
   conn.write_text("go\n").await?
   let first = conn.read_line().await?
   let exact = conn.read_exact(100000).await?
@@ -262,7 +307,7 @@ f download(): Task<Result<string, NetError>> = {
 }
 
 f upload(text: string): Task<Result<string, NetError>> = {
-  let conn = __connect_tls_within(port("UPLOAD"), 20000).await?
+  let conn = connect_tls(port("UPLOAD")).await?
   conn.write_text("${text.length()}\n").await?
   conn.write_text(text).await?
   let said = conn.read_line().await?

@@ -214,7 +214,8 @@ Each is a branch with its tests and docs, and is useful without the next.
    block of `let x = e`, then `Expr::Closing`, which holds the body and the call that closes
    `x`. JavaScript writes that as `try` and `finally`; natively the call is made on each way
    out, as it's lowered.
-2. **`time::sleep`**, on both backends. Done.
+2. **`time::sleep`**, on both backends. Done. (`time::now` came later: the system's clock, which
+   `sleep` and `within` don't use natively, as it can be set.)
 3. **Cancelling and `within`**, natively and in JavaScript. Done. Natively it's `cancel.c`,
    which keeps a record for each running task, and `Op::Suspend`, `Op::Stopped` and
    `Op::TaskResult` in place of `Op::Await`; a program is lowered once to see whether it can

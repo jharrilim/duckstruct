@@ -1423,6 +1423,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };
           format!("Duckstruct.Lib.Time.sleep{}({})", sync, args_str)
+        } else if callee == "__time_now" {
+          "Date.now()".to_string()
         } else if callee == "__time_within" {
           // (In a blocking version, what it's given is a value already.)
           if self.sync_mode.get() {

@@ -1,0 +1,19 @@
+// What time it is: whole milliseconds, read each time it's asked for.
+use time::{ now, sleep }
+
+f elapsed(from: number) = now() - from
+
+let start = now()
+print(start % 1 == 0)
+// After this was written, and before the year 3000: milliseconds, and not seconds or
+// microseconds.
+print(start > 1765000000000 && start < 32503680000000)
+// The clock isn't asked once and for all.
+sleep(40).await
+let later = elapsed(start)
+print(later >= 35 && later < 20000)
+sync sleep(10)
+print(elapsed(start) >= later + 5)
+// In a loop that has to end by itself.
+let tries = while now() < start + 80 |0| |n| n + 1
+print(tries > 0 && now() >= start + 80)

@@ -1,7 +1,7 @@
 //! Standard library `net` module: TCP connections and servers, and UDP sockets (see
 //! docs/design/net.md).
 //!
-//! `connect`, `lookup`, `listen` and `bind` are async and give `Result`s, with a `NetError`
+//! `connect`, `connect_tls`, `lookup`, `listen` and `bind` are async and give `Result`s, with a `NetError`
 //! (which programs using the module get in their prelude) when they fail. A `Connection`, a
 //! `Listener` and a `Socket` are opaque: a handle into the runtime's table of open sockets,
 //! which only this module's code reads. Their methods are the module's traits, which come
@@ -64,6 +64,11 @@ pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection,
     else { Result::Err { error: __net_error(r.text, address, a.host) } }
   }
 }
+
+// `connect`, over TLS: the server must prove it's the host in `address`. What's sent and read
+// after that is as for any connection.
+pub f connect_tls(address: string): Task<Result<Connection, NetError>> =
+  __connect_tls_within(address, 0).await
 
 // Done with `conn`, whose other side would take more: keeps it for `__kept` with the same
 // address, or closes it if it can't be used again. It isn't to be used after. For `http`.

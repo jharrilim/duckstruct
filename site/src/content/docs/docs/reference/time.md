@@ -1,9 +1,9 @@
 ---
 title: time
-description: Waiting for a while, and giving up on a task that takes too long.
+description: What time it is, waiting for a while, and giving up on a task that takes too long.
 ---
 
-The `time` module is for waiting, and for not waiting too long. It works with both backends.
+The `time` module is for waiting, for not waiting too long, and for asking what time it is. It works with both backends.
 
 ```duckstruct
 use time::{ sleep }
@@ -17,6 +17,27 @@ f countdown(from: number) = for n in 0..from |0| |done| {
 countdown(3).await   // 3, 2, 1, a hundredth of a second apart
 print("lift off")
 ```
+
+## `now`
+
+`now()` gives the time as a number: how many milliseconds have passed since 1970 began, in
+UTC. Take one from another to see how long something took:
+
+```duckstruct
+use time::{ now, sleep }
+
+let start = now()
+sleep(50).await
+let took = now() - start
+print(took >= 45 && took < 5000)   // true
+```
+
+- It's a whole number of milliseconds, the same as JavaScript's `Date.now()`. Divide by 1000
+  for the seconds most other systems count in.
+- It's the system's clock, which can be set, or corrected, while a program runs. So a later
+  `now()` can be a little smaller than an earlier one. To wait, use `sleep` or `within`, which
+  that doesn't affect in a native program.
+- It's an ordinary call, with no `await`.
 
 ## `sleep`
 
