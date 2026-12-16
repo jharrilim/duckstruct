@@ -1,0 +1,44 @@
+success
+<a b><><$HOME "q" 'r' \><é>
+-- how it ended
+code 3
+out
+stderr: err
+SIGKILL
+
+true
+false
+-- input
+success
+some text
+success
+
+-- folder and environment
+success
+/
+
+success
+quack = loud, /pond
+success
+the rest is there
+-- what can't be run
+error: no such program: surely-not-there
+error: no such program: 
+error: not allowed to run /
+error: not a folder to run in: /surely/not/there
+error: couldn't run true: EINVAL
+error: couldn't run true: EINVAL
+error: couldn't run true: EINVAL
+error: couldn't run true: EINVAL
+error: no such program: bin/sh
+-- a lot both ways
+[1048576, 1048576]
+[1048576, 1048576]
+success
+012
+-- at once
+first
+second
+success
+code 1
+no such program: surely-not-there

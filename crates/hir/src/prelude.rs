@@ -139,6 +139,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "NetError",
   "HttpError",
   "SqliteError",
+  "ProcessError",
 ];
 
 /// The prelude's types (and its one trait without impls for built-in types) that a
@@ -429,6 +430,24 @@ impl Error for SqliteError {
 }
 "#;
 
+/// The `os` module's part of the prelude: `ProcessError`, why a program couldn't be run.
+pub const OS_PRELUDE: &str = r#"
+enum ProcessError {
+  NotFound { program: string },
+  Denied { program: string },
+  NoFolder { path: string },
+  Failed { program: string, code: string },
+}
+impl Error for ProcessError {
+  f message(self) = match self {
+    ProcessError::NotFound { program } => "no such program: " + program,
+    ProcessError::Denied { program } => "not allowed to run " + program,
+    ProcessError::NoFolder { path } => "not a folder to run in: " + path,
+    ProcessError::Failed { program, code } => "couldn't run " + program + ": " + code,
+  }
+}
+"#;
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
@@ -436,6 +455,7 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("net", NET_PRELUDE),
   ("http", HTTP_PRELUDE),
   ("sqlite", SQLITE_PRELUDE),
+  ("os", OS_PRELUDE),
 ];
 
 #[cfg(test)]

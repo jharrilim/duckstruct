@@ -507,6 +507,44 @@ print(kept)
   );
 }
 
+/// A program that runs many others keeps nothing of them: not a file handle, with barely
+/// enough for one at a time, nor a child the system still remembers.
+#[cfg(all(feature = "llvm", target_os = "linux"))]
+#[test]
+fn many_children_leave_nothing() {
+  let source = r#"
+use os::{ run }
+for _ in 0..300 { let _ = run("true").await? }
+// One that can't be started leaves nothing either.
+for _ in 0..50 { let _ = run("surely-not-there").await }
+// The children of this program: only the one that asks.
+print(run("sh", ["-c", "wc -w < /proc/$PPID/task/$PPID/children"]).await?.text().trim())
+// With one running, there's no room for another's pipes, until it has ended.
+let first = run("sleep", ["0.2"])
+print(match run("true").await { Result::Ok { value } => "ran", Result::Err { error } => error.message() })
+print(first.await?.ok())
+print(run("true").await?.ok())
+"#;
+  let program = Program {
+    name: "many_children".to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let (stdout, _) = run_with_stderr(
+    Command::new("sh")
+      .arg("-c")
+      .arg("ulimit -n 13 && exec \"$0\"")
+      .arg(&exe),
+  )
+  .expect("runs");
+  assert_eq!(stdout, "1\ncouldn't run true: EMFILE\ntrue\ntrue\n");
+}
+
 /// How much each program allocates on LLVM, and that it frees all of it: every program
 /// must end with nothing live (globals are released before the count). Each line of the
 /// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are

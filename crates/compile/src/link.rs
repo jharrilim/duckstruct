@@ -95,11 +95,11 @@ pub(crate) fn link_executable(
     })
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let mut parts = Parts::default();
-  // `time` and `testing` wait with the `net` runtime.
+  // `time`, `testing` and `os` wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "testing" => "net",
+      "time" | "testing" | "os" => "net",
       other => other,
     })
     .collect();
@@ -155,6 +155,13 @@ pub(crate) fn link_executable(
     write(&source, net::TESTING_C)?;
     parts.sources.push(source);
     parts.flags.push("-DDS_TESTING");
+  }
+
+  if needs.process {
+    let source = obj_path.with_extension("process.c");
+    write(&source, net::PROCESS_C)?;
+    parts.sources.push(source);
+    parts.flags.push("-DDS_PROCESS");
   }
 
   if needs.backtrace {

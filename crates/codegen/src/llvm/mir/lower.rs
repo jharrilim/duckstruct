@@ -3155,7 +3155,7 @@ impl Lowerer<'_, '_> {
           }
           let kind = match op {
             op if op.gives_number() => Kind::Number,
-            NetOp::Address => Kind::Str,
+            op if op.gives_text() => Kind::Str,
             _ => match self.generator.kind_from_ty(ty) {
               Some(task @ Kind::Task(_)) => task,
               _ => {

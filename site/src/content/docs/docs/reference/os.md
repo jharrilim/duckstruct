@@ -1,15 +1,15 @@
 ---
 title: os
-description: A program's arguments, its exit status, and the environment variables it runs with.
+description: A program's arguments, exit status and environment variables, and running other programs.
 ---
 
 ```duckstruct nocheck
-use os::{ args, exit, env }
+use os::{ args, exit, env, run, Exit, Output }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
-gives what a command-line program needs: its arguments, its exit status and its environment
-variables.
+gives what a command-line program needs: its arguments, its exit status, its environment
+variables, and running other programs.
 It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
@@ -17,6 +17,7 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `args()` | `[string]`: the arguments the program was started with |
 | `exit(status)` | nothing: the program ends there, with `status` |
 | `env(name)` | `Option<string>`: an environment variable's value |
+| `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
 
 ## Arguments
 
@@ -94,3 +95,117 @@ let port = match env("PORT") {
 }
 print("would listen on 0.0.0.0:" + port)   // would listen on 0.0.0.0:8080, without PORT
 ```
+
+## Running programs
+
+`run` starts another program, waits for it to end, and gives what it wrote:
+
+```duckstruct
+use os::{ run }
+
+let out = run("git", ["log", "-1", "--format=%s"]).await?
+if out.ok() { print(out.text().trim()) }
+```
+
+Everything after `program` is optional, and best given by name:
+
+| Parameter | Default | |
+|---|---|---|
+| `args: [string]` | `[]` | its arguments |
+| `cwd: string` | `""` | the folder it runs in; `""` is your program's own |
+| `env: Map<string, string>` | `[:]` | variables to set, on top of your program's environment |
+| `input: bytes` | `b""` | what it reads from stdin, which then ends |
+
+```duckstruct
+use os::{ run }
+
+let sorted = run("sort", ["-r"], input="duck\ngoose\n".to_bytes(), env=["LC_ALL": "C"]).await?
+print(sorted.text().trim().split("\n"))   // ["goose", "duck"]
+```
+
+No shell is involved. Arguments reach the program exactly as they are, so spaces, quotes and
+`$` in them need no care. For a pipeline or a wildcard, run a shell:
+`run("sh", ["-c", "ls *.ds | wc -l"])`. Don't put text from outside in such a command.
+
+A `program` without a `/` is looked for on your program's `PATH`. One with a `/` is a path from
+the folder your program runs in, whatever `cwd` is.
+
+It's async, so several can run at once:
+
+```duckstruct
+use os::{ run }
+
+let [a, b] = await [run("sleep", ["0.1"]), run("sleep", ["0.1"])]   // 0.1 s, not 0.2 s
+```
+
+`run` waits until the program has ended and closed its output. One that leaves another running
+in the background with the same output keeps `run` waiting for that one too.
+
+### What it gives
+
+```duckstruct nocheck
+struct Output { exit: Exit, stdout: bytes, stderr: bytes }
+
+enum Exit {
+  Success,                    // it ended with 0
+  Code { code: number },      // with another status, from 1 to 255
+  Signal { name: string },    // a signal ended it, such as "SIGKILL"
+}
+```
+
+| Method | Gives |
+|---|---|
+| `out.ok()` | whether `out.exit` is `Exit::Success` |
+| `out.text()` | its stdout as a `string`, with bytes that aren't UTF-8 replaced |
+
+A status other than 0 isn't an `Err`, as what it means is up to each program. `grep` ends with
+1 when nothing matches, and 2 when something went wrong:
+
+```duckstruct
+use os::{ run, Exit }
+
+let found = run("grep", ["duck"], input="goose\n".to_bytes()).await?
+match found.exit {
+  Exit::Success => print(found.text().trim()),
+  Exit::Code { code: 1 } => print("no ducks"),
+  Exit::Code { code } => print("grep failed with ${code}"),
+  Exit::Signal { name } => print("grep was stopped by ${name}"),
+}
+// no ducks
+```
+
+Nothing warns you if you never look at `out.exit`, so check it when it matters.
+
+### Stopping one that takes too long
+
+[`within`](../time/) kills the program when its time is up:
+
+```duckstruct
+use os::{ run }
+use time::{ within }
+
+match within(100, run("sleep", ["60"])).await {
+  Result::Ok { value } => print("done"),
+  Result::Err { error } => print(error.message()),   // took longer than 100 ms
+}
+```
+
+Only that program is killed, not others it started.
+
+### `ProcessError`
+
+When the program can't be run, the `Result` is an `Err` holding a `ProcessError`:
+
+```duckstruct nocheck
+enum ProcessError {
+  NotFound { program: string },             // there's no such program
+  Denied { program: string },               // it can't be run: not a program, or not allowed
+  NoFolder { path: string },                // `cwd` isn't a folder
+  Failed { program: string, code: string }, // anything else, with the system's name for it
+}
+```
+
+A program that uses `os` has `ProcessError` without importing it. It implements
+[`Error`](../prelude/#error), so `?` passes it on, with a message such as
+`no such program: gti`. An argument or variable that holds a NUL byte, or a variable's name
+that's empty or holds `=`, is `Failed` with `EINVAL`.

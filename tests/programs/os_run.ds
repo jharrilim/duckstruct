@@ -1,0 +1,73 @@
+// skip-js: `os` needs a native build
+// Programs every system has, run to their end.
+use os::{ run, Exit, Output }
+
+f how(e: Exit): string = match e {
+  Exit::Success => "success",
+  Exit::Code { code } => "code ${code}",
+  Exit::Signal { name } => name,
+}
+f show(r: Result<Output, ProcessError>) = match r {
+  Result::Ok { value } => {
+    print(how(value.exit))
+    print(value.text())
+    if value.stderr.length() > 0 { print("stderr: " + value.stderr.to_text_lossy()) }
+  },
+  Result::Err { error } => print("error: " + error.message()),
+}
+
+// Arguments reach it as they are.
+show(run("printf", ["<%s>", "a b", "", "$HOME \"q\" 'r' \\", "é"]).await)
+
+print("-- how it ended")
+show(run("sh", ["-c", "printf out; printf err >&2; exit 3"]).await)
+show(run("sh", ["-c", "kill -KILL $$"]).await)
+let out = run("true").await?
+print(out.ok())
+print(run("false").await?.ok())
+
+print("-- input")
+show(run("cat", input="some text".to_bytes()).await)
+// None is the end of it at once.
+show(run("cat").await)
+
+print("-- folder and environment")
+show(run("pwd", cwd="/").await)
+show(run("sh", ["-c", "printf '%s, %s' \"$DUCK\" \"$HOME\""], env=["DUCK": "quack = loud", "HOME": "/pond"]).await)
+show(run("sh", ["-c", "test -n \"$PATH\" && printf 'the rest is there'"], env=["DUCK": ""]).await)
+
+print("-- what can't be run")
+let nul = [0].to_bytes().to_text_lossy()
+show(run("surely-not-there").await)
+show(run("").await)
+show(run("/").await)
+show(run("true", cwd="/surely/not/there").await)
+show(run("true", ["a" + nul + "b"]).await)
+show(run("true", env=["A=B": "c"]).await)
+show(run("true", env=["": "c"]).await)
+show(run("true", env=["A": "c" + nul + "d"]).await)
+// A path with a `/` is from this program's folder, not `cwd`.
+show(run("bin/sh", ["-c", "true"], cwd="/").await)
+
+print("-- a lot both ways")
+let big = "0123456789abcdef".repeat(65536).to_bytes()
+let noisy = ["-c", "head -c 1048576 /dev/zero >&2; cat"]
+f sizes(r: Result<Output, ProcessError>) = match r {
+  Result::Ok { value } => print([value.stdout.length(), value.stderr.length()]),
+  Result::Err { error } => print(error.message()),
+}
+sizes(run("sh", noisy, input=big).await)
+sizes(sync run("sh", noisy, input=big))
+// One that doesn't want all its input.
+show(run("head", ["-c", "3"], input=big).await)
+
+print("-- at once")
+f after(ms: string, name: string) = {
+  let _ = run("sleep", [ms]).await
+  print(name)
+}
+let _ = await [after("0.4", "second"), after("0.1", "first")]
+let all = await for name in ["true", "false", "surely-not-there"] { run(name) }
+for r in all {
+  print(match r { Result::Ok { value } => how(value.exit), Result::Err { error } => error.message() })
+}

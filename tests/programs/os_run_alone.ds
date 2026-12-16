@@ -1,0 +1,33 @@
+// skip-js: `os` needs a native build
+// What a program has open isn't given to those it runs, nor is ignoring SIGPIPE. And one
+// that's run in `within` is killed when the time is up.
+use os::{ run, Exit }
+use net::{ listen, connect }
+use file::{ write }
+use sqlite::{ open }
+use time::{ within }
+
+let listener = listen("127.0.0.1:0").await?
+let client = connect(listener.address()).await?
+let server = listener.accept().await?
+let db = open("ducks.db")?
+db.exec("create table ducks (name text)")?
+write("note.txt", "hello").await?
+
+let holds = "for i in 3 4 5 6 7 8 9; do if { true >&$i; } 2>/dev/null; then echo \"has $i\"; fi; done; echo looked"
+print(run("sh", ["-c", holds]).await?.text().trim())
+
+match run("sh", ["-c", "kill -PIPE $$; echo ignored"]).await?.exit {
+  Exit::Signal { name } => print(name),
+  _ => print("SIGPIPE was ignored"),
+}
+
+let slow = within(500, run("sh", ["-c", "echo $$ > pid; exec sleep 60"])).await
+print(match slow { Result::Ok { value } => "finished", Result::Err { error } => error.message() })
+let gone = "for i in 1 2 3 4 5 6 7 8 9; do kill -0 $(cat pid) 2>/dev/null || { echo gone; exit; }; sleep 0.2; done; echo there"
+print(run("sh", ["-c", gone]).await?.text().trim())
+
+db.close()
+server.close()
+client.close()
+listener.close()

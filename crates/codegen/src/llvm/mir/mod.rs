@@ -162,10 +162,17 @@ pub(crate) enum NetOp {
   Turn,
   Turned,
   Within,
+  /// The `os` module's, about a child (`process.c`): starting it, why that failed, its
+  /// stdin's, stdout's or stderr's handle, waiting for its end, and ending it.
+  Spawn,
+  Problem,
+  Stream,
+  Ended,
+  End,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 21] = [
+  pub(crate) const ALL: [NetOp; 26] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -187,6 +194,11 @@ impl NetOp {
     NetOp::Turn,
     NetOp::Turned,
     NetOp::Within,
+    NetOp::Spawn,
+    NetOp::Problem,
+    NetOp::Stream,
+    NetOp::Ended,
+    NetOp::End,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -196,6 +208,11 @@ impl NetOp {
       "__test_turn" => return Some(NetOp::Turn),
       "__test_ended" => return Some(NetOp::Turned),
       "__test_within" => return Some(NetOp::Within),
+      "__os_spawn" => return Some(NetOp::Spawn),
+      "__os_problem" => return Some(NetOp::Problem),
+      "__os_stream" => return Some(NetOp::Stream),
+      "__os_ended" => return Some(NetOp::Ended),
+      "__os_end" => return Some(NetOp::End),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -226,6 +243,11 @@ impl NetOp {
       NetOp::Turn => "turn",
       NetOp::Turned => "turned",
       NetOp::Within => "within",
+      NetOp::Spawn => "spawn",
+      NetOp::Problem => "problem",
+      NetOp::Stream => "stream",
+      NetOp::Ended => "ended",
+      NetOp::End => "end",
     }
   }
 
@@ -240,22 +262,41 @@ impl NetOp {
       | NetOp::Close
       | NetOp::Receive
       | NetOp::Sleep
+      | NetOp::Ended
+      | NetOp::End
       | NetOp::Within => &[Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
-      NetOp::Turned => &[],
+      NetOp::Turned | NetOp::Problem => &[],
+      // The program, its arguments and how many, its environment and how many, its folder, and
+      // what its stdin, stdout and stderr are.
+      NetOp::Spawn => &[
+        Kind::Str,
+        Kind::Bytes,
+        Kind::Number,
+        Kind::Bytes,
+        Kind::Number,
+        Kind::Str,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write => &[Kind::Number, Kind::Bytes],
-      NetOp::Address => &[Kind::Number, Kind::Number],
+      NetOp::Address | NetOp::Stream => &[Kind::Number, Kind::Number],
       NetOp::Keep => &[Kind::Number, Kind::Str],
       NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
     }
   }
 
   /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`,
-  /// the others that give a number, and `address`, a string.
+  /// the others that give a number, and those that give a string.
   pub(crate) fn is_async(self) -> bool {
-    !self.gives_number() && self != NetOp::Address
+    !self.gives_number() && !self.gives_text()
+  }
+
+  pub(crate) fn gives_text(self) -> bool {
+    matches!(self, NetOp::Address | NetOp::Problem)
   }
 
   pub(crate) fn gives_number(self) -> bool {
@@ -268,6 +309,9 @@ impl NetOp {
         | NetOp::Take
         | NetOp::Turned
         | NetOp::Within
+        | NetOp::Spawn
+        | NetOp::Stream
+        | NetOp::End
     )
   }
 }

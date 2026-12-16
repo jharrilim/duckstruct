@@ -1,6 +1,6 @@
 # Processes: `args`, `exit`, `run` and `spawn` in `os`
 
-Status: step 1 (`args`, `exit` and `ds run . -- a b`) is built. `run` and `spawn` are designed.
+Status: steps 1 and 2 are built: `args`, `exit`, `ds run . -- a b`, and `run`. `spawn` is designed.
 
 ## Goal
 
@@ -90,8 +90,10 @@ enum ProcessError {
   NotFound { program: string },               // no such program
   Denied { program: string },                 // not allowed to run it
   NoFolder { path: string },                  // `cwd` isn't a folder
-  NotText { program: string, at: number },    // `read_line` of something that isn't UTF-8
-  Closed,                                     // the child was closed, or that stream isn't a pipe
+  // With `spawn`: `read_line` of something that isn't UTF-8, and using a closed child, or a
+  // stream of one that isn't a pipe.
+  NotText { program: string, at: number },
+  Closed,
   Failed { program: string, code: string },   // anything else
 }
 ```
@@ -168,22 +170,23 @@ project.
 
 A C runtime, `process.c`, linked in only when a program can start one, as `tls.c` is. It uses
 `posix_spawn`, rather than `fork`, as a program can have helper threads (files, name lookups).
-Tried on macOS: it sets the folder (`posix_spawn_file_actions_addchdir_np`) and resets signals.
-That call isn't in POSIX, so step 2 starts by checking it in the Linux image.
+The folder is `posix_spawn_file_actions_addchdir_np`, which isn't in POSIX, but macOS and glibc
+have it.
 
-Two things it gets wrong by itself, seen in the same trial:
+Two things it gets wrong by itself:
 
 - A missing folder and a missing program are both `ENOENT`. The runtime checks the folder first.
-- `bin/env` with `cwd` `/usr` was looked for in `/usr`. The runtime makes such a path absolute
+- `bin/env` with `cwd` `/usr` is looked for in `/usr`. The runtime makes such a path absolute
   first (decision 10).
 
 Leaves take strings, bytes and numbers, so arguments are sent as one `bytes`, each followed by a
-NUL, and the environment in the same way as `name=value`.
+NUL, and the environment in the same way as `name=value`. How many there should be goes with
+them, so one that has a NUL of its own makes too many, and is refused (decision 11).
 
 ### Reading and writing
 
 The `net` runtime has the parts already: `poll()`, buffers, line reads, queued writes, limits
-and cancelling. A child's pipes become a new kind of slot there, with two differences:
+and cancelling. A child's pipe is a connection there (marked `pipe`), with two differences:
 
 - `recv`, `send` and `shutdown` only work on sockets. A pipe uses `read`, `write` and `close`.
 - A pipe goes one way, so a `Child` holds one handle for each stream, and one for the process.
@@ -207,22 +210,17 @@ In duckstruct, over the same leaves: it spawns in a `with let`, then sends `inpu
 streams, and waits, all at the same time. One after the other would hang: a child blocked
 writing to stderr never ends its stdout.
 
-**"At the same time" needs care natively.** Each leaf is started in a `let` of its own, and
-awaited after:
+**"At the same time" needs care under `sync`.** There, calling an async *function* runs it to
+its end before the next line. A *leaf* gives a real task even so, so `run` starts each leaf in a
+`let` of its own, and awaits them after:
 
 ```duckstruct nocheck
-let sent = __process_write(child.stdin, input)
-let out = __process_read(child.stdout, 3, 0)
-let err = __process_read(child.stderr, 3, 0)
-let all = await [sent, out, err]
+let sent = __net_write(child.stdin, input)
+let out = __net_read(child.stdout, 3, 0)
+let err = __net_read(child.stderr, 3, 0)
 ```
 
-- `await [a(), b()]`, written out, starts `b` only once `a` is done natively. In JavaScript
-  both start first, as [async.md](async.md) says they should. Tried with two tasks that sleep:
-  JavaScript printed `start a, start b, end a, end b`, and Linux `start a, end a, start b,
-  end b`. It's the same for an object. That's a bug to fix by itself; this shouldn't wait for it.
-- Under `sync`, calling an async *function* runs it to its end before the next line. A *leaf*
-  gives a real task there too, so `run` has to call the leaves themselves, not `Child`'s methods.
+(Writing this found that `await [a(), b()]` ran one after the other natively. That's fixed.)
 
 A write that fails because the child closed its stdin (`EPIPE`) is ignored: `head` does that, and
 its output is still good.
@@ -237,10 +235,10 @@ same stdout, keeps it waiting for that one.
 
 Both seen with a C program that sets its socket up as `net.c` does:
 
-- **Open sockets.** None is marked close-on-exec. A child would hold a server's listening socket
+- **Open sockets.** None was marked close-on-exec. A child would hold a server's listening socket
   open, so its port could stay in use after the server ended, and clients' connections wouldn't
-  close. Every descriptor the runtimes make gets `FD_CLOEXEC`: `net.c`'s sockets and lookup pipe,
-  the file helper's pipe, and opened files. SQLite sets it already.
+  close. Every descriptor the runtimes make now has `FD_CLOEXEC`: `net.c`'s sockets and lookup
+  pipe, the file helper's pipe, and opened files (`fopen`'s `e`). SQLite set it already.
 - **Ignoring `SIGPIPE`.** `net.c` ignores it, and a child starts with that too, which changes how
   tools behave in pipelines (`yes | head`). `posix_spawn` is told to reset it.
 
@@ -269,8 +267,9 @@ tests do.
 Each is a branch with its tests and docs, and is useful without the next.
 
 1. **`args` and `exit`**, and `ds run . -- a b`. Done. No C runtime, and enough for small tools.
-2. **`run`**, with `process.c`, pipes in `net.c`, `SIGCHLD` and `FD_CLOEXEC`. Most of the work.
-3. **`spawn`**: `Child`'s methods made public, and `Stdio`.
+2. **`run`**, with `process.c`, pipes in `net.c`, `SIGCHLD` and `FD_CLOEXEC`. Done.
+3. **`spawn`**: `Child`'s methods made public, and `Stdio`. A program that starts a child and
+   never waits for anything still needs `net.c`, whose tasks nothing then gives a layout.
 
 ## Later
 
