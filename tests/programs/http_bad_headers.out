@@ -1,0 +1,69 @@
+HTTP/1.1 302 Found
+location: /a b
+content-length: 0
+
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 302 Found
+location: /next
+content-length: 0
+connection: close
+
+
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: close
+
+Internal Server Error
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: close
+
+Internal Server Error
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+x-a: 1
+content-length: 6
+connection: close
+
+secret
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: close
+
+Internal Server Error
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: close
+
+

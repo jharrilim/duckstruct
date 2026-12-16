@@ -383,7 +383,7 @@ f __serve_connection(
           Reply { response: __settle(handle(request).await, request), close: false }
         }
         let last = close || answer.close
-        let wrote = conn.write(__response_bytes(answer.response, last, request.method == "HEAD")).await
+        let wrote = conn.write(__response_bytes(__checked(answer.response, request), last, request.method == "HEAD")).await
         let ok = match wrote { Result::Ok { value } => true, Result::Err { error } => false }
         if last || !ok { break n + 1 } else { n + 1 }
       },
@@ -425,6 +425,18 @@ f __settle(r, req: Request) = match r {
     let _ = __net_log("http: " + req.method + " " + req.path + ": " + error.message())
     text(500, "Internal Server Error")
   },
+}
+
+// `res`, or a 500 if it has a header that can't be sent, which stderr then says. A value with
+// a line break would end its header there, and what's after it would be another, or the
+// body: whoever wrote that part of it (a URL's query, say) would be answering for the server.
+f __checked(res: Response, req: Request): Response = match __unsendable(res.headers) {
+  Option::Some { value } => {
+    let problem = if __is_token(value.name) { "the header `" + value.name + "` has a line break" } else { "a header's name isn't one" }
+    let _ = __net_log("http: " + req.method + " " + req.path + ": can't send the response: " + problem)
+    text(500, "Internal Server Error")
+  },
+  Option::None => res,
 }
 
 // A connection that sends no request in time is closed without an answer, as an idle one
@@ -764,11 +776,14 @@ f __parse_url(url: string): Result<Url, HttpError> = {
 f __is_token(name: string): boolean =
   name != "" && name.to_bytes().to_array().all(f (b) = b > 32 && b < 127 && b != 58)
 
+// The first header that can't be sent: one with a line break, or whose name isn't one.
+f __unsendable(headers: [Pair]): Option<Pair> =
+  headers.find(f (h: Pair) = !__is_token(h.name) || h.value.contains("\r") || h.value.contains("\n"))
+
 // The request as written. How the message is framed is the client's own business, so
 // headers that say so are left out; the rest of `headers` win over what it would send.
 f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content_type: string): Result<bytes, HttpError> = {
-  let bad = headers.find(f (h: Pair) = !__is_token(h.name) || h.value.contains("\r") || h.value.contains("\n"))
-  match bad {
+  match __unsendable(headers) {
     Option::Some { value } => Result::Err { error: HttpError::InvalidRequest { problem: "can't send the header `" + value.name + "`: it has a line break, or a name that isn't one" } },
     Option::None => {
       if !__is_token(method) { Result::Err { error: HttpError::InvalidRequest { problem: "not a method: " + method } } }
