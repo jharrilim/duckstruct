@@ -79,6 +79,7 @@ export default defineConfig({
 						'docs/testing',
 					],
 				},
+				{ label: 'Core Concepts', items: ['docs/concepts/memory-management'] },
 				{
 					label: 'Reference',
 					items: [
