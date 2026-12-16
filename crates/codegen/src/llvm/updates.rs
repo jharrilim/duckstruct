@@ -40,7 +40,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       .generator
       .array_elem(arr)
       .ok_or_else(|| "LLVM backend: `.push` result without an element kind".to_string())?;
-    let name = format!("ds_push_{}", result.code());
+    let name = format!("ds_push_{}", self.generator.code(result));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }

@@ -23,8 +23,8 @@ impl Lowerer<'_, '_> {
   /// The function that writes values of `kind`, made the first time one is needed: each
   /// kind's calls those of the kinds in it, its own for a struct that holds itself.
   fn text_function(&mut self, kind: Kind) -> Result<String, String> {
-    let name = format!("ds_text_{}", kind.code());
-    if self.text_functions.insert(kind.code()) {
+    let name = format!("ds_text_{}", self.generator.code(kind));
+    if self.text_functions.insert(self.generator.code(kind)) {
       let func = self.in_own_function(|this| {
         let mut b = FunctionBuilder::new(&name, Kind::Str);
         let v = b.param(kind, Some("value"));

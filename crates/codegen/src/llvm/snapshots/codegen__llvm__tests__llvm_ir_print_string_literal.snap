@@ -17,7 +17,7 @@ source_filename = "main"
 @exp_pad = private unnamed_addr constant [4 x i8] c"e-0\00", align 1
 @print_negative_zero = private unnamed_addr constant [3 x i8] c"-0\00", align 1
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
-@strlit_0 = private constant { i64, i64, i64, [3 x i8] } { i64 -9223372036854775808, i64 2, i64 2, [3 x i8] c"ab\00" }
+@strlit_9c6001d328 = private constant { i64, i64, i64, [3 x i8] } { i64 -9223372036854775808, i64 2, i64 2, [3 x i8] c"ab\00" }
 @print_s_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 
 declare ptr @malloc(i64)
@@ -336,8 +336,8 @@ declare i32 @dprintf(i32, ptr, ...)
 
 define i32 @main() {
 bb0:
-  %0 = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_s_fmt, ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_0, i32 0, i32 3, i32 0))
-  call void @ds_drop_s(ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_0, i32 0, i32 3, i32 0))
+  %0 = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_s_fmt, ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_9c6001d328, i32 0, i32 3, i32 0))
+  call void @ds_drop_s(ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_9c6001d328, i32 0, i32 3, i32 0))
   ret i32 0
 }
 

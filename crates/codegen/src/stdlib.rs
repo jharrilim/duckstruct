@@ -131,7 +131,7 @@ fn add_format_number<'ctx>(
   e(builder.build_conditional_branch(is_nan, nan_bb, finite_check_bb))?;
 
   builder.position_at_end(nan_bb);
-  let nan_str = e(builder.build_global_string_ptr("NaN", "nan_str"))?;
+  let nan_str = crate::llvm::strings::c_string(module, "nan_str", "NaN")?;
   print_str(nan_str.as_pointer_value())?;
 
   // finite_check: |x| == infinity?
@@ -148,8 +148,8 @@ fn add_format_number<'ctx>(
   e(builder.build_conditional_branch(is_inf, inf_bb, int_check_bb))?;
 
   builder.position_at_end(inf_bb);
-  let pos_inf = e(builder.build_global_string_ptr("Infinity", "inf_str"))?;
-  let neg_inf = e(builder.build_global_string_ptr("-Infinity", "neg_inf_str"))?;
+  let pos_inf = crate::llvm::strings::c_string(module, "inf_str", "Infinity")?;
+  let neg_inf = crate::llvm::strings::c_string(module, "neg_inf_str", "-Infinity")?;
   let inf_text = e(builder.build_select(
     is_neg,
     neg_inf.as_pointer_value(),
@@ -183,7 +183,7 @@ fn add_format_number<'ctx>(
   e(builder.build_conditional_branch(below_2_53, whole_print_bb, shortest_bb))?;
   builder.position_at_end(whole_print_bb);
   let no_neg_zero = e(builder.build_float_add(x, zero, "no_neg_zero"))?;
-  let whole_fmt = e(builder.build_global_string_ptr("%.0f", "print_whole_fmt"))?;
+  let whole_fmt = crate::llvm::strings::c_string(module, "print_whole_fmt", "%.0f")?;
   e(builder.build_call(
     snprintf_fn,
     &[
@@ -203,7 +203,7 @@ fn add_format_number<'ctx>(
   let digits = e(builder.build_phi(i32_t, "digits"))?;
   digits.add_incoming(&[(&i32_t.const_int(1, false), shortest_bb)]);
   let digits_v = digits.as_basic_value().into_int_value();
-  let g_fmt = e(builder.build_global_string_ptr("%.*g", "print_g_fmt"))?;
+  let g_fmt = crate::llvm::strings::c_string(module, "print_g_fmt", "%.*g")?;
   e(builder.build_call(
     snprintf_fn,
     &[
@@ -379,7 +379,7 @@ fn add_format_number<'ctx>(
   .into_int_value();
   let decimals = e(builder.build_int_add(digits_v, leading, "decimals_plus_one"))?;
   let decimals = e(builder.build_int_sub(decimals, i32_t.const_int(1, false), "decimals"))?;
-  let f_fmt = e(builder.build_global_string_ptr("%.*f", "print_f_fmt"))?;
+  let f_fmt = crate::llvm::strings::c_string(module, "print_f_fmt", "%.*f")?;
   e(builder.build_call(
     snprintf_fn,
     &[
@@ -395,7 +395,7 @@ fn add_format_number<'ctx>(
 
   // exponent: drop a leading zero from a negative exponent ("e-07" -> "e-7").
   builder.position_at_end(exponent_bb);
-  let pad = e(builder.build_global_string_ptr("e-0", "exp_pad"))?;
+  let pad = crate::llvm::strings::c_string(module, "exp_pad", "e-0")?;
   let at = e(builder.build_call(
     strstr_fn,
     &[buf.into(), pad.as_pointer_value().into()],
@@ -551,14 +551,15 @@ pub fn add_print_implementation<'ctx>(
     i64_t.const_int(1 << 63, false),
     "negative_zero",
   ))?;
-  let minus_zero = e(builder.build_global_string_ptr("-0", "print_negative_zero"))?;
+  let minus_zero = crate::llvm::strings::c_string(module, "print_negative_zero", "-0")?;
   let text = e(builder.build_select(
     is_negative_zero,
     minus_zero.as_pointer_value(),
     text.into_pointer_value(),
     "shown",
   ))?;
-  let line_fmt = e(builder.build_global_string_ptr("%s\n", "print_line_fmt"))?.as_pointer_value();
+  let line_fmt =
+    crate::llvm::strings::c_string(module, "print_line_fmt", "%s\n")?.as_pointer_value();
   let stdout_fd = i32_t.const_int(1, false);
   e(builder.build_call(
     dprintf_fn,
@@ -605,10 +606,7 @@ pub fn add_file_read_implementation<'ctx>(
 
   builder.position_at_end(entry);
   let path = read_fn.get_nth_param(0).unwrap().into_pointer_value();
-  let mode_rb = builder
-    .build_global_string_ptr("rbe", "read_mode_rb")
-    .map_err(|e| e.to_string())?
-    .as_pointer_value();
+  let mode_rb = crate::llvm::strings::c_string(module, "read_mode_rb", "rbe")?.as_pointer_value();
   let fp_call = builder
     .build_call(fopen, &[path.into(), mode_rb.into()], "read_fp")
     .map_err(|e| e.to_string())?;
@@ -759,10 +757,7 @@ pub fn add_file_write_implementation<'ctx>(
   builder.position_at_end(entry);
   let path = write_fn.get_nth_param(0).unwrap().into_pointer_value();
   let content = write_fn.get_nth_param(1).unwrap().into_pointer_value();
-  let mode_wb = builder
-    .build_global_string_ptr("wbe", "write_mode_wb")
-    .map_err(|e| e.to_string())?
-    .as_pointer_value();
+  let mode_wb = crate::llvm::strings::c_string(module, "write_mode_wb", "wbe")?.as_pointer_value();
   let fp_call = builder
     .build_call(fopen, &[path.into(), mode_wb.into()], "write_fp")
     .map_err(|e| e.to_string())?;

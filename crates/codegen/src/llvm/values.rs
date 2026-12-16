@@ -35,7 +35,7 @@ fn returned<'ctx>(
 impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_eq_<kind>(a, b) -> i1`.
   pub(crate) fn equal(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
-    let name = format!("ds_eq_{}", kind.code());
+    let name = format!("ds_eq_{}", self.generator.code(kind));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
@@ -238,7 +238,12 @@ impl<'ctx> Rc<'_, 'ctx> {
     if same(from_a) && same(from_b) {
       return self.join_arrays(to);
     }
-    let name = format!("ds_join_{}_{}_{}", from_a.code(), from_b.code(), to.code());
+    let name = format!(
+      "ds_join_{}_{}_{}",
+      self.generator.code(from_a),
+      self.generator.code(from_b),
+      self.generator.code(to)
+    );
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
@@ -330,7 +335,11 @@ impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_convert_<from>_<to>(v) -> to`: `v` as a value of union `to`, which `from` (a
   /// member, or a smaller union) fits in.
   fn convert(&self, from: Kind, to: Kind) -> Result<FunctionValue<'ctx>, String> {
-    let name = format!("ds_convert_{}_{}", from.code(), to.code());
+    let name = format!(
+      "ds_convert_{}_{}",
+      self.generator.code(from),
+      self.generator.code(to)
+    );
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
@@ -395,7 +404,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   /// to `trailing` from the end (none when that leaves none), in a new array; counted
   /// elements are `dup`ed into it.
   pub(crate) fn array_rest(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
-    let name = format!("ds_rest_{}", kind.code());
+    let name = format!("ds_rest_{}", self.generator.code(kind));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }
@@ -457,7 +466,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// `ds_join_<kind>(a, b) -> array`: `a`'s elements, then `b`'s, in a new array.
   pub(crate) fn join_arrays(&self, kind: Kind) -> Result<FunctionValue<'ctx>, String> {
-    let name = format!("ds_join_{}", kind.code());
+    let name = format!("ds_join_{}", self.generator.code(kind));
     if let Some(f) = self.module.get_function(&name) {
       return Ok(f);
     }

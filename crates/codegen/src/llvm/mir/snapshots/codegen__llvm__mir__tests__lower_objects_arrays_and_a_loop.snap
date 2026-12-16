@@ -2,7 +2,7 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_for(\"f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }\nf corner(p: { x: number, y: number }) { p.x + p.y }\nf corner_at(y: number) { corner({ y, x: 1 }) }\nlet p = { y: 2, x: 1 }\nprint(total([1, 2, 3].push(4)))\nprint(corner(p))\")"
 ---
-fn f_total__a0(v0 (xs): array#0) -> number {
+fn f_total__a41c801a72d(v0 (xs): array#0) -> number {
 bb0:
   v1: number = number 0
   v2: int = len v0
@@ -30,7 +30,7 @@ bb6:
   jump bb3(v13)
 }
 
-fn f_corner__o0(v0 (p): object#0) -> number {
+fn f_corner__o1de445cfcb(v0 (p): object#0) -> number {
 bb0:
   v1: number = field v0.0
   v2: number = field v0.1
@@ -42,7 +42,7 @@ fn f_corner_at(v0 (y): number) -> number {
 bb0:
   v1: number = number 1
   v2: object#0 = object#0 { v1, v0 }
-  v3: number = call f_corner__o0(v2)
+  v3: number = call f_corner__o1de445cfcb(v2)
   ret v3
 }
 

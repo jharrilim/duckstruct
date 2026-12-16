@@ -110,16 +110,36 @@ pub(crate) fn bytes_literal<'ctx>(
     len.into(),
     i8_t.const_array(&chars).into(),
   ]);
-  // Numbered within the module, so the IR doesn't depend on what else the process
-  // compiled (tests compile in parallel).
-  let name = (0..)
-    .map(|i| format!("strlit_{i}"))
-    .find(|n| module.get_global(n).is_none())
-    .expect("a free name");
-  let global = module.add_global(ty, None, &name);
-  global.set_initializer(&value);
-  global.set_linkage(inkwell::module::Linkage::Private);
-  global.set_constant(true);
+  // Named after the text, so the name doesn't depend on what else the module has (or the
+  // process compiled: tests compile in parallel), and one text is one global. Texts whose
+  // hashes meet get a number after it.
+  let base = format!(
+    "strlit_{}",
+    super::names::short(super::names::stable_hash(&[text]))
+  );
+  let mut global = None;
+  for n in 1.. {
+    let name = match n {
+      1 => base.clone(),
+      n => format!("{}_{}", base, n),
+    };
+    match module.get_global(&name) {
+      Some(g) if g.get_initializer() == Some(value.into()) => {
+        global = Some(g);
+        break;
+      }
+      Some(_) => continue,
+      None => {
+        let g = module.add_global(ty, None, &name);
+        g.set_initializer(&value);
+        g.set_linkage(inkwell::module::Linkage::Private);
+        g.set_constant(true);
+        global = Some(g);
+        break;
+      }
+    }
+  }
+  let global = global.expect("a name for the text");
   let field = |i: u64| i32_t.const_int(i, false);
   unsafe {
     builder.build_gep(
@@ -130,4 +150,25 @@ pub(crate) fn bytes_literal<'ctx>(
     )
   }
   .map_err(|e| e.to_string())
+}
+
+/// The NUL-terminated constant `text`, named `name`: made the first time it's asked for,
+/// then the same global. (`build_global_string_ptr` makes another each time, numbered by
+/// how many came before, so a function's code would depend on what's ahead of it.)
+pub(crate) fn c_string<'ctx>(
+  module: &Module<'ctx>,
+  name: &str,
+  text: &str,
+) -> Result<inkwell::values::GlobalValue<'ctx>, String> {
+  if let Some(global) = module.get_global(name) {
+    return Ok(global);
+  }
+  let value = module.get_context().const_string(text.as_bytes(), true);
+  let global = module.add_global(value.get_type(), None, name);
+  global.set_initializer(&value);
+  global.set_linkage(Linkage::Private);
+  global.set_constant(true);
+  global.set_unnamed_addr(true);
+  global.set_alignment(1);
+  Ok(global)
 }

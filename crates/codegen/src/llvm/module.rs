@@ -156,7 +156,10 @@ pub(crate) fn declare_runtime<'ctx>(
   super::runtime::define(context, module, builder, generator.memory_report(), pooled)?;
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
 
-  for (name, param_count) in external_functions.iter() {
+  // By name, so the module's declarations come in the same order every time.
+  let mut external_names: Vec<(&String, &usize)> = external_functions.iter().collect();
+  external_names.sort();
+  for (name, param_count) in external_names {
     // `assert`, and what it's written with, are generated where they're called.
     if matches!(name.as_str(), "assert" | WRITTEN | STOP | HERE) {
       continue;

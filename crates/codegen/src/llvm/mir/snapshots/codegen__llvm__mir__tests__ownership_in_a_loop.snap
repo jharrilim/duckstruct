@@ -2,7 +2,7 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_rc_for(\"f join(words) { for w in words where w != \\\"b\\\" |\\\"\\\"| |acc, i| acc + w }\nf show(s: string) { print(join([s, \\\"b\\\"])) }\")"
 ---
-fn f_join__a0(v0 (words): array#0) -> string {
+fn f_join__a41c7fea72d(v0 (words): array#0) -> string {
 bb0:
   v1: string = string ""
   v2: int = len v0
@@ -42,7 +42,7 @@ fn f_show__s(v0 (s): string) -> number {
 bb0:
   v1: string = string "b"
   v2: array#0 = array#0 [v0, v1]
-  v3: string = call f_join__a0(v2)
+  v3: string = call f_join__a41c7fea72d(v2)
   drop v2
   print v3
   drop v3

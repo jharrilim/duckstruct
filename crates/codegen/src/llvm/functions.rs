@@ -69,7 +69,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// The LLVM name of `name`'s version for `arg_kinds` (and, for a closure that captured
-  /// something, its function shape): `f_name`, `f_name__sn`, `f_name__k3__n`, ...
+  /// something, its function shape): `f_name`, `f_name__sn`, `f_name__kc…__n`, ... A
+  /// function that isn't a top-level one is told apart by where it's written
+  /// (`f_lambda_impl…`, see `site_label`).
   pub(crate) fn version_name(
     &self,
     name: &str,
@@ -85,10 +87,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Some(TypedExpr::FunctionDef(top)) if std::ptr::eq(top, def)
     );
     if !is_top_level {
-      base = format!("{}_impl{}", base, u32::from(def.body.into_raw()));
+      base = format!("{}_impl{}", base, self.site_label(def));
     }
     if let Some(id) = closure {
-      base = format!("{}__k{}", base, id);
+      base = format!("{}__k{}", base, self.code(Kind::Func(id)));
     }
     if arg_kinds.iter().all(|k| *k == Kind::Number) {
       base
@@ -96,7 +98,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       format!(
         "{}__{}",
         base,
-        arg_kinds.iter().map(|k| k.code()).collect::<String>()
+        arg_kinds.iter().map(|k| self.code(*k)).collect::<String>()
       )
     }
   }
