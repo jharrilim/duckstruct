@@ -164,7 +164,7 @@ impl TyCheck {
           .find(|(m, _)| m == method)
         {
           Some((_, Ty::Function { params, ret })) => MethodTarget::TraitSignature {
-            trait_name: trait_name.clone(),
+            trait_name: trait_name.to_string(),
             params,
             ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
           },
@@ -205,7 +205,7 @@ impl TyCheck {
           .find(|(m, _)| m == method)
         {
           Some((_, Ty::Function { params, ret })) => MethodTarget::TraitSignature {
-            trait_name: trait_name.clone(),
+            trait_name: trait_name.to_string(),
             params,
             ret: ret.map(|r| *r).unwrap_or(Ty::Generic),
           },

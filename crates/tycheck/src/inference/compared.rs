@@ -77,8 +77,8 @@ impl TyCheck {
       Ty::Union(members) => members.iter().all(|m| self.structs_in(m, names)),
       Ty::Instance(name, args) => {
         args.iter().all(|a| self.structs_in(a, names))
-          && (!names.insert(name.clone())
-            || self.struct_fields.get(name).is_some_and(|fields| {
+          && (!names.insert(name.to_string())
+            || self.struct_fields.get(name.as_str()).is_some_and(|fields| {
               fields
                 .iter()
                 // (A type parameter is the argument in its place, looked at above.)

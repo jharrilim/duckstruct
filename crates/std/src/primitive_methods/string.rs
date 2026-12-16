@@ -48,7 +48,7 @@ fn known_num(ty: &Ty) -> Option<f64> {
 }
 
 fn string(s: impl Into<String>) -> Ty {
-  Ty::String(Some(s.into()))
+  Ty::String(Some(s.into().into()))
 }
 
 fn strings(items: impl IntoIterator<Item = String>) -> Ty {

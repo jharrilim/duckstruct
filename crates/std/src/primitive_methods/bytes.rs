@@ -156,7 +156,7 @@ pub(super) fn to_text_lossy_signature(recv: &Ty) -> Option<Ty> {
 
 pub(super) fn to_text_lossy_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   Some(Ty::String(Some(
-    String::from_utf8_lossy(known_bytes(recv)?).into_owned(),
+    String::from_utf8_lossy(known_bytes(recv)?).into(),
   )))
 }
 
@@ -188,7 +188,7 @@ pub(super) fn to_hex_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
     .iter()
     .map(|x| format!("{:02x}", x))
     .collect();
-  Some(Ty::String(Some(hex)))
+  Some(Ty::String(Some(hex.into())))
 }
 
 pub(super) fn string_to_bytes_signature(recv: &Ty) -> Option<Ty> {

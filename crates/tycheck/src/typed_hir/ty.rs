@@ -1,4 +1,7 @@
 use std::fmt::Display;
+use std::rc::Rc;
+
+use super::Name;
 
 use data_structures::FxIndexMap;
 
@@ -33,7 +36,9 @@ impl ArrayTy {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
   Number(Option<f64>),
-  String(Option<String>),
+  /// A string, with its value when known: shared by the copies of the type, as values
+  /// worked out when compiling can be long.
+  String(Option<Rc<str>>),
   /// `bytes`: raw data, each a number from 0 to 255, with its value when known.
   Bytes(Option<Vec<u8>>),
   Boolean(Option<bool>),
@@ -44,14 +49,14 @@ pub enum Ty {
     ret: Option<Box<Ty>>,
   },
   /// Nominal instance of a struct (displayed as the struct name).
-  Instance(String, Vec<Ty>),
+  Instance(Name, Vec<Ty>),
   /// A type parameter (`T` in `struct Box<T>`), inside the declaration introducing it.
   /// Replaced by the instance's argument where the declaration is used.
-  Param(String),
+  Param(Name),
   /// A value of any type implementing this trait (`f describe(shape: Area)`): its methods
   /// can be called, and the call is dispatched on the value's type. Which types implement
   /// it is the checker's to say (`TyCheck::fits`); here, any value is assignable to one.
-  Trait(String),
+  Trait(Name),
   /// A value of any of these types (`number | string`): two or more members, none of them
   /// a union, none joining with another, without values. Build with `Ty::union`.
   Union(Vec<Ty>),
@@ -140,7 +145,7 @@ impl Ty {
   pub(crate) fn known_text(&self) -> Option<String> {
     const MAX_WHOLE: f64 = 9_007_199_254_740_991.0;
     match self {
-      Ty::String(text) => text.clone(),
+      Ty::String(text) => text.as_deref().map(str::to_string),
       Ty::Boolean(Some(b)) => Some(b.to_string()),
       Ty::Number(Some(n))
         if n.fract() == 0.0 && n.abs() <= MAX_WHOLE && !(*n == 0.0 && n.is_sign_negative()) =>
@@ -298,10 +303,7 @@ impl Ty {
             .map(|(p, q)| if known(p) { p.clone() } else { q.clone() })
             .collect()
         };
-        Some(Ty::Instance(
-          a.clone(),
-          args.iter().map(Ty::deconst).collect(),
-        ))
+        Some(Ty::Instance(*a, args.iter().map(Ty::deconst).collect()))
       }
       // Objects with the same fields join field by field, when each pair does; others are
       // just objects.
@@ -346,11 +348,9 @@ impl Ty {
         params: params.iter().map(|p| p.deconst()).collect(),
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
       },
-      Ty::Instance(name, args) => {
-        Ty::Instance(name.clone(), args.iter().map(Ty::deconst).collect())
-      }
-      Ty::Param(name) => Ty::Param(name.clone()),
-      Ty::Trait(name) => Ty::Trait(name.clone()),
+      Ty::Instance(name, args) => Ty::Instance(*name, args.iter().map(Ty::deconst).collect()),
+      Ty::Param(name) => Ty::Param(*name),
+      Ty::Trait(name) => Ty::Trait(*name),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,

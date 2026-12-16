@@ -1615,7 +1615,7 @@ impl Lowerer<'_, '_> {
     let op = match ty {
       Ty::Number(Some(v)) => Op::Number(*v),
       Ty::Boolean(Some(v)) => Op::Bool(*v),
-      Ty::String(Some(s)) => Op::Str(s.clone()),
+      Ty::String(Some(s)) => Op::Str(s.to_string()),
       Ty::Bytes(Some(bytes)) => Op::Bytes(bytes.clone()),
       _ => return None,
     };
@@ -1644,9 +1644,10 @@ impl Lowerer<'_, '_> {
       TypedExpr::Boolean { val: None } => {
         Err("LLVM backend: boolean literal without a value".to_string())
       }
-      TypedExpr::String { val, .. } => {
-        Ok(b.emit(Kind::Str, Op::Str(val.clone().unwrap_or_default())))
-      }
+      TypedExpr::String { val, .. } => Ok(b.emit(
+        Kind::Str,
+        Op::Str(val.as_deref().unwrap_or_default().to_string()),
+      )),
       TypedExpr::Bytes { val } => {
         Ok(b.emit(Kind::Bytes, Op::Bytes(val.clone().unwrap_or_default())))
       }
@@ -1871,12 +1872,10 @@ impl Lowerer<'_, '_> {
           _ => Vec::new(),
         };
         let declared = self.generator.declared_field_kinds(name, &args);
-        let v = self.object(b, Some((name, &declared)), &fields, scope)?;
+        let written = name.to_string();
+        let v = self.object(b, Some((&written, &declared)), &fields, scope)?;
         // A struct that holds itself lives in a box, so its values can nest to any depth.
-        match self
-          .generator
-          .kind_from_ty(&Ty::Instance(name.clone(), args))
-        {
+        match self.generator.kind_from_ty(&Ty::Instance(*name, args)) {
           Some(Kind::Boxed(id)) => {
             let inner = self.generator.box_inner(id);
             if b.kind(v) != inner {

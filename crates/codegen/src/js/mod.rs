@@ -948,7 +948,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// level, the error's message on stderr and the program ended with status 1.
   fn generate_try(&self, expr: &TypedDatabaseIdx, fails: &str, top_level: bool) -> String {
     let inner = self.generate_expr(expr);
-    let failed = TypeTest::Struct(fails.to_string());
+    let failed = TypeTest::Struct(fails.into());
     let test = self.type_test("__ds_v", &failed);
     let on_failure = if top_level {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
@@ -1325,7 +1325,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
               js_name(self.top_level_function(def).unwrap_or_default())
             }
             TypedExpr::VariableRef { var, .. } => js_name(var),
-            TypedExpr::StructConstructor { name } => name.clone(),
+            TypedExpr::StructConstructor { name } => name.to_string(),
             _ => format!("({})", self.generate_expr(def)),
           };
           format!("{}({})", lhs, args_str)
@@ -1496,7 +1496,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let object = self.generate_operand(object);
         format!("{}.{}", object, field)
       }
-      TypedExpr::StructConstructor { name } => name.clone(),
+      TypedExpr::StructConstructor { name } => name.to_string(),
       // A plain object with the fields given; trait methods are resolved statically, so
       // the struct's name isn't needed at runtime.
       TypedExpr::StructInstance { name, fields, .. } => {
@@ -1511,7 +1511,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // The prelude's enums (`Result`, ...) are told apart wherever they end up, which a
         // module building one can't know.
         if self.tycheck.has_trait_impls(name)
-          || self.tycheck.tested_structs.contains(name)
+          || self.tycheck.tested_structs.contains(name.as_str())
           || self.compared_structs.contains(name)
           || self.tycheck.hir_db.is_prelude(name)
         {

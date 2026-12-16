@@ -1,3 +1,6 @@
+use std::rc::Rc;
+
+mod name;
 mod operators;
 mod ty;
 
@@ -6,6 +9,7 @@ use std::borrow::Cow;
 use crate::{scope::Scope, typed_db::TypedDatabaseIdx};
 use data_structures::FxIndexMap;
 use hir::DatabaseIdx;
+pub use name::Name;
 pub use operators::*;
 pub use ty::*;
 
@@ -65,9 +69,9 @@ pub enum TypeTest {
   /// Any object, struct instances included.
   Object,
   /// An instance of this struct.
-  Struct(String),
+  Struct(Name),
   /// A value whose type implements this trait.
-  Trait(String),
+  Trait(Name),
 }
 
 impl TypeTest {
@@ -80,8 +84,8 @@ impl TypeTest {
       TypeTest::Boolean => Ty::Boolean(None),
       TypeTest::Array => Ty::any_array(),
       TypeTest::Object => Ty::Object(None),
-      TypeTest::Struct(name) => Ty::Instance(name.clone(), Vec::new()),
-      TypeTest::Trait(name) => Ty::Trait(name.clone()),
+      TypeTest::Struct(name) => Ty::Instance(*name, Vec::new()),
+      TypeTest::Trait(name) => Ty::Trait(*name),
     }
   }
 }
@@ -154,7 +158,7 @@ pub enum TypedExpr {
     val: Option<f64>,
   },
   String {
-    val: Option<String>,
+    val: Option<Rc<str>>,
   },
   /// `b"..."`, or bytes worked out while checking.
   Bytes {
@@ -259,7 +263,7 @@ pub enum TypedExpr {
   },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
-    name: String,
+    name: Name,
   },
   /// `"text ${value} text"`: its pieces in order, text as `String`s, joined.
   Interpolated {
@@ -332,7 +336,7 @@ pub enum TypedExpr {
   },
   /// `Name { field: value, ... }`, fields in the order they were written.
   StructInstance {
-    name: String,
+    name: Name,
     fields: FxIndexMap<String, TypedDatabaseIdx>,
     /// Its type arguments (`Pair<number, string>`), worked out from the fields; empty for
     /// a struct without type parameters.
@@ -499,14 +503,14 @@ impl TypedExpr {
     }
     match self {
       Self::Number { val } => Ty::Number(*val),
-      Self::String { val } => Ty::String(val.as_ref().cloned()),
+      Self::String { val } => Ty::String(val.clone()),
       Self::Bytes { val } => Ty::Bytes(val.as_ref().cloned()),
       Self::Boolean { val } => Ty::Boolean(*val),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance(name.clone(), Vec::new()))),
+        ret: Some(Box::new(Ty::Instance(*name, Vec::new()))),
       },
-      Self::StructInstance { name, args, .. } => Ty::Instance(name.clone(), args.clone()),
+      Self::StructInstance { name, args, .. } => Ty::Instance(*name, args.clone()),
       Self::Error => Ty::Error,
       // `Unresolved`: any other holds its type.
       _ => Ty::Generic,

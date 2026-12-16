@@ -170,7 +170,7 @@ impl TyCheck {
       .iter()
       .map(|(name, bound)| {
         let view = match bound {
-          Some(b) => Ty::Trait(b.clone()),
+          Some(b) => Ty::Trait(b.into()),
           None => Ty::Generic,
         };
         (name.clone(), view)
@@ -453,7 +453,7 @@ impl TyCheck {
           }
         })
         .collect();
-      Ty::Instance(name.clone(), args)
+      Ty::Instance(*name, args)
     };
     match actual {
       Ty::Union(members) => Ty::Union(members.iter().map(fix).collect()),

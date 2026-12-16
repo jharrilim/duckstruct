@@ -50,7 +50,7 @@ mod literals {
     let code = "\"hello\"";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".to_string())));
+    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".into())));
   }
 
   #[test]
@@ -149,11 +149,11 @@ mod expressions {
       "hello",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::String(Some("hello".to_string())))),
+        ret: Some(Box::new(Ty::String(Some("hello".into())))),
       },
     );
 
-    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".to_string())));
+    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".into())));
   }
 
   #[test]
@@ -326,7 +326,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".to_string())));
+    expect_type_for_definition(&tycheck, "", Ty::String(Some("hello".into())));
   }
 
   #[test]
@@ -537,7 +537,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::String(Some("nice".to_string())));
+    expect_type_for_definition(&tycheck, "", Ty::String(Some("nice".into())));
   }
 
   #[test]
@@ -549,7 +549,7 @@ mod expressions {
   ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::String(Some("nice".to_string())));
+    expect_type_for_definition(&tycheck, "", Ty::String(Some("nice".into())));
     expect_type_for_definition(
       &tycheck,
       "a",
@@ -814,7 +814,7 @@ mod structs {
       "a",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance("Foo".to_string(), Vec::new()))),
+        ret: Some(Box::new(Ty::Instance("Foo".into(), Vec::new()))),
       },
     );
   }
@@ -827,7 +827,7 @@ mod structs {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".to_string(), Vec::new()));
+    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".into(), Vec::new()));
   }
 
   #[test]
@@ -981,7 +981,7 @@ mod traits {
       let x = o.hello()
     ";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "x", Ty::String(Some("direct".to_string())));
+    expect_type_for_definition(&tycheck, "x", Ty::String(Some("direct".into())));
   }
 }
 
@@ -1283,13 +1283,19 @@ mod recursion {
       let code = "f count(n) { if n < 1 { 0 } else { 1 + count(n - 1) } }\nlet a = count(30)";
       let tycheck = tycheck(code);
       let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
-      let _ = done.send((ty, tycheck.diagnostics.has_errors()));
+      // (A type stays on its thread: what's sent is whether it's the one expected.)
+      let folded = ty == Some(Ty::Number(Some(30.0)));
+      let _ = done.send((
+        folded,
+        format!("{:?}", ty),
+        tycheck.diagnostics.has_errors(),
+      ));
     });
-    let (ty, has_errors) = result
+    let (folded, ty, has_errors) = result
       .recv_timeout(std::time::Duration::from_secs(10))
       .expect("type-checking 30 levels of recursion took over 10 seconds");
     assert!(!has_errors);
-    assert_eq!(ty, Some(Ty::Number(Some(30.0))));
+    assert!(folded, "{}", ty);
   }
 
   #[test]
@@ -1302,13 +1308,19 @@ mod recursion {
       let code = "f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nlet a = fib(40)";
       let tycheck = tycheck(code);
       let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
-      let _ = done.send((ty, tycheck.diagnostics.has_errors()));
+      // (A type stays on its thread: what's sent is whether it's a number.)
+      let number = matches!(ty, Some(Ty::Number(_)));
+      let _ = done.send((
+        number,
+        format!("{:?}", ty),
+        tycheck.diagnostics.has_errors(),
+      ));
     });
-    let (ty, has_errors) = result
+    let (number, ty, has_errors) = result
       .recv_timeout(std::time::Duration::from_secs(10))
       .expect("type-checking fib(40) took over 10 seconds");
     assert!(!has_errors);
-    assert!(matches!(ty, Some(Ty::Number(_))), "{:?}", ty);
+    assert!(number, "{}", ty);
   }
 
   #[test]
@@ -1431,7 +1443,7 @@ mod struct_fields {
     let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
     let tycheck = tycheck(&code);
     expect_type_for_definition(&tycheck, "a", Ty::Number(None));
-    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".to_string(), Vec::new()));
+    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".into(), Vec::new()));
   }
 
   #[test]
@@ -1783,7 +1795,7 @@ mod destructuring {
   fn bindings_get_their_parts_types() {
     let tycheck = tycheck("let { x, y: label } = { x: 1, y: \"s\" }\nlet [a, _, c] = [1, 2, 3]");
     expect_type_for_definition(&tycheck, "x", Ty::Number(Some(1.0)));
-    expect_type_for_definition(&tycheck, "label", Ty::String(Some("s".to_string())));
+    expect_type_for_definition(&tycheck, "label", Ty::String(Some("s".into())));
     expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
     expect_type_for_definition(&tycheck, "c", Ty::Number(Some(3.0)));
     // `_` binds nothing.
@@ -1794,7 +1806,7 @@ mod destructuring {
   fn nested_patterns() {
     let tycheck = tycheck("let { a: [first, { b }] } = { a: [1, { b: \"deep\" }] }");
     expect_type_for_definition(&tycheck, "first", Ty::Number(Some(1.0)));
-    expect_type_for_definition(&tycheck, "b", Ty::String(Some("deep".to_string())));
+    expect_type_for_definition(&tycheck, "b", Ty::String(Some("deep".into())));
   }
 
   #[test]
@@ -2678,7 +2690,7 @@ mod operand_rules {
     let tycheck = check("let a = \"n: \" + 3\nlet b = 0.5 + \"x\"");
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
-    assert_eq!(ty("a"), Some(Ty::String(Some("n: 3".to_string()))));
+    assert_eq!(ty("a"), Some(Ty::String(Some("n: 3".into()))));
     // How a fraction is written is left to the program.
     assert_eq!(ty("b"), Some(Ty::String(None)));
   }
@@ -2962,17 +2974,17 @@ mod string_methods {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
     assert_eq!(ty("a"), Some(Ty::Number(Some(6.0))));
-    assert_eq!(ty("b"), Some(Ty::String(Some("él".to_string()))));
+    assert_eq!(ty("b"), Some(Ty::String(Some("él".into()))));
     assert_eq!(ty("c"), Some(Ty::Number(Some(2.0))));
-    assert_eq!(ty("d"), Some(Ty::String(Some("hi".to_string()))));
+    assert_eq!(ty("d"), Some(Ty::String(Some("hi".into()))));
     assert_eq!(
       ty("e"),
       Some(Ty::array_elements(vec![
-        Ty::String(Some("a".to_string())),
-        Ty::String(Some("b".to_string()))
+        Ty::String(Some("a".into())),
+        Ty::String(Some("b".into()))
       ]))
     );
-    assert_eq!(ty("g"), Some(Ty::String(Some("abab".to_string()))));
+    assert_eq!(ty("g"), Some(Ty::String(Some("abab".into()))));
   }
 
   #[test]
@@ -3180,7 +3192,7 @@ mod tasks {
       ty(&tycheck, "xs"),
       Some(Ty::array_elements(vec![
         Ty::Number(Some(1.0)),
-        Ty::String(Some("a".to_string()))
+        Ty::String(Some("a".into()))
       ]))
     );
     assert_eq!(
@@ -3215,7 +3227,7 @@ mod enums {
     assert_eq!(params[0].written().to_string(), "Light");
     assert_eq!(
       ty("b"),
-      Some(Ty::Instance("Light::Green".to_string(), Vec::new()))
+      Some(Ty::Instance("Light::Green".into(), Vec::new()))
     );
     // Only its variants are a `Light`.
     assert!(check("enum Light { Red, Green }\nlet c: Light = 5")
@@ -3247,7 +3259,7 @@ mod generics {
     assert_eq!(
       ty("p"),
       Some(Ty::Instance(
-        "Pair".to_string(),
+        "Pair".into(),
         vec![Ty::Number(None), Ty::String(None)]
       ))
     );
@@ -4959,7 +4971,7 @@ mod closure_shadowing {
   use super::*;
 
   fn text(value: &str) -> Ty {
-    Ty::String(Some(value.to_string()))
+    Ty::String(Some(value.into()))
   }
 
   fn number(value: f64) -> Ty {

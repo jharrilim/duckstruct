@@ -69,11 +69,11 @@ pub(super) fn array_join_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let parts = elems
     .iter()
     .map(|e| match e {
-      Ty::String(Some(s)) => Some(s.as_str()),
+      Ty::String(Some(s)) => Some(&**s),
       _ => None,
     })
     .collect::<Option<Vec<_>>>()?;
-  Some(Ty::String(Some(parts.join(sep))))
+  Some(Ty::String(Some(parts.join(sep).into())))
 }
 
 /// `[1, 2].push(3)` folds to the constant array `[1, 2, 3]` so codegen can emit a literal.

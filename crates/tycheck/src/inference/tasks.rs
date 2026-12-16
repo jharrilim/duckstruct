@@ -185,7 +185,7 @@ impl TyCheck {
     self.holds_task_in(ty, &mut Vec::new())
   }
 
-  fn holds_task_in(&self, ty: &Ty, inside: &mut Vec<String>) -> bool {
+  fn holds_task_in(&self, ty: &Ty, inside: &mut Vec<Name>) -> bool {
     match ty {
       Ty::Task(_) => true,
       Ty::Array(ArrayTy::Of(elem)) => self.holds_task_in(elem, inside),
@@ -200,7 +200,7 @@ impl TyCheck {
         if inside.contains(name) {
           return false;
         }
-        inside.push(name.clone());
+        inside.push(*name);
         let fields = self.declared_fields(name);
         fields.is_some_and(|fs| fs.iter().any(|(_, f)| self.holds_task_in(f, inside)))
       }

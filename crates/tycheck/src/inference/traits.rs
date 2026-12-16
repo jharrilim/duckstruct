@@ -16,7 +16,7 @@ pub(super) enum TraitLookup {
 impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
     match ty {
-      Ty::Instance(name, _) => Some(name.clone()),
+      Ty::Instance(name, _) => Some(name.to_string()),
       Ty::Number(_) => Some("number".to_string()),
       Ty::String(_) => Some("string".to_string()),
       Ty::Bytes(_) => Some("bytes".to_string()),
