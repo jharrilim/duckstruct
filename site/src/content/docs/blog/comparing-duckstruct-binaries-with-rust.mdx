@@ -1,6 +1,6 @@
 ---
-title: Duckstruct runs your program while it compiles it
-description: We compiled the same small programs with Duckstruct and with Rust at its most optimized settings, and read the LLVM IR each one produced.
+title: An early look at comparing Duckstruct binaries with Rust
+description: The same small programs compiled with Duckstruct and with Rust at its most optimized settings, and what the LLVM IR, binary sizes and run times show.
 date: 2026-12-16
 prev: false
 next: false
@@ -11,6 +11,16 @@ import PostMeta from '../../../components/blog/PostMeta.astro';
 import Bars from '../../../components/blog/Bars.astro';
 
 <PostMeta />
+
+## About this blog
+
+This is the first post on the Duckstruct blog. Here we'll write about building the
+language: how the compiler works, the design decisions behind it, and the performance
+work as it happens. Posts come with the programs and the numbers behind them, and say
+where Duckstruct falls short as well as where it does well. Duckstruct is still young, so
+expect findings like these to change as it does.
+
+## The comparison
 
 We wrote three small programs twice, once in Duckstruct and once in Rust, compiled both
 through LLVM 21, and read the IR. Rust was built at its most optimized settings: whole-program
