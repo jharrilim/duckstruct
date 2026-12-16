@@ -198,16 +198,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   ) -> Result<(Module<'ctx>, HashMap<String, String>), String> {
     let mut program = self.lower()?;
     mir::insert_rc_program(&mut program, |k| self.is_counted(k));
-    for f in program.functions.iter().chain([&program.main]) {
-      if let Err(errors) = mir::verify(f) {
-        return Err(format!(
-          "MIR for {} is malformed:\n{}\n{}",
-          f.name,
-          errors.join("\n"),
-          f
-        ));
-      }
-    }
+    mir::verify_program(&program, self)?;
     let module = mir::build_module(self, context, &program)?;
     Ok((module, program.source_names))
   }

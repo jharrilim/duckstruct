@@ -185,6 +185,52 @@ fn verify_catches_operand_kinds() {
   );
 }
 
+#[test]
+fn verify_catches_values_of_another_layout() {
+  // To LLVM every array is a pointer and a length, and every task a pointer, whatever they
+  // hold: only the kinds say that these aren't what they're used as.
+  let mut tycheck = tycheck::TyCheck::new(hir::lower(
+    ast::Root::cast(parser::parse("1").syntax()).expect("cast root"),
+  ));
+  tycheck.infer_with_modules(None, None, None, None);
+  let generator = crate::llvm::LlvmGenerator::new(&tycheck);
+  let numbers = generator.intern_array(Some(Kind::Number));
+  let strings = Kind::Array(generator.intern_array(Some(Kind::Str)));
+  let nothing = Kind::Array(generator.intern_array(None));
+  let task = Kind::Task(generator.intern_task(Kind::Str));
+  let errors = |ret: Kind, build: &dyn Fn(&mut FunctionBuilder) -> super::Var| {
+    let mut b = FunctionBuilder::new("main", ret);
+    let v = build(&mut b);
+    b.ret(v);
+    let program = super::Program {
+      globals: Vec::new(),
+      functions: Vec::new(),
+      main: b.finish(),
+      source_names: Default::default(),
+    };
+    super::verify_program(&program, &generator)
+  };
+
+  let pushed = errors(Kind::Array(numbers), &|b| {
+    let xs = b.emit(Kind::Array(numbers), Op::Zero);
+    let s = b.emit(Kind::Str, Op::Str("a".to_string()));
+    b.emit(Kind::Array(numbers), Op::ArrayPush(xs, s))
+  });
+  assert!(pushed.is_err_and(|e| e.contains("for element")));
+  let returned = errors(Kind::Array(numbers), &|b| b.emit(strings, Op::Zero));
+  assert!(returned.is_err_and(|e| e.contains("from a function returning")));
+  let awaited = errors(Kind::Number, &|b| {
+    let t = b.emit(task, Op::Zero);
+    b.emit(Kind::Number, Op::AwaitBlocking(t))
+  });
+  assert!(awaited.is_err_and(|e| e.contains("for the result")));
+  // `[]` goes where any array does.
+  assert_eq!(
+    errors(Kind::Array(numbers), &|b| b.emit(nothing, Op::Zero)),
+    Ok(())
+  );
+}
+
 /// `source` lowered to MIR, with the stdlib's externals (`print`, ...) available.
 fn mir_for(source: &str) -> String {
   use duckstruct_std::{
@@ -209,11 +255,7 @@ fn mir_for(source: &str) -> String {
   let generator = crate::llvm::LlvmGenerator::new(&tycheck)
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let program = super::lower_program(&generator).expect("lowering");
-  for f in program.functions.iter().chain([&program.main]) {
-    if let Err(errors) = super::verify(f) {
-      panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
-    }
-  }
+  super::verify_program(&program, &generator).expect("verifying");
   program.to_string()
 }
 
@@ -296,11 +338,7 @@ fn mir_rc_for(source: &str) -> String {
     .with_external_functions(external_functions_for_backend(Backend::Llvm));
   let mut program = super::lower_program(&generator).expect("lowering");
   super::insert_rc_program(&mut program, |k| generator.is_counted(k));
-  for f in program.functions.iter().chain([&program.main]) {
-    if let Err(errors) = super::verify(f) {
-      panic!("{} doesn't verify: {:?}\n{}", f.name, errors, f);
-    }
-  }
+  super::verify_program(&program, &generator).expect("verifying");
   program.to_string()
 }
 

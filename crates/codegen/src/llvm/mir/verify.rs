@@ -5,17 +5,228 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{BlockId, CmpOp, Function, Kind, MapOp, Op, Terminator, Var};
+use super::lower::debug_kind;
+use super::{BlockId, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, Var};
+use crate::llvm::LlvmGenerator;
 
 /// Two kinds a value can flow between: equal, or any two arrays (an empty array of
-/// unknown element kind joins with any array, and both have the same LLVM type; the
-/// verifier can't see the array registry to tell them apart).
+/// unknown element kind joins with any array, and both have the same LLVM type; a function
+/// on its own doesn't say which array is which: [`verify_program`] tells them apart).
 fn compatible(a: Kind, b: Kind) -> bool {
   a == b
     || matches!(
       (a, b),
       (Kind::Array(_), Kind::Array(_)) | (Kind::Map(_), Kind::Map(_))
     )
+}
+
+/// All problems with `program`, or `Ok` if there are none: those [`verify`] finds in each
+/// function, and values going where another layout is expected, which takes knowing what
+/// arrays, tasks and objects hold (`generator`'s registries) and what the functions called
+/// take and give. LLVM can't see most of these: an array or a task is a pointer to it,
+/// whatever its elements' or result's layout.
+pub(crate) fn verify_program(
+  program: &Program,
+  generator: &LlvmGenerator<'_>,
+) -> Result<(), String> {
+  let layouts = Layouts {
+    generator,
+    functions: program
+      .functions
+      .iter()
+      .map(|f| (f.name.as_str(), f))
+      .collect(),
+    globals: program
+      .globals
+      .iter()
+      .map(|g| (g.name.as_str(), g.kind))
+      .collect(),
+  };
+  for f in program.functions.iter().chain([&program.main]) {
+    let mut errors = verify(f).err().unwrap_or_default();
+    if errors.is_empty() {
+      layouts.check(f, &mut errors);
+    }
+    if !errors.is_empty() {
+      return Err(format!(
+        "MIR for {} is malformed:\n{}\n{}",
+        f.name,
+        errors.join("\n"),
+        f
+      ));
+    }
+  }
+  Ok(())
+}
+
+/// What a program's values hold and its functions take, for [`verify_program`].
+struct Layouts<'p, 'g, 't> {
+  generator: &'g LlvmGenerator<'t>,
+  functions: HashMap<&'p str, &'p Function>,
+  globals: HashMap<&'p str, Kind>,
+}
+
+impl Layouts<'_, '_, '_> {
+  /// Whether a value of kind `a` can be used as one of kind `b` as it is: the same kind, or
+  /// an empty array (or map) not known to hold anything with any other.
+  fn same(&self, a: Kind, b: Kind) -> bool {
+    a == b
+      || matches!(
+        (a, b),
+        (Kind::Array(_), Kind::Array(_)) | (Kind::Map(_), Kind::Map(_))
+      ) && self.generator.join_kinds(a, b).is_some()
+  }
+
+  fn check(&self, func: &Function, errors: &mut Vec<String>) {
+    for block in &func.blocks {
+      for inst in &block.insts {
+        for (what, got, want) in self.flows(func, &inst.op, inst.dest) {
+          if !self.same(got, want) {
+            errors.push(format!(
+              "`{}` has {} for {}, which is {}",
+              inst.op,
+              debug_kind(self.generator, got, 0),
+              what,
+              debug_kind(self.generator, want, 0)
+            ));
+          }
+        }
+      }
+      if let Terminator::Ret(v) = &block.term {
+        if !self.same(func.kind(*v), func.ret) {
+          errors.push(format!(
+            "returns {} ({}) from a function returning {}",
+            v,
+            func.kind(*v),
+            func.ret
+          ));
+        }
+      }
+      for t in block.term.targets() {
+        for (arg, param) in t.args.iter().zip(&func.block(t.block).params) {
+          if !self.same(func.kind(*arg), func.kind(*param)) {
+            errors.push(format!(
+              "passes {} ({}) to bb{}'s {} ({})",
+              arg,
+              func.kind(*arg),
+              t.block.0,
+              param,
+              func.kind(*param)
+            ));
+          }
+        }
+      }
+    }
+  }
+
+  /// Each place a value goes into or comes out of something that says what's in it: what
+  /// that is, the value's kind, and the kind that's there.
+  fn flows(&self, func: &Function, op: &Op, dest: Option<Var>) -> Vec<(String, Kind, Kind)> {
+    let mut flows = Vec::new();
+    let mut flow = |what: String, got: Kind, want: Kind| flows.push((what, got, want));
+    let elem = |array: Kind| match array {
+      Kind::Array(id) => self.generator.array_elem(id),
+      _ => None,
+    };
+    let dest = dest.map(|d| func.kind(d));
+    match op {
+      Op::MakeArray { arr, elems } => {
+        if let Some(d) = dest {
+          flow("the array".to_string(), d, Kind::Array(*arr));
+        }
+        if let Some(want) = self.generator.array_elem(*arr) {
+          for v in elems {
+            flow(format!("element {}", v), func.kind(*v), want);
+          }
+        }
+      }
+      Op::ArrayPush(xs, v) => {
+        if let Some(d) = dest {
+          flow("the array".to_string(), func.kind(*xs), d);
+          if let Some(want) = elem(d) {
+            flow(format!("element {}", v), func.kind(*v), want);
+          }
+        }
+      }
+      Op::ArrayGet(xs, _) => {
+        if let (Some(d), Some(have)) = (dest, elem(func.kind(*xs))) {
+          flow("the element".to_string(), d, have);
+        }
+      }
+      Op::ArrayRest(xs, ..) => {
+        if let Some(d) = dest {
+          flow("the array".to_string(), d, func.kind(*xs));
+        }
+      }
+      Op::MakeObject { shape, fields } => {
+        for (v, (name, want)) in fields.iter().zip(self.generator.shape(*shape).fields) {
+          flow(format!("field `{}`", name), func.kind(*v), want);
+        }
+      }
+      Op::Field(v, i) => {
+        let held = match func.kind(*v) {
+          Kind::Object(id) => self.generator.shape(id).fields,
+          Kind::Func(id) => self.generator.func_shape(id).captures,
+          _ => Vec::new(),
+        };
+        if let (Some(d), Some((name, have))) = (dest, held.get(*i)) {
+          flow(format!("field `{}`", name), d, *have);
+        }
+      }
+      Op::MakeFunc { shape, captures } => {
+        let held = self.generator.func_shape(*shape).captures;
+        for (v, (name, want)) in captures.iter().zip(held) {
+          flow(format!("capture `{}`", name), func.kind(*v), want);
+        }
+      }
+      Op::MakeUnion {
+        union,
+        member,
+        value,
+      } => {
+        if let Some(want) = self.generator.members(Kind::Union(*union)).get(*member) {
+          flow(format!("member {}", member), func.kind(*value), *want);
+        }
+      }
+      Op::UnionMember(v, member) => {
+        if let (Some(d), Some(have)) = (dest, self.generator.members(func.kind(*v)).get(*member)) {
+          flow(format!("member {}", member), d, *have);
+        }
+      }
+      Op::Await(t) | Op::TaskResult(t) | Op::AwaitBlocking(t) => {
+        if let (Some(d), Kind::Task(id)) = (dest, func.kind(*t)) {
+          flow("the result".to_string(), d, self.generator.task_result(id));
+        }
+      }
+      Op::LoadGlobal(name) => {
+        if let (Some(d), Some(have)) = (dest, self.globals.get(name.as_str())) {
+          flow("the global".to_string(), d, *have);
+        }
+      }
+      Op::StoreGlobal(name, v) | Op::ReplaceGlobal(name, v) => {
+        if let Some(want) = self.globals.get(name.as_str()) {
+          flow("the global".to_string(), func.kind(*v), *want);
+        }
+      }
+      Op::Call { func: name, args } => {
+        if let Some(called) = self.functions.get(name.as_str()) {
+          for (v, p) in args.iter().zip(&called.params) {
+            flow(format!("argument {}", v), func.kind(*v), called.kind(*p));
+          }
+          if let Some(d) = dest {
+            let gives = if called.coroutine {
+              Kind::Task(self.generator.intern_task(called.ret))
+            } else {
+              called.ret
+            };
+            flow("the result".to_string(), d, gives);
+          }
+        }
+      }
+      _ => {}
+    }
+    flows
+  }
 }
 
 /// All problems with `func`, or `Ok` if there are none.

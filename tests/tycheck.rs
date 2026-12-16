@@ -2079,17 +2079,14 @@ mod array_element_types {
     let tycheck =
       check("f show(n: number) { let xs = [n, \"a\"].push(\"b\").push(1); xs.length() }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    let mixed = ArrayTy::Elements(vec![
-      Ty::Number(Some(1.0)),
-      Ty::String(None),
-      Ty::Number(None),
-    ]);
+    let mixed =
+      ArrayTy::Elements(vec![Ty::Number(Some(1.0)), Ty::String(None), Ty::Number(None)].into());
     assert_eq!(
       mixed.element(),
       Ty::Union(vec![Ty::Number(None), Ty::String(None)])
     );
     // An element not known yet makes the element type unknown.
-    let unknown = ArrayTy::Elements(vec![Ty::Generic, Ty::String(None)]);
+    let unknown = ArrayTy::Elements(vec![Ty::Generic, Ty::String(None)].into());
     assert_eq!(unknown.element(), Ty::Generic);
   }
 }

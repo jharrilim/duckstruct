@@ -1,0 +1,84 @@
+// An async function's task holds the layout it declares (an error that's any `Why`), though
+// its body only gives one of the variants: as it's read from arrays of tasks and results.
+use time::{ sleep }
+
+enum Why {
+  Missing { name: string },
+  Failed { name: string, code: string },
+}
+
+impl Error for Why {
+  f message(self) = match self {
+    Why::Missing { name } => "missing " + name,
+    Why::Failed { name, code } => "failed " + name + code,
+  }
+}
+
+struct Out { text: string, n: number }
+
+f told(r: Result<Out, Why>): string = match r {
+  Result::Ok { value } => value.text + value.n,
+  Result::Err { error } => error.message(),
+}
+
+f work(n: number): Task<Result<Out, Why>> {
+  sleep(5).await
+  if n > 1 { Result::Err { error: Why::Missing { name: "m${n}" } } }
+  else { Result::Ok { value: Out { text: "fine", n } } }
+}
+
+print("the same call each time")
+let a = await for _ in 0..2 { work(0) }
+for r in a { print(told(r)) }
+
+print("some that fail")
+let b = await for i in 0..4 { work(i) }
+for r in b { print(told(r)) }
+
+print("written out")
+let c = await [work(0), work(1)]
+for r in c { print(told(r)) }
+let o = await { left: work(1), right: work(2) }
+print(told(o.left) + " " + told(o.right))
+
+print("tasks kept")
+let ts = for i in 0..3 { work(i) }
+for r in await ts { print(told(r)) }
+for t in ts { print(told(await t)) }
+
+print("one at a time")
+let d = for i in 0..3 { work(i).await }
+for r in d { print(told(r)) }
+
+print("in a function")
+f many(k: number): Task<number> {
+  let tasks = for i in 0..k { work(i) }
+  let all = await tasks
+  for r in all { print(told(r)) }
+  for r in await [work(0), work(2)] { print(told(r)) }
+  for r in await for i in 0..k where i != 1 { work(i) } { print(told(r)) }
+  all.length()
+}
+print(await many(3))
+
+print("without saying what it gives")
+f quiet(n: number) {
+  sleep(1).await
+  if n > 1 { Result::Err { error: Why::Missing { name: "quiet" } } }
+  else { Result::Ok { value: Out { text: "quiet", n } } }
+}
+let q = await for i in 0..3 { quiet(i) }
+for r in q { print(told(r)) }
+
+print("blocking")
+f all_of(k: number) = await for i in 0..k { work(i) }
+for r in sync all_of(3) { print(told(r)) }
+
+print("known while compiling, read in a function")
+let known = await for _ in 0..2 { work(0) }
+let kept = work(2)
+f later(): Task<string> = told(known[1]) + " " + told(await kept)
+print(await later())
+match known[0] {
+  Result::Ok { value } => print(value.text),
+}

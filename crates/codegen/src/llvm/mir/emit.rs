@@ -128,6 +128,16 @@ pub(crate) fn build_module<'ctx>(
       (Op::Within { .. }, Some(dest)) => Some(f.kind(dest)),
       _ => None,
     });
+  // A program can start others (`os::spawn`) without ever waiting. `process.c` still needs
+  // `net.c`, and that the tasks it would finish.
+  let starts_programs = program
+    .functions
+    .iter()
+    .chain([&program.main])
+    .flat_map(|f| f.blocks.iter())
+    .flat_map(|b| b.insts.iter())
+    .any(|i| matches!(i.op, Op::Net(super::NetOp::Spawn, _)));
+  let net_task = net_task.or_else(|| starts_programs.then(|| outcome_task(generator)));
   if let Some(task) = net_task {
     crate::llvm::net::Net {
       generator,
@@ -180,6 +190,21 @@ pub(crate) fn build_module<'ctx>(
     None => emitter.function(&program.main, main, true)?,
   }
   Ok(module)
+}
+
+/// The kind of task the `net` runtime's leaves give: of `{ data, n, ok, text }`.
+fn outcome_task(generator: &LlvmGenerator<'_>) -> Kind {
+  let fields = [
+    ("data", Kind::Bytes),
+    ("n", Kind::Number),
+    ("ok", Kind::Bool),
+    ("text", Kind::Str),
+  ];
+  let outcome = generator.intern_shape(crate::llvm::Shape {
+    name: None,
+    fields: fields.map(|(name, k)| (name.to_string(), k)).to_vec(),
+  });
+  Kind::Task(generator.intern_task(Kind::Object(outcome)))
 }
 
 /// How a coroutine's task ends: with its value, or cancelled.

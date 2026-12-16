@@ -4,7 +4,7 @@ description: A program's arguments, exit status and environment variables, and r
 ---
 
 ```duckstruct nocheck
-use os::{ args, exit, env, run, Exit, Output }
+use os::{ args, exit, env, run, spawn, Exit, Output, Stdio }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
@@ -18,6 +18,7 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `exit(status)` | nothing: the program ends there, with `status` |
 | `env(name)` | `Option<string>`: an environment variable's value |
 | `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
+| `spawn(program, args, ...)` | `Result<Child, ProcessError>`: starts another program, to use while it runs |
 
 ## Arguments
 
@@ -192,15 +193,95 @@ match within(100, run("sleep", ["60"])).await {
 
 Only that program is killed, not others it started.
 
-### `ProcessError`
+## Programs that keep running
 
-When the program can't be run, the `Result` is an `Err` holding a `ProcessError`:
+`spawn` starts a program and gives a `Child` at once, to read from and write to while it runs:
+
+```duckstruct
+use os::{ spawn }
+
+with let child = spawn("sh", ["-c", "echo ready; sleep 60"])? {
+  match child.read_line().await? {
+    Option::Some { value } => print(value),   // ready
+    Option::None => print("it ended"),
+  }
+}   // it's killed here
+```
+
+Start one in a [`with let`](../../syntax/#closing-what-you-open-with-let), which kills it when
+the block ends, however it ends. Without that, or a `close()`, it goes on running after your
+program has ended.
+
+`spawn` takes `args`, `cwd` and `env` as `run` does, and what the program's streams are:
+
+| Parameter | Default |
+|---|---|
+| `stdin: Stdio` | `Stdio::Null` |
+| `stdout: Stdio` | `Stdio::Pipe` |
+| `stderr: Stdio` | `Stdio::Inherit` |
+
+```duckstruct nocheck
+enum Stdio {
+  Pipe,      // read or written through the `Child`
+  Inherit,   // your program's own
+  Null,      // nothing to read, and what's written goes nowhere
+}
+```
+
+A pipe holds only so much. A program that fills one waits until it's read, so if you don't mean
+to read its stdout, pass `stdout=Stdio::Inherit` or `stdout=Stdio::Null`.
+
+| Method | Gives |
+|---|---|
+| `read()` | `Task<Result<Option<bytes>, ProcessError>>`: some of its stdout, or `None` at the end |
+| `read_line()` | `Task<Result<Option<string>, ProcessError>>`: a line, or `None` at the end |
+| `read_to_end()` | `Task<Result<bytes, ProcessError>>`: all the rest |
+| `stderr()` | a `Reader` of its stderr, if it's a pipe, with the same three methods |
+| `write(data)`, `write_text(text)` | `Task<Result<number, ProcessError>>`: the bytes written to its stdin |
+| `close_write()` | `Task<Result<boolean, ProcessError>>`: ends its stdin |
+| `wait()` | `Task<Result<Exit, ProcessError>>`: how it ended, once it has |
+| `stop()` | `boolean`: asks it to end (`SIGTERM`); `false` if it already had |
+| `close()` | `boolean`: kills it if it's still running; `false` if it was closed already |
+
+Many programs wait for the end of their input before they finish, so call `close_write()`
+when you've written it all:
+
+```duckstruct
+use os::{ spawn, Stdio }
+
+with let child = spawn("cat", stdin=Stdio::Pipe)? {
+  child.write_text("quack\n").await?
+  child.close_write().await?
+  print(child.read_to_end().await?.to_text_lossy().trim())   // quack
+}
+```
+
+To let a program finish what it's doing, ask it to stop, and give it some time:
+
+```duckstruct
+use os::{ spawn }
+use time::{ within }
+
+with let child = spawn("sleep", ["60"])? {
+  child.stop()
+  match within(2000, child.wait()).await {
+    Result::Ok { value } => print("it stopped"),
+    Result::Err { error } => print("it's killed instead"),
+  }
+}
+```
+
+## `ProcessError`
+
+When a program can't be run or used, the `Result` is an `Err` holding a `ProcessError`:
 
 ```duckstruct nocheck
 enum ProcessError {
   NotFound { program: string },             // there's no such program
   Denied { program: string },               // it can't be run: not a program, or not allowed
   NoFolder { path: string },                // `cwd` isn't a folder
+  NotText { program: string, at: number },  // a line that isn't UTF-8, from byte `at`
+  Closed { program: string },               // it's closed, or that stream isn't an open pipe
   Failed { program: string, code: string }, // anything else, with the system's name for it
 }
 ```

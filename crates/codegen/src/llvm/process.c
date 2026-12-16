@@ -407,6 +407,13 @@ void ds_net_ended(void *task, double handle) {
   }
 }
 
+/* Asks a child to end. Gives 1, or 0 if it has already, or is closed. */
+double ds_net_stop(double handle) {
+  child *c = lookup(handle);
+  if (!c || c->ended) return 0;
+  return kill(c->pid, SIGTERM) == 0;
+}
+
 /* Kills a child that's still running, and closes its pipes and its handle. Gives 1, or 0 if
  * it was closed already. */
 double ds_net_end(double handle) {

@@ -1,0 +1,51 @@
+-- lines as they come
+line: one
+line: 
+line: no newline
+the end
+code 4
+code 4
+false
+-- a conversation
+line: you said quack
+line: you said honk
+line: bye
+the end
+can't use sh: it's closed, or that isn't a pipe
+success
+-- both streams
+line: err
+the rest
+out
+the end
+-- streams that aren't pipes
+to our own
+success
+error: can't use sh: it's closed, or that isn't a pipe
+error: can't use sh: it's closed, or that isn't a pipe
+can't use sh: it's closed, or that isn't a pipe
+success
+-- not text
+error: not UTF-8 text from printf, from byte 2
+line: c
+-- stopping
+true
+SIGTERM
+line: ready
+line: tidying
+code 5
+true
+error: can't use sleep: it's closed, or that isn't a pipe
+false
+false
+error: can't use sleep: it's closed, or that isn't a pipe
+error: can't use sleep: it's closed, or that isn't a pipe
+-- left running
+gone
+-- waiting no longer than
+took longer than 50 ms
+line: late
+-- sync
+line: all at once
+code 6
+no such program: surely-not-there

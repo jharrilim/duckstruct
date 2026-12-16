@@ -1,0 +1,6 @@
+// skip-js: `os` needs a native build
+// A program that starts another and never waits for anything.
+use os::{ spawn, Stdio }
+
+let child = spawn("true", stdout=Stdio::Null)?
+print("started")

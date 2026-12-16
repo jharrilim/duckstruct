@@ -494,7 +494,7 @@ impl TyCheck {
         _ => None,
       },
     };
-    if let Some(elem_idxs) = elements {
+    if let Some(elem_idxs) = elements.filter(|e| self.unrolls(e.len())) {
       // Warnings come from checking the body for every element at once (above), not for
       // one of them: `x == "a"` is always false for `true`, but not in the loop.
       self.diagnostics.quiet_warnings += 1;

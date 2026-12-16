@@ -1,0 +1,43 @@
+the same call each time
+fine0
+fine0
+some that fail
+fine0
+fine1
+missing m2
+missing m3
+written out
+fine0
+fine1
+fine1 missing m2
+tasks kept
+fine0
+fine1
+missing m2
+fine0
+fine1
+missing m2
+one at a time
+fine0
+fine1
+missing m2
+in a function
+fine0
+fine1
+missing m2
+fine0
+missing m2
+fine0
+missing m2
+3
+without saying what it gives
+quiet0
+quiet1
+missing quiet
+blocking
+fine0
+fine1
+missing m2
+known while compiling, read in a function
+fine0 missing m2
+fine

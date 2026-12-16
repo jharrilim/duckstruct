@@ -1,6 +1,6 @@
 # Processes: `args`, `exit`, `run` and `spawn` in `os`
 
-Status: steps 1 and 2 are built: `args`, `exit`, `ds run . -- a b`, and `run`. `spawn` is designed.
+Status: built, all three steps.
 
 ## Goal
 
@@ -75,6 +75,7 @@ Opaque, as a `net` `Connection` is.
 | `child.read()` | `Task<Result<Option<bytes>, ProcessError>>`: some of its stdout, or `None` at the end |
 | `child.read_line()` | `Task<Result<Option<string>, ProcessError>>`: a line, or `None` at the end |
 | `child.read_to_end()` | `Task<Result<bytes, ProcessError>>`: all the rest |
+| `child.stderr()` | a `Reader` of its stderr, with the same three methods |
 | `child.write(data)`, `child.write_text(text)` | `Task<Result<number, ProcessError>>`: to its stdin |
 | `child.close_write()` | `Task<Result<boolean, ProcessError>>`: ends its stdin |
 | `child.wait()` | `Task<Result<Exit, ProcessError>>`: how it ended; the same each time it's asked |
@@ -90,10 +91,8 @@ enum ProcessError {
   NotFound { program: string },               // no such program
   Denied { program: string },                 // not allowed to run it
   NoFolder { path: string },                  // `cwd` isn't a folder
-  // With `spawn`: `read_line` of something that isn't UTF-8, and using a closed child, or a
-  // stream of one that isn't a pipe.
-  NotText { program: string, at: number },
-  Closed,
+  NotText { program: string, at: number },    // `read_line` of something that isn't UTF-8
+  Closed { program: string },                 // it's closed, or that stream isn't an open pipe
   Failed { program: string, code: string },   // anything else
 }
 ```
@@ -268,8 +267,8 @@ Each is a branch with its tests and docs, and is useful without the next.
 
 1. **`args` and `exit`**, and `ds run . -- a b`. Done. No C runtime, and enough for small tools.
 2. **`run`**, with `process.c`, pipes in `net.c`, `SIGCHLD` and `FD_CLOEXEC`. Done.
-3. **`spawn`**: `Child`'s methods made public, and `Stdio`. A program that starts a child and
-   never waits for anything still needs `net.c`, whose tasks nothing then gives a layout.
+3. **`spawn`**: `Child` and its methods, and `Stdio`. Done. A program that starts one and never
+   waits for anything still needs `net.c`, so it's given the tasks `net.c` would finish.
 
 ## Later
 

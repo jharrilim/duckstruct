@@ -398,7 +398,7 @@ impl TyCheck {
       }
       (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Of(a))) => Self::bind_params(d, a, bindings),
       (Ty::Array(ArrayTy::Of(d)), Ty::Array(ArrayTy::Elements(es))) => {
-        for e in es {
+        for e in es.iter() {
           Self::bind_params(d, e, bindings);
         }
       }

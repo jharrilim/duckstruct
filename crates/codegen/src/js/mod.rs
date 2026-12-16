@@ -201,7 +201,7 @@ fn ty_as_js_literal(ty: &Ty) -> Option<String> {
     Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
     Ty::Array(ArrayTy::Elements(elts)) => {
       let mut parts = Vec::new();
-      for t in elts {
+      for t in elts.iter() {
         parts.push(ty_as_js_literal(t)?);
       }
       Some(format!("[{}]", parts.join(", ")))

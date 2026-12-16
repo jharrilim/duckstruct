@@ -1,4 +1,4 @@
-//! Standard library `os` module (`use os::{ env, args, exit, run }`): the program and the
+//! Standard library `os` module (`use os::{ env, args, exit, run, spawn }`): the program and the
 //! system it runs on: its environment variables, its arguments, its exit status, and running
 //! other programs (see docs/design/process.md), which gives a `ProcessError` (which programs
 //! using the module get in their prelude) when one can't be.
@@ -16,6 +16,7 @@
 //!   `net`'s leaves then read and write.
 //! - `__os_ended(handle)`: a task that gives how it ended: `n`, its status, or `text`, the
 //!   signal that ended it.
+//! - `__os_stop(handle)`: asks it to end (SIGTERM). 1, or 0 if it already has.
 //! - `__os_end(handle)`: kills it if it's still running, and closes it.
 //!
 //! These are in `process.c`, with `net.c`.
@@ -75,11 +76,132 @@ impl Outcome for Output {
   f text(self): string = self.stdout.to_text_lossy()
 }
 
-// A program that's been started: its handle, and those of its pipes.
-struct Child { handle: number, stdin: number, stdout: number, stderr: number }
+// What a program's stdin, stdout or stderr is.
+pub enum Stdio {
+  // Written or read through its `Child`.
+  Pipe,
+  // The same as our own.
+  Inherit,
+  // Nothing to read, and what's written goes nowhere.
+  Null,
+}
 
-trait Running { f close(self); }
-impl Running for Child { f close(self): boolean = __os_end(self.handle) > 0 }
+// A program that's been started: its handle, and those of its pipes (0 for what isn't one).
+pub opaque struct Child { handle: number, program: string, input: number, output: number, errors: number }
+
+// What a program writes to stderr.
+pub opaque struct Reader { handle: number, program: string }
+
+trait Running {
+  f read(self);
+  f read_line(self);
+  f read_to_end(self);
+  f stderr(self);
+  f write(self, data: bytes);
+  f write_text(self, text: string);
+  f close_write(self);
+  f wait(self);
+  f stop(self);
+  f close(self);
+}
+
+impl Running for Child {
+  // Its stdout: some of it, a line, or all the rest.
+  f read(self): Task<Result<Option<bytes>, ProcessError>> = {
+    let r = await __net_read(self.output, 0, 0)
+    __some(r.ok, r.n == 1, r.data, r.text, self.program)
+  }
+  f read_line(self): Task<Result<Option<string>, ProcessError>> = {
+    let r = await __net_read(self.output, 2, 0)
+    __line(r.ok, r.n == 1, r.data, r.text, self.program)
+  }
+  f read_to_end(self): Task<Result<bytes, ProcessError>> = {
+    let r = await __net_read(self.output, 3, 0)
+    if r.ok { Result::Ok { value: r.data } }
+    else { Result::Err { error: __process_error(r.text, self.program, "", 0) } }
+  }
+  f stderr(self): Reader = Reader { handle: self.errors, program: self.program }
+  f write(self, data: bytes): Task<Result<number, ProcessError>> = {
+    let r = await __net_write(self.input, data)
+    __count(r.ok, r.n, r.text, self.program)
+  }
+  f write_text(self, text: string): Task<Result<number, ProcessError>> = {
+    let r = await __net_write(self.input, text.to_bytes())
+    __count(r.ok, r.n, r.text, self.program)
+  }
+  f close_write(self): Task<Result<boolean, ProcessError>> = {
+    let r = await __net_close_write(self.input)
+    if r.ok { Result::Ok { value: true } }
+    else { Result::Err { error: __process_error(r.text, self.program, "", 0) } }
+  }
+  // How it ended, once it has.
+  f wait(self): Task<Result<Exit, ProcessError>> = {
+    let r = await __os_ended(self.handle)
+    if r.ok { Result::Ok { value: __exit(r.n, r.text) } }
+    else { Result::Err { error: __process_error(r.text, self.program, "", 0) } }
+  }
+  // Asks it to end. Whether it was still running.
+  f stop(self): boolean = __os_stop(self.handle) > 0
+  // Kills it if it's still running. Whether it was open.
+  f close(self): boolean = __os_end(self.handle) > 0
+}
+
+trait Reads {
+  f read(self);
+  f read_line(self);
+  f read_to_end(self);
+}
+
+impl Reads for Reader {
+  f read(self): Task<Result<Option<bytes>, ProcessError>> = {
+    let r = await __net_read(self.handle, 0, 0)
+    __some(r.ok, r.n == 1, r.data, r.text, self.program)
+  }
+  f read_line(self): Task<Result<Option<string>, ProcessError>> = {
+    let r = await __net_read(self.handle, 2, 0)
+    __line(r.ok, r.n == 1, r.data, r.text, self.program)
+  }
+  f read_to_end(self): Task<Result<bytes, ProcessError>> = {
+    let r = await __net_read(self.handle, 3, 0)
+    if r.ok { Result::Ok { value: r.data } }
+    else { Result::Err { error: __process_error(r.text, self.program, "", 0) } }
+  }
+}
+
+f __some(ok: boolean, end: boolean, data: bytes, code: string, program: string): Result<Option<bytes>, ProcessError> =
+  if !ok { Result::Err { error: __process_error(code, program, "", 0) } }
+  else if end { Result::Ok { value: Option::None } }
+  else { Result::Ok { value: Option::Some { value: data } } }
+
+f __line(ok: boolean, end: boolean, data: bytes, code: string, program: string): Result<Option<string>, ProcessError> = {
+  let at = data.__text_error_at()
+  if !ok || at >= 0 { Result::Err { error: __process_error(if ok { "TEXT" } else { code }, program, "", at) } }
+  else if end { Result::Ok { value: Option::None } }
+  else { Result::Ok { value: Option::Some { value: data.to_text_lossy() } } }
+}
+
+f __count(ok: boolean, n: number, code: string, program: string): Result<number, ProcessError> =
+  if ok { Result::Ok { value: n } }
+  else { Result::Err { error: __process_error(code, program, "", 0) } }
+
+// Starts `program`, as `run` does, without waiting for it: what it gives is to read from,
+// write to, wait for and stop. Unless it's told otherwise, its stdout is to read, its stderr
+// is our own, and there's nothing in its stdin.
+pub f spawn(
+  program: string,
+  args: [string] = [],
+  cwd: string = "",
+  env: Map<string, string> = [:],
+  stdin: Stdio = Stdio::Null,
+  stdout: Stdio = Stdio::Pipe,
+  stderr: Stdio = Stdio::Inherit,
+): Result<Child, ProcessError> = __start(program, args, cwd, env, __stdio(stdin), __stdio(stdout), __stdio(stderr))
+
+f __stdio(s: Stdio): number = match s {
+  Stdio::Pipe => 0,
+  Stdio::Inherit => 1,
+  Stdio::Null => 2,
+}
 
 // Runs `program` to its end, in the folder `cwd` (or our own), with `env` on top of our own
 // environment, and `input` to read from stdin. No shell is involved: `args` reach it as they
@@ -91,14 +213,14 @@ pub f run(
   env: Map<string, string> = [:],
   input: bytes = b"",
 ): Task<Result<Output, ProcessError>> =
-  with let child = __start(program, args, cwd, env)? {
+  with let child = __start(program, args, cwd, env, 0, 0, 0)? {
     // All at once: a child waiting for us to read one stream never ends the other. These are
     // the leaves themselves, which give tasks even in a `sync` call, where a function that
     // waits would run to its end first.
-    let sent = __net_write(child.stdin, input)
-    let closed = __net_close_write(child.stdin)
-    let out = __net_read(child.stdout, 3, 0)
-    let err = __net_read(child.stderr, 3, 0)
+    let sent = __net_write(child.input, input)
+    let closed = __net_close_write(child.input)
+    let out = __net_read(child.output, 3, 0)
+    let err = __net_read(child.errors, 3, 0)
     let ended = __os_ended(child.handle)
     // One that ends without reading all its input (`head`) has still done its work, so how
     // `sent` went doesn't matter.
@@ -107,7 +229,7 @@ pub f run(
     let stderr = err.await
     let end = ended.await
     if !stdout.ok || !stderr.ok {
-      Result::Err { error: __process_error(stdout.text + stderr.text, program, cwd) }?
+      Result::Err { error: __process_error(stdout.text + stderr.text, program, cwd, 0) }?
     } else { Output { exit: __exit(end.n, end.text), stdout: stdout.data, stderr: stderr.data } }
   }
 
@@ -116,32 +238,44 @@ f __exit(status: number, signal: string): Exit =
   else if status == 0 { Exit::Success }
   else { Exit::Code { code: status } }
 
-f __start(program: string, args: [string], cwd: string, env: Map<string, string>): Result<Child, ProcessError> = {
+f __start(
+  program: string,
+  args: [string],
+  cwd: string,
+  env: Map<string, string>,
+  stdin: number,
+  stdout: number,
+  stderr: number,
+): Result<Child, ProcessError> = {
   let nul = [0].to_bytes().to_text_lossy()
   let given = for a in args |""| |acc| acc + a + nul
   let set = for { key, value } in env |""| |acc| acc + key + "=" + value + nul
   let named = !env.keys().any(f(name) = name == "" || name.contains("="))
   let handle = if named {
-    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, 0, 0, 0)
+    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, stdin, stdout, stderr)
   } else { 0 }
   if handle > 0 {
     Result::Ok { value: Child {
       handle,
-      stdin: __os_stream(handle, 0),
-      stdout: __os_stream(handle, 1),
-      stderr: __os_stream(handle, 2),
+      program,
+      input: __os_stream(handle, 0),
+      output: __os_stream(handle, 1),
+      errors: __os_stream(handle, 2),
     } }
   } else {
     let code = if named { __os_problem() } else { "EINVAL" }
-    Result::Err { error: __process_error(code, program, cwd) }
+    Result::Err { error: __process_error(code, program, cwd, 0) }
   }
 }
 
-// Every `ProcessError` is made here, so that natively they all have one layout.
-f __process_error(code: string, program: string, cwd: string): ProcessError =
+// Every `ProcessError` is made here, so that natively they all have one layout. `at` is where
+// what isn't UTF-8 starts. A child that has ended, or closed its stdin, can't be written to.
+f __process_error(code: string, program: string, cwd: string, at: number): ProcessError =
+  if code == "CLOSED" || code == "EPIPE" { ProcessError::Closed { program } } else
   if code == "ENOENT" { ProcessError::NotFound { program } }
   else if code == "EACCES" || code == "EPERM" { ProcessError::Denied { program } }
   else if code == "FOLDER" { ProcessError::NoFolder { path: cwd } }
+  else if code == "TEXT" { ProcessError::NotText { program, at } }
   else { ProcessError::Failed { program, code } }
 "#;
 
@@ -180,6 +314,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_problem", problem_ty),
     external("__os_stream", stream_ty),
     external("__os_ended", crate::net::handle_ty),
+    external("__os_stop", crate::net::close_ty),
     external("__os_end", crate::net::close_ty),
     external("__net_read", crate::net::read_ty),
     external("__net_write", crate::net::write_ty),

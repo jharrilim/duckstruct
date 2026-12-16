@@ -51,6 +51,9 @@ struct Checked {
   changes: usize,
   /// How many bodies it checked (itself included), and hidden names it gave.
   bodies: usize,
+  /// Whether it worked out a loop element by element, which it does again only if that
+  /// still fits in the statement's [`MAX_UNROLLED_BODIES`].
+  unrolls: bool,
   shadows: usize,
   arguments_before: usize,
   /// The types it noted in the checked file's own code, and the methods it called there.
@@ -90,6 +93,8 @@ pub(super) struct Repeats {
   /// Counts what was found in a way that can't be repeated (see
   /// [`Repeats::note_one_off`]).
   one_offs: usize,
+  /// Counts the loops worked out element by element (see [`TyCheck::unrolls`]).
+  unrolls: usize,
   /// Counts the functions checked ahead that changed the type of something around them,
   /// which they do only the first time, as their types are kept.
   ahead_changes: usize,
@@ -122,6 +127,30 @@ impl Repeats {
   }
 }
 
+impl TyCheck {
+  /// Whether a loop over `elements` known elements is worked out element by element: only
+  /// while that keeps the statement within [`MAX_UNROLLED_BODIES`], as each element is a
+  /// body checked, which is counted. Whether one is depends on how many bodies the
+  /// statement has checked so far, which only grows: a check in which one was can stand
+  /// for another only as long as it would still fit ([`Checked::unrolls`]); one in which a
+  /// loop wasn't, only within the statement.
+  pub(super) fn unrolls(&mut self, elements: usize) -> bool {
+    if self.inlined_bodies + elements > MAX_UNROLLED_BODIES {
+      self.repeats.note_one_off();
+      return false;
+    }
+    self.inlined_bodies += elements;
+    self.repeats.unrolls += 1;
+    true
+  }
+
+  /// Whether a check that unrolled a loop if `unrolls`, checking `bodies` bodies, would do
+  /// the same from here: everything it unrolled came within its `bodies`, so it fits.
+  fn would_unroll(&self, unrolls: bool, bodies: usize) -> bool {
+    !unrolls || self.inlined_bodies + bodies <= MAX_UNROLLED_BODIES
+  }
+}
+
 /// Where everything a check is noted by stood when it began.
 pub(super) struct Start {
   expr: u32,
@@ -129,6 +158,7 @@ pub(super) struct Start {
   forgotten: usize,
   errors: usize,
   one_offs: usize,
+  unrolls: usize,
   ahead_changes: usize,
   bodies: usize,
   shadows: usize,
@@ -205,6 +235,7 @@ impl TyCheck {
       forgotten: self.repeats.forgotten,
       errors: self.diagnostics.errors_found,
       one_offs: self.repeats.one_offs,
+      unrolls: self.repeats.unrolls,
       ahead_changes: self.repeats.ahead_changes,
       bodies: self.inlined_bodies,
       shadows: self.local_shadows,
@@ -225,7 +256,8 @@ impl TyCheck {
       && self.repeats.ahead_changes == start.ahead_changes
       // The next one's hidden arguments would have names of their own.
       && self.arguments_before == start.arguments_before
-      && self.inlined_bodies + bodies < MAX_INLINED_BODIES;
+      && self.inlined_bodies + bodies < MAX_INLINED_BODIES
+      && self.would_unroll(self.repeats.unrolls != start.unrolls, bodies);
     if same {
       self.inlined_bodies += bodies;
     }
@@ -329,6 +361,7 @@ impl TyCheck {
 
   fn would_repeat(&self, scope: &Scope, checked: &Checked) -> bool {
     self.inlined_bodies + checked.bodies < MAX_INLINED_BODIES
+      && self.would_unroll(checked.unrolls, checked.bodies)
       && checked.followed.iter().all(|f| {
         let around = self.times_inlining(f.function);
         if f.unknown {
@@ -350,6 +383,7 @@ impl TyCheck {
   /// Does what `checked` did besides finding a type.
   fn repeat(&mut self, checked: &Checked) {
     self.inlined_bodies += checked.bodies;
+    self.repeats.unrolls += usize::from(checked.unrolls);
     self.local_shadows += checked.shadows;
     self.arguments_before += checked.arguments_before;
     for (expr, ty) in &checked.uses {
@@ -442,6 +476,7 @@ impl TyCheck {
       refers_before,
       changes: self.ty_db.changed().len(),
       bodies: self.inlined_bodies - start.bodies,
+      unrolls: self.repeats.unrolls != start.unrolls,
       shadows: self.local_shadows - start.shadows,
       arguments_before: self.arguments_before - start.arguments_before,
       uses: uses.into_iter().map(|(e, ty)| (e, ty.clone())).collect(),
@@ -1084,5 +1119,49 @@ mod tests {
     };
     let (six, twelve) = (nested(6), nested(12));
     assert!(twelve < six * 100, "{six} then {twelve}");
+  }
+
+  /// Each element of a loop worked out element by element is a check of its body, with
+  /// the calls in it checked again: loops in loops, in a function called for a few known
+  /// arrays, would be tens of thousands for one statement, each going through all of
+  /// those arrays. Past [`MAX_UNROLLED_BODIES`], a loop's type is the one its body gives
+  /// for any element.
+  #[test]
+  fn loops_over_known_elements_count_towards_their_budget() {
+    let ranks = "f before(a, b) = a.x < b.x\n\
+      f ranks(xs, length) = for i in 0..length {\n\
+        for j in 0..length |0| |n| if before(xs[j], xs[i]) { n + 1 } else { n }\n\
+      }\n";
+    // `seed` isn't known, so neither is any rank.
+    let bodies = |counts: &str| {
+      let tycheck = check(&format!(
+        "{ranks}f run(seed: number) = for count in [{counts}] {{\n\
+           let xs = for i in 0..count {{ {{ x: seed + i, i }} }}\n\
+           [ranks(xs, count), ranks(xs, count)]\n\
+         }}"
+      ));
+      assert!(
+        !tycheck.diagnostics.has_errors(),
+        "{:?}",
+        tycheck.diagnostics.items()
+      );
+      tycheck.inlined_bodies
+    };
+    let few = bodies("8");
+    assert!(few < MAX_UNROLLED_BODIES, "{few}");
+    let many = bodies("8, 32, 48, 64, 64");
+    assert!(many < 2 * MAX_UNROLLED_BODIES, "{many}");
+
+    // The elements' own, while it fits; then, the body's for any element.
+    let tycheck = check("let a = for i in 0..64 { for j in 0..64 { i + j } }");
+    let Ty::Array(ArrayTy::Elements(rows)) = ty_of(&tycheck, "a") else {
+      panic!("{:?}", ty_of(&tycheck, "a"));
+    };
+    assert_eq!(rows.len(), 64);
+    let Ty::Array(ArrayTy::Elements(first)) = &rows[0] else {
+      panic!("{:?}", rows[0]);
+    };
+    assert_eq!(first[5], Ty::Number(Some(5.0)));
+    assert_eq!(rows[63], Ty::array_of(Ty::Number(None)));
   }
 }

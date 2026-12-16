@@ -16,7 +16,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 /// Changed when what a stamp holds, or what goes into a key, does.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// What a build depends on besides the files it reads: `how`, it was asked to build, and
 /// the `ds` building it. `None` when that `ds` can't be told from another (its executable
