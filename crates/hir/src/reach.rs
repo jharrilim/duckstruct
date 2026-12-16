@@ -363,13 +363,13 @@ mod tests {
   fn kept(db: &Database) -> Vec<String> {
     db.defs_iter()
       .into_iter()
-      .filter_map(|(name, stmt)| match stmt {
+      .map(|(name, stmt)| match stmt {
         Stmt::ImplDef {
           trait_name,
           for_type,
           ..
-        } => Some(format!("impl {trait_name} for {for_type}")),
-        _ => Some(name.clone()),
+        } => format!("impl {trait_name} for {for_type}"),
+        _ => name.clone(),
       })
       .filter(|n| n.contains("shapes/"))
       .collect()
