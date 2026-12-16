@@ -76,9 +76,11 @@ pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>)
   // One string for each name, however many versions have it.
   let mut names: HashMap<&str, PointerValue> = HashMap::new();
   let mut entries = Vec::new();
+  // A function in a comdat (AddressSanitizer's constructor) can be left out of the link,
+  // so the table can't point at it: it isn't the program's anyway.
   for f in module
     .get_functions()
-    .filter(|f| f.count_basic_blocks() > 0)
+    .filter(|f| f.count_basic_blocks() > 0 && f.as_global_value().get_comdat().is_none())
   {
     let llvm_name = f.get_name().to_string_lossy().into_owned();
     // LLVM names the parts it splits a function into after it: `f_fetch.resume`.
