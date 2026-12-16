@@ -1,0 +1,25 @@
+// Names of the prelude's used for other things: the modules go on meaning the prelude's,
+// and a module of the program's can be called `prelude` and have names of its own.
+use json::{ parse }
+use prelude::{ make }
+use lists::{ first, total }
+
+struct Result { home: number, away: number }
+enum Option { Tea, Coffee }
+trait Get { f get(self, i: number); }
+impl Get for array { f get(self, i: number) = "mine ${i} of ${self.length()}" }
+struct TextError { line: number }
+f Replace(n) = n + 1
+
+f at(xs, i) = xs.get(i)
+f drink(o: Option) = match o { Option::Tea => "tea", Option::Coffee => "coffee" }
+
+let score = Result { home: 2, away: 1 }
+print("${score.home}:${score.away}")
+for o in [Option::Tea, Option::Coffee] { print(drink(o)) }
+for xs in [[1], [2, 3]] { print(at(xs, 0)); print(first(xs)); print(total(xs)) }
+print(total([]))
+print(TextError { line: 3 }.line + Replace(1))
+print(make(2).n)
+f read(text: string) = { let json = parse(text)?; "read " + text }
+for text in ["[1]", "{\"a\": [1, 2]}"] { print(read(text)?) }

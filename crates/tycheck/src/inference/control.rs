@@ -710,17 +710,21 @@ impl TyCheck {
       None => checked,
     };
     // Starting from the first element, there may be none: what was built, if anything.
-    let final_ty = match final_ty {
-      Ty::Error => Ty::Error,
-      ty if from_first => self.enum_ty("Option", &[ty.deconst()]),
-      ty => ty,
+    let option = from_first.then(|| {
+      let name = self.hir_db.compilers_enum(self.origin.as_deref(), "Option");
+      name.to_string()
+    });
+    let final_ty = match (final_ty, &option) {
+      (Ty::Error, _) => Ty::Error,
+      (ty, Some(option)) => self.enum_ty(option, &[ty.deconst()]),
+      (ty, None) => ty,
     };
     self.ty_db.alloc(TypedExpr::For {
       binding: bind_name,
       iterable: iterable_typed,
       where_clause: where_shaped,
       acc_init: if from_first { None } else { acc_init_typed },
-      from_first,
+      from_first: option,
       fold_acc: fold_params.map(|(a, _)| a.clone()),
       fold_index: fold_params.and_then(|(_, i)| i.clone()),
       body: body_shaped,

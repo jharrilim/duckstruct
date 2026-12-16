@@ -79,9 +79,9 @@ impl Diagnostics {
     self.add(diagnostic);
   }
 
-  /// `diagnostic`'s text with linked items called by their own names.
   /// `text` with linked modules' items named by their own names (`Circle`, not
-  /// `lib/shapes/Circle`).
+  /// `lib/shapes/Circle`), and the prelude's that the file's own hide told apart from
+  /// those (`prelude::Result`).
   pub fn unqualified(&self, text: &str) -> String {
     let mut text = text.to_string();
     for q in &self.qualifiers {
@@ -89,13 +89,14 @@ impl Diagnostics {
         text = text.replace(q.as_str(), "");
       }
     }
+    if text.contains(hir::HIDDEN_PRELUDE) {
+      text = text.replace(hir::HIDDEN_PRELUDE, "prelude::");
+    }
     text
   }
 
+  /// `diagnostic`'s text with linked items called by their own names.
   fn unqualify(&self, diagnostic: &mut Diagnostic) {
-    if self.qualifiers.is_empty() {
-      return;
-    }
     let plain = |text: &mut String| *text = self.unqualified(text);
     plain(&mut diagnostic.message);
     if let Some(l) = &mut diagnostic.label {

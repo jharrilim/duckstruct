@@ -1,11 +1,11 @@
 //! The prelude: types every program has without a `use`, written in duckstruct and lowered
 //! into each program before its own code is checked (see docs/design/errors.md). A program
-//! that defines an item of the same name (its own `Option`, say) keeps its own, and goes
-//! without the prelude's, except for `Error`, which is then hidden (`hidden_by`).
+//! that defines an item of the same name (its own `Option`, say) keeps its own, and the
+//! prelude's is hidden from it, though not from the modules it uses ([`Redefined`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::stmt::Stmt;
+use crate::stmt::{Stmt, TraitMethodSig};
 use crate::ty::TypeExpr;
 use crate::Database;
 
@@ -64,55 +64,223 @@ impl Get for array {
 }
 "#;
 
-/// The prelude's items written with others of its items: a program that defines one of
-/// those itself doesn't get the item (nor its impls).
-pub(crate) const USES: &[(&str, &[&str])] = &[
+/// The prelude's traits whose methods give others of its items: a program that hides one
+/// of those can't use the trait, as it couldn't take apart what a method gives.
+const USES: &[(&str, &[&str])] = &[
   ("Search", &["Option"]),
   ("Get", &["Option"]),
   ("ToNumber", &["Option"]),
-  ("ToText", &["Result", "TextError"]),
+  ("ToText", &["Result"]),
 ];
 
-/// What the prelude's `Error` is called in a program that has an `Error` of its own, as a
-/// module's item would be: the prelude's error types, and the modules', still implement it.
-const HIDDEN_ERROR: &str = "prelude/Error";
+/// The names of the prelude's items, its modules' parts included.
+const ITEMS: &[&str] = &[
+  "Result",
+  "Option",
+  "Error",
+  "Search",
+  "TextError",
+  "ToText",
+  "Replace",
+  "ToNumber",
+  "Get",
+  "FileError",
+  "NetError",
+  "HttpError",
+  "SqliteError",
+];
 
-/// The prelude's items that `program`'s own don't replace but hide, each with what it's
-/// called instead: `Error`, unless the program's is the same trait, which stands in for it.
-pub(crate) fn hidden_by(program: &ast::Root) -> HashMap<String, String> {
-  let hidden = program.stmts().any(|stmt| {
-    let name = match &stmt {
-      ast::Stmt::EnumDef(def) => def.name(),
-      ast::Stmt::StructDef(def) => def.name(),
-      ast::Stmt::TraitDef(def) => def.name(),
-      ast::Stmt::VariableDef(def) => def.name(),
-      ast::Stmt::FunctionDef(def) => def.name(),
-      _ => None,
-    };
-    name.is_some_and(|n| n.text() == "Error")
-      && !Database::default()
-        .lower_stmts(stmt)
-        .iter()
-        .any(is_the_error_trait)
-  });
-  hidden
-    .then(|| ("Error".to_string(), HIDDEN_ERROR.to_string()))
-    .into_iter()
-    .collect()
+/// The prelude's types (and its one trait without impls for built-in types) that a
+/// program's own may stand in for, if it's declared the same. Any other item of the
+/// program's hides the prelude's.
+const REPLACEABLE: &[&str] = &["Result", "Option", "Error", "TextError"];
+
+/// What the name of a prelude item that the program's own hides starts with, as if it were
+/// the item of a module. (Not `prelude/`, which the items of a `prelude.ds` start with.)
+pub const HIDDEN_PRELUDE: &str = "__ds_prelude/";
+
+/// What the program's own items of the prelude's names do to the prelude's.
+#[derive(Debug, Default)]
+pub(crate) struct Redefined {
+  /// What each of the prelude's items that's hidden is called instead, as a module's item
+  /// would be (`__ds_prelude/Option`, and `__ds_prelude/Option::Some`): the prelude's code and the
+  /// modules' still mean it, and the program can't.
+  pub hidden: HashMap<String, String>,
+  /// The program's items declared as the prelude's are, which take their place.
+  pub replaced: HashSet<String>,
+  /// The program's own `Result` or `Option`, hiding the prelude's, that `?` and loops
+  /// without a starting value work with in its code: it has their variants.
+  pub usable: HashSet<String>,
 }
 
-/// Whether `stmt` declares a trait with just the prelude's `Error`'s method.
-fn is_the_error_trait(stmt: &Stmt) -> bool {
-  let Stmt::TraitDef { methods, .. } = stmt else {
-    return false;
+impl Redefined {
+  pub(crate) fn by(program: &ast::Root) -> Self {
+    let mut own: Vec<(String, ast::Stmt)> = Vec::new();
+    for stmt in program.stmts() {
+      if let Some(name) = item_name(&stmt).filter(|n| ITEMS.contains(&n.as_str())) {
+        own.push((name, stmt));
+      }
+    }
+    let mut redefined = Self::default();
+    if own.is_empty() {
+      return redefined;
+    }
+    let source: String = std::iter::once(PRELUDE)
+      .chain(MODULE_PRELUDES.iter().map(|(_, part)| *part))
+      .collect();
+    let Some(prelude) = ast::Root::cast(parser::parse(&source).syntax()) else {
+      return redefined;
+    };
+    // (One defined twice is told about when the program is checked; the last counts.)
+    let own: HashMap<String, Vec<Stmt>> = own
+      .into_iter()
+      .map(|(name, stmt)| (name, Database::default().lower_stmts(stmt)))
+      .collect();
+    for stmt in prelude.stmts() {
+      let Some((name, own)) = item_name(&stmt).and_then(|n| own.get(&n).map(|own| (n, own))) else {
+        continue;
+      };
+      let theirs = Database::default().lower_stmts(stmt);
+      if REPLACEABLE.contains(&name.as_str()) && declared_the_same(own, &theirs) {
+        redefined.replaced.insert(name);
+        continue;
+      }
+      if has_the_variants(&name, own) {
+        redefined.usable.insert(name.clone());
+      }
+      redefined.hide(&name);
+      for variant in theirs.iter().filter_map(struct_name) {
+        redefined.hide(variant);
+      }
+    }
+    redefined
+  }
+
+  fn hide(&mut self, name: &str) {
+    self
+      .hidden
+      .insert(name.to_string(), format!("{HIDDEN_PRELUDE}{name}"));
+  }
+
+  /// What keeps the program from using the prelude's trait named `name` (as it's called in
+  /// the program): its own item of that name, or of one the trait's methods give.
+  pub(crate) fn keeps_from(&self, name: &str) -> Option<&str> {
+    let trait_name = crate::link::own_name(name);
+    // `Error`'s method is there whatever the program's own `Error` is: an error of the
+    // prelude's or a module's has a message.
+    if trait_name == "Error" {
+      return None;
+    }
+    let is_hidden = |n: &&str| self.hidden.contains_key(*n);
+    ITEMS
+      .iter()
+      .copied()
+      .find(|n| *n == trait_name && is_hidden(n))
+      .or_else(|| {
+        USES
+          .iter()
+          .filter(|(item, _)| *item == trait_name)
+          .flat_map(|(_, uses)| uses.iter().copied())
+          .find(is_hidden)
+      })
+  }
+}
+
+/// The name a top-level statement of a program's defines (an enum's own).
+fn item_name(stmt: &ast::Stmt) -> Option<String> {
+  let name = match stmt {
+    ast::Stmt::EnumDef(def) => def.name(),
+    ast::Stmt::StructDef(def) => def.name(),
+    ast::Stmt::TraitDef(def) => def.name(),
+    ast::Stmt::VariableDef(def) => def.name(),
+    ast::Stmt::FunctionDef(def) => def.name(),
+    _ => None,
   };
-  matches!(methods.as_slice(), [m] if m.name == "message"
+  name.map(|n| n.text().to_string())
+}
+
+fn struct_name(stmt: &Stmt) -> Option<&str> {
+  match stmt {
+    Stmt::StructDef { name, .. } => Some(name),
+    _ => None,
+  }
+}
+
+/// Whether the statements a declaration of the program's is lowered to declare the same as
+/// `theirs`, the prelude's: the same variants and fields, whatever its type parameters are
+/// called, or the same methods.
+fn declared_the_same(own: &[Stmt], theirs: &[Stmt]) -> bool {
+  own.len() == theirs.len()
+    && own.iter().zip(theirs).all(|pair| match pair {
+      (
+        Stmt::StructDef {
+          name,
+          type_params,
+          fields,
+          ..
+        },
+        Stmt::StructDef {
+          name: their_name,
+          type_params: their_params,
+          fields: their_fields,
+          ..
+        },
+      ) => {
+        name == their_name
+          && type_params.len() == their_params.len()
+          && fields.len() == their_fields.len()
+          && fields.iter().zip(their_fields).all(|(f, t)| {
+            f.name == t.name
+              && f.default.is_none()
+              && match (&f.ty, &t.ty) {
+                (
+                  TypeExpr::Named { path, args, .. },
+                  TypeExpr::Named {
+                    path: their_path, ..
+                  },
+                ) => {
+                  let place = |params: &[String], path: &[String]| {
+                    params.iter().position(|p| path == std::slice::from_ref(p))
+                  };
+                  let (ours, theirs) = (place(type_params, path), place(their_params, their_path));
+                  args.is_empty() && ours == theirs && (ours.is_some() || path == their_path)
+                }
+                _ => false,
+              }
+          })
+      }
+      (Stmt::TraitDef { methods, .. }, Stmt::TraitDef { .. }) => is_errors(methods),
+      _ => false,
+    })
+}
+
+/// Whether `methods` are what the prelude's `Error` requires: `f message(self): string`,
+/// with or without its type.
+fn is_errors(methods: &[TraitMethodSig]) -> bool {
+  matches!(methods, [m] if m.name == "message"
   && m.params == ["self"]
   && match &m.ret {
     None => true,
     Some(TypeExpr::Named { path, .. }) => path == &["string"],
     Some(_) => false,
   })
+}
+
+/// Whether the program's `name`, lowered to `own`, has the variants of the prelude's
+/// `Result` or `Option` with the fields the compiler reads and makes.
+fn has_the_variants(name: &str, own: &[Stmt]) -> bool {
+  let variants: &[(&str, &[&str])] = match name {
+    "Result" => &[("Result::Ok", &["value"]), ("Result::Err", &["error"])],
+    "Option" => &[("Option::Some", &["value"]), ("Option::None", &[])],
+    _ => return false,
+  };
+  own.len() == variants.len()
+    && variants.iter().all(|(variant, needs)| {
+      own.iter().any(|stmt| {
+        matches!(stmt, Stmt::StructDef { name, fields, .. }
+          if name == variant && fields.iter().map(|f| f.name.as_str()).eq(needs.iter().copied()))
+      })
+    })
 }
 
 /// What a program that uses the `file` module has too (as has the module): why a file
@@ -216,3 +384,72 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("http", HTTP_PRELUDE),
   ("sqlite", SQLITE_PRELUDE),
 ];
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn redefined(program: &str) -> Redefined {
+    Redefined::by(&ast::Root::cast(parser::parse(program).syntax()).expect("a root"))
+  }
+
+  #[test]
+  fn items_are_all_the_preludes() {
+    let source: String = std::iter::once(PRELUDE)
+      .chain(MODULE_PRELUDES.iter().map(|(_, part)| *part))
+      .collect();
+    let root = ast::Root::cast(parser::parse(&source).syntax()).expect("a root");
+    let names: Vec<String> = root.stmts().filter_map(|s| item_name(&s)).collect();
+    assert_eq!(names, ITEMS);
+  }
+
+  #[test]
+  fn one_declared_the_same_replaces_the_preludes() {
+    let same = redefined(
+      "enum Option<A> { Some { value: A }, None }\nenum Result<T, E> { Ok { value: T }, Err { error: E } }\nstruct TextError { at: number, byte: number }\ntrait Error { f message(self); }",
+    );
+    assert!(same.hidden.is_empty(), "{same:?}");
+    assert_eq!(same.replaced.len(), 4);
+  }
+
+  #[test]
+  fn any_other_hides_it() {
+    for (program, usable) in [
+      ("enum Option { Some { value: number }, None }", true),
+      (
+        "enum Result<T> { Ok { value: T }, Err { error: string } }",
+        true,
+      ),
+      (
+        "enum Result<T, E> { Ok { value: E }, Err { error: T } }",
+        true,
+      ),
+      ("enum Option<T> { Some { value: T }, None, Maybe }", false),
+      ("enum Option<T> { Some { it: T }, None }", false),
+      ("struct Result { home: number, away: number }", false),
+      ("let Option = 1", false),
+      ("f Result(n) = n", false),
+    ] {
+      let own = redefined(program);
+      assert!(own.replaced.is_empty(), "{program}: {own:?}");
+      assert!(own.hidden.len() == 3, "{program}: {own:?}");
+      assert_eq!(!own.usable.is_empty(), usable, "{program}: {own:?}");
+    }
+    assert_eq!(
+      redefined("enum Option { A }").hidden["Option::Some"],
+      "__ds_prelude/Option::Some"
+    );
+  }
+
+  #[test]
+  fn a_trait_is_out_of_reach_when_what_it_gives_is() {
+    let own = redefined("enum Option { A }\nstruct Replace { a: number }");
+    assert_eq!(own.keeps_from("Get"), Some("Option"));
+    assert_eq!(own.keeps_from("__ds_prelude/Replace"), Some("Replace"));
+    assert_eq!(own.keeps_from("ToText"), None);
+    assert_eq!(
+      redefined("struct Error {}").keeps_from("__ds_prelude/Error"),
+      None
+    );
+  }
+}

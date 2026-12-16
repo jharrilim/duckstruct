@@ -1,0 +1,2 @@
+pub struct Error { n: number }
+pub f make(n: number) = Error { n }

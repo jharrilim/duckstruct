@@ -1,0 +1,20 @@
+// skip-js: `file` and `http` need a native build
+// Errors of the program's own with the names of the modules'.
+use file::{ read }
+use http::{ Client }
+
+enum FileError { Odd { why: string }, NotFound }
+struct NetError { port: number }
+enum HttpError { Teapot }
+
+f tell(e: FileError) = match e { FileError::Odd { why } => why, FileError::NotFound => "lost" }
+for e in [FileError::Odd { why: "odd" }, FileError::NotFound] { print(tell(e)) }
+print(NetError { port: 80 }.port)
+for path in ["no/such/file.txt", "nor/this.txt"] {
+  print(match read(path).await { Result::Ok { value } => value, Result::Err { error } => error.message() })
+  print(match sync read(path) { Result::Ok { value } => value, Result::Err { error } => error.message() })
+}
+print(match (Client {}).get("https://example.com").await {
+  Result::Ok { value } => "a response",
+  Result::Err { error } => error.message(),
+})

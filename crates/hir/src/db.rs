@@ -28,9 +28,8 @@ pub struct Database {
   destructure_count: usize,
   /// The prelude's definitions in this program (`lower_prelude`).
   prelude_names: std::collections::HashSet<String>,
-  /// What the prelude's items that the program's own hide are called instead
-  /// (`crate::prelude::hidden_by`).
-  pub(crate) hidden_prelude: std::collections::HashMap<String, String>,
+  /// What the program's own items of the prelude's names do to the prelude's.
+  pub(crate) redefined: crate::prelude::Redefined,
   /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
   pub discarded: std::collections::HashSet<Idx<Expr>>,
   /// Where the expression being lowered is: in which loops' bodies or heads, and which
@@ -178,7 +177,8 @@ impl Database {
     self.stmts.iter().map(|(name, stmt)| (name, stmt)).collect()
   }
 
-  /// The prelude's items this program didn't define itself, after its own definitions.
+  /// The prelude's items, after the program's own definitions: one the program defines
+  /// too is hidden from it, or replaced by it (`crate::prelude::Redefined`).
   /// `modules` are the modules the program uses: each standard library module among
   /// them adds its part (`MODULE_PRELUDES`).
   pub(crate) fn lower_prelude(&mut self, modules: &[String]) {
@@ -207,22 +207,20 @@ impl Database {
         ast::Stmt::TraitDef(def) => def.name().map(|n| n.text().to_string()),
         _ => None,
       };
-      // Defined by the program (an enum through any of its variants): its own wins. So
-      // does an item the prelude's item is written with: `Search` gives `Option`s, and the
-      // program's own `Option` isn't defined yet where the prelude is checked.
-      if let Some(name) = &name {
-        let defined = |name: &str| {
-          let prefix = format!("{}::", name);
-          !self.hidden_prelude.contains_key(name)
-            && (self.defs.contains_key(name) || self.defs.keys().any(|k| k.starts_with(&prefix)))
-        };
-        let uses = crate::prelude::USES
-          .iter()
-          .filter(|(item, _)| item == name)
-          .flat_map(|(_, uses)| uses.iter());
-        if defined(name) || uses.into_iter().any(|u| defined(u)) {
-          continue;
+      // The program's own, declared the same, takes its place: here, before the code of
+      // the prelude and the modules that uses it.
+      if let Some(name) = name.filter(|n| self.redefined.replaced.contains(n)) {
+        let prefix = format!("{}::", name);
+        let is_its = |n: &str| n == name || n.starts_with(&prefix);
+        let (its, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stmts)
+          .into_iter()
+          .partition(|(n, _)| is_its(n));
+        self.stmts = rest;
+        for (name, stmt) in its {
+          self.prelude_names.insert(name.clone());
+          prelude.push((name, stmt));
         }
+        continue;
       }
       for lowered in self.lower_stmts(stmt) {
         let lowered = crate::link::rename_hidden(self, lowered);
@@ -342,7 +340,7 @@ impl Database {
   /// `use`s import. This is what puts a trait's methods in scope.
   pub fn in_scope(&self, module: Option<&str>, name: &str) -> bool {
     if self.is_prelude(name) {
-      return true;
+      return module.is_some() || self.hides_trait(name).is_none();
     }
     let owner = name.rsplit_once('/').map(|(m, _)| m);
     let own = match module {
@@ -364,7 +362,27 @@ impl Database {
   /// What the prelude's item `name` is called in this program: another name when the
   /// program has its own `name`, which hides it.
   pub fn prelude_name<'a>(&'a self, name: &'a str) -> &'a str {
-    self.hidden_prelude.get(name).map_or(name, String::as_str)
+    self.redefined.hidden.get(name).map_or(name, String::as_str)
+  }
+
+  /// The `Result` or `Option` (`name`) that a `?` or a loop without a starting value
+  /// gives in the code of `module` (`None`: the program): the prelude's, or the program's
+  /// own in its own code, if it has the same variants.
+  pub fn compilers_enum<'a>(&'a self, module: Option<&str>, name: &'a str) -> &'a str {
+    if module.is_none() && self.redefined.usable.contains(name) {
+      name
+    } else {
+      self.prelude_name(name)
+    }
+  }
+
+  /// When the prelude's trait `name` is out of the program's reach, its own item that's
+  /// why: one called the same, or one called what the trait's methods give.
+  pub fn hides_trait(&self, name: &str) -> Option<&str> {
+    self
+      .is_prelude(name)
+      .then(|| self.redefined.keeps_from(name))
+      .flatten()
   }
 
   /// Adds a named definition. A `let` that redefines a name is kept after everything

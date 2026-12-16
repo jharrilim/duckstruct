@@ -304,6 +304,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Oops { why: string }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
   ),
   (
+    "a prelude method that gives what the program's own `Option` hides",
+    "enum Option { Tea, Coffee }\nprint([1].get(0))",
+  ),
+  (
+    "a method of a prelude trait the program's own hides",
+    "trait Search { f find(self); }\nimpl Search for array { f find(self) = 7 }\nprint([1].any(f(x) = true))",
+  ),
+  (
     "`?` at the top level with an `Error` of the program's own",
     "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
   ),

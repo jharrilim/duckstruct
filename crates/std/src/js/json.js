@@ -56,7 +56,8 @@ Duckstruct.Lib.Json =
 
     return {
       // `text` parsed, by `JSON.parse` or else by `fallback`, the module's own parser.
-      parse: function (text, fallback) {
+      // `ok`: what `Result::Ok` is called, in a program with a `Result` of its own.
+      parse: function (text, fallback, ok) {
         var raw;
         try {
           raw = JSON.parse(text);
@@ -72,7 +73,7 @@ Duckstruct.Lib.Json =
           throw e;
         }
         if (count.keys > 0 && count.keys !== keysIn(text)) return fallback(text);
-        return tag({ value: value }, "Result::Ok");
+        return tag({ value: value }, ok || "Result::Ok");
       },
     };
   })();

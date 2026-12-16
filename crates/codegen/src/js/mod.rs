@@ -10,9 +10,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
-  typed_hir::{
-    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
-  },
+  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt},
   TyCheck,
 };
 
@@ -823,12 +821,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   /// `expr?`: the `Ok` (`Some`) value, or else the `Err` (`None`) given up with; at the top
   /// level, the error's message on stderr and the program ended with status 1.
-  fn generate_try(&self, expr: &TypedDatabaseIdx, kind: TryKind, top_level: bool) -> String {
+  fn generate_try(&self, expr: &TypedDatabaseIdx, fails: &str, top_level: bool) -> String {
     let inner = self.generate_expr(expr);
-    let failed = match kind {
-      TryKind::Result => TypeTest::Struct("Result::Err".to_string()),
-      TryKind::Option => TypeTest::Struct("Option::None".to_string()),
-    };
+    let failed = TypeTest::Struct(fails.to_string());
     let test = self.type_test("__ds_v", &failed);
     let on_failure = if top_level {
       self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
@@ -1160,7 +1155,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let mut used = self.used_runtime_ids.borrow_mut();
           used.insert(TRAIT_RUNTIME_ID);
           used.insert(JSON_RUNTIME_ID);
-          format!("Duckstruct.Lib.Json.parse({}, json$__parse_text)", args_str)
+          // It makes the prelude's `Result`, whatever that's called here.
+          let ok = match self.tycheck.hir_db.prelude_name("Result") {
+            "Result" => String::new(),
+            hidden => format!(", {}", js_string(&format!("{hidden}::Ok"), '"')),
+          };
+          format!(
+            "Duckstruct.Lib.Json.parse({}, json$__parse_text{})",
+            args_str, ok
+          )
         } else if blocking {
           // In a blocking version, an async call runs to completion.
           self.blocking_call(def, &args_str)
@@ -1397,7 +1400,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         // accumulator, then the index, as the checker does: a later name shadows an earlier
         // one it shares (in `for i in xs |0| |acc, i|`, `i` is the index), so an earlier
         // one is only declared when nothing shadows it.
-        let (setup, ret_name) = if *from_first {
+        let (setup, ret_name) = if from_first.is_some() {
           // `__ds_has`: whether an element has started the accumulator yet.
           (
             "let __ds_acc;\n        let __ds_has = false;".to_string(),
@@ -1439,7 +1442,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           names += &format!("const {} = __ds_k;\n          ", js_name(idx_n));
         }
         // With no starting value, the first element kept starts the accumulator.
-        let start_here = if *from_first {
+        let start_here = if from_first.is_some() {
           "if (!__ds_has) { __ds_acc = __ds_iter[__ds_k]; __ds_has = true; continue; }\n          "
         } else {
           ""
@@ -1457,21 +1460,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
         );
         // What the loop gives: with no starting value, `Option::Some` of it, or
         // `Option::None` when no element started it.
-        let (some, none) = if *from_first {
+        let (some, none) = if let Some(option) = from_first {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
           (
             format!("{}.tag({{ value: ", TRAITS),
-            " }, \"Option::Some\")".to_string(),
+            format!(" }}, {})", js_string(&format!("{option}::Some"), '"')),
           )
         } else {
           (String::new(), String::new())
         };
         let gives = |v: &str| format!("{}{}{}", some, v, none);
-        let finished = if *from_first {
+        let finished = if let Some(option) = from_first {
           format!(
-            "__ds_has ? {} : {}.tag({{}}, \"Option::None\")",
+            "__ds_has ? {} : {}.tag({{}}, {})",
             gives(&ret_name),
-            TRAITS
+            TRAITS,
+            js_string(&format!("{option}::None"), '"')
           )
         } else {
           ret_name.clone()
@@ -1572,10 +1576,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       TypedExpr::Try {
         expr,
-        kind,
+        fails,
         top_level,
         ..
-      } => self.generate_try(expr, *kind, *top_level),
+      } => self.generate_try(expr, fails, *top_level),
       // `sync f(...)`: `f`'s blocking version.
       TypedExpr::Sync { expr, .. } => match self.tycheck.ty_db.expr(expr) {
         TypedExpr::FunctionCall {

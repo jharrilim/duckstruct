@@ -13,6 +13,8 @@ use crate::typed_hir::TryKind;
 #[derive(Debug, Default)]
 pub(crate) struct TryScope {
   kind: Option<TryKind>,
+  /// What the `Result` (or `Option`) they're on is called.
+  name: String,
   /// What the `?`s can return, for a `Result`.
   errors: Vec<Ty>,
   top_level: bool,
@@ -40,7 +42,7 @@ impl TyCheck {
     if matches!(inner_ty, Ty::Error) {
       return self.ty_db.alloc(TypedExpr::Error);
     }
-    let Some((kind, value, error)) = Self::try_parts(&inner_ty) else {
+    let Some((kind, name, value, error)) = self.try_parts(&inner_ty) else {
       let mut d = Diagnostic::error(
         "type::try",
         "`?` needs a `Result` or an `Option`".to_string(),
@@ -66,9 +68,9 @@ impl TyCheck {
       (Ty::Generic, TypedExpr::FunctionCall { def, .. }) => self
         .declared_ret_types
         .get(def)
-        .and_then(Self::try_parts)
-        .filter(|(k, _, _)| *k == kind)
-        .map(|(_, _, e)| e)
+        .and_then(|ty| self.try_parts(ty))
+        .filter(|(k, n, _, _)| *k == kind && *n == name)
+        .map(|(_, _, _, e)| e)
         .unwrap_or(error),
       _ => error,
     };
@@ -96,7 +98,36 @@ impl TyCheck {
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }
-      _ => try_scope.kind = Some(kind),
+      Some(_) if try_scope.name != name => {
+        let what = if kind == TryKind::Result {
+          "Result"
+        } else {
+          "Option"
+        };
+        let whose = |n: &str| {
+          if n == what {
+            "this file's own"
+          } else {
+            "the prelude's"
+          }
+        };
+        self.diagnostics.push_labeled(
+          "type::try",
+          format!("one function can't use `?` on two kinds of `{}`", what),
+          question,
+          format!(
+            "this `?` is on {} `{}`, the one before on {}",
+            whose(&name),
+            what,
+            whose(&try_scope.name)
+          ),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      _ => {
+        try_scope.kind = Some(kind);
+        try_scope.name.clone_from(&name);
+      }
     }
     if kind == TryKind::Result {
       try_scope.errors.push(error.clone());
@@ -121,7 +152,7 @@ impl TyCheck {
             let (whose, help) = if hidden {
               (
                 "the prelude's `Error`",
-                "this program's own `Error` hides the prelude's: rename it, then implement \
+                "this file's own `Error` hides the prelude's: rename it, then implement \
                  the prelude's for this type"
                   .to_string(),
               )
@@ -153,42 +184,43 @@ impl TyCheck {
       }
     }
     // The failing variant is told apart when the program runs.
-    self.tested_structs.insert(
-      match kind {
-        TryKind::Result => "Result::Err",
-        TryKind::Option => "Option::None",
-      }
-      .to_string(),
-    );
+    let fails = match kind {
+      TryKind::Result => format!("{}::Err", name),
+      TryKind::Option => format!("{}::None", name),
+    };
+    self.tested_structs.insert(fails.clone());
     self.ty_db.alloc(TypedExpr::Try {
       expr: inner,
-      kind,
+      fails,
       top_level,
       ty: value,
     })
   }
 
-  /// A `Result`'s (or `Option`'s) parts, from its type: which it is, the `Ok` (`Some`)
-  /// value's type, and the `Err`'s error type. `None` if it's neither.
-  fn try_parts(ty: &Ty) -> Option<(TryKind, Ty, Ty)> {
+  /// Which of `Result` and `Option` the enum variant `variant` is of, and what that's
+  /// called: the prelude's, or the program's own with the same variants.
+  fn try_family<'v>(&self, variant: &'v str) -> Option<(TryKind, &'v str)> {
+    let (name, _) = variant.split_once("::")?;
+    [("Result", TryKind::Result), ("Option", TryKind::Option)]
+      .into_iter()
+      .find(|(n, _)| {
+        name == self.hir_db.prelude_name(n) || name == self.hir_db.compilers_enum(None, n)
+      })
+      .map(|(_, kind)| (kind, name))
+  }
+
+  /// A `Result`'s (or `Option`'s) parts, from its type: which it is and what it's called,
+  /// the `Ok` (`Some`) value's type, and the `Err`'s error type. `None` if it's neither.
+  fn try_parts(&self, ty: &Ty) -> Option<(TryKind, String, Ty, Ty)> {
     let members = ty.members();
-    let family = |name: &str| {
-      if name.starts_with("Result::") {
-        Some(TryKind::Result)
-      } else if name.starts_with("Option::") {
-        Some(TryKind::Option)
-      } else {
-        None
-      }
-    };
-    let mut kind = None;
+    let mut kind: Option<(TryKind, &str)> = None;
     let mut value = Ty::Generic;
     let mut error = Ty::Generic;
     for m in &members {
       let Ty::Instance(name, args) = m else {
         return None;
       };
-      let k = family(name)?;
+      let k = self.try_family(name)?;
       if kind.is_some_and(|other| other != k) {
         return None;
       }
@@ -200,7 +232,7 @@ impl TyCheck {
         error = e.clone();
       }
     }
-    kind.map(|k| (k, value, error))
+    kind.map(|(k, name)| (k, name.to_string(), value, error))
   }
 
   /// A function's body (at its definition, or checked again at a call): its typed body
@@ -242,23 +274,31 @@ impl TyCheck {
         }
       })
     });
-    let (variant, enum_name, args) = match kind {
+    let (what, variant, args) = match kind {
       None => return (typed, value),
       Some(TryKind::Result) => (
-        "Result::Ok",
         "Result",
+        "Ok",
         vec![value.deconst(), Ty::union(try_scope.errors)],
       ),
-      Some(TryKind::Option) => ("Option::Some", "Option", vec![value.deconst()]),
+      Some(TryKind::Option) => ("Option", "Some", vec![value.deconst()]),
+    };
+    let enum_name = if try_scope.name.is_empty() {
+      self
+        .hir_db
+        .compilers_enum(self.origin.as_deref(), what)
+        .to_string()
+    } else {
+      try_scope.name
     };
     let mut fields = FxIndexMap::default();
     fields.insert("value".to_string(), typed);
     let wrapped = self.ty_db.alloc(TypedExpr::StructInstance {
-      name: variant.to_string(),
+      name: format!("{}::{}", enum_name, variant),
       fields,
       args: args.clone(),
     });
-    (wrapped, self.enum_ty(enum_name, &args))
+    (wrapped, self.enum_ty(&enum_name, &args))
   }
 
   /// A statement whose value is a `Result` (or a task of one) that nothing looks at: its
@@ -279,7 +319,7 @@ impl TyCheck {
     let is_result = inner
       .members()
       .iter()
-      .all(|m| matches!(m, Ty::Instance(n, _) if n.starts_with("Result::")));
+      .all(|m| matches!(m, Ty::Instance(n, _) if matches!(self.try_family(n), Some((TryKind::Result, _)))));
     if !is_result || matches!(inner, Ty::Generic | Ty::Error) {
       return;
     }

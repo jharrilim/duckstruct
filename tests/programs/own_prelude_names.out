@@ -1,0 +1,14 @@
+2:1
+tea
+coffee
+mine 0 of 1
+first is 1
+total is 1
+mine 0 of 2
+first is 2
+total is 5
+no total
+5
+2
+read [1]
+read {"a": [1, 2]}

@@ -79,10 +79,15 @@ their results directly now needs `?` or a `match`.
 
 - **The prelude** (`crates/hir/src/prelude.rs`): `Result`, `Option` and `Error` are
   written in duckstruct and added to every program that doesn't define the name itself.
-  Unused, they cost nothing in the output. A program's own `Error` used to take the
-  prelude's place for the prelude's and the modules' error types too, so unless it was the
-  same trait the program didn't compile. Now it hides the prelude's, which those types
-  implement under another name (`prelude/Error`, as a module's item would have).
+  Unused, they cost nothing in the output. A program's own item of one of
+  these names used to take the prelude's place for the prelude's and the modules' code
+  too, so a different `Error` didn't compile at all, and a different `Option` broke
+  `json`. Now it hides the prelude's from the program's code only (`hir::prelude`'s
+  `Redefined`): the rest mean the prelude's, under another name (`__ds_prelude/Option`, as
+  a module's item would have). One declared just as the prelude's is takes its place. The
+  compiler asks what `Result`, `Option` and `FileError` are called (`prelude_name`, or
+  `compilers_enum` for `?` and `for ... ||`, which in the program's code work with its own
+  if that has the same variants).
 - **`?` is built in for `Result` and `Option`.** Opening it to other types through a
   trait (the `Try` idea above) is left until a type needs it.
 - **An `impl` for an enum** is one for each variant, and a method call on a value that

@@ -122,7 +122,7 @@ fn link_as(
 ) -> (Database, Vec<LinkProblem>) {
   // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
-  db.hidden_prelude = crate::prelude::hidden_by(&program);
+  db.redefined = crate::prelude::Redefined::by(&program);
   let mut exports: HashMap<String, Exports> = HashMap::new();
   let mut problems = Vec::new();
   // The modules used, by the program or a module: those with a part of the prelude add it.
@@ -148,7 +148,7 @@ fn link_as(
     db.ref_expr_hir_idx_by_span = refs;
     used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
 
-    let mut names = db.hidden_prelude.clone();
+    let mut names = db.redefined.hidden.clone();
     let mut given = Exports::default();
     for stmt in &stmts {
       let Some((name, public)) = item_name(stmt) else {
@@ -329,7 +329,8 @@ fn link_generated(
         requests.push(request);
       }
     }
-    let (decoders, undecodable) = crate::decode::generate(structs, &requests);
+    let (decoders, undecodable) =
+      crate::decode::generate(structs, db.prelude_name("Option"), &requests);
     for (idx, ty, method) in &json {
       let writes = crate::decode::writes(method);
       if let Some((_, _, reason)) = undecodable.iter().find(|(t, w, _)| t == ty && *w == writes) {
@@ -350,7 +351,8 @@ fn link_generated(
         requests.push(ty.clone());
       }
     }
-    let (readers, unreadable) = crate::rows::generate(structs, &requests);
+    let (readers, unreadable) =
+      crate::rows::generate(structs, db.prelude_name("Option"), &requests);
     for (idx, ty, _) in &rows {
       if let Some((_, reason)) = unreadable.iter().find(|(t, _)| t == ty) {
         problems.push(unconvertible(db, *idx, ty, Conversion::FromRow, reason));
@@ -480,11 +482,11 @@ fn add(db: &mut Database, stmt: Stmt) {
 /// A statement of the prelude's, meaning by each item's name the prelude's own where the
 /// program's hides it.
 pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
-  if db.hidden_prelude.is_empty() {
+  if db.redefined.hidden.is_empty() {
     return stmt;
   }
   let mut renamer = Renamer {
-    names: db.hidden_prelude.clone(),
+    names: db.redefined.hidden.clone(),
     exports: &HashMap::new(),
     imports: &Imports::new(),
     imported: HashSet::new(),
@@ -1319,7 +1321,7 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       ("shop/Ticket".to_string(), "encode".to_string()),
       ("Order".to_string(), "decode".to_string()),
     ];
-    let (_, problems) = crate::decode::generate(&structs, &requests);
+    let (_, problems) = crate::decode::generate(&structs, "Option", &requests);
     let reasons: Vec<&str> = problems.iter().map(|(_, _, r)| r.as_str()).collect();
     assert_eq!(
       reasons,

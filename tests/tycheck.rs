@@ -3993,17 +3993,42 @@ mod array_search {
   }
 
   #[test]
-  fn a_programs_own_search_replaces_the_prelude_one() {
+  fn a_programs_own_search_hides_the_prelude_one() {
     let t = check("trait Search { f find(self); }\nimpl Search for array { f find(self) = 7 }\nlet a = [1].find()\nlet b = [1].any(f(x) = true)");
-    assert_eq!(errors(&t), vec!["arrays have no field or method `any`"]);
+    assert_eq!(
+      errors(&t),
+      vec!["`any` comes from the prelude's trait `Search`, which isn't in scope"]
+    );
     assert_eq!(display(&t, "a"), "7");
   }
 
   #[test]
-  fn a_programs_own_option_leaves_out_search() {
-    // `Search` gives the prelude's `Option`s; with the program's own, it isn't there.
-    let t = check("enum Option<T> { Some { value: T }, None }\nlet a = [1].find(f(x) = true)");
-    assert_eq!(errors(&t), vec!["arrays have no field or method `find`"]);
+  fn a_programs_option_declared_the_same_is_the_preludes() {
+    let t = check("let a = [1].find(f(x) = true)\nenum Option<A> { Some { value: A }, None }\nf g(o: Option<number>) = match o { Option::Some { value } => value, Option::None => 0 }\nlet b = g([1].get(0))\nlet c = g(for x in [1, 2] || |acc, i| acc + x)");
+    assert_eq!(errors(&t), Vec::<String>::new());
+    assert_eq!(display(&t, "c"), "number");
+  }
+
+  #[test]
+  fn a_different_option_hides_what_gives_the_preludes() {
+    let t = check("enum Option { Tea, Coffee }\nlet a = [1].find(f(x) = true)\nlet b = \"1\".to_number()\nlet c = \"a\".replace(\"a\", \"b\")");
+    assert_eq!(
+      errors(&t),
+      vec![
+        "`find` comes from the prelude's trait `Search`, which isn't in scope",
+        "`to_number` comes from the prelude's trait `ToNumber`, which isn't in scope"
+      ]
+    );
+    assert_eq!(display(&t, "c"), "'b'");
+  }
+
+  #[test]
+  fn try_works_with_an_option_of_the_programs_own_with_its_variants() {
+    let own = "enum Option { Some { value: number }, None }\nf one(n: number): Option = if n > 0 { Option::Some { value: n } } else { Option::None }\nf two(n: number): Option = one(n)? + 1";
+    let t = check(own);
+    assert_eq!(errors(&t), Vec::<String>::new());
+    let t = check("enum Option { Some { it: number }, None }\nf one(n: number): Option = Option::Some { it: n }\nf two(n: number) = one(n)? + 1");
+    assert_eq!(errors(&t), vec!["`?` needs a `Result` or an `Option`"]);
   }
 }
 

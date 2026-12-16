@@ -63,19 +63,25 @@ Strings, bytes and arrays have methods without a `use`: see [Strings](../strings
 
 ## Using your own
 
-The prelude's `Option`, `Result`, `Error`, `TextError` and its traits for arrays,
-strings and bytes are written in
-Duckstruct, and a program can define its own instead. A program that defines its own
-`Option`, say, keeps its own, and then the prelude items that use `Option`, such as
-`xs.get(i)`, `xs.find(keep)` and `s.to_number()`, aren't there.
+You can use any of the prelude's names for something of your own: a `struct Result` with
+the score of a game, or an `Error` that isn't a trait. In that file the name means yours.
+The prelude and the modules you use go on meaning the prelude's, so `json`, `file` and
+the rest work as before. `NetError` and the other names a module adds are the same.
 
-Your own `Error`, whatever it is, only hides the prelude's. `TextError`, `JsonError` and
-the others still implement the prelude's, so their `message()` is there. Two things need
-the prelude's `Error`, and so don't work with your own:
+What the file can't do is name the prelude's:
 
-- `?` at the top level of a program can't report your own error types, as they can't
-  implement the prelude's `Error`.
-- A parameter of your `Error` type doesn't take a `JsonError`, say.
+- **With your own `Option`,** the methods that give the prelude's aren't there, as you
+  couldn't take what they give apart: `xs.get(i)`, `xs.find(keep)`, `xs.position(keep)`
+  and the other methods of their traits (`any`, `all`), and `s.to_number()`. With your own
+  `Result`, `b.to_text()` isn't.
+- **With your own `Result`,** `match` can't take apart what `parse(text)` gives, say, but
+  `?` works on it.
+- **With your own `Error`,** `?` at the top level of a program can't report your own error
+  types, as they can't implement the prelude's `Error`.
 
-A trait with just `f message(self): string` is the same as the prelude's, and takes its
-place in both.
+`?`, and a `for` loop that starts from its first element, also work with your own `Result`
+or `Option` in that file if it has the prelude's variants and fields, such as
+`enum Option { Some { value: number }, None }`.
+
+An `Option`, `Result`, `TextError` or `Error` declared just as the prelude's is the same
+as the prelude's, and changes nothing.

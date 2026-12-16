@@ -17,7 +17,7 @@ pub use link::{
   Module,
 };
 pub use prelude::{
-  FILE_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE,
+  FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE,
 };
 
 pub type DatabaseIdx = data_structures::arena::Idx<Expr>;
@@ -26,7 +26,7 @@ pub type DatabaseIdx = data_structures::arena::Idx<Expr>;
 /// definitions: each prelude item the program doesn't define itself.
 pub fn lower(ast: ast::Root) -> Database {
   let mut db = Database::default();
-  db.hidden_prelude = prelude::hidden_by(&ast);
+  db.redefined = prelude::Redefined::by(&ast);
   db.lower(ast);
   let used: Vec<String> = db
     .uses

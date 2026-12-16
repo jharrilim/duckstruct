@@ -1257,6 +1257,30 @@ error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement
 error: could not compile `main.ds` due to 1 error
 
 
+==== a prelude method that gives what the program's own `Option` hides
+error[type::trait_not_in_scope]: `get` comes from the prelude's trait `Get`, which isn't in scope
+ --> main.ds:2:7
+  |
+2 | print([1].get(0))
+  |       ^^^^^^^^^^ it gives the prelude's `Option`, which this file's own `Option` hides
+  |
+  = help: to use it, give this file's `Option` another name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a method of a prelude trait the program's own hides
+error[type::trait_not_in_scope]: `any` comes from the prelude's trait `Search`, which isn't in scope
+ --> main.ds:3:7
+  |
+3 | print([1].any(f(x) = true))
+  |       ^^^^^^^^^^^^^^^^^^^^ this file's own `Search` hides that trait
+  |
+  = help: to use it, give this file's `Search` another name
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== `?` at the top level with an `Error` of the program's own
 error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement the prelude's `Error`
  --> main.ds:5:11
@@ -1264,7 +1288,7 @@ error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement
 5 | print(r(1)?)
   |           ^ an error here ends the program with its message
   |
-  = help: this program's own `Error` hides the prelude's: rename it, then implement the prelude's for this type
+  = help: this file's own `Error` hides the prelude's: rename it, then implement the prelude's for this type
 
 error: could not compile `main.ds` due to 1 error
 

@@ -1,0 +1,10 @@
+some 2
+some 3
+none
+none
+ok 2
+odd
+odd
+some 3t
+{"a":1,"o":{"type":"Some","value":3},"text":"t"}
+3

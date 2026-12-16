@@ -208,6 +208,7 @@ impl TyCheck {
     args: &[TypedDatabaseIdx],
     trait_name: Option<String>,
   ) -> TypedDatabaseIdx {
+    let trait_name = trait_name.or_else(|| self.trait_besides_hidden(method));
     self.ty_db.alloc(TypedExpr::DynamicMethodCall {
       receiver,
       method: method.to_string(),
@@ -215,6 +216,25 @@ impl TyCheck {
       ty: Ty::Generic,
       trait_name,
     })
+  }
+
+  /// The trait a call of `method` on a value of any type is of, when a prelude trait the
+  /// program can't use has a method of that name besides: the one in scope here, so the
+  /// other's implementation isn't what runs.
+  fn trait_besides_hidden(&self, method: &str) -> Option<String> {
+    let having = || {
+      self
+        .trait_requirements
+        .iter()
+        .filter(|(_, methods)| methods.contains_key(method))
+        .map(|(name, _)| name)
+    };
+    having().find(|name| self.hir_db.hides_trait(name).is_some())?;
+    let mut here = having().filter(|name| self.hir_db.in_scope(self.origin.as_deref(), name));
+    match (here.next(), here.next()) {
+      (Some(name), None) => Some(name.clone()),
+      _ => None,
+    }
   }
 
   /// The trait method a call on `receiver_ty` calls. Only traits in scope in the code
@@ -280,6 +300,25 @@ impl TyCheck {
     match lookup {
       TraitLookup::NotInScope(trait_name) => {
         let own = hir::own_name(trait_name);
+        if let Some(hides) = self.hir_db.hides_trait(trait_name) {
+          let label = if hides == own {
+            format!("this file's own `{}` hides that trait", own)
+          } else {
+            format!(
+              "it gives the prelude's `{0}`, which this file's own `{0}` hides",
+              hides
+            )
+          };
+          return Some((
+            "type::trait_not_in_scope",
+            format!(
+              "`{}` comes from the prelude's trait `{}`, which isn't in scope",
+              method, own
+            ),
+            label,
+            format!("to use it, give this file's `{}` another name", hides),
+          ));
+        }
         let module = trait_name
           .rsplit_once('/')
           .map(|(m, _)| m.replace('/', "::"))

@@ -231,7 +231,8 @@ pub enum TypedExpr {
     /// `||`: no starting value. The first element kept starts the accumulator, the body
     /// runs for the rest, and the loop gives `Option::Some` of what it built (a `break`'s
     /// value, too), or `Option::None` with no element kept.
-    from_first: bool,
+    /// With it, what the `Option` it gives is called.
+    from_first: Option<String>,
     fold_acc: Option<String>,
     fold_index: Option<String>,
     body: TypedDatabaseIdx,
@@ -310,7 +311,9 @@ pub enum TypedExpr {
   /// the function, or at the top level its error's message printed and the program ended.
   Try {
     expr: TypedDatabaseIdx,
-    kind: TryKind,
+    /// The variant it gives up on: `Result::Err` or `Option::None`, or what that's called
+    /// when the program has a `Result` or `Option` of its own.
+    fails: String,
     top_level: bool,
     ty: Ty,
   },

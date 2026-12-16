@@ -55,6 +55,8 @@ enum Def<'a> {
 
 struct Gen<'a> {
   db: &'a [StructInfo],
+  /// What the prelude's `Option` is called in the linked program.
+  option: &'a str,
   /// Each type's number, given as it's first written.
   ids: HashMap<String, usize>,
   /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
@@ -73,15 +75,17 @@ struct Gen<'a> {
 
 /// Decoders and encoders for `requests`, `(type, method)` with `type` named as in the
 /// linked program, and for each `(type, writes)` that can't be read or written, why.
+/// `option` is what the prelude's `Option` is called there.
 pub(crate) fn generate(
   db: &[StructInfo],
+  option: &str,
   requests: &[(String, String)],
 ) -> (Decoders, Vec<(String, bool, String)>) {
   let mut problems: Vec<(String, bool, String)> = Vec::new();
   let mut ok = Vec::new();
   for (ty, method) in requests {
     let w = writes(method);
-    match check_root(db, ty, w) {
+    match check_root(db, option, ty, w) {
       Ok(()) => ok.push((ty.clone(), method.clone())),
       Err(reason) => {
         if !problems.iter().any(|(t, pw, _)| t == ty && *pw == w) {
@@ -92,6 +96,7 @@ pub(crate) fn generate(
   }
   let mut gen = Gen {
     db,
+    option,
     ids: HashMap::new(),
     asked: HashSet::new(),
     pending: Vec::new(),
@@ -196,10 +201,10 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
 
 /// Whether a value of the type named `root` can be read from JSON (or written as JSON, if
 /// `writes`), and if not, why.
-fn check_root(db: &[StructInfo], root: &str, writes: bool) -> Result<(), String> {
+fn check_root(db: &[StructInfo], option: &str, root: &str, writes: bool) -> Result<(), String> {
   let mut seen = HashSet::new();
   match def(db, root) {
-    Some(Ok(_)) => check_named(db, root, writes, &mut seen),
+    Some(Ok(_)) => check_named(db, option, root, writes, &mut seen),
     Some(Err(reason)) => Err(reason),
     None => Err(format!("`{}` isn't a struct or an enum", own_name(root))),
   }
@@ -207,6 +212,7 @@ fn check_root(db: &[StructInfo], root: &str, writes: bool) -> Result<(), String>
 
 fn check_named(
   db: &[StructInfo],
+  option: &str,
   name: &str,
   writes: bool,
   seen: &mut HashSet<String>,
@@ -221,7 +227,7 @@ fn check_named(
     None => return Err(format!("`{}` isn't a struct or an enum", own_name(name))),
   };
   for field in fields {
-    check(db, &field.ty, writes, seen).map_err(|what| match what {
+    check(db, option, &field.ty, writes, seen).map_err(|what| match what {
       Problem::Leaf(what) => format!("field `{}` of `{}` is {}", field.name, own_name(name), what),
       Problem::Inner(reason) => reason,
     })?;
@@ -238,6 +244,7 @@ enum Problem {
 
 fn check(
   db: &[StructInfo],
+  option: &str,
   ty: &TypeExpr,
   writes: bool,
   seen: &mut HashSet<String>,
@@ -245,17 +252,19 @@ fn check(
   match ty {
     TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
       ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean" | "json/Json") => Ok(()),
-      ([p], [inner]) if p == "Option" => check(db, inner, writes, seen),
-      ([p], []) if def(db, p).is_some() => check_named(db, p, writes, seen).map_err(Problem::Inner),
+      ([p], [inner]) if p == option => check(db, option, inner, writes, seen),
+      ([p], []) if def(db, p).is_some() => {
+        check_named(db, option, p, writes, seen).map_err(Problem::Inner)
+      }
       _ => Err(Problem::Leaf(format!(
         "`{}`, which JSON has no form for",
         path.last().map(|p| own_name(p)).unwrap_or("?")
       ))),
     },
-    TypeExpr::Array(t) => check(db, t, writes, seen),
+    TypeExpr::Array(t) => check(db, option, t, writes, seen),
     TypeExpr::Shape(fields) => fields
       .iter()
-      .try_for_each(|(_, t)| check(db, t, writes, seen)),
+      .try_for_each(|(_, t)| check(db, option, t, writes, seen)),
     TypeExpr::Union(members) => {
       // Written, the member a value is is found by its type: arrays (any element type)
       // all look alike, and an object type is no type a value has.
@@ -275,7 +284,9 @@ fn check(
           ));
         }
       }
-      members.iter().try_for_each(|t| check(db, t, writes, seen))
+      members
+        .iter()
+        .try_for_each(|t| check(db, option, t, writes, seen))
     }
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
@@ -313,7 +324,7 @@ impl Gen<'_> {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
         ([p], []) if p == "json/Json" => "Json".to_string(),
         ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean") => p.clone(),
-        ([p], [inner]) if p == "Option" => format!("Option<{}>", self.written(inner)),
+        ([p], [inner]) if p == self.option => format!("Option<{}>", self.written(inner)),
         ([p], _) => format!("__ds_jt{}", self.id(p)),
         _ => "Json".to_string(),
       },
@@ -347,7 +358,7 @@ impl Gen<'_> {
         ([p], []) if p == "string" => kind(self.fresh(), "String", "a string"),
         ([p], []) if p == "boolean" => kind(self.fresh(), "Bool", "true or false"),
         ([p], []) if p == "json/Json" => format!("Result::Ok {{ value: {} }}", v),
-        ([p], [inner]) if p == "Option" => {
+        ([p], [inner]) if p == self.option => {
           let k = self.fresh();
           let inner = self.dec(inner, v, at);
           format!(
@@ -433,7 +444,7 @@ impl Gen<'_> {
       let at = format!("__ds_json_key(at, \"{}\")", name);
       let read = self.dec(&field.ty, "__ds_v", &at);
       let missing = match &field.ty {
-        TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
+        TypeExpr::Named { path, args, .. } if path == &[self.option] && args.len() == 1 => {
           "Result::Ok { value: Option::None }".to_string()
         }
         _ => format!("__ds_json_fail(\"missing field `{}`\", at)", name),
@@ -516,7 +527,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
         ([p], []) if p == "string" => format!("Json::String {{ value: {} }}", v),
         ([p], []) if p == "boolean" => format!("Json::Bool {{ value: {} }}", v),
         ([p], []) if p == "json/Json" => v.to_string(),
-        ([p], [inner]) if p == "Option" => {
+        ([p], [inner]) if p == self.option => {
           let k = self.fresh();
           let inner = self.enc(inner, &format!("__ds_s{}", k));
           format!(
@@ -547,7 +558,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           let k = self.fresh();
           let name = format!("__ds_m{}", k);
           match m {
-            TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
+            TypeExpr::Named { path, args, .. } if path == &[self.option] && args.len() == 1 => {
               let inner = self.enc(&args[0], &name);
               cases.push(format!("Option::Some {{ value: {name} }} => {inner}"));
               cases.push("Option::None => Json::Null".to_string());

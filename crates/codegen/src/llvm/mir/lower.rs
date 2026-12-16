@@ -11,8 +11,7 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   typed_db::TypedDatabaseIdx,
   typed_hir::{
-    ArrayTy, BinaryOp, FunctionDef, TryKind, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
-    UnaryOp,
+    ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt, UnaryOp,
   },
 };
 
@@ -939,7 +938,12 @@ impl Lowerer<'_, '_> {
       FileOp::ReadBytes => Ty::Bytes(None),
       FileOp::Write | FileOp::WriteBytes => Ty::Number(None),
     };
-    let result_ty = tycheck.enum_ty("Result", &[value, tycheck.enum_ty("FileError", &[])]);
+    let result_ty = {
+      // The prelude's, whatever the program's own hide.
+      let name = |item| tycheck.hir_db.prelude_name(item);
+      let error = tycheck.enum_ty(name("FileError"), &[]);
+      tycheck.enum_ty(name("Result"), &[value, error])
+    };
     let ret = self.generator.kind_from_ty(&result_ty).ok_or_else(|| {
       format!(
         "LLVM backend: `{}` gives a {}, which has no layout",
@@ -995,6 +999,7 @@ impl Lowerer<'_, '_> {
     ret: Kind,
   ) -> Result<Var, String> {
     let member = |lowerer: &Self, of: Kind, name: &str| -> Result<(Kind, usize), String> {
+      let name = lowerer.generator.tycheck().hir_db.prelude_name(name);
       let candidates = match of {
         Kind::Union(_) => lowerer.generator.members(of),
         k => vec![k],
@@ -1146,20 +1151,16 @@ impl Lowerer<'_, '_> {
     &mut self,
     b: &mut FunctionBuilder,
     expr: &TypedDatabaseIdx,
-    kind: TryKind,
+    fails: &str,
     top_level: bool,
     scope: &Scope,
   ) -> Result<Var, String> {
-    let fail_name = match kind {
-      TryKind::Result => "Result::Err",
-      TryKind::Option => "Option::None",
-    };
     let v = self.expr(b, expr, scope)?;
     let members = match b.kind(v) {
       Kind::Union(_) => self.generator.members(b.kind(v)),
       k => vec![k],
     };
-    let fails = |lowerer: &Self, k: Kind| matches!(k, Kind::Object(s) if lowerer.generator.shape(s).name.as_deref() == Some(fail_name));
+    let is_failure = |lowerer: &Self, k: Kind| matches!(k, Kind::Object(s) if lowerer.generator.shape(s).name.as_deref() == Some(fails));
     let is_union = members.len() > 1 || matches!(b.kind(v), Kind::Union(_));
     let tag = is_union.then(|| b.emit(Kind::Int, Op::UnionTag(v)));
     let mut results: Vec<(BlockId, Var)> = Vec::new();
@@ -1179,7 +1180,7 @@ impl Lowerer<'_, '_> {
       } else {
         v
       };
-      if fails(self, *member_kind) {
+      if is_failure(self, *member_kind) {
         self.try_failure(b, member, top_level, scope)?;
       } else {
         let value = self.read_field(b, member, "value")?;
@@ -1632,10 +1633,10 @@ impl Lowerer<'_, '_> {
       }
       TypedExpr::Try {
         expr,
-        kind,
+        fails,
         top_level,
         ..
-      } => self.lower_try(b, expr, *kind, *top_level, scope),
+      } => self.lower_try(b, expr, fails, *top_level, scope),
       // `sync call`: the call's blocking version, which gives its value.
       TypedExpr::Sync { expr, .. } => {
         let outer = std::mem::replace(&mut self.blocking, true);
@@ -2041,7 +2042,7 @@ impl Lowerer<'_, '_> {
           iterable,
           where_clause: where_clause.as_ref(),
           acc_init: acc_init.as_ref(),
-          from_first: *from_first,
+          from_first: from_first.as_deref(),
           fold_acc: fold_acc.as_deref(),
           fold_index: fold_index.as_deref(),
           body,
@@ -4055,17 +4056,22 @@ impl Lowerer<'_, '_> {
       .reduce(|a, b| self.generator.join_or_union(a, b))
   }
 
-  /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` of kind
-  /// `option`.
+  /// `Option::Some { value }`, or with no value `Option::None`, as an `Option` (called
+  /// `name` here) of kind `option`.
   fn option(
     &mut self,
     b: &mut FunctionBuilder,
+    name: &str,
     value: Option<Var>,
     option: Kind,
   ) -> Result<Var, String> {
     let made = match value {
-      Some(v) => self.make_object(b, Some("Option::Some"), vec![("value".to_string(), v)]),
-      None => self.make_object(b, Some("Option::None"), Vec::new()),
+      Some(v) => self.make_object(
+        b,
+        Some(&format!("{name}::Some")),
+        vec![("value".to_string(), v)],
+      ),
+      None => self.make_object(b, Some(&format!("{name}::None")), Vec::new()),
     };
     self.coerce(b, made, option)
   }
@@ -4181,7 +4187,7 @@ impl Lowerer<'_, '_> {
     // With `||`: the `Option` kind the loop gives, where to go with no element kept, and
     // what's known once the first is found.
     let mut first = None;
-    let init = if lp.from_first {
+    let init = if let Some(option_name) = lp.from_first {
       let option = self.generator.kind_from_ty(lp.ty).ok_or_else(|| {
         format!(
           "LLVM backend: `for` loops producing `{}` are not supported",
@@ -4190,7 +4196,7 @@ impl Lowerer<'_, '_> {
       })?;
       // An empty array whose element kind isn't known has no first element.
       let Some(elem) = elem else {
-        return self.option(b, None, option);
+        return self.option(b, option_name, None, option);
       };
       let len = Self::length_of(b, xs);
       let zero = b.emit(Kind::Int, Op::Int(0));
@@ -4400,21 +4406,21 @@ impl Lowerer<'_, '_> {
       b.jump(exit, vec![v]);
     }
     b.switch_to(exit);
-    let Some((option, none, _, _)) = first else {
+    let (Some((option, none, _, _)), Some(option_name)) = (first, lp.from_first) else {
       // A loop the checker worked out gives one of these kinds, known: that one.
       return self.narrow_to_ty(b, result, lp.ty);
     };
     // With `||`: what was built, if an element was found to start it.
-    let built = match option_argument(lp.ty) {
+    let built = match option_argument(lp.ty, option_name) {
       Some(ty) => self.narrow_to_ty(b, result, &ty)?,
       None => result,
     };
     let done = b.block();
     let gives = b.block_param(done, option, None);
-    let some = self.option(b, Some(built), option)?;
+    let some = self.option(b, option_name, Some(built), option)?;
     b.jump(done, vec![some]);
     b.switch_to(none);
-    let nothing = self.option(b, None, option)?;
+    let nothing = self.option(b, option_name, None, option)?;
     b.jump(done, vec![nothing]);
     b.switch_to(done);
     Ok(gives)
@@ -4527,17 +4533,20 @@ struct Loop<'a> {
   iterable: &'a TypedDatabaseIdx,
   where_clause: Option<&'a TypedDatabaseIdx>,
   acc_init: Option<&'a TypedDatabaseIdx>,
-  from_first: bool,
+  /// With no starting value: what the `Option` it gives is called.
+  from_first: Option<&'a str>,
   fold_acc: Option<&'a str>,
   fold_index: Option<&'a str>,
   body: &'a TypedDatabaseIdx,
   ty: &'a Ty,
 }
 
-/// `T`, in `Option<T>`.
-fn option_argument(ty: &Ty) -> Option<Ty> {
+/// `T`, in `Option<T>` (called `option` here).
+fn option_argument(ty: &Ty, option: &str) -> Option<Ty> {
   ty.members().iter().find_map(|m| match m {
-    Ty::Instance(name, args) if name.starts_with("Option::") => args.first().cloned(),
+    Ty::Instance(name, args) if name.split_once("::").is_some_and(|(e, _)| e == option) => {
+      args.first().cloned()
+    }
     _ => None,
   })
 }

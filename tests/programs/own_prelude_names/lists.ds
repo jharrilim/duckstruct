@@ -1,0 +1,8 @@
+pub f first(xs: [number]) = match xs.get(0) {
+  Option::Some { value } => "first is ${value}",
+  Option::None => "none",
+}
+pub f total(xs: [number]) = match (for x in xs || |acc, i| acc + x) {
+  Option::Some { value } => "total is ${value}",
+  Option::None => "no total",
+}

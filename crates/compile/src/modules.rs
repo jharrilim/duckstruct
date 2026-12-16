@@ -1026,6 +1026,26 @@ impl Double for number { f double(self) = self * 2 }
     assert!(!out.contains("root/lib/shapes"), "{out}");
   }
 
+  /// A program's own `Result` beside the prelude's that a module gives: messages tell them
+  /// apart, and one function's `?`s can't be on both.
+  #[test]
+  fn messages_tell_the_programs_result_from_the_preludes() {
+    let program = "use json::{ parse }\nenum Result { Ok { value: number }, Err { error: string } }\nf own(n: number): Result = if n > 0 { Result::Ok { value: n } } else { Result::Err { error: \"a\" } }\n";
+    let case = |code: &str| check(&format!("{program}{code}\n"), &[]).1;
+    let out = case("f g(s: string) = {\n  let a = own(1)?\n  parse(s)?\n}\nlet r = g(\"1\")");
+    assert!(
+      out.contains("one function can't use `?` on two kinds of `Result`"),
+      "{out}"
+    );
+    let out =
+      case("f g(s: string) = match parse(s) { Result::Ok { value } => 1 }\nprint(g(\"1\"))");
+    assert!(
+      out.contains("`match` doesn't cover `prelude::Result::Ok"),
+      "{out}"
+    );
+    assert!(!out.contains("__ds_prelude"), "{out}");
+  }
+
   #[test]
   fn a_mistake_in_a_function_the_program_passes_in_is_the_programs() {
     let apply = "pub f apply(g, x) = g(x)\n";

@@ -54,9 +54,10 @@ pub f __ds_row_fail(column: string, expected: string, found: string) =
 "#;
 
 /// Readers for `requests`, the structs' names in the linked program, and for each that
-/// can't be read from a row, why.
+/// can't be read from a row, why. `option` is what the prelude's `Option` is called there.
 pub(crate) fn generate(
   db: &[StructInfo],
+  option: &str,
   requests: &[String],
 ) -> (Decoders, Vec<(String, String)>) {
   let mut source = String::from(HELPERS);
@@ -87,7 +88,7 @@ pub f __ds_row_maybe_{ty}(row: Row, column: string): Result<Option<{ty}>, Sqlite
   let mut entries = HashMap::new();
   let mut problems = Vec::new();
   for (k, ty) in requests.iter().enumerate() {
-    match reads(db, ty) {
+    match reads(db, option, ty) {
       Ok(reads) => {
         let name = format!("__ds_row_of{}", k);
         let lets: String = reads
@@ -122,7 +123,7 @@ pub f __ds_row_maybe_{ty}(row: Row, column: string): Result<Option<{ty}>, Sqlite
 
 /// Each field of the struct named `name`, and the helper (`__ds_row_...`) reading it; or
 /// why a row can't be read into it.
-fn reads(db: &[StructInfo], name: &str) -> Result<Vec<(String, String)>, String> {
+fn reads(db: &[StructInfo], option: &str, name: &str) -> Result<Vec<(String, String)>, String> {
   let own = own_name(name);
   let Some((_, type_params, fields, opaque)) = db.iter().find(|(n, ..)| n == name) else {
     return Err(format!("`{}` isn't a struct", own));
@@ -143,7 +144,7 @@ fn reads(db: &[StructInfo], name: &str) -> Result<Vec<(String, String)>, String>
          name: field, ty, ..
        }| {
         let reader = match ty {
-          TypeExpr::Named { path, args, .. } if path == &["Option"] && args.len() == 1 => {
+          TypeExpr::Named { path, args, .. } if path == &[option] && args.len() == 1 => {
             column(&args[0]).map(|c| format!("maybe_{}", c))
           }
           ty => column(ty).map(str::to_string),
