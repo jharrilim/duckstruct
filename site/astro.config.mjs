@@ -97,6 +97,8 @@ export default defineConfig({
 					],
 				},
 				{ label: 'Tooling', items: ['docs/cli'] },
+				// Newest first, after the index.
+				{ label: 'Blog', items: ['blog', 'blog/duckstruct-and-rust-ir'] },
 			],
 		}),
 	],

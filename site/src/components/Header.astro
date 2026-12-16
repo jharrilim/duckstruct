@@ -7,7 +7,7 @@ import Search from '@astrojs/starlight/components/Search.astro';
 import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
 import SiteTitle from './SiteTitle.astro';
 import ThemeToggle from './ThemeToggle.astro';
-import { docs, guide, playground } from './siteLinks';
+import { blog, docs, guide, playground } from './siteLinks';
 
 const pathname = Astro.url.pathname;
 ---
@@ -18,7 +18,7 @@ const pathname = Astro.url.pathname;
 	<div class="sl-hidden md:sl-flex print:hidden right-group">
 		<nav class="sl-flex site-links" aria-label="Main">
 			{
-				[guide, docs, playground].map((link) => (
+				[guide, docs, blog, playground].map((link) => (
 					<a href={link.href} aria-current={link.current(pathname) ? 'page' : undefined}>
 						{link.label}
 					</a>

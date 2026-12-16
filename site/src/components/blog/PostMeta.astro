@@ -1,0 +1,21 @@
+---
+// A post's date, under its title.
+const { date } = Astro.locals.starlightRoute.entry.data;
+---
+
+{
+	date && (
+		<p class="meta">
+			<time datetime={date.toISOString().slice(0, 10)}>
+				{date.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' })}
+			</time>
+		</p>
+	)
+}
+
+<style>
+	.meta {
+		color: var(--sl-color-gray-3);
+		font-size: var(--sl-text-sm);
+	}
+</style>

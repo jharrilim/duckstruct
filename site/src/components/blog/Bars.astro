@@ -1,0 +1,70 @@
+---
+// Horizontal bars comparing a few values, Duckstruct's (`ours`) in the accent colour.
+// Each bar's length is its value over the largest one's.
+interface Row {
+	label: string;
+	value: number;
+	/** What's written at the end of the bar. */
+	text: string;
+	ours?: boolean;
+}
+const { rows, caption } = Astro.props as { rows: Row[]; caption?: string };
+const max = Math.max(...rows.map((r) => r.value));
+---
+
+<figure class="bars not-content">
+	{
+		rows.map((r) => (
+			<div class:list={['row', { ours: r.ours }]}>
+				<span class="label">{r.label}</span>
+				<span class="track">
+					<i style={`width:${Math.max(0.8, (100 * r.value) / max)}%`} />
+				</span>
+				<span class="text">{r.text}</span>
+			</div>
+		))
+	}
+	{caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+	.bars {
+		display: grid;
+		gap: 0.55rem;
+		margin: 1.25rem 0;
+	}
+	.row {
+		display: grid;
+		grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 6.5rem);
+		gap: 0.75rem;
+		align-items: center;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+	.track i {
+		display: block;
+		height: 0.8rem;
+		border-radius: 2px;
+		background: var(--sl-color-gray-5);
+	}
+	.ours .track i {
+		background: var(--sl-color-accent);
+	}
+	.ours {
+		color: var(--sl-color-white);
+		font-weight: 600;
+	}
+	.text {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+	figcaption {
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	@media (max-width: 30rem) {
+		.row {
+			grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) minmax(0, 5.5rem);
+		}
+	}
+</style>
