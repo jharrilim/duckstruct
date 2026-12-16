@@ -5,6 +5,7 @@
 mod access;
 mod annotations;
 mod arguments;
+mod compared;
 mod control;
 mod coverage;
 mod functions;
@@ -21,6 +22,8 @@ mod repeats;
 mod tasks;
 mod traits;
 mod tries;
+
+pub use compared::ComparedStructs;
 
 use diagnostics::Diagnostic;
 use std::collections::{HashMap, HashSet};

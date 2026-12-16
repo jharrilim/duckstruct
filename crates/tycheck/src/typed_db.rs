@@ -43,6 +43,12 @@ impl TypedDatabase {
     &self.exprs[*idx]
   }
 
+  /// Every expression, in the order they were made: the same one more than once when it was
+  /// checked more than once.
+  pub fn exprs(&self) -> impl Iterator<Item = &TypedExpr> {
+    self.exprs.iter().map(|(_, expr)| expr)
+  }
+
   /// What `call` calls, as written, when its `def` is the function that was found to be.
   pub fn callee(&self, call: &TypedDatabaseIdx) -> Option<TypedDatabaseIdx> {
     self.callees.get(call).copied()
