@@ -1,0 +1,15 @@
+// A function that compares values it knows nothing of tells structs with the same fields
+// apart, and enum variants with none.
+struct Meters { n: number }
+struct Feet { n: number }
+enum Color { Red, Green }
+
+struct Input { n: number }
+// Read as the program runs, so nothing below is worked out while compiling.
+let two = match Input::decode("{\"n\": 2}") { Result::Ok { value } => value.n, Result::Err { error } => 0 }
+f color(n: number): Color = if n == 0 { Color::Red } else { Color::Green }
+f same(a, b) = a == b
+print(same(Meters { n: two }, Feet { n: two }))
+print(same(Meters { n: two }, Meters { n: two }))
+print(same(color(two - 2), color(two)))
+print(same(color(two), color(two)))

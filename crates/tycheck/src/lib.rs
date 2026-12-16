@@ -8,7 +8,7 @@ pub mod typed_db;
 pub mod typed_hir;
 
 pub use data_structures::FxIndexMap;
-pub use inference::TyCheck;
+pub use inference::{ComparedStructs, TyCheck};
 pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 
 #[cfg(test)]

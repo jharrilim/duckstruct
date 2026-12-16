@@ -23,6 +23,7 @@ declarations_before_called_functions: live=0 allocations=54 bytes=2165
 destructuring: live=0 allocations=2 bytes=88
 empty_array_of_structs: live=0 allocations=32 bytes=1365
 empty_array_pattern: live=0 allocations=7 bytes=232
+enum_equality: live=0 allocations=28 bytes=1788
 enum_in_option_field: live=0 allocations=57 bytes=1774
 enums: live=0 allocations=8 bytes=361
 enums_recursive: live=0 allocations=2 bytes=96
@@ -152,6 +153,7 @@ string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
 strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=55 bytes=2756
+struct_equality_any: live=0 allocations=22 bytes=1564
 struct_function_fields: live=0 allocations=27 bytes=1099
 structs: live=0 allocations=1 bytes=30
 sync_given_tasks: live=0 allocations=136 bytes=5592

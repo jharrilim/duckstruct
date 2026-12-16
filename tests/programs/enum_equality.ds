@@ -1,0 +1,40 @@
+// `==` tells apart enum variants, and structs, that hold the same fields, when nothing else
+// in the program asks which they are.
+enum Color { Red, Green }
+enum Shape { Circle { r: number }, Square { r: number } }
+struct Car { color: Color, wheels: number }
+struct Held<T> { it: T }
+enum Suit { Clubs, Hearts }
+enum Size { Small, Large }
+enum Fruit { Apple, Pear }
+
+struct Input { n: number }
+// Read as the program runs, so nothing below is worked out while compiling.
+let two = match Input::decode("{\"n\": 2}") { Result::Ok { value } => value.n, Result::Err { error } => 0 }
+f color(n: number): Color = if n == 0 { Color::Red } else { Color::Green }
+f shape(n: number): Shape = if n == 0 { Shape::Circle { r: two } } else { Shape::Square { r: two } }
+
+// Written out, in a loop, through parameters, and with `!=`.
+for c in [color(two - 2), color(two)] { print(c == Color::Green) }
+f same_color(a: Color, b: Color) = a == b
+print(same_color(color(two - 2), color(two)))
+print(same_color(color(two), color(two)))
+print(shape(two - 2) == shape(two))
+print(shape(two - 2) != shape(two))
+print(shape(two) == Shape::Square { r: two })
+
+// Inside an array, a struct's field, a type argument and an `Option`.
+print([color(two - 2)] == [color(two)])
+print(Car { color: color(two - 2), wheels: two } == Car { color: color(two), wheels: two })
+print(Car { color: color(two), wheels: two } == Car { color: color(two), wheels: two })
+f suit(n: number): Suit = if n == 0 { Suit::Clubs } else { Suit::Hearts }
+print(Held { it: suit(two - 2) } == Held { it: suit(two) })
+f size(n: number): Size = if n == 0 { Size::Small } else { Size::Large }
+print([size(two - 2), size(two)].get(two - 2) == [size(two - 2), size(two)].get(two - 1))
+
+// In a function given to a method.
+f fruit(n: number): Fruit = if n == 0 { Fruit::Apple } else { Fruit::Pear }
+print(match [fruit(two - 2), fruit(two)].position(f(x) = x == Fruit::Pear) {
+  Option::Some { value } => value,
+  Option::None => 0 - 1,
+})

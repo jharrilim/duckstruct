@@ -11,7 +11,7 @@ use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
   typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt},
-  TyCheck,
+  ComparedStructs, TyCheck,
 };
 
 use crate::CodeGenerator;
@@ -250,6 +250,8 @@ pub struct JsGenerator<'tycheck> {
   wanted: RefCell<Vec<Wanted>>,
   /// What each trait method called or registered so far goes by in the output.
   method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// The structs `==` may have to tell apart.
+  compared_structs: ComparedStructs,
   /// The type each trait method's impl is for (an enum, rather than its variants).
   method_types: HashMap<TypedDatabaseIdx, String>,
 }
@@ -308,6 +310,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       in_sync_argument: Cell::new(false),
       wanted: RefCell::new(Vec::new()),
       method_names: RefCell::new(HashMap::new()),
+      compared_structs: tycheck.compared_structs(),
       method_types,
     }
   }
@@ -1504,10 +1507,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         // An instance of a struct with trait impls carries its struct's name (not as a
         // field), so a trait method call on it can be dispatched at runtime.
+        // So does one that an `is` or a `==` has to tell from another.
         // The prelude's enums (`Result`, ...) are told apart wherever they end up, which a
         // module building one can't know.
         if self.tycheck.has_trait_impls(name)
           || self.tycheck.tested_structs.contains(name)
+          || self.compared_structs.contains(name)
           || self.tycheck.hir_db.is_prelude(name)
         {
           self.used_runtime_ids.borrow_mut().insert(TRAIT_RUNTIME_ID);
