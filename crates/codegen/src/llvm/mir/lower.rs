@@ -320,37 +320,22 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     }
   }
 
-  let mut b = FunctionBuilder::new("main", Kind::Number);
-  // A top level that awaits is a coroutine (`main` starts it, then runs the scheduler).
-  if main_steps
+  let mut main = lowerer.lower_main(&main_steps, &HashSet::new())?;
+  // A global nothing reads (each use was replaced by its known value, say), whose value
+  // only computes it: `main` is made again without it, as LLVM keeps a global that holds
+  // memory from `malloc` for leak checkers to find, and so the work of making it.
+  let loaded = loaded_globals(lowerer.functions.iter().chain([&main]));
+  let unused: HashSet<String> = main_steps
     .iter()
-    .any(|(_, value)| tycheck.ty_db.contains_await(value))
-  {
-    b.set_coroutine();
+    .filter_map(|(name, value)| name.as_ref().map(|name| (name, value)))
+    .filter(|(name, value)| !loaded.contains(name.as_str()) && tycheck.is_pure(value))
+    .map(|(name, _)| name.clone())
+    .collect();
+  if !unused.is_empty() {
+    lowerer.nevers.clear();
+    main = lowerer.lower_main(&main_steps, &unused)?;
+    globals.retain(|g| !unused.contains(&g.name));
   }
-  let scope = Scope::new();
-  for (name, value) in main_steps {
-    if name.is_none() {
-      lowerer.discard(value);
-    }
-    let v = lowerer.expr(&mut b, &value, &scope)?;
-    if let Some(name) = name {
-      let kind = lowerer.globals[&name];
-      if generator.join_kinds(kind, b.kind(v)).is_none() {
-        return Err(format!(
-          "LLVM backend: global `{}` has the wrong value type: {} for {} ({} vs {})",
-          name,
-          b.kind(v),
-          kind,
-          debug_kind(generator, b.kind(v), 0),
-          debug_kind(generator, kind, 0)
-        ));
-      }
-      b.emit_void(Op::StoreGlobal(name, v));
-    }
-  }
-  let zero = b.emit(Kind::Number, Op::Number(0.0));
-  b.ret(zero);
 
   let mut methods: Vec<(String, Kind)> = lowerer
     .block_methods
@@ -374,8 +359,68 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   Ok(Program {
     globals,
     functions: lowerer.functions,
-    main: b.finish(),
+    main,
   })
+}
+
+/// The names of the globals that `functions` read.
+fn loaded_globals<'f>(functions: impl Iterator<Item = &'f Function>) -> HashSet<&'f str> {
+  functions
+    .flat_map(|f| &f.blocks)
+    .flat_map(|block| &block.insts)
+    .filter_map(|inst| match &inst.op {
+      Op::LoadGlobal(name) => Some(name.as_str()),
+      _ => None,
+    })
+    .collect()
+}
+
+impl Lowerer<'_, '_> {
+  /// `main`: the top level's statements in order (`steps`), storing each global's value,
+  /// but for the globals in `skip`, whose values aren't made.
+  fn lower_main(
+    &mut self,
+    steps: &[(Option<String>, TypedDatabaseIdx)],
+    skip: &HashSet<String>,
+  ) -> Result<Function, String> {
+    let tycheck = self.generator.tycheck();
+    let generator = self.generator;
+    let mut b = FunctionBuilder::new("main", Kind::Number);
+    // A top level that awaits is a coroutine (`main` starts it, then runs the scheduler).
+    if steps
+      .iter()
+      .any(|(_, value)| tycheck.ty_db.contains_await(value))
+    {
+      b.set_coroutine();
+    }
+    let scope = Scope::new();
+    for (name, value) in steps {
+      if name.as_ref().is_some_and(|name| skip.contains(name)) {
+        continue;
+      }
+      if name.is_none() {
+        self.discard(*value);
+      }
+      let v = self.expr(&mut b, value, &scope)?;
+      if let Some(name) = name {
+        let kind = self.globals[name];
+        if generator.join_kinds(kind, b.kind(v)).is_none() {
+          return Err(format!(
+            "LLVM backend: global `{}` has the wrong value type: {} for {} ({} vs {})",
+            name,
+            b.kind(v),
+            kind,
+            debug_kind(generator, b.kind(v), 0),
+            debug_kind(generator, kind, 0)
+          ));
+        }
+        b.emit_void(Op::StoreGlobal(name.clone(), v));
+      }
+    }
+    let zero = b.emit(Kind::Number, Op::Number(0.0));
+    b.ret(zero);
+    Ok(b.finish())
+  }
 }
 
 /// The global saying whether the method kept in global `method` has been made.

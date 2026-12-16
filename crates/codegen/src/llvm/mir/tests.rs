@@ -398,3 +398,16 @@ print(side() + \"!\")
 print(if side() == \"lit\" { \"yes\" } else { \"no\" })"
   ));
 }
+
+#[test]
+fn lower_no_global_that_nothing_reads() {
+  // Every use of `words` is replaced by what it's known to be: its value isn't made. Making
+  // `noisy`'s prints, so it's made all the same, though nothing reads it either.
+  let mir = mir_for(
+    "let words = \"a b c\".split(\" \")
+let noisy = { print(\"made\"); [1] }
+print(words.length())",
+  );
+  assert!(!mir.contains("words"), "{}", mir);
+  assert!(mir.contains("store_global noisy"), "{}", mir);
+}
