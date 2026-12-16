@@ -1,0 +1,432 @@
+//! Which of the linked modules' top-level items to lower at all, worked out from their
+//! syntax before any is lowered (see docs/design/reachable-modules.md, step 4).
+//!
+//! This is the coarse pass: it reads names as they're written, so it keeps more than
+//! [`crate::Database::keep_reached`], which runs on the linked program after it and leaves
+//! out the rest. What it must never do is leave out an item something kept refers to, so
+//! where it can't tell, it keeps:
+//!
+//! - Every name in a kept item counts, wherever it's written (a local variable or a field
+//!   named like an item keeps the item), except one after a `.`, which is a field or a
+//!   method.
+//! - A name is the module's own item, or what its `use`s import by that name; a path
+//!   (`json::parse`, `root::lib::shapes::ring`) is a module's item.
+//! - What a module runs when it starts is kept: a `let` of anything but a function, and
+//!   any other statement that isn't an item.
+//! - An `impl` is kept with its type, or always, for a type that isn't the module's own.
+//! - An item named like one of the prelude's is kept: it takes the prelude's place.
+//! - `json` and `sqlite` are kept whole once something kept names a method the linker
+//!   writes functions for (`Shape::from_json`, `Row::from_row`): those functions use their
+//!   items by name.
+
+use data_structures::{FxHashMap, FxHashSet};
+use rowan::Language;
+use syntax::{SyntaxKind, SyntaxNode};
+
+use crate::link::{Imports, Module};
+
+/// A file's top-level statements, and what they define and import.
+struct File<'a> {
+  stmts: Vec<SyntaxNode>,
+  /// Each item's statements, by its name.
+  defines: FxHashMap<String, Vec<usize>>,
+  /// Each type's impls, by the type's name as written.
+  impls: FxHashMap<String, Vec<usize>>,
+  /// What each name the file's `use`s import stands for: a module and its item.
+  imported: FxHashMap<String, (String, String)>,
+  /// Modules a `use` imports everything of.
+  globs: Vec<String>,
+  /// What the file's module paths name.
+  imports: &'a Imports,
+}
+
+/// For each module, by name, whether to lower each of its top-level statements other than
+/// its `use`s (in order, as `ast::Root::stmts` gives them).
+pub(crate) fn reached(
+  program: &ast::Root,
+  imports: &Imports,
+  modules: &[Module],
+) -> FxHashMap<String, Vec<bool>> {
+  let linked: FxHashSet<&str> = modules.iter().map(|m| m.name.as_str()).collect();
+  let program_file = file(program, imports, &linked);
+  let files: FxHashMap<&str, File> = modules
+    .iter()
+    .map(|m| (m.name.as_str(), file(&m.root, &m.imports, &linked)))
+    .collect();
+  let mut keep: FxHashMap<&str, Vec<bool>> = files
+    .iter()
+    .map(|(name, f)| (*name, vec![false; f.stmts.len()]))
+    .collect();
+  // Statements to walk: the file (`None`, the program), and the statement.
+  let mut work: Vec<(Option<&str>, usize)> =
+    (0..program_file.stmts.len()).map(|i| (None, i)).collect();
+  for (name, f) in &files {
+    for (i, stmt) in f.stmts.iter().enumerate() {
+      if runs_or_stays(f, stmt) {
+        keep.get_mut(name).expect("each file")[i] = true;
+        work.push((Some(name), i));
+      }
+    }
+  }
+  let mut reached_names: FxHashSet<(&str, String)> = FxHashSet::default();
+  let mut writes_functions = false;
+  while let Some((at, i)) = work.pop() {
+    let f = match at {
+      Some(name) => &files[name],
+      None => &program_file,
+    };
+    let mut targets: Vec<(&str, String)> = Vec::new();
+    let mut globs: Vec<&str> = f.globs.iter().map(String::as_str).collect();
+    for path in paths(&f.stmts[i]) {
+      if !writes_functions && path.len() > 1 && writes_for(&path[path.len() - 1]) {
+        writes_functions = true;
+        globs.extend(["json", "sqlite"]);
+      }
+      resolve(f, at, &path, &files, &mut targets);
+    }
+    for (module, item) in targets {
+      if !reached_names.insert((module, item.clone())) {
+        continue;
+      }
+      let Some(target) = files.get(module) else {
+        continue;
+      };
+      let found = target.defines.get(&item).into_iter();
+      let found = found.chain(target.impls.get(&item)).flatten();
+      let module = *files.get_key_value(module).expect("found").0;
+      for &j in found {
+        let k = keep.get_mut(module).expect("each file");
+        if !k[j] {
+          k[j] = true;
+          work.push((Some(module), j));
+        }
+      }
+    }
+    // A `use x::*` brings in all of `x`.
+    for glob in globs {
+      if let Some((module, target)) = files.get_key_value(glob) {
+        let k = keep.get_mut(module).expect("each file");
+        for (j, kept) in k.iter_mut().enumerate().take(target.stmts.len()) {
+          if !*kept {
+            *kept = true;
+            work.push((Some(module), j));
+          }
+        }
+      }
+    }
+  }
+  keep
+    .into_iter()
+    .map(|(name, k)| (name.to_string(), k))
+    .collect()
+}
+
+/// `root`'s statements other than `use`s, with what they define and import.
+fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) -> File<'a> {
+  let mut f = File {
+    stmts: Vec::new(),
+    defines: FxHashMap::default(),
+    impls: FxHashMap::default(),
+    imported: FxHashMap::default(),
+    globs: Vec::new(),
+    imports,
+  };
+  for node in root.syntax().children() {
+    let Some(stmt) = ast::Stmt::cast(node.clone()) else {
+      continue;
+    };
+    if let ast::Stmt::Use(u) = &stmt {
+      let path = u.path().map(|p| p.segments()).unwrap_or_default();
+      let module = module_named(&path.join("::"), imports, linked);
+      if let Some(module) = module {
+        if u.path().is_some_and(|p| p.is_glob()) {
+          f.globs.push(module.clone());
+        }
+        for item in u.items() {
+          f.imported.insert(item.clone(), (module.clone(), item));
+        }
+      }
+      continue;
+    }
+    let i = f.stmts.len();
+    let named = |t: Option<syntax::SyntaxToken>| t.map(|t| t.text().to_string());
+    let name = match &stmt {
+      ast::Stmt::FunctionDef(d) => named(d.name()),
+      ast::Stmt::StructDef(d) => named(d.name()),
+      ast::Stmt::EnumDef(d) => named(d.name()),
+      ast::Stmt::TraitDef(d) => named(d.name()),
+      ast::Stmt::VariableDef(d) => named(d.name()),
+      ast::Stmt::ImplDef(d) => {
+        if let Some(ty) = named(d.target_type()) {
+          f.impls.entry(ty).or_default().push(i);
+        }
+        None
+      }
+      _ => None,
+    };
+    if let Some(name) = name {
+      f.defines.entry(name).or_default().push(i);
+    }
+    f.stmts.push(node);
+  }
+  f
+}
+
+/// The linked module a module path written in a file names, if it's one.
+fn module_named(written: &str, imports: &Imports, linked: &FxHashSet<&str>) -> Option<String> {
+  match imports.get(written) {
+    Some(name) => Some(name.clone()),
+    None => linked.contains(written).then(|| written.to_string()),
+  }
+}
+
+/// Whether `stmt`, of `f`, is kept whatever refers to it: it runs when the program starts,
+/// is an impl for a type that isn't the module's own, or takes the prelude's place.
+fn runs_or_stays(f: &File, stmt: &SyntaxNode) -> bool {
+  match ast::Stmt::cast(stmt.clone()) {
+    Some(ast::Stmt::FunctionDef(d)) => d
+      .name()
+      .is_some_and(|n| crate::prelude::ITEMS.contains(&n.text())),
+    Some(ast::Stmt::StructDef(d)) => d
+      .name()
+      .is_some_and(|n| crate::prelude::ITEMS.contains(&n.text())),
+    Some(ast::Stmt::EnumDef(d)) => d
+      .name()
+      .is_some_and(|n| crate::prelude::ITEMS.contains(&n.text())),
+    Some(ast::Stmt::TraitDef(d)) => d
+      .name()
+      .is_some_and(|n| crate::prelude::ITEMS.contains(&n.text())),
+    // A `let` of a function is an item; of anything else (or a pattern), it runs.
+    Some(ast::Stmt::VariableDef(d)) => {
+      d.name().is_none() || !matches!(d.value(), Some(ast::Expr::Function(_)))
+    }
+    Some(ast::Stmt::ImplDef(d)) => match d.target_type() {
+      Some(ty) => !f.defines.contains_key(ty.text()),
+      None => true,
+    },
+    _ => true,
+  }
+}
+
+/// Every name and path written in `node`, but a field's or a method's after a `.`: each
+/// path's segments, in order.
+fn paths(node: &SyntaxNode) -> Vec<Vec<String>> {
+  let mut paths = Paths::default();
+  // The tree's own data, read in place: cheaper than a cursor for each node.
+  paths.node(&node.green());
+  if !paths.current.is_empty() {
+    paths.out.push(paths.current);
+  }
+  paths.out
+}
+
+#[derive(Default)]
+struct Paths {
+  out: Vec<Vec<String>>,
+  current: Vec<String>,
+  /// Whether the last token was `::` (the path goes on), or `.` (a field's name follows).
+  after_colons: bool,
+  after_period: bool,
+}
+
+impl Paths {
+  fn node(&mut self, green: &rowan::GreenNodeData) {
+    for child in green.children() {
+      match child {
+        rowan::NodeOrToken::Node(n) => self.node(n),
+        rowan::NodeOrToken::Token(t) => {
+          self.token(syntax::Duckstruct::kind_from_raw(t.kind()), t.text())
+        }
+      }
+    }
+  }
+
+  fn token(&mut self, kind: SyntaxKind, text: &str) {
+    match kind {
+      SyntaxKind::Whitespace | SyntaxKind::Comment => {}
+      SyntaxKind::Identifier | SyntaxKind::RootPath => {
+        if self.after_colons && !self.current.is_empty() {
+          self.current.push(text.to_string());
+        } else {
+          if !self.current.is_empty() {
+            self.out.push(std::mem::take(&mut self.current));
+          }
+          if !self.after_period {
+            self.current.push(text.to_string());
+          }
+        }
+        self.after_colons = false;
+        self.after_period = false;
+      }
+      SyntaxKind::DoubleColon => self.after_colons = true,
+      _ => {
+        self.after_colons = false;
+        self.after_period = kind == SyntaxKind::Period;
+        if !self.current.is_empty() {
+          self.out.push(std::mem::take(&mut self.current));
+        }
+      }
+    }
+  }
+}
+
+/// The items `path`, written in `f` (the module `at`, or the program), may name.
+fn resolve<'f>(
+  f: &File,
+  at: Option<&'f str>,
+  path: &[String],
+  files: &'f FxHashMap<&str, File>,
+  out: &mut Vec<(&'f str, String)>,
+) {
+  let first = &path[0];
+  if let Some(module) = at {
+    if f.defines.contains_key(first) {
+      out.push((module, first.clone()));
+    }
+  }
+  if let Some((module, item)) = f.imported.get(first) {
+    if let Some((name, _)) = files.get_key_value(module.as_str()) {
+      out.push((name, item.clone()));
+    }
+  }
+  for k in 1..path.len() {
+    let written = path[..k].join("::");
+    let module = f
+      .imports
+      .get(&written)
+      .map(String::as_str)
+      .unwrap_or(&written);
+    if let Some((name, _)) = files.get_key_value(module) {
+      out.push((name, path[k].clone()));
+      return;
+    }
+  }
+}
+
+/// Whether `method` is one the linker writes functions for (`Shape::from_json`).
+fn writes_for(method: &str) -> bool {
+  crate::decode::METHODS.contains(&method) || method == crate::rows::METHOD
+}
+
+#[cfg(test)]
+mod tests {
+  use crate::link::{link_reached, Imports, Module};
+  use crate::{Database, Stmt};
+
+  fn root(source: &str) -> ast::Root {
+    let parse = parser::parse(source);
+    assert!(parse.errors.is_empty(), "{:?}", parse.errors);
+    ast::Root::cast(parse.syntax()).unwrap()
+  }
+
+  /// `program` linked with `modules` (name, source), lowering what it may reach.
+  fn linked(program: &str, modules: &[(&str, &str)]) -> (Database, Vec<crate::LinkProblem>) {
+    let modules = modules
+      .iter()
+      .map(|(name, source)| Module {
+        name: name.to_string(),
+        root: root(source),
+        imports: Imports::default(),
+      })
+      .collect();
+    link_reached(root(program), &Imports::default(), modules)
+  }
+
+  /// The modules' items lowered, and the types their impls are for.
+  fn lowered(db: &Database) -> Vec<String> {
+    db.defs_iter()
+      .into_iter()
+      .filter_map(|(name, stmt)| match stmt {
+        Stmt::ImplDef {
+          for_type, methods, ..
+        } => {
+          let from_module = methods
+            .first()
+            .is_some_and(|m| db.module_of(m.value).is_some());
+          from_module.then(|| format!("impl for {for_type}"))
+        }
+        _ => name.contains('/').then(|| name.clone()),
+      })
+      .collect()
+  }
+
+  const SHAPES: &str = "
+f square(x) = x * x
+pub f ring(outer, inner) = square(outer) - square(inner)
+pub f unused(x) = x
+";
+
+  #[test]
+  fn only_what_may_be_reached_is_lowered() {
+    let (db, problems) = linked(
+      "use shapes::{ ring }\nprint(ring(2, 1))",
+      &[("shapes", SHAPES)],
+    );
+    assert_eq!(problems, vec![]);
+    assert_eq!(lowered(&db), vec!["shapes/square", "shapes/ring"]);
+  }
+
+  #[test]
+  fn what_isnt_lowered_can_still_be_imported() {
+    let (db, problems) = linked(
+      "use shapes::{ unused, ring }\nprint(1)",
+      &[("shapes", SHAPES)],
+    );
+    assert_eq!(problems, vec![]);
+    assert_eq!(lowered(&db), Vec::<String>::new());
+    let (_, problems) = linked("use shapes::{ square }\nprint(1)", &[("shapes", SHAPES)]);
+    assert!(
+      matches!(problems.as_slice(), [crate::LinkProblem::Private { .. }]),
+      "{problems:?}"
+    );
+  }
+
+  #[test]
+  fn a_module_path_and_a_modules_import_are_followed() {
+    let lib = "use shapes::{ ring }\npub f twice(x) = ring(x, 0) * 2\nf unused() = 1";
+    let (db, problems) = linked("print(lib::twice(3))", &[("shapes", SHAPES), ("lib", lib)]);
+    assert_eq!(problems, vec![]);
+    assert_eq!(
+      lowered(&db),
+      vec!["shapes/square", "shapes/ring", "lib/twice"]
+    );
+  }
+
+  #[test]
+  fn an_impl_goes_with_its_type() {
+    let module = "
+pub enum Shape { Circle { r: number }, Square { side: number } }
+pub trait Area { f area(self): number; }
+impl Area for Shape { f area(self) = 1 }
+pub struct Point { x: number }
+impl Area for Point { f area(self) = 0 }
+impl Area for number { f area(self) = self }
+";
+    let (db, problems) = linked(
+      "use shapes::{ Shape }\nprint((Shape::Circle { r: 1 }).area())",
+      &[("shapes", module)],
+    );
+    assert_eq!(problems, vec![]);
+    let lowered = lowered(&db);
+    for name in [
+      "shapes/Shape::Circle",
+      "shapes/Area",
+      "impl for shapes/Shape",
+      "impl for number",
+    ] {
+      assert!(lowered.iter().any(|l| l == name), "{name} in {lowered:?}");
+    }
+    assert!(!lowered.iter().any(|l| l.contains("Point")), "{lowered:?}");
+  }
+
+  /// The functions written for `from_json` use the module's items by name.
+  #[test]
+  fn a_method_the_linker_writes_keeps_its_module_whole() {
+    let json = "pub f parse(s) = s\nf __helper() = 1";
+    let program = "struct P { x: number }\nprint(P::from_json(\"{}\"))";
+    let (db, _) = linked(program, &[("json", json)]);
+    assert!(lowered(&db).iter().any(|l| l == "json/__helper"));
+    let (db, _) = linked("print(1)", &[("json", json)]);
+    assert_eq!(lowered(&db), Vec::<String>::new());
+  }
+}

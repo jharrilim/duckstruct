@@ -92,7 +92,7 @@ const USES: &[(&str, &[&str])] = &[
 ];
 
 /// The names of the prelude's items, its modules' parts included.
-const ITEMS: &[&str] = &[
+pub(crate) const ITEMS: &[&str] = &[
   "Result",
   "Option",
   "Error",

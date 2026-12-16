@@ -103,7 +103,18 @@ pub fn link(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, None)
+  link_as(program, imports, modules, None, false)
+}
+
+/// `link`, lowering only the modules' items the program may reach (`crate::prune`): the
+/// rest aren't lowered, though `use`s still find them. `Database::keep_reached` then
+/// leaves out what isn't reached of what is.
+pub fn link_reached(
+  program: ast::Root,
+  imports: &Imports,
+  modules: Vec<Module>,
+) -> (Database, Vec<LinkProblem>) {
+  link_as(program, imports, modules, None, true)
 }
 
 /// `link`, for the standard library module named `module` checked on its own with the
@@ -115,7 +126,7 @@ pub fn link_standard_library(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, Some(module))
+  link_as(program, imports, modules, Some(module), false)
 }
 
 fn link_as(
@@ -123,6 +134,7 @@ fn link_as(
   imports: &Imports,
   modules: Vec<Module>,
   standard_library: Option<&str>,
+  prune: bool,
 ) -> (Database, Vec<LinkProblem>) {
   // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
@@ -137,6 +149,11 @@ fn link_as(
   // Each module's statements, added once the functions they and the program ask for are
   // written: those go right after their module, ahead of any use.
   let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
+  let mut lowered = if prune {
+    crate::prune::reached(&program, imports, &modules)
+  } else {
+    FxHashMap::default()
+  };
   for module in modules {
     used.push(module.name.clone());
     // A module's references aren't the program's: hover and go to definition look up
@@ -147,7 +164,9 @@ fn link_as(
     // library module may have them).
     db.standard_library = true;
     let redefined = crate::prelude::Redefined::by(&module.root);
-    let (stmts, uses) = lower_items(&mut db, module.root);
+    let keep = lowered.remove(&module.name);
+    let left_out = left_out(&module.root, keep.as_deref());
+    let (stmts, uses) = lower_items(&mut db, module.root, keep.as_deref());
     db.standard_library = false;
     db.linked.push((module.name.clone(), start..db.next_expr()));
     db.ref_expr_hir_idx_by_span = refs;
@@ -192,6 +211,13 @@ fn link_as(
       names.insert(name.clone(), q.clone());
       given.items.insert(name, (q, public));
     }
+    // What wasn't lowered can still be imported, and named (should anything kept turn
+    // out to name it, the check says it isn't defined).
+    for (name, public) in left_out {
+      let q = qualified(&module.name, &name);
+      names.entry(name.clone()).or_insert_with(|| q.clone());
+      given.items.entry(name).or_insert((q, public));
+    }
     let mut renamer = Renamer {
       names,
       exports: &exports,
@@ -216,7 +242,7 @@ fn link_as(
   }
 
   db.standard_library = standard_library.is_some();
-  let (stmts, uses) = lower_items(&mut db, program);
+  let (stmts, uses) = lower_items(&mut db, program, None);
   db.standard_library = false;
   used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
   used.extend(standard_library.map(str::to_string));
@@ -474,7 +500,7 @@ fn add_generated(
   let root = ast::Root::cast(parser::parse(&decoders.source).syntax()).expect("a root");
   let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
   let start = db.next_expr();
-  let (stmts, _) = lower_items(db, root);
+  let (stmts, _) = lower_items(db, root, None);
   db.linked.push((module.to_string(), start..db.next_expr()));
   db.ref_expr_hir_idx_by_span = refs;
   names.extend(decoders.types);
@@ -516,9 +542,12 @@ struct Use {
 
 /// A module's (or the program's) top-level statements, lowered into `db` but not yet
 /// added to it, and its `use` statements.
-fn lower_items(db: &mut Database, root: ast::Root) -> (Vec<Stmt>, Vec<Use>) {
+/// `root`'s statements, lowered, and its `use`s. With `keep`, only the statements other
+/// than `use`s it says to (in order).
+fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Vec<Stmt>, Vec<Use>) {
   let mut stmts = Vec::new();
   let mut uses = Vec::new();
+  let mut i = 0;
   for stmt in root.stmts() {
     if let ast::Stmt::Use(u) = &stmt {
       uses.push(Use {
@@ -528,9 +557,47 @@ fn lower_items(db: &mut Database, root: ast::Root) -> (Vec<Stmt>, Vec<Use>) {
       });
       continue;
     }
+    i += 1;
+    if keep.is_some_and(|k| !k[i - 1]) {
+      continue;
+    }
     stmts.extend(db.lower_stmts(stmt));
   }
   (stmts, uses)
+}
+
+/// The items of `root` that `keep` leaves out, each with whether it's `pub`: an enum, and
+/// each of its variants (`Shape::Circle`).
+fn left_out(root: &ast::Root, keep: Option<&[bool]>) -> Vec<(String, bool)> {
+  let Some(keep) = keep else {
+    return Vec::new();
+  };
+  let mut out = Vec::new();
+  let named = |t: Option<syntax::SyntaxToken>| t.map(|t| t.text().to_string());
+  let items = root.stmts().filter(|s| !matches!(s, ast::Stmt::Use(_)));
+  for (stmt, kept) in items.zip(keep) {
+    if *kept {
+      continue;
+    }
+    match stmt {
+      ast::Stmt::FunctionDef(d) => out.extend(named(d.name()).map(|n| (n, d.is_pub()))),
+      ast::Stmt::StructDef(d) => out.extend(named(d.name()).map(|n| (n, d.is_pub()))),
+      ast::Stmt::TraitDef(d) => out.extend(named(d.name()).map(|n| (n, d.is_pub()))),
+      ast::Stmt::VariableDef(d) => out.extend(named(d.name()).map(|n| (n, d.is_pub()))),
+      ast::Stmt::EnumDef(d) => {
+        if let Some(name) = named(d.name()) {
+          for v in d.variants() {
+            if let Some(variant) = named(v.name()) {
+              out.push((format!("{}::{}", name, variant), d.is_pub()));
+            }
+          }
+          out.push((name, d.is_pub()));
+        }
+      }
+      _ => {}
+    }
+  }
+  out
 }
 
 /// A top-level statement added to `db`, as `Database::lower` adds it.
