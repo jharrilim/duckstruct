@@ -407,7 +407,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           }
           Ty::Union(ms) => stack.extend(ms),
           Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
-          Ty::Array(ArrayTy::Elements(es)) => stack.extend(es),
+          Ty::Array(ArrayTy::Elements(es)) => stack.extend(es.iter().cloned()),
           Ty::Map(_, value) => stack.push(*value),
           Ty::Object(Some(fs)) => stack.extend(fs.into_values()),
           _ => {}

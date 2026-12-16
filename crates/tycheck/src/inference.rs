@@ -220,6 +220,13 @@ const MAX_CONSTANT_INLINE_DEPTH: usize = 64;
 /// limit alone still lets a function that calls itself twice (`fib(40)`) inline 2^depth
 /// bodies; past this budget a call is kept with a result that isn't known.
 const MAX_INLINED_BODIES: usize = 20_000;
+/// How many bodies one top-level statement may have checked, loops' bodies for each known
+/// element included, for a loop over known elements to be worked out element by element
+/// (see `TyCheck::unrolls`). Each element is a check of the loop's body, with calls in it
+/// checked again for that element, and loops nest: two loops over 64 elements, in a
+/// function called for each of a few known arrays, are tens of thousands of checks for
+/// one statement. Past this, a loop's type is the one its body gives for any element.
+const MAX_UNROLLED_BODIES: usize = 4_096;
 /// Stack to keep free before inferring an expression; with less, `infer_expr` moves to a
 /// new segment of `STACK_SEGMENT` bytes.
 const RED_ZONE: usize = 256 * 1024;

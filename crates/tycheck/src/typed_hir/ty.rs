@@ -9,8 +9,10 @@ use data_structures::FxIndexMap;
 #[derive(Debug, Clone, PartialEq)]
 pub enum ArrayTy {
   /// Each element, in order: a literal, or an array built from one at compile time
-  /// (`[1, 2].push(3)`). The length is known, and so are any values.
-  Elements(Vec<Ty>),
+  /// (`[1, 2].push(3)`). The length is known, and so are any values. Shared by the copies
+  /// of the type, which every use of the array makes: a loop over one, checked for each
+  /// element, would otherwise copy all of them each time.
+  Elements(Rc<[Ty]>),
   /// Every element has this type (`[number]`), for arrays whose length isn't known: an
   /// annotation, an array built at runtime. `Of(Generic)` is any array.
   Of(Box<Ty>),
@@ -126,7 +128,7 @@ impl Ty {
 
   /// The array with these elements, known one by one.
   pub fn array_elements(elems: Vec<Ty>) -> Ty {
-    Ty::Array(ArrayTy::Elements(elems))
+    Ty::Array(ArrayTy::Elements(elems.into()))
   }
 
   /// The type of a value that is one of `members`: their union, normalized. Members are
@@ -825,9 +827,8 @@ impl Ty {
       Ty::Generic => true,
       Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => t.has_unknown(),
       Ty::Map(k, v) => k.has_unknown() || v.has_unknown(),
-      Ty::Array(ArrayTy::Elements(ts)) | Ty::Union(ts) | Ty::Instance(_, ts, _) => {
-        ts.iter().any(Ty::has_unknown)
-      }
+      Ty::Array(ArrayTy::Elements(ts)) => ts.iter().any(Ty::has_unknown),
+      Ty::Union(ts) | Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_unknown),
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_unknown),
       Ty::Function { params, ret } => {
         params.iter().any(Ty::has_unknown) || ret.as_ref().is_some_and(|r| r.has_unknown())

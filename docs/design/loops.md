@@ -60,6 +60,13 @@ let capped = for x in xs |0| |acc, i| if acc > 1000 { break } else { acc + x }
    element (`x == "a"` is always false for `true`) isn't true of the loop, which is
    checked for all of them at once.
 
+   Each element is another check of the body, calls in it included, and loops nest: two
+   over 64 elements, in a function called for a few constant arrays, would be tens of
+   thousands of checks for one statement. So a top-level statement works out loops
+   element by element only while it has checked no more than 4,096 bodies, each element
+   counted as one; past that, a loop's type is the one its body gives for any element,
+   as for an array that isn't constant.
+
 ### Backends
 
 9. **JavaScript: a thrown object, as for `?`.** A loop's body is generated inside nested

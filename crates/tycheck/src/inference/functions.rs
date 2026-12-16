@@ -543,7 +543,8 @@ impl TyCheck {
       Ty::Param(_) => true,
       Ty::Instance(_, args, _) => args.iter().any(Self::mentions_param),
       Ty::Array(ArrayTy::Of(e)) => Self::mentions_param(e),
-      Ty::Array(ArrayTy::Elements(es)) | Ty::Union(es) => es.iter().any(Self::mentions_param),
+      Ty::Array(ArrayTy::Elements(es)) => es.iter().any(Self::mentions_param),
+      Ty::Union(es) => es.iter().any(Self::mentions_param),
       Ty::Object(Some(fields)) => fields.values().any(Self::mentions_param),
       Ty::Function { params, ret } => {
         params.iter().any(Self::mentions_param) || ret.as_deref().is_some_and(Self::mentions_param)

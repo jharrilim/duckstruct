@@ -84,7 +84,7 @@ pub(super) fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let pushed = args.first().cloned().unwrap_or(Ty::Generic);
   match recv {
     Ty::Array(ArrayTy::Elements(elems)) => {
-      let mut out = elems.clone();
+      let mut out = elems.to_vec();
       out.push(pushed);
       Some(Ty::array_elements(out))
     }
