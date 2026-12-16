@@ -136,4 +136,5 @@ backtrace:
 
 A recursion takes one line, with how deep it went. A function the compiler inlined into
 its caller has no frame of its own, so it shows as that caller. A program that stops at
-its top level prints only the message. The JavaScript build prints only the message.
+its top level prints only the message, and so does a [test](../testing/) that fails in its
+own body. The JavaScript build prints only the message.

@@ -308,3 +308,40 @@ fn a_program_is_built_without_its_tests() {
   let out = run(&["check", "--json", "a.ds"]);
   assert!(String::from_utf8_lossy(&out.stdout).contains("type::operand"));
 }
+
+/// A native test that fails inside a function prints the functions it was in, down to the
+/// test: the runner that called it isn't named.
+#[cfg(feature = "llvm")]
+#[test]
+fn a_native_test_says_what_it_failed_in() {
+  let dir = dir(&[(
+    "deep.ds",
+    r#"
+struct Input { n: number }
+let n = match Input::decode("{\"n\": 5}") {
+  Result::Ok { value } => value.n,
+  Result::Err { error } => 4,
+}
+f dig(xs, d) = if d == 0 { xs[n] } else { dig(xs, d - 1) + 1 }
+
+test "digs too deep" {
+  print(dig([1, 2], n))
+}
+"#,
+  )]);
+  let (text, code) = ds_test(dir.path(), "llvm", &[]);
+  assert_eq!(
+    text.trim(),
+    r#"
+deep.ds
+  FAIL  digs too deep
+        index 5 is out of range: the array's length is 2
+        backtrace:
+          in dig (6 calls)
+
+0 passed, 1 failed
+"#
+    .trim()
+  );
+  assert_eq!(code, 1);
+}
