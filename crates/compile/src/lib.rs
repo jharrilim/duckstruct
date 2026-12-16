@@ -493,6 +493,9 @@ impl Compiler {
     let builds = self.build_cache.as_deref().and_then(|cache| {
       // A program linked by another C compiler (one upgraded, say) is another build: the
       // compiler links it, and compiles the runtimes linked into it.
+      #[cfg(not(feature = "llvm"))]
+      let linker: Option<(&str, Vec<u8>)> = None;
+      #[cfg(feature = "llvm")]
       let linker = (matches!(target, TargetLang::Llvm) && output.executable.is_some())
         .then(link::c_compiler)
         .flatten()
