@@ -248,13 +248,15 @@ so on stderr and leaves new ones waiting until others close.
 
 ## Timeouts
 
-The server doesn't wait for a client for ever. It has three limits, in milliseconds:
+The server doesn't wait for a client for ever, nor for your own code if you say so. It has
+four limits, in milliseconds:
 
 | Limit | Default | How long the server waits | What happens then |
 |---|---|---|---|
 | `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
 | `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
 | `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
+| `handler` | `0`: no limit | for your own answer: the middleware and the handler together | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed |
 
 `s.timeouts(limits)` gives the server with limits of your own. A limit left out of
 `Timeouts { ... }` keeps its default, and `0` is no limit.
@@ -267,7 +269,31 @@ let server = Server {}
   .get("/", f(req: Request) = text(200, "quack"))
 ```
 
-The time a handler takes isn't limited. `serve` and `serve_on` use the defaults.
+`serve` and `serve_on` use the defaults.
+
+A handler that runs out of time is [cancelled](../time/#what-cancelling-does): it stops at
+an `await`, what it opened with `with let` is closed, and the tasks it started stop too,
+except those it let go. The request's method and path are written to stderr. There's no limit
+unless you set one, because stopping a handler halfway can leave something half done:
+
+```duckstruct
+use http::{ Server, text, Request, Timeouts }
+use time::{ sleep }
+
+f slow(req: Request) = {
+  sleep(60000).await
+  text(200, "at last")
+}
+
+// After ten seconds: 503, and on stderr
+// http: GET /slow: took longer than 10000 ms
+let server = Server {}
+  .timeouts(Timeouts { handler: 10000 })
+  .get("/slow", slow)
+```
+
+A handler that never waits can't be stopped, as nothing else runs until it's done.
+`s.handler()`, the server as a function, has no limits.
 
 ## Without routes
 

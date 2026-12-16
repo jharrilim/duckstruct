@@ -1,0 +1,33 @@
+  closed part one
+  closed part two
+  closed slow
+HTTP/1.1 503 Service Unavailable
+content-type: text/plain; charset=utf-8
+content-length: 19
+connection: close
+
+Service Unavailable
+  noted the request
+in a middleware
+HTTP/1.1 503 Service Unavailable
+content-type: text/plain; charset=utf-8
+content-length: 19
+connection: close
+
+Service Unavailable
+beside others
+/quick 200 quick
+/held 503 Service Unavailable
+/waits 200 waited
+/fails 500 Internal Server Error
+/held 503 Service Unavailable
+/quick 200 quick
+  closed shared
+took longer than 5 ms
+[]
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 5
+connection: close
+
+quick

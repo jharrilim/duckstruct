@@ -1,0 +1,82 @@
+// skip-js: `net` and `http` need a native build
+// A handler that takes longer than its limit is cancelled: the client gets a 503 and its
+// connection is closed, what the handler opened is closed, and what it started stops, but not
+// what it let go. Others are served meanwhile, and after.
+use net::{ listen, connect }
+use http::{ Client, Server, text, Request, Response, Timeouts }
+use time::{ sleep, within }
+
+struct Job { name: string }
+trait Closes { f close(self); }
+impl Closes for Job { f close(self) = print("  closed " + self.name) }
+
+f work(name: string, ms: number) = with let job = (Job { name }) {
+  sleep(ms).await
+  print("  finished " + name)
+  name
+}
+f note(text: string) = { sleep(250).await; print("  noted " + text); true }
+
+f slow(req: Request) = with let job = (Job { name: "slow" }) {
+  let _ = note("the request")
+  let parts = [work("part one", 2000), work("part two", 2000)]
+  let [a, b] = parts.await
+  text(200, a + b)
+}
+f held(req: Request) = {
+  if req.path == "/held" { sleep(2000).await }
+  req
+}
+f fails(req: Request): Task<Result<Response, TextError>> = {
+  sleep(1).await
+  Result::Err { error: TextError { at: 0, byte: 255 } }?
+}
+
+// What a connection was sent, without the `\r` of its line ends.
+f shown(b: bytes) = for piece in b.to_text_lossy().split("\r") |""| |acc, i| acc + piece
+f exchange(address: string, request: string) = with let conn = connect(address).await? {
+  conn.write_text(request).await?
+  shown(conn.read_to_end().await?)
+}
+
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let serving = Server {}
+  .timeouts(Timeouts { handler: 150 })
+  .middleware(held)
+  .get("/quick", f(req: Request) = text(200, "quick"))
+  .get("/waits", f(req: Request) = { sleep(5).await; text(200, "waited") })
+  .get("/fails", fails)
+  .get("/slow", slow)
+  .get("/held", f(req: Request) = text(200, "never"))
+  .listen_on(listener)
+
+// Two requests on one connection, and no answer to the second as the first ran out.
+print(exchange(address, "GET /slow HTTP/1.1\r\n\r\nGET /quick HTTP/1.1\r\n\r\n").await?)
+sleep(300).await
+print("in a middleware")
+print(exchange(address, "GET /held HTTP/1.1\r\n\r\n").await?)
+
+print("beside others")
+let client = Client { base: "http://" + address }
+f status(path: string) = match client.get(path).await {
+  Result::Ok { value } => "${path} ${value.status} ${value.body.to_text_lossy()}",
+  Result::Err { error } => error.message(),
+}
+let paths = ["/quick", "/held", "/waits", "/fails", "/held", "/quick"]
+let answers = for p in paths |[]| |all| all.push(status(p))
+let got = answers.await
+for a in got { print(a) }
+
+// Waiting for a task that was cancelled elsewhere: there's no answer, and the server goes on.
+let job = work("shared", 2000)
+match within(5, job).await { Result::Ok { value } => print(value), Result::Err { error } => print(error.message()) }
+let second = listen("127.0.0.1:0").await?
+let more = Server {}
+  .get("/shared", f(req: Request) = text(200, job.await))
+  .get("/quick", f(req: Request) = text(200, "quick"))
+  .listen_on(second)
+print("[" + exchange(second.address(), "GET /shared HTTP/1.1\r\n\r\n").await? + "]")
+print(exchange(second.address(), "GET /quick HTTP/1.1\r\nConnection: close\r\n\r\n").await?)
+second.close()
+listener.close()
