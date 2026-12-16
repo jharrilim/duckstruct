@@ -1,0 +1,274 @@
+---
+title: Duckstruct runs your program while it compiles it
+description: We compiled the same small programs with Duckstruct and with Rust at its most optimized settings, and read the LLVM IR each one produced.
+date: 2026-12-16
+prev: false
+next: false
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import PostMeta from '../../../components/blog/PostMeta.astro';
+import Bars from '../../../components/blog/Bars.astro';
+
+<PostMeta />
+
+We wrote three small programs twice, once in Duckstruct and once in Rust, compiled both
+through LLVM 21, and read the IR. Rust was built at its most optimized settings: whole-program
+link-time optimization, one codegen unit, `panic = "abort"`.
+
+When a program's inputs are known, **Duckstruct's whole `main` is a single print of the
+finished answer**. Its type checker carries values in types, so splitting a string,
+dispatching a trait method and recursing all happen while compiling. Rust's optimizer folds
+the arithmetic it can see, but splitting strings and recursion still run when the program
+does.
+
+Here is `main` for a program that splits a sentence, keeps the longest word and uppercases
+it:
+
+<Tabs syncKey="lang">
+<TabItem label="Duckstruct">
+
+```llvm
+define noundef i32 @main() local_unnamed_addr {
+bb0:
+  %0 = tail call i32 (i32, ptr, ...) @dprintf(i32 1, ptr nonnull @print_s_fmt, ptr nonnull getelementptr inbounds nuw (i8, ptr @strlit_0, i64 24))
+  ret i32 0
+}
+```
+
+That's all of it, with one constant: `"9 words, longest: QUICK"`.
+
+</TabItem>
+<TabItem label="Rust">
+
+```llvm
+define internal void @_RNvCsd0BQFNE4Oh4_5words4main() unnamed_addr #2 personality ptr @rust_eh_personality {
+start:
+  ; ... setting up a Split iterator over the sentence ...
+; call <core::str::iter::Split<char> as core::iter::traits::iterator::Iterator>::next
+  %6 = call fastcc { ptr, i64 } @_RNvXsX_NtNtCscI6d9CVNmLh_4core3str4iter...Iterator4next...(ptr %_2)
+  ; ...
+  %8 = tail call noundef dereferenceable_or_null(64) ptr @malloc(i64 noundef 64)
+  ; ... 1,387 lines in all: the Vec, the fold, to_uppercase and printing
+```
+
+</TabItem>
+</Tabs>
+
+| | Duckstruct | Rust, tuned |
+| --- | --- | --- |
+| Lines in `main`, word program | 5 | 1,387 |
+| Smallest stripped binary | 14 KB | 289 KB |
+| Split 16,000 words read at run time | 4.7M instructions | 3.2–3.3M instructions |
+| Start up and exit | 284K instructions | 410K instructions |
+
+## How Rust was built
+
+`rustc -O` alone is optimization level 2, without link-time optimization. For this post Rust
+was built twice, and each comparison uses whichever is better at what it measures:
+
+- **For speed:** `-C opt-level=3 -C lto=fat -C codegen-units=1 -C panic=abort`.
+- **For size:** `-C opt-level=z -C lto=fat -C codegen-units=1 -C panic=abort -C strip=symbols`.
+
+Both target generic x86-64, as Duckstruct does: it has no option to tune for the machine
+it runs on, so we didn't give Rust `target-cpu=native` either. We didn't rebuild Rust's
+standard library (`build-std`), which only nightly Rust can do. Duckstruct runs LLVM's
+standard `O2` pipeline over one module that holds the whole program, so it gets what
+link-time optimization would give it.
+
+## With known inputs, every program becomes one print
+
+Each program prints the same line from both compilers. The bars count lines of optimized
+IR in `main`. Rust's includes the formatting code it inlines from its standard library;
+Duckstruct's calls `dprintf`.
+
+### Split a sentence, keep the longest word
+
+<Tabs syncKey="lang">
+<TabItem label="Duckstruct">
+
+```duckstruct
+let text = "the quick brown fox jumps over the lazy dog"
+let words = text.split(" ")
+let longest = for w in words |""| |acc| if w.length() > acc.length() { w } else { acc }
+print("${words.length()} words, longest: ${longest.to_uppercase()}")
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+fn main() {
+    let text = "the quick brown fox jumps over the lazy dog";
+    let words: Vec<&str> = text.split(' ').collect();
+    let longest = words.iter().fold("", |acc, w| if w.len() > acc.len() { w } else { acc });
+    println!("{} words, longest: {}", words.len(), longest.to_uppercase());
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Bars
+	rows={[
+		{ label: 'Duckstruct', value: 5, text: '5 lines', ours: true },
+		{ label: 'Rust', value: 1387, text: '1,387 lines' },
+	]}
+/>
+
+Both print `9 words, longest: QUICK`. Rust builds the `Split` iterator, collects a `Vec`,
+folds it and uppercases at run time.
+
+### Sum the areas of shapes through a trait
+
+<Tabs syncKey="lang">
+<TabItem label="Duckstruct">
+
+```duckstruct
+trait Area { f area(self): number; }
+struct Circle { r: number }
+struct Rect { w: number, h: number }
+impl Area for Circle { f area(self) = 3.0 * self.r * self.r }
+impl Area for Rect { f area(self) = self.w * self.h }
+
+f total(shapes) = for s in shapes |0| |acc| acc + s.area()
+
+let shapes = [Circle { r: 1 }, Rect { w: 2, h: 3 }, Circle { r: 2 }]
+print("total area: ${total(shapes)}")
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+trait Area { fn area(&self) -> f64; }
+struct Circle { r: f64 }
+struct Rect { w: f64, h: f64 }
+impl Area for Circle { fn area(&self) -> f64 { 3.0 * self.r * self.r } }
+impl Area for Rect { fn area(&self) -> f64 { self.w * self.h } }
+
+fn total(shapes: &[&dyn Area]) -> f64 { shapes.iter().fold(0.0, |acc, s| acc + s.area()) }
+
+fn main() {
+    let shapes: [&dyn Area; 3] = [&Circle { r: 1.0 }, &Rect { w: 2.0, h: 3.0 }, &Circle { r: 2.0 }];
+    println!("total area: {}", total(&shapes));
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Bars
+	rows={[
+		{ label: 'Duckstruct', value: 5, text: '5 lines', ours: true },
+		{ label: 'Rust', value: 292, text: '292 lines' },
+	]}
+/>
+
+Both print `total area: 21`. Rust does well here too: it removes the trait calls and folds
+the total to `21.0`. What's left in its `main` is formatting that number when the program
+runs.
+
+### Recursive fib(18)
+
+<Tabs syncKey="lang">
+<TabItem label="Duckstruct">
+
+```duckstruct
+f fib(n) = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+print("fib(18) = ${fib(18)}")
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+fn fib(n: u64) -> u64 { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+fn main() { println!("fib(18) = {}", fib(18)); }
+```
+
+</TabItem>
+</Tabs>
+
+<Bars
+	rows={[
+		{ label: 'Duckstruct', value: 5, text: '5 lines', ours: true },
+		{ label: 'Rust', value: 294, text: '294 lines' },
+	]}
+/>
+
+Both print `fib(18) = 2584`. Rust calls `fib(18)` when the program runs: LLVM inlines some
+of the recursion but doesn't fold it.
+
+## The binaries are about 20 times smaller
+
+Duckstruct generates its small runtime as part of the program and links only libc. Rust
+links its standard library: formatting, panics, backtraces. Built for size, Rust's
+programs were 289 to 306 KB stripped; each Duckstruct program was 14 KB.
+
+<Bars
+	rows={[
+		{ label: 'Duckstruct, stripped', value: 14480, text: '14 KB', ours: true },
+		{ label: 'Rust, built for size', value: 289096, text: '289 KB' },
+		{ label: 'Duckstruct, as linked', value: 15960, text: '16 KB', ours: true },
+		{ label: 'Rust, built for speed', value: 2047712, text: '2.0 MB' },
+	]}
+	caption="The fib program. Built for speed, Rust keeps its symbols."
+/>
+
+## When inputs arrive at run time, Rust leads by up to 1.8 times
+
+With the inputs read from an environment variable, nothing can be folded, so this compares
+the code each compiler generates. Instruction counts come from Valgrind and don't vary
+between runs; times are the median of 15 runs, interleaved.
+
+| Program | Duckstruct | Rust, tuned | What decides it |
+| --- | --- | --- | --- |
+| Split 16,000 words, keep the longest | 4.7M instructions | 3.3M (speed), 3.2M (size) | Duckstruct copies each word into a string of its own; Rust borrows slices of the text. |
+| fib(27) | 7.9M instructions | 8.0M with `f64`, 6.4M with `u64` | Over doubles, the same recursion. |
+| fib(38), time | 194 ms | 193 ms with `f64`, 109 ms with `u64` | Every Duckstruct number is a double. |
+| Start up and exit | 284K instructions | 410K instructions | Duckstruct has no runtime to set up beyond libc. |
+
+The word split took 7.3 million instructions before this round of work, 40% of it in
+`malloc`, one call per word. Duckstruct's runtime now gives out small blocks from its own
+pool of freed blocks, in a few loads and stores each.
+
+## Types that carry values do the work
+
+- **Every type can hold its value.** The type of `1 + 2` is `3`, and the type of
+  `"a b".split(" ")` is the array `["a", "b"]`. A call is checked by checking the
+  function's body with its arguments' types, so a call with known arguments has a known
+  result. (See [literal types](../../docs/core-types/#literal-types).)
+- **Struct fields keep their values.** `Circle { r: 2 }` passed to `area` gives
+  `self.r` the type `2`. A field whose declared type is wider than its value's, like `1`
+  in a `number | string`, reads as the declared type.
+- **Only pure work is replaced.** An expression is replaced by its value only when
+  evaluating it does nothing else: no printing, no I/O, no index that could be out of
+  range. A trait method called on one of several structs counts as pure when every
+  implementation of it is.
+- **What nothing reads isn't built.** A global whose every use was replaced by its value
+  isn't made at all. LLVM can't remove one itself: it keeps a global that holds memory
+  from `malloc`, so leak checkers can find it.
+
+## Where Duckstruct still loses
+
+- **Every number is a double.** Rust's `u64` fib is 1.8 times faster than Duckstruct's;
+  against Rust's `f64` version, the two are even. Integer types, written like
+  `12345i32`, are planned.
+- **Splitting copies each word.** Strings carry a header before their characters and end
+  in a NUL for libc, so a view into the middle of one would need a new string layout.
+  Walking the string directly, when a `split` is only looped over, would get most of the
+  way.
+- **Folding needs known inputs.** A program that reads files, the network or its
+  environment folds only the parts that don't depend on them. The programs above are the
+  best case.
+- **Compiling does more work.** Checking function bodies at each call costs compile time:
+  keeping struct field values added 1 to 3% to checking the HTTP examples.
+
+## How this was measured
+
+Duckstruct at commit `2253f59` on its development branch, with its LLVM 21 backend.
+Rust 1.97.0 with the flags above. Both on x86-64 Linux. Lines in `main` count lines of
+the optimized `.ll` each compiler wrote. Instruction counts are Valgrind's `callgrind`,
+for the whole process. Sizes are of the linked binaries. The Rust programs follow the
+Duckstruct ones step by step, with idiomatic types.

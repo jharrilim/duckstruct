@@ -45,7 +45,14 @@ export const docs: Section = {
 	current: under('/docs/'),
 };
 
-export const sections = [guide, docs];
+export const blog: Section = {
+	label: 'Blog',
+	prefix: '/blog/',
+	href: `${base}/blog/`,
+	current: under('/blog/'),
+};
+
+export const sections = [guide, docs, blog];
 
 /** The section a page at `pathname` is in, if any. */
 export const sectionOf = (pathname: string) => sections.find((s) => s.current(pathname));

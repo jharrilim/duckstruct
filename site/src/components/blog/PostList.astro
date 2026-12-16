@@ -1,0 +1,54 @@
+---
+// The blog's posts (pages under `blog/` with a `date`), newest first, for its index.
+import { getCollection } from 'astro:content';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const posts = (await getCollection('docs', (e) => e.id.startsWith('blog/') && e.data.date))
+	.sort((a, b) => b.data.date!.getTime() - a.data.date!.getTime());
+const day = (d: Date) =>
+	d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+---
+
+<ul class="posts not-content">
+	{
+		posts.map((post) => (
+			<li>
+				<time datetime={post.data.date!.toISOString().slice(0, 10)}>{day(post.data.date!)}</time>
+				<a href={`${base}/${post.id}/`}>{post.data.title}</a>
+				{post.data.description && <p>{post.data.description}</p>}
+			</li>
+		))
+	}
+</ul>
+
+<style>
+	.posts {
+		list-style: none;
+		padding: 0;
+		margin: 2rem 0 0;
+	}
+	.posts li {
+		padding: 1.25rem 0;
+		border-top: 1px solid var(--sl-color-gray-5);
+	}
+	time {
+		display: block;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+	}
+	a {
+		font-family: var(--ds-font-display);
+		font-size: var(--sl-text-h3);
+		font-weight: 600;
+		line-height: 1.25;
+		color: var(--sl-color-white);
+		text-decoration: none;
+	}
+	a:hover {
+		color: var(--sl-color-text-accent);
+	}
+	p {
+		margin: 0.4rem 0 0;
+		color: var(--sl-color-gray-2);
+	}
+</style>
