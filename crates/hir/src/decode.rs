@@ -19,7 +19,7 @@
 //!
 //! An enum whose variants all have no fields is written as their names alone.
 
-use std::collections::{HashMap, HashSet};
+use data_structures::{FxHashMap, FxHashSet};
 
 use crate::link::own_name;
 use crate::ty::{StructField, TypeExpr};
@@ -42,9 +42,9 @@ pub(crate) struct Decoders {
   /// Their source, using the `json` module's names, and the placeholders in `types`.
   pub source: String,
   /// Each placeholder's type, by its name in the linked program.
-  pub types: HashMap<String, String>,
+  pub types: FxHashMap<String, String>,
   /// The function each `(type, method)` asked for is, by its name in `source`.
-  pub entries: HashMap<(String, String), String>,
+  pub entries: FxHashMap<(String, String), String>,
 }
 
 /// A struct's fields, or an enum's variants and theirs.
@@ -58,17 +58,17 @@ struct Gen<'a> {
   /// What the prelude's `Option` is called in the linked program.
   option: &'a str,
   /// Each type's number, given as it's first written.
-  ids: HashMap<String, usize>,
+  ids: FxHashMap<String, usize>,
   /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
-  asked: HashSet<(String, bool)>,
+  asked: FxHashSet<(String, bool)>,
   /// Those not yet written.
   pending: Vec<(String, bool)>,
   /// Each array helper's number, by its element type as written.
-  arrays: HashMap<String, usize>,
+  arrays: FxHashMap<String, usize>,
   /// Each array-writing helper's number, by its element type as written.
-  written_arrays: HashMap<String, usize>,
+  written_arrays: FxHashMap<String, usize>,
   /// Each object-shape helper's number, by its type as written.
-  shapes: HashMap<String, usize>,
+  shapes: FxHashMap<String, usize>,
   out: String,
   fresh: usize,
 }
@@ -97,16 +97,16 @@ pub(crate) fn generate(
   let mut gen = Gen {
     db,
     option,
-    ids: HashMap::new(),
-    asked: HashSet::new(),
+    ids: FxHashMap::default(),
+    asked: FxHashSet::default(),
     pending: Vec::new(),
-    arrays: HashMap::new(),
-    written_arrays: HashMap::new(),
-    shapes: HashMap::new(),
+    arrays: FxHashMap::default(),
+    written_arrays: FxHashMap::default(),
+    shapes: FxHashMap::default(),
     out: String::from(HELPERS),
     fresh: 0,
   };
-  let mut entries = HashMap::new();
+  let mut entries = FxHashMap::default();
   for (ty, method) in &ok {
     let k = gen.ask(ty, writes(method));
     let name = match method.as_str() {
@@ -202,7 +202,7 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
 /// Whether a value of the type named `root` can be read from JSON (or written as JSON, if
 /// `writes`), and if not, why.
 fn check_root(db: &[StructInfo], option: &str, root: &str, writes: bool) -> Result<(), String> {
-  let mut seen = HashSet::new();
+  let mut seen = FxHashSet::default();
   match def(db, root) {
     Some(Ok(_)) => check_named(db, option, root, writes, &mut seen),
     Some(Err(reason)) => Err(reason),
@@ -215,7 +215,7 @@ fn check_named(
   option: &str,
   name: &str,
   writes: bool,
-  seen: &mut HashSet<String>,
+  seen: &mut FxHashSet<String>,
 ) -> Result<(), String> {
   if !seen.insert(name.to_string()) {
     return Ok(());
@@ -247,7 +247,7 @@ fn check(
   option: &str,
   ty: &TypeExpr,
   writes: bool,
-  seen: &mut HashSet<String>,
+  seen: &mut FxHashSet<String>,
 ) -> Result<(), Problem> {
   match ty {
     TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {

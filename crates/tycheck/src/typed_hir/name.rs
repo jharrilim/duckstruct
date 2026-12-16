@@ -1,7 +1,7 @@
 //! Names types are made of: a struct's, a trait's and a type parameter's.
 
+use data_structures::FxHashSet;
 use std::borrow::Borrow;
-use std::collections::HashSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
@@ -20,7 +20,7 @@ use std::sync::{LazyLock, Mutex};
 pub struct Name(&'static str);
 
 /// Every name there is, each once.
-static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Default::default);
+static NAMES: LazyLock<Mutex<FxHashSet<&'static str>>> = LazyLock::new(Default::default);
 
 impl Name {
   pub fn new(name: &str) -> Name {

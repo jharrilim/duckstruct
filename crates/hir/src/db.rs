@@ -27,13 +27,13 @@ pub struct Database {
   /// Numbers the hidden variables destructuring `let`s are lowered through.
   destructure_count: usize,
   /// The prelude's definitions in this program (`lower_prelude`).
-  prelude_names: std::collections::HashSet<String>,
+  prelude_names: data_structures::FxHashSet<String>,
   /// What the program's own items of the prelude's names do to the prelude's.
   pub(crate) redefined: crate::prelude::Redefined,
   /// The same, of each linked module, by its name.
-  pub(crate) redefined_in: std::collections::HashMap<String, crate::prelude::Redefined>,
+  pub(crate) redefined_in: data_structures::FxHashMap<String, crate::prelude::Redefined>,
   /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
-  pub discarded: std::collections::HashSet<Idx<Expr>>,
+  pub discarded: data_structures::FxHashSet<Idx<Expr>>,
   /// Where the expression being lowered is: in which loops' bodies or heads, and which
   /// functions. A `break`'s problem, if any, is decided from it.
   break_context: Vec<BreakContext>,
@@ -47,16 +47,17 @@ pub struct Database {
   prelude_start: Option<u32>,
   /// For each linked module (and `None`, the program), the linked items its `use`s
   /// import, by their qualified names.
-  pub(crate) imported: std::collections::HashMap<Option<String>, std::collections::HashSet<String>>,
+  pub(crate) imported:
+    data_structures::FxHashMap<Option<String>, data_structures::FxHashSet<String>>,
   /// Expressions whose problem linking reported (`Shape::decode` for a type JSON can't
   /// give), which the checker says nothing more about.
-  pub(crate) reported: std::collections::HashSet<DatabaseIdx>,
+  pub(crate) reported: data_structures::FxHashSet<DatabaseIdx>,
   /// For each function being lowered, innermost last: whether its body has a `?` of its
   /// own (not one in a function inside it).
   tries_in: Vec<bool>,
   /// The bodies of functions written with a `?`, each with whether the function says it
   /// gives an `Option` (else it gives a `Result`).
-  try_bodies: std::collections::HashMap<DatabaseIdx, bool>,
+  try_bodies: data_structures::FxHashMap<DatabaseIdx, bool>,
   /// Where a `use` is written inside a block: it can only be at a file's top level, so
   /// it's left out, and the checker reports it.
   misplaced_uses: Vec<TextRange>,
@@ -68,13 +69,13 @@ pub struct Database {
   /// Each `opaque` written where it isn't allowed: outside the standard library.
   misplaced_opaques: Vec<TextRange>,
   /// The body of each function that gives a default, with what it's the default of.
-  default_bodies: std::collections::HashMap<DatabaseIdx, DefaultOf>,
+  default_bodies: data_structures::FxHashMap<DatabaseIdx, DefaultOf>,
   /// The function about to be lowered is a definition (`f g(...)`), whose parameters may
   /// have defaults, or an impl's method, whose trait says them.
   function_is: FunctionIs,
   /// The parameter defaults that can't be, by the body of the function that gives the
   /// default or (on one that may not have them) of the function itself.
-  default_problems: std::collections::HashMap<DatabaseIdx, Vec<DefaultProblem>>,
+  default_problems: data_structures::FxHashMap<DatabaseIdx, Vec<DefaultProblem>>,
 }
 
 /// What a function that gives a default gives it to.

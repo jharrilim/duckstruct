@@ -378,7 +378,7 @@ pub fn load_modules(
     names: HashMap::new(),
     modules: Vec::new(),
   };
-  let mut imports = hir::Imports::new();
+  let mut imports = hir::Imports::default();
   for module in collect_use_deps(entry) {
     match loader.load(entry_path, &module) {
       Ok(name) => {
@@ -422,7 +422,7 @@ impl Loader<'_> {
   /// Loads the modules the file at `current_path` (whose syntax is `ast`) uses, returning
   /// what its paths name.
   fn load_uses(&mut self, current_path: &Path, ast: &Root) -> Result<hir::Imports, String> {
-    let mut imports = hir::Imports::new();
+    let mut imports = hir::Imports::default();
     for mod_name in collect_use_deps(ast) {
       let name = self.load(current_path, &mod_name)?;
       imports.insert(mod_name, name);
@@ -446,7 +446,7 @@ impl Loader<'_> {
       }
       self.modules.push(LoadedModule {
         syntax: stdlib_module.syntax,
-        imports: hir::Imports::new(),
+        imports: hir::Imports::default(),
         file: diagnostics::SourceFile {
           path: format!("std::{}", stdlib_module.name),
           source: stdlib_module.source.to_string(),

@@ -651,7 +651,7 @@ thread_local! {
   /// The enums of the programs checked on this thread, each with its variants' names
   /// (`Result` with `Result::Ok` and `Result::Err`), for writing a union of all of an
   /// enum's variants by the enum's name.
-  static ENUMS: std::cell::RefCell<std::collections::HashMap<String, Vec<String>>> =
+  static ENUMS: std::cell::RefCell<data_structures::FxHashMap<String, Vec<String>>> =
     Default::default();
 }
 

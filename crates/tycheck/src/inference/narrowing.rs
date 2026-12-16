@@ -215,7 +215,7 @@ impl TyCheck {
       // Where each of the pattern's hidden names is in the value (its field names), when
       // only fields lead there; and whether every test has such a place, so the pattern
       // says exactly what the case matches.
-      let mut paths: std::collections::HashMap<String, Vec<String>> = Default::default();
+      let mut paths: data_structures::FxHashMap<String, Vec<String>> = Default::default();
       if let Some(root) = &case.binding {
         paths.insert(root.clone(), Vec::new());
       }
@@ -512,7 +512,7 @@ impl TyCheck {
   /// value, as field names, when that's known and only fields lead there.
   fn pattern_path(
     &self,
-    paths: &std::collections::HashMap<String, Vec<String>>,
+    paths: &data_structures::FxHashMap<String, Vec<String>>,
     expr: &DatabaseIdx,
   ) -> Option<Vec<String>> {
     let Expr::PatternRead { temp, steps, .. } = self.hir_db.get_expr(expr) else {

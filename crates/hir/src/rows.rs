@@ -7,7 +7,7 @@
 //! `false`), `bytes`, or an `Option` of one, where `NULL` and a missing column are
 //! `Option::None`. Other columns are ignored.
 
-use std::collections::HashMap;
+use data_structures::FxHashMap;
 
 use crate::decode::{Decoders, StructInfo};
 use crate::link::own_name;
@@ -84,8 +84,8 @@ pub f __ds_row_maybe_{ty}(row: Row, column: string): Result<Option<{ty}>, Sqlite
 "#
     );
   }
-  let mut types = HashMap::new();
-  let mut entries = HashMap::new();
+  let mut types = FxHashMap::default();
+  let mut entries = FxHashMap::default();
   let mut problems = Vec::new();
   for (k, ty) in requests.iter().enumerate() {
     match reads(db, option, ty) {
