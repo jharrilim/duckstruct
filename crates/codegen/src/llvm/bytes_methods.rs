@@ -292,7 +292,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         let two = i64_t.const_int(2, false);
         let n = e(b.build_int_mul(len, two, "n"))?;
         let out = rc.new_string(b, n)?;
-        let digits = e(b.build_global_string_ptr("0123456789abcdef", "hex_digits"))?;
+        let digits = crate::llvm::strings::c_string(self.module, "hex_digits", "0123456789abcdef")?;
         let i8_t = rc.context.i8_type();
         rc.each_index(b, f, len, |b, i| {
           let byte = rc.load_byte(b, s, i)?;

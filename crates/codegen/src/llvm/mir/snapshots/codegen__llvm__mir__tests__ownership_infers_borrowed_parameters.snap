@@ -7,7 +7,7 @@ bb0:
   ret v0
 }
 
-fn f_count__a0n(v0 (xs): array#0, v1 (n): number) -> number {
+fn f_count__a41c7fea72dn(v0 (xs): array#0, v1 (n): number) -> number {
 bb0:
   v2: number = number 0
   v3: bool = cmp.eq v1 v2
@@ -20,30 +20,30 @@ bb2:
   v6: number = int_to_number v5
   v7: number = number 1
   v8: number = sub v1 v7
-  v9: number = call f_count__a0n(v0, v8)
+  v9: number = call f_count__a41c7fea72dn(v0, v8)
   v10: number = add v6 v9
   jump bb3(v10)
 bb3(v11: number):
   ret v11
 }
 
-fn f_grow__a0(v0 (xs): array#0) -> array#0 {
+fn f_grow__a41c7fea72d(v0 (xs): array#0) -> array#0 {
 bb0:
   v1: string = string "!"
   v2: array#0 = push v0 v1
   ret v2
 }
 
-fn f_show__sa0n(v0 (s): string, v1 (xs): array#0, v2 (n): number) -> number {
+fn f_show__sa41c7fea72dn(v0 (s): string, v1 (xs): array#0, v2 (n): number) -> number {
 bb0:
-  v3: number = call f_count__a0n(v1, v2)
+  v3: number = call f_count__a41c7fea72dn(v1, v2)
   print v3
   v4: number = number 0
   v5: string = call f_keep__s(v0)
   print v5
   drop v5
   v6: number = number 0
-  v7: array#0 = call f_grow__a0(v1)
+  v7: array#0 = call f_grow__a41c7fea72d(v1)
   v8: int = len v7
   drop v7
   v9: number = int_to_number v8

@@ -509,13 +509,16 @@ impl Lowerer<'_, '_> {
   }
 
   /// The global that the trait method `def`, made in a block, is kept in. No name in a
-  /// program has a `$` and a number after it.
+  /// program has a `$` and the hex of a hash after it (see `site_label`).
   fn method_global(&self, def: &TypedDatabaseIdx) -> String {
-    let name = match self.generator.tycheck().ty_db.expr(def) {
-      TypedExpr::FunctionDef(FunctionDef { name: Some(n), .. }) => n.as_str(),
-      _ => "",
-    };
-    format!("{}${}", name, u32::from(def.into_raw()))
+    match self.generator.tycheck().ty_db.expr(def) {
+      TypedExpr::FunctionDef(fd) => format!(
+        "{}${}",
+        fd.name.as_deref().unwrap_or(""),
+        self.generator.site_label(fd)
+      ),
+      _ => format!("${}", u32::from(def.into_raw())),
+    }
   }
 
   /// Makes `def`, a trait method that uses names of the block its impl is in: a closure,

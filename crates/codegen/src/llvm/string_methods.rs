@@ -526,7 +526,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         let after_sign = e(b.build_and(signed, starts_number(c1)?, "after_sign"))?;
         let start_ok = e(b.build_or(starts_number(c0)?, after_sign, "start_ok"))?;
         let strpbrk = rc.libc("strpbrk", ptr.fn_type(&[ptr.into(), ptr.into()], false));
-        let xs = e(b.build_global_string_ptr("xX", "hex_marks"))?.as_pointer_value();
+        let xs = crate::llvm::strings::c_string(self.module, "hex_marks", "xX")?.as_pointer_value();
         let hex = returned(e(b.build_call(strpbrk, &[s.into(), xs.into()], "hex"))?)?;
         let not_hex = e(b.build_is_null(hex.into_pointer_value(), "not_hex"))?;
         let strtod = rc.libc("strtod", f64_t.fn_type(&[ptr.into(), ptr.into()], false));

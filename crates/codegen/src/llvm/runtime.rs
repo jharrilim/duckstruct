@@ -240,10 +240,11 @@ pub(crate) fn define<'ctx>(
     let report_fn = module.add_function(REPORT, void_t.fn_type(&[], false), None);
     report_fn.set_linkage(Linkage::Private);
     builder.position_at_end(context.append_basic_block(report_fn, "entry"));
-    let fmt = e(builder.build_global_string_ptr(
-      "ds-memory: live=%lld allocations=%lld bytes=%lld\n",
+    let fmt = crate::llvm::strings::c_string(
+      module,
       "ds_memory_fmt",
-    ))?;
+      "ds-memory: live=%lld allocations=%lld bytes=%lld\n",
+    )?;
     let load = |g: GlobalValue<'ctx>| {
       e(builder.build_load(i64_t, g.as_pointer_value(), "")).map(|v| v.into_int_value())
     };

@@ -371,7 +371,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           );
           let exit = declare("_exit", context.void_type().fn_type(&[i32_t.into()], false));
           e(builder.build_call(fflush, &[ptr_t.const_null().into()], ""))?;
-          let fmt = e(builder.build_global_string_ptr("%s\n", "fail_fmt"))?;
+          let fmt = crate::llvm::strings::c_string(self.module, "fail_fmt", "%s\n")?;
           e(builder.build_call(
             dprintf,
             &[
@@ -530,7 +530,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
       let dprintf = self.module.get_function("dprintf").ok_or_else(|| {
         "LLVM backend: dprintf not declared (include print in externals)".to_string()
       })?;
-      let fmt = e(builder.build_global_string_ptr("%s\n", "print_s_fmt"))?.as_pointer_value();
+      let fmt =
+        crate::llvm::strings::c_string(self.module, "print_s_fmt", "%s\n")?.as_pointer_value();
       let stdout_fd = self.context.i32_type().const_int(1, false);
       e(builder.build_call(dprintf, &[stdout_fd.into(), fmt.into(), text.into()], ""))?;
       Ok(())
@@ -549,8 +550,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
         print_line(value)?;
       }
       Kind::Bool => {
-        let true_str = e(builder.build_global_string_ptr("true", "bool_true"))?;
-        let false_str = e(builder.build_global_string_ptr("false", "bool_false"))?;
+        let true_str = crate::llvm::strings::c_string(self.module, "bool_true", "true")?;
+        let false_str = crate::llvm::strings::c_string(self.module, "bool_false", "false")?;
         let text = e(builder.build_select(
           value.into_int_value(),
           true_str.as_pointer_value(),

@@ -213,7 +213,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// The `Types` of maps of kind `kind` (see `map.c`), a constant.
   fn map_types(&self, kind: Kind) -> Result<PointerValue<'ctx>, String> {
-    let name = format!("ds_map_types_{}", kind.code());
+    let name = format!("ds_map_types_{}", self.generator.code(kind));
     if let Some(g) = self.module.get_global(&name) {
       return Ok(g.as_pointer_value());
     }
@@ -312,11 +312,15 @@ impl<'ctx> Rc<'_, 'ctx> {
     };
     let ptr_t = self.context.ptr_type(AddressSpace::default());
     let ty = self.context.void_type().fn_type(&[ptr_t.into()], false);
-    let f = self.map_fn(&format!("{}_{}", prefix, kind.code()), ty, |b, f| {
-      let v = self.load_at(b, f, 0, kind)?;
-      e(b.build_call(of_value, &[v.into()], ""))?;
-      e(b.build_return(None)).map(|_| ())
-    })?;
+    let f = self.map_fn(
+      &format!("{}_{}", prefix, self.generator.code(kind)),
+      ty,
+      |b, f| {
+        let v = self.load_at(b, f, 0, kind)?;
+        e(b.build_call(of_value, &[v.into()], ""))?;
+        e(b.build_return(None)).map(|_| ())
+      },
+    )?;
     Ok(Some(f))
   }
 
@@ -328,7 +332,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       self.context.ptr_type(AddressSpace::default()),
     );
     let ty = i64_t.fn_type(&[ptr_t.into(); 2], false);
-    let name = format!("{}_{}", prefix, kind.code());
+    let name = format!("{}_{}", prefix, self.generator.code(kind));
     let as_keys = prefix == "ds_map_key_eq";
     self.map_fn(&name, ty, |b, f| {
       let (x, y) = (self.load_at(b, f, 0, kind)?, self.load_at(b, f, 1, kind)?);
@@ -411,48 +415,52 @@ impl<'ctx> Rc<'_, 'ctx> {
       self.context.ptr_type(AddressSpace::default()),
     );
     let ty = i64_t.fn_type(&[ptr_t.into()], false);
-    self.map_fn(&format!("ds_map_hash_{}", kind.code()), ty, |b, f| {
-      let v = self.load_at(b, f, 0, kind)?;
-      let hash = match kind {
-        Kind::Number => self.map_call(b, "ds_map_hash_number", i64_t.into(), &[v.into()])?,
-        Kind::Str | Kind::Bytes => {
-          self.map_call(b, "ds_map_hash_text", i64_t.into(), &[v.into()])?
-        }
-        // (Its low bits aren't used.)
-        Kind::Bool => {
-          let n = e(b.build_int_z_extend(v.into_int_value(), i64_t, "n"))?;
-          e(b.build_left_shift(n, i64_t.const_int(2, false), "hash"))?.into()
-        }
-        // Its member's, with which it is: those of an enum may have nothing else.
-        Kind::Union(_) => {
-          let tag = e(b.build_extract_value(v.into_struct_value(), 0, "tag"))?.into_int_value();
-          return self.each_member(b, f, kind, tag, |member, i| {
-            let args = [self.part_at(b, f, 0, kind, i + 1)?.into()];
-            let hash = self.result(b, self.hash_at(member)?, &args)?;
-            let which = i64_t.const_int(i.into(), false);
-            let args = [which.into(), hash.into()];
-            let both = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
-            e(b.build_return(Some(&both))).map(|_| ())
-          });
-        }
-        Kind::Object(shape) => {
-          let mut hash: BasicValueEnum<'ctx> = i64_t.const_zero().into();
-          let fields = self.generator.shape(shape).fields;
-          for (i, (_, field)) in fields.into_iter().enumerate() {
-            let args = [self.part_at(b, f, 0, kind, i as u32)?.into()];
-            let part = self.result(b, self.hash_at(field)?, &args)?;
-            let args = [hash.into(), part.into()];
-            hash = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
+    self.map_fn(
+      &format!("ds_map_hash_{}", self.generator.code(kind)),
+      ty,
+      |b, f| {
+        let v = self.load_at(b, f, 0, kind)?;
+        let hash = match kind {
+          Kind::Number => self.map_call(b, "ds_map_hash_number", i64_t.into(), &[v.into()])?,
+          Kind::Str | Kind::Bytes => {
+            self.map_call(b, "ds_map_hash_text", i64_t.into(), &[v.into()])?
           }
-          hash
-        }
-        Kind::Boxed(id) => {
-          self.result(b, self.hash_at(self.generator.box_inner(id))?, &[v.into()])?
-        }
-        _ => return Err(format!("LLVM backend: {} can't be a map's key", kind)),
-      };
-      e(b.build_return(Some(&hash))).map(|_| ())
-    })
+          // (Its low bits aren't used.)
+          Kind::Bool => {
+            let n = e(b.build_int_z_extend(v.into_int_value(), i64_t, "n"))?;
+            e(b.build_left_shift(n, i64_t.const_int(2, false), "hash"))?.into()
+          }
+          // Its member's, with which it is: those of an enum may have nothing else.
+          Kind::Union(_) => {
+            let tag = e(b.build_extract_value(v.into_struct_value(), 0, "tag"))?.into_int_value();
+            return self.each_member(b, f, kind, tag, |member, i| {
+              let args = [self.part_at(b, f, 0, kind, i + 1)?.into()];
+              let hash = self.result(b, self.hash_at(member)?, &args)?;
+              let which = i64_t.const_int(i.into(), false);
+              let args = [which.into(), hash.into()];
+              let both = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
+              e(b.build_return(Some(&both))).map(|_| ())
+            });
+          }
+          Kind::Object(shape) => {
+            let mut hash: BasicValueEnum<'ctx> = i64_t.const_zero().into();
+            let fields = self.generator.shape(shape).fields;
+            for (i, (_, field)) in fields.into_iter().enumerate() {
+              let args = [self.part_at(b, f, 0, kind, i as u32)?.into()];
+              let part = self.result(b, self.hash_at(field)?, &args)?;
+              let args = [hash.into(), part.into()];
+              hash = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
+            }
+            hash
+          }
+          Kind::Boxed(id) => {
+            self.result(b, self.hash_at(self.generator.box_inner(id))?, &[v.into()])?
+          }
+          _ => return Err(format!("LLVM backend: {} can't be a map's key", kind)),
+        };
+        e(b.build_return(Some(&hash))).map(|_| ())
+      },
+    )
   }
 
   /// `body` for each member of union `kind`, run for the one `tag` says. Each returns.

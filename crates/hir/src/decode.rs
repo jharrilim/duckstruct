@@ -23,6 +23,7 @@
 use data_structures::{FxHashMap, FxHashSet};
 
 use crate::link::{own_name, MAP};
+use crate::stable_ids::StableIds;
 use crate::ty::{StructField, TypeExpr};
 
 /// A struct (or an enum's variant, `Shape::Circle`) by its name in the linked program:
@@ -58,20 +59,20 @@ struct Gen<'a> {
   db: &'a [StructInfo],
   /// What the prelude's `Option` is called in the linked program.
   option: &'a str,
-  /// Each type's number, given as it's first written.
-  ids: FxHashMap<String, usize>,
+  /// Each type's id (see `stable_ids`).
+  ids: StableIds,
   /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
   asked: FxHashSet<(String, bool)>,
   /// Those not yet written.
   pending: Vec<(String, bool)>,
-  /// Each array helper's number, by its element type as written.
-  arrays: FxHashMap<String, usize>,
-  /// Each array-writing helper's number, by its element type as written.
-  written_arrays: FxHashMap<String, usize>,
-  /// Each map helper's number, by its values' type as written, and whether it writes.
-  maps: FxHashMap<(String, bool), usize>,
-  /// Each object-shape helper's number, by its type as written.
-  shapes: FxHashMap<String, usize>,
+  /// Each array helper's id, by its element type as written.
+  arrays: StableIds,
+  /// Each array-writing helper's id, by its element type as written.
+  written_arrays: StableIds,
+  /// Each map helper's id, by its values' type as written, and whether it writes.
+  maps: StableIds,
+  /// Each object-shape helper's id, by its type as written.
+  shapes: StableIds,
   out: String,
   fresh: usize,
 }
@@ -100,13 +101,13 @@ pub(crate) fn generate(
   let mut gen = Gen {
     db,
     option,
-    ids: FxHashMap::default(),
+    ids: StableIds::default(),
     asked: FxHashSet::default(),
     pending: Vec::new(),
-    arrays: FxHashMap::default(),
-    written_arrays: FxHashMap::default(),
-    maps: FxHashMap::default(),
-    shapes: FxHashMap::default(),
+    arrays: StableIds::default(),
+    written_arrays: StableIds::default(),
+    maps: StableIds::default(),
+    shapes: StableIds::default(),
     out: String::from(HELPERS),
     fresh: 0,
   };
@@ -325,19 +326,14 @@ fn is_map(ty: &TypeExpr) -> bool {
 }
 
 impl Gen<'_> {
-  /// The number of the type named `name`, given if it has none.
-  fn id(&mut self, name: &str) -> usize {
-    if let Some(k) = self.ids.get(name) {
-      return *k;
-    }
-    let k = self.ids.len();
-    self.ids.insert(name.to_string(), k);
-    k
+  /// The id of the type named `name`, given if it has none.
+  fn id(&mut self, name: &str) -> String {
+    self.ids.id(name).0
   }
 
-  /// The number of the type named `name`, with its encoder (if `encode`) or decoder to
+  /// The id of the type named `name`, with its encoder (if `encode`) or decoder to
   /// write if it isn't yet.
-  fn ask(&mut self, name: &str, encode: bool) -> usize {
+  fn ask(&mut self, name: &str, encode: bool) -> String {
     if self.asked.insert((name.to_string(), encode)) {
       self.pending.push((name.to_string(), encode));
     }
@@ -434,14 +430,13 @@ impl Gen<'_> {
     }
   }
 
-  /// The number of the helper reading an array of `elem`s, written if it's new.
-  fn array(&mut self, elem: &TypeExpr) -> usize {
+  /// The id of the helper reading an array of `elem`s, written if it's new.
+  fn array(&mut self, elem: &TypeExpr) -> String {
     let written = self.written(elem);
-    if let Some(k) = self.arrays.get(&written) {
-      return *k;
+    let (k, new) = self.arrays.id(&written);
+    if !new {
+      return k;
     }
-    let k = self.arrays.len();
-    self.arrays.insert(written.clone(), k);
     let read = self.dec(elem, "x", "at + \"[\" + i + \"]\"");
     // An element that doesn't fit leaves the function with its error, through `?`.
     self.out += &format!(
@@ -450,16 +445,14 @@ impl Gen<'_> {
     k
   }
 
-  /// The number of the helper reading a map of `value`s (or writing one, if `encode`), written
+  /// The id of the helper reading a map of `value`s (or writing one, if `encode`), written
   /// if it's new.
-  fn map(&mut self, value: &TypeExpr, encode: bool) -> usize {
+  fn map(&mut self, value: &TypeExpr, encode: bool) -> String {
     let written = self.written(value);
-    let key = (written.clone(), encode);
-    if let Some(k) = self.maps.get(&key) {
-      return *k;
+    let (k, new) = self.maps.id(&format!("{} {}", written, encode));
+    if !new {
+      return k;
     }
-    let k = self.maps.len();
-    self.maps.insert(key, k);
     let helper = if encode {
       let value = self.enc(value, "x.value");
       format!(
@@ -476,14 +469,13 @@ impl Gen<'_> {
     k
   }
 
-  /// The number of the helper reading an object of the shape `ty`, written if it's new.
-  fn shape(&mut self, ty: &TypeExpr, fields: &[(String, TypeExpr)]) -> usize {
+  /// The id of the helper reading an object of the shape `ty`, written if it's new.
+  fn shape(&mut self, ty: &TypeExpr, fields: &[(String, TypeExpr)]) -> String {
     let written = self.written(ty);
-    if let Some(k) = self.shapes.get(&written) {
-      return *k;
+    let (k, new) = self.shapes.id(&written);
+    if !new {
+      return k;
     }
-    let k = self.shapes.len();
-    self.shapes.insert(written.clone(), k);
     let fields: Vec<StructField> = fields
       .iter()
       .map(|(name, ty)| StructField {
@@ -653,14 +645,13 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
     }
   }
 
-  /// The number of the helper writing an array of `elem`s, written if it's new.
-  fn written_array(&mut self, elem: &TypeExpr) -> usize {
+  /// The id of the helper writing an array of `elem`s, written if it's new.
+  fn written_array(&mut self, elem: &TypeExpr) -> String {
     let written = self.written(elem);
-    if let Some(k) = self.written_arrays.get(&written) {
-      return *k;
+    let (k, new) = self.written_arrays.id(&written);
+    if !new {
+      return k;
     }
-    let k = self.written_arrays.len();
-    self.written_arrays.insert(written.clone(), k);
     let item = self.enc(elem, "x");
     self.out += &format!(
       "\npub f __ds_json_tarr{k}(xs: [{written}]): Json = Json::Array {{ items: for x in xs |[]| |acc, i| acc.push({item}) }}\n"

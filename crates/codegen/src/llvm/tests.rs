@@ -1124,3 +1124,64 @@ run(30)
     ]
   );
 }
+
+/// Each function's definition in `ir`, by its name, leaving out `main` and the top level,
+/// whose code is the program's own statements.
+fn definitions(ir: &str) -> std::collections::BTreeMap<String, String> {
+  let mut out = std::collections::BTreeMap::new();
+  let mut current: Option<(String, String)> = None;
+  for line in ir.lines() {
+    if let Some((name, mut body)) = current.take() {
+      body.push_str(line);
+      body.push('\n');
+      if line == "}" {
+        out.insert(name, body);
+      } else {
+        current = Some((name, body));
+      }
+    } else if line.starts_with("define ") {
+      let name = line
+        .split('@')
+        .nth(1)
+        .and_then(|rest| rest.split('(').next())
+        .unwrap_or_default()
+        .to_string();
+      current = Some((name, format!("{}\n", line)));
+    }
+  }
+  out.retain(|name, _| name != "main" && name != "ds_top");
+  out
+}
+
+#[test]
+fn llvm_names_do_not_depend_on_other_functions() {
+  // `label`'s objects, arrays, closure and text, after a function that brings kinds,
+  // closures and texts of its own ahead of them: each of `label`'s functions comes out
+  // the same, so a cache of compiled functions finds them.
+  let label = r#"
+f label(p: { name: string, n: number }): string {
+  let prefix = "name: "
+  let show = f(q) = prefix + q.name
+  [show(p), "n"].join(", ")
+}
+print(label({ name: "a", n: 1 }))
+"#;
+  let other = r#"
+f other(o: { id: number, tag: string }): string {
+  let before = "other: "
+  let show = f(x) = before + x.tag
+  [show(o), "id"].join("; ")
+}
+print(other({ id: 2, tag: "b" }))
+"#;
+  let alone = definitions(&llvm_ir_with_file_module(label));
+  let after = definitions(&llvm_ir_with_file_module(&format!("{}{}", other, label)));
+  assert!(
+    alone.keys().any(|name| name.starts_with("f_label")),
+    "{:?}",
+    alone.keys()
+  );
+  for (name, body) in &alone {
+    assert_eq!(after.get(name), Some(body), "`{}` changed", name);
+  }
+}

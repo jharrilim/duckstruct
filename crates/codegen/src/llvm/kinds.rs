@@ -18,8 +18,8 @@ const MAX_BOXES_INSIDE: usize = 8;
 
 /// What a value is at the LLVM level. User functions get one LLVM function per combination
 /// of argument kinds (`f_greet__s` for a string argument); all-number versions keep the
-/// plain name (`f_greet`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// plain name (`f_greet`). In names, a kind is its code (`LlvmGenerator::code`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
   Number,
   Bool,
@@ -57,25 +57,6 @@ pub(crate) enum Kind {
   Boxed(usize),
 }
 
-impl Kind {
-  pub(crate) fn code(self) -> String {
-    match self {
-      Kind::Number => "n".to_string(),
-      Kind::Bool => "b".to_string(),
-      Kind::Str => "s".to_string(),
-      Kind::Bytes => "y".to_string(),
-      Kind::Object(id) => format!("o{}", id),
-      Kind::Func(id) => format!("c{}", id),
-      Kind::Array(id) => format!("a{}", id),
-      Kind::Map(id) => format!("m{}", id),
-      Kind::Int => "i".to_string(),
-      Kind::Union(id) => format!("u{}", id),
-      Kind::Task(id) => format!("t{}", id),
-      Kind::Boxed(id) => format!("x{}", id),
-    }
-  }
-}
-
 /// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
 /// one layout), plus the struct name for `Name { }` instances. Lowered to an LLVM
 /// struct with the fields in this order.
@@ -103,8 +84,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     if let Some(i) = shapes.iter().position(|s| *s == shape) {
       return i;
     }
+    let mut description = format!("{:?}", shape.name);
+    for (field, kind) in &shape.fields {
+      description.push_str(&format!(" {}:{}", field, self.code(*kind)));
+    }
     shapes.push(shape);
-    shapes.len() - 1
+    let id = shapes.len() - 1;
+    drop(shapes);
+    self.name_kind(Kind::Object(id), &description);
+    id
   }
 
   pub(crate) fn shape(&self, id: usize) -> Shape {
@@ -124,8 +112,23 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .to_string(),
       );
     }
+    // What it runs, by where it's written (see `site_label`).
+    let def = match self.tycheck.ty_db.expr(&shape.def) {
+      tycheck::typed_hir::TypedExpr::FunctionDef(fd) => self.site_label(fd),
+      _ => "?".to_string(),
+    };
+    let mut description = format!("{} {:?}", def, shape.name);
+    for (name, kind) in &shape.captures {
+      // A `let` that shadows another has a hidden name numbered across the whole program
+      // (`x__ds_local7`): by the name it's written with.
+      let written = name.split("__ds_local").next().unwrap_or(name);
+      description.push_str(&format!(" {}:{}", written, self.code(*kind)));
+    }
     shapes.push(shape);
-    Ok(shapes.len() - 1)
+    let id = shapes.len() - 1;
+    drop(shapes);
+    self.name_kind(Kind::Func(id), &description);
+    Ok(id)
   }
 
   pub(crate) fn func_shape(&self, id: usize) -> FuncShape {
@@ -139,16 +142,27 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       return i;
     }
     arrays.push(elem);
-    arrays.len() - 1
+    let id = arrays.len() - 1;
+    drop(arrays);
+    let description = elem.map_or("?".to_string(), |k| self.code(k));
+    self.name_kind(Kind::Array(id), &description);
+    id
   }
 
   /// The kind of maps of `key`s to `value`s.
   pub(crate) fn map_kind(&self, parts: Option<(Kind, Kind)>) -> Kind {
     let mut maps = self.maps.borrow_mut();
-    Kind::Map(maps.iter().position(|m| *m == parts).unwrap_or_else(|| {
-      maps.push(parts);
-      maps.len() - 1
-    }))
+    if let Some(i) = maps.iter().position(|m| *m == parts) {
+      return Kind::Map(i);
+    }
+    maps.push(parts);
+    let kind = Kind::Map(maps.len() - 1);
+    drop(maps);
+    let description = parts.map_or("?".to_string(), |(k, v)| {
+      format!("{} {}", self.code(k), self.code(v))
+    });
+    self.name_kind(kind, &description);
+    kind
   }
 
   /// The kinds of the keys and values of maps of `kind` (`None` for `[:]`).
@@ -178,7 +192,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       return i;
     }
     tasks.push(result);
-    tasks.len() - 1
+    let id = tasks.len() - 1;
+    drop(tasks);
+    self.name_kind(Kind::Task(id), &self.code(result));
+    id
   }
 
   pub(crate) fn task_result(&self, id: usize) -> Kind {
@@ -230,14 +247,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// same union.
   pub(crate) fn intern_union(&self, members: Vec<Kind>) -> usize {
     let mut flat: Vec<Kind> = members.into_iter().flat_map(|k| self.members(k)).collect();
-    flat.sort_by_key(|k| k.code());
+    flat.sort_by_key(|k| self.code(*k));
     flat.dedup();
     let mut unions = self.unions.borrow_mut();
     if let Some(i) = unions.iter().position(|u| *u == flat) {
       return i;
     }
+    let description = flat
+      .iter()
+      .map(|k| self.code(*k))
+      .collect::<Vec<_>>()
+      .join(" ");
     unions.push(flat);
-    unions.len() - 1
+    let id = unions.len() - 1;
+    drop(unions);
+    self.name_kind(Kind::Union(id), &description);
+    id
   }
 
   /// The member kinds of a union, in its order; any other kind is its own only member.
@@ -339,9 +364,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     }
     let id = {
       let mut boxes = self.boxes.borrow_mut();
-      boxes.push((key, None));
+      boxes.push((key.clone(), None));
       boxes.len() - 1
     };
+    self.name_kind(Kind::Boxed(id), &key);
     self.boxing.borrow_mut().push(name.to_string());
     // What's around the box doesn't matter in it: an `Option<Nest>`'s `Nest` has an
     // `Option<Nest>` too, which ends at this box.

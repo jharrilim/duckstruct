@@ -87,7 +87,10 @@ pub f __ds_row_maybe_{ty}(row: Row, column: string): Result<Option<{ty}>, Sqlite
   let mut types = FxHashMap::default();
   let mut entries = FxHashMap::default();
   let mut problems = Vec::new();
-  for (k, ty) in requests.iter().enumerate() {
+  // Named after the type, so another type read from a row leaves the names as they were.
+  let mut ids = crate::stable_ids::StableIds::default();
+  for ty in requests {
+    let (k, _) = ids.id(ty);
     match reads(db, option, ty) {
       Ok(reads) => {
         let name = format!("__ds_row_of{}", k);

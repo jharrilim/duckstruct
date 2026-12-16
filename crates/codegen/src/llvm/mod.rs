@@ -28,13 +28,14 @@ pub mod maps;
 pub mod mbedtls;
 mod mir;
 mod module;
+mod names;
 pub mod net;
 mod rc;
 mod runtime;
 pub mod sort;
 pub mod sqlite;
 mod string_methods;
-mod strings;
+pub(crate) mod strings;
 pub mod tasks;
 mod updates;
 mod values;
@@ -91,6 +92,12 @@ pub struct LlvmGenerator<'tycheck> {
   boxes: RefCell<Vec<(String, Option<Option<Kind>>)>>,
   /// The structs that hold themselves through their fields, worked out once.
   holders: RefCell<Option<std::collections::HashSet<String>>>,
+  /// Each kind's code, for names (see `names`).
+  codes: RefCell<names::Codes<Kind>>,
+  /// What tells each function body apart from others of its name (see `site_label`).
+  site_labels: RefCell<names::Codes<tycheck::typed_db::TypedDatabaseIdx>>,
+  /// Each function's body in the HIR, with the function it's the body of.
+  functions_by_body: std::cell::OnceCell<HashMap<hir::DatabaseIdx, hir::DatabaseIdx>>,
   /// Whether the program can cancel tasks, found out by lowering it once as if it couldn't
   /// (see `lower`).
   cancels: Cell<bool>,
@@ -126,6 +133,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       boxing: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
       holders: RefCell::new(None),
+      codes: RefCell::new(names::Codes::default()),
+      site_labels: RefCell::new(names::Codes::default()),
+      functions_by_body: std::cell::OnceCell::new(),
       cancels: Cell::new(false),
       memory_report: false,
       address_sanitizer: false,

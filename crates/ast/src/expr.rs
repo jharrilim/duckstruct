@@ -668,6 +668,16 @@ impl PathExpr {
 #[derive(Debug, Clone)]
 pub struct Function(pub(crate) SyntaxNode);
 impl Function {
+  /// Where it's written, in terms that stay the same when other parts of its file change:
+  /// a named function by its name, after where that's written (`/hello`, or
+  /// `impl Show for Point/show` for a method); any other by where it's written and how many
+  /// functions come before it there (`/hello#0` for the first lambda in `hello`). In a
+  /// top-level statement that's not a function, an impl or a trait, the statement's text
+  /// stands for where.
+  pub fn place(&self) -> String {
+    place_of(&self.0)
+  }
+
   /// Each parameter's default, lined up with `params`.
   pub fn param_defaults(&self) -> Vec<Option<crate::ty::ParameterDefault>> {
     crate::ty::param_defaults(&self.0)
@@ -1368,5 +1378,80 @@ impl ForExpression {
 
   pub fn span(&self) -> TextRange {
     self.0.text_range()
+  }
+}
+
+fn is_function(node: &SyntaxNode) -> bool {
+  matches!(
+    node.kind(),
+    SyntaxKind::AnonymousFunction
+      | SyntaxKind::AnonymousFunctionExpression
+      | SyntaxKind::NamedFunction
+      | SyntaxKind::NamedFunctionExpression
+  )
+}
+
+fn function_name(node: &SyntaxNode) -> Option<String> {
+  match node.kind() {
+    SyntaxKind::NamedFunction | SyntaxKind::NamedFunctionExpression => {
+      Function(node.clone()).name().map(|t| t.text().to_string())
+    }
+    _ => None,
+  }
+}
+
+/// See [`Function::place`].
+fn place_of(function: &SyntaxNode) -> String {
+  // What it's written in: the nearest named function around it, or else its top-level
+  // statement.
+  let around = function.ancestors().skip(1).find(|a| {
+    (is_function(a) && function_name(a).is_some())
+      || a.parent().is_some_and(|p| p.parent().is_none())
+  });
+  let (label, node) = match &around {
+    Some(a) if is_function(a) && function_name(a).is_some() => (place_of(a), a),
+    Some(a) => (item_label(a), a),
+    None => (String::new(), function),
+  };
+  match function_name(function) {
+    Some(name) => format!("{}/{}", label, name),
+    None => {
+      let before = node
+        .descendants()
+        .filter(|d| is_function(d) && d != node)
+        .position(|d| d == *function)
+        .unwrap_or(0);
+      format!("{}#{}", label, before)
+    }
+  }
+}
+
+/// What tells a top-level statement apart from the others of its file: an impl's or a
+/// trait's header (`impl Show for Point`), a function's name, or else its text.
+fn item_label(item: &SyntaxNode) -> String {
+  match item.kind() {
+    SyntaxKind::ImplStatement | SyntaxKind::TraitStatement => item
+      .children_with_tokens()
+      .take_while(|e| e.kind() != SyntaxKind::LeftBrace)
+      .filter(|e| {
+        !matches!(
+          e.kind(),
+          SyntaxKind::Whitespace | SyntaxKind::Comment | SyntaxKind::CommentEnd
+        )
+      })
+      .map(|e| e.to_string().trim().to_string())
+      .collect::<Vec<_>>()
+      .join(" "),
+    _ if is_function(item) => format!("f {}", function_name(item).unwrap_or_default()),
+    _ => match item
+      .children()
+      .find(is_function)
+      .filter(|f| function_name(f).is_some())
+    {
+      Some(f) if f.text_range().start() == item.text_range().start() => {
+        format!("f {}", function_name(&f).unwrap_or_default())
+      }
+      _ => item.text().to_string(),
+    },
   }
 }

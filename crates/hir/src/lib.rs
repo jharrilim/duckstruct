@@ -12,6 +12,7 @@ mod prelude;
 mod prune;
 mod reach;
 mod rows;
+mod stable_ids;
 pub mod stmt;
 pub mod ty;
 

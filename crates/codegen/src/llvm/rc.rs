@@ -108,30 +108,40 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str | Kind::Bytes => {
-        self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
+      Kind::Str | Kind::Bytes => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
           rc.release_then(b, f, p, |_, _| Ok(()))
-        })
-      }
+        },
+      ),
       // So is a map's, with its keys and values.
-      Kind::Map(_) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
-        let p = f.get_nth_param(0).expect("value").into_pointer_value();
-        rc.release_then(b, f, p, |b, _| rc.clear_map(b, p, kind))
-      }),
+      Kind::Map(_) => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
+          let p = f.get_nth_param(0).expect("value").into_pointer_value();
+          rc.release_then(b, f, p, |b, _| rc.clear_map(b, p, kind))
+        },
+      ),
       // A box: at its last reference, what it holds goes too.
-      Kind::Boxed(id) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
-        let p = f.get_nth_param(0).expect("value").into_pointer_value();
-        let inner = rc.generator.box_inner(id);
-        rc.release_then(b, f, p, |b, _| {
-          if let Some(drop_inner) = rc.drop(inner)? {
-            let ty = rc.generator.kind_type(inner, rc.context);
-            let v = e(b.build_load(ty, p, "boxed"))?;
-            e(b.build_call(drop_inner, &[v.into()], ""))?;
-          }
-          Ok(())
-        })
-      }),
+      Kind::Boxed(id) => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
+          let p = f.get_nth_param(0).expect("value").into_pointer_value();
+          let inner = rc.generator.box_inner(id);
+          rc.release_then(b, f, p, |b, _| {
+            if let Some(drop_inner) = rc.drop(inner)? {
+              let ty = rc.generator.kind_type(inner, rc.context);
+              let v = e(b.build_load(ty, p, "boxed"))?;
+              e(b.build_call(drop_inner, &[v.into()], ""))?;
+            }
+            Ok(())
+          })
+        },
+      ),
       Kind::Array(arr) => self.array_fn("ds_drop", kind, move |rc, b, f, data, _| {
         let elem = rc.generator.array_elem(arr);
         rc.release_then(b, f, data, |b, f| {
@@ -151,11 +161,15 @@ impl<'ctx> Rc<'_, 'ctx> {
       }),
       Kind::Union(_) => self.live_member("ds_drop", kind, |rc, k| rc.drop(k)),
       // At 0, the result (when there is one yet) goes too.
-      Kind::Task(id) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
-        let p = f.get_nth_param(0).expect("value").into_pointer_value();
-        let result = rc.generator.task_result(id);
-        rc.release_then(b, f, p, |b, f| rc.release_task_result(b, f, p, result))
-      }),
+      Kind::Task(id) => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
+          let p = f.get_nth_param(0).expect("value").into_pointer_value();
+          let result = rc.generator.task_result(id);
+          rc.release_then(b, f, p, |b, f| rc.release_task_result(b, f, p, result))
+        },
+      ),
       // An object or function value has no count of its own: `drop` what it holds.
       _ => self.each_part("ds_drop", kind, |rc, k| rc.drop(k)),
     }
@@ -170,15 +184,19 @@ impl<'ctx> Rc<'_, 'ctx> {
     part_fn: impl Fn(&Self, Kind) -> Result<Option<FunctionValue<'ctx>>, String>,
   ) -> Result<Option<FunctionValue<'ctx>>, String> {
     let parts = self.generator.counted_parts(kind);
-    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
-      let value = f.get_nth_param(0).expect("value").into_struct_value();
-      for (index, part_kind) in parts {
-        let part = e(b.build_extract_value(value, index, "part"))?;
-        let callee = part_fn(rc, part_kind)?.expect("counted part");
-        e(b.build_call(callee, &[part.into()], ""))?;
-      }
-      Ok(())
-    })
+    self.defined(
+      &format!("{}_{}", prefix, self.generator.code(kind)),
+      kind,
+      |rc, b, f| {
+        let value = f.get_nth_param(0).expect("value").into_struct_value();
+        for (index, part_kind) in parts {
+          let part = e(b.build_extract_value(value, index, "part"))?;
+          let callee = part_fn(rc, part_kind)?.expect("counted part");
+          e(b.build_call(callee, &[part.into()], ""))?;
+        }
+        Ok(())
+      },
+    )
   }
 
   /// A function `{prefix}_{code}` on a union that calls `member_fn`'s function on the
@@ -190,33 +208,37 @@ impl<'ctx> Rc<'_, 'ctx> {
     member_fn: impl Fn(&Self, Kind) -> Result<Option<FunctionValue<'ctx>>, String>,
   ) -> Result<Option<FunctionValue<'ctx>>, String> {
     let members = self.generator.members(kind);
-    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
-      let value = f.get_nth_param(0).expect("value").into_struct_value();
-      let tag = e(b.build_extract_value(value, 0, "tag"))?.into_int_value();
-      let i64_t = rc.context.i64_type();
-      for (i, member) in members.iter().enumerate() {
-        let Some(callee) = member_fn(rc, *member)? else {
-          continue;
-        };
-        let (this, next) = (
-          rc.context.append_basic_block(f, "member"),
-          rc.context.append_basic_block(f, "next"),
-        );
-        let is_this = e(b.build_int_compare(
-          IntPredicate::EQ,
-          tag,
-          i64_t.const_int(i as u64, false),
-          "is_this",
-        ))?;
-        e(b.build_conditional_branch(is_this, this, next))?;
-        b.position_at_end(this);
-        let part = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
-        e(b.build_call(callee, &[part.into()], ""))?;
-        e(b.build_unconditional_branch(next))?;
-        b.position_at_end(next);
-      }
-      Ok(())
-    })
+    self.defined(
+      &format!("{}_{}", prefix, self.generator.code(kind)),
+      kind,
+      |rc, b, f| {
+        let value = f.get_nth_param(0).expect("value").into_struct_value();
+        let tag = e(b.build_extract_value(value, 0, "tag"))?.into_int_value();
+        let i64_t = rc.context.i64_type();
+        for (i, member) in members.iter().enumerate() {
+          let Some(callee) = member_fn(rc, *member)? else {
+            continue;
+          };
+          let (this, next) = (
+            rc.context.append_basic_block(f, "member"),
+            rc.context.append_basic_block(f, "next"),
+          );
+          let is_this = e(b.build_int_compare(
+            IntPredicate::EQ,
+            tag,
+            i64_t.const_int(i as u64, false),
+            "is_this",
+          ))?;
+          e(b.build_conditional_branch(is_this, this, next))?;
+          b.position_at_end(this);
+          let part = e(b.build_extract_value(value, i as u32 + 1, "member"))?;
+          e(b.build_call(callee, &[part.into()], ""))?;
+          e(b.build_unconditional_branch(next))?;
+          b.position_at_end(next);
+        }
+        Ok(())
+      },
+    )
   }
 
   /// `dup` each element of an array (taken by value): for `.push`, which copies the
@@ -281,12 +303,16 @@ impl<'ctx> Rc<'_, 'ctx> {
       IntValue<'ctx>,
     ) -> Result<(), String>,
   ) -> Result<Option<FunctionValue<'ctx>>, String> {
-    self.defined(&format!("{}_{}", prefix, kind.code()), kind, |rc, b, f| {
-      let arr = f.get_nth_param(0).expect("array").into_struct_value();
-      let data = e(b.build_extract_value(arr, 0, "data"))?.into_pointer_value();
-      let len = e(b.build_extract_value(arr, 1, "len"))?.into_int_value();
-      body(rc, b, f, data, len)
-    })
+    self.defined(
+      &format!("{}_{}", prefix, self.generator.code(kind)),
+      kind,
+      |rc, b, f| {
+        let arr = f.get_nth_param(0).expect("array").into_struct_value();
+        let data = e(b.build_extract_value(arr, 0, "data"))?.into_pointer_value();
+        let len = e(b.build_extract_value(arr, 1, "len"))?.into_int_value();
+        body(rc, b, f, data, len)
+      },
+    )
   }
 
   /// Field `index` of the header before payload `data` (0 count, 1 length, 2 capacity).

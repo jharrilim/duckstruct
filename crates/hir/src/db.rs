@@ -303,6 +303,18 @@ impl Database {
       .map(|(name, _)| name.as_str())
   }
 
+  /// Each function's body, with the function it's the body of.
+  pub fn functions_by_body(&self) -> std::collections::HashMap<DatabaseIdx, DatabaseIdx> {
+    self
+      .exprs
+      .iter()
+      .filter_map(|(idx, expr)| match expr {
+        Expr::Function { body, .. } => Some((*body, idx)),
+        _ => None,
+      })
+      .collect()
+  }
+
   /// Whether `idx` was lowered from the prelude.
   pub fn is_from_prelude(&self, idx: DatabaseIdx) -> bool {
     self
