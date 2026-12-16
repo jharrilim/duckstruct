@@ -52,6 +52,14 @@ directory is in.
 4. **What it builds stays out of the way:** in `output/run` in a project, which `ds init`
    already has git ignore, and in the cache directory for a file on its own, where each
    run replaces the last.
+5. **A build nothing has changed for isn't built again.** `ds run`, `ds test` and
+   `ds compile` keep a stamp of each build in the cache directory (`builds/`): every file
+   it read (the entry, its modules, `duckstruct.toml`) with a hash of what was in it, each
+   file it wrote with its size and time, its warnings, and a key for the `ds` that built it
+   and how (its target, whether for tests, where to). When all of that is as it was, what
+   it wrote is used again and its warnings are given again. A build forgets the stamp
+   before it starts, so one that fails part way is never reused. It's the whole build or
+   nothing: see `crates/compile/src/fingerprint.rs`.
 
 A native build of a small program takes about 20 ms, and of `examples/api-server` 2.5 s, nearly
 all of it compiling rather than linking. (`compile_file` used to generate a native program

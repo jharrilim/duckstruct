@@ -14,12 +14,10 @@ pub fn run(path: Option<PathBuf>, target: Option<Backend>, args: &[OsString]) ->
   let built = find(path.as_deref()).and_then(|program| {
     let backend = target.unwrap_or(program.backend);
     let dir = compile::run_dir(&program.entry, program.root.as_deref(), "run")?;
-    let built = Compiler::new().exiting_after(true).compile_to_run(
-      program.entry,
-      program.root,
-      TargetLang::from(backend),
-      &dir,
-    )?;
+    let built = Compiler::new()
+      .exiting_after(true)
+      .reusing_builds()
+      .compile_to_run(program.entry, program.root, TargetLang::from(backend), &dir)?;
     let mut program = command(&built, backend);
     program.args(args);
     Ok(program)

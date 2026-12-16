@@ -1,4 +1,5 @@
 mod cache;
+mod fingerprint;
 #[cfg(feature = "llvm")]
 mod link;
 pub mod manifest;
@@ -36,8 +37,9 @@ fn format_parse_errors(source: &str, file_label: &str, errors: &[ParseError]) ->
 }
 
 /// Print the warnings of a check that found no errors (to stderr, rendered like errors,
-/// with a summary line), so a compile that succeeds still shows them.
-pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) {
+/// with a summary line), so a compile that succeeds still shows them. Gives what it
+/// printed, to give again when the build is reused.
+pub(crate) fn print_warnings(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
   print_warnings_with(source, file_label, tycheck, Default::default())
 }
 
@@ -47,22 +49,22 @@ fn print_warnings_with(
   file_label: &str,
   tycheck: &TyCheck,
   files: diagnostics::SourceFiles,
-) {
+) -> String {
   let bundle = &tycheck.diagnostics.bundle;
-  if bundle
+  if !bundle
     .items
     .iter()
     .any(|d| d.severity == diagnostics::Severity::Warning)
   {
-    eprint!(
-      "{}",
-      emit_human_string(
-        source,
-        bundle,
-        &HumanEmitConfig::from_env(file_label).with_files(files)
-      )
-    );
+    return String::new();
   }
+  let rendered = emit_human_string(
+    source,
+    bundle,
+    &HumanEmitConfig::from_env(file_label).with_files(files),
+  );
+  eprint!("{}", rendered);
+  rendered
 }
 
 fn format_tycheck_errors(source: &str, file_label: &str, tycheck: &TyCheck) -> String {
@@ -160,7 +162,24 @@ struct Output {
   tests: bool,
 }
 
+/// What a build did, for its fingerprint.
+struct Build {
+  /// What there is to run.
+  built: std::path::PathBuf,
+  /// The files it wrote.
+  wrote: Vec<std::path::PathBuf>,
+  /// The entry file, as it was read.
+  source: String,
+  /// The modules' files it read, and what was in them.
+  modules: Vec<(std::path::PathBuf, String)>,
+  /// Its warnings, rendered.
+  warnings: String,
+}
+
 pub struct Compiler {
+  /// Where to keep what's needed to reuse a build, if anywhere: see
+  /// [`Compiler::reusing_builds`].
+  build_cache: Option<std::path::PathBuf>,
   /// LLVM only: make programs report their allocations at exit. See
   /// `LlvmGenerator::with_memory_report`.
   memory_report: bool,
@@ -234,9 +253,25 @@ impl Default for Compiler {
 impl Compiler {
   pub fn new() -> Self {
     Self {
+      build_cache: None,
       memory_report: false,
       exiting_after: false,
     }
+  }
+
+  /// Reuses what the last build of a file or project to the same place wrote when nothing
+  /// it read has changed (its files, and `duckstruct.toml`), nor the `ds` building it, nor
+  /// how: as the `ds` command does. Kept in `ds`'s cache directory; without one, everything
+  /// is built every time.
+  pub fn reusing_builds(self) -> Self {
+    self.reusing_builds_in(cache::cache_dir())
+  }
+
+  /// [`Compiler::reusing_builds`], keeping what it needs in `cache` (`None`: building
+  /// everything every time, the default).
+  pub fn reusing_builds_in(mut self, cache: Option<std::path::PathBuf>) -> Self {
+    self.build_cache = cache;
+    self
   }
 
   /// Says the process ends as soon as the compile does, as the `ds` command's does: what
@@ -445,7 +480,9 @@ impl Compiler {
   }
 
   /// Compiles a program to `output`, giving what there is to run: its JavaScript, its
-  /// executable if it was linked, or its object file.
+  /// executable if it was linked, or its object file. With a cache to keep builds in
+  /// ([`Compiler::reusing_builds`]), the last build is reused when nothing it read has
+  /// changed (see `fingerprint.rs`).
   fn compile_to(
     &self,
     entry_path: std::path::PathBuf,
@@ -453,6 +490,77 @@ impl Compiler {
     target: TargetLang,
     output: Output,
   ) -> Result<std::path::PathBuf, String> {
+    let builds = self.build_cache.as_deref().and_then(|cache| {
+      let how = (
+        &entry_path,
+        &project_root,
+        matches!(target, TargetLang::Llvm),
+        &output.path,
+        &output.executable,
+        output.tests,
+        self.memory_report,
+        // Warnings are given again as they were rendered.
+        std::env::var_os("NO_COLOR").is_some(),
+      );
+      let key = fingerprint::key(&how)?;
+      Some(fingerprint::Fingerprint::new(cache, &output.path, key))
+    });
+    let Some(builds) = builds else {
+      return self
+        .build_to(entry_path, project_root, target, output)
+        .map(|b| b.built);
+    };
+    let quiet = output.quiet;
+    if let Some(reused) = builds.reusable() {
+      eprint!("{}", reused.warnings);
+      if !quiet {
+        // From the current directory, as a build says it, when it's inside that.
+        let here = std::env::current_dir().unwrap_or_default();
+        let shown = reused.built.strip_prefix(&here).unwrap_or(&reused.built);
+        println!(
+          "{} => {} (unchanged)",
+          entry_path.display(),
+          shown.display()
+        );
+      }
+      return Ok(reused.built);
+    }
+    builds.forget();
+    // The manifest says where to build, and what: read before building, so that a change
+    // made while it builds is seen next time.
+    let manifest = project_root.as_ref().map(|root| {
+      let path = root.join(manifest::MANIFEST_FILENAME);
+      let text = std::fs::read(&path);
+      (path, text)
+    });
+    let entry = entry_path.clone();
+    let build = self.build_to(entry_path, project_root, target, output)?;
+    let mut read: Vec<(&Path, &[u8])> = vec![(&entry, build.source.as_bytes())];
+    match &manifest {
+      Some((path, Ok(text))) => read.push((path, text)),
+      // Without it there's nothing to say the build is the same.
+      Some((_, Err(_))) => return Ok(build.built),
+      None => {}
+    }
+    read.extend(
+      build
+        .modules
+        .iter()
+        .map(|(p, t)| (p.as_path(), t.as_bytes())),
+    );
+    let wrote: Vec<&Path> = build.wrote.iter().map(|p| p.as_path()).collect();
+    builds.record(&read, &wrote, &build.built, &build.warnings);
+    Ok(build.built)
+  }
+
+  /// Builds a program to `output`, as [`Compiler::compile_to`], every time.
+  fn build_to(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    output: Output,
+  ) -> Result<Build, String> {
     let output_path = output.path;
     let wrote = |path: &Path| {
       if !output.quiet {
@@ -472,6 +580,8 @@ impl Compiler {
       Ok(source) => source,
       Err(e) => return Err(format!("Failed to read file: {}", e)),
     };
+    // As it was read, for the fingerprint, before tests are added to it.
+    let read = source.clone();
     let mut parsed = parse(&source);
     if !parsed.errors.is_empty() {
       return Err(format_parse_errors(
@@ -510,7 +620,31 @@ impl Compiler {
         modules::source_files(&deps),
       ));
     }
-    print_warnings_with(&source, &label, &tycheck, modules::source_files(&deps));
+    let mut warnings: String = deps.iter().map(|m| m.warnings.as_str()).collect();
+    warnings.push_str(&print_warnings_with(
+      &source,
+      &label,
+      &tycheck,
+      modules::source_files(&deps),
+    ));
+    // The files it read (the standard library's are part of `ds`).
+    let modules = deps
+      .iter()
+      .filter(|m| m.file.uri.is_some())
+      .map(|m| {
+        (
+          std::path::PathBuf::from(&m.file.path),
+          m.file.source.clone(),
+        )
+      })
+      .collect();
+    let build = |built: std::path::PathBuf, wrote: Vec<std::path::PathBuf>| Build {
+      built,
+      wrote,
+      source: read,
+      modules,
+      warnings,
+    };
     let global_external_fns = duckstruct_std::external_functions_for_backend(std_backend);
 
     match target {
@@ -518,7 +652,7 @@ impl Compiler {
         std::fs::write(&output_path, js_program(&tycheck, &global_external_fns))
           .map_err(|err| format!("Failed to write to file: {}", err))?;
         wrote(&output_path);
-        Ok(output_path)
+        Ok(build(output_path.clone(), vec![output_path]))
       }
       #[cfg(not(feature = "llvm"))]
       TargetLang::Llvm => Err(
@@ -534,13 +668,16 @@ impl Compiler {
         wrote(&output_path);
         wrote(&obj_path);
         let Some(name) = output.executable else {
-          return Ok(obj_path);
+          return Ok(build(obj_path.clone(), vec![output_path, obj_path]));
         };
         let exe_path = output_path.with_file_name(name);
         let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
         link::link_executable(&obj_path, &exe_path, &modules, &needs)?;
         wrote(&exe_path);
-        Ok(exe_path)
+        Ok(build(
+          exe_path.clone(),
+          vec![output_path, obj_path, exe_path],
+        ))
       }
     }
   }
@@ -801,5 +938,128 @@ mod tests {
       .expect_err("a parse error");
     assert!(err.contains("main.ds"), "{}", err);
     assert!(!err.contains('\x1b'), "{:?}", err);
+  }
+
+  /// A project whose entry uses `lib/one.ds`, built to JavaScript in a directory of its
+  /// own, with a cache to keep builds in.
+  struct Project {
+    dir: tempfile::TempDir,
+  }
+
+  impl Project {
+    fn new(module: &str) -> Self {
+      let dir = tempfile::tempdir().unwrap();
+      let root = dir.path().join("project");
+      std::fs::create_dir_all(root.join("lib")).unwrap();
+      std::fs::write(
+        root.join(manifest::MANIFEST_FILENAME),
+        "entrypoint = \"main.ds\"\n",
+      )
+      .unwrap();
+      std::fs::write(
+        root.join("main.ds"),
+        "use root::lib::one::{ one }\nprint(one())\n",
+      )
+      .unwrap();
+      let project = Self { dir };
+      project.write("lib/one.ds", module);
+      project
+    }
+
+    fn root(&self) -> std::path::PathBuf {
+      self.dir.path().join("project")
+    }
+
+    fn write(&self, file: &str, text: &str) {
+      std::fs::write(self.root().join(file), text).unwrap();
+    }
+
+    /// Builds it, giving what it built and when that was written.
+    fn build(&self, tests: bool) -> (std::path::PathBuf, std::time::SystemTime) {
+      let compiler = Compiler::new().reusing_builds_in(Some(self.dir.path().join("cache")));
+      let root = self.root();
+      let out = self.dir.path().join("out");
+      let run = |entry| match tests {
+        false => compiler.compile_to_run(entry, Some(root.clone()), TargetLang::Javascript, &out),
+        true => compiler.compile_tests(entry, Some(root.clone()), TargetLang::Javascript, &out),
+      };
+      let built = run(root.join("main.ds")).expect("compile ok");
+      let written = std::fs::metadata(&built).unwrap().modified().unwrap();
+      (built, written)
+    }
+  }
+
+  #[test]
+  fn an_unchanged_build_is_reused() {
+    let project = Project::new("pub f one() = 1\n");
+    let (built, first) = project.build(false);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let (again, second) = project.build(false);
+    assert_eq!(std::path::absolute(&built).unwrap(), again);
+    assert_eq!(first, second, "built again");
+    assert!(std::fs::read_to_string(&again)
+      .unwrap()
+      .contains("console.log"));
+  }
+
+  #[test]
+  fn a_changed_module_is_built_again() {
+    let project = Project::new("pub f one() = 1\n");
+    let (built, _) = project.build(false);
+    assert!(!std::fs::read_to_string(&built).unwrap().contains('2'));
+    project.write("lib/one.ds", "pub f one() = 2\n");
+    let (again, _) = project.build(false);
+    assert!(std::fs::read_to_string(&again).unwrap().contains('2'));
+    // And back: what it read is what it was, but what it wrote isn't.
+    project.write("lib/one.ds", "pub f one() = 1\n");
+    let (back, _) = project.build(false);
+    assert!(!std::fs::read_to_string(&back).unwrap().contains('2'));
+  }
+
+  #[test]
+  fn a_changed_manifest_or_entry_is_built_again() {
+    let project = Project::new("pub f one() = 1\n");
+    let (_, first) = project.build(false);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    project.write(
+      manifest::MANIFEST_FILENAME,
+      "entrypoint = \"main.ds\"\n# changed\n",
+    );
+    let (_, second) = project.build(false);
+    assert_ne!(first, second, "reused after the manifest changed");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    project.write("main.ds", "use root::lib::one::{ one }\nprint(one() + 1)\n");
+    let (_, third) = project.build(false);
+    assert_ne!(second, third, "reused after the entry changed");
+  }
+
+  #[test]
+  fn a_programs_tests_are_another_build() {
+    let project = Project::new("pub f one() = 1\n");
+    let (_, program) = project.build(false);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let (_, tests) = project.build(true);
+    assert_ne!(program, tests, "the program reused as its tests");
+  }
+
+  #[test]
+  fn a_failed_build_isnt_reused() {
+    let project = Project::new("pub f one() = 1\n");
+    let (_, first) = project.build(false);
+    project.write("lib/one.ds", "pub f one() = \n");
+    let compiler = Compiler::new().reusing_builds_in(Some(project.dir.path().join("cache")));
+    let root = project.root();
+    let failed = compiler.compile_to_run(
+      root.join("main.ds"),
+      Some(root.clone()),
+      TargetLang::Javascript,
+      &project.dir.path().join("out"),
+    );
+    assert!(failed.is_err());
+    // Back as it was, it's built again: the build that failed forgot the one before.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    project.write("lib/one.ds", "pub f one() = 1\n");
+    let (_, again) = project.build(false);
+    assert_ne!(first, again, "reused after a failed build");
   }
 }
