@@ -252,6 +252,7 @@ impl TyCheck {
     let Some(for_type) = Self::receiver_type_key(receiver_ty) else {
       return TraitLookup::None;
     };
+    self.note_type(&for_type);
     let mut in_scope: Vec<(&String, TypedDatabaseIdx, bool)> = Vec::new();
     let mut elsewhere: Option<&String> = None;
     for (trait_name, reqs) in &self.trait_requirements {
