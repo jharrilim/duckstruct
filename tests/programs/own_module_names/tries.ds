@@ -1,0 +1,9 @@
+// The prelude's, written out, and one of its own that `?` and loops work with.
+pub enum Result<T, E> { Ok { value: T }, Err { error: E } }
+enum Option { Some { value: number }, None }
+f half(n: number): Result<number, string> = if n % 2 == 0 { Result::Ok { value: n / 2 } } else { Result::Err { error: "odd" } }
+pub f quarter(n: number) = half(half(n)?)?
+f first(xs: [number]): Option = if xs.length() > 0 { Option::Some { value: xs[0] } } else { Option::None }
+f twice(xs: [number]): Option = first(xs)? * 2
+pub f shown(xs: [number]) = match twice(xs) { Option::Some { value } => "twice ${value}", Option::None => "no first" }
+pub f sum(xs: [number]) = match (for x in xs || |acc, i| acc + x) { Option::Some { value } => value, Option::None => 0 }

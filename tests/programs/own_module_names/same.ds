@@ -1,0 +1,2 @@
+pub enum Option<T> { Some { value: T }, None }
+pub f pick(xs: [number], i: number): Option<number> = xs.get(i)

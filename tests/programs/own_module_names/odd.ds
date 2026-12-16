@@ -1,0 +1,6 @@
+// The prelude's names for other things.
+enum Option { Tea, Coffee }
+trait Get { f get(self, i: number); }
+impl Get for array { f get(self, i: number) = "odd ${i}" }
+pub f drink(n: number) = match (if n > 0 { Option::Tea } else { Option::Coffee }) { Option::Tea => "tea", Option::Coffee => "coffee" }
+pub f at(xs: [number]) = xs.get(1)

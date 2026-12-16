@@ -229,7 +229,10 @@ impl TyCheck {
         .filter(|(_, methods)| methods.contains_key(method))
         .map(|(name, _)| name)
     };
-    having().find(|name| self.hir_db.hides_trait(name).is_some())?;
+    having().find(|name| {
+      let hides = self.hir_db.hides_trait(self.origin.as_deref(), name);
+      hides.is_some()
+    })?;
     let mut here = having().filter(|name| self.hir_db.in_scope(self.origin.as_deref(), name));
     match (here.next(), here.next()) {
       (Some(name), None) => Some(name.clone()),
@@ -300,7 +303,7 @@ impl TyCheck {
     match lookup {
       TraitLookup::NotInScope(trait_name) => {
         let own = hir::own_name(trait_name);
-        if let Some(hides) = self.hir_db.hides_trait(trait_name) {
+        if let Some(hides) = self.hir_db.hides_trait(self.origin.as_deref(), trait_name) {
           let label = if hides == own {
             format!("this file's own `{}` hides that trait", own)
           } else {

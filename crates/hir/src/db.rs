@@ -30,6 +30,8 @@ pub struct Database {
   prelude_names: std::collections::HashSet<String>,
   /// What the program's own items of the prelude's names do to the prelude's.
   pub(crate) redefined: crate::prelude::Redefined,
+  /// The same, of each linked module, by its name.
+  pub(crate) redefined_in: std::collections::HashMap<String, crate::prelude::Redefined>,
   /// Values written `let _ = value`: kept as expression statements, ignored on purpose.
   pub discarded: std::collections::HashSet<Idx<Expr>>,
   /// Where the expression being lowered is: in which loops' bodies or heads, and which
@@ -340,7 +342,7 @@ impl Database {
   /// `use`s import. This is what puts a trait's methods in scope.
   pub fn in_scope(&self, module: Option<&str>, name: &str) -> bool {
     if self.is_prelude(name) {
-      return module.is_some() || self.hides_trait(name).is_none();
+      return self.hides_trait(module, name).is_none();
     }
     let owner = name.rsplit_once('/').map(|(m, _)| m);
     let own = match module {
@@ -365,24 +367,48 @@ impl Database {
     self.redefined.hidden.get(name).map_or(name, String::as_str)
   }
 
-  /// The `Result` or `Option` (`name`) that a `?` or a loop without a starting value
-  /// gives in the code of `module` (`None`: the program): the prelude's, or the program's
-  /// own in its own code, if it has the same variants.
-  pub fn compilers_enum<'a>(&'a self, module: Option<&str>, name: &'a str) -> &'a str {
-    if module.is_none() && self.redefined.usable.contains(name) {
-      name
-    } else {
-      self.prelude_name(name)
+  /// What the items of `module` (`None`: the program) do to the prelude's.
+  fn redefined_by(&self, module: Option<&str>) -> Option<&crate::prelude::Redefined> {
+    match module {
+      None => Some(&self.redefined),
+      Some(m) => self.redefined_in.get(m),
     }
   }
 
-  /// When the prelude's trait `name` is out of the program's reach, its own item that's
-  /// why: one called the same, or one called what the trait's methods give.
-  pub fn hides_trait(&self, name: &str) -> Option<&str> {
-    self
-      .is_prelude(name)
-      .then(|| self.redefined.keeps_from(name))
-      .flatten()
+  /// The `Result` or `Option` (`name`) that a `?` or a loop without a starting value
+  /// gives in the code of `module` (`None`: the program): the prelude's, or the file's own,
+  /// if it has the same variants.
+  pub fn compilers_enum(&self, module: Option<&str>, name: &str) -> String {
+    let own = self
+      .redefined_by(module)
+      .is_some_and(|r| r.usable.contains(name));
+    match module {
+      None if own => name.to_string(),
+      Some(m) if own => crate::link::qualified(m, name),
+      _ => self.prelude_name(name).to_string(),
+    }
+  }
+
+  /// Which of `Result` and `Option` the enum called `name` is to `?`: the prelude's, or a
+  /// file's own with the same variants.
+  pub fn tried_enum(&self, name: &str) -> Option<&'static str> {
+    ["Result", "Option"].into_iter().find(|what| {
+      let modules = self.redefined_in.keys().map(|m| Some(m.as_str()));
+      name == self.prelude_name(what)
+        || std::iter::once(None)
+          .chain(modules)
+          .any(|m| name == self.compilers_enum(m, what))
+    })
+  }
+
+  /// When the prelude's trait `name` is out of the reach of `module` (`None`: the program),
+  /// its own item that's why: one called the same, or one called what the trait's methods
+  /// give.
+  pub fn hides_trait(&self, module: Option<&str>, name: &str) -> Option<&str> {
+    if !self.is_prelude(name) {
+      return None;
+    }
+    self.redefined_by(module)?.keeps_from(name)
   }
 
   /// Adds a named definition. A `let` that redefines a name is kept after everything

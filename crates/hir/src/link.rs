@@ -142,6 +142,7 @@ fn link_as(
     // A module's `opaque`s were reported when it was checked on its own (a standard
     // library module may have them).
     db.standard_library = true;
+    let redefined = crate::prelude::Redefined::by(&module.root);
     let (stmts, uses) = lower_items(&mut db, module.root);
     db.standard_library = false;
     db.linked.push((module.name.clone(), start..db.next_expr()));
@@ -150,6 +151,27 @@ fn link_as(
 
     let mut names = db.redefined.hidden.clone();
     let mut given = Exports::default();
+    // An item declared as the prelude's is the prelude's, for what imports it too.
+    let prelude_name = |name: &str| db.prelude_name(name).to_string();
+    let stmts: Vec<Stmt> = stmts
+      .into_iter()
+      .filter(|stmt| {
+        let Some((name, public)) = item_name(stmt) else {
+          return true;
+        };
+        let item = name.split("::").next().unwrap_or(&name);
+        if !redefined.replaced.contains(item) {
+          return true;
+        }
+        given
+          .items
+          .insert(item.to_string(), (prelude_name(item), public));
+        let its = (prelude_name(&name), public);
+        given.items.insert(name, its);
+        false
+      })
+      .collect();
+    db.redefined_in.insert(module.name.clone(), redefined);
     for stmt in &stmts {
       let Some((name, public)) = item_name(stmt) else {
         continue;

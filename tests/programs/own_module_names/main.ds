@@ -1,0 +1,19 @@
+// Modules with items of the prelude's names: each means its own in its own code, whether
+// it's checked by itself or used from here, and here the names are the prelude's.
+use tries::{ quarter, sum, shown, Result }
+use same::{ pick }
+use odd::{ drink, at }
+
+for n in [8, 6, 5] {
+  print(match quarter(n) { Result::Ok { value } => "ok ${value}", Result::Err { error } => error })
+}
+print(sum([1, 2, 3]))
+print(sum([]))
+for xs in [[4], []] {
+  print(shown(xs))
+  // Declared just as the prelude's, it is the prelude's.
+  print(match pick(xs, 0) { Option::Some { value } => value, Option::None => "none" })
+  print(match xs.get(0) { Option::Some { value } => value, Option::None => "none" })
+}
+for n in [0, 1] { print(drink(n)) }
+print(at([1, 2]))

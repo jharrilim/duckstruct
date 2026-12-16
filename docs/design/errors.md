@@ -87,7 +87,8 @@ their results directly now needs `?` or a `match`.
   a module's item would have). One declared just as the prelude's is takes its place. The
   compiler asks what `Result`, `Option` and `FileError` are called (`prelude_name`, or
   `compilers_enum` for `?` and `for ... ||`, which in the program's code work with its own
-  if that has the same variants).
+  if that has the same variants). A module's own names are treated the same way, in its own
+  code (`redefined_in`), so it means the same used from another file as checked by itself.
 - **`?` is built in for `Result` and `Option`.** Opening it to other types through a
   trait (the `Try` idea above) is left until a type needs it.
 - **An `impl` for an enum** is one for each variant, and a method call on a value that

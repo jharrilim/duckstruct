@@ -710,10 +710,7 @@ impl TyCheck {
       None => checked,
     };
     // Starting from the first element, there may be none: what was built, if anything.
-    let option = from_first.then(|| {
-      let name = self.hir_db.compilers_enum(self.origin.as_deref(), "Option");
-      name.to_string()
-    });
+    let option = from_first.then(|| self.hir_db.compilers_enum(self.origin.as_deref(), "Option"));
     let final_ty = match (final_ty, &option) {
       (Ty::Error, _) => Ty::Error,
       (ty, Some(option)) => self.enum_ty(option, &[ty.deconst()]),

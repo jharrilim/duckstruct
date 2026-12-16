@@ -105,10 +105,10 @@ impl TyCheck {
           "Option"
         };
         let whose = |n: &str| {
-          if n == what {
-            "this file's own"
-          } else {
+          if n == self.hir_db.prelude_name(what) {
             "the prelude's"
+          } else {
+            "a file's own"
           }
         };
         self.diagnostics.push_labeled(
@@ -198,15 +198,14 @@ impl TyCheck {
   }
 
   /// Which of `Result` and `Option` the enum variant `variant` is of, and what that's
-  /// called: the prelude's, or the program's own with the same variants.
+  /// called: the prelude's, or a file's own with the same variants.
   fn try_family<'v>(&self, variant: &'v str) -> Option<(TryKind, &'v str)> {
     let (name, _) = variant.split_once("::")?;
-    [("Result", TryKind::Result), ("Option", TryKind::Option)]
-      .into_iter()
-      .find(|(n, _)| {
-        name == self.hir_db.prelude_name(n) || name == self.hir_db.compilers_enum(None, n)
-      })
-      .map(|(_, kind)| (kind, name))
+    let kind = match self.hir_db.tried_enum(name)? {
+      "Result" => TryKind::Result,
+      _ => TryKind::Option,
+    };
+    Some((kind, name))
   }
 
   /// A `Result`'s (or `Option`'s) parts, from its type: which it is and what it's called,
@@ -284,10 +283,7 @@ impl TyCheck {
       Some(TryKind::Option) => ("Option", "Some", vec![value.deconst()]),
     };
     let enum_name = if try_scope.name.is_empty() {
-      self
-        .hir_db
-        .compilers_enum(self.origin.as_deref(), what)
-        .to_string()
+      self.hir_db.compilers_enum(self.origin.as_deref(), what)
     } else {
       try_scope.name
     };
