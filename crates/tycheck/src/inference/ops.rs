@@ -256,13 +256,14 @@ impl TyCheck {
         (Ty::Number(_), Ty::Generic) => Ty::Number(None),
         (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
         (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
-        (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::String(Some(lhs + &rhs)),
+        (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::String(Some([&*lhs, &*rhs].concat().into())),
         (Ty::String(_), Ty::Generic) => Ty::String(None),
         (Ty::Generic, Ty::String(_)) => Ty::String(None),
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
         // `"count: " + 3`: the number written as text.
         (l @ Ty::String(_), r @ Ty::Number(_)) | (l @ Ty::Number(_), r @ Ty::String(_)) => {
-          Ty::String(l.known_text().zip(r.known_text()).map(|(l, r)| l + &r))
+          let text = l.known_text().zip(r.known_text()).map(|(l, r)| l + &r);
+          Ty::String(text.map(Into::into))
         }
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Bytes(Some([lhs, rhs].concat())),
         (Ty::Bytes(_), Ty::Bytes(_) | Ty::Generic) | (Ty::Generic, Ty::Bytes(_)) => Ty::Bytes(None),

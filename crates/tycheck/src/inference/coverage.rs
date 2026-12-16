@@ -304,7 +304,7 @@ impl TyCheck {
         Self::value_written(&atom.ty)
       } else {
         let head = match &atom.ty {
-          Ty::Instance(name, _) => name.clone(),
+          Ty::Instance(name, _) => name.to_string(),
           ty => ty.written().to_string(),
         };
         let fields: Vec<String> = atom

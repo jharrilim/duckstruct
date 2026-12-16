@@ -15,7 +15,7 @@ impl TyCheck {
         .get(name)
         .into_iter()
         .flatten()
-        .map(|v| Ty::Instance(v.clone(), args.to_vec()))
+        .map(|v| Ty::Instance(v.into(), args.to_vec()))
         .collect::<Vec<_>>(),
     )
   }
@@ -71,8 +71,8 @@ impl TyCheck {
   pub(super) fn substitute(ty: &Ty, bindings: &FxIndexMap<String, Ty>) -> Ty {
     let sub = |t: &Ty| Self::substitute(t, bindings);
     match ty {
-      Ty::Param(name) => bindings.get(name).cloned().unwrap_or(Ty::Generic),
-      Ty::Instance(name, args) => Ty::Instance(name.clone(), args.iter().map(sub).collect()),
+      Ty::Param(name) => bindings.get(name.as_str()).cloned().unwrap_or(Ty::Generic),
+      Ty::Instance(name, args) => Ty::Instance(*name, args.iter().map(sub).collect()),
       Ty::Array(ArrayTy::Of(e)) => Ty::array_of(sub(e)),
       Ty::Array(ArrayTy::Elements(es)) => Ty::array_elements(es.iter().map(sub).collect()),
       Ty::Object(Some(fields)) => Ty::Object(Some(
@@ -196,11 +196,11 @@ impl TyCheck {
           Ty::Task(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }
         // A type parameter of the declaration being checked.
-        _ if self.type_param_scope.contains(name) => Ty::Param(name.clone()),
+        _ if self.type_param_scope.contains(name) => Ty::Param(name.into()),
         _ if self.struct_names.contains(name) => {
           let params = self.params_of(name, module_map).len();
           let args = self.checked_args(name, params, args, span);
-          Ty::Instance(name.clone(), args)
+          Ty::Instance(name.into(), args)
         }
         // An enum: any of its variants, which share its type parameters.
         _ if self.enum_variants.contains_key(name) => {
@@ -213,7 +213,7 @@ impl TyCheck {
         }
         // A trait: any value whose type implements it.
         _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
-          Ty::Trait(name.clone())
+          Ty::Trait(name.into())
         }
         _ => {
           self.diagnostics.push_labeled(
@@ -234,7 +234,7 @@ impl TyCheck {
         let name = format!("{}::{}", enum_name, variant);
         let params = self.params_of(&name, module_map).len();
         let args = self.checked_args(&name, params, args, span);
-        Ty::Instance(name, args)
+        Ty::Instance(name.into(), args)
       }
       [enum_name, variant] if self.enum_variants.contains_key(enum_name) => {
         self.push_no_variant(enum_name, variant, span);
@@ -246,7 +246,7 @@ impl TyCheck {
           Some(dep) if dep.struct_fields.contains_key(name) => {
             let params = dep.struct_params.get(name).map(Vec::len).unwrap_or(0);
             let args = self.checked_args(name, params, args, span);
-            Ty::Instance(name.clone(), args)
+            Ty::Instance(name.into(), args)
           }
           Some(_) => {
             self.diagnostics.push_labeled(
@@ -549,7 +549,7 @@ impl TyCheck {
       Ty::Trait(name) => Ty::Object(Some(
         self
           .trait_requirements
-          .get(name)
+          .get(name.as_str())
           .map(|methods| {
             methods
               .iter()

@@ -34,7 +34,7 @@ use crate::primitive_methods::PrimitiveMethodDescriptor;
 use crate::primitive_methods::PrimitiveReceiverKind;
 use crate::scope::{is_name_for, written_name, Later, PendingDef, Scope, Unfinished};
 use crate::typed_db::{TypedDatabase, TypedDatabaseIdx};
-use crate::typed_hir::{ArrayTy, FunctionDef, Ty, TypedExpr, TypedStmt};
+use crate::typed_hir::{ArrayTy, FunctionDef, Name, Ty, TypedExpr, TypedStmt};
 use ast::Expr as AstExpr;
 use data_structures::{index_map, FxIndexMap};
 use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};
@@ -693,7 +693,7 @@ impl TyCheck {
           }
           let ctor = self
             .ty_db
-            .alloc(TypedExpr::StructConstructor { name: name.clone() });
+            .alloc(TypedExpr::StructConstructor { name: name.into() });
           scope.define(name.clone(), ctor);
           TypedStmt::StructDef {
             name: name.clone(),
@@ -832,7 +832,7 @@ impl TyCheck {
       }
       Expr::Number { n, .. } => TypedExpr::Number { val: Some(*n) },
       Expr::String { s, .. } => TypedExpr::String {
-        val: Some(s.clone()),
+        val: Some(s.as_str().into()),
       },
       Expr::Bytes { bytes, .. } => TypedExpr::Bytes {
         val: Some(bytes.clone()),
@@ -1834,7 +1834,7 @@ impl TyCheck {
           .with_primary_label("called like a function".to_string())
           .with_help(format!(
             "build {} with `{} {{ ... }}`",
-            crate::english::a(&name),
+            crate::english::a(name),
             name
           )),
         );

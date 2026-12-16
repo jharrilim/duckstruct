@@ -147,7 +147,7 @@ impl TyCheck {
         TryKind::Result => {
           let name = self.hir_db.prelude_name("Error");
           let hidden = name != "Error";
-          let error_trait = Ty::Trait(name.to_string());
+          let error_trait = Ty::Trait(name.into());
           if !matches!(error, Ty::Generic) && !self.fits(&error, &error_trait) {
             let (whose, help) = if hidden {
               (
@@ -290,7 +290,7 @@ impl TyCheck {
     let mut fields = FxIndexMap::default();
     fields.insert("value".to_string(), typed);
     let wrapped = self.ty_db.alloc(TypedExpr::StructInstance {
-      name: format!("{}::{}", enum_name, variant),
+      name: format!("{}::{}", enum_name, variant).into(),
       fields,
       args: args.clone(),
     });

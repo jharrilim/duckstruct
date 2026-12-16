@@ -68,7 +68,7 @@ impl TyCheck {
     };
     for test in &tests {
       if let TypeTest::Struct(name) = test {
-        self.tested_structs.insert(name.clone());
+        self.tested_structs.insert(name.to_string());
       }
     }
     self.ty_db.alloc(TypedExpr::Is { subject, tests, ty })
@@ -470,7 +470,7 @@ impl TyCheck {
       match self.type_test(&member) {
         Some(test) => {
           if let TypeTest::Struct(name) = &test {
-            self.tested_structs.insert(name.clone());
+            self.tested_structs.insert(name.to_string());
           }
           tests.push(test)
         }
@@ -662,8 +662,8 @@ impl TyCheck {
       Ty::Boolean(None) => TypeTest::Boolean,
       Ty::Array(ArrayTy::Of(elem)) if matches!(**elem, Ty::Generic) => TypeTest::Array,
       Ty::Object(None) => TypeTest::Object,
-      Ty::Instance(name, _) => TypeTest::Struct(name.clone()),
-      Ty::Trait(name) => TypeTest::Trait(name.clone()),
+      Ty::Instance(name, _) => TypeTest::Struct(*name),
+      Ty::Trait(name) => TypeTest::Trait(*name),
       _ => return None,
     })
   }

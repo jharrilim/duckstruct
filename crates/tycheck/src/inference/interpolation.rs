@@ -23,7 +23,7 @@ impl TyCheck {
             k.push_str(t);
           }
           self.ty_db.alloc(TypedExpr::String {
-            val: Some(t.clone()),
+            val: Some(t.as_str().into()),
           })
         }
         Piece::Value(value) => {
@@ -63,7 +63,7 @@ impl TyCheck {
     }
     self.ty_db.alloc(TypedExpr::Interpolated {
       parts,
-      ty: Ty::String(known),
+      ty: Ty::String(known.map(Into::into)),
     })
   }
 }

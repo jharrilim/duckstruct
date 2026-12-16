@@ -33,7 +33,7 @@ impl TyCheck {
     if fields.is_empty() {
       // Its type parameters, if any, stay open (`Option::None` fits any `Option<T>`).
       return Some(self.ty_db.alloc(TypedExpr::StructInstance {
-        name,
+        name: name.into(),
         fields: FxIndexMap::default(),
         args: Vec::new(),
       }));
@@ -105,7 +105,7 @@ impl TyCheck {
           return self.ty_db.alloc(TypedExpr::Error);
         };
         match self.ty_db.expr(&def) {
-          TypedExpr::StructConstructor { name } => name.clone(),
+          TypedExpr::StructConstructor { name } => name.to_string(),
           _ => {
             self.diagnostics.push_labeled(
               "type::not_a_struct",
@@ -324,7 +324,7 @@ impl TyCheck {
         .collect()
     };
     self.ty_db.alloc(TypedExpr::StructInstance {
-      name: struct_name,
+      name: struct_name.into(),
       fields: typed_fields,
       args,
     })
@@ -338,12 +338,12 @@ impl TyCheck {
       (_, Ty::Generic | Ty::Error) => {}
       (Ty::Param(p), a) => {
         let a = a.deconst();
-        let bound = match bindings.get(p) {
+        let bound = match bindings.get(p.as_str()) {
           Some(old) if old.type_eq(&a) => old.clone(),
           Some(old) => Ty::union(vec![old.clone(), a]),
           None => a,
         };
-        bindings.insert(p.clone(), bound);
+        bindings.insert(p.to_string(), bound);
       }
       // `T | [T]`: each type the value may have goes to the member written for it (`[3]` to
       // `[T]`), and to the bare `T` when there's none. With two bare parameters (`A | B`)
@@ -525,7 +525,7 @@ impl TyCheck {
       if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.
         if !self.struct_has_trait_method(name, field) {
-          let name = name.clone();
+          let name = *name;
           self.push_opaque(&name, &module, span, false);
           return self.ty_db.alloc(TypedExpr::Error);
         }
@@ -585,7 +585,7 @@ impl TyCheck {
       Ty::Trait(name)
         if self
           .trait_requirements
-          .get(&name)
+          .get(name.as_str())
           .is_some_and(|methods| methods.contains_key(field)) =>
       {
         Ty::Generic
@@ -845,7 +845,7 @@ impl TyCheck {
       // A trait's methods (called; the call is checked against the trait).
       Ty::Trait(trait_name) => self
         .trait_requirements
-        .get(trait_name)
+        .get(trait_name.as_str())
         .is_some_and(|methods| methods.contains_key(field)),
       // Primitives and arrays are checked where their fields are read.
       Ty::Array(_)
