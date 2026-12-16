@@ -26,6 +26,8 @@ use std::process::Command;
 
 use compile::{Compiler, TargetLang};
 
+#[path = "support/parallel.rs"]
+mod parallel;
 mod random;
 #[cfg(feature = "llvm")]
 mod tls;
@@ -159,26 +161,34 @@ fn run_with_stderr(cmd: &mut Command) -> Result<(String, String), String> {
 }
 
 /// Run each program with `run_one` (which returns its output), comparing against the
-/// expected output, and fail with every mismatch at once.
-fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String>) {
-  let mut failures = Vec::new();
-  let mut checked = 0;
-  for program in programs() {
-    if let Some(reason) = skip_reason(&program, backend) {
-      eprintln!("skipping {} on {}: {}", program.name, backend, reason);
-      continue;
-    }
+/// expected output, and fail with every mismatch at once. Programs run several at a time
+/// (`tests/support/parallel.rs`), each in its own directory.
+fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
+  let programs: Vec<Program> = programs()
+    .into_iter()
+    .filter(|program| match skip_reason(program, backend) {
+      Some(reason) => {
+        eprintln!("skipping {} on {}: {}", program.name, backend, reason);
+        false
+      }
+      None => true,
+    })
+    .collect();
+  let checked = programs.len();
+  let failures: Vec<String> = parallel::map(&programs, |program| {
     let dir = tempfile::tempdir().expect("temp dir");
-    checked += 1;
-    match run_one(&program, dir.path()) {
-      Ok(actual) if actual == program.expected => {}
-      Ok(actual) => failures.push(format!(
+    match run_one(program, dir.path()) {
+      Ok(actual) if actual == program.expected => None,
+      Ok(actual) => Some(format!(
         "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
         program.name, backend, program.expected, actual
       )),
-      Err(e) => failures.push(format!("{} ({}): {}", program.name, backend, e)),
+      Err(e) => Some(format!("{} ({}): {}", program.name, backend, e)),
     }
-  }
+  })
+  .into_iter()
+  .flatten()
+  .collect();
   assert!(
     failures.is_empty(),
     "{} of {} programs failed on {}:\n\n{}",
@@ -229,11 +239,15 @@ fn build_llvm(
   program: &Program,
   dir: &Path,
 ) -> Result<std::path::PathBuf, String> {
-  // SQLite, compiled for the programs that use it, is kept with the tests' own files.
-  std::env::set_var(
-    "DUCKSTRUCT_CACHE",
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
-  );
+  // SQLite, compiled for the programs that use it, is kept with the tests' own files. Set
+  // once, before programs are built on several threads.
+  static CACHE: std::sync::Once = std::sync::Once::new();
+  CACHE.call_once(|| {
+    std::env::set_var(
+      "DUCKSTRUCT_CACHE",
+      Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
+    )
+  });
   fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
   fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
   write_modules(program, &dir.join("src"))?;
@@ -413,7 +427,7 @@ fn programs_have_only_what_they_use_of_a_module() {
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm_memory() {
-  let reports = std::cell::RefCell::new(Vec::new());
+  let reports = std::sync::Mutex::new(Vec::new());
   check_all("llvm", |program, dir| {
     let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
     // A program that stops partway doesn't count what it was still using.
@@ -428,12 +442,17 @@ fn programs_llvm_memory() {
     if !counts.starts_with("live=0 ") {
       return Err(format!("memory still in use at exit: {}", counts));
     }
-    reports
-      .borrow_mut()
-      .push(format!("{}: {}", program.name, counts));
+    reports.lock().unwrap().push((
+      program.name.clone(),
+      format!("{}: {}", program.name, counts),
+    ));
     Ok(stdout)
   });
-  insta::assert_snapshot!(reports.into_inner().join("\n"));
+  // In the programs' order, whichever finished first.
+  let mut reports = reports.into_inner().unwrap();
+  reports.sort_by(|a, b| a.0.cmp(&b.0));
+  let reports: Vec<String> = reports.into_iter().map(|(_, line)| line).collect();
+  insta::assert_snapshot!(reports.join("\n"));
 }
 
 /// `print` writes each line as it's printed, whatever stdout is, as `console.log` does: a

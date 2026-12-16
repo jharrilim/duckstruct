@@ -395,47 +395,59 @@ fn generate(seed: u64) -> (Program, Vec<String>) {
   (program, functions)
 }
 
+/// What's wrong with random program `seed`, run with `run_one`: each function whose two
+/// answers differ, or that it doesn't compile or stops.
+fn problems_of(
+  seed: u64,
+  run_one: impl Fn(&Program, &Path) -> Result<String, String>,
+) -> Vec<String> {
+  let mut problems = Vec::new();
+  let (program, functions) = generate(seed);
+  let dir = tempfile::tempdir().expect("temp dir");
+  let output = match run_one(&program, dir.path()) {
+    Ok(output) => output,
+    Err(e) => {
+      let saved = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("random_{seed}.ds"));
+      fs::write(&saved, &program.source).expect("saves the program");
+      // The error, after any warnings.
+      let e = e.split_at(e.find("error[").unwrap_or(0)).1;
+      let e: String = e.chars().take(600).collect();
+      problems.push(format!("program {seed} ({}): {e}", saved.display()));
+      return problems;
+    }
+  };
+  let Some((known, unknown)) = output.split_once("--\n") else {
+    problems.push(format!("program {seed} printed:\n{output}"));
+    return problems;
+  };
+  let (known, unknown): (Vec<_>, Vec<_>) = (known.lines().collect(), unknown.lines().collect());
+  for (i, function) in functions.iter().enumerate() {
+    if known.get(i).is_none() || known.get(i) != unknown.get(i) {
+      let (worked_out, ran) = (known.get(i), unknown.get(i));
+      problems.push(format!(
+        "program {seed}: worked out {worked_out:?}, but ran {ran:?}\n  {function}\n  with {}",
+        program
+          .source
+          .lines()
+          .find(|l| l.starts_with("match In"))
+          .unwrap_or_default()
+      ));
+    }
+  }
+  problems
+}
+
 /// Runs the programs with `run_one`, and fails with each function whose two answers
-/// differ, and each program that doesn't compile or stops.
-fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, String>) {
+/// differ, and each program that doesn't compile or stops. Several run at once.
+fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
   let setting = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
   let from = setting("DS_RANDOM_FROM").unwrap_or(1);
   let count = setting("DS_RANDOM_COUNT").unwrap_or(count);
-  let mut problems = Vec::new();
-  for seed in from..from + count {
-    let (program, functions) = generate(seed);
-    let dir = tempfile::tempdir().expect("temp dir");
-    let output = match run_one(&program, dir.path()) {
-      Ok(output) => output,
-      Err(e) => {
-        let saved = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("random_{seed}.ds"));
-        fs::write(&saved, &program.source).expect("saves the program");
-        // The error, after any warnings.
-        let e = e.split_at(e.find("error[").unwrap_or(0)).1;
-        let e: String = e.chars().take(600).collect();
-        problems.push(format!("program {seed} ({}): {e}", saved.display()));
-        continue;
-      }
-    };
-    let Some((known, unknown)) = output.split_once("--\n") else {
-      problems.push(format!("program {seed} printed:\n{output}"));
-      continue;
-    };
-    let (known, unknown): (Vec<_>, Vec<_>) = (known.lines().collect(), unknown.lines().collect());
-    for (i, function) in functions.iter().enumerate() {
-      if known.get(i).is_none() || known.get(i) != unknown.get(i) {
-        let (worked_out, ran) = (known.get(i), unknown.get(i));
-        problems.push(format!(
-          "program {seed}: worked out {worked_out:?}, but ran {ran:?}\n  {function}\n  with {}",
-          program
-            .source
-            .lines()
-            .find(|l| l.starts_with("match In"))
-            .unwrap_or_default()
-        ));
-      }
-    }
-  }
+  let seeds: Vec<u64> = (from..from + count).collect();
+  let problems: Vec<String> = parallel::map(&seeds, |&seed| problems_of(seed, &run_one))
+    .into_iter()
+    .flatten()
+    .collect();
   assert!(
     problems.is_empty(),
     "{} problems in {count} random programs from {from}; the first:\n\n{}",

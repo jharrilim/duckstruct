@@ -5,6 +5,8 @@ edition = "2021"
 description = "The Duckstruct compiler for the browser, for the docs site's playground."
 
 [lib]
+# No doctests here: rustdoc builds every crate to look for them (docs/testing.md).
+doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

@@ -16,6 +16,9 @@ use std::process::Command;
 
 use compile::{Compiler, TargetLang};
 
+#[path = "support/parallel.rs"]
+mod parallel;
+
 struct Example {
   location: String,
   marker: String,
@@ -88,55 +91,59 @@ fn native_check_errors(entry: &Path) -> Option<String> {
   }
 }
 
+/// What's wrong with `example`, if anything.
+fn problem(example: &Example, has_node: bool) -> Option<String> {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("main.ds");
+  fs::write(&entry, &example.code).expect("write example");
+  let compiled = Compiler::new().compile_file(entry.clone(), None, TargetLang::Javascript);
+  match (example.marker.as_str(), compiled) {
+    ("fails", Ok(())) => Some(format!(
+      "{}: marked `fails` but compiled:\n{}",
+      example.location, example.code
+    )),
+    ("fails", Err(_)) => None,
+    (_, Err(e)) if e.contains("module::native_only") => native_check_errors(&entry).map(|e| {
+      format!(
+        "{}: doesn't check for LLVM:\n{}\n{}",
+        example.location, example.code, e
+      )
+    }),
+    (_, Err(e)) => Some(format!(
+      "{}: doesn't compile:\n{}\n{}",
+      example.location, example.code, e
+    )),
+    (_, Ok(())) if has_node => {
+      // In the example's own directory, so ones that write files leave nothing behind.
+      let out = Command::new("node")
+        .arg(dir.path().join("main.js"))
+        .current_dir(dir.path())
+        .output()
+        .expect("run node");
+      (!out.status.success()).then(|| {
+        format!(
+          "{}: throws when run:\n{}\n{}",
+          example.location,
+          example.code,
+          String::from_utf8_lossy(&out.stderr)
+        )
+      })
+    }
+    (_, Ok(())) => None,
+  }
+}
+
 #[test]
 fn docs_examples_compile_and_run() {
   let has_node = Command::new("node").arg("--version").output().is_ok();
-  let mut failures = Vec::new();
-  for example in examples() {
-    if example.marker == "nocheck" {
-      continue;
-    }
-    let dir = tempfile::tempdir().expect("temp dir");
-    let entry = dir.path().join("main.ds");
-    fs::write(&entry, &example.code).expect("write example");
-    let compiled = Compiler::new().compile_file(entry.clone(), None, TargetLang::Javascript);
-    match (example.marker.as_str(), compiled) {
-      ("fails", Ok(())) => failures.push(format!(
-        "{}: marked `fails` but compiled:\n{}",
-        example.location, example.code
-      )),
-      ("fails", Err(_)) => {}
-      (_, Err(e)) if e.contains("module::native_only") => {
-        if let Some(e) = native_check_errors(&entry) {
-          failures.push(format!(
-            "{}: doesn't check for LLVM:\n{}\n{}",
-            example.location, example.code, e
-          ));
-        }
-      }
-      (_, Err(e)) => failures.push(format!(
-        "{}: doesn't compile:\n{}\n{}",
-        example.location, example.code, e
-      )),
-      (_, Ok(())) if has_node => {
-        // In the example's own directory, so ones that write files leave nothing behind.
-        let out = Command::new("node")
-          .arg(dir.path().join("main.js"))
-          .current_dir(dir.path())
-          .output()
-          .expect("run node");
-        if !out.status.success() {
-          failures.push(format!(
-            "{}: throws when run:\n{}\n{}",
-            example.location,
-            example.code,
-            String::from_utf8_lossy(&out.stderr)
-          ));
-        }
-      }
-      (_, Ok(())) => {}
-    }
-  }
+  let examples: Vec<Example> = examples()
+    .into_iter()
+    .filter(|example| example.marker != "nocheck")
+    .collect();
+  let failures: Vec<String> = parallel::map(&examples, |example| problem(example, has_node))
+    .into_iter()
+    .flatten()
+    .collect();
   assert!(
     failures.is_empty(),
     "{} docs example(s) failed:\n\n{}",

@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use formatter::{format, FormatError, Options};
 
+#[path = "../../../tests/support/parallel.rs"]
+mod parallel;
+
 fn sources_in(dir: &Path, found: &mut Vec<PathBuf>) {
   for entry in fs::read_dir(dir).expect("read directory").flatten() {
     let path = entry.path();
@@ -27,10 +30,11 @@ fn every_program_stays_the_same_program() {
   let mut sources = Vec::new();
   sources_in(&root, &mut sources);
 
-  let mut formatted = 0;
-  let mut failures = Vec::new();
-  for path in &sources {
+  // Each file's count of formattings and its failures, several files at once.
+  let results = parallel::map(&sources, |path| {
     let source = fs::read_to_string(path).expect("read source");
+    let mut formatted = 0;
+    let mut failures = Vec::new();
     for (width, semicolons) in [
       (100, false),
       (100, true),
@@ -51,7 +55,18 @@ fn every_program_stays_the_same_program() {
         Err(e) => failures.push(format!("{}: {e}", path.display())),
       }
     }
-  }
-  assert!(failures.is_empty(), "{}", failures.join("\n"));
+    (formatted, failures)
+  });
+  let formatted: usize = results.iter().map(|(n, _)| n).sum();
+  let failures: Vec<&String> = results.iter().flat_map(|(_, f)| f).collect();
+  assert!(
+    failures.is_empty(),
+    "{}",
+    failures
+      .iter()
+      .map(|f| f.as_str())
+      .collect::<Vec<_>>()
+      .join("\n")
+  );
   assert!(formatted > 600, "only {formatted} formatted");
 }

@@ -5,6 +5,10 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[lib]
+# No doctests here: rustdoc builds every crate to look for them (docs/testing.md).
+doctest = false
+
 [dependencies]
 logos = "0.12.1"
 num-derive = "0.4.2"

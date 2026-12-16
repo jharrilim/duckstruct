@@ -29,6 +29,11 @@ Rough front-to-back compiler order, then supporting crates:
 
 ## Testing
 
+**Read `docs/testing.md` before adding or moving tests, or when a run is slow.** It maps every
+kind of test to where it lives, says which to run for each crate you change, explains when
+a program test is really a checker test (the checker folds known values, so the backends never
+run), and gives the time each part of `cargo test --workspace` takes.
+
 - **Unit tests** live next to the code: `#[cfg(test)]` modules inside workspace crates (and occasionally small focused tests in `src/` files).
 - **Integration / end-to-end tests** for the compiler and language behavior live under the workspace root **`tests/`** (e.g. `tests/tycheck.rs`, `tests/compiler.rs`); they exercise multiple crates together like a real build would.
 - **Snapshot tests** use **`insta`**. Insta will write the `.snap` files in **`snapshots/`** dirs when the tests run. Snapshots are especially useful for large structured output (AST dumps, serialized trees) and for **human-readable diagnostic** output so review diffs stay readable.
@@ -37,7 +42,7 @@ Rough front-to-back compiler order, then supporting crates:
 
 Project commands live in the root **`Runtfile`** and run with **`runt`** (`runt --help` lists them).
 
-- **`runt test`** runs the workspace tests on the host (extra arguments go to `cargo test`, e.g. `runt test -- -p parser`).
+- **`runt test`** runs the workspace tests on the host (extra arguments go to `cargo test`, e.g. `runt test -- -p parser`). About 40 s once built; while working, run only the crate or test target the change touches (`docs/testing.md` has a table).
 - **`runt docker test`** runs the same tests inside the resource-limited `docker/test` image.
 - **`runt docker test --llvm`** runs the LLVM codegen tests (`--features llvm`). These run only in Docker, never on the host; see the LLVM codegen tests rule.
 - **`runt lint`** checks formatting and runs clippy; **`runt fmt`** formats the workspace.

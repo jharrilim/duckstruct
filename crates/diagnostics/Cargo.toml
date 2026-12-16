@@ -3,6 +3,10 @@ name = "diagnostics"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+# No doctests here: rustdoc builds every crate to look for them (docs/testing.md).
+doctest = false
+
 [dependencies]
 annotate-snippets = "0.12.18"
 parser = { path = "../parser" }
