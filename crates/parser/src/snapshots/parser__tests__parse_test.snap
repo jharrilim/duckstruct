@@ -1,0 +1,51 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "test \"halves ${n}\" {\n  assert(half(4) == 2)\n}\nprint(1)"
+---
+Root@0..54
+  TestStatement@0..46
+    Identifier@0..4 "test"
+    Whitespace@4..5 " "
+    InterpolatedString@5..19
+      StringStart@5..15 "\"halves ${"
+      VariableReference@15..16
+        Identifier@15..16 "n"
+      StringEnd@16..18 "}\""
+      Whitespace@18..19 " "
+    AnonymousFunction@19..46
+      BlockExpression@19..46
+        LeftBrace@19..20 "{"
+        Whitespace@20..23 "\n  "
+        FunctionCallExpression@23..44
+          VariableReference@23..29
+            Identifier@23..29 "assert"
+          ArgumentList@29..44
+            LeftParenthesis@29..30 "("
+            InfixExpression@30..42
+              FunctionCallExpression@30..38
+                VariableReference@30..34
+                  Identifier@30..34 "half"
+                ArgumentList@34..38
+                  LeftParenthesis@34..35 "("
+                  Number@35..36
+                    Number@35..36 "4"
+                  RightParenthesis@36..37 ")"
+                  Whitespace@37..38 " "
+              DoubleEquals@38..40 "=="
+              Whitespace@40..41 " "
+              Number@41..42
+                Number@41..42 "2"
+            RightParenthesis@42..43 ")"
+            Whitespace@43..44 "\n"
+        RightBrace@44..45 "}"
+        Whitespace@45..46 "\n"
+  FunctionCallExpression@46..54
+    VariableReference@46..51
+      Identifier@46..51 "print"
+    ArgumentList@51..54
+      LeftParenthesis@51..52 "("
+      Number@52..53
+        Number@52..53 "1"
+      RightParenthesis@53..54 ")"

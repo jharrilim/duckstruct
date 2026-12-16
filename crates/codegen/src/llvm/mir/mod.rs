@@ -157,10 +157,15 @@ pub(crate) enum NetOp {
   Take,
   /// The `time` module's: a timer, which the same runtime waits for.
   Sleep,
+  /// The `testing` module's: waiting for a test's turn, saying it's over, and going into or
+  /// out of a `with let` (`testing.c`).
+  Turn,
+  Turned,
+  Within,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 18] = [
+  pub(crate) const ALL: [NetOp; 21] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -179,12 +184,19 @@ impl NetOp {
     NetOp::Keep,
     NetOp::Take,
     NetOp::Sleep,
+    NetOp::Turn,
+    NetOp::Turned,
+    NetOp::Within,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
   pub(crate) fn leaf(name: &str) -> Option<NetOp> {
-    if name == "__time_sleep" {
-      return Some(NetOp::Sleep);
+    match name {
+      "__time_sleep" => return Some(NetOp::Sleep),
+      "__test_turn" => return Some(NetOp::Turn),
+      "__test_ended" => return Some(NetOp::Turned),
+      "__test_within" => return Some(NetOp::Within),
+      _ => {}
     }
     let name = name.strip_prefix("__net_")?;
     NetOp::ALL.into_iter().find(|op| op.name() == name)
@@ -211,6 +223,9 @@ impl NetOp {
       NetOp::Keep => "keep",
       NetOp::Take => "take",
       NetOp::Sleep => "sleep",
+      NetOp::Turn => "turn",
+      NetOp::Turned => "turned",
+      NetOp::Within => "within",
     }
   }
 
@@ -220,9 +235,14 @@ impl NetOp {
       NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log => &[Kind::Str],
-      NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive | NetOp::Sleep => {
-        &[Kind::Number]
-      }
+      NetOp::Accept
+      | NetOp::CloseWrite
+      | NetOp::Close
+      | NetOp::Receive
+      | NetOp::Sleep
+      | NetOp::Within => &[Kind::Number],
+      NetOp::Turn => &[Kind::Str, Kind::Number],
+      NetOp::Turned => &[],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write => &[Kind::Number, Kind::Bytes],
@@ -233,11 +253,21 @@ impl NetOp {
   }
 
   /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`,
-  /// `log`, `limit`, `keep` and `take`, which give a number, and `address`, a string.
+  /// the others that give a number, and `address`, a string.
   pub(crate) fn is_async(self) -> bool {
-    !matches!(
+    !self.gives_number() && self != NetOp::Address
+  }
+
+  pub(crate) fn gives_number(self) -> bool {
+    matches!(
       self,
-      NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Keep | NetOp::Take | NetOp::Address
+      NetOp::Close
+        | NetOp::Log
+        | NetOp::Limit
+        | NetOp::Keep
+        | NetOp::Take
+        | NetOp::Turned
+        | NetOp::Within
     )
   }
 }

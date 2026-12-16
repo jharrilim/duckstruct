@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use tycheck::asserts::{HERE, STOP, WRITTEN};
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
@@ -156,6 +157,10 @@ pub(crate) fn declare_runtime<'ctx>(
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
 
   for (name, param_count) in external_functions.iter() {
+    // `assert`, and what it's written with, are generated where they're called.
+    if matches!(name.as_str(), "assert" | WRITTEN | STOP | HERE) {
+      continue;
+    }
     let fn_name = format!("f_{}", name.replace("-", "_"));
     match name.as_str() {
       "read" => {

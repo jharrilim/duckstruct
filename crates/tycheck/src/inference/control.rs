@@ -169,6 +169,8 @@ impl TyCheck {
             .unwrap_or(span);
           let what = if guard.is_some() {
             "a `guard`"
+          } else if self.hir_db.is_asserted(condition_hir) {
+            "an `assert`"
           } else {
             "an `if`"
           };
@@ -767,6 +769,14 @@ impl TyCheck {
       .iter()
       .any(|d| d.is_error());
     self.diagnostics.bundle.items.truncate(reported);
+    // (When tests are run, a block: it says it's closing too, then calls.)
+    let close = match self.hir_db.get_expr(close) {
+      hir::Expr::Block { stmts, .. } => match stmts.last() {
+        Some(hir::Stmt::Expr(call)) => call,
+        _ => close,
+      },
+      _ => close,
+    };
     let opened = match self.hir_db.get_expr(close) {
       hir::Expr::FunctionCall { func, .. } => match self.hir_db.get_expr(func) {
         hir::Expr::ObjectFieldAccess { object, .. } => Some(*object),

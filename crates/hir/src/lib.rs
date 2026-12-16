@@ -1,7 +1,8 @@
-pub use db::{Database, DefaultOf, DefaultProblem};
+pub use db::{Database, DefaultOf, DefaultProblem, Tests};
 pub use expr::{BinaryOp, Expr, Piece, UnaryOp};
 pub use stmt::Stmt;
 
+pub mod asserts;
 mod db;
 mod decode;
 pub mod expr;
@@ -15,8 +16,8 @@ pub mod stmt;
 pub mod ty;
 
 pub use link::{
-  link, link_reached, link_standard_library, own_name, qualified, Conversion, Imports, LinkProblem,
-  Location, Module, MAP,
+  link, link_reached, link_standard_library, link_tests, own_name, qualified, Conversion, Imports,
+  LinkProblem, Location, Module, MAP, RUN_TESTS,
 };
 pub use prelude::{
   FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE,

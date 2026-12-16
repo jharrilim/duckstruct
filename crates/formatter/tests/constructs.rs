@@ -31,6 +31,15 @@ fn unchanged(source: &str) {
 }
 
 #[test]
+fn tests() {
+  check(
+    "test   \"a\"   {assert( 1==1 )\nassert(b)}\ntest \"b\" { }\ntest describe( \"x\" ,f(it){ it(\"a\",f(){assert(c)}) })",
+    "test \"a\" {\n  assert(1 == 1)\n  assert(b)\n}\ntest \"b\" {}\ntest describe(\"x\", f(it) { it(\"a\", f() { assert(c) }) })\n",
+  );
+  unchanged("// Before\ntest \"a\" {\n  // In it\n  assert(b)\n}\n");
+}
+
+#[test]
 fn spaces() {
   check(
     "let  a=1+2*-b\nlet c :number= ! d&&e[ 0 ]. g( 1,2 )?\nlet r = 1 .. n\nlet t=x  is  number",

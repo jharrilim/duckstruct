@@ -1452,6 +1452,27 @@ pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::ObjectField)
 }
 
+/// `test "name" { ... }`: the block is a function's body, as each test is called; or
+/// `test` before a call, which a testing library's tests start with.
+pub(super) fn test_stmt(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  // `test`.
+  p.bump();
+  if p.at(TokenKind::Identifier) {
+    expr(p);
+    return m.complete(p, SyntaxKind::TestStatement);
+  }
+  p.struct_literals(false, expr);
+  if p.at(TokenKind::LeftBrace) {
+    let body = p.start();
+    block_expr(p);
+    body.complete(p, SyntaxKind::AnonymousFunction);
+  } else {
+    p.expected(TokenKind::LeftBrace);
+  }
+  m.complete(p, SyntaxKind::TestStatement)
+}
+
 /// `with let name = value { ... }`: the block, with `name`, which is closed as it ends.
 pub(crate) fn with_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();

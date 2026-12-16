@@ -8,6 +8,7 @@ array_parts: live=0 allocations=435 bytes=27340
 array_search: live=0 allocations=22 bytes=855
 array_sort: live=0 allocations=2707 bytes=943486
 arrays: live=0 allocations=5 bytes=198
+assert: live=0 allocations=57 bytes=3927
 async_files: live=0 allocations=217 bytes=11422
 async_files_many: live=0 allocations=1608 bytes=93958
 async_fire_and_forget: live=0 allocations=29 bytes=1469
@@ -135,6 +136,7 @@ own_result: live=0 allocations=238 bytes=12703
 param_named_like_a_global: live=0 allocations=4 bytes=114
 pattern_literals: live=0 allocations=19 bytes=754
 pool_sizes: live=0 allocations=403 bytes=291259
+print_values: live=0 allocations=942 bytes=45895
 push_in_place: live=0 allocations=110 bytes=4012
 push_in_place_recursive: live=0 allocations=94 bytes=3053
 push_onto_widened_empty: live=0 allocations=14 bytes=583

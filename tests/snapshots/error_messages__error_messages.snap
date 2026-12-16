@@ -1771,14 +1771,32 @@ error[type::unknown_field]: `Map` has no field or method `add`
 error: could not compile `main.ds` due to 1 error
 
 
-==== printing a map
-error[type::print_map]: `print` doesn't write maps
- --> main.ds:1:7
+==== asserting a number
+error[type::mismatch]: an `assert` condition must be a boolean
+ --> main.ds:1:8
   |
-1 | print(["a": 1])
-  |       ^^^^^^^^ this is a `Map<string, number>`
+1 | assert(1)
+  |        ^ expected `boolean`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== asserting a comparison that can't hold
+warning[type::never_equal]: this comparison is always false
+ --> main.ds:2:8
   |
-  = help: print each entry: `for { key, value } in m { print("${key}: ${value}") }`
+2 | assert(n() == "1")
+  |        ^^^^^^^^^^ a `number` is never equal to a `string`
+
+warning: `main.ds` generated 1 warning
+
+
+==== assert without a condition
+error[type::arity]: this function takes 1 argument but 0 were given
+ --> main.ds:1:1
+  |
+1 | assert()
+  | ^^^^^^^^ expected 1 argument, found 0
 
 error: could not compile `main.ds` due to 1 error
 

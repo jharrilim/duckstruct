@@ -19,6 +19,10 @@
 //! A function inlined into another has no frame of its own, so it shows as the one it was
 //! inlined into; a call that ends a function can reuse that function's frame, which then
 //! doesn't show. A failure at the top level prints no backtrace: there's nothing to add.
+//!
+//! A test (`ds test`) is called by the `testing` module's runner, whose functions are the top
+//! of the test as `main` is of a program: the walk stops at them, and doesn't name them. A
+//! test that fails in its own body prints only its message.
 
 use std::collections::HashMap;
 
@@ -38,6 +42,9 @@ const TABLE_LEN: &str = "ds_frames_len";
 
 /// The name of the program's top level, `main`.
 const TOP_LEVEL: &str = "the top level";
+
+/// What the source names of the test runner's functions start with: the top of a test.
+const TEST_RUNNER: &str = "testing/";
 
 /// `ds_backtrace`, declared.
 pub(crate) fn walk<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {
@@ -85,9 +92,12 @@ pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>)
     let llvm_name = f.get_name().to_string_lossy().into_owned();
     // LLVM names the parts it splits a function into after it: `f_fetch.resume`.
     let base = llvm_name.split('.').next().unwrap_or_default();
-    let source = match base {
-      "main" => Some(TOP_LEVEL),
-      _ => source_names.get(base).map(String::as_str),
+    let (source, top) = match base {
+      "main" => (Some(TOP_LEVEL), true),
+      _ => match source_names.get(base).map(String::as_str) {
+        Some(runner) if runner.starts_with(TEST_RUNNER) => (None, true),
+        source => (source, false),
+      },
     };
     let name = match source {
       Some(source) => *names.entry(source).or_insert_with(|| {
@@ -101,9 +111,13 @@ pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>)
       None => null,
     };
     let start = f.as_global_value().as_pointer_value();
-    entries.push(context.const_struct(&[start.into(), name.into()], false));
+    let top = context.i64_type().const_int(u64::from(top), false);
+    entries.push(context.const_struct(&[start.into(), name.into(), top.into()], false));
   }
-  let entry_t = context.struct_type(&[ptr_t.into(), ptr_t.into()], false);
+  let entry_t = context.struct_type(
+    &[ptr_t.into(), ptr_t.into(), context.i64_type().into()],
+    false,
+  );
   let table = entry_t.const_array(&entries);
   let global = module.add_global(table.get_type(), None, TABLE);
   global.set_initializer(&table);

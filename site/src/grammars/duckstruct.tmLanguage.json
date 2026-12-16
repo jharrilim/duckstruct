@@ -34,6 +34,7 @@
           }
         },
         { "name": "keyword.control.duckstruct", "match": "\\bwith(?= +let\\b)" },
+        { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
         { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break|match|guard)\\b" },
         { "name": "keyword.other.duckstruct", "match": "\\b(use|as|pub|mod|new|root|is|await|sync)\\b" },
         { "name": "storage.type.duckstruct", "match": "\\b(f|let|struct|enum|trait|impl)\\b" },

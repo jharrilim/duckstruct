@@ -1,0 +1,41 @@
+3
+a"b\c
+d	e${x} $ é
+true
+["a\"b\\c\nd\te\r\${x} $ é"]
+[3, 1.5, -Infinity, NaN, 0.003]
+[true, false]
+["a", 3, true]
+["x", ""]
+[[3], [], [3, 3]]
+[]
+Point { y: 2, x: 3 }
+[Point { y: 3, x: 1 }, Point { y: 2, x: 3 }]
+{ a: { b: Empty {}, c: ["x", ""] }, z: 3 }
+{ only: Held { value: Held { value: 3 } } }
+Empty {}
+Color::Red
+[Color::Red, Color::Rgb { r: 1, g: 2 }]
+Option::Some { value: Color::Rgb { r: 1, g: 2 } }
+[Option::Some { value: "x" }, Option::None]
+Node { value: "a", next: Option::Some { value: Node { value: "b", next: Option::None } } }
+["k": [1], "": []]
+[3: "a", 4: "b"]
+[Point { y: 1, x: 3 }: [Color::Red, Color::Rgb { r: 1, g: 2 }]]
+[:]
+[{ key: "k", value: [1] }, { key: "", value: [] }]
+[f(_, _)]
+{ now: f(), on: f(_) }
+[Task]
+{ b: b"GET \"\\\$\r\n\t\xc3\xa9\x00\x7f\xcb" }
+["x", ""]
+Point { y: 3, x: 3 }
+plain
+3
+Point { y: 3, x: 1 }
+Color::Red
+s
+3
+["x", ""]
+none
+[0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]

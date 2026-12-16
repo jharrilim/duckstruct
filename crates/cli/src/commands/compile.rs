@@ -29,7 +29,8 @@ pub fn run(path: PathBuf) -> bool {
   }
 }
 
-fn report(failure: &str) {
+/// Prints why a compile failed.
+pub(super) fn report(failure: &str) {
   let colors = std::env::var_os("NO_COLOR").is_none();
   eprintln!("{}", diagnostics::render_failure(failure, colors));
 }

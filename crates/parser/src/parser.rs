@@ -7,7 +7,7 @@ use rowan::GreenNode;
 
 use crate::{
   parse_error::{Expectations, ParseError},
-  statements::stmt,
+  statements::{stmt, test_stmt},
 };
 
 use super::{event::Event, marker::Marker, source::Source};
@@ -106,7 +106,11 @@ impl<'l, 'input> Parser<'l, 'input> {
   pub(crate) fn parse(mut self) -> Vec<Event> {
     let root_marker = self.start();
     while self.source.peek_kind().is_some() {
-      stmt(&mut self);
+      if self.source.at_test() {
+        test_stmt(&mut self);
+      } else {
+        stmt(&mut self);
+      }
     }
     root_marker.complete(&mut self, SyntaxKind::Root);
 

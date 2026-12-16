@@ -76,6 +76,25 @@ pub struct Database {
   /// The parameter defaults that can't be, by the body of the function that gives the
   /// default or (on one that may not have them) of the function itself.
   default_problems: data_structures::FxHashMap<DatabaseIdx, Vec<DefaultProblem>>,
+  /// For each call that may be of the built-in `assert`, what it then does (`crate::asserts`).
+  pub(crate) asserts: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
+  /// What becomes of the program's tests.
+  pub(crate) tests: Tests,
+  /// The conditions those test.
+  pub(crate) asserted: data_structures::FxHashSet<DatabaseIdx>,
+}
+
+/// What becomes of a file's tests, `test "name" { ... }`, when it's lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tests {
+  /// They're left out: it's a program to run, or a module.
+  #[default]
+  LeftOut,
+  /// They're kept, for an editor to check with the rest of the file.
+  Checked,
+  /// They're the program: its own statements that aren't definitions are left out. The file
+  /// must end with [`crate::RUN_TESTS`].
+  Run,
 }
 
 /// What a function that gives a default gives it to.
@@ -505,6 +524,9 @@ impl Database {
   /// A statement as HIR statements: usually one (none if it couldn't be lowered), but a
   /// destructuring `let` becomes several.
   pub(crate) fn lower_stmts(&mut self, ast: ast::Stmt) -> Vec<Stmt> {
+    if let ast::Stmt::Test(test) = ast {
+      return self.lower_test(test);
+    }
     if let ast::Stmt::VariableDef(def) = &ast {
       if let Some((span, literal)) = def.case_pattern() {
         // Reported; its names are still bound, to the parts they'd read, so their uses
@@ -893,7 +915,8 @@ impl Database {
         Stmt::Expr(self.lower_guard(stmt, Some(GuardProblem::TopLevel), Vec::new(), false, end))
       }
       // Only at the top level (`lower_stmts`).
-      ast::Stmt::EnumDef(_) => return None,
+      // (Tests are lowered before this, as several.)
+      ast::Stmt::EnumDef(_) | ast::Stmt::Test(_) => return None,
       ast::Stmt::StructDef(ast) => {
         let struct_name = ast.name()?;
         Stmt::StructDef {
@@ -1405,29 +1428,64 @@ impl Database {
       return value;
     };
     let body = self.lower_block(body);
-    let close = self.lower_close(&name);
+    let mut close = self.lower_close(&name);
+    let mut opened = None;
+    if self.tests == Tests::Run {
+      // A test added inside it would find its value closed.
+      opened = Some(Stmt::Expr(self.lower_as_if("__with(1)", name.text_range())));
+      let closed = self.lower_as_if("__with(-1)", name.text_range());
+      close = self.exprs.alloc(Expr::Block {
+        stmts: vec![Stmt::Expr(closed), Stmt::Expr(close)],
+        span,
+      });
+    }
     let closing = self.exprs.alloc(Expr::Closing {
       body,
       close,
       value: written,
       span,
     });
-    let stmts = vec![
-      Stmt::VariableDef {
-        name: name.text().to_string(),
-        value,
-        pub_vis: false,
-        ty: None,
-      },
-      Stmt::Expr(closing),
-    ];
+    let bound = Stmt::VariableDef {
+      name: name.text().to_string(),
+      value,
+      pub_vis: false,
+      ty: None,
+    };
+    let stmts = std::iter::once(bound)
+      .chain(opened)
+      .chain([Stmt::Expr(closing)])
+      .collect();
     self.exprs.alloc(Expr::Block { stmts, span })
+  }
+
+  /// A test: what's called to add it.
+  fn lower_test(&mut self, test: ast::stmt::TestStatement) -> Vec<Stmt> {
+    if self.tests == Tests::LeftOut {
+      return Vec::new();
+    }
+    if let Some(call) = test.call() {
+      return vec![Stmt::Expr(self.lower_expr(Some(call)))];
+    }
+    let name = self.lower_expr(test.name());
+    let body = self.lower_expr(test.body().map(ast::Expr::Function));
+    if self.tests == Tests::Checked {
+      return vec![Stmt::Expr(name), Stmt::Expr(body)];
+    }
+    let call = self.lower_as_if("__case(0, 0)", test.keyword_span());
+    if let Expr::FunctionCall { args, .. } = &mut self.exprs[call] {
+      *args = vec![name, body];
+    }
+    vec![Stmt::Expr(call)]
   }
 
   /// The call `name.close()`, as if written where `name` is.
   fn lower_close(&mut self, name: &syntax::SyntaxToken) -> DatabaseIdx {
-    let at = usize::from(name.text_range().start());
-    let source = format!("{}{}.close()", " ".repeat(at), name.text());
+    self.lower_as_if(&format!("{}.close()", name.text()), name.text_range())
+  }
+
+  /// `source`, an expression, lowered as if it were written from where `at` starts.
+  fn lower_as_if(&mut self, source: &str, at: TextRange) -> DatabaseIdx {
+    let source = format!("{}{}", " ".repeat(at.start().into()), source);
     let call = ast::Root::cast(parser::parse(&source).syntax())
       .and_then(|root| root.stmts().next())
       .and_then(|stmt| match stmt {
@@ -1601,7 +1659,9 @@ impl Database {
           args,
           ast,
         };
-        self.exprs.alloc(expr)
+        let call = self.exprs.alloc(expr);
+        self.lower_assert(call);
+        call
       }
       None => todo!("Handle invalid function call in hir"),
     }

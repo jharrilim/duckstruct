@@ -288,7 +288,7 @@ impl Printer<'_> {
       // Statements
       UseStatement => self.use_statement(node),
       LetStatement | LetElseStatement => self.let_statement(node),
-      GuardStatement => self.joined(node, " "),
+      GuardStatement | TestStatement => self.joined(node, " "),
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
       TraitStatement => self.trait_statement(node),
       ImplStatement => self.impl_statement(node),
@@ -602,7 +602,8 @@ impl Printer<'_> {
           });
         }
         SyntaxElement::Node(body) if body.kind() == SyntaxKind::BlockExpression => {
-          if !after_equals {
+          // (A test's block is a function with nothing before it.)
+          if !after_equals && !docs.is_empty() {
             docs.push(text(" "));
           }
           docs.push(self.node(body));

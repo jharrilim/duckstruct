@@ -87,6 +87,26 @@ let inc = f(x) = x + 1
 print(inc(41))
 ```
 
+## Printing
+
+`print` writes a number, a string or a boolean, and anything else as it's written in a
+program:
+
+```duckstruct
+struct Point { x: number, y: number }
+enum Color { Red, Rgb { r: number } }
+
+print("hello")                     // hello
+print(["a", "b"])                  // ["a", "b"]
+print(Point { x: 1, y: 2 })        // Point { x: 1, y: 2 }
+print([Color::Red, Color::Rgb { r: 9 }])   // [Color::Red, Color::Rgb { r: 9 }]
+print(["ana": 3])                  // ["ana": 3]
+```
+
+A struct's fields are in the order it declares them, and an object's in the order of their
+names. `print` doesn't take [bytes](../reference/bytes/) themselves: say how to write them,
+with `.to_hex()` or `.to_text_lossy()`.
+
 ## Operators
 
 ```duckstruct

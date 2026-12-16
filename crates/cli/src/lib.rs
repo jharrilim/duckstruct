@@ -6,6 +6,7 @@ mod repl;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use compile::manifest::Backend;
 use compile::Compiler;
 use rustyline::Result;
 
@@ -26,6 +27,30 @@ enum Command {
   Compile {
     /// Path to a .duck file or project directory to compile
     path: PathBuf,
+  },
+
+  /// Compile a program and run it
+  Run {
+    /// A .ds file or a project directory (default: the current project)
+    path: Option<PathBuf>,
+    /// Build for `js` (run by Node) or `llvm`, rather than what the project says
+    #[arg(long, value_name = "BACKEND")]
+    target: Option<Backend>,
+  },
+
+  /// Run the tests in a project's files: `test "name" { ... }`
+  Test {
+    /// A .ds file, or a directory for every one in it (default: the current project)
+    path: Option<PathBuf>,
+    /// Build for `js` (run by Node) or `llvm`, rather than what the project says
+    #[arg(long, value_name = "BACKEND")]
+    target: Option<Backend>,
+    /// Run only the tests with this text in their names, or their groups'
+    #[arg(long, value_name = "TEXT")]
+    only: Option<String>,
+    /// How long a test may take, in seconds
+    #[arg(long, value_name = "SECONDS", default_value_t = 60)]
+    timeout: u64,
   },
 
   /// Create a new Duckstruct project in the given directory
@@ -128,6 +153,26 @@ pub fn run() -> Result<()> {
   if let Some(Command::Init { path }) = args.command {
     commands::init::run(path);
     return Ok(());
+  }
+
+  if let Some(Command::Run { path, target }) = args.command {
+    std::process::exit(commands::run::run(path, target));
+  }
+
+  if let Some(Command::Test {
+    path,
+    target,
+    only,
+    timeout,
+  }) = args.command
+  {
+    let options = commands::test::Options {
+      path,
+      target,
+      only,
+      timeout,
+    };
+    std::process::exit(commands::test::run(options));
   }
 
   if let Some(Command::Compile { path }) = args.command {

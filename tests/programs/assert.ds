@@ -1,0 +1,21 @@
+// `assert` of what holds does nothing, and works each side out once.
+
+struct Input { n: number, xs: [number] }
+let { n, xs } = match Input::decode("{\"n\": 3, \"xs\": [1, 2]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, xs: [] },
+}
+f seen(x) { print("worked out ${x}"); x }
+
+assert(n == 3)
+assert(seen(n) < seen(4))
+assert(xs == [1, 2], "the same elements")
+assert(xs.contains(2) && n != 0)
+assert(n is number)
+f checked(x) { assert(x > 0, "${x} isn't more than 0"); x }
+print(checked(n))
+for x in xs { assert(x <= 2) }
+
+// A name like any other, where something else has it.
+f mine(assert) = assert(n)
+mine(f(x) { print("given ${x}") })

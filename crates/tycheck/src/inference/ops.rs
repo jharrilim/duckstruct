@@ -220,6 +220,10 @@ impl TyCheck {
 
   /// A value that doesn't exist used as one: the result of `print` and similar.
   pub(super) fn push_no_value(&mut self, span: TextRange) {
+    // What a test gives is looked at for an error, whether or not it gives anything.
+    if self.code_module.as_deref() == Some("testing") {
+      return;
+    }
     self.diagnostics.push(
       diagnostics::Diagnostic::error(
         "type::no_value",

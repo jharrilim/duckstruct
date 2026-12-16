@@ -236,6 +236,9 @@ fn walk_stmt(
       .into_iter()
       .flatten()
       .find_map(|e| walk_expr(&e, ctx, entry_source, entry_path)),
+    Stmt::Test(test) => test
+      .exprs()
+      .find_map(|e| walk_expr(&e, ctx, entry_source, entry_path)),
     Stmt::VariableDef(def) => {
       if let Some(val) = def.value() {
         if let Some(loc) = walk_expr(&val, ctx, entry_source, entry_path) {
@@ -889,6 +892,7 @@ fn find_let_in_stmt(
       .into_iter()
       .flatten()
       .find_map(|e| find_let_in_expr(&e, byte_offset)),
+    Stmt::Test(test) => test.exprs().find_map(|e| find_let_in_expr(&e, byte_offset)),
     Stmt::Expr(e) => find_let_in_expr(&e, byte_offset),
   }
 }
@@ -1311,7 +1315,14 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
   let entry_root = Root::cast(entry_parse.syntax()).ok_or_else(|| "entry AST".to_string())?;
   let backend = std_backend(m.backend());
   let (imports, deps) = modules::load_modules(&entry_path, Some(project_root), &entry_root)?;
-  let entry_tycheck = modules::check_linked(entry_root.clone(), &imports, &deps, backend);
+  let entry_tycheck = modules::check_linked(
+    entry_root.clone(),
+    "main.ds",
+    &imports,
+    &deps,
+    backend,
+    hir::Tests::Checked,
+  );
 
   let mut symbols = collect_top_level_symbols_ast(
     &entry_root,

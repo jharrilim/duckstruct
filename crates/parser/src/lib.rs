@@ -617,6 +617,49 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_test() {
+    let code = "test \"halves ${n}\" {\n  assert(half(4) == 2)\n}\nprint(1)";
+    assert!(parse(code).errors.is_empty());
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_test_of_a_library() {
+    let code = "test describe(\"half\", f(it) { it(\"a\", f() { 1 }) })\ntest spec::run()";
+    assert!(parse(code).errors.is_empty());
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn test_is_a_name_elsewhere() {
+    // Only at a file's top level, before a string or a call on the same line, does it start
+    // a test.
+    for code in [
+      "let test = 1\ntest + 1",
+      "f test(x) = x\ntest(2)",
+      "use test::{ a }",
+      "f g(test: string) = test.length()",
+      "test\n\"a string of its own\"",
+      "test\ng(1)",
+      "let test = { test: 1 }\ntest.test",
+    ] {
+      let parse = parse(code);
+      assert!(parse.errors.is_empty(), "{}: {:?}", code, parse.errors);
+      assert!(!parse.debug_tree().contains("TestStatement@"), "{}", code);
+    }
+  }
+
+  #[test]
+  fn parse_test_without_a_block() {
+    parse_snapshot!("test \"a name\"\nprint(1)");
+  }
+
+  #[test]
+  fn parse_test_inside_a_block() {
+    assert!(!parse("if a { test \"a name\" { 1 } }").errors.is_empty());
+  }
+
+  #[test]
   fn parse_while_expression() {
     let code = "while ready() {\n  step()\n}";
     parse_snapshot!(code);

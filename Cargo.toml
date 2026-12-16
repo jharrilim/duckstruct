@@ -12,7 +12,7 @@ path = "src/main.rs"
 [features]
 default = []
 # Enable LLVM backend (requires LLVM 15+ installed). Use: cargo build --features llvm
-llvm = ["compile/llvm"]
+llvm = ["compile/llvm", "cli/llvm"]
 
 [dependencies]
 ast = { path = "./crates/ast" }

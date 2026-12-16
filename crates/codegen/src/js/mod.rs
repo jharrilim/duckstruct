@@ -26,6 +26,8 @@ const VALUES_RUNTIME_ID: &str = "values";
 const MAPS: &str = "Duckstruct.Lib.Primitive.Map";
 const JSON_RUNTIME_ID: &str = "json";
 const TIME_RUNTIME_ID: &str = "time";
+/// `Duckstruct.Lib.Testing`: whose turn it is among a file's tests.
+const TESTING_RUNTIME_ID: &str = "testing";
 const TASKS_RUNTIME_ID: &str = "tasks";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
 const TASKS: &str = "Duckstruct.Lib.Tasks";
@@ -261,6 +263,8 @@ pub struct JsGenerator<'tycheck> {
   has_maps: bool,
   /// The structs `==` may have to tell apart.
   compared_structs: ComparedStructs,
+  /// Whether it writes a value that isn't a number, string or boolean.
+  writes: Cell<bool>,
   /// The type each trait method's impl is for (an enum, rather than its variants).
   method_types: HashMap<TypedDatabaseIdx, String>,
 }
@@ -324,6 +328,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .exprs()
         .any(|e| matches!(e, TypedExpr::Map { .. })),
       compared_structs: tycheck.compared_structs(),
+      writes: Cell::new(false),
       method_types,
     }
   }
@@ -696,6 +701,35 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
+  /// The runtime that writes values as a program does, noting that it's used: the program
+  /// then starts by saying what order its structs' fields are declared in.
+  fn writes_values(&self) -> &'static str {
+    self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+    self.writes.set(true);
+    VALUES
+  }
+
+  /// What the runtime needs to write instances of the structs that may be written.
+  fn declared_fields(&self) -> Option<String> {
+    if !self.writes.get() {
+      return None;
+    }
+    let structs: Vec<String> = self
+      .tycheck
+      .struct_fields
+      .iter()
+      .filter(|(name, fields)| {
+        fields.len() > 1
+          && (self.compared_structs.contains(name) || self.tycheck.hir_db.is_prelude(name))
+      })
+      .map(|(name, fields)| {
+        let fields: Vec<String> = fields.iter().map(|(f, _)| js_string(f, '"')).collect();
+        format!("{}: [{}]", js_string(name, '"'), fields.join(", "))
+      })
+      .collect();
+    (!structs.is_empty()).then(|| format!("{}.declare({{ {} }});", VALUES, structs.join(", ")))
+  }
+
   /// Snapshot of the runtime ids recorded during this generator's `generate_js`. Stable
   /// identifiers (e.g. `"primitive_list"`) keyed off `JsRuntimeAsset::id`.
   pub fn used_runtime_ids(&self) -> HashSet<&'static str> {
@@ -818,10 +852,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let mut top_level_awaits = false;
     let mut prelude_defaults: Vec<(String, String)> = Vec::new();
     for (name, stmt) in defs {
-      if self
-        .external_functions
-        .as_ref()
-        .is_some_and(|ext| ext.contains(name))
+      // A built-in: but not a program's own function named `assert`.
+      let own = name == "assert" && matches!(stmt, TypedStmt::FunctionDef { .. });
+      if !own
+        && self
+          .external_functions
+          .as_ref()
+          .is_some_and(|ext| ext.contains(name))
       {
         continue;
       }
@@ -864,6 +901,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
     let mut registrations = registered.js;
     registrations.splice(0..0, self.local_method_variables());
+    registrations.splice(0..0, self.declared_fields());
     for (name, js) in prelude_defaults {
       if registrations.iter().chain(&body).any(|s| s.contains(&name)) {
         body.push(js);
@@ -1345,7 +1383,26 @@ impl<'tycheck> JsGenerator<'tycheck> {
         };
 
         if callee == "print" {
-          format!("console.log({})", args_str)
+          // What the console writes as `print` does: a number, string or boolean.
+          let plain = |t: &Ty| matches!(t, Ty::Number(_) | Ty::String(_) | Ty::Boolean(_));
+          let compound = |t: &Ty| !matches!(t, Ty::Number(_) | Ty::String(_) | Ty::Boolean(_));
+          match args.as_slice() {
+            [arg]
+              if !plain(&self.tycheck.ty_db.expr(arg).ty())
+                && may_be(&self.tycheck.ty_db.expr(arg).ty(), compound) =>
+            {
+              format!(
+                "console.log({}.printed({}))",
+                self.writes_values(),
+                args_str
+              )
+            }
+            _ => format!("console.log({})", args_str),
+          }
+        } else if callee == tycheck::asserts::WRITTEN {
+          format!("{}.text({})", self.writes_values(), args_str)
+        } else if callee == tycheck::asserts::STOP {
+          format!("(console.error({}), process.exit(1))", args_str)
         } else if let Some(f) = math_leaf(callee) {
           // The `math` module's leaves: JavaScript's own `Math` functions.
           format!("Math.{}({})", f, args_str)
@@ -1356,6 +1413,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__test_") {
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(TESTING_RUNTIME_ID);
+          format!("Duckstruct.Lib.Testing.{}({})", leaf, args_str)
         } else if callee == "__time_sleep" {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };

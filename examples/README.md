@@ -10,23 +10,18 @@ A minimal Duckstruct project: a simple object type and string concatenation.
 **Run from repo root:**
 
 ```bash
-# Compile to JavaScript (output in examples/basic/output/js/)
-ds compile examples/basic
+ds run examples/basic
 ```
 
-Or from inside the example directory:
-
-```bash
-cd examples/basic
-ds compile .
-```
+Or from inside the example directory, `ds run`. It's built for JavaScript, which Node runs;
+`ds compile examples/basic` writes it to `examples/basic/output/js/`.
 
 **Scaffold a new project like this:**
 
 ```bash
 ds init my-project
 cd my-project
-ds compile .
+ds run
 ```
 
 ## reading-a-file
@@ -52,11 +47,7 @@ It needs a native build, so it's set up for the LLVM backend; that takes a `ds` 
 **Run it:**
 
 ```bash
-ds compile examples/api-server
-```
-
-```bash
-./examples/api-server/output/llvm/api-server
+ds run examples/api-server
 ```
 
 It listens on `http://127.0.0.1:8080` until it's stopped. Then, from another terminal:
