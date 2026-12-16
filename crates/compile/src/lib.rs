@@ -491,6 +491,12 @@ impl Compiler {
     output: Output,
   ) -> Result<std::path::PathBuf, String> {
     let builds = self.build_cache.as_deref().and_then(|cache| {
+      // A program linked by another C compiler (one upgraded, say) is another build: the
+      // compiler links it, and compiles the runtimes linked into it.
+      let linker = (matches!(target, TargetLang::Llvm) && output.executable.is_some())
+        .then(link::c_compiler)
+        .flatten()
+        .map(|c| (c.name, c.version));
       let how = (
         &entry_path,
         &project_root,
@@ -501,6 +507,7 @@ impl Compiler {
         self.memory_report,
         // Warnings are given again as they were rendered.
         std::env::var_os("NO_COLOR").is_some(),
+        linker,
       );
       let key = fingerprint::key(&how)?;
       Some(fingerprint::Fingerprint::new(cache, &output.path, key))
