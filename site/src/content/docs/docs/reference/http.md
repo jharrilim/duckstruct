@@ -191,7 +191,8 @@ pub struct Pair { name: string, value: string }
 
 | Method | Gives |
 |---|---|
-| `req.header(name)` | the header's value, an `Option<string>`; names are matched without regard to case |
+| `req.header(name)` | the header's value, an `Option<string>` (the first, if it's repeated); names are matched without regard to case |
+| `req.header_values(name)` | the value of every header of that name, a `[string]` in the order sent |
 | `req.query_value(name)` | a query parameter's value, an `Option<string>` (the first, if it's repeated) |
 | `req.param(name)` | a route parameter, a `string`; `""` if the route has none of that name |
 | `req.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
@@ -209,8 +210,10 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 | `json(status, value: Json)` | `application/json`, written with [`json::stringify`](../json/#writing) |
 | `send(status, body: bytes, content_type: string)` | any bytes, with that content type |
 | `redirect(status, location: string)` | an empty body, with a `location` header |
-| `res.with_header(name, value)` | `res` with the header added |
-| `res.header(name)` | the header's value, an `Option<string>`; names are matched without regard to case |
+| `res.with_header(name, value)` | `res` with one more header, even if it already has that name |
+| `res.set_header(name, value)` | `res` with this header in place of any of that name |
+| `res.header(name)` | the header's value, an `Option<string>` (the first, if it's repeated); names are matched without regard to case |
+| `res.header_values(name)` | the value of every header of that name, a `[string]` in order |
 | `res.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
 
 The server adds `content-length`, and `connection: close` when the connection is closing.
@@ -225,6 +228,23 @@ let res = json(200, Note::to_json(Note { id: "1", title: "eggs" }))
 print(res.body.to_text_lossy())   // {"id":"1","title":"eggs"}
 let moved = redirect(301, "/notes").with_header("cache-control", "no-store")
 print(moved.headers.length())     // 2
+```
+
+A header's name can be sent more than once, as `set-cookie` is for each cookie. Add those
+with `with_header`, and use `set_header` for one there should be only one of, such as a
+`content-type` other than the one `text` gives:
+
+```duckstruct
+use http::{ text, Response }
+
+let res = text(200, "body { color: teal }")
+  .set_header("content-type", "text/css")
+  .with_header("set-cookie", "theme=dark")
+  .with_header("set-cookie", "lang=en")
+
+print(res.header_values("content-type").join(", "))   // text/css
+print(res.header_values("Set-Cookie").join(", "))     // theme=dark, lang=en
+print(res.header_values("location").length())         // 0
 ```
 
 ## The protocol
@@ -320,8 +340,9 @@ can be given when it's built:
 | `c.post(url, body)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
 | `c.request(method, url, body, content_type)` | sends any method and any bytes; `body` can be left out, and so can `content_type`, which sends none |
 | `c.with_header(name, value)` | gives a new `Client` that sends one more header |
+| `c.set_header(name, value)` | gives a new `Client` that sends this header in place of any of that name |
 
-All but the last give a `Task<Result<Response, HttpError>>`.
+All but the last two give a `Task<Result<Response, HttpError>>`.
 
 ```duckstruct
 use http::{ Server, Client, json, Request, Response }

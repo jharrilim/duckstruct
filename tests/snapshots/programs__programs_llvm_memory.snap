@@ -58,6 +58,7 @@ http_handler_timeout: live=0 allocations=2183 bytes=158850
 http_keepalive: live=0 allocations=506 bytes=37926
 http_middleware: live=0 allocations=203 bytes=10094
 http_params: live=0 allocations=809 bytes=43632
+http_repeated_headers: live=0 allocations=1326 bytes=92585
 http_responses: live=0 allocations=435 bytes=23183
 http_timeouts: live=0 allocations=2546 bytes=160175616
 if_without_else: live=0 allocations=0 bytes=0

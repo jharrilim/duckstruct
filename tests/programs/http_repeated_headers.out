@@ -1,0 +1,29 @@
+replaced
+  Content-Type: text/css
+only one left
+  content-type: text/plain; charset=utf-8
+  SET-COOKIE: session=
+added
+  location: /
+  cache-control: no-store
+set twice
+  location: /
+  X-A: 2
+to none
+  x-a: 1
+201 body {}
+session=1; Expires=Wed, 16 Dec 2026 00:00:00 GMT | csrf=2
+text/plain; charset=utf-8
+0
+session=1; Expires=Wed, 16 Dec 2026 00:00:00 GMT
+Dot|Pip 0
+Bo 0
+Dot|Pip 0
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+Set-Cookie: session=1; Expires=Wed, 16 Dec 2026 00:00:00 GMT
+set-cookie: csrf=2
+content-length: 2
+connection: close
+
+in
