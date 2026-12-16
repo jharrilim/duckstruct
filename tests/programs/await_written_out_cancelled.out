@@ -1,0 +1,18 @@
+start one
+start two
+end one
+end two
+in time: one! two!
+start x
+start y
+end x
+end y
+in time: x! y! not a task
+start x
+start y
+at the first: took longer than 40 ms
+start one
+start two
+end one
+at the second: took longer than 60 ms
+end

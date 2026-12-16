@@ -943,7 +943,8 @@ impl Lowerer<'_, '_> {
 
   /// `await expr`: a task's value (suspending a coroutine, or running the scheduler in a
   /// blocking version); for an array or object written out, each task's value in the same
-  /// shape. Anything that isn't a task is its own value.
+  /// shape, every one started before the first is waited for. Anything that isn't a task is
+  /// its own value.
   fn lower_await(
     &mut self,
     b: &mut FunctionBuilder,
@@ -957,16 +958,20 @@ impl Lowerer<'_, '_> {
       } => {
         let mut elems = Vec::with_capacity(vals.len());
         for v in vals {
-          let v = self.expr(b, v, scope)?;
-          elems.push(self.await_var(b, v)?);
+          elems.push(self.expr(b, v, scope)?);
+        }
+        for v in elems.iter_mut() {
+          *v = self.await_var(b, *v)?;
         }
         self.make_array(b, elems)
       }
       TypedExpr::Object { fields, .. } => {
         let mut vals = Vec::with_capacity(fields.len());
         for (name, value) in fields {
-          let v = self.expr(b, value, scope)?;
-          vals.push((name.clone(), self.await_var(b, v)?));
+          vals.push((name.clone(), self.expr(b, value, scope)?));
+        }
+        for (_, v) in vals.iter_mut() {
+          *v = self.await_var(b, *v)?;
         }
         vals.sort_by(|x, y| x.0.cmp(&y.0));
         let shape = self.generator.intern_shape(Shape {

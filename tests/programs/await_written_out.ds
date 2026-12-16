@@ -1,0 +1,49 @@
+// `await` on an array or object written out starts every task in it, in order, before it
+// waits for the first.
+use time::{ sleep }
+
+f work(name: string, ms: number) = {
+  print("start " + name)
+  sleep(ms).await
+  print("end " + name)
+  name.length()
+}
+
+print("an array")
+let [a, b] = await [work("a", 20), work("bb", 60)]
+print(a + b)
+
+print("an object")
+let o = await { x: work("x", 20), y: work("yy", 60) }
+print(o.x + o.y)
+
+print("the last to start is the first to end")
+let late = await [work("slow", 80), work("quick", 10)]
+print(late[0] - late[1])
+let fields = await { slow: work("slow", 80), quick: work("quick", 10) }
+print(fields.slow - fields.quick)
+
+print("with values that aren't tasks")
+f plain(n: number) = { print("plain ${n}"); n }
+let [c, d, e] = await [work("c", 10), plain(2), work("ee", 40)]
+print(c + d + e)
+let mixed = await { task: work("task", 10), text: "t${plain(3)}", list: ["l", "m"] }
+print(mixed.task)
+print(mixed.text + mixed.list[1])
+
+print("results that are strings, in a function")
+f named(name: string, ms: number) = { work(name, ms).await; name + "!" }
+f pair() = {
+  let before = "kept"
+  let [l, r] = await [named("left", 20), named("right", 60)]
+  let both = await { l: named(l, 60), r: named(r, 20) }
+  before + " " + both.l + " " + both.r
+}
+print(pair().await)
+
+print("one waited for before the next is made")
+let [g, h] = await [work("g", 10).await, work("hh", 10)]
+print(g + h)
+
+print("blocking, one at a time")
+print(sync pair())

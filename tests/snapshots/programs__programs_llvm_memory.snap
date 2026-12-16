@@ -12,6 +12,8 @@ assert: live=0 allocations=57 bytes=3927
 async_files: live=0 allocations=217 bytes=11422
 async_files_many: live=0 allocations=1608 bytes=93958
 async_fire_and_forget: live=0 allocations=29 bytes=1469
+await_written_out: live=0 allocations=262 bytes=10179
+await_written_out_cancelled: live=0 allocations=165 bytes=6751
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=39 bytes=2280

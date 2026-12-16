@@ -1,0 +1,61 @@
+an array
+start a
+start bb
+end a
+end bb
+3
+an object
+start x
+start yy
+end x
+end yy
+3
+the last to start is the first to end
+start slow
+start quick
+end quick
+end slow
+-1
+start slow
+start quick
+end quick
+end slow
+-1
+with values that aren't tasks
+start c
+plain 2
+start ee
+end c
+end ee
+5
+start task
+plain 3
+end task
+4
+t3m
+results that are strings, in a function
+start left
+start right
+end left
+end right
+start left!
+start right!
+end right!
+end left!
+kept left!! right!!
+one waited for before the next is made
+start g
+end g
+start hh
+end hh
+3
+blocking, one at a time
+start left
+end left
+start right
+end right
+start left!
+end left!
+start right!
+end right!
+kept left!! right!!

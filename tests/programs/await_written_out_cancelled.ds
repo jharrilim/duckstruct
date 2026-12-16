@@ -1,0 +1,30 @@
+// `await` on an array or object written out, in a program that can cancel tasks: every task
+// is started before the first is waited for, and giving up stops them all.
+use time::{ sleep, within }
+
+f work(name: string, ms: number) = {
+  print("start " + name)
+  sleep(ms).await
+  print("end " + name)
+  name + "!"
+}
+f array(ms: number, then: number) = {
+  let words = await [work("one", ms), work("two", then)]
+  words[0] + " " + words[1]
+}
+f object(ms: number) = {
+  let o = await { x: work("x", ms), y: work("y", ms + 60), z: "not a task" }
+  o.x + " " + o.y + " " + o.z
+}
+f shown(text: string, ms: number, task: Task<string>) = match within(ms, task).await {
+  Result::Ok { value } => print(text + ": " + value),
+  Result::Err { error } => print(text + ": " + error.message()),
+}
+
+shown("in time", 2000, array(20, 80)).await
+shown("in time", 2000, object(20)).await
+shown("at the first", 40, object(300)).await
+shown("at the second", 60, array(10, 400)).await
+// What was stopped prints nothing more.
+sleep(500).await
+print("end")
