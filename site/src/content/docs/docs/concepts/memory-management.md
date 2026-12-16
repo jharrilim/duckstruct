@@ -141,7 +141,7 @@ Perceus can also reuse the memory of a value being freed for a new value of the 
 size, made in the same function. Duckstruct doesn't need this for structs, which aren't
 blocks of their own, and doesn't do it for strings and arrays.
 
-`let`s at a program's top level are kept for the whole run: the system takes back their
+A `let` at a program's top level is kept for the whole run: the system takes back its
 memory when the program exits.
 
 ## How it's checked
