@@ -1067,9 +1067,15 @@ impl Lowerer<'_, '_> {
         let v = self.expr(b, expr, scope)?;
         match b.kind(v) {
           Kind::Array(arr) => match self.generator.array_elem(arr) {
-            Some(Kind::Task(id)) => self.await_array(b, v, id),
-            Some(Kind::Union(u)) if self.generator.members(Kind::Union(u)).iter().any(|k| matches!(k, Kind::Task(_))) => {
-              Err("LLVM backend: `await` on an array mixing tasks and other values isn't supported yet".to_string())
+            Some(elem @ Kind::Task(_)) => self.await_array(b, v, elem),
+            Some(elem @ Kind::Union(_))
+              if self
+                .generator
+                .members(elem)
+                .iter()
+                .any(|k| matches!(k, Kind::Task(_))) =>
+            {
+              self.await_array(b, v, elem)
             }
             _ => Ok(v),
           },
@@ -1601,10 +1607,21 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(Kind::Array(arr), Op::MakeArray { arr, elems }))
   }
 
-  /// `await tasks` for an array of tasks `xs` (results of kind `task_result(task)`): a
-  /// new array of each one's result, in order, awaiting them one after another.
-  fn await_array(&mut self, b: &mut FunctionBuilder, xs: Var, task: usize) -> Result<Var, String> {
-    let result = self.generator.task_result(task);
+  /// `await tasks` for an array of tasks `xs` (the elements of kind `elem`: one task kind, or
+  /// a union with tasks among its members): a new array of each one's result, in order,
+  /// awaiting them one after another. Tasks of different result kinds give an array of the
+  /// join of their results.
+  fn await_array(&mut self, b: &mut FunctionBuilder, xs: Var, elem: Kind) -> Result<Var, String> {
+    let result = self
+      .generator
+      .members(elem)
+      .into_iter()
+      .map(|m| match m {
+        Kind::Task(id) => self.generator.task_result(id),
+        other => other,
+      })
+      .reduce(|a, k| self.generator.join_or_union(a, k))
+      .ok_or("LLVM backend: `await` on an array with no element kind")?;
     let out = self.generator.intern_array(Some(result));
     let out_kind = Kind::Array(out);
     let init = b.emit(
@@ -1614,7 +1631,6 @@ impl Lowerer<'_, '_> {
         elems: Vec::new(),
       },
     );
-    let task_kind = Kind::Task(task);
     let len = b.emit(Kind::Int, Op::ArrayLen(xs));
     let start = b.emit(Kind::Int, Op::Int(0));
     let (header, body, exit) = (b.block(), b.block(), b.block());
@@ -1626,8 +1642,9 @@ impl Lowerer<'_, '_> {
     let more = b.emit(Kind::Bool, Op::IntLt(i, len));
     b.branch(more, (body, vec![]), (exit, vec![acc]));
     b.switch_to(body);
-    let t = b.emit(task_kind, Op::ArrayGet(xs, i));
+    let t = b.emit(elem, Op::ArrayGet(xs, i));
     let value = self.await_var(b, t)?;
+    let value = self.coerce(b, value, result)?;
     let pushed = b.emit(out_kind, Op::ArrayPush(acc, value));
     let one = b.emit(Kind::Int, Op::Int(1));
     let next = b.emit(Kind::Int, Op::IntAdd(i, one));

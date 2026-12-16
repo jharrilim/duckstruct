@@ -237,6 +237,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       let parts = (self.join_or_union(k, k2), self.join_or_union(v, v2));
       return self.map_kind(Some(parts));
     }
+    // Two arrays of different elements are an array of both's (`[[0], ["a"]]`, as the
+    // checker has it): the rows share one kind, and are converted to it when they're made.
+    if let (Kind::Array(x), Kind::Array(y)) = (a, b) {
+      if let (Some(ex), Some(ey)) = (self.array_elem(x), self.array_elem(y)) {
+        if ex != ey {
+          let elem = self.join_or_union(ex, ey);
+          return Kind::Array(self.intern_array(Some(elem)));
+        }
+      }
+    }
     self
       .join_kinds(a, b)
       .unwrap_or_else(|| Kind::Union(self.intern_union(vec![a, b])))

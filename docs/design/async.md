@@ -149,8 +149,8 @@ and `await`'s result is read out of the task, so it's `dup`ed like a field.
 - **Finishing**: the body's value is stored in the task, which is marked done, its
   waiters are queued, and the coroutine releases its reference and frees its frame.
 - `await` on an array or object awaits each task in it, one after another (a loop over an
-  array of tasks; each field of an object). An array mixing tasks with other values isn't
-  supported yet.
+  array of tasks; each field of an object). Tasks whose results have different layouts, or
+  an array mixing tasks with other values, give an array of the join of the results.
 
 ### Tasks and the scheduler
 

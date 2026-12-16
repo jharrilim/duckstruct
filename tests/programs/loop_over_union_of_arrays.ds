@@ -1,0 +1,14 @@
+// `for` over an array whose rows have different element kinds: the rows share one array kind
+// whose elements are the union of theirs.
+let h = for i in 1..4 { for j in 0..i { if j > 1 { "a" } else { j } } }
+for rs in h { for r in rs { print(r) } }
+
+enum Fruit { Apple, Pear, Plum }
+f g(n: number) = if n == 0 { Fruit::Apple } else if n == 1 { Fruit::Pear } else { Fruit::Plum }
+let rows = [[g(0)], [g(0), g(2)]]
+for row in rows {
+  for x in row {
+    print(match x { Fruit::Apple => "apple", Fruit::Pear => "pear", Fruit::Plum => "plum" })
+  }
+}
+print(rows.length())

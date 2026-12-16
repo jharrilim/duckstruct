@@ -1,0 +1,31 @@
+// `await` on an array of tasks whose results have different layouts: the results are one
+// array, of the union of theirs.
+use time::{ sleep }
+
+enum Why { Slow, Broken, Gone }
+struct Out { n: number }
+
+f a(i: number): Task<Result<Out, Why>> = {
+  sleep(2).await
+  Result::Ok { value: Out { n: i } }
+}
+f b(i: number) = {
+  sleep(1).await
+  if i > 100 { Result::Err { error: Why::Gone } } else { Result::Err { error: Why::Broken } }
+}
+
+f check(k: number) = {
+  let rs = await for i in 0..k { if i == 0 { a(i) } else { b(i) } }
+  for r in rs {
+    match r {
+      Result::Ok { value } => print("ok ${value.n}"),
+      Result::Err { error } => print(match error {
+        Why::Slow => "slow",
+        Why::Broken => "broken",
+        Why::Gone => "gone",
+      }),
+    }
+  }
+  print(rs.length())
+}
+check(3)
