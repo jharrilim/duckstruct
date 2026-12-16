@@ -1611,7 +1611,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         if !starts_with_text {
           out.push("\"\"".to_string());
         }
-        out.extend(parts.iter().map(|p| self.generate_expr(p)));
+        out.extend(parts.iter().map(|p| self.generate_operand(p)));
         format!("({})", out.join(" + "))
       }
       // `a..b`, built when it runs (a short one with known ends is a literal, above).

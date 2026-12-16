@@ -4032,6 +4032,29 @@ mod array_search {
   }
 }
 
+/// Equality is worked out only when both sides are known, or can never be equal.
+#[test]
+fn equality_of_unknown_values_is_unknown() {
+  for ty in ["number", "string", "bytes", "boolean", "[number]", "T"] {
+    for (op, name) in [("==", "eq"), ("!=", "neq")] {
+      let generic = if ty == "T" { "<T>" } else { "" };
+      let code = format!("f {name}{generic}(a: {ty}, b: {ty}): boolean = a {op} b");
+      let t = tycheck(&code);
+      assert!(!t.diagnostics.has_errors(), "{}", code);
+      let shown = t.ty_db.definition_expr(name).unwrap().ty().to_string();
+      assert!(
+        !shown.contains("true") && !shown.contains("false"),
+        "{}: {}",
+        code,
+        shown
+      );
+    }
+  }
+  let t = tycheck("let a = true == true\nlet b = true != true");
+  let shown = |name: &str| t.ty_db.definition_expr(name).unwrap().ty().to_string();
+  assert_eq!((shown("a"), shown("b")), ("true".into(), "false".into()));
+}
+
 /// A program's own `Error` hides the prelude's, which the prelude's and the modules' error
 /// types still implement; only the same trait stands in for it.
 mod own_error {

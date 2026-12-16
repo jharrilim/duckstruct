@@ -1,0 +1,26 @@
+// Operators on values only known when the program runs, on their own and inside `${...}`.
+struct In { a: boolean, b: boolean, n: number, s: string }
+
+f same(a: boolean, b: boolean) = a == b
+f differ(a: boolean, b: boolean) = a != b
+
+let texts = [
+  "{\"a\": true, \"b\": true, \"n\": 3, \"s\": \"x\"}",
+  "{\"a\": true, \"b\": false, \"n\": 7, \"s\": \"y\"}",
+  "{\"a\": false, \"b\": false, \"n\": -2, \"s\": \"\"}",
+]
+for text in texts |0| |count, i| {
+  let v = In::decode(text)?
+  let a = v.a
+  let b = v.b
+  let n = v.n
+  print("same ${same(a, b)}, differ ${differ(a, b)}")
+  print(a == b)
+  print(a != (n >= 5))
+  print("${a == b} ${a != b} ${a == (n > 0)} ${!a}")
+  print("${a && b} and ${a || n > 5} or ${!(a || b)}.")
+  print("${n - 1} ${n + 1} ${n * 2} ${n / 2} ${n % 2} ${-n}.")
+  print("${n == 3} ${n != 3} ${n < 3} ${n >= 3}.")
+  print("${if a { n } else { 0 - n }} ${v.s + "!"} ${v.s == "x"}.")
+  count + 1
+}

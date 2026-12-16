@@ -106,6 +106,7 @@ number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=0 bytes=0
 object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0
+operators_on_unknown_values: live=0 allocations=248 bytes=16403
 optional_params: live=0 allocations=88 bytes=4348
 optional_params_async: live=0 allocations=74 bytes=4231
 os_env: live=0 allocations=1 bytes=106

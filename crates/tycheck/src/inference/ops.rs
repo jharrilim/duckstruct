@@ -311,6 +311,7 @@ impl TyCheck {
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::Bytes(_), Ty::Bytes(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
+        (Ty::Boolean(_), Ty::Boolean(_)) => Ty::Boolean(None),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
         (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
@@ -338,6 +339,7 @@ impl TyCheck {
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::Bytes(_), Ty::Bytes(_)) => Ty::Boolean(None),
         (Ty::Boolean(Some(lhs)), Ty::Boolean(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
+        (Ty::Boolean(_), Ty::Boolean(_)) => Ty::Boolean(None),
         // Arrays are equal when their elements are: decided here only when every
         // element's value is known.
         (Ty::Array(ArrayTy::Elements(lhs)), Ty::Array(ArrayTy::Elements(rhs)))
