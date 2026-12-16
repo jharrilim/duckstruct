@@ -216,7 +216,7 @@ impl TyCheck {
     let mut value = Ty::Generic;
     let mut error = Ty::Generic;
     for m in &members {
-      let Ty::Instance(name, args) = m else {
+      let Ty::Instance(name, args, _) = m else {
         return None;
       };
       let k = self.try_family(name)?;
@@ -293,6 +293,7 @@ impl TyCheck {
       name: format!("{}::{}", enum_name, variant).into(),
       fields,
       args: args.clone(),
+      known: None,
     });
     (wrapped, self.enum_ty(&enum_name, &args))
   }
@@ -315,7 +316,7 @@ impl TyCheck {
     let is_result = inner
       .members()
       .iter()
-      .all(|m| matches!(m, Ty::Instance(n, _) if matches!(self.try_family(n), Some((TryKind::Result, _)))));
+      .all(|m| matches!(m, Ty::Instance(n, _, _) if matches!(self.try_family(n), Some((TryKind::Result, _)))));
     if !is_result || matches!(inner, Ty::Generic | Ty::Error) {
       return;
     }

@@ -161,6 +161,14 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let lhs_hir = *lhs_idx;
     let lhs_idx = self.infer_expr(scope, lhs_idx, module_map);
+    // A left side known to decide it (`false && ...`, `true || ...`) is the value, as an
+    // `if` whose condition is known is the branch that runs: the right side never runs, so
+    // it isn't checked, nor reported for what it would do (`n > 0 && xs[n - 1]`).
+    if let Ty::Boolean(Some(l)) = self.ty_db.expr(&lhs_idx).ty() {
+      if matches!((op, l), (hir::BinaryOp::And, false) | (hir::BinaryOp::Or, true)) {
+        return lhs_idx;
+      }
+    }
     // `x is T && x ...`: the right side only runs when the left is true (false for `||`),
     // so it sees the left side's narrowing.
     let rhs_idx = match op {
@@ -323,7 +331,7 @@ impl TyCheck {
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
-        (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),
         (Ty::Instance(..), Ty::Instance(..)) => Ty::Boolean(Some(false)),
         // Objects (and a trait-typed value, which may be anything implementing it) too.
         (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),
@@ -351,7 +359,7 @@ impl TyCheck {
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
-        (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
+        (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),
         (Ty::Instance(..), Ty::Instance(..)) => Ty::Boolean(Some(true)),
         // Objects (and a trait-typed value, which may be anything implementing it) too.
         (Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_), Ty::Object(_) | Ty::Instance(..) | Ty::Trait(_)) => Ty::Boolean(None),

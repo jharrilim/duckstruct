@@ -814,7 +814,7 @@ mod structs {
       "a",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance("Foo".into(), Vec::new()))),
+        ret: Some(Box::new(Ty::Instance("Foo".into(), Vec::new(), None))),
       },
     );
   }
@@ -827,7 +827,7 @@ mod structs {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".into(), Vec::new()));
+    expect_type_for_definition(&tycheck, "x", Ty::Instance("Foo".into(), Vec::new(), None));
   }
 
   #[test]
@@ -1376,6 +1376,19 @@ mod logical {
       "expected a boolean operand error"
     );
   }
+
+  #[test]
+  fn the_side_a_known_left_side_skips_is_not_checked() {
+    // As in an `if` whose condition is known, what never runs isn't reported for what it
+    // would do: `xs[-1]` here.
+    let code = "let xs = [1]\nlet n = 0\n\
+      let a = n > 0 && xs[n - 1] == 1\n\
+      let b = n == 0 || xs[n - 1] == 1";
+    let tycheck = tycheck(code);
+    assert!(!tycheck.diagnostics.has_errors());
+    expect_type_for_definition(&tycheck, "a", Ty::Boolean(Some(false)));
+    expect_type_for_definition(&tycheck, "b", Ty::Boolean(Some(true)));
+  }
 }
 
 mod purity {
@@ -1410,6 +1423,49 @@ mod purity {
       "a"
     ));
   }
+
+  const SHAPES: &str = "trait Area { f area(self): number; }\n\
+    struct Circle { r: number }\n\
+    struct Rect { w: number, h: number }\n\
+    impl Area for Rect { f area(self) = self.w * self.h }\n";
+
+  #[test]
+  fn a_trait_method_call_whose_every_impl_is_pure_is_pure() {
+    // A loop over a circle and a rectangle calls `area` on either.
+    let code = format!(
+      "{}impl Area for Circle {{ f area(self) = 3 * self.r * self.r }}\n\
+       f total(shapes) = for s in shapes |0| |acc| acc + s.area()\n\
+       let a = total([Circle {{ r: 1 }}, Rect {{ w: 2, h: 3 }}])",
+      SHAPES
+    );
+    assert!(value_is_pure(&code, "a"));
+    expect_type_for_definition(&tycheck(&code), "a", Ty::Number(Some(9.0)));
+  }
+
+  #[test]
+  fn a_trait_method_call_is_impure_when_an_impl_is() {
+    let code = format!(
+      "{}impl Area for Circle {{ f area(self) {{ print(\"circle\"); 3 * self.r * self.r }} }}\n\
+       f total(shapes) = for s in shapes |0| |acc| acc + s.area()\n\
+       let a = total([Circle {{ r: 1 }}, Rect {{ w: 2, h: 3 }}])",
+      SHAPES
+    );
+    assert!(!value_is_pure(&code, "a"));
+  }
+
+  #[test]
+  fn a_trait_method_that_calls_itself_on_its_fields_is_not_counted_pure() {
+    // Working out whether `size` is pure comes back to `size`: it isn't counted as pure,
+    // and the question ends.
+    let code = "trait Size { f size(self): number; }\n\
+      struct Leaf { n: number }\n\
+      struct Node { left: Leaf | Node, right: Leaf | Node }\n\
+      impl Size for Leaf { f size(self) = 1 }\n\
+      impl Size for Node { f size(self) = self.left.size() + self.right.size() }\n\
+      f total(trees) = for t in trees |0| |acc| acc + t.size()\n\
+      let a = total([Leaf { n: 1 }, Node { left: Leaf { n: 2 }, right: Leaf { n: 3 } }])";
+    assert!(!value_is_pure(code, "a"));
+  }
 }
 
 mod struct_fields {
@@ -1439,11 +1495,42 @@ mod struct_fields {
   }
 
   #[test]
-  fn field_access_has_the_declared_type() {
+  fn field_access_has_the_fields_value() {
     let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
     let tycheck = tycheck(&code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(None));
-    expect_type_for_definition(&tycheck, "p", Ty::Instance("Point".into(), Vec::new()));
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
+    let p = tycheck.ty_db.definition_expr("p").map(|e| e.ty().deconst());
+    assert_eq!(p, Some(Ty::Instance("Point".into(), Vec::new(), None)));
+  }
+
+  #[test]
+  fn a_fields_value_is_known_through_a_parameter() {
+    // Each call is checked with its own instance: the two aren't taken for each other.
+    let code = format!(
+      "{}f scaled(p) = p.x * 7\nlet a = scaled(Point {{ x: 3, y: 0 }})\nlet b = scaled(Point {{ x: 4, y: 0 }})",
+      POINT
+    );
+    let tycheck = tycheck(&code);
+    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(21.0)));
+    expect_type_for_definition(&tycheck, "b", Ty::Number(Some(28.0)));
+  }
+
+  #[test]
+  fn a_field_has_its_declared_type_where_its_value_would_narrow_it() {
+    // A `number` in a `number | string` field, and an array literal in an array field: the
+    // field's declared type is what using it goes by.
+    let tycheck = tycheck(
+      "struct S { e: number | string, xs: [number] }\n\
+       let s = S { e: 1, xs: [1, 2] }\n\
+       let e = s.e\n\
+       let xs = s.xs",
+    );
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(
+      ty("e").map(|t| t.written().to_string()),
+      Some("number | string".to_string())
+    );
+    assert_eq!(ty("xs"), Some(Ty::array_of(Ty::Number(None))));
   }
 
   #[test]
@@ -3226,8 +3313,8 @@ mod enums {
     };
     assert_eq!(params[0].written().to_string(), "Light");
     assert_eq!(
-      ty("b"),
-      Some(Ty::Instance("Light::Green".into(), Vec::new()))
+      ty("b").map(|t| t.deconst()),
+      Some(Ty::Instance("Light::Green".into(), Vec::new(), None))
     );
     // Only its variants are a `Light`.
     assert!(check("enum Light { Red, Green }\nlet c: Light = 5")
@@ -3257,14 +3344,15 @@ mod generics {
     assert!(!tycheck.diagnostics.has_errors());
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
     assert_eq!(
-      ty("p"),
+      ty("p").map(|t| t.deconst()),
       Some(Ty::Instance(
         "Pair".into(),
-        vec![Ty::Number(None), Ty::String(None)]
+        vec![Ty::Number(None), Ty::String(None)],
+        None
       ))
     );
-    // A field of a struct instance has its type, as for any struct.
-    assert_eq!(ty("head"), Some(Ty::Number(None)));
+    // A field of a struct instance has its type, as for any struct, with its value.
+    assert_eq!(ty("head"), Some(Ty::Number(Some(1.0))));
     assert_eq!(
       ty("mixed").map(|t| t.written().to_string()),
       Some("Pair<[number | string], boolean>".to_string())
@@ -4968,7 +5056,7 @@ mod struct_defaults {
   #[test]
   fn a_field_with_a_default_can_be_left_out() {
     let t = tycheck("struct S { a: number = 1 + 2, b: string }\nlet x = S { b: \"q\" }.a");
-    expect_type_for_definition(&t, "x", Ty::Number(None));
+    expect_type_for_definition(&t, "x", Ty::Number(Some(3.0)));
     assert_eq!(
       errors("struct S { a: number = 1, b: string }\nlet x = S { a: 2 }"),
       ["missing field `b` in `S`"]

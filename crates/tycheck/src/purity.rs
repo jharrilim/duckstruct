@@ -15,7 +15,8 @@ use crate::{
 impl TyCheck {
   /// True when evaluating `idx` has no side effects and can't stop the program, so it can be
   /// replaced by its compile-time value. Conservative: calls the checker couldn't follow into a body
-  /// (builtins like `print`, recursive calls, dynamic method calls) count as impure.
+  /// (builtins like `print`, recursive calls) count as impure, as do dynamic method calls but
+  /// those of a trait's method on structs whose every implementation of it is pure.
   pub fn is_pure(&self, idx: &TypedDatabaseIdx) -> bool {
     self.ty_db.is_pure(idx, || self.work_out_pure(idx))
   }
@@ -81,6 +82,23 @@ impl TyCheck {
       TypedExpr::While { .. } => false,
       // Closing is there for what it does.
       TypedExpr::Closing { .. } => false,
+      TypedExpr::DynamicMethodCall {
+        receiver,
+        method,
+        args,
+        trait_name: Some(trait_name),
+        ..
+      } => {
+        self.is_pure(receiver)
+          && args.iter().all(|a| self.is_pure(a))
+          && self.ty_db.expr(receiver).ty().each().iter().all(|m| match m {
+            Ty::Instance(name, .., None) => self
+              .trait_impl_methods
+              .get(&(trait_name.clone(), name.to_string(), method.clone()))
+              .is_some_and(|f| self.is_pure_method(f)),
+            _ => false,
+          })
+      }
       TypedExpr::DynamicMethodCall { .. } => false,
       TypedExpr::FunctionCall { def, args, ret, ty } => {
         let callee = self.ty_db.callee(idx);
@@ -111,6 +129,21 @@ impl TyCheck {
         }
       }
     }
+  }
+
+  /// Whether calling the trait method implementation `f`, whatever it's given, only computes
+  /// its result: its body as checked on its own is pure. One that comes back to itself
+  /// (through a call on its fields, say) isn't counted as pure.
+  fn is_pure_method(&self, f: &TypedDatabaseIdx) -> bool {
+    let TypedExpr::FunctionDef(def) = self.ty_db.expr(f) else {
+      return false;
+    };
+    if !self.pure_methods_in_progress.borrow_mut().insert(*f) {
+      return false;
+    }
+    let pure = self.is_pure(&def.body);
+    self.pure_methods_in_progress.borrow_mut().remove(f);
+    pure
   }
 
   fn is_pure_stmt(&self, stmt: &TypedStmt) -> bool {

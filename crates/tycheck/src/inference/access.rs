@@ -36,6 +36,7 @@ impl TyCheck {
         name: name.into(),
         fields: FxIndexMap::default(),
         args: Vec::new(),
+        known: None,
       }));
     }
     let names = fields;
@@ -323,11 +324,45 @@ impl TyCheck {
         .map(|p| bindings.get(p).cloned().unwrap_or(Ty::Generic))
         .collect()
     };
+    let known = self.known_fields(&struct_name, &args, &typed_fields, module_map);
     self.ty_db.alloc(TypedExpr::StructInstance {
       name: struct_name.into(),
       fields: typed_fields,
       args,
+      known,
     })
+  }
+
+  /// The known values of a struct literal's fields, when there are any: what reading one
+  /// gives (see `Ty::Instance`). Only plain values (numbers, strings, booleans, bytes) and
+  /// structs with known fields, and only of the field's declared type: a value's own type
+  /// can be narrower than the field's (`1` in a `number | string`, an array literal's, a
+  /// function's), and what uses the field goes by the field's.
+  fn known_fields(
+    &self,
+    name: &str,
+    args: &[Ty],
+    fields: &FxIndexMap<String, TypedDatabaseIdx>,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> crate::typed_hir::KnownFields {
+    let known: FxIndexMap<String, Ty> = fields
+      .iter()
+      .map(|(field, idx)| (field, self.ty_db.expr(idx).ty()))
+      .filter(|(field, ty)| {
+        matches!(
+          ty,
+          Ty::Number(Some(_))
+            | Ty::String(Some(_))
+            | Ty::Boolean(Some(_))
+            | Ty::Bytes(Some(_))
+            | Ty::Instance(_, _, Some(_))
+        ) && self
+          .instance_field(name, args, field, module_map)
+          .is_some_and(|declared| declared.type_eq(ty))
+      })
+      .map(|(field, ty)| (field.clone(), ty))
+      .collect();
+    (!known.is_empty()).then(|| Rc::new(known))
   }
 
   /// Bind the type parameters in `declared` (a field's declared type) from `actual` (its
@@ -367,7 +402,7 @@ impl TyCheck {
           Self::bind_params(d, e, bindings);
         }
       }
-      (Ty::Instance(n, ds), Ty::Instance(m, xs)) if n == m => {
+      (Ty::Instance(n, ds, _), Ty::Instance(m, xs, _)) if n == m => {
         for (d, x) in ds.iter().zip(xs) {
           Self::bind_params(d, x, bindings);
         }
@@ -525,7 +560,7 @@ impl TyCheck {
     object_name: Option<String>,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    if let Ty::Instance(name, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
+    if let Ty::Instance(name, _, _) = &*self.ty_db.expr(&typed_object).ty_ref() {
       if let Some(module) = self.opaque_elsewhere(name) {
         // A trait method on it (`c.read()`) is the module's to give, so it's fine.
         if !self.struct_has_trait_method(name, field) {
@@ -563,8 +598,10 @@ impl TyCheck {
       // An object whose fields aren't known (e.g. the elements of `[{ w: 1 }, { w: n }]`
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
-      // A struct instance's field has its declared type.
-      Ty::Instance(name, args) => match self.instance_field(&name, &args, field, module_map) {
+      // A struct instance's field has the type its value has, when that's known, or else
+      // its declared type.
+      Ty::Instance(_, _, Some(known)) if known.contains_key(field) => known[field].clone(),
+      Ty::Instance(name, args, _) => match self.instance_field(&name, &args, field, module_map) {
         Some(ty) => ty,
         // Not a field, but a trait method on this struct (`p.area()`): call dispatch
         // resolves it.
@@ -601,7 +638,7 @@ impl TyCheck {
           .iter()
           .map(|m| match m {
             Ty::Object(Some(fields)) => fields.get(field).cloned().unwrap_or(Ty::Generic),
-            Ty::Instance(name, args) => self
+            Ty::Instance(name, args, _) => self
               .instance_field(name, args, field, module_map)
               .unwrap_or(Ty::Generic),
             _ => Ty::Generic,
@@ -868,7 +905,7 @@ impl TyCheck {
       // An enum: each variant has it, as a field or from a trait impl (whose trait the
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {
-        Ty::Instance(variant, args) => {
+        Ty::Instance(variant, args, _) => {
           self.instance_field(variant, args, field, None).is_some() || {
             self.note_type(variant);
             self

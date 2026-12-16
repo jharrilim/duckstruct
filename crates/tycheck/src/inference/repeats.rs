@@ -628,7 +628,7 @@ fn is_plain(ty: &Ty, outermost: bool) -> bool {
     // Each element of an array literal is an expression the body can come to.
     Ty::Array(ArrayTy::Elements(elements)) => outermost && elements.iter().all(is_scalar),
     Ty::Array(ArrayTy::Of(element)) => matches!(**element, Ty::Generic) || is_plain(element, false),
-    Ty::Instance(_, args) => args.iter().all(is_argument),
+    Ty::Instance(_, args, _) => args.iter().all(is_argument),
     Ty::Union(members) => members.iter().all(|m| is_plain(m, false)),
     Ty::Trait(_) => true,
     Ty::Task(value) => is_plain(value, false),
@@ -763,10 +763,22 @@ fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
         None => out.push(255),
       }
     }
-    Ty::Instance(name, args) => {
+    Ty::Instance(name, args, known) => {
       out.push(13);
       write_text(out, name);
       write_tys(out, args);
+      // What's known of its fields: an instance with other values is another argument.
+      match known {
+        Some(fields) => {
+          out.push(1);
+          out.extend((fields.len() as u32).to_le_bytes());
+          for (name, ty) in fields.iter() {
+            write_text(out, name);
+            write_ty(out, ty);
+          }
+        }
+        None => out.push(0),
+      }
     }
     Ty::Param(name) => {
       out.push(14);

@@ -87,7 +87,7 @@ impl TypeTest {
       TypeTest::Array => Ty::any_array(),
       TypeTest::Map => Ty::map_of(&Ty::Generic, &Ty::Generic),
       TypeTest::Object => Ty::Object(None),
-      TypeTest::Struct(name) => Ty::Instance(*name, Vec::new()),
+      TypeTest::Struct(name) => Ty::Instance(*name, Vec::new(), None),
       TypeTest::Trait(name) => Ty::Trait(*name),
     }
   }
@@ -351,6 +351,8 @@ pub enum TypedExpr {
     /// Its type arguments (`Pair<number, string>`), worked out from the fields; empty for
     /// a struct without type parameters.
     args: Vec<Ty>,
+    /// Its fields' types, when any value is known (see `Ty::Instance`).
+    known: KnownFields,
   },
   Unresolved,
   Error,
@@ -520,9 +522,11 @@ impl TypedExpr {
       Self::Boolean { val } => Ty::Boolean(*val),
       Self::StructConstructor { name } => Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Instance(*name, Vec::new()))),
+        ret: Some(Box::new(Ty::Instance(*name, Vec::new(), None))),
       },
-      Self::StructInstance { name, args, .. } => Ty::Instance(*name, args.clone()),
+      Self::StructInstance {
+        name, args, known, ..
+      } => Ty::Instance(*name, args.clone(), known.clone()),
       Self::Error => Ty::Error,
       // `Unresolved`: any other holds its type.
       _ => Ty::Generic,

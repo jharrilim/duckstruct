@@ -1886,14 +1886,17 @@ impl Lowerer<'_, '_> {
       TypedExpr::StructInstance { name, fields, .. } => {
         let fields: Vec<_> = fields.iter().collect();
         let args = match self.generator.tycheck.ty_db.expr(idx).ty() {
-          Ty::Instance(_, args) => args,
+          Ty::Instance(_, args, _) => args,
           _ => Vec::new(),
         };
         let declared = self.generator.declared_field_kinds(name, &args);
         let written = name.to_string();
         let v = self.object(b, Some((&written, &declared)), &fields, scope)?;
         // A struct that holds itself lives in a box, so its values can nest to any depth.
-        match self.generator.kind_from_ty(&Ty::Instance(*name, args)) {
+        match self
+          .generator
+          .kind_from_ty(&Ty::Instance(*name, args, None))
+        {
           Some(Kind::Boxed(id)) => {
             let inner = self.generator.box_inner(id);
             if b.kind(v) != inner {
@@ -4806,7 +4809,7 @@ struct Loop<'a> {
 /// `T`, in `Option<T>` (called `option` here).
 fn option_argument(ty: &Ty, option: &str) -> Option<Ty> {
   ty.members().iter().find_map(|m| match m {
-    Ty::Instance(name, args) if name.split_once("::").is_some_and(|(e, _)| e == option) => {
+    Ty::Instance(name, args, _) if name.split_once("::").is_some_and(|(e, _)| e == option) => {
       args.first().cloned()
     }
     _ => None,

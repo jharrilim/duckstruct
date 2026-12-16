@@ -101,9 +101,11 @@ pub struct TyCheck {
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
-  trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
+  pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
   impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
+  /// The trait method implementations whose purity is being worked out (see `is_pure`).
+  pub(crate) pure_methods_in_progress: std::cell::RefCell<FxHashSet<TypedDatabaseIdx>>,
   /// See [`TyCheck::uses_block_names`].
   block_methods: FxHashSet<TypedDatabaseIdx>,
   /// The trait method calls in the checked file's own code (not a linked module's): where
@@ -318,6 +320,7 @@ impl TyCheck {
       impl_registry: FxHashSet::default(),
       trait_impl_methods: FxHashMap::default(),
       impl_method_sources: FxHashMap::default(),
+      pure_methods_in_progress: Default::default(),
       block_methods: FxHashSet::default(),
       method_calls: Vec::new(),
       struct_names,
@@ -660,7 +663,7 @@ impl TyCheck {
             let ty = self.resolve_type(&field.ty, module_map);
             // A struct can't hold itself directly: with no mutation and no "nothing" value,
             // no instance of it could ever be built.
-            if matches!(&ty, Ty::Instance(n, _) if n == name) {
+            if matches!(&ty, Ty::Instance(n, _, _) if n == name) {
               self.diagnostics.push(
                 Diagnostic::error(
                   "type::recursive_struct",

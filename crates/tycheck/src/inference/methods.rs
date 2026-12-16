@@ -124,7 +124,7 @@ impl TyCheck {
     // has one: whatever the receiver expression is, the type says what the call takes and
     // gives. (An object literal's own function is followed into instead, below.)
     let typed_field = match &object_ty {
-      Ty::Instance(name, type_args) => self
+      Ty::Instance(name, type_args, _) => self
         .instance_field(name, type_args, method, module_map)
         .map(|ty| (format!("`{}`'s field `{}`", name, method), ty)),
       Ty::Object(Some(fields)) if !self.is_object_literal(scope, object) => fields
@@ -265,7 +265,7 @@ impl TyCheck {
       | Ty::Task(_)
       | Ty::Map(..)
       | Ty::Void => self.lookup_primitive_descriptor(m, method).is_none(),
-      Ty::Instance(name, args) => self
+      Ty::Instance(name, args, _) => self
         .instance_fields(name, args, module_map)
         .is_some_and(|fields| fields.iter().all(|(n, _)| n != method)),
       _ => false,

@@ -56,6 +56,6 @@ mod tests {
   #[test]
   fn top_level_redefinition_of_a_struct_value_sees_what_is_defined_before_it() {
     let source = "struct S { n: number }\nlet a = 1\nlet n = 2\nlet a = S { n: n }";
-    assert!(matches!(let_ty(source, "a"), Ty::Instance(name, _) if name == "S"));
+    assert!(matches!(let_ty(source, "a"), Ty::Instance(name, _, _) if name == "S"));
   }
 }
