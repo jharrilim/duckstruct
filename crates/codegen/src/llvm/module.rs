@@ -11,7 +11,7 @@ use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
   CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
 };
-use inkwell::values::FunctionValue;
+use inkwell::values::{BasicValue, FunctionValue};
 use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
 
@@ -106,6 +106,17 @@ pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), S
   module
     .run_passes(&passes, &machine, PassBuilderOptions::create())
     .map_err(|e| format!("LLVM optimization failed: {}", e.to_string_lossy()))
+}
+
+/// Whether `module` uses the outside function `name`: once it's optimized, whether the
+/// program can reach it.
+pub(crate) fn uses(module: &Module, name: &str) -> bool {
+  module.get_function(name).is_some_and(|f| {
+    f.as_global_value()
+      .as_pointer_value()
+      .get_first_use()
+      .is_some()
+  })
 }
 
 pub(crate) fn emit_object_file(module: &Module, path: &Path) -> Result<(), String> {

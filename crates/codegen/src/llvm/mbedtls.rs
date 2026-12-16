@@ -1,6 +1,10 @@
 //! Mbed TLS, which gives the `net` runtime TLS (see docs/design/https.md). It's bundled:
 //! the files it needs for our options are in `vendor/mbedtls`.
 
+/// `tls.c`, which a program that can make a TLS connection is linked with, beside Mbed TLS
+/// and the `net` runtime (compiled with `DS_TLS`).
+pub const RUNTIME_C: &str = include_str!("tls.c");
+
 /// Its C files and headers, by their paths in its source, and our options.
 pub fn files() -> Vec<(&'static str, &'static str)> {
   let mut files = vec![

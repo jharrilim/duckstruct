@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{mbedtls, net, sqlite};
+use codegen::llvm::{mbedtls, net, sqlite, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -38,8 +38,6 @@ fn sqlite_library() -> Library {
 
 /// Mbed TLS, each function in a section of its own, so that a link can leave out those a
 /// program doesn't use.
-// The `net` runtime's TLS is what will use it (docs/design/https.md).
-#[cfg_attr(not(test), allow(dead_code))]
 fn mbedtls_library() -> Library {
   let mut flags = vec!["-O2", "-w", "-ffunction-sections", "-fdata-sections"];
   flags.extend(mbedtls::OPTIONS);
@@ -67,14 +65,25 @@ struct Parts {
   objects: Vec<PathBuf>,
   /// Where the sources' headers are.
   includes: Vec<PathBuf>,
+  flags: Vec<&'static str>,
   threads: bool,
 }
 
-/// Link `obj_path` into `exe_path`, with what the standard library `modules` it uses need.
+/// Leaves out the functions nothing uses: of a library whose functions are each in a section
+/// of their own, most of them.
+const DROP_UNUSED: &str = if cfg!(target_os = "macos") {
+  "-Wl,-dead_strip"
+} else {
+  "-Wl,--gc-sections"
+};
+
+/// Link `obj_path` into `exe_path`, with what the standard library `modules` it uses need,
+/// and what it `needs` itself.
 pub(crate) fn link_executable(
   obj_path: &Path,
   exe_path: &Path,
   modules: &[&str],
+  needs: &Needs,
 ) -> Result<(), String> {
   // One that runs, not only starts: under emulation (an x86-64 container on an ARM
   // machine), starting a program that isn't there can look like it worked.
@@ -106,6 +115,18 @@ pub(crate) fn link_executable(
       _ => {}
     }
   }
+  if needs.tls {
+    let source = obj_path.with_extension("tls.c");
+    write(&source, mbedtls::RUNTIME_C)?;
+    let built = compiled(&mbedtls_library(), compiler, &cache_dir(obj_path))?;
+    parts.sources.push(source);
+    parts
+      .includes
+      .extend(mbedtls::INCLUDES.iter().map(|dir| built.dir.join(dir)));
+    parts.objects.extend(built.objects);
+    parts.flags.extend(["-DDS_TLS", DROP_UNUSED]);
+    parts.flags.extend(mbedtls::OPTIONS);
+  }
 
   let mut command = Command::new(compiler);
   command.arg(obj_path);
@@ -115,7 +136,7 @@ pub(crate) fn link_executable(
   for dir in &parts.includes {
     command.arg("-I").arg(dir);
   }
-  command.args(&parts.objects);
+  command.args(&parts.flags).args(&parts.objects);
   if parts.threads {
     command.arg("-pthread");
   }

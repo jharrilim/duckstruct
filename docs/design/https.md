@@ -89,21 +89,22 @@ through a connection, so designing for it now would be a guess).
   ```duckstruct nocheck
   // The other side couldn't prove it's who it should be.
   Untrusted { host: string, reason: string },
-  // TLS couldn't be set up or went wrong, and how.
-  Secure { address: string, problem: string },
+  // TLS couldn't be set up or went wrong, and how. (First planned as `Secure`, which read
+  // as if all was well.)
+  Insecure { address: string, problem: string },
   ```
 
   Their messages read `can't trust example.com: its certificate has expired` (or `is for
   another name`, `isn't signed by anyone this system trusts`), and `no secure connection
-  to example.com:443: the server has no TLS version in common`. Both are changes to
+  to example.com:443: the other side ended it`. Both are changes to
   public enums: a `match` on every `NetError` or `HttpError` variant needs updating.
 
 ## How it works
 
-### `net.c`
+### `net.c` and `tls.c`
 
-A connection gets an optional TLS state. The rest of the runtime keeps working on plain
-bytes: `buf` holds decrypted bytes, so `serve_reads`, lines and limits don't change.
+A connection gets an optional TLS state. `tls.c` has all that deals with Mbed TLS, and
+never waits; `net.c` does the waiting, and keeps working on plain bytes: `buf` holds decrypted bytes, so `serve_reads`, lines and limits don't change.
 
 - **Connecting:** once the TCP connection is made, the slot is a new kind, `HANDSHAKE`,
   until Mbed TLS is done. It says whether it waits to read or to write, which is what
@@ -116,6 +117,12 @@ bytes: `buf` holds decrypted bytes, so `serve_reads`, lines and limits don't cha
   write that can't finish must be repeated with the same bytes, which the queue already
   keeps. Reading may need to write first, and the other way round, so `interest` uses
   what the last call asked for.
+- **Arrived data comes first:** what a read wants and the connection's failure can arrive
+  together (a site that ends without a goodbye), so a read is given what has arrived even
+  if the connection has failed since. Reads used to fail at once, for plain TCP too.
+- **No holding back:** TLS sends small messages one after another, and TCP would hold each
+  until the one before was acknowledged, so `TCP_NODELAY` is set. It took a connection to a
+  local server from 90 ms to 4 (half of that was the test server's own).
 - **Closing:** `close` sends TLS's goodbye if it can without waiting. A connection that
   ends **without** the server's goodbye is an error, not an end: otherwise anyone on the
   way could cut a response short unnoticed. It only matters for a response with neither a
@@ -165,8 +172,8 @@ default rules still refuse SHA-1 anywhere else in a chain (tried, with
 ## Tests
 
 Nothing depends on the internet. `ds` has no TLS server, so a Rust test in
-`tests/programs.rs` makes certificates with `openssl` and runs `openssl s_server`, as
-`http_server_out_of_file_handles` runs programs of its own. The test image has OpenSSL 3.
+`tests/programs.rs` makes certificates with `openssl`, and runs servers written in Python (`tests/tls/server.py`),
+which can end a connection badly on purpose. The test image has both.
 `SSL_CERT_FILE` points the program at the test's own authority.
 
 - **Works:** TLS 1.2 and 1.3; RSA and ECDSA; a body larger than 16 KiB each way; a body
@@ -214,7 +221,8 @@ Each is a branch with its tests and docs, and leaves everything working.
 3. **The vendored source and the general cache** in `link.rs`, with SQLite moved onto it,
    compiling several files at once. Done: 63 of its 110 C files are needed, 5.8 MB with
    their headers. `vendor/mbedtls/README.md` says where they're from and how to update.
-4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors.
+4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors. Done,
+   with the tests of connections below (`tests/tls`).
 5. **`https://` in `http`**, with the tests above.
 6. **Docs**: the `http` and `net` reference pages, and `ca-certificates` in the example
    server's notes for images that make requests.

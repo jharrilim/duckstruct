@@ -107,6 +107,7 @@ pub(crate) struct Block {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NetOp {
   Connect,
+  ConnectTls,
   Lookup,
   Listen,
   Accept,
@@ -123,8 +124,9 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 14] = [
+  pub(crate) const ALL: [NetOp; 15] = [
     NetOp::Connect,
+    NetOp::ConnectTls,
     NetOp::Lookup,
     NetOp::Listen,
     NetOp::Accept,
@@ -150,6 +152,7 @@ impl NetOp {
   pub(crate) fn name(self) -> &'static str {
     match self {
       NetOp::Connect => "connect",
+      NetOp::ConnectTls => "connect_tls",
       NetOp::Lookup => "lookup",
       NetOp::Listen => "listen",
       NetOp::Accept => "accept",
@@ -169,7 +172,7 @@ impl NetOp {
   /// What it takes.
   pub(crate) fn params(self) -> &'static [Kind] {
     match self {
-      NetOp::Connect => &[Kind::Str, Kind::Str, Kind::Number],
+      NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
       NetOp::Lookup | NetOp::Log => &[Kind::Str],
       NetOp::Accept | NetOp::CloseWrite | NetOp::Close | NetOp::Receive => &[Kind::Number],

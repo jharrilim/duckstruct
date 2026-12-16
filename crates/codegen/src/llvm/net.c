@@ -23,6 +23,9 @@
  *   fail after, and how long its writes may go without the other side taking anything.
  *   `poll()` waits no longer than the nearest one. Connecting can have one too, from the
  *   name's lookup on, which the connection's reads and writes then start with.
+ * - A connection can be over TLS (`ds_net_connect_tls`, with `tls.c`, in a program compiled
+ *   with `DS_TLS`): once connected it's a `HANDSHAKE` until the two sides agree. From then
+ *   on only `receive`, `send_writes` and closing differ: what's in the buffer is decrypted.
  *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
@@ -36,6 +39,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -55,13 +59,34 @@
 extern void ds_net_finish(void *task, int64_t ok, double n, void *data, void *text);
 extern void *ds_net_block(const char *text, int64_t length);
 
+/* TLS (`tls.c`): each gives how far it got, or one of these. */
+enum { TLS_WANT_READ = -1, TLS_WANT_WRITE = -2, TLS_END = -3, TLS_FAILED = -4 };
+#ifdef DS_TLS
+void *ds_tls_new(int fd, const char *name, const char **code);
+int ds_tls_handshake(void *tls, const char **code);
+int ds_tls_read(void *tls, char *to, int len, const char **code);
+int ds_tls_pending(void *tls);
+int ds_tls_write(void *tls, const char *from, int64_t len, const char **code);
+int ds_tls_goodbye(void *tls, const char **code);
+void ds_tls_free(void *tls);
+#else
+/* Without it no connection has any, and none of these is called. */
+#define ds_tls_new(fd, name, code) (*(code) = "EIO", (void *)0)
+#define ds_tls_handshake(tls, code) (*(code) = "EIO", TLS_FAILED)
+#define ds_tls_read(tls, to, len, code) (*(code) = "EIO", TLS_FAILED)
+#define ds_tls_pending(tls) 0
+#define ds_tls_write(tls, from, len, code) (*(code) = "EIO", TLS_FAILED)
+#define ds_tls_goodbye(tls, code) (*(code) = "EIO", TLS_FAILED)
+#define ds_tls_free(tls) ((void)(tls))
+#endif
+
 /* The most one `read()` gives, and how much is read from a socket at a time. */
 #define CHUNK 65536
 #define MAX_SLOTS 65536
 /* Room for `"[v6 address]:port"` and its NUL. */
 #define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
 
-enum kind { CONNECTING, CONNECTION, LISTENER, DATAGRAMS };
+enum kind { CONNECTING, HANDSHAKE, CONNECTION, LISTENER, DATAGRAMS };
 enum mode { SOME, EXACT, LINE, TO_END };
 enum write_kind { WRITE, CLOSE_WRITE };
 
@@ -104,6 +129,12 @@ typedef struct {
   void *task;
   struct addrinfo *addrs, *next_addr;
   int64_t connect_by, try_by;
+  /* For TLS: the server's name, until the handshake starts, and TLS's own state from then
+   * on. And what `poll()` should watch for, for the handshake or the waiting reads, and for
+   * the waiting writes, as its last calls said. */
+  char *name;
+  void *tls;
+  short read_wants, write_wants;
 } sock;
 
 /* A result to hand over. */
@@ -119,7 +150,7 @@ typedef struct done {
 } done;
 
 /* A name lookup for the helper thread. */
-enum lookup_for { FOR_CONNECT, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
+enum lookup_for { FOR_CONNECT, FOR_CONNECT_TLS, FOR_LISTEN, FOR_LOOKUP, FOR_BIND };
 typedef struct job {
   struct job *next;
   struct job *next_waiting; /* in `waiting`, which only the main thread uses */
@@ -212,6 +243,10 @@ static const char *errno_name(int err) {
   }
 }
 
+#ifdef DS_TLS
+const char *ds_net_errno_name(int err) { return errno_name(err); }
+#endif
+
 static const char *lookup_error_name(int err) {
   switch (err) {
   case EAI_AGAIN: return "EAI_AGAIN";
@@ -280,14 +315,15 @@ static void fail_all(queue *q, const char *code) {
 
 static double handle_of(int64_t i) { return (double)(slots[i].gen * MAX_SLOTS + i + 1); }
 
-/* The open socket `handle` names (not one still connecting), or NULL. */
+/* The open socket `handle` names (not one still connecting, which has none), or NULL. */
 static sock *lookup_handle(double handle) {
   if (!(handle >= 1)) return NULL;
   int64_t h = (int64_t)handle - 1;
   int64_t i = h % MAX_SLOTS, gen = h / MAX_SLOTS;
   if (i >= slot_count) return NULL;
   sock *s = &slots[i];
-  if (!s->used || s->gen != gen || s->kind == CONNECTING) return NULL;
+  if (!s->used || s->gen != gen || s->kind == CONNECTING || s->kind == HANDSHAKE)
+    return NULL;
   return s;
 }
 
@@ -317,6 +353,8 @@ static int64_t new_slot(int kind, int fd) {
 }
 
 static void free_slot(sock *s) {
+  if (s->tls) ds_tls_free(s->tls);
+  free(s->name);
   if (s->fd >= 0) close(s->fd);
   free(s->buf);
   if (s->addrs) freeaddrinfo(s->addrs);
@@ -337,19 +375,20 @@ static char *copy(const char *at, int64_t len) {
   return d;
 }
 
-/* Gives each waiting read, in order, what it can have. */
+/* Gives each waiting read, in order, what it can have: what has arrived, even if the
+ * connection has ended or failed since. */
 static void serve_reads(sock *s) {
   while (s->reads.head) {
     op *r = s->reads.head;
     char *at = s->buf + s->start;
     int64_t have = s->len - s->start;
-    if (s->error) {
-      fail(r->task, s->error);
-    } else if (r->what == SOME) {
+    if (r->what == SOME) {
       if (have > 0) {
         int64_t n = have < CHUNK ? have : CHUNK;
         ready(r->task, 1, 0, copy(at, n), n, "");
         s->start += n;
+      } else if (s->error) {
+        fail(r->task, s->error);
       } else if (s->eof) {
         succeed(r->task, 1);
       } else {
@@ -359,6 +398,8 @@ static void serve_reads(sock *s) {
       if (have >= r->n) {
         ready(r->task, 1, 0, copy(at, r->n), r->n, "");
         s->start += r->n;
+      } else if (s->error) {
+        fail(r->task, s->error);
       } else if (s->eof) {
         fail(r->task, "CLOSED");
       } else {
@@ -373,6 +414,8 @@ static void serve_reads(sock *s) {
         int64_t kept = end > 0 && at[end - 1] == '\r' ? end - 1 : end;
         ready(r->task, 1, 0, copy(at, kept), kept, "");
         s->start += end + 1;
+      } else if (s->error) {
+        fail(r->task, s->error);
       } else if (!s->eof) {
         return;
       } else if (have == 0) {
@@ -381,6 +424,8 @@ static void serve_reads(sock *s) {
         ready(r->task, 1, 0, copy(at, have), have, "");
         s->start += have;
       }
+    } else if (s->error) {
+      fail(r->task, s->error);
     } else {
       if (!s->eof) return;
       ready(r->task, 1, 0, copy(at, have), have, "");
@@ -391,8 +436,8 @@ static void serve_reads(sock *s) {
   if (s->start == s->len) s->start = s->len = 0;
 }
 
-/* Reads what has arrived into the buffer. */
-static void receive(sock *s) {
+/* Room for a `CHUNK` at the end of the buffer. */
+static void make_room(sock *s) {
   if (s->start > 0) {
     memmove(s->buf, s->buf + s->start, (size_t)(s->len - s->start));
     s->len -= s->start;
@@ -402,6 +447,33 @@ static void receive(sock *s) {
     s->cap = s->len + CHUNK;
     s->buf = must(realloc(s->buf, (size_t)s->cap));
   }
+}
+
+/* `receive` over TLS: about a `CHUNK` at most, but never leaving some that TLS has taken
+ * from the socket already, which `poll()` wouldn't tell us about. */
+static void receive_tls(sock *s) {
+  int64_t taken = 0;
+  do {
+    make_room(s);
+    int got = ds_tls_read(s->tls, s->buf + s->len, CHUNK, &s->error);
+    if (got > 0) {
+      s->len += got;
+      taken += got;
+      continue;
+    }
+    s->read_wants = got == TLS_WANT_WRITE ? POLLOUT : POLLIN;
+    if (got == TLS_END) s->eof = 1;
+    return;
+  } while (taken < CHUNK || ds_tls_pending(s->tls));
+}
+
+/* Reads what has arrived into the buffer. */
+static void receive(sock *s) {
+  if (s->tls) {
+    receive_tls(s);
+    return;
+  }
+  make_room(s);
   ssize_t got = recv(s->fd, s->buf + s->len, CHUNK, 0);
   if (got > 0) s->len += got;
   else if (got == 0) s->eof = 1;
@@ -412,13 +484,35 @@ static void receive(sock *s) {
 static void send_writes(sock *s) {
   op *w;
   while ((w = s->writes.head)) {
+    if (w->what == CLOSE_WRITE && s->tls) {
+      const char *code;
+      int r = ds_tls_goodbye(s->tls, &code);
+      s->write_wants = r == TLS_WANT_READ ? POLLIN : POLLOUT;
+      if (r == TLS_WANT_READ || r == TLS_WANT_WRITE) return;
+      if (r == 0) succeed(w->task, 0);
+      else fail(w->task, code);
+      free_op(pop(&s->writes));
+      continue;
+    }
     if (w->what == CLOSE_WRITE) {
       if (shutdown(s->fd, SHUT_WR) == 0 || errno == ENOTCONN) succeed(w->task, 0);
       else fail(w->task, errno_name(errno));
       free_op(pop(&s->writes));
       continue;
     }
-    if (w->off < w->len) {
+    if (s->tls && w->off < w->len) {
+      const char *code;
+      int sent = ds_tls_write(s->tls, w->data + w->off, w->len - w->off, &code);
+      s->write_wants = sent == TLS_WANT_READ ? POLLIN : POLLOUT;
+      if (sent == TLS_WANT_READ || sent == TLS_WANT_WRITE) return;
+      if (sent == TLS_FAILED) {
+        fail_all(&s->writes, code);
+        return;
+      }
+      w->off += sent;
+      if (s->write_within) s->write_by = now_ms() + s->write_within;
+      if (w->off < w->len) continue;
+    } else if (w->off < w->len) {
       ssize_t sent = send(s->fd, w->data + w->off, (size_t)(w->len - w->off), MSG_NOSIGNAL);
       if (sent < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
@@ -464,7 +558,9 @@ static void connect_next(sock *s, const char *code) {
   free_slot(s);
 }
 
-static void start_connect(void *task, struct addrinfo *found, int64_t by) {
+/* Connects to one of `found`, then, if `name` isn't NULL, starts TLS with the server of
+ * that name. */
+static void start_connect(void *task, struct addrinfo *found, int64_t by, const char *name) {
   int64_t i = new_slot(CONNECTING, -1);
   if (i < 0) {
     freeaddrinfo(found);
@@ -476,7 +572,36 @@ static void start_connect(void *task, struct addrinfo *found, int64_t by) {
   s->addrs = found;
   s->next_addr = found;
   s->connect_by = by;
+  s->name = name ? must(strdup(name)) : NULL;
   connect_next(s, "ENOTFOUND");
+}
+
+/* Hands the connection in slot `i` over. */
+static void opened(int64_t i) {
+  sock *s = &slots[i];
+  s->kind = CONNECTION;
+  s->read_by = s->write_by = s->connect_by;
+  s->read_wants = POLLIN;
+  s->write_wants = POLLOUT;
+  succeed(s->task, handle_of(i));
+  s->task = NULL;
+}
+
+/* Fails the connect in slot `i`, which has its connection but not TLS. The host's other
+ * addresses aren't tried: they'd be the same server's. */
+static void refuse(int64_t i, const char *code) {
+  fail(slots[i].task, code);
+  free_slot(&slots[i]);
+}
+
+/* Goes on with the TLS handshake in slot `i`. */
+static void handshake(int64_t i) {
+  sock *s = &slots[i];
+  const char *code;
+  int r = ds_tls_handshake(s->tls, &code);
+  if (r == 0) opened(i);
+  else if (r == TLS_FAILED) refuse(i, code);
+  else s->read_wants = r == TLS_WANT_WRITE ? POLLOUT : POLLIN;
 }
 
 /* Whether a connect has finished, and if it has, its result. */
@@ -486,12 +611,21 @@ static void connected(int64_t i) {
   socklen_t size = sizeof err;
   if (getsockopt(s->fd, SOL_SOCKET, SO_ERROR, &err, &size) < 0) err = errno;
   if (err == 0) {
-    s->kind = CONNECTION;
     freeaddrinfo(s->addrs);
     s->addrs = s->next_addr = NULL;
-    s->read_by = s->write_by = s->connect_by;
-    succeed(s->task, handle_of(i));
-    s->task = NULL;
+    if (!s->name) {
+      opened(i);
+      return;
+    }
+    /* TLS sends small messages one after another, which the system would hold back, each
+     * until the other side acknowledges the one before: some 40 ms a time. */
+    int on = 1;
+    setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+    const char *code;
+    s->kind = HANDSHAKE;
+    s->tls = ds_tls_new(s->fd, s->name, &code);
+    if (s->tls) handshake(i);
+    else refuse(i, code);
     return;
   }
   close(s->fd);
@@ -634,11 +768,12 @@ static void finish_lookup(void *task, struct addrinfo *found) {
   ready(task, 1, 0, text, len, "");
 }
 
-static void resolved(int for_what, void *task, struct addrinfo *found, int err, int64_t by) {
+static void resolved(int for_what, void *task, const char *host, struct addrinfo *found, int err,
+                     int64_t by) {
   if (err != 0) {
     fail(task, lookup_error_name(err));
-  } else if (for_what == FOR_CONNECT) {
-    start_connect(task, found, by);
+  } else if (for_what == FOR_CONNECT || for_what == FOR_CONNECT_TLS) {
+    start_connect(task, found, by, for_what == FOR_CONNECT_TLS ? host : NULL);
   } else if (for_what == FOR_LISTEN) {
     start_listen(task, found);
   } else if (for_what == FOR_BIND) {
@@ -685,7 +820,7 @@ static void look_up(int for_what, void *task, const char *host, const char *port
   int flags = AI_NUMERICHOST | (passive(for_what) ? AI_PASSIVE : 0);
   int err = resolve(host, port, flags, &found);
   if (err != EAI_NONAME) {
-    resolved(for_what, task, found, err, by);
+    resolved(for_what, task, host, found, err, by);
     return;
   }
   if (!lookup_started) {
@@ -732,7 +867,7 @@ static void take_lookups(void) {
     job **at = &waiting;
     while (*at != j) at = &(*at)->next_waiting;
     *at = j->next_waiting;
-    if (j->task) resolved(j->for_what, j->task, j->found, j->err, j->by);
+    if (j->task) resolved(j->for_what, j->task, j->host, j->found, j->err, j->by);
     else if (j->err == 0) freeaddrinfo(j->found);
     free(j->host);
     free(j->port);
@@ -753,6 +888,18 @@ void ds_net_connect(void *task, const void *host, const void *port, double ms) {
   free(h);
   free(p);
 }
+
+#ifdef DS_TLS
+/* `ds_net_connect`, then a TLS handshake with the server `host`, within the same time. */
+void ds_net_connect_tls(void *task, const void *host, const void *port, double ms) {
+  setup();
+  pending++;
+  char *h = copy_block(host), *p = copy_block(port);
+  look_up(FOR_CONNECT_TLS, task, h, p, deadline(wait_of(ms)));
+  free(h);
+  free(p);
+}
+#endif
 
 void ds_net_listen(void *task, const void *host, const void *port) {
   setup();
@@ -871,6 +1018,11 @@ double ds_net_close(double handle) {
   fail_all(&s->reads, "CLOSED");
   fail_all(&s->writes, "CLOSED");
   fail_all(&s->accepts, "CLOSED");
+  if (s->tls) {
+    /* If it can be said at once. */
+    const char *code;
+    ds_tls_goodbye(s->tls, &code);
+  }
   free_slot(s);
   return 1;
 }
@@ -968,11 +1120,12 @@ static short interest(int64_t i) {
   sock *s = &slots[i];
   if (!s->used || s->fd < 0) return 0;
   if (s->kind == CONNECTING) return POLLOUT;
+  if (s->kind == HANDSHAKE) return s->read_wants;
   if (s->kind == LISTENER) return s->accepts.head && !s->retry_at ? POLLIN : 0;
   if (s->kind == DATAGRAMS) return (s->reads.head ? POLLIN : 0) | (s->writes.head ? POLLOUT : 0);
   short events = 0;
-  if (s->reads.head && !s->eof && !s->error) events |= POLLIN;
-  if (s->writes.head) events |= POLLOUT;
+  if (s->reads.head && !s->eof && !s->error) events |= s->tls ? s->read_wants : POLLIN;
+  if (s->writes.head) events |= s->tls ? s->write_wants : POLLOUT;
   return events;
 }
 
@@ -986,6 +1139,7 @@ static int until_limit(void) {
     if (s->writes.head && s->write_by && (!by || s->write_by < by)) by = s->write_by;
     if (s->accepts.head && s->retry_at && (!by || s->retry_at < by)) by = s->retry_at;
     if (s->kind == CONNECTING && s->try_by && (!by || s->try_by < by)) by = s->try_by;
+    if (s->kind == HANDSHAKE && s->connect_by && (!by || s->connect_by < by)) by = s->connect_by;
   }
   for (job *j = waiting; j; j = j->next_waiting)
     if (j->task && j->by && (!by || j->by < by)) by = j->by;
@@ -1003,6 +1157,10 @@ static void expire(void) {
       close(s->fd);
       s->fd = -1;
       connect_next(s, "ETIMEDOUT");
+      continue;
+    }
+    if (s->used && s->kind == HANDSHAKE && s->connect_by && now_ms() >= s->connect_by) {
+      refuse(i, "ETIMEDOUT");
       continue;
     }
     int reads = s->used && s->reads.head && s->read_by;
@@ -1082,11 +1240,20 @@ int ds_net_wait(int fd) {
       if (!s->used || s->fd != fds[at].fd) continue;
       if (s->kind == CONNECTING) {
         connected(i);
+      } else if (s->kind == HANDSHAKE) {
+        handshake(i);
       } else if (s->kind == LISTENER) {
         accept_one(s);
       } else if (s->kind == DATAGRAMS) {
         if (s->writes.head && (revents & (POLLOUT | POLLERR))) send_datagrams(s);
         if (s->reads.head && (revents & (POLLIN | POLLERR))) receive_datagram(s);
+      } else if (s->tls) {
+        /* Either can be what the other waited for. One that can't go on yet says so. */
+        if (s->writes.head) send_writes(s);
+        if (s->reads.head) {
+          receive(s);
+          serve_reads(s);
+        }
       } else {
         if (s->writes.head && (revents & (POLLOUT | POLLERR | POLLHUP))) send_writes(s);
         if (s->reads.head && (revents & (POLLIN | POLLERR | POLLHUP))) {

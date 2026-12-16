@@ -38,6 +38,12 @@ mod values;
 
 pub(crate) use kinds::{FuncShape, Kind, Shape};
 
+/// What a compiled program needs to be linked with, that its modules don't say.
+pub struct Needs {
+  /// It can make a TLS connection (`mbedtls`), rather than only use the `net` module.
+  pub tls: bool,
+}
+
 pub struct LlvmGenerator<'tycheck> {
   tycheck: &'tycheck TyCheck,
   /// External (stdlib) function names -> param count. These get declared, not defined.
@@ -176,13 +182,20 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// Compile the program once, optimize it, and write both the optimized LLVM IR
-  /// (`ir_path`) and the native object file compiled from it (`obj_path`).
-  pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<(), String> {
+  /// (`ir_path`) and the native object file compiled from it (`obj_path`). Gives what the
+  /// object must be linked with, besides what the modules it uses need.
+  pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<Needs, String> {
     let context = Context::create();
     let module = self.build_module(&context)?;
     module::optimize(&module, self.address_sanitizer)?;
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
-    module::emit_object_file(&module, obj_path)
+    module::emit_object_file(&module, obj_path)?;
+    Ok(Needs {
+      tls: module::uses(
+        &module,
+        &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
+      ),
+    })
   }
 }

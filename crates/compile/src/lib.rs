@@ -384,7 +384,7 @@ impl Compiler {
             .with_external_functions(llvm_externals(global_external_fns, &deps))
             .with_memory_report(self.memory_report);
           let obj_path = output_path.with_extension("o");
-          generator.compile_to_files(&output_path, &obj_path)?;
+          let needs = generator.compile_to_files(&output_path, &obj_path)?;
           println!("{} => {}", entry_path.display(), output_path.display());
           println!("{} => {}", entry_path.display(), obj_path.display());
           if link_executable {
@@ -393,7 +393,7 @@ impl Compiler {
               .unwrap()
               .join(executable_name.as_deref().unwrap_or("index"));
             let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
-            link::link_executable(&obj_path, &exe_path, &modules)?;
+            link::link_executable(&obj_path, &exe_path, &modules, &needs)?;
             println!("{} => {}", entry_path.display(), exe_path.display());
           }
           (generator.generate_llvm()?, Some(obj_path))

@@ -315,6 +315,8 @@ enum NetError {
   Denied { address: string },
   Closed,
   NotText { at: number },
+  Untrusted { host: string, reason: string },
+  Insecure { address: string, problem: string },
   Failed { address: string, code: string },
 }
 impl Error for NetError {
@@ -329,6 +331,8 @@ impl Error for NetError {
     NetError::Denied { address } => "not allowed to use " + address,
     NetError::Closed => "the socket is closed",
     NetError::NotText { at } => "not UTF-8 text, from byte " + at,
+    NetError::Untrusted { host, reason } => "can't trust " + host + ": " + reason,
+    NetError::Insecure { address, problem } => "no secure connection to " + address + ": " + problem,
     NetError::Failed { address, code } => "network error " + code + " with " + address,
   }
 }

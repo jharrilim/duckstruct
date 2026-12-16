@@ -12,7 +12,8 @@
 //! give `{ ok, n, data, text }`, where `n` is a handle, a count of bytes, or 1 for the end
 //! of what the other side sends, and `data` is bytes read (or a lookup's addresses, a line
 //! each). `text` is, when it failed, the system's name for what went wrong
-//! (`ECONNREFUSED`, ...), or `CLOSED` for a handle that's been closed;
+//! (`ECONNREFUSED`, ...), or `CLOSED` for a handle that's been closed, or for TLS, `TLS ` or
+//! `UNTRUSTED ` and the problem in words;
 //! and for a datagram received, who sent it.
 
 use tycheck::typed_hir::Ty;
@@ -47,6 +48,18 @@ pub f __connect_within(address: string, ms: number): Task<Result<Connection, Net
   if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
   else {
     let r = await __net_connect(a.host, a.port, ms)
+    if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
+    else { Result::Err { error: __net_error(r.text, address, a.host) } }
+  }
+}
+
+// `__connect_within`, over TLS: the server must prove it's the host in `address`. Only a
+// program that can reach this is linked with TLS.
+pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection, NetError>> = {
+  let a = __address(address)
+  if !a.ok { Result::Err { error: NetError::InvalidAddress { address } } }
+  else {
+    let r = await __net_connect_tls(a.host, a.port, ms)
     if r.ok { Result::Ok { value: Connection { handle: r.n, label: address } } }
     else { Result::Err { error: __net_error(r.text, address, a.host) } }
   }
@@ -250,6 +263,8 @@ f __net_error(code: string, address: string, host: string): NetError =
   else if code == "EADDRINUSE" { NetError::InUse { address } }
   else if code == "EACCES" || code == "EPERM" { NetError::Denied { address } }
   else if code == "CLOSED" { NetError::Closed }
+  else if code.starts_with("UNTRUSTED ") { NetError::Untrusted { host, reason: code.slice(10) } }
+  else if code.starts_with("TLS ") { NetError::Insecure { address, problem: code.slice(4) } }
   else { NetError::Failed { address, code } }
 "#;
 
@@ -270,7 +285,8 @@ fn leaf(params: Vec<Ty>, ret: Ty) -> Ty {
   }
 }
 
-/// `__net_connect(host, port, ms)`: `ms` is how long it may take, or 0.
+/// `__net_connect(host, port, ms)`, and `__net_connect_tls`: `ms` is how long it may take,
+/// or 0.
 fn connect_ty() -> Ty {
   leaf(
     vec![Ty::String(None), Ty::String(None), Ty::Number(None)],
@@ -353,6 +369,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   globals: &[],
   externals: &[
     external("__net_connect", connect_ty),
+    external("__net_connect_tls", connect_ty),
     external("__net_lookup", lookup_ty),
     external("__net_listen", listen_ty),
     external("__net_accept", handle_ty),

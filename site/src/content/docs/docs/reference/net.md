@@ -136,6 +136,8 @@ enum NetError {
   Denied { address: string },          // not allowed (a port below 1024, say)
   Closed,                              // it's closed, or the connection ended too soon
   NotText { at: number },              // read_line on bytes that aren't UTF-8, from byte `at`
+  Untrusted { host: string, reason: string },     // TLS: it couldn't prove it's that host
+  Insecure { address: string, problem: string },  // TLS couldn't be set up, or went wrong
   Failed { address: string, code: string },  // anything else, with the system's name for it
 }
 ```

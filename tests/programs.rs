@@ -26,6 +26,9 @@ use std::process::Command;
 
 use compile::{Compiler, TargetLang};
 
+#[cfg(feature = "llvm")]
+mod tls;
+
 struct Program {
   name: String,
   /// The modules beside `main.ds`, for a directory: each path (relative to it) and source.

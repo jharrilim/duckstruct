@@ -122,6 +122,9 @@ pub enum NetError {
   Denied { address: string },       // EACCES, EPERM: a port below 1024, say
   Closed,                           // used after close(), or finished early in read_exact
   NotText { at: number },           // read_line on bytes that aren't UTF-8
+  // For connections over TLS, which `http` makes (https.md).
+  Untrusted { host: string, reason: string },
+  Insecure { address: string, problem: string },
   Failed { address: string, code: string },  // anything else, with the system's name
 }
 ```
