@@ -1,0 +1,226 @@
+# HTTPS: `https://` in the `http` client
+
+Status: design approved, and step 1 (the trial) done: see "What the trial showed". Nothing
+is in the compiler yet.
+
+## Goal
+
+```duckstruct nocheck
+use http::{ Client }
+
+let client = Client { base: "https://api.example.com" }
+let ducks = client.get("/ducks").await?
+print(ducks.status)
+```
+
+Today that's `HttpError::Unsupported`, which rules out most real APIs. With this, an
+`https://` URL works as an `http://` one does: nothing to import, turn on or install.
+
+**In:** the client, TLS 1.2 and 1.3, checking the server's certificate and name.
+**Out, for now:** servers (usually behind a proxy that does TLS), client certificates,
+and HTTP/2. See "Later".
+
+## Decisions
+
+| | Proposed | Instead of |
+|---|---|---|
+| **Library** | Mbed TLS 4.1, bundled as source | the system's OpenSSL; rustls; BearSSL |
+| **Trusted certificates** | the system's, or `SSL_CERT_FILE` | Mozilla's list, bundled |
+| **Turning checks off** | not possible | an `insecure` option |
+| **`net`** | no new public functions yet | a public `connect_tls` |
+
+### 1. The library: Mbed TLS 4.1, bundled
+
+A new third-party dependency, approved (December 2026). It's C, licensed Apache 2.0 (or
+GPL 2.0 or later), does TLS 1.2 and 1.3, and works over whatever reads and writes bytes,
+which is what `net.c`'s non-blocking sockets need. 4.1 is a long-term branch, with fixes
+until March 2029; 4.1.2 is its latest (November 2026).
+
+It fits how `sqlite` is done: source in `crates/codegen/vendor/`, compiled once with the
+user's C compiler, kept in the cache, and linked only into programs that use it. The
+programs need nothing installed where they run. Its library sources and headers are
+about 7 MB before leaving out what isn't used, against 9 MB for SQLite.
+
+| | For | Against |
+|---|---|---|
+| **Mbed TLS, bundled** | As above | Security fixes are ours to take in, and need a rebuild of the program. Slower than OpenSSL. |
+| **The system's OpenSSL** | No source to carry; the system updates it; fast | macOS has no OpenSSL to build with, so users would install one, and a program needs the same version wherever it runs |
+| **rustls, by its C API** | Memory-safe; widely used | Needs Rust to build, or a prebuilt library for each platform inside `ds`; a program is linked by a C compiler alone today |
+| **BearSSL** | Small and simple | No TLS 1.3, and no release since 2018 |
+| **Each system's own** | Uses the keychain on macOS | Two implementations, and Linux has none |
+
+**What it costs to keep:** Mbed TLS had two rounds of security fixes in 2026 (March and
+July). Bundling means watching its advisories, and releasing when one matters.
+`vendor/mbedtls/README.md` says how to update, as SQLite's does.
+
+### 2. Trusted certificates: the system's
+
+In order: the file `SSL_CERT_FILE` names, then the first of the places Linux
+distributions and macOS keep them (`/etc/ssl/certs/ca-certificates.crt`,
+`/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/ca-bundle.pem`,
+`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/ssl/cert.pem`). They're read
+once, at the first `https` request.
+
+- The system's list is kept up to date, and includes what a company adds to its machines.
+  A bundled one goes stale inside every program already built.
+- The cost: a small container image may have none. The error then says what to do:
+  `no trusted certificates found: install ca-certificates, or set SSL_CERT_FILE`.
+- On macOS, `/etc/ssl/cert.pem` is Apple's list. Certificates added to the keychain
+  aren't in it; `SSL_CERT_FILE` is the way to use those.
+
+### 3. Checks can't be turned off
+
+There's no `insecure: true`. It's how test settings reach production, and the case for
+it, a server of your own with a certificate of your own, is `SSL_CERT_FILE`.
+
+### 4. `net` stays as it is
+
+`http` reaches TLS through a hidden `__connect_tls_within`, beside `__connect_within`. A
+public one can come when something needs it (Postgres will, and it starts TLS partway
+through a connection, so designing for it now would be a guess).
+
+## What the program sees
+
+- **URLs:** `https://host`, on port 443 unless given. `with_header`, `timeout`,
+  `max_body`, and `base` are unchanged. `timeout` covers the handshake too.
+- **Errors:** `HttpError::Unsupported` goes, as nothing gives it any more, and
+  `InvalidUrl` says `not an http:// or https:// URL`. `NetError` gains:
+
+  ```duckstruct nocheck
+  // The other side couldn't prove it's who it should be.
+  Untrusted { host: string, reason: string },
+  // TLS couldn't be set up or went wrong, and how.
+  Secure { address: string, problem: string },
+  ```
+
+  Their messages read `can't trust example.com: its certificate has expired` (or `is for
+  another name`, `isn't signed by anyone this system trusts`), and `no secure connection
+  to example.com:443: the server has no TLS version in common`. Both are changes to
+  public enums: a `match` on every `NetError` or `HttpError` variant needs updating.
+
+## How it works
+
+### `net.c`
+
+A connection gets an optional TLS state. The rest of the runtime keeps working on plain
+bytes: `buf` holds decrypted bytes, so `serve_reads`, lines and limits don't change.
+
+- **Connecting:** once the TCP connection is made, the slot is a new kind, `HANDSHAKE`,
+  until Mbed TLS is done. It says whether it waits to read or to write, which is what
+  `poll()` watches for. The connecting deadline still applies. A failed handshake fails
+  the connect, without trying the host's other addresses: they'd be the same server's.
+- **Reading:** `receive` asks Mbed TLS instead of `recv`, and goes on until it has no
+  more. It can hold decrypted bytes that `poll()` knows nothing about, so stopping early
+  would hang. A session ticket arriving (TLS 1.3) isn't data: it asks again.
+- **Writing:** `send_writes` gives Mbed TLS the bytes, at most 16 KiB taken at a time. A
+  write that can't finish must be repeated with the same bytes, which the queue already
+  keeps. Reading may need to write first, and the other way round, so `interest` uses
+  what the last call asked for.
+- **Closing:** `close` sends TLS's goodbye if it can without waiting. A connection that
+  ends **without** the server's goodbye is an error, not an end: otherwise anyone on the
+  way could cut a response short unnoticed. It only matters for a response with neither a
+  length nor chunks, and is `BadResponse` there.
+- **The name** is sent to the server (SNI) and checked against the certificate. An IP
+  address is checked against the certificate's addresses.
+
+The handshake's arithmetic runs on the main thread, so other tasks wait for it: about 1
+to 4 ms at a time (measured). If that comes to matter, it can move to a helper thread, as
+name lookups did.
+
+### Linking
+
+Every program that uses `http` gets `net`, and a server has no use for TLS. So TLS is
+linked, and compiled the first time, only when the program can reach
+`__net_connect_tls`. Without it `net.c` is compiled as now (`#ifdef DS_TLS`).
+
+Whether it's called in the module isn't enough: today a program that uses `http` at all,
+even only `url_encode`, contains every one of its functions, client and server. So the
+LLVM backend first drops what `main` can't reach (LLVM's `internalize` and `globaldce`
+passes, keeping `main` and the functions the C runtimes call), then looks at whether
+`ds_net_connect_tls` is still there. That's worth having by itself:
+
+| Program | Functions | Size |
+|---|---|---|
+| An `http` server | 296 → 98 | 348 KB → 209 KB |
+| An `http` client | 266 → 107 | 347 KB → 209 KB |
+| Only `url_encode` | 261 → 7 | 347 KB → 75 KB |
+
+A program that uses `Client` always gets TLS, since its URLs aren't known until it runs.
+
+The cache in `link.rs` is written for SQLite's one file. It becomes general: a name, its
+files, its flags, and the library they make.
+
+### Options
+
+A `config.h` of our own turns on only: TLS 1.2 and 1.3 as a client, the modern ciphers
+(AES-GCM, ChaCha20-Poly1305), key exchange with forward secrecy (X25519, P-256, P-384),
+RSA and ECDSA certificates, and PEM files. No TLS 1.0 or 1.1, and no DTLS.
+
+SHA-1 has to be on too, only so that old root certificates signed with it can be read: 41
+of the 128 in macOS's list are, and a root's own signature isn't checked. Mbed TLS's
+default rules still refuse SHA-1 anywhere else in a chain (tried, with
+`sha1-intermediate.badssl.com`), and the tests check that.
+
+## Tests
+
+Nothing depends on the internet. `ds` has no TLS server, so a Rust test in
+`tests/programs.rs` makes certificates with `openssl` and runs `openssl s_server`, as
+`http_server_out_of_file_handles` runs programs of its own. The test image has OpenSSL 3.
+`SSL_CERT_FILE` points the program at the test's own authority.
+
+- **Works:** TLS 1.2 and 1.3; RSA and ECDSA; a body larger than 16 KiB each way; a body
+  by length, by chunks, and to the end; many requests at once.
+- **Refused:** an expired certificate, one for another name, one signed by an unknown
+  authority, one signed by itself, one with SHA-1 in its chain, a TLS 1.1 server, and a
+  server that isn't TLS.
+- **Ends badly:** cut off in the handshake, in the body, and at the end with no goodbye;
+  a server that never answers, against `timeout`.
+- **No certificates:** `SSL_CERT_FILE` naming a file that isn't there.
+- **Memory:** `live=0`, as for every program. Mbed TLS's own memory isn't in that count,
+  so one test makes a few hundred requests and checks the process doesn't grow.
+- **By hand, once:** a few real sites, on macOS and Linux.
+
+## What the trial showed
+
+Mbed TLS 4.1.2 with the options above, and a C program that fetches a page over a
+non-blocking socket with `poll()`, on an Apple silicon Mac and on Linux (ARM, Debian 12).
+
+| | macOS | Linux |
+|---|---|---|
+| Compiling it, once, on 8 cores | 2.4 s | 4.8 s |
+| On one core | 12.9 s | 16.8 s |
+| Added to a program, about | 240 KB | 200 KB |
+| Reading the system's certificates | 1.8 ms | 2.4 ms |
+| A handshake's work, in all | 1.5 to 5 ms | 1.3 to 5 ms |
+
+- **Compile with several at once.** It's 110 files, so `ds` should run as many C compilers
+  as there are cores.
+- **It works with real sites**, over TLS 1.3 and 1.2, and refused each bad one tried:
+  expired, for another name, signed by itself, by an unknown authority, with SHA-1 in its
+  chain, and TLS 1.1. The reason is always there to report.
+- **Big sites do leave out TLS's goodbye:** `www.google.com` ends without one. That has to
+  be fine when the response says its length or is in chunks, as planned under "Closing".
+- **Memory doesn't grow:** the same peak, 1.9 MB, for 20 connections and for 400.
+- **It's fast enough:** 200 MB from a server on the same machine in half a second.
+
+## Steps
+
+Each is a branch with its tests and docs, and leaves everything working.
+
+1. **Try it.** Done.
+2. **Drop what a program can't reach** in the LLVM backend. Useful without the rest.
+3. **The vendored source and the general cache** in `link.rs`, with SQLite moved onto it,
+   compiling several files at once.
+4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors.
+5. **`https://` in `http`**, with the tests above.
+6. **Docs**: the `http` and `net` reference pages, and `ca-certificates` in the example
+   server's notes for images that make requests.
+
+## Later
+
+- **TLS for servers**, when someone needs it without a proxy in front.
+- **Starting TLS on an open connection**, for Postgres.
+- **Keeping connections open** between requests. It matters more here: a handshake costs
+  far more than a TCP connection, and every request makes one. It needs the pool that
+  [http.md](http.md) leaves out.
+- **Client certificates.**
