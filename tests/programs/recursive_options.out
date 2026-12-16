@@ -1,0 +1,12 @@
+6
+5050
+too low
+{"n":1,"inside":{"n":2,"inside":{"n":3,"inside":null}}}
+expected a number at inside.inside.n
+{"n":1,"inside":null}
+{"name":"Ana","pet":{"name":"Rex","owner":{"name":"Bo","pet":null},"friends":{"a":null,"b":{"name":"Tom","owner":null,"friends":{},"litters":[]}},"litters":null}}
+cba.abc.
+x1rgb1
+y0red/x1rgb1
+1
+7

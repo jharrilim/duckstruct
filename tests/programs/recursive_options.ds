@@ -1,0 +1,69 @@
+// Structs that hold themselves through another type's argument: an `Option`, a `Result`, a
+// generic struct of the program's own. Made by functions to any depth, and read from JSON.
+
+struct Nest { n: number, inside: Option<Nest> }
+
+f total(x: Nest): number = match x.inside { Option::Some { value } => x.n + total(value), Option::None => x.n }
+
+// A function that calls itself, with a `Result` of one.
+f made(n: number): Result<Nest, string> = {
+  if n < 0 { Result::Err { error: "too low" } }
+  else if n == 0 { Result::Ok { value: Nest { n: 0, inside: Option::None } } }
+  else {
+    match made(n - 1) {
+      Result::Ok { value } => Result::Ok { value: Nest { n, inside: Option::Some { value } } },
+      Result::Err { error } => Result::Err { error },
+    }
+  }
+}
+for n in [3, 100, -1] {
+  print(match made(n) { Result::Ok { value } => "" + total(value), Result::Err { error } => error })
+}
+
+f back(text: string) = match Nest::decode(text) {
+  Result::Ok { value } => Nest::encode(value),
+  Result::Err { error } => error.message(),
+}
+print(back("{\"n\": 1, \"inside\": {\"n\": 2, \"inside\": {\"n\": 3}}}"))
+print(back("{\"n\": 1, \"inside\": {\"n\": 2, \"inside\": {\"n\": \"x\"}}}"))
+print(back("{\"n\": 1}"))
+
+// Two that hold each other, and every way in at once.
+struct Person { name: string, pet: Option<Pet> }
+struct Pet { name: string, owner: Option<Person>, friends: Map<string, Option<Pet>>, litters: Option<[Pet]> }
+print(match Person::decode("{\"name\": \"Ana\", \"pet\": {\"name\": \"Rex\", \"owner\": {\"name\": \"Bo\"}, \"friends\": {\"a\": null, \"b\": {\"name\": \"Tom\", \"friends\": {}, \"litters\": []}}}}") {
+  Result::Ok { value } => Person::encode(value),
+  Result::Err { error } => error.message(),
+})
+
+// A generic list, built in a loop and turned round.
+struct Node<T> { value: T, next: Option<Node<T>> }
+let none: Option<Node<string>> = Option::None
+let grown = for w in "a b c".split(" ") |none| |acc| Option::Some { value: Node { value: w, next: acc } }
+f text(list: Option<Node<string>>): string = match list {
+  Option::Some { value } => value.value + text(value.next),
+  Option::None => ".",
+}
+f turned(list: Option<Node<string>>, acc: Option<Node<string>>): Option<Node<string>> = match list {
+  Option::Some { value } => turned(value.next, Option::Some { value: Node { value: value.value, next: acc } }),
+  Option::None => acc,
+}
+print(text(grown) + text(turned(grown, Option::None)))
+
+// Inside a generic struct of the program's own, whose literals hold less than its field may.
+struct Held<T> { value: T }
+enum Color { Red, Rgb { r: number } }
+struct Menu { title: string, parent: Held<Option<Menu>>, color: Held<Color>, items: [Held<Option<Menu>>] }
+let top = Menu { title: "x", parent: Held { value: Option::None }, color: Held { value: Color::Rgb { r: 1 } }, items: [Held { value: Option::None }] }
+let sub = Menu { title: "y", parent: Held { value: Option::Some { value: top } }, color: Held { value: Color::Red }, items: [] }
+f path(m: Menu): string =
+  m.title + m.items.length() + match m.color.value { Color::Red => "red", Color::Rgb { r } => "rgb" + r } +
+    match m.parent.value { Option::Some { value } => "/" + path(value), Option::None => "" }
+for m in [top, sub] { print(path(m)) }
+
+// One whose argument grows each time has no end of types: only those made are used.
+struct Grows<T> { value: T, next: Option<Grows<[T]>> }
+print(Grows { value: 1, next: Option::None }.value)
+enum More<T> { End, Another { value: T, next: More<[T]> } }
+f first(m: More<number>): number = match m { More::Another { value } => value, More::End => 0 }
+print(first(More::Another { value: 7, next: More::End }))

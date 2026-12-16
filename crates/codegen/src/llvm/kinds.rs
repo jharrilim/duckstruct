@@ -12,6 +12,10 @@ use tycheck::{
 use super::array;
 use super::LlvmGenerator;
 
+/// How many boxes of one struct are worked out inside each other: each is a type of its own,
+/// and a type written out nests no deeper in practice.
+const MAX_BOXES_INSIDE: usize = 8;
+
 /// What a value is at the LLVM level. User functions get one LLVM function per combination
 /// of argument kinds (`f_greet__s` for a string argument); all-number versions keep the
 /// plain name (`f_greet`).
@@ -328,12 +332,23 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         _ => Some(Kind::Boxed(id)),
       };
     }
+    // A struct that holds itself with a bigger argument each time (`next: P<[T]>`) would
+    // need a box for each, without end.
+    if self.boxing.borrow().iter().filter(|n| *n == name).count() >= MAX_BOXES_INSIDE {
+      return None;
+    }
     let id = {
       let mut boxes = self.boxes.borrow_mut();
       boxes.push((key, None));
       boxes.len() - 1
     };
+    self.boxing.borrow_mut().push(name.to_string());
+    // What's around the box doesn't matter in it: an `Option<Nest>`'s `Nest` has an
+    // `Option<Nest>` too, which ends at this box.
+    let around = self.resolving.take();
     let inner = self.instance_kind(name, &args);
+    self.resolving.replace(around);
+    self.boxing.borrow_mut().pop();
     self.boxes.borrow_mut()[id].1 = Some(inner);
     inner.map(|_| Kind::Boxed(id))
   }
@@ -377,7 +392,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   }
 
   /// The structs that hold themselves through their fields' types (an enum variant like
-  /// `List::Cons { tail: List }`).
+  /// `List::Cons { tail: List }`), their type arguments included (`next: Option<Node>`).
   fn self_holding_structs(&self) -> std::collections::HashSet<String> {
     let fields = &self.tycheck.struct_fields;
     let holds = |ty: &Ty| -> Vec<String> {
@@ -385,7 +400,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       let mut stack = vec![ty.clone()];
       while let Some(t) = stack.pop() {
         match t {
-          Ty::Instance(n, _) => out.push(n.to_string()),
+          // One in a type argument too: `Option<Nest>` is how a `Nest` holds another.
+          Ty::Instance(n, args) => {
+            out.push(n.to_string());
+            stack.extend(args);
+          }
           Ty::Union(ms) => stack.extend(ms),
           Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
           Ty::Array(ArrayTy::Elements(es)) => stack.extend(es),

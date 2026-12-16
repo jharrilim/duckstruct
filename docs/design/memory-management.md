@@ -71,6 +71,11 @@ Numbers and booleans are plain values.
   type is a pointer. Every instance of such a struct is boxed, whatever its depth; reading
   a field loads the object first (`Unbox`), and type tests, patterns and trait calls look
   through the box to the struct in it. Two boxes are `==` when what they hold is.
+  A struct can hold itself inside another type's argument (`next: Option<Node>`), which
+  counts too. (**Fixed after:** it didn't, so such a struct had no kind of its own, and a
+  recursive function giving one, as `Node::decode` is, didn't build.) One whose argument
+  grows each time (`next: P<[T]>`) would need boxes without end, so after a few it's left
+  without a kind, and its values' own decide.
 
 ### `dup` and `drop` per kind
 

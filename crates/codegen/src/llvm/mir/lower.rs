@@ -59,8 +59,8 @@ struct Lowerer<'g, 't> {
   ret_kinds: HashMap<String, Kind>,
   /// Versions being lowered whose return kind isn't known yet.
   in_progress: HashSet<String>,
-  /// What recursive calls assumed versions in progress return: a number, unless a
-  /// conditional showed otherwise (see `provisional`).
+  /// What recursive calls assumed versions in progress return: what the function's type
+  /// says, or a number, unless a conditional showed otherwise (see `provisional`).
   assumed: HashMap<String, Kind>,
   /// For each function being lowered (innermost last): the variables holding the result
   /// of a recursive call whose kind was assumed, and the version called. A conditional
@@ -600,11 +600,19 @@ impl Lowerer<'_, '_> {
       return Ok((llvm_name, gives(self.generator, *kind), false));
     }
     if self.in_progress.contains(&llvm_name) {
-      // A recursive call before the return kind is known.
+      // A recursive call before the return kind is known: the kind of what the function
+      // gives, if its type says, though the call's own doesn't.
+      let given = match &def.ty {
+        Ty::Function { ret: Some(ret), .. } => match ret.as_ref() {
+          Ty::Task(t) if is_async => self.generator.kind_from_ty(t),
+          ret => self.generator.kind_from_ty(ret),
+        },
+        _ => None,
+      };
       let kind = *self
         .assumed
         .entry(llvm_name.clone())
-        .or_insert(Kind::Number);
+        .or_insert(given.unwrap_or(Kind::Number));
       return Ok((llvm_name, gives(self.generator, kind), true));
     }
     let outer_blocking = std::mem::replace(&mut self.blocking, blocking);
@@ -3857,6 +3865,28 @@ impl Lowerer<'_, '_> {
     Ok(result)
   }
 
+  /// Whether a value of kind `from` can be put into a field declared to be `to`: as
+  /// `fits_in` says, or when it's a struct with a narrower layout than the field's own (a
+  /// `Box { value: Option::None }` where a `Box<Option<number>>` goes), or an array of them.
+  fn goes_in(&self, from: Kind, to: Kind) -> bool {
+    if self.fits_in(from, to) {
+      return true;
+    }
+    match (from, to) {
+      (Kind::Array(have), Kind::Array(want)) => {
+        match (
+          self.generator.array_elem(have),
+          self.generator.array_elem(want),
+        ) {
+          (Some(h), Some(w)) => h != w && self.goes_in(h, w),
+          _ => false,
+        }
+      }
+      (Kind::Object(_) | Kind::Union(_), _) => from != to && self.can_coerce(from, to),
+      _ => false,
+    }
+  }
+
   /// Whether a value of kind `from` can be put into `to` by `coerce`: `to` is a union
   /// holding every kind `from` may be.
   fn fits_in(&self, from: Kind, to: Kind) -> bool {
@@ -4168,8 +4198,8 @@ impl Lowerer<'_, '_> {
 
   /// An object literal or struct instance: fields evaluated in source order, laid out
   /// sorted by name. A struct instance's values are put in the kinds its fields are
-  /// declared to have, where that's a union holding the value's kind: so every instance
-  /// of the struct shares one layout.
+  /// declared to have, where that's a union holding the value's kind, or a wider layout of
+  /// the same struct: so every instance of the struct shares one layout.
   fn object(
     &mut self,
     b: &mut FunctionBuilder,
@@ -4187,7 +4217,7 @@ impl Lowerer<'_, '_> {
       let declared = of_struct
         .and_then(|(_, kinds)| kinds.iter().find(|(n, _)| n == *name))
         .and_then(|(_, k)| *k);
-      if let Some(to) = declared.filter(|to| self.fits_in(b.kind(v), *to)) {
+      if let Some(to) = declared.filter(|to| self.goes_in(b.kind(v), *to)) {
         v = self.coerce(b, v, to)?;
       }
       vals.push(((*name).clone(), v));
