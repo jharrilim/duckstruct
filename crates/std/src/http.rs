@@ -13,6 +13,7 @@ use crate::registry::{BackendSet, ModuleDescriptor};
 const SOURCE: &str = r##"
 use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
+use time::{ within }
 
 // A header, or a query parameter: as sent, decoded.
 pub struct Pair { name: string, value: string }
@@ -86,7 +87,8 @@ pub f json(status: number, value: Json): Response =
 pub f redirect(status: number, location: string): Response =
   Response { status, headers: [Pair { name: "location", value: location }], body: b"" }
 
-// How long a server waits for a client, in milliseconds: 0 is no limit.
+// How long a server waits for a client, and for its own handlers, in milliseconds: 0 is no
+// limit.
 pub struct Timeouts {
   // For a connection's next request: its first line.
   idle: number = 60000,
@@ -94,6 +96,9 @@ pub struct Timeouts {
   request: number = 30000,
   // For the client to take more of a response.
   response: number = 30000,
+  // For the program's own answer, middleware included. It's cancelled after that, and the
+  // client gets a 503.
+  handler: number = 0,
 }
 
 // Listens on `address` and serves each connection with `handle`, until listening fails.
@@ -335,6 +340,9 @@ f __allowed(methods: [string]): string = {
   unique.join(", ")
 }
 
+// What to answer a request with, and whether to close the connection after it.
+struct Reply { response: Response, close: boolean }
+
 f __serve_connection(
   accepted: Connection,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
@@ -345,10 +353,15 @@ f __serve_connection(
   while true |0| |n| {
     match __read_request(conn, remote, timeouts).await {
       Read::Got { request, close } => {
-        let res = __settle(handle(request).await, request)
-        let wrote = conn.write(__response_bytes(res, close, request.method == "HEAD")).await
+        let answer = if timeouts.handler > 0 {
+          __answer_within(timeouts.handler, handle, request).await
+        } else {
+          Reply { response: __settle(handle(request).await, request), close: false }
+        }
+        let last = close || answer.close
+        let wrote = conn.write(__response_bytes(answer.response, last, request.method == "HEAD")).await
         let ok = match wrote { Result::Ok { value } => true, Result::Err { error } => false }
-        if close || !ok { break n + 1 } else { n + 1 }
+        if last || !ok { break n + 1 } else { n + 1 }
       },
       Read::Bad { status } => {
         let wrote = conn.write(__response_bytes(text(status, __reason(status)), true, false)).await
@@ -358,6 +371,26 @@ f __serve_connection(
     }
   }
 }
+
+// The handler's answer, or a 503 once it has taken `ms` milliseconds: it's cancelled then,
+// and stderr says which request it was.
+f __answer_within(
+  ms: number,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  req: Request,
+): Task<Reply> = match within(ms, __handled(handle, req)).await {
+  Result::Ok { value } => Reply { response: value, close: false },
+  Result::Err { error } => {
+    let _ = __net_log("http: " + req.method + " " + req.path + ": " + error.message())
+    Reply { response: text(503, "Service Unavailable"), close: true }
+  },
+}
+
+// The handler's answer as one task, whatever it gives, so there's one to cancel.
+f __handled(
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+  req: Request,
+): Task<Response> = __settle(handle(req).await, req)
 
 // A handler's value, as a response: an `Err` is a 500, its message on stderr with the
 // request's method and path.

@@ -1,6 +1,6 @@
 # Cancelling tasks
 
-Status: steps 1 (`with let`), 2 (`sleep`) and 3 (cancelling and `within`) are built. This is phase 3 of [async.md](async.md).
+Status: built, all four steps. This is phase 3 of [async.md](async.md).
 
 ## Goal
 
@@ -221,7 +221,11 @@ Each is a branch with its tests and docs, and is useful without the next.
    reach `within`, and again with those if so. In JavaScript it's `js/tasks.js`. `within`
    gives its `Err` once what it cancelled has ended, so what that opened is closed by then.
    An `await` costs about 17 ns more natively in a program that can cancel.
-4. **`Timeouts { handler }`.**
+4. **`Timeouts { handler }`.** Done. The handler and its middleware run as one task in
+   `within`, when there's a limit. `http` now always contains `within`, so every server is a
+   program that can cancel: that's half a microsecond more for each request without a
+   limit, and a microsecond with one (100,000 requests from 50 clients in the same program:
+   0.77 s before, 0.81 s, and 0.86 s).
 
 ## Later
 

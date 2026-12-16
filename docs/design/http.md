@@ -178,7 +178,7 @@ otherwise ignored: the server goes on.
 
 ### Timeouts
 
-`Timeouts { idle, request, response }`, in milliseconds, set with `.timeouts(...)`. Each has a default, so
+`Timeouts { idle, request, response, handler }`, in milliseconds, set with `.timeouts(...)`. Each has a default, so
 `Timeouts { idle: 5000 }` changes only one:
 
 - **`idle`** (60 s): for a request's first line, on a new connection or a kept one. Past
@@ -187,8 +187,10 @@ otherwise ignored: the server goes on.
   read, so a client sending a byte at a time gains nothing. Past it, 408 and a close.
 - **`response`** (30 s): for the client to take *some* of what's being written. Not a
   deadline: a long download is fine while it moves.
+- **`handler`** (none): for the program's own answer, middleware included. Past it, it's
+  cancelled ([cancelling.md](cancelling.md)), and it's a 503 and a close.
 
-They were going to wait for async's `first([...])` and `sleep`. They're deadlines in
+The first three were going to wait for async's `first([...])` and `sleep`. They're deadlines in
 `net`'s C runtime instead: each connection has a time its waiting reads fail by and one
 for its writes, and `poll()` waits no longer than the nearest. `first` needs tasks that
 can be cancelled, and would make two tasks and a timer for every read. `http` sets them
@@ -481,8 +483,6 @@ Handlers are also tested without a socket, through `s.handler()`.
 ## Later
 
 - **More of the client** (see "The client"): following redirects, and streaming bodies.
-- **A limit on a handler's time**: there's a way to cancel a task now; this is the last step of
-  [cancelling.md](cancelling.md).
 - **Chunked request bodies**, streaming responses, and server-sent events.
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an
