@@ -16,6 +16,7 @@ pub fn run(path: PathBuf) -> bool {
       // The process ends with the compile.
       Compiler::new()
         .exiting_after(true)
+        .reusing_builds()
         .compile_file(entry_path, project_root, target)
     }
     Err(err) => Err(err),

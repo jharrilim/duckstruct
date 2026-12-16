@@ -117,6 +117,8 @@ pub struct LoadedModule {
   pub syntax: Root,
   /// What the paths its `use`s write name.
   pub imports: hir::Imports,
+  /// Its warnings, as they were given when it was loaded (empty without any).
+  pub warnings: String,
 }
 
 /// `program` checked with `modules` (its dependencies, in the order they were loaded)
@@ -511,6 +513,7 @@ impl Loader<'_> {
         },
         name: stdlib_module.name.clone(),
         tycheck: None,
+        warnings: String::new(),
       });
       self
         .names
@@ -566,7 +569,7 @@ impl Loader<'_> {
           .with_files(source_files(&self.modules)),
       ));
     }
-    crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
+    let warnings = crate::print_warnings(&dep_source, &dep_path.to_string_lossy(), &dep_tycheck);
 
     let name = self.name_for(mod_name, &canonical);
     let absolute = std::path::absolute(&dep_path).unwrap_or_else(|_| dep_path.clone());
@@ -575,6 +578,7 @@ impl Loader<'_> {
       tycheck: Some(dep_tycheck),
       syntax: dep_ast,
       imports,
+      warnings,
       file: diagnostics::SourceFile {
         path: dep_path.to_string_lossy().into_owned(),
         source: dep_source,

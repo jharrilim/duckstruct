@@ -153,8 +153,12 @@ fn run_file(file: &Path, options: &Options) -> Result<Counts, String> {
   };
   let dir = compile::run_dir(file, root.as_deref(), "test")?;
   // Its path as it's given, so that messages have it.
-  let program =
-    Compiler::new().compile_tests(file.to_path_buf(), root, TargetLang::from(backend), &dir)?;
+  let program = Compiler::new().reusing_builds().compile_tests(
+    file.to_path_buf(),
+    root,
+    TargetLang::from(backend),
+    &dir,
+  )?;
   println!("{}", file.display());
   let word = made_up_word();
   let mut counts = Counts::default();
