@@ -201,7 +201,7 @@ impl TyCheck {
           return false;
         }
         inside.push(name.clone());
-        let fields = self.struct_fields.get(name);
+        let fields = self.declared_fields(name);
         fields.is_some_and(|fs| fs.iter().any(|(_, f)| self.holds_task_in(f, inside)))
       }
       _ => false,

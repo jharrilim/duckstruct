@@ -686,7 +686,7 @@ impl TyCheck {
           self.struct_defaults.insert(name.clone(), defaults);
           // One defined in a function's body is defined again, the same, at each call.
           if changes {
-            self.repeats.forget();
+            self.repeats.forget_struct(name);
           }
           let ctor = self
             .ty_db

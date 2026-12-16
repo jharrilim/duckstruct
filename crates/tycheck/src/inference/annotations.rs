@@ -134,7 +134,7 @@ impl TyCheck {
     field: &str,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Option<Ty> {
-    let Some(fields) = self.struct_fields.get(name) else {
+    let Some(fields) = self.declared_fields(name) else {
       let fields = self.instance_fields(name, args, module_map)?;
       return fields.into_iter().find(|(n, _)| n == field).map(|f| f.1);
     };
@@ -330,7 +330,7 @@ impl TyCheck {
     name: &str,
     module_map: Option<&ModuleMap<'_>>,
   ) -> Option<Vec<(String, Ty)>> {
-    if let Some(fields) = self.struct_fields.get(name) {
+    if let Some(fields) = self.declared_fields(name) {
       return Some(fields.clone());
     }
     module_map?

@@ -231,8 +231,7 @@ impl TyCheck {
     // The fields left out that have a default: a call of the function that gives it, which
     // was checked against the field's type where it's written.
     let defaults = self
-      .struct_defaults
-      .get(&struct_name)
+      .declared_defaults(&struct_name)
       .cloned()
       .unwrap_or_default();
     let mut defaulted = FxIndexMap::default();
