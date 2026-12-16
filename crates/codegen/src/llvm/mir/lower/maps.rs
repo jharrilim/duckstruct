@@ -426,7 +426,7 @@ impl Lowerer<'_, '_> {
 
   /// Whether a value of kind `from` goes into `to` with nothing lost: [`Lowerer::can_coerce`],
   /// but for an array, which that says goes into any other.
-  fn fits(&self, from: Kind, to: Kind) -> bool {
+  pub(super) fn fits(&self, from: Kind, to: Kind) -> bool {
     match (from, to) {
       _ if from == to => true,
       (Kind::Array(have), Kind::Array(want)) => match (

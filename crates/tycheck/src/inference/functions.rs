@@ -400,6 +400,18 @@ impl TyCheck {
 }
 
 impl TyCheck {
+  /// What each function with a declared result declares (its value, for an async one), by
+  /// its body. Its own type has what the body gives, which may be narrower.
+  pub fn declared_results(&self) -> impl Iterator<Item = (TypedDatabaseIdx, &Ty)> {
+    self
+      .declared_ret_types
+      .iter()
+      .filter_map(|(def, ty)| match self.ty_db.expr(def) {
+        TypedExpr::FunctionDef(FunctionDef { body, .. }) => Some((*body, ty)),
+        _ => None,
+      })
+  }
+
   /// A call's result `actual` (the body's, checked with the call's arguments) with each
   /// struct instance's type arguments taken from the function's `declared` result: the
   /// variants stay what the body narrowed them to (`g(1)` may give only `Result::Ok`), but
@@ -424,7 +436,7 @@ impl TyCheck {
     }
   }
 
-  pub(super) fn with_declared_args(actual: &Ty, declared: &Ty) -> Ty {
+  pub fn with_declared_args(actual: &Ty, declared: &Ty) -> Ty {
     // An async function's declared result is its task's value.
     match (actual, declared) {
       (Ty::Task(a), Ty::Task(d)) => return Ty::Task(Box::new(Self::with_declared_args(a, d))),

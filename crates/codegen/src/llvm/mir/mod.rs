@@ -20,7 +20,9 @@ pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
 pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
+#[cfg(test)]
 pub(crate) use verify::verify;
+pub(crate) use verify::verify_program;
 
 use std::collections::{HashMap, HashSet};
 

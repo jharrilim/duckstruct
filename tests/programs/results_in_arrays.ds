@@ -1,0 +1,94 @@
+// What a function gives has the layout it declares (an error that's any `Why`), though its
+// body only gives one of the variants: in an array, a map, an object or a global too.
+enum Why {
+  Missing { name: string },
+  Failed { name: string, code: string },
+}
+
+impl Error for Why {
+  f message(self) = match self {
+    Why::Missing { name } => "missing " + name,
+    Why::Failed { name, code } => "failed " + name + code,
+  }
+}
+
+struct Out { text: string, n: number }
+
+f told(r: Result<Out, Why>): string = match r {
+  Result::Ok { value } => value.text + value.n,
+  Result::Err { error } => error.message(),
+}
+
+f plain(n: number): Result<Out, Why> =
+  if n > 1 { Result::Err { error: Why::Missing { name: "m${n}" } } }
+  else { Result::Ok { value: Out { text: "fine", n } } }
+
+print("a loop's array")
+let a = for i in 0..4 { plain(i) }
+for r in a { print(told(r)) }
+
+print("in a function")
+f many(k: number) {
+  let all = for i in 0..k where i != 1 { plain(i) }
+  for r in all { print(told(r)) }
+  all.length()
+}
+print(many(4))
+
+print("written out")
+let b = [plain(0), plain(2)]
+for r in b { print(told(r)) }
+let one = plain(3)
+print(told(one))
+let m = ["x": plain(0), "y": plain(2)]
+for e in m { print(e.key + " " + told(e.value)) }
+let o = { left: plain(1), right: plain(2) }
+print(told(o.left) + " " + told(o.right))
+
+print("first called with a known number")
+f open(n): Result<Out, Why> =
+  if n > 1 { Result::Err { error: Why::Missing { name: "open" } } }
+  else { Result::Ok { value: Out { text: "opened", n } } }
+print(told(open(0)))
+let c = for i in 0..3 { open(i) }
+for r in c { print(told(r)) }
+
+print("a failure passed on")
+f twice(n: number): Result<Out, Why> {
+  let out = plain(n)?
+  Out { text: out.text + "!", n: out.n * 2 }
+}
+let d = for i in 0..3 { twice(i) }
+for r in d { print(told(r)) }
+
+print("a function in a block")
+f local(k: number, name: string) {
+  let inner = f(n: number): Result<Out, Why> =
+    if n > 0 { Result::Err { error: Why::Failed { name, code: "!" } } }
+    else { Result::Ok { value: Out { text: name, n } } }
+  let all = for i in 0..k { inner(i) }
+  for r in all { print(told(r)) }
+}
+local(2, "inner")
+
+print("functions that fail in their own ways")
+f worse(n: number): Result<Out, Why> =
+  if n > 1 { Result::Err { error: Why::Failed { name: "w", code: "${n}" } } }
+  else { Result::Ok { value: Out { text: "good", n } } }
+let g = for i in 0..4 { if i % 2 == 0 { plain(i) } else { worse(i) } }
+for r in g { print(told(r)) }
+
+print("arrays of arrays")
+f rows(k: number) {
+  let all = for i in 1..k { for j in 0..i { plain(j) } }
+  for row in all { for r in row { print(told(r)) } }
+}
+rows(4)
+
+print("options")
+f some(n: number): Option<Why> =
+  if n > 1 { Option::Some { value: Why::Missing { name: "s${n}" } } } else { Option::None }
+let k = for i in 0..4 { some(i) }
+for s in k {
+  print(match s { Option::Some { value } => value.message(), Option::None => "none" })
+}

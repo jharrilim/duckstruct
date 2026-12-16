@@ -1,0 +1,46 @@
+a loop's array
+fine0
+fine1
+missing m2
+missing m3
+in a function
+fine0
+missing m2
+missing m3
+3
+written out
+fine0
+missing m2
+missing m3
+x fine0
+y missing m2
+fine1 missing m2
+first called with a known number
+opened0
+opened0
+opened1
+missing open
+a failure passed on
+fine!0
+fine!2
+missing m2
+a function in a block
+inner0
+failed inner!
+functions that fail in their own ways
+fine0
+good1
+missing m2
+failed w3
+arrays of arrays
+fine0
+fine0
+fine1
+fine0
+fine1
+missing m2
+options
+none
+none
+missing s2
+missing s3

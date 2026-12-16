@@ -13,6 +13,7 @@ use tycheck::{
   typed_hir::{
     ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt, UnaryOp,
   },
+  TyCheck,
 };
 
 use super::{
@@ -54,10 +55,14 @@ enum Piece<'a> {
 
 struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
+  /// The globals' kinds: those `global_kinds` has, and for the rest what their types say.
   globals: HashMap<String, Kind>,
+  global_kinds: &'g GlobalKinds,
   functions: Vec<Function>,
   /// The kinds (by `Kind::code`) there's a function writing values of: see `text.rs`.
   text_functions: HashSet<String>,
+  /// What each function with a declared result declares, by its body.
+  declared_results: HashMap<TypedDatabaseIdx, &'t Ty>,
   /// Return kinds of versions lowered (or being lowered with a known return kind).
   ret_kinds: HashMap<String, Kind>,
   /// Versions being lowered whose return kind isn't known yet.
@@ -169,7 +174,7 @@ fn in_file_module(name: &str) -> bool {
 
 /// `k` spelled out for an error message: a task's result, a union's members and an
 /// object's fields, a few levels deep.
-fn debug_kind(g: &LlvmGenerator<'_>, k: Kind, depth: usize) -> String {
+pub(super) fn debug_kind(g: &LlvmGenerator<'_>, k: Kind, depth: usize) -> String {
   if depth > 4 {
     return k.to_string();
   }
@@ -203,14 +208,47 @@ fn debug_kind(g: &LlvmGenerator<'_>, k: Kind, depth: usize) -> String {
 
 /// Lower the whole program: globals, the functions whose parameter kinds are all known
 /// (annotated parameters, say: they're lowered even if nothing calls them), and `main`.
+///
+/// A global's kind is told by its type before its value is lowered, as functions read it. Where
+/// the value turns out to be laid out otherwise, and can't be converted (a task, whose
+/// function may give more than the checker knows this call does), the program is lowered
+/// again with the global of its value's kind.
 pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, String> {
+  let kinds = GlobalKinds::default();
+  for _ in 0..MAX_GLOBAL_ROUNDS {
+    kinds.changed.set(false);
+    let program = lower_with(generator, &kinds);
+    if !kinds.changed.get() {
+      return program;
+    }
+  }
+  Err("LLVM backend: the top level's values depend on each other's layouts".to_string())
+}
+
+/// How many times a program is lowered to settle its globals' kinds: each time settles at
+/// least the first that wasn't, and those after it only differ if they use it.
+const MAX_GLOBAL_ROUNDS: usize = 16;
+
+/// The kinds found for globals whose types told another, and whether any was just found.
+#[derive(Default)]
+struct GlobalKinds {
+  found: std::cell::RefCell<HashMap<String, Kind>>,
+  changed: std::cell::Cell<bool>,
+}
+
+fn lower_with<'g>(
+  generator: &'g LlvmGenerator<'_>,
+  global_kinds: &'g GlobalKinds,
+) -> Result<Program, String> {
   let tycheck = generator.tycheck();
   let externals = generator.external_functions();
   let mut lowerer = Lowerer {
     generator,
+    global_kinds,
     globals: HashMap::new(),
     functions: Vec::new(),
     text_functions: HashSet::new(),
+    declared_results: tycheck.declared_results().collect(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
     assumed: HashMap::new(),
@@ -266,9 +304,11 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
           TypedExpr::Number { val: Some(v) } => (Kind::Number, GlobalInit::Number(*v)),
           TypedExpr::Boolean { val: Some(b) } => (Kind::Bool, GlobalInit::Bool(*b)),
           other => {
-            let kind = match other.ty() {
-              Ty::String(_) => Kind::Str,
-              ty => match generator.kind_from_ty(&ty) {
+            let found = global_kinds.found.borrow().get(name).copied();
+            let kind = match (found, other.ty()) {
+              (Some(found), _) => found,
+              (None, Ty::String(_)) => Kind::Str,
+              (None, ty) => match generator.kind_from_ty(&ty) {
                 Some(kind) => kind,
                 // The type doesn't say (a function value, an object holding one): lower
                 // the value once, in a builder that's then thrown away, to see what it is.
@@ -321,17 +361,25 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     }
   }
 
+  let mut failed = None;
   for (name, value, kinds) in &eager {
     if let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(value) {
       let ret_ty = match &def.ty {
         Ty::Function { ret: Some(ret), .. } => (**ret).clone(),
         _ => Ty::Void,
       };
-      lowerer.version(name, def, None, kinds, &ret_ty)?;
+      if let Err(e) = lowerer.version(name, def, None, kinds, &ret_ty) {
+        // (Perhaps as a global it uses has another kind, which `main` tells.)
+        failed = failed.or(Some(e));
+      }
     }
   }
 
-  let mut main = lowerer.lower_main(&main_steps, &HashSet::new())?;
+  let main = lowerer.lower_main(&main_steps, &HashSet::new());
+  let mut main = match failed {
+    Some(e) => return Err(e),
+    None => main?,
+  };
   // A global nothing reads (each use was replaced by its known value, say), whose value
   // only computes it: `main` is made again without it, as LLVM keeps a global that holds
   // memory from `malloc` for leak checkers to find, and so the work of making it.
@@ -413,18 +461,18 @@ impl Lowerer<'_, '_> {
       if name.is_none() {
         self.discard(*value);
       }
-      let v = self.expr(&mut b, value, &scope)?;
+      let mut v = self.expr(&mut b, value, &scope)?;
       if let Some(name) = name {
         let kind = self.globals[name];
-        if generator.join_kinds(kind, b.kind(v)).is_none() {
-          return Err(format!(
-            "LLVM backend: global `{}` has the wrong value type: {} for {} ({} vs {})",
-            name,
-            b.kind(v),
-            kind,
-            debug_kind(generator, b.kind(v), 0),
-            debug_kind(generator, kind, 0)
-          ));
+        if b.kind(v) != kind && self.fits(b.kind(v), kind) {
+          v = self.coerce(&mut b, v, kind)?;
+        }
+        if generator.join_kinds(kind, b.kind(v)) != Some(kind) && !self.nevers.contains(&v) {
+          let found = b.kind(v);
+          self.globals.insert(name.clone(), found);
+          let mut kinds = self.global_kinds.found.borrow_mut();
+          kinds.insert(name.clone(), found);
+          self.global_kinds.changed.set(true);
         }
         b.emit_void(Op::StoreGlobal(name.clone(), v));
       }
@@ -654,6 +702,13 @@ impl Lowerer<'_, '_> {
       Ty::Task(t) if is_async => t.as_ref(),
       other => other,
     };
+    // Every call of it shares the layout it declares, whichever is lowered first: the error
+    // of a `Result<T, E>` is any `E`, though the body only gives one of its variants.
+    let declared_ty = self
+      .declared_results
+      .get(&def.body)
+      .map(|declared| TyCheck::with_declared_args(ret_ty, declared));
+    let ret_ty = declared_ty.as_ref().unwrap_or(ret_ty);
     let gives = |generator: &LlvmGenerator<'_>, kind: Kind| {
       if coroutine {
         Kind::Task(generator.intern_task(kind))
@@ -667,13 +722,7 @@ impl Lowerer<'_, '_> {
     if self.in_progress.contains(&llvm_name) {
       // A recursive call before the return kind is known: the kind of what the function
       // gives, if its type says, though the call's own doesn't.
-      let given = match &def.ty {
-        Ty::Function { ret: Some(ret), .. } => match ret.as_ref() {
-          Ty::Task(t) if is_async => self.generator.kind_from_ty(t),
-          ret => self.generator.kind_from_ty(ret),
-        },
-        _ => None,
-      };
+      let given = self.whole_result(def);
       let kind = *self
         .assumed
         .entry(llvm_name.clone())
@@ -685,6 +734,24 @@ impl Lowerer<'_, '_> {
     self.blocking = outer_blocking;
     let (llvm_name, ret, assumed) = result?;
     Ok((llvm_name, gives(self.generator, ret), assumed))
+  }
+
+  /// The kind of everything `def`'s body may give, whatever it's called with (for an async
+  /// one, its task's value), laid out as it declares. `None` if its type doesn't say.
+  fn whole_result(&self, def: &FunctionDef) -> Option<Kind> {
+    let Ty::Function { ret: Some(ret), .. } = &def.ty else {
+      return None;
+    };
+    let ret = match ret.as_ref() {
+      Ty::Task(t) if self.generator.tycheck().ty_db.contains_await(&def.body) => t,
+      ret => ret,
+    };
+    match self.declared_results.get(&def.body) {
+      Some(declared) => self
+        .generator
+        .kind_from_ty(&TyCheck::with_declared_args(ret, declared)),
+      None => self.generator.kind_from_ty(ret),
+    }
   }
 
   /// `version`, once it's decided which version: lower it, learning its return kind.
@@ -874,8 +941,9 @@ impl Lowerer<'_, '_> {
     let early = self.early_returns.pop().unwrap_or_default();
     self.provisional.pop();
     let result = result?;
+    let whole = self.whole_result(def);
     if !early.is_empty() {
-      let ret = self.return_early(&mut b, result, &early, declared)?;
+      let ret = self.return_early(&mut b, result, &early, [declared, whole])?;
       let mut func = b.finish();
       func.ret = ret;
       return Ok(func);
@@ -927,8 +995,14 @@ impl Lowerer<'_, '_> {
         }
         // The body gives a union, of which the call this version was made for gives one
         // member (the checker worked out a loop over constant elements, say). Other calls
-        // with these argument kinds may give another: the union, narrowed at each call.
-        None if self.generator.members(body_kind).contains(&d) => (result, body_kind),
+        // with these argument kinds may give another: the union, narrowed at each call. Laid
+        // out as the function declares, as its other calls expect.
+        None if self.generator.members(body_kind).contains(&d) => {
+          match whole.filter(|w| self.fits(body_kind, *w)) {
+            Some(whole) => (self.coerce(&mut b, result, whole)?, whole),
+            None => (result, body_kind),
+          }
+        }
         // Declared a struct whose fields are wider than the body's (`Result<A | B, _>`,
         // the body giving `Result::Ok` of an `A`): converted to it.
         None if self.can_coerce(body_kind, d) => (self.coerce(&mut b, result, d)?, d),
@@ -1412,7 +1486,8 @@ impl Lowerer<'_, '_> {
   }
 
   /// The end of a function body that uses `?`: `result` returned, and each failure `?`s
-  /// left unterminated in `early` (its block and value). With a declared result kind each
+  /// left unterminated in `early` (its block and value). With a declared result kind (the
+  /// first of `declared` that takes them all) each
   /// failure is rebuilt as its member (`Result::Err { error: Empty }` as the declared
   /// `Result::Err` whose error is any `ParseError`); otherwise, or where one doesn't fit,
   /// the result kind is all of their kinds together. Gives the result kind.
@@ -1421,11 +1496,11 @@ impl Lowerer<'_, '_> {
     b: &mut FunctionBuilder,
     result: Var,
     early: &[(BlockId, Var)],
-    declared: Option<Kind>,
+    declared: [Option<Kind>; 2],
   ) -> Result<Kind, String> {
     // A body that never ends normally (it always fails at a `?`) returns only its failures.
     let finishes = !self.nevers.contains(&result);
-    let fits_declared = declared.filter(|d| {
+    let fits_declared = declared.into_iter().flatten().find(|d| {
       (!finishes || self.generator.join_or_union(*d, b.kind(result)) == *d)
         && early
           .iter()
@@ -4078,12 +4153,13 @@ impl Lowerer<'_, '_> {
     // new array, each element converted.
     if let (Kind::Array(have), Kind::Array(want)) = (from, kind) {
       if have != want {
-        // Elements that a union of kinds doesn't take in: maps of another kind.
+        // Elements that don't go into the wanted kind as they are (maps of another kind,
+        // structs with narrower fields): each converted.
         if let (Some(h), Some(w)) = (
           self.generator.array_elem(have),
           self.generator.array_elem(want),
         ) {
-          if h != w && !matches!(w, Kind::Union(_)) {
+          if h != w && !(matches!(w, Kind::Union(_)) && self.fits_in(h, w)) {
             return self.convert_array(b, v, h, want);
           }
         }
@@ -4677,7 +4753,7 @@ impl Lowerer<'_, '_> {
       }
       _ => init,
     };
-    let acc_kind = b.kind(init);
+    let mut acc_kind = b.kind(init);
     let (len, start) = match first {
       Some((_, _, len, start)) => (len, start),
       None => (Self::length_of(b, xs), b.emit(Kind::Int, Op::Int(0))),
@@ -4736,12 +4812,20 @@ impl Lowerer<'_, '_> {
       }
       Some(Kind::Array(arr)) => {
         let value = match self.generator.array_elem(arr) {
-          Some(elem) if b.kind(value) != elem && self.fits_in(b.kind(value), elem) => {
-            self.coerce(b, value, elem)?
-          }
+          Some(elem) if self.fits(b.kind(value), elem) => self.coerce(b, value, elem)?,
           _ => value,
         };
-        b.emit(Kind::Array(arr), Op::ArrayPush(acc, value))
+        // One that can't be converted (a task of something narrower): the array is of what
+        // the body gives, the one it starts as being empty.
+        let arr = self.generator.intern_array(Some(b.kind(value)));
+        if Kind::Array(arr) != acc_kind {
+          acc_kind = Kind::Array(arr);
+          b.retype_empty_array(init, arr);
+          for v in [acc, next, finished_value] {
+            b.set_kind(v, acc_kind);
+          }
+        }
+        b.emit(acc_kind, Op::ArrayPush(acc, value))
       }
       _ => acc,
     };
