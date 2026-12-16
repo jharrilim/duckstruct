@@ -17,7 +17,7 @@ impl TyCheck {
   /// The module that declares the struct `name`, when that's an opaque struct and the
   /// code being checked isn't that module's.
   pub(super) fn opaque_elsewhere(&self, name: &str) -> Option<String> {
-    if !self.opaque_structs.contains(name) {
+    if !self.is_opaque(name) {
       return None;
     }
     // A struct of the checked file itself (a module checked on its own) is unqualified.
@@ -37,8 +37,7 @@ impl TyCheck {
     let standard = self
       .stdlib_modules
       .is_some_and(|is_std| is_std(&owner.replace('/', "::")));
-    (self.opaque_structs.contains(for_type) || standard)
-      && module(trait_name).as_ref() == Some(&owner)
+    (self.is_opaque(for_type) || standard) && module(trait_name).as_ref() == Some(&owner)
   }
 
   /// Reports building (`building`) or reading the fields of the opaque struct `name` at

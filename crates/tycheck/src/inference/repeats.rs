@@ -14,7 +14,9 @@
 //!   isn't kept;
 //! - the types of the expressions it can refer to, which learning a parameter's type from
 //!   its uses changes ([`crate::typed_db::TypedDatabase::changed`]);
-//! - the structs, traits and impls defined so far (defining one forgets everything kept);
+//! - the definitions of the structs the body looked at, defined or not yet (defining one
+//!   anew forgets the checks that looked at it: [`TyCheck::note_struct`]), and the traits
+//!   and impls defined so far (defining one forgets everything kept);
 //! - which functions are being checked around the call, as that decides whether a
 //!   recursive one is followed, and how much is left of the statement's budget of bodies.
 //!
@@ -23,6 +25,8 @@
 //! The rest of what a check does besides finding a type (counting bodies, numbering hidden
 //! names, noting types for hover) is done again for the call it stands for, so a program
 //! is checked to the same result as without this.
+
+use std::cell::RefCell;
 
 use super::*;
 use crate::scope::{FromCaller, Watch};
@@ -51,6 +55,8 @@ struct Checked {
   /// The types it noted in the checked file's own code, and the methods it called there.
   uses: Vec<(DatabaseIdx, Ty)>,
   methods: Vec<(TextRange, TypedDatabaseIdx)>,
+  /// The structs whose definitions it looked at, in order of their names, each once.
+  structs: Vec<String>,
 }
 
 /// A function called while checking a body, and what following the call depended on.
@@ -76,6 +82,9 @@ pub(super) struct Repeats {
   followed: Vec<Followed>,
   uses: Vec<(DatabaseIdx, Ty)>,
   methods: Vec<(TextRange, TypedDatabaseIdx)>,
+  /// The structs whose definitions were looked at (see [`TyCheck::note_struct`]), which
+  /// is noted where only a shared borrow of the checker is at hand.
+  structs: RefCell<Vec<String>>,
   /// Counts what was found in a way that can't be repeated (see
   /// [`Repeats::note_one_off`]).
   one_offs: usize,
@@ -85,9 +94,20 @@ pub(super) struct Repeats {
 }
 
 impl Repeats {
-  /// Forgets every check kept: a struct, trait or impl it could depend on was defined.
+  /// Forgets every check kept: a trait or impl it could depend on was defined.
   pub(super) fn forget(&mut self) {
     self.kept.clear();
+    self.forgotten += 1;
+  }
+
+  /// Forgets the checks kept that looked at the struct `name`, which was defined anew. A
+  /// check still going on can't be kept either, as it may have looked before.
+  pub(super) fn forget_struct(&mut self, name: &str) {
+    let looked = |checked: &Rc<Checked>| checked.structs.binary_search_by(|s| s[..].cmp(name));
+    self.kept.retain(|_, kept| {
+      kept.retain(|checked| looked(checked).is_err());
+      !kept.is_empty()
+    });
     self.forgotten += 1;
   }
 
@@ -112,6 +132,7 @@ pub(super) struct Start {
   followed: usize,
   uses: usize,
   methods: usize,
+  structs: usize,
 }
 
 impl TyCheck {
@@ -167,6 +188,7 @@ impl TyCheck {
       self.repeats.followed.clear();
       self.repeats.uses.clear();
       self.repeats.methods.clear();
+      self.repeats.structs.get_mut().clear();
     }
     (body, ty)
   }
@@ -186,6 +208,7 @@ impl TyCheck {
       followed: self.repeats.followed.len(),
       uses: self.repeats.uses.len(),
       methods: self.repeats.methods.len(),
+      structs: self.repeats.structs.borrow().len(),
     }
   }
 
@@ -255,6 +278,39 @@ impl TyCheck {
     self.method_calls.push((span, impl_fn));
   }
 
+  /// Notes that the definition of the struct `name` was looked at, whether there's one yet
+  /// or not: the checks going on depend on it. Everything that looks at the fields, field
+  /// defaults or opaqueness a struct definition gives does so through
+  /// [`TyCheck::declared_fields`], [`TyCheck::declared_defaults`] or
+  /// [`TyCheck::is_opaque`].
+  pub(super) fn note_struct(&self, name: &str) {
+    if self.repeats.within == 0 {
+      return;
+    }
+    let mut structs = self.repeats.structs.borrow_mut();
+    if structs.last().map(String::as_str) != Some(name) {
+      structs.push(name.to_string());
+    }
+  }
+
+  /// The fields the struct `name` is declared with in the code being checked.
+  pub(super) fn declared_fields(&self, name: &str) -> Option<&Vec<(String, Ty)>> {
+    self.note_struct(name);
+    self.struct_fields.get(name)
+  }
+
+  /// The fields of the struct `name` that have defaults, with the functions giving them.
+  pub(super) fn declared_defaults(&self, name: &str) -> Option<&FxIndexMap<String, String>> {
+    self.note_struct(name);
+    self.struct_defaults.get(name)
+  }
+
+  /// Whether the struct `name` is an `opaque struct`.
+  pub(super) fn is_opaque(&self, name: &str) -> bool {
+    self.note_struct(name);
+    self.opaque_structs.contains(name)
+  }
+
   /// The check kept for `key` that a call from `scope` would repeat, if there is one.
   fn checked_before(
     &self,
@@ -302,6 +358,8 @@ impl TyCheck {
       }
       self.repeats.uses.extend(checked.uses.iter().cloned());
       self.repeats.methods.extend(checked.methods.iter().copied());
+      let structs = checked.structs.iter().cloned();
+      self.repeats.structs.get_mut().extend(structs);
     }
   }
 
@@ -368,6 +426,9 @@ impl TyCheck {
     for (span, impl_fn) in &self.repeats.methods[start.methods..] {
       methods.insert((span.start(), span.end()), (*span, *impl_fn));
     }
+    let mut structs = self.repeats.structs.borrow()[start.structs..].to_vec();
+    structs.sort_unstable();
+    structs.dedup();
     Some(Checked {
       body,
       ty: ty.clone(),
@@ -380,6 +441,7 @@ impl TyCheck {
       arguments_before: self.arguments_before - start.arguments_before,
       uses: uses.into_iter().map(|(e, ty)| (e, ty.clone())).collect(),
       methods: methods.into_values().collect(),
+      structs,
     })
   }
 
