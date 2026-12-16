@@ -155,7 +155,12 @@ fn check_linked_module(
       imports: m.imports.clone(),
     })
     .collect();
-  let (hir, problems) = hir::link(program, imports, linked);
+  let (mut hir, problems) = hir::link(program, imports, linked);
+  // What the program can't reach of its modules isn't checked or generated. (Set
+  // `DS_KEEP_UNREACHED` to keep it, to compare.)
+  if std::env::var_os("DS_KEEP_UNREACHED").is_none() {
+    hir.keep_reached();
+  }
   let prelude = duckstruct_std::globals_for_backend(backend);
   let mut externals = duckstruct_std::external_signatures_for_backend(backend);
   for m in modules {

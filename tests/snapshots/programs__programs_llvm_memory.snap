@@ -122,7 +122,7 @@ optional_params_async: live=0 allocations=74 bytes=4231
 os_env: live=0 allocations=1 bytes=106
 own_error: live=0 allocations=75 bytes=5118
 own_error_trait: live=0 allocations=37 bytes=2203
-own_file_error: live=0 allocations=26 bytes=1624
+own_file_error: live=0 allocations=26 bytes=1672
 own_module_names: live=0 allocations=9 bytes=337
 own_prelude_names: live=0 allocations=71 bytes=4641
 own_result: live=0 allocations=238 bytes=12703
