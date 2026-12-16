@@ -105,6 +105,8 @@ pub struct LlvmGenerator<'tycheck> {
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
   address_sanitizer: bool,
+  /// How much LLVM optimizes the program (see `with_opt_level`).
+  opt_level: crate::OptLevel,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -139,7 +141,18 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       cancels: Cell::new(false),
       memory_report: false,
       address_sanitizer: false,
+      opt_level: crate::OptLevel::Full,
     }
+  }
+
+  /// How much LLVM optimizes the program before compiling it to an object file:
+  /// `OptLevel::Full` (the default) or `OptLevel::None`, which compiles several times
+  /// faster to a slower program. Whatever the level, a program does the same: only
+  /// backtraces (fuller at `None`, where nothing is inlined) and the size of async
+  /// functions' frames differ.
+  pub fn with_opt_level(mut self, opt_level: crate::OptLevel) -> Self {
+    self.opt_level = opt_level;
+    self
   }
 
   /// Instrument object files for AddressSanitizer, so reading freed memory or freeing twice
@@ -233,9 +246,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
     let (module, source_names) = self.build_module(&context)?;
-    module::optimize(&module, self.address_sanitizer)?;
+    module::optimize(&module, self.opt_level, self.address_sanitizer)?;
     backtrace::add_table(&module, &source_names);
-    module::emit_object_file(&module, path)
+    module::emit_object_file(&module, self.opt_level, path)
   }
 
   /// Compile the program once, optimize it, and write both the optimized LLVM IR
@@ -244,11 +257,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<Needs, String> {
     let context = Context::create();
     let (module, source_names) = self.build_module(&context)?;
-    module::optimize(&module, self.address_sanitizer)?;
+    module::optimize(&module, self.opt_level, self.address_sanitizer)?;
     backtrace::add_table(&module, &source_names);
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
-    module::emit_object_file(&module, obj_path)?;
+    module::emit_object_file(&module, self.opt_level, obj_path)?;
     Ok(Needs {
       tls: module::uses(
         &module,

@@ -21,8 +21,10 @@
 //! doesn't show. A failure at the top level prints no backtrace: there's nothing to add.
 //!
 //! A test (`ds test`) is called by the `testing` module's runner, whose functions are the top
-//! of the test as `main` is of a program: the walk stops at them, and doesn't name them. A
-//! test that fails in its own body prints only its message.
+//! of the test as `main` is of a program: the walk stops at them, and doesn't name them. So
+//! does the test's own body, which O2 inlines into the runner but an unoptimized build
+//! (`OptLevel::None`) keeps as a function of its own. A test that fails in its own body
+//! prints only its message.
 
 use std::collections::HashMap;
 
@@ -45,6 +47,9 @@ const TOP_LEVEL: &str = "the top level";
 
 /// What the source names of the test runner's functions start with: the top of a test.
 const TEST_RUNNER: &str = "testing/";
+
+/// The source name of a test's body, which is the top of the test too.
+pub(crate) const TEST_BODY: &str = "testing/a test";
 
 /// `ds_backtrace`, declared.
 pub(crate) fn walk<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {

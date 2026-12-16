@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub use codegen::OptLevel;
+
 pub const MANIFEST_FILENAME: &str = "duckstruct.toml";
 
 /// Default output directory relative to project root when `output` is not set.
@@ -54,6 +56,49 @@ pub struct FmtSettings {
   pub semicolons: Option<bool>,
 }
 
+/// A build's purpose, which picks how much it's optimized: `dev` for `ds run` and `ds test`,
+/// `release` for `ds compile`. Each has a `[profile.dev]` / `[profile.release]` section in
+/// `duckstruct.toml` to change that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Profile {
+  Dev,
+  Release,
+}
+
+impl Profile {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Profile::Dev => "dev",
+      Profile::Release => "release",
+    }
+  }
+
+  /// How much the profile optimizes when `duckstruct.toml` doesn't say: nothing for `dev`,
+  /// where building quickly matters more than the program's speed, and fully for `release`.
+  pub fn default_opt_level(self) -> OptLevel {
+    match self {
+      Profile::Dev => OptLevel::None,
+      Profile::Release => OptLevel::Full,
+    }
+  }
+}
+
+/// A `[profile.<name>]` section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileSettings {
+  /// `"none"` or `"full"`.
+  optimize: Option<String>,
+}
+
+/// The `[profile]` sections.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileSections {
+  dev: Option<ProfileSettings>,
+  release: Option<ProfileSettings>,
+}
+
 /// The narrowest `width` that `[fmt]` can ask for.
 pub const MIN_FMT_WIDTH: usize = 20;
 
@@ -76,6 +121,10 @@ pub struct Manifest {
   /// `ds fmt`, not a compile.
   #[serde(default)]
   fmt: Option<toml::Value>,
+  /// Optional `[profile.dev]` and `[profile.release]` sections, read by
+  /// [`Manifest::opt_level`]: a mistake in them stops a build, not `ds fmt`.
+  #[serde(default)]
+  profile: Option<toml::Value>,
 }
 
 impl Manifest {
@@ -103,6 +152,28 @@ impl Manifest {
         "Invalid [fmt] section: `width` must be at least {MIN_FMT_WIDTH}, not {width}"
       )),
       _ => Ok(settings),
+    }
+  }
+
+  /// How much a build for `profile` optimizes: what its `[profile.<name>]` section's
+  /// `optimize` says, or the profile's default. Or what's wrong with the section.
+  pub fn opt_level(&self, profile: Profile) -> Result<OptLevel, String> {
+    let Some(section) = &self.profile else {
+      return Ok(profile.default_opt_level());
+    };
+    let sections: ProfileSections = section
+      .clone()
+      .try_into()
+      .map_err(|e: toml::de::Error| format!("Invalid [profile] section: {}", e.message()))?;
+    let settings = match profile {
+      Profile::Dev => sections.dev,
+      Profile::Release => sections.release,
+    };
+    match settings.and_then(|s| s.optimize) {
+      None => Ok(profile.default_opt_level()),
+      Some(level) => level
+        .parse()
+        .map_err(|e| format!("Invalid [profile.{}] section: {}", profile.as_str(), e)),
     }
   }
 
@@ -288,6 +359,26 @@ backend = "llvm"
     assert!(error("[fmt]\nsemicolons = \"yes\"").contains("expected a boolean"));
     assert!(error("[fmt]\nwidth = 5").contains("at least 20"));
     assert!(error("[fmt]\nwidth = -5").contains("Invalid [fmt] section"));
+  }
+
+  #[test]
+  fn test_opt_level() {
+    let level = |section: &str, profile: Profile| {
+      Manifest::from(format!("entrypoint = \"main.ds\"\n{section}").as_str()).opt_level(profile)
+    };
+    assert_eq!(level("", Profile::Dev), Ok(OptLevel::None));
+    assert_eq!(level("", Profile::Release), Ok(OptLevel::Full));
+    let both = "[profile.dev]\noptimize = \"full\"\n[profile.release]\noptimize = \"none\"";
+    assert_eq!(level(both, Profile::Dev), Ok(OptLevel::Full));
+    assert_eq!(level(both, Profile::Release), Ok(OptLevel::None));
+    // One section leaves the other profile at its default.
+    let dev = "[profile.dev]\noptimize = \"full\"";
+    assert_eq!(level(dev, Profile::Release), Ok(OptLevel::Full));
+    assert_eq!(level("[profile.dev]", Profile::Dev), Ok(OptLevel::None));
+    let error = |section: &str| level(section, Profile::Dev).unwrap_err();
+    assert!(error("[profile.dev]\noptimize = \"O2\"").contains("expected 'none' or 'full'"));
+    assert!(error("[profile.dev]\noptimise = \"none\"").contains("unknown field `optimise`"));
+    assert!(error("[profile.test]\noptimize = \"none\"").contains("unknown field `test`"));
   }
 
   #[test]

@@ -6,7 +6,7 @@ mod repl;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use compile::manifest::Backend;
+use compile::manifest::{Backend, Profile};
 use compile::Compiler;
 use rustyline::Result;
 
@@ -27,6 +27,9 @@ enum Command {
   Compile {
     /// Path to a .duck file or project directory to compile
     path: PathBuf,
+    /// Build with the dev profile, quick to compile, into `llvm-dev` beside the release build
+    #[arg(long)]
+    dev: bool,
   },
 
   /// Compile a program and run it
@@ -36,6 +39,9 @@ enum Command {
     /// Build for `js` (run by Node) or `llvm`, rather than what the project says
     #[arg(long, value_name = "BACKEND")]
     target: Option<Backend>,
+    /// Build with the release profile, optimized as `ds compile` does, rather than dev
+    #[arg(long)]
+    release: bool,
     /// What the program is given as its own arguments, after `--`
     #[arg(last = true)]
     args: Vec<std::ffi::OsString>,
@@ -48,6 +54,9 @@ enum Command {
     /// Build for `js` (run by Node) or `llvm`, rather than what the project says
     #[arg(long, value_name = "BACKEND")]
     target: Option<Backend>,
+    /// Build with the release profile, optimized as `ds compile` does, rather than dev
+    #[arg(long)]
+    release: bool,
     /// Run only the tests with this text in their names, or their groups'
     #[arg(long, value_name = "TEXT")]
     only: Option<String>,
@@ -116,6 +125,15 @@ enum IdeSub {
   },
 }
 
+/// The profile `ds run` and `ds test` build for: dev, unless `--release`.
+fn profile(release: bool) -> Profile {
+  if release {
+    Profile::Release
+  } else {
+    Profile::Dev
+  }
+}
+
 /// Re-export for use as the binary's main return type.
 pub use rustyline::Result as CliResult;
 
@@ -158,13 +176,20 @@ pub fn run() -> Result<()> {
     return Ok(());
   }
 
-  if let Some(Command::Run { path, target, args }) = args.command {
-    std::process::exit(commands::run::run(path, target, &args));
+  if let Some(Command::Run {
+    path,
+    target,
+    release,
+    args,
+  }) = args.command
+  {
+    std::process::exit(commands::run::run(path, target, profile(release), &args));
   }
 
   if let Some(Command::Test {
     path,
     target,
+    release,
     only,
     timeout,
   }) = args.command
@@ -172,14 +197,16 @@ pub fn run() -> Result<()> {
     let options = commands::test::Options {
       path,
       target,
+      profile: profile(release),
       only,
       timeout,
     };
     std::process::exit(commands::test::run(options));
   }
 
-  if let Some(Command::Compile { path }) = args.command {
-    if !commands::compile::run(path) {
+  if let Some(Command::Compile { path, dev }) = args.command {
+    let profile = if dev { Profile::Dev } else { Profile::Release };
+    if !commands::compile::run(path, profile) {
       std::process::exit(1);
     }
     return Ok(());

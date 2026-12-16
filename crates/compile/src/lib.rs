@@ -185,6 +185,9 @@ pub struct Compiler {
   memory_report: bool,
   /// The process ends once the compile does: see [`Compiler::exiting_after`].
   exiting_after: bool,
+  /// What the build is for, which picks how much it's optimized: see
+  /// [`Compiler::with_profile`].
+  profile: manifest::Profile,
 }
 
 /// Something a compile builds, which is freed when the compile is done, unless the process
@@ -256,6 +259,25 @@ impl Compiler {
       build_cache: None,
       memory_report: false,
       exiting_after: false,
+      profile: manifest::Profile::Release,
+    }
+  }
+
+  /// Build for `profile`: LLVM only, how much the program is optimized, which is the
+  /// profile's `optimize` in the project's `duckstruct.toml` (`[profile.dev]`,
+  /// `[profile.release]`), or else nothing for `Dev` and fully for `Release` (the
+  /// default). `ds run` and `ds test` build for `Dev`, `ds compile` for `Release`.
+  pub fn with_profile(mut self, profile: manifest::Profile) -> Self {
+    self.profile = profile;
+    self
+  }
+
+  /// How much to optimize a program of the project in `project_root` (LLVM only).
+  #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+  fn opt_level(&self, project_root: Option<&Path>) -> Result<codegen::OptLevel, String> {
+    match project_root {
+      Some(root) => manifest::load_manifest(root)?.opt_level(self.profile),
+      None => Ok(self.profile.default_opt_level()),
     }
   }
 
@@ -413,8 +435,15 @@ impl Compiler {
             false,
             None,
           ),
+          // A dev build beside the release one, which is what's shipped.
           TargetLang::Llvm => (
-            root.join(output_dir).join("llvm").join("index.ll"),
+            root
+              .join(output_dir)
+              .join(match self.profile {
+                manifest::Profile::Release => "llvm",
+                manifest::Profile::Dev => "llvm-dev",
+              })
+              .join("index.ll"),
             m.link_executable(),
             exe_name,
           ),
@@ -490,6 +519,10 @@ impl Compiler {
     target: TargetLang,
     output: Output,
   ) -> Result<std::path::PathBuf, String> {
+    let opt_level = match target {
+      TargetLang::Llvm => Some(self.opt_level(project_root.as_deref())?),
+      TargetLang::Javascript => None,
+    };
     let builds = self.build_cache.as_deref().and_then(|cache| {
       // A program linked by another C compiler (one upgraded, say) is another build: the
       // compiler links it, and compiles the runtimes linked into it.
@@ -508,6 +541,7 @@ impl Compiler {
         &output.executable,
         output.tests,
         self.memory_report,
+        opt_level,
         // Warnings are given again as they were rendered.
         std::env::var_os("NO_COLOR").is_some(),
         linker,
@@ -517,7 +551,7 @@ impl Compiler {
     });
     let Some(builds) = builds else {
       return self
-        .build_to(entry_path, project_root, target, output)
+        .build_to(entry_path, project_root, target, output, opt_level)
         .map(|b| b.built);
     };
     let quiet = output.quiet;
@@ -544,7 +578,7 @@ impl Compiler {
       (path, text)
     });
     let entry = entry_path.clone();
-    let build = self.build_to(entry_path, project_root, target, output)?;
+    let build = self.build_to(entry_path, project_root, target, output, opt_level)?;
     let mut read: Vec<(&Path, &[u8])> = vec![(&entry, build.source.as_bytes())];
     match &manifest {
       Some((path, Ok(text))) => read.push((path, text)),
@@ -570,6 +604,9 @@ impl Compiler {
     project_root: Option<std::path::PathBuf>,
     target: TargetLang,
     output: Output,
+    #[cfg_attr(not(feature = "llvm"), allow(unused_variables))] opt_level: Option<
+      codegen::OptLevel,
+    >,
   ) -> Result<Build, String> {
     let output_path = output.path;
     let wrote = |path: &Path| {
@@ -672,7 +709,8 @@ impl Compiler {
       TargetLang::Llvm => {
         let generator = LlvmGenerator::new(&tycheck)
           .with_external_functions(llvm_externals(global_external_fns, &deps))
-          .with_memory_report(self.memory_report);
+          .with_memory_report(self.memory_report)
+          .with_opt_level(opt_level.unwrap_or_default());
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
         wrote(&output_path);

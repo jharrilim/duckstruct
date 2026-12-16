@@ -76,6 +76,7 @@ ds test src/math.ds            # one file's, or a directory's
 ds test --only "halves"        # those with this in their names
 ds test --timeout 5            # a test has 60 seconds, unless you say
 ds test --target js            # built for JavaScript, whatever the project is for
+ds test --release              # optimized, as `ds compile` builds the program
 ```
 
 It exits with status 1 if a test failed or a file didn't compile. JavaScript is run by

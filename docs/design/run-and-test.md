@@ -49,14 +49,15 @@ directory is in.
 3. **Only the program's own output is shown,** with warnings on stderr. `ds compile`'s lines
    saying what it wrote aren't. Input, the exit status and Ctrl-C are the program's: on
    macOS and Linux `ds` becomes it, rather than waiting for it.
-4. **What it builds stays out of the way:** in `output/run` in a project, which `ds init`
-   already has git ignore, and in the cache directory for a file on its own, where each
-   run replaces the last.
+4. **What it builds stays out of the way:** in `output/run-dev` in a project (`run-release`
+   with `--release`, and `test-dev` / `test-release` for tests), which `ds init` already
+   has git ignore, and in the cache directory for a file on its own, where each run
+   replaces the last for the same profile. See [profiles.md](profiles.md).
 5. **A build nothing has changed for isn't built again.** `ds run`, `ds test` and
    `ds compile` keep a stamp of each build in the cache directory (`builds/`): every file
    it read (the entry, its modules, `duckstruct.toml`) with a hash of what was in it, each
    file it wrote with its size and time, its warnings, and a key for the `ds` that built it
-   and how (its target, whether for tests, where to). When all of that is as it was, what
+   and how (its target, whether for tests, where to, how much it's optimized). When all of that is as it was, what
    it wrote is used again and its warnings are given again. A build forgets the stamp
    before it starts, so one that fails part way is never reused. It's the whole build or
    nothing: see `crates/compile/src/fingerprint.rs`.

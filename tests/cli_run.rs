@@ -85,7 +85,7 @@ fn a_project_runs_from_anywhere_inside_it() {
         text(&out.stderr)
       );
     }
-    assert!(dir.path().join("output/run").is_dir());
+    assert!(dir.path().join("output/run-dev").is_dir());
     assert!(!dir.path().join("output/js").exists());
   }
 }
@@ -231,4 +231,67 @@ fn a_native_program_gets_its_arguments_and_gives_its_status() {
     text(&out.stderr)
   );
   assert_eq!(out.status.code(), Some(2));
+}
+
+/// The IR `ds run` built in `dir`'s project for `purpose` (`run-dev`, `run-release`).
+#[cfg(feature = "llvm")]
+fn built_ir(dir: &Path, purpose: &str) -> String {
+  let builds = dir.join("output").join(purpose);
+  let build = std::fs::read_dir(&builds).unwrap().next().unwrap().unwrap();
+  std::fs::read_to_string(build.path().join("index.ll")).unwrap()
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn a_native_program_runs_unoptimized_unless_released() {
+  let main = "f twice(n) = n * 2\nprint(for x in [1, 2, 3] |0| |acc, i| acc + twice(x))\n";
+  let dir = project("llvm", main);
+  for args in [vec!["run"], vec!["run", "--release"], vec!["run"]] {
+    let out = run(dir.path(), &args);
+    assert_eq!(text(&out.stdout), "12\n", "{}", text(&out.stderr));
+  }
+  // Each profile has a build of its own, and the dev one isn't optimized.
+  let dev = built_ir(dir.path(), "run-dev");
+  let release = built_ir(dir.path(), "run-release");
+  assert_ne!(dev, release);
+  assert!(dev.len() > release.len());
+
+  // The manifest can have dev optimize fully, which builds as release does.
+  let manifest = dir.path().join("duckstruct.toml");
+  let toml = std::fs::read_to_string(&manifest).unwrap();
+  std::fs::write(
+    &manifest,
+    format!("{toml}\n[profile.dev]\noptimize = \"full\"\n"),
+  )
+  .unwrap();
+  let out = run(dir.path(), &["run"]);
+  assert_eq!(text(&out.stdout), "12\n", "{}", text(&out.stderr));
+  assert_eq!(built_ir(dir.path(), "run-dev"), release);
+
+  // And a level it doesn't know fails the build.
+  std::fs::write(
+    &manifest,
+    format!("{toml}\n[profile.dev]\noptimize = \"O2\"\n"),
+  )
+  .unwrap();
+  let out = run(dir.path(), &["run"]);
+  assert!(!out.status.success());
+  assert!(
+    text(&out.stderr).contains("expected 'none' or 'full'"),
+    "{}",
+    text(&out.stderr)
+  );
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn a_dev_compile_goes_beside_the_release_one() {
+  let dir = project("llvm", "print(\"hi\")\n");
+  for args in [vec!["compile", "."], vec!["compile", "--dev", "."]] {
+    let out = run(dir.path(), &args);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+  }
+  let release = std::fs::read_to_string(dir.path().join("output/llvm/index.ll")).unwrap();
+  let dev = std::fs::read_to_string(dir.path().join("output/llvm-dev/index.ll")).unwrap();
+  assert_ne!(dev, release);
 }
