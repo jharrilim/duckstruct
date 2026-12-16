@@ -213,6 +213,11 @@ for them, `first` is still the plan.
 
 ### Errors
 
+- A response with a header that can't be sent (a line break in its value, or a name that
+  isn't one) is a 500 too, and stderr says which. It's checked as the response is written,
+  so it covers a middleware's answer, and one built by hand. Until then, a handler that
+  redirected to a query's value let whoever wrote the URL add headers. Leaving out the line
+  break or the header would send something the handler didn't mean.
 - An `Err` that reaches the server, past every middleware, is a 500. Its `message()` is
   printed to stderr, with the method and path; the client gets no detail, as with
   Express's default error handler.
@@ -401,6 +406,7 @@ tests check the bytes on the wire and need no HTTP client.
   changes the request, one that waits and fails.
 - `http_responses`: `html`, `json`, `redirect`, `send`, `with_header`.
 - `http_repeated_headers`: `with_header`, `set_header` and `header_values`, on both sides.
+- `http_bad_headers`: line breaks in headers' values and names, which are 500s.
 - `http_timeouts`: silent, idle, dripping and stuck clients, beside ones served in time.
 - `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
   an error from a middleware's own `?` giving 500.

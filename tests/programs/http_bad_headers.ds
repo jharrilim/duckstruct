@@ -1,0 +1,46 @@
+// skip-js: `net` and `http` need a native build
+// A response with a header that can't be sent is a 500: a line break in a value would end
+// the header and start another, written by whoever sent that part of it. The connection goes
+// on, and so does a middleware's answer or one with a body.
+
+use net::{ listen, connect }
+use http::{ Server, text, redirect, Request, Response, Pair }
+
+f to(req: Request): string = match req.query_value("to") {
+  Option::Some { value } => value,
+  Option::None => "/",
+}
+
+f guarded(req: Request) = if req.path == "/guarded" { redirect(302, to(req)) } else { req }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .middleware(guarded)
+  .get("/go", f(req: Request) = redirect(302, to(req)))
+  .get("/named", f(req: Request) = text(200, "secret").with_header(to(req), "1"))
+  .get("/later", f(req: Request) = text(200, "secret").with_header("x-ok", "1").set_header("x-to", to(req)))
+  .listen_on(listener)
+
+// Sends a `method` for each of `targets` on one connection, and gives what comes back.
+f ask(method: string, targets: [string]) {
+  let conn = connect(listener.address()).await?
+  let lines = for t in targets |""| |acc, i| {
+    let close = if i == targets.length() - 1 { "Connection: close\r\n" } else { "" }
+    acc + method + " " + t + " HTTP/1.1\r\n" + close + "\r\n"
+  }
+  conn.write_text(lines).await?
+  let answer = conn.read_to_end().await?
+  conn.close()
+  for piece in answer.to_text_lossy().split("\r") |""| |acc| acc + piece
+}
+
+print(ask("GET", ["/go?to=%2Fa%20b", "/go?to=%2F%0D%0Aset-cookie:%20evil=1", "/go?to=%2Fnext"]).await?)
+// Either half of a line break, and a whole body.
+print(ask("GET", ["/go?to=%2F%0Aset-cookie:%20evil=1", "/go?to=%2F%0Dset-cookie:%20evil=1"]).await?)
+print(ask("GET", ["/go?to=%2F%0D%0A%0D%0A%3Ch1%3Eevil%3C%2Fh1%3E"]).await?)
+// A name: one with a line break, a colon or a space, none at all, and a good one.
+print(ask("GET", ["/named?to=a%0D%0Ab", "/named?to=set-cookie:%20evil", "/named?to=a%20b", "/named?to=", "/named?to=x-a"]).await?)
+// A header after good ones, a middleware's, and a `HEAD`.
+print(ask("GET", ["/later?to=a%0Ab", "/guarded?to=a%0Ab"]).await?)
+print(ask("HEAD", ["/go?to=a%0Ab"]).await?)
+listener.close()

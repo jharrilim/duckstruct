@@ -247,6 +247,10 @@ print(res.header_values("Set-Cookie").join(", "))     // theme=dark, lang=en
 print(res.header_values("location").length())         // 0
 ```
 
+A response with a line break in a header's value, or a name that can't be a header's, isn't
+sent: the client gets `500 Internal Server Error`, and stderr says which header it was.
+Otherwise text from a request, such as where to redirect to, could add headers of its own.
+
 ## The protocol
 
 `http` speaks HTTP/1.1, the part a server behind a proxy or for local tools needs:
