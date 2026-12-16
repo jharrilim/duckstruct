@@ -25,8 +25,8 @@ mod tries;
 
 pub use compared::ComparedStructs;
 
+use data_structures::{FxHashMap, FxHashSet};
 use diagnostics::Diagnostic;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::diagnostics::{CallPath, Diagnostics};
@@ -41,7 +41,7 @@ use hir::{expr::Expr, pat::Pat, stmt::Stmt, DatabaseIdx};
 use syntax::{TextRange, TextSize};
 
 /// Map from module name to its type-checked state (for resolving `foo::bar` and use bindings).
-pub type ModuleMap<'a> = HashMap<String, &'a TyCheck>;
+pub type ModuleMap<'a> = FxHashMap<String, &'a TyCheck>;
 
 #[derive(Debug)]
 pub enum Either<A, B> {
@@ -99,16 +99,16 @@ pub struct TyCheck {
   /// Built-in methods on primitives (e.g. array `length`), from `duckstruct-std` when compiling.
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
-  impl_registry: HashSet<(String, String)>,
-  trait_impl_methods: HashMap<(String, String, String), TypedDatabaseIdx>,
+  impl_registry: FxHashSet<(String, String)>,
+  trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
   /// Each impl method's checked function, and the HIR function it was checked from.
-  impl_method_sources: HashMap<TypedDatabaseIdx, DatabaseIdx>,
+  impl_method_sources: FxHashMap<TypedDatabaseIdx, DatabaseIdx>,
   /// See [`TyCheck::uses_block_names`].
-  block_methods: HashSet<TypedDatabaseIdx>,
+  block_methods: FxHashSet<TypedDatabaseIdx>,
   /// The trait method calls in the checked file's own code (not a linked module's): where
   /// each method's name is written, and the impl it calls. For hover and go to definition.
   pub method_calls: Vec<(TextRange, TypedDatabaseIdx)>,
-  struct_names: HashSet<String>,
+  struct_names: FxHashSet<String>,
   /// Each generic struct's type parameters (`Pair` to `A`, `B`); an enum's variants have
   /// the enum's.
   pub struct_params: FxIndexMap<String, Vec<String>>,
@@ -116,10 +116,10 @@ pub struct TyCheck {
   type_param_scope: Vec<String>,
   /// A generic function's parameters typed with its type parameters (`p: Pair<A, B>`), by
   /// parameter, as written; calls check the type parameters agree.
-  generic_param_types: HashMap<TypedDatabaseIdx, Ty>,
+  generic_param_types: FxHashMap<TypedDatabaseIdx, Ty>,
   /// A generic function's declared result written with its type parameters (and where),
   /// by function, checked at each call.
-  generic_ret_types: HashMap<TypedDatabaseIdx, (Ty, TextRange)>,
+  generic_ret_types: FxHashMap<TypedDatabaseIdx, (Ty, TextRange)>,
   /// What the `?`s of each function being checked (innermost last), and of the top level,
   /// take apart.
   try_scopes: Vec<tries::TryScope>,
@@ -128,13 +128,13 @@ pub struct TyCheck {
   /// Each annotated function's declared result (its value's, for an async one), where its
   /// type is the body's, perhaps narrower (`Result::Ok<number, _>` for a body that only
   /// gives an `Ok`).
-  declared_ret_types: HashMap<TypedDatabaseIdx, Ty>,
+  declared_ret_types: FxHashMap<TypedDatabaseIdx, Ty>,
   /// Each enum's variants (`E` to `E::A`, `E::B`, ...), in order: an enum is a struct per
   /// variant, named `E::A`, and `E` as a type is the union of them.
   enum_variants: FxIndexMap<String, Vec<String>>,
   /// The traits this module defines, known before their definitions are checked, so a
   /// trait name can be a type anywhere in the file.
-  trait_names: HashSet<String>,
+  trait_names: FxHashSet<String>,
   /// Each struct's declared fields and their types, in declaration order.
   pub struct_fields: FxIndexMap<String, Vec<(String, Ty)>>,
   /// For each struct with defaults, the fields that have one, each with the function that
@@ -142,13 +142,13 @@ pub struct TyCheck {
   struct_defaults: FxIndexMap<String, FxIndexMap<String, String>>,
   /// For each function with parameter defaults, the functions that give them, lined up
   /// with its parameters.
-  param_defaults: HashMap<TypedDatabaseIdx, Vec<Option<String>>>,
+  param_defaults: FxHashMap<TypedDatabaseIdx, Vec<Option<String>>>,
   /// The named functions being checked, outermost first, for calls to themselves.
   defining: Vec<(String, arguments::CallSignature)>,
   /// How many arguments have been worked out before their call, to keep their order.
   arguments_before: usize,
   /// The `opaque struct`s (see `opaque.rs`).
-  opaque_structs: HashSet<String>,
+  opaque_structs: FxHashSet<String>,
   /// The linked module whose code is being checked (`None`: the program's, the
   /// prelude's, or the checked file's own).
   code_module: Option<Rc<str>>,
@@ -157,23 +157,23 @@ pub struct TyCheck {
   pub trait_signatures: FxIndexMap<String, FxIndexMap<String, TraitSignature>>,
   /// Parameters with a type annotation: their type is what was written, not learned from
   /// how the body uses them.
-  annotated_params: HashSet<TypedDatabaseIdx>,
+  annotated_params: FxHashSet<TypedDatabaseIdx>,
   /// Loop elements whose fields are learned from use, like an unannotated parameter's:
   /// the first pass over a loop sees an element as an object of unknown fields.
-  learned_elements: HashSet<TypedDatabaseIdx>,
+  learned_elements: FxHashSet<TypedDatabaseIdx>,
   /// Functions whose bodies are being re-inferred for a call right now, innermost last.
   /// Used to stop inlining a recursive function whose recursion cannot be decided.
   inlining: Vec<TypedDatabaseIdx>,
   /// What each variable refers to: what its name means where it's written. Where a call's
   /// body comes to it as an argument, the same name can mean something else.
-  refers: HashMap<TypedDatabaseIdx, Refers>,
+  refers: FxHashMap<TypedDatabaseIdx, Refers>,
   /// References to another module's items (`use m::{x}`, `m::x`). Their `var` names the
   /// item in that module, so a call through one is typed from the item's signature rather
   /// than by looking the name up here, where it could be a different function.
-  imported_refs: HashSet<TypedDatabaseIdx>,
+  imported_refs: FxHashSet<TypedDatabaseIdx>,
   /// Each call's arguments as they're written, by the callee's expression: a call is checked
   /// once for each check of the body it's in, and reading them goes through its syntax.
-  written_arguments: HashMap<DatabaseIdx, Rc<[ast::expr::Argument]>>,
+  written_arguments: FxHashMap<DatabaseIdx, Rc<[ast::expr::Argument]>>,
   /// Function bodies inlined for calls in the current top-level statement (see
   /// `MAX_INLINED_BODIES`).
   inlined_bodies: usize,
@@ -191,18 +191,18 @@ pub struct TyCheck {
   /// value is and its block's depth, and the type of a call to it, keyed also by the
   /// call's argument types. Forgotten when that block is left (see `forget_ahead`), as
   /// a block checked again (in a call with other arguments) may give other types.
-  ahead_defs: HashMap<(DatabaseIdx, usize), TypedDatabaseIdx>,
-  ahead_calls: HashMap<(DatabaseIdx, usize, String), Ty>,
+  ahead_defs: FxHashMap<(DatabaseIdx, usize), TypedDatabaseIdx>,
+  ahead_calls: FxHashMap<(DatabaseIdx, usize, String), Ty>,
   /// Calls through a variable holding a computed function value (a call's result, a
   /// lambda, a block), keyed by the call, with the variable reference to call through.
   /// The call itself is typed by following the variable's definition, so its `def` is
   /// the function found there; code generators should instead call the value the
   /// variable holds, which was built where that function's captures are in scope
   /// (`let m = maker(s); m()` with `maker` returning a closure over its locals).
-  pub calls_through_variables: HashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  pub calls_through_variables: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
-  pub tested_structs: HashSet<String>,
+  pub tested_structs: FxHashSet<String>,
 }
 
 /// How deep calls to one function may be inlined when every argument is a known
@@ -226,7 +226,7 @@ impl TyCheck {
         Stmt::StructDef { name, .. } => Some(name.clone()),
         _ => None,
       })
-      .collect::<HashSet<String>>();
+      .collect::<FxHashSet<String>>();
     let struct_params: FxIndexMap<String, Vec<String>> = hir_db
       .defs_iter()
       .into_iter()
@@ -314,30 +314,30 @@ impl TyCheck {
       expr_ty_at_use_site: FxIndexMap::default(),
       primitive_methods: None,
       trait_requirements,
-      impl_registry: HashSet::default(),
-      trait_impl_methods: HashMap::default(),
-      impl_method_sources: HashMap::default(),
-      block_methods: HashSet::default(),
+      impl_registry: FxHashSet::default(),
+      trait_impl_methods: FxHashMap::default(),
+      impl_method_sources: FxHashMap::default(),
+      block_methods: FxHashSet::default(),
       method_calls: Vec::new(),
       struct_names,
       struct_params,
       type_param_scope: Vec::new(),
-      generic_param_types: HashMap::default(),
-      generic_ret_types: HashMap::default(),
+      generic_param_types: FxHashMap::default(),
+      generic_ret_types: FxHashMap::default(),
       try_scopes: vec![tries::TryScope::top_level()],
       loop_scopes: Vec::new(),
-      declared_ret_types: HashMap::default(),
+      declared_ret_types: FxHashMap::default(),
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
       struct_defaults: FxIndexMap::default(),
-      param_defaults: HashMap::default(),
+      param_defaults: FxHashMap::default(),
       defining: Vec::new(),
       arguments_before: 0,
-      opaque_structs: HashSet::default(),
+      opaque_structs: FxHashSet::default(),
       code_module: None,
-      annotated_params: HashSet::default(),
-      learned_elements: HashSet::default(),
+      annotated_params: FxHashSet::default(),
+      learned_elements: FxHashSet::default(),
       stdlib_exports: None,
       stdlib_modules: None,
       sync_needs_calls: false,
@@ -346,17 +346,17 @@ impl TyCheck {
       module_calls: CallPath::default(),
       trait_signatures,
       inlining: Vec::new(),
-      imported_refs: HashSet::default(),
-      written_arguments: HashMap::default(),
+      imported_refs: FxHashSet::default(),
+      written_arguments: FxHashMap::default(),
       inlined_bodies: 0,
       repeats: repeats::Repeats::default(),
       local_shadows: 0,
       checking_ahead: Vec::new(),
-      refers: HashMap::default(),
-      ahead_defs: HashMap::default(),
-      ahead_calls: HashMap::default(),
-      calls_through_variables: HashMap::default(),
-      tested_structs: HashSet::default(),
+      refers: FxHashMap::default(),
+      ahead_defs: FxHashMap::default(),
+      ahead_calls: FxHashMap::default(),
+      calls_through_variables: FxHashMap::default(),
+      tested_structs: FxHashSet::default(),
     }
   }
 
@@ -529,7 +529,7 @@ impl TyCheck {
     // A `let` that defines a name first keeps it.
     scope.declare_pending(functions.map(|(name, def)| (name, def, None)));
     // How many times each top-level name has been defined so far.
-    let mut defined: HashMap<String, usize> = HashMap::new();
+    let mut defined: FxHashMap<String, usize> = FxHashMap::default();
     for (stmt_ident, statement) in self.hir_db.clone().defs_iter() {
       self.inlined_bodies = 0;
       // A linked module's own statements: what's wrong in them is its own check's to say.

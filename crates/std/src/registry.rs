@@ -200,11 +200,11 @@ pub(crate) fn build_module_hir(
         Ok(hir::Module {
           name: m.name.to_string(),
           root: parsed(m.name, m.source)?,
-          imports: hir::Imports::new(),
+          imports: hir::Imports::default(),
         })
       })
       .collect::<Result<Vec<_>, String>>()?;
-    let (hir, problems) = hir::link_standard_library(ast, name, &hir::Imports::new(), linked);
+    let (hir, problems) = hir::link_standard_library(ast, name, &hir::Imports::default(), linked);
     if let Some(problem) = problems.first() {
       return Err(format!(
         "stdlib module `{}` can't link what it uses: {:?}",

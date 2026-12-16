@@ -986,7 +986,7 @@ mod traits {
 }
 
 mod typecheck_diagnostics {
-  use std::collections::HashMap;
+  use tycheck::inference::ModuleMap;
 
   use super::*;
 
@@ -1115,7 +1115,7 @@ mod typecheck_diagnostics {
     let entry_code = "hello()";
     let root_entry = Root::cast(parse(entry_code).syntax()).unwrap();
     let hir_entry = hir::lower(root_entry);
-    let mut map = HashMap::new();
+    let mut map = ModuleMap::default();
     map.insert("helper".to_string(), &dep_tc);
 
     let mut entry_tc = TyCheck::new(hir_entry);
@@ -1186,7 +1186,7 @@ mod typecheck_diagnostics {
     let entry_root_missing_use = Root::cast(parse(entry_code_missing_use).syntax()).unwrap();
     let entry_hir_missing_use = hir::lower(entry_root_missing_use);
     let mut entry_tc_missing_use = TyCheck::new(entry_hir_missing_use);
-    let mut map = HashMap::new();
+    let mut map = ModuleMap::default();
     map.insert("helper".to_string(), &dep_tc);
     entry_tc_missing_use.infer_with_modules(Some(&map), None, None, None);
     assert!(
@@ -4863,9 +4863,9 @@ mod opaque_structs {
     let module = hir::Module {
       name: "shop".to_string(),
       root: root(SHOP),
-      imports: hir::Imports::new(),
+      imports: hir::Imports::default(),
     };
-    let (db, problems) = hir::link(root(program), &hir::Imports::new(), vec![module]);
+    let (db, problems) = hir::link(root(program), &hir::Imports::default(), vec![module]);
     assert!(problems.is_empty(), "{:?}", problems);
     let mut tycheck = TyCheck::new(db);
     tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));

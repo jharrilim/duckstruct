@@ -3,7 +3,7 @@
 //! that defines an item of the same name (its own `Option`, say) keeps its own, and the
 //! prelude's is hidden from it, though not from the modules it uses ([`Redefined`]).
 
-use std::collections::{HashMap, HashSet};
+use data_structures::{FxHashMap, FxHashSet};
 
 use crate::stmt::{Stmt, TraitMethodSig};
 use crate::ty::TypeExpr;
@@ -105,12 +105,12 @@ pub(crate) struct Redefined {
   /// What each of the prelude's items that's hidden is called instead, as a module's item
   /// would be (`__ds_prelude/Option`, and `__ds_prelude/Option::Some`): the prelude's code and the
   /// modules' still mean it, and the program can't.
-  pub hidden: HashMap<String, String>,
+  pub hidden: FxHashMap<String, String>,
   /// The program's items declared as the prelude's are, which take their place.
-  pub replaced: HashSet<String>,
+  pub replaced: FxHashSet<String>,
   /// The program's own `Result` or `Option`, hiding the prelude's, that `?` and loops
   /// without a starting value work with in its code: it has their variants.
-  pub usable: HashSet<String>,
+  pub usable: FxHashSet<String>,
 }
 
 impl Redefined {
@@ -132,7 +132,7 @@ impl Redefined {
       return redefined;
     };
     // (One defined twice is told about when the program is checked; the last counts.)
-    let own: HashMap<String, Vec<Stmt>> = own
+    let own: FxHashMap<String, Vec<Stmt>> = own
       .into_iter()
       .map(|(name, stmt)| (name, Database::default().lower_stmts(stmt)))
       .collect();

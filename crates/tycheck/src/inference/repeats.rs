@@ -76,7 +76,7 @@ struct Followed {
 /// now began, for noting what each did.
 #[derive(Debug, Default)]
 pub(super) struct Repeats {
-  kept: HashMap<(TypedDatabaseIdx, Vec<u8>), Vec<Rc<Checked>>>,
+  kept: FxHashMap<(TypedDatabaseIdx, Vec<u8>), Vec<Rc<Checked>>>,
   /// Counts the times everything kept was forgotten.
   forgotten: usize,
   /// How many bodies are being checked.
@@ -390,7 +390,7 @@ impl TyCheck {
       return None;
     }
     let mut followed: Vec<Followed> = Vec::new();
-    let mut seen: HashMap<(TypedDatabaseIdx, bool), usize> = HashMap::new();
+    let mut seen: FxHashMap<(TypedDatabaseIdx, bool), usize> = FxHashMap::default();
     for f in &self.repeats.followed[start.followed..] {
       match seen.get(&(f.function, f.unknown)) {
         Some(at) => followed[*at].depth = followed[*at].depth.max(f.depth),

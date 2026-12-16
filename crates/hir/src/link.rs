@@ -7,7 +7,7 @@
 //! items, and its imports, are renamed to match, except where a local name shadows them.
 //! A program's own items keep their names; its imports are renamed the same way.
 
-use std::collections::{HashMap, HashSet};
+use data_structures::{FxHashMap, FxHashSet};
 
 use syntax::TextRange;
 
@@ -29,7 +29,7 @@ pub struct Module {
 /// program. Paths are relative to the file, so one path can mean different modules in two
 /// files (`shapes` beside each), and two paths the same module. A path that isn't here is
 /// the module's name itself.
-pub type Imports = HashMap<String, String>;
+pub type Imports = FxHashMap<String, String>;
 
 /// Where a problem is: a module (by name), or the program (`None`), and the span in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +88,7 @@ pub fn own_name(name: &str) -> &str {
 /// What a module gives: each of its items' qualified name and whether it's `pub`.
 #[derive(Default)]
 struct Exports {
-  items: HashMap<String, (String, bool)>,
+  items: FxHashMap<String, (String, bool)>,
 }
 
 /// `program` (whose `use`s name modules as `imports` says) with `modules` (in dependency
@@ -123,13 +123,13 @@ fn link_as(
   // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
   db.redefined = crate::prelude::Redefined::by(&program);
-  let mut exports: HashMap<String, Exports> = HashMap::new();
+  let mut exports: FxHashMap<String, Exports> = FxHashMap::default();
   let mut problems = Vec::new();
   // The modules used, by the program or a module: those with a part of the prelude add it.
   let mut used: Vec<String> = Vec::new();
   // What the `json` and `sqlite` modules' own code calls its items, for the functions
   // written into them.
-  let mut module_names: HashMap<String, HashMap<String, String>> = HashMap::new();
+  let mut module_names: FxHashMap<String, FxHashMap<String, String>> = FxHashMap::default();
   // Each module's statements, added once the functions they and the program ask for are
   // written: those go right after their module, ahead of any use.
   let mut linked_stmts: Vec<(String, Vec<Stmt>)> = Vec::new();
@@ -190,7 +190,7 @@ fn link_as(
       names,
       exports: &exports,
       imports: &module.imports,
-      imported: HashSet::new(),
+      imported: FxHashSet::default(),
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
@@ -214,16 +214,16 @@ fn link_as(
   db.standard_library = false;
   used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
   used.extend(standard_library.map(str::to_string));
-  let own: HashSet<String> = stmts
+  let own: FxHashSet<String> = stmts
     .iter()
     .filter_map(item_name)
     .map(|(name, _)| name)
     .collect();
   let mut renamer = Renamer {
-    names: HashMap::new(),
+    names: FxHashMap::default(),
     exports: &exports,
     imports,
-    imported: HashSet::new(),
+    imported: FxHashSet::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
@@ -255,7 +255,7 @@ fn link_as(
   let generated = link_generated(&mut db, &structs, module_names, &exports, &mut problems);
   let modules_end: usize = linked_stmts.iter().map(|(_, s)| s.len()).sum();
   let mut all: Vec<Stmt> = Vec::new();
-  let mut module_ends: HashMap<String, usize> = HashMap::new();
+  let mut module_ends: FxHashMap<String, usize> = FxHashMap::default();
   for (name, module_stmts) in linked_stmts {
     all.extend(module_stmts);
     module_ends.insert(name, all.len());
@@ -313,7 +313,7 @@ fn link_as(
 struct Generated {
   module: &'static str,
   stmts: Vec<Stmt>,
-  types: HashSet<String>,
+  types: FxHashSet<String>,
 }
 
 /// `Shape::decode`, `Shape::from_row` and the like wherever they're written: functions
@@ -325,8 +325,8 @@ struct Generated {
 fn link_generated(
   db: &mut Database,
   structs: &[crate::decode::StructInfo],
-  mut module_names: HashMap<String, HashMap<String, String>>,
-  exports: &HashMap<String, Exports>,
+  mut module_names: FxHashMap<String, FxHashMap<String, String>>,
+  exports: &FxHashMap<String, Exports>,
   problems: &mut Vec<LinkProblem>,
 ) -> Vec<Generated> {
   let mut json: Vec<(DatabaseIdx, String, String)> = Vec::new();
@@ -415,8 +415,8 @@ fn add_generated(
   module: &'static str,
   decoders: crate::decode::Decoders,
   at: Vec<(DatabaseIdx, String, String)>,
-  mut names: HashMap<String, String>,
-  exports: &HashMap<String, Exports>,
+  mut names: FxHashMap<String, String>,
+  exports: &FxHashMap<String, Exports>,
 ) -> Generated {
   let root = ast::Root::cast(parser::parse(&decoders.source).syntax()).expect("a root");
   let refs = std::mem::take(&mut db.ref_expr_hir_idx_by_span);
@@ -435,8 +435,8 @@ fn add_generated(
   let mut renamer = Renamer {
     names,
     exports,
-    imports: &Imports::new(),
-    imported: HashSet::new(),
+    imports: &Imports::default(),
+    imported: FxHashSet::default(),
     scopes: Vec::new(),
     at: Some(module.to_string()),
     problems: &mut ignored,
@@ -509,9 +509,9 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
   }
   let mut renamer = Renamer {
     names: db.redefined.hidden.clone(),
-    exports: &HashMap::new(),
-    imports: &Imports::new(),
-    imported: HashSet::new(),
+    exports: &FxHashMap::default(),
+    imports: &Imports::default(),
+    imported: FxHashSet::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut Vec::new(),
@@ -533,14 +533,14 @@ fn item_name(stmt: &Stmt) -> Option<(String, bool)> {
 /// Renames a module's (or the program's) references to linked items.
 struct Renamer<'a> {
   /// Each name the code can use for a linked item: its own items, and what it imports.
-  names: HashMap<String, String>,
-  exports: &'a HashMap<String, Exports>,
+  names: FxHashMap<String, String>,
+  exports: &'a FxHashMap<String, Exports>,
   /// What the code's module paths name.
   imports: &'a Imports,
   /// The linked items its `use`s import, by their qualified names.
-  imported: HashSet<String>,
+  imported: FxHashSet<String>,
   /// Local names, innermost last: they shadow `names`.
-  scopes: Vec<HashSet<String>>,
+  scopes: Vec<FxHashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
   at: Option<String>,
   problems: &'a mut Vec<LinkProblem>,
@@ -836,7 +836,7 @@ impl Renamer<'_> {
           if let Some(l) = case.literal {
             self.expr(db, l);
           }
-          self.scopes.push(HashSet::new());
+          self.scopes.push(FxHashSet::default());
           if let Some(b) = &case.binding {
             self.bind(b);
           }
@@ -873,7 +873,7 @@ impl Renamer<'_> {
       Expr::BadPattern { .. } => {}
       Expr::Block { stmts, .. } => {
         // Functions and types are known throughout their block; a `let` after its value.
-        let hoisted: HashSet<String> = stmts
+        let hoisted: FxHashSet<String> = stmts
           .iter()
           .filter_map(|s| match s {
             Stmt::FunctionDef { name, .. }
@@ -925,7 +925,7 @@ impl Renamer<'_> {
             self.rename(b);
           }
         }
-        let mut scope: HashSet<String> = params.iter().cloned().collect();
+        let mut scope: FxHashSet<String> = params.iter().cloned().collect();
         scope.extend(type_params.iter().map(|(n, _)| n.clone()));
         self.scopes.push(scope);
         for t in param_types.iter_mut().flatten() {
@@ -1000,7 +1000,7 @@ impl Renamer<'_> {
         if let Some(a) = acc_init {
           self.expr(db, *a);
         }
-        self.scopes.push(HashSet::new());
+        self.scopes.push(FxHashSet::default());
         self.bind_pat(binding);
         if let Some((acc, i)) = fold_params {
           self.bind(acc);
@@ -1024,7 +1024,7 @@ impl Renamer<'_> {
           self.expr(db, *init);
         }
         // The condition reads the state, too.
-        self.scopes.push(HashSet::new());
+        self.scopes.push(FxHashSet::default());
         if let Some((name, _)) = state {
           self.bind(name);
         }
@@ -1060,10 +1060,10 @@ mod tests {
       .map(|(name, source)| Module {
         name: name.to_string(),
         root: root(source),
-        imports: Imports::new(),
+        imports: Imports::default(),
       })
       .collect();
-    link(root(program), &Imports::new(), modules)
+    link(root(program), &Imports::default(), modules)
   }
 
   /// Every name a variable reference uses, and every path, anywhere in the program.
@@ -1386,21 +1386,21 @@ pub f unit(): Shape = Shape::Square { side: 1 }
     let top = Module {
       name: "shapes".to_string(),
       root: root("pub let side = 1"),
-      imports: Imports::new(),
+      imports: Imports::default(),
     };
     let nested = Module {
       name: "geometry::shapes".to_string(),
       root: root("pub let side = 2"),
-      imports: Imports::new(),
+      imports: Imports::default(),
     };
     let units = Module {
       name: "geometry::units".to_string(),
       root: root("use shapes::{ side }\npub let unit = side + shapes::side"),
-      imports: Imports::from([("shapes".to_string(), "geometry::shapes".to_string())]),
+      imports: Imports::from_iter([("shapes".to_string(), "geometry::shapes".to_string())]),
     };
     let (db, problems) = link(
       root("use shapes::{ side }\nuse geometry::units::{ unit }\nprint(side + unit)"),
-      &Imports::new(),
+      &Imports::default(),
       vec![top, nested, units],
     );
     assert_eq!(problems, vec![]);

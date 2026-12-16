@@ -11,7 +11,7 @@ use super::*;
 pub enum ComparedStructs {
   #[default]
   None,
-  These(HashSet<String>),
+  These(FxHashSet<String>),
   /// Any: a value whose type isn't known is compared.
   All,
 }
@@ -29,7 +29,7 @@ impl ComparedStructs {
 impl TyCheck {
   /// The structs that some `==` or `!=` compares with a different one, or might.
   pub fn compared_structs(&self) -> ComparedStructs {
-    let mut all = HashSet::default();
+    let mut all = FxHashSet::default();
     for expr in self.ty_db.exprs() {
       let TypedExpr::Binary {
         op: BinaryOp::Eq | BinaryOp::Neq,
@@ -44,7 +44,7 @@ impl TyCheck {
       if is_plain(&lhs) || is_plain(&rhs) {
         continue;
       }
-      let mut names = HashSet::default();
+      let mut names = FxHashSet::default();
       if !(self.structs_in(&lhs, &mut names) && self.structs_in(&rhs, &mut names)) {
         return ComparedStructs::All;
       }
@@ -62,7 +62,7 @@ impl TyCheck {
 
   /// Adds to `names` the structs a value of type `ty` may be an instance of or hold.
   /// `false` when it could be any: its type isn't known, or is only known by its fields.
-  fn structs_in(&self, ty: &Ty, names: &mut HashSet<String>) -> bool {
+  fn structs_in(&self, ty: &Ty, names: &mut FxHashSet<String>) -> bool {
     match ty {
       Ty::Number(_)
       | Ty::String(_)
