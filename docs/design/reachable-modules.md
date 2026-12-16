@@ -1,6 +1,6 @@
 # Checking only what a program reaches
 
-Status: steps 1 to 3 built; step 4 not started.
+Status: built.
 
 ## Goal
 
@@ -110,12 +110,42 @@ Before, `http`'s async functions were always generated, so they were always defi
 Now the generator says whether it defined them (`Needs::net`), and `net.c` is linked
 only then.
 
-Lowering the unreached items and then dropping them still costs the 15% for linking
-and the 10% for parsing. A later step can walk each module's syntax before lowering,
-following the same edges by name through the module's own scope, and lower only what's
-reached. The standard library's parse of each module can also be cached once per process
-(the language server reparses the same module text on every change). Both are worth
-doing only once the first step is measured.
+### Before lowering
+
+Lowering the unreached items only to drop them was most of what a small program cost:
+`use http::{ Server }` with `print(1)` spent 36M of its 63M instructions linking. So a
+coarser walk runs first, on the modules' syntax (`crates/hir/src/prune.rs`), and
+`hir::link_reached` lowers only the items it keeps. `keep_reached` then runs as before
+on what was lowered, and leaves out the rest.
+
+Nothing is renamed yet, so this walk reads names as they're written, and keeps whatever
+it can't tell about:
+
+- Every name in a kept item counts, wherever it's written: a local variable or a field
+  named like an item keeps the item. A name right after a `.` is a field or a method,
+  and doesn't count.
+- A name is the module's own item, or what its `use`s import by that name. A path
+  (`json::parse`, `root::lib::shapes::ring`) is a module's item, as the linker's
+  `Renamer` reads it.
+- What a module runs when it starts is kept, as is an `impl` for a type that isn't the
+  module's own, and an item named like one of the prelude's (it takes the prelude's
+  place).
+- `json` and `sqlite` are kept whole once a kept statement names a method the linker
+  writes functions for (`Shape::from_json`, `Row::from_row`): those functions use the
+  modules' items by name.
+
+An item that isn't lowered is still in its module's exports, so `use`s find it, and
+`Private` and `NotFound` are reported as before. Its name is still renamed to its
+qualified name in the module's code too. So if the walk ever missed a reference, the
+check would say the item isn't defined, rather than the name meaning something else.
+
+The walk reads each statement's tokens from the syntax tree's underlying ("green") data,
+not through rowan's cursors: a cursor for each node made the walk cost 19M, more than
+it saved for `api-server`. It costs about 6M now.
+
+Parsing is left: each standard library module is still parsed whole. Its parse could be
+cached once per process for the language server, which parses the same module text
+again on every change.
 
 ### What doesn't change
 
@@ -164,9 +194,9 @@ When built, with that comparison:
    (above).
 2. **Measure.** Instructions to compile (`ds compile`, JavaScript), before and after:
 
-   | Program                           | Everything kept | Reached only |
-   | --------------------------------- | --------------: | -----------: |
-   | `examples/api-server`             |            314M |         205M |
+   | Program                            | Everything kept | Reached only |
+   | ---------------------------------- | --------------: | -----------: |
+   | `examples/api-server`              |            314M |         205M |
    | `use http::{ Server }`, `print(1)` |            236M |          61M |
    | `use json::{ parse }`, `print(1)`  |             51M |          19M |
 
@@ -175,7 +205,18 @@ When built, with that comparison:
    and `sqlite`, the largest, compile only to native programs.
 3. **Emitted output.** The JavaScript generator emits only kept items, from step 1
    alone, so point 7 of `modules.md` now holds for both backends.
-4. **Prune before lowering**, if linking and parsing are then a large share of what's left.
+4. **Prune before lowering.** Instructions to compile, before and after:
+
+   | Program                            | Step 3 | Step 4 |
+   | ---------------------------------- | -----: | -----: |
+   | `examples/api-server`              |   209M |   206M |
+   | an `http` server, alone            |   134M |   119M |
+   | `use http::{ Server }`, `print(1)` |    63M |    33M |
+   | `use json::{ parse }`, `print(1)`  |    20M |    12M |
+
+   `api-server` gains least: it reaches most of `http`, and its `from_row` and `to_json` keep
+   `json` and `sqlite` whole. The JavaScript generated is the same, apart from the
+   numbers in hidden names (`__ds_match3`), which count what's lowered.
 
 ## Open questions
 
