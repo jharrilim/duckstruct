@@ -1,0 +1,36 @@
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+x-kept: 1
+content-length: 5
+
+helloHTTP/1.1 200 OK
+X-From: sized
+content-length: 5
+
+helloHTTP/1.1 200 OK
+X-From: chunked
+content-length: 5
+
+helloHTTP/1.1 200 OK
+X-From: ended
+content-length: 5
+
+helloHTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+x-kept: 1
+content-length: 5
+connection: close
+
+hello
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+x-kept: 1
+content-length: 5
+
+HTTP/1.1 200 OK
+X-From: head
+content-length: 900
+connection: close
+
+
+hello 5 0

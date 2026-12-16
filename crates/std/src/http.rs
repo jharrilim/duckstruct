@@ -780,6 +780,13 @@ f __is_token(name: string): boolean =
 f __unsendable(headers: [Pair]): Option<Pair> =
   headers.find(f (h: Pair) = !__is_token(h.name) || h.value.contains("\r") || h.value.contains("\n"))
 
+// Whether `h` says how its message is sent: where the body ends, and what becomes of the
+// connection. That's for whoever writes the message.
+f __frames(h: Pair): boolean = {
+  let name = h.name.to_lowercase()
+  name == "content-length" || name == "transfer-encoding" || name == "connection"
+}
+
 // The request as written. How the message is framed is the client's own business, so
 // headers that say so are left out; the rest of `headers` win over what it would send.
 f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content_type: string): Result<bytes, HttpError> = {
@@ -794,9 +801,7 @@ f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content
         let first = method + " " + to.target + " HTTP/1.1\r\n"
         let host = if __has(headers, "host") { first } else { first + "host: " + to.host + "\r\n" }
         let own = for h in headers |host| |acc| {
-          let name = h.name.to_lowercase()
-          if name == "content-length" || name == "transfer-encoding" || name == "connection" { acc }
-          else { acc + h.name + ": " + h.value + "\r\n" }
+          if __frames(h) { acc } else { acc + h.name + ": " + h.value + "\r\n" }
         }
         let typed = if content_type == "" || __has(headers, "content-type") { own } else { own + "content-type: " + content_type + "\r\n" }
         let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
@@ -922,11 +927,16 @@ f __hex_digits(s: string): number =
   }
 
 // The response as written: its status line, headers and `Content-Length`, then its body,
-// unless it answers a `HEAD` (`head_only`).
+// unless it answers a `HEAD` (`head_only`). Headers of its own that say how it's sent are left
+// out, as they are from a request: a `Client`'s response given as a handler's has those it
+// came with. A `HEAD`'s can still say how long the body it doesn't have would be.
 f __response_bytes(res: Response, close: boolean, head_only: boolean): bytes = {
   let status_line = "HTTP/1.1 " + res.status + " " + __reason(res.status) + "\r\n"
-  let head = for h in res.headers |status_line| |acc| acc + h.name + ": " + h.value + "\r\n"
-  let sized = head + "content-length: " + res.body.length() + "\r\n"
+  let head = for h in res.headers |status_line| |acc| if __frames(h) { acc } else { acc + h.name + ": " + h.value + "\r\n" }
+  let length = if head_only && res.body.length() == 0 {
+    match __lookup(res.headers, "content-length", true) { Option::Some { value } => value, Option::None => "0" }
+  } else { "" + res.body.length() }
+  let sized = head + "content-length: " + length + "\r\n"
   let ended = if close { sized + "connection: close\r\n\r\n" } else { sized + "\r\n" }
   if head_only { ended.to_bytes() } else { ended.to_bytes() + res.body }
 }

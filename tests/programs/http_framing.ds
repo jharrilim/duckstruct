@@ -1,0 +1,72 @@
+// skip-js: `net` and `http` need a native build
+// How a response is sent is the server's to say: a `content-length`, `transfer-encoding` or
+// `connection` a handler gives is left out. So a `Client`'s response can be a handler's, however it
+// came: with a length, in chunks, or up to the end.
+
+use net::{ listen, connect, Listener }
+use http::{ Server, Client, text, Request, Response }
+
+// Answers every connection with `answer`, once it has sent a request.
+f say(listener: Listener, answer: string) = while true |0| |n| {
+  let conn = listener.accept().await?
+  let asked = while true |""| |line| {
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "" { break line } else { value },
+      Option::None => break line,
+    }
+  }
+  conn.write_text(answer).await?
+  conn.close()
+  n + 1
+}
+
+let sized = listen("127.0.0.1:0").await?
+let sized_up = say(sized, "HTTP/1.1 200 OK\r\nX-From: sized\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+let chunked = listen("127.0.0.1:0").await?
+let chunked_up = say(chunked, "HTTP/1.1 200 OK\r\nX-From: chunked\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n")
+let ended = listen("127.0.0.1:0").await?
+let ended_up = say(ended, "HTTP/1.1 200 OK\r\nX-From: ended\r\n\r\nhello")
+let head = listen("127.0.0.1:0").await?
+let head_up = say(head, "HTTP/1.1 200 OK\r\nX-From: head\r\nContent-Length: 900\r\n\r\n")
+
+let client = Client { timeout: 5000 }
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/own", f(req: Request) = text(200, "hello")
+    .with_header("Content-Length", "2")
+    .with_header("Transfer-Encoding", "chunked")
+    .with_header("Connection", "close")
+    .with_header("x-kept", "1"))
+  .get("/sized", f(req: Request) = client.get("http://" + sized.address()).await)
+  .get("/chunked", f(req: Request) = client.get("http://" + chunked.address()).await)
+  .get("/ended", f(req: Request) = client.get("http://" + ended.address()).await)
+  .get("/head", f(req: Request) = client.request(req.method, "http://" + head.address()).await)
+  .listen_on(listener)
+
+// Sends a `method` for each of `paths` on one connection, and gives what comes back.
+f ask(method: string, paths: [string]) {
+  let conn = connect(listener.address()).await?
+  let lines = for path in paths |""| |acc, i| {
+    let close = if i == paths.length() - 1 { "Connection: close\r\n" } else { "" }
+    acc + method + " " + path + " HTTP/1.1\r\n" + close + "\r\n"
+  }
+  conn.write_text(lines).await?
+  let answer = conn.read_to_end().await?
+  conn.close()
+  for piece in answer.to_text_lossy().split("\r") |""| |acc| acc + piece
+}
+
+// One connection answers them all: each ends where the next begins.
+print(ask("GET", ["/own", "/sized", "/chunked", "/ended", "/own"]).await?)
+// A `HEAD` with a body to measure, and one that was only told the length.
+print(ask("HEAD", ["/own", "/head"]).await?)
+
+// Read back by a client, as one would through a proxy.
+let through = Client { base: "http://" + listener.address(), timeout: 5000 }
+let res = through.get("/chunked").await?
+print(res.text()? + " " + res.header_values("content-length").join(",") + " " + res.header_values("transfer-encoding").length())
+listener.close()
+sized.close()
+chunked.close()
+ended.close()
+head.close()

@@ -216,7 +216,10 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 | `res.header_values(name)` | the value of every header of that name, a `[string]` in order |
 | `res.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
 
-The server adds `content-length`, and `connection: close` when the connection is closing.
+The server adds `content-length`, and `connection: close` when the connection is closing. It
+leaves out any `content-length`, `transfer-encoding` or `connection` a response already has,
+so a handler can give a [`Client`](#client)'s response as its own. Only an answer to `HEAD` with no body
+keeps its `content-length`.
 
 ```duckstruct
 use http::{ json, redirect, Request, Response }
