@@ -13,7 +13,10 @@ pub fn run(path: PathBuf) -> bool {
         Some(root) => compile::target_from_manifest_dir(root).unwrap_or(TargetLang::Javascript),
         None => TargetLang::Javascript,
       };
-      Compiler::new().compile_file(entry_path, project_root, target)
+      // The process ends with the compile.
+      Compiler::new()
+        .exiting_after(true)
+        .compile_file(entry_path, project_root, target)
     }
     Err(err) => Err(err),
   };

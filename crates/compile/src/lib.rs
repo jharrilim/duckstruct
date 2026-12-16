@@ -149,6 +149,41 @@ pub struct Compiler {
   /// LLVM only: make programs report their allocations at exit. See
   /// `LlvmGenerator::with_memory_report`.
   memory_report: bool,
+  /// The process ends once the compile does: see [`Compiler::exiting_after`].
+  exiting_after: bool,
+}
+
+/// Something a compile builds, which is freed when the compile is done, unless the process
+/// is about to end anyway ([`Compiler::exiting_after`]), when it's left for the end of the
+/// process to take back.
+struct Built<T> {
+  value: Option<T>,
+  free: bool,
+}
+
+impl<T> Built<T> {
+  fn new(value: T, compiler: &Compiler) -> Self {
+    Self {
+      value: Some(value),
+      free: !compiler.exiting_after,
+    }
+  }
+}
+
+impl<T> std::ops::Deref for Built<T> {
+  type Target = T;
+
+  fn deref(&self) -> &T {
+    self.value.as_ref().expect("there until dropped")
+  }
+}
+
+impl<T> Drop for Built<T> {
+  fn drop(&mut self) {
+    if !self.free {
+      std::mem::forget(self.value.take());
+    }
+  }
 }
 
 /// Resolve the target (backend) from the project manifest. Use when compiling with a project root.
@@ -185,7 +220,17 @@ impl Compiler {
   pub fn new() -> Self {
     Self {
       memory_report: false,
+      exiting_after: false,
     }
+  }
+
+  /// Says the process ends as soon as the compile does, as the `ds` command's does: what
+  /// [`Compiler::compile_file`] builds then isn't freed, as freeing a checked program, every
+  /// typed expression and type of it, takes as long as a tenth of checking it. Leave it off
+  /// wherever the process goes on (tests, an editor's server).
+  pub fn exiting_after(mut self, exiting_after: bool) -> Self {
+    self.exiting_after = exiting_after;
+    self
   }
 
   /// LLVM only: make compiled programs count their allocations and print the counts to
@@ -354,8 +399,12 @@ impl Compiler {
     };
     // The program, linked with the modules it uses (none, often) and checked as one.
     let (imports, deps) = modules::load_modules(&entry_path, project_root.as_deref(), &ast)?;
+    let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
-    let tycheck = modules::check_linked(ast, &imports, &deps, std_backend);
+    let tycheck = Built::new(
+      modules::check_linked(ast, &imports, &deps, std_backend),
+      self,
+    );
     if tycheck.diagnostics.has_errors() {
       return Err(format_tycheck_errors_with(
         &source,
