@@ -60,9 +60,10 @@ compose=(docker compose -f docker/test/docker-compose.yml)
 if [[ -n "${runt_llvm:-}" ]]; then
   export WITH_LLVM=1
   default_mem=2g
-  # The LLVM codegen tests, then every program in tests/programs through the LLVM backend.
-  build_cmd=(sh -c "cargo build -p codegen --features llvm --tests && cargo build --features llvm --test programs")
-  default_cmd=(sh -c "cargo test -p codegen --features llvm && cargo test --features llvm --test programs")
+  # The LLVM codegen tests, those of linking (and the C libraries `ds` carries), then every
+  # program in tests/programs through the LLVM backend.
+  build_cmd=(sh -c "cargo build -p codegen --features llvm --tests && cargo build -p compile --features llvm --tests && cargo build --features llvm --test programs")
+  default_cmd=(sh -c "cargo test -p codegen --features llvm && cargo test -p compile --features llvm link:: && cargo test --features llvm --test programs")
 else
   export WITH_LLVM=0
   default_mem=128m

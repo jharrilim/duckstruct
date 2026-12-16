@@ -23,6 +23,7 @@ mod bytes_methods;
 mod functions;
 mod io;
 mod kinds;
+pub mod mbedtls;
 mod mir;
 mod module;
 pub mod net;

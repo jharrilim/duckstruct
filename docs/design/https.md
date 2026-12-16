@@ -38,8 +38,8 @@ until March 2029; 4.1.2 is its latest (November 2026).
 
 It fits how `sqlite` is done: source in `crates/codegen/vendor/`, compiled once with the
 user's C compiler, kept in the cache, and linked only into programs that use it. The
-programs need nothing installed where they run. Its library sources and headers are
-about 7 MB before leaving out what isn't used, against 9 MB for SQLite.
+programs need nothing installed where they run. The sources and headers our options need
+are 5.8 MB, against 9 MB for SQLite.
 
 | | For | Against |
 |---|---|---|
@@ -147,12 +147,13 @@ passes, keeping `main` and the functions the C runtimes call), then looks at whe
 
 A program that uses `Client` always gets TLS, since its URLs aren't known until it runs.
 
-The cache in `link.rs` is written for SQLite's one file. It becomes general: a name, its
-files, its flags, and the library they make.
+The cache in `link.rs` was written for SQLite's one file. It's now general: a library's
+name, files, where its headers are, and flags.
 
 ### Options
 
-A `config.h` of our own turns on only: TLS 1.2 and 1.3 as a client, the modern ciphers
+Options of our own (`mbedtls_config.h` and `mbedtls_crypto_config.h`, in
+`crates/codegen/src/llvm`) turn on only: TLS 1.2 and 1.3 as a client, the modern ciphers
 (AES-GCM, ChaCha20-Poly1305), key exchange with forward secrecy (X25519, P-256, P-384),
 RSA and ECDSA certificates, and PEM files. No TLS 1.0 or 1.1, and no DTLS.
 
@@ -193,7 +194,7 @@ non-blocking socket with `poll()`, on an Apple silicon Mac and on Linux (ARM, De
 | Reading the system's certificates | 1.8 ms | 2.4 ms |
 | A handshake's work, in all | 1.5 to 5 ms | 1.3 to 5 ms |
 
-- **Compile with several at once.** It's 110 files, so `ds` should run as many C compilers
+- **Compile with several at once.** It's many files (110 in the trial, 63 since), so `ds` should run as many C compilers
   as there are cores.
 - **It works with real sites**, over TLS 1.3 and 1.2, and refused each bad one tried:
   expired, for another name, signed by itself, by an unknown authority, with SHA-1 in its
@@ -211,7 +212,8 @@ Each is a branch with its tests and docs, and leaves everything working.
 2. **Drop what a program can't reach** in the LLVM backend. Useful without the rest.
    Done: `keep_to_itself` in `crates/codegen/src/llvm/module.rs`.
 3. **The vendored source and the general cache** in `link.rs`, with SQLite moved onto it,
-   compiling several files at once.
+   compiling several files at once. Done: 63 of its 110 C files are needed, 5.8 MB with
+   their headers. `vendor/mbedtls/README.md` says where they're from and how to update.
 4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors.
 5. **`https://` in `http`**, with the tests above.
 6. **Docs**: the `http` and `net` reference pages, and `ca-certificates` in the example
