@@ -482,7 +482,7 @@ impl TyCheck {
       match expr {
         // Of plain data, only the type matters, and for some messages and checks what kind
         // of expression gives it.
-        _ if is_plain(&ty, true) && self.gives_its_own(*arg) => {
+        _ if is_plain(&ty, true) && self.gives_its_own(scope, *arg) => {
           key.extend([1, flags, kind(expr)]);
           if let TypedExpr::FunctionParameter { name, .. } = expr {
             write_text(&mut key, name);
@@ -546,11 +546,15 @@ impl TyCheck {
 
   /// Whether reading a field of `idx`, plain data, teaches nothing: a field read is
   /// followed into a call's body, to the expression that gave the value, which may be a
-  /// variable whose type isn't known there.
-  fn gives_its_own(&self, idx: TypedDatabaseIdx) -> bool {
+  /// variable whose type isn't known there. Not of an object a built-in gave
+  /// (`made_by_signature`), whose fields are what its signature says.
+  fn gives_its_own(&self, scope: &Scope, idx: TypedDatabaseIdx) -> bool {
     let mut at = idx;
     loop {
       at = match self.ty_db.expr(&at) {
+        // A call of a function defined further down gives the type checking it ahead
+        // found: its body isn't followed (see `infer_function_call_impl`).
+        TypedExpr::FunctionCall { def, ret, .. } if self.is_call_ahead(def, ret) => return true,
         TypedExpr::FunctionCall { ret, .. } => *ret,
         TypedExpr::Block { stmts, .. } => match stmts.last() {
           Some(last) => *last.value(),
@@ -558,6 +562,7 @@ impl TyCheck {
         },
         TypedExpr::ObjectFieldAccess { object, .. } => {
           return !matches!(self.ty_db.expr(object).ty(), Ty::Object(_) | Ty::Generic)
+            || self.made_by_signature(scope, *object)
         }
         e @ (TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }) => {
           return is_plain(&e.ty(), true)
@@ -565,6 +570,51 @@ impl TyCheck {
         _ => return true,
       }
     }
+  }
+
+  /// Whether a call with this `def` and `ret` is of a function its block defines further
+  /// down, whose value is only a type: `ret` is then a reference to that function, made
+  /// for the call, with no type of its own.
+  fn is_call_ahead(&self, def: &TypedDatabaseIdx, ret: &TypedDatabaseIdx) -> bool {
+    let (
+      TypedExpr::VariableRef { var: called, .. },
+      TypedExpr::VariableRef {
+        var: placeholder,
+        ty: Ty::Generic,
+      },
+    ) = (self.ty_db.expr(def), self.ty_db.expr(ret))
+    else {
+      return false;
+    };
+    called == placeholder && matches!(self.refers.get(def), Some(Refers::Later(_)))
+  }
+
+  /// Whether `idx` is the value of a call of a built-in (`__net_read(...)`, perhaps
+  /// awaited, or a variable holding that): a function with no body, whose value is only
+  /// what its signature says. A use of its field has nothing to follow it back to.
+  fn made_by_signature(&self, scope: &Scope, idx: TypedDatabaseIdx) -> bool {
+    let mut at = idx;
+    // Each step goes to an expression made earlier; the limit is for safety's sake.
+    for _ in 0..16 {
+      at = match self.ty_db.expr(&at) {
+        TypedExpr::Await { expr, .. } => *expr,
+        TypedExpr::Block { stmts, .. } => match stmts.last() {
+          Some(last) => *last.value(),
+          None => return false,
+        },
+        TypedExpr::VariableRef { .. } => match self.referent(scope, at) {
+          Some(def) if def != at => def,
+          _ => return false,
+        },
+        TypedExpr::FunctionCall { def, ret, .. } => match self.ty_db.expr(def) {
+          // A built-in is a reference that stands for itself (see `infer_with_modules`).
+          TypedExpr::VariableRef { .. } => return self.referent(scope, *def) == Some(*def),
+          _ => *ret,
+        },
+        _ => return false,
+      }
+    }
+    false
   }
 }
 
@@ -789,6 +839,70 @@ mod tests {
     assert!(shares(
       "struct P { x: number }\nf g(p) = p.x\nlet a = g(P { x: 1 })\nlet b = g(P { x: 2 })"
     ));
+  }
+
+  /// The value of a call of a function defined further down is only the type that checking
+  /// it ahead found: there's no body behind it to follow.
+  #[test]
+  fn a_call_of_a_later_function_is_an_argument_like_its_type() {
+    let source = "f g(x) = x + 1\nf h() = g(later())\nf k() = g(later())\nf later() = 2";
+    let tycheck = check(source);
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "{:?}",
+      tycheck.diagnostics.items()
+    );
+    // The body checked for the call of `g` in each definition, checked before `later`'s.
+    let inner = |name: &str| {
+      let Some(TypedExpr::FunctionDef(def)) = tycheck.ty_db.definition_expr(name) else {
+        panic!("`{}` isn't a function", name);
+      };
+      match tycheck.ty_db.expr(&def.body) {
+        TypedExpr::FunctionCall { ret, .. } => *ret,
+        other => panic!("`{}`'s body isn't a call: {:?}", name, other),
+      }
+    };
+    assert_eq!(inner("h"), inner("k"));
+  }
+
+  /// `__outcome` is a built-in: its value is what its signature says.
+  fn check_with_outcome(source: &str) -> TyCheck {
+    let parse = parser::parse(source);
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+    let root = ast::Root::cast(parse.syntax()).expect("root");
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    let mut fields = FxIndexMap::default();
+    fields.insert("text".to_string(), Ty::String(None));
+    let outcome = Ty::Function {
+      params: Vec::new(),
+      ret: Some(Box::new(Ty::Object(Some(fields)))),
+    };
+    tycheck.infer_with_modules(
+      None,
+      None,
+      Some(&[("__outcome".to_string(), outcome)]),
+      None,
+    );
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "{:?}",
+      tycheck.diagnostics.items()
+    );
+    tycheck
+  }
+
+  /// A field of what a built-in gives is only its type; a field of an object literal is
+  /// followed back to the value written there.
+  #[test]
+  fn a_field_of_a_built_ins_value_is_an_argument_like_its_type() {
+    let tycheck = check_with_outcome(
+      "f g(s) = s + \"!\"\nlet r = __outcome()\nlet a = g(r.text)\nlet b = g(r.text)",
+    );
+    assert_eq!(body_of(&tycheck, "a"), body_of(&tycheck, "b"));
+    let tycheck = check_with_outcome(
+      "f g(s) = s + \"!\"\nf pick(): string = \"x\"\nlet r = { text: pick() }\nlet a = g(r.text)\nlet b = g(r.text)",
+    );
+    assert_ne!(body_of(&tycheck, "a"), body_of(&tycheck, "b"));
   }
 
   /// A known value is part of an argument's type, down to a zero's sign.
