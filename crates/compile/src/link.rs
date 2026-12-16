@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{maps, mbedtls, net, sort, sqlite, tasks, Needs};
+use codegen::llvm::{backtrace, maps, mbedtls, net, sort, sqlite, tasks, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -144,6 +144,12 @@ pub(crate) fn link_executable(
   if needs.sort {
     let source = obj_path.with_extension("sort.c");
     write(&source, sort::RUNTIME_C)?;
+    parts.sources.push(source);
+  }
+
+  if needs.backtrace {
+    let source = obj_path.with_extension("backtrace.c");
+    write(&source, backtrace::RUNTIME_C)?;
     parts.sources.push(source);
   }
 

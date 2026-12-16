@@ -58,6 +58,7 @@ fn build(name: &str, source: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     source: source.to_string(),
     expected: String::new(),
     failure: None,
+    backtrace: None,
     modules: Vec::new(),
   };
   let dir = tempfile::tempdir().expect("temp dir");

@@ -18,6 +18,7 @@ use tycheck::TyCheck;
 use crate::CodeGenerator;
 
 mod array;
+pub mod backtrace;
 pub mod builtins;
 mod bytes_methods;
 mod functions;
@@ -54,6 +55,8 @@ pub struct Needs {
   /// program, which then defines what it calls. A program can use a module that uses
   /// `net` (`http`'s `url_encode`) without either.
   pub net: bool,
+  /// It can fail at run time, and print a backtrace (`backtrace.c`).
+  pub backtrace: bool,
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -173,8 +176,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.cancels.get()
   }
 
-  /// Lower the program to MIR, check it, and emit it as an LLVM module.
-  fn build_module<'ctx>(&self, context: &'ctx Context) -> Result<Module<'ctx>, String> {
+  /// Lower the program to MIR, check it, and emit it as an LLVM module. Also gives the
+  /// source names of its functions, for backtraces (`backtrace::add_table`).
+  fn build_module<'ctx>(
+    &self,
+    context: &'ctx Context,
+  ) -> Result<(Module<'ctx>, HashMap<String, String>), String> {
     let mut program = self.lower()?;
     mir::insert_rc_program(&mut program, |k| self.is_counted(k));
     for f in program.functions.iter().chain([&program.main]) {
@@ -187,7 +194,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         ));
       }
     }
-    mir::build_module(self, context, &program)
+    let module = mir::build_module(self, context, &program)?;
+    Ok((module, program.source_names))
   }
 
   /// Register external (e.g. stdlib) functions that should be declared in the module
@@ -212,15 +220,16 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// and `compile_to_files` run).
   pub fn generate_llvm(&self) -> Result<String, String> {
     let context = Context::create();
-    let module = self.build_module(&context)?;
+    let (module, _) = self.build_module(&context)?;
     Ok(module.print_to_string().to_string())
   }
 
   /// Compile the program to an optimized native object file at `path`.
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
-    let module = self.build_module(&context)?;
+    let (module, source_names) = self.build_module(&context)?;
     module::optimize(&module, self.address_sanitizer)?;
+    backtrace::add_table(&module, &source_names);
     module::emit_object_file(&module, path)
   }
 
@@ -229,8 +238,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// object must be linked with, besides what the modules it uses need.
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<Needs, String> {
     let context = Context::create();
-    let module = self.build_module(&context)?;
+    let (module, source_names) = self.build_module(&context)?;
     module::optimize(&module, self.address_sanitizer)?;
+    backtrace::add_table(&module, &source_names);
     std::fs::write(ir_path, module.print_to_string().to_string())
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, obj_path)?;
@@ -243,6 +253,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       net: module.get_function(net::FINISH).is_some(),
+      backtrace: module::uses(&module, backtrace::WALK),
     })
   }
 }

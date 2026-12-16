@@ -361,6 +361,8 @@ impl<'ctx> Emitter<'_, 'ctx> {
             ],
             "",
           ))?;
+          let walk = crate::llvm::backtrace::walk(self.module);
+          e(builder.build_call(walk, &[], ""))?;
           e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
           e(builder.build_unreachable())?;
         }

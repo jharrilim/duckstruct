@@ -91,6 +91,16 @@ pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), S
   module.set_triple(&machine.get_triple());
   module.set_data_layout(&machine.get_target_data().get_data_layout());
   keep_to_itself(module);
+  // Frame pointers in every function that calls another, for backtraces to follow.
+  let frame_pointer = module
+    .get_context()
+    .create_string_attribute("frame-pointer", "non-leaf");
+  for f in module
+    .get_functions()
+    .filter(|f| f.count_basic_blocks() > 0)
+  {
+    f.add_attribute(AttributeLoc::Function, frame_pointer);
+  }
   // First, so that no time goes into optimizing what's dropped.
   let mut passes = "globaldce,default<O2>".to_string();
   if address_sanitizer {

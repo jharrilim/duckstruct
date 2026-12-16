@@ -389,6 +389,7 @@ fn generate(seed: u64) -> (Program, Vec<String>) {
     source,
     expected: String::new(),
     failure: None,
+    backtrace: None,
     modules: Vec::new(),
   };
   (program, functions)

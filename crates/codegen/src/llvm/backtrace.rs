@@ -1,0 +1,117 @@
+//! Backtraces: a program that fails at run time prints its message, then the functions it
+//! was in, innermost first:
+//!
+//! ```text
+//! index 3 is out of range for an array of 3
+//! backtrace:
+//!   in third
+//!   in total
+//!   in the top level
+//! ```
+//!
+//! Every function that calls another keeps a frame pointer (`optimize` asks LLVM for them),
+//! so the frames form a chain up the stack. The walk is in C, `backtrace.c`, linked into a
+//! program that can fail: `ds_backtrace` follows the chain and names each frame from
+//! `ds_frames`, a table of where each function's code starts and its name in the source.
+//! The table is added once LLVM has optimized the program (`add_table`), so that it holds
+//! only the functions that are left, and doesn't keep LLVM from inlining or dropping any.
+//!
+//! A function inlined into another has no frame of its own, so it shows as the one it was
+//! inlined into; a call that ends a function can reuse that function's frame, which then
+//! doesn't show. A failure at the top level prints no backtrace: there's nothing to add.
+
+use std::collections::HashMap;
+
+use inkwell::module::{Linkage, Module};
+use inkwell::values::{BasicValue, FunctionValue, PointerValue};
+use inkwell::AddressSpace;
+
+/// The C source, compiled and linked into each program that can fail.
+pub const RUNTIME_C: &str = include_str!("backtrace.c");
+
+/// Prints the backtrace of the function that calls it: `ds_backtrace()`.
+pub(crate) const WALK: &str = "ds_backtrace";
+
+/// What `backtrace.c` reads: the functions, and how many there are.
+const TABLE: &str = "ds_frames";
+const TABLE_LEN: &str = "ds_frames_len";
+
+/// The name of the program's top level, `main`.
+const TOP_LEVEL: &str = "the top level";
+
+/// `ds_backtrace`, declared.
+pub(crate) fn walk<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {
+  module.get_function(WALK).unwrap_or_else(|| {
+    let ty = module.get_context().void_type().fn_type(&[], false);
+    let f = module.add_function(WALK, ty, None);
+    f.set_linkage(Linkage::External);
+    f
+  })
+}
+
+/// Add the table `ds_backtrace` names frames from, if the optimized `module` still calls
+/// it. `source_names` are the source names of the functions, by LLVM name.
+///
+/// Every function the module defines is in it, in the order of the module, which is the
+/// order of their code: a function without a name in the source (one of the runtime's)
+/// marks where the one before ends. So does one added last, which marks the end of the
+/// program's code: what comes after it is the C runtimes' and the system's.
+pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>) {
+  if !super::module::uses(module, WALK) {
+    return;
+  }
+  let context = module.get_context();
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let null = ptr_t.const_null();
+  let end = module.add_function(
+    "ds_frames_end",
+    context.void_type().fn_type(&[], false),
+    None,
+  );
+  end.set_linkage(Linkage::Internal);
+  let builder = context.create_builder();
+  builder.position_at_end(context.append_basic_block(end, "entry"));
+  let _ = builder.build_return(None);
+
+  // One string for each name, however many versions have it.
+  let mut names: HashMap<&str, PointerValue> = HashMap::new();
+  let mut entries = Vec::new();
+  for f in module
+    .get_functions()
+    .filter(|f| f.count_basic_blocks() > 0)
+  {
+    let llvm_name = f.get_name().to_string_lossy().into_owned();
+    // LLVM names the parts it splits a function into after it: `f_fetch.resume`.
+    let base = llvm_name.split('.').next().unwrap_or_default();
+    let source = match base {
+      "main" => Some(TOP_LEVEL),
+      _ => source_names.get(base).map(String::as_str),
+    };
+    let name = match source {
+      Some(source) => *names.entry(source).or_insert_with(|| {
+        let text = context.const_string(source.as_bytes(), true);
+        let global = module.add_global(text.get_type(), None, "ds_frame_name");
+        global.set_initializer(&text);
+        global.set_constant(true);
+        global.set_linkage(Linkage::Private);
+        global.as_pointer_value()
+      }),
+      None => null,
+    };
+    let start = f.as_global_value().as_pointer_value();
+    entries.push(context.const_struct(&[start.into(), name.into()], false));
+  }
+  let entry_t = context.struct_type(&[ptr_t.into(), ptr_t.into()], false);
+  let table = entry_t.const_array(&entries);
+  let global = module.add_global(table.get_type(), None, TABLE);
+  global.set_initializer(&table);
+  global.set_constant(true);
+  let len_t = context.i64_type();
+  let len = module.add_global(len_t, None, TABLE_LEN);
+  len.set_initializer(
+    &len_t
+      .const_int(entries.len() as u64, false)
+      .as_basic_value_enum(),
+  );
+  len.set_constant(true);
+}
