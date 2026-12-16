@@ -58,7 +58,7 @@ guards: live=0 allocations=101 bytes=5372
 http_bad_headers: live=0 allocations=2031 bytes=127567
 http_basic: live=0 allocations=439 bytes=28958
 http_body: live=0 allocations=576 bytes=39446
-http_client: live=0 allocations=11469 bytes=944430
+http_client: live=0 allocations=11469 bytes=942382
 http_errors: live=0 allocations=1407 bytes=218231
 http_framing: live=0 allocations=2072 bytes=156323
 http_handler_timeout: live=0 allocations=2210 bytes=160502
