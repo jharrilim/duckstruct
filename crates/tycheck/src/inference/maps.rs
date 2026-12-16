@@ -1,0 +1,196 @@
+//! Maps, `Map<K, V>` (docs/design/map.md). Only their types are known while checking, never
+//! what's in them: a map is for keys known only when the program runs.
+
+use diagnostics::Diagnostic;
+
+use super::*;
+
+/// What an impl for every map is for, in place of a type's name: a program may have a `Map`
+/// of its own.
+pub const IMPL_KEY: &str = "__ds_map";
+
+impl TyCheck {
+  /// `[key: value, ...]`. Its keys have one type and its values one, which is a union of
+  /// theirs when they differ, as an array's elements do.
+  pub(super) fn infer_map(
+    &mut self,
+    scope: &mut Scope,
+    entries: &[(DatabaseIdx, DatabaseIdx)],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let mut typed = Vec::with_capacity(entries.len());
+    let (mut keys, mut values): (Vec<Ty>, Vec<Ty>) = (Vec::new(), Vec::new());
+    let mut seen: Vec<(Ty, TextRange)> = Vec::new();
+    let mut failed = false;
+    for (key, value) in entries {
+      let span = self.hir_db.get_expr(key).span();
+      let key = self.infer_value(scope, key, module_map);
+      let value = self.infer_value(scope, value, module_map);
+      let key_ty = self.ty_db.expr(&key).ty();
+      failed |= !self.check_map_key(&key_ty, span);
+      // (`==`, so `0` and `-0` are one key.)
+      if key_ty.has_value() {
+        match seen.iter().find(|(k, _)| *k == key_ty) {
+          Some((_, first)) => {
+            self.diagnostics.push(
+              Diagnostic::error(
+                "type::duplicate_key",
+                format!("the key `{}` is in this map twice", key_ty),
+                span,
+              )
+              .with_primary_label("the same key again".to_string())
+              .with_label(*first, "first here".to_string()),
+            );
+            failed = true;
+          }
+          None => seen.push((key_ty.clone(), span)),
+        }
+      }
+      keys.push(key_ty);
+      values.push(self.ty_db.expr(&value).ty());
+      typed.push((key, value));
+    }
+    if failed {
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let one = |tys: Vec<Ty>| match tys.iter().any(|t| matches!(t, Ty::Generic)) {
+      _ if tys.is_empty() => Ty::Never,
+      true => Ty::Generic,
+      false => Ty::union(tys),
+    };
+    let ty = self.with_whole_enums(Ty::map_of(&one(keys), &one(values)));
+    self.ty_db.alloc(TypedExpr::Map { entries: typed, ty })
+  }
+
+  /// Whether a map can have keys of type `key`, reporting it at `span` if not.
+  pub(super) fn check_map_key(&mut self, key: &Ty, span: TextRange) -> bool {
+    let Some(wrong) = key.each().iter().find(|k| !Self::is_key(k)).cloned() else {
+      return true;
+    };
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::map_key",
+        format!(
+          "{} can't be a map's key",
+          crate::english::a(wrong.written())
+        ),
+        span,
+      )
+      .with_primary_label(format!("this is {}", crate::english::a(key.written())))
+      .with_help("a key is a number, a string, a boolean or bytes".to_string()),
+    );
+    false
+  }
+
+  fn is_key(ty: &Ty) -> bool {
+    matches!(
+      ty,
+      Ty::Number(_)
+        | Ty::String(_)
+        | Ty::Boolean(_)
+        | Ty::Bytes(_)
+        // Not known yet, or already reported.
+        | Ty::Never
+        | Ty::Generic
+        | Ty::Param(_)
+        | Ty::Error
+    )
+  }
+
+  /// Whether a key of type `given` may be one of a map whose keys are `key`.
+  pub(super) fn check_key_fits(&mut self, key: &Ty, given: &Ty, span: TextRange) -> bool {
+    if !self.check_map_key(given, span) {
+      return false;
+    }
+    if matches!(key, Ty::Never) || Ty::assignable_from(given, key) {
+      return true;
+    }
+    self.diagnostics.push(
+      Diagnostic::error(
+        "type::map_key",
+        format!("this map's keys aren't {}", plural(given)),
+        span,
+      )
+      .with_primary_label(format!(
+        "expected `{}`, found `{}`",
+        key.written(),
+        given.written()
+      )),
+    );
+    false
+  }
+
+  /// Checks the key given to a map's `method`: one not yet known to fit, as from `[:]`.
+  pub(super) fn check_keys_given(
+    &mut self,
+    method: &str,
+    args: &[Ty],
+    ast: &ast::expr::FunctionCall,
+  ) -> bool {
+    if args.is_empty() || matches!(method, "length" | "keys" | "values" | "entries") {
+      return true;
+    }
+    let span = ast
+      .args()
+      .next()
+      .map(|a| a.span())
+      .unwrap_or_else(|| ast.span());
+    self.check_map_key(&args[0], span)
+  }
+
+  /// A map whose values are variants of an enum holds any of the enum's: `["a":
+  /// Option::None]` takes an `Option::Some` too.
+  pub(super) fn with_whole_enums(&self, ty: Ty) -> Ty {
+    match ty {
+      Ty::Map(key, value) => {
+        let whole = match value.as_ref() {
+          Ty::Union(members) => Ty::union(members.iter().map(|m| self.fold_start(m))),
+          one => self.fold_start(one),
+        };
+        Ty::Map(key, Box::new(whole))
+      }
+      other => other,
+    }
+  }
+
+  /// `value` is declared to be `declared`: a map literal has the types it's declared with,
+  /// which an empty one can't tell, rather than those of what's in it.
+  pub(super) fn settle_map(&mut self, value: &TypedDatabaseIdx, declared: &Ty) {
+    if let (TypedExpr::Map { ty, .. }, Ty::Map(..)) = (self.ty_db.expr(value), declared) {
+      if Ty::assignable_from(ty, declared) && !declared.has_unknown() {
+        self.ty_db.edit_ty(value, |_| declared.clone());
+      }
+    }
+  }
+
+  /// What a loop over `iterable` goes through: a map's entries, or itself.
+  pub(super) fn entries_of_map(&mut self, iterable: TypedDatabaseIdx) -> TypedDatabaseIdx {
+    let Ty::Map(key, value) = self.ty_db.expr(&iterable).ty() else {
+      return iterable;
+    };
+    let ty = Ty::array_of(Ty::map_entry(&key, &value));
+    let method = self.ty_db.alloc(TypedExpr::ObjectFieldAccess {
+      object: iterable,
+      field: "entries".to_string(),
+      ty: Ty::Function {
+        params: Vec::new(),
+        ret: Some(Box::new(ty.clone())),
+      },
+    });
+    let ret = self.ty_db.alloc(TypedExpr::Unresolved);
+    self.ty_db.alloc(TypedExpr::FunctionCall {
+      args: Vec::new(),
+      def: method,
+      ret,
+      ty,
+    })
+  }
+}
+
+/// `strings`, for saying that a map's keys aren't.
+fn plural(ty: &Ty) -> String {
+  match ty {
+    Ty::Bytes(_) | Ty::Union(_) => format!("`{}`", ty.written()),
+    _ => format!("{}s", ty.written()),
+  }
+}

@@ -63,6 +63,9 @@ pub enum Ty {
   /// A running piece of work that will produce this value: what calling an async
   /// function (one whose body contains `await`) gives. Written `Task<string>`.
   Task(Box<Ty>),
+  /// `Map<K, V>`: values by key. `[:]` is a map of `never` to `never`, which joins with any
+  /// other. What's in one isn't worked out while checking.
+  Map(Box<Ty>, Box<Ty>),
   /// No meaningful value (e.g. result of `print(...)`).
   Void,
   /// What an expression that never finishes has: a `break`, which leaves its loop
@@ -82,6 +85,36 @@ impl Ty {
   /// Any array: its elements aren't known.
   pub fn any_array() -> Ty {
     Ty::array_of(Ty::Generic)
+  }
+
+  /// A map of keys of type `key` to values of type `value`, without their own values.
+  pub fn map_of(key: &Ty, value: &Ty) -> Ty {
+    Ty::Map(Box::new(key.deconst()), Box::new(value.deconst()))
+  }
+
+  /// An entry of a map, as a loop over one and `entries()` give it: `{ key: K, value: V }`.
+  pub fn map_entry(key: &Ty, value: &Ty) -> Ty {
+    let part = |t: &Ty| match t {
+      Ty::Never => Ty::Generic,
+      t => t.clone(),
+    };
+    Ty::Object(Some(FxIndexMap::from_iter([
+      ("key".to_string(), part(key)),
+      ("value".to_string(), part(value)),
+    ])))
+  }
+
+  /// Whether it's a map whose types aren't settled yet, or holds one: `[:]`, until something
+  /// is put in it.
+  pub fn has_open_map(&self) -> bool {
+    match self {
+      Ty::Map(k, v) => matches!(**k, Ty::Never) || v.has_open_map(),
+      Ty::Array(a) => a.element().has_open_map(),
+      Ty::Object(Some(fields)) => fields.values().any(Ty::has_open_map),
+      Ty::Instance(_, args) => args.iter().any(Ty::has_open_map),
+      Ty::Union(members) => members.iter().any(Ty::has_open_map),
+      _ => false,
+    }
   }
 
   /// The array with these elements, known one by one.
@@ -211,6 +244,9 @@ impl Ty {
       (Ty::Param(a), Ty::Param(b)) => a == b,
       (Ty::Trait(a), Ty::Trait(b)) => a == b,
       (Ty::Task(a), Ty::Task(b)) => a.type_eq(b),
+      (Ty::Map(a, x), Ty::Map(b, y)) => [(a, b), (x, y)]
+        .iter()
+        .all(|(p, q)| matches!(***p, Ty::Generic) || matches!(***q, Ty::Generic) || p.type_eq(q)),
       (Ty::Void, Ty::Void) => true,
       // Two types not known yet (e.g. the parameters of `f(x) = x + 1` and `f(x) = x - 1`).
       (Ty::Generic, Ty::Generic) => true,
@@ -289,6 +325,21 @@ impl Ty {
           _ => a.union_of(&b),
         }))
       }
+      // Maps join to one of either's keys to either's values, as arrays do.
+      (Ty::Map(a, x), Ty::Map(b, y)) => {
+        let part = |p: &Ty, q: &Ty| match (p, q) {
+          (Ty::Generic, _) | (_, Ty::Generic) => Ty::Generic,
+          _ => p.union_of(q),
+        };
+        Some(Ty::map_of(&part(a, b), &part(x, y)))
+      }
+      // Instances of one struct, of a `[:]` and of what it becomes: argument by argument.
+      (Ty::Instance(a, x), Ty::Instance(b, y))
+        if a == b && x.len() == y.len() && (self.has_open_map() || other.has_open_map()) =>
+      {
+        let args = x.iter().zip(y).map(|(p, q)| p.join(q));
+        Some(Ty::Instance(a.clone(), args.collect::<Option<Vec<_>>>()?))
+      }
       // Instances of one struct: each type argument either knows (`Option::Some` whose
       // argument isn't known yet, and an `Option::Some<number>`, are `Option::Some<number>`).
       (Ty::Instance(a, x), Ty::Instance(b, y)) if a == b && self.type_eq(other) => {
@@ -352,6 +403,7 @@ impl Ty {
       Ty::Param(name) => Ty::Param(*name),
       Ty::Trait(name) => Ty::Trait(*name),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
+      Ty::Map(k, v) => Ty::map_of(k, v),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
       Ty::Never => Ty::Never,
@@ -496,6 +548,11 @@ impl Ty {
       // A task fits where its result does (`Task<Result::Ok<..>>` for a
       // `Task<Result<..>>`).
       (Ty::Task(r), Ty::Task(a)) => Self::assignable_with(a, r, traits),
+      // A map where one of its keys and values is wanted: they're all of one type each, so
+      // each has to fit.
+      (Ty::Map(rk, rv), Ty::Map(ak, av)) => {
+        Self::assignable_with(ak, rk, traits) && Self::assignable_with(av, rv, traits)
+      }
       (Ty::Trait(r), Ty::Trait(a)) => r == a,
       (Ty::Trait(name), a) => traits(a, name),
       (Ty::Void, Ty::Void) => true,
@@ -753,6 +810,7 @@ impl Ty {
     match self {
       Ty::Generic => true,
       Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => t.has_unknown(),
+      Ty::Map(k, v) => k.has_unknown() || v.has_unknown(),
       Ty::Array(ArrayTy::Elements(ts)) | Ty::Union(ts) | Ty::Instance(_, ts) => {
         ts.iter().any(Ty::has_unknown)
       }
@@ -814,6 +872,11 @@ impl Display for Written<'_> {
       Ty::Instance(name, args) => write_instance(f, name, args, |t| t.written().to_string()),
       Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
+      Ty::Map(k, v) => match (&**k, &**v) {
+        (Ty::Never, Ty::Never) => write!(f, "[:]"),
+        (Ty::Generic, Ty::Generic) => write!(f, "Map"),
+        (k, v) => write!(f, "Map<{}, {}>", k.written(), v.written()),
+      },
       Ty::Union(members) => {
         for (i, shown) in union_shown(members).into_iter().enumerate() {
           if i > 0 {
@@ -906,6 +969,7 @@ impl Display for Ty {
       Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t),
+      Ty::Map(..) => write!(f, "{}", self.written()),
       Ty::Union(ms) => {
         for (i, m) in ms.iter().enumerate() {
           if i > 0 {

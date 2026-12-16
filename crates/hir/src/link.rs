@@ -948,6 +948,12 @@ impl Renamer<'_> {
           self.expr(db, *v);
         }
       }
+      Expr::Map { entries, .. } => {
+        for (key, value) in entries {
+          self.expr(db, *key);
+          self.expr(db, *value);
+        }
+      }
       Expr::Conditional {
         condition,
         then_branch,

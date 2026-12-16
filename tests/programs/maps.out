@@ -1,0 +1,42 @@
+the: 3
+cat: 1
+dog: 1
+end: 1
+1: the,cat,the,dog,the,end
+31 33 2
+bo,cy,ana ana,bo 2
+got 27, nothing
+true
+false
+true
+false
+true
+true
+1 2 3 4
+5 6 7 8
+8
+10
+33
+58
+3 x2
+1 x1
+the x3
+cat x1
+dog x1
+end x1
+map of 2, array
+the cat dog end
+6
+thecat
+8
+the 0,2,4
+cat 1
+dog 3
+end 5
+0 n0,n2,n4
+1 n1,n3,n5
+a 2
+b two
+nothing, got 2
+the
+133

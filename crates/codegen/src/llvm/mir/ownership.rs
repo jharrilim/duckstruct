@@ -30,7 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Block, BlockId, Function, Inst, Kind, Op, Program, Target, Terminator, Var};
+use super::{Block, BlockId, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator, Var};
 
 /// For each function (by LLVM name), which of its parameters are borrowed.
 pub(crate) type Borrowed = HashMap<String, Vec<bool>>;
@@ -239,6 +239,8 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     // `.push` and `+` update their receiver in place when they hold its only reference.
     Op::ArrayPush(xs, v) => (vec![*xs, *v], Vec::new()),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
+    Op::Map(MapOp::Set, args) => (args.clone(), Vec::new()),
+    Op::Map(MapOp::Remove | MapOp::Emptied, args) => (args[..1].to_vec(), args[1..].to_vec()),
     Op::StoreGlobal(_, v)
     | Op::ReplaceGlobal(_, v)
     | Op::MakeUnion { value: v, .. }
@@ -254,6 +256,7 @@ fn result_is_borrowed(op: &Op) -> bool {
     op,
     Op::Field(..)
       | Op::ArrayGet(..)
+      | Op::Map(MapOp::ValueAt, _)
       | Op::LoadGlobal(_)
       | Op::UnionMember(..)
       | Op::Unbox(_)

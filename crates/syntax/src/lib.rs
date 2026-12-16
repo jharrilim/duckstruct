@@ -130,6 +130,10 @@ pub enum SyntaxKind {
   FunctionCallExpression,
   BlockExpression,
   ArrayExpression,
+  /// `[key: value, ...]`, or `[:]`.
+  MapExpression,
+  /// `key: value` in one.
+  MapEntry,
   ObjectExpression,
   // Objects
   ObjectField,

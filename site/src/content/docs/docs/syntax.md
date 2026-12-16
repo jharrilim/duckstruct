@@ -174,7 +174,8 @@ To give an object a name and a fixed set of fields, declare a
 
 ## Loops
 
-`for x in xs body` runs `body` for each element of the array `xs`:
+`for x in xs body` runs `body` for each element of the array `xs` (or each entry of a
+[map](../reference/maps/#going-through-one)):
 
 ```duckstruct
 for item in ["a", "b", "c"] {

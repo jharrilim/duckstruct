@@ -75,6 +75,7 @@ impl TyCheck {
       Ty::Array(ArrayTy::Elements(elems)) => elems.iter().all(|e| self.structs_in(e, names)),
       Ty::Array(ArrayTy::Of(elem)) => self.structs_in(elem, names),
       Ty::Union(members) => members.iter().all(|m| self.structs_in(m, names)),
+      Ty::Map(key, value) => self.structs_in(key, names) && self.structs_in(value, names),
       Ty::Instance(name, args) => {
         args.iter().all(|a| self.structs_in(a, names))
           && (!names.insert(name.to_string())

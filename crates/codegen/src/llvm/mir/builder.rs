@@ -3,6 +3,7 @@
 
 use super::{Block, BlockId, Function, Inst, Kind, Op, Target, Terminator, Var, VarInfo};
 
+#[derive(Clone)]
 pub(crate) struct FunctionBuilder {
   func: Function,
   current: BlockId,

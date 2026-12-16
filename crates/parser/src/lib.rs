@@ -351,6 +351,56 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_map_expression() {
+    let code = "[\"a\": 1, n + 1: [2], P { x: 1 }: f(y) = y]";
+    parse_snapshot!(code);
+    assert_eq!(parse(code).errors, []);
+  }
+
+  #[test]
+  fn parse_empty_map_expression() {
+    let code = "let m = [:]";
+    parse_snapshot!(code);
+    assert_eq!(parse(code).errors, []);
+  }
+
+  #[test]
+  fn parse_maps_where_values_go() {
+    for code in [
+      "let m = [\n  \"a\": 1,\n  \"b\": 2,\n]",
+      "let m = [1: [2: 3], 4: [:]]",
+      "let m = [ : ]",
+      "for x in xs |[:]| |acc| acc.set(x, 1)",
+      "if [:] == m { 1 } else { 2 }",
+      "print([\"a\": 1][\"a\"])",
+      "for { key, value } in [\"a\": 1] { print(key) }",
+      "let m = [shapes::SIDES: 1, g(x): 2, (a): b]",
+    ] {
+      assert_eq!(parse(code).errors, [], "{}", code);
+    }
+  }
+
+  #[test]
+  fn parse_maps_with_mistakes() {
+    for code in [
+      // An entry without a value, a key without one after entries, and a value after an
+      // array's element.
+      "let m = [\"a\":]",
+      "let m = [\"a\": 1, \"b\"]",
+      "let m = [1, 2: 3]",
+      "let m = [: 1]",
+      "let m = [:",
+      "let m = [1: 2",
+      "let m = [1: 2 3: 4]",
+      "let m = [:, 1: 2]",
+    ] {
+      let parsed = parse(code);
+      assert!(!parsed.errors.is_empty(), "{}", code);
+      assert_eq!(parsed.syntax().text().to_string(), code);
+    }
+  }
+
+  #[test]
   fn parse_funky_array_expression() {
     let code = "[(1 + 4), \"h[e]llo\", { let x = 1; x + 1 }]";
     parse_snapshot!(code);

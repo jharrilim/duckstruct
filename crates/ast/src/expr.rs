@@ -18,6 +18,7 @@ pub enum Expr {
   FunctionCall(FunctionCall),
   Block(Block),
   Array(Array),
+  Map(Map),
   Object(Object),
   StructLiteral(StructLiteral),
   ObjectFieldAccess(ObjectFieldAccess),
@@ -134,6 +135,7 @@ impl Expr {
       SyntaxKind::FunctionCallExpression => Self::FunctionCall(FunctionCall::new(node)),
       SyntaxKind::BlockExpression => Self::Block(Block(node)),
       SyntaxKind::ArrayExpression => Self::Array(Array(node)),
+      SyntaxKind::MapExpression => Self::Map(Map(node)),
       SyntaxKind::ConditionalExpression => Self::Conditional(Conditional(node)),
       SyntaxKind::ObjectExpression => Self::Object(Object(node)),
       SyntaxKind::StructLiteralExpression => Self::StructLiteral(StructLiteral(node)),
@@ -167,6 +169,7 @@ impl Expr {
       Self::FunctionCall(expr) => expr.span(),
       Self::Block(expr) => expr.span(),
       Self::Array(expr) => expr.span(),
+      Self::Map(expr) => expr.span(),
       Self::Object(expr) => expr.span(),
       Self::StructLiteral(expr) => expr.span(),
       Self::ObjectFieldAccess(expr) => expr.span(),
@@ -840,6 +843,27 @@ pub struct Array(SyntaxNode);
 impl Array {
   pub fn elements(&self) -> impl Iterator<Item = Expr> {
     self.0.children().filter_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `[key: value, ...]`, or `[:]` with no entries.
+#[derive(Debug, Clone)]
+pub struct Map(SyntaxNode);
+impl Map {
+  /// Each entry's key and value: `None` where a syntax error left one out.
+  pub fn entries(&self) -> impl Iterator<Item = (Option<Expr>, Option<Expr>)> {
+    self
+      .0
+      .children()
+      .filter(|n| n.kind() == SyntaxKind::MapEntry)
+      .map(|entry| {
+        let mut parts = entry.children().filter_map(Expr::cast);
+        (parts.next(), parts.next())
+      })
   }
 
   pub fn span(&self) -> TextRange {

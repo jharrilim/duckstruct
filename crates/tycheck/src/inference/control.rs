@@ -339,6 +339,7 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let iterable_typed = self.infer_expr(scope, iterable, module_map);
+    let iterable_typed = self.entries_of_map(iterable_typed);
     let iterable_ty = match self.ty_db.expr(&iterable_typed).ty() {
       // Each byte, as a number. Known bytes aren't looped over while checking: the loop
       // runs when the program does.
@@ -361,7 +362,9 @@ impl TyCheck {
           "this is {}",
           crate::english::a(iterable_ty.written())
         ))
-        .with_help("a `for` loop goes over the elements of an array".to_string()),
+        .with_help(
+          "a `for` loop goes over the elements of an array, or the entries of a map".to_string(),
+        ),
       );
       return self.ty_db.alloc(TypedExpr::Error);
     }
@@ -384,10 +387,11 @@ impl TyCheck {
     // The check that settled it, when that can stand for the one after: checking twice at
     // each loop would double the checks of a body for every loop it's inside.
     let mut settled = None;
+    // Starting from `[:]`, it's the map the body makes of it, learned the same way.
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
       .map(|t| self.fold_start(t))
-      .filter(|s| Some(s) != init_ty.as_ref())
+      .filter(|s| Some(s) != init_ty.as_ref() || s.has_open_map())
     {
       // Checked with what's known so far until that settles: a step may give a type
       // argument the start didn't have (`Result::Ok` of a `Dog`, starting from one of a
@@ -417,11 +421,20 @@ impl TyCheck {
         let given = Ty::union(breaks.iter().cloned().chain([self.ty_db.expr(&first).ty()]));
         let next = if Self::variants_of(&start, &given) {
           self.enum_like(&acc_ty, &given)
+        } else if start.has_open_map() {
+          acc_ty
+            .join(&self.ty_db.expr(&first).ty())
+            .unwrap_or_else(|| acc_ty.clone())
         } else {
           acc_ty.clone()
         }
         .deconst();
-        let is_settled = next.type_eq(&acc_ty);
+        // (What's in a `[:]` is decided once its whole type is, wherever it is in this one.)
+        let is_settled = if start.has_open_map() {
+          next == acc_ty
+        } else {
+          next.type_eq(&acc_ty)
+        };
         if is_settled && self.stands_for_next(&start_of_check) {
           settled = Some((reported, where_first, first, breaks));
           break;
@@ -434,6 +447,7 @@ impl TyCheck {
         acc_ty = next;
       }
     }
+    let known_acc_ty = acc_ty.clone();
     let (reported_before_body, where_shaped, body_shaped, shaped_breaks) =
       settled.unwrap_or_else(|| {
         // A plain loop's bare `break` gives the array so far, which is already the loop's
@@ -640,6 +654,8 @@ impl TyCheck {
             // `[]` says nothing of what its elements would be, so neither may the body; and
             // it never runs.
             init_ty.deconst()
+          } else if init_ty.has_open_map() && Self::stays(&known_acc_ty, &body_ty) {
+            known_acc_ty.clone()
           } else if !init_ty.type_eq(&body_ty) {
             let (message, label) = if from_first {
               (
@@ -895,10 +911,14 @@ impl TyCheck {
       Some(state_ty) => {
         let fits = matches!(body_ty, Ty::Never | Ty::Error | Ty::Generic)
           || matches!(state_ty, Ty::Error | Ty::Generic)
-          || state_ty.type_eq(&body_ty)
-          || state_ty
-            .join(&body_ty)
-            .is_some_and(|j| j.type_eq(&state_ty));
+          || if state_ty.has_open_map() {
+            Self::stays(&state_ty, &body_ty)
+          } else {
+            state_ty.type_eq(&body_ty)
+              || state_ty
+                .join(&body_ty)
+                .is_some_and(|j| j.type_eq(&state_ty))
+          };
         if !fits {
           self.diagnostics.push(
             Diagnostic::error(
@@ -988,7 +1008,7 @@ impl TyCheck {
   /// What a fold's accumulator starting as a value of type `ty` may become in its body:
   /// the enum, when `ty` is one variant of it (`Option::None` may become `Option::Some`);
   /// otherwise `ty` itself.
-  fn fold_start(&self, ty: &Ty) -> Ty {
+  pub(super) fn fold_start(&self, ty: &Ty) -> Ty {
     if let Ty::Instance(name, args) = ty {
       if let Some((enum_name, _)) = name.rsplit_once("::") {
         if self.enum_variants.contains_key(enum_name) {
@@ -997,6 +1017,13 @@ impl TyCheck {
       }
     }
     ty.clone()
+  }
+
+  /// Whether a loop's state of type `state` is one still, given what its body gives: it's a
+  /// map, or has one in it, and what's known of a `[:]` (that it has no keys) must be so each
+  /// time round.
+  fn stays(state: &Ty, given: &Ty) -> bool {
+    state.join(given).is_some_and(|joined| joined == *state)
   }
 
   /// Whether every member of `ty` is one of the variants making up `enum_ty`.

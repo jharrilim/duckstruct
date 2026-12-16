@@ -380,6 +380,10 @@ impl TyCheck {
         }
       }
       (Ty::Task(d), Ty::Task(x)) => Self::bind_params(d, x, bindings),
+      (Ty::Map(dk, dv), Ty::Map(xk, xv)) => {
+        Self::bind_params(dk, xk, bindings);
+        Self::bind_params(dv, xv, bindings);
+      }
       (
         Ty::Function {
           params: dp,
@@ -663,6 +667,7 @@ impl TyCheck {
             | Ty::String(_)
             | Ty::Bytes(_)
             | Ty::Boolean(_)
+            | Ty::Map(..)
         ) {
           // A parameter declared `number`/`string`/`boolean` has no fields, only trait
           // methods implemented for that type.
@@ -671,6 +676,7 @@ impl TyCheck {
             Ty::String(_) => Some("string"),
             Ty::Bytes(_) => Some("bytes"),
             Ty::Boolean(_) => Some("boolean"),
+            Ty::Map(..) => Some("Map"),
             _ => None,
           };
           let mut access_ty = Ty::Generic;
@@ -685,7 +691,8 @@ impl TyCheck {
           // A number, string or boolean has no fields, only the methods trait impls for
           // its type provide.
           if let Some(primitive) = primitive {
-            if !self.struct_has_trait_method(primitive, field) {
+            let key = Self::receiver_type_key(&ty).unwrap_or_default();
+            if !self.struct_has_trait_method(&key, field) {
               let label = match self.ty_db.expr(&typed_object) {
                 TypedExpr::FunctionParameter { name, .. } => {
                   format!("`{}` is declared `{}`", name, primitive)
@@ -718,7 +725,7 @@ impl TyCheck {
                 .collect();
               methods.extend(
                 self
-                  .implemented_methods(primitive)
+                  .implemented_methods(&key)
                   .into_iter()
                   .map(|(name, _)| format!("`{}`", name)),
               );
@@ -856,7 +863,8 @@ impl TyCheck {
       | Ty::Number(_)
       | Ty::String(_)
       | Ty::Bytes(_)
-      | Ty::Boolean(_) => true,
+      | Ty::Boolean(_)
+      | Ty::Map(..) => true,
       // An enum: each variant has it, as a field or from a trait impl (whose trait the
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {

@@ -59,6 +59,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "primitive_bytes",
     source: include_str!("js/primitive/bytes.js"),
   },
+  // Maps (`Duckstruct.Lib.Primitive.Map`).
+  JsRuntimeAsset {
+    id: "primitive_map",
+    source: include_str!("js/primitive/map.js"),
+  },
   // The `json` module's `parse` through `JSON.parse` (`Duckstruct.Lib.Json`). After
   // `traits`, whose `tag` it uses.
   JsRuntimeAsset {

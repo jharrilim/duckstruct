@@ -9,6 +9,9 @@ Duckstruct.Lib = Duckstruct.Lib || {};
 Duckstruct.Lib.Values =
   Duckstruct.Lib.Values ||
   (function () {
+    // Where a map keeps the functions on maps (see `primitive/map.js`).
+    var MAP = Symbol.for("duckstruct.map");
+
     function isObject(v) {
       return v !== null && typeof v === "object";
     }
@@ -27,6 +30,7 @@ Duckstruct.Lib.Values =
         }
         return true;
       }
+      if (a[MAP] || b[MAP]) return !!(a[MAP] && b[MAP]) && a[MAP].equals(a, b, equals);
       if (Array.isArray(a) !== Array.isArray(b)) return false;
       if (Array.isArray(a)) {
         if (a.length !== b.length) return false;
@@ -70,6 +74,7 @@ Duckstruct.Lib.Values =
       function running(x) {
         if (x instanceof Promise) return true;
         if (Array.isArray(x)) return x.some(running);
+        if (isObject(x) && x[MAP]) return x[MAP].values(x).some(running);
         return isObject(x) && !(x instanceof Uint8Array) && Object.values(x).some(running);
       }
       if (running(v)) {
@@ -82,7 +87,9 @@ Duckstruct.Lib.Values =
     // `xs[i]`: the element, or else the program stops with why, as a failed `?` at the
     // top level does (the Playground stands in for `process`).
     // The range is checked first, as the LLVM backend does: `5.5` is out of range.
+    // And `m[key]`.
     function index(xs, i) {
+      if (xs[MAP]) return xs[MAP].at(xs, i);
       if (!(i >= 0 && i < xs.length)) {
         var whose = xs instanceof Uint8Array ? "the bytes' length" : "the array's length";
         console.error("index " + i + " is out of range: " + whose + " is " + xs.length);

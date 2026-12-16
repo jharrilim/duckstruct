@@ -20,6 +20,7 @@ pub enum PrimitiveReceiverKind {
   Array,
   String,
   Bytes,
+  Map,
 }
 
 /// A primitive method's partial evaluator: the receiver's and arguments' types in, a

@@ -29,6 +29,8 @@ pub enum Expectations {
   WithBlock,
   /// Nothing after the `=` of a parameter's default or a named argument.
   ValueAfterEquals,
+  /// A key in a map, `[key: value, ...]`, with no value.
+  MapValue,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -58,7 +60,7 @@ impl ParseError {
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
       Expectations::WhileState => return "parse::while_state",
       Expectations::WithBlock => return "parse::with_block",
-      Expectations::ValueAfterEquals => return "parse::expected",
+      Expectations::ValueAfterEquals | Expectations::MapValue => return "parse::expected",
       _ => {}
     }
     if self.stray_closer().is_some() {
@@ -97,6 +99,7 @@ impl ParseError {
         return "a `with let` needs a block, to say how long it lasts".to_string()
       }
       Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
+      Expectations::MapValue => return "this map's entry has no value".to_string(),
       _ => {}
     }
     match self.unrecognized() {
@@ -120,7 +123,8 @@ impl ParseError {
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
       | Expectations::WithBlock
-      | Expectations::ValueAfterEquals => "something else".to_string(),
+      | Expectations::ValueAfterEquals
+      | Expectations::MapValue => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
           .iter()
@@ -153,6 +157,7 @@ impl ParseError {
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
       Expectations::WithBlock => return "expected `{` here".to_string(),
       Expectations::ValueAfterEquals => return "expected a value before this".to_string(),
+      Expectations::MapValue => return "expected `: value` before this".to_string(),
       _ => {}
     }
     if let Some(closer) = self.stray_closer() {
@@ -214,6 +219,9 @@ impl ParseError {
       }
       Expectations::WhileState => {
         return Some("name it after the starting value: `while n < 10 |0| |n| n + 1`".to_string())
+      }
+      Expectations::MapValue => {
+        return Some("each entry of a map is a key and a value: `[\"a\": 1, \"b\": 2]`".to_string())
       }
       _ => {}
     }
@@ -300,7 +308,8 @@ impl ParseError {
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
       | Expectations::WithBlock
-      | Expectations::ValueAfterEquals => false,
+      | Expectations::ValueAfterEquals
+      | Expectations::MapValue => false,
     };
     (!expected).then_some(closer)
   }

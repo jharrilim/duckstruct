@@ -97,6 +97,7 @@ impl TyCheck {
         }
       }
       Ty::Task(t) => Ty::Task(Box::new(sub(t))),
+      Ty::Map(k, v) => Ty::Map(Box::new(sub(k)), Box::new(sub(v))),
       other => other.clone(),
     }
   }
@@ -214,6 +215,16 @@ impl TyCheck {
         // A trait: any value whose type implements it.
         _ if self.trait_names.contains(name) || self.trait_requirements.contains_key(name) => {
           Ty::Trait(name.into())
+        }
+        // `Map<K, V>`, unless the program has a `Map` of its own.
+        "Map" => {
+          let mut args = self.checked_args(name, 2, args, span).into_iter();
+          let mut next = || args.next().unwrap_or(Ty::Generic);
+          let (key, value) = (next(), next());
+          if !self.check_map_key(&key, span) {
+            return Ty::Error;
+          }
+          Ty::Map(Box::new(key), Box::new(value))
         }
         _ => {
           self.diagnostics.push_labeled(
@@ -411,6 +422,7 @@ impl TyCheck {
       }
       Ty::Instance(_, args) => args.iter().any(Self::mentions_trait_anywhere),
       Ty::Task(t) => Self::mentions_trait_anywhere(t),
+      Ty::Map(k, v) => Self::mentions_trait_anywhere(k) || Self::mentions_trait_anywhere(v),
       Ty::Object(Some(fields)) => fields.values().any(Self::mentions_trait_anywhere),
       _ => false,
     }
@@ -558,16 +570,20 @@ impl TyCheck {
           })
           .unwrap_or_default(),
       )),
-      // An array's built-in methods, then those trait impls for `array` add.
-      Ty::Array(_) => {
+      // An array's built-in methods, then those trait impls for `array` add. And a map's.
+      Ty::Array(_) | Ty::Map(..) => {
+        let (kind, key) = match ty {
+          Ty::Map(..) => (PrimitiveReceiverKind::Map, super::maps::IMPL_KEY),
+          _ => (PrimitiveReceiverKind::Array, "array"),
+        };
         let mut methods: FxIndexMap<String, Ty> = self
           .primitive_methods
           .iter()
           .flat_map(|all| all.iter())
-          .filter(|d| d.receiver == PrimitiveReceiverKind::Array)
+          .filter(|d| d.receiver == kind)
           .filter_map(|d| (d.signature)(ty).map(|sig| (d.name.to_string(), sig)))
           .collect();
-        for (name, method) in self.implemented_methods("array") {
+        for (name, method) in self.implemented_methods(key) {
           methods.entry(name).or_insert(method);
         }
         Ty::Object(Some(methods))

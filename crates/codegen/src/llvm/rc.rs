@@ -10,6 +10,7 @@
 //! |---|---|---|
 //! | string | count += 1 | count -= 1; at 0, free |
 //! | array | count += 1 on the buffer | count -= 1; at 0, drop each element, then free |
+//! | map | count += 1 | count -= 1; at 0, drop each key and value, then free |
 //! | box | count += 1 | count -= 1; at 0, drop the value it holds, then free |
 //!
 //! | object / function value | `dup` each counted field / capture | `drop` each one |
@@ -36,7 +37,9 @@ impl LlvmGenerator<'_> {
   /// function values holding one (directly or further in).
   pub(crate) fn is_counted(&self, kind: Kind) -> bool {
     match kind {
-      Kind::Str | Kind::Bytes | Kind::Array(_) | Kind::Task(_) | Kind::Boxed(_) => true,
+      Kind::Str | Kind::Bytes | Kind::Array(_) | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
+        true
+      }
       Kind::Object(id) => self
         .shape(id)
         .fields
@@ -87,7 +90,9 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str | Kind::Bytes | Kind::Task(_) | Kind::Boxed(_) => self.retain().map(Some),
+      Kind::Str | Kind::Bytes | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
+        self.retain().map(Some)
+      }
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -109,6 +114,11 @@ impl<'ctx> Rc<'_, 'ctx> {
           rc.release_then(b, f, p, |_, _| Ok(()))
         })
       }
+      // So is a map's, with its keys and values.
+      Kind::Map(_) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
+        let p = f.get_nth_param(0).expect("value").into_pointer_value();
+        rc.release_then(b, f, p, |b, _| rc.clear_map(b, p, kind))
+      }),
       // A box: at its last reference, what it holds goes too.
       Kind::Boxed(id) => self.defined(&format!("ds_drop_{}", kind.code()), kind, |rc, b, f| {
         let p = f.get_nth_param(0).expect("value").into_pointer_value();
@@ -335,7 +345,7 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// Decrement the count of the block whose payload is `p` (unless null or static); when it
   /// reaches zero, run `contents` (to drop what the block holds), then free the block.
-  fn release_then(
+  pub(super) fn release_then(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,

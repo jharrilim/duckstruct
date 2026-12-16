@@ -58,8 +58,8 @@ aren't. It implements `Error`.
 
 ## Methods
 
-Strings, bytes and arrays have methods without a `use`: see [Strings](../strings/),
-[Bytes](../bytes/) and [Arrays](../arrays/).
+Strings, bytes, arrays and maps have methods without a `use`: see [Strings](../strings/),
+[Bytes](../bytes/), [Arrays](../arrays/) and [Maps](../maps/).
 
 ## Using your own
 
@@ -72,7 +72,8 @@ What the file can't do is name the prelude's:
 
 - **With your own `Option`,** the methods that give the prelude's aren't there, as you
   couldn't take what they give apart: `xs.get(i)`, `xs.find(keep)`, `xs.position(keep)`
-  and the other methods of their traits (`any`, `all`), and `s.to_number()`. With your own
+  and the other methods of their traits (`any`, `all`), `s.to_number()`, and a map's
+  `m.get(k)`. With your own
   `Result`, `b.to_text()` isn't.
 - **With your own `Result`,** `match` can't take apart what `parse(text)` gives, say, but
   `?` works on it.

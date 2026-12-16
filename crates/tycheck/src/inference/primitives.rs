@@ -11,6 +11,7 @@ impl TyCheck {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       Ty::String(_) => PrimitiveReceiverKind::String,
       Ty::Bytes(_) => PrimitiveReceiverKind::Bytes,
+      Ty::Map(..) => PrimitiveReceiverKind::Map,
       _ => return None,
     };
     slice.iter().find(|d| d.receiver == kind && d.name == field)

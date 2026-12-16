@@ -43,10 +43,11 @@ print(inc(41))                     // 42
 | Type | Meaning |
 |---|---|
 | `number`, `string`, `boolean` | A value of that kind. |
-| `array`, `object` | Any array, any object. |
+| `array`, `object`, `Map` | Any array, any object, any map. |
 | `Point` | An instance of struct `Point` (from another module: `shapes::Point`). |
 | `{ x: number, y: number }` | A *shape*: any value with these fields. |
 | `[number]` | An array whose every element is a number. |
+| `Map<string, number>` | A [map](../reference/maps/) of string keys to number values. |
 | `number \| string` | A value that's either: a number or a string (a *union*). |
 | `Area` | Any value whose type implements trait `Area` (see [traits as types](../functions-and-traits/#traits-as-types)). |
 | `f(number, string): boolean` | A function with those parameter and return types. |
@@ -114,7 +115,7 @@ with parentheses: `[(f(): number) | string]`.
 ## Type tests and narrowing
 
 `x is T` asks whether a value has type `T`, where `T` is `number`, `string`, `boolean`,
-`array`, `object`, a struct name or a trait name. In an `if` testing a variable, the
+`array`, `object`, `Map`, a struct name or a trait name. In an `if` testing a variable, the
 first branch sees the variable as the tested type and the `else` branch sees what's
 left:
 

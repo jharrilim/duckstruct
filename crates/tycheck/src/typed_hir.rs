@@ -66,6 +66,8 @@ pub enum TypeTest {
   Bytes,
   Boolean,
   Array,
+  /// Any map.
+  Map,
   /// Any object, struct instances included.
   Object,
   /// An instance of this struct.
@@ -83,6 +85,7 @@ impl TypeTest {
       TypeTest::Bytes => Ty::Bytes(None),
       TypeTest::Boolean => Ty::Boolean(None),
       TypeTest::Array => Ty::any_array(),
+      TypeTest::Map => Ty::map_of(&Ty::Generic, &Ty::Generic),
       TypeTest::Object => Ty::Object(None),
       TypeTest::Struct(name) => Ty::Instance(*name, Vec::new()),
       TypeTest::Trait(name) => Ty::Trait(*name),
@@ -169,6 +172,12 @@ pub enum TypedExpr {
   },
   Array {
     vals: Option<Vec<TypedDatabaseIdx>>,
+    ty: Ty,
+  },
+  /// `[key: value, ...]`: each entry's key and value, in order (one that comes later takes
+  /// the place of one with the same key).
+  Map {
+    entries: Vec<(TypedDatabaseIdx, TypedDatabaseIdx)>,
     ty: Ty,
   },
   Binary {
@@ -279,7 +288,8 @@ pub enum TypedExpr {
     ty: Ty,
   },
   /// `array[index]`, `index` a number: checked when the program runs, which stops with a
-  /// message when it isn't a whole number in range.
+  /// message when it isn't a whole number in range. Or `map[key]`, which stops when it has
+  /// no such key.
   Index {
     array: TypedDatabaseIdx,
     index: TypedDatabaseIdx,
@@ -374,6 +384,7 @@ impl TypedExpr {
       }
       Self::Is { subject, .. } => vec![*subject],
       Self::Array { vals, .. } => vals.clone().unwrap_or_default(),
+      Self::Map { entries, .. } => entries.iter().flat_map(|(k, v)| [*k, *v]).collect(),
       Self::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
       Self::Unary { expr, .. }
       | Self::Await { expr, .. }
@@ -452,6 +463,7 @@ impl TypedExpr {
   fn held_ty(&self) -> Option<&Ty> {
     match self {
       Self::Array { ty, .. }
+      | Self::Map { ty, .. }
       | Self::Binary { ty, .. }
       | Self::Unary { ty, .. }
       | Self::VariableRef { ty, .. }
@@ -523,7 +535,7 @@ impl TypedExpr {
       Self::String { val: _ } => unimplemented!(),
       Self::Bytes { val: _ } => unimplemented!(),
       Self::Boolean { val: _ } => unimplemented!(),
-      Self::Array { vals: _, ty } => ty,
+      Self::Array { vals: _, ty } | Self::Map { entries: _, ty } => ty,
       Self::Binary { ty, .. } => ty,
       Self::Unary { ty, .. } => ty,
       Self::Is { ty, .. } => ty,

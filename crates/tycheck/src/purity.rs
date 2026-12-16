@@ -34,6 +34,9 @@ impl TyCheck {
       // Waiting on work, or doing it: never folded away.
       TypedExpr::Unresolved | TypedExpr::Error | TypedExpr::Await { .. } | TypedExpr::Sync { .. } | TypedExpr::Try { .. } | TypedExpr::Break { .. } => false,
       TypedExpr::Array { vals, .. } => vals.iter().flatten().all(|v| self.is_pure(v)),
+      TypedExpr::Map { entries, .. } => {
+        entries.iter().all(|(k, v)| self.is_pure(k) && self.is_pure(v))
+      }
       TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
@@ -92,7 +95,7 @@ impl TyCheck {
           TypedExpr::ObjectFieldAccess { object, field, .. }
             if matches!(
               self.ty_db.expr(object).ty(),
-              Ty::Array(_) | Ty::String(_) | Ty::Bytes(_)
+              Ty::Array(_) | Ty::String(_) | Ty::Bytes(_) | Ty::Map(..)
             ) =>
           {
             let may_stop = field == "to_bytes" && matches!(self.ty_db.expr(object).ty(), Ty::Array(_));

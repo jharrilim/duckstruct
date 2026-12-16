@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{mbedtls, net, sqlite, tasks, Needs};
+use codegen::llvm::{maps, mbedtls, net, sqlite, tasks, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -133,6 +133,12 @@ pub(crate) fn link_executable(
     parts.objects.extend(built.objects);
     parts.flags.extend(["-DDS_TLS", DROP_UNUSED]);
     parts.flags.extend(mbedtls::OPTIONS);
+  }
+
+  if needs.maps {
+    let source = obj_path.with_extension("map.c");
+    write(&source, maps::RUNTIME_C)?;
+    parts.sources.push(source);
   }
 
   if needs.cancel {

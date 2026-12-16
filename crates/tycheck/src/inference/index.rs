@@ -21,6 +21,23 @@ impl TyCheck {
     let index_span = self.hir_db.get_expr(index).span();
     let array_span = self.hir_db.get_expr(array).span();
 
+    if let Ty::Map(key, value) = &array_ty {
+      let (key, value) = (key.clone(), value.clone());
+      if !self.check_key_fits(&key, &index_ty, index_span) {
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      // (From `[:]`, which has nothing to give.)
+      let ty = match *value {
+        Ty::Never => Ty::Generic,
+        value => value,
+      };
+      return self.ty_db.alloc(TypedExpr::Index {
+        array: array_typed,
+        index: index_typed,
+        ty,
+      });
+    }
+
     // The index: a number, and when it's known, a whole one from 0.
     let known = match &index_ty {
       Ty::Number(Some(n)) if n.fract() != 0.0 || *n < 0.0 => {
@@ -122,7 +139,10 @@ impl TyCheck {
             array_span,
           )
           .with_primary_label(format!("this is {}", crate::english::a(other.written())))
-          .with_help("only arrays and bytes can be indexed, with `xs[i]`".to_string()),
+          .with_help(
+            "only arrays and bytes can be indexed, with `xs[i]`, and maps, with `m[key]`"
+              .to_string(),
+          ),
         );
         return self.ty_db.alloc(TypedExpr::Error);
       }

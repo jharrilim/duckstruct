@@ -7,12 +7,26 @@ use tycheck::primitive_methods::PrimitiveReceiverKind;
 /// The built-in methods of arrays.
 pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push", "to_bytes", "join"];
 
+/// The built-in methods of maps.
+pub(crate) const MAP_METHODS: &[&str] = &[
+  "length",
+  "has",
+  "get_or",
+  "set",
+  "remove",
+  "keys",
+  "values",
+  "entries",
+  "__emptied",
+];
+
 /// Whether the LLVM backend implements built-in `method` of `receiver`.
 pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
   match receiver {
     PrimitiveReceiverKind::Array => ARRAY_METHODS.contains(&method),
     PrimitiveReceiverKind::String => super::string_methods::StrMethod::from_name(method).is_some(),
     PrimitiveReceiverKind::Bytes => super::bytes_methods::BytesMethod::from_name(method).is_some(),
+    PrimitiveReceiverKind::Map => MAP_METHODS.contains(&method),
   }
 }
 
@@ -21,4 +35,5 @@ pub(crate) fn is_builtin_name(method: &str) -> bool {
   implements(PrimitiveReceiverKind::Array, method)
     || implements(PrimitiveReceiverKind::String, method)
     || implements(PrimitiveReceiverKind::Bytes, method)
+    || implements(PrimitiveReceiverKind::Map, method)
 }

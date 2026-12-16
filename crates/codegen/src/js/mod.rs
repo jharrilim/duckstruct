@@ -23,6 +23,7 @@ use crate::CodeGenerator;
 const TRAIT_RUNTIME_ID: &str = "traits";
 const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
+const MAPS: &str = "Duckstruct.Lib.Primitive.Map";
 const JSON_RUNTIME_ID: &str = "json";
 const TIME_RUNTIME_ID: &str = "time";
 const TASKS_RUNTIME_ID: &str = "tasks";
@@ -45,7 +46,7 @@ fn may_be(ty: &Ty, pred: fn(&Ty) -> bool) -> bool {
 fn is_compound(ty: &Ty) -> bool {
   matches!(
     ty,
-    Ty::Array(_) | Ty::Bytes(_) | Ty::Object(_) | Ty::Instance(..)
+    Ty::Array(_) | Ty::Bytes(_) | Ty::Map(..) | Ty::Object(_) | Ty::Instance(..)
   )
 }
 
@@ -140,6 +141,7 @@ const RESERVED_NAMES: &[&str] = &[
   "Duckstruct",
   "Error",
   "JSON",
+  "Map",
   "Math",
   "Number",
   "Object",
@@ -250,6 +252,8 @@ pub struct JsGenerator<'tycheck> {
   wanted: RefCell<Vec<Wanted>>,
   /// What each trait method called or registered so far goes by in the output.
   method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// Whether the program has any maps: a value whose type isn't known may be one.
+  has_maps: bool,
   /// The structs `==` may have to tell apart.
   compared_structs: ComparedStructs,
   /// The type each trait method's impl is for (an enum, rather than its variants).
@@ -310,6 +314,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
       in_sync_argument: Cell::new(false),
       wanted: RefCell::new(Vec::new()),
       method_names: RefCell::new(HashMap::new()),
+      has_maps: tycheck
+        .ty_db
+        .exprs()
+        .any(|e| matches!(e, TypedExpr::Map { .. })),
       compared_structs: tycheck.compared_structs(),
       method_types,
     }
@@ -594,9 +602,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // The checker didn't know the receiver's type (a parameter, say), so it may be an
     // array: an array satisfies a duck type through its built-in methods.
     let recv = self.generate_operand(receiver);
-    if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
+    if let Some(js) = self.array_method_at_runtime(&recv, method, args, trait_name, blocking) {
       return js;
     }
+    let args: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
+    self.own_method(&recv, method, &args, trait_name, blocking)
+  }
+
+  /// `recv.method(args)` where the method isn't a built-in one.
+  fn own_method(
+    &self,
+    recv: &str,
+    method: &str,
+    args: &[String],
+    trait_name: Option<&str>,
+    blocking: bool,
+  ) -> String {
     // A trait method: the implementation for the value's type, found when the program
     // runs (or else the value's own method).
     if self.tycheck.is_trait_method(method) {
@@ -611,7 +632,6 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .borrow_mut()
           .insert(method.to_string());
       }
-      let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
       // Within its trait, when that's known: another may give the type a method of
       // the same name.
       let within = match (trait_name, blocking) {
@@ -624,17 +644,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
         TRAITS,
         recv,
         js_string(method, '"'),
-        args_v.join(", "),
+        args.join(", "),
         within,
         if blocking { ", true" } else { "" }
       );
     }
-    let args_str = args
-      .iter()
-      .map(|a| self.generate_expr(a))
-      .collect::<Vec<_>>()
-      .join(", ");
-    format!("{}.{}({})", recv, method, args_str)
+    format!("{}.{}({})", recv, method, args.join(", "))
   }
 
   /// Whether a call to `def` giving `ty` is to its blocking version, in one: if it gives a
@@ -682,27 +697,40 @@ impl<'tycheck> JsGenerator<'tycheck> {
     self.used_runtime_ids.borrow().clone()
   }
 
-  /// `recv.method(args)` deciding at runtime what `recv` is: an array, string or bytes gets its
-  /// built-in `method`, anything else its own method. Evaluates `recv` once. `None` if
-  /// neither arrays nor strings have a built-in `method`.
+  /// `recv.method(args)` deciding at runtime what `recv` is: an array, string, bytes or map
+  /// gets its built-in `method`, anything else its own method. Evaluates `recv` once. `None`
+  /// if none of them has a built-in `method`.
   fn array_method_at_runtime(
     &self,
     recv: &str,
     method: &str,
     args: &[TypedDatabaseIdx],
+    trait_name: Option<&str>,
+    blocking: bool,
   ) -> Option<String> {
     let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
     let r = "__ds_recv";
     let on_array = self.builtin(&Ty::any_array(), method, r, &args_v);
     let on_string = self.builtin(&Ty::String(None), method, r, &args_v);
     let on_bytes = self.builtin(&Ty::Bytes(None), method, r, &args_v);
-    if on_array.is_none() && on_string.is_none() && on_bytes.is_none() {
+    let on_map = self
+      .has_maps
+      .then(|| Ty::map_of(&Ty::Generic, &Ty::Generic))
+      .and_then(|map| self.builtin(&map, method, r, &args_v));
+    if on_array.is_none() && on_string.is_none() && on_bytes.is_none() && on_map.is_none() {
       return None;
     }
-    let own = format!("{}.{}({})", r, method, args_v.join(", "));
-    let otherwise = match on_bytes {
-      Some(js) => format!("{} instanceof Uint8Array ? {} : {}", r, js, own),
+    let own = self.own_method(r, method, &args_v, trait_name, blocking);
+    let otherwise = match on_map {
+      Some(js) => format!(
+        "{} != null && {}[Symbol.for(\"duckstruct.map\")] ? {} : {}",
+        r, r, js, own
+      ),
       None => own,
+    };
+    let otherwise = match on_bytes {
+      Some(js) => format!("{} instanceof Uint8Array ? {} : {}", r, js, otherwise),
+      None => otherwise,
     };
     let otherwise = match on_string {
       Some(js) => format!("typeof {} === \"string\" ? {} : {}", r, js, otherwise),
@@ -724,6 +752,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       Ty::Array(_) => PrimitiveReceiverKind::Array,
       Ty::String(_) => PrimitiveReceiverKind::String,
       Ty::Bytes(_) => PrimitiveReceiverKind::Bytes,
+      Ty::Map(..) => PrimitiveReceiverKind::Map,
       _ => return None,
     };
     let (js, runtime) = builtins::call(receiver, method, recv, args)?;
@@ -747,6 +776,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypeTest::Bytes => format!("(({}) instanceof Uint8Array)", subject),
       TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
       TypeTest::Array => format!("Array.isArray({})", subject),
+      TypeTest::Map => format!(
+        "((__ds_v) => __ds_v != null && __ds_v[Symbol.for(\"duckstruct.map\")] !== undefined)({})",
+        subject
+      ),
+      TypeTest::Object if self.has_maps => format!(
+        "((__ds_v) => __ds_v !== null && typeof __ds_v === \"object\" && !Array.isArray(__ds_v) && __ds_v[Symbol.for(\"duckstruct.map\")] === undefined)({})",
+        subject
+      ),
       TypeTest::Object => format!(
         "((__ds_v) => __ds_v !== null && typeof __ds_v === \"object\" && !Array.isArray(__ds_v))({})",
         subject
@@ -1245,7 +1282,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
             _ => true,
           };
           if may_be_array {
-            if let Some(js) = self.array_method_at_runtime(&recv, field, args) {
+            if let Some(js) =
+              self.array_method_at_runtime(&recv, field, args, None, self.sync_mode.get())
+            {
               return js;
             }
           }
@@ -1362,6 +1401,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .collect::<Vec<_>>()
           .join(", ");
         format!("[{}]", vals)
+      }
+      TypedExpr::Map { entries, .. } => {
+        self
+          .used_runtime_ids
+          .borrow_mut()
+          .insert(builtins::MAP_RUNTIME_ID);
+        let entries = entries
+          .iter()
+          .map(|(k, v)| format!("[{}, {}]", self.generate_expr(k), self.generate_expr(v)))
+          .collect::<Vec<_>>()
+          .join(", ");
+        format!("{}.of([{}])", MAPS, entries)
       }
       TypedExpr::Binary { op, lhs, rhs, .. } => {
         let (lhs_ty, rhs_ty) = (
@@ -1533,6 +1584,17 @@ impl<'tycheck> JsGenerator<'tycheck> {
         ..
       } => {
         let iter_e = self.generate_expr(iterable);
+        // One whose type isn't known may be a map, whose entries it goes through.
+        let is_map = |t: &Ty| matches!(t, Ty::Map(..));
+        let iter_e = if self.has_maps && may_be(&self.tycheck.ty_db.expr(iterable).ty(), is_map) {
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(builtins::MAP_RUNTIME_ID);
+          format!("{}.items({})", MAPS, iter_e)
+        } else {
+          iter_e
+        };
         let where_guard = match where_clause.as_ref() {
           Some(w) => {
             let w_e = self.generate_expr(w);

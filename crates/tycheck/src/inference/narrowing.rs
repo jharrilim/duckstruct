@@ -661,6 +661,7 @@ impl TyCheck {
       Ty::Bytes(None) => TypeTest::Bytes,
       Ty::Boolean(None) => TypeTest::Boolean,
       Ty::Array(ArrayTy::Of(elem)) if matches!(**elem, Ty::Generic) => TypeTest::Array,
+      Ty::Map(k, v) if matches!((&**k, &**v), (Ty::Generic, Ty::Generic)) => TypeTest::Map,
       Ty::Object(None) => TypeTest::Object,
       Ty::Instance(name, _) => TypeTest::Struct(*name),
       Ty::Trait(name) => TypeTest::Trait(*name),
@@ -683,6 +684,7 @@ impl TyCheck {
       | (Ty::Bytes(_), TypeTest::Bytes)
       | (Ty::Boolean(_), TypeTest::Boolean)
       | (Ty::Array(_), TypeTest::Array)
+      | (Ty::Map(..), TypeTest::Map)
       | (Ty::Object(_) | Ty::Instance(..), TypeTest::Object) => Some(true),
       (Ty::Instance(a, _), TypeTest::Struct(b)) => Some(a == b),
       _ => Some(false),

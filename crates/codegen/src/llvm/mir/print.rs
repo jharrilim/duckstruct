@@ -34,6 +34,7 @@ impl Display for Kind {
       Kind::Object(id) => write!(f, "object#{}", id),
       Kind::Func(id) => write!(f, "func#{}", id),
       Kind::Array(id) => write!(f, "array#{}", id),
+      Kind::Map(id) => write!(f, "map#{}", id),
       Kind::Int => write!(f, "int"),
       Kind::Union(id) => write!(f, "union#{}", id),
       Kind::Task(id) => write!(f, "task#{}", id),
@@ -155,6 +156,10 @@ impl Display for Op {
       Op::NumberToInt(v) => write!(f, "number_to_int {}", v),
       Op::ArrayLen(v) => write!(f, "len {}", v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),
+      Op::Map(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "map.{} {}", op.name(), args.join(" "))
+      }
       Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),
       Op::LoadGlobal(name) => write!(f, "load_global {}", name),
       Op::StoreGlobal(name, v) => write!(f, "store_global {} {}", name, v),

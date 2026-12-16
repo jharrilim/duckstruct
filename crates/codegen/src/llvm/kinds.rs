@@ -31,6 +31,9 @@ pub(crate) enum Kind {
   Func(usize),
   /// An array: index into the generator's array registry, which records the element kind.
   Array(usize),
+  /// A map: a pointer to a counted block (see `map.c`), null for `[:]`. Index into the
+  /// generator's map registry, which records the kinds of its keys and values.
+  Map(usize),
   /// A machine integer (`i64`) for array lengths, loop counters and indices in MIR. Never
   /// a language value: `.length()` and a loop's index are converted to numbers.
   Int,
@@ -60,6 +63,7 @@ impl Kind {
       Kind::Object(id) => format!("o{}", id),
       Kind::Func(id) => format!("c{}", id),
       Kind::Array(id) => format!("a{}", id),
+      Kind::Map(id) => format!("m{}", id),
       Kind::Int => "i".to_string(),
       Kind::Union(id) => format!("u{}", id),
       Kind::Task(id) => format!("t{}", id),
@@ -134,6 +138,31 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     arrays.len() - 1
   }
 
+  /// The kind of maps of `key`s to `value`s.
+  pub(crate) fn map_kind(&self, parts: Option<(Kind, Kind)>) -> Kind {
+    let mut maps = self.maps.borrow_mut();
+    Kind::Map(maps.iter().position(|m| *m == parts).unwrap_or_else(|| {
+      maps.push(parts);
+      maps.len() - 1
+    }))
+  }
+
+  /// The kinds of the keys and values of maps of `kind` (`None` for `[:]`).
+  pub(crate) fn map_parts(&self, kind: Kind) -> Option<(Kind, Kind)> {
+    match kind {
+      Kind::Map(id) => self.maps.borrow()[id],
+      _ => None,
+    }
+  }
+
+  /// The kind of a map's entry, `{ key, value }`.
+  pub(crate) fn map_entry(&self, key: Kind, value: Kind) -> Kind {
+    Kind::Object(self.intern_shape(Shape {
+      name: None,
+      fields: vec![("key".to_string(), key), ("value".to_string(), value)],
+    }))
+  }
+
   pub(crate) fn array_elem(&self, id: usize) -> Option<Kind> {
     self.arrays.borrow()[id]
   }
@@ -165,6 +194,11 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         (_, None) => Some(a),
         _ => None,
       },
+      (Kind::Map(_), Kind::Map(_)) => match (self.map_parts(a), self.map_parts(b)) {
+        (None, _) => Some(b),
+        (_, None) => Some(a),
+        _ => None,
+      },
       (Kind::Func(_) | Kind::Union(_), Kind::Func(_) | Kind::Union(_)) => {
         let members: Vec<Kind> = [a, b].iter().flat_map(|k| self.members(*k)).collect();
         Some(Kind::Union(self.intern_union(members)))
@@ -176,7 +210,12 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The kind a value of kind `a` or `b` has: their join, or else a union of them (the
   /// elements of `[n, "a"]`, the result of an operation on a union whose members give
   /// different kinds).
+  /// Two kinds of map are a map of both's keys and values, as the checker has it.
   pub(crate) fn join_or_union(&self, a: Kind, b: Kind) -> Kind {
+    if let (Some((k, v)), Some((k2, v2))) = (self.map_parts(a), self.map_parts(b)) {
+      let parts = (self.join_or_union(k, k2), self.join_or_union(v, v2));
+      return self.map_kind(Some(parts));
+    }
     self
       .join_kinds(a, b)
       .unwrap_or_else(|| Kind::Union(self.intern_union(vec![a, b])))
@@ -247,6 +286,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           elem = self.join_or_union(elem, k?);
         }
         Some(Kind::Array(self.intern_array(Some(elem))))
+      }
+      Ty::Map(key, value) => {
+        if let Ty::Never = **key {
+          return Some(self.map_kind(None));
+        }
+        let parts = (self.kind_from_ty(key)?, self.kind_from_ty(value)?);
+        Some(self.map_kind(Some(parts)))
       }
       Ty::Task(t) => self
         .kind_from_ty(t)
@@ -343,6 +389,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           Ty::Union(ms) => stack.extend(ms),
           Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
           Ty::Array(ArrayTy::Elements(es)) => stack.extend(es),
+          Ty::Map(_, value) => stack.push(*value),
           Ty::Object(Some(fs)) => stack.extend(fs.into_values()),
           _ => {}
         }
@@ -449,7 +496,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
-      Kind::Task(_) | Kind::Boxed(_) => context.ptr_type(AddressSpace::default()).into(),
+      Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) => {
+        context.ptr_type(AddressSpace::default()).into()
+      }
       Kind::Union(_) => {
         let parts: Vec<BasicTypeEnum> = std::iter::once(context.i64_type().into())
           .chain(

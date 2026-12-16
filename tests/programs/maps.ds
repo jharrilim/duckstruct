@@ -1,0 +1,78 @@
+// Maps: made, read, changed and gone through, with keys and values read as the program runs.
+struct Input { text: string, n: number }
+let input = match Input::decode("{\"text\": \"the cat the dog the end\", \"n\": 2}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { text: "", n: 0 },
+}
+let words = input.text.split(" ")
+
+// Counting, and grouping.
+let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1)
+for { key, value } in counts { print("${key}: ${value}") }
+let groups = for w in words |[:]| |acc| acc.update(w.length() % input.n, [], f(ws) = ws.push(w))
+for { key, value } in groups { print(key + ": " + value.join(",")) }
+
+// Changing one leaves it as it was.
+let ages = ["ana": 31, "bo": 27]
+let older = ages.set("ana", ages["ana"] + input.n)
+print(ages["ana"] + " " + older["ana"] + " " + older.length())
+let fewer = older.remove("ana").set("cy", 5).set("ana", 1)
+print(fewer.keys().join(",") + " " + older.keys().join(",") + " " + ages.remove("nobody").length())
+
+// Keys that may not be there.
+f show(found) = match found { Option::Some { value } => "got " + value, Option::None => "nothing" }
+print(show(ages.get("bo")) + ", " + show(ages.get("cy")))
+print(ages.has("bo"))
+print(ages.has("cy"))
+
+// `==` is of what they hold, in any order.
+print(["a": input.n, "b": 1] == ["b": 1, "a": input.n])
+print(ages == older)
+print(ages != older)
+print(ages.remove("ana").remove("bo") == [:])
+
+// Keys of each kind, told apart by it, with one `0` and one NaN.
+let nan = input.n * 0 / 0
+let kinds = [input.n: 1, "${input.n}": 2, true: 3, "true": 4, "é".to_bytes(): 5, "é": 6, -0: 7, nan: 8]
+print(kinds[2] + " " + kinds["2"] + " " + kinds[true] + " " + kinds["true"])
+print(kinds[b"\xc3\xa9"] + " " + kinds["é"] + " " + kinds[0] + " " + kinds[nan])
+print(kinds.length())
+
+// Through a function that knows nothing of what it's given.
+f size(x) = x.length()
+f at(x, k) = x[k]
+f total(m) = for { value } in m |0| |acc| acc + value
+f tally(xs) = for x in xs |[:]| |acc| acc.set(x, acc.get_or(x, 0) + 1)
+f kind(x: Map<string, number> | [number]) = match x { Map m => "map of " + m.length(), array a => "array" }
+print(size(ages) + size(words) + size("ab"))
+print(at(ages, "bo") + at([5, 6], 1))
+print(total(ages))
+for { key, value } in tally([3, 1, 3]) { print(key + " x" + value) }
+for { key, value } in tally(words) { print(key + " x" + value) }
+print(kind(ages) + ", " + kind([1]))
+
+// Loops over one: `where`, the index, `break`, and an array of what the body gives.
+print((for { key } in counts where key.length() == 3 key).join(" "))
+print(for { value } in counts |0| |acc, i| acc + value * i)
+print(for { key } in counts |""| |acc| if acc.length() > 4 { break } else { acc + key })
+print(counts.values().length() + counts.entries().length())
+
+// In a struct, in an array, and in one another.
+struct Index { by: Map<string, [number]>, n: number }
+let index = for w in words |Index { by: [:], n: 0 }| |s| Index { by: s.by.update(w, [], f(at) = at.push(s.n)), n: s.n + 1 }
+for { key, value } in index.by { print(key + " " + (for i in value "${i}").join(",")) }
+let nested = for n in 0..6 |[:]| |acc| acc.set(n % 2, acc.get_or(n % 2, [:]).set(n, "n${n}"))
+for { key, value } in nested { print(key + " " + value.values().join(",")) }
+let mixed: Map<string, number | string> = ["a": input.n]
+for { key, value } in mixed.set("b", "two") { print(key + " " + value) }
+let maybe = ["a": Option::None].set("b", Option::Some { value: input.n })
+print(show(maybe["a"]) + ", " + show(maybe["b"]))
+
+// A method for every map.
+trait Keyed { f first_key(self); }
+impl Keyed for Map { f first_key(self) = self.keys()[0] }
+print(counts.first_key())
+
+// And with no state but a while loop's.
+let grown = while acc.length() < 20 |[:]| |acc| acc.set(acc.length() * 7, "v")
+print(grown.keys()[19])

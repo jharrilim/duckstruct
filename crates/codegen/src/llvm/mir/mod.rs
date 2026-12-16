@@ -361,6 +361,44 @@ impl SqliteOp {
 }
 
 /// One instruction, defining `dest` if it produces a value.
+/// What's done to a map (`maps.rs`). `set`, `remove` and `emptied` change it in place when
+/// nothing else holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MapOp {
+  /// How many keys, an integer.
+  Len,
+  /// Where the key is, an integer, or -1.
+  Find,
+  /// The value where `Find` said.
+  ValueAt,
+  /// The map with the value at the key.
+  Set,
+  /// The map without the key.
+  Remove,
+  /// The map without its hold on the value at the key, until it's set.
+  Emptied,
+  /// Arrays of its keys, values, and `{ key, value }`s.
+  Keys,
+  Values,
+  Entries,
+}
+
+impl MapOp {
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      MapOp::Len => "len",
+      MapOp::Find => "find",
+      MapOp::ValueAt => "value_at",
+      MapOp::Set => "set",
+      MapOp::Remove => "remove",
+      MapOp::Emptied => "emptied",
+      MapOp::Keys => "keys",
+      MapOp::Values => "values",
+      MapOp::Entries => "entries",
+    }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inst {
   pub(crate) dest: Option<Var>,
@@ -523,6 +561,8 @@ pub(crate) enum Op {
   ArrayLen(Var),
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
+  /// The map first, then a key (or a place, for `ValueAt`) and a value.
+  Map(MapOp, Vec<Var>),
   /// The element at an integer index. Not checked: lowering branches to an `abort` block
   /// first where the index might be out of range.
   ArrayGet(Var, Var),
@@ -648,6 +688,7 @@ impl Op {
       | Op::BytesMethod { args, .. }
       | Op::NumberIntrinsic(_, args)
       | Op::Net(_, args)
+      | Op::Map(_, args)
       | Op::Sqlite(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
