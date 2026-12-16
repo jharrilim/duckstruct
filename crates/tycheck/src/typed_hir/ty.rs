@@ -89,6 +89,11 @@ impl Ty {
   /// merged (`number | number` is `number`; two arrays are an array of the union of their
   /// elements). One member left is that type, not a union.
   pub fn union(members: impl IntoIterator<Item = Ty>) -> Ty {
+    let members: Vec<Ty> = members.into_iter().collect();
+    // Whichever it is, it has no elements.
+    if !members.is_empty() && members.iter().all(Ty::is_empty_array) {
+      return Ty::array_elements(Vec::new());
+    }
     let mut out: Vec<Ty> = Vec::new();
     let mut add = |m: Ty| {
       let m = m.deconst();
@@ -116,9 +121,17 @@ impl Ty {
   /// The type a value of type `self` or `other` has: their join when they fit together,
   /// otherwise their union (`if c { 1 } else { "a" }` is a `number | string`).
   pub fn union_of(&self, other: &Ty) -> Ty {
+    if self.is_empty_array() && other.is_empty_array() {
+      return self.clone();
+    }
     self
       .join(other)
       .unwrap_or_else(|| Ty::union([self.clone(), other.clone()]))
+  }
+
+  /// Whether it's an array known to have no elements.
+  pub fn is_empty_array(&self) -> bool {
+    matches!(self, Ty::Array(ArrayTy::Elements(e)) if e.is_empty())
   }
 
   /// What a known value reads as in a string (`"${n}"`, `"a" + n`), when that's certain to
@@ -735,6 +748,22 @@ fn union_shown(members: &[Ty]) -> Vec<Shown<'_>> {
 }
 
 impl Ty {
+  /// Whether any part of it isn't known (`[_]`).
+  pub fn has_unknown(&self) -> bool {
+    match self {
+      Ty::Generic => true,
+      Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => t.has_unknown(),
+      Ty::Array(ArrayTy::Elements(ts)) | Ty::Union(ts) | Ty::Instance(_, ts) => {
+        ts.iter().any(Ty::has_unknown)
+      }
+      Ty::Object(Some(fields)) => fields.values().any(Ty::has_unknown),
+      Ty::Function { params, ret } => {
+        params.iter().any(Ty::has_unknown) || ret.as_ref().is_some_and(|r| r.has_unknown())
+      }
+      _ => false,
+    }
+  }
+
   /// This type as it's written in source, for error messages: a known value as its type
   /// (`string`, not `'a'`), an array literal as `[number | string]`, an object as
   /// `{ x: number }`, a function as `f(number): string`, and a part not known yet as `_`.

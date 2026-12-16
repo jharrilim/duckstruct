@@ -4032,6 +4032,33 @@ mod array_search {
   }
 }
 
+/// `&&` and `||` are worked out from either side that decides them, and no further.
+#[test]
+fn a_known_side_decides_a_condition() {
+  let gives = |body: &str| {
+    let t = tycheck(&format!("f g(a: boolean): boolean = {body}"));
+    assert!(!t.diagnostics.has_errors(), "{}", body);
+    t.ty_db.definition_expr("g").unwrap().ty().to_string()
+  };
+  for (body, value) in [
+    ("a && false", "false"),
+    ("false && a", "false"),
+    ("a || true", "true"),
+    ("true || a", "true"),
+  ] {
+    assert!(gives(body).contains(value), "{}: {}", body, gives(body));
+  }
+  for body in ["a && true", "true && a", "a || false", "false || a"] {
+    let shown = gives(body);
+    assert!(
+      !shown.contains("true") && !shown.contains("false"),
+      "{}: {}",
+      body,
+      shown
+    );
+  }
+}
+
 /// Equality is worked out only when both sides are known, or can never be equal.
 #[test]
 fn equality_of_unknown_values_is_unknown() {

@@ -569,7 +569,8 @@ impl TyCheck {
   }
 
   /// `&&` and `||` take booleans (or values not known yet) and short-circuit, so a known
-  /// left side can decide the result on its own: `false && x` is false, `true || x` true.
+  /// left side can decide the result on its own: `false && x` is false, `true || x` true. So
+  /// can a known right side: `x && false`, though `x` still runs if it does anything.
   fn logical_ty(
     &mut self,
     op: &hir::BinaryOp,
@@ -592,6 +593,8 @@ impl TyCheck {
     match (lhs_ty, rhs_ty) {
       (Ty::Boolean(Some(l)), _) if *l != is_and => Ty::Boolean(Some(*l)),
       (Ty::Boolean(Some(_)), Ty::Boolean(Some(r))) => Ty::Boolean(Some(*r)),
+      // Whatever the left is.
+      (Ty::Boolean(_), Ty::Boolean(Some(r))) if *r != is_and => Ty::Boolean(Some(*r)),
       _ => Ty::Boolean(None),
     }
   }

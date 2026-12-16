@@ -66,6 +66,7 @@ json: live=0 allocations=1019 bytes=49705
 json_decode: live=0 allocations=1557 bytes=101736
 json_encode: live=0 allocations=2545 bytes=101868
 json_fallback: live=0 allocations=691 bytes=37340
+known_parts: live=0 allocations=54 bytes=3840
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
 large_whole_numbers: live=0 allocations=20 bytes=971

@@ -636,6 +636,10 @@ impl TyCheck {
           {
             // A mistake in the body, already reported, left its type unknown.
             Ty::Error
+          } else if iterable_ty.is_empty_array() && body_ty.has_unknown() {
+            // `[]` says nothing of what its elements would be, so neither may the body; and
+            // it never runs.
+            init_ty.deconst()
           } else if !init_ty.type_eq(&body_ty) {
             let (message, label) = if from_first {
               (
