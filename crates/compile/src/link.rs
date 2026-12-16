@@ -104,7 +104,7 @@ pub(crate) fn link_executable(
   modules.dedup();
   for module in modules {
     match module {
-      "net" => {
+      "net" if needs.net => {
         let source = obj_path.with_extension("net.c");
         write(&source, net::RUNTIME_C)?;
         parts.sources.push(source);

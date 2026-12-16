@@ -44,6 +44,10 @@ pub struct Needs {
   pub tls: bool,
   /// It can cancel tasks (`cancel.c`).
   pub cancel: bool,
+  /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
+  /// program, which then defines what it calls. A program can use a module that uses
+  /// `net` (`http`'s `url_encode`) without either.
+  pub net: bool,
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -219,6 +223,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
       ),
       cancel: module::uses(&module, tasks::CANCELS),
+      net: module.get_function(net::FINISH).is_some(),
     })
   }
 }

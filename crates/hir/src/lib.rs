@@ -8,6 +8,7 @@ pub mod expr;
 mod link;
 pub mod pat;
 mod prelude;
+mod reach;
 mod rows;
 pub mod stmt;
 pub mod ty;
