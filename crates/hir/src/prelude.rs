@@ -344,7 +344,6 @@ pub const HTTP_PRELUDE: &str = r#"
 enum HttpError {
   Network { error: NetError },
   InvalidUrl { url: string },
-  Unsupported { url: string },
   InvalidRequest { problem: string },
   BadResponse { url: string, problem: string },
   TooLarge { url: string },
@@ -352,8 +351,7 @@ enum HttpError {
 impl Error for HttpError {
   f message(self) = match self {
     HttpError::Network { error } => error.message(),
-    HttpError::InvalidUrl { url } => "not an http:// URL: " + url,
-    HttpError::Unsupported { url } => "https isn't supported yet: " + url,
+    HttpError::InvalidUrl { url } => "not an http:// or https:// URL: " + url,
     HttpError::InvalidRequest { problem } => problem,
     HttpError::BadResponse { url, problem } => "bad response from " + url + ": " + problem,
     HttpError::TooLarge { url } => "the response is too large: " + url,

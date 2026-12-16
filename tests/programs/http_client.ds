@@ -168,7 +168,8 @@ let nowhere = gone.address()
 gone.close()
 print(shown(Client {}.get("http://" + nowhere).await).split(nowhere).join("HOST"))
 for url in [
-  "https://example.com/",
+  "https://",
+  "httpss://example.com/",
   "ftp://example.com/",
   "/no/base",
   "",

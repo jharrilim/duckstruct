@@ -49,15 +49,16 @@ true
 true
 true
 error: connection refused by HOST
-error: https isn't supported yet: https://example.com/
-error: not an http:// URL: ftp://example.com/
-error: not an http:// URL: /no/base
-error: not an http:// URL: 
-error: not an http:// URL: http://
-error: not an http:// URL: http:///path
-error: not an http:// URL: http://a b/
-error: not an http:// URL: http://me:secret@example.com/
-error: not an http:// URL: http://127.0.0.1/ä
+error: not an http:// or https:// URL: https://
+error: not an http:// or https:// URL: httpss://example.com/
+error: not an http:// or https:// URL: ftp://example.com/
+error: not an http:// or https:// URL: /no/base
+error: not an http:// or https:// URL: 
+error: not an http:// or https:// URL: http://
+error: not an http:// or https:// URL: http:///path
+error: not an http:// or https:// URL: http://a b/
+error: not an http:// or https:// URL: http://me:secret@example.com/
+error: not an http:// or https:// URL: http://127.0.0.1/ä
 error: not an address: 127.0.0.1:port
 error: can't send the header `X-A`: it has a line break, or a name that isn't one
 error: can't send the header `X A`: it has a line break, or a name that isn't one

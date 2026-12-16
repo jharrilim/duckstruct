@@ -14,7 +14,7 @@ for path in ["no/such/file.txt", "nor/this.txt"] {
   print(match read(path).await { Result::Ok { value } => value, Result::Err { error } => error.message() })
   print(match sync read(path) { Result::Ok { value } => value, Result::Err { error } => error.message() })
 }
-print(match (Client {}).get("https://example.com").await {
+print(match (Client {}).get("ftp://example.com").await {
   Result::Ok { value } => "a response",
   Result::Err { error } => error.message(),
 })

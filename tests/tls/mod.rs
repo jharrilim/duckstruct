@@ -303,3 +303,85 @@ fn sha256_of_digits() -> String {
     .expect("python3 runs");
   String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
+
+/// `http`'s `Client` over `https://`.
+#[test]
+fn https_requests() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Client, Response }
+use os::{ env }
+
+struct Duck { name: string, quacks: number }
+
+f shown(got: Result<Response, HttpError>): string = match got {
+  Result::Ok { value } => value.status + " " + value.body.to_text_lossy(),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+f get(url: string): Task<string> = shown((Client { timeout: 3000 }).get(url).await)
+
+let urls = match env("URLS") { Option::Some { value } => value.split(","), Option::None => [] }
+let gets = for url in urls { get(url) }
+for got in gets |0| |n, i| {
+  print(got.await)
+  n + 1
+}
+
+// The last is a server that answers with what it was sent.
+let client = Client { base: urls[urls.length() - 1] }
+let res = client.post("/ducks?all", Duck::to_json(Duck { name: "x".repeat(100000), quacks: 3 })).await?
+let sent = match res.header("x-asked") { Option::Some { value } => value, Option::None => "" }
+let host = match res.header("x-host") { Option::Some { value } => value, Option::None => "" }
+print("${res.status} ${sent} ${host}")
+let duck = Duck::decode(res.text()?)?
+print("${duck.name.length()} ${duck.quacks}")
+"#;
+  let (_dir, exe) = build("https_requests", source);
+  let url = |server: &str| format!("https://localhost:{}", servers.port(server));
+  let cases = [
+    ("length", "200 quack"),
+    ("chunks", "200 quack, 2"),
+    ("to_the_end", "200 quack, quack"),
+    // All of it came, as its length or last chunk says.
+    ("length_cut", "200 quack"),
+    ("chunks_cut", "200 quack, 2"),
+    // Nothing says whether all of it came.
+    (
+      "to_the_end_cut",
+      "error: bad response from URL: the other side ended it without saying so, so part may be missing",
+    ),
+    (
+      "body_cut",
+      "error: bad response from URL: the other side ended it without saying so, so part may be missing",
+    ),
+    ("headers_cut", "error: bad response from URL: its headers don't parse"),
+    ("never_answers", "error: timed out waiting for HOST"),
+    ("silent", "error: timed out waiting for HOST"),
+    ("expired", "error: can't trust localhost: its certificate has expired"),
+    (
+      "not_tls",
+      "error: no secure connection to HOST: the other side sent something that isn't TLS",
+    ),
+    ("echo", "201 "),
+  ];
+  let urls: Vec<String> = cases.iter().map(|(server, _)| url(server)).collect();
+  let mut expected = String::new();
+  for ((_, says), url) in cases.iter().zip(&urls) {
+    let host = url.strip_prefix("https://").unwrap();
+    expected += &says.replace("URL", url).replace("HOST", host);
+    expected.push('\n');
+  }
+  expected += &format!(
+    "201 POST /ducks?all HTTP/1.1 localhost:{}\n100000 3\n",
+    servers.port("echo")
+  );
+  let (stdout, stderr) = run_with_stderr(
+    Command::new(&exe)
+      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("URLS", urls.join(",")),
+  )
+  .expect("runs");
+  assert_eq!(stdout, expected);
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+}

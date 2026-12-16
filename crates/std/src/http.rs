@@ -11,7 +11,7 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r##"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within }
 use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
@@ -533,8 +533,8 @@ f __decode(s: string, plus: boolean): string = {
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
-// What sends requests to servers. Each request is a connection of its own, over `http://`
-// only. A response is given whatever its status, and a redirect isn't followed.
+// What sends requests to servers. Each request is a connection of its own, over TLS for an
+// `https://` URL. A response is given whatever its status, and a redirect isn't followed.
 pub struct Client {
   // What a URL starting with `/` is added to: "http://127.0.0.1:8080".
   base: string = "",
@@ -602,7 +602,9 @@ f __request(client: Client, method: string, url: string, body: bytes, content_ty
     else { client.base + url }
   let to = __parse_url(whole)?
   let sent = __request_bytes(client.headers, method, to, body, content_type)?
-  let conn = __network(__connect_within(to.address, client.timeout).await)?
+  let conn =
+    if to.secure { __network(__connect_tls_within(to.address, client.timeout).await)? }
+    else { __network(__connect_within(to.address, client.timeout).await)? }
   let wrote = __network(conn.write(sent).await)
   // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
   let got = __read_response(conn, whole, method == "HEAD", client.max_body).await
@@ -622,10 +624,11 @@ f __network<T>(r: Result<T, NetError>): Result<T, HttpError> = match r {
 }
 
 // `r`, of reading part of `url`'s response: one that ends too soon, or has a line too long to
-// take, is the response's fault and not the network's.
+// take, is the response's fault and not the network's. So is one over TLS that's cut off.
 f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = match r {
   Result::Ok { value } => Result::Ok { value },
   Result::Err { error: NetError::Closed } => Result::Err { error: HttpError::BadResponse { url, problem: "it ends in the middle of its body" } },
+  Result::Err { error: NetError::Insecure { address, problem } } => Result::Err { error: HttpError::BadResponse { url, problem } },
   Result::Err { error: NetError::Failed { address, code } } => {
     if code == "EMSGSIZE" { Result::Err { error: HttpError::BadResponse { url, problem: "a line is too long" } } }
     else { Result::Err { error: HttpError::Network { error: NetError::Failed { address, code } } } }
@@ -633,18 +636,18 @@ f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = mat
   Result::Err { error } => Result::Err { error: HttpError::Network { error } },
 }
 
-struct Url { host: string, address: string, target: string }
+struct Url { secure: boolean, host: string, address: string, target: string }
 
-// `http://host:port/path?query`, without its `#fragment`. Every character must be one a
+// `http://host:port/path?query`, or `https://...`, without its `#fragment`. Every character must be one a
 // request can be written with.
 f __parse_url(url: string): Result<Url, HttpError> = {
   let start = url.slice(0, 8).to_lowercase()
-  if start == "https://" { Result::Err { error: HttpError::Unsupported { url } } }
-  else if !start.starts_with("http://") || !url.to_bytes().to_array().all(f (b) = b > 32 && b < 127) {
+  let secure = start == "https://"
+  if !(secure || start.starts_with("http://")) || !url.to_bytes().to_array().all(f (b) = b > 32 && b < 127) {
     Result::Err { error: HttpError::InvalidUrl { url } }
   }
   else {
-    let rest = url.slice(7).split("#")[0]
+    let rest = url.slice(if secure { 8 } else { 7 }).split("#")[0]
     let slash = rest.index_of("/")
     let question = rest.index_of("?")
     let at = if slash < 0 || (question >= 0 && question < slash) { question } else { slash }
@@ -653,7 +656,10 @@ f __parse_url(url: string): Result<Url, HttpError> = {
     let target = if path.starts_with("/") { path } else { "/" + path }
     let has_port = if host.starts_with("[") { !host.ends_with("]") } else { host.contains(":") }
     if host == "" || host.starts_with(":") || host.contains("@") { Result::Err { error: HttpError::InvalidUrl { url } } }
-    else { Result::Ok { value: Url { host, address: if has_port { host } else { host + ":80" }, target } } }
+    else {
+      let address = if has_port { host } else if secure { host + ":443" } else { host + ":80" }
+      Result::Ok { value: Url { secure, host, address, target } }
+    }
   }
 }
 
@@ -748,7 +754,7 @@ f __read_one_answer(conn: Connection, url: string): Task<Result<Answer, HttpErro
 
 f __read_rest(conn: Connection, url: string, limit: number): Task<Result<bytes, HttpError>> = {
   while true |b""| |data| {
-    match __network(conn.read().await)? {
+    match __received(conn.read().await, url)? {
       Option::Some { value } => {
         if limit > 0 && data.length() + value.length() > limit { Result::Err { error: HttpError::TooLarge { url } }? }
         else { data + value }

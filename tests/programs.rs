@@ -301,8 +301,8 @@ listener.close()
   assert!(waited, "the server never ran out of handles");
 }
 
-/// A program has only what it uses of a module: an `http` server has none of the client,
-/// and a client none of the server.
+/// A program has only what it uses of a module: an `http` server has none of the client
+/// (nor TLS, which a client needs), and a client none of the server.
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_have_only_what_they_use_of_a_module() {
@@ -318,14 +318,14 @@ fn programs_have_only_what_they_use_of_a_module() {
     let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
     let ir = fs::read_to_string(exe.with_file_name("index.ll")).expect("read IR");
     let calls = |leaf: &str| ir.contains(&format!("@ds_net_{}(", leaf));
-    (calls("connect"), calls("listen"))
+    (calls("connect"), calls("connect_tls"), calls("listen"))
   };
   let server = "use http::{ Server, text, Request }\nlet app = Server {}.get(\"/\", f(req: Request) = text(200, \"hi\"))\nprint(match app.listen(\"127.0.0.1:0\").await { Result::Ok { value } => \"done\", Result::Err { error } => error.message() })\n";
   let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
   let neither = "use http::{ url_encode }\nprint(url_encode(\"a b\"))\n";
-  assert_eq!(uses("server", server), (false, true));
-  assert_eq!(uses("client", client), (true, false));
-  assert_eq!(uses("neither", neither), (false, false));
+  assert_eq!(uses("server", server), (false, false, true));
+  assert_eq!(uses("client", client), (true, true, false));
+  assert_eq!(uses("neither", neither), (false, false, false));
 }
 
 /// How much each program allocates on LLVM, and that it frees all of it: every program

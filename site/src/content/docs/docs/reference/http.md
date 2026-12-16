@@ -321,8 +321,7 @@ listener.close()
 **Any response is an `Ok`**, whatever its status: a 404 is an answer, so check
 `res.status`. A redirect isn't followed: it's a response with a `location` header.
 
-**URLs** start with `http://`, or with `/` when the client has a `base`. `https://` isn't
-supported yet, and gives `HttpError::Unsupported`. A URL is sent as written, and a space or
+**URLs** start with `https://` or `http://`, or with `/` when the client has a `base`. A URL is sent as written, and a space or
 a character outside ASCII in it is an error, so pass any text you put in one through
 `url_encode`:
 
@@ -332,6 +331,29 @@ use http::{ url_encode }
 print("/search?q=" + url_encode("bread & butter"))   // /search?q=bread%20%26%20butter
 ```
 
+**Over `https://`,** the connection uses TLS 1.2 or 1.3, and the server must prove it's the
+host in the URL with a certificate from an authority the system trusts. If it can't, the
+request isn't sent, and the error says why, such as
+`can't trust example.com: its certificate has expired`. This can't be turned off.
+
+```duckstruct
+use http::{ Client }
+
+let github = Client { base: "https://api.github.com" }.with_header("user-agent", "ducks")
+match github.get("/zen").await {
+  Result::Ok { value } => print(value.status),
+  Result::Err { error } => print(error.message()),
+}
+```
+
+The trusted certificates are the system's own. A small container image may have none: install
+its `ca-certificates` package. To trust others instead, such as your own test server's, set
+the environment variable `SSL_CERT_FILE` to a file of them in PEM form. On macOS,
+certificates you added to the keychain aren't used.
+
+The first program you build that uses `Client` takes a few seconds longer, while `ds`
+compiles the TLS library it carries ([Mbed TLS](https://github.com/Mbed-TLS/mbedtls)).
+
 **Each request is a connection of its own**, closed once the response is read. Requests can
 run at the same time: `[client.get("/a"), client.get("/b")].await`. The client sends `host`,
 `connection` and `content-length` itself. A `host` or `content-type` header of your own
@@ -339,15 +361,15 @@ is sent instead of the client's, but ones that say how the message is sent
 (`content-length`, `transfer-encoding`, `connection`) are left out.
 
 **Bodies** are read whole, whether the server gives their length, sends them in chunks, or
-closes the connection at the end.
+closes the connection at the end. Over `https://`, a server that says neither and then
+closes without ending TLS properly gives `BadResponse`, since part could be missing.
 
 ## `HttpError`
 
 ```duckstruct nocheck
 enum HttpError {
-  Network { error: NetError },                   // couldn't connect, timed out, was cut off
+  Network { error: NetError },                   // couldn't connect or trust it, timed out
   InvalidUrl { url: string },
-  Unsupported { url: string },                   // https
   InvalidRequest { problem: string },            // a line break in a header, say
   BadResponse { url: string, problem: string },  // what came back isn't HTTP/1.1
   TooLarge { url: string },                      // more than `max_body`

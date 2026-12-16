@@ -1,7 +1,6 @@
 # HTTPS: `https://` in the `http` client
 
-Status: design approved, and step 1 (the trial) done: see "What the trial showed". Nothing
-is in the compiler yet.
+Status: built, for the client.
 
 ## Goal
 
@@ -13,7 +12,7 @@ let ducks = client.get("/ducks").await?
 print(ducks.status)
 ```
 
-Today that's `HttpError::Unsupported`, which rules out most real APIs. With this, an
+This used to be `HttpError::Unsupported`, which ruled out most real APIs. Now an
 `https://` URL works as an `http://` one does: nothing to import, turn on or install.
 
 **In:** the client, TLS 1.2 and 1.3, checking the server's certificate and name.
@@ -84,7 +83,8 @@ through a connection, so designing for it now would be a guess).
 - **URLs:** `https://host`, on port 443 unless given. `with_header`, `timeout`,
   `max_body`, and `base` are unchanged. `timeout` covers the handshake too.
 - **Errors:** `HttpError::Unsupported` goes, as nothing gives it any more, and
-  `InvalidUrl` says `not an http:// or https:// URL`. `NetError` gains:
+  `InvalidUrl` says `not an http:// or https:// URL`. A response that's cut off is
+  `BadResponse`, with the problem. `NetError` gains:
 
   ```duckstruct nocheck
   // The other side couldn't prove it's who it should be.
@@ -172,8 +172,8 @@ default rules still refuse SHA-1 anywhere else in a chain (tried, with
 ## Tests
 
 Nothing depends on the internet. `ds` has no TLS server, so a Rust test in
-`tests/programs.rs` makes certificates with `openssl`, and runs servers written in Python (`tests/tls/server.py`),
-which can end a connection badly on purpose. The test image has both.
+`tests/programs.rs` makes certificates with `openssl`, and runs servers written in Python
+(`tests/tls/server.py`), which can end a connection badly on purpose. The test image has both.
 `SSL_CERT_FILE` points the program at the test's own authority.
 
 - **Works:** TLS 1.2 and 1.3; RSA and ECDSA; a body larger than 16 KiB each way; a body
@@ -223,9 +223,9 @@ Each is a branch with its tests and docs, and leaves everything working.
    their headers. `vendor/mbedtls/README.md` says where they're from and how to update.
 4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors. Done,
    with the tests of connections below (`tests/tls`).
-5. **`https://` in `http`**, with the tests above.
-6. **Docs**: the `http` and `net` reference pages, and `ca-certificates` in the example
-   server's notes for images that make requests.
+5. **`https://` in `http`**, with the tests above. Done. Tried on real sites too: seventeen
+   from a native program on Linux, and ten on a Mac with the C runtime alone.
+6. **Docs**: the `http` and `net` reference pages, with what a container image needs. Done.
 
 ## Later
 

@@ -246,7 +246,7 @@ handler does.
 - **Nothing a program passes can add to the message.** A URL with a space, a control
   character or a byte outside ASCII, or a header with a line break, is an error; the
   headers that frame a message are always the client's own.
-- **No `https://`**: an error that says so, not a request sent in the clear.
+- **`https://`** is the same over TLS (built later: [https.md](https.md)).
 
 A response's body is read by its `Transfer-Encoding: chunked`, then its `Content-Length`,
 then to the end of the connection; there's none for `HEAD`, 204 and 304. Up to ten `1xx`
@@ -472,7 +472,7 @@ Handlers are also tested without a socket, through `s.handler()`.
 - **Mounting** one server's routes under a path of another (`s.mount("/api", api)`), Express's
   `Router`.
 - **Static files** from a folder, and cookies.
-- **TLS**, which needs a library, for servers and for the client's `https://`; and HTTP/2, which isn't planned.
+- **TLS for servers** ([https.md](https.md)); and HTTP/2, which isn't planned.
 
 ## Decisions
 

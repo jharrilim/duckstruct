@@ -5,4 +5,4 @@ file not found: no/such/file.txt
 file not found: no/such/file.txt
 file not found: nor/this.txt
 file not found: nor/this.txt
-https isn't supported yet: https://example.com
+not an http:// or https:// URL: ftp://example.com

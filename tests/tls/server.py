@@ -127,6 +127,43 @@ def cut(connection):
     socket.socket(fileno=connection.detach()).close()
 
 
+def request(connection):
+    """An HTTP request: its first line, headers and body."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        data += connection.recv(65536)
+    head, body = data.split(b"\r\n\r\n", 1)
+    first, *headers = head.decode().split("\r\n")
+    headers = dict(h.lower().split(": ", 1) for h in headers)
+    while len(body) < int(headers.get("content-length", 0)):
+        body += connection.recv(65536)
+    return first, headers, body
+
+
+def http(*parts, goodbye=True):
+    """Answers a request with `parts`, each sent on its own, after the status."""
+
+    def answer(connection):
+        request(connection)
+        connection.sendall(b"HTTP/1.1 200 OK\r\n")
+        for part in parts:
+            connection.sendall(part)
+        if goodbye:
+            connection.unwrap()
+        else:
+            socket.socket(fileno=connection.detach()).close()
+
+    return answer
+
+
+def echo(connection):
+    """Answers with the request's first line and host, and its body."""
+    first, headers, body = request(connection)
+    connection.sendall(("HTTP/1.1 201 Created\r\nX-Asked: %s\r\nX-Host: %s\r\nContent-Length: %d\r\n\r\n"
+                        % (first, headers["host"], len(body))).encode() + body)
+    connection.unwrap()
+
+
 def not_tls(raw):
     raw.recv(1000)
     raw.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
@@ -157,6 +194,17 @@ tls("cut", "ec", cut)
 for name in ["other", "expired", "future", "unknown", "weak", "self"]:
     tls(name, name, hello)
 tls("tls11", "rsa", hello, V.TLSv1_1)
+CHUNKS = b"Transfer-Encoding: chunked\r\n\r\n5\r\nquack\r\n3\r\n, 2\r\n0\r\n\r\n"
+tls("echo", "ec", echo)
+tls("length", "ec", http(b"Content-Length: 5\r\n\r\n", b"quack"))
+tls("chunks", "ec", http(CHUNKS))
+tls("to_the_end", "ec", http(b"\r\n", b"quack, ", b"quack"))
+tls("length_cut", "ec", http(b"Content-Length: 5\r\n\r\nquack", goodbye=False))
+tls("chunks_cut", "ec", http(CHUNKS, goodbye=False))
+tls("to_the_end_cut", "ec", http(b"\r\n", b"quack, ", b"quack", goodbye=False))
+tls("body_cut", "ec", http(b"Content-Length: 50\r\n\r\nquack", goodbye=False))
+tls("headers_cut", "ec", http(b"Content-Len", goodbye=False))
+tls("never_answers", "ec", lambda connection: time.sleep(60))
 serve("not_tls", not_tls)
 serve("hangs_up", lambda raw: raw.recv(1000))
 serve("silent", lambda raw: time.sleep(60))
