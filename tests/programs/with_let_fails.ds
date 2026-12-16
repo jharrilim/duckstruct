@@ -1,0 +1,13 @@
+// A `?` at the top level closes what's open before the program ends.
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+f tries(x: number): Result<number, TextError> =
+  if x > 1 { Result::Ok { value: x } } else { Result::Err { error: TextError { at: x, byte: 255 } } }
+
+with let a = (Door { name: "a" }) {
+  for x in [2, 1] {
+    with let b = (Door { name: "b${x}" }) { print(tries(x)?) }
+  }
+}
+print("not reached")

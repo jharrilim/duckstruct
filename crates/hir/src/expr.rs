@@ -215,6 +215,16 @@ pub enum Expr {
     body: Idx<Self>,
     ast: ast::expr::WhileExpression,
   },
+  /// The body of a `with let name = value { ... }`, which is this in a block of its own after
+  /// a `let name = value`. Gives `body`'s value, and runs `close`, a call of `name.close()`,
+  /// however `body` ends.
+  Closing {
+    body: Idx<Self>,
+    close: Idx<Self>,
+    /// Where the value is written.
+    value: syntax::TextRange,
+    span: syntax::TextRange,
+  },
   /// One binding of a destructuring `let`: read the hidden variable `temp` holding the
   /// destructured value, then follow `steps` (`let { a: [_, b] } = v` reads `b` as field
   /// `a`, then element 1).
@@ -261,7 +271,7 @@ impl Expr {
       Expr::StructLiteral { ast, .. } => ast.span(),
       Expr::For { ast, .. } => ast.span(),
       Expr::While { ast, .. } => ast.span(),
-      Expr::PatternRead { span, .. } => *span,
+      Expr::PatternRead { span, .. } | Expr::Closing { span, .. } => *span,
       Expr::BadPattern { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }

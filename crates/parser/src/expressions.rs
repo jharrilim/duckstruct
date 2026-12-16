@@ -137,6 +137,7 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::LeftBrace) if p.at_object_start() => parsers::object_expr(p),
     Some(TokenKind::LeftBrace) => parsers::block_expr(p),
     Some(TokenKind::LeftBracket) => parsers::array_literal(p),
+    Some(TokenKind::Identifier) if p.source.at_with_let() => parsers::with_expr(p),
     Some(TokenKind::Identifier) => {
       let name = parsers::path_or_variable_ref(p);
       parsers::maybe_struct_literal(p, name)

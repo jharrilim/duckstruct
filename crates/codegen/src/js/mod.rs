@@ -219,6 +219,8 @@ pub struct JsGenerator<'tycheck> {
   /// Calls of a function by itself that hand on the arrays it may append to in place:
   /// what they call instead (its body, keeping the token; see `owned`).
   owned_self_calls: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// How many `with let` bodies are around what's being generated.
+  closing_depth: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
   own_counter: Cell<usize>,
   /// Trait methods called on a value whose type is only known at run time
@@ -284,6 +286,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       discarded: RefCell::new(std::collections::HashSet::new()),
       owned_self_calls: RefCell::new(HashMap::new()),
       own_counter: Cell::new(0),
+      closing_depth: Cell::new(0),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
@@ -805,6 +808,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
   }
 
+  /// Whether evaluating `idx` may end the program, at a `?` at the top level.
+  fn ends_program_in(&self, idx: &TypedDatabaseIdx) -> bool {
+    match self.tycheck.ty_db.expr(idx) {
+      TypedExpr::Try {
+        top_level: true, ..
+      } => true,
+      e => e.children().iter().any(|c| self.ends_program_in(c)),
+    }
+  }
+
   /// A function body's statements returning `body_js`: when it uses `?`, inside a `try`
   /// that returns what a `?` gave up with (thrown as `{ __ds_bail: value }`, since blocks
   /// and `match`es inside are functions of their own).
@@ -831,10 +844,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .dynamic_trait_uses
         .borrow_mut()
         .insert("message".to_string());
-      format!(
-        "console.error({}.call(__ds_v.error, \"message\", [])); process.exit(1);",
-        TRAITS
-      )
+      let message = format!("{}.call(__ds_v.error, \"message\", [])", TRAITS);
+      if self.closing_depth.get() > 0 {
+        format!("throw {{ __ds_end: {} }};", message)
+      } else {
+        format!("console.error({}); process.exit(1);", message)
+      }
     } else {
       "throw { __ds_bail: __ds_v };".to_string()
     };
@@ -1512,6 +1527,33 @@ impl<'tycheck> JsGenerator<'tycheck> {
           own_setup, setup, for_loop, finished,
         );
         self.iife(self.awaits(expr_idx), "__ds_iter", &loop_body, &iter_e)
+      }
+      TypedExpr::Closing { body, close, .. } => {
+        let depth = self.closing_depth.get();
+        self.closing_depth.set(depth + 1);
+        let value = self.generate_expr(body);
+        self.closing_depth.set(depth);
+        let close = self.generate_expr(close);
+        // A `?` at the top level that fails in it ends the program, once all it's in has
+        // been closed (see `generate_try`).
+        let ends = if depth == 0 && self.ends_program_in(body) {
+          "catch (__ds_e) { if (__ds_e && __ds_e.__ds_end !== undefined) __ds_end = __ds_e.__ds_end; else throw __ds_e; } "
+        } else {
+          ""
+        };
+        let code = format!(
+          "try {{ return {}; }} {}finally {{ {}; }}",
+          value, ends, close
+        );
+        let code = if ends.is_empty() {
+          code
+        } else {
+          format!(
+            "let __ds_end; {} console.error(__ds_end); process.exit(1);",
+            code
+          )
+        };
+        self.iife(self.awaits(expr_idx), "", &code, "")
       }
       TypedExpr::While {
         condition,

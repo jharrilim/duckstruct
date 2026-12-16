@@ -250,6 +250,13 @@ pub enum TypedExpr {
     body: TypedDatabaseIdx,
     ty: Ty,
   },
+  /// The body of a `with let`: gives `body`'s value, and runs `close` however `body` ends,
+  /// a `?` or a `break` that leaves it included.
+  Closing {
+    body: TypedDatabaseIdx,
+    close: TypedDatabaseIdx,
+    ty: Ty,
+  },
   /// Struct name in scope; construct values with `Name { }`, not `Name(...)`.
   StructConstructor {
     name: String,
@@ -416,6 +423,7 @@ impl TypedExpr {
         out.push(*body);
         out
       }
+      Self::Closing { body, close, .. } => vec![*body, *close],
       Self::ArrayElement { array, .. }
       | Self::ArrayElementFromEnd { array, .. }
       | Self::ArrayRest { array, .. } => vec![*array],
@@ -453,6 +461,7 @@ impl TypedExpr {
       | Self::DynamicMethodCall { ty, .. }
       | Self::For { ty, .. }
       | Self::While { ty, .. }
+      | Self::Closing { ty, .. }
       | Self::Is { ty, .. }
       | Self::Match { ty, .. }
       | Self::ArrayElement { ty, .. }
@@ -524,7 +533,7 @@ impl TypedExpr {
       Self::Object { ty, .. } => ty,
       Self::ObjectFieldAccess { ty, .. } => ty,
       Self::DynamicMethodCall { ty, .. } => ty,
-      Self::For { ty, .. } | Self::While { ty, .. } => ty,
+      Self::For { ty, .. } | Self::While { ty, .. } | Self::Closing { ty, .. } => ty,
       Self::ArrayElement { ty, .. } => ty,
       Self::Index { ty, .. } | Self::Range { ty, .. } | Self::Interpolated { ty, .. } => ty,
       Self::ArrayRest { ty, .. } => ty,

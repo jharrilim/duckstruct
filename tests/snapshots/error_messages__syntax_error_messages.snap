@@ -193,6 +193,16 @@ error[parse::while_state]: this `while` has a starting value but no name for its
 error: could not compile `main.ds` due to 1 error
 
 
+==== `with let` with no block
+error[parse::with_block]: a `with let` needs a block, to say how long it lasts
+ --> main.ds:2:1
+  |
+2 | print(1)
+  | ^^^^^ expected `{` here
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== trait method without a semicolon
 
 

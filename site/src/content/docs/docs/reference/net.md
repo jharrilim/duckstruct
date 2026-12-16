@@ -28,29 +28,30 @@ Like files, these are async: `await` them (see [Async](../../async/)). Their val
 use net::{ connect, listen, Listener }
 
 // Answers one connection: each line back in capitals, until the client is done.
-f serve(server: Listener) {
-  let conn = server.accept().await?
-  let lines = for _ in 0..100 |0| |n, i| match conn.read_line().await? {
+f serve(server: Listener) = with let conn = server.accept().await? {
+  for _ in 0..100 |0| |n, i| match conn.read_line().await? {
     Option::Some { value } => {
       conn.write_text(value.to_uppercase() + "\n").await?
       n + 1
     },
     Option::None => n,
   }
-  conn.close()
 }
 
 let server = listen("127.0.0.1:0").await?
 let served = serve(server)
 
-let conn = connect(server.address()).await?
-conn.write_text("hello\nworld\n").await?
-conn.close_write().await?
-print(conn.read_to_end().await?.to_text_lossy())   // HELLO, WORLD, a line each
-conn.close()
+with let conn = connect(server.address()).await? {
+  conn.write_text("hello\nworld\n").await?
+  conn.close_write().await?
+  print(conn.read_to_end().await?.to_text_lossy())   // HELLO, WORLD, a line each
+}
 served.await?
 server.close()
 ```
+
+[`with let`](../../syntax/#closing-what-you-open-with-let) closes each connection when its
+block ends, also when a `?` in it gives up.
 
 ## `Connection`
 

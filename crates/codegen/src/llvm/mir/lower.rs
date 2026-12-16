@@ -80,6 +80,9 @@ struct Lowerer<'g, 't> {
   /// For each function version being lowered (innermost last), the blocks where a `?`
   /// failed and what failed: returned once the body's result kind is known.
   early_returns: Vec<Vec<(BlockId, Var)>>,
+  /// In the function being lowered, the `with let`s around what's being lowered, innermost
+  /// last: the call that closes each, and the names it uses.
+  closings: Vec<(TypedDatabaseIdx, Scope)>,
   /// The coroutines made for async `file::read` and `file::write` calls, by name (one per
   /// result kind).
   file_coroutines: HashSet<String>,
@@ -102,6 +105,8 @@ struct Lowerer<'g, 't> {
 /// which they may widen, is known.
 struct LoopExits {
   so_far: Var,
+  /// How many `with let`s are around the loop: a `break` closes those inside it.
+  closings: usize,
   breaks: Vec<(BlockId, Var)>,
 }
 
@@ -201,6 +206,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     groups: HashMap::new(),
     blocking: false,
     early_returns: Vec::new(),
+    closings: Vec::new(),
     file_coroutines: HashSet::new(),
     loops: Vec::new(),
     nevers: HashSet::new(),
@@ -407,6 +413,7 @@ impl Lowerer<'_, '_> {
     let unmade = self.unmade.clone();
     let groups = self.groups.clone();
     let early_returns = self.early_returns.clone();
+    let closings = self.closings.clone();
     let file_coroutines = self.file_coroutines.clone();
     let block_methods = self.block_methods.clone();
     let blocking = self.blocking;
@@ -422,6 +429,7 @@ impl Lowerer<'_, '_> {
       self.unmade = unmade;
       self.groups = groups;
       self.early_returns = early_returns;
+      self.closings = closings;
       self.file_coroutines = file_coroutines;
       self.block_methods = block_methods;
       self.blocking = blocking;
@@ -521,9 +529,11 @@ impl Lowerer<'_, '_> {
   /// that never arrive are its own, since its `Var`s are numbered from 0 again.
   fn in_own_function<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
     let loops = std::mem::take(&mut self.loops);
+    let closings = std::mem::take(&mut self.closings);
     let nevers = std::mem::take(&mut self.nevers);
     let out = lower(self);
     self.loops = loops;
+    self.closings = closings;
     self.nevers = nevers;
     out
   }
@@ -770,8 +780,10 @@ impl Lowerer<'_, '_> {
     self.early_returns.push(Vec::new());
     // A function lowered while lowering a loop's body (at a call in it) has loops of its own.
     let outer_loops = std::mem::take(&mut self.loops);
+    let outer_closings = std::mem::take(&mut self.closings);
     let result = self.expr(&mut b, &def.body, &scope);
     self.loops = outer_loops;
+    self.closings = outer_closings;
     let early = self.early_returns.pop().unwrap_or_default();
     self.provisional.pop();
     let result = result?;
@@ -1270,15 +1282,33 @@ impl Lowerer<'_, '_> {
           b.kind(message)
         ));
       }
+      self.close_down_to(b, 0)?;
       b.terminate(super::Terminator::Fail(message));
       return Ok(());
     }
+    self.close_down_to(b, 0)?;
     // Returned once the function's result kind is known (`return_early`).
     let Some(early) = self.early_returns.last_mut() else {
       return Err("LLVM backend: `?` outside a function".to_string());
     };
     early.push((b.current(), failure));
     Ok(())
+  }
+
+  /// Closes what the `with let`s around here opened, from the innermost out, but for the
+  /// outer `outside` of them: on the way out of their blocks.
+  fn close_down_to(&mut self, b: &mut FunctionBuilder, outside: usize) -> Result<(), String> {
+    let all = self.closings.clone();
+    let mut result = Ok(());
+    for i in (outside..all.len()).rev() {
+      // Closing one isn't inside it.
+      self.closings.truncate(i);
+      let (close, scope) = &all[i];
+      self.discarded.insert(*close);
+      result = result.and(self.expr(b, close, scope).map(|_| ()));
+    }
+    self.closings = all;
+    result
   }
 
   /// The end of a function body that uses `?`: `result` returned, and each failure `?`s
@@ -1622,6 +1652,8 @@ impl Lowerer<'_, '_> {
             .map(|l| l.so_far)
             .ok_or_else(|| "LLVM backend: `break` outside a loop".to_string())?,
         };
+        let outside = self.loops.last().map_or(0, |l| l.closings);
+        self.close_down_to(b, outside)?;
         let from = b.current();
         self
           .loops
@@ -1630,6 +1662,18 @@ impl Lowerer<'_, '_> {
           .breaks
           .push((from, v));
         Ok(self.never_value(b))
+      }
+      TypedExpr::Closing { body, close, .. } => {
+        let outside = self.closings.len();
+        self.closings.push((*close, scope.clone()));
+        let value = self.expr(b, body, scope);
+        if value.is_err() {
+          self.closings.truncate(outside);
+        }
+        let value = value?;
+        self.close_down_to(b, outside)?;
+        self.closings.truncate(outside);
+        Ok(value)
       }
       TypedExpr::Try {
         expr,
@@ -2971,6 +3015,7 @@ impl Lowerer<'_, '_> {
       | TypedExpr::Match { .. }
       | TypedExpr::For { .. }
       | TypedExpr::While { .. }
+      | TypedExpr::Closing { .. }
       | TypedExpr::ArrayElement { .. }
       | TypedExpr::ArrayElementFromEnd { .. }
       | TypedExpr::Index { .. }
@@ -4323,6 +4368,7 @@ impl Lowerer<'_, '_> {
     }
     self.loops.push(LoopExits {
       so_far: acc,
+      closings: self.closings.len(),
       breaks: Vec::new(),
     });
     let value = self.expr(b, lp.body, &scope);
@@ -4482,6 +4528,7 @@ impl Lowerer<'_, '_> {
     b.switch_to(body_bb);
     self.loops.push(LoopExits {
       so_far: s,
+      closings: self.closings.len(),
       breaks: Vec::new(),
     });
     let value = self.expr(b, body, &scope);

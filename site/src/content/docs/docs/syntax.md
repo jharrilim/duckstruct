@@ -326,6 +326,51 @@ loop with `break`.
 A `for` loop over values known while compiling is worked out then. A `while` loop
 never is, as it may never end: it always runs when the program does.
 
+## Closing what you open: `with let`
+
+`with let x = value { ... }` runs the block with `x`, and calls `x.close()` when the block
+ends, however it ends: at its last line, at a [`?`](../errors/#passing-errors-on-with-) that
+gives up, or at a `break`. The block's value is the value of the whole.
+
+```duckstruct
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed the " + self.name) }
+
+f open(name: string) = Door { name }
+
+let letters = with let door = open("barn") {
+  print("in the " + door.name)
+  door.name.length()
+}
+print(letters)
+// in the barn
+// closed the barn
+// 4
+```
+
+It works with anything that has a `close()` method that takes nothing, whichever trait it's
+from. The standard library's connections, listeners, sockets and databases have one. If
+`value` itself fails, there's nothing to close, and the block doesn't run.
+
+```duckstruct nocheck
+// Closed whether or not the server answers.
+f ask(address: string, question: string) =
+  with let conn = connect(address).await? {
+    conn.write_text(question + "\n").await?
+    conn.read_line().await?
+  }
+```
+
+- `x` is only there in the block. If the block's value is `x` itself, what you get has been
+  closed.
+- With several, nest them: the inner one is closed first.
+- `close()` can't be async, and any value it gives is ignored.
+- `with` is still an ordinary name anywhere but right before `let`.
+
+A program that stops where it is, at an index that's out of range, say, doesn't close
+anything.
+
 ## Destructuring
 
 A `let` can take an object or array apart. `name: alias` binds a field to a

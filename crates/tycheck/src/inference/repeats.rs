@@ -582,6 +582,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::StructInstance { .. } => 31,
     TypedExpr::Unresolved => 32,
     TypedExpr::Error => 33,
+    TypedExpr::Closing { .. } => 34,
   }
 }
 

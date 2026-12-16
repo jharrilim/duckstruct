@@ -67,6 +67,8 @@ const PARAMETERS: [(&str, Ty); 8] = [
 /// What every program starts with, for the expressions to use.
 const DEFINITIONS: &str = r#"struct P { x: number, y: string }
 enum E { A { v: number }, B { w: string, k: boolean }, C }
+trait Closes { f close(self): number; }
+impl Closes for P { f close(self) = self.x }
 trait Double { f double(self): number; }
 impl Double for P { f double(self) = self.x * 2 - 1 }
 trait Size { f size(self): number; }
@@ -184,7 +186,7 @@ fn expression(c: &mut Choices, ty: Ty, depth: usize) -> String {
   }
   // What gives a value of any type.
   if c.chance(35) {
-    return match c.below(15) {
+    return match c.below(16) {
       0..=2 => format!(
         "(if {} {{ {} }} else {{ {} }})",
         x!(Boolean),
@@ -257,6 +259,13 @@ fn expression(c: &mut Choices, ty: Ty, depth: usize) -> String {
       13 => {
         let of = variant(c, depth);
         format!("(if {of} is E::A {{ {} }} else {{ {} }})", x!(ty), x!(ty))
+      }
+      14 => {
+        let of = point(c, depth);
+        format!(
+          "(with let p = {of} {{ let n = p.x; let s = p.y; {} }})",
+          x!(ty)
+        )
       }
       _ => {
         let (field, rest) = (x!(ty), x!(Number));

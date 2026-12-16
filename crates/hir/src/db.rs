@@ -1112,6 +1112,7 @@ impl Database {
           })
         }
         ast::Expr::ForExpression(ast) => self.lower_for_expression(ast),
+        ast::Expr::With(ast) => self.lower_with(ast),
         ast::Expr::While(ast) => {
           // A `break` belongs in the body, as in a `for`.
           self.break_context.push(BreakContext::LoopHead);
@@ -1366,6 +1367,53 @@ impl Database {
       .map(|val| self.lower_expr(Some(val)))
       .collect::<Vec<_>>();
     self.exprs.alloc(Expr::Array { vals, ast })
+  }
+
+  /// `with let name = value { ... }`: a block of `let name = value`, then the body, with the
+  /// call that closes `name` ([`Expr::Closing`]).
+  fn lower_with(&mut self, ast: ast::expr::WithExpression) -> DatabaseIdx {
+    let span = ast.span();
+    let written = ast.value().map_or(span, |v| v.span());
+    let value = self.lower_expr(ast.value());
+    // Without a name or a block (reported when parsing), there's nothing to run.
+    let (Some(name), Some(body)) = (ast.name_token(), ast.body()) else {
+      return value;
+    };
+    let body = self.lower_block(body);
+    let close = self.lower_close(&name);
+    let closing = self.exprs.alloc(Expr::Closing {
+      body,
+      close,
+      value: written,
+      span,
+    });
+    let stmts = vec![
+      Stmt::VariableDef {
+        name: name.text().to_string(),
+        value,
+        pub_vis: false,
+        ty: None,
+      },
+      Stmt::Expr(closing),
+    ];
+    self.exprs.alloc(Expr::Block { stmts, span })
+  }
+
+  /// The call `name.close()`, as if written where `name` is.
+  fn lower_close(&mut self, name: &syntax::SyntaxToken) -> DatabaseIdx {
+    let at = usize::from(name.text_range().start());
+    let source = format!("{}{}.close()", " ".repeat(at), name.text());
+    let call = ast::Root::cast(parser::parse(&source).syntax())
+      .and_then(|root| root.stmts().next())
+      .and_then(|stmt| match stmt {
+        ast::Stmt::Expr(e) => Some(e),
+        _ => None,
+      });
+    // It isn't a use of the name that's in the source, to hover over or go from.
+    let refs = self.ref_expr_hir_idx_by_span.clone();
+    let close = self.lower_expr(call);
+    self.ref_expr_hir_idx_by_span = refs;
+    close
   }
 
   fn lower_block(&mut self, ast: ast::expr::Block) -> DatabaseIdx {

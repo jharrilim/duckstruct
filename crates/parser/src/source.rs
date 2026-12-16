@@ -41,6 +41,17 @@ impl<'l, 'input> Source<'l, 'input> {
   /// Whether the `n`th token from here (skipping trivia) is the name `opaque` and the one
   /// after it, on the same line, `struct`: `opaque` is a word only there.
   pub(crate) fn opaque_struct_at(&self, n: usize) -> bool {
+    self.word_before_at(n, "opaque", TokenKind::Struct)
+  }
+
+  /// Whether a `with let` starts here, both on one line. Anywhere else `with` is a name.
+  pub(crate) fn at_with_let(&self) -> bool {
+    self.word_before_at(0, "with", TokenKind::Let)
+  }
+
+  /// Whether the `n`th token from here is the name `word`, with a `next` after it on the
+  /// same line.
+  fn word_before_at(&self, n: usize, named: &str, next: TokenKind) -> bool {
     let mut tokens = self
       .tokens
       .iter()
@@ -50,10 +61,10 @@ impl<'l, 'input> Source<'l, 'input> {
       return false;
     };
     word.kind == TokenKind::Identifier
-      && word.text == "opaque"
+      && word.text == named
       && tokens
         .next()
-        .is_some_and(|t| t.kind == TokenKind::Struct && t.line == word.line)
+        .is_some_and(|t| t.kind == next && t.line == word.line)
   }
 
   /// The kind of the `n`th token from here, skipping trivia (`0` is the current one).

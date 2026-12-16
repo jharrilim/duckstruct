@@ -76,6 +76,8 @@ impl TyCheck {
       }
       // It may never end.
       TypedExpr::While { .. } => false,
+      // Closing is there for what it does.
+      TypedExpr::Closing { .. } => false,
       TypedExpr::DynamicMethodCall { .. } => false,
       TypedExpr::FunctionCall { def, args, ret, ty } => {
         let callee = self.ty_db.callee(idx);

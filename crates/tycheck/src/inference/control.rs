@@ -733,6 +733,80 @@ impl TyCheck {
     })
   }
 
+  /// The body of a `with let`, whose value is at `value`, and the call that closes it.
+  pub(super) fn infer_closing(
+    &mut self,
+    scope: &mut Scope,
+    body: &DatabaseIdx,
+    close: &DatabaseIdx,
+    value: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let typed = self.infer_expr(scope, body, module_map);
+    let ty = self.ty_db.expr(&typed).ty();
+    // What's wrong with the call is said of the value: nobody wrote the call.
+    let reported = self.diagnostics.bundle.items.len();
+    let closes = self.infer_expr(scope, close, module_map);
+    let refused = self.diagnostics.bundle.items[reported..]
+      .iter()
+      .any(|d| d.is_error());
+    self.diagnostics.bundle.items.truncate(reported);
+    let opened = match self.hir_db.get_expr(close) {
+      hir::Expr::FunctionCall { func, .. } => match self.hir_db.get_expr(func) {
+        hir::Expr::ObjectFieldAccess { object, .. } => Some(*object),
+        _ => None,
+      },
+      _ => None,
+    };
+    let Some(opened) = opened else {
+      return self.ty_db.alloc(TypedExpr::Error);
+    };
+    let opened = self.infer_expr(scope, &opened, module_map);
+    let closed = self.ty_db.expr(&opened).ty();
+    if matches!(closed, Ty::Error) {
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    if refused {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::with",
+          format!(
+            "`with let` can't close {}: it has no `close()`",
+            crate::english::a(closed.written())
+          ),
+          value,
+        )
+        .with_primary_label(format!("this is {}", crate::english::a(closed.written())))
+        .with_help(
+          "it needs a method `close` that takes nothing, from any trait: `f close(self)`"
+            .to_string(),
+        ),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    let gives = self.ty_db.expr(&closes).ty();
+    if gives.members().iter().any(|m| matches!(m, Ty::Task(_))) {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::with",
+          format!(
+            "`with let` can't wait for the `close()` of {}",
+            crate::english::a(closed.written())
+          ),
+          value,
+        )
+        .with_primary_label("its `close()` gives a `Task`".to_string())
+        .with_help("a `close()` can't `await`: whatever runs it may be stopping".to_string()),
+      );
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
+    self.ty_db.alloc(TypedExpr::Closing {
+      body: typed,
+      close: closes,
+      ty,
+    })
+  }
+
   /// `while condition body`, or `while condition |init| |state| body`. The loop may never
   /// end, so it isn't run here: the condition and body are checked once, the state's
   /// value unknown, and the loop gives a value of the state's type (or nothing).

@@ -975,6 +975,9 @@ impl TyCheck {
         body,
         ast,
       } => return self.infer_while(scope, condition, state.as_ref(), body, ast, module_map),
+      Expr::Closing {
+        body, close, value, ..
+      } => return self.infer_closing(scope, body, close, *value, module_map),
       Expr::For {
         binding,
         iterable,
@@ -1389,6 +1392,7 @@ impl TyCheck {
         | TypedExpr::Match { ty, .. }
         | TypedExpr::For { ty, .. }
         | TypedExpr::While { ty, .. }
+        | TypedExpr::Closing { ty, .. }
         | TypedExpr::ArrayElement { ty, .. }
         | TypedExpr::ArrayElementFromEnd { ty, .. }
         | TypedExpr::Index { ty, .. }

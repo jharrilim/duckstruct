@@ -66,6 +66,10 @@ second kind of error it would be `Result<number, ParseError | TooBig>`.
 
 `?` chains, so a value can be taken apart step by step: `load(p).await?.trim()`.
 
+`?` leaves the function there and then, so a `conn.close()` further down never runs. Open
+things that need closing in a [`with let`](../syntax/#closing-what-you-open-with-let), which
+closes them on the way out.
+
 On an `Option`, `?` gives the `Some` value or returns `None`, and the function gives an
 `Option`. One function can't use `?` on both.
 

@@ -49,6 +49,11 @@ const MISTAKES: &[(&str, &str)] = &[
   ("no value as an argument", "print(print(1))"),
   ("no value in a let", "let x = print(1)"),
   ("looping over a number", "for x in 5 print(x)"),
+  ("`with let` on something with no `close()`", "with let x = 5 { print(x) }"),
+  (
+    "`with let` on something whose `close()` waits",
+    "struct Door { name: string }\ntrait Closes { f close(self); }\nf wait(t: Task<number> | number) = t.await\nimpl Closes for Door { f close(self) = wait(1) }\nf open() = Door { name: \"d\" }\nwith let d = open() { print(d.name) }",
+  ),
   ("`break` outside a loop", "let x = break 1"),
   (
     "`break` in a function inside a loop",
@@ -483,6 +488,7 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "while with a starting value but no state",
     "let n = while x < 3 |0| { x + 1 }",
   ),
+  ("`with let` with no block", "with let x = open()\nprint(1)"),
   ("trait method without a semicolon", "trait T { f t(v) }"),
   ("two trait methods on one line", "trait T { f t(v) f u(v) }"),
   ("unterminated string", "let s = \"abc"),

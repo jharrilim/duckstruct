@@ -1,0 +1,71 @@
+// `with let x = value { ... }` closes `x` however the block ends.
+struct Door { name: string }
+trait Closes { f close(self) }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+f open(name: string) { print("opened " + name); Door { name } }
+
+// Gives the block's value.
+let n = with let d = open("a") {
+  print("in " + d.name)
+  d.name.length() + 1
+}
+print(n)
+
+f tries(x: number): Result<number, string> = if x > 1 {
+  Result::Ok { value: x }
+} else {
+  Result::Err { error: "too small" }
+}
+f early(x: number) = with let d = open("b") {
+  with let e = open("c") {
+    let got = tries(x)?
+    print("got ${got}")
+    got * 2
+  }
+}
+f shown(r: Result<number, string>) = match r {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => error,
+}
+for x in [1, 5] { print(shown(early(x))) }
+
+// Leaving a loop closes what's in it, and not what's outside.
+let found = with let d = open("outside") {
+  for x in [1, 2, 3] |0| |acc| {
+    with let e = open("loop ${x}") {
+      if x == 2 { break acc + 100 }
+      acc + x
+    }
+  }
+}
+print(found)
+// The same name, and `with` as a name.
+let with = 3
+with let d = open("one") { with let d = open("two") { print(d.name + with) } }
+with
+let y = with + 1
+print(y)
+// Opening fails: nothing to close.
+f fails(x: number) = with let d = { let got = tries(x)?; open("never ${got}") } { d.name.length() }
+print(shown(fails(0)))
+// One closed by a struct of its own, undoing something.
+struct Undo { what: string }
+impl Closes for Undo { f close(self) = print("undo " + self.what) }
+f step(x: number): Result<number, string> = with let u = (Undo { what: "step ${x}" }) { tries(x)? }
+print([shown(step(0)), shown(step(3))].join(" "))
+// One of two kinds, whichever it turns out to be.
+struct Window { pane: number }
+impl Closes for Window { f close(self) = print("closed window ${self.pane}") }
+f either(a: boolean, n: number) = with let e = if a { Door { name: "d" } } else { Window { pane: n } } {
+  "either ${n}"
+}
+for a in [true, false] { print(either(a, 7)) }
+// A function made in the block uses it.
+let sizes = with let d = open("fn") {
+  let size = f(extra: number) = d.name.length() + extra
+  [size(1), size(2)]
+}
+for z in sizes { print(z) }
+// Whatever its type is.
+f any(d) = with let x = d { x.name }
+print(any(Door { name: "any" }))

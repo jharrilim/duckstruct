@@ -356,6 +356,30 @@ error[type::not_iterable]: cannot loop over a `number`
 error: could not compile `main.ds` due to 1 error
 
 
+==== `with let` on something with no `close()`
+error[type::with]: `with let` can't close a `number`: it has no `close()`
+ --> main.ds:1:14
+  |
+1 | with let x = 5 { print(x) }
+  |              ^ this is a `number`
+  |
+  = help: it needs a method `close` that takes nothing, from any trait: `f close(self)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `with let` on something whose `close()` waits
+error[type::with]: `with let` can't wait for the `close()` of a `Door`
+ --> main.ds:6:14
+  |
+6 | with let d = open() { print(d.name) }
+  |              ^^^^^^ its `close()` gives a `Task`
+  |
+  = help: a `close()` can't `await`: whatever runs it may be stopping
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== `break` outside a loop
 error[type::break]: `break` outside a loop
  --> main.ds:1:9

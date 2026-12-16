@@ -1,0 +1,54 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let line = with let conn = connect(address).await? {\n  conn.read()\n}"
+---
+Root@0..68
+  LetStatement@0..68
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..8 "line"
+    Whitespace@8..9 " "
+    Equals@9..10 "="
+    Whitespace@10..11 " "
+    WithExpression@11..68
+      Identifier@11..15 "with"
+      Whitespace@15..16 " "
+      Let@16..19 "let"
+      Whitespace@19..20 " "
+      WithName@20..25
+        Identifier@20..24 "conn"
+        Whitespace@24..25 " "
+      Equals@25..26 "="
+      Whitespace@26..27 " "
+      WithValue@27..51
+        TryExpression@27..51
+          AwaitExpression@27..49
+            FunctionCallExpression@27..43
+              VariableReference@27..34
+                Identifier@27..34 "connect"
+              ArgumentList@34..43
+                LeftParenthesis@34..35 "("
+                VariableReference@35..42
+                  Identifier@35..42 "address"
+                RightParenthesis@42..43 ")"
+            Period@43..44 "."
+            Await@44..49 "await"
+          Question@49..50 "?"
+          Whitespace@50..51 " "
+      BlockExpression@51..68
+        LeftBrace@51..52 "{"
+        Whitespace@52..55 "\n  "
+        FunctionCallExpression@55..67
+          ObjectFieldAccessExpression@55..64
+            VariableReference@55..59
+              Identifier@55..59 "conn"
+            Period@59..60 "."
+            ObjectFieldKey@60..64
+              Identifier@60..64 "read"
+          ArgumentList@64..67
+            LeftParenthesis@64..65 "("
+            RightParenthesis@65..66 ")"
+            Whitespace@66..67 "\n"
+        RightBrace@67..68 "}"

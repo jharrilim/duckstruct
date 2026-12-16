@@ -25,6 +25,8 @@ pub enum Expectations {
   TypedArrayPattern,
   /// A `while` with a starting value, `|init|`, but no `|state|` naming it.
   WhileState,
+  /// A `with let name = value` with no block after it.
+  WithBlock,
   /// Nothing after the `=` of a parameter's default or a named argument.
   ValueAfterEquals,
 }
@@ -55,6 +57,7 @@ impl ParseError {
       Expectations::Unclosed(_) => return "parse::unclosed_delimiter",
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
       Expectations::WhileState => return "parse::while_state",
+      Expectations::WithBlock => return "parse::with_block",
       Expectations::ValueAfterEquals => return "parse::expected",
       _ => {}
     }
@@ -90,6 +93,9 @@ impl ParseError {
       Expectations::WhileState => {
         return "this `while` has a starting value but no name for its state".to_string()
       }
+      Expectations::WithBlock => {
+        return "a `with let` needs a block, to say how long it lasts".to_string()
+      }
       Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
       _ => {}
     }
@@ -113,6 +119,7 @@ impl ParseError {
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
+      | Expectations::WithBlock
       | Expectations::ValueAfterEquals => "something else".to_string(),
       Expectations::Tokens(tokens) => {
         let names: Vec<String> = Self::expected_tokens(tokens)
@@ -144,6 +151,7 @@ impl ParseError {
       }
       Expectations::TypedArrayPattern => return "remove this".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
+      Expectations::WithBlock => return "expected `{` here".to_string(),
       Expectations::ValueAfterEquals => return "expected a value before this".to_string(),
       _ => {}
     }
@@ -291,6 +299,7 @@ impl ParseError {
       | Expectations::Unclosed(_)
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
+      | Expectations::WithBlock
       | Expectations::ValueAfterEquals => false,
     };
     (!expected).then_some(closer)

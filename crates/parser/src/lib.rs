@@ -532,6 +532,41 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_with_let() {
+    // As a value, with `{` after what's opened starting the block.
+    let code = "let line = with let conn = connect(address).await? {\n  conn.read()\n}";
+    assert!(parse(code).errors.is_empty());
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn with_is_a_name_elsewhere() {
+    // Not right before `let`, `with` is a name like any other.
+    for code in [
+      "let with = 1\nwith + 1",
+      "f with(x) = x\nwith(2)",
+      "use with::{ a }",
+      "f g(with: number) = with.abs()",
+      // A `let` on the next line is a statement of its own.
+      "let with = 1\nwith\nlet x = 2",
+    ] {
+      let parse = parse(code);
+      assert!(parse.errors.is_empty(), "{}: {:?}", code, parse.errors);
+      assert!(!parse.debug_tree().contains("WithExpression@"), "{}", code);
+    }
+  }
+
+  #[test]
+  fn parse_with_let_without_a_block() {
+    parse_snapshot!("with let conn = open()\nprint(conn)");
+  }
+
+  #[test]
+  fn parse_with_let_without_a_name() {
+    parse_snapshot!("with let = open() { 1 }");
+  }
+
+  #[test]
   fn parse_while_expression() {
     let code = "while ready() {\n  step()\n}";
     parse_snapshot!(code);

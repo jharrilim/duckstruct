@@ -1,0 +1,32 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "with let = open() { 1 }"
+---
+Root@0..23
+  WithExpression@0..23
+    Identifier@0..4 "with"
+    Whitespace@4..5 " "
+    Let@5..8 "let"
+    Whitespace@8..9 " "
+    WithName@9..23
+      Error@9..11
+        Equals@9..10 "="
+        Whitespace@10..11 " "
+      Error@11..15
+        Identifier@11..15 "open"
+      Error@15..16
+        LeftParenthesis@15..16 "("
+      Error@16..18
+        RightParenthesis@16..17 ")"
+        Whitespace@17..18 " "
+      Error@18..20
+        LeftBrace@18..19 "{"
+        Whitespace@19..20 " "
+      Error@20..22
+        Number@20..21 "1"
+        Whitespace@21..22 " "
+      Error@22..23
+        RightBrace@22..23 "}"
+    WithValue@23..23

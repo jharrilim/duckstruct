@@ -311,6 +311,53 @@ listener.close()
   assert!(waited, "the server never ran out of handles");
 }
 
+/// A connection a function leaves open when a `?` ends it stays open. In a `with let` it's
+/// closed, so any number of them fit in a few file handles.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn with_let_leaves_no_connection_open() {
+  let source = r#"
+use net::{ listen, connect }
+
+f ask(address: string): Task<Result<number, NetError>> = with let conn = connect(address).await? {
+  conn.read_exact(5).await?.length()
+}
+
+let l = listen("127.0.0.1:0").await?
+
+// Hangs up on everyone.
+f refuse(): Task<number> = match l.accept().await {
+  Result::Ok { value } => { value.close(); refuse().await },
+  Result::Err { error } => 0,
+}
+
+let _ = refuse()
+print(for i in 0..300 |0| |n| match ask(l.address()).await {
+  Result::Ok { value } => n,
+  Result::Err { error: NetError::Closed } => n + 1,
+  Result::Err { error } => { print(error.message()); n },
+})
+l.close()
+"#;
+  let program = Program {
+    name: "with_let_leaves_no_connection_open".to_string(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    modules: Vec::new(),
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let (stdout, stderr) = run_with_stderr(
+    Command::new("sh")
+      .arg("-c")
+      .arg("ulimit -n 32 && exec \"$0\"")
+      .arg(&exe),
+  )
+  .expect("runs");
+  assert_eq!(stdout, "300\n", "{}", stderr);
+}
+
 /// A program has only what it uses of a module: an `http` server has none of the client
 /// (nor TLS, which a client needs), and a client none of the server.
 #[cfg(feature = "llvm")]

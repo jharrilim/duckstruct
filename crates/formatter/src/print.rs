@@ -84,6 +84,7 @@ fn opens_early(kind: SyntaxKind) -> bool {
         | SyntaxKind::MatchExpression
         | SyntaxKind::ForExpression
         | SyntaxKind::WhileExpression
+        | SyntaxKind::WithExpression
         | SyntaxKind::ConditionalExpression
         | SyntaxKind::ObjectExpression
         | SyntaxKind::ArrayExpression
@@ -337,7 +338,7 @@ impl Printer<'_> {
       MatchExpression => self.after_head(node, BRACES),
       MatchCase => self.match_case(node),
       ConditionalExpression => self.conditional(node, Place::Inside),
-      ForExpression | WhileExpression => self.loop_(node),
+      ForExpression | WhileExpression | WithExpression => self.loop_(node),
       InfixExpression => self.infix(node),
       FunctionCallExpression | ObjectFieldAccessExpression | IndexExpression | TryExpression => {
         self.chain(node)
@@ -976,6 +977,12 @@ impl Printer<'_> {
           if matches!(body.kind(), SyntaxKind::ForBody | SyntaxKind::WhileBody) =>
         {
           docs.extend(inner(&body).map(|b| self.body(&b)));
+        }
+        SyntaxElement::Node(body)
+          if node.kind() == SyntaxKind::WithExpression
+            && body.kind() == SyntaxKind::BlockExpression =>
+        {
+          docs.push(self.body(&body));
         }
         part => {
           if !docs.is_empty() {

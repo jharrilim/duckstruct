@@ -302,6 +302,19 @@ fn loops() {
 }
 
 #[test]
+fn with_let() {
+  check(
+    "with  let c=open( a ){ c.read( ) }",
+    "with let c = open(a) { c.read() }\n",
+  );
+  check(
+    "f ask(a) = with let c = open(a)? {\nc.write(a)?\n  c.read()? }",
+    "f ask(a) = with let c = open(a)? {\n  c.write(a)?\n  c.read()?\n}\n",
+  );
+  unchanged("// Before\nwith let c = open() {\n  // In it\n  c.read()\n}\n");
+}
+
+#[test]
 fn values_below_their_equals_stay_if_they_fit() {
   check("let a =\n  1", "let a = 1\n");
   let source = "f make(name: string): Duck =\n  Duck { name, quacks: 3 }\n";

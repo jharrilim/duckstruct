@@ -1412,6 +1412,33 @@ pub(crate) fn object_field(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::ObjectField)
 }
 
+/// `with let name = value { ... }`: the block, with `name`, which is closed as it ends.
+pub(crate) fn with_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  // `with`, then `let`.
+  p.bump();
+  p.bump();
+  {
+    let m = p.start();
+    p.expect(TokenKind::Identifier);
+    p.bump();
+    m.complete(p, SyntaxKind::WithName);
+  }
+  p.expect(TokenKind::Equals);
+  p.bump();
+  {
+    let m = p.start();
+    p.struct_literals(false, expr);
+    m.complete(p, SyntaxKind::WithValue);
+  }
+  if p.at(TokenKind::LeftBrace) {
+    block_expr(p);
+  } else {
+    p.report(crate::parse_error::Expectations::WithBlock);
+  }
+  m.complete(p, SyntaxKind::WithExpression)
+}
+
 /// `while condition body`, or with a state, `while condition |init| |state| body`: the
 /// state starts as `init`, and while `condition` holds, the body's value replaces it.
 pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {

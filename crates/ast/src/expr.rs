@@ -26,6 +26,7 @@ pub enum Expr {
   Conditional(Conditional),
   ForExpression(ForExpression),
   While(WhileExpression),
+  With(WithExpression),
   Is(IsExpr),
   Match(MatchExpr),
   Await(PrefixKeyword),
@@ -141,6 +142,7 @@ impl Expr {
       SyntaxKind::RangeExpression => Self::Range(Range(node)),
       SyntaxKind::ForExpression => Self::ForExpression(ForExpression(node)),
       SyntaxKind::WhileExpression => Self::While(WhileExpression(node)),
+      SyntaxKind::WithExpression => Self::With(WithExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
       _ => return None,
@@ -173,6 +175,7 @@ impl Expr {
       Self::Conditional(expr) => expr.span(),
       Self::ForExpression(expr) => expr.span(),
       Self::While(expr) => expr.span(),
+      Self::With(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
@@ -1066,6 +1069,47 @@ impl Index {
       .children()
       .filter(|c| c.text_range().start() > bracket)
       .find_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `with let name = value { ... }`.
+#[derive(Debug, Clone)]
+pub struct WithExpression(SyntaxNode);
+impl WithExpression {
+  /// The name, and where it's written.
+  pub fn name_token(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::WithName)?
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .find(|t| t.kind() == SyntaxKind::Identifier)
+  }
+
+  pub fn name(&self) -> Option<String> {
+    self.name_token().map(|t| t.text().to_string())
+  }
+
+  pub fn value(&self) -> Option<Expr> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::WithValue)?
+      .children()
+      .find_map(Expr::cast)
+  }
+
+  pub fn body(&self) -> Option<Block> {
+    self
+      .0
+      .children()
+      .find(|c| c.kind() == SyntaxKind::BlockExpression)
+      .map(Block)
   }
 
   pub fn span(&self) -> TextRange {

@@ -1032,6 +1032,11 @@ impl Renamer<'_> {
         self.expr(db, *body);
         self.scopes.pop();
       }
+      // (The block it's in binds the name `close` uses.)
+      Expr::Closing { body, close, .. } => {
+        self.expr(db, *body);
+        self.expr(db, *close);
+      }
       Expr::PatternRead { temp, .. } => self.rename(temp),
     }
     db.exprs[idx] = e;

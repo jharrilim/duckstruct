@@ -150,6 +150,11 @@ pub enum SyntaxKind {
   ForFromFirst,
   /// `| acc_name , index_name |` before the for-body (fold parameters).
   ForFoldParams,
+  /// `with let name = value { ... }`.
+  WithExpression,
+  /// The name, then the value after its `=`.
+  WithName,
+  WithValue,
   /// `while condition [|init| |state|] body`.
   WhileExpression,
   WhileCondition,

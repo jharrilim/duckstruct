@@ -45,6 +45,9 @@ fail gives a `Result`, which `?` takes apart (see [Errors](../../errors/)).
 | `open(path: string)` | a `Result<Db, SqliteError>`: the database in the file at `path`, made if there's none |
 | `db.close()` | closes it: a `boolean`, `false` if it was already closed |
 
+A [`with let`](../../syntax/#closing-what-you-open-with-let) closes one for you:
+`with let db = open("ducks.db")? { ... }`.
+
 The path `":memory:"` is a database kept in memory, gone once it's closed. That's handy
 for tests.
 

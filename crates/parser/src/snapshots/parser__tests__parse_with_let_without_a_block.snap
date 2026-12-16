@@ -1,0 +1,33 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "with let conn = open()\nprint(conn)"
+---
+Root@0..34
+  WithExpression@0..23
+    Identifier@0..4 "with"
+    Whitespace@4..5 " "
+    Let@5..8 "let"
+    Whitespace@8..9 " "
+    WithName@9..14
+      Identifier@9..13 "conn"
+      Whitespace@13..14 " "
+    Equals@14..15 "="
+    Whitespace@15..16 " "
+    WithValue@16..23
+      FunctionCallExpression@16..23
+        VariableReference@16..20
+          Identifier@16..20 "open"
+        ArgumentList@20..23
+          LeftParenthesis@20..21 "("
+          RightParenthesis@21..22 ")"
+          Whitespace@22..23 "\n"
+  FunctionCallExpression@23..34
+    VariableReference@23..28
+      Identifier@23..28 "print"
+    ArgumentList@28..34
+      LeftParenthesis@28..29 "("
+      VariableReference@29..33
+        Identifier@29..33 "conn"
+      RightParenthesis@33..34 ")"

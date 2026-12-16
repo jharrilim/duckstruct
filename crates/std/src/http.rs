@@ -336,13 +336,13 @@ f __allowed(methods: [string]): string = {
 }
 
 f __serve_connection(
-  conn: Connection,
+  accepted: Connection,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   timeouts: Timeouts,
-) = {
+) = with let conn = accepted {
   let remote = conn.peer()
   let _ = __limit_writes(conn, timeouts.response)
-  let answered = while true |0| |n| {
+  while true |0| |n| {
     match __read_request(conn, remote, timeouts).await {
       Read::Got { request, close } => {
         let res = __settle(handle(request).await, request)
@@ -357,8 +357,6 @@ f __serve_connection(
       Read::End => break n,
     }
   }
-  conn.close()
-  answered
 }
 
 // A handler's value, as a response: an `Err` is a 500, its message on stderr with the
@@ -604,23 +602,20 @@ f __request(client: Client, method: string, url: string, body: bytes, content_ty
   let sent = __request_bytes(client.headers, method, to, body, content_type)?
   match __kept(to.address, to.secure, client.timeout) {
     Option::None => __on_new(client, method, whole, to, sent, client.timeout).await?,
-    Option::Some { value: conn } => {
-      let got = __exchange(conn, client, method, whole, sent).await
-      // The server may close a connection it has heard nothing on just as a request is sent.
-      // One that's safe to send twice is then sent again; the server may have acted on any
-      // other, so only the program can say.
-      let closed = match got {
-        Result::Ok { value } => false,
-        Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => false,
-        Result::Err { error } => !__answered(conn),
+    Option::Some { value } => {
+      let first = with let conn = value {
+        let got = __exchange(conn, client, method, whole, sent).await
+        // The server may close a connection it has heard nothing on just as a request is sent.
+        // One that's safe to send twice is then sent again; the server may have acted on any
+        // other, so only the program can say.
+        let closed = match got {
+          Result::Ok { value: answer } => false,
+          Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => false,
+          Result::Err { error } => !__answered(conn),
+        }
+        { got, again: closed && __repeatable(method), left: __time_left(conn) }
       }
-      let left = __time_left(conn)
-      if closed && __repeatable(method) {
-        conn.close()
-        __on_new(client, method, whole, to, sent, left).await?
-      } else {
-        __done(conn, got)?
-      }
+      if first.again { __on_new(client, method, whole, to, sent, first.left).await? } else { first.got? }
     },
   }
 }
@@ -629,42 +624,32 @@ f __request(client: Client, method: string, url: string, body: bytes, content_ty
 f __repeatable(method: string): boolean =
   method == "GET" || method == "HEAD" || method == "PUT" || method == "DELETE" || method == "OPTIONS" || method == "TRACE"
 
+// The exchange on a new connection, all of it in `timeout` milliseconds.
+f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number): Task<Result<Response, HttpError>> =
+  with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent).await? }
+
+f __open(to: Url, timeout: number): Task<Result<Connection, HttpError>> =
+  if to.secure { __network(__connect_tls_within(to.address, timeout).await) }
+  else { __network(__connect_within(to.address, timeout).await) }
+
 // A response, and whether the connection it came on can take another request.
 struct Exchanged { response: Response, reusable: boolean }
 
-// What an exchange on `conn` gave, with `conn` kept or closed.
-f __done(conn: Connection, got: Result<Exchanged, HttpError>): Result<Response, HttpError> = match got {
-  Result::Ok { value } => {
-    let _ = if value.reusable { __keep(conn) > 0 } else { conn.close() }
-    Result::Ok { value: value.response }
-  },
-  Result::Err { error } => {
-    conn.close()
-    Result::Err { error }
-  },
-}
-
-// The exchange on a new connection, all of it in `timeout` milliseconds.
-f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number): Task<Result<Response, HttpError>> = {
-  let conn =
-    if to.secure { __network(__connect_tls_within(to.address, timeout).await)? }
-    else { __network(__connect_within(to.address, timeout).await)? }
-  __done(conn, __exchange(conn, client, method, url, sent).await)?
-}
-
-// Sends a request on `conn`, and reads its response.
-f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes): Task<Result<Exchanged, HttpError>> = {
+// Sends a request on `conn`, and reads its response. If `conn` can take another request it's
+// given up for that, so closing it after does nothing.
+f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes): Task<Result<Response, HttpError>> = {
   let wrote = __network(conn.write(sent).await)
   // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
   let got = __read_response(conn, url, method == "HEAD", client.max_body).await
   match got {
     Result::Ok { value } => {
       let sent_all = match wrote { Result::Ok { value: n } => true, Result::Err { error } => false }
-      Exchanged { response: value.response, reusable: value.reusable && sent_all }
+      let _ = if value.reusable && sent_all { __keep(conn) } else { 0 }
+      value.response
     },
     Result::Err { error } => {
       let _ = wrote?
-      got?
+      got?.response
     },
   }
 }

@@ -1,0 +1,37 @@
+// `with let` around an `await`.
+use json::{ JsonError }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+struct Page { text: string }
+
+f pause<T>(value: T | Task<T>) = value.await
+f fetch(json: string): Task<Result<Page, JsonError>> = Page::decode(pause(json).await)
+
+f visit(name: string, json: string) = {
+  let page = with let d = (Door { name }) {
+    print("in " + d.name)
+    let first = fetch(json).await?
+    print("read " + d.name)
+    first.text + pause("!").await
+  }
+  "done " + page
+}
+
+for v in [["a", "{\"text\": \"one\"}"], ["b", "nope"]] |0| |n| {
+  match visit(v[0], v[1]).await {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  }
+  n + 1
+}
+// Opened by waiting, and left by a `break`.
+f door(name: string): Task<Door> = Door { name: pause(name).await }
+let left = for n in [1, 2, 3] |"none"| |acc| with let d = door("d${n}").await {
+  if pause(n).await == 2 { break d.name }
+  acc
+}
+print(left)
+// And run without tasks.
+print((sync visit("s", "{\"text\": \"sync\"}"))?)
