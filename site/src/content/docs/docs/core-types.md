@@ -286,3 +286,8 @@ more precisely, and fold such expressions into their result when compiling
 let answer = 6 * 7   // its type is 42
 print(answer)
 ```
+
+A struct's fields keep the values they're given, also in the functions it's passed to:
+in `f area(c) = c.r * c.r`, `area(Circle { r: 3 })` is `9`. A field declared with a type
+wider than its value's (a `number | string` holding `1`, an array of handlers) is read
+as its declared type.

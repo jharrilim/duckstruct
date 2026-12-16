@@ -1009,7 +1009,7 @@ impl TyCheck {
   /// the enum, when `ty` is one variant of it (`Option::None` may become `Option::Some`);
   /// otherwise `ty` itself.
   pub(super) fn fold_start(&self, ty: &Ty) -> Ty {
-    if let Ty::Instance(name, args) = ty {
+    if let Ty::Instance(name, args, _) = ty {
       if let Some((enum_name, _)) = name.rsplit_once("::") {
         if self.enum_variants.contains_key(enum_name) {
           return self.enum_ty(enum_name, args);
@@ -1030,8 +1030,8 @@ impl TyCheck {
   fn variants_of(enum_ty: &Ty, ty: &Ty) -> bool {
     let variants = enum_ty.members();
     ty.members().iter().all(|m| {
-      matches!(m, Ty::Instance(name, _)
-        if variants.iter().any(|v| matches!(v, Ty::Instance(v, _) if v == name)))
+      matches!(m, Ty::Instance(name, _, _)
+        if variants.iter().any(|v| matches!(v, Ty::Instance(v, _, _) if v == name)))
     })
   }
 
@@ -1041,7 +1041,7 @@ impl TyCheck {
   fn enum_like(&self, enum_ty: &Ty, ty: &Ty) -> Ty {
     let mut known: Vec<Ty> = Vec::new();
     for member in ty.members().into_iter().chain(enum_ty.members()) {
-      let Ty::Instance(_, args) = member else {
+      let Ty::Instance(_, args, _) = member else {
         continue;
       };
       if known.len() < args.len() {
@@ -1060,7 +1060,7 @@ impl TyCheck {
         .members()
         .into_iter()
         .map(|m| match m {
-          Ty::Instance(name, _) => Ty::Instance(name, known.clone()),
+          Ty::Instance(name, _, _) => Ty::Instance(name, known.clone(), None),
           other => other,
         })
         .collect::<Vec<_>>(),

@@ -270,7 +270,7 @@ impl TyCheck {
       return Some(space.clone());
     }
     let ty = match &atom.ty {
-      Ty::Instance(struct_name, args) => self
+      Ty::Instance(struct_name, args, _) => self
         .instance_field(struct_name, args, name, module_map)?
         .deconst(),
       Ty::Object(Some(fields)) => fields.get(name)?.deconst(),
@@ -304,7 +304,7 @@ impl TyCheck {
         Self::value_written(&atom.ty)
       } else {
         let head = match &atom.ty {
-          Ty::Instance(name, _) => name.to_string(),
+          Ty::Instance(name, _, _) => name.to_string(),
           ty => ty.written().to_string(),
         };
         let fields: Vec<String> = atom

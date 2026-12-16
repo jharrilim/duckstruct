@@ -33,6 +33,10 @@ impl ArrayTy {
   }
 }
 
+/// The fields of a struct instance with what's known of their values (see `Ty::Instance`):
+/// `None` when no value is known.
+pub type KnownFields = Option<Rc<FxIndexMap<String, Ty>>>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
   Number(Option<f64>),
@@ -48,8 +52,11 @@ pub enum Ty {
     params: Vec<Ty>,
     ret: Option<Box<Ty>>,
   },
-  /// Nominal instance of a struct (displayed as the struct name).
-  Instance(Name, Vec<Ty>),
+  /// Nominal instance of a struct (displayed as the struct name), with its type arguments
+  /// and, when any field's value is known, the type of each field with its value
+  /// (`Circle { r: 1 }`): reading the field gives that type. Values don't make it another
+  /// type; like other values they go when joined (`deconst`).
+  Instance(Name, Vec<Ty>, KnownFields),
   /// A type parameter (`T` in `struct Box<T>`), inside the declaration introducing it.
   /// Replaced by the instance's argument where the declaration is used.
   Param(Name),
@@ -111,7 +118,7 @@ impl Ty {
       Ty::Map(k, v) => matches!(**k, Ty::Never) || v.has_open_map(),
       Ty::Array(a) => a.element().has_open_map(),
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_open_map),
-      Ty::Instance(_, args) => args.iter().any(Ty::has_open_map),
+      Ty::Instance(_, args, _) => args.iter().any(Ty::has_open_map),
       Ty::Union(members) => members.iter().any(Ty::has_open_map),
       _ => false,
     }
@@ -211,7 +218,8 @@ impl Ty {
         params: _,
         ret: Some(_)
       }
-      | Ty::Object(Some(_)))
+      | Ty::Object(Some(_))
+      | Ty::Instance(_, _, Some(_)))
   }
 
   pub fn type_eq(&self, other: &Ty) -> bool {
@@ -232,7 +240,7 @@ impl Ty {
       }
       (Ty::Object(_), Ty::Object(_)) => true,
       // Type arguments match when each pair does; none given (`[]`) fits any.
-      (Ty::Instance(a, x), Ty::Instance(b, y)) => {
+      (Ty::Instance(a, x, _), Ty::Instance(b, y, _)) => {
         a == b
           && (x.is_empty()
             || y.is_empty()
@@ -334,15 +342,15 @@ impl Ty {
         Some(Ty::map_of(&part(a, b), &part(x, y)))
       }
       // Instances of one struct, of a `[:]` and of what it becomes: argument by argument.
-      (Ty::Instance(a, x), Ty::Instance(b, y))
+      (Ty::Instance(a, x, _), Ty::Instance(b, y, _))
         if a == b && x.len() == y.len() && (self.has_open_map() || other.has_open_map()) =>
       {
         let args = x.iter().zip(y).map(|(p, q)| p.join(q));
-        Some(Ty::Instance(*a, args.collect::<Option<Vec<_>>>()?))
+        Some(Ty::Instance(*a, args.collect::<Option<Vec<_>>>()?, None))
       }
       // Instances of one struct: each type argument either knows (`Option::Some` whose
       // argument isn't known yet, and an `Option::Some<number>`, are `Option::Some<number>`).
-      (Ty::Instance(a, x), Ty::Instance(b, y)) if a == b && self.type_eq(other) => {
+      (Ty::Instance(a, x, _), Ty::Instance(b, y, _)) if a == b && self.type_eq(other) => {
         let known = |t: &Ty| !matches!(t, Ty::Generic);
         let args = if x.is_empty() {
           y.clone()
@@ -354,7 +362,11 @@ impl Ty {
             .map(|(p, q)| if known(p) { p.clone() } else { q.clone() })
             .collect()
         };
-        Some(Ty::Instance(*a, args.iter().map(Ty::deconst).collect()))
+        Some(Ty::Instance(
+          *a,
+          args.iter().map(Ty::deconst).collect(),
+          None,
+        ))
       }
       // Objects with the same fields join field by field, when each pair does; others are
       // just objects.
@@ -399,7 +411,9 @@ impl Ty {
         params: params.iter().map(|p| p.deconst()).collect(),
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
       },
-      Ty::Instance(name, args) => Ty::Instance(*name, args.iter().map(Ty::deconst).collect()),
+      Ty::Instance(name, args, _) => {
+        Ty::Instance(*name, args.iter().map(Ty::deconst).collect(), None)
+      }
       Ty::Param(name) => Ty::Param(*name),
       Ty::Trait(name) => Ty::Trait(*name),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
@@ -533,7 +547,7 @@ impl Ty {
         params_ok && ret_ok
       }
       // Each type argument fits; an unknown one (`_`) or none given fits any.
-      (Ty::Instance(r, x), Ty::Instance(a, y)) => {
+      (Ty::Instance(r, x, _), Ty::Instance(a, y, _)) => {
         r == a
           && (x.is_empty()
             || y.is_empty()
@@ -729,7 +743,7 @@ fn union_shown(members: &[Ty]) -> Vec<Shown<'_>> {
   let names: Vec<&str> = members
     .iter()
     .filter_map(|m| match m {
-      Ty::Instance(name, _) => Some(name.as_str()),
+      Ty::Instance(name, _, _) => Some(name.as_str()),
       _ => None,
     })
     .collect();
@@ -755,7 +769,7 @@ fn union_shown(members: &[Ty]) -> Vec<Shown<'_>> {
   let mut out: Vec<Shown<'_>> = Vec::new();
   for m in members {
     let enum_name = match m {
-      Ty::Instance(name, _) => name
+      Ty::Instance(name, _, _) => name
         .split_once("::")
         .map(|(e, _)| e)
         .filter(|e| whole.iter().any(|w| w == e)),
@@ -775,7 +789,7 @@ fn union_shown(members: &[Ty]) -> Vec<Shown<'_>> {
     let variants: Vec<&Vec<Ty>> = members
       .iter()
       .filter_map(|v| match v {
-        Ty::Instance(name, args) if name.split_once("::").map(|(e, _)| e) == Some(enum_name) => {
+        Ty::Instance(name, args, _) if name.split_once("::").map(|(e, _)| e) == Some(enum_name) => {
           Some(args)
         }
         _ => None,
@@ -811,7 +825,7 @@ impl Ty {
       Ty::Generic => true,
       Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => t.has_unknown(),
       Ty::Map(k, v) => k.has_unknown() || v.has_unknown(),
-      Ty::Array(ArrayTy::Elements(ts)) | Ty::Union(ts) | Ty::Instance(_, ts) => {
+      Ty::Array(ArrayTy::Elements(ts)) | Ty::Union(ts) | Ty::Instance(_, ts, _) => {
         ts.iter().any(Ty::has_unknown)
       }
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_unknown),
@@ -869,7 +883,7 @@ impl Display for Written<'_> {
           Some(r) => write!(f, ": {}", r.written()),
         }
       }
-      Ty::Instance(name, args) => write_instance(f, name, args, |t| t.written().to_string()),
+      Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.written().to_string()),
       Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
       Ty::Map(k, v) => match (&**k, &**v) {
@@ -965,7 +979,7 @@ impl Display for Ty {
       Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
-      Ty::Instance(name, args) => write_instance(f, name, args, |t| t.to_string()),
+      Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.to_string()),
       Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t),

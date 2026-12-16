@@ -193,7 +193,7 @@ impl TyCheck {
       Ty::Object(Some(fields)) => fields.values().any(|f| self.holds_task_in(f, inside)),
       Ty::Union(members) => members.iter().any(|m| self.holds_task_in(m, inside)),
       Ty::Map(_, value) => self.holds_task_in(value, inside),
-      Ty::Instance(name, args) => {
+      Ty::Instance(name, args, _) => {
         if args.iter().any(|a| self.holds_task_in(a, inside)) {
           return true;
         }

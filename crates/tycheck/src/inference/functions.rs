@@ -435,11 +435,11 @@ impl TyCheck {
     let actual = filled.as_ref().unwrap_or(actual);
     let declared_members = declared.members();
     let fix = |m: &Ty| -> Ty {
-      let Ty::Instance(name, args) = m else {
+      let Ty::Instance(name, args, _) = m else {
         return m.clone();
       };
       let declared_args = declared_members.iter().find_map(|d| match d {
-        Ty::Instance(n, dargs) if n == name && !dargs.is_empty() => Some(dargs),
+        Ty::Instance(n, dargs, _) if n == name && !dargs.is_empty() => Some(dargs),
         _ => None,
       });
       let Some(dargs) = declared_args else {
@@ -456,7 +456,7 @@ impl TyCheck {
           }
         })
         .collect();
-      Ty::Instance(*name, args)
+      Ty::Instance(*name, args, None)
     };
     match actual {
       Ty::Union(members) => Ty::Union(members.iter().map(fix).collect()),
@@ -529,7 +529,7 @@ impl TyCheck {
   pub(super) fn mentions_param(ty: &Ty) -> bool {
     match ty {
       Ty::Param(_) => true,
-      Ty::Instance(_, args) => args.iter().any(Self::mentions_param),
+      Ty::Instance(_, args, _) => args.iter().any(Self::mentions_param),
       Ty::Array(ArrayTy::Of(e)) => Self::mentions_param(e),
       Ty::Array(ArrayTy::Elements(es)) | Ty::Union(es) => es.iter().any(Self::mentions_param),
       Ty::Object(Some(fields)) => fields.values().any(Self::mentions_param),

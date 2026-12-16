@@ -15,7 +15,7 @@ impl TyCheck {
         .get(name)
         .into_iter()
         .flatten()
-        .map(|v| Ty::Instance(v.into(), args.to_vec()))
+        .map(|v| Ty::Instance(v.into(), args.to_vec(), None))
         .collect::<Vec<_>>(),
     )
   }
@@ -72,7 +72,7 @@ impl TyCheck {
     let sub = |t: &Ty| Self::substitute(t, bindings);
     match ty {
       Ty::Param(name) => bindings.get(name.as_str()).cloned().unwrap_or(Ty::Generic),
-      Ty::Instance(name, args) => Ty::Instance(*name, args.iter().map(sub).collect()),
+      Ty::Instance(name, args, _) => Ty::Instance(*name, args.iter().map(sub).collect(), None),
       Ty::Array(ArrayTy::Of(e)) => Ty::array_of(sub(e)),
       Ty::Array(ArrayTy::Elements(es)) => Ty::array_elements(es.iter().map(sub).collect()),
       Ty::Object(Some(fields)) => Ty::Object(Some(
@@ -201,7 +201,7 @@ impl TyCheck {
         _ if self.struct_names.contains(name) => {
           let params = self.params_of(name, module_map).len();
           let args = self.checked_args(name, params, args, span);
-          Ty::Instance(name.into(), args)
+          Ty::Instance(name.into(), args, None)
         }
         // An enum: any of its variants, which share its type parameters.
         _ if self.enum_variants.contains_key(name) => {
@@ -245,7 +245,7 @@ impl TyCheck {
         let name = format!("{}::{}", enum_name, variant);
         let params = self.params_of(&name, module_map).len();
         let args = self.checked_args(&name, params, args, span);
-        Ty::Instance(name.into(), args)
+        Ty::Instance(name.into(), args, None)
       }
       [enum_name, variant] if self.enum_variants.contains_key(enum_name) => {
         self.push_no_variant(enum_name, variant, span);
@@ -257,7 +257,7 @@ impl TyCheck {
           Some(dep) if dep.struct_fields.contains_key(name) => {
             let params = dep.struct_params.get(name).map(Vec::len).unwrap_or(0);
             let args = self.checked_args(name, params, args, span);
-            Ty::Instance(name.into(), args)
+            Ty::Instance(name.into(), args, None)
           }
           Some(_) => {
             self.diagnostics.push_labeled(
@@ -420,7 +420,7 @@ impl TyCheck {
         params.iter().any(Self::mentions_trait_anywhere)
           || ret.as_deref().is_some_and(Self::mentions_trait_anywhere)
       }
-      Ty::Instance(_, args) => args.iter().any(Self::mentions_trait_anywhere),
+      Ty::Instance(_, args, _) => args.iter().any(Self::mentions_trait_anywhere),
       Ty::Task(t) => Self::mentions_trait_anywhere(t),
       Ty::Map(k, v) => Self::mentions_trait_anywhere(k) || Self::mentions_trait_anywhere(v),
       Ty::Object(Some(fields)) => fields.values().any(Self::mentions_trait_anywhere),
@@ -539,7 +539,7 @@ impl TyCheck {
   pub(super) fn structural_view(&self, ty: &Ty, module_map: Option<&ModuleMap<'_>>) -> Ty {
     match ty {
       // A struct's fields, plus the trait methods it implements.
-      Ty::Instance(name, args) => match self.instance_fields(name, args, module_map) {
+      Ty::Instance(name, args, _) => match self.instance_fields(name, args, module_map) {
         Some(fields) => {
           let mut all: FxIndexMap<String, Ty> = fields.into_iter().collect();
           all.extend(self.implemented_methods(name));

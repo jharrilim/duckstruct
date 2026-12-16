@@ -306,9 +306,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       // layout, since its values nest to any depth: unknown here, so values' own kinds
       // decide (each depth is its own kind).
       // A struct that holds itself: boxed, so its values can nest to any depth.
-      Ty::Instance(name, args) if self.holds_itself(name) => self.box_kind(name, args),
-      Ty::Instance(name, _) if self.resolving.borrow().iter().any(|r| r == name) => None,
-      Ty::Instance(name, args) => {
+      Ty::Instance(name, args, _) if self.holds_itself(name) => self.box_kind(name, args),
+      Ty::Instance(name, _, _) if self.resolving.borrow().iter().any(|r| r == name) => None,
+      Ty::Instance(name, args, _) => {
         self.resolving.borrow_mut().push(name.to_string());
         let kind = self.instance_kind(name, args);
         self.resolving.borrow_mut().pop();
@@ -401,7 +401,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       while let Some(t) = stack.pop() {
         match t {
           // One in a type argument too: `Option<Nest>` is how a `Nest` holds another.
-          Ty::Instance(n, args) => {
+          Ty::Instance(n, args, _) => {
             out.push(n.to_string());
             stack.extend(args);
           }
