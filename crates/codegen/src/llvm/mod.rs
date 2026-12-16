@@ -145,6 +145,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.memory_report
   }
 
+  pub(crate) fn address_sanitizer(&self) -> bool {
+    self.address_sanitizer
+  }
+
   /// The program lowered to MIR, with reference counting inserted, printed (for tests and
   /// debugging).
   pub fn mir_text(&self) -> Result<String, String> {

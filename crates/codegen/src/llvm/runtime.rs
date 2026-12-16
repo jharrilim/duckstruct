@@ -3,7 +3,11 @@
 //! through `ds_free`. Strings and array buffers are counted blocks from `ds_alloc_rc`:
 //! a `{ count, length, capacity }` header, then the payload (see `rc` for `dup`/`drop`).
 //!
-//! Normally both are thin private wrappers around `malloc`/`free`, which LLVM inlines away.
+//! Blocks of up to `SMALL_LIMIT` bytes come from the runtime's own pool (see
+//! `define_pool`): a block freed is kept on a list of free blocks of its size, for the next
+//! allocation of that size to take, which is a few loads and stores where `malloc` takes a
+//! hundred or more instructions. Bigger ones are `malloc`'s. The pool is left out under
+//! AddressSanitizer, which finds memory used after it's freed only in what `malloc` gives.
 //! With the memory report on (`LlvmGenerator::with_memory_report`), they also count, and
 //! `main` ends by printing the counts to stderr:
 //!
@@ -89,6 +93,7 @@ pub(crate) fn define<'ctx>(
   module: &Module<'ctx>,
   builder: &Builder<'ctx>,
   report: bool,
+  pooled: bool,
 ) -> Result<(), String> {
   let ptr_t = context.ptr_type(AddressSpace::default());
   let i64_t = context.i64_type();
@@ -96,6 +101,20 @@ pub(crate) fn define<'ctx>(
   let void_t = context.void_type();
   let malloc = libc(module, "malloc", ptr_t.fn_type(&[i64_t.into()], false));
   let free = libc(module, "free", void_t.fn_type(&[ptr_t.into()], false));
+  let realloc = libc(
+    module,
+    "realloc",
+    ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
+  );
+  let raw = if pooled {
+    define_pool(context, module, builder)?
+  } else {
+    Raw {
+      alloc: malloc,
+      free,
+      realloc: None,
+    }
+  };
   let counters = report.then(|| {
     (
       counter(context, module, "ds_live"),
@@ -115,7 +134,7 @@ pub(crate) fn define<'ctx>(
     add_to(context, builder, allocations, one)?;
     add_to(context, builder, bytes, size)?;
   }
-  let call = e(builder.build_call(malloc, &[BasicMetadataValueEnum::from(size)], "mem"))?;
+  let call = e(builder.build_call(raw.alloc, &[BasicMetadataValueEnum::from(size)], "mem"))?;
   let ValueKind::Basic(mem) = call.try_as_basic_value() else {
     return Err("malloc returned no value".to_string());
   };
@@ -156,11 +175,6 @@ pub(crate) fn define<'ctx>(
 
   // ds_realloc(block, old_size, new_size): grow a block (moving it if needed). Counted as
   // `new_size - old_size` more bytes; it's still one allocation.
-  let realloc = libc(
-    module,
-    "realloc",
-    ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
-  );
   let realloc_fn = module.add_function(
     REALLOC,
     ptr_t.fn_type(&[ptr_t.into(), i64_t.into(), i64_t.into()], false),
@@ -184,7 +198,14 @@ pub(crate) fn define<'ctx>(
     let grown = e(builder.build_int_sub(new_size, old_size, "grown"))?;
     add_to(context, builder, bytes, grown)?;
   }
-  let call = e(builder.build_call(realloc, &[block.into(), new_size.into()], "moved"))?;
+  let call = match raw.realloc {
+    Some(pool_realloc) => e(builder.build_call(
+      pool_realloc,
+      &[block.into(), old_size.into(), new_size.into()],
+      "moved",
+    ))?,
+    None => e(builder.build_call(realloc, &[block.into(), new_size.into()], "moved"))?,
+  };
   let ValueKind::Basic(moved) = call.try_as_basic_value() else {
     return Err("realloc returned no value".to_string());
   };
@@ -204,7 +225,7 @@ pub(crate) fn define<'ctx>(
   if let Some((live, _, _)) = counters {
     add_to(context, builder, live, i64_t.const_all_ones())?;
   }
-  e(builder.build_call(free, &[ptr.into()], ""))?;
+  e(builder.build_call(raw.free, &[ptr.into()], ""))?;
   e(builder.build_unconditional_branch(done))?;
   builder.position_at_end(done);
   e(builder.build_return(None))?;
@@ -238,4 +259,240 @@ pub(crate) fn define<'ctx>(
   }
   builder.clear_insertion_position();
   Ok(())
+}
+
+/// The functions under `ds_alloc`, `ds_free` and `ds_realloc`, which count: `malloc`'s, or
+/// the pool's. `realloc` takes the old size too (`block, old_size, new_size`); `None` is
+/// libc's `realloc`.
+struct Raw<'ctx> {
+  alloc: FunctionValue<'ctx>,
+  free: FunctionValue<'ctx>,
+  realloc: Option<FunctionValue<'ctx>>,
+}
+
+/// The biggest block the pool gives; bigger ones are `malloc`'s.
+const SMALL_LIMIT: u64 = 1024;
+/// Blocks come in sizes of multiples of this, which is also their alignment, as `malloc`'s.
+const GRAIN: u64 = 16;
+/// The bytes the pool takes from `malloc` at a time, to cut blocks from.
+const CHUNK_BYTES: u64 = 64 * 1024;
+
+/// Define the pool: `ds_pool_alloc(i64 size) -> ptr`, `ds_pool_free(ptr)` (not null) and
+/// `ds_pool_realloc(ptr, i64 old_size, i64 new_size) -> ptr`.
+///
+/// Every block has `GRAIN` bytes before it, the last 8 of which say what it is: its size
+/// class `c` (it has room for `c * GRAIN` bytes), or 0 for a block of `malloc`'s, which
+/// starts at the prefix. A free block of class `c` is on the list `ds_free_blocks[c]`,
+/// linked through its first 8 bytes. Blocks are cut, in order, from a chunk the pool takes
+/// from `malloc` (`ds_pool_cut`), when the list for their size is empty; chunks and blocks
+/// are never given back to `malloc`, but freed blocks are used again.
+///
+/// The lists and the chunk being cut are each thread's own (thread-local), so a thread
+/// that allocates (the file helper, `llvm::io`) needs no lock. A block freed on another
+/// thread than the one it came from goes on that thread's list.
+fn define_pool<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+) -> Result<Raw<'ctx>, String> {
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let i64_t = context.i64_type();
+  let i8_t = context.i8_type();
+  let void_t = context.void_type();
+  let malloc = libc(module, "malloc", ptr_t.fn_type(&[i64_t.into()], false));
+  let free = libc(module, "free", void_t.fn_type(&[ptr_t.into()], false));
+  let realloc = libc(
+    module,
+    "realloc",
+    ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false),
+  );
+  let classes = (SMALL_LIMIT / GRAIN + 1) as u32;
+  let lists_t = ptr_t.array_type(classes);
+  // A thread-local's address is taken through `llvm.threadlocal.address` where it's used,
+  // so it isn't worked out once and kept (in a coroutine's frame, past a wait).
+  let tls_address = super::tasks::intrinsic(module, "llvm.threadlocal.address", &[ptr_t.into()])?;
+  let here = |g: GlobalValue<'ctx>| -> Result<inkwell::values::PointerValue<'ctx>, String> {
+    let site = e(builder.build_call(tls_address, &[g.as_pointer_value().into()], "here"))?;
+    match site.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v.into_pointer_value()),
+      _ => Err("llvm.threadlocal.address gave no value".to_string()),
+    }
+  };
+  let thread_global = |name: &str, ty: inkwell::types::BasicTypeEnum<'ctx>| {
+    let g = module.add_global(ty, None, name);
+    g.set_initializer(&ty.const_zero());
+    g.set_linkage(Linkage::Private);
+    g.set_thread_local_mode(Some(inkwell::ThreadLocalMode::LocalExecTLSModel));
+    g
+  };
+  let lists = thread_global("ds_free_blocks", lists_t.into());
+  let next_cut = thread_global("ds_pool_next", ptr_t.into());
+  let chunk_end = thread_global("ds_pool_end", ptr_t.into());
+  let int = |n: u64| i64_t.const_int(n, false);
+  let at = |base, offset| unsafe { e(builder.build_gep(i8_t, base, &[offset], "at")) };
+  let call = |f: FunctionValue<'ctx>, args: &[BasicMetadataValueEnum<'ctx>], name: &str| {
+    let site = e(builder.build_call(f, args, name))?;
+    match site.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v.into_pointer_value()),
+      _ => Err(format!("{} gave no value", name)),
+    }
+  };
+  let list_of = |class| -> Result<inkwell::values::PointerValue<'ctx>, String> {
+    unsafe { e(builder.build_gep(lists_t, here(lists)?, &[int(0), class], "list")) }
+  };
+
+  // ds_pool_cut(class): a new block of `class`, cut from this thread's chunk, or from a new
+  // one when what's left of it is too small. Not on the way of most allocations.
+  let cut = module.add_function("ds_pool_cut", ptr_t.fn_type(&[i64_t.into()], false), None);
+  cut.set_linkage(Linkage::Private);
+  for kind in ["noinline", "cold"] {
+    let id = inkwell::attributes::Attribute::get_named_enum_kind_id(kind);
+    cut.add_attribute(
+      inkwell::attributes::AttributeLoc::Function,
+      context.create_enum_attribute(id, 0),
+    );
+  }
+  let [entry, fresh, take] = ["entry", "fresh", "take"].map(|n| context.append_basic_block(cut, n));
+  builder.position_at_end(entry);
+  let class = cut.get_nth_param(0).expect("class").into_int_value();
+  let block_bytes = e(builder.build_int_mul(class, int(GRAIN), "bytes"))?;
+  let slot = e(builder.build_int_add(block_bytes, int(GRAIN), "slot"))?;
+  let (next_at, end_at) = (here(next_cut)?, here(chunk_end)?);
+  let next = e(builder.build_load(ptr_t, next_at, "next"))?.into_pointer_value();
+  let end = e(builder.build_load(ptr_t, end_at, "end"))?.into_pointer_value();
+  let next_n = e(builder.build_ptr_to_int(next, i64_t, "next_n"))?;
+  let end_n = e(builder.build_ptr_to_int(end, i64_t, "end_n"))?;
+  let left = e(builder.build_int_sub(end_n, next_n, "left"))?;
+  // A null chunk has nothing left (`end - next` is 0).
+  let fits = e(builder.build_int_compare(inkwell::IntPredicate::UGE, left, slot, "fits"))?;
+  e(builder.build_conditional_branch(fits, take, fresh))?;
+  builder.position_at_end(fresh);
+  let chunk = call(malloc, &[int(CHUNK_BYTES).into()], "chunk")?;
+  let chunk_end_v = at(chunk, int(CHUNK_BYTES))?;
+  e(builder.build_store(end_at, chunk_end_v))?;
+  e(builder.build_unconditional_branch(take))?;
+  builder.position_at_end(take);
+  let from = e(builder.build_phi(ptr_t, "from"))?;
+  from.add_incoming(&[(&next, entry), (&chunk, fresh)]);
+  let from = from.as_basic_value().into_pointer_value();
+  let after = at(from, slot)?;
+  e(builder.build_store(next_at, after))?;
+  let tag = at(from, int(GRAIN - 8))?;
+  e(builder.build_store(tag, class))?;
+  let block = at(from, int(GRAIN))?;
+  e(builder.build_return(Some(&block)))?;
+
+  // ds_pool_alloc(size): a free block of its class, else a new one; `malloc`'s above
+  // `SMALL_LIMIT`.
+  let alloc = module.add_function("ds_pool_alloc", ptr_t.fn_type(&[i64_t.into()], false), None);
+  alloc.set_linkage(Linkage::Private);
+  let [entry, small, reuse, new, large] =
+    ["entry", "small", "reuse", "new", "large"].map(|n| context.append_basic_block(alloc, n));
+  builder.position_at_end(entry);
+  let size = alloc.get_nth_param(0).expect("size").into_int_value();
+  let is_small = e(builder.build_int_compare(
+    inkwell::IntPredicate::ULE,
+    size,
+    int(SMALL_LIMIT),
+    "is_small",
+  ))?;
+  e(builder.build_conditional_branch(is_small, small, large))?;
+  builder.position_at_end(small);
+  // Class 0 means `malloc`'s, so a block of no bytes is of class 1.
+  let empty = e(builder.build_int_compare(inkwell::IntPredicate::EQ, size, int(0), "empty"))?;
+  let size1 = e(builder.build_select(empty, int(1), size, "size1"))?.into_int_value();
+  let rounded = e(builder.build_int_add(size1, int(GRAIN - 1), "rounded"))?;
+  let class =
+    e(builder.build_right_shift(rounded, int(GRAIN.trailing_zeros() as u64), false, "class"))?;
+  let list = list_of(class)?;
+  let head = e(builder.build_load(ptr_t, list, "head"))?.into_pointer_value();
+  let none = e(builder.build_is_null(head, "none"))?;
+  e(builder.build_conditional_branch(none, new, reuse))?;
+  builder.position_at_end(reuse);
+  let rest = e(builder.build_load(ptr_t, head, "rest"))?;
+  e(builder.build_store(list, rest))?;
+  e(builder.build_return(Some(&head)))?;
+  builder.position_at_end(new);
+  let made = call(cut, &[class.into()], "made")?;
+  e(builder.build_return(Some(&made)))?;
+  builder.position_at_end(large);
+  let total = e(builder.build_int_add(size, int(GRAIN), "total"))?;
+  let mem = call(malloc, &[total.into()], "mem")?;
+  let tag = at(mem, int(GRAIN - 8))?;
+  e(builder.build_store(tag, int(0)))?;
+  let block = at(mem, int(GRAIN))?;
+  e(builder.build_return(Some(&block)))?;
+
+  // The class a block says it is.
+  let class_of = |block| -> Result<IntValue<'ctx>, String> {
+    let tag = at(block, i64_t.const_int((-8i64) as u64, true))?;
+    Ok(e(builder.build_load(i64_t, tag, "class"))?.into_int_value())
+  };
+
+  // ds_pool_free(block): onto the list of its class, or back to `malloc`.
+  let free_fn = module.add_function("ds_pool_free", void_t.fn_type(&[ptr_t.into()], false), None);
+  free_fn.set_linkage(Linkage::Private);
+  let [entry, keep, give] =
+    ["entry", "keep", "give"].map(|n| context.append_basic_block(free_fn, n));
+  builder.position_at_end(entry);
+  let block = free_fn
+    .get_nth_param(0)
+    .expect("block")
+    .into_pointer_value();
+  let class = class_of(block)?;
+  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::EQ, class, int(0), "mallocs"))?;
+  e(builder.build_conditional_branch(mallocs, give, keep))?;
+  builder.position_at_end(keep);
+  let list = list_of(class)?;
+  let head = e(builder.build_load(ptr_t, list, "head"))?;
+  e(builder.build_store(block, head))?;
+  e(builder.build_store(list, block))?;
+  e(builder.build_return(None))?;
+  builder.position_at_end(give);
+  let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
+  e(builder.build_call(free, &[start.into()], ""))?;
+  e(builder.build_return(None))?;
+
+  // ds_pool_realloc(block, old_size, new_size): the block itself while it has room; else
+  // a new one, with what it held. `malloc`'s stay `malloc`'s.
+  let realloc_fn = module.add_function(
+    "ds_pool_realloc",
+    ptr_t.fn_type(&[ptr_t.into(), i64_t.into(), i64_t.into()], false),
+    None,
+  );
+  realloc_fn.set_linkage(Linkage::Private);
+  let [entry, pooled, same, moved, large] = ["entry", "pooled", "same", "moved", "large"]
+    .map(|n| context.append_basic_block(realloc_fn, n));
+  builder.position_at_end(entry);
+  let param = |i| realloc_fn.get_nth_param(i).expect("parameter");
+  let block = param(0).into_pointer_value();
+  let old_size = param(1).into_int_value();
+  let new_size = param(2).into_int_value();
+  let class = class_of(block)?;
+  let mallocs = e(builder.build_int_compare(inkwell::IntPredicate::EQ, class, int(0), "mallocs"))?;
+  e(builder.build_conditional_branch(mallocs, large, pooled))?;
+  builder.position_at_end(pooled);
+  let room = e(builder.build_int_mul(class, int(GRAIN), "room"))?;
+  let fits = e(builder.build_int_compare(inkwell::IntPredicate::ULE, new_size, room, "fits"))?;
+  e(builder.build_conditional_branch(fits, same, moved))?;
+  builder.position_at_end(same);
+  e(builder.build_return(Some(&block)))?;
+  builder.position_at_end(moved);
+  let to = call(alloc, &[new_size.into()], "to")?;
+  e(builder.build_memcpy(to, GRAIN as u32, block, GRAIN as u32, old_size))?;
+  e(builder.build_call(free_fn, &[block.into()], ""))?;
+  e(builder.build_return(Some(&to)))?;
+  builder.position_at_end(large);
+  let start = at(block, i64_t.const_int((-(GRAIN as i64)) as u64, true))?;
+  let total = e(builder.build_int_add(new_size, int(GRAIN), "total"))?;
+  let mem = call(realloc, &[start.into(), total.into()], "mem")?;
+  let to = at(mem, int(GRAIN))?;
+  e(builder.build_return(Some(&to)))?;
+
+  builder.clear_insertion_position();
+  Ok(Raw {
+    alloc,
+    free: free_fn,
+    realloc: Some(realloc_fn),
+  })
 }

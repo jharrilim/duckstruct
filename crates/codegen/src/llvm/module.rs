@@ -139,7 +139,10 @@ pub(crate) fn declare_runtime<'ctx>(
   let f64_type = context.f64_type();
   let i8_ptr_ty = context.ptr_type(AddressSpace::default());
   // Every allocation goes through the runtime's `ds_alloc`.
-  super::runtime::define(context, module, builder, generator.memory_report())?;
+  // AddressSanitizer finds memory used after it's freed only in what `malloc` gives: blocks
+  // kept for reuse would hide that.
+  let pooled = !generator.address_sanitizer();
+  super::runtime::define(context, module, builder, generator.memory_report(), pooled)?;
   let mut functions: HashMap<String, FunctionValue> = HashMap::new();
 
   for (name, param_count) in external_functions.iter() {

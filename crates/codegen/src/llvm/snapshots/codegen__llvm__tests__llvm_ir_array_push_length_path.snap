@@ -6,13 +6,140 @@ expression: normalize_llvm_ir(&ir)
 ; ModuleID = 'main'
 source_filename = "main"
 
+@ds_free_blocks = private thread_local(localexec) global [65 x ptr] zeroinitializer
+@ds_pool_next = private thread_local(localexec) global ptr null
+@ds_pool_end = private thread_local(localexec) global ptr null
+
 declare ptr @malloc(i64)
 
 declare void @free(ptr)
 
+declare ptr @realloc(ptr, i64)
+
+; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
+declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #0
+
+; Function Attrs: cold noinline
+define private ptr @ds_pool_cut(i64 %0) #1 {
+entry:
+  %bytes = mul i64 %0, 16
+  %slot = add i64 %bytes, 16
+  %here = call ptr @llvm.threadlocal.address.p0(ptr @ds_pool_next)
+  %here1 = call ptr @llvm.threadlocal.address.p0(ptr @ds_pool_end)
+  %next = load ptr, ptr %here, align 8
+  %end = load ptr, ptr %here1, align 8
+  %next_n = ptrtoint ptr %next to i64
+  %end_n = ptrtoint ptr %end to i64
+  %left = sub i64 %end_n, %next_n
+  %fits = icmp uge i64 %left, %slot
+  br i1 %fits, label %take, label %fresh
+
+fresh:                                            ; preds = %entry
+  %chunk = call ptr @malloc(i64 65536)
+  %at = getelementptr i8, ptr %chunk, i64 65536
+  store ptr %at, ptr %here1, align 8
+  br label %take
+
+take:                                             ; preds = %fresh, %entry
+  %from = phi ptr [ %next, %entry ], [ %chunk, %fresh ]
+  %at2 = getelementptr i8, ptr %from, i64 %slot
+  store ptr %at2, ptr %here, align 8
+  %at3 = getelementptr i8, ptr %from, i64 8
+  store i64 %0, ptr %at3, align 4
+  %at4 = getelementptr i8, ptr %from, i64 16
+  ret ptr %at4
+}
+
+define private ptr @ds_pool_alloc(i64 %0) {
+entry:
+  %is_small = icmp ule i64 %0, 1024
+  br i1 %is_small, label %small, label %large
+
+small:                                            ; preds = %entry
+  %empty = icmp eq i64 %0, 0
+  %size1 = select i1 %empty, i64 1, i64 %0
+  %rounded = add i64 %size1, 15
+  %class = lshr i64 %rounded, 4
+  %here = call ptr @llvm.threadlocal.address.p0(ptr @ds_free_blocks)
+  %list = getelementptr [65 x ptr], ptr %here, i64 0, i64 %class
+  %head = load ptr, ptr %list, align 8
+  %none = icmp eq ptr %head, null
+  br i1 %none, label %new, label %reuse
+
+reuse:                                            ; preds = %small
+  %rest = load ptr, ptr %head, align 8
+  store ptr %rest, ptr %list, align 8
+  ret ptr %head
+
+new:                                              ; preds = %small
+  %made = call ptr @ds_pool_cut(i64 %class)
+  ret ptr %made
+
+large:                                            ; preds = %entry
+  %total = add i64 %0, 16
+  %mem = call ptr @malloc(i64 %total)
+  %at = getelementptr i8, ptr %mem, i64 8
+  store i64 0, ptr %at, align 4
+  %at1 = getelementptr i8, ptr %mem, i64 16
+  ret ptr %at1
+}
+
+define private void @ds_pool_free(ptr %0) {
+entry:
+  %at = getelementptr i8, ptr %0, i64 -8
+  %class = load i64, ptr %at, align 4
+  %mallocs = icmp eq i64 %class, 0
+  br i1 %mallocs, label %give, label %keep
+
+keep:                                             ; preds = %entry
+  %here = call ptr @llvm.threadlocal.address.p0(ptr @ds_free_blocks)
+  %list = getelementptr [65 x ptr], ptr %here, i64 0, i64 %class
+  %head = load ptr, ptr %list, align 8
+  store ptr %head, ptr %0, align 8
+  store ptr %0, ptr %list, align 8
+  ret void
+
+give:                                             ; preds = %entry
+  %at1 = getelementptr i8, ptr %0, i64 -16
+  call void @free(ptr %at1)
+  ret void
+}
+
+define private ptr @ds_pool_realloc(ptr %0, i64 %1, i64 %2) {
+entry:
+  %at = getelementptr i8, ptr %0, i64 -8
+  %class = load i64, ptr %at, align 4
+  %mallocs = icmp eq i64 %class, 0
+  br i1 %mallocs, label %large, label %pooled
+
+pooled:                                           ; preds = %entry
+  %room = mul i64 %class, 16
+  %fits = icmp ule i64 %2, %room
+  br i1 %fits, label %same, label %moved
+
+same:                                             ; preds = %pooled
+  ret ptr %0
+
+moved:                                            ; preds = %pooled
+  %to = call ptr @ds_pool_alloc(i64 %2)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 16 %to, ptr align 16 %0, i64 %1, i1 false)
+  call void @ds_pool_free(ptr %0)
+  ret ptr %to
+
+large:                                            ; preds = %entry
+  %at1 = getelementptr i8, ptr %0, i64 -16
+  %total = add i64 %2, 16
+  %mem = call ptr @realloc(ptr %at1, i64 %total)
+  %at2 = getelementptr i8, ptr %mem, i64 16
+  ret ptr %at2
+}
+
+; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #2
+
 define private ptr @ds_alloc(i64 %0) {
 entry:
-  %mem = call ptr @malloc(i64 %0)
+  %mem = call ptr @ds_pool_alloc(i64 %0)
   ret ptr %mem
 }
 
@@ -30,11 +157,9 @@ entry:
   ret ptr %data
 }
 
-declare ptr @realloc(ptr, i64)
-
 define private ptr @ds_realloc(ptr %0, i64 %1, i64 %2) {
 entry:
-  %moved = call ptr @realloc(ptr %0, i64 %2)
+  %moved = call ptr @ds_pool_realloc(ptr %0, i64 %1, i64 %2)
   ret ptr %moved
 }
 
@@ -44,7 +169,7 @@ entry:
   br i1 %is_null, label %done, label %release
 
 release:                                          ; preds = %entry
-  call void @free(ptr %0)
+  call void @ds_pool_free(ptr %0)
   br label %done
 
 done:                                             ; preds = %release, %entry
@@ -55,3 +180,7 @@ define i32 @main() {
 bb0:
   ret i32 0
 }
+
+attributes #0 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #1 = { cold noinline }
+attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
