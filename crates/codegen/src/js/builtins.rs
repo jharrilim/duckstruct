@@ -10,6 +10,9 @@ pub const STRING_RUNTIME_ID: &str = "primitive_string";
 /// `Duckstruct.Lib.Primitive.Bytes`: bytes methods, and making bytes.
 pub const BYTES_RUNTIME_ID: &str = "primitive_bytes";
 
+/// `Duckstruct.Lib.Primitive.Map`: maps and their methods.
+pub const MAP_RUNTIME_ID: &str = "primitive_map";
+
 /// `Duckstruct.Lib.Primitive.Bytes.<name>(recv, args...)`.
 fn bytes_call(name: &str, recv: &str, args: &[String]) -> (String, Option<&'static str>) {
   (
@@ -76,6 +79,21 @@ pub fn call(
       m @ ("slice" | "index_of" | "contains" | "starts_with" | "ends_with" | "split"
       | "to_text_lossy" | "__text_error_at" | "to_array" | "to_hex"),
     ) => bytes_call(m, recv, args),
+    (
+      Map,
+      m @ ("length" | "has" | "get_or" | "set" | "remove" | "keys" | "values" | "entries"
+      | "__emptied"),
+    ) => (
+      format!(
+        "Duckstruct.Lib.Primitive.Map.{}({})",
+        m,
+        std::iter::once(recv.to_string())
+          .chain(args.iter().cloned())
+          .collect::<Vec<_>>()
+          .join(", ")
+      ),
+      Some(MAP_RUNTIME_ID),
+    ),
     _ => return None,
   })
 }

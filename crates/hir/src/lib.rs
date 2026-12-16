@@ -15,7 +15,7 @@ pub mod ty;
 
 pub use link::{
   link, link_standard_library, own_name, qualified, Conversion, Imports, LinkProblem, Location,
-  Module,
+  Module, MAP,
 };
 pub use prelude::{
   FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE,

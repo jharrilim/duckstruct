@@ -1091,6 +1091,7 @@ impl Database {
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),
         ast::Expr::Block(ast) => self.lower_block(ast),
         ast::Expr::Array(ast) => self.lower_array(ast),
+        ast::Expr::Map(ast) => self.lower_map(ast),
         ast::Expr::Conditional(ast) => self.lower_conditional(ast),
         ast::Expr::Object(ast) => self.lower_object(ast),
         ast::Expr::ObjectFieldAccess(ast) => self.lower_object_field_access(ast),
@@ -1381,6 +1382,14 @@ impl Database {
       .map(|val| self.lower_expr(Some(val)))
       .collect::<Vec<_>>();
     self.exprs.alloc(Expr::Array { vals, ast })
+  }
+
+  fn lower_map(&mut self, ast: ast::expr::Map) -> DatabaseIdx {
+    let entries = ast
+      .entries()
+      .map(|(key, value)| (self.lower_expr(key), self.lower_expr(value)))
+      .collect::<Vec<_>>();
+    self.exprs.alloc(Expr::Map { entries, ast })
   }
 
   /// `with let name = value { ... }`: a block of `let name = value`, then the body, with the

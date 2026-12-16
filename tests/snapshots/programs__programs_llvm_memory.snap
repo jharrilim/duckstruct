@@ -58,6 +58,7 @@ http_handler_timeout: live=0 allocations=2183 bytes=158850
 http_keepalive: live=0 allocations=506 bytes=37926
 http_middleware: live=0 allocations=203 bytes=10094
 http_params: live=0 allocations=809 bytes=43632
+http_repeated_headers: live=0 allocations=1326 bytes=92585
 http_responses: live=0 allocations=435 bytes=23183
 http_timeouts: live=0 allocations=2546 bytes=160175616
 if_without_else: live=0 allocations=0 bytes=0
@@ -68,6 +69,7 @@ json: live=0 allocations=1019 bytes=49705
 json_decode: live=0 allocations=1557 bytes=101736
 json_encode: live=0 allocations=2545 bytes=101868
 json_fallback: live=0 allocations=691 bytes=37340
+json_maps: live=0 allocations=2532 bytes=127691
 known_parts: live=0 allocations=54 bytes=3840
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
@@ -82,6 +84,10 @@ local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=0 bytes=0
 loop_break: live=0 allocations=120 bytes=6114
 loops: live=0 allocations=4 bytes=208
+map_kinds: live=0 allocations=225 bytes=22207
+map_struct_keys: live=0 allocations=126 bytes=11472
+map_versions: live=0 allocations=14558 bytes=1242636
+maps: live=0 allocations=213 bytes=19608
 match: live=0 allocations=3 bytes=174
 match_literals: live=0 allocations=6 bytes=202
 match_patterns: live=0 allocations=10 bytes=331

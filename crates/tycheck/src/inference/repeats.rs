@@ -582,6 +582,7 @@ fn is_plain(ty: &Ty, outermost: bool) -> bool {
     Ty::Union(members) => members.iter().all(|m| is_plain(m, false)),
     Ty::Trait(_) => true,
     Ty::Task(value) => is_plain(value, false),
+    Ty::Map(key, value) => is_plain(key, false) && is_plain(value, false),
     _ => false,
   }
 }
@@ -608,6 +609,7 @@ fn is_data(ty: &Ty) -> bool {
     Ty::Object(Some(fields)) => fields.values().all(is_data),
     Ty::Union(members) => members.iter().all(is_data),
     Ty::Task(value) => is_data(value),
+    Ty::Map(key, value) => is_data(key) && is_data(value),
     other => is_plain(other, false),
   }
 }
@@ -650,6 +652,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Unresolved => 32,
     TypedExpr::Error => 33,
     TypedExpr::Closing { .. } => 34,
+    TypedExpr::Map { .. } => 35,
   }
 }
 
@@ -735,6 +738,11 @@ fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
     Ty::Never => out.push(19),
     Ty::Generic => out.push(20),
     Ty::Error => out.push(21),
+    Ty::Map(key, value) => {
+      out.push(22);
+      write_ty(out, key);
+      write_ty(out, value);
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 //! Which structs' instances a program's `==` could confuse. The JavaScript backend makes
 //! an instance a plain object of its fields, so two of different structs (`Color::Red` and
-//! `Color::Green`, with none) look the same unless each carries its struct's name.
+//! `Color::Green`, with none) look the same unless each carries its struct's name. A map's
+//! keys need it too, to be told apart, and named when there's no such one.
 
 use crate::typed_hir::BinaryOp;
 
@@ -27,10 +28,16 @@ impl ComparedStructs {
 }
 
 impl TyCheck {
-  /// The structs that some `==` or `!=` compares with a different one, or might.
+  /// The structs that some `==` or `!=` compares with a different one, or might, and those
+  /// in maps' keys.
   pub fn compared_structs(&self) -> ComparedStructs {
     let mut all = FxHashSet::default();
     for expr in self.ty_db.exprs() {
+      if let Ty::Map(key, _) = expr.ty_ref().as_ref() {
+        if !self.structs_in(key, &mut all) {
+          return ComparedStructs::All;
+        }
+      }
       let TypedExpr::Binary {
         op: BinaryOp::Eq | BinaryOp::Neq,
         lhs,
@@ -75,6 +82,7 @@ impl TyCheck {
       Ty::Array(ArrayTy::Elements(elems)) => elems.iter().all(|e| self.structs_in(e, names)),
       Ty::Array(ArrayTy::Of(elem)) => self.structs_in(elem, names),
       Ty::Union(members) => members.iter().all(|m| self.structs_in(m, names)),
+      Ty::Map(key, value) => self.structs_in(key, names) && self.structs_in(value, names),
       Ty::Instance(name, args) => {
         args.iter().all(|a| self.structs_in(a, names))
           && (!names.insert(name.to_string())

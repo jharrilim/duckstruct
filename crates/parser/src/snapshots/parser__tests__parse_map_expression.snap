@@ -1,0 +1,68 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "[\"a\": 1, n + 1: [2], P { x: 1 }: f(y) = y]"
+---
+Root@0..42
+  MapExpression@0..42
+    LeftBracket@0..1 "["
+    MapEntry@1..7
+      String@1..4
+        String@1..4 "\"a\""
+      Colon@4..5 ":"
+      Whitespace@5..6 " "
+      Number@6..7
+        Number@6..7 "1"
+    Comma@7..8 ","
+    Whitespace@8..9 " "
+    MapEntry@9..19
+      InfixExpression@9..14
+        VariableReference@9..11
+          Identifier@9..10 "n"
+          Whitespace@10..11 " "
+        Plus@11..12 "+"
+        Whitespace@12..13 " "
+        Number@13..14
+          Number@13..14 "1"
+      Colon@14..15 ":"
+      Whitespace@15..16 " "
+      ArrayExpression@16..19
+        LeftBracket@16..17 "["
+        Number@17..18
+          Number@17..18 "2"
+        RightBracket@18..19 "]"
+    Comma@19..20 ","
+    Whitespace@20..21 " "
+    MapEntry@21..41
+      StructLiteralExpression@21..31
+        VariableReference@21..23
+          Identifier@21..22 "P"
+          Whitespace@22..23 " "
+        LeftBrace@23..24 "{"
+        Whitespace@24..25 " "
+        ObjectField@25..30
+          ObjectFieldKey@25..26
+            Identifier@25..26 "x"
+          Colon@26..27 ":"
+          Whitespace@27..28 " "
+          ObjectFieldValue@28..30
+            Number@28..30
+              Number@28..29 "1"
+              Whitespace@29..30 " "
+        RightBrace@30..31 "}"
+      Colon@31..32 ":"
+      Whitespace@32..33 " "
+      AnonymousFunctionExpression@33..41
+        Function@33..34 "f"
+        ArgumentList@34..38
+          LeftParenthesis@34..35 "("
+          VariableReference@35..36
+            Identifier@35..36 "y"
+          RightParenthesis@36..37 ")"
+          Whitespace@37..38 " "
+        Equals@38..39 "="
+        Whitespace@39..40 " "
+        VariableReference@40..41
+          Identifier@40..41 "y"
+    RightBracket@41..42 "]"

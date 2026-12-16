@@ -189,6 +189,20 @@ mod tests {
   }
 
   #[test]
+  fn maps_are_laid_out_as_arrays_are() {
+    check(
+      "let m=[ \"a\":1 ,\"b\" :[:],]\nlet e = [ : ]",
+      "let m = [\"a\": 1, \"b\": [:]]\nlet e = [:]\n",
+    );
+    let long = "a".repeat(90);
+    check(
+      &format!("let m = [\"{long}\": 1, \"b\": 2, \"a long key\": 3]"),
+      &format!("let m = [\n  \"{long}\": 1,\n  \"b\": 2,\n  \"a long key\": 3,\n]\n"),
+    );
+    check("let e = [ // none\n:]", "let e = [:] // none\n");
+  }
+
+  #[test]
   fn syntax_errors_are_given_back() {
     let error = format("let x = ;", &Options::default()).unwrap_err();
     assert!(matches!(error, FormatError::Syntax(errors) if !errors.is_empty()));

@@ -279,11 +279,14 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
   // Under AddressSanitizer where it's available (the Docker test image has clang-21), so
   // reading freed memory or freeing twice fails the test with a report.
   let sanitize = sanitizer_linker().is_some();
+  let mut needs = None;
   with_prelude_generator(source, |g| {
-    g.with_memory_report(memory_report)
-      .with_address_sanitizer(sanitize)
-      .compile_to_object_file(&obj)
-      .unwrap_or_else(|e| panic!("emit object: {}", e))
+    needs = Some(
+      g.with_memory_report(memory_report)
+        .with_address_sanitizer(sanitize)
+        .compile_to_files(&dir.path().join("prog.ll"), &obj)
+        .unwrap_or_else(|e| panic!("emit object: {}", e)),
+    )
   });
   let mut link = match sanitizer_linker() {
     Some(clang) => {
@@ -293,6 +296,11 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
     }
     None => std::process::Command::new("cc"),
   };
+  if needs.is_some_and(|n| n.maps) {
+    let runtime = dir.path().join("map.c");
+    std::fs::write(&runtime, super::maps::RUNTIME_C).expect("write the map runtime");
+    link.arg(&runtime);
+  }
   let link = link
     .arg(&obj)
     .arg("-o")
@@ -1020,4 +1028,55 @@ fn llvm_run_globals_holding_functions() {
   for (source, expected) in programs {
     assert_eq!(run_program(source), expected, "output of:\n{}", source);
   }
+}
+
+/// Maps under AddressSanitizer: changed in place and copied, with counted keys and values,
+/// growing, with gaps, and their values taken out and put back.
+#[test]
+fn llvm_maps_are_freed_and_keep_what_they_hold() {
+  let out = run_program(
+    r#"
+enum Name { None, First { name: string }, Full { first: Name, last: string } }
+f full(i: number): Name = if i % 3 == 0 { Name::None } else if i % 3 == 1 { Name::First { name: "n" + i } }
+  else { Name::Full { first: Name::First { name: "n" + i }, last: "l" + i } }
+f join(m) = (for { key, value } in m "${key}=${value}").join(" ")
+f run(n: number) {
+  let names = for i in 0..n |[:]| |acc| acc.set("k" + i, "v" + i)
+  let kept = for i in 0..n where i % 7 != 0 |names| |acc| acc.remove("k" + i)
+  print(join(kept))
+  print(names.length())
+  let again = for i in 0..n |kept| |acc| if i % 7 == 0 { acc.set("k" + i, "w" + i) } else { acc.set("x" + i, "").remove("x" + i) }
+  print(join(again))
+  let groups = for i in 0..n |[:]| |acc| acc.update(i % 3, [], f(xs) = xs.push("${i}"))
+  let more = groups.update(0, [], f(xs) = xs.push("!"))
+  print(groups[0].length() + " " + more[0].length())
+  print(more[1].join(","))
+  print(groups == more)
+  print(groups == more.set(0, groups[0]))
+  let mixed = [1: "a", "1": "b", true: "c", "x".to_bytes(): "d"].set(n, "e")
+  print(mixed[1] + mixed["1"] + mixed[true] + mixed[b"x"] + mixed[n])
+  let nested = for i in 0..n |[:]| |acc| acc.set(i % 2, acc.get_or(i % 2, [:]).set("${i}", [i]))
+  print(nested[1].length() + " " + nested[0].keys().join(","))
+  let named = for i in 0..n |[:]| |acc| acc.set(full(i), acc.get_or(full(i), "") + i)
+  let fewer = for i in 0..n where i % 2 == 0 |named| |acc| acc.remove(full(i))
+  print(named.length() + " " + fewer.length() + " " + named[Name::None] + " " + fewer[full(5)])
+}
+run(30)
+"#,
+  );
+  assert_eq!(
+    out.lines().collect::<Vec<_>>(),
+    [
+      "k0=v0 k7=v7 k14=v14 k21=v21 k28=v28",
+      "30",
+      "k0=w0 k7=w7 k14=w14 k21=w21 k28=w28",
+      "10 11",
+      "1,4,7,10,13,16,19,22,25,28",
+      "false",
+      "true",
+      "abcde",
+      "15 0,2,4,6,8,10,12,14,16,18,20,22,24,26,28",
+      "21 10 0369121518212427 5",
+    ]
+  );
 }

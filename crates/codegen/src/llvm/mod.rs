@@ -23,6 +23,7 @@ mod bytes_methods;
 mod functions;
 mod io;
 mod kinds;
+pub mod maps;
 pub mod mbedtls;
 mod mir;
 mod module;
@@ -44,6 +45,8 @@ pub struct Needs {
   pub tls: bool,
   /// It can cancel tasks (`cancel.c`).
   pub cancel: bool,
+  /// It uses maps (`map.c`).
+  pub maps: bool,
   /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
   /// program, which then defines what it calls. A program can use a module that uses
   /// `net` (`http`'s `url_encode`) without either.
@@ -61,6 +64,9 @@ pub struct LlvmGenerator<'tycheck> {
   /// Array element kinds seen so far; `Kind::Array(i)` holds `arrays[i]`, `None` for an
   /// empty array whose element kind isn't known (`[]`).
   arrays: RefCell<Vec<Option<Kind>>>,
+  /// The kinds of maps' keys and values seen so far; `Kind::Map(i)` holds `maps[i]`, `None`
+  /// for an empty map whose kinds aren't known (`[:]`).
+  maps: RefCell<Vec<Option<(Kind, Kind)>>>,
   /// Unions seen so far; `Kind::Union(i)` has the member kinds `unions[i]`.
   unions: RefCell<Vec<Vec<Kind>>>,
   /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
@@ -101,6 +107,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       shapes: RefCell::new(Vec::new()),
       func_shapes: RefCell::new(Vec::new()),
       arrays: RefCell::new(Vec::new()),
+      maps: RefCell::new(Vec::new()),
       unions: RefCell::new(Vec::new()),
       tasks: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
@@ -223,6 +230,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
       ),
       cancel: module::uses(&module, tasks::CANCELS),
+      maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       net: module.get_function(net::FINISH).is_some(),
     })
   }

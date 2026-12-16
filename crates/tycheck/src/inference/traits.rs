@@ -22,13 +22,22 @@ impl TyCheck {
       Ty::Bytes(_) => Some("bytes".to_string()),
       Ty::Boolean(_) => Some("boolean".to_string()),
       Ty::Array(_) => Some("array".to_string()),
+      Ty::Map(..) => Some(super::maps::IMPL_KEY.to_string()),
       Ty::Object(_) => Some("object".to_string()),
       _ => None,
     }
   }
 
   pub(super) fn is_allowed_trait_impl_target(&self, scope: &Scope, for_type: &str) -> bool {
-    const PRIMITIVES: &[&str] = &["number", "string", "bytes", "boolean", "array", "object"];
+    const PRIMITIVES: &[&str] = &[
+      "number",
+      "string",
+      "bytes",
+      "boolean",
+      "array",
+      super::maps::IMPL_KEY,
+      "object",
+    ];
     if PRIMITIVES.contains(&for_type) {
       return true;
     }
@@ -50,6 +59,12 @@ impl TyCheck {
     methods: &[hir::stmt::ImplMethod],
     module_map: Option<&ModuleMap<'_>>,
   ) -> Vec<TypedDatabaseIdx> {
+    // As it's written.
+    let shown_type = if for_type == super::maps::IMPL_KEY {
+      "Map"
+    } else {
+      for_type
+    };
     let fallback_span = methods
       .first()
       .and_then(|m| match self.hir_db.get_expr(&m.value) {
@@ -61,7 +76,7 @@ impl TyCheck {
     if self.impl_registry.contains(&impl_key) {
       self.diagnostics.push_labeled(
         "type::duplicate_impl",
-        format!("`{for_type}` already implements `{trait_name}`"),
+        format!("`{shown_type}` already implements `{trait_name}`"),
         fallback_span,
         "a second implementation".to_string(),
       );
@@ -173,7 +188,7 @@ impl TyCheck {
           self.diagnostics.push(
             Diagnostic::error(
               "type::missing_method",
-              format!("the impl of `{trait_name}` for `{for_type}` is missing `{required_name}`"),
+              format!("the impl of `{trait_name}` for `{shown_type}` is missing `{required_name}`"),
               fallback_span,
             )
             .with_primary_label(format!("`{required_name}` isn't defined in this impl"))

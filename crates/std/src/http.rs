@@ -36,14 +36,18 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 
 trait RequestParts {
   f header(self, name: string);
+  f header_values(self, name: string);
   f query_value(self, name: string);
   f text(self);
   f param(self, name: string);
 }
 
 impl RequestParts for Request {
-  // Header names are matched without regard to case, as HTTP says.
+  // The first header of that name. Header names are matched without regard to case, as HTTP
+  // says.
   f header(self, name: string): Option<string> = __lookup(self.headers, name.to_lowercase(), true)
+  // The value of each header of that name, in order: a name can be sent more than once.
+  f header_values(self, name: string): [string] = __values_of(self.headers, name)
   f query_value(self, name: string): Option<string> = __lookup(self.query, name, false)
   // The body as text: `Err` if it isn't UTF-8.
   f text(self) = self.body.to_text()
@@ -57,17 +61,25 @@ impl RequestParts for Request {
 
 trait ResponseParts {
   f header(self, name: string);
+  f header_values(self, name: string);
   f text(self);
   f with_header(self, name: string, value: string);
+  f set_header(self, name: string, value: string);
 }
 
 impl ResponseParts for Response {
   // The first header of that name, matched without regard to case.
   f header(self, name: string): Option<string> = __lookup(self.headers, name.to_lowercase(), true)
+  // The value of each header of that name, in order, as `set-cookie` is sent once a cookie.
+  f header_values(self, name: string): [string] = __values_of(self.headers, name)
   // The body as text: `Err` if it isn't UTF-8.
   f text(self) = self.body.to_text()
+  // One more header, whether or not it has some of that name.
   f with_header(self, name: string, value: string): Response =
     Response { status: self.status, headers: self.headers.push(Pair { name, value }), body: self.body }
+  // This header in place of any of that name.
+  f set_header(self, name: string, value: string): Response =
+    Response { status: self.status, headers: __replaced(self.headers, name, value), body: self.body }
 }
 
 pub f send(status: number, body: bytes, content_type: string): Response =
@@ -137,6 +149,18 @@ f __lookup(pairs: [Pair], name: string, fold_case: boolean): Option<string> =
     let here = if fold_case { p.name.to_lowercase() } else { p.name }
     if here == name { break Option::Some { value: p.value } } else { found }
   }
+
+f __values_of(headers: [Pair], name: string): [string] = {
+  let wanted = name.to_lowercase()
+  for h in headers |[]| |values| if h.name.to_lowercase() == wanted { values.push(h.value) } else { values }
+}
+
+// `headers` without those of that name, then this one.
+f __replaced(headers: [Pair], name: string, value: string): [Pair] = {
+  let replaced = name.to_lowercase()
+  let others = for h in headers |[]| |kept| if h.name.to_lowercase() == replaced { kept } else { kept.push(h) }
+  others.push(Pair { name, value })
+}
 
 // What reading a request gave: one, with whether to close the connection after answering
 // it; the end of what the client sends; or a status to answer with before closing.
@@ -583,6 +607,7 @@ pub struct NoBody {}
 
 trait Requests {
   f with_header(self, name: string, value: string);
+  f set_header(self, name: string, value: string);
   f get(self, url: string, body: Json | NoBody = NoBody {});
   f delete(self, url: string, body: Json | NoBody = NoBody {});
   f post(self, url: string, body: Json);
@@ -595,6 +620,9 @@ impl Requests for Client {
   // The client sending one more header.
   f with_header(self, name: string, value: string): Client =
     Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body }
+  // The client sending this header in place of any of that name.
+  f set_header(self, name: string, value: string): Client =
+    Client { base: self.base, headers: __replaced(self.headers, name, value), timeout: self.timeout, max_body: self.max_body }
   f get(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "GET", url, body)
   f delete(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "DELETE", url, body)
   // `body` is sent as JSON.

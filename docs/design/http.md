@@ -130,13 +130,15 @@ pub struct Request {
 pub struct Pair { name: string, value: string }
 ```
 
-Methods: `req.header(name)` (case-insensitive, `Option<string>`), `req.query_value(name)`
+Methods: `req.header(name)` (case-insensitive, `Option<string>`), `req.header_values(name)`
+(every one of that name, `[string]`), `req.query_value(name)`
 (`Option<string>`), `req.param(name)` (`string`: the router only calls a handler when its
 parameters are there), and `req.text()` (the body as text, `Result<string, TextError>`).
 
-There's no map type, so headers, query and parameters are arrays of pairs with lookups.
-They're short enough that a search costs nothing that matters. A `Map` in the language
-would replace them later without changing the lookup methods.
+Headers, query and parameters are arrays of pairs with lookups. They came before `Map`,
+and stay as they are with it: a header's name or a query's can come more than once. Two
+cookies are two `set-cookie` headers, which can't be joined into one, since a cookie's date
+has a comma in it. They're short enough that a search costs nothing that matters.
 
 ### Responses
 
@@ -151,7 +153,8 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 | `json(status, value: Json)` | `application/json`, written with `json::stringify` |
 | `send(status, body: bytes, content_type: string)` | any bytes |
 | `redirect(status, location: string)` | an empty body with `Location` |
-| `res.with_header(name, value)` | `res` with the header added |
+| `res.with_header(name, value)` | `res` with one more header, for names that are repeated |
+| `res.set_header(name, value)` | `res` with the header in place of any of that name |
 
 The server adds `Content-Length` and, when the request asked to close, `Connection: close`.
 
@@ -397,6 +400,7 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_middleware`: the order middleware runs in, one that answers early, one that
   changes the request, one that waits and fails.
 - `http_responses`: `html`, `json`, `redirect`, `send`, `with_header`.
+- `http_repeated_headers`: `with_header`, `set_header` and `header_values`, on both sides.
 - `http_timeouts`: silent, idle, dripping and stuck clients, beside ones served in time.
 - `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
   an error from a middleware's own `?` giving 500.

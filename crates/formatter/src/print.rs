@@ -88,6 +88,7 @@ fn opens_early(kind: SyntaxKind) -> bool {
         | SyntaxKind::ConditionalExpression
         | SyntaxKind::ObjectExpression
         | SyntaxKind::ArrayExpression
+        | SyntaxKind::MapExpression
         | SyntaxKind::StructLiteralExpression
     )
 }
@@ -306,7 +307,11 @@ impl Printer<'_> {
       {
         self.arguments(node)
       }
-      ArgumentList | ArrayExpression | ArrayPattern => self.list(&parts(node), BRACKETS),
+      // `[:]`
+      MapExpression if node.children().next().is_none() => self.joined(node, ""),
+      ArgumentList | ArrayExpression | MapExpression | ArrayPattern => {
+        self.list(&parts(node), BRACKETS)
+      }
       TypeParams | TypeArgs => self.list(
         &parts(node),
         ListStyle {
@@ -356,7 +361,7 @@ impl Printer<'_> {
         self.joined(node, " ")
       }
       // `key: value`, `name: Type`, `T: Trait`
-      ObjectField | ShapeTypeField | TypeParam => self.field(node),
+      ObjectField | MapEntry | ShapeTypeField | TypeParam => self.field(node),
       // `name: Type = default`, laid out as a `let`'s value is
       StructField => self.let_statement(node),
       // ` = default`, after a parameter

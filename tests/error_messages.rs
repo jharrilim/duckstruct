@@ -417,6 +417,31 @@ const MISTAKES: &[(&str, &str)] = &[
     "use inside a function body",
     "f g() {\n  use json::{ parse }\n  1\n}\nprint(g())",
   ),
+  // Maps.
+  ("map with a key twice", "let m = [\"a\": 1, \"b\": 2, \"a\": 3]"),
+  ("map key that can't be one", "let m = [[1, 2]: 3]"),
+  (
+    "map key type that can't be one",
+    "f g(m: Map<[number], string>) = m.length()",
+  ),
+  (
+    "map key with a field that can't be in one",
+    "struct Shape { name: string, points: [number] }\nlet m = [Shape { name: \"a\", points: [] }: 1]",
+  ),
+  ("map read with another type of key", "let m = [\"a\": 1]\nprint(m[1])"),
+  (
+    "map given a key that can't be one",
+    "let m = [:].set(f(x) = x, 1)",
+  ),
+  (
+    "map given another type of value",
+    "let m = [\"a\": 1].set(\"b\", \"c\")",
+  ),
+  ("map with one type argument", "let m: Map<string> = [:]"),
+  ("map method that isn't", "let m = [\"a\": 1]\nm.add(\"b\", 2)"),
+  ("printing a map", "print([\"a\": 1])"),
+  ("map in a string", "print(\"${[\"a\": 1]}\")"),
+  ("adding maps", "let m = [\"a\": 1] + [\"b\": 2]"),
   // `opaque struct` is the standard library's alone.
   (
     "opaque struct in a program",
@@ -512,6 +537,10 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
     "print(\"a ${1} b)\nprint(2)",
   ),
   ("unterminated byte literal", "let a = b\"GET\nprint(1)"),
+  ("map entry without a value", "let m = [\"a\": 1, \"b\"]"),
+  ("map entry with nothing after its colon", "let m = [\"a\":]"),
+  ("map entry after an element", "let m = [1, \"b\": 2]"),
+  ("map entries without a comma", "let m = [\"a\": 1 \"b\": 2]"),
   ("unterminated comment", "/* outer /* inner */\nprint(1)"),
   ("comment end with no comment open", "let a = 1 */ 2"),
 ];

@@ -1056,6 +1056,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
           _ => return Err("MIR: push returned no value".to_string()),
         }
       }
+      Op::Map(op, args) => {
+        let map = values[&args[0]].into_pointer_value();
+        let rest: Vec<_> = args[1..].iter().map(value).collect();
+        // `[:]` has the kind of what it becomes.
+        let kind = match (op, func.kind(args[0])) {
+          (crate::llvm::mir::MapOp::Set, _) => dest_kind()?,
+          (_, kind) => kind,
+        };
+        Some(self.rc().map_op(builder, *op, kind, map, &rest)?)
+      }
       Op::ArrayGet(xs, i) => {
         let elem_ty = elem_type(xs).ok_or_else(|| "MIR: element of an empty array".to_string())?;
         let (data, _) = array::array_parts(builder, values[xs].into_struct_value())?;

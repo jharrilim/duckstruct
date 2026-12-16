@@ -417,6 +417,9 @@ impl TyCheck {
       (Ty::Array(ArrayTy::Of(a)), Ty::Array(ArrayTy::Of(d))) if matches!(**a, Ty::Generic) => {
         Some(Ty::Array(ArrayTy::Of(d.clone())))
       }
+      (Ty::Map(..), Ty::Map(..)) if actual.has_open_map() || actual.has_unknown() => {
+        Some(declared.clone())
+      }
       _ => None,
     }
   }
@@ -534,6 +537,7 @@ impl TyCheck {
         params.iter().any(Self::mentions_param) || ret.as_deref().is_some_and(Self::mentions_param)
       }
       Ty::Task(t) => Self::mentions_param(t),
+      Ty::Map(k, v) => Self::mentions_param(k) || Self::mentions_param(v),
       _ => false,
     }
   }

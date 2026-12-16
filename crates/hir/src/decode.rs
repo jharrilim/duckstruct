@@ -14,6 +14,7 @@
 //! - A struct, or `{ x: T }`: an object with those fields; others are ignored.
 //! - An enum: an object whose `"type"` is the variant's name, with its fields; a variant
 //!   without fields may also be just its name, as a string.
+//! - `Map<string, T>`: an object with any keys, each with a `T`.
 //! - `A | B`: the first that the value is. Written, the one it is (so at most one of them
 //!   can be an array, and none an object type, which the value can't be told apart by).
 //!
@@ -21,7 +22,7 @@
 
 use data_structures::{FxHashMap, FxHashSet};
 
-use crate::link::own_name;
+use crate::link::{own_name, MAP};
 use crate::ty::{StructField, TypeExpr};
 
 /// A struct (or an enum's variant, `Shape::Circle`) by its name in the linked program:
@@ -67,6 +68,8 @@ struct Gen<'a> {
   arrays: FxHashMap<String, usize>,
   /// Each array-writing helper's number, by its element type as written.
   written_arrays: FxHashMap<String, usize>,
+  /// Each map helper's number, by its values' type as written, and whether it writes.
+  maps: FxHashMap<(String, bool), usize>,
   /// Each object-shape helper's number, by its type as written.
   shapes: FxHashMap<String, usize>,
   out: String,
@@ -102,6 +105,7 @@ pub(crate) fn generate(
     pending: Vec::new(),
     arrays: FxHashMap::default(),
     written_arrays: FxHashMap::default(),
+    maps: FxHashMap::default(),
     shapes: FxHashMap::default(),
     out: String::from(HELPERS),
     fresh: 0,
@@ -256,9 +260,21 @@ fn check(
       ([p], []) if def(db, p).is_some() => {
         check_named(db, option, p, writes, seen).map_err(Problem::Inner)
       }
+      ([p], [key, value]) if is_map_name(p) => match key {
+        TypeExpr::Named { path, .. } if path == &["string"] => {
+          check(db, option, value, writes, seen)
+        }
+        _ => Err(Problem::Leaf(
+          "a map whose keys aren't strings, which an object in JSON has".to_string(),
+        )),
+      },
       _ => Err(Problem::Leaf(format!(
         "`{}`, which JSON has no form for",
-        path.last().map(|p| own_name(p)).unwrap_or("?")
+        match path.last() {
+          Some(p) if is_map_name(p) => "Map",
+          Some(p) => own_name(p),
+          None => "?",
+        }
       ))),
     },
     TypeExpr::Array(t) => check(db, option, t, writes, seen),
@@ -278,6 +294,11 @@ fn check(
             "a union of arrays, which a value can't be told apart by".to_string(),
           ));
         }
+        if members.iter().filter(|m| is_map(m)).count() > 1 {
+          return Err(Problem::Leaf(
+            "a union of maps, which a value can't be told apart by".to_string(),
+          ));
+        }
         if members.iter().any(|m| matches!(m, TypeExpr::Shape(_))) {
           return Err(Problem::Leaf(
             "a union with an object type, which a value can't be told apart by".to_string(),
@@ -291,6 +312,16 @@ fn check(
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
   }
+}
+
+/// Whether a type called `name`, which the program doesn't have, is the built-in `Map`.
+fn is_map_name(name: &str) -> bool {
+  name == MAP || name == "Map"
+}
+
+/// Whether `ty` is a `Map<K, V>`.
+fn is_map(ty: &TypeExpr) -> bool {
+  matches!(ty, TypeExpr::Named { path, .. } if path.len() == 1 && is_map_name(&path[0]))
 }
 
 impl Gen<'_> {
@@ -325,6 +356,7 @@ impl Gen<'_> {
         ([p], []) if p == "json/Json" => "Json".to_string(),
         ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean") => p.clone(),
         ([p], [inner]) if p == self.option => format!("Option<{}>", self.written(inner)),
+        ([p], [_, value]) if is_map_name(p) => format!("Map<string, {}>", self.written(value)),
         ([p], _) => format!("__ds_jt{}", self.id(p)),
         _ => "Json".to_string(),
       },
@@ -363,6 +395,13 @@ impl Gen<'_> {
           let inner = self.dec(inner, v, at);
           format!(
             "match {v} {{ Json::Null => Result::Ok {{ value: Option::None }}, _ => match {inner} {{ Result::Ok {{ value: __ds_o{k} }} => Result::Ok {{ value: Option::Some {{ value: __ds_o{k} }} }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }} }}"
+          )
+        }
+        ([p], [_, value]) if is_map_name(p) => {
+          let k = self.map(value, false);
+          let f = self.fresh();
+          format!(
+            "match {v} {{ Json::Object {{ fields: __ds_xs{f} }} => __ds_json_map{k}(__ds_xs{f}, {at}), _ => __ds_json_fail(\"expected an object\", {at}) }}"
           )
         }
         ([p], _) => format!("__ds_json_from{}({}, {})", self.ask(p, false), v, at),
@@ -408,6 +447,32 @@ impl Gen<'_> {
     self.out += &format!(
       "\npub f __ds_json_arr{k}(xs: [Json], at: string): Result<[{written}], JsonError> =\n  for x in xs |[]| |acc, i| acc.push(({read})?)\n"
     );
+    k
+  }
+
+  /// The number of the helper reading a map of `value`s (or writing one, if `encode`), written
+  /// if it's new.
+  fn map(&mut self, value: &TypeExpr, encode: bool) -> usize {
+    let written = self.written(value);
+    let key = (written.clone(), encode);
+    if let Some(k) = self.maps.get(&key) {
+      return *k;
+    }
+    let k = self.maps.len();
+    self.maps.insert(key, k);
+    let helper = if encode {
+      let value = self.enc(value, "x.value");
+      format!(
+        "\npub f __ds_json_tmap{k}(m: Map<string, {written}>): Json = Json::Object {{ fields: for x in m |[]| |acc, i| acc.push(Field {{ key: x.key, value: {value} }}) }}\n"
+      )
+    } else {
+      // (A key the text repeats has its last value, as a struct's field does.)
+      let read = self.dec(value, "__ds_v", "__ds_json_key(at, x.key)");
+      format!(
+        "\npub f __ds_json_map{k}(xs: [Field], at: string): Result<Map<string, {written}>, JsonError> =\n  for x in xs |[:]| |acc, i| {{\n    let __ds_v = x.value\n    acc.set(x.key, ({read})?)\n  }}\n"
+      )
+    };
+    self.out += &helper;
     k
   }
 
@@ -534,6 +599,9 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
             "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => Json::Null }}"
           )
         }
+        ([p], [_, value]) if is_map_name(p) => {
+          format!("__ds_json_tmap{}({})", self.map(value, true), v)
+        }
         ([p], _) => format!("__ds_json_to{}({})", self.ask(p, true), v),
         _ => v.to_string(),
       },
@@ -568,7 +636,12 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
               cases.push(format!("[...{name}] => {value}"));
             }
             _ => {
-              let written = self.written(m);
+              // (A type test is for any map.)
+              let written = if is_map(m) {
+                "Map".to_string()
+              } else {
+                self.written(m)
+              };
               let value = self.enc(m, &name);
               cases.push(format!("{written} {name} => {value}"));
             }

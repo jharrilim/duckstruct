@@ -1279,29 +1279,69 @@ fn match_case_inner(p: &mut Parser) {
   m.complete(p, SyntaxKind::MatchCase);
 }
 
+/// `[a, b]`, or a map: `[key: value, ...]`, and `[:]` with no entries.
 pub(crate) fn array_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::LeftBracket);
   let m = p.start();
   p.bump();
 
+  if p.peek() == Some(TokenKind::Colon) {
+    p.bump();
+    if p.at(TokenKind::RightBracket) {
+      p.bump();
+    } else {
+      p.expected(TokenKind::RightBracket);
+    }
+    return m.complete(p, SyntaxKind::MapExpression);
+  }
+
+  // Which it is, the first item says: a `:` after it makes it a key.
+  let mut kind = None;
+  let of = |kind: Option<SyntaxKind>| kind.unwrap_or(SyntaxKind::ArrayExpression);
   loop {
     match p.peek() {
       Some(TokenKind::RightBracket) => {
         p.bump();
-        break m.complete(p, SyntaxKind::ArrayExpression);
+        break m.complete(p, of(kind));
       }
       None => {
         p.expected(TokenKind::RightBracket);
-        break m.complete(p, SyntaxKind::ArrayExpression);
+        break m.complete(p, of(kind));
       }
       Some(TokenKind::Comma) => {
         p.bump();
       }
       _ => {
         if !list_item_progressed(p, TokenKind::RightBracket, |p| {
-          p.struct_literals(true, expr);
+          p.struct_literals(true, |p| {
+            let item = expr(p);
+            let at_value = p.peek() == Some(TokenKind::Colon);
+            if kind.is_none() && at_value {
+              kind = Some(SyntaxKind::MapExpression);
+            }
+            let kind = *kind.get_or_insert(SyntaxKind::ArrayExpression);
+            if let (SyntaxKind::MapExpression, Some(key)) = (kind, item) {
+              let entry = key.precede(p);
+              if at_value {
+                p.bump();
+              }
+              if at_value && !matches!(p.peek(), Some(TokenKind::Comma | TokenKind::RightBracket)) {
+                expr(p);
+              } else {
+                p.report(crate::parse_error::Expectations::MapValue);
+              }
+              entry.complete(p, SyntaxKind::MapEntry);
+            }
+          });
         }) {
-          break m.complete(p, SyntaxKind::ArrayExpression);
+          break m.complete(p, of(kind));
+        }
+        let ended = matches!(
+          p.peek(),
+          None | Some(TokenKind::Comma | TokenKind::RightBracket)
+        );
+        if kind == Some(SyntaxKind::MapExpression) && !ended && p.next_on_same_line() {
+          p.missing_item_separator(TokenKind::Comma, "item");
         }
       }
     }

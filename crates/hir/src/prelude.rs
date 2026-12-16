@@ -62,6 +62,23 @@ impl Get for array {
   f get(self, i: number) =
     if i >= 0 && i < self.length() && i % 1 == 0 { Option::Some { value: self[i] } } else { Option::None }
 }
+
+trait Lookup {
+  f get(self, key);
+}
+impl Lookup for __ds_map {
+  f get(self, key) = if self.has(key) { Option::Some { value: self[key] } } else { Option::None }
+}
+trait Update {
+  f update(self, key, start, change);
+}
+impl Update for __ds_map {
+  f update(self, key, start, change) =
+    if self.has(key) {
+      let value = self[key]
+      self.__emptied(key).set(key, change(value))
+    } else { self.set(key, change(start)) }
+}
 "#;
 
 /// The prelude's traits whose methods give others of its items: a program that hides one
@@ -69,6 +86,7 @@ impl Get for array {
 const USES: &[(&str, &[&str])] = &[
   ("Search", &["Option"]),
   ("Get", &["Option"]),
+  ("Lookup", &["Option"]),
   ("ToNumber", &["Option"]),
   ("ToText", &["Result"]),
 ];
@@ -84,6 +102,8 @@ const ITEMS: &[&str] = &[
   "Replace",
   "ToNumber",
   "Get",
+  "Lookup",
+  "Update",
   "FileError",
   "NetError",
   "HttpError",

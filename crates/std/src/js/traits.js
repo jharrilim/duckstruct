@@ -9,7 +9,7 @@ Duckstruct.Lib.Traits =
   Duckstruct.Lib.Traits ||
   (function () {
     // Which struct a value is, under a key that isn't a visible field.
-    var structType = Symbol("duckstruct.struct");
+    var structType = Symbol.for("duckstruct.struct");
     // impls[type][method] = { fn, takesReceiver }
     var impls = {};
     // byTrait[trait][type][method]: the same, by the trait each is from.
@@ -29,6 +29,7 @@ Duckstruct.Lib.Traits =
           // An array's own JavaScript methods (`find`, ...) aren't its Duckstruct ones.
           if (Array.isArray(value)) return "array";
           if (value instanceof Uint8Array) return "bytes";
+          if (value != null && value[Symbol.for("duckstruct.map")]) return "__ds_map";
           return value == null ? undefined : value[structType];
       }
     }

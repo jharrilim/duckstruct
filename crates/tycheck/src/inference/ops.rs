@@ -320,7 +320,7 @@ impl TyCheck {
         {
           Ty::Boolean(Some(lhs == rhs))
         }
-        (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
+        (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
@@ -348,7 +348,7 @@ impl TyCheck {
         {
           Ty::Boolean(Some(lhs != rhs))
         }
-        (Ty::Array(_), Ty::Array(_)) => Ty::Boolean(None),
+        (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _), Ty::Instance(b, _)) if a == b => Ty::Boolean(None),
@@ -403,6 +403,7 @@ impl TyCheck {
       Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
+      Ty::Map(..) => "map",
       Ty::Void => "nothing",
       Ty::Never => return None,
       Ty::Generic | Ty::Error | Ty::Trait(_) | Ty::Union(_) | Ty::Param(_) => return None,

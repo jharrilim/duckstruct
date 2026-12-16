@@ -122,6 +122,28 @@ print(total)   // 6
 Arrays have methods too, such as `xs.length()`, `xs.get(i)` and `xs.find(keep)`: see
 [Arrays](../reference/arrays/) for all of them.
 
+## Maps
+
+A map holds values by key. `[key: value]` writes one and `[:]` an empty one; its type is
+`Map<K, V>`:
+
+```duckstruct
+let ages: Map<string, number> = ["ana": 31, "bo": 27]
+let older = ages.set("ana", 32)
+
+print(ages["ana"])             // 31
+print(older["ana"])            // 32
+print(ages.get_or("cy", 0))    // 0
+
+for { key, value } in ages { print("${key} is ${value}") }
+// ana is 31
+// bo is 27
+```
+
+Maps are immutable: `set` gives a new one. `ages[key]` stops the program when there's no
+such key, and `ages.get(key)` gives an `Option` instead. See [Maps](../reference/maps/) for
+the other methods, and for what can be a key.
+
 ## Objects
 
 An object literal is written `{ key: value, ... }`. Fields are read with `.`,

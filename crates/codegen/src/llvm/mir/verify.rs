@@ -5,13 +5,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{BlockId, CmpOp, Function, Kind, Op, Terminator, Var};
+use super::{BlockId, CmpOp, Function, Kind, MapOp, Op, Terminator, Var};
 
 /// Two kinds a value can flow between: equal, or any two arrays (an empty array of
 /// unknown element kind joins with any array, and both have the same LLVM type; the
 /// verifier can't see the array registry to tell them apart).
 fn compatible(a: Kind, b: Kind) -> bool {
-  a == b || matches!((a, b), (Kind::Array(_), Kind::Array(_)))
+  a == b
+    || matches!(
+      (a, b),
+      (Kind::Array(_), Kind::Array(_)) | (Kind::Map(_), Kind::Map(_))
+    )
 }
 
 /// All problems with `func`, or `Ok` if there are none.
@@ -385,6 +389,17 @@ fn check_kinds(
     Op::ArrayLen(v) | Op::ArrayPush(v, _) => {
       expect(*v, "an array", |k| matches!(k, Kind::Array(_)))
     }
+    Op::Map(op, args) => {
+      let count = match op {
+        MapOp::Len | MapOp::Keys | MapOp::Values | MapOp::Entries => 1,
+        MapOp::Find | MapOp::ValueAt | MapOp::Remove | MapOp::Emptied => 2,
+        MapOp::Set => 3,
+      };
+      expect(args[0], "a map", |k| matches!(k, Kind::Map(_)));
+      if args.len() != count {
+        errors.push(format!("`{}` takes {} operands", op.name(), count));
+      }
+    }
     Op::ArrayGet(a, i) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
@@ -403,6 +418,7 @@ fn check_kinds(
     | Op::IntAdd(..)
     | Op::IntSub(..)
     | Op::ArrayLen(_)
+    | Op::Map(MapOp::Len | MapOp::Find, _)
     | Op::BytesLen(_)
     | Op::UnionTag(_)
     | Op::NumberToInt(_) => Some(Kind::Int),

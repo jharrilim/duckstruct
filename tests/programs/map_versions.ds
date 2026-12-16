@@ -1,0 +1,60 @@
+// Versions of a map changed at random, each kept beside a list of its entries changed the
+// same way: an old version changed again, or only read, is as it was whatever came after.
+struct Input { seed: number, steps: number }
+let input = match Input::decode("{\"seed\": 7, \"steps\": 400}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { seed: 1, steps: 0 },
+}
+
+struct Entry { key: string, value: string }
+struct Version { map: Map<string, string>, list: [Entry] }
+struct State { seed: number, versions: [Version] }
+
+f random(seed: number): number = seed * 16807 % 2147483647
+f put(list: [Entry], key: string, value: string): [Entry] =
+  if list.any(f(e) = e.key == key) {
+    for e in list { if e.key == key { Entry { key, value } } else { e } }
+  } else { list.push(Entry { key, value }) }
+f drop(list: [Entry], key: string): [Entry] = for e in list where e.key != key e
+
+f step(state: State, i: number): State = {
+  let a = random(state.seed)
+  let b = random(a)
+  let c = random(b)
+  // The newest half the time, and any the other half.
+  let count = state.versions.length()
+  let from = state.versions[if a % 2 == 0 { count - 1 } else { b % count }]
+  let key = "k" + c % 23
+  let next = if c % 5 < 2 {
+    Version { map: from.map.remove(key), list: drop(from.list, key) }
+  } else if c % 5 == 2 {
+    Version {
+      map: from.map.update(key, "", f(v) = v + "+" + i),
+      list: put(from.list, key, from.map.get_or(key, "") + "+" + i),
+    }
+  } else { Version { map: from.map.set(key, "v" + i), list: put(from.list, key, "v" + i) } }
+  State { seed: c, versions: state.versions.push(next) }
+}
+
+f same(v: Version): boolean = {
+  let entries = v.map.entries()
+  let rebuilt = for e in v.list |[:]| |acc| acc.set(e.key, e.value)
+  entries.length() == v.list.length()
+    && v.map.length() == entries.length()
+    && v.map == rebuilt
+    && (0..entries.length()).all(f(i) = entries[i].key == v.list[i].key && entries[i].value == v.list[i].value)
+    && v.list.all(f(e) = v.map[e.key] == e.value)
+}
+
+let start = State { seed: input.seed, versions: [Version { map: [:], list: [] }] }
+let end = for i in 0..input.steps |start| |state| step(state, i)
+print(end.versions.length())
+print((for v in end.versions where same(v) v).length())
+print(end.versions[input.steps].map.keys().join(" "))
+
+// A queue: what's added is soon removed, which leaves no more than is in it.
+let queue = for i in 0..5000 |[:]| |acc| {
+  let added = acc.set(i, "job ${i}")
+  if i < 10 { added } else { added.remove(i - 10) }
+}
+print(queue.length() + ": " + queue.values().join(", "))

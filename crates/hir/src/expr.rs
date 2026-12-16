@@ -157,6 +157,11 @@ pub enum Expr {
     vals: Vec<Idx<Self>>,
     ast: ast::expr::Array,
   },
+  /// `[key: value, ...]`: each entry's key and value, in order.
+  Map {
+    entries: Vec<(Idx<Self>, Idx<Self>)>,
+    ast: ast::expr::Map,
+  },
   Conditional {
     condition: Idx<Self>,
     then_branch: Idx<Self>,
@@ -265,6 +270,7 @@ impl Expr {
       Expr::Function { ast, .. } => ast.span(),
       Expr::FunctionCall { ast, .. } => ast.span(),
       Expr::Array { ast, .. } => ast.span(),
+      Expr::Map { ast, .. } => ast.span(),
       Expr::Conditional { span, .. } => *span,
       Expr::Object { ast, .. } => ast.span(),
       Expr::ObjectFieldAccess { ast, .. } => ast.span(),

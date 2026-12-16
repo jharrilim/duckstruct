@@ -262,6 +262,11 @@ impl Database {
         exprs.extend(args);
       }
       Expr::Array { vals, .. } => exprs.extend(vals),
+      Expr::Map { entries, .. } => {
+        for (key, value) in entries {
+          exprs.extend([*key, *value]);
+        }
+      }
       Expr::Conditional {
         condition,
         then_branch,

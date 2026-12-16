@@ -1,0 +1,58 @@
+// skip-js: `net` and `http` need a native build
+// Headers of the same name: `with_header` adds one more, `set_header` puts one in place of
+// any there are, and `header_values` reads them all. On a request and on a response, both
+// as values and over the wire.
+
+use http::{ Server, Client, text, redirect, Request, Response, Pair }
+use net::{ listen, connect }
+
+f show(label: string, headers: [Pair]) = {
+  print(label)
+  for h in headers |0| |n| {
+    print("  " + h.name + ": " + h.value)
+    n + 1
+  }
+}
+
+f login(req: Request): Response =
+  text(200, "in")
+    .with_header("Set-Cookie", "session=1; Expires=Wed, 16 Dec 2026 00:00:00 GMT")
+    .with_header("set-cookie", "csrf=2")
+
+// One there was, whatever its case; several; and none.
+show("replaced", text(200, "a").set_header("Content-Type", "text/css").headers)
+show("only one left", login(Request { method: "GET", target: "/", path: "/", query: [], headers: [], body: b"", params: [], remote: "test" }).set_header("SET-COOKIE", "session=").headers)
+show("added", redirect(302, "/").set_header("cache-control", "no-store").headers)
+show("set twice", redirect(302, "/").set_header("x-a", "1").set_header("X-A", "2").headers)
+let none: [Pair] = []
+show("to none", Response { status: 204, headers: none, body: b"" }.set_header("x-a", "1").headers)
+
+// The status and body stay.
+let css = text(201, "body {}").set_header("content-type", "text/css")
+print(css.status + " " + css.body.to_text_lossy())
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/login", login)
+  .get("/asked", f(req: Request) = text(200, req.header_values("X-Duck").join("|") + " " + req.header_values("x-none").length()))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address(), timeout: 5000 }
+let res = client.get("/login").await?
+print(res.header_values("SET-cookie").join(" | "))
+print(res.header_values("content-type").join(" | "))
+print(res.header_values("location").length())
+print(match res.header("set-cookie") { Option::Some { value } => value, Option::None => "none" })
+
+let two = client.with_header("x-duck", "Dot").with_header("X-Duck", "Pip")
+print(two.get("/asked").await?.text()?)
+print(two.set_header("X-DUCK", "Bo").get("/asked").await?.text()?)
+// The client it was made from is as it was.
+print(two.get("/asked").await?.text()?)
+
+// Each of them is a line of its own.
+let conn = connect(listener.address()).await?
+conn.write_text("GET /login HTTP/1.1\r\nConnection: close\r\n\r\n").await?
+print(for piece in conn.read_to_end().await?.to_text_lossy().split("\r") |""| |acc| acc + piece)
+conn.close()
+listener.close()

@@ -324,6 +324,52 @@ error[parse::unterminated_string]: unterminated byte literal
 error: could not compile `main.ds` due to 1 error
 
 
+==== map entry without a value
+error[parse::expected]: this map's entry has no value
+ --> main.ds:1:21
+  |
+1 | let m = ["a": 1, "b"]
+  |                     ^ expected `: value` before this
+  |
+  = help: each entry of a map is a key and a value: `["a": 1, "b": 2]`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map entry with nothing after its colon
+error[parse::expected]: this map's entry has no value
+ --> main.ds:1:14
+  |
+1 | let m = ["a":]
+  |              ^ expected `: value` before this
+  |
+  = help: each entry of a map is a key and a value: `["a": 1, "b": 2]`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map entry after an element
+error[parse::expected]: expected an expression, found `:`
+ --> main.ds:1:16
+  |
+1 | let m = [1, "b": 2]
+  |                ^ unexpected `:`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map entries without a comma
+error[parse::missing_comma]: expected `,` between two items on one line
+ --> main.ds:1:17
+  |
+1 | let m = ["a": 1 "b": 2]
+  |                 ^^^ a second item starts here
+  |
+  = help: end the item before it with `,`, or start this one on a new line
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unterminated comment
 error[parse::unterminated_comment]: unterminated comment
  --> main.ds:1:1

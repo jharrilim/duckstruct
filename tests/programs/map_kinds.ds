@@ -1,0 +1,77 @@
+// Maps whose keys and values are only known to be what they are once a function is called,
+// or that go where a wider type is wanted.
+struct Input { n: number, words: [string] }
+let input = match Input::decode("{\"n\": 3, \"words\": [\"b\", \"a\", \"b\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, words: [] },
+}
+let n = input.n
+
+f show(m: Map<string, number | string>): string = (for { key, value } in m "${key}=${value}").join(" ")
+let narrow = ["a": n]
+print(show(narrow) + ", " + show(narrow.set("b", 4)))
+print(show(if n > 2 { narrow } else { ["a": "one"] }))
+print(show([:]) + ".")
+let several = [["a": n], ["a": "x", "b": "y"]] + [["c": true]]
+print((for m in several m.keys().join("")).join(" "))
+let listed = ["xs": ["a", "b"]].set("ys", [])
+print(listed["xs"].length() + listed["ys"].length())
+
+// `==` between types.
+let wide: Map<string, number | string> = ["a": n]
+print(narrow == wide)
+print([:] == narrow)
+print(narrow.remove("a") == [:])
+
+// Loops in functions that don't say what they take.
+f index(xs) = for x in xs |[:]| |acc, i| match acc.get(x) {
+  Option::Some { value } => acc.set(x, value.push(i)),
+  Option::None => acc.set(x, [i]),
+}
+f lists(m) = (for { key, value } in m { key + ":" + (for v in value "${v}").join("") }).join(" ")
+print(lists(index(input.words)) + ", " + lists(index([n, n, 1])))
+f last(xs) = for x in xs |[:]| |acc| acc.set(x, Option::None).set(x + "!", Option::Some { value: acc.length() })
+f held(o) = match o { Option::Some { value } => "some " + value, Option::None => "none" }
+print((for v in last(input.words).values() held(v)).join(", "))
+f doubles(k) = while acc.length() < k |[:]| |acc| acc.set(acc.length(), acc.length() * 2)
+print((for { key, value } in doubles(n) "${key}>${value}").join(" "))
+f tree(xs) = for x in xs |[:]| |acc| acc.set(x, acc.get_or(x, [:]).set(x, acc.get_or(x, [:]).length() + 1))
+print((for { key, value } in tree(input.words) { key + value[key] }).join(" "))
+f state(xs) = for x in xs |{ seen: [:], order: [] }| |s| {
+  if s.seen.has(x) { s } else { { seen: s.seen.set(x, true), order: s.order.push(x) } }
+}
+print(state(input.words).order.join(" ") + " " + state(input.words).seen.length())
+struct Box<T> { it: T }
+f boxed(xs) = for x in xs |Box { it: [:] }| |b| if b.it.has(x) { b } else { Box { it: b.it.set(x, 1) } }
+print(boxed(input.words).it.length())
+f some(xs) = for x in xs |Option::Some { value: [:] }| |acc| match acc {
+  Option::Some { value } => if value.has(x) { acc } else { Option::Some { value: value.set(x, 5) } },
+  Option::None => acc,
+}
+print(match some(input.words) { Option::Some { value } => value.keys().join(" "), Option::None => "" })
+
+// Recursion, and one handed on from `[:]`.
+f fill(i, acc) = if i == 0 { acc } else { fill(i - 1, acc.set("k" + i, i)) }
+print(fill(n, [:]).keys().join(" "))
+f built(i) = if i == 0 { [:] } else { built(i - 1).set(i, "v" + i) }
+print(built(n).values().join(" "))
+f fact(i, memo) = match memo.get(i) {
+  Option::Some { value } => memo,
+  Option::None => if i < 2 { memo.set(i, 1) } else {
+    let before = fact(i - 1, memo)
+    before.set(i, before[i - 1] * i)
+  },
+}
+print(fact(6, [0: 1])[6])
+
+// Keys of more than one type, and structs and functions in one.
+f any_key(flag): string | number = if flag > 2 { "a" } else { 1 }
+let either: Map<string | number, number> = ["a": n]
+print(either.has(any_key(n)))
+print(either.has(any_key(1)))
+print(either.set(any_key(1), 5).remove(any_key(n)).keys().length())
+struct Shape { name: string, sides: number }
+let shapes = for s in [Shape { name: "tri", sides: n }, Shape { name: "quad", sides: 4 }] |[:]| |acc| acc.set(s.name, s)
+print(shapes["quad"].sides + shapes["tri"].sides)
+let handlers = ["double": f(x: number) = x * 2, "negate": f(x: number) = 0 - x]
+for { key, value } in handlers { print(key + " " + value(n)) }

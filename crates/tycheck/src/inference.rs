@@ -11,6 +11,7 @@ mod coverage;
 mod functions;
 mod index;
 mod interpolation;
+pub(crate) mod maps;
 mod methods;
 mod narrowing;
 mod opaque;
@@ -588,6 +589,7 @@ impl TyCheck {
           // value's own (more precise) type, so known values still fold.
           if let Some(annotation) = ty {
             let declared = self.resolve_type(annotation, module_map);
+            self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
             if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
               // A destructuring `let` is lowered through a hidden variable.
@@ -750,6 +752,15 @@ impl TyCheck {
         } => {
           // What it changes is what's implemented for the type, or each variant of an enum,
           // and checks that looked at that before its methods are checked, or since.
+          // `impl Total for Map`: for every map, unless the program has a `Map` of its own.
+          let own =
+            self.struct_names.contains(for_type) || self.enum_variants.contains_key(for_type);
+          let built_in = maps::IMPL_KEY.to_string();
+          let for_type = if for_type == "Map" && !own {
+            &built_in
+          } else {
+            for_type
+          };
           let variants = self.enum_variants.get(for_type).into_iter().flatten();
           let types: Vec<String> = [for_type].into_iter().chain(variants).cloned().collect();
           self.repeats.forget_types(&types);
@@ -878,6 +889,7 @@ impl TyCheck {
         return self.infer_function_call(scope, func, args, ast, module_map)
       }
       Expr::Array { vals, .. } => return self.infer_array(scope, vals, module_map),
+      Expr::Map { entries, .. } => return self.infer_map(scope, entries, module_map),
       Expr::Conditional {
         condition,
         then_branch,
@@ -1103,6 +1115,21 @@ impl TyCheck {
             .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
             .with_help(
               "print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`".to_string(),
+            ),
+          );
+        }
+        // Nor has a map.
+        if ty.each().iter().any(|m| matches!(m, Ty::Map(..))) {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::print_map",
+              "`print` doesn't write maps".to_string(),
+              self.hir_db.get_expr(hir).span(),
+            )
+            .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
+            .with_help(
+              "print each entry: `for { key, value } in m { print(\"${key}: ${value}\") }`"
+                .to_string(),
             ),
           );
         }

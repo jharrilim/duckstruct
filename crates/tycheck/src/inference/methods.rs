@@ -263,6 +263,7 @@ impl TyCheck {
       | Ty::Array(_)
       | Ty::Function { .. }
       | Ty::Task(_)
+      | Ty::Map(..)
       | Ty::Void => self.lookup_primitive_descriptor(m, method).is_none(),
       Ty::Instance(name, args) => self
         .instance_fields(name, args, module_map)
@@ -313,13 +314,21 @@ impl TyCheck {
           }
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        self.check_positional_args(method, &params, args, ast, module_map);
+        let fit = self.check_positional_args(method, &params, args, ast, module_map);
         // Computed now when the receiver and arguments are known.
         let object_ty = self.ty_db.expr(&object).ty();
         let arg_tys: Vec<Ty> = args.iter().map(|a| self.ty_db.expr(a).ty()).collect();
         let ty = evaluate
           .and_then(|eval| eval(&object_ty, &arg_tys))
           .unwrap_or(ret);
+        let ty = if let Ty::Map(..) = object_ty {
+          if fit && !self.check_keys_given(method, &arg_tys, ast) {
+            return self.ty_db.alloc(TypedExpr::Error);
+          }
+          self.with_whole_enums(ty)
+        } else {
+          ty
+        };
         let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
         self.ty_db.alloc(TypedExpr::FunctionCall {
           args: args.clone(),

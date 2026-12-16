@@ -21,6 +21,10 @@ use super::{
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
+mod maps;
+
+use maps::MAP_IMPLS;
+
 /// Local variables in scope: name to SSA variable. Blocks clone it, so `let`s are only
 /// visible after them in their own block.
 type Scope = HashMap<String, Var>;
@@ -77,6 +81,8 @@ struct Lowerer<'g, 't> {
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
+  /// Whether the program has any maps.
+  has_maps: bool,
   /// For each function version being lowered (innermost last), the blocks where a `?`
   /// failed and what failed: returned once the body's result kind is known.
   early_returns: Vec<Vec<(BlockId, Var)>>,
@@ -208,6 +214,10 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     unmade: HashMap::new(),
     groups: HashMap::new(),
     blocking: false,
+    has_maps: tycheck
+      .ty_db
+      .exprs()
+      .any(|e| matches!(e, TypedExpr::Map { .. })),
     early_returns: Vec::new(),
     closings: Vec::new(),
     file_coroutines: HashSet::new(),
@@ -673,7 +683,7 @@ impl Lowerer<'_, '_> {
     }
     candidates.extend(arg_kinds.iter().copied());
     let empty = Kind::Array(self.generator.intern_array(None));
-    candidates.extend([Kind::Str, Kind::Bool, empty]);
+    candidates.extend([Kind::Str, Kind::Bool, empty, self.generator.map_kind(None)]);
     let mut candidates: std::collections::VecDeque<Kind> = candidates.into();
     let mut tried = vec![assumed];
     while let Some(guess) = candidates.pop_front() {
@@ -1925,6 +1935,7 @@ impl Lowerer<'_, '_> {
         }
         self.make_array(b, elems)
       }
+      TypedExpr::Map { entries, ty } => self.make_map(b, entries, ty, scope),
       TypedExpr::Array { vals: None, .. } => {
         Err("LLVM backend: incomplete array literal".to_string())
       }
@@ -2025,6 +2036,9 @@ impl Lowerer<'_, '_> {
       TypedExpr::Index { array, index, ty } => {
         let xs = self.expr(b, array, scope)?;
         let n = self.expr(b, index, scope)?;
+        if let Kind::Map(_) = b.kind(xs) {
+          return self.map_at(b, xs, n, ty);
+        }
         let elem = self.array_elem(b.kind(xs))?;
         if b.kind(n) != Kind::Number {
           return Err(format!(
@@ -2511,10 +2525,22 @@ impl Lowerer<'_, '_> {
           (None, Some(_)) => b.kind(r),
           _ => b.kind(l),
         };
+        let (l, r) = match kind {
+          Kind::Array(arr) if matches!(self.generator.array_elem(arr), Some(Kind::Map(_))) => {
+            (self.coerce(b, l, kind)?, self.coerce(b, r, kind)?)
+          }
+          _ => (l, r),
+        };
         Ok(b.emit(kind, Op::ArrayJoin(l, r)))
       }
+      // Two maps, as maps of both's keys and values (`[:]` and any other).
+      (lk @ Kind::Map(_), rk @ Kind::Map(_))
+        if lk != rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
+      {
+        self.maps_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
+      }
       // `==` on arrays and objects compares what they hold.
-      (lk @ (Kind::Array(_) | Kind::Object(_) | Kind::Boxed(_)), rk)
+      (lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_)), rk)
         if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
       {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
@@ -2609,6 +2635,7 @@ impl Lowerer<'_, '_> {
       Kind::Str => (Some("string".to_string()), Vec::new()),
       Kind::Bytes => (Some("bytes".to_string()), Vec::new()),
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
+      Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -2624,6 +2651,7 @@ impl Lowerer<'_, '_> {
       TypeTest::Bytes => kind == Kind::Bytes,
       TypeTest::Boolean => kind == Kind::Bool,
       TypeTest::Array => matches!(kind, Kind::Array(_)),
+      TypeTest::Map => matches!(kind, Kind::Map(_)),
       TypeTest::Object => matches!(kind, Kind::Object(_)),
       TypeTest::Struct(name) => matches!(kind, Kind::Object(_)) && key.as_deref() == Some(name),
       TypeTest::Trait(name) => match (&key, kind) {
@@ -3533,6 +3561,21 @@ impl Lowerer<'_, '_> {
           }),
       };
     }
+    if let Kind::Map(_) = b.kind(recv) {
+      return match self.map_method(b, recv, method, args, ty, scope)? {
+        Some(v) => Ok(v),
+        // One a trait impl for `Map` gives (the prelude's `get`, ...).
+        None => self
+          .trait_method_call(b, recv, method, trait_name, args, ty, scope)?
+          .ok_or_else(|| {
+            format!(
+              "LLVM backend: maps have no method `{}` taking {} arguments",
+              method,
+              args.len()
+            )
+          }),
+      };
+    }
     // A bytes method.
     if let Kind::Bytes = b.kind(recv) {
       if let Some(m) = crate::llvm::bytes_methods::BytesMethod::from_name(method) {
@@ -3668,6 +3711,7 @@ impl Lowerer<'_, '_> {
       Kind::Bytes => "bytes".to_string(),
       Kind::Bool => "boolean".to_string(),
       Kind::Array(_) => "array".to_string(),
+      Kind::Map(_) => MAP_IMPLS.to_string(),
       _ => return Ok(None),
     };
     let tycheck = self.generator.tycheck();
@@ -3832,6 +3876,7 @@ impl Lowerer<'_, '_> {
             (Some(_), None) => false,
           }
       }
+      (Kind::Map(_), Kind::Map(_)) => from != to && self.can_coerce(from, to),
       (_, Kind::Boxed(_)) => fits_one(from, to),
       (_, Kind::Union(_)) => {
         let members = self.generator.members(to);
@@ -3852,6 +3897,15 @@ impl Lowerer<'_, '_> {
     // new array, each element converted.
     if let (Kind::Array(have), Kind::Array(want)) = (from, kind) {
       if have != want {
+        // Elements that a union of kinds doesn't take in: maps of another kind.
+        if let (Some(h), Some(w)) = (
+          self.generator.array_elem(have),
+          self.generator.array_elem(want),
+        ) {
+          if h != w && !matches!(w, Kind::Union(_)) {
+            return self.convert_array(b, v, h, want);
+          }
+        }
         let empty = b.emit(
           kind,
           Op::MakeArray {
@@ -3869,6 +3923,13 @@ impl Lowerer<'_, '_> {
         }
         return Ok(b.emit(kind, Op::ArrayJoin(v, empty)));
       }
+    }
+    if let (Kind::Map(_), Kind::Map(_)) = (from, kind) {
+      return if from == kind {
+        Ok(v)
+      } else {
+        self.convert_map(b, v, kind)
+      };
     }
     // A struct value into the box that holds such values.
     if let Kind::Boxed(id) = kind {
@@ -3970,6 +4031,13 @@ impl Lowerer<'_, '_> {
     }
     match (from, to) {
       (Kind::Array(_), Kind::Array(_)) => true,
+      (Kind::Map(_), Kind::Map(_)) => {
+        match (self.generator.map_parts(from), self.generator.map_parts(to)) {
+          (None, _) => true,
+          (Some((k, v)), Some((wk, wv))) => self.can_coerce(k, wk) && self.can_coerce(v, wv),
+          (Some(_), None) => false,
+        }
+      }
       (Kind::Object(_), Kind::Object(_)) => self.rebuilt_member(from, to).is_some(),
       (Kind::Union(_), Kind::Object(_)) => self
         .generator
@@ -4076,7 +4144,7 @@ impl Lowerer<'_, '_> {
     let (a, c) = (b.kind(then_v), b.kind(else_v));
     self
       .join_branches(b, then_v, else_v)
-      .unwrap_or_else(|| Kind::Union(self.generator.intern_union(vec![a, c])))
+      .unwrap_or_else(|| self.generator.join_or_union(a, c))
   }
 
   fn expect_kind(
@@ -4268,7 +4336,28 @@ impl Lowerer<'_, '_> {
     lp: Loop<'_>,
     scope: &Scope,
   ) -> Result<Var, String> {
+    if lp.acc_init.is_none() {
+      return self
+        .for_loop_from(b, &lp, scope, None)?
+        .map_err(|_| "LLVM backend: a loop without a start started again".to_string());
+    }
+    self.starting_again(b, |this, b, start| this.for_loop_from(b, &lp, scope, start))
+  }
+
+  /// [`Lowerer::for_loop`], its accumulator of kind `start` if that's given. `Err` of the kind
+  /// to start again with, when its body shows what a `[:]` it starts from holds.
+  fn for_loop_from(
+    &mut self,
+    b: &mut FunctionBuilder,
+    lp: &Loop<'_>,
+    scope: &Scope,
+    start: Option<Kind>,
+  ) -> Result<Result<Var, Kind>, String> {
     let xs = self.expr(b, lp.iterable, scope)?;
+    let xs = match b.kind(xs) {
+      Kind::Map(_) => self.map_entries(b, xs),
+      _ => xs,
+    };
     let elem = match b.kind(xs) {
       Kind::Array(arr) => self.generator.array_elem(arr),
       Kind::Bytes => Some(Kind::Number),
@@ -4304,7 +4393,7 @@ impl Lowerer<'_, '_> {
       })?;
       // An empty array whose element kind isn't known has no first element.
       let Some(elem) = elem else {
-        return self.option(b, option_name, None, option);
+        return self.option(b, option_name, None, option).map(Ok);
       };
       let len = Self::length_of(b, xs);
       let zero = b.emit(Kind::Int, Op::Int(0));
@@ -4363,7 +4452,11 @@ impl Lowerer<'_, '_> {
     };
     // An empty array whose element kind isn't known never runs the body.
     let Some(elem) = elem else {
-      return Ok(init);
+      return Ok(Ok(init));
+    };
+    let init = match start {
+      Some(kind) => self.coerce(b, init, kind)?,
+      None => init,
     };
     // The accumulator's kind is fixed here, before the body is lowered: a union of the
     // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
@@ -4374,7 +4467,8 @@ impl Lowerer<'_, '_> {
       Some(whole)
         if lp.acc_init.is_some()
           && whole != b.kind(init)
-          && self.widens_to(b.kind(init), whole) =>
+          && (self.widens_to(b.kind(init), whole)
+            || self.holds_open_map(b.kind(init)) && self.can_coerce(b.kind(init), whole)) =>
       {
         self.coerce(b, init, whole)?
       }
@@ -4463,6 +4557,9 @@ impl Lowerer<'_, '_> {
     } else {
       (value, b.kind(value))
     };
+    if let Some(wider) = self.filled_map(acc_kind, body_kind) {
+      return Ok(Err(wider));
+    }
     // `|[]| |acc, i| acc.push(x)`: the loop's value takes the kind the body builds.
     let finished_kind = self
       .generator
@@ -4517,7 +4614,7 @@ impl Lowerer<'_, '_> {
     b.switch_to(exit);
     let (Some((option, none, _, _)), Some(option_name)) = (first, lp.from_first) else {
       // A loop the checker worked out gives one of these kinds, known: that one.
-      return self.narrow_to_ty(b, result, lp.ty);
+      return self.narrow_to_ty(b, result, lp.ty).map(Ok);
     };
     // With `||`: what was built, if an element was found to start it.
     let built = match option_argument(lp.ty, option_name) {
@@ -4532,7 +4629,7 @@ impl Lowerer<'_, '_> {
     let nothing = self.option(b, option_name, None, option)?;
     b.jump(done, vec![nothing]);
     b.switch_to(done);
-    Ok(gives)
+    Ok(Ok(gives))
   }
 }
 
@@ -4557,9 +4654,32 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
+    self.starting_again(b, |this, b, start| {
+      this.while_loop_from(b, condition, state, state_ty, body, ty, scope, start)
+    })
+  }
+
+  /// [`Lowerer::while_loop`], its state of kind `start` if that's given: see
+  /// [`Lowerer::for_loop_from`].
+  #[allow(clippy::too_many_arguments)]
+  fn while_loop_from(
+    &mut self,
+    b: &mut FunctionBuilder,
+    condition: &TypedDatabaseIdx,
+    state: Option<(&str, &TypedDatabaseIdx)>,
+    state_ty: &Ty,
+    body: &TypedDatabaseIdx,
+    ty: &Ty,
+    scope: &Scope,
+    start: Option<Kind>,
+  ) -> Result<Result<Var, Kind>, String> {
     let init = match state {
       Some((_, init)) => self.expr(b, init, scope)?,
       None => b.emit(Kind::Number, Op::Number(0.0)),
+    };
+    let init = match start {
+      Some(kind) => self.coerce(b, init, kind)?,
+      None => init,
     };
     // The state's kind is fixed before the body is lowered: the one its type gives, when
     // the starting value fits in it (`|[]|`, building an array of numbers).
@@ -4603,6 +4723,8 @@ impl Lowerer<'_, '_> {
     } else if !b.is_terminated() {
       let next = if state.is_none() {
         s
+      } else if let Some(wider) = self.filled_map(state_kind, b.kind(value)) {
+        return Ok(Err(wider));
       } else if b.kind(value) == state_kind {
         value
       } else if self.fits_in(b.kind(value), state_kind) {
@@ -4629,9 +4751,9 @@ impl Lowerer<'_, '_> {
     }
     b.switch_to(exit);
     if state.is_none() {
-      return Ok(result);
+      return Ok(Ok(result));
     }
-    self.narrow_to_ty(b, result, ty)
+    self.narrow_to_ty(b, result, ty).map(Ok)
   }
 }
 

@@ -35,7 +35,8 @@ let point = Point::from_json(value)?      // from a `Json`
    decoders use `parse`, `Json` and `JsonError`.
 5. **What each type reads from**: `number`, `string`, `boolean` from that kind of value;
    `Json` from any; `Option<T>` from `null` or a missing field as `None`; `[T]` from an
-   array; a struct or an object type from an object, ignoring other keys; a union from
+   array; `Map<string, T>` from an object with any keys; a struct or an object type from an
+   object, ignoring other keys; a union from
    the first member that fits.
 6. **Enums are tagged inside the object**: `{ "type": "Circle", "r": 1 }`, and a variant
    without fields may be just its name, `"Red"`. That's how hand-written JSON and

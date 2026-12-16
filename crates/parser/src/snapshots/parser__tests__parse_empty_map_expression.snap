@@ -1,0 +1,18 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let m = [:]"
+---
+Root@0..11
+  LetStatement@0..11
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "m"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    MapExpression@8..11
+      LeftBracket@8..9 "["
+      Colon@9..10 ":"
+      RightBracket@10..11 "]"

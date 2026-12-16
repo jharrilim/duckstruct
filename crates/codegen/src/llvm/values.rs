@@ -211,6 +211,10 @@ impl<'ctx> Rc<'_, 'ctx> {
         i.add_incoming(&[(&next_i, body_end)]);
         e(b.build_conditional_branch(r.into_int_value(), head, differ))?;
       }
+      Kind::Map(_) => {
+        let r = self.maps_equal(&b, kind, a.into_pointer_value(), c.into_pointer_value())?;
+        e(b.build_return(Some(&r)))?;
+      }
       Kind::Func(_) | Kind::Task(_) => unreachable!("rejected above"),
     }
     Ok(f)

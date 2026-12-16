@@ -428,6 +428,14 @@ fn walk_expr(
       }
       None
     }
+    Expr::Map(m) => {
+      for el in m.entries().flat_map(|(key, value)| [key, value]).flatten() {
+        if let Some(loc) = walk_expr(&el, ctx, entry_source, entry_path) {
+          return Some(loc);
+        }
+      }
+      None
+    }
     Expr::Conditional(c) => walk_expr(&c.predicate()?, ctx, entry_source, entry_path)
       .or_else(|| walk_expr(&c.then_branch()?, ctx, entry_source, entry_path))
       .or_else(|| walk_expr(&c.else_branch()?, ctx, entry_source, entry_path)),
@@ -926,6 +934,14 @@ fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
     }
     Expr::Array(a) => {
       for el in a.elements() {
+        if let Some(r) = find_let_in_expr(&el, byte_offset) {
+          return Some(r);
+        }
+      }
+      None
+    }
+    Expr::Map(m) => {
+      for el in m.entries().flat_map(|(key, value)| [key, value]).flatten() {
         if let Some(r) = find_let_in_expr(&el, byte_offset) {
           return Some(r);
         }

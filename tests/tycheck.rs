@@ -3525,10 +3525,11 @@ mod statement_order {
       })
       .collect();
     // The prelude's impls (`Search` and `Get` for arrays, `Error` for `TextError`, `ToText`
-    // for bytes, `Replace` and `ToNumber` for strings) come first, before the program's own.
+    // for bytes, `Replace` and `ToNumber` for strings, `Lookup` and `Update` for maps) come
+    // first, before the program's own.
     assert_eq!(
       kinds,
-      ["impl", "impl", "impl", "impl", "impl", "impl", "expr", "impl", "expr"]
+      ["impl", "impl", "impl", "impl", "impl", "impl", "impl", "impl", "expr", "impl", "expr"]
     );
   }
 }
@@ -4394,6 +4395,180 @@ mod for_patterns {
     assert_eq!(errors(&t), ["a `for` pattern can't test values"]);
     let t = check("for [a, b] in [1, 2] { a }");
     assert_eq!(errors(&t), ["cannot destructure a `number` as an array"]);
+  }
+}
+
+mod maps {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn ty(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().written().to_string())
+      .unwrap_or_default()
+  }
+
+  fn errors(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  fn types(code: &str, expected: &[(&str, &str)]) {
+    let t = check(code);
+    assert!(errors(&t).is_empty(), "{}: {:?}", code, errors(&t));
+    for (name, written) in expected {
+      assert_eq!(ty(&t, name), *written, "`{}` in {}", name, code);
+    }
+  }
+
+  #[test]
+  fn a_literal_has_the_types_of_its_entries() {
+    types(
+      "let a = [\"x\": 1, \"y\": 2]\nlet b = [1: \"x\", \"y\": true]\nlet c = [:]\nlet d: Map<string, number> = [:]",
+      &[
+        ("a", "Map<string, number>"),
+        ("b", "Map<number | string, string | boolean>"),
+        ("c", "[:]"),
+        ("d", "Map<string, number>"),
+      ],
+    );
+  }
+
+  #[test]
+  fn whats_in_one_is_not_worked_out() {
+    types(
+      "let m = [\"x\": 1]\nlet a = m[\"x\"]\nlet b = m.length()\nlet c = m.has(\"x\")\nlet d = m.get(\"x\")\nlet e = m.keys()\nlet g = m.entries()",
+      &[
+        ("a", "number"),
+        ("b", "number"),
+        ("c", "boolean"),
+        ("d", "Option<number>"),
+        ("e", "[string]"),
+        ("g", "[{ key: string, value: number }]"),
+      ],
+    );
+  }
+
+  #[test]
+  fn the_first_entry_decides_an_empty_ones_types() {
+    types(
+      "let a = [:].set(\"x\", 1)\nlet b = for w in \"a b\".split(\" \") |[:]| |acc| acc.set(w, acc.get_or(w, 0) + 1)\nlet c = [:].update(1, [], f(xs) = xs.push(\"a\"))",
+      &[
+        ("a", "Map<string, number>"),
+        ("b", "Map<string, number>"),
+        ("c", "Map<number, [string]>"),
+      ],
+    );
+    // In a loop's state, and one in a map.
+    types(
+      "let a = for x in [1, 2] |{ seen: [:] }| |s| { seen: s.seen.set(x, true) }\nlet b = while true |[:]| |m| if m.length() > 2 { break } else { m.set(m.length(), \"\") }\nlet c = for x in [1, 2] |[:]| |m| m.set(x, m.get_or(x, [:]).set(\"a\", x))",
+      &[
+        ("a", "{ seen: Map<number, boolean> }"),
+        ("b", "Map<number, string>"),
+        ("c", "Map<number, Map<string, number>>"),
+      ],
+    );
+    assert_eq!(
+      errors(&check(
+        "let m: Map<string, number> = [:]\nlet n = m.set(1, 2)"
+      )),
+      ["this argument doesn't fit `set`'s first parameter"]
+    );
+  }
+
+  /// `Option::None` first leaves room for an `Option::Some`.
+  #[test]
+  fn values_that_are_variants_are_of_the_enum() {
+    types(
+      "let a = [\"x\": Option::None].set(\"y\", Option::Some { value: 1 })",
+      &[("a", "Map<string, Option<number>>")],
+    );
+  }
+
+  #[test]
+  fn a_loop_goes_through_the_entries() {
+    types(
+      "let m = [\"x\": 1]\nlet a = for { key, value } in m { key + value }\nlet b = for e in m where e.value > 0 |0| |acc, i| acc + e.value * i",
+      &[("a", "[string]"), ("b", "number")],
+    );
+  }
+
+  #[test]
+  fn a_map_is_told_from_an_array_and_an_object() {
+    types(
+      "f g(x: Map<string, number> | [number] | { a: number }) = match x { Map m => m.length(), array a => a[0], object o => o.a }\nlet a = g([\"x\": 1])\nlet b = [:] is Map\nlet c = [:] is object",
+      &[("a", "number")],
+    );
+    let t = check("let b = [:] is Map\nlet c = [:] is object");
+    assert_eq!(
+      t.ty_db.definition_expr("b").map(|e| e.ty()),
+      Some(Ty::Boolean(Some(true)))
+    );
+    assert_eq!(
+      t.ty_db.definition_expr("c").map(|e| e.ty()),
+      Some(Ty::Boolean(Some(false)))
+    );
+  }
+
+  #[test]
+  fn generic_functions_take_one_apart() {
+    types(
+      "f keys<K, V>(m: Map<K, V>): [K] = m.keys()\nlet a = keys([1: \"a\"])",
+      &[("a", "[number]")],
+    );
+  }
+
+  #[test]
+  fn enums_and_structs_of_keys_are_keys() {
+    let decls = "enum Color { Red, Green, Other { name: string } }\nstruct Point { x: number, y: number }\nenum Tree { Leaf, Node { left: Tree } }\n";
+    types(
+      &format!("{decls}let a = [Color::Red: 1].set(Color::Other {{ name: \"x\" }}, 2)\nlet b = [Point {{ x: 1, y: 2 }}: Color::Red]\nlet c: Map<Tree, number> = [:]\nlet d = [Option::Some {{ value: 1 }}: 1]"),
+      &[
+        ("a", "Map<Color, number>"),
+        ("b", "Map<Point, Color>"),
+        ("c", "Map<Tree, number>"),
+        ("d", "Map<Option<number>, number>"),
+      ],
+    );
+    let t = check("struct Box<T> { it: T }\nlet a = [Box { it: [1] }: 1]");
+    assert_eq!(errors(&t), ["a `Box<[number]>` can't be a map's key"]);
+  }
+
+  /// What's indexed with a key may be a map, until a call says.
+  #[test]
+  fn a_parameter_read_at_a_key_may_be_a_map() {
+    types(
+      "f g(m) = m[\"a\"] + 1\nlet a = g([\"a\": 1])",
+      &[("a", "number")],
+    );
+    assert_eq!(
+      errors(&check("f g(m) = m[\"a\"]\nlet a = g([1])")),
+      ["cannot index an array with a `string`"]
+    );
+  }
+
+  /// A program's own `Map` is its own: literals, and the prelude's methods, are still maps.
+  #[test]
+  fn a_program_may_have_a_map_of_its_own() {
+    types(
+      "struct Map { n: number }\ntrait Sized { f size(self); }\nimpl Sized for Map { f size(self) = self.n }\nf g(m: Map) = m.n\nlet a = g(Map { n: 1 })\nlet b = Map { n: 2 }.size()\nlet c = [\"x\": 1].get(\"x\")",
+      &[("a", "number"), ("b", "number"), ("c", "Option<number>")],
+    );
+    assert!(!errors(&check(
+      "struct Map { n: number }\ntrait Sized { f size(self); }\nimpl Sized for Map { f size(self) = self.n }\nlet a = [\"x\": 1].size()"
+    ))
+    .is_empty());
   }
 }
 

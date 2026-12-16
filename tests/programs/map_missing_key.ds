@@ -1,0 +1,5 @@
+// `m[key]` with no such key stops the program, saying which.
+f at(m, key) = m[key]
+print(at(["a": 1], "a"))
+print(at([true: 1, 2: 3], 2))
+print(at(["a": 1], "b c"))

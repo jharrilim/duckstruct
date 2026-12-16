@@ -137,7 +137,7 @@ error[type::not_indexable]: cannot index a `string`
 1 | print("abc"[0])
   |       ^^^^^ this is a `string`
   |
-  = help: only arrays and bytes can be indexed, with `xs[i]`
+  = help: only arrays and bytes can be indexed, with `xs[i]`, and maps, with `m[key]`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -351,7 +351,7 @@ error[type::not_iterable]: cannot loop over a `number`
 1 | for x in 5 print(x)
   |          ^ this is a `number`
   |
-  = help: a `for` loop goes over the elements of an array
+  = help: a `for` loop goes over the elements of an array, or the entries of a map
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1623,6 +1623,140 @@ error[module::use_in_block]: `use` goes at the top level of a file
   |   ^^^^^^^^^^^^^^^^^^^ this `use` is inside a block
   |
   = help: move it to the top level: what it imports can then be used anywhere in the file
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map with a key twice
+error[type::duplicate_key]: the key `'a'` is in this map twice
+ --> main.ds:1:26
+  |
+1 | let m = ["a": 1, "b": 2, "a": 3]
+  |          --- first here  ^^^ the same key again
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map key that can't be one
+error[type::map_key]: a `[number]` can't be a map's key
+ --> main.ds:1:10
+  |
+1 | let m = [[1, 2]: 3]
+  |          ^^^^^^ this is a `[number]`
+  |
+  = help: a key is a number, a string, a boolean or bytes, or an enum or struct of them
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map key type that can't be one
+error[type::map_key]: a `[number]` can't be a map's key
+ --> main.ds:1:8
+  |
+1 | f g(m: Map<[number], string>) = m.length()
+  |        ^^^^^^^^^^^^^^^^^^^^^ this is a `[number]`
+  |
+  = help: a key is a number, a string, a boolean or bytes, or an enum or struct of them
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map key with a field that can't be in one
+error[type::map_key]: a `Shape` can't be a map's key
+ --> main.ds:2:10
+  |
+2 | let m = [Shape { name: "a", points: [] }: 1]
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ its field `points` is a `[number]`
+  |
+  = help: a key is a number, a string, a boolean or bytes, or an enum or struct of them
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map read with another type of key
+error[type::map_key]: this map's keys aren't numbers
+ --> main.ds:2:9
+  |
+2 | print(m[1])
+  |         ^ expected `string`, found `number`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map given a key that can't be one
+error[type::map_key]: an `f(_): _` can't be a map's key
+ --> main.ds:1:17
+  |
+1 | let m = [:].set(f(x) = x, 1)
+  |                 ^^^^^^^^ this is an `f(_): _`
+  |
+  = help: a key is a number, a string, a boolean or bytes, or an enum or struct of them
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map given another type of value
+error[type::argument]: this argument doesn't fit `set`'s second parameter
+ --> main.ds:1:27
+  |
+1 | let m = ["a": 1].set("b", "c")
+  |                           ^^^ expected `number`, found `string`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map with one type argument
+error[type::type_arguments]: `Map` takes 2 type arguments, but 1 was given
+ --> main.ds:1:8
+  |
+1 | let m: Map<string> = [:]
+  |        ^^^^^^^^^^^ expected 2
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map method that isn't
+error[type::unknown_field]: `Map` has no field or method `add`
+ --> main.ds:2:1
+  |
+2 | m.add("b", 2)
+  | ^^^^^ `m` is a `Map`
+  |
+  = help: Maps have the methods `length`, `has`, `get_or`, `set`, `remove`, `keys`, `values`, `entries`, `get`, `update`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== printing a map
+error[type::print_map]: `print` doesn't write maps
+ --> main.ds:1:7
+  |
+1 | print(["a": 1])
+  |       ^^^^^^^^ this is a `Map<string, number>`
+  |
+  = help: print each entry: `for { key, value } in m { print("${key}: ${value}") }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== map in a string
+error[type::interpolation]: cannot put a `Map<string, number>` in a string
+ --> main.ds:1:10
+  |
+1 | print("${["a": 1]}")
+  |          ^^^^^^^^ this is a `Map<string, number>`
+  |
+  = help: a string can hold strings, numbers and booleans
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== adding maps
+error[type::operand]: cannot add a `Map<string, number>` to a `Map<string, number>`
+ --> main.ds:1:9
+  |
+1 | let m = ["a": 1] + ["b": 2]
+  |         ^^^^^^^^^^^^^^^^^^^ `+` adds numbers, joins strings, joins a string and a number, or joins bytes
 
 error: could not compile `main.ds` due to 1 error
 
