@@ -495,7 +495,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   ) -> String {
     // The checker didn't know the receiver's type (a parameter, say), so it may be an
     // array: an array satisfies a duck type through its built-in methods.
-    let recv = self.generate_expr(receiver);
+    let recv = self.generate_operand(receiver);
     if let Some(js) = self.array_method_at_runtime(&recv, method, args) {
       return js;
     }
@@ -940,21 +940,27 @@ impl<'tycheck> JsGenerator<'tycheck> {
       TypedStmt::Expr(expr) => {
         self.discarded.borrow_mut().insert(*expr);
         let expr = self.generate_expr(expr);
-        format!("{};", expr)
+        if expr.starts_with('{') {
+          format!("({});", expr)
+        } else {
+          format!("{};", expr)
+        }
       }
     }
   }
 
-  /// An operand of a binary or unary operator, parenthesized when it is itself an
+  /// An operand of a binary or unary operator, or what a method or field is taken of,
+  /// parenthesized when it is itself an
   /// operation, so `(n + 1) * 2` and `!(n > 5)` keep their grouping. Also when it starts
-  /// with `-` (a negative literal), so `- -3` doesn't become `--3`.
+  /// with `-` (a negative literal), so `- -3` doesn't become `--3`, or is an object, which
+  /// JavaScript takes for a block where a statement or a function's body starts with it.
   fn generate_operand(&self, expr: &TypedDatabaseIdx) -> String {
     let s = self.generate_expr(expr);
     let nested = matches!(
       self.tycheck.ty_db.expr(expr),
       TypedExpr::Binary { .. } | TypedExpr::Unary { .. } | TypedExpr::Conditional { .. }
     );
-    if nested || s.starts_with('-') {
+    if nested || s.starts_with('-') || s.starts_with('{') {
       format!("({})", s)
     } else {
       s
@@ -1081,7 +1087,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
 
         if let TypedExpr::ObjectFieldAccess { object, field, .. } = self.tycheck.ty_db.expr(def) {
-          let recv = self.generate_expr(object);
+          let recv = self.generate_operand(object);
           let recv_ty = self.tycheck.ty_db.expr(object).ty();
           let args_v: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
           // A push in a loop's body that may append in place (see `owned`).
@@ -1315,7 +1321,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
         else_branch,
         ..
       } => {
-        let condition = self.generate_expr(condition);
+        // Only another conditional needs brackets here.
+        let nested = matches!(
+          self.tycheck.ty_db.expr(condition),
+          TypedExpr::Conditional { .. }
+        );
+        let condition = if nested {
+          self.generate_operand(condition)
+        } else {
+          self.generate_expr(condition)
+        };
         let then_branch = self.generate_expr(then_branch);
         let else_branch = self.generate_expr(else_branch);
         format!("{} ? {} : {}", condition, then_branch, else_branch)
@@ -1329,7 +1344,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{{ {} }}", fields)
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
-        let object = self.generate_expr(object);
+        let object = self.generate_operand(object);
         format!("{}.{}", object, field)
       }
       TypedExpr::StructConstructor { name } => name.clone(),

@@ -1,0 +1,33 @@
+// Operations as the receiver of a method or a field, as a condition, and at the start of a
+// function's body, on values only known when the program runs.
+struct In { a: boolean, b: boolean, n: number, s: string }
+struct P { x: number, y: string }
+trait Double { f double(self): number; }
+impl Double for P { f double(self) = self.x * 2 }
+
+f object(n: number) = { p: n, q: { r: n + 1 } }.q.r
+let closure = f(n: number) = { p: { r: n } }.p.r
+
+f show(v: In) {
+  let a = v.a
+  let b = v.b
+  let n = v.n
+  let s = v.s
+  print((s + n).contains("x3"))
+  print((s + n).starts_with("x") && !(n + s).ends_with("3"))
+  print((s + "-" + n).length() + 1)
+  print((if a { "yes" } else { "no" }).contains("y"))
+  print(if if a { b } else { true } { "both" } else { "not both" })
+  print((if a { [1, 2] } else { [3] }).length())
+  print((if a { P { x: n, y: s } } else { P { x: 0, y: "" } }).x + 1)
+  print((if a { P { x: n, y: s } } else { P { x: 0, y: "" } }).double())
+  print(((if a { [s, "b"] } else { ["c"] }) + ["d"]).join("${n - 1}"))
+  print(object(n) + closure(n))
+}
+
+for text in ["{\"a\": true, \"b\": false, \"n\": 3, \"s\": \"x\"}", "{\"a\": false, \"b\": false, \"n\": 5, \"s\": \"yx\"}"] {
+  match In::decode(text) {
+    Result::Ok { value } => show(value),
+    Result::Err { error } => print(error.message()),
+  }
+}

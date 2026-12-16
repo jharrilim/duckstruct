@@ -47,6 +47,7 @@ function_values_by_argument: live=0 allocations=4 bytes=120
 function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=7 bytes=196
+grouping_in_expressions: live=0 allocations=168 bytes=10800
 guards: live=0 allocations=101 bytes=5372
 http_basic: live=0 allocations=433 bytes=28479
 http_body: live=0 allocations=567 bytes=38742
