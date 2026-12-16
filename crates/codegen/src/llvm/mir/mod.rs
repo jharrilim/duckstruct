@@ -35,6 +35,9 @@ pub(crate) struct Program {
   /// expressions, in source order. Declared to return a number, which is ignored (the
   /// emitted `main` returns 0).
   pub(crate) main: Function,
+  /// The name each function version has in the source, by LLVM name, for backtraces:
+  /// `area` for `f_area__o0`. Absent for what the program has no name for.
+  pub(crate) source_names: HashMap<String, String>,
 }
 
 impl Program {

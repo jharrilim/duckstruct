@@ -110,6 +110,8 @@ struct Lowerer<'g, 't> {
   /// The kind of each trait method made in a block, once lowered: a closure of the block's
   /// names it uses, kept in a global (see `make_method`).
   block_methods: HashMap<TypedDatabaseIdx, Kind>,
+  /// The source name of each version lowered, by LLVM name (see `Program::source_names`).
+  source_names: HashMap<String, String>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -230,6 +232,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     discarded: HashSet::new(),
     let_go: HashSet::new(),
     block_methods: HashMap::new(),
+    source_names: HashMap::new(),
   };
   // Whether any impl in a block uses the block's names.
   let in_blocks = tycheck
@@ -368,6 +371,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     globals,
     functions: lowerer.functions,
     main,
+    source_names: lowerer.source_names,
   })
 }
 
@@ -637,6 +641,14 @@ impl Lowerer<'_, '_> {
     let coroutine = is_async && !self.blocking;
     if blocking {
       llvm_name.push_str("__sync");
+    }
+    if !self.source_names.contains_key(&llvm_name) {
+      // A function value's own name, if it has one: `lambda` stands in for none.
+      let source = match &def.name {
+        Some(_) => name.to_string(),
+        None => "a closure".to_string(),
+      };
+      self.source_names.insert(llvm_name.clone(), source);
     }
     let ret_ty = match ret_ty {
       Ty::Task(t) if is_async => t.as_ref(),

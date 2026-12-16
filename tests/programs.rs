@@ -39,6 +39,9 @@ struct Program {
   expected: String,
   /// What it writes to stderr as it ends with status 1, if it fails on purpose.
   failure: Option<String>,
+  /// What a native build writes after that: the functions it failed in (a `.backtrace`).
+  /// None for one that fails at its top level, which prints no backtrace.
+  backtrace: Option<String>,
 }
 
 fn programs() -> Vec<Program> {
@@ -64,6 +67,7 @@ fn programs() -> Vec<Program> {
         expected: fs::read_to_string(&expected_path)
           .unwrap_or_else(|_| panic!("missing expected output {}", expected_path.display())),
         failure: fs::read_to_string(path.with_extension("err")).ok(),
+        backtrace: fs::read_to_string(path.with_extension("backtrace")).ok(),
       }
     })
     .collect();
@@ -106,8 +110,9 @@ fn skip_reason(program: &Program, backend: &str) -> Option<String> {
 }
 
 /// Run `program`'s compiled `cmd` and return its stdout, or a description of what went
-/// wrong. A program with a `.err` must end with status 1, writing exactly that to stderr.
-fn run(program: &Program, cmd: &mut Command) -> Result<String, String> {
+/// wrong. A program with a `.err` must end with status 1, writing exactly that to stderr,
+/// and, if it's `native`, its `.backtrace` after it.
+fn run(program: &Program, cmd: &mut Command, native: bool) -> Result<String, String> {
   let Some(failure) = &program.failure else {
     return run_with_stderr(cmd).map(|(stdout, _)| stdout);
   };
@@ -123,7 +128,11 @@ fn run(program: &Program, cmd: &mut Command) -> Result<String, String> {
       _ => format!("{}\n", l),
     })
     .collect();
-  if out.status.code() != Some(1) || stderr != *failure {
+  let mut failure = failure.clone();
+  if let (true, Some(backtrace)) = (native, &program.backtrace) {
+    failure.push_str(backtrace);
+  }
+  if out.status.code() != Some(1) || stderr != failure {
     return Err(format!(
       "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",
       failure, out.status, stdout, stderr
@@ -201,6 +210,7 @@ fn run_js(program: &Program, dir: &Path) -> Result<String, String> {
     Command::new("node")
       .arg(dir.join("main.js"))
       .current_dir(dir),
+    false,
   )
 }
 
@@ -247,6 +257,7 @@ fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
   run(
     program,
     Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir),
+    true,
   )
 }
 
@@ -295,6 +306,7 @@ listener.close()
     source: source.to_string(),
     expected: String::new(),
     failure: None,
+    backtrace: None,
     modules: Vec::new(),
   };
   let dir = tempfile::tempdir().expect("temp dir");
@@ -351,6 +363,7 @@ l.close()
     source: source.to_string(),
     expected: String::new(),
     failure: None,
+    backtrace: None,
     modules: Vec::new(),
   };
   let dir = tempfile::tempdir().expect("temp dir");
@@ -376,6 +389,7 @@ fn programs_have_only_what_they_use_of_a_module() {
       source: source.to_string(),
       expected: String::new(),
       failure: None,
+      backtrace: None,
       modules: Vec::new(),
     };
     let dir = tempfile::tempdir().expect("temp dir");
@@ -404,7 +418,7 @@ fn programs_llvm_memory() {
     let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
     // A program that stops partway doesn't count what it was still using.
     if program.failure.is_some() {
-      return run(program, Command::new(exe).current_dir(dir));
+      return run(program, Command::new(exe).current_dir(dir), true);
     }
     let (stdout, stderr) = run_with_stderr(Command::new(exe).current_dir(dir))?;
     let counts = stderr
@@ -451,6 +465,7 @@ print("connected")
     .to_string(),
     expected: String::new(),
     failure: None,
+    backtrace: None,
   };
   let dir = tempfile::tempdir().expect("temp dir");
   let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("build");
