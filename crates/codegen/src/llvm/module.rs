@@ -6,7 +6,7 @@ use std::path::Path;
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
-use inkwell::module::Module;
+use inkwell::module::{Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
   CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
@@ -42,8 +42,38 @@ fn host_target_machine() -> Result<TargetMachine, String> {
     .ok_or_else(|| "Failed to create target machine".to_string())
 }
 
+/// What's called from outside the module: `main` by the system, and the rest by the C
+/// runtimes (`net.c`, `sqlite.c`) linked with it.
+const CALLED_FROM_OUTSIDE: [&str; 4] = [
+  "main",
+  super::net::FINISH,
+  super::net::BLOCK,
+  super::sqlite::BLOCK,
+];
+
+/// Makes every other function and global the module defines its own, so that LLVM drops
+/// those nothing uses. A linked module is lowered whole: without this, a program that only
+/// takes one function from `http` would carry all of its client and server.
+fn keep_to_itself(module: &Module) {
+  for f in module.get_functions() {
+    let called = f
+      .get_name()
+      .to_str()
+      .is_ok_and(|name| CALLED_FROM_OUTSIDE.contains(&name));
+    if f.count_basic_blocks() > 0 && !called {
+      f.set_linkage(Linkage::Internal);
+    }
+  }
+  for g in module.get_globals() {
+    if g.get_initializer().is_some() && g.get_linkage() == Linkage::External {
+      g.set_linkage(Linkage::Internal);
+    }
+  }
+}
+
 /// Check `module` with LLVM's verifier, then run LLVM's standard optimization pipeline
-/// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it. The
+/// (`default<O2>`: inlining, constant propagation, dead code removal, ...) over it, once
+/// what the program never uses is dropped. The
 /// `OptimizationLevel` of the target machine only affects machine-code generation, so
 /// without this the generated IR would be compiled as is.
 ///
@@ -59,7 +89,9 @@ pub(crate) fn optimize(module: &Module, address_sanitizer: bool) -> Result<(), S
   // assumes a default one (where, for one, 64-bit integers are only 4-byte aligned).
   module.set_triple(&machine.get_triple());
   module.set_data_layout(&machine.get_target_data().get_data_layout());
-  let mut passes = "default<O2>".to_string();
+  keep_to_itself(module);
+  // First, so that no time goes into optimizing what's dropped.
+  let mut passes = "globaldce,default<O2>".to_string();
   if address_sanitizer {
     let kind = Attribute::get_named_enum_kind_id("sanitize_address");
     let attribute = module.get_context().create_enum_attribute(kind, 0);
@@ -116,7 +148,7 @@ pub(crate) fn declare_runtime<'ctx>(
         let fn_type = f64_type.fn_type(param_tys.as_slice(), false);
         let decl = module.add_function(&fn_name, fn_type, None);
         if name != "print" {
-          decl.set_linkage(inkwell::module::Linkage::External);
+          decl.set_linkage(Linkage::External);
         }
         functions.insert(name.clone(), decl);
       }
@@ -150,4 +182,23 @@ pub(crate) fn declare_runtime<'ctx>(
     crate::stdlib::add_file_write_implementation(context, module, builder, write_fn, f64_type)?;
   }
   Ok(functions)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::CALLED_FROM_OUTSIDE;
+
+  /// A function a C runtime calls must be kept, or a program using it wouldn't link.
+  #[test]
+  fn what_the_c_runtimes_call_is_kept() {
+    let runtimes = [crate::llvm::net::RUNTIME_C, crate::llvm::sqlite::RUNTIME_C];
+    let mut called = vec!["main"];
+    for line in runtimes.iter().flat_map(|c| c.lines()) {
+      if let Some(declared) = line.strip_prefix("extern ") {
+        let (before, _) = declared.split_once('(').expect("a function");
+        called.push(before.rsplit([' ', '*']).next().expect("a name"));
+      }
+    }
+    assert_eq!(called, CALLED_FROM_OUTSIDE);
+  }
 }

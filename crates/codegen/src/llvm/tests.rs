@@ -142,6 +142,21 @@ fn llvm_object_files_are_optimized() {
 }
 
 #[test]
+fn llvm_drops_functions_nothing_calls() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let (ir_path, obj_path) = (dir.path().join("prog.ll"), dir.path().join("prog.o"));
+  let source = "f used(n: number) = n + 1\nf unused(n: number) = print(n)\nprint(used(1))";
+  let before = with_prelude_generator(source, |g| {
+    g.compile_to_files(&ir_path, &obj_path).expect("compile");
+    g.generate_llvm().expect("llvm generation")
+  });
+  assert!(before.contains("@f_unused"), "lowered:\n{}", before);
+  let ir = std::fs::read_to_string(&ir_path).expect("read IR");
+  assert!(!ir.contains("@f_unused"), "dropped:\n{}", ir);
+  assert!(ir.contains("@main()"), "ir:\n{}", ir);
+}
+
+#[test]
 fn llvm_ir_snapshot_constant_add() {
   let ir = llvm_for("let v = 1 + 2\nv");
   assert_snapshot!("llvm_ir_constant_add", normalize_llvm_ir(&ir));

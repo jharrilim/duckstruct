@@ -174,6 +174,9 @@ per-kind functions and a small generated runtime (see Decisions).
   next to the object is that optimized IR; `generate_llvm` (and the IR snapshot tests)
   show the IR before optimizing. (The target machine's `OptimizationLevel` only affects
   machine-code generation.)
+  First, everything but `main` and what the C runtimes call is made the module's own, and
+  what nothing uses is dropped (done later). Modules are lowered whole, so a program that
+  took one function from `http` used to carry all of it.
 - **String and array buffers carry `{count, length, capacity}`** in their header. The
   capacity is what makes in-place `+` and `.push` possible, and keeping the length means
   `+` and comparisons no longer scan the whole string with `strlen`.

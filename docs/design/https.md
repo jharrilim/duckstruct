@@ -209,6 +209,7 @@ Each is a branch with its tests and docs, and leaves everything working.
 
 1. **Try it.** Done.
 2. **Drop what a program can't reach** in the LLVM backend. Useful without the rest.
+   Done: `keep_to_itself` in `crates/codegen/src/llvm/module.rs`.
 3. **The vendored source and the general cache** in `link.rs`, with SQLite moved onto it,
    compiling several files at once.
 4. **TLS in `net.c`**: `__connect_tls_within`, trusted certificates, and the errors.

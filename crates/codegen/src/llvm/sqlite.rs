@@ -21,7 +21,7 @@ pub const RUNTIME_C: &str = include_str!("sqlite.c");
 pub const SQLITE_C: &str = include_str!("../../vendor/sqlite/sqlite3.c");
 pub const SQLITE_H: &str = include_str!("../../vendor/sqlite/sqlite3.h");
 
-const BLOCK: &str = "ds_sqlite_block";
+pub(super) const BLOCK: &str = "ds_sqlite_block";
 
 /// A leaf's call, with its arguments' values. `c` is the program's side of C calls.
 pub(crate) fn emit<'ctx>(

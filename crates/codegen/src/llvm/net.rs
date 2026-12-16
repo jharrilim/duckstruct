@@ -39,8 +39,8 @@ pub const RUNTIME_C: &str = include_str!("net.c");
 pub(crate) const WAIT: &str = "ds_net_wait";
 /// How many tasks the runtime holds: `int64_t ds_net_pending(void)`.
 pub(crate) const PENDING: &str = "ds_net_pending";
-const FINISH: &str = "ds_net_finish";
-const BLOCK: &str = "ds_net_block";
+pub(super) const FINISH: &str = "ds_net_finish";
+pub(super) const BLOCK: &str = "ds_net_block";
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
