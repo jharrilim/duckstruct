@@ -861,11 +861,13 @@ impl TyCheck {
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {
         Ty::Instance(variant, args) => {
-          self.instance_field(variant, args, field, None).is_some()
-            || self
+          self.instance_field(variant, args, field, None).is_some() || {
+            self.note_type(variant);
+            self
               .trait_impl_methods
               .keys()
               .any(|(_, for_type, method)| for_type == variant && method == field)
+          }
         }
         _ => false,
       }),

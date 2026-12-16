@@ -48,7 +48,7 @@ pub enum Either<A, B> {
 
 /// A trait method's annotations as written: parameter types (lined up with its
 /// parameters) and return type.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TraitSignature {
   pub params: Vec<String>,
   /// For each parameter with a default, the function that gives it.
@@ -686,7 +686,7 @@ impl TyCheck {
           self.struct_defaults.insert(name.clone(), defaults);
           // One defined in a function's body is defined again, the same, at each call.
           if changes {
-            self.repeats.forget_struct(name);
+            self.repeats.forget_types(std::slice::from_ref(name));
           }
           let ctor = self
             .ty_db
@@ -720,13 +720,19 @@ impl TyCheck {
               },
             );
           }
-          self.trait_signatures.insert(name.clone(), signatures);
-          let requirements = methods
+          let requirements: FxIndexMap<String, usize> = methods
             .iter()
             .map(|method| (method.name.clone(), method.params.len()))
             .collect();
+          // Known up front (see `TyCheck::new`), so this changes nothing a check could
+          // depend on, unless it's one that wasn't: in a block, say.
+          let changes = self.trait_signatures.get(name) != Some(&signatures)
+            || self.trait_requirements.get(name) != Some(&requirements);
+          self.trait_signatures.insert(name.clone(), signatures);
           self.trait_requirements.insert(name.clone(), requirements);
-          self.repeats.forget();
+          if changes {
+            self.repeats.forget();
+          }
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::TraitDef {
             name: name.clone(),
@@ -739,9 +745,13 @@ impl TyCheck {
           for_type,
           methods,
         } => {
-          self.repeats.forget();
+          // What it changes is what's implemented for the type, or each variant of an enum,
+          // and checks that looked at that before its methods are checked, or since.
+          let variants = self.enum_variants.get(for_type).into_iter().flatten();
+          let types: Vec<String> = [for_type].into_iter().chain(variants).cloned().collect();
+          self.repeats.forget_types(&types);
           let methods = self.validate_trait_impl(scope, trait_name, for_type, methods, module_map);
-          self.repeats.forget();
+          self.repeats.forget_types(&types);
           let value = self.ty_db.alloc(TypedExpr::Unresolved);
           TypedStmt::ImplDef {
             trait_name: trait_name.clone(),

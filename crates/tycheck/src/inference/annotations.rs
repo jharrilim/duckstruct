@@ -358,6 +358,7 @@ impl TyCheck {
   /// The trait methods implemented for type key `for_type` (a struct name, `number`, ...),
   /// as function types of the right arity.
   pub(super) fn implemented_methods(&self, for_type: &str) -> Vec<(String, Ty)> {
+    self.note_type(for_type);
     let mut methods: Vec<(String, Ty)> = self
       .trait_impl_methods
       .keys()
@@ -443,8 +444,10 @@ impl TyCheck {
       Ty::Generic | Ty::Error | Ty::Object(_) => true,
       Ty::Trait(t) => t == name,
       Ty::Union(ms) => ms.iter().all(|m| self.implements(m, name)),
-      other => Self::receiver_type_key(other)
-        .is_some_and(|key| self.impl_registry.contains(&(name.to_string(), key))),
+      other => Self::receiver_type_key(other).is_some_and(|key| {
+        self.note_type(&key);
+        self.impl_registry.contains(&(name.to_string(), key))
+      }),
     }
   }
 
@@ -510,6 +513,7 @@ impl TyCheck {
 
   /// Whether some trait impl for struct `name` provides a method called `method`.
   pub(super) fn struct_has_trait_method(&self, name: &str, method: &str) -> bool {
+    self.note_type(name);
     self
       .trait_impl_methods
       .keys()
