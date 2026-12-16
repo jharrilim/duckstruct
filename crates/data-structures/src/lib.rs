@@ -7,7 +7,8 @@ pub mod arena {
   pub use la_arena::*;
 }
 
-pub type FxIndexMap<K, V> = IndexMap<K, V, BuildHasherDefault<FxHasher>>;
+pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
+pub type FxIndexMap<K, V> = IndexMap<K, V, FxBuildHasher>;
 
 #[macro_export]
 macro_rules! index_map {

@@ -5,6 +5,9 @@ use data_structures::FxIndexMap;
 
 use crate::typed_db::TypedDatabaseIdx;
 
+mod names;
+use names::Names;
+
 /// What's in every hidden name given to a `let` that shadows another (see
 /// [`Frame::renamed`]).
 pub const HIDDEN: &str = "__ds_";
@@ -58,9 +61,9 @@ impl Later {
   }
 }
 
-/// What names stand for. The names are shared, as a closure has a copy of every name it
-/// can see.
-type Names<T> = FxIndexMap<Rc<str>, T>;
+/// What names stand for, outside of a frame (see [`Names`] for a frame's). The names are
+/// shared, as a closure has a copy of every name it can see.
+type NameMap<T> = FxIndexMap<Rc<str>, T>;
 
 /// A frame is created whenever a new scope is entered. This happens for things
 /// like blocks, functions, and loops.
@@ -89,6 +92,12 @@ pub struct Frame {
   /// For a closure's captured names (see [`Scope::flatten`]): the functions without a
   /// definition yet where it was made. A name is in only one of these, `defs` and `args`.
   captured: Names<Rc<Later>>,
+  /// For a closure's captured names: the functions the outermost frame where it was made
+  /// had further down, as they were. Those are captured too, unless the outermost frame
+  /// gave the name by a definition or a parameter, or a frame further in had it: they're
+  /// kept apart from `captured` so taking them is a copy of the outermost frame's, not one
+  /// as long as it has functions (see [`Frame::captured`]).
+  captured_pending: Names<Rc<Later>>,
   /// Names this frame's definitions go by in the typed program, where that isn't the name
   /// written: a top-level `let` that redefines a name gets a hidden one of its own, so the
   /// earlier definition (which code above it, and functions defined before it, still use)
@@ -117,7 +126,7 @@ pub struct Watch {
   /// The watch on the body the call is in, if any.
   outer: Option<Rc<Watch>>,
   /// Each with the outermost frame it was looked up in (0 when none has it).
-  names: RefCell<Names<(Needs, usize)>>,
+  names: RefCell<NameMap<(Needs, usize)>>,
   /// The outermost frame where one of them was a function still being checked, or not
   /// reached yet, if any was: what it is changes.
   unsettled: Cell<Option<usize>>,
@@ -210,7 +219,7 @@ struct Taken {
   /// Names the body itself defines, and its parameters, each with whether that's all the
   /// name means: where the definition goes by a hidden name, what the name written refers
   /// to may still be the caller's to say.
-  own: Names<bool>,
+  own: NameMap<bool>,
 }
 
 /// What code that uses a name refers to.
@@ -288,7 +297,7 @@ impl Frame {
   /// What `name`, as written in the typed program, refers to in this frame (see
   /// [`Scope::plain_def`]).
   fn plain_def(&self, name: &str) -> Option<TypedDatabaseIdx> {
-    if let Some(later) = self.captured.get(name) {
+    if let Some(later) = self.captured(name) {
       return match later.hidden {
         Some(_) => self.plain.get(name).copied(),
         None => later.def.get().map(|reached| reached.def),
@@ -305,12 +314,33 @@ impl Frame {
 
   /// Forgets what `name` means, for a frame further in to say (see [`Scope::flatten`]).
   fn forget(&mut self, name: &str) {
-    self.defs.shift_remove(name);
-    self.args.shift_remove(name);
-    self.captured.shift_remove(name);
-    self.lets.shift_remove(name);
-    self.plain.shift_remove(name);
-    self.renamed.shift_remove(name);
+    self.defs.remove(name);
+    self.args.remove(name);
+    self.captured.remove(name);
+    self.captured_pending.remove(name);
+    self.lets.remove(name);
+    self.plain.remove(name);
+    self.renamed.remove(name);
+  }
+
+  /// The function without a definition yet that `name` is, for a closure's captured names
+  /// (see [`Scope::flatten`]).
+  fn captured(&self, name: &str) -> Option<&Rc<Later>> {
+    match self.captured_pending.get(name) {
+      Some(later) if !self.gives(name) => Some(later),
+      _ => self.captured.get(name),
+    }
+  }
+
+  /// Every name in [`Frame::captured`], with the function it is.
+  fn all_captured(&self) -> Vec<(&Rc<str>, &Rc<Later>)> {
+    let mut all: Vec<_> = self.captured.iter().collect();
+    if !self.captured_pending.is_empty() {
+      all.retain(|(name, _)| !self.captured_pending.contains_key(name) || self.gives(name));
+      let pending = self.captured_pending.iter();
+      all.extend(pending.filter(|(name, _)| !self.gives(name)));
+    }
+    all
   }
 
   fn gives(&self, name: &str) -> bool {
@@ -320,7 +350,7 @@ impl Frame {
   /// Whether it has anything called `name`, defined yet or not.
   fn has(&self, name: &str) -> bool {
     self.gives(name)
-      || self.captured.contains_key(name)
+      || self.captured(name).is_some()
       || self.pending.contains_key(name)
       || self.own.as_ref().is_some_and(|own| *own.name == *name)
   }
@@ -402,14 +432,15 @@ impl Scope {
     for (name, def, hidden) in defs {
       let name: Rc<str> = name.into();
       // A name defined twice is the first definition until it's reached.
-      pending.entry(Rc::clone(&name)).or_insert_with(|| {
-        Rc::new(Later {
-          name,
+      if !pending.contains_key(&name) {
+        let later = Rc::new(Later {
+          name: Rc::clone(&name),
           pending: Some(def),
           hidden: hidden.map(Into::into),
           def: Cell::new(None),
-        })
-      });
+        });
+        pending.insert(name, later);
+      }
     }
   }
 
@@ -525,7 +556,7 @@ impl Scope {
         self.note(name, i);
         return Found::Given(frame);
       }
-      if let Some(later) = frame.captured.get(name) {
+      if let Some(later) = frame.captured(name) {
         if later.def.get().is_some() {
           self.note(name, i);
         }
@@ -763,7 +794,7 @@ impl Scope {
   fn define_as(&mut self, name: Rc<str>, idx: TypedDatabaseIdx, is_let: bool) {
     let frame = self.current_frame_mut();
     frame.valuing = None;
-    if let Some(later) = frame.pending.shift_remove(&name) {
+    if let Some(later) = frame.pending.remove(&name) {
       if !frame.ahead {
         later.def.set(Some(Reached { def: idx, is_let }));
       }
@@ -772,7 +803,7 @@ impl Scope {
     if is_let {
       frame.lets.insert(Rc::clone(&name), ());
     } else {
-      frame.lets.swap_remove(&name);
+      frame.lets.remove(&name);
     }
     frame.defs.insert(name, idx);
   }
@@ -815,7 +846,7 @@ impl Scope {
     }
     let written = &binding[..binding.find(HIDDEN)?];
     let captured = |frame: &Frame| {
-      let later = frame.captured.get(written)?;
+      let later = frame.captured(written)?;
       later
         .hidden
         .as_deref()
@@ -872,47 +903,64 @@ impl Scope {
   /// name means there what it does here: the innermost frame that gives it says, whether
   /// that's by a definition or a parameter, or it's a function without a definition yet.
   pub fn flatten(&self) -> Scope {
-    // The outermost has the most names, and is as it will be: the others' go over it.
+    // The outermost has the most names, and is as it will be: the others' go over it. Its
+    // tables are shared, not copied (see [`Names`]).
     let outermost = &self.frames[0];
     let mut flat = Frame {
       defs: outermost.defs.clone(),
       args: outermost.args.clone(),
       captured: outermost.captured.clone(),
+      captured_pending: outermost.captured_pending.clone(),
       renamed: outermost.renamed.clone(),
       hidden: outermost.hidden.clone(),
       plain: outermost.plain.clone(),
       lets: outermost.lets.clone(),
       ..Frame::global()
     };
-    for (i, frame) in self.frames.iter().enumerate() {
+    // The functions it has further down, none of which it has anything else for: the
+    // names it gives are left out when they're looked up ([`Frame::captured`]). What isn't
+    // defined yet gives way to what is, in the same frame.
+    let valuing = outermost.valuing.as_deref();
+    if flat.captured_pending.is_empty() {
+      flat.captured_pending = outermost.pending.clone();
+      if let Some(valuing) = valuing.filter(|v| outermost.pending.contains_key(v)) {
+        flat.captured_pending.remove(valuing);
+      }
+    } else {
+      let pending = outermost
+        .pending
+        .iter()
+        .filter(|(n, _)| valuing != Some(&n[..]));
+      flat
+        .captured_pending
+        .extend(pending.map(|(n, later)| (Rc::clone(n), Rc::clone(later))));
+    }
+    if let Some(own) = &outermost.own {
+      flat
+        .captured_pending
+        .insert(Rc::clone(&own.name), Rc::clone(own));
+    }
+    for frame in &self.frames[1..] {
       // What isn't defined yet gives way to what is, in the same frame.
       let valued = |name: &&Rc<str>| frame.valuing.as_ref() != Some(*name);
       let pending = frame.pending.iter().filter(|(name, _)| valued(name));
       let own = frame.own.iter().map(|own| (&own.name, own));
       for (name, later) in pending.chain(own).filter(|(name, _)| !frame.gives(name)) {
         let plain = later.hidden.as_ref().and_then(|_| flat.plain_def(name));
-        // The outermost has many, none of which it has anything else for.
-        if i == 0 {
-          flat.captured.insert(Rc::clone(name), Rc::clone(later));
-          continue;
-        }
         flat.capture(name, later, plain);
       }
-      if i == 0 {
-        continue;
-      }
-      for (name, later) in &frame.captured {
+      for (name, later) in frame.all_captured() {
         let plain = later.hidden.as_ref().and_then(|_| {
           let here = frame.plain.get(name).copied();
           here.or_else(|| flat.plain_def(name))
         });
         flat.capture(name, later, plain);
       }
-      for (name, arg) in &frame.args {
+      for (name, arg) in frame.args.iter() {
         flat.forget(name);
         flat.args.insert(Rc::clone(name), *arg);
       }
-      for (name, def) in &frame.defs {
+      for (name, def) in frame.defs.iter() {
         // What the name written still refers to, if this goes by a hidden one.
         let plain = frame.renamed.contains_key(name).then(|| {
           let here = frame.plain.get(name).or_else(|| frame.args.get(name));
@@ -950,10 +998,11 @@ impl Scope {
 
   /// The names the frames from `base` on give themselves: those they define (or will), and
   /// parameters (see [`Taken::own`]).
-  fn own_names(&self, base: usize) -> Names<bool> {
-    let mut own: Names<bool> = FxIndexMap::default();
+  fn own_names(&self, base: usize) -> NameMap<bool> {
+    let mut own: NameMap<bool> = FxIndexMap::default();
     for frame in self.frames.iter().skip(base) {
-      let later = frame.captured.keys().chain(frame.pending.keys());
+      let captured = frame.all_captured().into_iter().map(|(name, _)| name);
+      let later = captured.chain(frame.pending.keys());
       let later = later.chain(frame.own.iter().map(|own| &own.name));
       for name in later.chain(frame.args.keys()).chain(frame.defs.keys()) {
         // A closure's are those it had from the body it was made in.
@@ -963,7 +1012,7 @@ impl Scope {
         };
         let hidden = |later: &Rc<Later>| later.hidden.is_some();
         let goes_by_another = frame.renamed.contains_key(name)
-          || frame.captured.get(name).is_some_and(hidden)
+          || frame.captured(name).is_some_and(hidden)
           || frame.pending.get(name).is_some_and(hidden);
         let plain_is_outside = goes_by_another
           && !frame.plain.contains_key(name)
@@ -1289,6 +1338,50 @@ mod tests {
     assert_eq!(called.def("later"), Some(later));
     let taken = caller.taken_by(&watch).expect("settled");
     assert_eq!(taken.definitions().count(), 0);
+  }
+
+  /// Functions the top level defines further down are a closure's captured names, unless
+  /// the top level already gives the name, or it's the `let` whose value is being checked.
+  #[test]
+  pub fn test_a_closure_has_functions_the_top_level_defines_after_it() {
+    let mut ty_db = mock_ty_db();
+    let (given, later, inner) = (ty_db.mock_ty(), ty_db.mock_ty(), ty_db.mock_ty());
+    let mut scope = Scope::default();
+    scope.define("given".to_string(), given);
+    scope.declare_pending([pending("later"), pending("given"), pending("valued")]);
+    scope.current_frame_mut().valuing = Some("valued".into());
+    scope.push_function_frame();
+    let closure = scope.flatten();
+    scope.pop_frame();
+
+    let flat = &closure.frames[0];
+    assert!(flat.captured("later").is_some());
+    assert!(flat.captured("given").is_none());
+    assert!(flat.captured("valued").is_none());
+    let captured: Vec<_> = flat.all_captured().into_iter().map(|(n, _)| &**n).collect();
+    assert_eq!(captured, ["later"]);
+    assert_eq!(closure.def("given"), Some(given));
+
+    // A frame further in that has the name says what it is.
+    scope.push_function_frame();
+    scope.define_args(&index_map!("later".to_string() => inner));
+    let closure = scope.flatten();
+    scope.pop_frame();
+    assert!(closure.frames[0].captured("later").is_none());
+    assert!(matches!(closure.reference("later"), Reference::Argument(a) if a == inner));
+
+    // Once defined, it's its definition, for the closure made before that.
+    let closure = {
+      scope.push_function_frame();
+      let closure = scope.flatten();
+      scope.pop_frame();
+      closure
+    };
+    scope.define("later".to_string(), later);
+    assert_eq!(
+      Scope::default().called(&closure).0.def("later"),
+      Some(later)
+    );
   }
 
   /// A function's closure has the function itself, over anything else of its name.
