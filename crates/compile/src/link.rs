@@ -95,10 +95,13 @@ pub(crate) fn link_executable(
     })
     .ok_or("No linker found (tried clang, cc). Install clang or gcc to link executables.")?;
   let mut parts = Parts::default();
-  // `time` waits with the `net` runtime.
+  // `time` and `testing` wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
-    .map(|m| if *m == "time" { "net" } else { m })
+    .map(|m| match *m {
+      "time" | "testing" => "net",
+      other => other,
+    })
     .collect();
   modules.sort_unstable();
   modules.dedup();
@@ -113,7 +116,7 @@ pub(crate) fn link_executable(
       "sqlite" => {
         let source = obj_path.with_extension("sqlite.c");
         write(&source, sqlite::RUNTIME_C)?;
-        let built = compiled(&sqlite_library(), compiler, &cache_dir(obj_path))?;
+        let built = compiled(&sqlite_library(), compiler, &libraries_dir(obj_path))?;
         parts.sources.push(source);
         parts.includes.push(built.dir);
         parts.objects.extend(built.objects);
@@ -125,7 +128,7 @@ pub(crate) fn link_executable(
   if needs.tls {
     let source = obj_path.with_extension("tls.c");
     write(&source, mbedtls::RUNTIME_C)?;
-    let built = compiled(&mbedtls_library(), compiler, &cache_dir(obj_path))?;
+    let built = compiled(&mbedtls_library(), compiler, &libraries_dir(obj_path))?;
     parts.sources.push(source);
     parts
       .includes
@@ -145,6 +148,13 @@ pub(crate) fn link_executable(
     let source = obj_path.with_extension("sort.c");
     write(&source, sort::RUNTIME_C)?;
     parts.sources.push(source);
+  }
+
+  if needs.testing {
+    let source = obj_path.with_extension("testing.c");
+    write(&source, net::TESTING_C)?;
+    parts.sources.push(source);
+    parts.flags.push("-DDS_TESTING");
   }
 
   if needs.cancel {
@@ -314,26 +324,10 @@ fn key(library: &Library, compiler: &str) -> Result<u64, String> {
   Ok(hasher.finish())
 }
 
-/// Where `ds` keeps what it compiles once: `$DUCKSTRUCT_CACHE`, or `duckstruct` in the
-/// user's cache directory. With neither, beside the program (and not a shared temporary
-/// directory, where another user could leave an object for this one to link).
-fn cache_dir(obj_path: &Path) -> PathBuf {
-  let var = |name: &str| {
-    std::env::var_os(name)
-      .filter(|v| !v.is_empty())
-      .map(PathBuf::from)
-  };
-  if let Some(dir) = var("DUCKSTRUCT_CACHE") {
-    return dir;
-  }
-  if let Some(dir) = var("XDG_CACHE_HOME") {
-    return dir.join("duckstruct");
-  }
-  match var("HOME") {
-    Some(home) if cfg!(target_os = "macos") => home.join("Library/Caches/duckstruct"),
-    Some(home) => home.join(".cache/duckstruct"),
-    None => obj_path.with_extension("cache"),
-  }
+/// Where the libraries compiled once are kept: with nowhere of the user's, beside the
+/// program.
+fn libraries_dir(obj_path: &Path) -> PathBuf {
+  crate::cache::cache_dir().unwrap_or_else(|| obj_path.with_extension("cache"))
 }
 
 #[cfg(test)]

@@ -34,6 +34,9 @@ use super::{Kind, LlvmGenerator};
 /// The C runtime, which a program using `net` is linked with.
 pub const RUNTIME_C: &str = include_str!("net.c");
 
+/// The `testing` module's C runtime, which a program with tests is linked with too.
+pub const TESTING_C: &str = include_str!("testing.c");
+
 /// Waits for sockets and, if it's given one (not -1), a file descriptor: `int
 /// ds_net_wait(int fd)`. Gives 1 if it finished a task, plus 2 if `fd` can be read.
 pub(crate) const WAIT: &str = "ds_net_wait";
@@ -98,9 +101,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
       });
     }
     let ty = match op {
-      NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Keep | NetOp::Take => {
-        f64_t.fn_type(&params, false)
-      }
+      op if op.gives_number() => f64_t.fn_type(&params, false),
       NetOp::Address => ptr_t.fn_type(&params, false),
       _ => self.context.void_type().fn_type(&params, false),
     };

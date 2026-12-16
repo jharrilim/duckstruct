@@ -1,7 +1,8 @@
 //! Which structs' instances a program's `==` could confuse. The JavaScript backend makes
 //! an instance a plain object of its fields, so two of different structs (`Color::Red` and
 //! `Color::Green`, with none) look the same unless each carries its struct's name. A map's
-//! keys need it too, to be told apart, and named when there's no such one.
+//! keys need it too, to be told apart, and named when there's no such one; and so does
+//! what's printed, which is written with it.
 
 use crate::typed_hir::BinaryOp;
 
@@ -28,8 +29,8 @@ impl ComparedStructs {
 }
 
 impl TyCheck {
-  /// The structs that some `==` or `!=` compares with a different one, or might, and those
-  /// in maps' keys.
+  /// The structs that some `==` or `!=` compares with a different one, or might, those in
+  /// maps' keys, and those printed.
   pub fn compared_structs(&self) -> ComparedStructs {
     let mut all = FxHashSet::default();
     for expr in self.ty_db.exprs() {
@@ -37,6 +38,16 @@ impl TyCheck {
         if !self.structs_in(key, &mut all) {
           return ComparedStructs::All;
         }
+      }
+      if let TypedExpr::FunctionCall { def, args, .. } = expr {
+        if self.writes_its_arguments(def)
+          && !args
+            .iter()
+            .all(|a| self.structs_in(&self.ty_db.expr(a).ty(), &mut all))
+        {
+          return ComparedStructs::All;
+        }
+        continue;
       }
       let TypedExpr::Binary {
         op: BinaryOp::Eq | BinaryOp::Neq,
@@ -65,6 +76,19 @@ impl TyCheck {
     } else {
       ComparedStructs::These(all)
     }
+  }
+
+  /// Whether `def`, what's called, writes values of any type: `print`, or what `assert` shows its sides with.
+  pub fn writes_its_arguments(&self, def: &TypedDatabaseIdx) -> bool {
+    matches!(self.ty_db.expr(def), TypedExpr::VariableRef { var, .. } if var == "print" || var == hir::asserts::WRITTEN)
+  }
+
+  /// `fields`, of an instance of the struct `name`, in the order it declares them.
+  pub fn fields_as_declared(&self, name: &str, mut fields: Vec<String>) -> Vec<String> {
+    if let Some(declared) = self.struct_fields.get(name) {
+      fields.sort_by_key(|f| declared.iter().position(|(d, _)| d == f));
+    }
+    fields
   }
 
   /// Adds to `names` the structs a value of type `ty` may be an instance of or hold.

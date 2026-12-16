@@ -1,0 +1,21 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "test \"a name\"\nprint(1)"
+---
+Root@0..22
+  TestStatement@0..22
+    Identifier@0..4 "test"
+    Whitespace@4..5 " "
+    String@5..14
+      String@5..13 "\"a name\""
+      Whitespace@13..14 "\n"
+    Error@14..19
+      Identifier@14..19 "print"
+    Error@19..20
+      LeftParenthesis@19..20 "("
+    Error@20..21
+      Number@20..21 "1"
+    Error@21..22
+      RightParenthesis@21..22 ")"

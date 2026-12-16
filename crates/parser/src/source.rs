@@ -49,6 +49,21 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "with", TokenKind::Let)
   }
 
+  /// Whether a test starts here: the name `test`, and on the same line a string, or a name
+  /// that's called. Anywhere but at a file's top level, and before anything else, it's a name.
+  pub(crate) fn at_test(&self) -> bool {
+    let called = || {
+      self.word_before_at(0, "test", TokenKind::Identifier)
+        && matches!(
+          self.peek_nth_kind(2),
+          Some(TokenKind::LeftParenthesis | TokenKind::DoubleColon)
+        )
+    };
+    self.word_before_at(0, "test", TokenKind::String)
+      || self.word_before_at(0, "test", TokenKind::StringStart)
+      || called()
+  }
+
   /// Whether the `n`th token from here is the name `word`, with a `next` after it on the
   /// same line.
   fn word_before_at(&self, n: usize, named: &str, next: TokenKind) -> bool {

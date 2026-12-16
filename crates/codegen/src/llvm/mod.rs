@@ -50,6 +50,8 @@ pub struct Needs {
   pub maps: bool,
   /// It sorts (`sort.c`).
   pub sort: bool,
+  /// It runs tests (`testing.c`).
+  pub testing: bool,
   /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
   /// program, which then defines what it calls. A program can use a module that uses
   /// `net` (`http`'s `url_encode`) without either.
@@ -242,6 +244,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       cancel: module::uses(&module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
+      testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
     })
   }

@@ -142,8 +142,8 @@ objects and other maps can't be keys.
 
 ## Other uses of the type
 
-In a `match` or after `is`, `Map` is any map. `print` doesn't write maps, and `${m}` doesn't
-put one in a string: go through the entries.
+In a `match` or after `is`, `Map` is any map. `print` writes one as it's written in
+a program, `["ana": 3]`, but `${m}` doesn't put one in a string: go through the entries.
 
 A struct with a `Map<string, T>` field reads it from a JSON object with any keys, and writes
 it as one: see [JSON](../json/#reading-into-your-own-types).

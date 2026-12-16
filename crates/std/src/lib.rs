@@ -80,6 +80,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "time",
     source: include_str!("js/time.js"),
   },
+  // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
+  JsRuntimeAsset {
+    id: "testing",
+    source: include_str!("js/testing.js"),
+  },
 ];
 
 /// The runtime files with these ids, concatenated in bundling order, each once.
@@ -177,12 +182,49 @@ fn prelude_print_ty() -> Ty {
   }
 }
 
+/// `assert(condition)`. One with a message too is checked as what it does: see
+/// `hir::asserts`, which is written with the three after it.
+fn assert_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Boolean(None)],
+    ret: None,
+  }
+}
+
+/// `__written(value)`: any value as a string, as it's written in a program.
+fn written_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+/// `__stop(message)`: the program ends with status 1, the message on stderr.
+fn stop_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: None,
+  }
+}
+
+/// `__here()`: where it's called, which the checker works out.
+fn here_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
 register_stdlib! {
   prelude {
     globals {
     }
     externals {
       print = prelude_print_ty, backends = ALL;
+      assert = assert_ty, backends = ALL;
+      __written = written_ty, backends = ALL;
+      __stop = stop_ty, backends = ALL;
+      __here = here_ty, backends = ALL;
     }
   }
   modules {
@@ -194,6 +236,7 @@ register_stdlib! {
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
     sqlite => sqlite::DESCRIPTOR;
+    testing => testing::DESCRIPTOR;
   }
 }
 

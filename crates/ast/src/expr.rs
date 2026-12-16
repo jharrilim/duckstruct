@@ -312,6 +312,16 @@ impl IsExpr {
 #[derive(Debug, Clone)]
 pub struct BinaryExpr(SyntaxNode);
 impl BinaryExpr {
+  /// Both sides, each as a reference to a variable that stands for it.
+  pub fn operand_refs(&self) -> Option<(VariableRef, VariableRef)> {
+    let mut sides = self
+      .0
+      .children()
+      .filter(|c| Expr::cast(c.clone()).is_some())
+      .map(VariableRef);
+    Some((sides.next()?, sides.next()?))
+  }
+
   pub fn lhs(&self) -> Option<Expr> {
     self.0.children().find_map(Expr::cast)
   }
@@ -771,6 +781,28 @@ impl FunctionCall {
       node: self.node.clone(),
       in_order: Some(in_order),
     }
+  }
+
+  /// A reference to a variable that stands for the call.
+  pub fn as_reference(&self) -> VariableRef {
+    VariableRef(self.node.clone())
+  }
+
+  /// The first argument as it's written, on one line.
+  pub fn first_argument_text(&self) -> String {
+    let first = self.arguments().into_iter().next().map(|a| a.span);
+    let Some(span) = first else {
+      return String::new();
+    };
+    let start = self.node.text_range().start();
+    let text = self.node.text().slice(span - start).to_string();
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A chain of calls written with each on its own line.
+    let mut lines = text.lines().skip(1).map(str::trim_start);
+    if lines.all(|l| l.starts_with('.')) {
+      return joined.replace(" .", ".");
+    }
+    joined
   }
 
   pub fn func(&self) -> Option<Expr> {

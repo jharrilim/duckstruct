@@ -1,6 +1,8 @@
+mod cache;
 #[cfg(feature = "llvm")]
 mod link;
 pub mod manifest;
+pub use cache::run_dir;
 mod modules;
 /// Loading a program's modules and checking it linked with them (docs/design/modules.md).
 pub use modules::{
@@ -143,6 +145,19 @@ pub struct JsBuild {
   pub js: String,
   /// The rendered warnings, when there were any.
   pub warnings: Option<String>,
+}
+
+/// Where a compile writes a program, and how much it says.
+struct Output {
+  /// The JavaScript, or the LLVM IR, which the object file goes beside.
+  path: std::path::PathBuf,
+  /// LLVM only: the name of the executable to link, beside it.
+  #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+  executable: Option<String>,
+  /// Whether to leave out what it wrote.
+  quiet: bool,
+  /// Whether the program is the file's tests.
+  tests: bool,
 }
 
 pub struct Compiler {
@@ -291,7 +306,14 @@ impl Compiler {
 
     let backend = duckstruct_std::Backend::Js;
     let (imports, deps) = modules::load_modules(Path::new(&config.file_label), None, &ast)?;
-    let tycheck = modules::check_linked(ast, &imports, &deps, backend);
+    let tycheck = modules::check_linked(
+      ast,
+      "main.ds",
+      &imports,
+      &deps,
+      backend,
+      hir::Tests::LeftOut,
+    );
     // Errors and warnings can point into the modules used (the standard library's).
     let config = &config.clone().with_files(modules::source_files(&deps));
     if tycheck.diagnostics.has_errors() {
@@ -345,8 +367,7 @@ impl Compiler {
     project_root: Option<std::path::PathBuf>,
     target: TargetLang,
   ) -> Result<(), String> {
-    #[cfg_attr(not(feature = "llvm"), allow(unused_variables))]
-    let (output_path, link_executable, executable_name) = match &project_root {
+    let (path, link, name) = match &project_root {
       Some(root) => {
         let m = manifest::load_manifest(root)?;
         let output_dir = m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR);
@@ -369,6 +390,75 @@ impl Compiler {
         TargetLang::Llvm => (entry_path.with_extension("ll"), false, None),
       },
     };
+    let output = Output {
+      path,
+      executable: link.then(|| name.unwrap_or_else(|| "index".to_string())),
+      quiet: false,
+      tests: false,
+    };
+    self
+      .compile_to(entry_path, project_root, target, output)
+      .map(|_| ())
+  }
+
+  /// Compiles a program to be run from `dir`, without saying what it wrote: gives the
+  /// JavaScript file, or the native program.
+  pub fn compile_to_run(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    dir: &Path,
+  ) -> Result<std::path::PathBuf, String> {
+    self.compile_in(entry_path, project_root, target, dir, false)
+  }
+
+  /// [`Compiler::compile_to_run`], for a file's tests rather than the program it is.
+  pub fn compile_tests(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    dir: &Path,
+  ) -> Result<std::path::PathBuf, String> {
+    self.compile_in(entry_path, project_root, target, dir, true)
+  }
+
+  fn compile_in(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    dir: &Path,
+    tests: bool,
+  ) -> Result<std::path::PathBuf, String> {
+    let output = Output {
+      path: dir.join(match target {
+        TargetLang::Javascript => "index.js",
+        TargetLang::Llvm => "index.ll",
+      }),
+      executable: matches!(target, TargetLang::Llvm).then(|| "program".to_string()),
+      quiet: true,
+      tests,
+    };
+    self.compile_to(entry_path, project_root, target, output)
+  }
+
+  /// Compiles a program to `output`, giving what there is to run: its JavaScript, its
+  /// executable if it was linked, or its object file.
+  fn compile_to(
+    &self,
+    entry_path: std::path::PathBuf,
+    project_root: Option<std::path::PathBuf>,
+    target: TargetLang,
+    output: Output,
+  ) -> Result<std::path::PathBuf, String> {
+    let output_path = output.path;
+    let wrote = |path: &Path| {
+      if !output.quiet {
+        println!("{} => {}", entry_path.display(), path.display());
+      }
+    };
     if let Some(parent) = output_path.parent() {
       std::fs::create_dir_all(parent).map_err(|e| {
         format!(
@@ -378,20 +468,27 @@ impl Compiler {
         )
       })?;
     }
-    let source = match std::fs::read_to_string(&entry_path) {
+    let mut source = match std::fs::read_to_string(&entry_path) {
       Ok(source) => source,
       Err(e) => return Err(format!("Failed to read file: {}", e)),
     };
-    let parse = parse(&source);
-    if !parse.errors.is_empty() {
+    let mut parsed = parse(&source);
+    if !parsed.errors.is_empty() {
       return Err(format_parse_errors(
         &source,
         &entry_path.to_string_lossy(),
-        &parse.errors,
+        &parsed.errors,
       ));
     }
-    let ast =
-      Root::cast(parse.syntax()).ok_or_else(|| "Failed to generate AST from source".to_string())?;
+    let tests = if output.tests {
+      source.push_str(hir::RUN_TESTS);
+      parsed = parse(&source);
+      hir::Tests::Run
+    } else {
+      hir::Tests::LeftOut
+    };
+    let ast = Root::cast(parsed.syntax())
+      .ok_or_else(|| "Failed to generate AST from source".to_string())?;
 
     let std_backend = match target {
       TargetLang::Javascript => duckstruct_std::Backend::Js,
@@ -402,7 +499,7 @@ impl Compiler {
     let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
     let tycheck = Built::new(
-      modules::check_linked(ast, &imports, &deps, std_backend),
+      modules::check_linked(ast, &label, &imports, &deps, std_backend, tests),
       self,
     );
     if tycheck.diagnostics.has_errors() {
@@ -416,47 +513,36 @@ impl Compiler {
     print_warnings_with(&source, &label, &tycheck, modules::source_files(&deps));
     let global_external_fns = duckstruct_std::external_functions_for_backend(std_backend);
 
-    let (code, llvm_object_path) = match target {
-      TargetLang::Javascript => (
-        js_program(&tycheck, &global_external_fns),
-        None::<std::path::PathBuf>,
+    match target {
+      TargetLang::Javascript => {
+        std::fs::write(&output_path, js_program(&tycheck, &global_external_fns))
+          .map_err(|err| format!("Failed to write to file: {}", err))?;
+        wrote(&output_path);
+        Ok(output_path)
+      }
+      #[cfg(not(feature = "llvm"))]
+      TargetLang::Llvm => Err(
+        "LLVM backend requires building with --features llvm and having LLVM installed".to_string(),
       ),
+      #[cfg(feature = "llvm")]
       TargetLang::Llvm => {
-        #[cfg(not(feature = "llvm"))]
-        return Err(
-          "LLVM backend requires building with --features llvm and having LLVM installed"
-            .to_string(),
-        );
-        #[cfg(feature = "llvm")]
-        {
-          let generator = LlvmGenerator::new(&tycheck)
-            .with_external_functions(llvm_externals(global_external_fns, &deps))
-            .with_memory_report(self.memory_report);
-          let obj_path = output_path.with_extension("o");
-          let needs = generator.compile_to_files(&output_path, &obj_path)?;
-          println!("{} => {}", entry_path.display(), output_path.display());
-          println!("{} => {}", entry_path.display(), obj_path.display());
-          if link_executable {
-            let exe_path = output_path
-              .parent()
-              .unwrap()
-              .join(executable_name.as_deref().unwrap_or("index"));
-            let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
-            link::link_executable(&obj_path, &exe_path, &modules, &needs)?;
-            println!("{} => {}", entry_path.display(), exe_path.display());
-          }
-          (generator.generate_llvm()?, Some(obj_path))
-        }
+        let generator = LlvmGenerator::new(&tycheck)
+          .with_external_functions(llvm_externals(global_external_fns, &deps))
+          .with_memory_report(self.memory_report);
+        let obj_path = output_path.with_extension("o");
+        let needs = generator.compile_to_files(&output_path, &obj_path)?;
+        wrote(&output_path);
+        wrote(&obj_path);
+        let Some(name) = output.executable else {
+          return Ok(obj_path);
+        };
+        let exe_path = output_path.with_file_name(name);
+        let modules: Vec<&str> = deps.iter().map(|m| m.name.as_str()).collect();
+        link::link_executable(&obj_path, &exe_path, &modules, &needs)?;
+        wrote(&exe_path);
+        Ok(exe_path)
       }
-    };
-
-    if llvm_object_path.is_none() {
-      if let Err(err) = std::fs::write(&output_path, code) {
-        return Err(format!("Failed to write to file: {}", err));
-      }
-      println!("{} => {}", entry_path.display(), output_path.display());
     }
-    Ok(())
   }
 
   pub fn eval(&self, source: &str) -> Result<String, String> {

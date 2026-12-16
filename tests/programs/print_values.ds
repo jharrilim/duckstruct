@@ -1,0 +1,70 @@
+// `print` writes any value as it's written in a program, the same on both backends.
+
+use time::{ sleep }
+
+struct Point { y: number, x: number }
+struct Empty {}
+enum Color { Red, Rgb { r: number, g: number } }
+struct Node { value: string, next: Option<Node> }
+struct Held<T> { value: T }
+struct Input { n: number, s: string, on: boolean, words: [string], colors: [Color], list: Node, m: Map<string, [number]> }
+let input = match Input::decode("{\"n\": 3, \"s\": \"a\\\"b\\\\c\\nd\\te\\r\${x} \$ é\", \"on\": true, \"words\": [\"x\", \"\"], \"colors\": [\"Red\", {\"type\": \"Rgb\", \"r\": 1, \"g\": 2}], \"list\": {\"value\": \"a\", \"next\": {\"value\": \"b\"}}, \"m\": {\"k\": [1], \"\": []}}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, s: error.message(), on: false, words: [], colors: [], list: Node { value: "", next: Option::None }, m: [:] },
+}
+let { n, s, on, words, colors, list, m } = input
+
+// As ever.
+print(n)
+print(s)
+print(on)
+
+// In something, a string has quotes.
+print([s])
+print([n, n / 2, 0 - n / 0, 0 / 0, n / 1000])
+print([on, !on])
+print([s.slice(0, 1), n, on])
+print(words)
+print([[n], [], [n, n]])
+let none: [number] = []
+print(none)
+
+// Structs' fields are in the order they're declared, and objects' in their names' order.
+print(Point { x: n, y: 2 })
+print([Point { y: n, x: 1 }, Point { x: n, y: 2 }])
+print({ z: n, a: { c: words, b: Empty {} } })
+print({ only: Held { value: Held { value: n } } })
+print(Empty {})
+
+// Enums, and the prelude's.
+print(Color::Red)
+print(colors)
+print(colors.get(1))
+print([words.get(0), words.get(9)])
+print(list)
+
+// Maps.
+print(m)
+print([n: "a", n + 1: "b"])
+print([Point { x: n, y: 1 }: colors])
+let empty: Map<string, number> = [:]
+print(empty)
+print(m.entries())
+
+// What has no more than a kind: functions, and tasks. And bytes in something.
+f add(a, b) = a + b + n
+print([add])
+print({ now: f() = n, on: f(x) = x + n })
+print([sleep(1)])
+print({ b: "GET \"\\\$\r\n\té".to_bytes() + [0, 127, 200 + n].to_bytes() })
+
+// Of a type not known until it runs, or one of several.
+f show(x) { print(x) }
+show(words)
+show(Point { x: n, y: n })
+show("plain")
+show(n)
+for x in [Point { x: 1, y: n }, Color::Red, "s", n] { print(x) }
+f either(b: boolean) = if b { words } else { "none" }
+for b in [on, !on] { print(either(b)) }
+print(for i in 0..120 { i % n })

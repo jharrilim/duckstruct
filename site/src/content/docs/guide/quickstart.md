@@ -29,31 +29,45 @@ print(slope({ x: 10, y: 2 }))
 Duckstruct infers that `coords` must provide `x` and `y`, and checks the call
 against that.
 
-## 3) Compile (includes type checking)
+## 3) Run it
 
 From the project directory:
 
 ```bash
-ds compile .
+ds run
 ```
 
-If compilation succeeds, Duckstruct also typechecked your program. If it fails,
-you should see human-readable diagnostics in the terminal.
+That checks the program, compiles it and runs it. If there's a mistake, you'll see what it
+is and where, and nothing runs.
 
-By default, JavaScript is emitted to `output/js/index.js` (relative to the
-directory that contains `duckstruct.toml`), for a web page. You can also run it
-with Node:
-
-```bash
-node output/js/index.js
-```
+A new project is compiled to JavaScript, for a web page, which [Node](https://nodejs.org) runs
+here. To get the file for your page, use `ds compile .`, which writes `output/js/index.js`.
 
 A program that reads files, serves HTTP or reads environment variables is a
 native program: set the LLVM backend in `duckstruct.toml` (see
 [Targets](../../docs/cli/#targets)).
 
-## 4) Next steps
+## 4) Test it
 
+Add a test to the same file:
+
+```duckstruct
+f slope(coords) {
+  coords.x / coords.y
+}
+
+test "goes up by x over y" {
+  assert(slope({ x: 10, y: 2 }) == 5)
+}
+```
+
+```bash
+ds test
+```
+
+## 5) Next steps
+
+- Write more [tests](../../docs/testing/)
 - Learn the core syntax in [Syntax Basics](../../docs/syntax/)
 - Learn structural typing patterns in [Functions and Traits](../../docs/functions-and-traits/)
 - Write types where you want them in [Type Annotations](../../docs/type-annotations/)

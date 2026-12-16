@@ -154,7 +154,7 @@ fn resolved(path: &Path) -> PathBuf {
 /// Adds `path` to `files` if it's a file, or every `.ds` file in it if it's a directory, in
 /// order. Hidden directories and `node_modules` inside it are skipped, and so are links,
 /// which could lead out of it or around in circles.
-fn sources_in(path: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(super) fn sources_in(path: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
   let failed = |e: std::io::Error| format!("{}: {e}", path.display());
   if !std::fs::metadata(path).map_err(failed)?.is_dir() {
     files.push(path.to_path_buf());

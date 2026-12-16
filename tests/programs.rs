@@ -115,7 +115,14 @@ fn run(program: &Program, cmd: &mut Command) -> Result<String, String> {
     .output()
     .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
   let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-  let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+  // A failed `assert` says where it is: in whichever directory the program was put.
+  let stderr: String = String::from_utf8_lossy(&out.stderr)
+    .lines()
+    .map(|l| match (l.strip_prefix("  at "), l.rfind("main.ds:")) {
+      (Some(_), Some(at)) => format!("  at {}\n", &l[at..]),
+      _ => format!("{}\n", l),
+    })
+    .collect();
   if out.status.code() != Some(1) || stderr != *failure {
     return Err(format!(
       "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",

@@ -32,6 +32,28 @@ Default project output locations:
 
 Aliases: `ds c`, `ds build`
 
+### `ds run [path]`
+
+Compiles a program and runs it. `path` is a `.ds` file or a project's directory; without
+one, it's the project you're in.
+
+```bash
+ds run                       # the current project
+ds run hello.ds              # one file
+ds run --target llvm         # as a native program, whatever the project is for
+```
+
+A project runs as what it's built for: the native program, or JavaScript, which
+[Node](https://nodejs.org) runs. A file on its own is built as a native program if this `ds`
+can. You see only what the program prints, and its exit status is the program's.
+
+What it builds goes in the project's `output/run`, or the user's cache directory for a
+file on its own.
+
+### `ds test [path]`
+
+Runs tests: see [Testing](../testing/).
+
 ### `ds fmt [paths]`
 
 Formats `.ds` files in place, so everyone's code is laid out the same way. With
@@ -68,7 +90,7 @@ settings.
 This command is intended for editor integrations: it prints **LSP-style JSON**
 diagnostics and requires `--json`.
 
-For day-to-day use, prefer `ds compile` to see human-readable errors.
+For day-to-day use, prefer `ds run` or `ds compile`, which show errors to read.
 
 ### `ds ide ...`
 

@@ -76,6 +76,7 @@ export default defineConfig({
 						'docs/modules-and-imports',
 						'docs/async',
 						'docs/errors',
+						'docs/testing',
 					],
 				},
 				{

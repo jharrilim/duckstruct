@@ -15,7 +15,7 @@ use crate::expr::{CaseStep, Piece};
 use crate::pat::Pat;
 use crate::stmt::Stmt;
 use crate::ty::TypeExpr;
-use crate::{Database, DatabaseIdx, Expr};
+use crate::{Database, DatabaseIdx, Expr, Tests};
 
 /// A module to link: its name in the linked program (`lib::shapes`, `math`), its syntax,
 /// and what the paths its `use`s write name (see [`Imports`]).
@@ -103,7 +103,22 @@ pub fn link(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, None, false)
+  link_as(program, imports, modules, None, false, Tests::LeftOut)
+}
+
+/// What the source of a file whose tests are run has after it: the parts of `testing` its
+/// tests are lowered to, and the end of them.
+pub const RUN_TESTS: &str = "\nuse testing::{ __case, __begin, __with }\ntest __begin()\n";
+
+/// `link`, for running the program's tests ([`Tests::Run`]), or checking them too.
+pub fn link_tests(
+  program: ast::Root,
+  imports: &Imports,
+  modules: Vec<Module>,
+  tests: Tests,
+) -> (Database, Vec<LinkProblem>) {
+  let prune = tests != Tests::Run;
+  link_as(program, imports, modules, None, prune, tests)
 }
 
 /// `link`, lowering only the modules' items the program may reach (`crate::prune`): the
@@ -114,7 +129,7 @@ pub fn link_reached(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, None, true)
+  link_as(program, imports, modules, None, true, Tests::LeftOut)
 }
 
 /// `link`, for the standard library module named `module` checked on its own with the
@@ -126,7 +141,14 @@ pub fn link_standard_library(
   imports: &Imports,
   modules: Vec<Module>,
 ) -> (Database, Vec<LinkProblem>) {
-  link_as(program, imports, modules, Some(module), false)
+  link_as(
+    program,
+    imports,
+    modules,
+    Some(module),
+    false,
+    Tests::LeftOut,
+  )
 }
 
 fn link_as(
@@ -135,6 +157,7 @@ fn link_as(
   modules: Vec<Module>,
   standard_library: Option<&str>,
   prune: bool,
+  tests: Tests,
 ) -> (Database, Vec<LinkProblem>) {
   // The modules' code means the prelude's items, also one the program's own hides.
   let mut db = Database::default();
@@ -242,7 +265,9 @@ fn link_as(
   }
 
   db.standard_library = standard_library.is_some();
+  db.tests = tests;
   let (stmts, uses) = lower_items(&mut db, program, None);
+  db.tests = Tests::LeftOut;
   db.standard_library = false;
   used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
   used.extend(standard_library.map(str::to_string));
@@ -547,6 +572,8 @@ struct Use {
 fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Vec<Stmt>, Vec<Use>) {
   let mut stmts = Vec::new();
   let mut uses = Vec::new();
+  // When they're what's run, after everything they can use.
+  let mut tests = Vec::new();
   let mut i = 0;
   for stmt in root.stmts() {
     if let ast::Stmt::Use(u) = &stmt {
@@ -561,8 +588,18 @@ fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Ve
     if keep.is_some_and(|k| !k[i - 1]) {
       continue;
     }
+    if db.tests == Tests::Run {
+      if let ast::Stmt::Test(_) = stmt {
+        tests.extend(db.lower_stmts(stmt));
+        continue;
+      }
+      if let ast::Stmt::Expr(_) | ast::Stmt::Guard(_) = stmt {
+        continue;
+      }
+    }
     stmts.extend(db.lower_stmts(stmt));
   }
+  stmts.extend(tests);
   (stmts, uses)
 }
 

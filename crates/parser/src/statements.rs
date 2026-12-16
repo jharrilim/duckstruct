@@ -40,6 +40,12 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
 }
 
 pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
+  // (A file's own are read before this.)
+  if p.source.at_test() {
+    p.report(crate::parse_error::Expectations::TestInBlock);
+    test_stmt(p);
+    return None;
+  }
   let r = match p.peek() {
     Some(TokenKind::Use) => Some(parsers::use_stmt(p)),
     Some(TokenKind::Pub) if p.source.opaque_struct_at(1) => Some(parsers::struct_definition(p)),
@@ -67,6 +73,18 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     _ => expr(p),
   };
 
+  end_stmt(p);
+  r
+}
+
+/// `test "name" { ... }`, or `test describe(...)`, at a file's top level.
+pub(super) fn test_stmt(p: &mut Parser) {
+  parsers::test_stmt(p);
+  end_stmt(p);
+}
+
+/// What's after a statement: a `;`, or another line.
+fn end_stmt(p: &mut Parser) {
   if p.at(TokenKind::Semicolon) {
     p.bump();
   } else if p.next_on_same_line() && starts_statement(p.peek()) {
@@ -74,6 +92,4 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
     // otherwise). Anything else on the line is some other mistake, reported as such.
     p.missing_separator();
   }
-
-  r
 }

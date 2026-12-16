@@ -8,7 +8,8 @@ pub mod typed_db;
 pub mod typed_hir;
 
 pub use data_structures::FxIndexMap;
-pub use hir::own_name;
+pub use hir::{asserts, own_name};
+pub mod places;
 pub use inference::maps::IMPL_KEY as MAP_IMPL_KEY;
 pub use inference::{ComparedStructs, TyCheck};
 pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};

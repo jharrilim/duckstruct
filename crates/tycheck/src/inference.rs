@@ -83,6 +83,11 @@ pub struct TyCheck {
   /// Whether it's for JavaScript, where nothing can wait for a task that's already running
   /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
   pub sync_needs_calls: bool,
+  /// The files it's made of, for `assert` and `here()` to say where they are. Set by the
+  /// compiler, which has them.
+  pub files: crate::places::Files,
+  /// What the name `assert` means where nothing else has it.
+  assert_builtin: Option<TypedDatabaseIdx>,
   /// The linked module whose code is being checked (`None`: the program's own). See
   /// [`Diagnostics::context`].
   origin: Option<Rc<str>>,
@@ -345,6 +350,8 @@ impl TyCheck {
       stdlib_exports: None,
       stdlib_modules: None,
       sync_needs_calls: false,
+      files: Default::default(),
+      assert_builtin: None,
       origin: None,
       entry_call: None,
       module_calls: CallPath::default(),
@@ -362,6 +369,14 @@ impl TyCheck {
       calls_through_variables: FxHashMap::default(),
       tested_structs: FxHashSet::default(),
     }
+  }
+
+  /// `span`, in the file being checked, as a string: `"src/main.ds:3:5"`.
+  pub(crate) fn place_of(&mut self, span: TextRange) -> TypedDatabaseIdx {
+    let place = self.files.place(self.code_module.as_deref(), span);
+    self.ty_db.alloc(TypedExpr::String {
+      val: Some(place.into()),
+    })
   }
 
   /// Marks the code being checked as `origin`'s (a linked module's; `None`, the
@@ -480,6 +495,9 @@ impl TyCheck {
           },
         );
         scope.define(name.clone(), idx);
+        if name == "assert" {
+          self.assert_builtin = Some(idx);
+        }
       }
     }
     if let Some(map) = module_map {
@@ -889,7 +907,19 @@ impl TyCheck {
         )
       }
       Expr::FunctionCall { args, func, ast } => {
-        return self.infer_function_call(scope, func, args, ast, module_map)
+        if let Some(block) = self.hir_db.assert_block(*expr_idx) {
+          // The built-in, and not something else of that name here.
+          let called = self.infer_variable_ref(scope, "assert");
+          let means = self.referent_of(scope, called).unwrap_or(called);
+          if self.assert_builtin == Some(means) {
+            return self.infer_expr(scope, &block, module_map);
+          }
+        }
+        if matches!(self.hir_db.get_expr(func), Expr::VariableRef { var, .. } if var == hir::asserts::HERE)
+        {
+          return self.place_of(ast.span());
+        }
+        return self.infer_function_call(scope, func, args, ast, module_map);
       }
       Expr::Array { vals, .. } => return self.infer_array(scope, vals, module_map),
       Expr::Map { entries, .. } => return self.infer_map(scope, entries, module_map),
@@ -1118,21 +1148,6 @@ impl TyCheck {
             .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
             .with_help(
               "print them as text with `.to_text_lossy()`, or as hex with `.to_hex()`".to_string(),
-            ),
-          );
-        }
-        // Nor has a map.
-        if ty.each().iter().any(|m| matches!(m, Ty::Map(..))) {
-          self.diagnostics.push(
-            Diagnostic::error(
-              "type::print_map",
-              "`print` doesn't write maps".to_string(),
-              self.hir_db.get_expr(hir).span(),
-            )
-            .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
-            .with_help(
-              "print each entry: `for { key, value } in m { print(\"${key}: ${value}\") }`"
-                .to_string(),
             ),
           );
         }

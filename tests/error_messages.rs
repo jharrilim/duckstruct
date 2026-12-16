@@ -449,7 +449,12 @@ const MISTAKES: &[(&str, &str)] = &[
   ),
   ("map with one type argument", "let m: Map<string> = [:]"),
   ("map method that isn't", "let m = [\"a\": 1]\nm.add(\"b\", 2)"),
-  ("printing a map", "print([\"a\": 1])"),
+  ("asserting a number", "assert(1)"),
+  (
+    "asserting a comparison that can't hold",
+    "f n() = 1\nassert(n() == \"1\")",
+  ),
+  ("assert without a condition", "assert()"),
   ("map in a string", "print(\"${[\"a\": 1]}\")"),
   ("adding maps", "let m = [\"a\": 1] + [\"b\": 2]"),
   // `opaque struct` is the standard library's alone.
@@ -551,6 +556,11 @@ const SYNTAX_MISTAKES: &[(&str, &str)] = &[
   ("map entry with nothing after its colon", "let m = [\"a\":]"),
   ("map entry after an element", "let m = [1, \"b\": 2]"),
   ("map entries without a comma", "let m = [\"a\": 1 \"b\": 2]"),
+  ("test without a block", "test \"adds\"\nprint(1)"),
+  (
+    "test inside a function",
+    "f g() {\n  test \"adds\" { 1 }\n}",
+  ),
   ("unterminated comment", "/* outer /* inner */\nprint(1)"),
   ("comment end with no comment open", "let a = 1 */ 2"),
 ];

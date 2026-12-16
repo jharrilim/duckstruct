@@ -22,6 +22,7 @@ use super::{
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
 mod maps;
+mod text;
 
 use maps::MAP_IMPLS;
 
@@ -55,6 +56,8 @@ struct Lowerer<'g, 't> {
   generator: &'g LlvmGenerator<'t>,
   globals: HashMap<String, Kind>,
   functions: Vec<Function>,
+  /// The kinds (by `Kind::code`) there's a function writing values of: see `text.rs`.
+  text_functions: HashSet<String>,
   /// Return kinds of versions lowered (or being lowered with a known return kind).
   ret_kinds: HashMap<String, Kind>,
   /// Versions being lowered whose return kind isn't known yet.
@@ -205,6 +208,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     generator,
     globals: HashMap::new(),
     functions: Vec::new(),
+    text_functions: HashSet::new(),
     ret_kinds: HashMap::new(),
     in_progress: HashSet::new(),
     assumed: HashMap::new(),
@@ -2923,7 +2927,12 @@ impl Lowerer<'_, '_> {
         b.emit_void(Op::Print(v));
         Ok(b.emit(Kind::Number, Op::Number(0.0)))
       }
-      _ => Err("LLVM backend: print expects a number, boolean or string argument".to_string()),
+      // Anything else, as it's written in a program.
+      _ => {
+        let text = self.written(b, v)?;
+        b.emit_void(Op::Print(text));
+        Ok(b.emit(Kind::Number, Op::Number(0.0)))
+      }
     }
   }
 
@@ -3024,6 +3033,18 @@ impl Lowerer<'_, '_> {
           let v = self.expr(b, arg, scope)?;
           return self.print(b, v);
         }
+        (tycheck::asserts::WRITTEN, [arg]) if is_external => {
+          let v = self.expr(b, arg, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          return self.written(b, v);
+        }
+        (tycheck::asserts::STOP, [arg]) if is_external => {
+          let message = self.expect_kind(b, arg, scope, Kind::Str)?;
+          b.terminate(super::Terminator::Fail(message));
+          return Ok(self.never_value(b));
+        }
         // The `json` and `os` modules' leaves: string helpers beside the string methods.
         (leaf, [x])
           if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
@@ -3086,7 +3107,7 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           let kind = match op {
-            NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Keep | NetOp::Take => Kind::Number,
+            op if op.gives_number() => Kind::Number,
             NetOp::Address => Kind::Str,
             _ => match self.generator.kind_from_ty(ty) {
               Some(task @ Kind::Task(_)) => task,

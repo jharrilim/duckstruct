@@ -1,0 +1,5 @@
+assertion failed: [color(i.n), color(0)] == [Color::Red]
+  for a"b
+  left:  [Color::Rgb { r: 3 }, Color::Red]
+  right: [Color::Red]
+  at main.ds:14:3

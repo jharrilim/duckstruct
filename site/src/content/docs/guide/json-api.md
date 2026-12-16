@@ -271,8 +271,7 @@ notes.listen("127.0.0.1:8080").await?
 Compile and run it, then try it from another terminal with `curl`:
 
 ```bash
-ds compile .
-./output/llvm/notes
+ds run
 ```
 
 ```bash

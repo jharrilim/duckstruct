@@ -260,9 +260,11 @@ pub fn compile_let_references_do_not_rerun_the_definition() {
     "output:\n{}",
     output
   );
-  assert!(!output.contains("console.log(noisy"), "output:\n{}", output);
+  assert!(!output.contains("printed(noisy"), "output:\n{}", output);
   assert_eq!(
-    output.matches("console.log(a)").count(),
+    output
+      .matches("console.log(Duckstruct.Lib.Values.printed(a))")
+      .count(),
     2,
     "output:\n{}",
     output

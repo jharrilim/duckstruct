@@ -180,6 +180,8 @@ pub enum SyntaxKind {
   LetElseStatement,
   /// `guard <condition> else { <block> }`.
   GuardStatement,
+  /// `test "name" { <block> }`, the block an `AnonymousFunction`; or `test <call>`.
+  TestStatement,
   LiteralPattern,
   /// A type, then a name or a pattern, as a part of a pattern
   /// (`error: FileError::NotFound { path }`): the part must have that type.

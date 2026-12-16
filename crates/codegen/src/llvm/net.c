@@ -1400,16 +1400,19 @@ static void expire(void) {
   }
 }
 
-#ifdef DS_CANCEL
-/* For `cancel.c`, about tasks of its own: one it will end, and its end; and telling a
- * `within` when its time is up, or not to. Where its timer is in the heap is kept in the
- * first word of `watch`. */
+#if defined(DS_CANCEL) || defined(DS_TESTING)
+/* For `cancel.c` and `testing.c`, about tasks of their own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
 }
 
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
+#endif
+
+#ifdef DS_CANCEL
+/* For `cancel.c`: telling a `within` when its time is up, or not to. Where its timer is in
+ * the heap is kept in the first word of `watch`. */
 
 void ds_net_time(void *watch, double ms) {
   set_timer(NULL, watch, ms > 0 ? now_ms() + wait_of(ms) + 1 : now_ms());

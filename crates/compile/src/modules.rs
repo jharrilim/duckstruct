@@ -120,17 +120,31 @@ pub struct LoadedModule {
 }
 
 /// `program` checked with `modules` (its dependencies, in the order they were loaded)
-/// linked into it, for `backend`: one program, whose calls into modules are checked
+/// linked into it, for `backend` (`label` is what the program's file is called, and `tests`
+/// what becomes of its tests): one program, whose calls into modules are checked
 /// through their bodies (see docs/design/modules.md).
 pub fn check_linked(
   program: Root,
+  label: &str,
   imports: &hir::Imports,
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
+  tests: hir::Tests,
 ) -> TyCheck {
   let native_only = native_only_uses(&program, modules, backend);
   let for_js = backend == duckstruct_std::Backend::Js;
-  let mut tycheck = check_linked_module(program, imports, modules, backend, for_js);
+  let in_tests: Vec<_> = program
+    .stmts()
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::Test(test) => Some(test.span()),
+      _ => None,
+    })
+    .collect();
+  let mut tycheck = check_linked_module(program, label, imports, modules, backend, for_js, tests);
+  // What's known of a test's values is the point of it, rather than a mistake.
+  tycheck.diagnostics.bundle.items.retain(|d| {
+    d.code != "type::unreachable_case" || !in_tests.iter().any(|t| t.contains_range(d.span))
+  });
   for d in native_only {
     tycheck.diagnostics.push(d);
   }
@@ -142,11 +156,14 @@ pub fn check_linked(
 /// `for_js`: whether what can't be done in JavaScript is an error.
 fn check_linked_module(
   program: Root,
+  label: &str,
   imports: &hir::Imports,
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
   for_js: bool,
+  tests: hir::Tests,
 ) -> TyCheck {
+  let files = program_files(&program, label, modules);
   let linked = modules
     .iter()
     .map(|m| hir::Module {
@@ -161,7 +178,7 @@ fn check_linked_module(
   let (mut hir, problems) = if keep_all {
     hir::link(program, imports, linked)
   } else {
-    hir::link_reached(program, imports, linked)
+    hir::link_tests(program, imports, linked, tests)
   };
   if !keep_all {
     hir.keep_reached();
@@ -175,6 +192,7 @@ fn check_linked_module(
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
   tycheck.sync_needs_calls = for_js;
+  tycheck.files = files;
   tycheck.infer_with_modules(
     None,
     (!prelude.is_empty()).then_some(prelude.as_slice()),
@@ -188,6 +206,27 @@ fn check_linked_module(
     }
   }
   tycheck
+}
+
+/// The program's files, for code that says where it is.
+fn program_files(program: &Root, label: &str, modules: &[LoadedModule]) -> tycheck::places::Files {
+  use tycheck::places::File;
+  tycheck::places::Files {
+    program: Some(File {
+      label: label.to_string(),
+      text: program.syntax().text().to_string().into(),
+    }),
+    modules: modules
+      .iter()
+      .map(|m| {
+        let file = File {
+          label: m.file.path.clone(),
+          text: m.file.source.as_str().into(),
+        };
+        (m.name.clone(), file)
+      })
+      .collect(),
+  }
 }
 
 /// An error for each standard library module the program uses, itself or through a
@@ -410,7 +449,15 @@ pub fn check_file(
   backend: duckstruct_std::Backend,
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
   let (imports, modules) = load_modules(file_path, project_root, &root)?;
-  let tycheck = check_linked(root, &imports, &modules, backend);
+  let label = file_path.to_string_lossy();
+  let tycheck = check_linked(
+    root,
+    &label,
+    &imports,
+    &modules,
+    backend,
+    hir::Tests::Checked,
+  );
   Ok((tycheck, source_files(&modules)))
 }
 
@@ -504,10 +551,12 @@ impl Loader<'_> {
     // uses), for its own mistakes: reported once, here.
     let dep_tycheck = check_linked_module(
       dep_ast.clone(),
+      &dep_path.to_string_lossy(),
       &imports,
       &self.modules,
       duckstruct_std::Backend::Js,
       false,
+      hir::Tests::LeftOut,
     );
     if dep_tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(
@@ -942,7 +991,14 @@ mod linked_tests {
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     let program = Root::cast(parsed.syntax()).unwrap();
     let (imports, deps) = load_modules(&main_path, Some(root), &program).expect("modules load");
-    let tycheck = check_linked(program, &imports, &deps, backend);
+    let tycheck = check_linked(
+      program,
+      "main.ds",
+      &imports,
+      &deps,
+      backend,
+      hir::Tests::LeftOut,
+    );
     let mut files = source_files(&deps);
     // Paths relative to the project, so the output doesn't depend on the temporary dir.
     for f in files.values_mut() {

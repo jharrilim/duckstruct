@@ -88,7 +88,8 @@ let none: Map<string, number> = [:]
    and `break` work as they do for an array.
 10. **`Map` in `is`, `match` and `impl`**, like `array`: `Map m =>` matches any map, and
     `impl Total for Map` gives every map a method. A map isn't an `object`.
-11. **Not printable**, as arrays and bytes aren't: `print(m)` and `"${m}"` are errors.
+11. **`print(m)` writes it as a literal,** `["ana": 3]` (it was an error at first: see
+   [run-and-test.md](run-and-test.md)). `"${m}"` is still an error, as it is for an array.
 
 ### `update`, and why it's there
 

@@ -27,6 +27,8 @@ pub enum Expectations {
   WhileState,
   /// A `with let name = value` with no block after it.
   WithBlock,
+  /// A `test` that isn't at the file's top level.
+  TestInBlock,
   /// Nothing after the `=` of a parameter's default or a named argument.
   ValueAfterEquals,
   /// A key in a map, `[key: value, ...]`, with no value.
@@ -60,6 +62,7 @@ impl ParseError {
       Expectations::TypedArrayPattern => return "parse::typed_array_pattern",
       Expectations::WhileState => return "parse::while_state",
       Expectations::WithBlock => return "parse::with_block",
+      Expectations::TestInBlock => return "parse::test_in_block",
       Expectations::ValueAfterEquals | Expectations::MapValue => return "parse::expected",
       _ => {}
     }
@@ -98,6 +101,7 @@ impl ParseError {
       Expectations::WithBlock => {
         return "a `with let` needs a block, to say how long it lasts".to_string()
       }
+      Expectations::TestInBlock => return "a test goes at the top level of a file".to_string(),
       Expectations::ValueAfterEquals => return "expected a value after `=`".to_string(),
       Expectations::MapValue => return "this map's entry has no value".to_string(),
       _ => {}
@@ -123,6 +127,7 @@ impl ParseError {
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
       | Expectations::WithBlock
+      | Expectations::TestInBlock
       | Expectations::ValueAfterEquals
       | Expectations::MapValue => "something else".to_string(),
       Expectations::Tokens(tokens) => {
@@ -156,6 +161,7 @@ impl ParseError {
       Expectations::TypedArrayPattern => return "remove this".to_string(),
       Expectations::WhileState => return "expected `|state|` before this".to_string(),
       Expectations::WithBlock => return "expected `{` here".to_string(),
+      Expectations::TestInBlock => return "this is inside a block".to_string(),
       Expectations::ValueAfterEquals => return "expected a value before this".to_string(),
       Expectations::MapValue => return "expected `: value` before this".to_string(),
       _ => {}
@@ -308,6 +314,7 @@ impl ParseError {
       | Expectations::TypedArrayPattern
       | Expectations::WhileState
       | Expectations::WithBlock
+      | Expectations::TestInBlock
       | Expectations::ValueAfterEquals
       | Expectations::MapValue => false,
     };

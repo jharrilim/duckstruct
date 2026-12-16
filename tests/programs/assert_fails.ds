@@ -1,0 +1,20 @@
+// A failed `assert` stops the program, saying what was compared and where.
+
+enum Color { Red, Rgb { r: number } }
+struct Input { n: number, name: string }
+let input = match Input::decode("{\"n\": 3, \"name\": \"a\\\"b\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, name: "" },
+}
+f color(n: number): Color = if n > 1 { Color::Rgb { r: n } } else { Color::Red }
+
+print("before")
+assert(input.name == "a\"b")
+f check(i: Input) {
+  assert(
+    [color(i.n), color(0)] == [Color::Red],
+    "for ${i.name}",
+  )
+}
+check(input)
+print("never")

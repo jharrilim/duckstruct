@@ -292,6 +292,10 @@ impl TyCheck {
     for (i, default) in at.iter().zip(&signature.defaults) {
       in_order.push(match (i, default) {
         (Some(i), _) => args[*i],
+        // `at: string = here()`: where this call is.
+        (None, Some(function)) if self.hir_db.gives_the_place(function) => {
+          self.place_of(ast.span())
+        }
         (None, Some(function)) => {
           let function = self.infer_variable_ref(scope, function);
           let no_arguments = ast.reordered(&[]);

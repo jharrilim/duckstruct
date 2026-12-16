@@ -1,7 +1,7 @@
 // Duckstruct value runtime: `==` and `+` on values that may be arrays or objects, which
 // JavaScript's own operators compare by identity and join as strings, `xs[i]`, which
 // stops the program when `i` isn't an element's index, ranges (`0..n`), and what comes before
-// what (`<` on strings, and sorting). Loaded only when a
+// what (`<` on strings, and sorting), and values as a program writes them. Loaded only when a
 // program needs it. All assignments are idempotent so the same file may be embedded
 // multiple times.
 
@@ -147,6 +147,66 @@ Duckstruct.Lib.Values =
         });
     }
 
+    // Each struct's fields, in the order it declares them, for those with more than one.
+    var declared = Object.create(null);
+    function declare(structs) {
+      for (var name of Object.keys(structs)) declared[name] = structs[name];
+    }
+
+    // `v` as it's written in a program: `Point { x: 1, y: 2 }`, `["a"]`, `["k": 1]`.
+    function text(v) {
+      if (typeof v === "string") return quoted(v);
+      if (typeof v === "function") return "f(" + Array(v.length).fill("_").join(", ") + ")";
+      if (!isObject(v)) return String(v);
+      if (Array.isArray(v)) return "[" + v.map(text).join(", ") + "]";
+      if (v instanceof Promise) return "Task";
+      if (v instanceof Uint8Array) return bytes(v);
+      if (v[MAP]) {
+        var entries = v[MAP].entries(v).map(function (e) {
+          return text(e.key) + ": " + text(e.value);
+        });
+        return entries.length ? "[" + entries.join(", ") + "]" : "[:]";
+      }
+      var name = v[Symbol.for("duckstruct.struct")];
+      var keys = (name !== undefined && declared[name]) || Object.keys(v).sort();
+      var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
+      if (!keys.length) return own.indexOf("::") >= 0 ? own : own ? own + " {}" : "{}";
+      var fields = keys.map(function (k) {
+        return k + ": " + text(v[k]);
+      });
+      return (own ? own + " " : "") + "{ " + fields.join(", ") + " }";
+    }
+
+    function quoted(s) {
+      return (
+        '"' +
+        s
+          .replace(/[\\"]/g, "\\$&")
+          .replace(/\n/g, "\\n")
+          .replace(/\t/g, "\\t")
+          .replace(/\r/g, "\\r")
+          .replace(/\$\{/g, "\\${") +
+        '"'
+      );
+    }
+
+    function bytes(v) {
+      var escapes = { 10: "\\n", 9: "\\t", 13: "\\r", 34: '\\"', 92: "\\\\", 36: "\\$" };
+      var out = 'b"';
+      for (var b of v) {
+        if (escapes[b]) out += escapes[b];
+        else if (b >= 0x20 && b <= 0x7e) out += String.fromCharCode(b);
+        else out += "\\x" + (b < 16 ? "0" : "") + b.toString(16);
+      }
+      return out + '"';
+    }
+
+    // What `print` gives the console: a number, string or boolean as it is, and anything
+    // else as `text`.
+    function printed(v) {
+      return typeof v === "object" || typeof v === "function" ? text(v) : v;
+    }
+
     return {
       equals: equals,
       add: add,
@@ -155,5 +215,8 @@ Duckstruct.Lib.Values =
       finished: finished,
       compare: compare,
       order: order,
+      declare: declare,
+      text: text,
+      printed: printed,
     };
   })();

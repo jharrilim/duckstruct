@@ -1,0 +1,68 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "test describe(\"half\", f(it) { it(\"a\", f() { 1 }) })\ntest spec::run()"
+---
+Root@0..68
+  TestStatement@0..52
+    Identifier@0..4 "test"
+    Whitespace@4..5 " "
+    FunctionCallExpression@5..52
+      VariableReference@5..13
+        Identifier@5..13 "describe"
+      ArgumentList@13..52
+        LeftParenthesis@13..14 "("
+        String@14..20
+          String@14..20 "\"half\""
+        Comma@20..21 ","
+        Whitespace@21..22 " "
+        AnonymousFunction@22..50
+          Function@22..23 "f"
+          ArgumentList@23..28
+            LeftParenthesis@23..24 "("
+            VariableReference@24..26
+              Identifier@24..26 "it"
+            RightParenthesis@26..27 ")"
+            Whitespace@27..28 " "
+          BlockExpression@28..50
+            LeftBrace@28..29 "{"
+            Whitespace@29..30 " "
+            FunctionCallExpression@30..49
+              VariableReference@30..32
+                Identifier@30..32 "it"
+              ArgumentList@32..49
+                LeftParenthesis@32..33 "("
+                String@33..36
+                  String@33..36 "\"a\""
+                Comma@36..37 ","
+                Whitespace@37..38 " "
+                AnonymousFunction@38..47
+                  Function@38..39 "f"
+                  ArgumentList@39..42
+                    LeftParenthesis@39..40 "("
+                    RightParenthesis@40..41 ")"
+                    Whitespace@41..42 " "
+                  BlockExpression@42..47
+                    LeftBrace@42..43 "{"
+                    Whitespace@43..44 " "
+                    Number@44..46
+                      Number@44..45 "1"
+                      Whitespace@45..46 " "
+                    RightBrace@46..47 "}"
+                RightParenthesis@47..48 ")"
+                Whitespace@48..49 " "
+            RightBrace@49..50 "}"
+        RightParenthesis@50..51 ")"
+        Whitespace@51..52 "\n"
+  TestStatement@52..68
+    Identifier@52..56 "test"
+    Whitespace@56..57 " "
+    FunctionCallExpression@57..68
+      PathExpression@57..66
+        Identifier@57..61 "spec"
+        DoubleColon@61..63 "::"
+        Identifier@63..66 "run"
+      ArgumentList@66..68
+        LeftParenthesis@66..67 "("
+        RightParenthesis@67..68 ")"

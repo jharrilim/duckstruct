@@ -370,6 +370,26 @@ error[parse::missing_comma]: expected `,` between two items on one line
 error: could not compile `main.ds` due to 1 error
 
 
+==== test without a block
+error[parse::expected]: expected `{`, found `print`
+ --> main.ds:2:1
+  |
+2 | print(1)
+  | ^^^^^ unexpected `print`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== test inside a function
+error[parse::test_in_block]: a test goes at the top level of a file
+ --> main.ds:2:3
+  |
+2 |   test "adds" { 1 }
+  |   ^^^^ this is inside a block
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== unterminated comment
 error[parse::unterminated_comment]: unterminated comment
  --> main.ds:1:1

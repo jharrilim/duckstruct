@@ -17,6 +17,8 @@ pub enum Stmt {
   LetElse(LetElse),
   /// `guard <condition> else { <block> }`.
   Guard(Guard),
+  /// `test "name" { <block> }`, or `test <call>`.
+  Test(TestStatement),
   Expr(Expr),
 }
 
@@ -33,6 +35,7 @@ impl Stmt {
       SyntaxKind::UseStatement => Self::Use(UseStatement(node)),
       SyntaxKind::LetElseStatement => Self::LetElse(LetElse(node)),
       SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
+      SyntaxKind::TestStatement => Self::Test(TestStatement(node)),
       _ => Self::Expr(Expr::cast(node)?),
     };
 
@@ -49,8 +52,52 @@ impl Stmt {
       Stmt::Use(_) => None,
       Stmt::LetElse(def) => def.value(),
       Stmt::Guard(guard) => guard.condition(),
+      Stmt::Test(test) => test.body().map(Expr::Function).or_else(|| test.call()),
       Stmt::Expr(expr) => Some(expr.clone()),
     }
+  }
+}
+
+/// A test, which only `ds test` runs.
+#[derive(Debug, Clone)]
+pub struct TestStatement(SyntaxNode);
+
+impl TestStatement {
+  /// Everything in it: its name and what it does, or what's called.
+  pub fn exprs(&self) -> impl Iterator<Item = Expr> {
+    self.0.children().filter_map(Expr::cast)
+  }
+
+  /// Its name, if it's written `test "name" { ... }`.
+  pub fn name(&self) -> Option<Expr> {
+    self.body()?;
+    self.exprs().next()
+  }
+
+  /// What the test does, if it's written with a block: a function without parameters.
+  pub fn body(&self) -> Option<Function> {
+    self.exprs().find_map(|e| match e {
+      Expr::Function(f) => Some(f),
+      _ => None,
+    })
+  }
+
+  /// What's called to add the test, or tests, if it's written `test describe(...)`.
+  pub fn call(&self) -> Option<Expr> {
+    match self.body() {
+      Some(_) => None,
+      None => self.exprs().next(),
+    }
+  }
+
+  /// `test` itself.
+  pub fn keyword_span(&self) -> TextRange {
+    let word = self.0.first_token();
+    word.map_or(self.0.text_range(), |t| t.text_range())
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
   }
 }
 
