@@ -1,0 +1,84 @@
+// `sort` and `sort_by`, against a sort written here: numbers and strings made at random, with
+// many the same, and NaN and both zeros among the numbers.
+
+use math::{ nan }
+
+struct Seed { n: number }
+let seed = match Seed::decode("{\"n\": 12345}") { Result::Ok { value } => value.n, Result::Err { error } => 1 }
+f next(n: number) = (n * 1103 + 12347) % 1000003
+
+f numbers(n: number, count: number) = {
+  let made = for i in 0..count |{ n, out: [] }| |made| {
+    let n = next(made.n)
+    let k = n % 40
+    { n, out: made.out.push(if k == 0 { nan } else if k == 1 { -0 } else { (k - 20) / 4 }) }
+  }
+  made.out
+}
+// Characters of each length in UTF-8, and some on either side of those JavaScript writes as
+// two.
+let letters = ["a", "B", "z", "é", "｡", "😀", "ﬀ", "𝄞", " ", "ab"]
+f texts(n: number, count: number) = {
+  let made = for i in 0..count |{ n, out: [] }| |made| {
+    let a = next(made.n)
+    let b = next(a)
+    let c = next(b)
+    let text = letters[a % 10] + if b % 3 == 0 { "" } else { letters[b % 10] } + if c % 2 == 0 { "" } else { letters[c % 10] }
+    { n: c, out: made.out.push(text) }
+  }
+  made.out
+}
+
+// Where each element goes: how many come before it, which is slow, and plain.
+f ranks(xs, before: f(_, _): boolean) =
+  for i in 0..xs.length() {
+    for j in 0..xs.length() |0| |n| if before(xs[j], xs[i]) || (j < i && !before(xs[i], xs[j])) { n + 1 } else { n }
+  }
+f placed(xs, sorted, before: f(_, _): boolean): boolean = {
+  let at = ranks(xs, before)
+  for i in 0..xs.length() |xs.length() == sorted.length()| |ok| ok && sorted[at[i]].i == xs[i].i
+}
+
+f number_before(a, b) = if a.x != a.x { false } else if b.x != b.x { true } else { a.x < b.x }
+f number_after(a, b) = if a.x != a.x { false } else if b.x != b.x { true } else { a.x > b.x }
+f text_before(a, b) = a.x < b.x
+f text_after(a, b) = a.x > b.x
+
+// Every length up to where runs are merged, and longer ones.
+for count in [0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 24, 25, 31, 33, 64, 100] {
+  let ns = numbers(seed + count, count)
+  let ts = texts(seed * 3 + count, count)
+  let some = for i in 0..count { { x: ns[i], i } }
+  let words = for i in 0..count { { x: ts[i], i } }
+  let up = placed(some, some.sort_by(f(s) = s.x), number_before)
+  let down = placed(some, some.sort_by(f(s) = s.x, descending=true), number_after)
+  let words_up = placed(words, words.sort_by(f(s) = s.x), text_before)
+  let words_down = placed(words, words.sort_by(f(s) = s.x, descending=true), text_after)
+  print("${count}: ${up} ${down} ${words_up} ${words_down}")
+}
+
+f text(xs: [number]): string = (for x in xs { "" + x }).join(" ")
+let few = numbers(seed, 12)
+print(text(few))
+print(text(few.sort()))
+print(text(few.sort(descending=true)))
+print(text(few.sort(true)))
+print(letters.sort().join("|"))
+print(letters.sort(descending=true).join("|"))
+print(letters[4] < letters[5])
+print(letters[4] >= letters[5])
+
+// By more than one thing: the one that matters most last.
+struct Duck { name: string, quacks: number }
+let ducks = for i in 0..6 { Duck { name: letters[(i + seed) % 3], quacks: (i * 7 + seed) % 4 } }
+for d in ducks.sort_by(f(d) = d.name).sort_by(f(d: Duck) = d.quacks, descending=true) { print(d.name + d.quacks) }
+
+// The words there are most of.
+let counts = for word in "the cat saw the dog and the dog saw a cat and the end".split(" ") |[:]| |acc|
+  acc.set(word, acc.get_or(word, 0) + 1)
+for { key, value } in counts.entries().sort_by(f(e) = e.value, descending=true).slice(0, 3) { print("${key}: ${value}") }
+
+// On a parameter whose type isn't written.
+f least(xs) = xs.sort()[0]
+f most(xs) = xs.sort(true)[0]
+print(least(letters) + least([seed, 3]) + most([seed, 3]))

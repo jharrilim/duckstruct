@@ -294,6 +294,10 @@ fn check_kinds(
         }
       }
     }
+    Op::ArrayOrder(a, descending) => {
+      expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
+      expect(*descending, "a bool", |k| k == Kind::Bool);
+    }
     Op::ArrayRest(a, from, trailing) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*from, "an int index", |k| k == Kind::Int);

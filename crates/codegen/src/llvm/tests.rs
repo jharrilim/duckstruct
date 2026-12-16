@@ -296,9 +296,15 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
     }
     None => std::process::Command::new("cc"),
   };
-  if needs.is_some_and(|n| n.maps) {
-    let runtime = dir.path().join("map.c");
-    std::fs::write(&runtime, super::maps::RUNTIME_C).expect("write the map runtime");
+  let runtimes = needs.map(|n| {
+    [
+      (n.maps, "map.c", super::maps::RUNTIME_C),
+      (n.sort, "sort.c", super::sort::RUNTIME_C),
+    ]
+  });
+  for (_, name, source) in runtimes.into_iter().flatten().filter(|(used, ..)| *used) {
+    let runtime = dir.path().join(name);
+    std::fs::write(&runtime, source).expect("write the runtime");
     link.arg(&runtime);
   }
   let link = link
@@ -1028,6 +1034,43 @@ fn llvm_run_globals_holding_functions() {
   for (source, expected) in programs {
     assert_eq!(run_program(source), expected, "output of:\n{}", source);
   }
+}
+
+/// Sorting under AddressSanitizer: around where short runs end and merging begins, with
+/// counted elements, some the same one, and the array used after.
+#[test]
+fn llvm_sorting_reads_and_writes_only_its_own() {
+  let out = run_program(
+    r#"
+struct Duck { name: string, n: number }
+f ordered(xs: [number]): boolean = for i in 1..xs.length() |true| |ok| ok && xs[i - 1] <= xs[i]
+f run(sizes: [number]) {
+  for n in sizes {
+    let ducks = for i in 0..n { Duck { name: "d" + (i * 7) % 11, n: (i * 13) % 17 } }
+    let up = ducks.sort_by(f(d) = d.n)
+    let names = (for d in ducks { d.name }).sort(descending=true)
+    let twice = ducks.sort_by(f(d) = d.name).sort_by(f(d) = d.n).slice(0, 2).reverse()
+    let ns = for d in up { d.n }
+    print("${n} ${up.length()} ${names.length()} ${ordered(ns)} ${(for d in twice { d.name }).join(",")} ${ducks.length()}")
+  }
+}
+run([0, 1, 2, 8, 9, 16, 17, 33, 100])
+"#,
+  );
+  assert_eq!(
+    out.lines().collect::<Vec<_>>(),
+    [
+      "0 0 0 true  0",
+      "1 1 1 true d0 1",
+      "2 2 2 true d7,d0 2",
+      "8 8 8 true d6,d0 8",
+      "9 9 9 true d6,d0 9",
+      "16 16 16 true d6,d0 16",
+      "17 17 17 true d6,d0 17",
+      "33 33 33 true d9,d0 33",
+      "100 100 100 true d1,d0 100",
+    ]
+  );
 }
 
 /// Maps under AddressSanitizer: changed in place and copied, with counted keys and values,

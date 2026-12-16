@@ -2,41 +2,28 @@
 source: crates/codegen/src/llvm/mir/tests.rs
 expression: "mir_for(\"let name = \\\"duck\\\"\nlet n = 7\nprint(\\\"hello, \\\" + name)\nprint(\\\"${n} ${name}s\\\")\nprint(name.to_uppercase())\nprint(n == 7)\nlet doubled = for x in [1, 2, 3] x * 2\nprint(doubled[1])\nlet o = { tag: name + \\\"!\\\" }\nprint(o.tag)\")"
 ---
-global name: string
 global n: number = 7
-global doubled: array#0
-global o: object#0
 
 fn main() -> number {
 bb0:
-  v0: string = string "duck"
-  store_global name v0
-  v1: string = string "hello, duck"
-  print v1
-  v2: number = number 0
-  v3: string = string "7 ducks"
-  print v3
-  v4: number = number 0
-  v5: string = string "DUCK"
-  print v5
-  v6: number = number 0
-  v7: bool = bool true
-  print v7
-  v8: number = number 0
-  v9: number = number 2
-  v10: number = number 4
-  v11: number = number 6
-  v12: array#0 = array#0 [v9, v10, v11]
-  store_global doubled v12
-  v13: number = number 4
-  print v13
-  v14: number = number 0
-  v15: string = string "duck!"
-  v16: object#0 = object#0 { v15 }
-  store_global o v16
-  v17: string = string "duck!"
-  print v17
-  v18: number = number 0
-  v19: number = number 0
-  ret v19
+  v0: string = string "hello, duck"
+  print v0
+  v1: number = number 0
+  v2: string = string "7 ducks"
+  print v2
+  v3: number = number 0
+  v4: string = string "DUCK"
+  print v4
+  v5: number = number 0
+  v6: bool = bool true
+  print v6
+  v7: number = number 0
+  v8: number = number 4
+  print v8
+  v9: number = number 0
+  v10: string = string "duck!"
+  print v10
+  v11: number = number 0
+  v12: number = number 0
+  ret v12
 }

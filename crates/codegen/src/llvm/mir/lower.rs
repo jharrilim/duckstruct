@@ -285,6 +285,10 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
         {
           continue;
         }
+        // What gives a default in the prelude: only where something uses it.
+        if tycheck.hir_db.is_prelude(name) {
+          continue;
+        }
         if let TypedExpr::FunctionDef(FunctionDef { params, .. }) = tycheck.ty_db.expr(value) {
           let kinds: Option<Vec<Kind>> = params
             .values()
@@ -3587,6 +3591,19 @@ impl Lowerer<'_, '_> {
             )),
           }
         }
+        ("__order", [descending]) => {
+          let descending = self.expect_bool(b, descending, scope)?;
+          let order = Kind::Array(self.generator.intern_array(Some(Kind::Number)));
+          match elem {
+            // `[]`: nothing to put in order.
+            None => self.make_array(b, Vec::new()),
+            Some(Kind::Number | Kind::Str) => Ok(b.emit(order, Op::ArrayOrder(recv, descending))),
+            Some(other) => Err(format!(
+              "LLVM backend: only numbers or strings can be sorted, not {}",
+              other
+            )),
+          }
+        }
         ("push", [arg]) => {
           let mut x = self.expr(b, arg, scope)?;
           let mut recv = recv;
@@ -3781,6 +3798,22 @@ impl Lowerer<'_, '_> {
     }
     for a in args {
       arg_vars.push(self.expr(b, a, scope)?);
+    }
+    // Arguments left to their defaults, where the checker didn't know whose they were.
+    while let Some(function) = tycheck.impl_default(&fn_idx, arg_vars.len()) {
+      let Some(TypedStmt::FunctionDef { value, .. }) = tycheck.ty_db.own_definition(function)
+      else {
+        return Err(format!("LLVM backend: `{}` has no definition", function));
+      };
+      let TypedExpr::FunctionDef(default) = tycheck.ty_db.expr(value) else {
+        return Err(format!("LLVM backend: `{}` isn't a function", function));
+      };
+      let gives = match &default.ty {
+        Ty::Function { ret: Some(ret), .. } => ret.as_ref().clone(),
+        _ => Ty::Generic,
+      };
+      let (func, ret, assumed) = self.version(function, default, None, &[], &gives)?;
+      arg_vars.push(self.emit_call(b, func, Vec::new(), ret, assumed));
     }
     self
       .call_trait_method(b, method, &fn_idx, arg_vars, ty)
@@ -4459,6 +4492,20 @@ impl Lowerer<'_, '_> {
     } else {
       None
     };
+    // One whose body's type isn't known (`self[i]`, in a method on any array): its array
+    // starts as `[]`, and takes the kind of what the body gives.
+    let learned = mapped.is_none()
+      && lp.fold_acc.is_none()
+      && !lp.discarded
+      && matches!(lp.ty, Ty::Array(_))
+      && !matches!(
+        self.generator.tycheck.ty_db.expr(lp.body).ty(),
+        Ty::Void | Ty::Error | Ty::Never
+      );
+    let mapped = match mapped {
+      None if learned => Some(Kind::Array(self.generator.intern_array(None))),
+      known => known,
+    };
     // With `||`: the `Option` kind the loop gives, where to go with no element kept, and
     // what's known once the first is found.
     let mut first = None;
@@ -4613,6 +4660,10 @@ impl Lowerer<'_, '_> {
     // build, keeps its placeholder.
     let value = match mapped {
       _ if lp.fold_acc.is_some() || self.nevers.contains(&value) => value,
+      Some(_) if learned => {
+        let arr = self.generator.intern_array(Some(b.kind(value)));
+        b.emit(Kind::Array(arr), Op::ArrayPush(acc, value))
+      }
       Some(Kind::Array(arr)) => {
         let value = match self.generator.array_elem(arr) {
           Some(elem) if b.kind(value) != elem && self.fits_in(b.kind(value), elem) => {

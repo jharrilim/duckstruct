@@ -229,6 +229,8 @@ impl Database {
         let lowered = crate::link::rename_hidden(self, lowered);
         let name = match &lowered {
           Stmt::StructDef { name, .. } | Stmt::TraitDef { name, .. } => name.clone(),
+          // What gives a trait method's parameter its default.
+          Stmt::FunctionDef { name, .. } | Stmt::VariableDef { name, .. } => name.clone(),
           // An impl for one of the prelude's own types, or of one of its own traits (not
           // one the program defined): `impl Search for array`.
           Stmt::ImplDef {

@@ -136,6 +136,16 @@ const MISTAKES: &[(&str, &str)] = &[
     "let s = \"abc\"\nprint(s.size())",
   ),
   ("unknown array method", "print([1, 2].nope())"),
+  ("sorting what has no order", "print([true, false].sort().length())"),
+  ("sorting numbers with strings", "print([1, \"a\"].sort().length())"),
+  (
+    "sorting by what has no order",
+    "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\nprint(ducks.sort_by(f(d) = d.name == \"Dot\").length())",
+  ),
+  (
+    "a prelude method given a function that can't take an element",
+    "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\n\nprint(ducks.any(f(d) = d.age > 1))",
+  ),
   ("array field read", "f g(xs) { xs.size }\nprint(g([1]))"),
   ("array method arity", "print([1, 2].push())"),
   // Structs.

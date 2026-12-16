@@ -486,10 +486,29 @@ impl TyCheck {
     out
   }
 
+  /// For each parameter of `trait_name`'s `method`, the function that gives its default, if
+  /// it has one. A call on a value whose type isn't known leaves out the arguments it
+  /// leaves to them, as it isn't known whose they are: whatever picks the implementation
+  /// fills them in.
+  pub fn method_defaults(&self, trait_name: &str, method: &str) -> &[Option<String>] {
+    self
+      .trait_signatures
+      .get(trait_name)
+      .and_then(|methods| methods.get(method))
+      .map_or(&[], |signature| &signature.defaults)
+  }
+
   /// Whether the trait method `method` may use names of a block its impl is in, so that it
   /// can only be made there.
   pub fn uses_block_names(&self, method: &TypedDatabaseIdx) -> bool {
     self.block_methods.contains(method)
+  }
+
+  /// What gives the default of parameter `i` of `def`, an impl's method, if its trait's
+  /// has one.
+  pub fn impl_default(&self, def: &TypedDatabaseIdx, i: usize) -> Option<&str> {
+    let ((trait_name, _, method), _) = self.trait_impl_methods.iter().find(|(_, d)| *d == def)?;
+    self.method_defaults(trait_name, method).get(i)?.as_deref()
   }
 
   /// Whether `def` is a trait method's function.

@@ -849,6 +849,10 @@ mod tests {
   fn a_call_like_one_before_is_not_checked_again() {
     assert!(shares("f g(x) = x + 1\nlet a = g(2)\nlet b = g(2)"));
     assert!(shares(
+      "struct P { x: number }\nf g(p) = p.x\nlet a = g(P { x: 1 })\nlet b = g(P { x: 1 })"
+    ));
+    // What's known of a struct's fields is part of the argument.
+    assert!(!shares(
       "struct P { x: number }\nf g(p) = p.x\nlet a = g(P { x: 1 })\nlet b = g(P { x: 2 })"
     ));
   }

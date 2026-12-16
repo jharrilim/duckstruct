@@ -2181,6 +2181,13 @@ impl TyCheck {
           Some(module) => self.module_calls = module_calls.then(Rc::clone(module), ast.span()),
           None => {}
         }
+        // Into the prelude, from outside it: what goes wrong in there is this call's. (And out
+        // of it again, into a function it was given.)
+        let prelude_call = self.diagnostics.prelude_call;
+        self.diagnostics.prelude_call = self
+          .hir_db
+          .is_from_prelude(body_hir)
+          .then(|| prelude_call.unwrap_or(ast.span()));
         let (body, checked_body_ty) = self.check_called_body(
           scope,
           *lhs,
@@ -2189,6 +2196,7 @@ impl TyCheck {
           &body_hir,
           module_map,
         );
+        self.diagnostics.prelude_call = prelude_call;
         self.module_calls = module_calls;
         self.entry_call = entry_call;
         // Its declared result's type arguments, in what this call gives.

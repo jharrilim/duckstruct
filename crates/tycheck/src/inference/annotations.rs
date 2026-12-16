@@ -381,6 +381,11 @@ impl TyCheck {
           .and_then(|m| m.get(method))
           .copied()
           .unwrap_or(1);
+        // One with defaults takes fewer arguments too, which no function type says.
+        let defaults = self.method_defaults(trait_name, method);
+        if defaults.iter().any(Option::is_some) {
+          return (method.clone(), Ty::Generic);
+        }
         (method.clone(), Self::loose_method_ty(arity))
       })
       .collect();
@@ -565,7 +570,13 @@ impl TyCheck {
           .map(|methods| {
             methods
               .iter()
-              .map(|(m, arity)| (m.clone(), Self::loose_method_ty(*arity)))
+              .map(|(m, arity)| {
+                let defaults = self.method_defaults(name, m);
+                match defaults.iter().any(Option::is_some) {
+                  true => (m.clone(), Ty::Generic),
+                  false => (m.clone(), Self::loose_method_ty(*arity)),
+                }
+              })
               .collect()
           })
           .unwrap_or_default(),

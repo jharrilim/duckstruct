@@ -644,7 +644,51 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `join`, `to_bytes`, `all`, `any`, `find`, `get`, `position`
+  = help: arrays have the methods `length`, `push`, `join`, `to_bytes`, `all`, `any`, `contains`, `find`, `get`, `position`, `reverse`, `slice`, `sort`, `sort_by`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sorting what has no order
+error[type::not_sortable]: cannot sort by `boolean`
+ --> main.ds:1:7
+  |
+1 | print([true, false].sort().length())
+  |       ^^^^^^^^^^^^^^^^^^^^ only numbers, or strings, have an order
+  |
+  = help: give a number or a string to sort each by: `.sort_by(f(x) = ...)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sorting numbers with strings
+error[type::not_sortable]: cannot sort by `number | string`
+ --> main.ds:1:7
+  |
+1 | print([1, "a"].sort().length())
+  |       ^^^^^^^^^^^^^^^ numbers and strings have no order together
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sorting by what has no order
+error[type::not_sortable]: cannot sort by `boolean`
+ --> main.ds:3:7
+  |
+3 | print(ducks.sort_by(f(d) = d.name == "Dot").length())
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only numbers, or strings, have an order
+  |
+  = help: give a number or a string to sort each by: `.sort_by(f(x) = ...)`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a prelude method given a function that can't take an element
+error[type::argument]: `test`'s `d` parameter needs `.age`
+ --> main.ds:4:7
+  |
+4 | print(ducks.any(f(d) = d.age > 1))
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `x` is missing `.age`
 
 error: could not compile `main.ds` due to 1 error
 

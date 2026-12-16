@@ -18,6 +18,10 @@ pub struct Diagnostics {
   /// is reported at that call, pointing into the module; without a call, or as a warning,
   /// it's the module's own check's to report, so it isn't recorded here.
   pub context: Option<InModule>,
+  /// While checking a prelude method's body for a call: that call. A mistake found there is
+  /// one the call made, and the prelude's source isn't the program's to show, so it's
+  /// reported at the call.
+  pub prelude_call: Option<TextRange>,
   /// The prefixes linked modules' items are qualified with (`lib/shapes/`), taken out of
   /// messages so items are called by their own names.
   pub qualifiers: Vec<String>,
@@ -56,6 +60,10 @@ impl Diagnostics {
       self.errors_found += 1;
     }
     let mut diagnostic = diagnostic;
+    if let Some(call) = self.prelude_call {
+      diagnostic.span = call;
+      diagnostic.labels.clear();
+    }
     if let Some(here) = &self.context {
       match here.call {
         Some(call) if diagnostic.severity == Severity::Error => {

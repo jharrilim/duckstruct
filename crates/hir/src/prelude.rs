@@ -63,6 +63,35 @@ impl Get for array {
     if i >= 0 && i < self.length() && i % 1 == 0 { Option::Some { value: self[i] } } else { Option::None }
 }
 
+trait Sequence {
+  f slice(self, start: number, end: number = 9007199254740991);
+  f reverse(self);
+  f contains(self, x);
+}
+impl Sequence for array {
+  f slice(self, start: number, end: number) = {
+    let count = self.length()
+    let from = if start >= count { count } else if start > 0 { start - start % 1 } else { 0 }
+    let to = if end >= count { count } else if end > 0 { end - end % 1 } else { 0 }
+    for i in from..to { self[i] }
+  }
+  f reverse(self) = {
+    let count = self.length()
+    for i in 0..count { self[count - 1 - i] }
+  }
+  f contains(self, x) = for y in self |false| |acc| if y == x { break true } else { acc }
+}
+
+trait Sort {
+  f sort(self, descending: boolean = false);
+  f sort_by(self, key: f(_), descending: boolean = false);
+}
+impl Sort for array {
+  f sort(self, descending: boolean) = for i in self.__order(descending) { self[i] }
+  f sort_by(self, key: f(_), descending: boolean) =
+    for i in (for x in self { key(x) }).__order(descending) { self[i] }
+}
+
 trait Lookup {
   f get(self, key);
 }
@@ -102,6 +131,8 @@ pub(crate) const ITEMS: &[&str] = &[
   "Replace",
   "ToNumber",
   "Get",
+  "Sequence",
+  "Sort",
   "Lookup",
   "Update",
   "FileError",

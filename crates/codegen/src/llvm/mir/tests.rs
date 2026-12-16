@@ -231,11 +231,12 @@ show(\"duck\")"
 
 #[test]
 fn lower_short_circuits_and_globals() {
-  // `limit` is a literal global; `label` is computed in `main`. `&&` only evaluates its
-  // right side when the left is true: the join block takes whichever decided it.
+  // `limit` is a literal global; `label` is computed in `main`, from a loop that isn't worked
+  // out while compiling. `&&` only evaluates its right side when the left is true: the join
+  // block takes whichever decided it.
   assert_snapshot!(mir_for(
     "let limit = 10
-let label = \"n=\" + \"x\"
+let label = \"n=\" + (while false |1| |n| n + 1)
 f check(n: number) { n > 0 && n < limit }
 print(check(5))
 print(label)"
@@ -255,10 +256,12 @@ print(repeat(\"ab\", 3))"
 #[test]
 fn lower_objects_arrays_and_a_loop() {
   // The loop keeps its index and accumulator as block parameters; `where` skips to the step
-  // block with the accumulator unchanged. Object fields are laid out sorted by name.
+  // block with the accumulator unchanged. Object fields are laid out sorted by name, in
+  // `corner_at`, as `p` is known and so never made.
   assert_snapshot!(mir_for(
     "f total(xs: [number]) { for x in xs where x > 1 |0| |acc, i| acc + x }
 f corner(p: { x: number, y: number }) { p.x + p.y }
+f corner_at(y: number) { corner({ y, x: 1 }) }
 let p = { y: 2, x: 1 }
 print(total([1, 2, 3].push(4)))
 print(corner(p))"

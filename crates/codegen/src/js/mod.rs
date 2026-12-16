@@ -55,6 +55,11 @@ fn is_array(ty: &Ty) -> bool {
   matches!(ty, Ty::Array(_) | Ty::Bytes(_))
 }
 
+/// Whether `<` on it isn't JavaScript's own, which compares strings by UTF-16 units.
+fn is_string(ty: &Ty) -> bool {
+  matches!(ty, Ty::String(_))
+}
+
 /// Bytes as a JavaScript expression: a new `Uint8Array` each time it runs, so no two
 /// values share one.
 fn js_bytes(bytes: &[u8]) -> String {
@@ -811,6 +816,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // top level (`await` there).
     let mut body: Vec<String> = Vec::new();
     let mut top_level_awaits = false;
+    let mut prelude_defaults: Vec<(String, String)> = Vec::new();
     for (name, stmt) in defs {
       if self
         .external_functions
@@ -831,6 +837,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       // Definitions with nothing to run (a struct, a trait) give nothing.
       let js = self.generate_stmt(name, stmt);
+      // What gives a default in the prelude: only where something uses it.
+      if matches!(stmt, TypedStmt::FunctionDef { .. }) && self.tycheck.hir_db.is_prelude(name) {
+        prelude_defaults.push((js_name(name), js));
+        continue;
+      }
       if !js.is_empty() {
         body.push(js);
       }
@@ -853,6 +864,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
     }
     let mut registrations = registered.js;
     registrations.splice(0..0, self.local_method_variables());
+    for (name, js) in prelude_defaults {
+      if registrations.iter().chain(&body).any(|s| s.contains(&name)) {
+        body.push(js);
+      }
+    }
     if top_level_awaits {
       let all: Vec<String> = registrations.into_iter().chain(body).collect();
       let all = all.join("\n");
@@ -926,8 +942,26 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       done.impls.insert(key);
       let name = self.method_name(&fn_idx).unwrap_or_default();
+      let defaults = self.tycheck.method_defaults(&trait_name, &method);
       // One made in a block isn't there yet.
-      let function = if self.tycheck.uses_block_names(&fn_idx) {
+      let function = if defaults.iter().any(Option::is_some) {
+        // Called with what the call leaves out filled in.
+        let params: Vec<String> = (0..defaults.len()).map(|i| format!("a{}", i)).collect();
+        let defaulted: Vec<String> = params
+          .iter()
+          .zip(defaults)
+          .map(|(param, default)| match default {
+            Some(function) => format!("{} = {}()", param, js_name(function)),
+            None => param.clone(),
+          })
+          .collect();
+        format!(
+          "({}) => {}({})",
+          defaulted.join(", "),
+          name,
+          params.join(", ")
+        )
+      } else if self.tycheck.uses_block_names(&fn_idx) {
         format!("(...args) => {}(...args)", name)
       } else {
         name
@@ -1429,6 +1463,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
             Some("equals")
           }
           BinaryOp::Add if may_be(&lhs_ty, is_array) && may_be(&rhs_ty, is_array) => Some("add"),
+          BinaryOp::Lt | BinaryOp::Lte | BinaryOp::Gt | BinaryOp::Gte
+            if may_be(&lhs_ty, is_string) && may_be(&rhs_ty, is_string) =>
+          {
+            Some("compare")
+          }
           _ => None,
         };
         if let Some(helper) = helper {
@@ -1440,10 +1479,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
             self.generate_expr(lhs),
             self.generate_expr(rhs)
           );
-          return if matches!(op, BinaryOp::Neq) {
-            format!("!{}", call)
-          } else {
-            call
+          return match op {
+            BinaryOp::Neq => format!("!{}", call),
+            BinaryOp::Eq | BinaryOp::Add => call,
+            _ => format!("{} {} 0", call, op),
           };
         }
         let lhs = self.generate_operand(lhs);

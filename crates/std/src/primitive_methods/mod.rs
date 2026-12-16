@@ -53,6 +53,13 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
     array::array_join_evaluate,
   ),
   method(
+    Array,
+    "__order",
+    1,
+    array::array_order_signature,
+    array::array_order_evaluate,
+  ),
+  method(
     Str,
     "__is_decimal",
     0,
