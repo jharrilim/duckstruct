@@ -97,6 +97,38 @@ impl TypedDatabase {
     found
   }
 
+  /// Calls `found` with each expression that gives `idx`'s value, whichever it turns out to
+  /// be: for an `if`, each branch, for a block its last statement, and so on; and for a loop
+  /// that gives nothing that's used, its body, whose values aren't either.
+  pub fn values_of(&self, idx: &TypedDatabaseIdx, found: &mut impl FnMut(TypedDatabaseIdx)) {
+    match self.expr(idx) {
+      TypedExpr::Conditional {
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        self.values_of(then_branch, found);
+        self.values_of(else_branch, found);
+      }
+      TypedExpr::Match { cases, .. } => cases.iter().for_each(|c| self.values_of(&c.body, found)),
+      TypedExpr::Block { stmts, .. } => {
+        if let Some(TypedStmt::Expr(last)) = stmts.last() {
+          self.values_of(last, found);
+        }
+      }
+      TypedExpr::Closing { body, .. }
+      | TypedExpr::For {
+        fold_acc: None,
+        body,
+        ..
+      }
+      | TypedExpr::While {
+        state: None, body, ..
+      } => self.values_of(body, found),
+      _ => found(*idx),
+    }
+  }
+
   /// Whether evaluating `idx` may return early through a `?` (outside any function defined
   /// in it).
   pub fn contains_try(&self, idx: &TypedDatabaseIdx) -> bool {

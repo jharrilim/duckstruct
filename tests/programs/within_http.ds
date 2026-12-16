@@ -1,0 +1,41 @@
+// skip-js: `net` and `http` need a native build
+// Giving up on a request closes its connection, and the client goes on working: on a new
+// connection, and with the ones it kept.
+use net::{ listen, Listener }
+use http::{ Client, Request, Server, text }
+use time::{ sleep, within }
+
+f slow(req: Request) = { sleep(300).await; text(200, "slow") }
+let listener = listen("127.0.0.1:0").await?
+let server = Server {}
+  .get("/slow", slow)
+  .get("/quick", f(req: Request) = text(200, "quick"))
+  .listen_on(listener)
+let client = Client { base: "http://" + listener.address() }
+
+f get(path: string) = match within(100, client.get(path)).await {
+  Result::Ok { value } => match value {
+    Result::Ok { value } => value.body.to_text_lossy(),
+    Result::Err { error } => error.message(),
+  },
+  Result::Err { error } => error.message(),
+}
+for path in ["/quick", "/slow", "/quick", "/slow", "/quick"] { print(get(path).await) }
+
+// The server's side of one: what it hears after the request is that the client's gone.
+let silent = listen("127.0.0.1:0").await?
+f hears(from: Listener) = {
+  let conn = from.accept().await?
+  let all = conn.read_to_end().await?
+  conn.close()
+  all.to_text_lossy().starts_with("GET /never")
+}
+let heard = hears(silent)
+let other = Client { base: "http://" + silent.address() }
+match within(50, other.get("/never")).await {
+  Result::Ok { value } => print("answered"),
+  Result::Err { error } => print(error.message()),
+}
+print(heard.await?)
+silent.close()
+listener.close()

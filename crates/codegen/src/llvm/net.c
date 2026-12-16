@@ -178,10 +178,15 @@ typedef struct job {
   int err;
 } job;
 
-/* A task that finishes at a time, by `now_ms()`; and how many timers were set before it, as
+#ifdef DS_CANCEL
+/* Cancelling (`cancel.c`): a `within`'s time is up. */
+void ds_out_of_time(void *watch);
+#endif
+
+/* A task that finishes at a time, by `now_ms()`, or else a `within` to tell; and how many timers were set before it, as
  * those due together go off in the order they were set. */
 typedef struct {
-  void *task;
+  void *task, *watch;
   int64_t at, nth;
 } timer;
 
@@ -977,20 +982,42 @@ void ds_net_listen(void *task, const void *host, const void *port) {
 
 static int due_before(timer a, timer b) { return a.at != b.at ? a.at < b.at : a.nth < b.nth; }
 
+static void set_place(int64_t i, timer t) {
+  timers[i] = t;
+#ifdef DS_CANCEL
+  if (t.watch) *(int64_t *)t.watch = i;
+#endif
+}
+
 /* Puts `t` in place `i` of the heap, or where it belongs above or below that. */
 static void place_timer(int64_t i, timer t) {
   while (i > 0 && due_before(t, timers[(i - 1) / 2])) {
-    timers[i] = timers[(i - 1) / 2];
+    set_place(i, timers[(i - 1) / 2]);
     i = (i - 1) / 2;
   }
   for (;;) {
     int64_t next = 2 * i + 1;
     if (next + 1 < timer_count && due_before(timers[next + 1], timers[next])) next++;
     if (next >= timer_count || !due_before(timers[next], t)) break;
-    timers[i] = timers[next];
+    set_place(i, timers[next]);
     i = next;
   }
-  timers[i] = t;
+  set_place(i, t);
+}
+
+static void set_timer(void *task, void *watch, int64_t at) {
+  if (timer_count == timer_room) {
+    timer_room = timer_room ? timer_room * 2 : 16;
+    timers = must(realloc(timers, (size_t)timer_room * sizeof *timers));
+  }
+  timer t = {task, watch, at, timers_set++};
+  timer_count++;
+  place_timer(timer_count - 1, t);
+}
+
+static void remove_timer(int64_t i) {
+  timer_count--;
+  if (i < timer_count) place_timer(i, timers[timer_count]);
 }
 
 /* Finishes `task` once `ms` milliseconds have passed, or at once if that's none. */
@@ -1001,14 +1028,8 @@ void ds_net_sleep(void *task, double ms) {
     succeed(task, 0);
     return;
   }
-  if (timer_count == timer_room) {
-    timer_room = timer_room ? timer_room * 2 : 16;
-    timers = must(realloc(timers, (size_t)timer_room * sizeof *timers));
-  }
   /* (Part of this millisecond has gone already.) */
-  timer t = {task, now_ms() + wait_of(ms) + 1, timers_set++};
-  timer_count++;
-  place_timer(timer_count - 1, t);
+  set_timer(task, NULL, now_ms() + wait_of(ms) + 1);
 }
 
 void ds_net_lookup(void *task, const void *host) {
@@ -1339,9 +1360,15 @@ static int until_limit(void) {
 static void expire(void) {
   int64_t now = 0;
   while (timer_count && now_ms() >= timers[0].at) {
-    succeed(timers[0].task, 0);
-    timer_count--;
-    if (timer_count) place_timer(0, timers[timer_count]);
+    timer t = timers[0];
+    remove_timer(0);
+#ifdef DS_CANCEL
+    if (t.watch) {
+      ds_out_of_time(t.watch);
+      continue;
+    }
+#endif
+    succeed(t.task, 0);
   }
   for (int64_t i = 0; i < slot_count; i++) {
     sock *s = &slots[i];
@@ -1372,6 +1399,90 @@ static void expire(void) {
     j->task = NULL;
   }
 }
+
+#ifdef DS_CANCEL
+/* For `cancel.c`, about tasks of its own: one it will end, and its end; and telling a
+ * `within` when its time is up, or not to. Where its timer is in the heap is kept in the
+ * first word of `watch`. */
+void ds_net_hold(void) {
+  setup();
+  pending++;
+}
+
+void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
+
+void ds_net_time(void *watch, double ms) {
+  set_timer(NULL, watch, ms > 0 ? now_ms() + wait_of(ms) + 1 : now_ms());
+}
+
+void ds_net_untime(void *watch) {
+  int64_t i = *(int64_t *)watch;
+  if (i < timer_count && timers[i].watch == watch) remove_timer(i);
+}
+
+/* Takes `task`'s op out of `q`: it, or NULL if it has none there. */
+static op *take_op(queue *q, void *task) {
+  op *before = NULL;
+  for (op *o = q->head; o; before = o, o = o->next) {
+    if (o->task != task) continue;
+    if (before) before->next = o->next;
+    else q->head = o->next;
+    if (q->tail == o) q->tail = before;
+    return o;
+  }
+  return NULL;
+}
+
+/* Ends what `task` is for, if it's still going, without doing it. It fails, which nobody
+ * sees. */
+static int drop_in_slot(int64_t i, void *task) {
+  sock *s = &slots[i];
+  if (!s->used) return 0;
+  if (s->task == task) {
+    /* Still connecting. */
+    free_slot(s);
+    return 1;
+  }
+  op *o = take_op(&s->reads, task);
+  if (!o) o = take_op(&s->accepts, task);
+  if (o) {
+    free_op(o);
+    return 1;
+  }
+  int first = s->writes.head && s->writes.head->task == task;
+  o = take_op(&s->writes, task);
+  if (!o) return 0;
+  /* With part of it sent, or perhaps in TLS's hands, nothing can follow it. */
+  int partly = first && (o->off > 0 || s->tls);
+  free_op(o);
+  if (partly) {
+    fail_all(&s->reads, "CLOSED");
+    fail_all(&s->writes, "CLOSED");
+    free_slot(s);
+  }
+  return 1;
+}
+
+void ds_net_drop(void *task) {
+  for (int64_t i = 0; i < timer_count; i++) {
+    if (timers[i].task != task) continue;
+    remove_timer(i);
+    fail(task, "");
+    return;
+  }
+  for (job *j = waiting; j; j = j->next_waiting) {
+    if (j->task != task) continue;
+    j->task = NULL;
+    fail(task, "");
+    return;
+  }
+  for (int64_t i = 0; i < slot_count; i++) {
+    if (!drop_in_slot(i, task)) continue;
+    fail(task, "");
+    return;
+  }
+}
+#endif
 
 /* Hands every result over. The list is taken first: a task's finishing may run code that
  * calls the leaves, which add to a new one. */

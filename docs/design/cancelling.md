@@ -1,6 +1,6 @@
 # Cancelling tasks
 
-Status: steps 1 (`with let`) and 2 (`sleep`) are built. This is phase 3 of [async.md](async.md).
+Status: steps 1 (`with let`), 2 (`sleep`) and 3 (cancelling and `within`) are built. This is phase 3 of [async.md](async.md).
 
 ## Goal
 
@@ -215,7 +215,12 @@ Each is a branch with its tests and docs, and is useful without the next.
    `x`. JavaScript writes that as `try` and `finally`; natively the call is made on each way
    out, as it's lowered.
 2. **`time::sleep`**, on both backends. Done.
-3. **Cancelling and `within`**, natively and in JavaScript.
+3. **Cancelling and `within`**, natively and in JavaScript. Done. Natively it's `cancel.c`,
+   which keeps a record for each running task, and `Op::Suspend`, `Op::Stopped` and
+   `Op::TaskResult` in place of `Op::Await`; a program is lowered once to see whether it can
+   reach `within`, and again with those if so. In JavaScript it's `js/tasks.js`. `within`
+   gives its `Err` once what it cancelled has ended, so what that opened is closed by then.
+   An `await` costs about 17 ns more natively in a program that can cancel.
 4. **`Timeouts { handler }`.**
 
 ## Later

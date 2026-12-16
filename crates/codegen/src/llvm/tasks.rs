@@ -38,6 +38,9 @@ fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
   r.map_err(|err| err.to_string())
 }
 
+/// The C runtime that cancels tasks, for a program that can.
+pub const CANCEL_C: &str = include_str!("cancel.c");
+
 /// Creates a task: `ds_task_new(i64 payload_bytes) -> ptr`, not done, nothing waiting,
 /// count 1.
 pub(crate) const TASK_NEW: &str = "ds_task_new";
@@ -51,6 +54,29 @@ pub(crate) const RUN: &str = "ds_run";
 /// Runs ready coroutines until a task is done: `ds_run_until(ptr task)`. Aborts if nothing
 /// is left to run first (it could never finish).
 pub(crate) const RUN_UNTIL: &str = "ds_run_until";
+
+/// Ends a task that's been cancelled, as `ds_task_finish` does one that's done:
+/// `ds_task_stop(ptr task)`.
+pub(crate) const TASK_STOP: &str = "ds_task_stop";
+
+/// What `cancel.c` is told of, and asked, in a program that can cancel tasks: in no other
+/// are they declared, which is how the code here knows.
+mod hooks {
+  pub const STARTED: &str = "ds_task_started";
+  pub const ENDED: &str = "ds_task_ended";
+  pub const ENTER: &str = "ds_task_enter";
+  pub const LEAVE: &str = "ds_task_leave";
+  pub const CURRENT: &str = "ds_task_current";
+  pub const WAITS: &str = "ds_task_waits";
+  pub const STOPPED: &str = "ds_task_stopped";
+  pub const LET_GO: &str = "ds_task_let_go";
+  pub const LOST: &str = "ds_task_lost";
+  pub const WITHIN: &str = "ds_task_within";
+}
+/// The queue's own function, which `cancel.c` calls.
+pub(crate) const READY_PUSH_NODE: &str = "ds_ready_push_node";
+/// A program's object needs `cancel.c` if it uses this.
+pub(crate) const CANCELS: &str = hooks::STARTED;
 
 const READY_HEAD: &str = "ds_ready_head";
 const READY_TAIL: &str = "ds_ready_tail";
@@ -90,10 +116,11 @@ impl<'ctx> Rc<'_, 'ctx> {
     let payload = self.generator.task_payload_type(result, self.context);
     let done_ptr = e(b.build_struct_gep(payload, task, 0, "done_ptr"))?;
     let done = e(b.build_load(self.context.i64_type(), done_ptr, "done"))?.into_int_value();
+    // (2 is one that was cancelled, with no result.)
     let is_done = e(b.build_int_compare(
-      IntPredicate::NE,
+      IntPredicate::EQ,
       done,
-      self.context.i64_type().const_zero(),
+      self.context.i64_type().const_int(1, false),
       "is_done",
     ))?;
     let (yes, after) = (
@@ -121,6 +148,91 @@ pub(crate) struct Tasks<'a, 'ctx> {
 impl<'ctx> Tasks<'_, 'ctx> {
   fn ptr_t(&self) -> inkwell::types::PointerType<'ctx> {
     self.context.ptr_type(AddressSpace::default())
+  }
+
+  /// Declares what `cancel.c` defines, before any of the task runtime is generated.
+  pub(crate) fn declare_cancelling(&self) -> Result<(), String> {
+    let (ptr, f64_t) = (self.ptr_t(), self.context.f64_type());
+    let void = self.context.void_type();
+    for (name, ty) in [
+      (hooks::STARTED, void.fn_type(&[ptr.into()], false)),
+      (hooks::ENDED, void.fn_type(&[ptr.into()], false)),
+      (hooks::ENTER, ptr.fn_type(&[ptr.into()], false)),
+      (hooks::LEAVE, void.fn_type(&[ptr.into()], false)),
+      (hooks::CURRENT, ptr.fn_type(&[], false)),
+      (hooks::WAITS, void.fn_type(&[ptr.into(), ptr.into()], false)),
+      (
+        hooks::STOPPED,
+        self.context.i32_type().fn_type(&[ptr.into()], false),
+      ),
+      (hooks::LET_GO, void.fn_type(&[ptr.into()], false)),
+      (hooks::LOST, void.fn_type(&[ptr.into()], false)),
+      (
+        hooks::WITHIN,
+        void.fn_type(&[ptr.into(), f64_t.into(), ptr.into()], false),
+      ),
+    ] {
+      self.module.add_function(name, ty, Some(Linkage::External));
+    }
+    self.ready_push_node()?.set_linkage(Linkage::External);
+    Ok(())
+  }
+
+  /// Calls `cancel.c`'s `name`, in a program that can cancel tasks: what it gives, if
+  /// anything.
+  fn hook(
+    &self,
+    b: &Builder<'ctx>,
+    name: &str,
+    args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+  ) -> Result<Option<inkwell::values::BasicValueEnum<'ctx>>, String> {
+    let Some(f) = self.module.get_function(name) else {
+      return Ok(None);
+    };
+    Ok(match e(b.build_call(f, args, ""))?.try_as_basic_value() {
+      inkwell::values::ValueKind::Basic(v) => Some(v),
+      _ => None,
+    })
+  }
+
+  /// `Op::Stopped`: whether the running coroutine, which has waited for `task`, is to leave.
+  pub(crate) fn stopped(
+    &self,
+    b: &Builder<'ctx>,
+    task: PointerValue<'ctx>,
+  ) -> Result<IntValue<'ctx>, String> {
+    let stopped = self
+      .hook(b, hooks::STOPPED, &[task.into()])?
+      .ok_or("MIR: `stopped` in a program that can't cancel")?
+      .into_int_value();
+    e(b.build_int_compare(
+      IntPredicate::NE,
+      stopped,
+      self.context.i32_type().const_zero(),
+      "stopped",
+    ))
+  }
+
+  pub(crate) fn let_go(&self, b: &Builder<'ctx>, task: PointerValue<'ctx>) -> Result<(), String> {
+    self.hook(b, hooks::LET_GO, &[task.into()]).map(|_| ())
+  }
+
+  /// After waiting for `task` outside a coroutine: ends the program if it was cancelled.
+  pub(crate) fn lost(&self, b: &Builder<'ctx>, task: PointerValue<'ctx>) -> Result<(), String> {
+    self.hook(b, hooks::LOST, &[task.into()]).map(|_| ())
+  }
+
+  /// `Op::Within`: has `leaf` end when `task` does, or after `ms` milliseconds.
+  pub(crate) fn within(
+    &self,
+    b: &Builder<'ctx>,
+    leaf: PointerValue<'ctx>,
+    ms: inkwell::values::FloatValue<'ctx>,
+    task: PointerValue<'ctx>,
+  ) -> Result<(), String> {
+    self
+      .hook(b, hooks::WITHIN, &[leaf.into(), ms.into(), task.into()])
+      .map(|_| ())
   }
 
   fn runtime(&self, name: &str) -> Result<FunctionValue<'ctx>, String> {
@@ -213,7 +325,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .context
       .void_type()
       .fn_type(&[self.ptr_t().into()], false);
-    self.defined("ds_ready_push_node", ty, |t, b, f| {
+    self.defined(READY_PUSH_NODE, ty, |t, b, f| {
       let node = f.get_nth_param(0).expect("node").into_pointer_value();
       let (head, tail) = (t.global(READY_HEAD), t.global(READY_TAIL));
       let last = e(b.build_load(t.ptr_t(), tail, "last"))?.into_pointer_value();
@@ -279,7 +391,12 @@ impl<'ctx> Tasks<'_, 'ctx> {
       .into_pointer_value();
       e(b.build_call(t.runtime(FREE)?, &[node.into()], ""))?;
       let resume = intrinsic(t.module, "llvm.coro.resume", &[])?;
+      // (This may be inside a task that's running, at a `sync`.)
+      let running = t.hook(b, hooks::CURRENT, &[])?;
       e(b.build_call(resume, &[handle.into()], ""))?;
+      if let Some(running) = running {
+        t.hook(b, hooks::LEAVE, &[running.into()])?;
+      }
       e(b.build_return(Some(&bool_t.const_int(1, false)))).map(|_| ())
     })
   }
@@ -406,21 +523,33 @@ impl<'ctx> Tasks<'_, 'ctx> {
       let waiters =
         unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters"))? };
       e(b.build_store(waiters, t.ptr_t().const_null()))?;
+      t.hook(b, hooks::STARTED, &[task.into()])?;
       e(b.build_return(Some(&task))).map(|_| ())
     })
   }
 
   /// `ds_task_finish(ptr task)`: done, and everything waiting on it is queued.
   pub(crate) fn task_finish(&self) -> Result<FunctionValue<'ctx>, String> {
+    self.task_end(TASK_FINISH, 1)
+  }
+
+  /// `ds_task_stop(ptr task)`: cancelled, and everything waiting on it is queued.
+  pub(crate) fn task_stop(&self) -> Result<FunctionValue<'ctx>, String> {
+    self.task_end(TASK_STOP, 2)
+  }
+
+  /// The function `name`, which ends a task with `state` in its `done`.
+  fn task_end(&self, name: &str, state: u64) -> Result<FunctionValue<'ctx>, String> {
     let ty = self
       .context
       .void_type()
       .fn_type(&[self.ptr_t().into()], false);
     let push = self.ready_push_node()?;
-    self.defined(TASK_FINISH, ty, |t, b, f| {
+    self.defined(name, ty, |t, b, f| {
       let i64_t = t.context.i64_type();
       let task = f.get_nth_param(0).expect("task").into_pointer_value();
-      e(b.build_store(task, i64_t.const_int(1, false)))?;
+      t.hook(b, hooks::ENDED, &[task.into()])?;
+      e(b.build_store(task, i64_t.const_int(state, false)))?;
       let waiters_ptr =
         unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters_ptr"))? };
       let first = e(b.build_load(t.ptr_t(), waiters_ptr, "first"))?.into_pointer_value();
@@ -474,6 +603,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
       e(b.build_call(push, &[handle.into()], ""))?;
       e(b.build_return(None))?;
       b.position_at_end(wait);
+      t.hook(b, hooks::WAITS, &[task.into(), handle.into()])?;
       let node = t.node(b, handle)?;
       let waiters_ptr =
         unsafe { e(b.build_gep(i64_t, task, &[i64_t.const_int(1, false)], "waiters_ptr"))? };
@@ -569,6 +699,9 @@ pub(crate) fn begin_coroutine<'ctx>(
     module,
   };
   e(b.build_call(rc.retain()?, &[task.into()], ""))?;
+  // What was running goes on being, once this first waits or ends. (Gone on with later,
+  // from the queue, it's the queue that puts that back, over what's put back here.)
+  let before = tasks.hook(b, hooks::ENTER, &[task.into()])?;
   // The task is the coroutine's promise: a slot in its frame, which LLVM treats as
   // reachable from outside. Without that, the task would only escape on the path that
   // returns it, and on the path that resumes LLVM would assume nothing else changed it (and
@@ -629,6 +762,9 @@ pub(crate) fn begin_coroutine<'ctx>(
       none,
     ],
   );
+  if let Some(before) = before {
+    tasks.hook(b, hooks::LEAVE, &[before.into()])?;
+  }
   e(b.build_return(Some(&task)))?;
   b.position_at_end(at);
   Ok(Coroutine {
@@ -652,6 +788,18 @@ pub(crate) fn emit_await<'ctx>(
   task: PointerValue<'ctx>,
   result: Kind,
 ) -> Result<inkwell::values::BasicValueEnum<'ctx>, String> {
+  emit_suspend(context, module, b, co, task)?;
+  read_result(generator, context, b, task, result)
+}
+
+/// `await`'s first part: `co` waits for `task`, without reading its result.
+pub(crate) fn emit_suspend<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  b: &Builder<'ctx>,
+  co: &Coroutine<'ctx>,
+  task: PointerValue<'ctx>,
+) -> Result<(), String> {
   let f = b
     .get_insert_block()
     .and_then(|bb| bb.get_parent())
@@ -677,7 +825,7 @@ pub(crate) fn emit_await<'ctx>(
     ],
   ))?;
   b.position_at_end(resumed);
-  read_result(generator, context, b, task, result)
+  tasks.hook(b, hooks::ENTER, &[co.task.into()]).map(|_| ())
 }
 
 /// `task`'s result (once it's done).

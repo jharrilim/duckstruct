@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{mbedtls, net, sqlite, Needs};
+use codegen::llvm::{mbedtls, net, sqlite, tasks, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -133,6 +133,13 @@ pub(crate) fn link_executable(
     parts.objects.extend(built.objects);
     parts.flags.extend(["-DDS_TLS", DROP_UNUSED]);
     parts.flags.extend(mbedtls::OPTIONS);
+  }
+
+  if needs.cancel {
+    let source = obj_path.with_extension("cancel.c");
+    write(&source, tasks::CANCEL_C)?;
+    parts.sources.push(source);
+    parts.flags.push("-DDS_CANCEL");
   }
 
   let mut command = Command::new(compiler);

@@ -65,6 +65,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "json",
     source: include_str!("js/json.js"),
   },
+  // Tasks that can be cancelled (`Duckstruct.Lib.Tasks`). Before `time`, which looks for it.
+  JsRuntimeAsset {
+    id: "tasks",
+    source: include_str!("js/tasks.js"),
+  },
   // The `time` module's timer (`Duckstruct.Lib.Time`).
   JsRuntimeAsset {
     id: "time",

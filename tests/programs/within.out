@@ -1,0 +1,68 @@
+in time, and at the first, a middle and the last wait
+  a 0
+  a 1
+  a 2
+  closed a
+ok 3
+  closed b
+took longer than 40 ms
+  c 0
+  closed c
+took longer than 150 ms
+  d 0
+  d 1
+  closed d
+took longer than 250 ms
+inside a block, a match and a loop, with more than one thing open
+  closed inner 1
+  closed inner 2
+  closed outer
+took longer than 60 ms
+the tasks it started, the inner ones first
+  closed left
+  closed right
+  closed both
+took longer than 40 ms
+but not one it let go
+took longer than 20 ms
+  let go
+  let go too
+  and this
+nor one it only waits for
+  closed waiting
+took longer than 20 ms
+  shared 0
+  shared 1
+  shared 2
+  closed shared
+3
+one within another
+took longer than 30 ms
+  e
+  closed f
+ok took longer than 30 ms
+a task it has been given
+  closed held
+took longer than 60 ms
+already done, no time at all, and for nothing
+  g 0
+  g 1
+  g 2
+  closed g
+ok 3
+  closed h
+took longer than 0 ms
+slept
+a failure of its own is a value like any other
+not UTF-8: the character at byte 1 (255) isn't valid
+took longer than 5 ms
+as a value itself, and on lambdas and methods
+took longer than 10 ms
+took longer than 30 ms
+took longer than 30 ms
+  sync 0
+  sync 1
+  sync 2
+  closed sync
+ok 3
+end

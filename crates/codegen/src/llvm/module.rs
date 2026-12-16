@@ -44,11 +44,12 @@ fn host_target_machine() -> Result<TargetMachine, String> {
 
 /// What's called from outside the module: `main` by the system, and the rest by the C
 /// runtimes (`net.c`, `sqlite.c`) linked with it.
-const CALLED_FROM_OUTSIDE: [&str; 4] = [
+const CALLED_FROM_OUTSIDE: [&str; 5] = [
   "main",
   super::net::FINISH,
   super::net::BLOCK,
   super::sqlite::BLOCK,
+  super::tasks::READY_PUSH_NODE,
 ];
 
 /// Makes every other function and global the module defines its own, so that LLVM drops
@@ -202,7 +203,11 @@ mod tests {
   /// A function a C runtime calls must be kept, or a program using it wouldn't link.
   #[test]
   fn what_the_c_runtimes_call_is_kept() {
-    let runtimes = [crate::llvm::net::RUNTIME_C, crate::llvm::sqlite::RUNTIME_C];
+    let runtimes = [
+      crate::llvm::net::RUNTIME_C,
+      crate::llvm::sqlite::RUNTIME_C,
+      crate::llvm::tasks::CANCEL_C,
+    ];
     let mut called = vec!["main"];
     for line in runtimes.iter().flat_map(|c| c.lines()) {
       if let Some(declared) = line.strip_prefix("extern ") {

@@ -25,6 +25,10 @@ const TRAITS: &str = "Duckstruct.Lib.Traits";
 const VALUES_RUNTIME_ID: &str = "values";
 const JSON_RUNTIME_ID: &str = "json";
 const TIME_RUNTIME_ID: &str = "time";
+const TASKS_RUNTIME_ID: &str = "tasks";
+/// The runtime of tasks that can be cancelled, and the running one in an async function.
+const TASKS: &str = "Duckstruct.Lib.Tasks";
+const TASK: &str = "__ds_task";
 const VALUES: &str = "Duckstruct.Lib.Values";
 
 /// `s` as a JavaScript string literal in `quote`s, with the quote, backslashes and
@@ -220,6 +224,11 @@ pub struct JsGenerator<'tycheck> {
   /// Calls of a function by itself that hand on the arrays it may append to in place:
   /// what they call instead (its body, keeping the token; see `owned`).
   owned_self_calls: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// Whether the program can cancel tasks (`js/tasks.js`): its async functions are then
+  /// tasks that can be stopped. Set as it's generated.
+  cancels: Cell<bool>,
+  /// In such a program, the expressions whose value, if it's a task, nobody will wait for.
+  let_go: RefCell<std::collections::HashSet<TypedDatabaseIdx>>,
   /// How many `with let` bodies are around what's being generated.
   closing_depth: Cell<usize>,
   /// How many functions have their own tokens, for naming them.
@@ -288,6 +297,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
       owned_self_calls: RefCell::new(HashMap::new()),
       own_counter: Cell::new(0),
       closing_depth: Cell::new(0),
+      cancels: Cell::new(false),
+      let_go: RefCell::new(std::collections::HashSet::new()),
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
@@ -307,9 +318,52 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// evaluate statements inside an expression; async and awaited when `body` pauses.
   fn iife(&self, awaits: bool, params: &str, body: &str, args: &str) -> String {
     if awaits {
-      format!("(await (async ({}) => {{ {} }})({}))", params, body, args)
+      self.going_on(format!("(async ({}) => {{ {} }})({})", params, body, args))
     } else {
       format!("(({}) => {{ {} }})({})", params, body, args)
+    }
+  }
+
+  /// `await` of the JavaScript `promise` of a block: part of the same task, which goes on
+  /// after it.
+  fn going_on(&self, promise: String) -> String {
+    if self.cancels.get() {
+      format!("{}.on({}, await {})", TASKS, TASK, promise)
+    } else {
+      format!("(await {})", promise)
+    }
+  }
+
+  /// `await` of a task's JavaScript `promise`, which a cancelled task leaves at.
+  fn waiting(&self, promise: String) -> String {
+    if self.cancels.get() {
+      self.going_on(format!("{}.wait({}, {})", TASKS, TASK, promise))
+    } else {
+      format!("(await {})", promise)
+    }
+  }
+
+  /// `[async ]function name(params) { body }`. An async one, in a program that can cancel
+  /// tasks, runs its body as one.
+  fn function(&self, is_async: bool, name: &str, params: &str, body: &str) -> String {
+    if is_async && self.cancels.get() {
+      format!(
+        "function {}({}) {{ return {}.run(async ({}) => {{ {} }}); }}",
+        name, params, TASKS, TASK, body
+      )
+    } else {
+      let keyword = if is_async { "async " } else { "" };
+      format!("{}function {}({}) {{ {} }}", keyword, name, params, body)
+    }
+  }
+
+  /// Notes that nothing uses `idx`'s value.
+  fn discard(&self, idx: TypedDatabaseIdx) {
+    self.discarded.borrow_mut().insert(idx);
+    if self.cancels.get() {
+      self.tycheck.ty_db.values_of(&idx, &mut |v| {
+        self.let_go.borrow_mut().insert(v);
+      });
     }
   }
 
@@ -321,12 +375,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
       return inner;
     }
     match self.tycheck.ty_db.expr(expr).ty() {
-      Ty::Array(_) => format!("(await Promise.all({}))", inner),
-      Ty::Object(Some(_)) => format!(
-        "(await ((o) => Promise.all(Object.values(o)).then((vs) => Object.fromEntries(Object.keys(o).map((k, i) => [k, vs[i]]))))({}))",
+      Ty::Array(_) => self.waiting(format!("Promise.all({})", inner)),
+      Ty::Object(Some(_)) => self.waiting(format!(
+        "((o) => Promise.all(Object.values(o)).then((vs) => Object.fromEntries(Object.keys(o).map((k, i) => [k, vs[i]]))))({})",
         inner
-      ),
-      _ => format!("(await {})", inner),
+      )),
+      _ => self.waiting(inner),
     }
   }
 
@@ -392,13 +446,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let body_js = self.generate_expr(body);
     let is_async = self.awaits(body);
     self.sync_mode.set(was);
-    format!(
-      "{}function {}({}) {{ {} }}",
-      if is_async { "async " } else { "" },
-      name,
-      js_params(params.keys()),
-      self.returning(body, &body_js)
-    )
+    let body_js = self.returning(body, &body_js);
+    self.function(is_async, name, &js_params(params.keys()), &body_js)
   }
 
   /// An impl in a block: those of its methods that use the block's names are made there,
@@ -662,6 +711,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   pub fn generate_js(&self) -> String {
+    if self.tycheck.hir_db.uses_item_of("time", "within") {
+      self.cancels.set(true);
+      self.used_runtime_ids.borrow_mut().insert(TASKS_RUNTIME_ID);
+    }
     let mut stmts: Vec<String> = Vec::new();
     let defs = self.tycheck.ty_db.defs_iter();
     // The program's own statements: run inside an async function when one pauses at the
@@ -712,7 +765,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
     registrations.splice(0..0, self.local_method_variables());
     if top_level_awaits {
       let all: Vec<String> = registrations.into_iter().chain(body).collect();
-      stmts.push(format!("(async () => {{\n{}\n}})();", all.join("\n")));
+      let all = all.join("\n");
+      stmts.push(if self.cancels.get() {
+        format!("{}.top(async ({}) => {{\n{}\n}});", TASKS, TASK, all)
+      } else {
+        format!("(async () => {{\n{}\n}})();", all)
+      });
     } else {
       stmts.extend(registrations);
       stmts.extend(body);
@@ -945,16 +1003,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ),
           None => body_js,
         };
-        format!(
-          "{}function {}({}) {{ {} }}",
-          if is_async { "async " } else { "" },
-          name,
-          params,
-          body_js
-        )
+        self.function(is_async, &name, &params, &body_js)
       }
       TypedStmt::Expr(expr) => {
-        self.discarded.borrow_mut().insert(*expr);
+        self.discard(*expr);
         let expr = self.generate_expr(expr);
         if expr.starts_with('{') {
           format!("({});", expr)
@@ -984,6 +1036,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   pub fn generate_expr(&self, expr: &TypedDatabaseIdx) -> String {
+    let js = self.generate_value(expr);
+    if self.let_go.borrow().contains(expr) {
+      format!("{}.letGo({})", TASKS, js)
+    } else {
+      js
+    }
+  }
+
+  fn generate_value(&self, expr: &TypedDatabaseIdx) -> String {
     let expr_idx = expr;
     let expr_node = self.tycheck.ty_db.expr(expr);
     let ty = expr_node.ty();
@@ -1175,6 +1236,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };
           format!("Duckstruct.Lib.Time.sleep{}({})", sync, args_str)
+        } else if callee == "__time_within" {
+          // (In a blocking version, what it's given is a value already.)
+          if self.sync_mode.get() {
+            "({ ok: true })".to_string()
+          } else {
+            format!("{}.within({})", TASKS, args_str)
+          }
         } else if callee == "json/__parse_text" {
           // `json`'s `parse`: the engine's `JSON.parse`, with the module's own parser
           // for the text where they could differ.
@@ -1316,12 +1384,22 @@ impl<'tycheck> JsGenerator<'tycheck> {
         };
         // `x => ...` for one parameter, `(a, b) => ...` / `() => ...` otherwise; `async`
         // when the body pauses.
-        let params_str = if self.awaits(body) {
+        let awaits = self.awaits(body);
+        let body_str = self.generate_expr(body);
+        if awaits && self.cancels.get() {
+          return format!(
+            "{} => {}.run(async ({}) => {{ {} }})",
+            params_str,
+            TASKS,
+            TASK,
+            self.returning(body, &body_str)
+          );
+        }
+        let params_str = if awaits {
           format!("async {}", params_str)
         } else {
           params_str
         };
-        let body_str = self.generate_expr(body);
 
         if self.tycheck.ty_db.contains_try(body) {
           format!(

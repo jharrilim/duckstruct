@@ -1,0 +1,96 @@
+// skip-js: `net` needs a native build
+// Giving up on each thing a task can wait for, and what's left of it after.
+use net::{ bind, connect, listen, lookup, Connection, Listener }
+use file::{ read, write }
+use time::{ sleep, within }
+
+let server = listen("127.0.0.1:0").await?
+let address = server.address()
+
+print("accepting: the next one gets the connection")
+match within(20, server.accept()).await {
+  Result::Ok { value } => print("accepted"),
+  Result::Err { error } => print(error.message()),
+}
+let accepting = server.accept()
+let here = connect(address).await?
+let there = accepting.await?
+
+print("reading: what comes later is there for the next read")
+match within(20, here.read_line()).await {
+  Result::Ok { value } => print("read"),
+  Result::Err { error } => print(error.message()),
+}
+there.write_text("first\nsec").await?
+print(match here.read_line().await? { Option::Some { value } => value, Option::None => "nothing" })
+match within(20, here.read_line()).await {
+  Result::Ok { value } => print("read"),
+  Result::Err { error } => print(error.message()),
+}
+there.write_text("ond\n").await?
+print(match here.read_line().await? { Option::Some { value } => value, Option::None => "nothing" })
+
+print("writing: with part of it sent, nothing can follow")
+let much = "0123456789abcdef".repeat(1000000)
+match within(50, here.write_text(much)).await {
+  Result::Ok { value } => print("wrote"),
+  Result::Err { error } => print(error.message()),
+}
+match here.write_text("more").await {
+  Result::Ok { value } => print("wrote"),
+  Result::Err { error } => print(error.message()),
+}
+here.close()
+there.close()
+
+print("writing: one behind another is only taken out")
+let accepting = server.accept()
+let here = connect(address).await?
+let there = accepting.await?
+let big = here.write_text(much)
+match within(20, here.write_text("never sent")).await {
+  Result::Ok { value } => print("wrote"),
+  Result::Err { error } => print(error.message()),
+}
+let last = here.write_text("the end")
+let taken = there.read_exact(much.length() + 7).await?
+print(taken.length() == much.length() + 7)
+print(taken.to_text_lossy().ends_with("abcdefthe end"))
+big.await?
+last.await?
+
+print("connections closed by a `with let`")
+f holds(address: string) = with let c = connect(address).await? { c.read().await? }
+let accepting = server.accept()
+match within(30, holds(address)).await {
+  Result::Ok { value } => print("read"),
+  Result::Err { error } => print(error.message()),
+}
+print(match accepting.await?.read().await? { Option::Some { value } => "more", Option::None => "hung up" })
+
+print("connecting, looking up, a datagram, and files")
+// Nothing is at this address: it takes for ever, or fails if there's no network.
+match within(30, connect("192.0.2.1:9")).await {
+  Result::Ok { value } => print(match value { Result::Ok { value } => "connected", Result::Err { error } => "gave up" }),
+  Result::Err { error } => print("gave up"),
+}
+let _ = within(0, lookup("localhost")).await
+let socket = bind("127.0.0.1:0").await?
+match within(10, socket.receive()).await {
+  Result::Ok { value } => print("received"),
+  Result::Err { error } => print(error.message()),
+}
+socket.close()
+let _ = within(0, write("/tmp/ds_within.txt", "some text")).await
+let _ = within(0, read("/tmp/ds_within.txt")).await
+sleep(50).await
+print(read("/tmp/ds_within.txt").await?)
+
+print("many at once")
+f waits(k: number) = { if k % 2 == 0 { sleep(5000).await } else { sleep(1).await }; 1 }
+let tries = for k in 0..200 |[]| |all| all.push(within(40, waits(k)))
+let late = for r in tries.await |0| |n| match r { Result::Ok { value } => n, Result::Err { error } => n + 1 }
+print(late)
+here.close()
+there.close()
+server.close()

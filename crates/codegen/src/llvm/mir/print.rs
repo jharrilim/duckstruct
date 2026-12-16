@@ -105,6 +105,11 @@ impl Display for Op {
       }
       Op::ArrayJoin(a, b) => write!(f, "array_join {} {}", a, b),
       Op::Await(t) => write!(f, "await {}", t),
+      Op::Suspend(t) => write!(f, "suspend {}", t),
+      Op::Stopped(t) => write!(f, "stopped {}", t),
+      Op::TaskResult(t) => write!(f, "task_result {}", t),
+      Op::LetGo(t) => write!(f, "let_go {}", t),
+      Op::Within { ms, task } => write!(f, "within {} {}", ms, task),
       Op::AwaitBlocking(t) => write!(f, "await_blocking {}", t),
       Op::ReadFileAsync(p) => write!(f, "read_file_async {}", p),
       Op::WriteFileAsync(p, c) => write!(f, "write_file_async {} {}", p, c),
@@ -182,6 +187,7 @@ impl Display for Terminator {
         otherwise,
       } => write!(f, "branch {} {} {}", cond, then, otherwise),
       Terminator::Abort => write!(f, "abort"),
+      Terminator::Cancelled => write!(f, "cancelled"),
       Terminator::Fail(v) => write!(f, "fail {}", v),
       Terminator::Unset => write!(f, "<unterminated>"),
     }

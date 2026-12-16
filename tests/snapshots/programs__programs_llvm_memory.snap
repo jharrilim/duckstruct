@@ -172,3 +172,6 @@ while_loops: live=0 allocations=11 bytes=372
 wider_declared_results: live=0 allocations=17 bytes=625
 with_let: live=0 allocations=55 bytes=1805
 with_let_async: live=0 allocations=127 bytes=6336
+within: live=0 allocations=606 bytes=25784
+within_http: live=0 allocations=1229 bytes=91974
+within_net: live=0 allocations=3644 bytes=32162887

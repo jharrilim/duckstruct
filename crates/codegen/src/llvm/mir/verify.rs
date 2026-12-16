@@ -295,8 +295,17 @@ fn check_kinds(
       expect(*from, "an int index", |k| k == Kind::Int);
       expect(*trailing, "an int count", |k| k == Kind::Int);
     }
-    Op::Await(t) | Op::AwaitBlocking(t) => {
+    Op::Await(t)
+    | Op::Suspend(t)
+    | Op::Stopped(t)
+    | Op::TaskResult(t)
+    | Op::LetGo(t)
+    | Op::AwaitBlocking(t) => {
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
+    }
+    Op::Within { ms, task } => {
+      expect(*ms, "a number", |k| k == Kind::Number);
+      expect(*task, "a task", |k| matches!(k, Kind::Task(_)));
     }
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
     Op::Net(..) | Op::Sqlite(..) => {

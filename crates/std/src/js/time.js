@@ -9,22 +9,29 @@ Duckstruct.Lib.Time =
     // The longest a timer can be set for: a longer one would go off at once.
     var longest = 2147483647;
 
-    function after(ms, done) {
+    // Calls `done` after `ms` milliseconds. `timer.id` is what to clear to stop it.
+    function after(timer, ms, done) {
       if (ms > longest) {
-        setTimeout(function () {
-          after(ms - longest, done);
+        timer.id = setTimeout(function () {
+          after(timer, ms - longest, done);
         }, longest);
       } else {
         // A timer can go off a little early.
-        setTimeout(done, ms > 0 ? Math.ceil(ms) + 1 : 0);
+        timer.id = setTimeout(done, ms > 0 ? Math.ceil(ms) + 1 : 0);
       }
     }
 
     return {
       // A promise of nothing, kept after `ms` milliseconds.
       sleep: function (ms) {
-        return new Promise(function (done) {
-          after(ms, done);
+        var timer = { id: null };
+        var begin = function (done) {
+          after(timer, ms, done);
+        };
+        // A task, in a program that can cancel one.
+        if (!Duckstruct.Lib.Tasks) return new Promise(begin);
+        return Duckstruct.Lib.Tasks.leaf(begin, function () {
+          clearTimeout(timer.id);
         });
       },
       // For `sync`: nothing else runs meanwhile, and there's no way here to wait but to keep

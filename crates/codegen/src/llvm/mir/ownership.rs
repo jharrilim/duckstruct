@@ -258,6 +258,7 @@ fn result_is_borrowed(op: &Op) -> bool {
       | Op::UnionMember(..)
       | Op::Unbox(_)
       | Op::Await(_)
+      | Op::TaskResult(_)
       | Op::AwaitBlocking(_)
   )
 }

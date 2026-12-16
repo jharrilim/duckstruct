@@ -1,0 +1,23 @@
+accepting: the next one gets the connection
+took longer than 20 ms
+reading: what comes later is there for the next read
+took longer than 20 ms
+first
+took longer than 20 ms
+second
+writing: with part of it sent, nothing can follow
+took longer than 50 ms
+the socket is closed
+writing: one behind another is only taken out
+took longer than 20 ms
+true
+true
+connections closed by a `with let`
+took longer than 30 ms
+hung up
+connecting, looking up, a datagram, and files
+gave up
+took longer than 10 ms
+some text
+many at once
+100

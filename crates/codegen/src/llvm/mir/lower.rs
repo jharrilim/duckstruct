@@ -95,6 +95,9 @@ struct Lowerer<'g, 't> {
   /// Expressions whose value nothing uses (statements): a plain loop there builds no
   /// array of its body's values.
   discarded: HashSet<TypedDatabaseIdx>,
+  /// In a program that can cancel tasks, the expressions whose value, if it's a task, nobody
+  /// will wait for.
+  let_go: HashSet<TypedDatabaseIdx>,
   /// The kind of each trait method made in a block, once lowered: a closure of the block's
   /// names it uses, kept in a global (see `make_method`).
   block_methods: HashMap<TypedDatabaseIdx, Kind>,
@@ -211,6 +214,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
     loops: Vec::new(),
     nevers: HashSet::new(),
     discarded: HashSet::new(),
+    let_go: HashSet::new(),
     block_methods: HashMap::new(),
   };
   // Whether any impl in a block uses the block's names.
@@ -317,7 +321,7 @@ pub(crate) fn lower_program(generator: &LlvmGenerator<'_>) -> Result<Program, St
   let scope = Scope::new();
   for (name, value) in main_steps {
     if name.is_none() {
-      lowerer.discarded.insert(value);
+      lowerer.discard(value);
     }
     let v = lowerer.expr(&mut b, &value, &scope)?;
     if let Some(name) = name {
@@ -989,7 +993,15 @@ impl Lowerer<'_, '_> {
         }
       };
       let task = fb.emit(Kind::Task(self.generator.intern_task(raw_kind)), start);
-      let raw = fb.emit(raw_kind, Op::Await(task));
+      let raw = if self.generator.cancels() {
+        let (leave, go_on) = Self::suspend(&mut fb, task);
+        fb.switch_to(leave);
+        fb.terminate(super::Terminator::Cancelled);
+        fb.switch_to(go_on);
+        fb.emit(raw_kind, Op::TaskResult(task))
+      } else {
+        fb.emit(raw_kind, Op::Await(task))
+      };
       let result = self.file_result(&mut fb, op, raw, path, ret)?;
       fb.ret(result);
       self.functions.push(fb.finish());
@@ -1458,6 +1470,27 @@ impl Lowerer<'_, '_> {
     Ok(done)
   }
 
+  /// Waits for `task`, in a program that can cancel tasks: the blocks to leave in, and to go
+  /// on in with its result.
+  fn suspend(b: &mut FunctionBuilder, task: Var) -> (BlockId, BlockId) {
+    b.emit_void(Op::Suspend(task));
+    let stopped = b.emit(Kind::Bool, Op::Stopped(task));
+    let (leave, go_on) = (b.block(), b.block());
+    b.branch(stopped, (leave, vec![]), (go_on, vec![]));
+    (leave, go_on)
+  }
+
+  /// Notes that nothing uses `idx`'s value.
+  fn discard(&mut self, idx: TypedDatabaseIdx) {
+    self.discarded.insert(idx);
+    if self.generator.cancels() {
+      let tycheck = self.generator.tycheck();
+      tycheck.ty_db.values_of(&idx, &mut |v| {
+        self.let_go.insert(v);
+      });
+    }
+  }
+
   /// `await` on one value: a task's result, or the value itself. A union with tasks among
   /// its members (a handler that may or may not wait) awaits whichever it holds.
   fn await_var(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
@@ -1467,11 +1500,24 @@ impl Lowerer<'_, '_> {
     match b.kind(v) {
       Kind::Task(id) => {
         let result = self.generator.task_result(id);
-        Ok(if b.is_coroutine() {
-          b.emit(result, Op::Await(v))
+        if !b.is_coroutine() {
+          return Ok(b.emit(result, Op::AwaitBlocking(v)));
+        }
+        if !self.generator.cancels() {
+          return Ok(b.emit(result, Op::Await(v)));
+        }
+        let (leave, go_on) = Self::suspend(b, v);
+        b.switch_to(leave);
+        self.close_down_to(b, 0)?;
+        if b.is_top_level() {
+          let message = "waited for a task that was cancelled".to_string();
+          let message = b.emit(Kind::Str, Op::Str(message));
+          b.terminate(super::Terminator::Fail(message));
         } else {
-          b.emit(result, Op::AwaitBlocking(v))
-        })
+          b.terminate(super::Terminator::Cancelled);
+        }
+        b.switch_to(go_on);
+        Ok(b.emit(result, Op::TaskResult(v)))
       }
       kind @ Kind::Union(_)
         if self
@@ -1494,6 +1540,9 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
   ) -> Result<Var, String> {
     let v = self.expr_value(b, idx, scope)?;
+    if self.let_go.contains(idx) && matches!(b.kind(v), Kind::Task(_)) {
+      b.emit_void(Op::LetGo(v));
+    }
     // A version is shared by every call with its argument kinds, so it gives what any of
     // them may (a union); the checker may know which member this call gives (a loop over
     // constant elements that `break`s, say).
@@ -1721,7 +1770,7 @@ impl Lowerer<'_, '_> {
           match stmt {
             TypedStmt::Expr(e) => {
               if k + 1 < stmts.len() {
-                self.discarded.insert(*e);
+                self.discard(*e);
               }
               last = Some(self.expr(b, e, &scope)?)
             }
@@ -2923,6 +2972,21 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, Kind::Number)?);
           }
           return Ok(b.emit(Kind::Number, Op::NumberIntrinsic(name, xs)));
+        }
+        // `time`'s `within`, on a task. (In a blocking version what it's given is a value
+        // already: it ends at once.)
+        ("__time_within", [ms, task]) if is_external => {
+          let ms = self.expect_kind(b, ms, scope, Kind::Number)?;
+          let task = self.expr(b, task, scope)?;
+          let kind = match self.generator.kind_from_ty(ty) {
+            Some(kind @ Kind::Task(_)) => kind,
+            _ => return Err("LLVM backend: `within` gives a task with no layout".to_string()),
+          };
+          if matches!(b.kind(task), Kind::Task(_)) {
+            return Ok(b.emit(kind, Op::Within { ms, task }));
+          }
+          let now = b.emit(Kind::Number, Op::Number(0.0));
+          return Ok(b.emit(kind, Op::Net(NetOp::Sleep, vec![now])));
         }
         // The `net` module's leaves: the socket runtime's (`llvm::net`). Most give a task,
         // which a blocking version awaits like any other, running the scheduler.

@@ -356,6 +356,19 @@ impl Database {
         .is_some_and(|names| names.contains(name))
   }
 
+  /// Whether any code but `module`'s own uses its item `name`.
+  pub fn uses_item_of(&self, module: &str, name: &str) -> bool {
+    let qualified = crate::link::qualified(module, name);
+    self.exprs.iter().any(|(idx, e)| {
+      let named = match e {
+        Expr::VariableRef { var, .. } => *var == qualified,
+        Expr::PathRef { path, .. } => path.len() == 1 && path[0] == qualified,
+        _ => false,
+      };
+      named && self.module_of(idx) != Some(module)
+    })
+  }
+
   /// Whether `name` is the prelude's (not the program's).
   pub fn is_prelude(&self, name: &str) -> bool {
     self.prelude_names.contains(name)

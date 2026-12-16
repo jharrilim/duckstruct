@@ -7,7 +7,7 @@
 //! captures). Functions get one LLVM version per combination of argument kinds, and calls
 //! through function values are direct calls.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -32,7 +32,7 @@ mod runtime;
 pub mod sqlite;
 mod string_methods;
 mod strings;
-mod tasks;
+pub mod tasks;
 mod updates;
 mod values;
 
@@ -42,6 +42,8 @@ pub(crate) use kinds::{FuncShape, Kind, Shape};
 pub struct Needs {
   /// It can make a TLS connection (`mbedtls`), rather than only use the `net` module.
   pub tls: bool,
+  /// It can cancel tasks (`cancel.c`).
+  pub cancel: bool,
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -67,6 +69,9 @@ pub struct LlvmGenerator<'tycheck> {
   boxes: RefCell<Vec<(String, Option<Option<Kind>>)>>,
   /// The structs that hold themselves through their fields, worked out once.
   holders: RefCell<Option<std::collections::HashSet<String>>>,
+  /// Whether the program can cancel tasks, found out by lowering it once as if it couldn't
+  /// (see `lower`).
+  cancels: Cell<bool>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
@@ -97,6 +102,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       resolving: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
       holders: RefCell::new(None),
+      cancels: Cell::new(false),
       memory_report: false,
       address_sanitizer: false,
     }
@@ -125,14 +131,30 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The program lowered to MIR, with reference counting inserted, printed (for tests and
   /// debugging).
   pub fn mir_text(&self) -> Result<String, String> {
-    let mut program = mir::lower_program(self)?;
+    let mut program = self.lower()?;
     mir::insert_rc_program(&mut program, |k| self.is_counted(k));
     Ok(program.to_string())
   }
 
+  /// The program lowered to MIR. One that can come to cancel a task is lowered again, with
+  /// what that takes at each `await`; any other has none of it.
+  fn lower(&self) -> Result<mir::Program, String> {
+    let program = mir::lower_program(self)?;
+    if self.cancels.get() || !program.can_cancel() {
+      return Ok(program);
+    }
+    self.cancels.set(true);
+    mir::lower_program(self)
+  }
+
+  /// Whether the program can cancel tasks.
+  pub(crate) fn cancels(&self) -> bool {
+    self.cancels.get()
+  }
+
   /// Lower the program to MIR, check it, and emit it as an LLVM module.
   fn build_module<'ctx>(&self, context: &'ctx Context) -> Result<Module<'ctx>, String> {
-    let mut program = mir::lower_program(self)?;
+    let mut program = self.lower()?;
     mir::insert_rc_program(&mut program, |k| self.is_counted(k));
     for f in program.functions.iter().chain([&program.main]) {
       if let Err(errors) = mir::verify(f) {
@@ -196,6 +218,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         &module,
         &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
       ),
+      cancel: module::uses(&module, tasks::CANCELS),
     })
   }
 }

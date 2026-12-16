@@ -162,6 +162,11 @@ impl FunctionBuilder {
     self.func.coroutine = true;
   }
 
+  /// Whether it's the program's top level.
+  pub(crate) fn is_top_level(&self) -> bool {
+    self.func.name == "main"
+  }
+
   pub(crate) fn is_coroutine(&self) -> bool {
     self.func.coroutine
   }

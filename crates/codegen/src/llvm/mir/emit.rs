@@ -83,6 +83,13 @@ pub(crate) fn build_module<'ctx>(
     let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
     module.add_function("ds_top", ptr_t.fn_type(&[], false), None)
   });
+  if generator.cancels() {
+    let tasks = Tasks {
+      context,
+      module: &module,
+    };
+    tasks.declare_cancelling()?;
+  }
   // Background file I/O (`llvm::io`): its runtime is defined first, so the scheduler
   // (`ds_run`, `ds_run_until`) knows to wait for it.
   let uses_io = program
@@ -102,6 +109,7 @@ pub(crate) fn build_module<'ctx>(
     .flat_map(|(f, b)| b.insts.iter().map(move |i| (f, i)))
     .find_map(|(f, i)| match (&i.op, i.dest) {
       (Op::Net(op, _), Some(dest)) if op.is_async() => Some(f.kind(dest)),
+      (Op::Within { .. }, Some(dest)) => Some(f.kind(dest)),
       _ => None,
     });
   if let Some(task) = net_task {
@@ -156,6 +164,12 @@ pub(crate) fn build_module<'ctx>(
     None => emitter.function(&program.main, main, true)?,
   }
   Ok(module)
+}
+
+/// How a coroutine's task ends: with its value, or cancelled.
+enum TaskEnd {
+  Finished,
+  Stopped,
 }
 
 struct Emitter<'a, 'ctx> {
@@ -271,6 +285,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
       // Ops such as string comparison don't add blocks, but stay safe if one does.
       let end = builder.get_insert_block().expect("builder is positioned");
       match &block.term {
+        Terminator::Cancelled => {
+          let co = self.coroutine.borrow().expect("a coroutine");
+          self.end_coroutine(&co, TaskEnd::Stopped)?;
+        }
         Terminator::Ret(v) if func.coroutine => {
           // Done: the result goes into the task, whatever waits on it is queued, and the
           // coroutine lets go of its own reference to it.
@@ -283,17 +301,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             co.result,
             values[v],
           )?;
-          let finish = Tasks {
-            context,
-            module: self.module,
-          }
-          .task_finish()?;
-          e(builder.build_call(finish, &[co.task.into()], ""))?;
-          let task_kind = Kind::Task(self.generator.intern_task(co.result));
-          if let Some(drop) = self.rc().drop(task_kind)? {
-            e(builder.build_call(drop, &[co.task.into()], ""))?;
-          }
-          e(builder.build_unconditional_branch(co.cleanup))?;
+          self.end_coroutine(&co, TaskEnd::Finished)?;
         }
         Terminator::Ret(v) => {
           if is_main {
@@ -378,6 +386,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
       phis[&param].add_incoming(&[(&value, from)]);
     }
     Ok(())
+  }
+
+  /// Ends the task of a coroutine that has come to its end, and lets go of the coroutine's
+  /// own reference to it.
+  fn end_coroutine(&self, co: &tasks::Coroutine<'ctx>, how: TaskEnd) -> Result<(), String> {
+    let tasks = Tasks {
+      context: self.context,
+      module: self.module,
+    };
+    let end = match how {
+      TaskEnd::Finished => tasks.task_finish()?,
+      TaskEnd::Stopped => tasks.task_stop()?,
+    };
+    e(self.builder.build_call(end, &[co.task.into()], ""))?;
+    let task_kind = Kind::Task(self.generator.intern_task(co.result));
+    if let Some(drop) = self.rc().drop(task_kind)? {
+      e(self.builder.build_call(drop, &[co.task.into()], ""))?;
+    }
+    e(self.builder.build_unconditional_branch(co.cleanup)).map(|_| ())
   }
 
   /// The end of `main`: run the tasks still to finish, release the globals (so the memory
@@ -734,6 +761,50 @@ impl<'ctx> Emitter<'_, 'ctx> {
           self.generator.task_result(id),
         )?)
       }
+      Op::Suspend(t) => {
+        let co = self
+          .coroutine
+          .borrow()
+          .ok_or("MIR: `suspend` outside a coroutine")?;
+        let task = value(t).into_pointer_value();
+        tasks::emit_suspend(context, module, builder, &co, task)?;
+        None
+      }
+      Op::Stopped(t) => {
+        let task = value(t).into_pointer_value();
+        Some(Tasks { context, module }.stopped(builder, task)?.into())
+      }
+      Op::TaskResult(t) => {
+        let Kind::Task(id) = func.kind(*t) else {
+          return Err("MIR: `task_result` on something that isn't a task".to_string());
+        };
+        Some(tasks::read_result(
+          self.generator,
+          context,
+          builder,
+          value(t).into_pointer_value(),
+          self.generator.task_result(id),
+        )?)
+      }
+      Op::LetGo(t) => {
+        Tasks { context, module }.let_go(builder, value(t).into_pointer_value())?;
+        None
+      }
+      Op::Within { ms, task } => {
+        let net = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let leaf = net.new_task(builder, func.kind(dest.expect("a task")))?;
+        Tasks { context, module }.within(
+          builder,
+          leaf,
+          value(ms).into_float_value(),
+          value(task).into_pointer_value(),
+        )?;
+        Some(leaf.into())
+      }
       Op::AwaitBlocking(t) => {
         let Kind::Task(id) = func.kind(*t) else {
           return Err("MIR: `await` on something that isn't a task".to_string());
@@ -741,6 +812,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let task = value(t).into_pointer_value();
         let run_until = Tasks { context, module }.run_until()?;
         e(builder.build_call(run_until, &[task.into()], ""))?;
+        Tasks { context, module }.lost(builder, task)?;
         Some(tasks::read_result(
           self.generator,
           context,

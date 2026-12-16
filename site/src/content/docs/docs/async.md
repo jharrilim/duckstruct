@@ -73,6 +73,22 @@ print(a? + " " + b? + " " + both.b?)
 To wait for a time rather than for work, use [`sleep`](../reference/time/), from the `time`
 module.
 
+## Giving up on a task
+
+[`within`](../reference/time/#within), also from `time`, waits for a task, but only so long.
+After that the task is cancelled: it stops at its next `await`, what it opened with `with let`
+is closed, and the tasks it started stop too:
+
+```duckstruct
+use file::{ read }
+use time::{ within }
+
+match within(2000, read("big.txt")).await {
+  Result::Ok { value } => print(value?.length()),
+  Result::Err { error } => print(error.message()),   // took longer than 2000 ms
+}
+```
+
 ## Fire and forget
 
 Leaving out `await` starts the work and carries on without waiting for it. The program

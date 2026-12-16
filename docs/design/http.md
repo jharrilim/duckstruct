@@ -481,8 +481,8 @@ Handlers are also tested without a socket, through `s.handler()`.
 ## Later
 
 - **More of the client** (see "The client"): following redirects, and streaming bodies.
-- **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
-  [async.md](async.md)).
+- **A limit on a handler's time**: there's a way to cancel a task now; this is the last step of
+  [cancelling.md](cancelling.md).
 - **Chunked request bodies**, streaming responses, and server-sent events.
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an

@@ -302,7 +302,9 @@ Each step is a commit (or a few) with its tests and docs.
 
 ## Later
 
-- **Timeouts and cancelling.** Async's phase 3 brings `first([...])`, which gives the
+- **Timeouts and cancelling.** Built since, as `time`'s `within(ms, task)`
+  ([cancelling.md](cancelling.md)), so `net` needs none of its own. What was planned here:
+  async's phase 3 brings `first([...])`, which gives the
   first task to finish and cancels the rest: with a `sleep(ms)` task, that's a timeout on
   any operation (`first([conn.read(), sleep(5000)])`), so `net` needs no timeout
   options of its own. (`http` didn't wait for it: see "Timeouts" in http.md.) Until then the system's own connect timeout applies.

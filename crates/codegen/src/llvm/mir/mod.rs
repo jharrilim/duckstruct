@@ -22,6 +22,8 @@ pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
 pub(crate) use verify::verify;
 
+use std::collections::{HashMap, HashSet};
+
 use super::Kind;
 
 /// A whole program: its globals, every function version it uses, and `main`.
@@ -33,6 +35,33 @@ pub(crate) struct Program {
   /// expressions, in source order. Declared to return a number, which is ignored (the
   /// emitted `main` returns 0).
   pub(crate) main: Function,
+}
+
+impl Program {
+  /// Whether the program can come to cancel a task: from its top level, whether some
+  /// `Op::Within` can be reached. (Calls through function values are by name too.)
+  pub(crate) fn can_cancel(&self) -> bool {
+    let by_name: HashMap<&str, &Function> = self
+      .functions
+      .iter()
+      .map(|f| (f.name.as_str(), f))
+      .collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut left = vec![&self.main];
+    while let Some(f) = left.pop() {
+      for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        let called = match &inst.op {
+          Op::Within { .. } => return true,
+          Op::Call { func, .. } => Some(func.as_str()),
+          _ => None,
+        };
+        if let Some(name) = called.filter(|name| seen.insert(name)) {
+          left.extend(by_name.get(name).copied());
+        }
+      }
+    }
+    false
+  }
 }
 
 /// A top-level `let`. Literal numbers and booleans are its initial value; anything else
@@ -430,6 +459,20 @@ pub(crate) enum Op {
   /// `await task` in a coroutine: suspends until the task is done (always giving other
   /// tasks a turn), then its result.
   Await(Var),
+  /// `Await` in three steps, in a program that can cancel tasks: suspends until the task has
+  /// ended; whether to leave, as the coroutine's own task has been cancelled, or this one
+  /// was; and its result, if not.
+  Suspend(Var),
+  Stopped(Var),
+  TaskResult(Var),
+  /// Nobody will wait for this task: it isn't cancelled with the one that started it.
+  LetGo(Var),
+  /// A task (of what the `net` runtime's give) that ends when `task` does, or after `ms`
+  /// milliseconds with `task` cancelled (`llvm::cancel`).
+  Within {
+    ms: Var,
+    task: Var,
+  },
   /// `await task` outside a coroutine (in a blocking version, for `sync`): runs the
   /// scheduler until the task is done, then its result.
   AwaitBlocking(Var),
@@ -534,6 +577,8 @@ pub(crate) enum Terminator {
     then: Target,
     otherwise: Target,
   },
+  /// End a coroutine whose task has been cancelled, without a value.
+  Cancelled,
   /// Stop the program (a failed bounds check).
   Abort,
   /// End the program with status 1, writing the string to stderr first (a `?` at the top
@@ -574,6 +619,10 @@ impl Op {
       | Op::Dup(v)
       | Op::Drop(v)
       | Op::Await(v)
+      | Op::Suspend(v)
+      | Op::Stopped(v)
+      | Op::TaskResult(v)
+      | Op::LetGo(v)
       | Op::AwaitBlocking(v)
       | Op::ReadFileAsync(v)
       | Op::IsNull(v)
@@ -592,6 +641,7 @@ impl Op {
       | Op::ArrayGet(a, b)
       | Op::ByteAt(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
+      Op::Within { ms, task } => vec![*ms, *task],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
       Op::Call { args, .. }
       | Op::StrMethod { args, .. }
@@ -620,7 +670,7 @@ impl Terminator {
         .chain(then.args.iter().copied())
         .chain(otherwise.args.iter().copied())
         .collect(),
-      Terminator::Abort | Terminator::Unset => Vec::new(),
+      Terminator::Cancelled | Terminator::Abort | Terminator::Unset => Vec::new(),
     }
   }
 

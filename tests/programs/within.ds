@@ -1,0 +1,114 @@
+// `within` gives up on a task after a time, and cancels it: it stops at an `await`, what it
+// opened is closed, and the tasks it started stop too.
+use time::{ TookTooLong, sleep, within }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("  closed " + self.name) }
+
+f shown<T>(r: Result<T, TookTooLong>): string = match r {
+  Result::Ok { value } => "ok ${value}",
+  Result::Err { error } => error.message(),
+}
+f say(text: string) = print("  " + text)
+
+f steps(name: string, ms: number) = with let d = (Door { name }) {
+  for i in 0..3 |0| |done| {
+    sleep(ms).await
+    say("${name} ${i}")
+    done + 1
+  }
+}
+
+print("in time, and at the first, a middle and the last wait")
+print(shown(within(300, steps("a", 5)).await))
+print(shown(within(40, steps("b", 200)).await))
+print(shown(within(150, steps("c", 100)).await))
+print(shown(within(250, steps("d", 100)).await))
+
+print("inside a block, a match and a loop, with more than one thing open")
+f inside(n: number) = with let a = (Door { name: "outer" }) {
+  let word = match n {
+    1 => { let w = "one"; sleep(5).await; w },
+    _ => "other",
+  }
+  let all = for x in [1, 2] |""| |acc| with let b = (Door { name: "inner ${x}" }) {
+    if x == 2 { sleep(500).await }
+    acc + word
+  }
+  all
+}
+print(shown(within(60, inside(1)).await))
+
+print("the tasks it started, the inner ones first")
+f both() = with let d = (Door { name: "both" }) {
+  let tasks = [steps("left", 200), steps("right", 200)]
+  let [l, r] = tasks.await
+  l + r
+}
+print(shown(within(40, both()).await))
+
+print("but not one it let go")
+f once(name: string, ms: number) = { sleep(ms).await; say(name); 1 }
+f leaves_one() = {
+  let _ = once("let go", 60)
+  once("let go too", 90)
+  if true { once("and this", 120) }
+  sleep(500).await
+  "never"
+}
+print(shown(within(20, leaves_one()).await))
+sleep(200).await
+
+print("nor one it only waits for")
+let shared = steps("shared", 40)
+f waits_for_shared() = with let d = (Door { name: "waiting" }) { shared.await }
+print(shown(within(20, waits_for_shared()).await))
+print(shared.await)
+
+print("one within another")
+// (The first `within` is cancelled, but the program started the task it was given.)
+match within(30, within(500, once("e", 100))).await {
+  Result::Ok { value } => print(shown(value)),
+  Result::Err { error } => print(error.message()),
+}
+sleep(150).await
+f inner() = shown(within(30, steps("f", 200)).await)
+print(shown(within(500, inner()).await))
+
+print("a task it has been given")
+struct Held { job: Task<number> }
+f starts() = { sleep(5).await; Held { job: steps("held", 200) } }
+f holds() = { let held = starts().await; held.job.await }
+print(shown(within(60, holds()).await))
+
+print("already done, no time at all, and for nothing")
+let done = steps("g", 1)
+done.await
+print(shown(within(0, done).await))
+print(shown(within(0, steps("h", 5)).await))
+match within(20, sleep(1)).await { Result::Ok { value } => print("slept"), Result::Err { error } => print(error.message()) }
+
+print("a failure of its own is a value like any other")
+f fails(ms: number): Task<Result<number, TextError>> = { sleep(ms).await; Result::Err { error: TextError { at: 1, byte: 255 } }? }
+f twice(limit: number) = within(limit, fails(20)).await??
+for limit in [300, 5] {
+  match twice(limit).await {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  }
+}
+print("as a value itself, and on lambdas and methods")
+let w = within
+let r = w(10, sleep(500)).await
+print(match r { Result::Ok { value } => "ok", Result::Err { error } => error.message() })
+let fs = [f(k: number) = { sleep(k).await; k }]
+for g in fs { print(match within(30, g(500)).await { Result::Ok { value } => "${value}", Result::Err { error } => error.message() }) }
+struct Job { ms: number }
+trait Works { f work(self); }
+impl Works for Job { f work(self) = { sleep(self.ms).await; print("not reached"); 1 } }
+print(match within(30, (Job { ms: 100 }).work()).await { Result::Ok { value } => "ok", Result::Err { error } => error.message() })
+// With `sync` there are no tasks, so there's nothing to give up on.
+f blocking() = shown(within(5, steps("sync", 5)).await)
+print(sync blocking())
+print("end")

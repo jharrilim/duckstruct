@@ -1,0 +1,22 @@
+// Waiting for a task that was cancelled cancels whoever waits, and at the top level ends the
+// program, with what's open closed.
+use time::{ sleep, within }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+
+f work(name: string) = with let d = (Door { name }) { sleep(300).await; 1 }
+let job = work("job")
+match within(10, job).await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+
+f wants(task: Task<number>) = with let d = (Door { name: "wants" }) { task.await + 1 }
+// Waiting in a task of its own, for which `within` has nothing to give either.
+let _ = wants(job)
+sleep(10).await
+print("still here")
+with let d = (Door { name: "top" }) { print(wants(job).await) }
+print("not reached")

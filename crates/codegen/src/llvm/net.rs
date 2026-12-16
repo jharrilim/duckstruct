@@ -251,8 +251,21 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
         .call(b, function, &call_args)?
         .ok_or_else(|| format!("ds_net_{} gave no value", op.name()));
     }
-    let Kind::Task(id) = result else {
-      return Err(format!("LLVM backend: `{}` gives a {}", op.name(), result));
+    let task = self.new_task(b, result)?;
+    call_args.insert(0, task.into());
+    self.call(b, function, &call_args)?;
+    Ok(task.into())
+  }
+
+  /// A new task of the leaves' kind: one reference for the caller, one for the runtime, which
+  /// will end it (`ds_net_finish`).
+  pub(crate) fn new_task(
+    &self,
+    b: &Builder<'ctx>,
+    kind: Kind,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let Kind::Task(id) = kind else {
+      return Err(format!("LLVM backend: a net leaf gives a {}", kind));
     };
     let tasks = Tasks {
       context: self.context,
@@ -272,8 +285,6 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
       module: self.module,
     };
     self.call(b, rc.retain()?, &[task.into()])?;
-    call_args.insert(0, task.into());
-    self.call(b, function, &call_args)?;
-    Ok(task.into())
+    Ok(task)
   }
 }

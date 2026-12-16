@@ -1,0 +1,221 @@
+/* Cancelling tasks (see docs/design/cancelling.md). Linked, with the `net` runtime compiled
+ * with `DS_CANCEL`, into a program that can cancel one: that can reach `time`'s `within`.
+ * All on the program's main thread.
+ *
+ * - Each running task has a record: the task that was running when it started, and those it
+ *   has started, in order. A task's block is counted, and the last word of its header, which
+ *   is an array's capacity, holds its record. A task that has ended has none.
+ * - Cancelling one marks it, and those it started, and ends what each is waiting for. The
+ *   code after each `await` asks (`ds_task_stopped`), and leaves if its task is marked: what
+ *   it opened is closed, and it ends without a value. Nothing is freed from here.
+ * - A task that ends hands those it started that are still going to the one that started it,
+ *   which may have been given them.
+ * - The tasks a runtime makes for what the system does (a read, a timer) have records like
+ *   any other, but no code of their own: cancelling one takes it out of whatever it's in. */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+/* A task's block, from where its pointer points. The result comes after. */
+enum { RUNNING = 0, DONE = 1, CANCELLED = 2 };
+typedef struct node {
+  void *handle;
+  struct node *next;
+} node;
+typedef struct {
+  int64_t state;
+  node *waiters; /* the code to go on with once it ends */
+} task;
+
+struct watch;
+typedef struct record {
+  task *task;
+  struct record *starter, *first, *last, *next, *previous;
+  /* While its code waits: for which task, and what to go on with. */
+  task *waits_for;
+  void *handle;
+  int cancelled;
+  struct watch *watches; /* who gives up on it, and when */
+  struct watch *gives_up; /* for a `within`'s own task: what it's waiting for */
+} record;
+
+/* A `within`: `leaf` ends when `on` does, or when its time is up. */
+typedef struct watch {
+  int64_t place; /* `net`'s: where its timer is */
+  struct watch *next;
+  record *on, *leaf;
+} watch;
+
+/* The program's side. */
+extern void ds_ready_push_node(void *node);
+
+/* The `net` runtime's. */
+void ds_net_hold(void);
+void ds_net_done(void *task, int ok);
+void ds_net_time(void *watch, double ms);
+void ds_net_untime(void *watch);
+void ds_net_drop(void *task);
+
+static record *current;
+
+static record **record_of(void *t) { return (record **)t - 1; }
+
+static void unlink_from_starter(record *r) {
+  record *s = r->starter;
+  if (!s) return;
+  if (r->previous) r->previous->next = r->next;
+  else s->first = r->next;
+  if (r->next) r->next->previous = r->previous;
+  else s->last = r->previous;
+  r->starter = r->next = r->previous = NULL;
+}
+
+static void link_to(record *r, record *starter) {
+  r->starter = starter;
+  if (!starter) return;
+  r->previous = starter->last;
+  if (starter->last) starter->last->next = r;
+  else starter->first = r;
+  starter->last = r;
+}
+
+/* A task has been made, by the one that's running. */
+void ds_task_started(void *t) {
+  record *r = calloc(1, sizeof *r);
+  if (!r) abort();
+  r->task = t;
+  link_to(r, current);
+  *record_of(t) = r;
+}
+
+/* `t`'s code is running, until `ds_task_leave` with what this gives: who was before. */
+void *ds_task_enter(void *t) {
+  record *before = current;
+  current = *record_of(t);
+  return before;
+}
+
+void ds_task_leave(void *before) { current = before; }
+
+void *ds_task_current(void) { return current; }
+
+/* Nobody will wait for `t`: it goes on whatever happens to who started it. */
+void ds_task_let_go(void *t) {
+  record *r = *record_of(t);
+  if (r) unlink_from_starter(r);
+}
+
+static void forget(watch *w) {
+  watch **at = &w->on->watches;
+  while (*at != w) at = &(*at)->next;
+  *at = w->next;
+  w->leaf->gives_up = NULL;
+  ds_net_untime(w);
+}
+
+/* `t` is ending, with a value or not. */
+void ds_task_ended(void *t) {
+  record *r = *record_of(t);
+  if (!r) return;
+  while (r->first) {
+    record *child = r->first;
+    unlink_from_starter(child);
+    link_to(child, r->starter);
+  }
+  while (r->watches) {
+    watch *w = r->watches;
+    void *leaf = w->leaf->task;
+    forget(w);
+    free(w);
+    ds_net_done(leaf, 1);
+  }
+  unlink_from_starter(r);
+  if (current == r) current = NULL;
+  *record_of(t) = NULL;
+  free(r);
+}
+
+/* The running code, with `handle`, is about to wait for `t`, which hasn't ended. */
+void ds_task_waits(void *t, void *handle) {
+  if (!current) return;
+  current->waits_for = t;
+  current->handle = handle;
+}
+
+static void cancel(record *r) {
+  if (r->cancelled) return;
+  r->cancelled = 1;
+  /* Those it started go on first, so what's open inside closes before what's outside. Nothing
+   * here ends a task, so the list stays as it is. */
+  for (record *child = r->first; child; child = child->next) cancel(child);
+  if (r->gives_up) {
+    watch *w = r->gives_up;
+    forget(w);
+    free(w);
+    ds_net_done(r->task, 0);
+  } else if (r->waits_for) {
+    /* Its code goes on now, rather than when what it's waiting for ends. (If that has ended,
+     * it's going on already.) */
+    for (node **at = &r->waits_for->waiters; *at; at = &(*at)->next) {
+      if ((*at)->handle != r->handle) continue;
+      node *n = *at;
+      *at = n->next;
+      n->next = NULL;
+      ds_ready_push_node(n);
+      break;
+    }
+    r->waits_for = NULL;
+  } else {
+    /* Something the system does, if it's that. */
+    ds_net_drop(r->task);
+  }
+}
+
+/* The running code has waited for `t`, which has ended: whether to leave, as its task has
+ * been cancelled, or `t` was, so there's no value to go on with. */
+int ds_task_stopped(void *t) {
+  if (!current) return 0;
+  current->waits_for = NULL;
+  if (((task *)t)->state == CANCELLED) cancel(current);
+  return current->cancelled;
+}
+
+/* Where `t` was waited for with nobody to tell: the program ends if it was cancelled. */
+void ds_task_lost(void *t) {
+  if (((task *)t)->state != CANCELLED) return;
+  fflush(NULL);
+  fputs("waited for a task that was cancelled\n", stderr);
+  _exit(1);
+}
+
+/* Ends `leaf` when `t` does, or after `ms` milliseconds, with `t` cancelled. */
+void ds_task_within(void *leaf, double ms, void *t) {
+  ds_net_hold();
+  record *on = *record_of(t);
+  if (!on) {
+    ds_net_done(leaf, 1);
+    return;
+  }
+  watch *w = calloc(1, sizeof *w);
+  if (!w) abort();
+  w->on = on;
+  w->leaf = *record_of(leaf);
+  w->leaf->gives_up = w;
+  w->next = on->watches;
+  on->watches = w;
+  ds_net_time(w, ms);
+}
+
+/* `net` says the time is up (its timer is gone already). Those cancelled go on before
+ * whoever waits for `leaf`, so what they opened is closed by then. */
+void ds_out_of_time(void *of) {
+  watch *w = of;
+  record *on = w->on;
+  void *leaf = w->leaf->task;
+  forget(w);
+  free(w);
+  cancel(on);
+  ds_net_done(leaf, 0);
+}

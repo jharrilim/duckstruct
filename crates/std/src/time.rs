@@ -1,6 +1,7 @@
 //! Standard library `time` module: waiting (see docs/design/cancelling.md).
 //!
-//! On both backends. `sleep` is over one leaf: natively the `net` runtime's, which already
+//! On both backends. `within` cancels: natively that's `cancel.c`, and in JavaScript
+//! `js/tasks.js`. `sleep` is over one leaf: natively the `net` runtime's, which already
 //! waits for the nearest of many deadlines (`NetOp::Sleep`), and in JavaScript a timer
 //! (`js/time.js`).
 
@@ -14,6 +15,17 @@ const SOURCE: &str = r#"
 pub f sleep(ms: number) = {
   let _ = await __time_sleep(ms)
 }
+
+// Why `within` gave up.
+pub struct TookTooLong { ms: number }
+impl Error for TookTooLong { f message(self) = "took longer than " + self.ms + " ms" }
+
+// Waits for `task`, but no longer than `ms` milliseconds: it's cancelled then, and those it
+// started with it (docs/design/cancelling.md).
+pub f within<T>(ms: number, task: Task<T>): Task<Result<T, TookTooLong>> = {
+  let outcome = await __time_within(ms, task)
+  if outcome.ok { Result::Ok { value: task.await } } else { Result::Err { error: TookTooLong { ms } } }
+}
 "#;
 
 /// `__time_sleep(ms)`: a task, of what `net`'s leaves give, though none of it means
@@ -25,14 +37,30 @@ fn sleep_ty() -> Ty {
   }
 }
 
+/// `__time_within(ms, task)`: a task that ends when `task` does (`ok`), or after `ms`
+/// milliseconds with `task` cancelled.
+fn within_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Number(None), Ty::Generic],
+    ret: Some(Box::new(crate::net::outcome())),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "time",
   backends: BackendSet::ALL,
   source: SOURCE,
   globals: &[],
-  externals: &[ExternalDescriptor {
-    name: "__time_sleep",
-    backends: BackendSet::ALL,
-    signature: sleep_ty,
-  }],
+  externals: &[
+    ExternalDescriptor {
+      name: "__time_sleep",
+      backends: BackendSet::ALL,
+      signature: sleep_ty,
+    },
+    ExternalDescriptor {
+      name: "__time_within",
+      backends: BackendSet::ALL,
+      signature: within_ty,
+    },
+  ],
 };
