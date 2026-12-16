@@ -44,6 +44,18 @@ let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1
 print(counts["the"])   // 2
 ```
 
+For the words there are most of, [sort](../arrays/#sorting) its entries:
+
+```duckstruct
+let words = "the cat the dog the cat".split(" ")
+let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1)
+let top = counts.entries().sort_by(f(e) = e.value, descending=true).slice(0, 2)
+
+for { key, value } in top { print("${key}: ${value}") }
+// the: 3
+// cat: 2
+```
+
 To collect values in arrays, use `update`, which takes the array out of the map, changes it
 and puts it back:
 

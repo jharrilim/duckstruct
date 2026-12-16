@@ -4,7 +4,9 @@ expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=3 bytes=1160
+array_parts: live=0 allocations=435 bytes=27340
 array_search: live=0 allocations=22 bytes=855
+array_sort: live=0 allocations=2707 bytes=943486
 arrays: live=0 allocations=5 bytes=198
 async_files: live=0 allocations=217 bytes=11406
 async_files_many: live=0 allocations=1608 bytes=93974
@@ -100,6 +102,7 @@ math_methods: live=0 allocations=85 bytes=2994
 math_pi: live=0 allocations=2 bytes=149
 math_pow: live=0 allocations=18 bytes=1275
 math_trig: live=0 allocations=20 bytes=1021
+method_defaults_at_runtime: live=0 allocations=63 bytes=2826
 method_named_like_a_variable: live=0 allocations=0 bytes=0
 methods: live=0 allocations=0 bytes=0
 methods_on_fields_in_impls: live=0 allocations=0 bytes=0

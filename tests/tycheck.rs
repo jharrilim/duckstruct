@@ -3612,12 +3612,12 @@ mod statement_order {
         _ => None,
       })
       .collect();
-    // The prelude's impls (`Search` and `Get` for arrays, `Error` for `TextError`, `ToText`
+    // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace` and `ToNumber` for strings, `Lookup` and `Update` for maps) come
     // first, before the program's own.
     assert_eq!(
       kinds,
-      ["impl", "impl", "impl", "impl", "impl", "impl", "impl", "impl", "expr", "impl", "expr"]
+      [vec!["impl"; 10], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }
@@ -4014,6 +4014,57 @@ mod array_search {
     assert_eq!(display(&t, "b"), "'x, y'");
     assert_eq!(display(&t, "c"), "Option::Some<number>");
     assert_eq!(display(&t, "d"), "Option::None");
+  }
+
+  #[test]
+  fn known_arrays_give_known_parts_and_orders() {
+    let t = check(
+      "let a = [3, 1, 2].sort()\n\
+       let b = [\"b\", \"｡\", \"😀\", \"a\"].sort(descending=true)\n\
+       let c = [1, 2, 3, 4].slice(1, 3)\n\
+       let d = [1, 2, 3].reverse()\n\
+       let e = [1, 2].contains(2)\n\
+       let g = [{ n: 2 }, { n: 1 }].sort_by(f(x) = x.n)[0].n\n\
+       let h = \"😀\" < \"｡\"",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "[1, 2, 3]");
+    assert_eq!(display(&t, "b"), "['😀', '｡', 'b', 'a']");
+    assert_eq!(display(&t, "c"), "[2, 3]");
+    assert_eq!(display(&t, "d"), "[3, 2, 1]");
+    assert_eq!(display(&t, "e"), "true");
+    assert_eq!(display(&t, "g"), "1");
+    assert_eq!(display(&t, "h"), "false");
+  }
+
+  #[test]
+  fn sorting_keeps_the_elements_type() {
+    let t = check(
+      "struct Duck { name: string }\n\
+       f a(xs: [number]): [number] = xs.sort()\n\
+       f b(xs: [Duck]): [Duck] = xs.sort_by(f(d) = d.name, descending=true)\n\
+       f c(xs: [Duck]): [Duck] = xs.slice(1).reverse()\n\
+       f d(xs: [Duck]): [number] = xs.sort_by(f(d) = d.name)",
+    );
+    assert_eq!(errors(&t).len(), 1, "{:?}", errors(&t));
+  }
+
+  #[test]
+  fn only_numbers_or_strings_are_sorted() {
+    let t = check(
+      "f a(xs: [boolean]) = xs.sort()\n\
+       f b(xs: [number | string]) = xs.sort()\n\
+       f c(xs) = xs.sort()\n\
+       let d = c([{ n: 1 }])",
+    );
+    assert_eq!(
+      errors(&t),
+      [
+        "cannot sort by `boolean`",
+        "cannot sort by `number | string`",
+        "cannot sort by `{ n: number }`"
+      ]
+    );
   }
 
   #[test]

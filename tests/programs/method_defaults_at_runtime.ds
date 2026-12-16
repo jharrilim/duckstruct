@@ -1,0 +1,23 @@
+// A trait method's arguments left to their defaults where the receiver's type isn't known:
+// whichever implementation runs gets them, worked out then.
+
+struct Box { n: number }
+struct Start { n: number }
+let start = match Start::decode("{\"n\": 2}") { Result::Ok { value } => value.n, Result::Err { error } => 0 }
+
+trait Grow { f grow(self, by: number, times: number = start * 2, name: string = "it"); }
+impl Grow for Box { f grow(self, by: number, times: number, name: string) = name + (self.n + by * times) }
+impl Grow for array { f grow(self, by: number, times: number, name: string) = name + (self.length() + by * times) }
+impl Grow for number { f grow(self, by: number, times: number, name: string) = name + (self + by * times) }
+
+f one(x) = x.grow(10)
+f two(x) = x.grow(10, 1)
+f all(x) = x.grow(10, 1, "all")
+
+print(one(Box { n: 1 }))
+print(one([1, 2, 3]))
+print(one(start))
+for way in [one, two, all] { print(way(Box { n: 5 }) + " " + way([1]) + " " + way(start)) }
+for x in [Box { n: 1 }, Box { n: 2 }] { print(x.grow(1)) }
+f any(x: Grow) = x.grow(1)
+print(any(Box { n: 7 }) + any([1]) + any(4))

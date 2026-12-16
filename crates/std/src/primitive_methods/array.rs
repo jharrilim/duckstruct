@@ -1,5 +1,6 @@
 //! Arrays' built-in methods: `length`, `push`, and `join` (an array of strings' elements
-//! with `sep` between each two, `""` for none).
+//! with `sep` between each two, `""` for none), and `__order`, which the prelude's `sort` and
+//! `sort_by` are written with.
 
 use tycheck::typed_hir::{ArrayTy, Ty};
 
@@ -90,4 +91,68 @@ pub(super) fn array_push_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
     Ty::Array(ArrayTy::Of(elem)) => Some(Ty::array_of(elem.join(&pushed).unwrap_or(Ty::Generic))),
     _ => None,
   }
+}
+
+/// `xs.__order(descending)`: the positions of the elements in order, for an array of numbers
+/// or of strings (or `[]`, or of elements not known yet).
+pub(super) fn array_order_signature(recv: &Ty) -> Option<Ty> {
+  if !matches!(recv, Ty::Array(_)) || !can_be_sorted(&array_element_ty(recv)) {
+    return None;
+  }
+  Some(Ty::Function {
+    params: vec![Ty::Boolean(None)],
+    ret: Some(Box::new(Ty::array_of(Ty::Number(None)))),
+  })
+}
+
+fn can_be_sorted(elem: &Ty) -> bool {
+  matches!(
+    elem,
+    Ty::Number(_) | Ty::String(_) | Ty::Generic | Ty::Never
+  )
+}
+
+/// The most elements sorted at compile time.
+const MOST_SORTED: usize = 1024;
+
+/// The order of elements that are known: the smallest first, or the largest if the argument
+/// says so. Equal ones keep their order, and NaN goes last, either way.
+pub(super) fn array_order_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
+  let (Ty::Array(ArrayTy::Elements(elems)), Some(Ty::Boolean(Some(descending)))) =
+    (recv, args.first())
+  else {
+    return None;
+  };
+  if elems.len() > MOST_SORTED {
+    return None;
+  }
+  let numbers: Option<Vec<f64>> = elems
+    .iter()
+    .map(|e| match e {
+      Ty::Number(n) => *n,
+      _ => None,
+    })
+    .collect();
+  let mut order: Vec<usize> = (0..elems.len()).collect();
+  if let Some(xs) = numbers {
+    order.sort_by(|&i, &j| {
+      let by = xs[i].partial_cmp(&xs[j]);
+      let by = by.map(|o| if *descending { o.reverse() } else { o });
+      by.unwrap_or_else(|| xs[i].is_nan().cmp(&xs[j].is_nan()))
+    });
+  } else {
+    let texts: Vec<&str> = elems
+      .iter()
+      .map(|e| match e {
+        Ty::String(Some(s)) => Some(&**s),
+        _ => None,
+      })
+      .collect::<Option<_>>()?;
+    order.sort_by(|&i, &j| match descending {
+      true => texts[j].cmp(texts[i]),
+      false => texts[i].cmp(texts[j]),
+    });
+  }
+  let order = order.into_iter().map(|i| Ty::Number(Some(i as f64)));
+  Some(Ty::array_elements(order.collect()))
 }

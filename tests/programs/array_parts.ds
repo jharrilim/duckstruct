@@ -1,0 +1,61 @@
+// `slice`, `reverse` and `contains` on arrays, of values known only when the program runs.
+
+struct Duck { name: string, quacks: number }
+enum Color { Red, Rgb { r: number } }
+struct Input { words: [string], ns: [number], ducks: [Duck], colors: [Color], one: number }
+let input = match Input::decode("{\"words\": [\"a\", \"é\", \"🦆\", \"d\"], \"ns\": [1, 2, 3, 4, 5], \"ducks\": [{\"name\": \"Dot\", \"quacks\": 3}, {\"name\": \"Bo\", \"quacks\": 1}], \"colors\": [\"Red\", {\"type\": \"Rgb\", \"r\": 9}], \"one\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [], ns: [], ducks: [], colors: [], one: 0 },
+}
+let { words, ns, ducks, colors, one } = input
+f text(xs: [number]): string = (for x in xs { "" + x }).join(" ")
+
+// Positions are rounded down and kept within the array, as a string's are.
+print(text(ns.slice(one)))
+print(text(ns.slice(one, 3)))
+print(text(ns.slice(one + 0.9, 3.9)))
+print(text(ns.slice(0 - one, 2)))
+print(text(ns.slice(3, one)) + "|" + text(ns.slice(9)) + "|" + text(ns.slice(5)) + "|")
+print(text(ns.slice(0 / 0, 2)) + "|" + text(ns.slice(one, 1 / 0)) + "|" + text(ns.slice(0, 0 / 0)) + "|")
+print(words.slice(1, 3).join(","))
+print(words.slice(1, end=2).join(","))
+print(words.reverse().join(","))
+print(text(ns.reverse()))
+print(text(ns))   // as it was
+for d in ducks.reverse() { print(d.name) }
+for d in ducks.slice(1) { print(d.name + d.quacks) }
+
+print(ns.contains(3))
+print(ns.contains(one + 5))
+print(words.contains("🦆"))
+print(words.contains(""))
+print(ducks.contains(Duck { name: "Bo", quacks: one }))
+print(ducks.contains(Duck { name: "Bo", quacks: 2 }))
+print(colors.contains(Color::Rgb { r: 9 }))
+print(colors.contains(Color::Rgb { r: 8 }))
+print(colors.contains(Color::Red))
+print([0 / 0, one].contains(0 / 0))
+
+// Empty ones.
+let none: [number] = []
+print(text(none.slice(0, 2)) + none.reverse().length())
+print(none.contains(one))
+
+// On a parameter whose type isn't written, and through a function chosen as it runs.
+f rest(xs) = xs.slice(1)
+f back(xs) = xs.reverse()
+print(rest(words).join(","))
+print(rest(ns).length())
+let ways = [rest, back]
+for way in ways { print(way(ns)[0]) }
+
+// A method of the program's own whose body is a plain `for`, of any array's elements.
+trait Every { f every(self, n: number); f twice(self); }
+impl Every for array {
+  f every(self, n: number) = for i in 0..self.length() where i % n == 0 { self[i] }
+  f twice(self) = for x in self { [x, x] }
+}
+print(text(ns.every(2)))
+print(words.every(one + 2).join(","))
+print(ducks.every(1).length() + ducks.twice()[1][0].name)
+print(none.every(2).length())

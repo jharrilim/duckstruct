@@ -428,6 +428,12 @@ impl TyCheck {
         );
         self.ty_db.alloc(TypedExpr::Error)
       }
+      // The prelude's use of a built-in method, checked without knowing of any.
+      MethodTarget::Missing { .. }
+        if self.primitive_methods.is_none() && method.starts_with("__") =>
+      {
+        self.make_dynamic_method_call(object, method, args, None)
+      }
       MethodTarget::Missing { title, label } => {
         self
           .diagnostics

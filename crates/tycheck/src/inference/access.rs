@@ -654,6 +654,11 @@ impl TyCheck {
         let receiver_ty = self.ty_db.expr(&typed_object).ty().clone();
         if let Some(desc) = self.lookup_primitive_descriptor(&receiver_ty, field) {
           (desc.signature)(&receiver_ty).unwrap_or_else(|| {
+            // What the prelude's `sort` and `sort_by` are written with. Their own bodies, checked
+            // for no call, have keys that may be either.
+            if field == "__order" {
+              return self.cannot_sort(&receiver_ty, span);
+            }
             self.diagnostics.push_labeled(
               "type::unknown_method",
               format!("`{}` has no method `{}`", receiver_ty.written(), field),
@@ -666,6 +671,9 @@ impl TyCheck {
           // A method a trait impl for `array` gives (`xs.find(keep)`): call dispatch
           // resolves it.
           Ty::Generic
+        } else if self.primitive_methods.is_none() && field.starts_with("__") {
+          // The prelude's use of a built-in method, checked without knowing of any.
+          Ty::Generic
         } else {
           // The built-in methods, then those impls for `array` give (the prelude's
           // `find`, ...).
@@ -674,6 +682,7 @@ impl TyCheck {
             .unwrap_or_default()
             .iter()
             .filter(|d| d.receiver == crate::primitive_methods::PrimitiveReceiverKind::Array)
+            .filter(|d| !d.name.starts_with("__"))
             .map(|d| format!("`{}`", d.name))
             .collect();
           methods.extend(
@@ -1042,5 +1051,33 @@ impl TyCheck {
       _ => return None,
     };
     Some(name)
+  }
+
+  /// `keys`, an array, can't be put in order: reported, if it's for a call.
+  fn cannot_sort(&mut self, keys: &Ty, span: TextRange) -> Ty {
+    if self.diagnostics.prelude_call.is_none() {
+      return Ty::Generic;
+    }
+    let elem = match keys {
+      Ty::Array(a) => a.element(),
+      other => other.clone(),
+    };
+    let both = elem
+      .members()
+      .iter()
+      .all(|m| matches!(m, Ty::Number(_) | Ty::String(_)));
+    let mut d = Diagnostic::error(
+      "type::not_sortable",
+      format!("cannot sort by `{}`", elem.written()),
+      span,
+    );
+    d = if both {
+      d.with_primary_label("numbers and strings have no order together")
+    } else {
+      d.with_primary_label("only numbers, or strings, have an order")
+        .with_help("give a number or a string to sort each by: `.sort_by(f(x) = ...)`")
+    };
+    self.diagnostics.push(d);
+    Ty::Error
   }
 }

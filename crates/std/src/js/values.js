@@ -1,6 +1,7 @@
 // Duckstruct value runtime: `==` and `+` on values that may be arrays or objects, which
 // JavaScript's own operators compare by identity and join as strings, `xs[i]`, which
-// stops the program when `i` isn't an element's index, and ranges (`0..n`). Loaded only when a
+// stops the program when `i` isn't an element's index, ranges (`0..n`), and what comes before
+// what (`<` on strings, and sorting). Loaded only when a
 // program needs it. All assignments are idempotent so the same file may be embedded
 // multiple times.
 
@@ -109,5 +110,50 @@ Duckstruct.Lib.Values =
       return out;
     }
 
-    return { equals: equals, add: add, index: index, range: range, finished: finished };
+    // Below 0 when `a` comes before `b`, 0 when they're equal and above 0 when it comes after;
+    // NaN, which is neither less than anything nor more, when either is. Strings are in the
+    // order of their characters, not of JavaScript's UTF-16 units: those two differ where a
+    // character written as two units (from 0xd800) meets one from 0xe000 on.
+    function compare(a, b) {
+      if (typeof a !== "string") return a < b ? -1 : a > b ? 1 : a == b ? 0 : NaN;
+      var n = Math.min(a.length, b.length);
+      for (var i = 0; i < n; i++) {
+        var x = a.charCodeAt(i);
+        var y = b.charCodeAt(i);
+        if (x !== y) {
+          if (x >= 0xd800 && y >= 0xd800) {
+            if (x < 0xe000) x += 0x2800;
+            if (y < 0xe000) y += 0x2800;
+          }
+          return x - y;
+        }
+      }
+      return a.length - b.length;
+    }
+
+    // The positions of `xs`'s elements (numbers, or strings) in order, largest first if
+    // `descending`: equal ones in the order they're in, and NaN last, either way.
+    function order(xs, descending) {
+      var way = descending ? -1 : 1;
+      return xs
+        .map(function (_, i) {
+          return i;
+        })
+        .sort(function (i, j) {
+          var by = compare(xs[i], xs[j]);
+          if (by !== by) by = (xs[i] !== xs[i]) - (xs[j] !== xs[j]);
+          else by *= way;
+          return by || i - j;
+        });
+    }
+
+    return {
+      equals: equals,
+      add: add,
+      index: index,
+      range: range,
+      finished: finished,
+      compare: compare,
+      order: order,
+    };
   })();

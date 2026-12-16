@@ -5,7 +5,7 @@
 use tycheck::primitive_methods::PrimitiveReceiverKind;
 
 /// The built-in methods of arrays.
-pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push", "to_bytes", "join"];
+pub(crate) const ARRAY_METHODS: &[&str] = &["length", "push", "to_bytes", "join", "__order"];
 
 /// The built-in methods of maps.
 pub(crate) const MAP_METHODS: &[&str] = &[

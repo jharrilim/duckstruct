@@ -471,6 +471,9 @@ pub(crate) enum Op {
   /// A new array of an array's elements from an integer index up to an integer count from
   /// the end (`...rest`).
   ArrayRest(Var, Var, Var),
+  /// The positions of an array's elements (numbers, or strings) in order, as a new array:
+  /// largest first if the bool is true.
+  ArrayOrder(Var, Var),
 
   /// A call to a function version (by LLVM name), with any captures struct first.
   Call {
@@ -680,6 +683,7 @@ impl Op {
       | Op::IntEq(a, b)
       | Op::ArrayGet(a, b)
       | Op::ByteAt(a, b)
+      | Op::ArrayOrder(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Within { ms, task } => vec![*ms, *task],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
