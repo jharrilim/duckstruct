@@ -1,6 +1,6 @@
 # Automatic memory management for the LLVM backend
 
-Status: done (stages 1 to 6). Everything the LLVM backend allocates is freed, `.push`
+Status: done (stages 1 to 7). Everything the LLVM backend allocates is freed, `.push`
 and string `+` update in place when nothing else holds the value, and parameters a
 function only reads are borrowed, so calls to it count nothing.
 
@@ -234,6 +234,24 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    first parameter, so a closure whose body only reads its captures borrows them, and
    calling it no longer consumes the closure value (`ownership_of_a_closure_holding_a_string`).
    `ownership_infers_borrowed_parameters` shows a recursive borrower and owned parameters.
+7. **Small blocks.** Done. Blocks of up to 1024 bytes come from the runtime's own pool
+   (`runtime::define_pool`) rather than `malloc`: `split` on a 16,000-word string spent 40%
+   of its instructions in `malloc`. Blocks come in sizes of multiples of 16 bytes, and
+   each has 16 bytes before it, the last 8 saying its size (0 for a block of `malloc`'s,
+   which bigger blocks are). A freed block goes on a list of free blocks of its size, which
+   the next allocation of that size takes: a few loads and stores. When the list is empty,
+   a block is cut from a 64KB chunk taken from `malloc`. Chunks aren't given back, but
+   their blocks are used again. The lists and the chunk being cut are thread-local, so the
+   file helper thread needs no lock (a block freed on another thread joins that thread's
+   lists), and are reached through `llvm.threadlocal.address`, so a coroutine doesn't keep
+   one thread's address past a wait. Every block `ds_free` and `ds_realloc` are given
+   comes from `ds_alloc`; nothing else may be passed to them, nor a pool block to libc's
+   `free`. The pool is left out under AddressSanitizer, which sees memory used after it's
+   freed only in `malloc`'s blocks. The memory report counts the same as before; bytes of
+   programs with tasks can move a little, as coroutine frames are laid out around the
+   code, which is different. On the 16,000-word `split`, instructions went from 7.3M to
+   4.7M. `pool_sizes` (in `tests/programs`) makes, frees and grows blocks of many sizes,
+   past the pool's to `malloc`'s.
 
 ## Testing
 

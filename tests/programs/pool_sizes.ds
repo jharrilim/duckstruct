@@ -1,0 +1,24 @@
+// Blocks of many sizes made, freed and made again, and arrays and strings growing past
+// the size the LLVM runtime's pool gives (1024 bytes) to what `malloc` gives. The
+// annotated parameters keep it from being worked out when compiling.
+
+// A string of `n` characters, grown a character at a time.
+f line(n: number, c: string) = for i in 0..n |""| |acc| acc + c
+
+// The lengths of strings of each length up to `n`, made and dropped in turn.
+f lengths(n: number) = for i in 0..n |0| |acc| acc + line(i, "x").length()
+
+// An array of `n` numbers, pushed one at a time: past 128 numbers it's more than 1024
+// bytes.
+f numbers(n: number) = for i in 0..n |[]| |acc| acc.push(i)
+
+f total(xs: [number]) = for x in xs |0| |acc| acc + x
+
+print(lengths(200))
+print(total(numbers(10)))
+print(total(numbers(300)))
+let words = for i in 0..50 |[]| |acc| acc.push(line(i % 7 + 1, "ab"))
+print(words.length())
+print(words[49])
+print(line(600, "q").length())
+print(total(numbers(5)))
