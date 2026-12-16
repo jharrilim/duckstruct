@@ -92,6 +92,11 @@ let big = await job
   both on both backends. Something with no blocking form (a network request on
   JavaScript) makes `sync` an error naming the call that can't block.
 - `sync` on a call that isn't async warns, as `await` does.
+- Tasks made in the call's arguments (`sync f(g())`) are run blocking too. One that's
+  already running can only be waited for natively, where the blocking version runs the
+  scheduler until it's done. In JavaScript giving one to the call is an error
+  (`type::sync`), and one it gets from elsewhere (a global) ends the program, checked at
+  each `await` in a blocking version.
 
 ## Errors
 

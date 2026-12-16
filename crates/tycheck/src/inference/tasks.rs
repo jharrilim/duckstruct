@@ -87,6 +87,9 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let inner = self.infer_expr(scope, expr, module_map);
+    if self.sync_needs_calls {
+      self.check_not_running(expr, &inner);
+    }
     let ty = match self.ty_db.expr(&inner).ty() {
       Ty::Task(t) => *t,
       Ty::Generic => Ty::Generic,
@@ -110,5 +113,98 @@ impl TyCheck {
       }
     };
     self.ty_db.alloc(TypedExpr::Sync { expr: inner, ty })
+  }
+
+  /// An error for each argument of the call `sync` runs that has a task that's already
+  /// running in it.
+  fn check_not_running(&mut self, call: &DatabaseIdx, typed: &TypedDatabaseIdx) {
+    let given = match self.ty_db.expr(typed) {
+      TypedExpr::FunctionCall { args, .. } | TypedExpr::DynamicMethodCall { args, .. } => {
+        args.clone()
+      }
+      _ => return,
+    };
+    let Expr::FunctionCall { args, .. } = self.hir_db.get_expr(call) else {
+      return;
+    };
+    let written: Vec<_> = args
+      .iter()
+      .map(|a| self.hir_db.get_expr(a).span())
+      .collect();
+    // A method's receiver comes before the arguments that are written.
+    let receivers = given.len().saturating_sub(written.len());
+    for (i, arg) in given.iter().enumerate() {
+      if !self.has_running_task(arg) {
+        continue;
+      }
+      let span = match i.checked_sub(receivers).and_then(|i| written.get(i)) {
+        Some(span) => *span,
+        None => self.hir_db.get_expr(call).span(),
+      };
+      self.diagnostics.push(
+        Diagnostic::error(
+          "type::sync",
+          "`sync` can't wait for a task that's already running".to_string(),
+          span,
+        )
+        .with_primary_label("this has been started already".to_string())
+        .with_note(
+          "JavaScript can only wait for a running task by pausing; a native build can do this"
+            .to_string(),
+        )
+        .with_help(
+          "use `await` instead of `sync`, or make the task in the call: `sync f(g())`".to_string(),
+        ),
+      );
+    }
+  }
+
+  /// Whether `idx`'s value has a task in it that something else started: one it reads out of
+  /// a variable, rather than makes itself.
+  fn has_running_task(&self, idx: &TypedDatabaseIdx) -> bool {
+    let mut values = Vec::new();
+    self.ty_db.values_of(idx, &mut |v| values.push(v));
+    values.iter().any(|v| {
+      let expr = self.ty_db.expr(v);
+      if !self.holds_task(&expr.ty()) {
+        return false;
+      }
+      match expr {
+        TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. } => true,
+        // (Made by the call, unless it's given one.)
+        TypedExpr::FunctionCall { args, .. } => args.iter().any(|a| self.has_running_task(a)),
+        // Waited for before the call is made.
+        TypedExpr::Await { .. } | TypedExpr::Sync { .. } => false,
+        other => other.children().iter().any(|c| self.has_running_task(c)),
+      }
+    })
+  }
+
+  /// Whether a value of type `ty` is a task, or has one in an element or a field.
+  pub fn holds_task(&self, ty: &Ty) -> bool {
+    self.holds_task_in(ty, &mut Vec::new())
+  }
+
+  fn holds_task_in(&self, ty: &Ty, inside: &mut Vec<String>) -> bool {
+    match ty {
+      Ty::Task(_) => true,
+      Ty::Array(ArrayTy::Of(elem)) => self.holds_task_in(elem, inside),
+      Ty::Array(ArrayTy::Elements(elems)) => elems.iter().any(|e| self.holds_task_in(e, inside)),
+      Ty::Object(Some(fields)) => fields.values().any(|f| self.holds_task_in(f, inside)),
+      Ty::Union(members) => members.iter().any(|m| self.holds_task_in(m, inside)),
+      Ty::Instance(name, args) => {
+        if args.iter().any(|a| self.holds_task_in(a, inside)) {
+          return true;
+        }
+        // (A struct may hold others of itself.)
+        if inside.contains(name) {
+          return false;
+        }
+        inside.push(name.clone());
+        let fields = self.struct_fields.get(name);
+        fields.is_some_and(|fs| fs.iter().any(|(_, f)| self.holds_task_in(f, inside)))
+      }
+      _ => false,
+    }
   }
 }

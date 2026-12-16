@@ -64,6 +64,21 @@ Duckstruct.Lib.Values =
       return a + b;
     }
 
+    // `v`, which a function called with `sync` waits for: its value already, unless it's a
+    // task that was running before the call, which only `await` can wait for.
+    function finished(v) {
+      function running(x) {
+        if (x instanceof Promise) return true;
+        if (Array.isArray(x)) return x.some(running);
+        return isObject(x) && !(x instanceof Uint8Array) && Object.values(x).some(running);
+      }
+      if (running(v)) {
+        console.error("`sync` can't wait for a task that's already running");
+        process.exit(1);
+      }
+      return v;
+    }
+
     // `xs[i]`: the element, or else the program stops with why, as a failed `?` at the
     // top level does (the Playground stands in for `process`).
     // The range is checked first, as the LLVM backend does: `5.5` is out of range.
@@ -87,5 +102,5 @@ Duckstruct.Lib.Values =
       return out;
     }
 
-    return { equals: equals, add: add, index: index, range: range };
+    return { equals: equals, add: add, index: index, range: range, finished: finished };
   })();

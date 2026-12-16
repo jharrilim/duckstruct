@@ -123,6 +123,18 @@ let config = (sync load("config.txt"))?
 print(config)
 ```
 
+Tasks started in the call's arguments are run the same way, so `sync f(g())` works when `f`
+takes a task. With the JavaScript backend, that's as far as it goes: nothing else can happen
+during a `sync` call, so it can't wait for a task that's already running. Use `await` for
+that:
+
+```duckstruct nocheck
+let job = work(1)
+print(sync double(work(1)))   // fine: `work(1)` is started by this call
+print(sync double(job))       // an error in JavaScript: `job` is already running
+print(double(job).await)      // fine
+```
+
 ## How tasks run
 
 Tasks run one at a time on a single thread, taking turns while they wait, so they never

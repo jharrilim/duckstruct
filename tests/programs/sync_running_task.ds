@@ -1,0 +1,11 @@
+// skip-llvm: a native build can wait for it
+// A function called with `sync` can't wait for a task that was started before, as nothing can
+// go on meanwhile in JavaScript. One given to it is an error when compiling; one it gets
+// from elsewhere ends the program.
+use time::{ sleep }
+
+f later(n: number) = { sleep(1).await; n }
+let t = later(1)
+f uses() = t.await + 1
+print("before")
+print(sync uses())

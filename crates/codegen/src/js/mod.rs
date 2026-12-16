@@ -242,6 +242,9 @@ pub struct JsGenerator<'tycheck> {
   /// Generating a blocking version of a function (`name__sync`, for `sync`): `await` is
   /// direct, and calls to async functions call their blocking versions.
   sync_mode: Cell<bool>,
+  /// And whether it's only an argument of a `sync` call, in code that isn't blocking: an
+  /// `await` there waits as ever.
+  in_sync_argument: Cell<bool>,
   /// Functions the generated code calls beside the program's definitions, in the order
   /// first needed; each is emitted once.
   wanted: RefCell<Vec<Wanted>>,
@@ -302,6 +305,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       dynamic_trait_uses: RefCell::new(HashSet::new()),
       blocking_trait_uses: RefCell::new(HashSet::new()),
       sync_mode: Cell::new(false),
+      in_sync_argument: Cell::new(false),
       wanted: RefCell::new(Vec::new()),
       method_names: RefCell::new(HashMap::new()),
       method_types,
@@ -311,7 +315,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// Whether evaluating `idx` pauses, in the code being generated: never in a blocking
   /// version.
   fn awaits(&self, idx: &TypedDatabaseIdx) -> bool {
-    !self.sync_mode.get() && self.tycheck.ty_db.contains_await(idx)
+    (!self.sync_mode.get() || self.in_sync_argument.get()) && self.tycheck.ty_db.contains_await(idx)
   }
 
   /// `((params) => body)(args)`, the immediately-called function expressions use to
@@ -370,9 +374,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// `await e`: a task's value; for an array (or object) of tasks, each one's value in
   /// the same shape. In a blocking version, values are already there.
   fn generate_await(&self, expr: &TypedDatabaseIdx) -> String {
+    if self.in_sync_argument.get() {
+      return self.in_mode(false, false, || self.generate_await(expr));
+    }
     let inner = self.generate_expr(expr);
+    let node = self.tycheck.ty_db.expr(expr);
     if self.sync_mode.get() {
-      return inner;
+      // Unless it's one that was running already, which nothing can wait for here.
+      return if self.tycheck.holds_task(&node.ty())
+        && !matches!(node, TypedExpr::FunctionCall { .. })
+      {
+        self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        format!("{}.finished({})", VALUES, inner)
+      } else {
+        inner
+      };
     }
     match self.tycheck.ty_db.expr(expr).ty() {
       Ty::Array(_) => self.waiting(format!("Promise.all({})", inner)),
@@ -382,6 +398,33 @@ impl<'tycheck> JsGenerator<'tycheck> {
       )),
       _ => self.waiting(inner),
     }
+  }
+
+  /// What `generate` gives in a blocking version (`blocking`), or in an argument of a
+  /// `sync` call (`argument` too), or in neither.
+  fn in_mode<T>(&self, blocking: bool, argument: bool, generate: impl FnOnce() -> T) -> T {
+    let outer = (
+      self.sync_mode.replace(blocking),
+      self.in_sync_argument.replace(argument),
+    );
+    let out = generate();
+    self.sync_mode.set(outer.0);
+    self.in_sync_argument.set(outer.1);
+    out
+  }
+
+  /// The arguments of a call that `sync` runs: a task is made by its call's blocking
+  /// version, which gives its value.
+  fn sync_arguments(&self, args: &[TypedDatabaseIdx]) -> Vec<String> {
+    let generate = |a: &TypedDatabaseIdx| {
+      let holds_task = self.tycheck.holds_task(&self.tycheck.ty_db.expr(a).ty());
+      if holds_task && !self.sync_mode.get() {
+        self.in_mode(true, true, || self.generate_expr(a))
+      } else {
+        self.generate_expr(a)
+      }
+    };
+    args.iter().map(generate).collect()
   }
 
   /// The top-level name of the function `def` is, when it's a top-level function: named,
@@ -442,10 +485,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
     else {
       return String::new();
     };
-    let was = self.sync_mode.replace(false);
-    let body_js = self.generate_expr(body);
-    let is_async = self.awaits(body);
-    self.sync_mode.set(was);
+    let (body_js, is_async) = self.in_mode(false, false, || {
+      (self.generate_expr(body), self.awaits(body))
+    });
     let body_js = self.returning(body, &body_js);
     self.function(is_async, name, &js_params(params.keys()), &body_js)
   }
@@ -590,6 +632,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
       .collect::<Vec<_>>()
       .join(", ");
     format!("{}.{}({})", recv, method, args_str)
+  }
+
+  /// Whether a call to `def` giving `ty` is to its blocking version, in one: if it gives a
+  /// task, or makes some and gives them in something else (`f both() = [work(1), work(2)]`).
+  fn runs_blocking(&self, def: &TypedDatabaseIdx, ty: &Ty) -> bool {
+    matches!(ty, Ty::Task(_))
+      || (self.tycheck.holds_task(ty)
+        && (self.top_level_function(def).is_some() || self.method_types.contains_key(def)))
   }
 
   /// A call to `def`'s blocking version (`name__sync`), queued to be emitted. Only a
@@ -925,9 +975,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     else {
       return String::new();
     };
-    let was = self.sync_mode.replace(true);
-    let body_js = self.generate_expr(body);
-    self.sync_mode.set(was);
+    let body_js = self.in_mode(true, false, || self.generate_expr(body));
     format!(
       "function {}__sync({}) {{ {} }}",
       name,
@@ -1202,7 +1250,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
 
         let blocking =
-          self.sync_mode.get() && matches!(self.tycheck.ty_db.expr(expr_idx).ty(), Ty::Task(_));
+          self.sync_mode.get() && self.runs_blocking(def, &self.tycheck.ty_db.expr(expr_idx).ty());
         // A trait's method, for a receiver of a known type (before the names below, which
         // it may have too).
         if let Some(method) = self.method_name(def) {
@@ -1728,8 +1776,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           ty: Ty::Task(_),
           ..
         } => {
-          let arg_list: Vec<String> = args.iter().map(|a| self.generate_expr(a)).collect();
-          let args_str = arg_list.join(", ");
+          let args_str = self.sync_arguments(args).join(", ");
           self.blocking_call(def, &args_str)
         }
         TypedExpr::DynamicMethodCall {

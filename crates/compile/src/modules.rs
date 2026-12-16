@@ -129,7 +129,8 @@ pub fn check_linked(
   backend: duckstruct_std::Backend,
 ) -> TyCheck {
   let native_only = native_only_uses(&program, modules, backend);
-  let mut tycheck = check_linked_module(program, imports, modules, backend);
+  let for_js = backend == duckstruct_std::Backend::Js;
+  let mut tycheck = check_linked_module(program, imports, modules, backend, for_js);
   for d in native_only {
     tycheck.diagnostics.push(d);
   }
@@ -138,11 +139,13 @@ pub fn check_linked(
 
 /// [`check_linked`] without the check that the modules it uses can be compiled for
 /// `backend`: for a module of the program's own, which the program's check reports for.
+/// `for_js`: whether what can't be done in JavaScript is an error.
 fn check_linked_module(
   program: Root,
   imports: &hir::Imports,
   modules: &[LoadedModule],
   backend: duckstruct_std::Backend,
+  for_js: bool,
 ) -> TyCheck {
   let linked = modules
     .iter()
@@ -161,6 +164,7 @@ fn check_linked_module(
   let mut tycheck = TyCheck::new(hir);
   tycheck.stdlib_exports = Some(duckstruct_std::stdlib_module_exporting);
   tycheck.stdlib_modules = Some(duckstruct_std::is_stdlib_module);
+  tycheck.sync_needs_calls = for_js;
   tycheck.infer_with_modules(
     None,
     (!prelude.is_empty()).then_some(prelude.as_slice()),
@@ -493,6 +497,7 @@ impl Loader<'_> {
       &imports,
       &self.modules,
       duckstruct_std::Backend::Js,
+      false,
     );
     if dep_tycheck.diagnostics.has_errors() {
       return Err(emit_human_string(
@@ -1309,6 +1314,49 @@ impl Double for number { f double(self) = self * 2 }
       assert!(out.contains(why), "{}", out);
       assert_eq!(out.matches("error[").count(), 1, "{}", out);
     }
+  }
+
+  /// Nothing goes on during a `sync` call in JavaScript, so it can't be given a task that's
+  /// already running. One made in its arguments is fine, and natively both are.
+  #[test]
+  fn sync_cannot_be_given_a_running_task_on_javascript() {
+    let start = "use time::{ sleep }\nf later(n: number) = { sleep(1).await; n }\n\
+      struct Held { job: Task<number> }\nf opens(h: Held) = h.job.await\n\
+      f waits(t: Task<number>) = t.await\nf sum(ts: [Task<number>]) = { let [a] = ts.await; a }\n\
+      let t = later(1)\nlet h = Held { job: later(2) }\n";
+    for refused in [
+      "sync waits(t)",
+      "sync sum([t])",
+      "sync sum([later(1), t])",
+      "sync opens(h)",
+      "sync opens(Held { job: t })",
+      "sync waits(h.job)",
+      "sync waits(if t.await == 1 { t } else { later(1) })",
+    ] {
+      let program = format!("{start}print({refused})\n");
+      let (_, out) = check(&program, &[]);
+      assert!(
+        out.contains("error[type::sync]: `sync` can't wait for a task that's already running"),
+        "{refused}: {out}"
+      );
+      assert_eq!(out.matches("error[").count(), 1, "{refused}: {out}");
+      let (_, out) = check_for(&program, &[], duckstruct_std::Backend::Llvm);
+      assert!(!out.contains("error["), "{refused}: {out}");
+    }
+    for fine in [
+      "sync waits(later(1))",
+      "sync sum([later(1)])",
+      "sync opens(Held { job: later(1) })",
+      "sync waits(later(t.await))",
+      "sync later(h.job.await)",
+    ] {
+      let (_, out) = check(&format!("{start}print({fine})\n"), &[]);
+      assert!(!out.contains("error["), "{fine}: {out}");
+    }
+    // In a function, it's the one it was given.
+    let inside = format!("{start}f g(x: Task<number>) = sync waits(x)\nprint(g(t))\n");
+    let (_, out) = check(&inside, &[]);
+    assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
   }
 
   /// JavaScript runs in the browser: a module that needs the system is an error there,

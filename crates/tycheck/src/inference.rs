@@ -76,6 +76,9 @@ pub struct TyCheck {
   /// Whether a linked module is the standard library's (`http`): its traits come with the
   /// types it declares (see `opaque.rs`). Set by the compiler, which has the library.
   pub stdlib_modules: Option<fn(&str) -> bool>,
+  /// Whether it's for JavaScript, where nothing can wait for a task that's already running
+  /// without pausing: giving one to a `sync` call is an error. Set by the compiler.
+  pub sync_needs_calls: bool,
   /// The linked module whose code is being checked (`None`: the program's own). See
   /// [`Diagnostics::context`].
   origin: Option<Rc<str>>,
@@ -334,6 +337,7 @@ impl TyCheck {
       learned_elements: HashSet::default(),
       stdlib_exports: None,
       stdlib_modules: None,
+      sync_needs_calls: false,
       origin: None,
       entry_call: None,
       module_calls: CallPath::default(),

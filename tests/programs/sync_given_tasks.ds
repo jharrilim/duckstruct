@@ -1,0 +1,51 @@
+// A `sync` call given tasks, made in its arguments: they're run blocking too, wherever in
+// the arguments they are. An `await` written there waits as ever.
+use time::{ sleep, within }
+
+f later(n: number) = { sleep(1).await; n }
+f waits(t: Task<number>) = t.await + 1
+
+print(sync waits(later(1)))
+print(sync waits(if sync later(1) == 1 { later(2) } else { later(3) }))
+
+f sum(ts: [Task<number>]) = { let [a, b] = ts.await; a + b }
+print(sync sum([later(1), later(2)]))
+f both(o: { a: Task<number>, b: Task<number> }) = { let v = o.await; v.a * v.b }
+print(sync both({ a: later(3), b: later(4) }))
+
+struct Held { job: Task<number> }
+f opens(h: Held) = h.job.await + 1
+print(sync opens(Held { job: later(5) }))
+
+struct Adds { n: number }
+trait Uses { f go(self, t: Task<number>); f make(self); }
+impl Uses for Adds {
+  f go(self, t: Task<number>) = t.await + self.n
+  f make(self) = later(self.n)
+}
+print(sync (Adds { n: 10 }).go(later(1)))
+print(sync waits((Adds { n: 20 }).make()))
+
+// Functions that aren't async themselves, but start tasks.
+f starts(n: number) = later(n)
+f many() = [later(1), later(2)]
+f all() = { let [a, b] = many().await; a + b }
+print(sync waits(starts(6)))
+print(sync all())
+print(sync sum(many()))
+
+// Waited for before the call.
+let t = later(4)
+print(sync waits(later(t.await)))
+print(sync waits({ let n = t.await; later(n + 1) }))
+
+f quick(ms: number) = match within(ms, later(30)).await {
+  Result::Ok { value } => value,
+  Result::Err { error } => 0,
+}
+print(sync waits(quick(500)))
+
+// In a function called with `sync`, and in one that isn't.
+f inside(n: number) = { let a = sync waits(later(n)); let t = later(a); waits(t).await }
+print(sync inside(1))
+print(inside(1).await)

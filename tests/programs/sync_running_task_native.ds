@@ -1,0 +1,11 @@
+// skip-js: nothing can go on during a `sync` call in JavaScript (see sync_running_task.ds)
+// A `sync` call waits for a task that was started before it, whether given it or not.
+use time::{ sleep }
+
+f later(n: number) = { sleep(1).await; n }
+f waits(t: Task<number>) = t.await + 1
+let t = later(1)
+f uses() = t.await + 2
+print(sync uses())
+print(sync waits(t))
+print(sync waits(later(2)))
