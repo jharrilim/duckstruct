@@ -64,7 +64,16 @@ pub(crate) enum StrMethod {
   /// and `__env_get(name)`, its value (`""` when it isn't). `getenv`, copied.
   EnvHas,
   EnvGet,
+  /// And `__os_arg_count()`, how many arguments the program was given (its own name, the
+  /// first of `argv`, isn't one), and `__os_arg(i)`, a copy of one, from 0. `main` keeps them
+  /// in `ARGC` and `ARGV`.
+  ArgCount,
+  Arg,
 }
+
+/// The globals `main` keeps its parameters in, in a program that reads its arguments.
+pub(crate) const ARGC: &str = "ds_argc";
+pub(crate) const ARGV: &str = "ds_argv";
 
 impl StrMethod {
   pub(crate) const ALL: &'static [StrMethod] = &[
@@ -108,6 +117,8 @@ impl StrMethod {
       StrMethod::FromCode => "__from_code",
       StrMethod::EnvHas => "__env_has",
       StrMethod::EnvGet => "__env_get",
+      StrMethod::ArgCount => "__os_arg_count",
+      StrMethod::Arg => "__os_arg",
     }
   }
 
@@ -115,7 +126,7 @@ impl StrMethod {
     StrMethod::ALL.iter().copied().find(|m| m.name() == name)
   }
 
-  /// The `json` or `os` module's leaf `name`.
+  /// The `json` or `os` module's leaf `name`, of those that take one argument.
   pub(crate) fn leaf(name: &str) -> Option<StrMethod> {
     [
       StrMethod::ParseNumber,
@@ -123,6 +134,7 @@ impl StrMethod {
       StrMethod::FromCode,
       StrMethod::EnvHas,
       StrMethod::EnvGet,
+      StrMethod::Arg,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -133,9 +145,15 @@ impl StrMethod {
     self == StrMethod::Join
   }
 
-  /// Whether its first argument is a number rather than a string (`__from_code`).
+  /// Whether its first argument is a number rather than a string (`__from_code`,
+  /// `__os_arg`).
   pub(crate) fn takes_a_number_first(self) -> bool {
-    self == StrMethod::FromCode
+    matches!(self, StrMethod::FromCode | StrMethod::Arg)
+  }
+
+  /// Whether it reads the program's arguments, which `main` then has to keep.
+  pub(crate) fn reads_arguments(self) -> bool {
+    matches!(self, StrMethod::ArgCount | StrMethod::Arg)
   }
 
   /// Whether its arguments (after the string) are numbers; otherwise they're strings.
@@ -145,6 +163,16 @@ impl StrMethod {
 }
 
 impl<'ctx> Rc<'_, 'ctx> {
+  /// `ARGC` or `ARGV`, empty until `main` starts.
+  pub(crate) fn argument_global(&self, name: &str, ty: BasicTypeEnum<'ctx>) -> PointerValue<'ctx> {
+    let global = self.module.get_global(name).unwrap_or_else(|| {
+      let global = self.module.add_global(ty, None, name);
+      global.set_initializer(&ty.const_zero());
+      global
+    });
+    global.as_pointer_value()
+  }
+
   /// `ds_str_<method>(s, args...)`: numbers are doubles, results a double (`length`,
   /// `index_of`), a bool, a new string, or a new array of new strings (`split`, `chars`).
   pub(crate) fn string_method(&self, method: StrMethod) -> Result<FunctionValue<'ctx>, String> {
@@ -585,6 +613,31 @@ impl<'ctx> Rc<'_, 'ctx> {
         let strlen = rc.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
         let len = returned(e(b.build_call(strlen, &[v.into()], "len"))?)?.into_int_value();
         let r = rc.call_ptr(b, rc.str_from()?, &[v.into(), len.into()])?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::ArgCount => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {
+        let i32_t = rc.context.i32_type();
+        let argc = rc.argument_global(ARGC, i32_t.into());
+        let n = e(b.build_load(i32_t, argc, "argc"))?.into_int_value();
+        let n = e(b.build_int_sub(n, i32_t.const_int(1, false), "n"))?;
+        // A program can be started without even its name.
+        let none = e(b.build_int_compare(IntPredicate::SLT, n, i32_t.const_zero(), "none"))?;
+        let n = e(b.build_select(none, i32_t.const_zero(), n, "n"))?.into_int_value();
+        let n = e(b.build_signed_int_to_float(n, f64_t, "count"))?;
+        e(b.build_return(Some(&n))).map(|_| ())
+      }),
+      StrMethod::Arg => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
+        let i64_t = rc.context.i64_type();
+        let i = f.get_nth_param(0).expect("index").into_float_value();
+        let i = e(b.build_float_to_signed_int(i, i64_t, "i"))?;
+        let at = e(b.build_int_add(i, i64_t.const_int(1, false), "at"))?;
+        let argv = rc.argument_global(ARGV, ptr.into());
+        let argv = e(b.build_load(ptr, argv, "argv"))?.into_pointer_value();
+        let slot = unsafe { e(b.build_gep(ptr, argv, &[at], "slot"))? };
+        let arg = e(b.build_load(ptr, slot, "arg"))?.into_pointer_value();
+        let strlen = rc.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
+        let len = returned(e(b.build_call(strlen, &[arg.into()], "len"))?)?.into_int_value();
+        let r = rc.call_ptr(b, rc.str_from()?, &[arg.into(), len.into()])?;
         e(b.build_return(Some(&r))).map(|_| ())
       }),
       StrMethod::CodeOf => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {

@@ -20,7 +20,8 @@ pub use link::{
   LinkProblem, Location, Module, MAP, RUN_TESTS,
 };
 pub use prelude::{
-  FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, PRELUDE, SQLITE_PRELUDE,
+  FILE_PRELUDE, HIDDEN_PRELUDE, HTTP_PRELUDE, MODULE_PRELUDES, NET_PRELUDE, OS_PRELUDE, PRELUDE,
+  SQLITE_PRELUDE,
 };
 
 pub type DatabaseIdx = data_structures::arena::Idx<Expr>;

@@ -36,6 +36,9 @@ enum Command {
     /// Build for `js` (run by Node) or `llvm`, rather than what the project says
     #[arg(long, value_name = "BACKEND")]
     target: Option<Backend>,
+    /// What the program is given as its own arguments, after `--`
+    #[arg(last = true)]
+    args: Vec<std::ffi::OsString>,
   },
 
   /// Run the tests in a project's files: `test "name" { ... }`
@@ -155,8 +158,8 @@ pub fn run() -> Result<()> {
     return Ok(());
   }
 
-  if let Some(Command::Run { path, target }) = args.command {
-    std::process::exit(commands::run::run(path, target));
+  if let Some(Command::Run { path, target, args }) = args.command {
+    std::process::exit(commands::run::run(path, target, &args));
   }
 
   if let Some(Command::Test {

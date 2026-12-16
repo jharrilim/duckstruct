@@ -77,7 +77,23 @@ pub(crate) fn build_module<'ctx>(
       module.add_function(&f.name, ret.fn_type(&params, false), None),
     );
   }
-  let main = module.add_function("main", context.i32_type().fn_type(&[], false), None);
+  // It takes the program's arguments if something reads them.
+  let reads_arguments = program
+    .functions
+    .iter()
+    .chain([&program.main])
+    .flat_map(|f| f.blocks.iter())
+    .flat_map(|b| b.insts.iter())
+    .any(|i| matches!(i.op, Op::StrMethod { method, .. } if method.reads_arguments()));
+  let main_params: &[BasicMetadataTypeEnum] = if reads_arguments {
+    &[
+      context.i32_type().into(),
+      context.ptr_type(inkwell::AddressSpace::default()).into(),
+    ]
+  } else {
+    &[]
+  };
+  let main = module.add_function("main", context.i32_type().fn_type(main_params, false), None);
   // A top level that awaits is a coroutine of its own, which `main` starts.
   let top = program.main.coroutine.then(|| {
     let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
@@ -262,6 +278,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
     // Block parameters become phis, filled in once every block is emitted.
     let mut phis: HashMap<Var, PhiValue<'ctx>> = HashMap::new();
+    if is_main {
+      builder.position_at_end(blocks[&BlockId(0)]);
+      self.keep_arguments(llvm)?;
+    }
     for id in &order {
       builder.position_at_end(blocks[id]);
       for p in &func.block(*id).params {
@@ -366,6 +386,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
           e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
           e(builder.build_unreachable())?;
         }
+        Terminator::Exit(v) => {
+          // `exit`, as returning from `main` does: what's open is closed (a database).
+          let i32_t = context.i32_type();
+          let exit = self.module.get_function("exit").unwrap_or_else(|| {
+            let ty = context.void_type().fn_type(&[i32_t.into()], false);
+            let f = self.module.add_function("exit", ty, None);
+            f.set_linkage(inkwell::module::Linkage::External);
+            f
+          });
+          let status =
+            e(builder.build_float_to_signed_int(values[v].into_float_value(), i32_t, "status"))?;
+          e(builder.build_call(exit, &[status.into()], ""))?;
+          e(builder.build_unreachable())?;
+        }
         Terminator::Abort => {
           let module = self.module;
           let abort = module.get_function("abort").unwrap_or_else(|| {
@@ -409,6 +443,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
     e(self.builder.build_unconditional_branch(co.cleanup)).map(|_| ())
   }
 
+  /// At the start of `main`: its parameters, if it has them, where `os::args` reads them.
+  fn keep_arguments(&self, main: FunctionValue<'ctx>) -> Result<(), String> {
+    use crate::llvm::string_methods::{ARGC, ARGV};
+    for (param, name) in main.get_param_iter().zip([ARGC, ARGV]) {
+      let global = self.rc().argument_global(name, param.get_type());
+      e(self.builder.build_store(global, param))?;
+    }
+    Ok(())
+  }
+
   /// The end of `main`: run the tasks still to finish, release the globals (so the memory
   /// report's `live` counts only what leaked), report, and return 0.
   fn finish_main(&self) -> Result<(), String> {
@@ -445,6 +489,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
   ) -> Result<(), String> {
     let builder = self.builder;
     builder.position_at_end(self.context.append_basic_block(main, "entry"));
+    self.keep_arguments(main)?;
     let task = e(builder.build_call(top, &[], "top"))?;
     let task = match task.try_as_basic_value() {
       ValueKind::Basic(v) => v,

@@ -37,6 +37,9 @@ pub const RUNTIME_C: &str = include_str!("net.c");
 /// The `testing` module's C runtime, which a program with tests is linked with too.
 pub const TESTING_C: &str = include_str!("testing.c");
 
+/// Running other programs, for the `os` module: linked too into a program that can start one.
+pub const PROCESS_C: &str = include_str!("process.c");
+
 /// Waits for sockets and, if it's given one (not -1), a file descriptor: `int
 /// ds_net_wait(int fd)`. Gives 1 if it finished a task, plus 2 if `fd` can be read.
 pub(crate) const WAIT: &str = "ds_net_wait";
@@ -102,7 +105,7 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     }
     let ty = match op {
       op if op.gives_number() => f64_t.fn_type(&params, false),
-      NetOp::Address => ptr_t.fn_type(&params, false),
+      op if op.gives_text() => ptr_t.fn_type(&params, false),
       _ => self.context.void_type().fn_type(&params, false),
     };
     self.external(&format!("ds_net_{}", op.name()), ty)

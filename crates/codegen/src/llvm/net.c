@@ -34,6 +34,11 @@
  *   saves connecting, and TLS's handshake. Those kept wait for nothing, so they don't keep
  *   the program running, and they're closed after `IDLE_MS`, or when there are too many.
  *
+ * - A child's stdin, stdout or stderr (`process.c`, in a program compiled with `DS_PROCESS`) is
+ *   a connection that's a `pipe`, which goes one way. Only the system calls differ: it's
+ *   `read()` and `write()`, and closing it is the end of its writes. `ds_net_wait` watches for
+ *   children's ends too.
+ *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
  * `CLOSED`. */
@@ -145,6 +150,8 @@ typedef struct {
   char *name;
   void *tls;
   short read_wants, write_wants;
+  /* Whether it's one end of a child's pipe. Its `fd` is -1 once its writes have ended. */
+  int pipe;
   /* Whether anything has arrived since it was made, or taken. */
   int answered;
   /* While it's kept: where it goes, as who kept it says, and when to close it, by
@@ -177,6 +184,14 @@ typedef struct job {
   struct addrinfo *found;
   int err;
 } job;
+
+#ifdef DS_PROCESS
+/* Children (`process.c`): what to watch to hear of one's end, or -1; what to do then; and
+ * forgetting that a task waits for one. */
+int ds_process_fd(void);
+void ds_process_ended(void);
+void ds_process_drop(void *task);
+#endif
 
 #ifdef DS_CANCEL
 /* Cancelling (`cancel.c`): a `within`'s time is up. */
@@ -270,11 +285,18 @@ static const char *errno_name(int err) {
   case ENOMEM: return "ENOMEM";
   case EINVAL: return "EINVAL";
   case ENETDOWN: return "ENETDOWN";
+  case ENOENT: return "ENOENT";
+  case ENOTDIR: return "ENOTDIR";
+  case ENOEXEC: return "ENOEXEC";
+  case E2BIG: return "E2BIG";
+  case EAGAIN: return "EAGAIN";
+  case ELOOP: return "ELOOP";
+  case ENAMETOOLONG: return "ENAMETOOLONG";
   default: return "EIO";
   }
 }
 
-#ifdef DS_TLS
+#if defined(DS_TLS) || defined(DS_PROCESS)
 const char *ds_net_errno_name(int err) { return errno_name(err); }
 #endif
 
@@ -428,7 +450,12 @@ static int freed_a_handle(int err) {
   return s != NULL;
 }
 
+/* Keeps `fd` to this program: one it starts (`process.c`) would otherwise hold it open too, and
+ * so a server's port, after this one has ended. */
+static void to_ourselves(int fd) { fcntl(fd, F_SETFD, FD_CLOEXEC); }
+
 static void nonblocking(int fd) {
+  to_ourselves(fd);
   int flags = fcntl(fd, F_GETFL, 0);
   fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
@@ -540,7 +567,8 @@ static void receive(sock *s) {
     return;
   }
   make_room(s);
-  ssize_t got = recv(s->fd, s->buf + s->len, CHUNK, 0);
+  ssize_t got = s->pipe ? read(s->fd, s->buf + s->len, CHUNK)
+                        : recv(s->fd, s->buf + s->len, CHUNK, 0);
   if (got > 0) {
     s->answered = 1;
     s->len += got;
@@ -562,6 +590,14 @@ static void send_writes(sock *s) {
       free_op(pop(&s->writes));
       continue;
     }
+    if (w->what == CLOSE_WRITE && s->pipe) {
+      close(s->fd);
+      s->fd = -1;
+      succeed(w->task, 0);
+      free_op(pop(&s->writes));
+      fail_all(&s->writes, "CLOSED");
+      return;
+    }
     if (w->what == CLOSE_WRITE) {
       if (shutdown(s->fd, SHUT_WR) == 0 || errno == ENOTCONN) succeed(w->task, 0);
       else fail(w->task, errno_name(errno));
@@ -581,7 +617,9 @@ static void send_writes(sock *s) {
       if (s->write_within) s->write_by = now_ms() + s->write_within;
       if (w->off < w->len) continue;
     } else if (w->off < w->len) {
-      ssize_t sent = send(s->fd, w->data + w->off, (size_t)(w->len - w->off), MSG_NOSIGNAL);
+      size_t left = (size_t)(w->len - w->off);
+      ssize_t sent = s->pipe ? write(s->fd, w->data + w->off, left)
+                             : send(s->fd, w->data + w->off, left, MSG_NOSIGNAL);
       if (sent < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
         fail_all(&s->writes, errno_name(errno));
@@ -901,6 +939,7 @@ static void look_up(int for_what, void *task, const char *host, const char *port
       return;
     }
     nonblocking(lookup_pipe[0]);
+    to_ourselves(lookup_pipe[1]);
     pthread_t thread;
     pthread_create(&thread, NULL, lookup_worker, NULL);
     pthread_detach(thread);
@@ -1066,7 +1105,7 @@ void ds_net_read(void *task, double handle, double mode, double n) {
 void ds_net_write(void *task, double handle, const void *data) {
   pending++;
   sock *s = lookup_handle(handle);
-  if (!s || s->kind != CONNECTION) {
+  if (!s || s->kind != CONNECTION || s->fd < 0) {
     fail(task, "CLOSED");
     return;
   }
@@ -1081,7 +1120,7 @@ void ds_net_write(void *task, double handle, const void *data) {
 void ds_net_close_write(void *task, double handle) {
   pending++;
   sock *s = lookup_handle(handle);
-  if (!s || s->kind != CONNECTION) {
+  if (!s || s->kind != CONNECTION || s->fd < 0) {
     fail(task, "CLOSED");
     return;
   }
@@ -1400,14 +1439,32 @@ static void expire(void) {
   }
 }
 
-#if defined(DS_CANCEL) || defined(DS_TESTING)
-/* For `cancel.c` and `testing.c`, about tasks of their own: one they will end, and its end. */
+#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS)
+/* For `cancel.c`, `testing.c` and `process.c`, about tasks of their own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
 }
 
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
+#endif
+
+#ifdef DS_PROCESS
+/* For `process.c`: the same, with a number and a copy of `text`. */
+void ds_net_end_with(void *task, int ok, double n, const char *text) {
+  ready(task, ok, n, NULL, 0, "");
+  if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
+}
+
+/* A slot for `fd`, one end of a child's pipe, or 0 if the table is full (it's then closed). */
+double ds_net_pipe(int fd) {
+  setup();
+  nonblocking(fd);
+  int64_t i = new_slot(CONNECTION, fd);
+  if (i < 0) return 0;
+  slots[i].pipe = 1;
+  return handle_of(i);
+}
 #endif
 
 #ifdef DS_CANCEL
@@ -1484,6 +1541,9 @@ void ds_net_drop(void *task) {
     fail(task, "");
     return;
   }
+#ifdef DS_PROCESS
+  ds_process_drop(task);
+#endif
 }
 #endif
 
@@ -1519,12 +1579,17 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int extra = (fd >= 0) + (resolving > 0);
+  int ended = -1;
+#ifdef DS_PROCESS
+  ended = ds_process_fd();
+#endif
+  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
   if (fd >= 0) fds[n++] = (struct pollfd){.fd = fd, .events = POLLIN};
   if (resolving > 0) fds[n++] = (struct pollfd){.fd = lookup_pipe[0], .events = POLLIN};
+  if (ended >= 0) fds[n++] = (struct pollfd){.fd = ended, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -1541,7 +1606,11 @@ int ds_net_wait(int fd) {
   if (got > 0) {
     nfds_t k = 0;
     if (fd >= 0) readable = fds[k++].revents != 0;
-    if (resolving > 0 && fds[k++].revents) take_lookups();
+    int looked_up = resolving > 0 && fds[k++].revents;
+#ifdef DS_PROCESS
+    if (ended >= 0 && fds[k].revents) ds_process_ended();
+#endif
+    if (looked_up) take_lookups();
     for (nfds_t at = first_socket; at < n; at++) {
       short revents = fds[at].revents;
       if (!revents) continue;

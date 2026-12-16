@@ -102,6 +102,44 @@ fn the_exit_status_is_the_programs() {
   }
 }
 
+/// What follows `--` is the program's. A stand-in for `node` says what it was given.
+#[cfg(unix)]
+#[test]
+fn arguments_after_two_dashes_are_the_programs() {
+  use std::os::unix::fs::PermissionsExt;
+  let dir = project("js", "print(1)\n");
+  let node = dir.path().join("node");
+  std::fs::write(
+    &node,
+    "#!/bin/sh\nshift\nfor a in \"$@\"; do echo \"<$a>\"; done\n",
+  )
+  .unwrap();
+  std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+  for (args, given) in [
+    (vec!["run"], ""),
+    (vec!["run", "--"], ""),
+    (
+      vec!["run", "--", "a b", "", "--target"],
+      "<a b>\n<>\n<--target>\n",
+    ),
+    (vec!["run", ".", "--target", "js", "--", "a"], "<a>\n"),
+  ] {
+    let out = ds(dir.path(), &args)
+      .env("PATH", dir.path())
+      .output()
+      .unwrap();
+    assert_eq!(
+      text(&out.stdout),
+      given,
+      "{:?}: {}",
+      args,
+      text(&out.stderr)
+    );
+  }
+  let out = run(dir.path(), &["run", ".", "a"]);
+  assert!(!out.status.success(), "only after `--`");
+}
+
 #[test]
 fn a_program_that_doesnt_compile_isnt_run() {
   for target in targets() {
@@ -174,4 +212,23 @@ fn a_native_program_runs() {
     .output()
     .unwrap();
   assert_eq!(text(&out.stdout), "quack\n", "{}", text(&out.stderr));
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn a_native_program_gets_its_arguments_and_gives_its_status() {
+  let dir = tempfile::tempdir().unwrap();
+  std::fs::write(
+    dir.path().join("a.ds"),
+    "use os::{ args, exit }\nprint(args())\nexit(args().length())\n",
+  )
+  .unwrap();
+  let out = run(dir.path(), &["run", "a.ds", "--", "a b", "--c"]);
+  assert_eq!(
+    text(&out.stdout),
+    "[\"a b\", \"--c\"]\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert_eq!(out.status.code(), Some(2));
 }

@@ -319,18 +319,18 @@ fn lookup_ty() -> Ty {
   leaf(vec![Ty::String(None)], outcome())
 }
 
-fn handle_ty() -> Ty {
+pub(crate) fn handle_ty() -> Ty {
   leaf(vec![Ty::Number(None)], outcome())
 }
 
-fn read_ty() -> Ty {
+pub(crate) fn read_ty() -> Ty {
   leaf(
     vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
     outcome(),
   )
 }
 
-fn write_ty() -> Ty {
+pub(crate) fn write_ty() -> Ty {
   leaf(vec![Ty::Number(None), Ty::Bytes(None)], outcome())
 }
 
@@ -346,7 +346,7 @@ fn send_to_ty() -> Ty {
   )
 }
 
-fn close_ty() -> Ty {
+pub(crate) fn close_ty() -> Ty {
   leaf(vec![Ty::Number(None)], Ty::Number(None))
 }
 
@@ -385,7 +385,7 @@ fn address_ty() -> Ty {
 }
 
 /// The leaves, with what each is called and its signature.
-const fn external(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
+pub(crate) const fn external(name: &'static str, signature: fn() -> Ty) -> ExternalDescriptor {
   ExternalDescriptor {
     name,
     backends: BackendSet::ALL,

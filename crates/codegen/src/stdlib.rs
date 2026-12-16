@@ -606,7 +606,7 @@ pub fn add_file_read_implementation<'ctx>(
   builder.position_at_end(entry);
   let path = read_fn.get_nth_param(0).unwrap().into_pointer_value();
   let mode_rb = builder
-    .build_global_string_ptr("rb", "read_mode_rb")
+    .build_global_string_ptr("rbe", "read_mode_rb")
     .map_err(|e| e.to_string())?
     .as_pointer_value();
   let fp_call = builder
@@ -760,7 +760,7 @@ pub fn add_file_write_implementation<'ctx>(
   let path = write_fn.get_nth_param(0).unwrap().into_pointer_value();
   let content = write_fn.get_nth_param(1).unwrap().into_pointer_value();
   let mode_wb = builder
-    .build_global_string_ptr("wb", "write_mode_wb")
+    .build_global_string_ptr("wbe", "write_mode_wb")
     .map_err(|e| e.to_string())?
     .as_pointer_value();
   let fp_call = builder

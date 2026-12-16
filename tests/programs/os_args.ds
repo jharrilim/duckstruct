@@ -1,0 +1,13 @@
+// skip-js: `os` needs a native build
+// The tests run this without arguments; `args_and_exit` in tests/programs.rs gives some.
+use os::{ args, exit }
+
+// A branch that exits gives nothing, so the other decides the type.
+f nth(i: number): string = match args().get(i) {
+  Option::Some { value } => value,
+  Option::None => if i < 0 { exit(1) } else { "none" },
+}
+
+print(args())
+print(args().length())
+print(nth(0))

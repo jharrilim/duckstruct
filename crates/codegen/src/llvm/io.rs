@@ -65,6 +65,10 @@ const TAKEN: &str = "ds_io_taken";
 /// mutex is 64).
 const SYNC_BYTES: u64 = 128;
 
+/// `fcntl()`'s command and flag for a descriptor that the programs this one starts don't get,
+/// the same on Linux and macOS.
+const F_SETFD: u64 = 2;
+const FD_CLOEXEC: u64 = 1;
 /// `poll()`'s "can read" event, the same on Linux and macOS.
 const POLLIN: u64 = 1;
 /// How many of the pipe's bytes one wait reads: any number empties it eventually.
@@ -333,11 +337,15 @@ impl<'ctx> Io<'_, 'ctx> {
       sync(WORK, "pthread_cond_init")?;
       let fds = e(b.build_array_alloca(i32_t, i32_t.const_int(2, false), "fds"))?;
       let pipe = io.libc("pipe", i32_t.fn_type(&[ptr_t.into()], false));
+      let fcntl = io.libc("fcntl", i32_t.fn_type(&[i32_t.into(), i32_t.into()], true));
       io.call(b, pipe, &[fds.into()])?;
       for (i, name) in [PIPE_READ, PIPE_WRITE].into_iter().enumerate() {
         let at = unsafe { e(b.build_gep(i32_t, fds, &[i32_t.const_int(i as u64, false)], "end"))? };
         let fd = e(b.build_load(i32_t, at, "fd"))?;
         e(b.build_store(io.global(name, i32_t.into()), fd))?;
+        // Not for a program this one starts (`os::run`).
+        let [set_flags, keep] = [F_SETFD, FD_CLOEXEC].map(|n| i32_t.const_int(n, false));
+        io.call(b, fcntl, &[fd.into(), set_flags.into(), keep.into()])?;
       }
       let thread = e(b.build_alloca(i64_t, "thread"))?;
       let create = io.libc(
