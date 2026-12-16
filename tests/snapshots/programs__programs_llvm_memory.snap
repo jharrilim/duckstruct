@@ -50,7 +50,7 @@ generics: live=0 allocations=7 bytes=196
 guards: live=0 allocations=101 bytes=5372
 http_basic: live=0 allocations=433 bytes=28479
 http_body: live=0 allocations=567 bytes=38742
-http_client: live=0 allocations=11440 bytes=902188
+http_client: live=0 allocations=11221 bytes=922491
 http_errors: live=0 allocations=1378 bytes=216521
 http_keepalive: live=0 allocations=506 bytes=37534
 http_middleware: live=0 allocations=203 bytes=10094
@@ -112,7 +112,7 @@ optional_params_async: live=0 allocations=74 bytes=4231
 os_env: live=0 allocations=1 bytes=106
 own_error: live=0 allocations=75 bytes=5118
 own_error_trait: live=0 allocations=37 bytes=2203
-own_file_error: live=0 allocations=26 bytes=1808
+own_file_error: live=0 allocations=26 bytes=1672
 own_prelude_names: live=0 allocations=71 bytes=4641
 own_result: live=0 allocations=238 bytes=12703
 param_named_like_a_global: live=0 allocations=4 bytes=114

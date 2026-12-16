@@ -98,7 +98,9 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
       });
     }
     let ty = match op {
-      NetOp::Close | NetOp::Log | NetOp::Limit => f64_t.fn_type(&params, false),
+      NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Keep | NetOp::Take => {
+        f64_t.fn_type(&params, false)
+      }
       NetOp::Address => ptr_t.fn_type(&params, false),
       _ => self.context.void_type().fn_type(&params, false),
     };

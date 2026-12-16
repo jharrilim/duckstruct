@@ -231,7 +231,5 @@ Each is a branch with its tests and docs, and leaves everything working.
 
 - **TLS for servers**, when someone needs it without a proxy in front.
 - **Starting TLS on an open connection**, for Postgres.
-- **Keeping connections open** between requests. It matters more here: a handshake costs
-  far more than a TCP connection, and every request makes one. It needs the pool that
-  [http.md](http.md) leaves out.
+- **Keeping connections open** between requests. Done: see [http.md](http.md).
 - **Client certificates.**

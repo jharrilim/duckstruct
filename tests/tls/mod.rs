@@ -1,5 +1,5 @@
-//! TLS connections from native programs, against servers on this machine
-//! (tests/tls/server.py, with Python's and OpenSSL's TLS).
+//! TLS connections, and `http`'s client, from native programs, against servers on this
+//! machine (tests/tls/server.py, with Python's and OpenSSL's TLS).
 
 use super::*;
 use std::collections::HashMap;
@@ -384,4 +384,98 @@ print("${duck.name.length()} ${duck.quacks}")
   .expect("runs");
   assert_eq!(stdout, expected);
   assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+}
+
+/// A connection is used again for the next request to the same place, unless the server's
+/// answer or what it did since says it can't be. Each server answers with the connection's
+/// number and the request's on it.
+#[test]
+fn http_client_reuses_connections() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Client, Response }
+use os::{ env }
+
+let client = Client { timeout: 1500 }
+
+f shown(got: Result<Response, HttpError>): string = match got {
+  Result::Ok { value } => value.body.to_text_lossy(),
+  Result::Err { error } => error.message(),
+}
+
+// Requests one after another.
+f several(url: string, methods: [string]): Task<string> =
+  for method in methods |url| |acc, i| acc + " | " + shown(client.request(method, url).await)
+
+f url(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+
+for name in ["STAYS", "STAYS_PLAIN", "CHUNKED", "ONCE", "SAYS_CLOSE", "TWO_LENGTHS", "SAYS_MORE", "CLOSES_ON_SECOND", "CLOSES_ON_SECOND_TLS"] {
+  print(name + several(url(name), ["GET", "GET", "POST"]).await.slice(url(name).length()))
+}
+// A request that isn't safe to send twice isn't, and the next is on a new connection.
+print("POSTED" + several(url("CLOSES_ON_SECOND"), ["GET", "POST", "GET"]).await.slice(url("CLOSES_ON_SECOND").length()))
+// Nor is one that took too long.
+print("SILENT" + several(url("NEVER_ANSWERS_SECOND"), ["GET", "GET", "GET"]).await.slice(url("NEVER_ANSWERS_SECOND").length()))
+// No body to wait for.
+print("HEAD" + several(url("STAYS_PLAIN"), ["GET"]).await.slice(url("STAYS_PLAIN").length()))
+
+// Several at once each have their own, which the next several share.
+let first = for n in 0..5 { client.get(url("STAYS") + "/" + n) }
+for got in first |0| |n, i| { let _ = got.await; n + 1 }
+let then = for n in 0..5 { client.get(url("STAYS") + "/" + n) }
+let on_new = for got in then |0| |n, i| if shown(got.await).ends_with(".1") { n + 1 } else { n }
+print("AT ONCE ${on_new} on new connections")
+"#;
+  let (_dir, exe) = build("http_client_reuses_connections", source);
+  let mut command = Command::new(&exe);
+  command.env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"));
+  for (name, port) in &servers.ports {
+    let scheme = if matches!(name.as_str(), "stays" | "closes_on_second_tls") {
+      "https"
+    } else {
+      "http"
+    };
+    command.env(name.to_uppercase(), format!("{scheme}://localhost:{port}"));
+  }
+  let started = std::time::Instant::now();
+  let (stdout, stderr) = run_with_stderr(&mut command).expect("runs");
+  let bad = |scheme: &str, name: &str, problem: &str| {
+    format!(
+      "bad response from {scheme}://localhost:{}: {problem}",
+      servers.port(name)
+    )
+  };
+  let closes = bad(
+    "http",
+    "closes_on_second",
+    "the server closed without answering",
+  );
+  let cuts = bad(
+    "https",
+    "closes_on_second_tls",
+    "the other side ended it without saying so, so part may be missing",
+  );
+  let silent = servers.port("never_answers_second");
+  assert_eq!(
+    stdout,
+    format!(
+      "STAYS | 1.1 | 1.2 | 1.3
+STAYS_PLAIN | 1.1 | 1.2 | 1.3
+CHUNKED | 1.1 | 1.2 | 1.3
+ONCE | 0.1 | 0.1 | 0.1
+SAYS_CLOSE | 1.1 | 2.1 | 3.1
+TWO_LENGTHS | 1.1 | 2.1 | 3.1
+SAYS_MORE | 1.1 | 2.1 | 3.1
+CLOSES_ON_SECOND | 1.1 | 2.1 | {closes}
+CLOSES_ON_SECOND_TLS | 1.1 | 2.1 | {cuts}
+POSTED | 3.1 | {closes} | 4.1
+SILENT | 1.1 | timed out waiting for localhost:{silent} | 2.1
+HEAD | 1.4
+AT ONCE 0 on new connections
+"
+    )
+  );
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+  // The connections it still has don't keep it running.
+  assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }

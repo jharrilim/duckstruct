@@ -121,10 +121,12 @@ pub(crate) enum NetOp {
   Receive,
   Log,
   Limit,
+  Keep,
+  Take,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 15] = [
+  pub(crate) const ALL: [NetOp; 17] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -140,6 +142,8 @@ impl NetOp {
     NetOp::Receive,
     NetOp::Log,
     NetOp::Limit,
+    NetOp::Keep,
+    NetOp::Take,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`).
@@ -166,6 +170,8 @@ impl NetOp {
       NetOp::Receive => "receive",
       NetOp::Log => "log",
       NetOp::Limit => "limit",
+      NetOp::Keep => "keep",
+      NetOp::Take => "take",
     }
   }
 
@@ -180,15 +186,17 @@ impl NetOp {
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write => &[Kind::Number, Kind::Bytes],
       NetOp::Address => &[Kind::Number, Kind::Number],
+      NetOp::Keep => &[Kind::Number, Kind::Str],
+      NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
     }
   }
 
   /// Whether it gives a task (of the leaves' `{ ok, n, data, code }`): all but `close`,
-  /// `log` and `limit`, which give a number, and `address`, a string.
+  /// `log`, `limit`, `keep` and `take`, which give a number, and `address`, a string.
   pub(crate) fn is_async(self) -> bool {
     !matches!(
       self,
-      NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Address
+      NetOp::Close | NetOp::Log | NetOp::Limit | NetOp::Keep | NetOp::Take | NetOp::Address
     )
   }
 }

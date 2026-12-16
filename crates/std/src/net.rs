@@ -65,6 +65,23 @@ pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection,
   }
 }
 
+// Done with `conn`, whose other side would take more: keeps it for `__kept` with the same
+// address, or closes it if it can't be used again. It isn't to be used after. For `http`.
+pub f __keep(conn: Connection): number = __net_keep(conn.handle, conn.label)
+
+// A connection kept for `address` (over TLS, if `secure`), if there's one that's still
+// open. Reads and writes fail with `TimedOut` `ms` milliseconds from now; 0 is no limit.
+pub f __kept(address: string, secure: boolean, ms: number): Option<Connection> = {
+  let handle = __net_take(address, if secure { 1 } else { 0 }, ms)
+  if handle > 0 { Option::Some { value: Connection { handle, label: address } } } else { Option::None }
+}
+
+// How many milliseconds `conn`'s reads have before they fail, or 0 for no limit.
+pub f __time_left(conn: Connection): number = __net_limit(conn.handle, 3, 0)
+
+// Whether anything has arrived on `conn` since it was made, or given by `__kept`.
+pub f __answered(conn: Connection): boolean = __net_limit(conn.handle, 4, 0) > 0
+
 pub f lookup(host: string): Task<Result<[string], NetError>> = {
   let r = await __net_lookup(host)
   if r.ok { Result::Ok { value: r.data.to_text_lossy().split("\n") } }
@@ -341,10 +358,24 @@ fn log_ty() -> Ty {
 
 /// `__net_limit(handle, what, n)`: how long a connection's reads (`what` 0) or writes (1)
 /// may wait, or whether a listener waits for file handles (2). Gives 1, or 0 for a closed
-/// handle. For `http`, through `__limit_reads`, `__limit_writes` and `__accept_patiently`.
+/// handle. Or asks about a connection: how long its reads have left (3), and whether anything
+/// has arrived (4). For `http`, through `__limit_reads` and the like.
 fn limit_ty() -> Ty {
   leaf(
     vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
+    Ty::Number(None),
+  )
+}
+
+/// `__net_keep(handle, place)`: 1, or 0 for a connection closed instead.
+fn keep_ty() -> Ty {
+  leaf(vec![Ty::Number(None), Ty::String(None)], Ty::Number(None))
+}
+
+/// `__net_take(place, secure, ms)`: a handle, or 0.
+fn take_ty() -> Ty {
+  leaf(
+    vec![Ty::String(None), Ty::Number(None), Ty::Number(None)],
     Ty::Number(None),
   )
 }
@@ -383,5 +414,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_receive", handle_ty),
     external("__net_log", log_ty),
     external("__net_limit", limit_ty),
+    external("__net_keep", keep_ty),
+    external("__net_take", take_ty),
   ],
 };

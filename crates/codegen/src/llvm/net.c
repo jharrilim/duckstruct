@@ -26,6 +26,10 @@
  * - A connection can be over TLS (`ds_net_connect_tls`, with `tls.c`, in a program compiled
  *   with `DS_TLS`): once connected it's a `HANDSHAKE` until the two sides agree. From then
  *   on only `receive`, `send_writes` and closing differ: what's in the buffer is decrypted.
+ * - A connection its user is done with, but whose other side would take more, can be kept
+ *   (`ds_net_keep`) for whoever next wants one to the same place (`ds_net_take`), which
+ *   saves connecting, and TLS's handshake. Those kept wait for nothing, so they don't keep
+ *   the program running, and they're closed after `IDLE_MS`, or when there are too many.
  *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
@@ -83,10 +87,13 @@ void ds_tls_free(void *tls);
 /* The most one `read()` gives, and how much is read from a socket at a time. */
 #define CHUNK 65536
 #define MAX_SLOTS 65536
+/* How many connections are kept for another use, in all, and how long each. */
+#define MAX_IDLE 32
+#define IDLE_MS 30000
 /* Room for `"[v6 address]:port"` and its NUL. */
 #define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
 
-enum kind { CONNECTING, HANDSHAKE, CONNECTION, LISTENER, DATAGRAMS };
+enum kind { CONNECTING, HANDSHAKE, CONNECTION, IDLE, LISTENER, DATAGRAMS };
 enum mode { SOME, EXACT, LINE, TO_END };
 enum write_kind { WRITE, CLOSE_WRITE };
 
@@ -135,6 +142,12 @@ typedef struct {
   char *name;
   void *tls;
   short read_wants, write_wants;
+  /* Whether anything has arrived since it was made, or taken. */
+  int answered;
+  /* While it's kept: where it goes, as who kept it says, and when to close it, by
+   * `now_ms()`. */
+  char *place;
+  int64_t idle_until;
 } sock;
 
 /* A result to hand over. */
@@ -315,14 +328,16 @@ static void fail_all(queue *q, const char *code) {
 
 static double handle_of(int64_t i) { return (double)(slots[i].gen * MAX_SLOTS + i + 1); }
 
-/* The open socket `handle` names (not one still connecting, which has none), or NULL. */
+/* The open socket `handle` names (not one still connecting or kept, which has none), or
+ * NULL. */
 static sock *lookup_handle(double handle) {
   if (!(handle >= 1)) return NULL;
   int64_t h = (int64_t)handle - 1;
   int64_t i = h % MAX_SLOTS, gen = h / MAX_SLOTS;
   if (i >= slot_count) return NULL;
   sock *s = &slots[i];
-  if (!s->used || s->gen != gen || s->kind == CONNECTING || s->kind == HANDSHAKE)
+  if (!s->used || s->gen != gen || s->kind == CONNECTING || s->kind == HANDSHAKE ||
+      s->kind == IDLE)
     return NULL;
   return s;
 }
@@ -355,12 +370,44 @@ static int64_t new_slot(int kind, int fd) {
 static void free_slot(sock *s) {
   if (s->tls) ds_tls_free(s->tls);
   free(s->name);
+  free(s->place);
   if (s->fd >= 0) close(s->fd);
   free(s->buf);
   if (s->addrs) freeaddrinfo(s->addrs);
   int64_t gen = s->gen;
   memset(s, 0, sizeof *s);
   s->gen = gen + 1;
+}
+
+/* Closes a connection, saying so over TLS if that can be done at once. */
+static void close_connection(sock *s) {
+  if (s->tls) {
+    const char *code;
+    ds_tls_goodbye(s->tls, &code);
+  }
+  free_slot(s);
+}
+
+/* The kept connection that has waited longest, or NULL; and how many there are. */
+static sock *oldest_idle(int *count) {
+  sock *oldest = NULL;
+  *count = 0;
+  for (int64_t i = 0; i < slot_count; i++) {
+    sock *s = &slots[i];
+    if (!s->used || s->kind != IDLE) continue;
+    ++*count;
+    if (!oldest || s->idle_until < oldest->idle_until) oldest = s;
+  }
+  return oldest;
+}
+
+/* Whether `err` is for having no file handles left, and closing a kept connection has just
+ * freed one. */
+static int freed_a_handle(int err) {
+  int count;
+  sock *s = err == EMFILE || err == ENFILE ? oldest_idle(&count) : NULL;
+  if (s) close_connection(s);
+  return s != NULL;
 }
 
 static void nonblocking(int fd) {
@@ -457,6 +504,7 @@ static void receive_tls(sock *s) {
     make_room(s);
     int got = ds_tls_read(s->tls, s->buf + s->len, CHUNK, &s->error);
     if (got > 0) {
+      s->answered = 1;
       s->len += got;
       taken += got;
       continue;
@@ -475,8 +523,10 @@ static void receive(sock *s) {
   }
   make_room(s);
   ssize_t got = recv(s->fd, s->buf + s->len, CHUNK, 0);
-  if (got > 0) s->len += got;
-  else if (got == 0) s->eof = 1;
+  if (got > 0) {
+    s->answered = 1;
+    s->len += got;
+  } else if (got == 0) s->eof = 1;
   else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) s->error = errno_name(errno);
 }
 
@@ -533,7 +583,9 @@ static void connect_next(sock *s, const char *code) {
   while (s->next_addr) {
     struct addrinfo *a = s->next_addr;
     s->next_addr = a->ai_next;
-    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    int fd;
+    do fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    while (fd < 0 && freed_a_handle(errno));
     if (fd < 0) {
       code = errno_name(errno);
       continue;
@@ -1018,19 +1070,95 @@ double ds_net_close(double handle) {
   fail_all(&s->reads, "CLOSED");
   fail_all(&s->writes, "CLOSED");
   fail_all(&s->accepts, "CLOSED");
-  if (s->tls) {
-    /* If it can be said at once. */
-    const char *code;
-    ds_tls_goodbye(s->tls, &code);
-  }
-  free_slot(s);
+  close_connection(s);
   return 1;
+}
+
+/* The port of `at`. */
+static int port_of(const struct sockaddr_storage *at) {
+  return ntohs(at->ss_family == AF_INET6 ? ((const struct sockaddr_in6 *)at)->sin6_port
+                                         : ((const struct sockaddr_in *)at)->sin_port);
+}
+
+/* Whether the other side of connection `s` is this program too. */
+static int goes_to_itself(sock *s) {
+  struct sockaddr_storage own, peer;
+  socklen_t size = sizeof own, peer_size = sizeof peer;
+  if (getsockname(s->fd, (struct sockaddr *)&own, &size) < 0) return 0;
+  for (int64_t i = 0; i < slot_count; i++) {
+    sock *other = &slots[i];
+    if (!other->used || other->kind != CONNECTION || other == s) continue;
+    peer_size = sizeof peer;
+    if (getpeername(other->fd, (struct sockaddr *)&peer, &peer_size) == 0 &&
+        port_of(&peer) == port_of(&own))
+      return 1;
+  }
+  return 0;
+}
+
+/* Keeps a connection for `ds_net_take` with the same `place`, if it's fit to be used again:
+ * 1, or 0 if it was closed instead. Either way the handle is done with. Not one to this
+ * program itself, which would wait, and so run on, until its own other side gave up. */
+double ds_net_keep(double handle, const void *place) {
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) return 0;
+  int busy = s->reads.head || s->writes.head;
+  if (busy || s->eof || s->error || s->len > s->start || (s->tls && ds_tls_pending(s->tls)) ||
+      goes_to_itself(s)) {
+    ds_net_close(handle);
+    return 0;
+  }
+  int count;
+  sock *oldest = oldest_idle(&count);
+  if (count >= MAX_IDLE) close_connection(oldest);
+  s->kind = IDLE;
+  s->gen++;
+  s->place = copy_block(place);
+  s->idle_until = now_ms() + IDLE_MS;
+  s->read_by = s->write_by = s->write_within = 0;
+  return 1;
+}
+
+/* Whether a kept connection is as it was left: open, and with nothing said since. */
+static int still_good(sock *s) {
+  char byte;
+  if (now_ms() >= s->idle_until) return 0;
+  return recv(s->fd, &byte, 1, MSG_PEEK) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+}
+
+/* The connection kept last for `place`, over TLS if `secure`: its handle, or 0 if there's
+ * none. Its reads and writes fail `ms` milliseconds from now, as a new one's would. */
+double ds_net_take(const void *place, double secure, double ms) {
+  int64_t len = block_length(place);
+  for (;;) {
+    sock *best = NULL;
+    for (int64_t i = 0; i < slot_count; i++) {
+      sock *s = &slots[i];
+      if (!s->used || s->kind != IDLE || (s->tls != NULL) != (secure != 0)) continue;
+      if ((int64_t)strlen(s->place) != len || memcmp(s->place, place, (size_t)len) != 0) continue;
+      if (!best || s->idle_until > best->idle_until) best = s;
+    }
+    if (!best) return 0;
+    if (!still_good(best)) {
+      close_connection(best);
+      continue;
+    }
+    free(best->place);
+    best->place = NULL;
+    best->kind = CONNECTION;
+    best->answered = 0;
+    best->read_by = best->write_by = deadline(wait_of(ms));
+    return handle_of(best - slots);
+  }
 }
 
 /* Limits how long a connection waits. Its reads (`what` 0): those still waiting `ms`
  * milliseconds from now fail with ETIMEDOUT. Its writes (1): they fail once the other side
  * has taken nothing for `ms`. 0 is no limit. And for a listener (2), whether its accepts
- * wait for file handles rather than fail. Gives 1, or 0 if the handle is closed. */
+ * wait for file handles rather than fail. Gives 1, or 0 if the handle is closed.
+ *
+ * And two questions: how many milliseconds a connection's reads have left (3), or 0 for no
+ * limit; and whether anything has arrived since it was made or taken (4). */
 double ds_net_limit(double handle, double what, double ms) {
   sock *s = lookup_handle(handle);
   if (what == 2) {
@@ -1039,6 +1167,11 @@ double ds_net_limit(double handle, double what, double ms) {
     return 1;
   }
   if (!s || s->kind != CONNECTION) return 0;
+  if (what == 3) {
+    int64_t left = s->read_by - now_ms();
+    return !s->read_by ? 0 : left < 1 ? 1 : (double)left;
+  }
+  if (what == 4) return s->answered;
   int64_t wait = wait_of(ms), by = deadline(wait);
   if (what != 0) {
     s->write_within = wait;
@@ -1088,7 +1221,9 @@ static void wait_for_handles(sock *s, const char *code) {
 
 /* Accepts a waiting connection for the first waiting accept. */
 static void accept_one(sock *s) {
-  int fd = accept(s->fd, NULL, NULL);
+  int fd;
+  do fd = accept(s->fd, NULL, NULL);
+  while (fd < 0 && freed_a_handle(errno));
   if (fd < 0) {
     if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR || errno == ECONNABORTED) return;
     if (s->patient && (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM)) {
@@ -1121,6 +1256,7 @@ static short interest(int64_t i) {
   if (!s->used || s->fd < 0) return 0;
   if (s->kind == CONNECTING) return POLLOUT;
   if (s->kind == HANDSHAKE) return s->read_wants;
+  if (s->kind == IDLE) return 0;
   if (s->kind == LISTENER) return s->accepts.head && !s->retry_at ? POLLIN : 0;
   if (s->kind == DATAGRAMS) return (s->reads.head ? POLLIN : 0) | (s->writes.head ? POLLOUT : 0);
   short events = 0;
@@ -1140,6 +1276,7 @@ static int until_limit(void) {
     if (s->accepts.head && s->retry_at && (!by || s->retry_at < by)) by = s->retry_at;
     if (s->kind == CONNECTING && s->try_by && (!by || s->try_by < by)) by = s->try_by;
     if (s->kind == HANDSHAKE && s->connect_by && (!by || s->connect_by < by)) by = s->connect_by;
+    if (s->kind == IDLE && (!by || s->idle_until < by)) by = s->idle_until;
   }
   for (job *j = waiting; j; j = j->next_waiting)
     if (j->task && j->by && (!by || j->by < by)) by = j->by;
@@ -1148,7 +1285,8 @@ static int until_limit(void) {
   return left <= 0 ? 0 : left > 1000000 ? 1000000 : (int)left;
 }
 
-/* Fails the reads, writes, connects and lookups whose limit has passed. */
+/* Fails the reads, writes, connects and lookups whose limit has passed, and closes the
+ * connections kept long enough. */
 static void expire(void) {
   int64_t now = 0;
   for (int64_t i = 0; i < slot_count; i++) {
@@ -1157,6 +1295,10 @@ static void expire(void) {
       close(s->fd);
       s->fd = -1;
       connect_next(s, "ETIMEDOUT");
+      continue;
+    }
+    if (s->used && s->kind == IDLE && now_ms() >= s->idle_until) {
+      close_connection(s);
       continue;
     }
     if (s->used && s->kind == HANDSHAKE && s->connect_by && now_ms() >= s->connect_by) {

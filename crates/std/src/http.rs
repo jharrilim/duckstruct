@@ -11,7 +11,7 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r##"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
 
 // A header, or a query parameter: as sent, decoded.
@@ -533,8 +533,8 @@ f __decode(s: string, plus: boolean): string = {
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
-// What sends requests to servers. Each request is a connection of its own, over TLS for an
-// `https://` URL. A response is given whatever its status, and a redirect isn't followed.
+// What sends requests to servers, over TLS for an `https://` URL. A connection is kept once
+// its response is read, for the program's next request to the same place. A response is given whatever its status, and a redirect isn't followed.
 pub struct Client {
   // What a URL starting with `/` is added to: "http://127.0.0.1:8080".
   base: string = "",
@@ -602,15 +602,66 @@ f __request(client: Client, method: string, url: string, body: bytes, content_ty
     else { client.base + url }
   let to = __parse_url(whole)?
   let sent = __request_bytes(client.headers, method, to, body, content_type)?
+  match __kept(to.address, to.secure, client.timeout) {
+    Option::None => __on_new(client, method, whole, to, sent, client.timeout).await?,
+    Option::Some { value: conn } => {
+      let got = __exchange(conn, client, method, whole, sent).await
+      // The server may close a connection it has heard nothing on just as a request is sent.
+      // One that's safe to send twice is then sent again; the server may have acted on any
+      // other, so only the program can say.
+      let closed = match got {
+        Result::Ok { value } => false,
+        Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => false,
+        Result::Err { error } => !__answered(conn),
+      }
+      let left = __time_left(conn)
+      if closed && __repeatable(method) {
+        conn.close()
+        __on_new(client, method, whole, to, sent, left).await?
+      } else {
+        __done(conn, got)?
+      }
+    },
+  }
+}
+
+// Whether a request with this method asks for the same thing sent twice as sent once.
+f __repeatable(method: string): boolean =
+  method == "GET" || method == "HEAD" || method == "PUT" || method == "DELETE" || method == "OPTIONS" || method == "TRACE"
+
+// A response, and whether the connection it came on can take another request.
+struct Exchanged { response: Response, reusable: boolean }
+
+// What an exchange on `conn` gave, with `conn` kept or closed.
+f __done(conn: Connection, got: Result<Exchanged, HttpError>): Result<Response, HttpError> = match got {
+  Result::Ok { value } => {
+    let _ = if value.reusable { __keep(conn) > 0 } else { conn.close() }
+    Result::Ok { value: value.response }
+  },
+  Result::Err { error } => {
+    conn.close()
+    Result::Err { error }
+  },
+}
+
+// The exchange on a new connection, all of it in `timeout` milliseconds.
+f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number): Task<Result<Response, HttpError>> = {
   let conn =
-    if to.secure { __network(__connect_tls_within(to.address, client.timeout).await)? }
-    else { __network(__connect_within(to.address, client.timeout).await)? }
+    if to.secure { __network(__connect_tls_within(to.address, timeout).await)? }
+    else { __network(__connect_within(to.address, timeout).await)? }
+  __done(conn, __exchange(conn, client, method, url, sent).await)?
+}
+
+// Sends a request on `conn`, and reads its response.
+f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes): Task<Result<Exchanged, HttpError>> = {
   let wrote = __network(conn.write(sent).await)
   // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
-  let got = __read_response(conn, whole, method == "HEAD", client.max_body).await
-  conn.close()
+  let got = __read_response(conn, url, method == "HEAD", client.max_body).await
   match got {
-    Result::Ok { value } => value,
+    Result::Ok { value } => {
+      let sent_all = match wrote { Result::Ok { value: n } => true, Result::Err { error } => false }
+      Exchanged { response: value.response, reusable: value.reusable && sent_all }
+    },
     Result::Err { error } => {
       let _ = wrote?
       got?
@@ -689,7 +740,7 @@ f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content
         let typed = if content_type == "" || __has(headers, "content-type") { own } else { own + "content-type: " + content_type + "\r\n" }
         let takes_body = method == "POST" || method == "PUT" || method == "PATCH"
         let sized = if takes_body || body.length() > 0 { typed + "content-length: " + body.length() + "\r\n" } else { typed }
-        Result::Ok { value: (sized + "connection: close\r\n\r\n").to_bytes() + body }
+        Result::Ok { value: (sized + "\r\n").to_bytes() + body }
       }
     },
   }
@@ -700,9 +751,10 @@ f __has(headers: [Pair], name: string): boolean = match __lookup(headers, name, 
   Option::None => false,
 }
 
-struct Answer { status: number, headers: [Pair] }
+// `keeps`: the server says nothing of closing the connection after it.
+struct Answer { status: number, headers: [Pair], keeps: boolean }
 
-f __read_response(conn: Connection, url: string, head_only: boolean, limit: number): Task<Result<Response, HttpError>> = {
+f __read_response(conn: Connection, url: string, head_only: boolean, limit: number): Task<Result<Exchanged, HttpError>> = {
   let answer = __read_answer(conn, url).await?
   let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
     Option::Some { value } => value.to_lowercase().ends_with("chunked"),
@@ -716,19 +768,23 @@ f __read_response(conn: Connection, url: string, head_only: boolean, limit: numb
     },
     Option::None => 0 - 1,
   }
+  let bodiless = head_only || answer.status == 204 || answer.status == 304
   let body =
-    if head_only || answer.status == 204 || answer.status == 304 { b"" }
+    if bodiless { b"" }
     else if chunked { __read_chunks(conn, url, limit).await? }
     else if length < 0 { __read_rest(conn, url, limit).await? }
     else if limit > 0 && length > limit { Result::Err { error: HttpError::TooLarge { url } }? }
     else if length == 0 { b"" }
     else { __received(conn.read_exact(length).await, url)? }
-  Response { status: answer.status, headers: answer.headers, body }
+  // Only if it's sure where this response ended: one that says two ways could be read as
+  // two by someone else.
+  let ended = bodiless || chunked != (length >= 0)
+  Exchanged { response: Response { status: answer.status, headers: answer.headers, body }, reusable: answer.keeps && ended }
 }
 
 // The status and headers, after any that only say one is coming (`100 Continue`).
 f __read_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> = {
-  let last = for i in 0..10 |Answer { status: 100, headers: [] }| |acc, n| {
+  let last = for i in 0..10 |Answer { status: 100, headers: [], keeps: false }| |acc, n| {
     let answer = __read_one_answer(conn, url).await?
     if answer.status < 200 { answer } else { break answer }
   }
@@ -749,7 +805,10 @@ f __read_one_answer(conn: Connection, url: string): Task<Result<Answer, HttpErro
     else { "its headers don't parse" }
   if head.status == 408 { Result::Err { error: HttpError::Network { error: NetError::TimedOut { address: conn.peer() } } }? }
   else if problem != "" { Result::Err { error: HttpError::BadResponse { url, problem } }? }
-  else { Answer { status, headers: head.headers } }
+  else {
+    let said = match __lookup(head.headers, "connection", true) { Option::Some { value } => value.to_lowercase(), Option::None => "" }
+    Answer { status, headers: head.headers, keeps: parts[0] == "HTTP/1.1" && !said.contains("close") }
+  }
 }
 
 f __read_rest(conn: Connection, url: string, limit: number): Task<Result<bytes, HttpError>> = {

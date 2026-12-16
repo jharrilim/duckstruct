@@ -236,8 +236,10 @@ handler does.
 - **`get` and `delete` can take `Json` too**, since some servers read a body there. The
   parameter is `body: Json | NoBody = NoBody {}`: a default of `Json::Null` would leave no
   way to send `null`.
-- **One connection a request**, with `connection: close`. Keeping connections needs a pool,
-  shared and changed by requests, which an immutable `Client` has nowhere to put.
+- **Connections are used again** (built later; a request used to be one connection, with
+  `connection: close`). An immutable `Client` has nowhere to put the ones it's done with, so
+  they're kept by `net`'s runtime, for the whole program: `__keep` gives one up, and `__kept`
+  asks for one to an address. See "Keeping connections".
 - **One `timeout` for the whole request**, so a server that answers a byte at a time can't
   hold it past that. `net`'s runtime takes it when connecting (`__connect_within`): it
   covers the name's lookup and each address tried (each gets an equal share of what's
@@ -251,6 +253,24 @@ handler does.
 A response's body is read by its `Transfer-Encoding: chunked`, then its `Content-Length`,
 then to the end of the connection; there's none for `HEAD`, 204 and 304. Up to ten `1xx`
 answers before the real one are skipped.
+
+#### Keeping connections
+
+- **When one is kept:** the response is HTTP/1.1, doesn't say `connection: close`, and says
+  where it ends in exactly one way (a length, chunks, or having no body). Nothing may be
+  left over, and all of the request must have been sent.
+- **When one is used again:** it's checked to be open and silent first. One that has ended,
+  or has something to say, is closed.
+- **Sending again:** a server can still close it as the request arrives. If nothing of an
+  answer came, a request with a method that's the same done twice as once is sent again on a
+  new connection, in the time that's left. Any other is the program's to decide, as in Go.
+  One that timed out isn't sent again.
+- **Limits:** 32 in all, the oldest closed to make room, each for 30 seconds. They're also
+  closed, oldest first, when the system runs out of file handles.
+- **Not to the program itself.** A server's connection waits for the next request, which
+  keeps the program running. If the other end is a client in the same program, as in tests
+  and examples, the program would go on until the server's `idle` limit. So the runtime
+  doesn't keep a connection whose other side it holds too.
 
 ## Before `http`: checker gaps it runs into
 
@@ -460,8 +480,7 @@ Handlers are also tested without a socket, through `s.handler()`.
 
 ## Later
 
-- **More of the client** (see "The client"): following redirects, keeping a connection for
-  the next request, and streaming bodies.
+- **More of the client** (see "The client"): following redirects, and streaming bodies.
 - **A limit on a handler's time**: needs a way to cancel a task (phase 3 of
   [async.md](async.md)).
 - **Chunked request bodies**, streaming responses, and server-sent events.

@@ -354,9 +354,20 @@ certificates you added to the keychain aren't used.
 The first program you build that uses `Client` takes a few seconds longer, while `ds`
 compiles the TLS library it carries ([Mbed TLS](https://github.com/Mbed-TLS/mbedtls)).
 
-**Each request is a connection of its own**, closed once the response is read. Requests can
-run at the same time: `[client.get("/a"), client.get("/b")].await`. The client sends `host`,
-`connection` and `content-length` itself. A `host` or `content-type` header of your own
+**Connections are used again.** Once a response is read, its connection is kept for the
+program's next request to the same host and port, from any `Client`, which saves connecting
+and, over `https://`, agreeing on keys. It's closed instead if the server asks for that, and
+after 30 seconds without a request. Connections being kept don't keep a program running.
+
+A server can close a kept connection just as a request is sent on it. The client then sends
+the request again on a new one, but only if its method is safe to repeat (`GET`, `HEAD`,
+`PUT`, `DELETE`, `OPTIONS`, `TRACE`). For a `POST` or `PATCH` you get the error, since the
+server may already have acted on it.
+
+Requests can run at the same time, each on a connection of its own:
+`[client.get("/a"), client.get("/b")].await`.
+
+The client sends `host` and `content-length` itself. A `host` or `content-type` header of your own
 is sent instead of the client's, but ones that say how the message is sent
 (`content-length`, `transfer-encoding`, `connection`) are left out.
 

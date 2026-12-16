@@ -1,5 +1,5 @@
-"""Servers for the TLS tests (tests/tls/mod.rs), each on a port of its own, and the
-certificates they use, made in the current directory. Prints `name port` for each, then
+"""Servers for the tests of TLS and of `http`'s client (tests/tls/mod.rs), each on a port of
+its own, and the certificates they use, made in the current directory. Prints `name port` for each, then
 runs until it's killed."""
 
 import hashlib
@@ -131,14 +131,51 @@ def request(connection):
     """An HTTP request: its first line, headers and body."""
     data = b""
     while b"\r\n\r\n" not in data:
-        data += connection.recv(65536)
+        data += some(connection)
     head, body = data.split(b"\r\n\r\n", 1)
     first, *headers = head.decode().split("\r\n")
     headers = dict(h.lower().split(": ", 1) for h in headers)
     while len(body) < int(headers.get("content-length", 0)):
-        body += connection.recv(65536)
+        body += some(connection)
     return first, headers, body
 
+
+def some(connection):
+    data = connection.recv(65536)
+    if not data:
+        raise OSError("the other side is done")
+    return data
+
+
+def staying(answer):
+    """Answers requests on a connection until the other side ends it. `answer(which, nth,
+    method)` is given the connection's number, the request's on it, and its method, and
+    gives what to send (with a status line), or None to close without answering."""
+    connections = [0]
+
+    def talk(connection):
+        connections[0] += 1
+        which, nth = connections[0], 0
+        while True:
+            first, headers, _ = request(connection)
+            assert "connection" not in headers, headers
+            nth += 1
+            reply = answer(which, nth, first.split()[0])
+            if reply is None:
+                return
+            connection.sendall(b"HTTP/1.1 200 OK\r\n" + reply)
+
+    return talk
+
+
+def numbers(which, nth, method=""):
+    """The connection's number and the request's on it, with their length."""
+    body = b"%d.%d" % (which, nth)
+    return b"Content-Length: %d\r\n\r\n" % len(body) + body
+
+
+def chunk(body):
+    return b"%x\r\n%s\r\n" % (len(body), body)
 
 def http(*parts, goodbye=True):
     """Answers a request with `parts`, each sent on its own, after the status."""
@@ -154,6 +191,12 @@ def http(*parts, goodbye=True):
             socket.socket(fileno=connection.detach()).close()
 
     return answer
+
+
+def once(connection):
+    """Answers one request as if there could be more, then closes."""
+    request(connection)
+    connection.sendall(b"HTTP/1.1 200 OK\r\n" + numbers(0, 1))
 
 
 def echo(connection):
@@ -205,6 +248,20 @@ tls("to_the_end_cut", "ec", http(b"\r\n", b"quack, ", b"quack", goodbye=False))
 tls("body_cut", "ec", http(b"Content-Length: 50\r\n\r\nquack", goodbye=False))
 tls("headers_cut", "ec", http(b"Content-Len", goodbye=False))
 tls("never_answers", "ec", lambda connection: time.sleep(60))
+tls("stays", "ec", staying(numbers))
+serve("stays_plain", staying(numbers))
+serve("once", once)
+# Each of these can't be used again, for a reason in its first answer.
+serve("says_close", staying(lambda which, nth, _: b"Connection: Close\r\n" + numbers(which, nth)))
+serve("two_lengths", staying(lambda which, nth, _: b"Transfer-Encoding: chunked\r\n" b"Content-Length: 3\r\n\r\n"
+                             + chunk(b"%d.%d" % (which, nth)) + b"0\r\n\r\n"))
+serve("says_more", staying(lambda which, nth, _: numbers(which, nth) + b"HTTP/1.1 200 OK\r\n"))
+serve("chunked", staying(lambda which, nth, _: b"Transfer-Encoding: chunked\r\n\r\n"
+                         + chunk(b"%d.%d" % (which, nth)) + b"0\r\nTrailer: x\r\n\r\n"))
+# Closes as the second request on a connection arrives.
+serve("closes_on_second", staying(lambda which, nth, _: numbers(which, nth) if nth == 1 else None))
+tls("closes_on_second_tls", "ec", staying(lambda which, nth, _: numbers(which, nth) if nth == 1 else None))
+serve("never_answers_second", staying(lambda which, nth, _: numbers(which, nth) if nth == 1 else time.sleep(60)))
 serve("not_tls", not_tls)
 serve("hangs_up", lambda raw: raw.recv(1000))
 serve("silent", lambda raw: time.sleep(60))
