@@ -142,7 +142,7 @@ impl Database {
   }
 
   /// The names `stmt` refers to, added to `out`.
-  fn stmt_refs<'a>(&'a self, stmt: &'a Stmt, out: &mut Vec<&'a str>) {
+  pub(crate) fn stmt_refs<'a>(&'a self, stmt: &'a Stmt, out: &mut Vec<&'a str>) {
     let mut exprs: Vec<DatabaseIdx> = Vec::new();
     self.stmt_parts(stmt, out, &mut exprs);
     while let Some(idx) = exprs.pop() {

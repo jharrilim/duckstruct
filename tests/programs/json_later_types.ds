@@ -1,0 +1,37 @@
+// Types declared after others are already read and written: what's written for each type
+// goes after it and the types in it, and waits for no others.
+
+use json::{ JsonError }
+
+struct Egg { size: number }
+enum Color { Red, Rgb { r: number } }
+let first = match Egg::decode("{\"size\": 3}") { Result::Ok { value } => value, Result::Err { error } => Egg { size: 0 } }
+print(Egg::encode(first))
+
+// Has types from before it, and itself.
+struct Nest { eggs: [Egg], colors: Map<string, Color>, inside: [Nest] }
+let text = "{\"eggs\": [{\"size\": 1}, {\"size\": 2}], \"colors\": {\"a\": \"Red\", \"b\": {\"type\": \"Rgb\", \"r\": 9}}, \"inside\": [{\"eggs\": [], \"colors\": {}, \"inside\": []}]}"
+f shown(read: Result<Nest, JsonError>): string = match read {
+  Result::Ok { value } => Nest::encode(value),
+  Result::Err { error } => error.message(),
+}
+print(shown(Nest::decode(text)))
+print(shown(Nest::decode("{\"eggs\": [{\"size\": \"big\"}], \"colors\": {}, \"inside\": []}")))
+
+// One type that's read here, and has one declared after the function that writes it.
+struct Farm { nest: Nest, owner: Owner }
+f written(farm: Farm) = Farm::encode(farm)
+struct Owner { name: string }
+print(match Nest::decode(text) {
+  Result::Ok { value } => written(Farm { nest: Nest { eggs: value.eggs, colors: [:], inside: [] }, owner: Owner { name: "Ana" } }),
+  Result::Err { error } => error.message(),
+})
+
+// An enum whose variants come later, with a ring of two types.
+enum Tree { Leaf, Branch { pair: Pair } }
+struct Pair { left: Tree, right: Tree }
+print(match Tree::decode("{\"type\": \"Branch\", \"pair\": {\"left\": \"Leaf\", \"right\": \"Leaf\"}}") {
+  Result::Ok { value } => Tree::encode(value),
+  Result::Err { error } => error.message(),
+})
+print(Egg::to_json(first) == Egg::to_json(Egg { size: first.size }))

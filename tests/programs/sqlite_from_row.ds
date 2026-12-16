@@ -79,3 +79,9 @@ match Count::decode("{ \"n\": 5 }") {
   Result::Ok { value } => print(value.n),
   Result::Err { error } => print(error.message()),
 }
+
+// A type declared after others were read.
+struct Flock { name: string, size: number }
+for row in db.query("select 'Pond' as name, 4 as size", [])? {
+  print(match Flock::from_row(row) { Result::Ok { value } => "${value.name} ${value.size}", Result::Err { error } => error.message() })
+}

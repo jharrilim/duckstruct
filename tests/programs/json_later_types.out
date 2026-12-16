@@ -1,0 +1,6 @@
+{"size":3}
+{"eggs":[{"size":1},{"size":2}],"colors":{"a":{"type":"Red"},"b":{"type":"Rgb","r":9}},"inside":[{"eggs":[],"colors":{},"inside":[]}]}
+expected a number at eggs[0].size
+{"nest":{"eggs":[{"size":1},{"size":2}],"colors":{},"inside":[]},"owner":{"name":"Ana"}}
+{"type":"Branch","pair":{"left":{"type":"Leaf"},"right":{"type":"Leaf"}}}
+true
