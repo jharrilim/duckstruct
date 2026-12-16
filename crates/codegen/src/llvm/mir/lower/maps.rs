@@ -85,7 +85,7 @@ impl Lowerer<'_, '_> {
     let (found, missing) = (b.block(), b.block());
     b.branch(has, (found, vec![]), (missing, vec![]));
     b.switch_to(missing);
-    let text = self.key_text(b, key)?;
+    let text = self.key_text(b, key, false)?;
     let why = self.fail_message(b, &[Piece::Text("the map has no key ")]);
     let message = b.emit(Kind::Str, Op::Concat(why, text));
     b.terminate(Terminator::Fail(message));
@@ -126,10 +126,50 @@ impl Lowerer<'_, '_> {
     b.emit(Kind::Bool, Op::Not(missing))
   }
 
-  /// A key as text, for saying there's no such one.
-  fn key_text(&mut self, b: &mut FunctionBuilder, key: Var) -> Result<Var, String> {
+  /// A key as text, for saying there's no such one. `within`: in a struct, where a string is
+  /// in quotes.
+  fn key_text(&mut self, b: &mut FunctionBuilder, key: Var, within: bool) -> Result<Var, String> {
     Ok(match b.kind(key) {
+      Kind::Str if within => {
+        let quote = b.emit(Kind::Str, Op::Str("\"".to_string()));
+        let opened = b.emit(Kind::Str, Op::Concat(quote, key));
+        b.emit(Kind::Str, Op::Concat(opened, quote))
+      }
       Kind::Str => key,
+      Kind::Boxed(id) => {
+        let inner = b.emit(self.generator.box_inner(id), Op::Unbox(key));
+        self.key_text(b, inner, within)?
+      }
+      // One in another, which may go on without end.
+      Kind::Object(shape) if within && !self.generator.shape(shape).fields.is_empty() => {
+        let name = self.generator.shape(shape).name.unwrap_or_default();
+        let text = format!("{} {{ ... }}", tycheck::own_name(&name));
+        b.emit(Kind::Str, Op::Str(text))
+      }
+      // `Point { x: 1, y: 2 }`, or a name alone.
+      Kind::Object(shape) => {
+        let shape = self.generator.shape(shape);
+        let name = shape
+          .name
+          .as_deref()
+          .map(tycheck::own_name)
+          .unwrap_or_default();
+        let mut text = b.emit(Kind::Str, Op::Str(name.to_string()));
+        let last = shape.fields.len();
+        for (i, (field, kind)) in shape.fields.into_iter().enumerate() {
+          let before = if i == 0 { " { " } else { ", " };
+          let before = b.emit(Kind::Str, Op::Str(format!("{before}{field}: ")));
+          text = b.emit(Kind::Str, Op::Concat(text, before));
+          let value = b.emit(kind, Op::Field(key, i));
+          let value = self.key_text(b, value, true)?;
+          text = b.emit(Kind::Str, Op::Concat(text, value));
+          if i + 1 == last {
+            let end = b.emit(Kind::Str, Op::Str(" }".to_string()));
+            text = b.emit(Kind::Str, Op::Concat(text, end));
+          }
+        }
+        text
+      }
       Kind::Number => b.emit(Kind::Str, Op::NumberToString(key)),
       Kind::Bytes => b.emit(
         Kind::Str,
@@ -151,7 +191,9 @@ impl Lowerer<'_, '_> {
         text
       }
       Kind::Union(_) => {
-        return self.switch_on_union(b, key, |this, b, member, _| this.key_text(b, member))
+        return self.switch_on_union(b, key, |this, b, member, _| {
+          this.key_text(b, member, within)
+        })
       }
       other => return Err(format!("LLVM backend: {} can't be a map's key", other)),
     })

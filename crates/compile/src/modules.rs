@@ -275,7 +275,7 @@ fn link_problem_diagnostic(problem: &hir::LinkProblem) -> Option<diagnostics::Di
       reason,
       at,
     } => {
-      let json = "JSON holds numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them";
+      let json = "JSON holds numbers, strings, booleans, `Json` values, and arrays, `Option`s, unions, structs and enums of them, and maps from strings to them";
       let (code, message, note) = match conversion {
         hir::Conversion::ToJson => (
           "type::json_encode",

@@ -217,8 +217,8 @@ impl TyCheck {
           Ty::Trait(name.into())
         }
         // `Map<K, V>`, unless the program has a `Map` of its own.
-        "Map" => {
-          let mut args = self.checked_args(name, 2, args, span).into_iter();
+        "Map" | hir::MAP => {
+          let mut args = self.checked_args("Map", 2, args, span).into_iter();
           let mut next = || args.next().unwrap_or(Ty::Generic);
           let (key, value) = (next(), next());
           if !self.check_map_key(&key, span) {

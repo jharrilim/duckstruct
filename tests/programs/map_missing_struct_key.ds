@@ -1,0 +1,8 @@
+// A key that isn't there is named by its struct and fields, though not those of one in it.
+enum Color { Red, Custom { hex: string } }
+struct Point { x: number, y: number }
+struct Cell { at: Point, color: Color, name: string }
+f at(m, key) = m[key]
+print(at([Color::Custom { hex: "#0" }: 1], Color::Custom { hex: "#0" }))
+let cells = [Cell { at: Point { x: 1, y: 2 }, color: Color::Red, name: "a" }: 1]
+print(at(cells, Cell { at: Point { x: 1, y: 3 }, color: Color::Red, name: "a" }))

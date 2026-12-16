@@ -4529,6 +4529,35 @@ mod maps {
     );
   }
 
+  #[test]
+  fn enums_and_structs_of_keys_are_keys() {
+    let decls = "enum Color { Red, Green, Other { name: string } }\nstruct Point { x: number, y: number }\nenum Tree { Leaf, Node { left: Tree } }\n";
+    types(
+      &format!("{decls}let a = [Color::Red: 1].set(Color::Other {{ name: \"x\" }}, 2)\nlet b = [Point {{ x: 1, y: 2 }}: Color::Red]\nlet c: Map<Tree, number> = [:]\nlet d = [Option::Some {{ value: 1 }}: 1]"),
+      &[
+        ("a", "Map<Color, number>"),
+        ("b", "Map<Point, Color>"),
+        ("c", "Map<Tree, number>"),
+        ("d", "Map<Option<number>, number>"),
+      ],
+    );
+    let t = check("struct Box<T> { it: T }\nlet a = [Box { it: [1] }: 1]");
+    assert_eq!(errors(&t), ["a `Box<[number]>` can't be a map's key"]);
+  }
+
+  /// What's indexed with a key may be a map, until a call says.
+  #[test]
+  fn a_parameter_read_at_a_key_may_be_a_map() {
+    types(
+      "f g(m) = m[\"a\"] + 1\nlet a = g([\"a\": 1])",
+      &[("a", "number")],
+    );
+    assert_eq!(
+      errors(&check("f g(m) = m[\"a\"]\nlet a = g([1])")),
+      ["cannot index an array with a `string`"]
+    );
+  }
+
   /// A program's own `Map` is its own: literals, and the prelude's methods, are still maps.
   #[test]
   fn a_program_may_have_a_map_of_its_own() {

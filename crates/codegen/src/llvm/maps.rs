@@ -21,7 +21,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("map.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 12] = [
+pub(crate) const FUNCTIONS: [&str; 13] = [
   "ds_map_length",
   "ds_map_find",
   "ds_map_value",
@@ -33,6 +33,7 @@ pub(crate) const FUNCTIONS: [&str; 12] = [
   "ds_map_clear",
   "ds_map_hash_text",
   "ds_map_hash_number",
+  "ds_map_hash_both",
   "ds_map_same_number",
 ];
 
@@ -355,11 +356,38 @@ impl<'ctx> Rc<'_, 'ctx> {
           self.each_member(b, f, kind, tx, |member, i| {
             let same = self.same_at(prefix, member)?;
             let args = [
-              self.member_at(b, f, 0, kind, i)?.into(),
-              self.member_at(b, f, 1, kind, i)?.into(),
+              self.part_at(b, f, 0, kind, i + 1)?.into(),
+              self.part_at(b, f, 1, kind, i + 1)?.into(),
             ];
             self.return_call(b, same, &args)
           })?;
+        }
+        // Every field the same.
+        Kind::Object(shape) if as_keys => {
+          let fields = self.generator.shape(shape).fields;
+          for (i, (_, field)) in fields.into_iter().enumerate() {
+            let same = self.same_at(prefix, field)?;
+            let args = [
+              self.part_at(b, f, 0, kind, i as u32)?.into(),
+              self.part_at(b, f, 1, kind, i as u32)?.into(),
+            ];
+            let same = self.result(b, same, &args)?.into_int_value();
+            let (next, differ) = (
+              self.context.append_basic_block(f, "next"),
+              self.context.append_basic_block(f, "differ"),
+            );
+            let same = e(b.build_int_compare(IntPredicate::NE, same, i64_t.const_zero(), "same"))?;
+            e(b.build_conditional_branch(same, next, differ))?;
+            b.position_at_end(differ);
+            e(b.build_return(Some(&i64_t.const_zero())))?;
+            b.position_at_end(next);
+          }
+          e(b.build_return(Some(&i64_t.const_int(1, false))))?;
+        }
+        // What they hold, the same: a box is its address.
+        Kind::Boxed(id) if as_keys => {
+          let same = self.same_at(prefix, self.generator.box_inner(id))?;
+          self.return_call(b, same, &[x.into(), y.into()])?;
         }
         _ => {
           let args = [x.into(), y.into()];
@@ -395,13 +423,31 @@ impl<'ctx> Rc<'_, 'ctx> {
           let n = e(b.build_int_z_extend(v.into_int_value(), i64_t, "n"))?;
           e(b.build_left_shift(n, i64_t.const_int(2, false), "hash"))?.into()
         }
-        // Its member's: two members may have the same, as any two keys may.
+        // Its member's, with which it is: those of an enum may have nothing else.
         Kind::Union(_) => {
           let tag = e(b.build_extract_value(v.into_struct_value(), 0, "tag"))?.into_int_value();
           return self.each_member(b, f, kind, tag, |member, i| {
-            let args = [self.member_at(b, f, 0, kind, i)?.into()];
-            self.return_call(b, self.hash_at(member)?, &args)
+            let args = [self.part_at(b, f, 0, kind, i + 1)?.into()];
+            let hash = self.result(b, self.hash_at(member)?, &args)?;
+            let which = i64_t.const_int(i.into(), false);
+            let args = [which.into(), hash.into()];
+            let both = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
+            e(b.build_return(Some(&both))).map(|_| ())
           });
+        }
+        Kind::Object(shape) => {
+          let mut hash: BasicValueEnum<'ctx> = i64_t.const_zero().into();
+          let fields = self.generator.shape(shape).fields;
+          for (i, (_, field)) in fields.into_iter().enumerate() {
+            let args = [self.part_at(b, f, 0, kind, i as u32)?.into()];
+            let part = self.result(b, self.hash_at(field)?, &args)?;
+            let args = [hash.into(), part.into()];
+            hash = self.map_call(b, "ds_map_hash_both", i64_t.into(), &args)?;
+          }
+          hash
+        }
+        Kind::Boxed(id) => {
+          self.result(b, self.hash_at(self.generator.box_inner(id))?, &[v.into()])?
         }
         _ => return Err(format!("LLVM backend: {} can't be a map's key", kind)),
       };
@@ -434,8 +480,9 @@ impl<'ctx> Rc<'_, 'ctx> {
     e(b.build_unreachable()).map(|_| ())
   }
 
-  /// The address of member `i` of the union at parameter `param`.
-  fn member_at(
+  /// The address of part `i` of the struct at parameter `param`: an object's field, or after
+  /// its tag, a union's member.
+  fn part_at(
     &self,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
@@ -448,7 +495,19 @@ impl<'ctx> Rc<'_, 'ctx> {
       .expect("an address")
       .into_pointer_value();
     let ty = self.generator.kind_type(kind, self.context);
-    e(b.build_struct_gep(ty, at, i + 1, "member"))
+    e(b.build_struct_gep(ty, at, i, "part"))
+  }
+
+  fn result(
+    &self,
+    b: &Builder<'ctx>,
+    callee: FunctionValue<'ctx>,
+    args: &[BasicMetadataValueEnum<'ctx>],
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    match e(b.build_call(callee, args, "r"))?.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v),
+      _ => Err("LLVM backend: a call that should return a value didn't".to_string()),
+    }
   }
 
   fn return_call(
@@ -457,9 +516,7 @@ impl<'ctx> Rc<'_, 'ctx> {
     callee: FunctionValue<'ctx>,
     args: &[BasicMetadataValueEnum<'ctx>],
   ) -> Result<(), String> {
-    match e(b.build_call(callee, args, "r"))?.try_as_basic_value() {
-      ValueKind::Basic(v) => e(b.build_return(Some(&v))).map(|_| ()),
-      _ => Err("LLVM backend: a call that should return a value didn't".to_string()),
-    }
+    let v = self.result(b, callee, args)?;
+    e(b.build_return(Some(&v))).map(|_| ())
   }
 }

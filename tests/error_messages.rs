@@ -424,6 +424,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "map key type that can't be one",
     "f g(m: Map<[number], string>) = m.length()",
   ),
+  (
+    "map key with a field that can't be in one",
+    "struct Shape { name: string, points: [number] }\nlet m = [Shape { name: \"a\", points: [] }: 1]",
+  ),
   ("map read with another type of key", "let m = [\"a\": 1]\nprint(m[1])"),
   (
     "map given a key that can't be one",

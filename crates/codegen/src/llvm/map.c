@@ -121,6 +121,13 @@ uint64_t ds_map_hash_number(double n) {
   return siphash((const unsigned char *)&w, 8);
 }
 
+// The hash of two things that have these, in this order: a struct's fields, and which of a
+// union's members a key is, with its own.
+uint64_t ds_map_hash_both(uint64_t a, uint64_t b) {
+  uint64_t both[2] = {a, b};
+  return siphash((const unsigned char *)both, sizeof both);
+}
+
 int64_t ds_map_same_number(double a, double b) { return a == b || (a != a && b != b); }
 
 static int64_t live(char *m) { return m == NULL ? 0 : ((Table *)m)->live; }

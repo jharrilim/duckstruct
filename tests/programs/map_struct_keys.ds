@@ -1,0 +1,52 @@
+// Enums and structs as keys: the same one when they're `==`, whatever is in them.
+struct Input { n: number, words: [string] }
+let input = match Input::decode("{\"n\": 2, \"words\": [\"b\", \"a\", \"b\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, words: [] },
+}
+let n = input.n
+
+enum Color { Red, Green, Custom { hex: string } }
+struct Point { x: number, y: number }
+struct Cell { at: Point, color: Color }
+
+f color(i: number): Color =
+  if i == 0 { Color::Red } else if i == 1 { Color::Green } else { Color::Custom { hex: "#${i}" } }
+
+// Counting by enum.
+let counts = for i in [0, 1, 0, n, n, 3] |[:]| |acc| acc.set(color(i), acc.get_or(color(i), 0) + 1)
+f name(c: Color) = match c { Color::Red => "red", Color::Green => "green", Color::Custom { hex } => hex }
+for { key, value } in counts { print(name(key) + " " + value) }
+print(counts[Color::Custom { hex: "#${n}" }])
+print(counts.has(Color::Custom { hex: "#9" }))
+print(counts.remove(Color::Red).length())
+
+// Written out, one variant at a time, and of one struct.
+let names: Map<Color, string> = [Color::Red: "r", Color::Green: "g"]
+print(names[color(0)] + names[color(1)] + names.get_or(color(n), "?"))
+let grid = for i in 0..9 |[:]| |acc| acc.set(Point { x: i % 3, y: i % n }, i)
+print(grid.length() + " " + grid[Point { y: 1, x: n }])
+print(grid.has(Point { x: 3, y: 0 }))
+let zero = 0 * (0 - n)
+let nan = zero / zero
+print([Point { x: zero, y: nan }: "found"][Point { x: 0, y: nan }])
+
+// Structs of structs, and keys of more than one type.
+let cells = [Cell { at: Point { x: n, y: 1 }, color: Color::Red }: 1].set(Cell { at: Point { x: n, y: 1 }, color: Color::Green }, 2)
+print(cells[Cell { at: Point { x: n, y: 1 }, color: color(0) }] + " " + cells[Cell { at: Point { x: n, y: 1 }, color: color(1) }])
+let either: Map<Color | Point | string, number> = [Color::Red: 1, Point { x: 1, y: n }: 2, "Red": 3]
+print(either[color(0)] + " " + either[Point { x: 1, y: n }] + " " + either["Red"])
+print(either == ["Red": 3, Color::Red: 1, Point { x: 1, y: n }: 2])
+
+// Told apart where nothing says what they are, and with strings in them that look alike.
+f tally(xs) = for x in xs |[:]| |acc| acc.set(x, acc.get_or(x, 0) + 1)
+print(tally([color(0), color(1), color(0)]).values().length())
+struct Pair { a: string, b: string }
+print(tally([Pair { a: "x", b: "yz" }, Pair { a: "xy", b: "z" }, Pair { a: input.words[0], b: "" }, Pair { a: "b", b: "" }]).length())
+enum Tree { Leaf, Node { left: Tree, right: Tree } }
+f tree(depth) = if depth == 0 { Tree::Leaf } else { Tree::Node { left: tree(depth - 1), right: Tree::Leaf } }
+let depths: Map<Tree, number> = for d in 0..4 |[:]| |acc| acc.set(tree(d), d)
+print(depths[tree(n)] + " " + depths.length())
+let options = for w in input.words |[:]| |acc| acc.set(Option::Some { value: w }, w).set(Option::None, "none")
+print(options.length() + options[Option::None])
+print(cells.length())

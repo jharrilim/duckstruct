@@ -9,7 +9,7 @@ Duckstruct.Lib.Traits =
   Duckstruct.Lib.Traits ||
   (function () {
     // Which struct a value is, under a key that isn't a visible field.
-    var structType = Symbol("duckstruct.struct");
+    var structType = Symbol.for("duckstruct.struct");
     // impls[type][method] = { fn, takesReceiver }
     var impls = {};
     // byTrait[trait][type][method]: the same, by the trait each is from.

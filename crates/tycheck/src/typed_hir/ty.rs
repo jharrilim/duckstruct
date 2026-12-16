@@ -338,7 +338,7 @@ impl Ty {
         if a == b && x.len() == y.len() && (self.has_open_map() || other.has_open_map()) =>
       {
         let args = x.iter().zip(y).map(|(p, q)| p.join(q));
-        Some(Ty::Instance(a.clone(), args.collect::<Option<Vec<_>>>()?))
+        Some(Ty::Instance(*a, args.collect::<Option<Vec<_>>>()?))
       }
       // Instances of one struct: each type argument either knows (`Option::Some` whose
       // argument isn't known yet, and an `Option::Some<number>`, are `Option::Some<number>`).

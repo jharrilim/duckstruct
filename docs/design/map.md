@@ -1,7 +1,6 @@
 # `Map`: looking values up by key
 
-Status: steps 1 to 4 done: maps work on both backends, with numbers, strings, booleans and
-bytes as keys. Next: enums and structs as keys, then JSON.
+Status: done on both backends, but for the tree-sitter grammar.
 
 ## Goal
 
@@ -73,9 +72,9 @@ let none: Map<string, number> = [:]
    does.
 5. **`m[k]` stops the program and `m.get(k)` gives an `Option`**, the choice `xs[i]` and
    `xs.get(i)` already give.
-6. **Keys are numbers, strings, booleans and bytes to begin with**, and unions of them
-   (`1` and `"1"` are different keys). Enums and structs of those come in step 5, as
-   `Color::Red` or `Point { x, y }` is a natural key. Anything else is an error where the
+6. **Keys are numbers, strings, booleans and bytes, enums and structs of those**
+   (`Color::Red` or `Point { x, y }` is a natural key), and unions of them (`1` and `"1"`
+   are different keys). Anything else is an error where the
    key's type is known: a function or a task has no `==`, and arrays, objects and maps can
    wait until something needs them.
 7. **Two keys are the same when they're `==`**, except that NaN is the same key as NaN.
@@ -145,6 +144,8 @@ Removing an entry leaves a gap, and the gaps are closed up once they outnumber t
   kind (`Lowerer::starting_again`).
 - `set`, `remove` and `__emptied` consume the map. With a count of 1 they change it in
   place, and otherwise they copy it and `dup` what it holds, as `push` does.
+- A struct's hash is made of its fields', and a union's of which member it holds, too, as an
+  enum's variants may have nothing else. A box's is of what's in it.
 - **Text is hashed with SipHash, with a key chosen when the program starts.** A server puts
   what strangers send it into maps, and with a known hash they could choose keys that all
   collide. Since order doesn't depend on the hash, the random key can't be seen.
@@ -167,6 +168,11 @@ So a map built in a loop, in a recursive function or in a struct's field takes t
 as one changed in place. A program that keeps changing the same old version pays for a copy
 each time, as native does.
 
+Keys that JavaScript would tell apart by which object they are (bytes, enums and structs)
+are kept by their text: each part says what it is and how long, so that no two keys have
+the same. That needs the name of the struct an instance is of, which instances otherwise
+carry only where something asks, so `TyCheck::compared_structs` includes those in keys.
+
 A prototype of this (entries, gaps and all) gave the right contents, order and length for
 81,000 versions, made by setting and removing at random from versions old and new. A
 million counts took 37 ms, against 21 ms for JavaScript's own `Map` changed directly.
@@ -175,8 +181,8 @@ million counts took 37 ms, against 21 ms for JavaScript's own `Map` changed dire
 ## JSON
 
 `Map<string, T>` reads from an object and is written as one, with the keys in order. This
-fills a real gap: an object whose keys aren't known ahead (`{ "ana": 31, "bo": 27 }`) can
-only be read through `Json` now. A map with any other key type has no form in JSON, which is
+filled a real gap: an object whose keys aren't known ahead (`{ "ana": 31, "bo": 27 }`) could
+only be read through `Json`. A map with any other key type has no form in JSON, which is
 an error where `decode` or `encode` is written. A key repeated in the text counts once, with
 its last value, as a repeated field does.
 
@@ -195,8 +201,7 @@ its last value, as a repeated field does.
    updates in place.
 4. **The prelude's methods** (`get`, `get_or`, `update`) and the docs: a reference page, and
    a section in core types.
-5. **Enums and structs as keys.** In JavaScript, instances used as keys carry their type's
-   name (below).
+5. **Enums and structs as keys.**
 6. **JSON.**
 
 Steps 1 to 4 are one release: until both backends work, a map compiles on neither.
@@ -208,7 +213,6 @@ Steps 1 to 4 are one release: until both backends work, a map compiles on neithe
   when it was compared at run time, as instances carried their type's name only if
   something else in the program needed it, such as a `match`. Fixed before this was built:
   the structs a program's `==` could confuse carry it too (`TyCheck::compared_structs`).
-  Enum keys will need the same.
 
 ## Later
 

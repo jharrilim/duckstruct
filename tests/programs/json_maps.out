@@ -1,0 +1,19 @@
+ana 4
+bo 5
+2 1
+1 0
+5
+true
+true
+{"scores":{"ana":4,"bo":5,"2":1,"1":0},"places":{"home":{"x":1,"y":2}},"groups":{"a":["x","y"],"b":[]},"nested":{"one":{"c":"Red"},"two":{}},"maybe":{"a":null,"b":2},"either":{"k":[1,true]},"extra":null}
+true
+expected a number at by.b
+expected an object at by
+missing field `by`
+ok 0
+{
+  "by": {
+    "x": 1,
+    "a \"b\"": 2
+  }
+}

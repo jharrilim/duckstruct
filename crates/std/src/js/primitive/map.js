@@ -19,9 +19,10 @@ Duckstruct.Lib.Primitive.Map =
     // What tells a map from an object, in the other runtime files too.
     var MAP = Symbol.for("duckstruct.map");
 
-    // `store`: `{ entries, places, bytes }`, or null once there's a newer version.
+    // `store`: `{ entries, places, texts }`, or null once there's a newer version.
     // `entries` are `{ key, value }` in order, with null where one was removed; `places`
-    // is where each key is, and `bytes` the same for keys that are bytes (or null).
+    // is where each key is, and `texts` the same for keys JavaScript would tell apart by which
+    // they are, by their text (`textOf`), or null.
     function Version(store, size) {
       this.store = store;
       this.size = size;
@@ -32,31 +33,49 @@ Duckstruct.Lib.Primitive.Map =
       this.before = undefined;
     }
 
-    // Bytes as a key of `bytes`: by what they hold, rather than which they are.
+    // What struct a value is, where `traits.js` keeps it.
+    var STRUCT = Symbol.for("duckstruct.struct");
+
+    // A key as text that only an equal one has: each part says what it is, and how long.
     function textOf(key) {
-      var text = "";
-      for (var i = 0; i < key.length; i++) text += String.fromCharCode(key[i]);
-      return text;
+      switch (typeof key) {
+        case "number":
+          return "n" + (key === 0 ? 0 : key) + ";";
+        case "string":
+          return "s" + key.length + ":" + key;
+        case "boolean":
+          return key ? "t" : "f";
+      }
+      var text;
+      if (key instanceof Uint8Array) {
+        text = "b" + key.length + ":";
+        for (var i = 0; i < key.length; i++) text += String.fromCharCode(key[i]);
+        return text;
+      }
+      text = "{" + key[STRUCT] + "{";
+      var fields = Object.keys(key).sort();
+      for (var f = 0; f < fields.length; f++) text += fields[f] + ":" + textOf(key[fields[f]]);
+      return text + "}";
     }
 
     function placeOf(store, key) {
-      if (key instanceof Uint8Array) {
-        return store.bytes === null ? undefined : store.bytes.get(textOf(key));
+      if (typeof key === "object") {
+        return store.texts === null ? undefined : store.texts.get(textOf(key));
       }
       return store.places.get(key);
     }
 
     function setPlace(store, key, at) {
-      if (key instanceof Uint8Array) {
-        if (store.bytes === null) store.bytes = new Map();
-        store.bytes.set(textOf(key), at);
+      if (typeof key === "object") {
+        if (store.texts === null) store.texts = new Map();
+        store.texts.set(textOf(key), at);
       } else {
         store.places.set(key, at);
       }
     }
 
     function storeOf(entries) {
-      var store = { entries: entries, places: new Map(), bytes: null };
+      var store = { entries: entries, places: new Map(), texts: null };
       for (var i = 0; i < entries.length; i++) {
         if (entries[i] !== null) setPlace(store, entries[i].key, i);
       }
@@ -98,11 +117,25 @@ Duckstruct.Lib.Primitive.Map =
       return v instanceof Version;
     }
 
-    function shown(key) {
-      if (!(key instanceof Uint8Array)) return String(key);
-      var hex = "";
-      for (var i = 0; i < key.length; i++) hex += (key[i] < 16 ? "0" : "") + key[i].toString(16);
-      return hex;
+    // A key as it's named in a message. `within`: in a struct, where text is in quotes.
+    function shown(key, within) {
+      if (typeof key !== "object") {
+        return within && typeof key === "string" ? '"' + key + '"' : String(key);
+      }
+      if (key instanceof Uint8Array) {
+        var hex = "";
+        for (var i = 0; i < key.length; i++) hex += (key[i] < 16 ? "0" : "") + key[i].toString(16);
+        return hex;
+      }
+      var name = String(key[STRUCT]).split("/").pop();
+      // One in another may go on without end.
+      if (within && Object.keys(key).length > 0) return name + " { ... }";
+      var fields = Object.keys(key)
+        .sort()
+        .map(function (f) {
+          return f + ": " + shown(key[f], true);
+        });
+      return fields.length === 0 ? name : name + " { " + fields.join(", ") + " }";
     }
 
     var Maps = {
@@ -123,7 +156,7 @@ Duckstruct.Lib.Primitive.Map =
         var store = own(map);
         var at = placeOf(store, key);
         if (at === undefined) {
-          console.error("the map has no key " + shown(key));
+          console.error("the map has no key " + shown(key, false));
           process.exit(1);
         }
         return store.entries[at].value;
@@ -159,7 +192,7 @@ Duckstruct.Lib.Primitive.Map =
         }
         var before = store.entries[at];
         store.entries[at] = null;
-        if (key instanceof Uint8Array) store.bytes.delete(textOf(key));
+        if (typeof key === "object") store.texts.delete(textOf(key));
         else store.places.delete(key);
         return changed(map, map.size - 1, at, before);
       },

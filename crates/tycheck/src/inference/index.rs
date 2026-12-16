@@ -38,6 +38,21 @@ impl TyCheck {
       });
     }
 
+    // What isn't known may be a map, which a key is right for.
+    let unknown = matches!(array_ty, Ty::Generic | Ty::Error)
+      || (matches!(array_ty, Ty::Object(_)) && self.is_learned_object(scope, &array_typed));
+    if unknown && !matches!(index_ty, Ty::Number(_) | Ty::Generic | Ty::Error) {
+      let ty = match self.check_map_key(&index_ty, index_span) {
+        true => Ty::Generic,
+        false => return self.ty_db.alloc(TypedExpr::Error),
+      };
+      return self.ty_db.alloc(TypedExpr::Index {
+        array: array_typed,
+        index: index_typed,
+        ty,
+      });
+    }
+
     // The index: a number, and when it's known, a whole one from 0.
     let known = match &index_ty {
       Ty::Number(Some(n)) if n.fract() != 0.0 || *n < 0.0 => {

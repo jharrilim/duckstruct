@@ -1036,6 +1036,9 @@ fn llvm_run_globals_holding_functions() {
 fn llvm_maps_are_freed_and_keep_what_they_hold() {
   let out = run_program(
     r#"
+enum Name { None, First { name: string }, Full { first: Name, last: string } }
+f full(i: number): Name = if i % 3 == 0 { Name::None } else if i % 3 == 1 { Name::First { name: "n" + i } }
+  else { Name::Full { first: Name::First { name: "n" + i }, last: "l" + i } }
 f join(m) = (for { key, value } in m "${key}=${value}").join(" ")
 f run(n: number) {
   let names = for i in 0..n |[:]| |acc| acc.set("k" + i, "v" + i)
@@ -1054,6 +1057,9 @@ f run(n: number) {
   print(mixed[1] + mixed["1"] + mixed[true] + mixed[b"x"] + mixed[n])
   let nested = for i in 0..n |[:]| |acc| acc.set(i % 2, acc.get_or(i % 2, [:]).set("${i}", [i]))
   print(nested[1].length() + " " + nested[0].keys().join(","))
+  let named = for i in 0..n |[:]| |acc| acc.set(full(i), acc.get_or(full(i), "") + i)
+  let fewer = for i in 0..n where i % 2 == 0 |named| |acc| acc.remove(full(i))
+  print(named.length() + " " + fewer.length() + " " + named[Name::None] + " " + fewer[full(5)])
 }
 run(30)
 "#,
@@ -1070,6 +1076,7 @@ run(30)
       "true",
       "abcde",
       "15 0,2,4,6,8,10,12,14,16,18,20,22,24,26,28",
+      "21 10 0369121518212427 5",
     ]
   );
 }

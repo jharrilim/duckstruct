@@ -68,6 +68,7 @@ json: live=0 allocations=1019 bytes=49705
 json_decode: live=0 allocations=1557 bytes=101736
 json_encode: live=0 allocations=2545 bytes=101868
 json_fallback: live=0 allocations=691 bytes=37340
+json_maps: live=0 allocations=2532 bytes=127691
 known_parts: live=0 allocations=54 bytes=3840
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
@@ -83,6 +84,7 @@ logic_parentheses: live=0 allocations=0 bytes=0
 loop_break: live=0 allocations=120 bytes=6114
 loops: live=0 allocations=4 bytes=208
 map_kinds: live=0 allocations=225 bytes=22207
+map_struct_keys: live=0 allocations=126 bytes=11472
 map_versions: live=0 allocations=14558 bytes=1242636
 maps: live=0 allocations=213 bytes=19608
 match: live=0 allocations=3 bytes=174

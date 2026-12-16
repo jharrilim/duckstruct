@@ -108,12 +108,33 @@ print(seen.set("a", true).length())   // 1
 print(mixed.set("b", "two")["b"])     // two
 ```
 
-A key is a number, a string, a boolean or bytes, or one of several of these. `1` and `"1"`
-are different keys; `0` and `-0` are the same one, and NaN is the same key as NaN. Nothing
-else can be a key yet.
+## What can be a key
+
+A key is a number, a string, a boolean or bytes, or an enum or struct whose fields are all
+of these. Two enum or struct values are the same key when they're `==`:
+
+```duckstruct
+enum Suit { Clubs, Hearts }
+struct Point { x: number, y: number }
+
+let points = [Suit::Clubs: 3, Suit::Hearts: 10]
+let grid = [Point { x: 0, y: 1 }: "wall"]
+
+print(points[Suit::Hearts])           // 10
+print(grid[Point { x: 0, y: 1 }])     // wall
+```
+
+A map's keys can be of several types, as in `Map<string | number, boolean>`. `1` and `"1"`
+are different keys; `0` and `-0` are the same one, and NaN is the same key as NaN. Arrays,
+objects and other maps can't be keys.
+
+## Other uses of the type
 
 In a `match` or after `is`, `Map` is any map. `print` doesn't write maps, and `${m}` doesn't
 put one in a string: go through the entries.
+
+A struct with a `Map<string, T>` field reads it from a JSON object with any keys, and writes
+it as one: see [JSON](../json/#reading-into-your-own-types).
 
 ## Where they come from
 

@@ -348,6 +348,61 @@ fn compile_decodes_json_into_a_type_from_another_module() {
   assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n");
 }
 
+/// The program has a `Map` of its own; `Map` in a module it uses, and in the functions
+/// written for its types, is still the built-in one.
+#[test]
+fn compile_keeps_a_modules_map_apart_from_the_programs_own() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  fs::write(
+    dir.path().join("plans.ds"),
+    "pub struct Plan { by: Map<string, number> }\npub f make(): Map<string, number> = [\"a\": 1]\ntrait Sized { f size(self): number; }\nimpl Sized for Map { f size(self) = self.length() }\npub f size(m: Map<string, number>): number = m.size() + m.get_or(\"a\", 0)",
+  )
+  .expect("write module");
+  let entry = dir.path().join("main.ds");
+  fs::write(
+    &entry,
+    "use plans::{ Plan, make, size }\nstruct Map { n: number }\nf n(m: Map) = m.n\nprint(n(Map { n: 3 }))\nprint(size(make()))\nprint(Plan::encode(Plan { by: make() }))",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = std::process::Command::new("node")
+    .arg(dir.path().join("main.js"))
+    .output()
+    .expect("run node");
+  assert_eq!(
+    String::from_utf8_lossy(&output.stdout),
+    "3\n2\n{\"by\":{\"a\":1}}\n"
+  );
+}
+
+#[test]
+fn compile_reports_a_map_json_cant_give() {
+  for (ty, why) in [
+    (
+      "Map<number, string>",
+      "field `m` of `S` is a map whose keys aren't strings",
+    ),
+    (
+      "Map<string, f(number): number>",
+      "field `m` of `S` is a function",
+    ),
+    (
+      "Map<string, number> | Map<string, string>",
+      "field `m` of `S` is a union of maps",
+    ),
+  ] {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    let source = format!("struct S {{ m: {} }}\nf text(s: S) = S::encode(s)", ty);
+    fs::write(&entry, source).expect("write source");
+    let err = Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .expect_err("JSON has no form for it");
+    assert!(err.contains(why), "{}: {}", ty, err);
+  }
+}
+
 #[test]
 fn compile_reports_a_type_json_cant_give() {
   let dir = tempfile::tempdir().expect("temp dir");

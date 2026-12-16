@@ -7,7 +7,7 @@ use super::*;
 
 /// What an impl for every map is for, in place of a type's name: a program may have a `Map`
 /// of its own.
-pub const IMPL_KEY: &str = "__ds_map";
+pub const IMPL_KEY: &str = hir::MAP;
 
 impl TyCheck {
   /// `[key: value, ...]`. Its keys have one type and its values one, which is a union of
@@ -64,8 +64,21 @@ impl TyCheck {
 
   /// Whether a map can have keys of type `key`, reporting it at `span` if not.
   pub(super) fn check_map_key(&mut self, key: &Ty, span: TextRange) -> bool {
-    let Some(wrong) = key.each().iter().find(|k| !Self::is_key(k)).cloned() else {
+    let Some((wrong, why)) = key.each().iter().find_map(|k| {
+      self
+        .not_a_key(k, &mut Vec::new())
+        .map(|why| (k.clone(), why))
+    }) else {
       return true;
+    };
+    let label = match why {
+      // The type itself.
+      None => format!("this is {}", crate::english::a(key.written())),
+      Some((field, ty)) => format!(
+        "its field `{}` is {}",
+        field,
+        crate::english::a(ty.written())
+      ),
     };
     self.diagnostics.push(
       Diagnostic::error(
@@ -76,25 +89,37 @@ impl TyCheck {
         ),
         span,
       )
-      .with_primary_label(format!("this is {}", crate::english::a(key.written())))
-      .with_help("a key is a number, a string, a boolean or bytes".to_string()),
+      .with_primary_label(label)
+      .with_help(
+        "a key is a number, a string, a boolean or bytes, or an enum or struct of them".to_string(),
+      ),
     );
     false
   }
 
-  fn is_key(ty: &Ty) -> bool {
-    matches!(
-      ty,
-      Ty::Number(_)
-        | Ty::String(_)
-        | Ty::Boolean(_)
-        | Ty::Bytes(_)
-        // Not known yet, or already reported.
-        | Ty::Never
-        | Ty::Generic
-        | Ty::Param(_)
-        | Ty::Error
-    )
+  /// `None` when a value of type `ty` can be a key: one with a hash, which only what's equal to
+  /// it has. Otherwise, the field that can't be one, if that's why.
+  fn not_a_key(&self, ty: &Ty, inside: &mut Vec<Name>) -> Option<Option<(String, Ty)>> {
+    match ty {
+      Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => None,
+      // Not known yet, or already reported.
+      Ty::Never | Ty::Generic | Ty::Param(_) | Ty::Error => None,
+      Ty::Instance(name, args) => {
+        // (A struct may hold others of itself.)
+        if inside.contains(name) {
+          return None;
+        }
+        inside.push(*name);
+        let fields = self.instance_fields(name, args, None).unwrap_or_default();
+        fields.iter().find_map(|(field, ty)| {
+          ty.each()
+            .iter()
+            .find_map(|t| self.not_a_key(t, inside))
+            .map(|why| Some(why.unwrap_or_else(|| (field.clone(), ty.clone()))))
+        })
+      }
+      _ => Some(None),
+    }
   }
 
   /// Whether a key of type `given` may be one of a map whose keys are `key`.
@@ -138,16 +163,16 @@ impl TyCheck {
     self.check_map_key(&args[0], span)
   }
 
-  /// A map whose values are variants of an enum holds any of the enum's: `["a":
+  /// A map whose keys or values are variants of an enum holds any of the enum's: `["a":
   /// Option::None]` takes an `Option::Some` too.
   pub(super) fn with_whole_enums(&self, ty: Ty) -> Ty {
     match ty {
       Ty::Map(key, value) => {
-        let whole = match value.as_ref() {
+        let whole = |ty: Ty| match ty {
           Ty::Union(members) => Ty::union(members.iter().map(|m| self.fold_start(m))),
-          one => self.fold_start(one),
+          one => self.fold_start(&one),
         };
-        Ty::Map(key, Box::new(whole))
+        Ty::Map(Box::new(whole(*key)), Box::new(whole(*value)))
       }
       other => other,
     }
@@ -190,7 +215,7 @@ impl TyCheck {
 /// `strings`, for saying that a map's keys aren't.
 fn plural(ty: &Ty) -> String {
   match ty {
-    Ty::Bytes(_) | Ty::Union(_) => format!("`{}`", ty.written()),
-    _ => format!("{}s", ty.written()),
+    Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) => format!("{}s", ty.written()),
+    _ => format!("`{}`", ty.written()),
   }
 }

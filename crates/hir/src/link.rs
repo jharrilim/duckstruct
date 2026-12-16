@@ -85,6 +85,10 @@ pub fn own_name(name: &str) -> &str {
   name.rsplit('/').next().unwrap_or(name)
 }
 
+/// What the built-in `Map` is called where a program's own `Map` mustn't be meant: in its
+/// modules, and by impls for every map.
+pub const MAP: &str = "__ds_map";
+
 /// What a module gives: each of its items' qualified name and whether it's `pub`.
 #[derive(Default)]
 struct Exports {
@@ -150,6 +154,8 @@ fn link_as(
     used.extend(uses.iter().filter_map(|u| u.path.first().cloned()));
 
     let mut names = db.redefined.hidden.clone();
+    // The program may have a `Map` of its own, which isn't what a module means by it.
+    names.insert("Map".to_string(), MAP.to_string());
     let mut given = Exports::default();
     // An item declared as the prelude's is the prelude's, for what imports it too.
     let prelude_name = |name: &str| db.prelude_name(name).to_string();
