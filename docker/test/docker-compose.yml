@@ -12,7 +12,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        # Set to "1" to install LLVM 21 for the codegen tests
+        # Set to "1" to install LLVM 22 for the codegen tests
         WITH_LLVM: "${WITH_LLVM:-0}"
       # Lets the Runtfile prune this image's old, untagged builds without touching
       # other projects' images.

@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-# Enable LLVM backend (requires LLVM 15+ installed). Use: cargo build --features llvm
+# Enable LLVM backend (requires LLVM 22 installed). Use: cargo build --features llvm
 llvm = ["compile/llvm", "cli/llvm"]
 
 [dependencies]

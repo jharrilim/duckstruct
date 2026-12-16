@@ -261,7 +261,7 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 - **Use-after-free and double-free:** every program the LLVM backend tests run
   (`run_program`) is instrumented for AddressSanitizer
   (`LlvmGenerator::with_address_sanitizer`: the `asan` pass after the optimizer) and
-  linked with `clang-21 -fsanitize=address` where installed (the Docker test image has
+  linked with `clang-22 -fsanitize=address` where installed (the Docker test image has
   it), so a wrong `drop` fails the test with a report. LeakSanitizer stays off; the
   memory report counts leaks. (`llvm_address_sanitizer_instruments_objects` checks the
   instrumentation is there; deliberately dropping borrowed values too early makes the

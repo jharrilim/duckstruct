@@ -11,10 +11,10 @@ RUN apt-get update \
 # `runt docker test --llvm -- cargo clippy -p codegen --features llvm --tests`.
 RUN rustup component add clippy
 
-# Optional LLVM 21 for `cargo test -p codegen --features llvm`. Build with: --build-arg WITH_LLVM=1
+# Optional LLVM 22 for `cargo test -p codegen --features llvm`. Build with: --build-arg WITH_LLVM=1
 ARG WITH_LLVM=0
-ENV LLVM_CONFIG_PATH=/usr/bin/llvm-config-21 \
-  LIBCLANG_PATH=/usr/lib/llvm-21/lib
+ENV LLVM_CONFIG_PATH=/usr/bin/llvm-config-22 \
+  LIBCLANG_PATH=/usr/lib/llvm-22/lib
 RUN set -eu; \
   if [ "${WITH_LLVM}" = "1" ]; then \
     apt-get update \
@@ -24,9 +24,9 @@ RUN set -eu; \
     export DEBIAN_FRONTEND=noninteractive; \
     curl -LsSf https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh \
       && chmod +x /tmp/llvm.sh \
-      && /tmp/llvm.sh 21 \
+      && /tmp/llvm.sh 22 \
       && apt-get install -y --no-install-recommends \
-        llvm-21-dev clang-21 libpolly-21-dev \
+        llvm-22-dev clang-22 libpolly-22-dev \
       && rm -rf /var/lib/apt/lists/* /tmp/llvm.sh; \
   fi
 

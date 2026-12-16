@@ -6,18 +6,18 @@
 #   docker run --rm -p 8080:8080 ducks
 FROM rust:bookworm AS build
 
-# LLVM 21, which `ds` makes native programs with, from LLVM's own packages.
+# LLVM 22, which `ds` makes native programs with, from LLVM's own packages.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/llvm.asc \
-  && echo "deb https://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-21 main" \
+  && echo "deb https://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-22 main" \
     > /etc/apt/sources.list.d/llvm.list \
   && apt-get update \
-  && apt-get install -y --no-install-recommends clang-21 llvm-21-dev libpolly-21-dev \
+  && apt-get install -y --no-install-recommends clang-22 llvm-22-dev libpolly-22-dev \
   && rm -rf /var/lib/apt/lists/*
 
 # Where LLVM is, for the crate that links it into `ds`.
-ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
+ENV LLVM_SYS_221_PREFIX=/usr/lib/llvm-22
 
 WORKDIR /duckstruct
 COPY Cargo.toml Cargo.lock ./

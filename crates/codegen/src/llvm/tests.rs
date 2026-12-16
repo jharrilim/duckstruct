@@ -276,7 +276,7 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
   let dir = tempfile::tempdir().expect("temp dir");
   let obj = dir.path().join("prog.o");
   let exe = dir.path().join("prog");
-  // Under AddressSanitizer where it's available (the Docker test image has clang-21), so
+  // Under AddressSanitizer where it's available (the Docker test image has clang-22), so
   // reading freed memory or freeing twice fails the test with a report.
   let sanitize = sanitizer_linker().is_some();
   let mut needs = None;
@@ -341,12 +341,12 @@ fn run_program_reporting(source: &str, memory_report: bool) -> (String, String) 
 fn sanitizer_linker() -> Option<&'static str> {
   static LINKER: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
   *LINKER.get_or_init(|| {
-    std::process::Command::new("clang-21")
+    std::process::Command::new("clang-22")
       .arg("--version")
       .output()
       .ok()
       .filter(|o| o.status.success())
-      .map(|_| "clang-21")
+      .map(|_| "clang-22")
   })
 }
 

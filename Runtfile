@@ -47,7 +47,7 @@ Compile the tests in the docker/test image, then run them in a container with ha
 - `-c, --cpus <cores = 1>`: CPU cap in cores for running the tests, fractions allowed (e.g. 0.5)
 - `-j, --jobs <n: int = 1>`: test threads inside the container
 - `--build-memory <limit = 4g>`: memory cap for compiling
-- `--llvm`: use the image with LLVM 21 and run the LLVM codegen tests and the `tests/programs` set through the LLVM backend
+- `--llvm`: use the image with LLVM 22 and run the LLVM codegen tests and the `tests/programs` set through the LLVM backend
 
 ```bash
 set -euo pipefail
@@ -97,7 +97,7 @@ Open a bash shell in the test image, with the current tree mounted and this chec
 
 - `-m, --memory <limit = 512m>`: memory cap such as 256m or 2g
 - `-c, --cpus <cores = 1>`: CPU cap in cores
-- `--llvm`: use the image built with LLVM 21
+- `--llvm`: use the image built with LLVM 22
 
 ```bash
 set -euo pipefail

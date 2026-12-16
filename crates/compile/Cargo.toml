@@ -7,7 +7,7 @@ edition = "2021"
 
 [features]
 default = []
-# Enable LLVM backend (requires LLVM 15+ installed).
+# Enable LLVM backend (requires LLVM 22 installed).
 llvm = ["codegen/llvm"]
 
 [dependencies]
