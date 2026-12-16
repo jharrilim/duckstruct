@@ -27,10 +27,14 @@ let point = Point::from_json(value)?      // from a `Json`
    module's code, with the placeholders renamed to the types they stand for, wherever
    those are defined. Both backends compile them as they would any code: nothing in
    either is particular to decoding. A recursive type (`Tree`) is a recursive function.
-3. **The decoders go after the `json` module and the last type they read**, ahead of
-   the program's statements that call them, as a top-level call can only reach what's
+3. **Each decoder goes after the `json` module and the types it reads**, ahead of
+   the program's statements that call it, as a top-level call can only reach what's
    defined before it. Linking now lowers every module and the program before adding
-   their statements, so the decoders can be placed among them.
+   their statements, so the decoders can be placed among them. Each has a place of its
+   own (`places` in `crates/hir/src/link.rs`): after the types it names, and after those
+   the decoders it calls name. **Fixed after:** they all went after the last type any of
+   them read, so a type couldn't be decoded or encoded until every other one that was had
+   been declared. `sqlite`'s `from_row` is placed the same way.
 4. **Using `decode` brings in `json`**, without a `use` (`collect_use_deps`), as the
    decoders use `parse`, `Json` and `JsonError`.
 5. **What each type reads from**: `number`, `string`, `boolean` from that kind of value;

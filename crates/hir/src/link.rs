@@ -267,28 +267,31 @@ fn link_as(
     module_ends.insert(name, all.len());
   }
   all.extend(stmts);
-  // Generated functions go after their module and every type they convert, so before the
-  // first statement after those.
-  let mut generated: Vec<(usize, Vec<Stmt>)> = generated
-    .into_iter()
-    .map(|g| {
-      let mut after = module_ends.get(g.module).copied().unwrap_or(0);
-      for (i, stmt) in all.iter().enumerate() {
-        if let Stmt::StructDef { name, .. } = stmt {
-          let enum_name = name.split_once("::").map(|(e, _)| e);
-          if g.types.contains(name) || enum_name.is_some_and(|e| g.types.contains(e)) {
-            after = after.max(i + 1);
-          }
-        }
+  // Each generated function goes after its module and the types it converts, so before the
+  // first statement after those. One that converts a type further on waits for it alone:
+  // the others can be used before it.
+  let mut type_ends: FxHashMap<&str, usize> = FxHashMap::default();
+  for (i, stmt) in all.iter().enumerate() {
+    if let Stmt::StructDef { name, .. } = stmt {
+      type_ends.insert(name, i + 1);
+      if let Some((enum_name, _)) = name.split_once("::") {
+        type_ends.insert(enum_name, i + 1);
       }
-      (after, g.stmts)
+    }
+  }
+  let mut generated: Vec<(usize, Option<Stmt>)> = generated
+    .into_iter()
+    .flat_map(|g| {
+      let module_end = module_ends.get(g.module).copied().unwrap_or(0);
+      let places = places(&db, &g.stmts, module_end, &type_ends);
+      places.into_iter().zip(g.stmts.into_iter().map(Some))
     })
     .collect();
   let count = all.len();
   let mut add_after = |db: &mut Database, i: usize| {
-    for (after, stmts) in &mut generated {
+    for (after, stmt) in &mut generated {
       if *after == i {
-        std::mem::take(stmts).into_iter().for_each(|s| add(db, s));
+        stmt.take().into_iter().for_each(|s| add(db, s));
       }
     }
   };
@@ -314,12 +317,56 @@ fn link_as(
   (db, problems)
 }
 
-/// Functions written for the program's types, as `module`'s: its statements, to add after
-/// the module's own and those declaring `types`.
+/// Where each of `stmts`, functions written for a module that ends at `module_end`, goes:
+/// after every type that it, or a function it calls among them, refers to. `type_ends` is
+/// where each type has been declared by.
+fn places(
+  db: &Database,
+  stmts: &[Stmt],
+  module_end: usize,
+  type_ends: &FxHashMap<&str, usize>,
+) -> Vec<usize> {
+  let own: FxHashMap<String, usize> = stmts
+    .iter()
+    .enumerate()
+    .filter_map(|(i, stmt)| item_name(stmt).map(|(name, _)| (name, i)))
+    .collect();
+  let mut places = vec![module_end; stmts.len()];
+  let mut calls: Vec<Vec<usize>> = Vec::with_capacity(stmts.len());
+  for (i, stmt) in stmts.iter().enumerate() {
+    let mut names = Vec::new();
+    db.stmt_refs(stmt, &mut names);
+    for name in &names {
+      places[i] = places[i].max(type_ends.get(name).copied().unwrap_or(0));
+    }
+    calls.push(
+      names
+        .iter()
+        .filter_map(|name| own.get(*name).copied())
+        .collect(),
+    );
+  }
+  // They can call each other in a ring (a type with itself in it), so until nothing moves.
+  loop {
+    let mut moved = false;
+    for (i, called) in calls.iter().enumerate() {
+      let after = called.iter().map(|&c| places[c]).max().unwrap_or(0);
+      if after > places[i] {
+        places[i] = after;
+        moved = true;
+      }
+    }
+    if !moved {
+      return places;
+    }
+  }
+}
+
+/// Functions written for the program's types, as `module`'s: each goes after the module's
+/// own and those declaring the types it converts (`places`).
 struct Generated {
   module: &'static str,
   stmts: Vec<Stmt>,
-  types: FxHashSet<String>,
 }
 
 /// `Shape::decode`, `Shape::from_row` and the like wherever they're written: functions
@@ -430,7 +477,6 @@ fn add_generated(
   let (stmts, _) = lower_items(db, root);
   db.linked.push((module.to_string(), start..db.next_expr()));
   db.ref_expr_hir_idx_by_span = refs;
-  let types = decoders.types.values().cloned().collect();
   names.extend(decoders.types);
   for stmt in &stmts {
     if let Some((name, _)) = item_name(stmt) {
@@ -458,11 +504,7 @@ fn add_generated(
       }
     }
   }
-  Generated {
-    module,
-    stmts,
-    types,
-  }
+  Generated { module, stmts }
 }
 
 /// A `use` statement: the module's path, the names it imports, and where it's written.

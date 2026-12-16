@@ -157,6 +157,10 @@ pub struct Response { status: number, headers: [Pair], body: bytes }
 | `res.set_header(name, value)` | `res` with the header in place of any of that name |
 
 The server adds `Content-Length` and, when the request asked to close, `Connection: close`.
+Those and `Transfer-Encoding` are always the server's own, as they are the client's own in a
+request: one in a response's headers is left out. A handler that gives a `Client`'s response
+would otherwise send two lengths, or say a body is in chunks that isn't. An answer to `HEAD`
+with no body keeps its `Content-Length`, which is the length `GET` would have.
 
 ## The protocol: what's read and written
 
@@ -407,6 +411,8 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_responses`: `html`, `json`, `redirect`, `send`, `with_header`.
 - `http_repeated_headers`: `with_header`, `set_header` and `header_values`, on both sides.
 - `http_bad_headers`: line breaks in headers' values and names, which are 500s.
+- `http_framing`: a response's own `Content-Length`, `Transfer-Encoding` and `Connection`,
+  and a `Client`'s response given as a handler's.
 - `http_timeouts`: silent, idle, dripping and stuck clients, beside ones served in time.
 - `http_errors`: bad request lines, an oversized head, a handler's `Err` giving 500,
   an error from a middleware's own `?` giving 500.
