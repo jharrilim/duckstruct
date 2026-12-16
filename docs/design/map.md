@@ -1,6 +1,6 @@
 # `Map`: looking values up by key
 
-Status: done on both backends, but for the tree-sitter grammar.
+Status: done on both backends.
 
 ## Goal
 
@@ -192,7 +192,7 @@ its last value, as a repeated field does.
 
 1. **The type and the checker:** `[k: v]` and `[:]` in the parser (with tests in
    `crates/parser/src/lib.rs`), the formatter, and the tree-sitter grammar (in its own
-   repository: not done yet); `Ty::Map`, annotations, the methods' signatures, `m[k]`, `for`, type tests
+   repository); `Ty::Map`, annotations, the methods' signatures, `m[k]`, `for`, type tests
    and errors.
 2. **JavaScript:** the store, `==`, loops. A test that keeps every version of a map while
    changing versions at random, and compares each with an array of pairs.
