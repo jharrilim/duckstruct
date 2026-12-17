@@ -1,10 +1,10 @@
 ---
 title: Duckstruct
-description: Strongly-typed duck typing, inferred at compile time.
+description: A functional language that feels dynamic and compiles to native code, with ahead-of-time partial evaluation.
 template: splash
 hero:
   title: Duck<span class="ds-struct">struct</span>
-  tagline: Strongly-typed duck typing. Write functions without type annotations, and the compiler infers the shape every argument must have.
+  tagline: A functional language that feels dynamic and compiles to native code. Optional type annotations, no garbage collector, and ahead-of-time partial evaluation.
   image:
     file: ../../assets/logo.svg
     alt: The Duckstruct duck
@@ -12,8 +12,8 @@ hero:
     - text: Get started
       link: guide/quickstart/
       icon: right-arrow
-    - text: Read the guide
-      link: guide/intro/
+    - text: Try it in your browser
+      link: playground/
       variant: minimal
     - text: GitHub
       link: https://github.com/jharrilim/duckstruct
@@ -21,39 +21,116 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
 
-## If it has an `x` and a `y`, it's a coordinate
+## Ahead-of-time partial evaluation
+
+<Tabs>
+<TabItem label="Duckstruct">
 
 ```duckstruct
-f slope(coords) {
-  coords.x / coords.y
-}
+let text = "the quick brown fox jumps over the lazy dog"
+let words = text.split(" ")
+let longest = for w in words |""| |acc| if w.length() > acc.length() { w } else { acc }
+print("${words.length()} words, longest: ${longest.to_uppercase()}")
 ```
 
-You never wrote a type, but Duckstruct still checks every call to `slope` at
-compile time: whatever you pass in must provide `x` and `y`. That requirement is
-a **duck constraint**, inferred from how the parameter is used.
+</TabItem>
+<TabItem label="Compiled (x86-64)">
+
+```asm
+main:
+    push  rbp
+    mov   rbp, rsp
+    lea   rsi, [rip + fmt]      # "%s\n"
+    lea   rdx, [rip + answer]   # "9 words, longest: QUICK"
+    mov   edi, 1
+    xor   eax, eax
+    call  dprintf
+    xor   eax, eax
+    pop   rbp
+    ret
+
+answer: .asciz "9 words, longest: QUICK"
+fmt:    .asciz "%s\n"
+```
+
+</TabItem>
+</Tabs>
+
+The compiler works out what it can from the values it knows, through function calls, loops
+and methods. Here it knows everything, so the compiled program is a single print of
+`9 words, longest: QUICK`: no splitting, no loop. The second tab has its assembly,
+tidied up with shorter names and comments.
+
+There's no `constexpr` to write. What depends on input, or would take too long to work out,
+runs when the program does.
+
+## Write no types, still get type errors
+
+```duckstruct fails
+f slope(coords) = coords.x / coords.y
+
+print(slope({ x: 10 }))
+```
+
+Duckstruct sees that `slope` needs an `x` and a `y`, and checks every call:
+
+```text
+error[type::argument]: `slope`'s `coords` parameter needs `.y`
+ --> main.ds:3:13
+  |
+3 | print(slope({ x: 10 }))
+  |             ^^^^^^^^^ the argument is missing `.y`
+```
+
+Anything with an `x` and a `y` will do, whatever it's called. When you want a stricter
+contract, [write the types](docs/type-annotations/).
+
+## A web server in one file
+
+```duckstruct
+use http::{ Server, Request, json }
+
+struct Duck { name: string, quacks: number }
+
+f show(req: Request) =
+  json(200, Duck::to_json(Duck { name: req.param("name"), quacks: 3 }))
+
+Server {}
+  .get("/ducks/:name", show)
+  .listen("127.0.0.1:8080").await?
+```
+
+Routes, JSON and async are built in, and every struct can be read from and written as JSON.
+[Build a JSON API →](guide/json-api/)
+
+## Why Duckstruct
 
 <CardGrid>
-	<Card title="Duck constraints" icon="puzzle">
-		Functions are typed by the shape of what they use, not by declared class
-		names. [Learn how →](docs/functions-and-traits/)
+	<Card title="No garbage collector, no borrow checker" icon="star">
+		Native programs free memory once nothing needs it. The compiler works out when, so
+		there are no pauses and no lifetimes to write. [How it works →](docs/concepts/memory-management/)
 	</Card>
-	<Card title="Values as types" icon="seti:json">
-		Literals known at compile time stay specific: the type of `"a"` is `"a"`, not
-		just `string`. [See core types →](docs/core-types/)
+	<Card title="Immutable, without all the copying" icon="random">
+		Values never change under you. When nothing else holds an array or a string, adding to
+		it happens in place. [Updating in place →](docs/concepts/memory-management/#updating-in-place)
 	</Card>
-	<Card title="Native or the browser" icon="rocket">
-		Compile to native executables with LLVM, or to JavaScript for the browser.
-		[Targets →](docs/cli/#targets)
+	<Card title="Mistakes caught early" icon="approve-check">
+		A `match` that misses a case doesn't compile, and an error you forget to handle gets a
+		warning. [Errors →](docs/errors/)
 	</Card>
-	<Card title="Traits" icon="list-format">
-		Group operations into traits and implement them for your types, resolved
-		statically at compile time. [See traits →](docs/functions-and-traits/#traits)
+	<Card title="Small native programs" icon="rocket">
+		Compile to one executable with no runtime to install. Even SQLite is built in when you
+		use it. [Targets →](docs/cli/#targets)
 	</Card>
-	<Card title="Types when you want them" icon="approve-check">
-		Annotations are optional: add them to struct fields, parameters and returns
-		for a strict contract. [Type annotations →](docs/type-annotations/)
+	<Card title="Batteries included" icon="puzzle">
+		HTTP servers, HTTP and HTTPS clients, WebSockets, JSON, SQLite, files and processes
+		come with the language.
+		[See `http` →](docs/reference/http/)
+	</Card>
+	<Card title="One tool" icon="setting">
+		`ds` runs, tests and formats your code, and compiles it for native or the browser.
+		[CLI →](docs/cli/)
 	</Card>
 </CardGrid>

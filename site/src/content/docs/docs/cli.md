@@ -3,8 +3,8 @@ title: CLI Reference
 description: Commands and configuration for the ds compiler.
 ---
 
-The Duckstruct compiler is shipped as the `ds` executable (built from this
-repository).
+The Duckstruct compiler is the `ds` command. To get it, see
+[Install `ds`](../../guide/quickstart/#1-install-ds).
 
 ## Common commands
 
