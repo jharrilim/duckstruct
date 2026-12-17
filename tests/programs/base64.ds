@@ -1,0 +1,54 @@
+// The `base64` module: RFC 4648's examples, strings and bytes in, both alphabets, with and
+// without padding, and what decoding accepts and rejects.
+use base64::{ encode, decode, Base64Error }
+
+struct Input { words: [string], duck: string, wrapped: string, bad: [string] }
+let input = match Input::decode("{\"words\": [\"\", \"f\", \"fo\", \"foo\", \"foob\", \"fooba\", \"foobar\"], \"duck\": \"héllo 🦆\", \"wrapped\": \"Zm9v\\r\\nYmFy\\n YmF6\\t\\n\", \"bad\": [\"Zm9vYg=\", \"Zm9vY===\", \"Zm9vYg===\", \"Zm9vYg==x\", \"Zm9v!\", \"-_8\", \"Zh==\", \"Zm8\", \"Z\", \"=Zm9\", \"Zm9vé\", \"Zm9vYg==Zg==\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [], duck: "", wrapped: "", bad: [] },
+}
+
+f show(r: Result<bytes, Base64Error>) = match r {
+  Result::Ok { value } => print(value.to_hex() + " " + value.to_text_lossy()),
+  Result::Err { error } => print(error.message()),
+}
+
+// RFC 4648's examples, there and back.
+for w in input.words print("\"" + w + "\" " + encode(w) + " " + encode(w, padding = false))
+for w in input.words show(decode(encode(w)))
+
+// Strings are their UTF-8 bytes; bytes are themselves.
+print(encode(input.duck))
+print(encode(input.duck) == encode(input.duck.to_bytes()))
+show(decode(encode(input.duck)))
+let all = (for i in 0..256 { i }).to_bytes()
+let text = encode(all)
+print(text.length())
+print(text.slice(0, 24) + "..." + text.slice(320))
+print(match decode(text) { Result::Ok { value } => value == all, Result::Err { error } => false })
+
+// The URL-safe alphabet: `-` and `_` for `+` and `/`.
+let edges = b"\xfb\xff\xbf\xff"
+print(encode(edges) + " " + encode(edges, url = true) + " " + encode(edges, url = true, padding = false))
+show(decode("-_-__w", url = true))
+show(decode("+/+//w=="))
+
+// Whitespace is skipped, padding may be left out, and the text may be bytes.
+show(decode(input.wrapped))
+show(decode("Zm9vYg"))
+show(decode("Zm9vYmE"))
+show(decode(input.wrapped.to_bytes()))
+show(decode(""))
+
+// What's wrong, and where.
+for t in input.bad show(decode(t))
+show(decode("+/+/", url = true))
+show(decode(b"Zm9v\xc3\xa9"))
+
+// More than one 32 KB piece, which JavaScript's `btoa` and `atob` path works in.
+let n = 40000 + input.words.length()
+let big = (for i in 0..n { (i * 7 % 256) as u8 }).to_bytes()
+let big_text = encode(big)
+print(big_text.length())
+match decode(big_text) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }
+match decode(encode(big, url = true, padding = false), url = true) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }

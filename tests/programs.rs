@@ -232,6 +232,54 @@ fn programs_javascript() {
   }
 }
 
+/// `base64` on JavaScript goes through the engine's own base64 first, and falls back to
+/// the module's own code. `programs_javascript` runs whichever path the `node` installed
+/// takes; this runs `base64.ds` again on the others, against the same `.out`: without
+/// `toBase64` and `fromBase64` (so through `btoa` and `atob`), and with the fast `decode`
+/// turned off (so every text goes through the module's own decoder).
+#[test]
+fn base64_on_each_javascript_path() {
+  if !has_node() {
+    return;
+  }
+  let program = programs()
+    .into_iter()
+    .find(|p| p.name == "base64")
+    .expect("tests/programs/base64.ds");
+  let dir = tempfile::tempdir().expect("temp dir");
+  let entry = dir.path().join("main.ds");
+  fs::write(&entry, &program.source).expect("write program");
+  Compiler::new()
+    .compile_file(entry, None, TargetLang::Javascript)
+    .expect("compile base64.ds");
+  let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
+  let fast_decode = "Duckstruct.Lib.Base64.decode(";
+  assert!(
+    js.contains(fast_decode),
+    "base64.ds doesn't use the fast decode"
+  );
+  let paths = [
+    (
+      "btoa_and_atob",
+      format!(
+        "delete Uint8Array.prototype.toBase64;\ndelete Uint8Array.fromBase64;\n{}",
+        js
+      ),
+    ),
+    (
+      "own_decoder",
+      js.replace(fast_decode, "(() => new Uint8Array(0))("),
+    ),
+  ];
+  for (name, js) in paths {
+    let file = dir.path().join(format!("{}.js", name));
+    fs::write(&file, js).expect("write variant");
+    let out = run(&program, Command::new("node").arg(&file), false)
+      .unwrap_or_else(|e| panic!("{}: {}", name, e));
+    assert_eq!(out, program.expected, "{}", name);
+  }
+}
+
 /// The checker folds whatever it knows, so a program whose inputs are all literals compiles
 /// to nothing but `console.log(<constant>)`, and neither backend's code for what it tests
 /// runs. Every program must print something worked out when it runs (read its inputs with

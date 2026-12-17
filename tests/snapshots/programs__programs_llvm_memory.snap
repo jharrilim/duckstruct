@@ -16,6 +16,7 @@ async_fire_and_forget: live=0 allocations=29 bytes=1669
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1597
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6751
+base64: live=0 allocations=136618 bytes=8061446
 block_comments: live=0 allocations=0 bytes=0
 block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=39 bytes=2260

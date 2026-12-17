@@ -33,6 +33,7 @@ const TIME_RUNTIME_ID: &str = "time";
 const TESTING_RUNTIME_ID: &str = "testing";
 const TASKS_RUNTIME_ID: &str = "tasks";
 const WEBSOCKET_RUNTIME_ID: &str = "websocket";
+const BASE64_RUNTIME_ID: &str = "base64";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
 const TASKS: &str = "Duckstruct.Lib.Tasks";
 const TASK: &str = "__ds_task";
@@ -1591,6 +1592,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .borrow_mut()
             .insert(TESTING_RUNTIME_ID);
           format!("Duckstruct.Lib.Testing.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__b64_") {
+          // The `base64` module's fast path.
+          self.used_runtime_ids.borrow_mut().insert(BASE64_RUNTIME_ID);
+          format!("Duckstruct.Lib.Base64.{}({})", leaf, args_str)
         } else if let Some(leaf) = callee.strip_prefix("__ws_") {
           let mut used = self.used_runtime_ids.borrow_mut();
           used.insert(WEBSOCKET_RUNTIME_ID);

@@ -1,0 +1,45 @@
+""  
+"f" Zg== Zg
+"fo" Zm8= Zm8
+"foo" Zm9v Zm9v
+"foob" Zm9vYg== Zm9vYg
+"fooba" Zm9vYmE= Zm9vYmE
+"foobar" Zm9vYmFy Zm9vYmFy
+ 
+66 f
+666f fo
+666f6f foo
+666f6f62 foob
+666f6f6261 fooba
+666f6f626172 foobar
+aMOpbGxvIPCfpoY=
+true
+68c3a96c6c6f20f09fa686 héllo 🦆
+344
+AAECAwQFBgcICQoLDA0ODxAR...8PHy8/T19vf4+fr7/P3+/w==
+true
++/+//w== -_-__w== -_-__w
+fbffbfff ����
+fbffbfff ����
+666f6f62617262617a foobarbaz
+666f6f62 foob
+666f6f6261 fooba
+666f6f62617262617a foobarbaz
+ 
+the padding isn't finished at character 7
+unexpected `=` (padding comes only after two or three characters of a group) at character 5
+too much padding at character 8
+unexpected `x` after the padding at character 8
+unexpected `!` at character 4
+unexpected `-` (from the URL-safe alphabet: decode with `url = true`) at character 0
+the last character has bits left over at character 1
+666f fo
+a lone character at the end can't be a byte at character 0
+unexpected `=` (padding comes only after two or three characters of a group) at character 0
+unexpected character 233 at character 4
+unexpected `Z` after the padding at character 8
+unexpected `+` (from the standard alphabet, which `url = true` leaves out) at character 0
+unexpected character 195 at character 4
+53344
+true
+true
