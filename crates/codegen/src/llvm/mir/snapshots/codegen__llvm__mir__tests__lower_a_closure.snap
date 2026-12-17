@@ -1,5 +1,6 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 317
 expression: "mir_for(\"f apply(g, x: number) { g(x) }\nf show(n: number) { let add = f(x) = x + n; print(apply(add, 1)) }\")"
 ---
 fn f_add_impl122601cbd1__kcbc75ad3938(v0 (captures): func#0, v1 (x): number) -> number {
@@ -18,11 +19,11 @@ bb0:
 fn f_show(v0 (n): number) -> number {
 bb0:
   v1: func#0 = func#0 [v0]
-  v2: number = number 1
-  v3: number = call f_apply__cbc75ad3938n(v1, v2)
-  print v3
-  v4: number = number 0
-  ret v4
+  v3: number = number 1
+  v4: number = call f_apply__cbc75ad3938n(v1, v3)
+  print v4
+  v5: number = number 0
+  ret v5
 }
 
 fn main() -> number {

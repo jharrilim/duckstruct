@@ -12,4 +12,4 @@ f show(n) {
   print(0 - n * 2 / 100000);
   print("tiny: " + n / 10000000)
 }
-show(1)
+show(1.0)

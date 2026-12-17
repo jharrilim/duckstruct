@@ -139,6 +139,7 @@ impl TyCheck {
       // A condition whose type isn't known yet (a parameter, say) may be a boolean at
       // runtime, so check both branches as for an unknown boolean.
       Ty::Boolean(None) | Ty::Generic => {
+        let (then_branch_hir, else_branch_hir) = (then_branch, else_branch);
         let then_branch = self.infer_narrowed(scope, then_branch, &narrowed.then, module_map);
         let else_branch = self.infer_narrowed(scope, else_branch, &narrowed.otherwise, module_map);
         let then_ty = self.ty_db.expr(&then_branch).ty();
@@ -154,6 +155,12 @@ impl TyCheck {
         } else {
           then_ty.union_of(&else_ty)
         };
+        // A flexible number in a branch is the number type the two make (`if c { x } else
+        // { 0 }`, `x` an `f64`).
+        let then_span = self.hir_db.get_expr(then_branch_hir).span();
+        let else_span = self.hir_db.get_expr(else_branch_hir).span();
+        let then_branch = self.convert_to(then_branch, &ty, then_span);
+        let else_branch = self.convert_to(else_branch, &ty, else_span);
         let expr = TypedExpr::Conditional {
           condition,
           then_branch,
@@ -284,7 +291,7 @@ impl TyCheck {
       // The accumulator changes every iteration, so only its type carries over from the
       // initializer (`acc_ty`), not the initial value (folding `acc` to it would be wrong).
       let named = std::iter::once((acc_n, acc_ty));
-      for (name, ty) in named.chain(idx_n.iter().map(|n| (n, Ty::Number(None)))) {
+      for (name, ty) in named.chain(idx_n.iter().map(|n| (n, Ty::i32()))) {
         let value = self.alloc_binding(name, ty);
         scope.define(name.clone(), value);
         if let Some(token) = ast.fold_param_ident_token(name) {
@@ -353,7 +360,7 @@ impl TyCheck {
     let iterable_ty = match self.ty_db.expr(&iterable_typed).ty() {
       // Each byte, as a number. Known bytes aren't looped over while checking: the loop
       // runs when the program does.
-      Ty::Bytes(_) => Ty::array_of(Ty::Number(None)),
+      Ty::Bytes(_) => Ty::array_of(Ty::num(crate::typed_hir::NumTy::U8)),
       ty => ty,
     };
     // Only arrays can be looped over (a union with an array member might be one).
@@ -527,7 +534,8 @@ impl TyCheck {
             scope.define(acc_n.clone(), acc_val);
             if let Some(idx_n) = idx_n {
               let i_lit = self.ty_db.alloc(TypedExpr::Number {
-                val: Some(k as f64),
+                ty: crate::typed_hir::NumTy::I32,
+                val: Some(crate::typed_hir::Num::Int(k as i128)),
               });
               scope.define(idx_n.clone(), i_lit);
             }
@@ -1096,6 +1104,9 @@ impl TyCheck {
       for (k, a) in known.iter_mut().zip(args) {
         if matches!(k, Ty::Generic) {
           *k = a;
+        } else if let (Ty::Number(..), Ty::Number(..), Some(joined)) = (&*k, &a, k.join(&a)) {
+          // Numbers whose types meet (an `i32` and any number): what they make.
+          *k = joined;
         } else if !matches!(a, Ty::Generic) && !k.type_eq(&a) {
           *k = Ty::union([k.clone(), a]);
         }

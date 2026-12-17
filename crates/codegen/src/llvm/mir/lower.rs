@@ -100,6 +100,9 @@ struct Lowerer<'g, 't> {
   /// The coroutines made for async `file::read` and `file::write` calls, by name (one per
   /// result kind).
   file_coroutines: HashSet<String>,
+  /// Boxes `can_coerce` is deciding about, assumed to convert while it looks inside (a
+  /// `Tree<i32>` holds `Tree<i32>`s).
+  coercing: std::cell::RefCell<Vec<(Kind, Kind)>>,
   /// The loops of the function being lowered (innermost last), for their `break`s.
   loops: Vec<LoopExits>,
   /// Values lowered in a block nothing reaches, after a `break`: a branch giving one never
@@ -260,6 +263,7 @@ fn lower_with<'g>(
     early_returns: Vec::new(),
     closings: Vec::new(),
     file_coroutines: HashSet::new(),
+    coercing: std::cell::RefCell::new(Vec::new()),
     loops: Vec::new(),
     nevers: HashSet::new(),
     discarded: HashSet::new(),
@@ -296,7 +300,13 @@ fn lower_with<'g>(
           continue;
         }
         let (kind, init) = match expr {
-          TypedExpr::Number { val: Some(v) } => (Kind::Number, GlobalInit::Number(*v)),
+          TypedExpr::Number { ty, val: Some(v) } => {
+            let t = tycheck::typed_hir::settle(*ty, Some(*v));
+            match Kind::number(t) {
+              Kind::Number => (Kind::Number, GlobalInit::Number(v.as_f64())),
+              kind => (kind, GlobalInit::Num(v.cast(t))),
+            }
+          }
           TypedExpr::Boolean { val: Some(b) } => (Kind::Bool, GlobalInit::Bool(*b)),
           other => {
             let found = global_kinds.found.borrow().get(name).copied();
@@ -711,6 +721,17 @@ impl Lowerer<'_, '_> {
       .get(&def.body)
       .map(|declared| TyCheck::with_declared_args(ret_ty, declared));
     let ret_ty = declared_ty.as_ref().unwrap_or(ret_ty);
+    // A result the checker could only call `number` (an argument's number type wasn't known
+    // where it worked the body out), from a version whose arguments are numbers of other
+    // types: its body says what it gives (an `[i32]`, not an `[f64]` made from one).
+    let ret_ty = if declared_ty.is_none()
+      && arg_kinds.iter().any(|k| self.holds_num(*k))
+      && holds_any_number(ret_ty)
+    {
+      &Ty::Generic
+    } else {
+      ret_ty
+    };
     let gives = |generator: &LlvmGenerator<'_>, kind: Kind| {
       if coroutine {
         Kind::Task(generator.intern_task(kind))
@@ -958,12 +979,22 @@ impl Lowerer<'_, '_> {
       return Ok(func);
     }
     let body_kind = b.kind(result);
+    let dbg_shape = |k: Kind| match k {
+      Kind::Object(id) => format!("{:?}", self.generator.shape(id).fields),
+      _ => String::new(),
+    };
+    let dbg = format!(
+      "{} vs {}",
+      dbg_shape(body_kind),
+      declared.map(dbg_shape).unwrap_or_default()
+    );
     let mismatch = || {
       format!(
-        "LLVM backend: body of `{}` gives {}, not its declared return type {}",
+        "LLVM backend: body of `{}` gives {}, not its declared return type {} DBG {}",
         llvm_name,
         body_kind,
-        declared.map(|d| d.to_string()).unwrap_or_default()
+        declared.map(|d| d.to_string()).unwrap_or_default(),
+        dbg
       )
     };
     let (result, ret) = match declared {
@@ -989,7 +1020,7 @@ impl Lowerer<'_, '_> {
             .generator
             .members(body_kind)
             .iter()
-            .all(|m| members.contains(m))
+            .all(|m| members.contains(m) || self.can_coerce(*m, d))
           {
             return Err(mismatch());
           }
@@ -1122,7 +1153,7 @@ impl Lowerer<'_, '_> {
     let value = match op {
       FileOp::Read => Ty::String(None),
       FileOp::ReadBytes => Ty::Bytes(None),
-      FileOp::Write | FileOp::WriteBytes => Ty::Number(None),
+      FileOp::Write | FileOp::WriteBytes => Ty::number(),
     };
     let result_ty = {
       // The prelude's, whatever the program's own hide.
@@ -1419,7 +1450,7 @@ impl Lowerer<'_, '_> {
   fn as_text(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
     match b.kind(v) {
       Kind::Str => Ok(v),
-      Kind::Number => Ok(b.emit(Kind::Str, Op::NumberToString(v))),
+      Kind::Number | Kind::Num(_) => Ok(Self::number_text(b, v)),
       Kind::Bool => {
         let (yes, no, join) = (b.block(), b.block(), b.block());
         let text = b.block_param(join, Kind::Str, None);
@@ -1446,7 +1477,7 @@ impl Lowerer<'_, '_> {
     for piece in pieces {
       let part = match piece {
         Piece::Text(t) => b.emit(Kind::Str, Op::Str(t.to_string())),
-        Piece::Number(n) => b.emit(Kind::Str, Op::NumberToString(*n)),
+        Piece::Number(n) => Self::number_text(b, *n),
       };
       message = Some(match message {
         Some(m) => b.emit(Kind::Str, Op::Concat(m, part)),
@@ -1590,11 +1621,13 @@ impl Lowerer<'_, '_> {
           .all(|((n, want), (m, got))| {
             n == m
               && (want == got
+                || (want.is_number() && got.is_number())
                 || self.generator.join_or_union(*want, *got) == *want
                 // A field whose own fields are narrower (`Option::Some` of one variant,
                 // for an `Option` of the enum), converted in turn.
-                || (matches!(got, Kind::Object(_) | Kind::Union(_))
-                  && self.can_coerce(*got, *want)))
+                || (matches!(got, Kind::Object(_) | Kind::Union(_) | Kind::Task(_) | Kind::Boxed(_))
+                  && self.can_coerce(*got, *want))
+                || (matches!(got, Kind::Array(_)) && self.goes_in(*got, *want)))
           });
       fits.then_some((k, id))
     })
@@ -1664,6 +1697,96 @@ impl Lowerer<'_, '_> {
 
   /// Waits for `task`, in a program that can cancel tasks: the blocks to leave in, and to go
   /// on in with its result.
+  /// Task `task` as a task of kind `to` (a `Task<i32>` where a `Task<number>` is
+  /// declared): a task that waits for it and converts what it gives.
+  fn convert_task(&mut self, b: &mut FunctionBuilder, task: Var, to: Kind) -> Result<Var, String> {
+    let (Kind::Task(from_id), Kind::Task(to_id)) = (b.kind(task), to) else {
+      return Err(format!(
+        "LLVM backend: converting {} to {}",
+        b.kind(task),
+        to
+      ));
+    };
+    let (from_result, to_result) = (
+      self.generator.task_result(from_id),
+      self.generator.task_result(to_id),
+    );
+    let name = format!(
+      "ds_task_as__{}__{}",
+      self.generator.code(from_result),
+      self.generator.code(to_result)
+    );
+    if !self.file_coroutines.contains(&name) {
+      self.file_coroutines.insert(name.clone());
+      let mut fb = FunctionBuilder::new(&name, to_result);
+      fb.set_coroutine();
+      let inner = fb.param(b.kind(task), Some("task"));
+      let raw = if self.generator.cancels() {
+        let (leave, go_on) = Self::suspend(&mut fb, inner);
+        fb.switch_to(leave);
+        fb.terminate(super::Terminator::Cancelled);
+        fb.switch_to(go_on);
+        fb.emit(from_result, Op::TaskResult(inner))
+      } else {
+        fb.emit(from_result, Op::Await(inner))
+      };
+      let result = self.coerce(&mut fb, raw, to_result)?;
+      fb.ret(result);
+      self.functions.push(fb.finish());
+    }
+    Ok(b.emit(
+      to,
+      Op::Call {
+        func: name,
+        args: vec![task],
+      },
+    ))
+  }
+
+  /// A box's struct as the one of box kind `to` holds (a `Tree<i32>` as a `Tree<number>`),
+  /// by a function of its own, which converts the boxes it holds by calling itself.
+  fn convert_box(&mut self, b: &mut FunctionBuilder, v: Var, to: Kind) -> Result<Var, String> {
+    let (from, Kind::Boxed(to_id)) = (b.kind(v), to) else {
+      return Err(format!("LLVM backend: converting {} to {}", b.kind(v), to));
+    };
+    let name = format!(
+      "ds_box_as__{}__{}",
+      self.generator.code(from),
+      self.generator.code(to)
+    );
+    if !self.file_coroutines.contains(&name) {
+      self.file_coroutines.insert(name.clone());
+      let mut fb = FunctionBuilder::new(&name, to);
+      let inner_kind = self.generator.box_inner(to_id);
+      let Kind::Object(shape) = inner_kind else {
+        return Err(format!("LLVM backend: a box of {}", inner_kind));
+      };
+      let boxed = fb.param(from, Some("boxed"));
+      let mut fields = Vec::new();
+      for (field, field_kind) in self.generator.shape(shape).fields {
+        let f = self.read_field(&mut fb, boxed, &field)?;
+        fields.push(self.coerce(&mut fb, f, field_kind)?);
+      }
+      let rebuilt = fb.emit(inner_kind, Op::MakeObject { shape, fields });
+      let result = fb.emit(
+        to,
+        Op::MakeBox {
+          boxed: to_id,
+          value: rebuilt,
+        },
+      );
+      fb.ret(result);
+      self.functions.push(fb.finish());
+    }
+    Ok(b.emit(
+      to,
+      Op::Call {
+        func: name,
+        args: vec![v],
+      },
+    ))
+  }
+
   fn suspend(b: &mut FunctionBuilder, task: Var) -> (BlockId, BlockId) {
     b.emit_void(Op::Suspend(task));
     let stopped = b.emit(Kind::Bool, Op::Stopped(task));
@@ -1810,7 +1933,7 @@ impl Lowerer<'_, '_> {
   /// The kind of the known number, boolean, string or bytes that `ty` is the type of.
   fn scalar_kind(ty: &Ty) -> Option<Kind> {
     match ty {
-      Ty::Number(Some(_)) => Some(Kind::Number),
+      Ty::Number(t, Some(v)) => Some(Kind::number(tycheck::typed_hir::settle(*t, Some(*v)))),
       Ty::Boolean(Some(_)) => Some(Kind::Bool),
       Ty::String(Some(_)) => Some(Kind::Str),
       Ty::Bytes(Some(_)) => Some(Kind::Bytes),
@@ -1818,9 +1941,75 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// A machine integer (a length, a position) as the language's `i32`.
+  fn int_as_i32(b: &mut FunctionBuilder, v: Var) -> Var {
+    b.emit(Kind::Num(tycheck::typed_hir::NumTy::I32), Op::Convert(v))
+  }
+
+  /// The constant `n` as a number of kind `kind`.
+  fn number_op(kind: Kind, n: tycheck::typed_hir::Num) -> Op {
+    match kind.num_ty() {
+      Some(t) if kind != Kind::Number => Op::NumConst(n.cast(t)),
+      _ => Op::Number(n.as_f64()),
+    }
+  }
+
+  /// `v`, a number, as one of kind `to` (unchanged when it is one already).
+  fn convert_number(&mut self, b: &mut FunctionBuilder, v: Var, to: Kind) -> Result<Var, String> {
+    let from = b.kind(v);
+    if from == to {
+      return Ok(v);
+    }
+    if !from.is_number() || !to.is_number() {
+      return Err(format!("LLVM backend: converting {} to {}", from, to));
+    }
+    // A constant: converted now, as `as` converts it.
+    let known = match b.defined_by(v) {
+      Some(Op::NumConst(n)) => Some(*n),
+      Some(Op::Number(f)) => Some(tycheck::typed_hir::Num::Float(*f)),
+      _ => None,
+    };
+    if let Some(n) = known {
+      return Ok(b.emit(to, Self::number_op(to, n)));
+    }
+    Ok(b.emit(to, Op::Convert(v)))
+  }
+
+  /// A runtime helper's f64 result as the number type the checker gave the call.
+  fn checked_number_result(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    ty: &Ty,
+  ) -> Result<Var, String> {
+    let have = b.kind(v);
+    let holds_numbers = |k: Kind| {
+      k == Kind::Number
+        || matches!(k, Kind::Array(arr) if self.generator.array_elem(arr) == Some(Kind::Number))
+    };
+    if !holds_numbers(have) {
+      return Ok(v);
+    }
+    match self.generator.kind_from_ty(ty) {
+      Some(k) if k != have && self.can_coerce(have, k) => self.coerce(b, v, k),
+      _ => Ok(v),
+    }
+  }
+
+  /// Number `v` as text: a known integer written while compiling.
+  pub(super) fn number_text(b: &mut FunctionBuilder, v: Var) -> Var {
+    if let (Some(Op::NumConst(tycheck::typed_hir::Num::Int(i))), true) =
+      (b.defined_by(v), b.kind(v).is_integer())
+    {
+      let text = i.to_string();
+      return b.emit(Kind::Str, Op::Str(text));
+    }
+    b.emit(Kind::Str, Op::NumberToString(v))
+  }
+
   fn known_scalar(b: &mut FunctionBuilder, ty: &Ty) -> Option<Var> {
     let op = match ty {
-      Ty::Number(Some(v)) => Op::Number(*v),
+      Ty::Number(_, Some(v)) => Self::number_op(Self::scalar_kind(ty)?, *v),
       Ty::Boolean(Some(v)) => Op::Bool(*v),
       Ty::String(Some(s)) => Op::Str(s.to_string()),
       Ty::Bytes(Some(bytes)) => Op::Bytes(bytes.clone()),
@@ -1846,7 +2035,20 @@ impl Lowerer<'_, '_> {
     }
 
     match node {
-      TypedExpr::Number { val } => Ok(b.emit(Kind::Number, Op::Number(val.unwrap_or(0.0)))),
+      TypedExpr::Number { ty, val } => {
+        let v = val.unwrap_or(tycheck::typed_hir::Num::Int(0));
+        let kind = Kind::number(tycheck::typed_hir::settle(*ty, Some(v)));
+        Ok(b.emit(kind, Self::number_op(kind, v)))
+      }
+      // `value as T`: a number made another type.
+      TypedExpr::Cast { expr, ty } => {
+        let v = self.expr(b, expr, scope)?;
+        let to = match ty {
+          Ty::Number(t, v) => Kind::number(tycheck::typed_hir::settle(*t, *v)),
+          _ => return Err("LLVM backend: `as` to something that isn't a number".to_string()),
+        };
+        self.convert_number(b, v, to)
+      }
       TypedExpr::Boolean { val: Some(v) } => Ok(b.emit(Kind::Bool, Op::Bool(*v))),
       TypedExpr::Boolean { val: None } => {
         Err("LLVM backend: boolean literal without a value".to_string())
@@ -2088,6 +2290,13 @@ impl Lowerer<'_, '_> {
         {
           Some(Kind::Boxed(id)) => {
             let inner = self.generator.box_inner(id);
+            // Fields whose numbers are of other types (`Tree { value: 1 }` in a
+            // `Tree<number>`): converted.
+            let v = if b.kind(v) != inner && self.can_coerce(b.kind(v), inner) {
+              self.coerce(b, v, inner)?
+            } else {
+              v
+            };
             if b.kind(v) != inner {
               return Err(format!(
                 "LLVM backend: this `{}` is {}, but its box holds {}",
@@ -2198,8 +2407,9 @@ impl Lowerer<'_, '_> {
         inclusive,
         ty,
       } => {
+        let elem = self.range_elem(ty);
         let (from, to) = self.range_ends(b, start, end, scope)?;
-        let done = self.range_array(b, from, to, *inclusive)?;
+        let done = self.range_array(b, from, to, *inclusive, elem)?;
         self.narrow_to_ty(b, done, ty)
       }
       // `xs[i]` as written: an index out of range, or not a whole number, stops the program
@@ -2211,6 +2421,12 @@ impl Lowerer<'_, '_> {
           return self.map_at(b, xs, n, ty);
         }
         let elem = self.array_elem(b.kind(xs))?;
+        // (Any integer type: as an `f64`, which holds an index exactly.)
+        let n = if b.kind(n).is_number() {
+          self.convert_number(b, n, Kind::Number)?
+        } else {
+          n
+        };
         if b.kind(n) != Kind::Number {
           return Err(format!(
             "LLVM backend: an index is {}, not a number",
@@ -2416,7 +2632,7 @@ impl Lowerer<'_, '_> {
     // A literal case fits values of the literal's kind.
     let literal_kind = |c: &tycheck::typed_hir::TypedMatchCase| {
       c.literal.map(|l| match tycheck.ty_db.expr(&l).ty() {
-        Ty::Number(_) => Some(Kind::Number),
+        Ty::Number(..) => Some(Kind::Number),
         Ty::String(_) => Some(Kind::Str),
         Ty::Bytes(_) => Some(Kind::Bytes),
         Ty::Boolean(_) => Some(Kind::Bool),
@@ -2426,6 +2642,8 @@ impl Lowerer<'_, '_> {
     let fitting: Vec<_> = cases
       .iter()
       .filter(|c| match literal_kind(c) {
+        // A number literal fits a number of any type.
+        Some(Some(Kind::Number)) => kind.is_number(),
         Some(lk) => lk == Some(kind),
         None => c.tests.is_empty() || c.tests.iter().any(|t| self.kind_passes(kind, t)),
       })
@@ -2461,6 +2679,16 @@ impl Lowerer<'_, '_> {
       }
       if let Some(lit) = &case.literal {
         let lit = self.expr(b, lit, scope)?;
+        // Numbers of different types compared as f64s, which tells apart any literal
+        // from a whole number of the value's type.
+        let (value, lit) = if b.kind(lit) != kind && kind.is_number() {
+          (
+            self.convert_number(b, value, Kind::Number)?,
+            self.convert_number(b, lit, Kind::Number)?,
+          )
+        } else {
+          (value, lit)
+        };
         let differs = b.emit(Kind::Bool, Op::Compare(CmpOp::Ne, value, lit));
         fall_through(b, &mut next, differs);
       }
@@ -2689,7 +2917,18 @@ impl Lowerer<'_, '_> {
           op
         )),
       },
-      (Kind::Number, Kind::Number) => {
+      (lk, rk) if lk.is_number() && rk.is_number() => {
+        // Of one type, as the checker has made them; or one is any number (`number`),
+        // which works as an `f64`.
+        let (l, r) = if lk == rk {
+          (l, r)
+        } else {
+          (
+            self.convert_number(b, l, Kind::Number)?,
+            self.convert_number(b, r, Kind::Number)?,
+          )
+        };
+        let kind = b.kind(l);
         let arith = match op {
           BinaryOp::Add => Some(ArithOp::Add),
           BinaryOp::Sub => Some(ArithOp::Sub),
@@ -2699,7 +2938,8 @@ impl Lowerer<'_, '_> {
           _ => None,
         };
         match (arith, cmp) {
-          (Some(a), _) => Ok(b.emit(Kind::Number, Op::Arith(a, l, r))),
+          (Some(a), _) if kind.is_integer() => self.checked_arith(b, a, l, r),
+          (Some(a), _) => Ok(b.emit(kind, Op::Arith(a, l, r))),
           (_, Some(c)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
           _ => unreachable!("`&&` and `||` are handled above"),
         }
@@ -2717,12 +2957,34 @@ impl Lowerer<'_, '_> {
           _ => b.kind(l),
         };
         let (l, r) = match kind {
-          Kind::Array(arr) if matches!(self.generator.array_elem(arr), Some(Kind::Map(_))) => {
+          Kind::Array(arr)
+            if matches!(self.generator.array_elem(arr), Some(Kind::Map(_)))
+              || self
+                .generator
+                .array_elem(arr)
+                .is_some_and(|k| k.is_number()) =>
+          {
             (self.coerce(b, l, kind)?, self.coerce(b, r, kind)?)
           }
           _ => (l, r),
         };
         Ok(b.emit(kind, Op::ArrayJoin(l, r)))
+      }
+      // `==` on arrays or objects whose numbers are of different types (`[f64]` and
+      // `[i32]`): both as the kind they meet in.
+      (lk @ (Kind::Array(_) | Kind::Object(_)), rk)
+        if lk != rk
+          && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne))
+          && self.common_kind(lk, rk).is_some() =>
+      {
+        let kind = self.common_kind(lk, rk).unwrap_or(lk);
+        let (l, r) = (self.coerce(b, l, kind)?, self.coerce(b, r, kind)?);
+        let eq = b.emit(Kind::Bool, Op::Equal(l, r));
+        Ok(if matches!(cmp, Some(CmpOp::Ne)) {
+          b.emit(Kind::Bool, Op::Not(eq))
+        } else {
+          eq
+        })
       }
       // Two maps, as maps of both's keys and values (`[:]` and any other).
       (lk @ Kind::Map(_), rk @ Kind::Map(_))
@@ -2742,12 +3004,12 @@ impl Lowerer<'_, '_> {
         })
       }
       // `"count: " + 3`: the number written as text, as JavaScript writes it.
-      (Kind::Str, Kind::Number) if matches!(op, BinaryOp::Add) => {
-        let text = b.emit(Kind::Str, Op::NumberToString(r));
+      (Kind::Str, rk) if rk.is_number() && matches!(op, BinaryOp::Add) => {
+        let text = Self::number_text(b, r);
         Ok(b.emit(Kind::Str, Op::Concat(l, text)))
       }
-      (Kind::Number, Kind::Str) if matches!(op, BinaryOp::Add) => {
-        let text = b.emit(Kind::Str, Op::NumberToString(l));
+      (lk, Kind::Str) if lk.is_number() && matches!(op, BinaryOp::Add) => {
+        let text = Self::number_text(b, l);
         Ok(b.emit(Kind::Str, Op::Concat(text, r)))
       }
       // Values of different kinds are never equal (like JavaScript's `===`, which the
@@ -2762,6 +3024,54 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// `l <op> r` on two integers of one kind: the program stops, saying why, where the
+  /// result doesn't fit the type or it divides by zero (as the JavaScript backend's does).
+  fn checked_arith(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: ArithOp,
+    l: Var,
+    r: Var,
+  ) -> Result<Var, String> {
+    let kind = b.kind(l);
+    let ok = b.emit(Kind::Bool, Op::ArithOk(op, l, r));
+    let (fine, stop) = (b.block(), b.block());
+    b.branch(ok, (fine, vec![]), (stop, vec![]));
+    b.switch_to(stop);
+    let message = match (op, kind.num_ty()) {
+      (ArithOp::Rem, _) => b.emit(Kind::Str, Op::Str("division by zero".to_string())),
+      (ArithOp::Div, _) => {
+        // `/` of the smallest value by -1 overflows; any other, a zero.
+        let zero = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(0)));
+        let by_zero = b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, r, zero));
+        let (zero_bb, over_bb) = (b.block(), b.block());
+        b.branch(by_zero, (zero_bb, vec![]), (over_bb, vec![]));
+        b.switch_to(zero_bb);
+        let message = b.emit(Kind::Str, Op::Str("division by zero".to_string()));
+        b.terminate(super::Terminator::Fail(message));
+        b.switch_to(over_bb);
+        Self::overflow_message(b, kind)
+      }
+      _ => Self::overflow_message(b, kind),
+    };
+    b.terminate(super::Terminator::Fail(message));
+    b.switch_to(fine);
+    Ok(b.emit(kind, Op::Arith(op, l, r)))
+  }
+
+  /// What stops a program whose integer of kind `kind` overflows.
+  fn overflow_message(b: &mut FunctionBuilder, kind: Kind) -> Var {
+    let name = kind.num_ty().map(|t| t.name()).unwrap_or("number");
+    let article = if name.starts_with('i') { "an" } else { "a" };
+    b.emit(
+      Kind::Str,
+      Op::Str(format!(
+        "integer overflow: the result doesn't fit in {} {}",
+        article, name
+      )),
+    )
+  }
+
   /// `v`, a union, as its one member of type `ty` when the checker knows the value has it
   /// (an element of a mixed array whose position fixes its type): the union's other
   /// members can't occur, so the program aborts on them. A union of one struct's layouts
@@ -2772,7 +3082,7 @@ impl Lowerer<'_, '_> {
     };
     let members = self.generator.members(b.kind(v));
     let test = match ty {
-      Ty::Number(_) => Some(TypeTest::Number),
+      Ty::Number(t, v) => Some(TypeTest::Number(tycheck::typed_hir::settle(*t, *v))),
       Ty::String(_) => Some(TypeTest::String),
       Ty::Bytes(_) => Some(TypeTest::Bytes),
       Ty::Boolean(_) => Some(TypeTest::Boolean),
@@ -2822,7 +3132,7 @@ impl Lowerer<'_, '_> {
     let kind = self.generator.seen_through(kind);
     // The type key trait impls are registered under, and an object's own field names.
     let (key, fields): (Option<String>, Vec<String>) = match kind {
-      Kind::Number => (Some("number".to_string()), Vec::new()),
+      Kind::Number | Kind::Num(_) => (Some("number".to_string()), Vec::new()),
       Kind::Str => (Some("string".to_string()), Vec::new()),
       Kind::Bytes => (Some("bytes".to_string()), Vec::new()),
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
@@ -2837,7 +3147,8 @@ impl Lowerer<'_, '_> {
       _ => (None, Vec::new()),
     };
     match test {
-      TypeTest::Number => kind == Kind::Number,
+      TypeTest::Number(tycheck::typed_hir::NumTy::Any) => kind.is_number(),
+      TypeTest::Number(t) => kind == Kind::number(*t),
       TypeTest::String => kind == Kind::Str,
       TypeTest::Bytes => kind == Kind::Bytes,
       TypeTest::Boolean => kind == Kind::Bool,
@@ -3069,6 +3380,22 @@ impl Lowerer<'_, '_> {
         b.emit_void(op(v));
         Ok(b.emit(Kind::Number, Op::Number(0.0)))
       }
+      // An `f32` as an `f64` holds it; an integer, written in full.
+      Kind::Num(tycheck::typed_hir::NumTy::F32) => {
+        let n = self.convert_number(b, v, Kind::Number)?;
+        self.print_to(b, n, to)
+      }
+      // `print` of an integer whose value isn't known: written out as it's printed.
+      Kind::Num(_) if to.is_none() && !matches!(b.defined_by(v), Some(Op::NumConst(_))) => {
+        b.emit_void(Op::Print(v));
+        Ok(b.emit(Kind::Number, Op::Number(0.0)))
+      }
+      // Otherwise as its text (a known one's, worked out while compiling).
+      Kind::Num(_) => {
+        let text = Self::number_text(b, v);
+        b.emit_void(op(text));
+        Ok(b.emit(Kind::Number, Op::Number(0.0)))
+      }
       // Anything else, as it's written in a program.
       _ => {
         let text = self.written(b, v)?;
@@ -3108,11 +3435,16 @@ impl Lowerer<'_, '_> {
       (_, Kind::Union(_)) => self.switch_on_union(b, inner, |lowerer, b, member, _| {
         lowerer.unary_var(b, op, member)
       }),
-      (UnaryOp::Neg, Kind::Number) => Ok(b.emit(Kind::Number, Op::Neg(inner))),
+      // `-n` on an integer is `0 - n`, checked as that is (`-(-128i8)` doesn't fit).
+      (UnaryOp::Neg, kind) if kind.is_integer() => {
+        let zero = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(0)));
+        self.checked_arith(b, ArithOp::Sub, zero, inner)
+      }
+      (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
       (UnaryOp::Not, Kind::Bool) => Ok(b.emit(Kind::Bool, Op::Not(inner))),
       // `!n` on a number is true exactly when `n` is zero.
-      (UnaryOp::Not, Kind::Number) => {
-        let zero = b.emit(Kind::Number, Op::Number(0.0));
+      (UnaryOp::Not, kind) if kind.is_number() => {
+        let zero = b.emit(kind, Self::number_op(kind, tycheck::typed_hir::Num::Int(0)));
         Ok(b.emit(Kind::Bool, Op::Compare(CmpOp::Eq, inner, zero)))
       }
       (op, kind) => Err(format!("LLVM backend: `{:?}` doesn't work on {}", op, kind)),
@@ -3698,10 +4030,16 @@ impl Lowerer<'_, '_> {
   fn array_to_bytes(
     &mut self,
     b: &mut FunctionBuilder,
-    xs: Var,
+    mut xs: Var,
     elem: Option<Kind>,
   ) -> Result<Var, String> {
     use crate::llvm::bytes_methods::BytesMethod;
+    // Whole numbers of another type: checked as f64s.
+    if let Some(k) = elem.filter(|k| k.is_number() && *k != Kind::Number) {
+      let want = self.generator.intern_array(Some(Kind::Number));
+      xs = self.convert_array(b, xs, k, want)?;
+    }
+    let elem = elem.map(|k| if k.is_number() { Kind::Number } else { k });
     match elem {
       // `[]`: no bytes.
       None => return Ok(b.emit(Kind::Bytes, Op::Bytes(Vec::new()))),
@@ -3776,7 +4114,7 @@ impl Lowerer<'_, '_> {
       return match (method, args) {
         ("length", []) => {
           let len = b.emit(Kind::Int, Op::ArrayLen(recv));
-          Ok(b.emit(Kind::Number, Op::IntToNumber(len)))
+          Ok(Self::int_as_i32(b, len))
         }
         ("to_bytes", []) => self.array_to_bytes(b, recv, elem),
         ("join", [sep]) => {
@@ -3803,7 +4141,18 @@ impl Lowerer<'_, '_> {
           match elem {
             // `[]`: nothing to put in order.
             None => self.make_array(b, Vec::new()),
-            Some(Kind::Number | Kind::Str) => Ok(b.emit(order, Op::ArrayOrder(recv, descending))),
+            Some(Kind::Number | Kind::Str) => {
+              let o = b.emit(order, Op::ArrayOrder(recv, descending));
+              self.checked_number_result(b, o, ty)
+            }
+            // Numbers of another type: put in order as f64s, which keeps their order
+            // (beyond 2^53, ties may fall either way).
+            Some(k) if k.is_number() => {
+              let want = self.generator.intern_array(Some(Kind::Number));
+              let xs = self.convert_array(b, recv, k, want)?;
+              let o = b.emit(order, Op::ArrayOrder(xs, descending));
+              self.checked_number_result(b, o, ty)
+            }
             Some(other) => Err(format!(
               "LLVM backend: only numbers or strings can be sorted, not {}",
               other
@@ -3865,7 +4214,7 @@ impl Lowerer<'_, '_> {
         }
         if m == Length {
           let len = b.emit(Kind::Int, Op::BytesLen(recv));
-          return Ok(b.emit(Kind::Number, Op::IntToNumber(len)));
+          return Ok(Self::int_as_i32(b, len));
         }
         // `b.slice(start)`: to the end.
         if m == Slice && args.len() == 1 {
@@ -3876,6 +4225,13 @@ impl Lowerer<'_, '_> {
         } else {
           Kind::Bytes
         };
+        if want == Kind::Number {
+          for v in vars.iter_mut().skip(1) {
+            if b.kind(*v).is_number() {
+              *v = self.convert_number(b, *v, Kind::Number)?;
+            }
+          }
+        }
         if let Some(bad) = vars.iter().skip(1).find(|v| b.kind(**v) != want) {
           return Err(format!(
             "LLVM backend: `{}` takes {}, not {}",
@@ -3892,13 +4248,14 @@ impl Lowerer<'_, '_> {
           Split => Kind::Array(self.generator.intern_array(Some(Kind::Bytes))),
           ToArray => Kind::Array(self.generator.intern_array(Some(Kind::Number))),
         };
-        return Ok(b.emit(
+        let out = b.emit(
           kind,
           Op::BytesMethod {
             method: m,
             args: vars,
           },
-        ));
+        );
+        return self.checked_number_result(b, out, ty);
       }
     }
     // A string's built-in method.
@@ -3917,6 +4274,13 @@ impl Lowerer<'_, '_> {
         } else {
           Kind::Str
         };
+        if want == Kind::Number {
+          for v in vars.iter_mut().skip(1) {
+            if b.kind(*v).is_number() {
+              *v = self.convert_number(b, *v, Kind::Number)?;
+            }
+          }
+        }
         if let Some(bad) = vars.iter().skip(1).find(|v| b.kind(**v) != want) {
           return Err(format!(
             "LLVM backend: `{}` takes {}s, not {}",
@@ -3935,13 +4299,14 @@ impl Lowerer<'_, '_> {
           ToBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
-        return Ok(b.emit(
+        let out = b.emit(
           kind,
           Op::StrMethod {
             method: m,
             args: vars,
           },
-        ));
+        );
+        return self.checked_number_result(b, out, ty);
       }
     }
     // A trait method: in this version the receiver's type is known, so call its
@@ -3987,7 +4352,7 @@ impl Lowerer<'_, '_> {
           None => return Ok(None),
         }
       }
-      Kind::Number => "number".to_string(),
+      Kind::Number | Kind::Num(_) => "number".to_string(),
       Kind::Str => "string".to_string(),
       Kind::Bytes => "bytes".to_string(),
       Kind::Bool => "boolean".to_string(),
@@ -4162,6 +4527,9 @@ impl Lowerer<'_, '_> {
       return true;
     }
     match (from, to) {
+      // A number into a field of another number type (`number`, an f64).
+      _ if from.is_number() && to.is_number() => from != to,
+      (_, Kind::Union(_)) if from.is_number() => self.can_coerce(from, to),
       (Kind::Array(have), Kind::Array(want)) => {
         match (
           self.generator.array_elem(have),
@@ -4172,6 +4540,9 @@ impl Lowerer<'_, '_> {
         }
       }
       (Kind::Object(_) | Kind::Union(_), _) => from != to && self.can_coerce(from, to),
+      (Kind::Task(_), Kind::Task(_)) | (Kind::Boxed(_), Kind::Boxed(_)) => {
+        from != to && self.can_coerce(from, to)
+      }
       _ => false,
     }
   }
@@ -4212,6 +4583,20 @@ impl Lowerer<'_, '_> {
   /// `v` as a value of `kind`, which it must join with: unchanged, or put into a union.
   fn coerce(&mut self, b: &mut FunctionBuilder, v: Var, kind: Kind) -> Result<Var, String> {
     let from = b.kind(v);
+    // A number into another number type's place (`number`, which takes any).
+    if from != kind && from.is_number() && kind.is_number() {
+      return self.convert_number(b, v, kind);
+    }
+    if let (Kind::Task(_), Kind::Task(_)) = (from, kind) {
+      if from != kind && self.can_coerce(from, kind) {
+        return self.convert_task(b, v, kind);
+      }
+    }
+    if let (Kind::Boxed(_), Kind::Boxed(_)) = (from, kind) {
+      if from != kind && self.can_coerce(from, kind) {
+        return self.convert_box(b, v, kind);
+      }
+    }
     // An array into one whose elements are a wider union (`[Json::Null]` as `[Json]`): a
     // new array, each element converted.
     if let (Kind::Array(have), Kind::Array(want)) = (from, kind) {
@@ -4300,8 +4685,16 @@ impl Lowerer<'_, '_> {
     let boxed_member = members
       .iter()
       .position(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from));
+    // A number into a union of another type of number: that member.
+    let number_member = members
+      .iter()
+      .position(|k| from.is_number() && k.is_number());
     let (member, v) = match (members.iter().position(|k| *k == from), boxed_member) {
       (Some(m), _) => (m, v),
+      (None, _) if number_member.is_some() => {
+        let m = number_member.unwrap_or_default();
+        (m, self.convert_number(b, v, members[m])?)
+      }
       // A struct value whose union member is its box.
       (None, Some(m)) => {
         let boxed = self.coerce(b, v, members[m])?;
@@ -4345,12 +4738,72 @@ impl Lowerer<'_, '_> {
   }
 
   /// Whether [`Lowerer::coerce`] can make a value of kind `from` into one of kind `to`.
+  /// The kind two arrays or objects that differ only in their numbers' types both
+  /// convert to, for comparing them.
+  fn common_kind(&self, a: Kind, b: Kind) -> Option<Kind> {
+    match (a, b) {
+      (Kind::Array(x), Kind::Array(y)) => {
+        let (ex, ey) = (self.generator.array_elem(x)?, self.generator.array_elem(y)?);
+        let elem = if ex == ey {
+          ex
+        } else if ex.is_number() && ey.is_number() {
+          Kind::Number
+        } else {
+          self.common_kind(ex, ey)?
+        };
+        Some(Kind::Array(self.generator.intern_array(Some(elem))))
+      }
+      (Kind::Object(_), Kind::Object(shape)) => {
+        let numbers_only = |x: Kind, y: Kind| x == y || (x.is_number() && y.is_number());
+        let (Kind::Object(sa), sb) = (a, self.generator.shape(shape)) else {
+          return None;
+        };
+        let sa = self.generator.shape(sa);
+        let same = sa.name == sb.name
+          && sa.fields.len() == sb.fields.len()
+          && sa
+            .fields
+            .iter()
+            .zip(&sb.fields)
+            .all(|((n, x), (m, y))| n == m && numbers_only(*x, *y));
+        if !same {
+          return None;
+        }
+        let fields = sa
+          .fields
+          .iter()
+          .zip(&sb.fields)
+          .map(|((n, x), (_, y))| (n.clone(), if x == y { *x } else { Kind::Number }))
+          .collect();
+        Some(Kind::Object(self.generator.intern_shape(Shape {
+          name: sa.name.clone(),
+          fields,
+        })))
+      }
+      _ => None,
+    }
+  }
+
   fn can_coerce(&self, from: Kind, to: Kind) -> bool {
-    if from == to {
+    if from == to || (from.is_number() && to.is_number()) {
       return true;
     }
     match (from, to) {
       (Kind::Array(_), Kind::Array(_)) => true,
+      (Kind::Boxed(x), Kind::Boxed(y)) => {
+        if self.coercing.borrow().contains(&(from, to)) {
+          return true;
+        }
+        self.coercing.borrow_mut().push((from, to));
+        let (x, y) = (self.generator.box_inner(x), self.generator.box_inner(y));
+        let fits = self.rebuilt_member(x, y).is_some();
+        self.coercing.borrow_mut().pop();
+        fits
+      }
+      (Kind::Task(x), Kind::Task(y)) => {
+        let (x, y) = (self.generator.task_result(x), self.generator.task_result(y));
+        x != y && self.can_coerce(x, y)
+      }
       (Kind::Map(_), Kind::Map(_)) => {
         match (self.generator.map_parts(from), self.generator.map_parts(to)) {
           (None, _) => true,
@@ -4373,6 +4826,7 @@ impl Lowerer<'_, '_> {
       (_, Kind::Union(_)) => {
         let members = self.generator.members(to);
         members.contains(&from)
+          || (from.is_number() && members.iter().any(|k| k.is_number()))
           || members
             .iter()
             .any(|k| matches!(k, Kind::Boxed(id) if self.generator.box_inner(*id) == from))
@@ -4477,6 +4931,9 @@ impl Lowerer<'_, '_> {
     let v = self.expr(b, idx, scope)?;
     if b.kind(v) == kind {
       Ok(v)
+    } else if b.kind(v).is_number() && kind.is_number() {
+      // A number where another type of number goes: as `number` (an `f64`) takes any.
+      self.convert_number(b, v, kind)
     } else {
       Err(format!(
         "LLVM backend: this position expects {}, but {} was produced",
@@ -4606,7 +5063,7 @@ impl Lowerer<'_, '_> {
   /// The element of an array, or byte of bytes, at integer index `i` (checked already).
   fn element_at(b: &mut FunctionBuilder, xs: Var, i: Var, elem: Kind) -> Var {
     if b.kind(xs) == Kind::Bytes {
-      b.emit(Kind::Number, Op::ByteAt(xs, i))
+      b.emit(Kind::Num(tycheck::typed_hir::NumTy::U8), Op::ByteAt(xs, i))
     } else {
       b.emit(elem, Op::ArrayGet(xs, i))
     }
@@ -4615,12 +5072,58 @@ impl Lowerer<'_, '_> {
   fn array_elem(&self, kind: Kind) -> Result<Option<Kind>, String> {
     match kind {
       Kind::Array(arr) => Ok(self.generator.array_elem(arr)),
-      // Each byte is a number.
-      Kind::Bytes => Ok(Some(Kind::Number)),
+      // Each byte is a `u8`.
+      Kind::Bytes => Ok(Some(Kind::Num(tycheck::typed_hir::NumTy::U8))),
       other => Err(format!(
         "LLVM backend: expected an array, but got {}",
         other
       )),
+    }
+  }
+
+  /// Whether the function being lowered takes numbers of types other than `f64`: a version
+  /// whose body's `number`s may be of those.
+  fn versioned_numbers(&self, b: &FunctionBuilder) -> bool {
+    b.param_kinds().into_iter().any(|k| self.holds_num(k))
+  }
+
+  /// Whether a value of `kind` holds a number of a type other than `f64` (not looking into
+  /// boxes, which may hold themselves).
+  fn holds_num(&self, kind: Kind) -> bool {
+    match kind {
+      Kind::Num(_) => true,
+      Kind::Array(arr) => self
+        .generator
+        .array_elem(arr)
+        .is_some_and(|k| self.holds_num(k)),
+      Kind::Object(shape) => self
+        .generator
+        .shape(shape)
+        .fields
+        .iter()
+        .any(|(_, k)| self.holds_num(*k)),
+      Kind::Union(_) => self
+        .generator
+        .members(kind)
+        .into_iter()
+        .any(|k| self.holds_num(k)),
+      Kind::Map(_) => self
+        .generator
+        .map_parts(kind)
+        .is_some_and(|(k, v)| self.holds_num(k) || self.holds_num(v)),
+      _ => false,
+    }
+  }
+
+  /// The number kind of a range of type `ty`'s elements (the checker made its ends one).
+  fn range_elem(&self, ty: &Ty) -> Kind {
+    match self.generator.kind_from_ty(ty) {
+      Some(Kind::Array(arr)) => self
+        .generator
+        .array_elem(arr)
+        .filter(|k| k.is_number())
+        .unwrap_or(Kind::Number),
+      _ => Kind::Number,
     }
   }
 
@@ -4635,13 +5138,16 @@ impl Lowerer<'_, '_> {
     let from = self.expr(b, start, scope)?;
     let to = self.expr(b, end, scope)?;
     for v in [from, to] {
-      if b.kind(v) != Kind::Number {
+      if !b.kind(v).is_number() {
         return Err(format!(
           "LLVM backend: a range's end is {}, not a number",
           b.kind(v)
         ));
       }
     }
+    // Counted as f64s; each number is then of the range's own type.
+    let from = self.convert_number(b, from, Kind::Number)?;
+    let to = self.convert_number(b, to, Kind::Number)?;
     Ok((from, to))
   }
 
@@ -4653,12 +5159,9 @@ impl Lowerer<'_, '_> {
     from: Var,
     to: Var,
     inclusive: bool,
+    elem: Kind,
   ) -> Result<Var, String> {
-    let numbers = Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None))));
-    let kind = self
-      .generator
-      .kind_from_ty(&numbers)
-      .ok_or_else(|| "LLVM backend: no kind for an array of numbers".to_string())?;
+    let kind = Kind::Array(self.generator.intern_array(Some(elem)));
     let empty = b.emit(kind, Op::Zero);
     let (header, body, exit) = (b.block(), b.block(), b.block());
     let x = b.block_param(header, Kind::Number, None);
@@ -4670,7 +5173,8 @@ impl Lowerer<'_, '_> {
     let more = b.emit(Kind::Bool, Op::Compare(cmp, x, to));
     b.branch(more, (body, vec![]), (exit, vec![acc]));
     b.switch_to(body);
-    let pushed = b.emit(kind, Op::ArrayPush(acc, x));
+    let item = self.convert_number(b, x, elem)?;
+    let pushed = b.emit(kind, Op::ArrayPush(acc, item));
     let one = b.emit(Kind::Number, Op::Number(1.0));
     let next = b.emit(Kind::Number, Op::Arith(ArithOp::Add, x, one));
     b.jump(header, vec![next, pushed]);
@@ -4695,20 +5199,21 @@ impl Lowerer<'_, '_> {
         start,
         end,
         inclusive,
-        ..
-      } => Some((*start, *end, *inclusive)),
+        ty,
+      } => Some((*start, *end, *inclusive, ty.clone())),
       _ => None,
     };
     let xs = match range {
-      Some((start, end, inclusive)) => {
+      Some((start, end, inclusive, ty)) => {
+        let elem = self.range_elem(&ty);
         let (from, to) = self.range_ends(b, &start, &end, scope)?;
         if let Some(first) = Self::whole(b, from) {
           let len = Self::range_length(b, from, first, to, inclusive);
           // The first number isn't added where it's 0.
           let first = (!matches!(b.defined_by(first), Some(Op::Int(0)))).then_some(first);
-          return Ok(Elements::Counted { first, len });
+          return Ok(Elements::Counted { first, len, elem });
         }
-        self.range_array(b, from, to, inclusive)?
+        self.range_array(b, from, to, inclusive, elem)?
       }
       None => self.expr(b, iterable, scope)?,
     };
@@ -4718,7 +5223,7 @@ impl Lowerer<'_, '_> {
     };
     let elem = match b.kind(xs) {
       Kind::Array(arr) => self.generator.array_elem(arr),
-      Kind::Bytes => Some(Kind::Number),
+      Kind::Bytes => Some(Kind::Num(tycheck::typed_hir::NumTy::U8)),
       other => {
         return Err(format!(
           "LLVM backend: `for` needs an array to loop over, but got {}",
@@ -4789,6 +5294,11 @@ impl Lowerer<'_, '_> {
     const MOST: f64 = 4294967296.0;
     match b.defined_by(n) {
       Some(Op::IntToNumber(_)) => true,
+      // An integer of 32 bits or fewer, which an f64 holds exactly.
+      Some(Op::Convert(x)) => b
+        .kind(*x)
+        .num_ty()
+        .is_some_and(|t| t.is_int() && t.bits() <= 32),
       // `-0` isn't the integer 0: it's written differently.
       Some(Op::Number(n)) => {
         n.fract() == 0.0 && n.abs() <= MOST && !(*n == 0.0 && n.is_sign_negative())
@@ -4804,6 +5314,11 @@ impl Lowerer<'_, '_> {
   fn as_whole(b: &mut FunctionBuilder, n: Var) -> Var {
     let op = match b.defined_by(n).cloned() {
       Some(Op::IntToNumber(i)) => return i,
+      // An integer made from one (a length as an `i32`): the one it was made from.
+      Some(Op::Convert(x)) => match b.defined_by(x).cloned() {
+        Some(Op::Convert(i)) if b.kind(i) == Kind::Int => return i,
+        _ => Op::Convert(x),
+      },
       Some(Op::Number(n)) => Op::Int(n as i64),
       Some(Op::Arith(op, x, y)) => {
         let (x, y) = (Self::as_whole(b, x), Self::as_whole(b, y));
@@ -4876,6 +5391,9 @@ impl Lowerer<'_, '_> {
         Ty::Void | Ty::Error => None,
         // A body that always `break`s: the loop ends with none.
         Ty::Never => self.generator.kind_from_ty(lp.ty),
+        // Only `number` where its type wasn't known: what the body gives in this version
+        // decides (below), as it does for a body whose type isn't known at all.
+        ty if holds_any_number(&ty) && self.versioned_numbers(b) => None,
         ty => self.generator.kind_from_ty(&Ty::array_of(ty.deconst())),
       }
       .filter(|k| matches!(k, Kind::Array(_)))
@@ -4939,7 +5457,7 @@ impl Lowerer<'_, '_> {
           scope.insert(name.to_string(), x);
         }
         if let Some(name) = lp.fold_index {
-          let n = b.emit(Kind::Number, Op::IntToNumber(j));
+          let n = Self::int_as_i32(b, j);
           scope.insert(name.to_string(), n);
         }
         let keep = self.expect_bool(b, w, &scope)?;
@@ -4989,6 +5507,15 @@ impl Lowerer<'_, '_> {
     // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
     // iterations give a `Tree::Node`). Each iteration's value is put into it.
     let init = match self.kind_of_possible(lp.ty) {
+      // A number of the loop's number type (`|0|` for a sum of `number`s).
+      Some(whole)
+        if lp.acc_init.is_some()
+          && whole != b.kind(init)
+          && whole.is_number()
+          && b.kind(init).is_number() =>
+      {
+        self.convert_number(b, init, whole)?
+      }
       // The loop's kind itself, when the start converts into it (`Result::Ok` of a `Cat`
       // into one of a `Cat | Dog`).
       Some(whole)
@@ -5040,7 +5567,7 @@ impl Lowerer<'_, '_> {
       scope.insert(name.to_string(), acc);
     }
     if let Some(name) = lp.fold_index {
-      let n = b.emit(Kind::Number, Op::IntToNumber(i));
+      let n = Self::int_as_i32(b, i);
       b.name(n, name);
       scope.insert(name.to_string(), n);
     }
@@ -5095,7 +5622,10 @@ impl Lowerer<'_, '_> {
       b.terminate(super::Terminator::Abort);
       (value, acc_kind)
     } else if b.kind(value) != acc_kind
-      && (self.fits_in(b.kind(value), acc_kind) || self.widens_to(b.kind(value), acc_kind))
+      && (self.fits_in(b.kind(value), acc_kind)
+        || self.widens_to(b.kind(value), acc_kind)
+        || (b.kind(value).is_number() && acc_kind.is_number())
+        || self.goes_in(b.kind(value), acc_kind))
     {
       (self.coerce(b, value, acc_kind)?, acc_kind)
     } else {
@@ -5229,7 +5759,9 @@ impl Lowerer<'_, '_> {
     // the starting value fits in it (`|[]|`, building an array of numbers).
     let init = match self.generator.kind_from_ty(state_ty) {
       Some(whole)
-        if state.is_some() && whole != b.kind(init) && self.fits_in(b.kind(init), whole) =>
+        if state.is_some()
+          && whole != b.kind(init)
+          && (self.fits_in(b.kind(init), whole) || self.goes_in(b.kind(init), whole)) =>
       {
         self.coerce(b, init, whole)?
       }
@@ -5271,7 +5803,7 @@ impl Lowerer<'_, '_> {
         return Ok(Err(wider));
       } else if b.kind(value) == state_kind {
         value
-      } else if self.fits_in(b.kind(value), state_kind) {
+      } else if self.fits_in(b.kind(value), state_kind) || self.goes_in(b.kind(value), state_kind) {
         self.coerce(b, value, state_kind)?
       } else {
         return Err(
@@ -5309,14 +5841,18 @@ enum Elements {
   Of { xs: Var, elem: Option<Kind> },
   /// This many numbers (none if it's negative), counting up from `first`, an integer, or
   /// from 0: a range, for which there's no array.
-  Counted { first: Option<Var>, len: Var },
+  Counted {
+    first: Option<Var>,
+    len: Var,
+    elem: Kind,
+  },
 }
 
 impl Elements {
   fn kind(&self) -> Option<Kind> {
     match self {
       Elements::Of { elem, .. } => *elem,
-      Elements::Counted { .. } => Some(Kind::Number),
+      Elements::Counted { elem, .. } => Some(*elem),
     }
   }
 
@@ -5331,12 +5867,16 @@ impl Elements {
   fn at(&self, b: &mut FunctionBuilder, i: Var, elem: Kind) -> Var {
     match self {
       Elements::Of { xs, .. } => Lowerer::element_at(b, *xs, i, elem),
-      Elements::Counted { first, .. } => {
+      Elements::Counted { first, elem, .. } => {
         let n = match first {
           Some(first) => b.emit(Kind::Int, Op::IntAdd(*first, i)),
           None => i,
         };
-        b.emit(Kind::Number, Op::IntToNumber(n))
+        if *elem == Kind::Number {
+          b.emit(Kind::Number, Op::IntToNumber(n))
+        } else {
+          b.emit(*elem, Op::Convert(n))
+        }
       }
     }
   }
@@ -5394,3 +5934,22 @@ fn math_intrinsic(name: &str) -> Option<(&'static str, usize)> {
 
 /// A struct field's name and the kind its declared type gives, if the backend can tell.
 type FieldKind = (String, Option<Kind>);
+
+/// Whether `t` holds `number` (any number type) anywhere.
+fn holds_any_number(t: &Ty) -> bool {
+  match t {
+    Ty::Number(n, _) => *n == tycheck::typed_hir::NumTy::Any,
+    Ty::Array(ArrayTy::Elements(elts)) => elts.iter().any(holds_any_number),
+    Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => holds_any_number(t),
+    Ty::Object(Some(fields)) => fields.values().any(holds_any_number),
+    Ty::Instance(_, args, fields) => {
+      args.iter().any(holds_any_number)
+        || fields
+          .as_ref()
+          .is_some_and(|f| f.values().any(holds_any_number))
+    }
+    Ty::Union(members) => members.iter().any(holds_any_number),
+    Ty::Map(k, v) => holds_any_number(k) || holds_any_number(v),
+    _ => false,
+  }
+}

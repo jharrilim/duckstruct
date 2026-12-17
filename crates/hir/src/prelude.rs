@@ -59,20 +59,26 @@ trait Get {
   f get(self, i: number);
 }
 impl Get for array {
-  f get(self, i: number) =
-    if i >= 0 && i < self.length() && i % 1 == 0 { Option::Some { value: self[i] } } else { Option::None }
+  f get(self, i: number) = {
+    // Any number: one that isn't a whole position in the array has no element.
+    let at = i as i32
+    if at as f64 == i as f64 && at >= 0 && at < self.length() { Option::Some { value: self[at] } } else { Option::None }
+  }
 }
 
 trait Sequence {
-  f slice(self, start: number, end: number = 9007199254740991);
+  f slice(self, start: number, end: number = 2147483647);
   f reverse(self);
   f contains(self, x);
 }
 impl Sequence for array {
   f slice(self, start: number, end: number) = {
+    // Any number, rounded toward zero (`NaN` is 0) and kept within the array.
     let count = self.length()
-    let from = if start >= count { count } else if start > 0 { start - start % 1 } else { 0 }
-    let to = if end >= count { count } else if end > 0 { end - end % 1 } else { 0 }
+    let start = start as i32
+    let end = end as i32
+    let from = if start >= count { count } else if start > 0 { start } else { 0 }
+    let to = if end >= count { count } else if end > 0 { end } else { 0 }
     for i in from..to { self[i] }
   }
   f reverse(self) = {

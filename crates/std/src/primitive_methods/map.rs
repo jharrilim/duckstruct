@@ -45,7 +45,7 @@ pub(super) fn unknown(_recv: &Ty, _args: &[Ty]) -> Option<Ty> {
 /// How many keys it has.
 pub(super) fn length_signature(recv: &Ty) -> Option<Ty> {
   parts(recv)?;
-  function(vec![], Ty::Number(None))
+  function(vec![], Ty::i32())
 }
 
 /// Whether it has the key.

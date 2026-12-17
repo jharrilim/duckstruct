@@ -5,7 +5,7 @@ let n = 7
 let greeting = "hello, " + name
 print(greeting)
 print("${n} ${name}s, ${n == 7}, ${1.5 + 0.25}")
-print("${n * 1000000} ${-n} ${0 * -1} ${1 / 4}")
+print("${n * 1000000} ${-n} ${0 * -1} ${1.0 / 4}")
 print("n: " + n + "!")
 print(name.length() + "héllo".length())
 print(name.to_uppercase() + "a-b-c".split("-")[1])

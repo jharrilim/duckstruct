@@ -1,30 +1,30 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 292
 expression: "mir_for(\"f repeat(s: string, n: number) { if n < 1 { \\\"\\\" } else { s + repeat(s, n - 1) } }\nprint(repeat(\\\"ab\\\", 3))\")"
 ---
 fn f_repeat__sn(v0 (s): string, v1 (n): number) -> string {
 bb0:
-  v2: number = number 1
-  v3: bool = cmp.lt v1 v2
-  branch v3 bb1 bb2
+  v3: number = number 1
+  v4: bool = cmp.lt v1 v3
+  branch v4 bb1 bb2
 bb1:
-  v4: string = string ""
-  jump bb3(v4)
+  v5: string = string ""
+  jump bb3(v5)
 bb2:
-  v5: number = number 1
-  v6: number = sub v1 v5
-  v7: string = call f_repeat__sn(v0, v6)
-  v8: string = concat v0 v7
-  jump bb3(v8)
-bb3(v9: string):
-  ret v9
+  v7: number = number 1
+  v8: number = sub v1 v7
+  v9: string = call f_repeat__sn(v0, v8)
+  v10: string = concat v0 v9
+  jump bb3(v10)
+bb3(v11: string):
+  ret v11
 }
 
 fn main() -> number {
 bb0:
   v0: string = string "ababab"
   print v0
-  v1: number = number 0
   v2: number = number 0
   ret v2
 }

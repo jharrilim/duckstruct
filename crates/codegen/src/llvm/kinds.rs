@@ -6,7 +6,7 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::AddressSpace;
 use tycheck::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, Ty},
+  typed_hir::{ArrayTy, NumTy, Ty},
 };
 
 use super::array;
@@ -21,7 +21,11 @@ const MAX_BOXES_INSIDE: usize = 8;
 /// plain name (`f_greet`). In names, a kind is its code (`LlvmGenerator::code`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
+  /// An `f64`, which is also what `number` (any number) is.
   Number,
+  /// A number of another type: an integer type (an LLVM integer of its width, signed or
+  /// not by how it's used), or an `f32`. Never `F64`, `Any` or a flexible type.
+  Num(NumTy),
   Bool,
   Str,
   /// Bytes: a pointer into a counted block laid out as a string's is (a header, then the
@@ -55,6 +59,44 @@ pub(crate) enum Kind {
   /// holding the struct's value. Index into the generator's box registry, which records
   /// that value's kind (an object).
   Boxed(usize),
+}
+
+/// LLVM's integer type of `bits` bits (8, 16, 32 or 64).
+pub(crate) fn int_type(context: &Context, bits: u32) -> inkwell::types::IntType<'_> {
+  match bits {
+    8 => context.i8_type(),
+    16 => context.i16_type(),
+    32 => context.i32_type(),
+    _ => context.i64_type(),
+  }
+}
+
+impl Kind {
+  /// The kind a number of type `t` is (a flexible one as it settles without a value).
+  pub(crate) fn number(t: NumTy) -> Kind {
+    match t.concrete() {
+      NumTy::F64 => Kind::Number,
+      t => Kind::Num(t),
+    }
+  }
+
+  /// The number type a number's kind holds; `None` for any other kind.
+  pub(crate) fn num_ty(self) -> Option<NumTy> {
+    match self {
+      Kind::Number => Some(NumTy::F64),
+      Kind::Num(t) => Some(t),
+      _ => None,
+    }
+  }
+
+  pub(crate) fn is_number(self) -> bool {
+    self.num_ty().is_some()
+  }
+
+  /// An integer type's kind.
+  pub(crate) fn is_integer(self) -> bool {
+    matches!(self, Kind::Num(t) if t.is_int())
+  }
 }
 
 /// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
@@ -210,6 +252,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub(crate) fn join_kinds(&self, a: Kind, b: Kind) -> Option<Kind> {
     match (a, b) {
       _ if a == b => Some(a),
+      // Numbers of different types: as `number` is, an f64.
+      _ if a.is_number() && b.is_number() => Some(Kind::Number),
       (Kind::Array(x), Kind::Array(y)) => match (self.array_elem(x), self.array_elem(y)) {
         (None, _) => Some(b),
         (_, None) => Some(a),
@@ -255,10 +299,32 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The id of the union of `members` (flattening unions among them), registering it the
   /// first time it's seen. Members are kept in a canonical order, so the same set is the
   /// same union.
+  /// `kinds`, its numbers of different types made one f64 (what `number` is).
+  fn one_number(mut kinds: Vec<Kind>) -> Vec<Kind> {
+    let numbers = kinds
+      .iter()
+      .filter(|k| k.is_number())
+      .copied()
+      .collect::<Vec<_>>();
+    if numbers.iter().any(|k| *k != numbers[0]) {
+      kinds.retain(|k| !k.is_number());
+      kinds.push(Kind::Number);
+    }
+    let mut seen = Vec::new();
+    kinds.retain(|k| {
+      let new = !seen.contains(k);
+      seen.push(*k);
+      new
+    });
+    kinds
+  }
+
   pub(crate) fn intern_union(&self, members: Vec<Kind>) -> usize {
     let mut flat: Vec<Kind> = members.into_iter().flat_map(|k| self.members(k)).collect();
     flat.sort_by_key(|k| self.code(*k));
     flat.dedup();
+    let mut flat = Self::one_number(flat);
+    flat.sort_by_key(|k| self.code(*k));
     let mut unions = self.unions.borrow_mut();
     if let Some(i) = unions.iter().position(|u| *u == flat) {
       return i;
@@ -286,7 +352,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The kind for a type the checker has pinned down, if the backend can represent it.
   pub(crate) fn kind_from_ty(&self, ty: &Ty) -> Option<Kind> {
     match ty {
-      Ty::Number(_) => Some(Kind::Number),
+      Ty::Number(t, v) => Some(Kind::number(tycheck::typed_hir::settle(*t, *v))),
       Ty::Boolean(_) => Some(Kind::Bool),
       Ty::String(_) => Some(Kind::Str),
       Ty::Bytes(_) => Some(Kind::Bytes),
@@ -307,6 +373,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .iter()
           .map(|m| self.kind_from_ty(m))
           .collect::<Option<Vec<_>>>()?;
+        let kinds = Self::one_number(kinds);
+        if let [only] = kinds[..] {
+          return Some(only);
+        }
         Some(Kind::Union(self.intern_union(kinds)))
       }
       // `[T]`: an array whose elements have `T`'s kind (any array has no kind).
@@ -538,6 +608,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub(crate) fn kind_type<'ctx>(&self, kind: Kind, context: &'ctx Context) -> BasicTypeEnum<'ctx> {
     match kind {
       Kind::Number => context.f64_type().into(),
+      Kind::Num(NumTy::F32) => context.f32_type().into(),
+      Kind::Num(t) => int_type(context, t.bits()).into(),
       Kind::Bool => context.bool_type().into(),
       Kind::Str | Kind::Bytes => context.ptr_type(AddressSpace::default()).into(),
       Kind::Object(id) => {

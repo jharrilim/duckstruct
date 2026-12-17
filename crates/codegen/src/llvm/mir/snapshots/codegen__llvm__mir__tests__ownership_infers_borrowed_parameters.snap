@@ -1,5 +1,6 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 363
 expression: "mir_rc_for(\"f count(xs, n) { if n == 0 { 0 } else { xs.length() + count(xs, n - 1) } }\nf keep(s: string) { s }\nf grow(xs) { xs.push(\\\"!\\\") }\nf show(s: string, xs: [string], n: number) { print(count(xs, n)); print(keep(s)); print(grow(xs).length()) }\")"
 ---
 fn f_keep__s(v0 (s): string) -> string {
@@ -7,24 +8,30 @@ bb0:
   ret v0
 }
 
-fn f_count__a41c7fea72dn(v0 (xs): array#0, v1 (n): number) -> number {
+fn f_count__a41c7fea72dn(v0 (xs): array#0, v1 (n): number) -> i32 {
 bb0:
-  v2: number = number 0
-  v3: bool = cmp.eq v1 v2
-  branch v3 bb1 bb2
+  v3: number = number 0
+  v4: bool = cmp.eq v1 v3
+  branch v4 bb1 bb2
 bb1:
-  v4: number = number 0
-  jump bb3(v4)
+  v5: i32 = num 0
+  jump bb3(v5)
 bb2:
-  v5: int = len v0
-  v6: number = int_to_number v5
-  v7: number = number 1
-  v8: number = sub v1 v7
-  v9: number = call f_count__a41c7fea72dn(v0, v8)
-  v10: number = add v6 v9
-  jump bb3(v10)
-bb3(v11: number):
-  ret v11
+  v6: int = len v0
+  v7: i32 = convert v6
+  v9: number = number 1
+  v10: number = sub v1 v9
+  v11: i32 = call f_count__a41c7fea72dn(v0, v10)
+  v12: bool = add_ok v7 v11
+  branch v12 bb4 bb5
+bb3(v15: i32):
+  ret v15
+bb4:
+  v14: i32 = add v7 v11
+  jump bb3(v14)
+bb5:
+  v13: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v13
 }
 
 fn f_grow__a41c7fea72d(v0 (xs): array#0) -> array#0 {
@@ -36,17 +43,15 @@ bb0:
 
 fn f_show__sa41c7fea72dn(v0 (s): string, v1 (xs): array#0, v2 (n): number) -> number {
 bb0:
-  v3: number = call f_count__a41c7fea72dn(v1, v2)
+  v3: i32 = call f_count__a41c7fea72dn(v1, v2)
   print v3
-  v4: number = number 0
   v5: string = call f_keep__s(v0)
   print v5
   drop v5
-  v6: number = number 0
   v7: array#0 = call f_grow__a41c7fea72d(v1)
   v8: int = len v7
   drop v7
-  v9: number = int_to_number v8
+  v9: i32 = convert v8
   print v9
   v10: number = number 0
   ret v10

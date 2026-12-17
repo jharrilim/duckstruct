@@ -431,11 +431,43 @@ fn check_kinds(
     }
   };
   match op {
-    Op::Arith(_, a, b) => {
-      expect(*a, "a number", |k| k == Kind::Number);
-      expect(*b, "a number", |k| k == Kind::Number);
+    Op::Arith(_, a, b) | Op::ArithOk(_, a, b) => {
+      expect(*a, "a number", Kind::is_number);
+      expect(*b, "a number", Kind::is_number);
+      if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
+        if ka != kb {
+          errors.push(format!("`{}` works on {} and {}", op, ka, kb));
+        }
+      }
+      if let (Op::Arith(..), Some(ka), Some(d)) = (op, kind(*a), dest.and_then(kind)) {
+        if ka != d {
+          errors.push(format!(
+            "{} holds {} but `{}` produces {}",
+            dest.unwrap(),
+            d,
+            op,
+            ka
+          ));
+        }
+      }
     }
-    Op::Neg(v) => expect(*v, "a number", |k| k == Kind::Number),
+    Op::Neg(v) => expect(*v, "a number", Kind::is_number),
+    Op::Convert(v) => {
+      // (Or a length or index, an `int`, as a number type.)
+      expect(*v, "a number", |k| k.is_number() || k == Kind::Int);
+      if let Some(d) = dest.and_then(kind) {
+        if !d.is_number() && d != Kind::Int {
+          errors.push(format!("`{}` makes {}, not a number", op, d));
+        }
+      }
+    }
+    Op::NumConst(_) => {
+      if let Some(d) = dest.and_then(kind) {
+        if !d.is_number() {
+          errors.push(format!("`{}` makes {}, not a number", op, d));
+        }
+      }
+    }
     Op::NumberIntrinsic(_, args) => {
       for a in args {
         expect(*a, "a number", |k| k == Kind::Number);
@@ -468,7 +500,7 @@ fn check_kinds(
       expect(*a, "bytes", |k| k == Kind::Bytes);
       expect(*i, "an int index", |k| k == Kind::Int);
     }
-    Op::NumberToString(v) => expect(*v, "a number", |k| k == Kind::Number),
+    Op::NumberToString(v) => expect(*v, "a number", Kind::is_number),
     Op::Equal(a, b) => {
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
         if ka != kb {
@@ -571,7 +603,7 @@ fn check_kinds(
       if let (Some(ka), Some(kb)) = (kind(*a), kind(*b)) {
         let ordered = !matches!(op, Op::Compare(CmpOp::Eq | CmpOp::Ne, ..));
         if ka != kb
-          || !matches!(ka, Kind::Number | Kind::Bool | Kind::Str | Kind::Bytes)
+          || !(ka.is_number() || matches!(ka, Kind::Bool | Kind::Str | Kind::Bytes))
           || (ka == Kind::Bytes && ordered)
         {
           errors.push(format!("`{}` compares {} with {}", op, ka, kb));
@@ -615,7 +647,7 @@ fn check_kinds(
     // Which objects and function values are counted depends on the registries, which the
     // verifier can't see; numbers, booleans and ints never are.
     Op::Dup(v) | Op::Drop(v) => expect(*v, "a counted value", |k| {
-      !matches!(k, Kind::Number | Kind::Bool | Kind::Int)
+      !matches!(k, Kind::Number | Kind::Num(_) | Kind::Bool | Kind::Int)
     }),
     Op::ArrayLen(v) | Op::ArrayPush(v, _) => {
       expect(*v, "an array", |k| matches!(k, Kind::Array(_)))
@@ -640,12 +672,8 @@ fn check_kinds(
   }
   // Operations with a fixed result kind.
   let result = match op {
-    Op::Number(_)
-    | Op::Arith(..)
-    | Op::Neg(_)
-    | Op::NumberIntrinsic(..)
-    | Op::IntToNumber(_)
-    | Op::ByteAt(..) => Some(Kind::Number),
+    Op::Number(_) | Op::NumberIntrinsic(..) | Op::IntToNumber(_) => Some(Kind::Number),
+    Op::ByteAt(..) => Some(Kind::Num(tycheck::typed_hir::NumTy::U8)),
     Op::Int(_)
     | Op::IntAdd(..)
     | Op::IntSub(..)
@@ -656,6 +684,7 @@ fn check_kinds(
     | Op::NumberToInt(_) => Some(Kind::Int),
     Op::Bool(_)
     | Op::Not(_)
+    | Op::ArithOk(..)
     | Op::Compare(..)
     | Op::IntLt(..)
     | Op::IntEq(..)

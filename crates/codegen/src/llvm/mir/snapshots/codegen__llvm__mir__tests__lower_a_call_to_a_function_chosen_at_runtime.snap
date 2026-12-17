@@ -1,19 +1,32 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 420
 expression: "mir_rc_for(\"f inc(x) { x + 1 }\nf dec(x) { x - 1 }\nf show(c: boolean) { let g = if c { inc } else { dec }; print(g(1)) }\")"
 ---
-fn f_inc(v0 (x): number) -> number {
+fn f_inc__i32(v0 (x): i32) -> i32 {
 bb0:
-  v1: number = number 1
-  v2: number = add v0 v1
-  ret v2
+  v1: i32 = num 1
+  v2: bool = add_ok v0 v1
+  branch v2 bb1 bb2
+bb1:
+  v4: i32 = add v0 v1
+  ret v4
+bb2:
+  v3: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v3
 }
 
-fn f_dec(v0 (x): number) -> number {
+fn f_dec__i32(v0 (x): i32) -> i32 {
 bb0:
-  v1: number = number 1
-  v2: number = sub v0 v1
-  ret v2
+  v1: i32 = num 1
+  v2: bool = sub_ok v0 v1
+  branch v2 bb1 bb2
+bb1:
+  v4: i32 = sub v0 v1
+  ret v4
+bb2:
+  v3: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v3
 }
 
 fn f_show__b(v0 (c): bool) -> number {
@@ -28,20 +41,20 @@ bb2:
   v5: union#0 = union#0.1 v2
   jump bb3(v5)
 bb3(v3: union#0):
-  v6: number = number 1
+  v6: i32 = num 1
   v7: int = tag v3
   v8: int = int 0
   v9: bool = int_eq v7 v8
   branch v9 bb4 bb5
 bb4:
   v10: func#0 = member v3.0
-  v11: number = call f_inc(v6)
+  v11: i32 = call f_inc__i32(v6)
   jump bb6(v11)
 bb5:
   v12: func#1 = member v3.1
-  v13: number = call f_dec(v6)
+  v13: i32 = call f_dec__i32(v6)
   jump bb6(v13)
-bb6(v14: number):
+bb6(v14: i32):
   print v14
   v15: number = number 0
   ret v15

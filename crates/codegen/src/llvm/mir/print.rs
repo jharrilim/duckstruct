@@ -28,6 +28,7 @@ impl Display for Kind {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
     match self {
       Kind::Number => write!(f, "number"),
+      Kind::Num(t) => write!(f, "{}", t),
       Kind::Bool => write!(f, "bool"),
       Kind::Str => write!(f, "string"),
       Kind::Bytes => write!(f, "bytes"),
@@ -87,6 +88,9 @@ impl Display for Op {
       Op::ByteAt(v, i) => write!(f, "byte_at {} {}", v, i),
       Op::Arith(op, a, b) => write!(f, "{} {} {}", op, a, b),
       Op::Neg(v) => write!(f, "neg {}", v),
+      Op::NumConst(n) => write!(f, "num {}", n.text()),
+      Op::ArithOk(op, a, b) => write!(f, "{}_ok {} {}", op, a, b),
+      Op::Convert(v) => write!(f, "convert {}", v),
       Op::NumberIntrinsic(name, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "{} {}", name, args.join(" "))
@@ -210,6 +214,7 @@ impl Display for Program {
     for g in &self.globals {
       match g.init {
         GlobalInit::Number(n) => writeln!(f, "global {}: {} = {}", g.name, g.kind, n)?,
+        GlobalInit::Num(n) => writeln!(f, "global {}: {} = {}", g.name, g.kind, n.text())?,
         GlobalInit::Bool(b) => writeln!(f, "global {}: {} = {}", g.name, g.kind, b)?,
         GlobalInit::Zero => writeln!(f, "global {}: {}", g.name, g.kind)?,
       }

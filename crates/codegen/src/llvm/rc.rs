@@ -51,7 +51,7 @@ impl LlvmGenerator<'_> {
         .iter()
         .any(|(_, k)| self.is_counted(*k)),
       Kind::Union(_) => self.members(kind).into_iter().any(|k| self.is_counted(k)),
-      Kind::Number | Kind::Bool | Kind::Int => false,
+      Kind::Number | Kind::Num(_) | Kind::Bool | Kind::Int => false,
     }
   }
 

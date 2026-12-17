@@ -606,7 +606,7 @@ let n = number(given[1])
 if what == "here" { exit(n) }
 if what == "method" { Job { status: n }.end() }
 if what == "closure" { call(f(x) = exit(x), n) }
-if what == "loop" { for i in 0..300 { if i == n { exit(i) } } }
+if what == "loop" { for i in 0..300 { if i == n as i32 { exit(i) } } }
 if what == "field" { let o = { a: exit(n), b: 1 }; print(o.b) }
 if what == "await" { let v = later(n).await; print("not here") }
 if what == "named" { let t = later(n); let v = t.await; print("not here") }

@@ -14,6 +14,10 @@
 //! does a range that's backwards (`clamp` with `low > high`); `round` rounds halves away
 //! from zero. `sqrt`, `ln`, `log2` and `log10` of a negative number are `nan`. `pow`'s
 //! special cases are JavaScript's (`**`).
+//!
+//! `abs`, `sign`, `min`, `max` and `clamp` give a number of the type they're called on
+//! (an `i32`'s is an `i32`); the others work in `f64`s, converting the number they're
+//! called on.
 
 use tycheck::typed_hir::Ty;
 
@@ -27,14 +31,14 @@ const SOURCE: &str = r#"
 pub let pi = 3.141592653589793
 pub let tau = 6.283185307179586
 pub let e = 2.718281828459045
-pub let infinity = 1 / 0
-pub let nan = 0 / 0
+pub let infinity = 1.0 / 0.0
+pub let nan = 0.0 / 0.0
 
 pub trait Math {
-  f floor(self): number;
-  f ceil(self): number;
-  f trunc(self): number;
-  f round(self): number;
+  f floor(self): f64;
+  f ceil(self): f64;
+  f trunc(self): f64;
+  f round(self): f64;
   f abs(self): number;
   f sign(self): number;
   f min(self, other: number): number;
@@ -42,26 +46,26 @@ pub trait Math {
   f clamp(self, low: number, high: number): number;
   f is_nan(self): boolean;
   f is_finite(self): boolean;
-  f sqrt(self): number;
-  f exp(self): number;
-  f ln(self): number;
-  f pow(self, exponent: number): number;
-  f log2(self): number;
-  f log10(self): number;
-  f sin(self): number;
-  f cos(self): number;
-  f tan(self): number;
-  f asin(self): number;
-  f acos(self): number;
-  f atan(self): number;
-  f atan2(self, x: number): number;
+  f sqrt(self): f64;
+  f exp(self): f64;
+  f ln(self): f64;
+  f pow(self, exponent: f64): f64;
+  f log2(self): f64;
+  f log10(self): f64;
+  f sin(self): f64;
+  f cos(self): f64;
+  f tan(self): f64;
+  f asin(self): f64;
+  f acos(self): f64;
+  f atan(self): f64;
+  f atan2(self, x: f64): f64;
 }
 
 impl Math for number {
-  f floor(self) = floor_of(self)
-  f ceil(self) = ceil_of(self)
-  f trunc(self) = trunc_of(self)
-  f round(self) = round_of(self)
+  f floor(self) = floor_of(self as f64)
+  f ceil(self) = ceil_of(self as f64)
+  f trunc(self) = trunc_of(self as f64)
+  f round(self) = round_of(self as f64)
   f abs(self) = abs_of(self)
   f sign(self) = sign_of(self)
   f min(self, other) = min_of(self, other)
@@ -69,52 +73,58 @@ impl Math for number {
   f clamp(self, low, high) = clamp_of(self, low, high)
   f is_nan(self) = nan_of(self)
   f is_finite(self) = finite_of(self)
-  f sqrt(self) = sqrt_of(self)
-  f exp(self) = exp_of(self)
-  f ln(self) = ln_of(self)
-  f pow(self, exponent) = pow_of(self, exponent)
-  f log2(self) = log2_of(self)
-  f log10(self) = log10_of(self)
-  f sin(self) = sin_of(self)
-  f cos(self) = cos_of(self)
-  f tan(self) = tan_of(self)
-  f asin(self) = asin_of(self)
-  f acos(self) = acos_of(self)
-  f atan(self) = atan_of(self)
-  f atan2(self, x) = atan2_of(self, x)
+  f sqrt(self) = sqrt_of(self as f64)
+  f exp(self) = exp_of(self as f64)
+  f ln(self) = ln_of(self as f64)
+  f pow(self, exponent) = pow_of(self as f64, exponent)
+  f log2(self) = log2_of(self as f64)
+  f log10(self) = log10_of(self as f64)
+  f sin(self) = sin_of(self as f64)
+  f cos(self) = cos_of(self as f64)
+  f tan(self) = tan_of(self as f64)
+  f asin(self) = asin_of(self as f64)
+  f acos(self) = acos_of(self as f64)
+  f atan(self) = atan_of(self as f64)
+  f atan2(self, x) = atan2_of(self as f64, x)
 }
 
 f nan_of(x: number) = x != x
 f finite_of(x: number) = x - x == 0
-f floor_of(x: number) = __floor(x)
-f ceil_of(x: number) = __ceil(x)
-f trunc_of(x: number) = __trunc(x)
+f floor_of(x: f64) = __floor(x)
+f ceil_of(x: f64) = __ceil(x)
+f trunc_of(x: f64) = __trunc(x)
 // Halves away from zero: `__round` is only given numbers that aren't negative, where
 // JavaScript's `Math.round` (halves up) and LLVM's `llvm.round` agree.
-f round_of(x: number) = if x < 0 { -__round(-x) } else { __round(x) }
-f abs_of(x: number) = __abs(x)
+f round_of(x: f64) = if x < 0 { -__round(-x) } else { __round(x) }
+// `+ 0` makes `-0.0` `0`; `0 - x` rather than `-x`, which an unsigned type doesn't have
+// (and never gets here).
+f abs_of(x: number) = if x < 0 { 0 - x } else { x + 0 }
 f sign_of(x: number) = if x > 0 { 1 } else if x < 0 { -1 } else if x == 0 { 0 } else { x }
-f min_of(x: number, y: number) = if nan_of(x) || nan_of(y) { nan } else if y < x { y } else { x }
-f max_of(x: number, y: number) = if nan_of(x) || nan_of(y) { nan } else if y > x { y } else { x }
+// A `nan` in is the `nan` out: the side that is one.
+f min_of(x: number, y: number) = if nan_of(x) { x } else if nan_of(y) { y } else if y < x { y } else { x }
+f max_of(x: number, y: number) = if nan_of(x) { x } else if nan_of(y) { y } else if y > x { y } else { x }
+// A backwards range is `nan` for floats (`0 / 0`); for integers, dividing by zero stops the
+// program.
 f clamp_of(x: number, low: number, high: number) =
-  if nan_of(x) || nan_of(low) || nan_of(high) || low > high { nan }
+  if nan_of(x) { x } else if nan_of(low) { low } else if nan_of(high) { high }
+  else if low > high { (x - x) / (x - x) }
   else if x < low { low } else if x > high { high } else { x }
-f sqrt_of(x: number) = __sqrt(x)
-f exp_of(x: number) = __exp(x)
-f ln_of(x: number) = __ln(x)
-f log2_of(x: number) = __log2(x)
-f log10_of(x: number) = __log10(x)
-f sin_of(x: number) = __sin(x)
-f cos_of(x: number) = __cos(x)
-f tan_of(x: number) = __tan(x)
-f asin_of(x: number) = __asin(x)
-f acos_of(x: number) = __acos(x)
-f atan_of(x: number) = __atan(x)
+f sqrt_of(x: f64) = __sqrt(x)
+f exp_of(x: f64) = __exp(x)
+f ln_of(x: f64) = __ln(x)
+f log2_of(x: f64) = __log2(x)
+f log10_of(x: f64) = __log10(x)
+f sin_of(x: f64) = __sin(x)
+f cos_of(x: f64) = __cos(x)
+f tan_of(x: f64) = __tan(x)
+f asin_of(x: f64) = __asin(x)
+f acos_of(x: f64) = __acos(x)
+f atan_of(x: f64) = __atan(x)
 // The angle of the point (x, y), with `self` as y: Rust's `y.atan2(x)`, JavaScript's
 // `Math.atan2(y, x)`.
-f atan2_of(y: number, x: number) = __atan2(y, x)
+f atan2_of(y: f64, x: f64) = __atan2(y, x)
 // JavaScript's `**`: C's `pow` (LLVM's) gives 1 for these two, JavaScript `nan`.
-f pow_of(x: number, y: number) =
+f pow_of(x: f64, y: f64) =
   if nan_of(y) || ((x == 1 || x == -1) && (y == infinity || y == -infinity)) { nan }
   else { __pow(x, y) }
 "#;
@@ -183,15 +193,15 @@ const fn leaf(i: usize) -> ExternalDescriptor {
 
 fn number_to_number() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    params: vec![Ty::f64()],
+    ret: Some(Box::new(Ty::f64())),
   }
 }
 
 fn numbers_to_number() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None), Ty::Number(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    params: vec![Ty::f64(), Ty::f64()],
+    ret: Some(Box::new(Ty::f64())),
   }
 }
 

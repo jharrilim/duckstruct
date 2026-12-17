@@ -29,6 +29,7 @@ pub enum Expr {
   While(WhileExpression),
   With(WithExpression),
   Is(IsExpr),
+  Cast(CastExpr),
   Match(MatchExpr),
   Await(PrefixKeyword),
   Sync(PrefixKeyword),
@@ -146,6 +147,7 @@ impl Expr {
       SyntaxKind::WhileExpression => Self::While(WhileExpression(node)),
       SyntaxKind::WithExpression => Self::With(WithExpression(node)),
       SyntaxKind::IsExpression => Self::Is(IsExpr(node)),
+      SyntaxKind::CastExpression => Self::Cast(CastExpr(node)),
       SyntaxKind::MatchExpression => Self::Match(MatchExpr(node)),
       _ => return None,
     };
@@ -180,6 +182,7 @@ impl Expr {
       Self::While(expr) => expr.span(),
       Self::With(expr) => expr.span(),
       Self::Is(expr) => expr.0.text_range(),
+      Self::Cast(expr) => expr.0.text_range(),
       Self::Match(expr) => expr.0.text_range(),
       Self::Await(expr) | Self::Sync(expr) => expr.span(),
       Self::Try(expr) => expr.span(),
@@ -309,6 +312,24 @@ impl IsExpr {
   }
 }
 
+/// `value as Type`: a number as another number type.
+#[derive(Debug, Clone)]
+pub struct CastExpr(SyntaxNode);
+
+impl CastExpr {
+  pub fn value(&self) -> Option<Expr> {
+    self.0.children().find_map(Expr::cast)
+  }
+
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self.0.children().find_map(crate::ty::TypeExpr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
 #[derive(Debug, Clone)]
 pub struct BinaryExpr(SyntaxNode);
 impl BinaryExpr {
@@ -364,8 +385,29 @@ impl BinaryExpr {
 #[derive(Debug, Clone)]
 pub struct Number(SyntaxNode);
 impl Number {
-  pub fn parse(&self) -> f64 {
-    self.0.first_token().unwrap().text().parse().unwrap()
+  /// The literal's value and type: its suffix's (`255u8`), or a flexible integer or
+  /// decimal without one. What's wrong when the suffix isn't a type or the value doesn't
+  /// fit it.
+  pub fn parse(&self) -> Result<(crate::num::Num, crate::num::NumTy), crate::num::NumProblem> {
+    crate::num::parse_literal(self.0.first_token().unwrap().text())
+  }
+
+  /// The literal's text without separators or suffix, as an integer: what `-` in front of
+  /// it may make fit (`-128i8`).
+  pub fn negated_value(&self) -> Option<i128> {
+    let parent = self.0.parent()?;
+    let minus = parent.kind() == SyntaxKind::UnaryExpression
+      && UnaryExpr(parent).op().map(|t| t.kind()) == Some(SyntaxKind::Minus);
+    let text = self.0.first_token()?.text().to_string();
+    let digits: String = text
+      .chars()
+      .take_while(|c| c.is_ascii_digit() || *c == '_')
+      .filter(|c| *c != '_')
+      .collect();
+    minus
+      .then(|| digits.parse::<i128>().ok())
+      .flatten()
+      .map(|v| -v)
   }
 
   pub fn span(&self) -> TextRange {

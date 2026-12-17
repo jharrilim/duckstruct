@@ -28,6 +28,7 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::DoubleEquals) => InfixOp::Eq,
       Some(TokenKind::NotEquals) => InfixOp::Neq,
       Some(TokenKind::Is) => InfixOp::Is,
+      Some(TokenKind::As) => InfixOp::As,
       Some(TokenKind::And) => InfixOp::And,
       // `|| |acc|` ends a `for` head (a fold with no starting value): `|acc|` can't start
       // an expression, so this `||` is never an "or".
@@ -60,6 +61,12 @@ pub(super) fn expr_binding_power(
         p.bump();
         parsers::type_expr(p);
         lhs = m.complete(p, SyntaxKind::IsExpression);
+      }
+      InfixOp::As => {
+        let m = lhs.precede(p);
+        p.bump();
+        parsers::cast_type(p);
+        lhs = m.complete(p, SyntaxKind::CastExpression);
       }
       // `xs[i]`. In brackets, a struct literal is a value even in a header.
       InfixOp::Index => {

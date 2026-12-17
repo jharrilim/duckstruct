@@ -18,7 +18,7 @@ pub(super) fn array_length_signature(recv: &Ty) -> Option<Ty> {
   }
   Some(Ty::Function {
     params: vec![],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::i32())),
   })
 }
 
@@ -26,7 +26,7 @@ pub(super) fn array_length_signature(recv: &Ty) -> Option<Ty> {
 /// individual elements are non-constant (`elems.len()` is known regardless).
 pub(super) fn array_length_evaluate(recv: &Ty, _args: &[Ty]) -> Option<Ty> {
   match recv {
-    Ty::Array(ArrayTy::Elements(elems)) => Some(Ty::Number(Some(elems.len() as f64))),
+    Ty::Array(ArrayTy::Elements(elems)) => Some(Ty::i32_value(elems.len() as i128)),
     _ => None,
   }
 }
@@ -101,14 +101,14 @@ pub(super) fn array_order_signature(recv: &Ty) -> Option<Ty> {
   }
   Some(Ty::Function {
     params: vec![Ty::Boolean(None)],
-    ret: Some(Box::new(Ty::array_of(Ty::Number(None)))),
+    ret: Some(Box::new(Ty::array_of(Ty::i32()))),
   })
 }
 
 fn can_be_sorted(elem: &Ty) -> bool {
   matches!(
     elem,
-    Ty::Number(_) | Ty::String(_) | Ty::Generic | Ty::Never
+    Ty::Number(..) | Ty::String(_) | Ty::Generic | Ty::Never
   )
 }
 
@@ -129,7 +129,7 @@ pub(super) fn array_order_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let numbers: Option<Vec<f64>> = elems
     .iter()
     .map(|e| match e {
-      Ty::Number(n) => *n,
+      Ty::Number(_, n) => n.map(|n| n.as_f64()),
       _ => None,
     })
     .collect();
@@ -153,6 +153,6 @@ pub(super) fn array_order_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
       false => texts[i].cmp(texts[j]),
     });
   }
-  let order = order.into_iter().map(|i| Ty::Number(Some(i as f64)));
+  let order = order.into_iter().map(|i| Ty::i32_value(i as i128));
   Some(Ty::array_elements(order.collect()))
 }

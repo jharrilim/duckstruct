@@ -1,0 +1,98 @@
+# Number types
+
+Status: in progress.
+
+## Goal
+
+```duckstruct
+let count = 3              // i32
+let half = 0.5             // f64
+let byte = 255u8           // u8
+let big = 9_000_000_000i64 // i64
+let ratio = count as f64 / 2.0
+
+f double(x) = x * 2
+print(double(4))   // 8, an i32
+print(double(1.5)) // 3, an f64
+```
+
+Until now every number was a 64-bit float. Programs that count, index and loop paid for
+that, and the native backend couldn't use integer instructions.
+
+## Decisions
+
+1. **The types are `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64`.** No `i128`, `isize` or
+   `usize` for now.
+2. **A literal says its type with a suffix**, as in Rust: `5u8`, `1.5f32`, `3f64`. `_`
+   separates digits anywhere after the first (`1_000_000`). An integer suffix on a
+   decimal (`1.5i32`) is an error, and so is a value its type can't hold (`300u8`).
+3. **A literal without a suffix is flexible.** A plain integer (`5`) takes the number
+   type of what it meets: the other side of an operator, an annotation, a parameter's
+   written type, a struct field's. Nothing deciding, it's an `i32`. A plain decimal
+   (`2.5`) does the same among the float types, and is otherwise an `f64`. That's what
+   lets `f double(x) = x * 2` work for floats as well as integers: parameters aren't
+   typed, so the `2` can't be decided when the function is written.
+   - Flexibility belongs to known values: the checker already treats a known value as a
+     type of its own, and a flexible number is one whose value is known (`let two = 2`
+     stays flexible). When the value is lost (joined with another, `deconst`) it becomes
+     its default type.
+   - A flexible integer meeting a flexible decimal is a flexible decimal (`1 + 2.5` is
+     `3.5`).
+   - Where a flexible value meets a concrete type, the checker puts a conversion around
+     it (`TypedExpr::Cast`, the node `as` makes), so neither backend has to work out
+     what a literal became.
+4. **Different number types don't mix.** `a + b` with an `i32` and an `f64`, or an `i32`
+   and an `i64`, is an error; `as` converts (`a as f64 + b`). `as` between number types
+   works as Rust's does: floats to integers truncate and saturate (`NaN` is 0), integers
+   wrap to narrower ones.
+5. **Integer arithmetic is integer arithmetic.** `/` truncates toward zero, `%` has the
+   sign of the left side. Dividing by zero stops the program.
+6. **Overflow stops the program** with a message, in both backends and in every
+   profile, as an index out of range does. In a value the checker works out while
+   compiling, it's a compile error. `-x` on an unsigned type is an error.
+7. **`number` means "any number type".** `f(x: number)` and `x is number` keep working
+   and take any of them. A function's body sees the argument's own type, as before.
+8. **The standard library's numbers get types.** Lengths and positions in strings,
+   arrays and bytes are `i32`, and an index may be any integer type. A byte is a `u8`.
+   `math` takes and gives `f64`. Ports, file descriptors and counts in `net`, `os`,
+   `time` and `sqlite` are integers where they're whole.
+9. **JavaScript keeps `i8` to `u32`, `f32` and `f64` in JS numbers**, checking integer
+   results fit their type (`Math.trunc` for division, `Math.fround` for `f32`). **`i64`
+   and `u64` are `BigInt`s.** Printing is the same in both backends: integers as
+   integers, floats as JavaScript prints them.
+10. **In the native backend each type is its LLVM type** (`i32`, `double`, ...), with
+    `llvm.*.with.overflow` for checked arithmetic. A function gets one version for each
+    combination of its arguments' types, as it already does for their kinds.
+
+## How it works out
+
+- **Settling.** A flexible value nothing decides settles where its value is lost: an
+  integer to `i32`, or to `i64` and then `u64` when it doesn't fit, and a decimal to `f64`.
+  An array of whole and decimal literals only (`[0, 2.5]`) is all decimals, as `0 + 2.5`
+  is.
+- **`number` holds a value as an `f64` does.** A literal given where `number` is written
+  (`f(x: number)`, a field, a match case on a `number`) becomes a `number` that keeps its
+  value, worked out as a float. Mixing a concrete type with `number` gives `number`, and
+  so does joining one with a value whose type isn't known yet (what a recursive call gives
+  while its function is being checked).
+- **A body for each number type.** Parameters aren't typed, so one JavaScript body can't
+  serve an `i32` caller (integer `/`, checked results) and an `i64` one (`BigInt`s). The
+  checker checks the body again for each combination of number types a call gives it,
+  and JavaScript writes a version (`name__n1`) for each one whose text differs from the
+  shared body's. LLVM already made a version per argument kind.
+- **In LLVM, `number` is an `f64`**, and numbers of different types meeting where one
+  kind must hold both (a union, a `Task<number>` given a `Task<i32>`, a `Tree<number>`
+  holding a `Tree<i32>`) are converted to it. A constant is converted while compiling.
+- **`is` can't always tell number types apart.** In JavaScript `i8` to `u32` and `f64`
+  are all JS numbers, so where a value may be either (`x is i32` on an `x: number`) the
+  test can't be made when the program runs: the checker reports it
+  (`type::type_test`) and suggests `as`.
+
+## Tests
+
+- Lexing and parsing suffixes, separators, bad suffixes and `as`.
+- The checker: each literal's type, flexible literals against each concrete type,
+  mixing errors, overflow and division by zero worked out while compiling, `as` values,
+  annotations, `number` as any, `is i32`, match on number types.
+- Programs in `tests/programs` for each backend: integer division, overflow stopping a
+  program, casts, `i64`/`u64` beyond 2^53, `f32` rounding.

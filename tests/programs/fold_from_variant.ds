@@ -43,7 +43,7 @@ print(total(all_positive([z + 1, z - 2, z + 3])))
 
 // The json module's enum.
 let items = for x in z..z + 3 |Json::Null| |j, i| match j {
-  Json::Array { items } => Json::Array { items: items.push(Json::Number { value: x }) },
-  _ => Json::Array { items: [Json::Number { value: x }] },
+  Json::Array { items } => Json::Array { items: items.push(Json::Number { value: x as f64 }) },
+  _ => Json::Array { items: [Json::Number { value: x as f64 }] },
 }
 print(stringify(items))

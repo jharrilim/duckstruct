@@ -16,7 +16,7 @@ pub use primitive_methods::{PrimitiveMethodDescriptor, PrimitiveReceiverKind};
 
 #[cfg(test)]
 mod tests {
-  use crate::typed_hir::Ty;
+  use crate::typed_hir::{Num, NumTy, Ty};
   use crate::TyCheck;
 
   /// Type-checks `source` and returns the type of the top-level `let` named `name`.
@@ -35,23 +35,43 @@ mod tests {
 
   #[test]
   fn decimal_literal_folds_to_its_value() {
-    assert_eq!(let_ty("let a = 0.5", "a"), Ty::Number(Some(0.5)));
-    assert_eq!(let_ty("let a = 12.75", "a"), Ty::Number(Some(12.75)));
-    assert_eq!(let_ty("let a = 3.0", "a"), Ty::Number(Some(3.0)));
+    assert_eq!(let_ty("let a = 0.5", "a"), Ty::float(0.5));
+    assert_eq!(let_ty("let a = 12.75", "a"), Ty::float(12.75));
+    assert_eq!(let_ty("let a = 3.0", "a"), Ty::float(3.0));
+    assert_eq!(let_ty("let a = 3", "a"), Ty::int(3));
+    assert_eq!(let_ty("let a = 7 / 2", "a"), Ty::int(3));
+    assert_eq!(let_ty("let a = 7 / 2.0", "a"), Ty::float(3.5));
+    assert_eq!(
+      let_ty("let a = 255u8", "a"),
+      Ty::num_value(NumTy::U8, Num::Int(255))
+    );
+    assert_eq!(
+      let_ty("let a = 2.5f32 * 2", "a"),
+      Ty::num_value(NumTy::F32, Num::Float(5.0))
+    );
+    assert_eq!(
+      let_ty("let a = 300 as u8", "a"),
+      Ty::num_value(NumTy::U8, Num::Int(44))
+    );
+    assert_eq!(
+      let_ty("let a = -128i8", "a"),
+      Ty::num_value(NumTy::I8, Num::Int(-128))
+    );
+    assert_eq!(let_ty("let a: f64 = 1", "a"), Ty::f64_value(1.0));
   }
 
   #[test]
   fn decimal_addition_uses_f64_arithmetic() {
     assert_eq!(
       let_ty("let a = 0.1 + 0.2", "a"),
-      Ty::Number(Some(0.30000000000000004))
+      Ty::float(0.30000000000000004)
     );
   }
 
   #[test]
   fn top_level_redefinition_sees_what_is_defined_before_it() {
     let source = "let a = 1\nlet n = 2\nlet a = n + a";
-    assert_eq!(let_ty(source, "a"), Ty::Number(Some(3.0)));
+    assert_eq!(let_ty(source, "a"), Ty::int(3));
   }
 
   #[test]

@@ -70,6 +70,12 @@ mod tests {
   }
 
   #[test]
+  fn parse_suffixed_numbers_and_casts() {
+    let code = "-1_000i64 as f64 * 2.5f32 as f64 + !x as u8";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_method_call_on_integer_literal() {
     let code = "1.inc()";
     parse_snapshot!(code);

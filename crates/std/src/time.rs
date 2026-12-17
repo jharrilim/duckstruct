@@ -36,7 +36,7 @@ pub f within<T>(ms: number, task: Task<T>): Task<Result<T, TookTooLong>> = {
 /// anything.
 fn sleep_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
+    params: vec![Ty::number()],
     ret: Some(Box::new(crate::net::outcome())),
   }
 }
@@ -45,7 +45,7 @@ fn sleep_ty() -> Ty {
 fn now_ty() -> Ty {
   Ty::Function {
     params: vec![],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::number())),
   }
 }
 
@@ -53,7 +53,7 @@ fn now_ty() -> Ty {
 /// milliseconds with `task` cancelled.
 fn within_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None), Ty::Generic],
+    params: vec![Ty::number(), Ty::Generic],
     ret: Some(Box::new(crate::net::outcome())),
   }
 }

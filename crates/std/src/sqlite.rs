@@ -208,7 +208,7 @@ fn signature(params: &str, ret: char) -> Ty {
   let ty = |c| match c {
     's' => Ty::String(None),
     'b' => Ty::Bytes(None),
-    _ => Ty::Number(None),
+    _ => Ty::number(),
   };
   Ty::Function {
     params: params.chars().map(ty).collect(),

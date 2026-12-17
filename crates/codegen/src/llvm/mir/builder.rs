@@ -40,6 +40,11 @@ impl FunctionBuilder {
   }
 
   /// Add a function parameter.
+  /// The kinds of the parameters so far.
+  pub(crate) fn param_kinds(&self) -> Vec<Kind> {
+    self.func.params.iter().map(|p| self.kind(*p)).collect()
+  }
+
   pub(crate) fn param(&mut self, kind: Kind, name: Option<&str>) -> Var {
     let v = self.var(kind, name);
     self.func.params.push(v);
@@ -213,6 +218,33 @@ impl FunctionBuilder {
       if !reached {
         block.insts.clear();
         block.term = Terminator::Abort;
+      }
+    }
+    // Number constants and conversions nothing reads (a literal converted to another number
+    // type while lowering leaves the one it was): gone, until none is left.
+    loop {
+      let used: std::collections::HashSet<Var> = self
+        .func
+        .blocks
+        .iter()
+        .flat_map(|b| {
+          b.insts
+            .iter()
+            .flat_map(|i| i.op.operands())
+            .chain(b.term.operands())
+        })
+        .collect();
+      let mut removed = false;
+      for block in self.func.blocks.iter_mut() {
+        let before = block.insts.len();
+        block.insts.retain(|i| {
+          !matches!(i.op, Op::NumConst(_) | Op::Number(_) | Op::Convert(_))
+            || i.dest.is_some_and(|d| used.contains(&d))
+        });
+        removed |= block.insts.len() != before;
+      }
+      if !removed {
+        break;
       }
     }
     self.func

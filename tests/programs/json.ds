@@ -40,8 +40,8 @@ match parse("{\"name\": \"duck\", \"size\": 3, \"tags\": [\"a\", \"b\"], \"size\
 
 // Built in code, and written: a number that isn't finite is `null`.
 let built = Json::Object { fields: [
-  Field { key: "n", value: Json::Number { value: 1 / 3 } },
-  Field { key: "inf", value: Json::Number { value: 1 / 0 } },
+  Field { key: "n", value: Json::Number { value: 1.0 / 3 } },
+  Field { key: "inf", value: Json::Number { value: 1.0 / 0.0 } },
   Field { key: "list", value: Json::Array { items: [Json::Bool { value: false }, Json::String { value: "tab\there" }] } },
 ] }
 print(stringify(built))

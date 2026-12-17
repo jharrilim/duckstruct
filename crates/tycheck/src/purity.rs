@@ -41,6 +41,8 @@ impl TyCheck {
       TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
       TypedExpr::Unary { expr, .. } => self.is_pure(expr),
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
+      // A conversion can't fail: `as` wraps, and a flexible number was checked to fit.
+      TypedExpr::Cast { expr, .. } => self.is_pure(expr),
       TypedExpr::Match { subject, cases, .. } => {
         self.is_pure(subject) && cases.iter().all(|c| self.is_pure_case(c))
       }
@@ -172,7 +174,7 @@ impl TyCheck {
       _ => return false,
     };
     match self.ty_db.expr(index).ty() {
-      Ty::Number(Some(i)) => i >= 0.0 && i < length as f64 && i.fract() == 0.0,
+      Ty::Number(_, Some(crate::typed_hir::Num::Int(i))) => i >= 0 && i < length as i128,
       _ => false,
     }
   }

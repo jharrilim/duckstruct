@@ -325,7 +325,7 @@ impl TyCheck {
   fn value_written(ty: &Ty) -> String {
     match ty {
       Ty::Boolean(Some(b)) => b.to_string(),
-      Ty::Number(Some(n)) => n.to_string(),
+      Ty::Number(_, Some(n)) => n.text(),
       Ty::String(Some(s)) => format!("{:?}", s),
       ty => ty.written().to_string(),
     }

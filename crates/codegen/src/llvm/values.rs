@@ -63,7 +63,16 @@ impl<'ctx> Rc<'_, 'ctx> {
     let no = bool_t.const_zero();
 
     match kind {
-      Kind::Number => {
+      Kind::Num(t) if t.is_int() => {
+        let r = e(b.build_int_compare(
+          IntPredicate::EQ,
+          a.into_int_value(),
+          c.into_int_value(),
+          "eq",
+        ))?;
+        e(b.build_return(Some(&r)))?;
+      }
+      Kind::Number | Kind::Num(_) => {
         let r = e(b.build_float_compare(
           FloatPredicate::OEQ,
           a.into_float_value(),

@@ -170,7 +170,7 @@ impl Lowerer<'_, '_> {
         }
         text
       }
-      Kind::Number => b.emit(Kind::Str, Op::NumberToString(key)),
+      Kind::Number | Kind::Num(_) => Self::number_text(b, key),
       Kind::Bytes => b.emit(
         Kind::Str,
         Op::BytesMethod {
@@ -225,7 +225,7 @@ impl Lowerer<'_, '_> {
     Ok(Some(match (method, &vars[..]) {
       ("length", []) => {
         let len = b.emit(Kind::Int, Op::Map(MapOp::Len, vec![map]));
-        b.emit(Kind::Number, Op::IntToNumber(len))
+        Self::int_as_i32(b, len)
       }
       ("has", [key]) => {
         let at = self.find_key(b, map, *key)?;

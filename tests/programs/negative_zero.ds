@@ -1,15 +1,16 @@
 // Negative zero prints as `-0`, as JavaScript's `console.log` does, and is `0` in a
 // string. It equals zero. Values known when compiling and values worked out when the
-// program runs print the same.
-print(-0)
-print(0 * -1)
-print("${-0}")
-print(-0 == 0)
+// program runs print the same. Only floats have it: an integer `-0` is `0`.
+print(-0.0)
+print(0.0 * -1)
+print("${-0.0}")
+print(-0.0 == 0)
 
 f flip(x: number) = 0 - x * 1
 f negate(x: number) = -x
-for x in [0, -0, 1, -1] {
+for x in [0.0, -0.0, 1.0, -1.0] {
   print(negate(x))
   print("${negate(x)}")
 }
-print(flip(-0))
+print(flip(-0.0))
+print(-0)

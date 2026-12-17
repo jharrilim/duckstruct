@@ -85,6 +85,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub(crate) fn code(&self, kind: Kind) -> String {
     match kind {
       Kind::Number => "n".to_string(),
+      Kind::Num(t) => t.name().to_string(),
       Kind::Bool => "b".to_string(),
       Kind::Str => "s".to_string(),
       Kind::Bytes => "y".to_string(),

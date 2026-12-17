@@ -18,12 +18,12 @@ f back(db: Db): Result<string, SqliteError> = match db.query_one("select typeof(
   Option::None => "no row",
 }
 
-for n in [0, 3, -7, 2.5, 9007199254740992, -9007199254740992, 123456789012345678901234567890, 1 / 0] {
+for n in [0, 3, -7, 2.5, 9007199254740992, -9007199254740992, 123456789012345678901234567890.0, 1.0 / 0.0] {
   db.run("insert into vs (v) values (?)", [n])?
   print(back(db)?)
 }
 // `nan` isn't a value SQLite stores.
-db.run("insert into vs (v) values (?)", [0 / 0])?
+db.run("insert into vs (v) values (?)", [0.0 / 0.0])?
 print(back(db)?)
 for s in ["", "plain", "héllo 🦆", "it's; -- ?", "12"] {
   db.run("insert into vs (v) values (?)", [s])?

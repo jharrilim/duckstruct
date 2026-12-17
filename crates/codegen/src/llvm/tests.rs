@@ -75,7 +75,7 @@ fn llvm_ir_with_file_module(source: &str) -> String {
 fn llvm_ir_contains_main_and_user_function() {
   let ir = llvm_for("f forty_two() { 40 + 2 }\nforty_two()");
   assert!(ir.contains("define i32 @main()"), "ir:\n{}", ir);
-  assert!(ir.contains("define double @f_forty_two()"), "ir:\n{}", ir);
+  assert!(ir.contains("define i32 @f_forty_two()"), "ir:\n{}", ir);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn llvm_object_files_are_optimized() {
     "show is inlined into main:\n{}",
     main
   );
-  assert!(main.contains("4.200000e+01"), "21 * 2 is folded:\n{}", main);
+  assert!(main.contains("i64 42"), "21 * 2 is folded:\n{}", main);
   assert_eq!(run_program(source), "42\n");
 }
 
@@ -370,15 +370,17 @@ fn llvm_ir_recursive_function_calls_itself() {
   let ir = llvm_ir_with_prelude(
     "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nf show(n) { print(fact(n)) }\nshow(5)",
   );
-  assert!(ir.contains("define double @f_fact(double"), "ir:\n{}", ir);
-  assert!(ir.contains("call double @f_fact("), "ir:\n{}", ir);
+  // `n` is an `i32`; what a recursive call gives isn't known while it's worked out, so
+  // the result is any number (an f64).
+  assert!(ir.contains("define double @f_fact__i32(i32"), "ir:\n{}", ir);
+  assert!(ir.contains("call double @f_fact__i32("), "ir:\n{}", ir);
 }
 
 #[test]
 fn llvm_ir_boolean_function_returns_i1() {
   // Called through `show` so `is_big` runs at runtime instead of folding to a constant.
   let ir = llvm_ir_with_prelude("f is_big(n) { n > 2 }\nf show(n) { print(is_big(n)) }\nshow(3)");
-  assert!(ir.contains("define i1 @f_is_big(double"), "ir:\n{}", ir);
+  assert!(ir.contains("define i1 @f_is_big__i32(i32"), "ir:\n{}", ir);
 }
 
 #[test]
@@ -446,7 +448,7 @@ fn llvm_run_one_function_called_with_different_argument_types() {
 fn llvm_ir_versions_functions_by_argument_type() {
   let ir =
     llvm_ir_with_prelude("f show(x) { print(x) }\nf run(n) { show(n); show(\"hi\") }\nrun(1)");
-  assert!(ir.contains("define double @f_show(double"), "ir:\n{}", ir);
+  assert!(ir.contains("define double @f_show__i32(i32"), "ir:\n{}", ir);
   assert!(ir.contains("define double @f_show__s(ptr"), "ir:\n{}", ir);
 }
 
@@ -558,7 +560,8 @@ fn llvm_run_keeps_side_effects_of_calls_with_known_results() {
 #[test]
 fn llvm_ir_still_folds_pure_expressions() {
   let ir = llvm_ir_with_prelude("f double(x) { x * 2 }\nprint(double(3) + 1)");
-  assert!(ir.contains("@f_print(double 7.000000e+00)"), "ir:\n{}", ir);
+  // The sum is known, so what is printed is the text `7`.
+  assert!(ir.contains("c\"7\\00\""), "ir:\n{}", ir);
 }
 
 #[test]
@@ -566,8 +569,8 @@ fn llvm_run_prints_numbers_like_javascript() {
   let source = "f show(n) {\n\
                 print(n * 120); print(n / 3); print(n / 10 + n / 5); print(0 - n * 5 / 2)\n\
                 print(n / 0); print(0 - n / 0); print((n - n) / (n - n)); print(0 * (0 - n))\n\
-                print(n * 1000000000000000000000); print(n * 100000000000000000000)\n\
-                }\nshow(1)";
+                print(n * 1000000000000000000000.0); print(n * 100000000000000000000.0)\n\
+                }\nshow(1.0)";
   assert_eq!(
     run_program(source),
     "120\n0.3333333333333333\n0.30000000000000004\n-2.5\n\
@@ -826,9 +829,9 @@ fn llvm_loops_of_known_length_allocate_once() {
   // A range that's looped over isn't an array.
   let sum = "f sum(n) = for i in 0..n |0| |acc| acc + i\nprint(sum(1000))";
   assert_eq!(counts(sum), "live=0 allocations=0 bytes=0");
-  // What a plain loop gives is made its whole size: 1,000 numbers and a header.
+  // What a plain loop gives is made its whole size: 1,000 `i32`s and a header.
   let squares = "f squares(n) = for i in 0..n { i * i }\nprint(squares(1000).length())";
-  assert_eq!(counts(squares), "live=0 allocations=1 bytes=8024");
+  assert_eq!(counts(squares), "live=0 allocations=1 bytes=4024");
   // Nothing, for none.
   let none = "f squares(n) = for i in 0..n { i * i }\nprint(squares(-1000).length())";
   assert_eq!(counts(none), "live=0 allocations=0 bytes=0");

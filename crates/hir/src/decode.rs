@@ -247,6 +247,11 @@ enum Problem {
   Inner(String),
 }
 
+/// Whether `name` is a number type: `number`, `i32`, `f64`, ...
+fn is_number(name: &str) -> bool {
+  ast::num::NumTy::from_name(name).is_some()
+}
+
 fn check(
   db: &[StructInfo],
   option: &str,
@@ -256,7 +261,9 @@ fn check(
 ) -> Result<(), Problem> {
   match ty {
     TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
-      ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean" | "json/Json") => Ok(()),
+      ([p], []) if matches!(p.as_str(), "string" | "boolean" | "json/Json") || is_number(p) => {
+        Ok(())
+      }
       ([p], [inner]) if p == option => check(db, option, inner, writes, seen),
       ([p], []) if def(db, p).is_some() => {
         check_named(db, option, p, writes, seen).map_err(Problem::Inner)
@@ -350,7 +357,7 @@ impl Gen<'_> {
     match ty {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
         ([p], []) if p == "json/Json" => "Json".to_string(),
-        ([p], []) if matches!(p.as_str(), "number" | "string" | "boolean") => p.clone(),
+        ([p], []) if matches!(p.as_str(), "string" | "boolean") || is_number(p) => p.clone(),
         ([p], [inner]) if p == self.option => format!("Option<{}>", self.written(inner)),
         ([p], [_, value]) if is_map_name(p) => format!("Map<string, {}>", self.written(value)),
         ([p], _) => format!("__ds_jt{}", self.id(p)),
@@ -382,7 +389,22 @@ impl Gen<'_> {
     };
     match ty {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
-        ([p], []) if p == "number" => kind(self.fresh(), "Number", "a number"),
+        ([p], []) if p == "number" || p == "f64" => kind(self.fresh(), "Number", "a number"),
+        // Another number type: a JSON number it holds (an integer type, a whole one in its
+        // range), converted.
+        ([p], []) if p == "f32" => {
+          let k = self.fresh();
+          format!(
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} as f32 }}, _ => __ds_json_fail(\"expected a number\", {at}) }}"
+          )
+        }
+        ([p], []) if is_number(p) => {
+          let k = self.fresh();
+          format!(
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => if __ds_n{k} as {p} as f64 == __ds_n{k} {{ Result::Ok {{ value: __ds_n{k} as {p} }} }} else {{ __ds_json_fail(\"expected a whole number that fits in {a} {p}\", {at}) }}, _ => __ds_json_fail(\"expected a number\", {at}) }}",
+            a = if p.starts_with('i') { "an" } else { "a" },
+          )
+        }
         ([p], []) if p == "string" => kind(self.fresh(), "String", "a string"),
         ([p], []) if p == "boolean" => kind(self.fresh(), "Bool", "true or false"),
         ([p], []) if p == "json/Json" => format!("Result::Ok {{ value: {} }}", v),
@@ -580,7 +602,7 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
   fn enc(&mut self, ty: &TypeExpr, v: &str) -> String {
     match ty {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
-        ([p], []) if p == "number" => format!("Json::Number {{ value: {} }}", v),
+        ([p], []) if is_number(p) => format!("Json::Number {{ value: {} as f64 }}", v),
         ([p], []) if p == "string" => format!("Json::String {{ value: {} }}", v),
         ([p], []) if p == "boolean" => format!("Json::Bool {{ value: {} }}", v),
         ([p], []) if p == "json/Json" => v.to_string(),

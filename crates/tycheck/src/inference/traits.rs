@@ -17,7 +17,7 @@ impl TyCheck {
   pub(super) fn receiver_type_key(ty: &Ty) -> Option<String> {
     match ty {
       Ty::Instance(name, _, _) => Some(name.to_string()),
-      Ty::Number(_) => Some("number".to_string()),
+      Ty::Number(..) => Some("number".to_string()),
       Ty::String(_) => Some("string".to_string()),
       Ty::Bytes(_) => Some("bytes".to_string()),
       Ty::Boolean(_) => Some("boolean".to_string()),

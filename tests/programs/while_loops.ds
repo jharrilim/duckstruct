@@ -10,9 +10,11 @@ let z = count(100) - 100
 // An array as text: LLVM prints only numbers, booleans and strings.
 f show(xs: [number]) = (for x in xs |""| |text, i| if i == 0 { "${x}" } else { text + " ${x}" }) + "."
 
-// A number, halved until it's at most 1.
-print(while n > 1 |100| |n| n / 2)
-print(while n > 1 |z + 100| |n| n / 2)
+// A number, halved until it's at most 1: a float's halves, and an integer's, rounded toward
+// zero.
+print(while n > 1 |100.0| |n| n / 2)
+print(while n > 1 |(z + 100) as f64| |n| n / 2)
+print(while n > 1 |(z + 100) as i32| |n| n / 2)
 
 // An object: the steps from 27 to 1, halving or tripling.
 let collatz = while s.n != 1 |{ n: z + 27, steps: 0 }| |s| {

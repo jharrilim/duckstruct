@@ -80,7 +80,7 @@ pub f __with(change: number) { let depth = __test_within(change) }
 /// or cleaning up (2) it adds: `ok` if it should run. It's of what `net`'s leaves give.
 fn turn_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::String(None), Ty::Number(None)],
+    params: vec![Ty::String(None), Ty::number()],
     ret: Some(Box::new(crate::net::outcome())),
   }
 }
@@ -89,15 +89,15 @@ fn turn_ty() -> Ty {
 fn ended_ty() -> Ty {
   Ty::Function {
     params: vec![],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::number())),
   }
 }
 
 /// `__test_within(change)`: a `with let` has started (1) or ended (-1).
 fn within_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    params: vec![Ty::number()],
+    ret: Some(Box::new(Ty::number())),
   }
 }
 

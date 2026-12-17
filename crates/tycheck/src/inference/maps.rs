@@ -101,7 +101,7 @@ impl TyCheck {
   /// it has. Otherwise, the field that can't be one, if that's why.
   fn not_a_key(&self, ty: &Ty, inside: &mut Vec<Name>) -> Option<Option<(String, Ty)>> {
     match ty {
-      Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => None,
+      Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_) => None,
       // Not known yet, or already reported.
       Ty::Never | Ty::Generic | Ty::Param(_) | Ty::Error => None,
       Ty::Instance(name, args, _) => {
@@ -215,7 +215,7 @@ impl TyCheck {
 /// `strings`, for saying that a map's keys aren't.
 fn plural(ty: &Ty) -> String {
   match ty {
-    Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) => format!("{}s", ty.written()),
+    Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) => format!("{}s", ty.written()),
     _ => format!("`{}`", ty.written()),
   }
 }

@@ -22,7 +22,7 @@ for k in [0, 1] {
   print(parts[0].to_text_lossy() + "|" + parts[1].to_text_lossy() + "|" + parts[2].to_text_lossy())
   print(b"abc".split(b"").length())
   let nums = hello.to_array()
-  print(nums[1] + nums[2])
+  print(nums[1] as i32 + nums[2] as i32)
   print(hello.to_text_lossy())
   print([202, 254].to_bytes().to_hex())
   print(b"a\xc3(b\xf0\x90\x80".to_text_lossy())

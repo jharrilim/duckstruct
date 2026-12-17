@@ -96,7 +96,7 @@ impl TyCheck {
   /// `false` when it could be any: its type isn't known, or is only known by its fields.
   fn structs_in(&self, ty: &Ty, names: &mut FxHashSet<String>) -> bool {
     match ty {
-      Ty::Number(_)
+      Ty::Number(..)
       | Ty::String(_)
       | Ty::Bytes(_)
       | Ty::Boolean(_)
@@ -130,7 +130,7 @@ fn is_plain(ty: &Ty) -> bool {
     Ty::Union(members) => members.iter().all(is_plain),
     t => matches!(
       t,
-      Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_)
+      Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Bytes(_)
     ),
   }
 }

@@ -81,6 +81,8 @@ pub(crate) struct Global {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GlobalInit {
   Number(f64),
+  /// A number of another type, as that type holds it.
+  Num(tycheck::typed_hir::Num),
   Bool(bool),
   Zero,
 }
@@ -550,13 +552,23 @@ pub(crate) enum CmpOp {
 pub(crate) enum Op {
   // Constants. A string constant is static: never counted or freed.
   Number(f64),
+  /// A number of the destination's number kind (an integer's value, or an `f32`'s).
+  NumConst(tycheck::typed_hir::Num),
   Bool(bool),
   Str(String),
   /// Bytes known while compiling, static as a string constant is.
   Bytes(Vec<u8>),
 
   // Numbers and booleans.
+  /// On two numbers of one kind. On integers it wraps: lowering checks `ArithOk` first,
+  /// and only works it out where that holds (a division by zero is never made).
   Arith(ArithOp, Var, Var),
+  /// Whether `Arith` on two integers gives what it means: no overflow, and for `/` and `%`
+  /// no division by zero (nor the smallest value over -1).
+  ArithOk(ArithOp, Var, Var),
+  /// A number as the destination's number kind, as `as` makes it: a float to an integer
+  /// truncates and saturates (`NaN` is 0), an integer to a narrower one wraps.
+  Convert(Var),
   Neg(Var),
   /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
@@ -774,6 +786,7 @@ impl Op {
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
       Op::Number(_)
+      | Op::NumConst(_)
       | Op::Bool(_)
       | Op::Str(_)
       | Op::Bytes(_)
@@ -781,6 +794,7 @@ impl Op {
       | Op::LoadGlobal(_)
       | Op::Zero => Vec::new(),
       Op::Neg(v)
+      | Op::Convert(v)
       | Op::Not(v)
       | Op::Print(v)
       | Op::ReadFile(v)
@@ -810,6 +824,7 @@ impl Op {
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)
+      | Op::ArithOk(_, a, b)
       | Op::Compare(_, a, b)
       | Op::Concat(a, b)
       | Op::Equal(a, b)

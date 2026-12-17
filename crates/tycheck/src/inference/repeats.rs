@@ -175,9 +175,12 @@ impl TyCheck {
     body_hir: &DatabaseIdx,
     module_map: Option<&ModuleMap<'_>>,
   ) -> (TypedDatabaseIdx, Ty) {
+    // A body checked afresh is its own, naming its parameters: not one checked before for
+    // other arguments, which names those.
+    let fresh = std::mem::take(&mut self.fresh_body);
     let (key, refers_before) = self.arguments_key(scope, function, bindings);
     let key = (function, key);
-    if let Some(checked) = self.checked_before(scope, &key) {
+    if let Some(checked) = self.checked_before(scope, &key).filter(|_| !fresh) {
       self.repeat(&checked);
       // Where the checker is, as checking the body leaves it.
       let origin = self.origin.clone();
@@ -201,8 +204,9 @@ impl TyCheck {
     self.diagnostics.quiet_warnings -= 1;
     self.inlining.pop();
     watch.done();
-    if let Some(checked) =
-      self.checked_now(scope, &watch, &start, refers_before, function, body, &ty)
+    if let Some(checked) = self
+      .checked_now(scope, &watch, &start, refers_before, function, body, &ty)
+      .filter(|_| !fresh)
     {
       let kept = self.repeats.kept.entry(key).or_default();
       if kept.len() == MOST_KEPT {
@@ -607,7 +611,7 @@ impl TyCheck {
 /// value's own type, rather than part of it.
 fn is_plain(ty: &Ty, outermost: bool) -> bool {
   match ty {
-    Ty::Number(_) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_) => true,
+    Ty::Number(..) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_) => true,
     // Each element of an array literal is an expression the body can come to.
     Ty::Array(ArrayTy::Elements(elements)) => outermost && elements.iter().all(is_scalar),
     Ty::Array(ArrayTy::Of(element)) => matches!(**element, Ty::Generic) || is_plain(element, false),
@@ -623,7 +627,7 @@ fn is_plain(ty: &Ty, outermost: bool) -> bool {
 fn is_scalar(ty: &Ty) -> bool {
   matches!(
     ty,
-    Ty::Number(_) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_)
+    Ty::Number(..) | Ty::String(_) | Ty::Bytes(_) | Ty::Boolean(_)
   )
 }
 
@@ -686,6 +690,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Error => 33,
     TypedExpr::Closing { .. } => 34,
     TypedExpr::Map { .. } => 35,
+    TypedExpr::Cast { .. } => 36,
   }
 }
 
@@ -703,10 +708,17 @@ fn write_tys(out: &mut Vec<u8>, tys: &[Ty]) {
 /// its bits: `0` and `-0` are equal, but not the same value).
 fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
   match ty {
-    Ty::Number(None) => out.push(0),
-    Ty::Number(Some(n)) => {
+    Ty::Number(t, None) => {
+      out.push(0);
+      out.push(*t as u8);
+    }
+    Ty::Number(t, Some(n)) => {
       out.push(1);
-      out.extend(n.to_bits().to_le_bytes());
+      out.push(*t as u8);
+      match n {
+        crate::typed_hir::Num::Int(i) => out.extend(i.to_le_bytes()),
+        crate::typed_hir::Num::Float(f) => out.extend(f.to_bits().to_le_bytes()),
+      }
     }
     Ty::String(None) => out.push(2),
     Ty::String(Some(text)) => {
@@ -961,9 +973,9 @@ mod tests {
       }\n\
       let a = outer(1)\nlet b = outer(2)\nlet c = outer(1)";
     let tycheck = check(source);
-    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(2.0)));
-    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(3.0)));
-    assert_eq!(ty_of(&tycheck, "c"), Ty::Number(Some(2.0)));
+    assert_eq!(ty_of(&tycheck, "a"), Ty::int(2));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::int(3));
+    assert_eq!(ty_of(&tycheck, "c"), Ty::int(2));
   }
 
   /// `g`'s closure has `g`'s own parameter, whatever its callers name so.
@@ -974,8 +986,8 @@ mod tests {
     assert!(shares(&source));
     let source = format!("{g}f other() {{\nlet x = 5\ng(1)\n}}\nlet a = g(1)\nlet b = other()");
     let tycheck = check(&source);
-    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(1.0)));
-    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(1.0)));
+    assert_eq!(ty_of(&tycheck, "a"), Ty::int(1));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::int(1));
   }
 
   /// So are the functions defined after `g`, and `g` itself.
@@ -987,7 +999,7 @@ mod tests {
     let tycheck = check(&source);
     assert!(!tycheck.diagnostics.has_errors());
     for name in ["a", "b", "c"] {
-      assert_eq!(ty_of(&tycheck, name), Ty::Number(Some(1.0)));
+      assert_eq!(ty_of(&tycheck, name), Ty::int(1));
     }
     assert_eq!(body_of(&tycheck, "a"), body_of(&tycheck, "c"));
   }
@@ -997,7 +1009,7 @@ mod tests {
   fn a_call_of_a_redefined_function_is_to_the_first() {
     let source = "f g() {\nf a() = later()\nf later() = 1\nlet x = a()\n\
       f later() = 2\nx * 10 + a()\n}\nlet r = g()";
-    assert_eq!(ty_of(&check(source), "r"), Ty::Number(Some(11.0)));
+    assert_eq!(ty_of(&check(source), "r"), Ty::int(11));
   }
 
   /// Two functions of the same name are different arguments.
@@ -1008,8 +1020,8 @@ mod tests {
       f two() {\nf k(x) = x + 2\nap(k)\n}\n\
       let a = one()\nlet b = two()";
     let tycheck = check(source);
-    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(2.0)));
-    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(Some(3.0)));
+    assert_eq!(ty_of(&tycheck, "a"), Ty::int(2));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::int(3));
   }
 
   #[test]
@@ -1033,8 +1045,8 @@ mod tests {
     assert_eq!(calls(&format!("{fib}fib(10)")), 177);
     assert_eq!(calls(&format!("{fib}fib(10)\nfib(10) + fib(10)")), 354);
     let tycheck = check(&format!("{fib}let a = fib(10)\nlet b = fib(30)"));
-    assert_eq!(ty_of(&tycheck, "a"), Ty::Number(Some(55.0)));
-    assert_eq!(ty_of(&tycheck, "b"), Ty::Number(None));
+    assert_eq!(ty_of(&tycheck, "a"), Ty::int(55));
+    assert_eq!(ty_of(&tycheck, "b"), Ty::number());
   }
 
   /// A fold that starts from one variant is checked until its type settles, and the check
@@ -1095,7 +1107,7 @@ mod tests {
     let Ty::Array(ArrayTy::Elements(first)) = &rows[0] else {
       panic!("{:?}", rows[0]);
     };
-    assert_eq!(first[5], Ty::Number(Some(5.0)));
-    assert_eq!(rows[63], Ty::array_of(Ty::Number(None)));
+    assert_eq!(first[5], Ty::i32_value(5));
+    assert_eq!(rows[63], Ty::array_of(Ty::i32()));
   }
 }

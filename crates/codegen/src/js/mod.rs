@@ -10,7 +10,10 @@ use std::collections::{HashMap, HashSet};
 use tycheck::{
   primitive_methods::PrimitiveReceiverKind,
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, BinaryOp, FunctionDef, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt},
+  typed_hir::{
+    ArrayTy, BinaryOp, FunctionDef, Num, NumTy, Ty, TypeTest, TypedCaseStep, TypedExpr, TypedStmt,
+    UnaryOp,
+  },
   ComparedStructs, TyCheck,
 };
 
@@ -194,12 +197,49 @@ fn js_params<'a>(names: impl Iterator<Item = &'a String>) -> String {
   names.map(|n| js_name(n)).collect::<Vec<_>>().join(", ")
 }
 
+/// The number type a value of type `t` (with value `v`, if known) is when the program runs.
+fn runtime_num(t: NumTy, v: Option<Num>) -> NumTy {
+  tycheck::typed_hir::settle(t, v).concrete()
+}
+
+/// `i64` and `u64` are `BigInt`s; the others, JavaScript numbers.
+fn is_big(t: NumTy) -> bool {
+  matches!(t, NumTy::I64 | NumTy::U64)
+}
+
+/// A known number as a JavaScript literal: `5`, `2.5`, `NaN`, or `5n` for a `BigInt`.
+fn js_number(t: NumTy, v: Num) -> String {
+  let t = runtime_num(t, Some(v));
+  match v {
+    Num::Int(i) if is_big(t) => format!("{}n", i),
+    v => v.text(),
+  }
+}
+
+/// `code`, a number of type `from`, as one of type `to` (`as`): written as it is where
+/// JavaScript holds both alike and every value of `from` is one of `to`.
+fn js_cast(code: &str, from: NumTy, to: NumTy) -> Option<String> {
+  let same = from == to
+    || (to == NumTy::F64 && !is_big(from))
+    || (to == NumTy::F32
+      && matches!(
+        from,
+        NumTy::I8 | NumTy::I16 | NumTy::U8 | NumTy::U16 | NumTy::F32
+      ))
+    || (from.is_int() && to.is_int() && !is_big(from) && !is_big(to) && {
+      let (a, b) = (from.int_range(), to.int_range());
+      b.0 <= a.0 && a.1 <= b.1
+    });
+  (!same).then(|| format!("{}.cast({}, \"{}\", \"{}\")", VALUES, code, from, to))
+}
+
 fn ty_as_js_literal(ty: &Ty) -> Option<String> {
   match ty {
     // Values worked out at compile time are written in single quotes, literals in double.
     Ty::String(Some(s)) => Some(js_string(s, '\'')),
     Ty::Bytes(Some(b)) => Some(js_bytes(b)),
-    Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
+    Ty::Number(t, Some(v)) => Some(js_number(*t, *v)),
+    Ty::Boolean(Some(_)) => Some(ty.to_string()),
     Ty::Array(ArrayTy::Elements(elts)) => {
       let mut parts = Vec::new();
       for t in elts.iter() {
@@ -260,6 +300,12 @@ pub struct JsGenerator<'tycheck> {
   wanted: RefCell<Vec<Wanted>>,
   /// What each trait method called or registered so far goes by in the output.
   method_names: RefCell<HashMap<TypedDatabaseIdx, String>>,
+  /// The version of a function each checked call body is emitted as (see `version_of`):
+  /// by the call's body, and by its function and text.
+  versions: RefCell<HashMap<TypedDatabaseIdx, Option<String>>>,
+  version_texts: RefCell<HashMap<(TypedDatabaseIdx, String), String>>,
+  /// Each versioned function's own body, as written.
+  shared_texts: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// Whether the program has any maps: a value whose type isn't known may be one.
   has_maps: bool,
   /// The structs `==` may have to tell apart.
@@ -279,6 +325,8 @@ enum Wanted {
   Method(TypedDatabaseIdx),
   /// A trait method's blocking version.
   BlockingMethod(TypedDatabaseIdx),
+  /// A version of a function for the number types of its arguments, as written.
+  Version(String),
 }
 
 /// The traits and impls registered with the trait runtime so far.
@@ -324,6 +372,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
       in_sync_argument: Cell::new(false),
       wanted: RefCell::new(Vec::new()),
       method_names: RefCell::new(HashMap::new()),
+      versions: RefCell::new(HashMap::new()),
+      version_texts: RefCell::new(HashMap::new()),
+      shared_texts: RefCell::new(HashMap::new()),
       has_maps: tycheck
         .ty_db
         .exprs()
@@ -498,6 +549,95 @@ impl<'tycheck> JsGenerator<'tycheck> {
     Some(js.clone())
   }
 
+  /// The version of `def`, a top-level function or a trait's method, that `call` runs:
+  /// one made for the number types of its arguments, from its body as the checker
+  /// checked it for them (an integer's `/` truncates; a float's doesn't), queued to be
+  /// emitted. `None` where the
+  /// function's own body does the same, or the call can't have one.
+  fn version_of(&self, call: &TypedDatabaseIdx, def: &TypedDatabaseIdx) -> Option<String> {
+    let db = &self.tycheck.ty_db;
+    if self.sync_mode.get() {
+      return None;
+    }
+    let ret = self.tycheck.number_versions.get(call)?;
+    let def = match db.expr(def) {
+      TypedExpr::VariableRef { var, .. } => match db.definition(var) {
+        Some(TypedStmt::FunctionDef { value, .. }) => *value,
+        _ => return None,
+      },
+      _ => *def,
+    };
+    let TypedExpr::FunctionDef(FunctionDef { params, body, .. }) = db.expr(&def) else {
+      return None;
+    };
+    if db.contains_await(body) || db.contains_await(ret) {
+      return None;
+    }
+    if let Some(known) = self.versions.borrow().get(ret) {
+      return known.clone();
+    }
+    let base = if self.method_types.contains_key(&def) {
+      if self.tycheck.uses_block_names(&def) {
+        return None;
+      }
+      self.method_name(&def)?
+    } else {
+      js_name(self.top_level_function(&def)?)
+    };
+    let shared_before = self.shared_texts.borrow().get(&def).cloned();
+    let shared = match shared_before {
+      Some(shared) => shared,
+      None => {
+        // (A call met while it's written calls the function itself.)
+        self.versions.borrow_mut().insert(*ret, None);
+        let shared = self.in_mode(false, false, || {
+          let js = self.generate_expr(body);
+          self.returning(body, &js)
+        });
+        self.shared_texts.borrow_mut().insert(def, shared.clone());
+        shared
+      }
+    };
+    // Named before it's written: it may call itself.
+    let n = self
+      .version_texts
+      .borrow()
+      .keys()
+      .filter(|(d, _)| *d == def)
+      .count()
+      + 1;
+    let name = format!("{}__n{}", base, n);
+    self.versions.borrow_mut().insert(*ret, Some(name.clone()));
+    let own = self.in_mode(false, false, || {
+      let js = self.generate_expr(ret);
+      self.returning(ret, &js)
+    });
+    let found = self
+      .version_texts
+      .borrow()
+      .get(&(def, own.clone()))
+      .cloned();
+    let name = match found {
+      _ if own == shared => None,
+      Some(name) => Some(name),
+      None => {
+        self
+          .version_texts
+          .borrow_mut()
+          .insert((def, own.clone()), name.clone());
+        self.want(Wanted::Version(self.function(
+          false,
+          &name,
+          &js_params(params.keys()),
+          &own,
+        )));
+        Some(name)
+      }
+    };
+    self.versions.borrow_mut().insert(*ret, name.clone());
+    name
+  }
+
   /// A trait method as the function `name`, or its blocking version as `name__sync`.
   fn generate_method(&self, name: &str, def: &TypedDatabaseIdx, blocking: bool) -> String {
     if blocking {
@@ -557,6 +697,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         Wanted::Method(def) => (def, false),
         Wanted::BlockingMethod(def) => (def, true),
+        Wanted::Version(js) => {
+          body.push(js);
+          continue;
+        }
       };
       // One that uses its block's names is made there.
       if !self.tycheck.uses_block_names(&def) {
@@ -576,7 +720,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         let (def, blocking) = match wanted {
           Wanted::Method(def) => (def, ""),
           Wanted::BlockingMethod(def) => (def, "__sync"),
-          Wanted::Blocking(_) => return None,
+          Wanted::Blocking(_) | Wanted::Version(_) => return None,
         };
         let TypedExpr::FunctionDef(FunctionDef { name, .. }) = self.tycheck.ty_db.expr(def) else {
           return None;
@@ -811,7 +955,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
   /// The runtime check that `subject` (JavaScript) passes `test`, for `is` and `match`.
   fn type_test(&self, subject: &str, test: &TypeTest) -> String {
     match test {
-      TypeTest::Number => format!("(typeof ({}) === \"number\")", subject),
+      TypeTest::Number(NumTy::Any) => format!(
+        "((__ds_v) => typeof __ds_v === \"number\" || typeof __ds_v === \"bigint\")({})",
+        subject
+      ),
+      TypeTest::Number(NumTy::I64 | NumTy::U64) => {
+        format!("(typeof ({}) === \"bigint\")", subject)
+      }
+      TypeTest::Number(_) => format!("(typeof ({}) === \"number\")", subject),
       TypeTest::String => format!("(typeof ({}) === \"string\")", subject),
       TypeTest::Bytes => format!("(({}) instanceof Uint8Array)", subject),
       TypeTest::Boolean => format!("(typeof ({}) === \"boolean\")", subject),
@@ -1366,6 +1517,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         let blocking =
           self.sync_mode.get() && self.runs_blocking(def, &self.tycheck.ty_db.expr(expr_idx).ty());
+        // A version for its arguments' number types (`i32`s), where it has one.
+        if !blocking {
+          let written = match self.tycheck.ty_db.expr(def) {
+            TypedExpr::FunctionDef(_) => self.tycheck.ty_db.callee(expr_idx),
+            _ => None,
+          };
+          if let Some(version) = self.version_of(expr_idx, &written.unwrap_or(*def)) {
+            return format!("{}({})", version, args_str);
+          }
+        }
         // A trait's method, for a receiver of a known type (before the names below, which
         // it may have too).
         if let Some(method) = self.method_name(def) {
@@ -1385,8 +1546,18 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
         if callee == "print" {
           // What the console writes as `print` does: a number, string or boolean.
-          let plain = |t: &Ty| matches!(t, Ty::Number(_) | Ty::String(_) | Ty::Boolean(_));
-          let compound = |t: &Ty| !matches!(t, Ty::Number(_) | Ty::String(_) | Ty::Boolean(_));
+          // `i64` and `u64` are `BigInt`s, which the console writes with an `n`.
+          fn big(t: &Ty) -> bool {
+            match t {
+              Ty::Number(n, v) => is_big(runtime_num(*n, *v)),
+              _ => false,
+            }
+          }
+          let plain =
+            |t: &Ty| matches!(t, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_)) && !big(t);
+          fn compound(t: &Ty) -> bool {
+            !matches!(t, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_)) || big(t)
+          }
           match args.as_slice() {
             [arg]
               if !plain(&self.tycheck.ty_db.expr(arg).ty())
@@ -1493,9 +1664,32 @@ impl<'tycheck> JsGenerator<'tycheck> {
         trait_name.as_deref(),
         self.sync_mode.get(),
       ),
-      TypedExpr::Number { val: Some(val) } => tycheck::typed_hir::number_text(*val),
+      TypedExpr::Number { ty, val: Some(val) } => js_number(*ty, *val),
       // A number whose value isn't known can't be a literal; only folding produces these.
-      TypedExpr::Number { val: None } => "NaN".to_string(),
+      TypedExpr::Number { val: None, .. } => "NaN".to_string(),
+      TypedExpr::Cast { expr, ty } => {
+        let from = match self.tycheck.ty_db.expr(expr).ty() {
+          Ty::Number(t, v) if t != NumTy::Any => Some(runtime_num(t, v)),
+          // Any number, which may be a `BigInt`: decided when the program runs.
+          _ => None,
+        };
+        let to = match ty {
+          Ty::Number(t, v) => runtime_num(*t, *v),
+          _ => NumTy::F64,
+        };
+        let code = self.generate_expr(expr);
+        let cast = match from {
+          Some(from) => js_cast(&code, from, to),
+          None => Some(format!("{}.cast({}, null, \"{}\")", VALUES, code, to)),
+        };
+        match cast {
+          Some(cast) => {
+            self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+            cast
+          }
+          None => code,
+        }
+      }
       TypedExpr::String { val } => js_string(val.as_deref().unwrap_or(""), '"'),
       TypedExpr::Bytes { val } => js_bytes(val.as_deref().unwrap_or(&[])),
       TypedExpr::Boolean { val } => match val {
@@ -1524,7 +1718,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         format!("{}.of([{}])", MAPS, entries)
       }
-      TypedExpr::Binary { op, lhs, rhs, .. } => {
+      TypedExpr::Binary { op, lhs, rhs, ty } => {
         let (lhs_ty, rhs_ty) = (
           self.tycheck.ty_db.expr(lhs).ty(),
           self.tycheck.ty_db.expr(rhs).ty(),
@@ -1561,13 +1755,44 @@ impl<'tycheck> JsGenerator<'tycheck> {
             _ => format!("{} {} 0", call, op),
           };
         }
+        // Arithmetic on integers is checked to fit its type; on `f32`s, rounded to one.
+        let arith = matches!(
+          op,
+          BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
+        );
+        // The type the two make (a flexible side met the other's; `number` is any).
+        let num = match (&lhs_ty, &rhs_ty, &ty) {
+          (Ty::Number(..), Ty::Number(..), Ty::Number(t, v)) if arith => Some(runtime_num(*t, *v)),
+          _ => None,
+        };
         let lhs = self.generate_operand(lhs);
         let rhs = self.generate_operand(rhs);
-        format!("{} {} {}", lhs, op, rhs)
+        match num {
+          Some(t) if t.is_int() => {
+            self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+            match op {
+              BinaryOp::Div => format!("{}.idiv({}, {}, \"{}\")", VALUES, lhs, rhs, t),
+              BinaryOp::Rem => format!("{}.irem({}, {}, \"{}\")", VALUES, lhs, rhs, t),
+              _ => format!("{}.fit({} {} {}, \"{}\")", VALUES, lhs, op, rhs, t),
+            }
+          }
+          Some(NumTy::F32) => format!("Math.fround({} {} {})", lhs, op, rhs),
+          _ => format!("{} {} {}", lhs, op, rhs),
+        }
       }
       TypedExpr::Unary { op, expr, .. } => {
-        let expr = self.generate_operand(expr);
-        format!("{}{}", op, expr)
+        let num = match self.tycheck.ty_db.expr(expr).ty() {
+          Ty::Number(t, v) => Some(runtime_num(t, v)),
+          _ => None,
+        };
+        let code = self.generate_operand(expr);
+        match (op, num) {
+          (UnaryOp::Neg, Some(t)) if t.is_int() => {
+            self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+            format!("{}.fit(-{}, \"{}\")", VALUES, code, t)
+          }
+          _ => format!("{}{}", op, code),
+        }
       }
       TypedExpr::Block { stmts, .. } => {
         // An IIFE that runs the statements in order and returns the last one when it is an

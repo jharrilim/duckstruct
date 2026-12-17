@@ -18,7 +18,7 @@ print(total([third, first, second].await))
 let same = for name in ["a", "b", "c"] { after(20, name) }
 print(total(same.await))
 // No time at all is still a turn for the others.
-let now = [after(0, "no time"), after(-5, "less than none"), after(0 / 0, "not a number")]
+let now = [after(0, "no time"), after(-5, "less than none"), after(0.0 / 0.0, "not a number")]
 print("before any of them")
 print(total(now.await))
 // A part of a millisecond.

@@ -20,6 +20,7 @@ Duckstruct.Lib.Traits =
     function typeKey(value) {
       switch (typeof value) {
         case "number":
+        case "bigint":
           return "number";
         case "string":
           return "string";

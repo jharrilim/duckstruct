@@ -109,11 +109,13 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== index not a whole number
-error[type::index]: index 0.5 isn't a whole number
+error[type::index]: an index is an integer, not an `f64`
  --> main.ds:1:14
   |
 1 | print([1, 2][0.5])
   |              ^^^ an index counts elements from 0
+  |
+  = help: convert it with `as`, like `i as i32`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -167,7 +169,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== range of strings
-error[type::range]: a range's start must be a number
+error[type::range]: a range's start must be an integer
  --> main.ds:1:10
   |
 1 | for c in "a".."z" { print(c) }
@@ -179,11 +181,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== array in a string
-error[type::interpolation]: cannot put a `[number]` in a string
+error[type::interpolation]: cannot put a `[i32]` in a string
  --> main.ds:2:14
   |
 2 | print("xs: ${xs}")
-  |              ^^ this is a `[number]`
+  |              ^^ this is a `[i32]`
   |
   = help: a string can hold strings, numbers and booleans
 
@@ -662,7 +664,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== sorting numbers with strings
-error[type::not_sortable]: cannot sort by `number | string`
+error[type::not_sortable]: cannot sort by `i32 | string`
  --> main.ds:1:7
   |
 1 | print([1, "a"].sort().length())
@@ -1146,11 +1148,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== method missing on a call's value
-error[type::unknown_method]: `number | string` has no method `trim`
+error[type::unknown_method]: `i32 | string` has no method `trim`
  --> main.ds:2:18
   |
 2 | f h(n: number) = g(n).trim()
-  |                  ^^^^^^^^^^^ this is a `number | string`
+  |                  ^^^^^^^^^^^ this is an `i32 | string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1192,13 +1194,13 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== type parameter with two types
-error[type::type_param]: `T` can't be both `number` and `string`
+error[type::type_param]: `T` can't be both `i32` and `string`
  --> main.ds:2:9
   |
 2 | same(1, "x")
   |      -  ^^^ here `T` is `string`
   |      |
-  |      `T` is `number` here
+  |      `T` is `i32` here
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1232,7 +1234,7 @@ error[type::mismatch]: `swap` returns the wrong type here
 2 | f swap<A, B>(p: Pair<A, B>): Pair<B, A> = p
   |                              ---------- declared to return `Pair<B, A>`
 3 | swap(Pair { first: 1, second: "a" })
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<string, number>`, found `Pair<number, string>`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pair<string, i32>`, found `Pair<i32, string>`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1640,7 +1642,7 @@ error[type::mismatch]: this `while` loop's body and starting value have differen
  --> main.ds:1:29
   |
 1 | let s = while n < 3 |0| |n| "more"
-  |                             ^^^^^^ the body gives `string`, but the state is `number`
+  |                             ^^^^^^ the body gives `string`, but the state is `i32`
   |
   = note: each time the body runs, its value becomes the state, so they must have one type
 
@@ -1682,11 +1684,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== map key that can't be one
-error[type::map_key]: a `[number]` can't be a map's key
+error[type::map_key]: a `[i32]` can't be a map's key
  --> main.ds:1:10
   |
 1 | let m = [[1, 2]: 3]
-  |          ^^^^^^ this is a `[number]`
+  |          ^^^^^^ this is a `[i32]`
   |
   = help: a key is a number, a string, a boolean or bytes, or an enum or struct of them
 
@@ -1744,7 +1746,7 @@ error[type::argument]: this argument doesn't fit `set`'s second parameter
  --> main.ds:1:27
   |
 1 | let m = ["a": 1].set("b", "c")
-  |                           ^^^ expected `number`, found `string`
+  |                           ^^^ expected `i32`, found `string`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -1802,11 +1804,11 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== map in a string
-error[type::interpolation]: cannot put a `Map<string, number>` in a string
+error[type::interpolation]: cannot put a `Map<string, i32>` in a string
  --> main.ds:1:10
   |
 1 | print("${["a": 1]}")
-  |          ^^^^^^^^ this is a `Map<string, number>`
+  |          ^^^^^^^^ this is a `Map<string, i32>`
   |
   = help: a string can hold strings, numbers and booleans
 
@@ -1814,7 +1816,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== adding maps
-error[type::operand]: cannot add a `Map<string, number>` to a `Map<string, number>`
+error[type::operand]: cannot add a `Map<string, i32>` to a `Map<string, i32>`
  --> main.ds:1:9
   |
 1 | let m = ["a": 1] + ["b": 2]

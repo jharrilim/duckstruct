@@ -72,7 +72,7 @@ impl TyCheck {
 /// union of them.
 fn fits(ty: &Ty) -> bool {
   match ty {
-    Ty::String(_) | Ty::Number(_) | Ty::Boolean(_) | Ty::Generic | Ty::Error => true,
+    Ty::String(_) | Ty::Number(..) | Ty::Boolean(_) | Ty::Generic | Ty::Error => true,
     Ty::Union(members) => members.iter().all(fits),
     _ => false,
   }
