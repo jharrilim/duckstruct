@@ -1560,6 +1560,53 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
   }
 
+  /// `os`'s signals: a handler is a function of a `Signal`, and gives anything or a task of
+  /// it; `until_signal` gives the task's value or the signal. A wrong argument is an error
+  /// where it's given, not in `os`.
+  #[test]
+  fn signals_take_what_they_say() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let (t, out) = check_for(
+      r#"use os::{ on_signal, ignore_signal, reset_signal, until_signal, exit_by, spawn, Signal }
+use time::{ sleep }
+f later(n: number) = { await sleep(n); n }
+on_signal(Signal::Int, f(s: Signal) = print("int"))
+on_signal(Signal::Term, f(s: Signal) = { await sleep(1); 2 })
+on_signal(Signal::Hup, f(s) = s == Signal::Hup)
+ignore_signal(Signal::Usr1)
+reset_signal(Signal::Usr1)
+let r: Result<number, Signal> = await until_signal([Signal::Int], later(1))
+print(r)
+match spawn("sleep", ["1"]) {
+  Result::Ok { value } => { let b: boolean = value.signal(Signal::Term); print(b) },
+  Result::Err { error } => print(error.message()),
+}
+let ended: boolean = match r { Result::Ok { value } => exit_by(Signal::Int), Result::Err { error } => false }
+"#,
+      &[],
+      llvm,
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check_for(
+      r#"use os::{ on_signal, until_signal, Signal }
+on_signal("INT", f(s: Signal) = 1)
+on_signal(Signal::Int, 5)
+let r = until_signal([2], 3)
+"#,
+      &[],
+      llvm,
+    );
+    assert_eq!(out.matches("error[type::argument]").count(), 4, "{out}");
+    assert_eq!(out.matches("error[").count(), 4, "{out}");
+    for wanted in [
+      "expected `Signal`",
+      "expected `f(Signal): _`",
+      "expected `[Signal]`",
+    ] {
+      assert!(out.contains(wanted), "{wanted}: {out}");
+    }
+  }
+
   /// `os`'s `eprint`, `stdout()` and `stderr()` take what `print` takes: anything but bytes,
   /// which is an error where they're called, not in `os`.
   #[test]

@@ -1,0 +1,68 @@
+// skip-js: `os` needs a native build
+// Signals the program sends itself, through a shell started to send them: caught by a handler,
+// waited for with `until_signal`, ignored, and sent to a child.
+use os::{ on_signal, ignore_signal, reset_signal, until_signal, spawn, run, Signal, Exit }
+use time::{ sleep }
+
+f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPID"]); await sleep(20) }
+f send_later(name: string) = { let _ = await run("sh", ["-c", "sleep 0.05; kill -" + name + " $PPID"]) }
+f nap(ms: number): Task<string> = { await sleep(ms); "slept" }
+f how(e: Result<Exit, ProcessError>): string = match e {
+  Result::Ok { value } => match value { Exit::Success => "success", Exit::Code { code } => "code ${code}", Exit::Signal { name } => name },
+  Result::Err { error } => error.message(),
+}
+f said(r: Result<string, Signal>): string = match r {
+  Result::Ok { value } => value,
+  Result::Err { error } => if error == Signal::Term { "Term" } else if error == Signal::Usr1 { "Usr1" } else { "another" },
+}
+
+// A handler runs between awaits, and the program carries on.
+on_signal(Signal::Usr1, f(s: Signal) = print(if s == Signal::Usr1 { "usr1 handled" } else { "wrong" }))
+await send("USR1")
+await send("USR1")
+print("after two")
+
+// One that waits: the handler runs as a task of its own.
+on_signal(Signal::Usr2, f(s: Signal) = { await sleep(30); print("usr2 handled, later") })
+await send("USR2")
+print("usr2 sent")
+await sleep(60)
+
+// `until_signal` gives up when one of its signals comes, cancelling what it waited for...
+let _ = send_later("TERM")
+print(said(await until_signal([Signal::Term, Signal::Int], nap(5000))))
+// ...or gives what it waited for; and while it waits, its signals come to it, not a handler.
+print(said(await until_signal([Signal::Term], nap(10))))
+let _ = send_later("USR1")
+print(said(await until_signal([Signal::Usr1], nap(5000))))
+await send("USR1")
+// No signals at all: only the task.
+print(said(await until_signal([], nap(1))))
+
+// Ignored, a signal does nothing, and the handler that was there doesn't run.
+ignore_signal(Signal::Usr1)
+await send("USR1")
+print("usr1 ignored")
+// A child doesn't inherit that: it gets its own default.
+print(match await run("sh", ["-c", "kill -USR1 $$; echo alive"]) {
+  Result::Ok { value } => how(Result::Ok { value: value.exit }),
+  Result::Err { error } => error.message(),
+})
+// Back to what it was started with: a handler again would run.
+reset_signal(Signal::Usr1)
+on_signal(Signal::Usr1, f(s: Signal) = print("usr1 handled again"))
+await send("USR1")
+
+// A child sent a signal.
+match spawn("sleep", ["5"]) {
+  Result::Ok { value } => {
+    print(value.signal(Signal::Int))
+    print(how(await value.wait()))
+    print(value.signal(Signal::Int))
+    value.close()
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+// Handlers waiting don't keep the program running.
+print("the end")

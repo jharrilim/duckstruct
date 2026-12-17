@@ -37,6 +37,11 @@ void ds_net_hold(void);
 void ds_net_end_with(void *task, int ok, double n, const char *text);
 const char *ds_net_errno_name(int err);
 void *ds_net_block(const char *text, int64_t length);
+#ifdef DS_SIGNALS
+/* `signals.c`'s: the system's number for a signal's code, and those the program ignores. */
+int ds_signal_number(int code);
+void ds_signals_ignored(sigset_t *set);
+#endif
 
 #define MAX_CHILDREN 65536
 
@@ -292,10 +297,13 @@ static int start(pid_t *pid, const char *program, char **argv, char **env, const
 #ifdef __clang__
 #pragma clang diagnostic pop
 #endif
-  /* We ignore SIGPIPE, which it would start with too. */
+  /* We ignore SIGPIPE, which it would start with too, and those the program ignores. */
   sigset_t reset;
   sigemptyset(&reset);
   sigaddset(&reset, SIGPIPE);
+#ifdef DS_SIGNALS
+  ds_signals_ignored(&reset);
+#endif
   if (!err) err = posix_spawnattr_setsigdefault(&attributes, &reset);
   if (!err) err = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
   if (!err) err = posix_spawnp(pid, program, &files, &attributes, argv, env);
@@ -406,6 +414,17 @@ void ds_net_ended(void *task, double handle) {
     *last = w;
   }
 }
+
+#ifdef DS_SIGNALS
+/* Sends a child the signal with the `os` module's `code`. Gives 1, or 0 if it has ended, or
+ * is closed. */
+double ds_net_signal_child(double handle, double code) {
+  child *c = lookup(handle);
+  int number = ds_signal_number((int)code);
+  if (!c || c->ended || !number) return 0;
+  return kill(c->pid, number) == 0;
+}
+#endif
 
 /* Asks a child to end. Gives 1, or 0 if it has already, or is closed. */
 double ds_net_stop(double handle) {

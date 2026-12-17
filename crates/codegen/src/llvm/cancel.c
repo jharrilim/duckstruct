@@ -41,11 +41,13 @@ typedef struct record {
   struct watch *gives_up; /* for a `within`'s own task: what it's waiting for */
 } record;
 
-/* A `within`: `leaf` ends when `on` does, or when its time is up. */
+/* A `within`: `leaf` ends when `on` does, or when its time is up. An `until_signal` is one
+ * with no time (`signals.c`), whose `n` is the signal that came, for its `leaf`. */
 typedef struct watch {
   int64_t place; /* `net`'s: where its timer is */
   struct watch *next;
   record *on, *leaf;
+  double n;
 } watch;
 
 /* The program's side. */
@@ -57,6 +59,12 @@ void ds_net_done(void *task, int ok);
 void ds_net_time(void *watch, double ms);
 void ds_net_untime(void *watch);
 void ds_net_drop(void *task);
+#ifdef DS_SIGNALS
+void ds_net_end_with(void *task, int ok, double n, const char *text);
+/* `signals.c`'s: an `until_signal` waits for the signals in `mask`, or is over. */
+void ds_signals_until(void *watch, double mask);
+void ds_signals_unwatch(void *watch);
+#endif
 
 static record *current;
 
@@ -113,6 +121,9 @@ static void forget(watch *w) {
   *at = w->next;
   w->leaf->gives_up = NULL;
   ds_net_untime(w);
+#ifdef DS_SIGNALS
+  ds_signals_unwatch(w);
+#endif
 }
 
 /* `t` is ending, with a value or not. */
@@ -190,7 +201,8 @@ void ds_task_lost(void *t) {
   _exit(1);
 }
 
-/* Ends `leaf` when `t` does, or after `ms` milliseconds, with `t` cancelled. */
+/* Ends `leaf` when `t` does, or after `ms` milliseconds, with `t` cancelled. With `ms` below 0,
+ * when one of the signals in the mask `-ms` comes instead (`until_signal`). */
 void ds_task_within(void *leaf, double ms, void *t) {
   ds_net_hold();
   record *on = *record_of(t);
@@ -205,8 +217,26 @@ void ds_task_within(void *leaf, double ms, void *t) {
   w->leaf->gives_up = w;
   w->next = on->watches;
   on->watches = w;
+#ifdef DS_SIGNALS
+  if (ms < 0) {
+    ds_signals_until(w, -ms);
+    return;
+  }
+#endif
   ds_net_time(w, ms);
 }
+
+#ifdef DS_SIGNALS
+/* `signals.c` says signal `n` has come for an `until_signal`: its time is up now, so it gives
+ * up as a `within` does, only between two waits. */
+void ds_task_give_up(void *of, double n) {
+  watch *w = of;
+  w->n = n;
+  ds_signals_unwatch(w);
+  ds_net_untime(w);
+  ds_net_time(w, 0);
+}
+#endif
 
 /* `net` says the time is up (its timer is gone already). Those cancelled go on before
  * whoever waits for `leaf`, so what they opened is closed by then. */
@@ -214,8 +244,16 @@ void ds_out_of_time(void *of) {
   watch *w = of;
   record *on = w->on;
   void *leaf = w->leaf->task;
+  double n = w->n;
   forget(w);
   free(w);
   cancel(on);
+#ifdef DS_SIGNALS
+  if (n != 0) {
+    ds_net_end_with(leaf, 0, n, "");
+    return;
+  }
+#endif
+  (void)n;
   ds_net_done(leaf, 0);
 }

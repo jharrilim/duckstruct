@@ -176,6 +176,14 @@ pub(crate) enum NetOp {
   End,
   /// The `os` module's handle of the program's own stdin, which the others read.
   Stdin,
+  /// The `os` module's signals (`signals.c`): what to do with one, waiting for the next of
+  /// one with a handler, that its handler is done, sending one to a child, and ending the
+  /// program by one.
+  SignalSet,
+  SignalNext,
+  SignalDone,
+  SignalChild,
+  ExitBy,
   /// The `file` module's folders and paths (`files.c`): `__fs(what, path, arg, data)`.
   Fs,
   /// The `websocket` module's (`websocket.c`): making a connection one, sending a frame,
@@ -189,7 +197,7 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 34] = [
+  pub(crate) const ALL: [NetOp; 39] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -218,6 +226,11 @@ impl NetOp {
     NetOp::Stop,
     NetOp::End,
     NetOp::Stdin,
+    NetOp::SignalSet,
+    NetOp::SignalNext,
+    NetOp::SignalDone,
+    NetOp::SignalChild,
+    NetOp::ExitBy,
     NetOp::Fs,
     NetOp::WsOpen,
     NetOp::WsWrite,
@@ -240,6 +253,11 @@ impl NetOp {
       "__os_stop" => return Some(NetOp::Stop),
       "__os_end" => return Some(NetOp::End),
       "__os_stdin" => return Some(NetOp::Stdin),
+      "__os_signal_set" => return Some(NetOp::SignalSet),
+      "__os_signal_next" => return Some(NetOp::SignalNext),
+      "__os_signal_done" => return Some(NetOp::SignalDone),
+      "__os_signal_child" => return Some(NetOp::SignalChild),
+      "__os_exit_by" => return Some(NetOp::ExitBy),
       "__fs" => return Some(NetOp::Fs),
       _ => {}
     }
@@ -278,6 +296,11 @@ impl NetOp {
       NetOp::Stop => "stop",
       NetOp::End => "end",
       NetOp::Stdin => "stdin",
+      NetOp::SignalSet => "signal_set",
+      NetOp::SignalNext => "signal_next",
+      NetOp::SignalDone => "signal_done",
+      NetOp::SignalChild => "signal_child",
+      NetOp::ExitBy => "exit_by",
       NetOp::Fs => "fs",
       NetOp::WsOpen => "ws_open",
       NetOp::WsWrite => "ws_write",
@@ -301,7 +324,11 @@ impl NetOp {
       | NetOp::Ended
       | NetOp::Stop
       | NetOp::End
-      | NetOp::Within => &[Kind::Number],
+      | NetOp::Within
+      | NetOp::SignalNext
+      | NetOp::SignalDone
+      | NetOp::ExitBy => &[Kind::Number],
+      NetOp::SignalSet | NetOp::SignalChild => &[Kind::Number, Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
       NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
@@ -356,6 +383,10 @@ impl NetOp {
         | NetOp::Stop
         | NetOp::End
         | NetOp::Stdin
+        | NetOp::SignalSet
+        | NetOp::SignalDone
+        | NetOp::SignalChild
+        | NetOp::ExitBy
         | NetOp::WsOpen
         | NetOp::WsEnd
     )

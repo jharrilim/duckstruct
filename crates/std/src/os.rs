@@ -1,6 +1,6 @@
 //! Standard library `os` module (`use os::{ env, args, exit, run, spawn, stdin, eprint }`):
 //! the program and the system it runs on: its environment variables, its arguments, its exit
-//! status, its stdin, stdout and stderr, and running other programs (see docs/design/process.md), which gives a
+//! status, its stdin, stdout and stderr, signals, and running other programs (see docs/design/process.md), which gives a
 //! `ProcessError` (which programs using the module get in their prelude) when one can't be.
 //!
 //! - `__env_has(name)`: whether the variable is set (to anything, `""` included).
@@ -20,6 +20,20 @@
 //! - `__os_end(handle)`: kills it if it's still running, and closes it.
 //!
 //! These are in `process.c`, with `net.c`.
+//!
+//! - `__os_signal_set(code, mode)`: what to do with a signal (`Signal`'s codes, from 1): 0 as
+//!   the program was started, 2 ignore it, 3 catch it for a handler. 0 for `Kill` or `Stop`
+//!   with 2 or 3, which can't be.
+//! - `__os_signal_next(code)`: a task that ends with `n`, the code, when its signal comes, or
+//!   0 when the handler is no longer wanted or nothing else is left to wait for.
+//! - `__os_signal_done(code)`: its handler has run, so the next one is caught.
+//! - `__os_until_signal(-mask, task)`: `time`'s `__time_within`, with a bit for each code in
+//!   place of the time. A task that ends when `task` does (`ok`), or with `n`, the code of the
+//!   signal that came first, and `task` cancelled.
+//! - `__os_exit_by(code)`: ends the program by the signal.
+//! - `__os_signal_child(handle, code)`: sends a program the signal. 1, or 0 if it's ended.
+//!
+//! These are in `signals.c` (docs/design/signals.md).
 //!
 //! - `__os_stdin()`: the handle of the program's own stdin, which `net`'s leaves then read. The
 //!   same each time, so what one read has taken in and not given is there for the next. In
@@ -110,6 +124,7 @@ trait Running {
   f wait(self);
   f stop(self);
   f close(self);
+  f signal(self, signal: Signal);
 }
 
 impl Running for Child {
@@ -151,6 +166,8 @@ impl Running for Child {
   f stop(self): boolean = __os_stop(self.handle) > 0
   // Kills it if it's still running. Whether it was open.
   f close(self): boolean = __os_end(self.handle) > 0
+  // Sends it `signal`. Whether it was still running.
+  f signal(self, signal: Signal): boolean = __os_signal_child(self.handle, __signal_code(signal)) > 0
 }
 
 trait Reads {
@@ -291,6 +308,104 @@ pub f run(
     } else { Output { exit: __exit(end.n, end.text), stdout: stdout.data, stderr: stderr.data } }
   }
 
+// A signal: what the system sends a program to ask something of it (docs/design/signals.md).
+pub enum Signal {
+  // SIGHUP: its terminal has gone, or, by custom, read your settings again.
+  Hup,
+  // SIGINT: Ctrl-C.
+  Int,
+  // SIGQUIT: Ctrl-\.
+  Quit,
+  // SIGKILL: ends it at once. It can't be caught or ignored.
+  Kill,
+  // SIGUSR1 and SIGUSR2: whatever the program says they mean.
+  Usr1,
+  Usr2,
+  // SIGTERM: asks it to end, as `Child`'s `stop` does.
+  Term,
+  // SIGSTOP: pauses it. It can't be caught or ignored.
+  Stop,
+  // SIGCONT: carries on after a pause.
+  Cont,
+  // SIGWINCH: its terminal's size has changed.
+  Winch,
+}
+
+// Runs `handler(signal)` each time `signal` comes, as a task of its own, between the program's
+// awaits. Waiting for a signal doesn't keep the program running. The same signal coming again
+// while its handler hasn't finished does what it would without one (Ctrl-C twice ends it).
+pub f on_signal(signal: Signal, handler: f(Signal)) = {
+  let code = __signal_code(signal)
+  if __os_signal_set(code, 3) == 0 { __stop(__signal_name(signal) + " can't be caught") }
+  let _ = __watch(code, signal, handler)
+}
+
+f __watch(code: number, signal: Signal, handler: f(Signal)) = while true |0| |n| {
+  let got = await __os_signal_next(code)
+  if got.n > 0 {
+    sync handler(signal)
+    __os_signal_done(code)
+  } else { break n }
+}
+
+// Makes `signal` do nothing: its handler, if it had one, no longer runs.
+pub f ignore_signal(signal: Signal) =
+  if __os_signal_set(__signal_code(signal), 2) == 0 { __stop(__signal_name(signal) + " can't be ignored") }
+
+// Makes `signal` do what it did when the program started: its handler, if it had one, no
+// longer runs.
+pub f reset_signal(signal: Signal) = {
+  let _ = __os_signal_set(__signal_code(signal), 0)
+}
+
+// Waits for `task`, but only until one of `signals` comes: it's cancelled then, and those it
+// started with it (docs/design/cancelling.md), and the result is the signal. While it waits,
+// those signals come here, not to a handler.
+pub f until_signal<T>(signals: [Signal], task: Task<T>): Task<Result<T, Signal>> = {
+  let mask = for c in 1..11 |0| |mask| {
+    let s = __signal_of(c)
+    if signals.contains(s) {
+      if c == 4 || c == 8 { __stop(__signal_name(s) + " can't be caught") }
+      mask + __bit(c)
+    } else { mask }
+  }
+  if mask == 0 { Result::Ok { value: task.await } }
+  else {
+    __os_signal_done(0)
+    let outcome = await __os_until_signal(0 - mask, task)
+    if outcome.ok { Result::Ok { value: task.await } } else { Result::Err { error: __signal_of(outcome.n) } }
+  }
+}
+
+// Ends the program as `signal` would have, if it had nothing to say about it, so that what
+// started it sees that: after Ctrl-C has been caught and the work tidied up, `exit_by(Signal::Int)`.
+// Only for signals that end a program: Hup, Int, Quit, Kill, Usr1, Usr2 and Term.
+pub f exit_by(signal: Signal) = {
+  let code = __signal_code(signal)
+  if code == 8 || code > 9 { __stop(__signal_name(signal) + " doesn't end a program") }
+  let _ = __os_exit_by(code)
+  __os_exit(1)
+}
+
+f __bit(c: number): number = if c <= 0 { 1 } else { 2 * __bit(c - 1) }
+
+f __signal_code(s: Signal): number = match s {
+  Signal::Hup => 1, Signal::Int => 2, Signal::Quit => 3, Signal::Kill => 4, Signal::Usr1 => 5,
+  Signal::Usr2 => 6, Signal::Term => 7, Signal::Stop => 8, Signal::Cont => 9, Signal::Winch => 10,
+}
+
+f __signal_of(c: number): Signal =
+  if c == 1 { Signal::Hup } else if c == 2 { Signal::Int } else if c == 3 { Signal::Quit }
+  else if c == 4 { Signal::Kill } else if c == 5 { Signal::Usr1 } else if c == 6 { Signal::Usr2 }
+  else if c == 7 { Signal::Term } else if c == 8 { Signal::Stop } else if c == 9 { Signal::Cont }
+  else { Signal::Winch }
+
+f __signal_name(s: Signal): string = match s {
+  Signal::Hup => "SIGHUP", Signal::Int => "SIGINT", Signal::Quit => "SIGQUIT", Signal::Kill => "SIGKILL",
+  Signal::Usr1 => "SIGUSR1", Signal::Usr2 => "SIGUSR2", Signal::Term => "SIGTERM", Signal::Stop => "SIGSTOP",
+  Signal::Cont => "SIGCONT", Signal::Winch => "SIGWINCH",
+}
+
 f __exit(status: number, signal: string): Exit =
   if signal != "" { Exit::Signal { name: signal } }
   else if status == 0 { Exit::Success }
@@ -378,6 +493,12 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_stdin", arg_count_ty),
     external("__os_is_tty", is_tty_ty),
     external("__os_write", os_write_ty),
+    external("__os_signal_set", two_numbers_ty),
+    external("__os_signal_next", crate::net::handle_ty),
+    external("__os_signal_done", crate::net::close_ty),
+    external("__os_signal_child", two_numbers_ty),
+    external("__os_exit_by", crate::net::close_ty),
+    external("__os_until_signal", until_signal_ty),
     external("__net_read", crate::net::read_ty),
     external("__net_write", crate::net::write_ty),
     external("__net_close_write", crate::net::handle_ty),
@@ -406,6 +527,23 @@ fn spawn_ty() -> Ty {
       number.clone(),
     ],
     ret: Some(Box::new(number)),
+  }
+}
+
+/// `__os_signal_set(code, mode)`, `__os_signal_child(handle, code)`: give a number.
+fn two_numbers_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::number()],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
+/// `__os_until_signal(-mask, task)`: `time`'s `__time_within`, with the signals to wait for
+/// in place of a time.
+fn until_signal_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::Generic],
+    ret: Some(Box::new(crate::net::outcome())),
   }
 }
 

@@ -56,6 +56,8 @@ pub struct Needs {
   pub testing: bool,
   /// It can start other programs (`process.c`).
   pub process: bool,
+  /// It catches, ignores or sends signals (`signals.c`).
+  pub signals: bool,
   /// It can open a WebSocket (`websocket.c`).
   pub websocket: bool,
   /// It uses the `file` module's folders and paths (`files.c`).
@@ -275,6 +277,14 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       process: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
+      signals: [
+        mir::NetOp::SignalSet,
+        mir::NetOp::SignalDone,
+        mir::NetOp::SignalChild,
+        mir::NetOp::ExitBy,
+      ]
+      .iter()
+      .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),
       websocket: module::uses(&module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
       files: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
       testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),

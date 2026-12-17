@@ -32,7 +32,7 @@ impl Error for TookTooLong { f message(self) = "took longer than " + self.ms + "
 // Waits for `task`, but no longer than `ms` milliseconds: it's cancelled then, and those it
 // started with it (docs/design/cancelling.md).
 pub f within<T>(ms: number, task: Task<T>): Task<Result<T, TookTooLong>> = {
-  let outcome = await __time_within(ms, task)
+  let outcome = await __time_within(if ms > 0 { ms } else { 0 }, task)
   if outcome.ok { Result::Ok { value: task.await } } else { Result::Err { error: TookTooLong { ms } } }
 }
 

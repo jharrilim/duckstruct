@@ -343,8 +343,10 @@ Each is a branch with its tests and docs, and is useful without the next.
   command-line tool soon wants both. The pipes of step 2 would carry stdin. **Fixed after:**
   `stdin()` and `is_tty()`, then `eprint`, `stdout()` and `stderr()`, both below.
 - **`cwd()`**, the folder the program runs in.
-- **`exec`**, replacing the program, and sending other signals.
-- **Catching signals**, so a server can finish its requests on SIGTERM.
+- **`exec`**, replacing the program, and sending other signals. **Fixed after** (the signals):
+  `child.signal(s)`, in [signals.md](signals.md).
+- **Catching signals**, so a server can finish its requests on SIGTERM. **Fixed after:**
+  `on_signal`, `until_signal` and `exit_by`, in [signals.md](signals.md).
 - **Leaving a variable out of the child's environment**, or starting from an empty one.
 - **A limit on how much `run` keeps.**
 - **Listing, making and removing files and folders**: in `file`, not here. **Fixed after:**

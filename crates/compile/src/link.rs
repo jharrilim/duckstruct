@@ -160,6 +160,9 @@ pub(crate) fn link_executable(
   if needs.process {
     runtime("process", net::PROCESS_C);
   }
+  if needs.signals {
+    runtime("signals", net::SIGNALS_C);
+  }
   if needs.websocket {
     runtime("websocket", net::WEBSOCKET_C);
   }
@@ -195,6 +198,9 @@ pub(crate) fn link_executable(
   }
   if needs.process {
     parts.defines.push("-DDS_PROCESS");
+  }
+  if needs.signals {
+    parts.defines.push("-DDS_SIGNALS");
   }
   if needs.websocket {
     parts.defines.push("-DDS_WEBSOCKET");
