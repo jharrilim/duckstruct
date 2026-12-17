@@ -20,6 +20,9 @@ pub struct TypedDatabase {
   /// What each call calls, as written, where the checker followed it to the function that
   /// is (the call's `def`): a name, or an expression that gives the function.
   callees: FxIndexMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// For each loop worked out element by element, its `where` clause and body as checked
+  /// for each element it ran for, in order.
+  worked_out: FxIndexMap<TypedDatabaseIdx, Vec<TypedDatabaseIdx>>,
   /// What's been worked out of each expression, by its index: whether it awaits, and
   /// whether it's pure (see [`Known`]).
   known: RefCell<Vec<Known>>,
@@ -56,6 +59,15 @@ impl TypedDatabase {
 
   pub(crate) fn set_callee(&mut self, call: TypedDatabaseIdx, callee: TypedDatabaseIdx) {
     self.callees.insert(call, callee);
+  }
+
+  /// The steps of the loop `idx` (see `worked_out`), if it was worked out element by element.
+  pub(crate) fn worked_out(&self, idx: &TypedDatabaseIdx) -> Option<&[TypedDatabaseIdx]> {
+    self.worked_out.get(idx).map(Vec::as_slice)
+  }
+
+  pub(crate) fn set_worked_out(&mut self, idx: TypedDatabaseIdx, steps: Vec<TypedDatabaseIdx>) {
+    self.worked_out.insert(idx, steps);
   }
 
   /// Whether `holds` for anything evaluated as a part of `idx`.

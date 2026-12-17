@@ -1,0 +1,5 @@
+// Nothing uses the global, but working it out still stops the program.
+let big = while n < 2000000000 |0| |n| n + 1000000
+print("before")
+let unused = big * 1000
+print("after")

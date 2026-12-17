@@ -8,7 +8,9 @@
 
 use crate::{
   typed_db::TypedDatabaseIdx,
-  typed_hir::{ArrayTy, Ty, TypedCaseStep, TypedExpr, TypedMatchCase, TypedStmt},
+  typed_hir::{
+    ArrayTy, BinaryOp, Num, Ty, TypedCaseStep, TypedExpr, TypedMatchCase, TypedStmt, UnaryOp,
+  },
   TyCheck,
 };
 
@@ -38,8 +40,13 @@ impl TyCheck {
       TypedExpr::Map { entries, .. } => {
         entries.iter().all(|(k, v)| self.is_pure(k) && self.is_pure(v))
       }
-      TypedExpr::Binary { lhs, rhs, .. } => self.is_pure(lhs) && self.is_pure(rhs),
-      TypedExpr::Unary { expr, .. } => self.is_pure(expr),
+      TypedExpr::Binary { op, lhs, rhs, ty } => {
+        self.is_pure(lhs) && self.is_pure(rhs) && !self.may_stop(op, rhs, ty)
+      }
+      // Negating an integer is taking it from 0, which may not fit.
+      TypedExpr::Unary { op, expr, ty } => {
+        self.is_pure(expr) && !(matches!(op, UnaryOp::Neg) && may_be_unknown_integer(ty))
+      }
       TypedExpr::Is { subject, .. } => self.is_pure(subject),
       // A conversion can't fail: `as` wraps, and a flexible number was checked to fit.
       TypedExpr::Cast { expr, .. } => self.is_pure(expr),
@@ -76,9 +83,13 @@ impl TyCheck {
         ..
       } => {
         self.is_pure(iterable)
-          && where_clause.iter().all(|w| self.is_pure(w))
           && acc_init.iter().all(|a| self.is_pure(a))
-          && self.is_pure(body)
+          && match self.ty_db.worked_out(idx) {
+            // What ran for each element: `x * 2` fits for each of `[1, 2]`, though it may
+            // not for any `x`.
+            Some(steps) => steps.iter().all(|s| self.is_pure(s)),
+            None => where_clause.iter().all(|w| self.is_pure(w)) && self.is_pure(body),
+          }
       }
       // It may never end.
       TypedExpr::While { .. } => false,
@@ -166,6 +177,31 @@ impl TyCheck {
       && self.is_pure(&case.body)
   }
 
+  /// Whether `op` with `rhs` on its right, giving a `ty`, may stop the program: arithmetic
+  /// on integers does when its result doesn't fit or it divides by zero. A known result
+  /// was worked out, so it did neither.
+  fn may_stop(&self, op: &BinaryOp, rhs: &TypedDatabaseIdx, ty: &Ty) -> bool {
+    match op {
+      BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => may_be_unknown_integer(ty),
+      // By a known number, only 0 does, and -1 (the smallest integer by it doesn't fit).
+      BinaryOp::Div | BinaryOp::Rem => {
+        let divides = matches!(
+          self.ty_db.expr(rhs).ty(),
+          Ty::Number(_, Some(Num::Int(n))) if n != 0 && n != -1
+        );
+        !divides && may_be_unknown_integer(ty)
+      }
+      BinaryOp::Eq
+      | BinaryOp::Neq
+      | BinaryOp::Lt
+      | BinaryOp::Lte
+      | BinaryOp::Gt
+      | BinaryOp::Gte
+      | BinaryOp::And
+      | BinaryOp::Or => false,
+    }
+  }
+
   /// Whether `array[index]` is known to be an element, however the program runs.
   fn is_index_in_range(&self, array: &TypedDatabaseIdx, index: &TypedDatabaseIdx) -> bool {
     let length = match self.ty_db.expr(array).ty() {
@@ -177,5 +213,78 @@ impl TyCheck {
       Ty::Number(_, Some(crate::typed_hir::Num::Int(i))) => i >= 0 && i < length as i128,
       _ => false,
     }
+  }
+}
+
+/// Whether a value of type `ty` may be an integer that isn't known: one of a type not known
+/// either may be.
+fn may_be_unknown_integer(ty: &Ty) -> bool {
+  ty.each().iter().any(|m| match m {
+    Ty::Number(t, None) => !t.is_float(),
+    Ty::Number(_, Some(_)) | Ty::String(_) | Ty::Bytes(_) | Ty::Array(_) | Ty::Boolean(_) => false,
+    _ => true,
+  })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Whether the value of `let a`, the last definition of `source`, is pure. `n` is an
+  /// `i32` and `x` an `f64`, neither known.
+  fn pure(source: &str) -> bool {
+    let source = format!(
+      "let n = while s < 7 |0| |s| s + 1\nlet x = while s < 7.5 |0.5| |s| s + 1.0\n{}",
+      source
+    );
+    let parse = parser::parse(&source);
+    assert!(parse.errors.is_empty(), "parse errors: {:?}", parse.errors);
+    let root = ast::Root::cast(parse.syntax()).expect("root");
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer();
+    assert!(
+      !tycheck.diagnostics.has_errors(),
+      "{:?}",
+      tycheck.diagnostics.items()
+    );
+    let value = tycheck.ty_db.definition("a").expect("a definition").value();
+    tycheck.is_pure(value)
+  }
+
+  #[test]
+  fn integer_arithmetic_not_worked_out_may_stop_the_program() {
+    for op in [
+      "n + 1", "n - 1", "n * 2", "10 / n", "10 % n", "n / -1", "-n",
+    ] {
+      assert!(!pure(&format!("let a = {}", op)), "{}", op);
+    }
+    assert!(!pure("f g(m) { let unused = m * 2; 3 }\nlet a = g(n)"));
+  }
+
+  #[test]
+  fn arithmetic_that_cannot_fail_is_pure() {
+    for op in [
+      "1 + 2",
+      "-3",
+      "n / 2",
+      "n % 2 == 0",
+      "n < 3",
+      "x + 1.0",
+      "x / 0.0",
+      "-x",
+      "\"n: \" + n",
+    ] {
+      assert!(pure(&format!("let a = {}", op)), "{}", op);
+    }
+  }
+
+  /// A loop over known elements is as pure as what it does for each of them.
+  #[test]
+  fn loops_worked_out_are_judged_by_each_element() {
+    assert!(pure("let a = for i in [1, 2] i * 2"));
+    assert!(pure("let a = for i in [1, 2] |0| |acc| acc + i"));
+    assert!(pure("let a = for i in [1, 2] where i + 1 > 2 i"));
+    assert!(!pure("let a = for i in [1, 2] { let unused = i * n; i }"));
+    assert!(!pure("let a = for i in [1, 2] i * n"));
   }
 }

@@ -1,0 +1,6 @@
+// The call's result is known, but dividing by zero in it still stops the program.
+let zero = while n > 0 |3| |n| n - 1
+f third(n: i32) { let unused = 10 / n; 3 }
+print("before")
+print(third(zero))
+print("after")

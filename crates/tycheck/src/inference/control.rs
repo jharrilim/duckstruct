@@ -491,6 +491,8 @@ impl TyCheck {
         (reported, where_shaped, body_shaped, breaks)
       });
     let mut determinate_ty: Option<Ty> = None;
+    // What's checked for each element, when that works the loop out.
+    let mut steps: Vec<TypedDatabaseIdx> = Vec::new();
     // Each element, when the array's are all known: a literal's own, or for any other
     // array whose type lists them (a variable holding `[3, 12, 40]`, a parameter given
     // one), the element read with its type. Only types are worked out from them; the
@@ -542,6 +544,7 @@ impl TyCheck {
           }
           if let Some(widx) = where_clause {
             let w_typed = self.infer_expr(scope, widx, module_map);
+            steps.push(w_typed);
             match self.ty_db.expr(&w_typed).ty().clone() {
               Ty::Boolean(Some(false)) => {
                 scope.pop_frame();
@@ -590,6 +593,7 @@ impl TyCheck {
             maps: fold_params.is_none(),
           });
           let body_typed = self.infer_expr(scope, body, module_map);
+          steps.push(body_typed);
           let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
           scope.pop_frame();
           if !determinate_ok {
@@ -745,6 +749,7 @@ impl TyCheck {
         _ => gives,
       }
     };
+    let worked_out = determinate_ty.is_some();
     // With the elements known, what they give, unless the body's check failed.
     let final_ty = match determinate_ty {
       _ if matches!(checked, Ty::Error) => Ty::Error,
@@ -758,7 +763,7 @@ impl TyCheck {
       (ty, Some(option)) => self.enum_ty(option, &[ty.deconst()]),
       (ty, None) => ty,
     };
-    self.ty_db.alloc(TypedExpr::For {
+    let typed = self.ty_db.alloc(TypedExpr::For {
       binding: bind_name,
       iterable: iterable_typed,
       where_clause: where_shaped,
@@ -768,7 +773,11 @@ impl TyCheck {
       fold_index: fold_params.and_then(|(_, i)| i.clone()),
       body: body_shaped,
       ty: final_ty,
-    })
+    });
+    if worked_out {
+      self.ty_db.set_worked_out(typed, steps);
+    }
+    typed
   }
 
   /// The body of a `with let`, whose value is at `value`, and the call that closes it.

@@ -1,0 +1,6 @@
+// The call's result is known, but a sum in it that doesn't fit still stops the program.
+let big = while n < 2000000000 |0| |n| n + 1000000
+f third(n: i32) { let unused = n * 1000; 3 }
+print("before")
+print(third(big))
+print("after")

@@ -1,0 +1,5 @@
+// Every element's result is known, but working one out still stops the program.
+let big = while n < 2000000000 |0| |n| n + 1000000
+print("before")
+print((for x in [0, 1000] { let unused = x * big; x })[1])
+print("after")

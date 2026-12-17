@@ -5,8 +5,8 @@ expression: "reports.into_inner().join(\"\\n\")"
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
 array_parts: live=0 allocations=416 bytes=25788
-array_search: live=0 allocations=22 bytes=755
-array_sort: live=0 allocations=1168 bytes=113874
+array_search: live=0 allocations=18 bytes=627
+array_sort: live=0 allocations=1160 bytes=113138
 arrays: live=0 allocations=5 bytes=170
 assert: live=0 allocations=58 bytes=3975
 async_files: live=0 allocations=217 bytes=13654
@@ -51,7 +51,7 @@ folds_from_the_first_element: live=0 allocations=232 bytes=15398
 folds_pushing_arrays: live=0 allocations=16 bytes=647
 folds_skipping_the_last_element: live=0 allocations=2 bytes=96
 folds_widening_type_arguments: live=0 allocations=14 bytes=482
-for_patterns: live=0 allocations=20 bytes=856
+for_patterns: live=0 allocations=19 bytes=824
 for_shadowed_names: live=0 allocations=32 bytes=264037
 forward_calls: live=0 allocations=0 bytes=0
 function_globals: live=0 allocations=0 bytes=0
@@ -61,7 +61,7 @@ function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
 grouping_in_expressions: live=0 allocations=168 bytes=10788
-guards: live=0 allocations=101 bytes=5372
+guards: live=0 allocations=100 bytes=5332
 http_after: live=0 allocations=693 bytes=45413
 http_bad_headers: live=0 allocations=2003 bytes=106487
 http_basic: live=0 allocations=409 bytes=25886
@@ -79,7 +79,7 @@ http_repeated_headers: live=0 allocations=1341 bytes=85475
 http_responses: live=0 allocations=416 bytes=21026
 http_timeouts: live=0 allocations=2542 bytes=160164766
 if_without_else: live=0 allocations=45 bytes=2924
-indexing: live=0 allocations=7 bytes=226
+indexing: live=0 allocations=6 bytes=190
 infinity: live=0 allocations=29 bytes=1823
 interpolation: live=0 allocations=30 bytes=1885
 json: live=0 allocations=1019 bytes=49705
@@ -100,7 +100,7 @@ let_function_recursion: live=0 allocations=10 bytes=293
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 logic_parentheses: live=0 allocations=60 bytes=3853
-loop_break: live=0 allocations=120 bytes=5978
+loop_break: live=0 allocations=103 bytes=5433
 loop_over_union_of_arrays: live=0 allocations=8 bytes=440
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=397 bytes=18501
@@ -135,7 +135,7 @@ net_sync: live=0 allocations=31 bytes=1151
 net_udp: live=0 allocations=253 bytes=12087
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
-object_function_fields: live=0 allocations=9 bytes=349
+object_function_fields: live=0 allocations=8 bytes=303
 objects: live=0 allocations=0 bytes=0
 operators_on_unknown_values: live=0 allocations=248 bytes=16403
 optional_params: live=0 allocations=86 bytes=4235
