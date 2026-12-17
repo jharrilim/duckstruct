@@ -68,6 +68,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "file",
   backends: BackendSet::LLVM,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[
     ExternalDescriptor {

@@ -228,6 +228,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "sqlite",
   backends: BackendSet::LLVM,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[
     leaf("__sqlite_open", || signature("s", 'n')),

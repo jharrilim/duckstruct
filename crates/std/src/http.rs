@@ -144,7 +144,7 @@ f __serve_within(
   }
 }
 
-f __lookup(pairs: [Pair], name: string, fold_case: boolean): Option<string> =
+pub f __lookup(pairs: [Pair], name: string, fold_case: boolean): Option<string> =
   for p in pairs |Option::None| |found| {
     let here = if fold_case { p.name.to_lowercase() } else { p.name }
     if here == name { break Option::Some { value: p.value } } else { found }
@@ -666,6 +666,9 @@ pub f url_encode(text: string): string =
     if at >= 0 { acc + __URL_PLAIN.slice(at, at + 1) } else { acc + "%" + [b].to_bytes().to_hex().to_uppercase() }
   }
 
+// A URL taken apart. (A struct goes above what reads its fields, as `__open` does.)
+struct Url { secure: boolean, host: string, address: string, target: string }
+
 f __request(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> = {
   let whole =
     if !url.starts_with("/") { url }
@@ -701,7 +704,7 @@ f __repeatable(method: string): boolean =
 f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number): Task<Result<Response, HttpError>> =
   with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent).await? }
 
-f __open(to: Url, timeout: number): Task<Result<Connection, HttpError>> =
+pub f __open(to: Url, timeout: number): Task<Result<Connection, HttpError>> =
   if to.secure { __network(__connect_tls_within(to.address, timeout).await) }
   else { __network(__connect_within(to.address, timeout).await) }
 
@@ -745,11 +748,9 @@ f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = mat
   Result::Err { error } => Result::Err { error: HttpError::Network { error } },
 }
 
-struct Url { secure: boolean, host: string, address: string, target: string }
-
 // `http://host:port/path?query`, or `https://...`, without its `#fragment`. Every character must be one a
 // request can be written with.
-f __parse_url(url: string): Result<Url, HttpError> = {
+pub f __parse_url(url: string): Result<Url, HttpError> = {
   let start = url.slice(0, 8).to_lowercase()
   let secure = start == "https://"
   if !(secure || start.starts_with("http://")) || !url.to_bytes().to_array().all(f (b) = b > 32 && b < 127) {
@@ -773,7 +774,7 @@ f __parse_url(url: string): Result<Url, HttpError> = {
 }
 
 // Whether `name` can be a header's name, or a method.
-f __is_token(name: string): boolean =
+pub f __is_token(name: string): boolean =
   name != "" && name.to_bytes().to_array().all(f (b) = b > 32 && b < 127 && b != 58)
 
 // The first header that can't be sent: one with a line break, or whose name isn't one.
@@ -858,7 +859,7 @@ f __read_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> 
   else { last }
 }
 
-f __read_one_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> = {
+pub f __read_one_answer(conn: Connection, url: string): Task<Result<Answer, HttpError>> = {
   let line = match __received(__read_line_within(conn, HEAD_LIMIT).await, url)? { Option::Some { value } => value, Option::None => "" }
   let parts = line.split(" ")
   let status = if parts.length() >= 2 && parts[0].starts_with("HTTP/1.") { __digits(parts[1]) } else { 0 }
@@ -969,6 +970,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "http",
   backends: BackendSet::LLVM,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[],
 };

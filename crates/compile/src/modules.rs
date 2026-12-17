@@ -387,7 +387,7 @@ pub fn load_module_tree(
     ));
   }
   let ast = Root::cast(parse.syntax()).ok_or_else(|| "Failed to build AST".to_string())?;
-  let (_, modules) = load_modules(entry_path, project_root, &ast)?;
+  let (_, modules) = load_modules(entry_path, project_root, &ast, duckstruct_std::Backend::Js)?;
   Ok((hir::lower(ast), modules))
 }
 
@@ -419,8 +419,10 @@ pub fn load_modules(
   entry_path: &Path,
   project_root: Option<&Path>,
   entry: &Root,
+  backend: duckstruct_std::Backend,
 ) -> Result<(hir::Imports, Vec<LoadedModule>), LoadError> {
   let mut loader = Loader {
+    backend,
     project_root,
     base: project_root
       .map(Path::to_path_buf)
@@ -450,7 +452,7 @@ pub fn check_file(
   project_root: Option<&Path>,
   backend: duckstruct_std::Backend,
 ) -> Result<(TyCheck, diagnostics::SourceFiles), LoadError> {
-  let (imports, modules) = load_modules(file_path, project_root, &root)?;
+  let (imports, modules) = load_modules(file_path, project_root, &root, backend)?;
   let label = file_path.to_string_lossy();
   let tycheck = check_linked(
     root,
@@ -465,6 +467,8 @@ pub fn check_file(
 
 /// Loads modules, each once however many files use it, by whatever path.
 struct Loader<'a> {
+  /// What the program is compiled for, as a standard library module can be different for each.
+  backend: duckstruct_std::Backend,
   project_root: Option<&'a Path>,
   /// What a module that needs a name of its own is named from: the project root, or the
   /// entry file's directory.
@@ -497,7 +501,7 @@ impl Loader<'_> {
       if let Some(name) = self.names.get(&synthetic_path) {
         return Ok(name.clone());
       }
-      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name)?;
+      let stdlib_module = duckstruct_std::load_stdlib_module(mod_name, self.backend)?;
       // The stdlib modules it uses come first, as a file's do. (Their paths are their
       // names, so it needs no imports of its own.)
       for dep in &stdlib_module.uses {
@@ -994,7 +998,8 @@ mod linked_tests {
     let parsed = parse(main);
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     let program = Root::cast(parsed.syntax()).unwrap();
-    let (imports, deps) = load_modules(&main_path, Some(root), &program).expect("modules load");
+    let (imports, deps) =
+      load_modules(&main_path, Some(root), &program, backend).expect("modules load");
     let tycheck = check_linked(
       program,
       "main.ds",

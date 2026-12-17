@@ -160,6 +160,9 @@ pub(crate) fn link_executable(
   if needs.process {
     runtime("process", net::PROCESS_C);
   }
+  if needs.websocket {
+    runtime("websocket", net::WEBSOCKET_C);
+  }
   if needs.backtrace {
     runtime("backtrace", backtrace::RUNTIME_C);
   }
@@ -189,6 +192,9 @@ pub(crate) fn link_executable(
   }
   if needs.process {
     parts.defines.push("-DDS_PROCESS");
+  }
+  if needs.websocket {
+    parts.defines.push("-DDS_WEBSOCKET");
   }
   if needs.cancel {
     parts.defines.push("-DDS_CANCEL");

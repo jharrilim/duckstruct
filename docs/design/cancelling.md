@@ -173,6 +173,9 @@ Cancelling a task that's waiting on the system has to end that wait:
 | a name being looked up | its answer is dropped, as when it takes too long now |
 | a file | it can't be stopped once started: a write may still happen. Its answer is dropped |
 
+A `within` gives up only when no result is on its way. Otherwise what a read had just taken from
+a connection, or a connection just made, would be lost if the time was up at the same moment.
+
 ### The timer
 
 `sleep` goes in the `net` runtime (`net.c`), which already waits for the nearest of many

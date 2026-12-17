@@ -10,7 +10,8 @@ with the same results and errors. Modelled on Rust's `std::net`, in the shape th
 module already has: async functions giving tasks of `Result`s, and `sync` for the
 blocking form where the backend has one.
 
-HTTP, TLS and WebSockets are later modules built on this one (see "Later").
+HTTP, TLS and WebSockets are later modules built on this one (see "Later", and
+[websocket.md](websocket.md) for the last).
 
 ## The model at a glance
 

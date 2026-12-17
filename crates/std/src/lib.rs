@@ -80,6 +80,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "time",
     source: include_str!("js/time.js"),
   },
+  // The `websocket` module's leaves (`Duckstruct.Lib.WebSocket`). After `tasks` too.
+  JsRuntimeAsset {
+    id: "websocket",
+    source: include_str!("js/websocket.js"),
+  },
   // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
   JsRuntimeAsset {
     id: "testing",
@@ -233,6 +238,7 @@ register_stdlib! {
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
     time => time::DESCRIPTOR;
+    websocket => websocket::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;
     sqlite => sqlite::DESCRIPTOR;
@@ -275,25 +281,25 @@ fn stdlib_module(name: &str) -> Result<&'static registry::ModuleDescriptor, Stri
     .ok_or_else(|| format!("unknown stdlib module: {}", name))
 }
 
-/// Load a standard library module by name. Fails if the name is not a known stdlib
+/// Load a standard library module by name, as it is for `backend`. Fails if the name is not a known stdlib
 /// module, or if its source doesn't parse. It isn't checked on its own, as a program's
 /// module is: it's the same in every program, so whether it has mistakes is for the tests
 /// to say ([`check_stdlib_module`]).
-pub fn load_stdlib_module(name: &str) -> Result<StdlibModule, String> {
+pub fn load_stdlib_module(name: &str, backend: Backend) -> Result<StdlibModule, String> {
   let descriptor = stdlib_module(name)?;
-  let syntax = registry::parsed(descriptor.name, descriptor.source)?;
+  let syntax = registry::parsed(descriptor.name, descriptor.source_for(backend))?;
   Ok(StdlibModule {
     name: descriptor.name.to_string(),
     uses: registry::module_uses(&syntax),
     syntax,
-    source: descriptor.source,
+    source: descriptor.source_for(backend),
   })
 }
 
 /// A standard library module type-checked on its own, linked with the modules it uses.
 /// Fails if it has mistakes.
-pub fn check_stdlib_module(name: &str) -> Result<tycheck::TyCheck, String> {
-  build_module_tycheck(stdlib_module(name)?, MODULES)
+pub fn check_stdlib_module(name: &str, backend: Backend) -> Result<tycheck::TyCheck, String> {
+  build_module_tycheck(stdlib_module(name)?, backend, MODULES)
 }
 
 /// The standard library module whose public items include `name` (`pi` → `math`), for
@@ -303,7 +309,7 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
   let exports = EXPORTS.get_or_init(|| {
     let mut out = Vec::new();
     for m in MODULES.iter() {
-      let Ok(module) = registry::build_module_hir(m, MODULES) else {
+      let Ok(module) = registry::build_module_hir(m, Backend::Llvm, MODULES) else {
         continue;
       };
       for (def, stmt) in module.defs_iter() {
@@ -421,7 +427,7 @@ mod tests {
 
   #[test]
   fn load_file_module_exposes_pub_read_write() {
-    let checked = check_stdlib_module("file").expect("file module checks");
+    let checked = check_stdlib_module("file", Backend::Llvm).expect("file module checks");
     for name in &["read", "write", "read_bytes", "write_bytes"] {
       let def = checked
         .ty_db
@@ -439,23 +445,31 @@ mod tests {
   #[test]
   fn every_module_checks_without_errors() {
     for m in MODULES {
-      if let Err(message) = check_stdlib_module(m.name) {
-        panic!("{}", message);
+      for backend in [Backend::Js, Backend::Llvm] {
+        if let Err(message) = check_stdlib_module(m.name, backend) {
+          panic!("for {:?}: {}", backend, message);
+        }
       }
     }
   }
 
   #[test]
   fn a_loaded_module_lists_the_modules_it_uses() {
-    let m = load_stdlib_module("http").expect("http module loads");
+    let m = load_stdlib_module("http", Backend::Llvm).expect("http module loads");
     assert_eq!(m.name, "http");
     assert!(m.uses.iter().any(|u| u == "net"), "{:?}", m.uses);
-    assert!(load_stdlib_module("math").expect("math").uses.is_empty());
+    assert!(load_stdlib_module("math", Backend::Js)
+      .expect("math")
+      .uses
+      .is_empty());
+    // A page has no `net`.
+    let m = load_stdlib_module("websocket", Backend::Js).expect("websocket module loads");
+    assert!(m.uses.is_empty(), "{:?}", m.uses);
   }
 
   #[test]
   fn load_unknown_module_errors() {
-    let err = load_stdlib_module("nope").unwrap_err();
+    let err = load_stdlib_module("nope", Backend::Js).unwrap_err();
     assert!(err.contains("unknown stdlib module"), "got: {}", err);
   }
 

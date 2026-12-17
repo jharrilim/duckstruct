@@ -1,58 +1,11 @@
 //! TLS connections, and `http`'s client, from native programs, against servers on this
 //! machine (tests/tls/server.py, with Python's and OpenSSL's TLS).
 
+use super::servers::Servers;
 use super::*;
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Stdio};
-
-/// The servers, stopped when dropped, and the folder their certificates are in.
-struct Servers {
-  process: Child,
-  ports: HashMap<String, String>,
-  dir: tempfile::TempDir,
-}
-
-impl Servers {
-  fn start() -> Self {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let mut process = Command::new("python3")
-      .arg("-Wignore")
-      .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tls/server.py"))
-      .current_dir(dir.path())
-      .stdout(Stdio::piped())
-      .spawn()
-      .expect("python3 runs");
-    let mut ports = HashMap::new();
-    for line in BufReader::new(process.stdout.take().unwrap()).lines() {
-      let line = line.expect("reads a line");
-      let (name, port) = line.split_once(' ').expect("a name and a port");
-      if name == "ready" {
-        break;
-      }
-      ports.insert(name.to_string(), port.to_string());
-    }
-    Servers {
-      process,
-      ports,
-      dir,
-    }
-  }
-
-  fn port(&self, name: &str) -> &str {
-    &self.ports[name]
-  }
-}
-
-impl Drop for Servers {
-  fn drop(&mut self) {
-    let _ = self.process.kill();
-    let _ = self.process.wait();
-  }
-}
 
 /// Compiles `source` as a native program, in a folder of its own.
-fn build(name: &str, source: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn build(name: &str, source: &str) -> (tempfile::TempDir, std::path::PathBuf) {
   let program = Program {
     name: name.to_string(),
     source: source.to_string(),
@@ -103,7 +56,7 @@ for said in talks |0| |n, i| {
 fn talk(servers: &Servers, exe: &Path, trusted: &str, addresses: &[String]) -> Vec<String> {
   let (stdout, stderr) = run_with_stderr(
     Command::new(exe)
-      .env("SSL_CERT_FILE", servers.dir.path().join(trusted))
+      .env("SSL_CERT_FILE", servers.path(trusted))
       .env("ADDRESSES", addresses.join(",")),
   )
   .expect("runs");
@@ -227,7 +180,7 @@ print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)";
     Command::new("python3")
       .args(["-c", script])
       .arg(&exe)
-      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
       .env("PORT", servers.port("tls13")),
   )
   .expect("runs");
@@ -268,7 +221,7 @@ for name in ["SILENT", "EXPIRED", "FINE"] {
   let (_dir, exe) = build("connect_tls_gives_up", source);
   let (stdout, stderr) = run_with_stderr(
     Command::new(&exe)
-      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
       .env("SILENT", servers.port("silent"))
       .env("EXPIRED", servers.port("expired"))
       .env("FINE", servers.port("tls13")),
@@ -327,7 +280,7 @@ for t in tasks |0| |n, i| {
   let (_dir, exe) = build("tls_carries_a_lot", source);
   let (stdout, stderr) = run_with_stderr(
     Command::new(&exe)
-      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
       .env("BIG", servers.port("big"))
       .env("UPLOAD", servers.port("upload")),
   )
@@ -424,7 +377,7 @@ print("${duck.name.length()} ${duck.quacks}")
   );
   let (stdout, stderr) = run_with_stderr(
     Command::new(&exe)
-      .env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"))
+      .env("SSL_CERT_FILE", servers.path("ca.pem"))
       .env("URLS", urls.join(",")),
   )
   .expect("runs");
@@ -481,7 +434,7 @@ print("AT ONCE ${on_new} on new connections")
 "#;
   let (_dir, exe) = build("http_client_reuses_connections", source);
   let mut command = Command::new(&exe);
-  command.env("SSL_CERT_FILE", servers.dir.path().join("ca.pem"));
+  command.env("SSL_CERT_FILE", servers.path("ca.pem"));
   for (name, port) in &servers.ports {
     let scheme = if matches!(name.as_str(), "stays" | "closes_on_second_tls") {
       "https"

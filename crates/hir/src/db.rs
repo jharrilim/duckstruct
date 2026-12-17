@@ -211,7 +211,9 @@ impl Database {
     let refs = self.ref_expr_hir_idx_by_span.clone();
     let mut source = crate::PRELUDE.to_string();
     for (module, part) in crate::MODULE_PRELUDES {
-      if modules.iter().any(|m| m == module) {
+      // (In JavaScript, `websocket` doesn't use `net`, but has its errors.)
+      let needs = |m: &String| m == module || (m == "websocket" && *module == "net");
+      if modules.iter().any(needs) {
         source.push_str(part);
       }
     }

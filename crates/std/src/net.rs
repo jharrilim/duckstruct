@@ -87,6 +87,10 @@ pub f __time_left(conn: Connection): number = __net_limit(conn.handle, 3, 0)
 // Whether anything has arrived on `conn` since it was made, or given by `__kept`.
 pub f __answered(conn: Connection): boolean = __net_limit(conn.handle, 4, 0) > 0
 
+// Makes `conn` a WebSocket, of which this is the client (`side` 1) or the server (2): a handle
+// of its own, so closing `conn` after does nothing. For `websocket`.
+pub f __ws_open(conn: Connection, side: number): number = __net_ws_open(conn.handle, side)
+
 pub f lookup(host: string): Task<Result<[string], NetError>> = {
   let r = await __net_lookup(host)
   if r.ok { Result::Ok { value: r.data.to_text_lossy().split("\n") } }
@@ -276,7 +280,7 @@ f __address(address: string) = {
   { ok: host != "" && digits && sized, host, port }
 }
 
-f __net_error(code: string, address: string, host: string): NetError =
+pub f __net_error(code: string, address: string, host: string): NetError =
   if code == "ENOTFOUND" { NetError::NotFound { host } }
   else if code == "ECONNREFUSED" { NetError::Refused { address } }
   else if code == "ENETUNREACH" || code == "EHOSTUNREACH" { NetError::Unreachable { address } }
@@ -365,7 +369,7 @@ fn log_ty() -> Ty {
 /// may wait, or whether a listener waits for file handles (2). Gives 1, or 0 for a closed
 /// handle. Or asks about a connection: how long its reads have left (3), and whether anything
 /// has arrived (4). For `http`, through `__limit_reads` and the like.
-fn limit_ty() -> Ty {
+pub(crate) fn limit_ty() -> Ty {
   leaf(
     vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
     Ty::Number(None),
@@ -385,6 +389,11 @@ fn take_ty() -> Ty {
   )
 }
 
+/// `__net_ws_open(handle, side)`: the WebSocket's handle, or 0.
+fn ws_open_ty() -> Ty {
+  leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::Number(None))
+}
+
 fn address_ty() -> Ty {
   leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::String(None))
 }
@@ -402,6 +411,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "net",
   backends: BackendSet::LLVM,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[
     external("__net_connect", connect_ty),
@@ -421,5 +431,6 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_limit", limit_ty),
     external("__net_keep", keep_ty),
     external("__net_take", take_ty),
+    external("__net_ws_open", ws_open_ty),
   ],
 };

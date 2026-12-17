@@ -145,6 +145,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "math",
   backends: BackendSet::ALL,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[
     leaf(0),

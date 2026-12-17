@@ -62,6 +62,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "time",
   backends: BackendSet::ALL,
   source: SOURCE,
+  js_source: None,
   globals: &[],
   externals: &[
     ExternalDescriptor {

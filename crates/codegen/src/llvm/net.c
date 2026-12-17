@@ -28,6 +28,9 @@
  *   on only `receive`, `send_writes` and closing differ: what's in the buffer is decrypted.
  * - Timers (`ds_net_sleep`, for the `time` module) are tasks in a heap, the first due on
  *   top. `poll()` waits no longer than for that one.
+ * - A `within` (`cancel.c`) gives up only between two waits, with nothing on the ready list:
+ *   never on a task that a result is on its way to, as that would be lost, with the bytes
+ *   already taken from the connection, or the connection left open.
  *
  * - A connection its user is done with, but whose other side would take more, can be kept
  *   (`ds_net_keep`) for whoever next wants one to the same place (`ds_net_take`), which
@@ -38,6 +41,11 @@
  *   a connection that's a `pipe`, which goes one way. Only the system calls differ: it's
  *   `read()` and `write()`, and closing it is the end of its writes. `ds_net_wait` watches for
  *   children's ends too.
+ *
+ * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
+ *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
+ *   pong or a close, with its kind as the number. One that arrives in several frames is put
+ *   together in the socket's slot, so a read that's given up on loses none of it.
  *
  * Failures are given by their errno names (`ECONNREFUSED`), as Node names them, so the
  * module's code turns both backends' into the same `NetError`. A closed handle's is
@@ -92,6 +100,16 @@ void ds_tls_free(void *tls);
 #define ds_tls_free(tls) ((void)(tls))
 #endif
 
+#ifdef DS_WEBSOCKET
+/* WebSocket frames (`websocket.c`). */
+void ds_ws_mask(char *data, int64_t len, const char mask[4]);
+char *ds_ws_frame(int kind, const char *data, int64_t len, int mask, int64_t *size);
+int ds_ws_header(const char *at, int64_t have, int masked, int64_t *len, const char **problem);
+/* Which side of one a connection is, and the kinds of frame. */
+enum ws_side { WS_NONE, WS_CLIENT, WS_SERVER };
+enum ws_kind { WS_MORE = 0, WS_CLOSE = 8, WS_PONG = 10 };
+#endif
+
 /* The most one `read()` gives, and how much is read from a socket at a time. */
 #define CHUNK 65536
 #define MAX_SLOTS 65536
@@ -102,15 +120,15 @@ void ds_tls_free(void *tls);
 #define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
 
 enum kind { CONNECTING, HANDSHAKE, CONNECTION, IDLE, LISTENER, DATAGRAMS };
-enum mode { SOME, EXACT, LINE, TO_END };
-enum write_kind { WRITE, CLOSE_WRITE };
+enum mode { SOME, EXACT, LINE, TO_END, MESSAGE };
+enum write_kind { WRITE, CLOSE_WRITE, PONG };
 
 /* A queued read, write or accept; for UDP, a receive (a read) or a send (a write). */
 typedef struct op {
   struct op *next;
   void *task;
   int what;    /* a read's mode, or a write's kind */
-  int64_t n;   /* an exact read's count, or the longest line a line read takes (0: any) */
+  int64_t n;   /* an exact read's count, or the longest line or message taken (0: any) */
   char *data;  /* a write's bytes */
   int64_t len, off;
   struct sockaddr_storage to; /* where a send goes */
@@ -158,6 +176,13 @@ typedef struct {
    * `now_ms()`. */
   char *place;
   int64_t idle_until;
+#ifdef DS_WEBSOCKET
+  /* For a WebSocket: which side it is, whether it has sent a close, and what has arrived of a
+   * message that's in several frames, with its kind (0: there's none). */
+  int ws, ws_closing, ws_kind;
+  char *ws_part;
+  int64_t ws_len;
+#endif
 } sock;
 
 /* A result to hand over. */
@@ -413,6 +438,9 @@ static void free_slot(sock *s) {
   free(s->place);
   if (s->fd >= 0) close(s->fd);
   free(s->buf);
+#ifdef DS_WEBSOCKET
+  free(s->ws_part);
+#endif
   if (s->addrs) freeaddrinfo(s->addrs);
   int64_t gen = s->gen;
   memset(s, 0, sizeof *s);
@@ -467,6 +495,58 @@ static char *copy(const char *at, int64_t len) {
   return d;
 }
 
+#ifdef DS_WEBSOCKET
+/* Gives `r` the next message, ping, pong or close, if it has all arrived: 1 if that's done
+ * with the read, or 0 if it has to wait for more. */
+static int serve_message(sock *s, op *r) {
+  for (;;) {
+    char *at = s->buf + s->start;
+    int64_t have = s->len - s->start, len = 0;
+    const char *problem = NULL;
+    int masked = s->ws == WS_SERVER;
+    int head = ds_ws_header(at, have, masked, &len, &problem);
+    if (head > 0) {
+      int kind = at[0] & 15;
+      if (kind < WS_CLOSE && (kind == WS_MORE) != (s->ws_kind != 0))
+        problem = kind == WS_MORE ? "WS 1002 a frame goes on with a message that hasn't started"
+                                  : "WS 1002 a message starts before the last one ends";
+      /* Known from the header, so none of it is waited for. */
+      else if (kind < WS_CLOSE && r->n > 0 && len > r->n - s->ws_len)
+        problem = "WS 1009 a message is too large";
+    }
+    /* What's wrong stays in the buffer, so later reads fail too. */
+    if (problem) {
+      fail(r->task, problem);
+      return 1;
+    }
+    if (head == 0 || have - head < len) {
+      if (s->error) fail(r->task, s->error);
+      else if (s->eof) fail(r->task, "WS END");
+      else return 0;
+      return 1;
+    }
+    int kind = at[0] & 15, whole = at[0] & 0x80;
+    char *data = at + head;
+    if (masked) ds_ws_mask(data, len, data - 4);
+    s->start += head + len;
+    if (kind >= WS_CLOSE || (whole && kind != WS_MORE)) {
+      ready(r->task, 1, kind, copy(data, len), len, "");
+      return 1;
+    }
+    if (kind != WS_MORE) s->ws_kind = kind;
+    s->ws_part = must(realloc(s->ws_part, (size_t)(s->ws_len + len + 1)));
+    memcpy(s->ws_part + s->ws_len, data, (size_t)len);
+    s->ws_len += len;
+    if (whole) {
+      ready(r->task, 1, s->ws_kind, s->ws_part, s->ws_len, "");
+      s->ws_part = NULL;
+      s->ws_len = s->ws_kind = 0;
+      return 1;
+    }
+  }
+}
+#endif
+
 /* Gives each waiting read, in order, what it can have: what has arrived, even if the
  * connection has ended or failed since. */
 static void serve_reads(sock *s) {
@@ -516,6 +596,10 @@ static void serve_reads(sock *s) {
         ready(r->task, 1, 0, copy(at, have), have, "");
         s->start += have;
       }
+#ifdef DS_WEBSOCKET
+    } else if (r->what == MESSAGE) {
+      if (!serve_message(s, r)) return;
+#endif
     } else if (s->error) {
       fail(r->task, s->error);
     } else {
@@ -1079,6 +1163,13 @@ void ds_net_lookup(void *task, const void *host) {
   free(h);
 }
 
+#ifdef DS_CANCEL
+/* Whether a `within`'s time is up, and it hasn't been told. */
+static int giving_up(void) {
+  return timer_count && timers[0].watch && now_ms() >= timers[0].at;
+}
+#endif
+
 void ds_net_accept(void *task, double handle) {
   pending++;
   sock *s = lookup_handle(handle);
@@ -1099,6 +1190,10 @@ void ds_net_read(void *task, double handle, double mode, double n) {
   op *r = new_op(task, (int)mode);
   r->n = n > 0 ? (int64_t)n : 0;
   push(&s->reads, r);
+#ifdef DS_CANCEL
+  /* A `within` that's about to give up might be on this read: it goes first. */
+  if (giving_up()) return;
+#endif
   serve_reads(s);
 }
 
@@ -1182,6 +1277,72 @@ double ds_net_close(double handle) {
   close_connection(s);
   return 1;
 }
+
+#ifdef DS_WEBSOCKET
+/* Makes a connection a WebSocket, of which it's `side`: its new handle, or 0 if it's closed.
+ * The old one no longer names it, so closing that does nothing, and the limits it was
+ * connected with are over. */
+double ds_net_ws_open(double handle, double side) {
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION) return 0;
+  s->gen++;
+  s->ws = (int)side;
+  s->read_by = s->write_by = s->write_within = 0;
+  return handle_of(s - slots);
+}
+
+/* Drops the pongs `s` hasn't begun to send. Only the last ping needs an answer, and one that
+ * pings without reading what it's sent could otherwise have us keep any number of them. */
+static void drop_pongs(sock *s) {
+  op *before = NULL;
+  for (op *o = s->writes.head, *next; o; o = next) {
+    next = o->next;
+    if (o->what != PONG || (!before && (o->off > 0 || s->tls))) {
+      before = o;
+      continue;
+    }
+    if (before) before->next = next;
+    else s->writes.head = next;
+    if (s->writes.tail == o) s->writes.tail = before;
+    succeed(o->task, 0);
+    free_op(o);
+  }
+}
+
+/* Sends a frame of `kind`, whole: as one write, so none is left in pieces. */
+void ds_net_ws_write(void *task, double handle, double kind, const void *data) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || !s->ws || s->ws_closing) {
+    fail(task, "CLOSED");
+    return;
+  }
+  if (kind == WS_PONG) drop_pongs(s);
+  op *w = new_op(task, kind == WS_PONG ? PONG : WRITE);
+  w->data = must(ds_ws_frame((int)kind, data, block_length(data), s->ws == WS_CLIENT, &w->len));
+  if (kind == WS_CLOSE) s->ws_closing = 1;
+  if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
+  push(&s->writes, w);
+}
+
+/* Closes a WebSocket now. What's waiting to be sent goes first, and then a close with `data`
+ * unless one has gone, but only as far as the system takes it at once. Gives 1, or 0 if it was
+ * closed already. */
+double ds_net_ws_end(double handle, const void *data) {
+  sock *s = lookup_handle(handle);
+  if (!s || !s->ws) return 0;
+  if (s->writes.head) send_writes(s);
+  if (!s->writes.head && !s->ws_closing && !s->error) {
+    int64_t size;
+    char *frame = must(ds_ws_frame(WS_CLOSE, data, block_length(data), s->ws == WS_CLIENT, &size));
+    const char *code;
+    if (s->tls) ds_tls_write(s->tls, frame, size, &code);
+    else if (send(s->fd, frame, (size_t)size, MSG_NOSIGNAL) < 0) { /* It's going anyway. */ }
+    free(frame);
+  }
+  return ds_net_close(handle);
+}
+#endif
 
 /* The port of `at`. */
 static int port_of(const struct sockaddr_storage *at) {
@@ -1398,8 +1559,14 @@ static int until_limit(void) {
  * connections kept long enough, and finishes the timers that are due. */
 static void expire(void) {
   int64_t now = 0;
+#ifdef DS_CANCEL
+  int on_the_way = ready_head != NULL;
+#endif
   while (timer_count && now_ms() >= timers[0].at) {
     timer t = timers[0];
+#ifdef DS_CANCEL
+    if (t.watch && on_the_way) break;
+#endif
     remove_timer(0);
 #ifdef DS_CANCEL
     if (t.watch) {
@@ -1573,6 +1740,27 @@ static int deliver(void) {
 
 int ds_net_wait(int fd) {
   setup();
+#ifdef DS_CANCEL
+  /* A `within` whose time is up, but that a result may have been on its way to. Results go
+   * first, for as many waits as it may take to reach it through others inside it; but not
+   * for ever, as a program can keep making them. Then it gives up, before anything else is
+   * taken from a connection, and the reads left waiting for that get what's there. */
+  static int put_off;
+  if (giving_up()) {
+    if (ready_head && put_off++ < 100) return deliver();
+    done *late = ready_head, *last = ready_tail;
+    ready_head = ready_tail = NULL;
+    expire();
+    if (late) {
+      last->next = ready_head;
+      if (!ready_head) ready_tail = last;
+      ready_head = late;
+    }
+    for (int64_t i = 0; i < slot_count; i++)
+      if (slots[i].used && slots[i].kind == CONNECTION && slots[i].reads.head) serve_reads(&slots[i]);
+  }
+  put_off = 0;
+#endif
   /* Listeners that have waited long enough for file handles are watched again. */
   for (int64_t i = 0; i < slot_count; i++)
     if (slots[i].retry_at && now_ms() >= slots[i].retry_at) slots[i].retry_at = 0;

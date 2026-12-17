@@ -1,7 +1,8 @@
-"""Servers for the tests of TLS and of `http`'s client (tests/tls/mod.rs), each on a port of
+"""Servers for the tests of TLS, `http`'s client (tests/tls/mod.rs) and `websocket`'s (tests/websocket/mod.rs), each on a port of
 its own, and the certificates they use, made in the current directory. Prints `name port` for each, then
 runs until it's killed."""
 
+import base64
 import hashlib
 import os
 import socket
@@ -62,7 +63,7 @@ def serve(name, talk):
 def quietly(talk, connection):
     try:
         talk(connection)
-    except OSError:
+    except (OSError, EOFError):
         pass  # The other side gave up, as many of these tests have it do.
     finally:
         connection.close()
@@ -263,6 +264,116 @@ serve("closes_on_second", staying(lambda which, nth, _: numbers(which, nth) if n
 tls("closes_on_second_tls", "ec", staying(lambda which, nth, _: numbers(which, nth) if nth == 1 else None))
 serve("never_answers_second", staying(lambda which, nth, _: numbers(which, nth) if nth == 1 else time.sleep(60)))
 serve("not_tls", not_tls)
+
+
+# What each WebSocket client said, by the name its URL gave: each frame's kind and data.
+said = {}
+
+
+def frame(kind, data):
+    n = len(data)
+    size = bytes([n]) if n < 126 else b"\x7e" + n.to_bytes(2, "big") if n < 65536 else b"\x7f" + n.to_bytes(8, "big")
+    return bytes([128 | kind]) + size + data
+
+
+def exactly(connection, n):
+    data = b""
+    while len(data) < n:
+        more = connection.recv(n - len(data))
+        if not more:
+            raise EOFError
+        data += more
+    return data
+
+
+def listen_to(connection, name):
+    """Writes down the client's frames, until it closes or goes."""
+    heard = said[name] = []
+    masks = set()
+    try:
+        while True:
+            first, size = exactly(connection, 2)
+            if not size & 128:
+                heard.append("NOT MASKED")
+                return
+            n = size & 127
+            if n > 125:
+                n = int.from_bytes(exactly(connection, 2 if n == 126 else 8), "big")
+            mask = exactly(connection, 4)
+            masks.add(mask)
+            data = bytes(b ^ mask[i % 4] for i, b in enumerate(exactly(connection, n)))
+            heard.append("%d:%s" % (first & 15, data.hex() if n < 20 else "%d bytes" % n))
+            if first & 15 == 8:
+                return
+    except (EOFError, OSError):
+        heard.append("gone")
+    finally:
+        if len(masks) < len(heard) - 1:
+            heard.append("SAME MASK")
+
+
+def websocket(connection):
+    """Does what the URL says: `/name/` and steps with `-` between. Hex is sent as it is, `t5`
+    is a text message that long, `w50` waits that many milliseconds, `s` sends what the last
+    client with that name said, and `x` hangs up. Or `/no/` and what's wrong with the answer."""
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        head += exactly(connection, 1)
+    lines = head.decode().split("\r\n")
+    asked = dict(line.lower().split(": ", 1) if i else (line, "") for i, line in enumerate(lines) if ": " in line)
+    key = next(line.split(": ", 1)[1] for line in lines if line.lower().startswith("sec-websocket-key"))
+    _, name, steps = lines[0].split(" ")[1].split("/", 2)
+    wrong = steps if name == "no" else ""
+    if wrong == "answer":
+        time.sleep(60)
+    if wrong == "404":
+        connection.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        return
+    if wrong == "more":
+        return
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+    if wrong == "key":
+        accept = b"AAAA" + accept[4:]
+    answer = b"HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + accept
+    # (It may be a list, but Node takes only the one.)
+    answer += b"\r\nConnection: %sUpgrade\r\n" % (b"" if asked.get("user-agent") == "node" else b"keep-alive, ")
+    if wrong != "upgrade":
+        answer += b"Upgrade: WebSocket\r\n"
+    if wrong == "extension":
+        answer += b"Sec-WebSocket-Extensions: permessage-deflate\r\n"
+    if wrong == "protocol":
+        answer += b"Sec-WebSocket-Protocol: swan\r\n"
+    elif "sec-websocket-protocol" in asked:
+        answer += b"Sec-WebSocket-Protocol: " + asked["sec-websocket-protocol"].split(", ")[-1].encode() + b"\r\n"
+    # The first frames may come with the answer.
+    out = answer + b"\r\n"
+    for step in steps.split("-") if not wrong else []:
+        if step == "":
+            continue
+        if step[0] == "w":
+            connection.sendall(out)
+            out = b""
+            time.sleep(int(step[1:]) / 1000)
+        elif step == "x":
+            connection.sendall(out)
+            return
+        elif step == "s":
+            for _ in range(200):
+                if said.get(name) is not None and said[name] and said[name][-1].split(":")[0] in ("8", "gone", "SAME MASK", "NOT MASKED"):
+                    break
+                time.sleep(0.01)
+            out += frame(1, " ".join(said.get(name, ["nothing"])).encode())
+            name = "reader"
+        elif step[0] == "t":
+            out += frame(1, b"x" * int(step[1:]))
+        else:
+            out += bytes.fromhex(step)
+    connection.sendall(out)
+    listen_to(connection, name)
+
+
+serve("websocket", websocket)
+tls("websocket_tls", "ec", websocket)
 serve("hangs_up", lambda raw: raw.recv(1000))
 serve("silent", lambda raw: time.sleep(60))
 print("ready", 0, flush=True)

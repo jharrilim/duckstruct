@@ -94,6 +94,7 @@ export default defineConfig({
 						'docs/reference/time',
 						'docs/reference/net',
 						'docs/reference/http',
+						'docs/reference/websocket',
 						'docs/reference/os',
 						'docs/reference/sqlite',
 					],

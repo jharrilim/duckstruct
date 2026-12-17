@@ -172,10 +172,18 @@ pub(crate) enum NetOp {
   Ended,
   Stop,
   End,
+  /// The `websocket` module's (`websocket.c`): making a connection one, sending a frame,
+  /// closing it, a request's key, and what a server must answer that with. (Its reads are
+  /// `Read`, of a kind of their own.)
+  WsOpen,
+  WsWrite,
+  WsEnd,
+  WsKey,
+  WsAnswer,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 27] = [
+  pub(crate) const ALL: [NetOp; 32] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -203,6 +211,11 @@ impl NetOp {
     NetOp::Ended,
     NetOp::Stop,
     NetOp::End,
+    NetOp::WsOpen,
+    NetOp::WsWrite,
+    NetOp::WsEnd,
+    NetOp::WsKey,
+    NetOp::WsAnswer,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -254,6 +267,11 @@ impl NetOp {
       NetOp::Ended => "ended",
       NetOp::Stop => "stop",
       NetOp::End => "end",
+      NetOp::WsOpen => "ws_open",
+      NetOp::WsWrite => "ws_write",
+      NetOp::WsEnd => "ws_end",
+      NetOp::WsKey => "ws_key",
+      NetOp::WsAnswer => "ws_answer",
     }
   }
 
@@ -262,7 +280,7 @@ impl NetOp {
     match self {
       NetOp::Connect | NetOp::ConnectTls => &[Kind::Str, Kind::Str, Kind::Number],
       NetOp::Listen | NetOp::Bind => &[Kind::Str, Kind::Str],
-      NetOp::Lookup | NetOp::Log => &[Kind::Str],
+      NetOp::Lookup | NetOp::Log | NetOp::WsAnswer => &[Kind::Str],
       NetOp::Accept
       | NetOp::CloseWrite
       | NetOp::Close
@@ -273,7 +291,7 @@ impl NetOp {
       | NetOp::End
       | NetOp::Within => &[Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
-      NetOp::Turned | NetOp::Problem => &[],
+      NetOp::Turned | NetOp::Problem | NetOp::WsKey => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
       // what its stdin, stdout and stderr are.
       NetOp::Spawn => &[
@@ -289,8 +307,9 @@ impl NetOp {
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
-      NetOp::Write => &[Kind::Number, Kind::Bytes],
-      NetOp::Address | NetOp::Stream => &[Kind::Number, Kind::Number],
+      NetOp::Write | NetOp::WsEnd => &[Kind::Number, Kind::Bytes],
+      NetOp::WsWrite => &[Kind::Number, Kind::Number, Kind::Bytes],
+      NetOp::Address | NetOp::Stream | NetOp::WsOpen => &[Kind::Number, Kind::Number],
       NetOp::Keep => &[Kind::Number, Kind::Str],
       NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
     }
@@ -303,7 +322,10 @@ impl NetOp {
   }
 
   pub(crate) fn gives_text(self) -> bool {
-    matches!(self, NetOp::Address | NetOp::Problem)
+    matches!(
+      self,
+      NetOp::Address | NetOp::Problem | NetOp::WsKey | NetOp::WsAnswer
+    )
   }
 
   pub(crate) fn gives_number(self) -> bool {
@@ -320,6 +342,8 @@ impl NetOp {
         | NetOp::Stream
         | NetOp::Stop
         | NetOp::End
+        | NetOp::WsOpen
+        | NetOp::WsEnd
     )
   }
 }

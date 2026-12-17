@@ -362,7 +362,8 @@ impl Compiler {
     }
 
     let backend = duckstruct_std::Backend::Js;
-    let (imports, deps) = modules::load_modules(Path::new(&config.file_label), None, &ast)?;
+    let (imports, deps) =
+      modules::load_modules(Path::new(&config.file_label), None, &ast, backend)?;
     let tycheck = modules::check_linked(
       ast,
       "main.ds",
@@ -652,7 +653,8 @@ impl Compiler {
       TargetLang::Llvm => duckstruct_std::Backend::Llvm,
     };
     // The program, linked with the modules it uses (none, often) and checked as one.
-    let (imports, deps) = modules::load_modules(&entry_path, project_root.as_deref(), &ast)?;
+    let (imports, deps) =
+      modules::load_modules(&entry_path, project_root.as_deref(), &ast, std_backend)?;
     let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
     let tycheck = Built::new(

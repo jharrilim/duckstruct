@@ -45,7 +45,7 @@ trait Error { f message(self): string }
 An error that can describe itself. When `?` at the top level of a program meets an
 `Err` whose error implements `Error`, the program stops with its message;
 [`FileError`](../file/#fileerror), [`NetError`](../net/#neterror),
-[`HttpError`](../http/#httperror) and [`SqliteError`](../sqlite/#sqliteerror) are.
+[`HttpError`](../http/#httperror), [`WebSocketError`](../websocket/#websocketerror) and [`SqliteError`](../sqlite/#sqliteerror) are.
 
 ## `TextError`
 

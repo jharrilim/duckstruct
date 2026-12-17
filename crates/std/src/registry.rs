@@ -67,8 +67,20 @@ pub struct ModuleDescriptor {
   pub name: &'static str,
   pub backends: BackendSet,
   pub source: &'static str,
+  /// JavaScript's own, for a module that can't be written once for both: `source` uses others
+  /// that need a native build. `externals` are then those of either.
+  pub js_source: Option<&'static str>,
   pub globals: &'static [GlobalDescriptor],
   pub externals: &'static [ExternalDescriptor],
+}
+
+impl ModuleDescriptor {
+  pub(crate) fn source_for(&self, backend: Backend) -> &'static str {
+    match backend {
+      Backend::Js => self.js_source.unwrap_or(self.source),
+      Backend::Llvm => self.source,
+    }
+  }
 }
 
 /// A top-level constant injected into the prelude (no `use` required). There are none
@@ -134,10 +146,12 @@ pub(crate) fn parsed(name: &str, source: &str) -> Result<Root, String> {
 /// itself through another.
 pub(crate) fn module_dependencies(
   name: &str,
+  backend: Backend,
   modules: &'static [&'static ModuleDescriptor],
 ) -> Result<Vec<&'static ModuleDescriptor>, String> {
   fn visit(
     name: &str,
+    backend: Backend,
     modules: &'static [&'static ModuleDescriptor],
     path: &mut Vec<String>,
     out: &mut Vec<&'static ModuleDescriptor>,
@@ -155,14 +169,14 @@ pub(crate) fn module_dependencies(
       ));
     }
     path.push(name.to_string());
-    for dep in module_uses(&parsed(descriptor.name, descriptor.source)?) {
+    for dep in module_uses(&parsed(descriptor.name, descriptor.source_for(backend))?) {
       if !modules.iter().any(|m| m.name == dep) {
         return Err(format!(
           "stdlib module `{}` uses `{}`, which isn't a stdlib module",
           name, dep
         ));
       }
-      visit(&dep, modules, path, out)?;
+      visit(&dep, backend, modules, path, out)?;
       let dep_descriptor = modules
         .iter()
         .copied()
@@ -176,7 +190,7 @@ pub(crate) fn module_dependencies(
     Ok(())
   }
   let mut out = Vec::new();
-  visit(name, modules, &mut Vec::new(), &mut out)?;
+  visit(name, backend, modules, &mut Vec::new(), &mut out)?;
   Ok(out)
 }
 
@@ -184,11 +198,12 @@ pub(crate) fn module_dependencies(
 /// (from `modules`).
 pub(crate) fn build_module_hir(
   descriptor: &ModuleDescriptor,
+  backend: Backend,
   modules: &'static [&'static ModuleDescriptor],
 ) -> Result<hir::Database, String> {
   let name = descriptor.name;
-  let ast = parsed(name, descriptor.source)?;
-  let deps = module_dependencies(name, modules)?;
+  let ast = parsed(name, descriptor.source_for(backend))?;
+  let deps = module_dependencies(name, backend, modules)?;
   // `file` builds `FileError`s and `net` `NetError`s, which programs using them get in
   // their prelude.
   Ok(if deps.is_empty() {
@@ -199,7 +214,7 @@ pub(crate) fn build_module_hir(
       .map(|m| {
         Ok(hir::Module {
           name: m.name.to_string(),
-          root: parsed(m.name, m.source)?,
+          root: parsed(m.name, m.source_for(backend))?,
           imports: hir::Imports::default(),
         })
       })
@@ -220,11 +235,12 @@ pub(crate) fn build_module_hir(
 /// data, not boilerplate.
 pub(crate) fn build_module_tycheck(
   descriptor: &ModuleDescriptor,
+  backend: Backend,
   modules: &'static [&'static ModuleDescriptor],
 ) -> Result<TyCheck, String> {
   let name = descriptor.name;
-  let deps = module_dependencies(name, modules)?;
-  let mut tycheck = TyCheck::new(build_module_hir(descriptor, modules)?);
+  let deps = module_dependencies(name, backend, modules)?;
+  let mut tycheck = TyCheck::new(build_module_hir(descriptor, backend, modules)?);
   tycheck.stdlib_modules = Some(crate::is_stdlib_module);
   // The prelude's built-ins every backend has (`print`), then its own and those of the
   // modules it uses.
@@ -250,8 +266,9 @@ pub(crate) fn build_module_tycheck(
         .iter()
         .map(|d| {
           // Its line in the module's source, counted from 1.
-          let at = usize::from(d.span().start()).min(descriptor.source.len());
-          let line = descriptor.source[..at].matches('\n').count() + 1;
+          let source = descriptor.source_for(backend);
+          let at = usize::from(d.span().start()).min(source.len());
+          let line = source[..at].matches('\n').count() + 1;
           format!("line {}: {}", line, d.message())
         })
         .collect::<Vec<_>>()

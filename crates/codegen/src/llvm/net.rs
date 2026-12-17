@@ -40,6 +40,10 @@ pub const TESTING_C: &str = include_str!("testing.c");
 /// Running other programs, for the `os` module: linked too into a program that can start one.
 pub const PROCESS_C: &str = include_str!("process.c");
 
+/// WebSocket frames, for the `websocket` module: linked too into a program that can open one,
+/// whose `net.c` is compiled with `DS_WEBSOCKET`.
+pub const WEBSOCKET_C: &str = include_str!("websocket.c");
+
 /// Waits for sockets and, if it's given one (not -1), a file descriptor: `int
 /// ds_net_wait(int fd)`. Gives 1 if it finished a task, plus 2 if `fd` can be read.
 pub(crate) const WAIT: &str = "ds_net_wait";

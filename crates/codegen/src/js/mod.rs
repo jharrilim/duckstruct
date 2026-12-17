@@ -29,6 +29,7 @@ const TIME_RUNTIME_ID: &str = "time";
 /// `Duckstruct.Lib.Testing`: whose turn it is among a file's tests.
 const TESTING_RUNTIME_ID: &str = "testing";
 const TASKS_RUNTIME_ID: &str = "tasks";
+const WEBSOCKET_RUNTIME_ID: &str = "websocket";
 /// The runtime of tasks that can be cancelled, and the running one in an async function.
 const TASKS: &str = "Duckstruct.Lib.Tasks";
 const TASK: &str = "__ds_task";
@@ -1419,6 +1420,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
             .borrow_mut()
             .insert(TESTING_RUNTIME_ID);
           format!("Duckstruct.Lib.Testing.{}({})", leaf, args_str)
+        } else if let Some(leaf) = callee.strip_prefix("__ws_") {
+          let mut used = self.used_runtime_ids.borrow_mut();
+          used.insert(WEBSOCKET_RUNTIME_ID);
+          // (Closing is the one that doesn't wait.)
+          let leaf = if self.sync_mode.get() && leaf != "close" {
+            "blocked"
+          } else {
+            leaf
+          };
+          format!("Duckstruct.Lib.WebSocket.{}({})", leaf, args_str)
         } else if callee == "__time_sleep" {
           self.used_runtime_ids.borrow_mut().insert(TIME_RUNTIME_ID);
           let sync = if self.sync_mode.get() { "Sync" } else { "" };

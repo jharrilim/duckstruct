@@ -140,6 +140,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "HttpError",
   "SqliteError",
   "ProcessError",
+  "WebSocketError",
 ];
 
 /// The prelude's types (and its one trait without impls for built-in types) that a
@@ -452,6 +453,29 @@ impl Error for ProcessError {
 }
 "#;
 
+/// The `websocket` module's part of the prelude: `WebSocketError`, for programs that use the
+/// module.
+pub const WEBSOCKET_PRELUDE: &str = r#"
+enum WebSocketError {
+  InvalidUrl { url: string },
+  Refused { url: string, problem: string },
+  Network { error: NetError },
+  BadMessage { url: string, problem: string },
+  Dropped { url: string },
+  Finished { url: string },
+}
+impl Error for WebSocketError {
+  f message(self) = match self {
+    WebSocketError::InvalidUrl { url } => "not a ws:// or wss:// URL: " + url,
+    WebSocketError::Refused { url, problem } => "no WebSocket at " + url + ": " + problem,
+    WebSocketError::Network { error } => error.message(),
+    WebSocketError::BadMessage { url, problem } => "bad message from " + url + ": " + problem,
+    WebSocketError::Dropped { url } => "the connection to " + url + " ended without being closed",
+    WebSocketError::Finished { url } => "the WebSocket to " + url + " is closed",
+  }
+}
+"#;
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
@@ -460,6 +484,7 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("http", HTTP_PRELUDE),
   ("sqlite", SQLITE_PRELUDE),
   ("os", OS_PRELUDE),
+  ("websocket", WEBSOCKET_PRELUDE),
 ];
 
 #[cfg(test)]

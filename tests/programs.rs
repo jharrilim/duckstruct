@@ -31,8 +31,11 @@ use std::process::Command;
 use compile::{Compiler, TargetLang};
 
 mod random;
+#[path = "tls/servers.rs"]
+mod servers;
 #[cfg(feature = "llvm")]
 mod tls;
+mod websocket;
 
 struct Program {
   name: String,
@@ -703,6 +706,64 @@ fn programs_llvm_memory() {
     Ok(stdout)
   });
   insta::assert_snapshot!(reports.into_inner().join("\n"));
+}
+
+/// What arrives just as a `within` gives up isn't lost. The program is kept busy after each
+/// byte is sent, until the read's time is up, so it notices both at once. (It isn't one of
+/// tests/programs, as how much it allocates depends on when things happen.)
+#[cfg(feature = "llvm")]
+#[test]
+fn within_loses_nothing() {
+  let program = Program {
+    name: "within_loses_nothing".to_string(),
+    modules: Vec::new(),
+    source: r#"use net::{ connect, listen, Connection, Listener }
+use time::{ now, sleep, within }
+
+let count = 200
+
+f send_slowly(server: Listener) = with let conn = server.accept().await? {
+  for i in 0..count {
+    conn.write([i % 251].to_bytes()).await?
+    let start = now()
+    while now() < start + 4 { }
+    sleep(2).await
+  }
+  count
+}
+
+// One `within` in another, so that what's read has further to go.
+f read_soon(conn: Connection) = match within(1, conn.read()).await {
+  Result::Ok { value } => value?,
+  Result::Err { error } => Option::Some { value: b"" },
+}
+
+let server = listen("127.0.0.1:0").await?
+let sent = send_slowly(server)
+let conn = connect(server.address()).await?
+let got = while true |{ bytes: b"", late: 0 }| |s| match within(1, read_soon(conn)).await {
+  Result::Ok { value } => match value? {
+    Option::Some { value } => { bytes: s.bytes + value, late: s.late },
+    Option::None => break s,
+  },
+  Result::Err { error } => { bytes: s.bytes, late: s.late + 1 },
+}
+print(sent.await?)
+print(got.bytes.length())
+print(got.bytes == (for i in 0..count { i % 251 }).to_bytes())
+print(got.late > 0)
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let compiler = Compiler::new().with_memory_report(true);
+  let exe = build_llvm(compiler, &program, dir.path()).expect("builds");
+  let (stdout, stderr) = run_with_stderr(&mut Command::new(exe)).expect("runs");
+  assert_eq!(stdout, "200\n200\ntrue\ntrue\n");
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
 }
 
 /// `print` writes each line as it's printed, whatever stdout is, as `console.log` does: a

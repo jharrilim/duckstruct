@@ -1314,7 +1314,8 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
   let entry_parse = parse(&entry_src);
   let entry_root = Root::cast(entry_parse.syntax()).ok_or_else(|| "entry AST".to_string())?;
   let backend = std_backend(m.backend());
-  let (imports, deps) = modules::load_modules(&entry_path, Some(project_root), &entry_root)?;
+  let (imports, deps) =
+    modules::load_modules(&entry_path, Some(project_root), &entry_root, backend)?;
   let entry_tycheck = modules::check_linked(
     entry_root.clone(),
     "main.ds",
