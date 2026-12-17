@@ -73,6 +73,9 @@ pub(crate) enum StrMethod {
   /// other leaves that need only the C library, so a program that asks the time isn't linked
   /// with `net.c`.
   Now,
+  /// The `os` module's `__os_is_tty()`: whether stdin is a terminal (`isatty(0)`). Here for
+  /// the same reason.
+  IsTty,
 }
 
 /// The globals `main` keeps its parameters in, in a program that reads its arguments.
@@ -124,6 +127,7 @@ impl StrMethod {
       StrMethod::ArgCount => "__os_arg_count",
       StrMethod::Arg => "__os_arg",
       StrMethod::Now => "__time_now",
+      StrMethod::IsTty => "__os_is_tty",
     }
   }
 
@@ -651,6 +655,18 @@ impl<'ctx> Rc<'_, 'ctx> {
         let ms = e(b.build_int_add(whole, part, "ms"))?;
         let ms = e(b.build_signed_int_to_float(ms, f64_t, "now"))?;
         e(b.build_return(Some(&ms))).map(|_| ())
+      }),
+      StrMethod::IsTty => self.str_fn(&name, bool_t.into(), &[], |rc, b, _| {
+        let i32_t = rc.context.i32_type();
+        let isatty = rc.libc("isatty", i32_t.fn_type(&[i32_t.into()], false));
+        let r = returned(e(b.build_call(isatty, &[i32_t.const_zero().into()], "r"))?)?;
+        let tty = e(b.build_int_compare(
+          IntPredicate::NE,
+          r.into_int_value(),
+          i32_t.const_zero(),
+          "tty",
+        ))?;
+        e(b.build_return(Some(&tty))).map(|_| ())
       }),
       StrMethod::Arg => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
         let i64_t = rc.context.i64_type();

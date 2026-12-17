@@ -1,7 +1,7 @@
-//! Standard library `os` module (`use os::{ env, args, exit, run, spawn }`): the program and the
-//! system it runs on: its environment variables, its arguments, its exit status, and running
-//! other programs (see docs/design/process.md), which gives a `ProcessError` (which programs
-//! using the module get in their prelude) when one can't be.
+//! Standard library `os` module (`use os::{ env, args, exit, run, spawn, stdin }`): the
+//! program and the system it runs on: its environment variables, its arguments, its exit
+//! status, its stdin, and running other programs (see docs/design/process.md), which gives a
+//! `ProcessError` (which programs using the module get in their prelude) when one can't be.
 //!
 //! - `__env_has(name)`: whether the variable is set (to anything, `""` included).
 //! - `__env_get(name)`: its value, or `""` when it isn't set.
@@ -20,6 +20,11 @@
 //! - `__os_end(handle)`: kills it if it's still running, and closes it.
 //!
 //! These are in `process.c`, with `net.c`.
+//!
+//! - `__os_stdin()`: the handle of the program's own stdin, which `net`'s leaves then read. The
+//!   same each time, so what one read has taken in and not given is there for the next. In
+//!   `net.c`, as it's read as a child's stdout is.
+//! - `__os_is_tty()`: whether stdin is a terminal (`isatty`).
 //!
 //! Native only (docs/design/targets.md). Nothing here is worked out when compiling: the
 //! environment and the arguments are those the program runs with. The module refuses an empty
@@ -165,6 +170,32 @@ impl Reads for Reader {
     let r = await __net_read(self.handle, 3, 0)
     if r.ok { Result::Ok { value: r.data } }
     else { Result::Err { error: __process_error(r.text, self.program, "", 0) } }
+  }
+}
+
+// The program's own stdin, read as a child's stdout is. There's one: every `Stdin` reads the
+// same, and nothing closes it, so it has no `close()`, and isn't for a `with let`.
+pub opaque struct Stdin { handle: number }
+
+// The program's stdin.
+pub f stdin(): Stdin = Stdin { handle: __os_stdin() }
+
+// Whether the program's stdin is a terminal, rather than a pipe, a file or nothing.
+pub f is_tty(): boolean = __os_is_tty()
+
+impl Reads for Stdin {
+  f read(self): Task<Result<Option<bytes>, ProcessError>> = {
+    let r = await __net_read(self.handle, 0, 0)
+    __some(r.ok, r.n == 1, r.data, r.text, "stdin")
+  }
+  f read_line(self): Task<Result<Option<string>, ProcessError>> = {
+    let r = await __net_read(self.handle, 2, 0)
+    __line(r.ok, r.n == 1, r.data, r.text, "stdin")
+  }
+  f read_to_end(self): Task<Result<bytes, ProcessError>> = {
+    let r = await __net_read(self.handle, 3, 0)
+    if r.ok { Result::Ok { value: r.data } }
+    else { Result::Err { error: __process_error(r.text, "stdin", "", 0) } }
   }
 }
 
@@ -317,6 +348,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_ended", crate::net::handle_ty),
     external("__os_stop", crate::net::close_ty),
     external("__os_end", crate::net::close_ty),
+    external("__os_stdin", arg_count_ty),
+    external("__os_is_tty", is_tty_ty),
     external("__net_read", crate::net::read_ty),
     external("__net_write", crate::net::write_ty),
     external("__net_close_write", crate::net::handle_ty),
@@ -373,6 +406,13 @@ fn arg_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::Number(None)],
     ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+fn is_tty_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::Boolean(None))),
   }
 }
 

@@ -3190,6 +3190,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        ("__os_is_tty", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Bool,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::IsTty,
+              args: vec![],
+            },
+          ));
+        }
         ("__time_now", []) if is_external => {
           return Ok(b.emit(
             Kind::Number,
@@ -3897,7 +3906,7 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now => Kind::Number,
-          Contains | StartsWith | EndsWith | IsDecimal | EnvHas => Kind::Bool,
+          Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg => {
             Kind::Str
           }

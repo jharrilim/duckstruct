@@ -1,15 +1,15 @@
 ---
 title: os
-description: A program's arguments, exit status and environment variables, and running other programs.
+description: A program's arguments, exit status, environment variables and stdin, and running other programs.
 ---
 
 ```duckstruct nocheck
-use os::{ args, exit, env, run, spawn, Exit, Output, Stdio }
+use os::{ args, exit, env, stdin, is_tty, run, spawn, Exit, Output, Stdio }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a command-line program needs: its arguments, its exit status, its environment
-variables, and running other programs.
+variables, what it's given on stdin, and running other programs.
 It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
@@ -17,6 +17,8 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `args()` | `[string]`: the arguments the program was started with |
 | `exit(status)` | nothing: the program ends there, with `status` |
 | `env(name)` | `Option<string>`: an environment variable's value |
+| `stdin()` | `Stdin`: what the program is given to read |
+| `is_tty()` | `boolean`: whether stdin is a terminal |
 | `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
 | `spawn(program, args, ...)` | `Result<Child, ProcessError>`: starts another program, to use while it runs |
 
@@ -95,6 +97,73 @@ let port = match env("PORT") {
   Option::None => "8080",
 }
 print("would listen on 0.0.0.0:" + port)   // would listen on 0.0.0.0:8080, without PORT
+```
+
+## Reading stdin
+
+`stdin()` gives a `Stdin`, which reads what the program is given: what's typed in a terminal,
+what's piped in, or a file (`ds run . < notes.txt`). It has the three read methods of a
+[`Child`](#programs-that-keep-running):
+
+| Method | Gives |
+|---|---|
+| `read()` | `Task<Result<Option<bytes>, ProcessError>>`: some of what has arrived, or `None` at the end |
+| `read_line()` | `Task<Result<Option<string>, ProcessError>>`: a line, or `None` at the end |
+| `read_to_end()` | `Task<Result<bytes, ProcessError>>`: all the rest |
+
+`read_line()` gives each line as soon as it has arrived, without its `\n` (or `\r\n`). The last
+line counts even without a `\n`. A line that isn't UTF-8 is a `ProcessError::NotText`, with
+`program` `"stdin"`.
+
+A program that answers what's typed, a line at a time, until the input ends (Ctrl-D in a
+terminal):
+
+```duckstruct
+use os::{ stdin }
+
+let input = stdin()
+let count = while true |0| |n| match input.read_line().await? {
+  Option::Some { value } => {
+    print("you said " + value)
+    n + 1
+  },
+  Option::None => break,
+}
+print("${count} lines")   // 0 lines, with nothing on stdin
+```
+
+To take everything that's piped in, as `printf 'quack' | my-tool` gives it:
+
+```duckstruct
+use os::{ stdin }
+
+let text = stdin().read_to_end().await?.to_text_lossy()
+print(text.length())   // 0, with nothing on stdin
+```
+
+There's only one stdin. Each `stdin()` reads the same, so what one has read past is there
+for the next, and it's never closed: a `Stdin` has no `close()`, and isn't for a
+[`with let`](../../syntax/#closing-what-you-open-with-let). A program started without a
+stdin reads it as empty.
+
+A program that [spawns](#programs-that-keep-running) another with `stdin=Stdio::Inherit`
+gives it what's still to come. What your own reads have already taken in isn't there for it,
+so read from one or the other.
+
+### A terminal or a pipe
+
+`is_tty()` is `true` when stdin is a terminal, where someone is typing, and `false` when it's a
+pipe, a file or nothing. A tool can then choose how to behave:
+
+```duckstruct
+use os::{ stdin, is_tty }
+
+if is_tty() {
+  print("type a question, and Ctrl-D to end")
+} else {
+  let piped = stdin().read_to_end().await?.to_text_lossy()
+  print("answering " + piped.length() + " characters")   // answering 0 characters
+}
 ```
 
 ## Running programs
@@ -285,6 +354,8 @@ enum ProcessError {
   Failed { program: string, code: string }, // anything else, with the system's name for it
 }
 ```
+
+Reading [stdin](#reading-stdin) gives a `ProcessError` too, with `program` `"stdin"`.
 
 A program that uses `os` has `ProcessError` without importing it. It implements
 [`Error`](../prelude/#error), so `?` passes it on, with a message such as

@@ -41,6 +41,7 @@
  *   a connection that's a `pipe`, which goes one way. Only the system calls differ: it's
  *   `read()` and `write()`, and closing it is the end of its writes. `ds_net_wait` watches for
  *   children's ends too.
+ * - The program's own stdin (`ds_net_stdin`) is such a `pipe` too.
  *
  * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
  *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
@@ -1633,6 +1634,28 @@ double ds_net_pipe(int fd) {
   return handle_of(i);
 }
 #endif
+
+/* The program's own stdin (`os::stdin`): a slot read as a child's stdout is, the same one each
+ * time, so what one read has taken in and not given is there for the next. 0 if there's no room.
+ *
+ * It's a copy of fd 0, so that closing it leaves fd 0 to the children that inherit it. It isn't
+ * made non-blocking, as that would be for whatever else shares it too (the shell, after this
+ * program has ended): it's read only once `poll()` says there's something, which a read of a
+ * pipe, a terminal or a file then never waits for. A program started without a stdin reads it
+ * as empty. */
+double ds_net_stdin(void) {
+  static double handle;
+  setup();
+  if (lookup_handle(handle)) return handle;
+  int fd = fcntl(0, F_DUPFD_CLOEXEC, 3);
+  if (fd < 0) fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  int64_t i = new_slot(CONNECTION, fd);
+  if (i < 0) return 0;
+  slots[i].pipe = 1;
+  handle = handle_of(i);
+  return handle;
+}
 
 #ifdef DS_CANCEL
 /* For `cancel.c`: telling a `within` when its time is up, or not to. Where its timer is in
