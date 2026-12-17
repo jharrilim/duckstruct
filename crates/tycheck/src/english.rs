@@ -25,8 +25,9 @@ fn article(word: &str) -> &'static str {
   };
   let rest: String = chars.collect();
   let an = match first {
-    // A letter on its own is read by its name: "an `F`", "a `T`".
-    c if c.is_ascii_alphabetic() && !rest.starts_with(|c: char| c.is_ascii_alphanumeric()) => {
+    // A letter on its own, or before digits, is read by its name: "an `F`", "a `T`",
+    // "an `f64`", "a `u8`".
+    c if c.is_ascii_alphabetic() && !rest.starts_with(|c: char| c.is_ascii_alphabetic()) => {
       "aefhilmnorsx".contains(c)
     }
     'a' | 'e' | 'i' | 'o' => true,
@@ -81,6 +82,9 @@ mod tests {
       ("8", "an `8`"),
       ("11", "an `11`"),
       ("12", "a `12`"),
+      ("u8", "a `u8`"),
+      ("f64", "an `f64`"),
+      ("i32", "an `i32`"),
       ("Error", "an `Error`"),
       ("E::A", "an `E::A`"),
     ] {

@@ -32,7 +32,7 @@ print(ages != older)
 print(ages.remove("ana").remove("bo") == [:])
 
 // Keys of each kind, told apart by it, with one `0` and one NaN.
-let nan = input.n * 0 / 0
+let nan = input.n * 0.0 / 0.0
 let kinds = [input.n: 1, "${input.n}": 2, true: 3, "true": 4, "é".to_bytes(): 5, "é": 6, -0: 7, nan: 8]
 print(kinds[2] + " " + kinds["2"] + " " + kinds[true] + " " + kinds["true"])
 print(kinds[b"\xc3\xa9"] + " " + kinds["é"] + " " + kinds[0] + " " + kinds[nan])

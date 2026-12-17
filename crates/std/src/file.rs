@@ -159,7 +159,7 @@ fn io_read_ty() -> Ty {
 fn io_write_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None), Ty::Bytes(None)],
-    ret: Some(Box::new(outcome("bytes", Ty::Number(None)))),
+    ret: Some(Box::new(outcome("bytes", Ty::number()))),
   }
 }
 
@@ -167,7 +167,7 @@ fn io_write_ty() -> Ty {
 fn fs_ty() -> Ty {
   Ty::Function {
     params: vec![
-      Ty::Number(None),
+      Ty::number(),
       Ty::String(None),
       Ty::String(None),
       Ty::Bytes(None),

@@ -422,6 +422,19 @@ impl<'ctx> Rc<'_, 'ctx> {
         let v = self.load_at(b, f, 0, kind)?;
         let hash = match kind {
           Kind::Number => self.map_call(b, "ds_map_hash_number", i64_t.into(), &[v.into()])?,
+          // Another type of number: hashed as the f64 it's nearest (equal keys, equal
+          // hashes; keys that differ only past an f64's precision share one).
+          Kind::Num(t) => {
+            let f64_t = self.context.f64_type();
+            let n = if t.is_float() {
+              e(b.build_float_ext(v.into_float_value(), f64_t, "n"))?
+            } else if t.is_signed() {
+              e(b.build_signed_int_to_float(v.into_int_value(), f64_t, "n"))?
+            } else {
+              e(b.build_unsigned_int_to_float(v.into_int_value(), f64_t, "n"))?
+            };
+            self.map_call(b, "ds_map_hash_number", i64_t.into(), &[n.into()])?
+          }
           Kind::Str | Kind::Bytes => {
             self.map_call(b, "ds_map_hash_text", i64_t.into(), &[v.into()])?
           }

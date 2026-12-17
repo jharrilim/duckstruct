@@ -42,7 +42,7 @@ mod literals {
     let code = "1";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -69,11 +69,7 @@ mod literals {
     expect_type_for_definition(
       &tycheck,
       "",
-      Ty::array_elements(vec![
-        Ty::Number(Some(1.0)),
-        Ty::Number(Some(2.0)),
-        Ty::Number(Some(3.0)),
-      ]),
+      Ty::array_elements(vec![Ty::int(1), Ty::int(2), Ty::int(3)]),
     );
   }
 
@@ -86,8 +82,8 @@ mod literals {
       &tycheck,
       "",
       Ty::Object(Some(index_map! {
-        "a".to_string() => Ty::Number(Some(1.0)),
-        "b".to_string() => Ty::Number(Some(2.0)),
+        "a".to_string() => Ty::int(1),
+        "b".to_string() => Ty::int(2),
       })),
     );
   }
@@ -103,7 +99,7 @@ mod expressions {
     let code = "if true { 1 } else { 2 }";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -116,7 +112,7 @@ mod expressions {
       "",
       Ty::Function {
         params: vec![],
-        ret: Some(Box::new(Ty::Number(Some(1.0)))),
+        ret: Some(Box::new(Ty::int(1))),
       },
     );
   }
@@ -164,7 +160,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(2));
   }
 
   #[test]
@@ -175,7 +171,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(2));
   }
 
   #[test]
@@ -186,7 +182,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(2));
   }
 
   #[test]
@@ -205,11 +201,7 @@ mod expressions {
     expect_type_for_definition(
       &tycheck,
       "",
-      Ty::array_elements(vec![
-        Ty::Number(Some(1.0)),
-        Ty::Number(Some(2.0)),
-        Ty::Number(Some(3.0)),
-      ]),
+      Ty::array_elements(vec![Ty::int(1), Ty::int(2), Ty::int(3)]),
     );
   }
 
@@ -224,8 +216,8 @@ mod expressions {
       Ty::Function {
         params: vec![Ty::Generic],
         ret: Some(Box::new(Ty::array_elements(vec![
-          Ty::Number(Some(1.0)),
-          Ty::Number(Some(2.0)),
+          Ty::number_value(1.0),
+          Ty::number_value(2.0),
           Ty::Generic,
         ]))),
       },
@@ -260,7 +252,7 @@ mod expressions {
       Ty::Function {
         params: vec![],
         ret: Some(Box::new(Ty::Object(Some(
-          index_map! { "tip".to_string() => Ty::Number(Some(1.0)) },
+          index_map! { "tip".to_string() => Ty::int(1) },
         )))),
       },
     );
@@ -292,7 +284,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test] /* 🥴 */
@@ -303,7 +295,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -314,7 +306,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(2));
   }
 
   #[test]
@@ -356,11 +348,11 @@ mod expressions {
       "c",
       Ty::Function {
         params: vec![Ty::Generic],
-        ret: Some(Box::new(Ty::Number(Some(2.0)))),
+        ret: Some(Box::new(Ty::int(2))),
       },
     );
 
-    expect_type_for_definition(&tycheck, "d", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "d", Ty::int(2));
   }
 
   #[test]
@@ -380,7 +372,7 @@ mod expressions {
         params: vec![Ty::Generic],
         ret: Some(Box::new(Ty::Function {
           params: vec![Ty::Generic],
-          ret: Some(Box::new(Ty::Number(None))),
+          ret: Some(Box::new(Ty::number())),
         })),
       },
     );
@@ -390,11 +382,11 @@ mod expressions {
       "c",
       Ty::Function {
         params: vec![Ty::Generic],
-        ret: Some(Box::new(Ty::Number(Some(11.0)))),
+        ret: Some(Box::new(Ty::int(11))),
       },
     );
 
-    expect_type_for_definition(&tycheck, "d", Ty::Number(Some(11.0)));
+    expect_type_for_definition(&tycheck, "d", Ty::int(11));
   }
 
   #[test]
@@ -418,7 +410,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(3));
   }
 
   #[test]
@@ -429,7 +421,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -440,7 +432,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(2));
   }
 
   #[test]
@@ -460,7 +452,7 @@ mod expressions {
     let v = tycheck.ty_db.definition("").unwrap().value();
     let expr = tycheck.ty_db.expr(v);
     println!("{:#?}", expr);
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -477,7 +469,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(120.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(120));
   }
 
   #[test]
@@ -488,7 +480,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(1));
   }
 
   #[test]
@@ -503,7 +495,7 @@ mod expressions {
       &tycheck,
       "",
       Ty::Object(Some(index_map!(
-        "a".to_string() => Ty::Number(Some(1.0))
+        "a".to_string() => Ty::int(1)
       ))),
     );
   }
@@ -521,7 +513,7 @@ mod expressions {
       &tycheck,
       "",
       Ty::Object(Some(index_map!(
-        "asd".to_string() => Ty::Number(Some(3.0))
+        "asd".to_string() => Ty::int(3)
       ))),
     );
   }
@@ -590,7 +582,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(1));
   }
 
   #[test]
@@ -600,7 +592,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(1));
   }
 
   #[test]
@@ -629,7 +621,7 @@ mod expressions {
         ret: Some(Box::new(Ty::Generic)),
       },
     );
-    expect_type_for_definition(&tycheck, "", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "", Ty::int(3));
   }
 
   #[test]
@@ -642,7 +634,7 @@ mod expressions {
     ";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "b", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "b", Ty::int(1));
   }
 }
 
@@ -653,7 +645,7 @@ mod loops {
   fn a_while_loop_isnt_worked_out() {
     // It may never end, so its value is only known to be of the state's type.
     let code = "let a = while n < 3 |0| |n| n + 1";
-    expect_type_for_definition(&tycheck(code), "a", Ty::Number(None));
+    expect_type_for_definition(&tycheck(code), "a", Ty::i32());
   }
 
   #[test]
@@ -664,12 +656,9 @@ mod loops {
     let root = Root::cast(parse(code).syntax()).unwrap();
     let mut checked = TyCheck::new(hir::lower(root));
     checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
-    expect_type_for_definition(&checked, "a", Ty::array_of(Ty::Number(None)));
-    expect_type_for_definition(
-      &checked,
-      "b",
-      Ty::union([Ty::String(None), Ty::Number(None)]),
-    );
+    // (Pushed onto what has no elements yet, which may be any: any number.)
+    expect_type_for_definition(&checked, "a", Ty::array_of(Ty::number()));
+    expect_type_for_definition(&checked, "b", Ty::union([Ty::String(None), Ty::i32()]));
   }
 
   #[test]
@@ -710,11 +699,7 @@ mod loops {
     expect_type_for_definition(
       &tycheck,
       "a",
-      Ty::array_elements(vec![
-        Ty::Number(Some(2.0)),
-        Ty::Number(Some(4.0)),
-        Ty::Number(Some(6.0)),
-      ]),
+      Ty::array_elements(vec![Ty::int(2), Ty::int(4), Ty::int(6)]),
     );
   }
 
@@ -729,21 +714,21 @@ mod loops {
   fn tycheck_for_fold_sum_determinate() {
     let code = "let a = for x in [1, 2, 3] |0| |acc, i| acc + x;";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(6.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(6));
   }
 
   #[test]
   fn tycheck_for_where_filter_determinate() {
     let code = "let a = for x in [1, 2, 3, 4] where x < 3 |0| |acc, i| acc + x;";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(3));
   }
 
   #[test]
   fn tycheck_for_empty_uses_initializer() {
     let code = "let a = for x in [] |42| |acc| 0;";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(42.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(42));
   }
 
   #[test]
@@ -775,7 +760,7 @@ mod loops {
       "sum",
       Ty::Function {
         params: vec![Ty::Generic],
-        ret: Some(Box::new(Ty::Number(None))),
+        ret: Some(Box::new(Ty::i32())),
       },
     );
   }
@@ -943,7 +928,7 @@ mod traits {
       let x = 1.inc()
     ";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "x", Ty::Number(Some(2.0)));
+    expect_type_for_definition(&tycheck, "x", Ty::int(2));
   }
 
   #[test]
@@ -963,7 +948,7 @@ mod traits {
       let x = obj.ping()
     ";
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "x", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "x", Ty::int(1));
   }
 
   #[test]
@@ -1230,14 +1215,14 @@ mod recursion {
     let root = Root::cast(parse(code).syntax()).unwrap();
     let mut checked = TyCheck::new(hir::lower(root));
     checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
-    expect_type_for_definition(&checked, "r", Ty::Number(Some(6.0)));
+    expect_type_for_definition(&checked, "r", Ty::i32_value(6));
   }
 
   #[test]
   fn a_let_named_like_the_function_its_in_is_that_let() {
     // Its name, inside, is the `let` rather than the function (a recursive call).
     let code = "f shadow(n) { let shadow = f(k) = k * 100; shadow(n) }\nlet a = shadow(3)";
-    expect_type_for_definition(&tycheck(code), "a", Ty::Number(Some(300.0)));
+    expect_type_for_definition(&tycheck(code), "a", Ty::int(300));
   }
 
   #[test]
@@ -1249,7 +1234,7 @@ mod recursion {
       ("f g(n) { let a = f(k) = k; let a = if n > 1 { f(k) = k * 10 } else { a }; a(n) }\nlet r = g(1)", 1.0),
       ("let top = f(k) = k + 5\nlet top = f(k) = top(k) * 3\nlet r = top(1)", 18.0),
     ] {
-      expect_type_for_definition(&tycheck(code), "r", Ty::Number(Some(value)));
+      expect_type_for_definition(&tycheck(code), "r", Ty::int(value as i128));
     }
   }
 
@@ -1258,7 +1243,7 @@ mod recursion {
     let code = "f fact(n) { if n <= 1 { 1 } else { n * fact(n - 1) } }\nlet a = fact(5)";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(120.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(120));
   }
 
   #[test]
@@ -1270,7 +1255,7 @@ mod recursion {
                 let a = show(5)";
     let tycheck = tycheck(code);
 
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(120.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(120));
   }
 
   #[test]
@@ -1284,7 +1269,7 @@ mod recursion {
       let tycheck = tycheck(code);
       let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
       // (A type stays on its thread: what's sent is whether it's the one expected.)
-      let folded = ty == Some(Ty::Number(Some(30.0)));
+      let folded = ty == Some(Ty::int(30));
       let _ = done.send((
         folded,
         format!("{:?}", ty),
@@ -1309,7 +1294,7 @@ mod recursion {
       let tycheck = tycheck(code);
       let ty = tycheck.ty_db.definition_expr("a").map(|e| e.ty());
       // (A type stays on its thread: what's sent is whether it's a number.)
-      let number = matches!(ty, Some(Ty::Number(_)));
+      let number = matches!(ty, Some(Ty::Number(..)));
       let _ = done.send((
         number,
         format!("{:?}", ty),
@@ -1326,7 +1311,7 @@ mod recursion {
   #[test]
   fn tycheck_small_branching_recursion_still_folds() {
     let code = "f fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }\nlet a = fib(10)";
-    expect_type_for_definition(&tycheck(code), "a", Ty::Number(Some(55.0)));
+    expect_type_for_definition(&tycheck(code), "a", Ty::int(55));
   }
 
   #[test]
@@ -1439,7 +1424,7 @@ mod purity {
       SHAPES
     );
     assert!(value_is_pure(&code, "a"));
-    expect_type_for_definition(&tycheck(&code), "a", Ty::Number(Some(9.0)));
+    expect_type_for_definition(&tycheck(&code), "a", Ty::number_value(9.0));
   }
 
   #[test]
@@ -1498,7 +1483,7 @@ mod struct_fields {
   fn field_access_has_the_fields_value() {
     let code = format!("{}let p = Point {{ x: 1, y: 2 }}\nlet a = p.x", POINT);
     let tycheck = tycheck(&code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::number_value(1.0));
     let p = tycheck.ty_db.definition_expr("p").map(|e| e.ty().deconst());
     assert_eq!(p, Some(Ty::Instance("Point".into(), Vec::new(), None)));
   }
@@ -1511,8 +1496,8 @@ mod struct_fields {
       POINT
     );
     let tycheck = tycheck(&code);
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(21.0)));
-    expect_type_for_definition(&tycheck, "b", Ty::Number(Some(28.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::number_value(21.0));
+    expect_type_for_definition(&tycheck, "b", Ty::number_value(28.0));
   }
 
   #[test]
@@ -1530,7 +1515,7 @@ mod struct_fields {
       ty("e").map(|t| t.written().to_string()),
       Some("number | string".to_string())
     );
-    assert_eq!(ty("xs"), Some(Ty::array_of(Ty::Number(None))));
+    assert_eq!(ty("xs"), Some(Ty::array_of(Ty::number())));
   }
 
   #[test]
@@ -1619,7 +1604,7 @@ mod let_annotations {
   #[test]
   fn matching_annotations_keep_the_value_type() {
     let tycheck = tycheck("let n: number = 1 + 2\nlet s: string = \"a\"\nlet b: boolean = n > 2");
-    expect_type_for_definition(&tycheck, "n", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "n", Ty::number_value(3.0));
     expect_type_for_definition(&tycheck, "b", Ty::Boolean(Some(true)));
   }
 
@@ -1705,9 +1690,9 @@ mod param_annotations {
   #[test]
   fn annotated_functions_still_fold() {
     let tycheck = tycheck("f double(x: number): number { x * 2 }\nlet a = double(3)");
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(6.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::number_value(6.0));
     let tycheck = tycheck_lambda();
-    expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "r", Ty::number_value(3.0));
   }
 
   fn tycheck_lambda() -> TyCheck {
@@ -1743,7 +1728,7 @@ mod param_annotations {
     // An unknown body type takes the declared return type.
     let tycheck = tycheck("f id(x): number { x }");
     match tycheck.ty_db.definition_expr("id").map(|e| e.ty()) {
-      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::number()),
       other => panic!("unexpected type: {:?}", other),
     }
   }
@@ -1881,10 +1866,10 @@ mod destructuring {
   #[test]
   fn bindings_get_their_parts_types() {
     let tycheck = tycheck("let { x, y: label } = { x: 1, y: \"s\" }\nlet [a, _, c] = [1, 2, 3]");
-    expect_type_for_definition(&tycheck, "x", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "x", Ty::int(1));
     expect_type_for_definition(&tycheck, "label", Ty::String(Some("s".into())));
-    expect_type_for_definition(&tycheck, "a", Ty::Number(Some(1.0)));
-    expect_type_for_definition(&tycheck, "c", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "a", Ty::int(1));
+    expect_type_for_definition(&tycheck, "c", Ty::int(3));
     // `_` binds nothing.
     assert!(tycheck.ty_db.definition_expr("_").is_none());
   }
@@ -1892,7 +1877,7 @@ mod destructuring {
   #[test]
   fn nested_patterns() {
     let tycheck = tycheck("let { a: [first, { b }] } = { a: [1, { b: \"deep\" }] }");
-    expect_type_for_definition(&tycheck, "first", Ty::Number(Some(1.0)));
+    expect_type_for_definition(&tycheck, "first", Ty::i32_value(1));
     expect_type_for_definition(&tycheck, "b", Ty::String(Some("deep".into())));
   }
 
@@ -1928,7 +1913,7 @@ mod destructuring {
     let code = "f g(p) { let { x } = p; x }\nlet r = g({ x: 3 })";
     assert!(errors(code).is_empty(), "{:?}", errors(code));
     let tycheck = tycheck(code);
-    expect_type_for_definition(&tycheck, "r", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&tycheck, "r", Ty::int(3));
   }
 }
 
@@ -1985,7 +1970,7 @@ mod function_joins {
         *ret,
         Ty::Function {
           params: vec![Ty::Generic],
-          ret: Some(Box::new(Ty::Number(None))),
+          ret: Some(Box::new(Ty::number())),
         }
       ),
       other => panic!("unexpected type: {:?}", other),
@@ -2055,7 +2040,7 @@ mod array_element_types {
   fn elements_of_an_annotated_array_have_its_element_type() {
     let tycheck = check("f sum(xs: [number]) { for x in xs |0| |acc, i| acc + x }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    assert_eq!(ret_of(&tycheck, "sum"), Ty::Number(None));
+    assert_eq!(ret_of(&tycheck, "sum"), Ty::number());
   }
 
   #[test]
@@ -2070,7 +2055,7 @@ mod array_element_types {
     // result's elements one by one instead).
     let tycheck = check("f build(xs: [number]) { for x in xs |[]| |acc, i| acc.push(x * 2) }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    assert_eq!(ret_of(&tycheck, "build"), Ty::array_of(Ty::Number(None)));
+    assert_eq!(ret_of(&tycheck, "build"), Ty::array_of(Ty::number()));
   }
 
   #[test]
@@ -2079,11 +2064,10 @@ mod array_element_types {
     let tycheck =
       check("f show(n: number) { let xs = [n, \"a\"].push(\"b\").push(1); xs.length() }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    let mixed =
-      ArrayTy::Elements(vec![Ty::Number(Some(1.0)), Ty::String(None), Ty::Number(None)].into());
+    let mixed = ArrayTy::Elements(vec![Ty::int(1), Ty::String(None), Ty::number()].into());
     assert_eq!(
       mixed.element(),
-      Ty::Union(vec![Ty::Number(None), Ty::String(None)])
+      Ty::Union(vec![Ty::String(None), Ty::number()])
     );
     // An element not known yet makes the element type unknown.
     let unknown = ArrayTy::Elements(vec![Ty::Generic, Ty::String(None)].into());
@@ -2119,14 +2103,17 @@ mod union_types {
   }
 
   fn number_or_string() -> Ty {
-    Ty::union([Ty::Number(None), Ty::String(None)])
+    Ty::union([Ty::number(), Ty::String(None)])
   }
 
   #[test]
   fn branches_of_different_types_make_a_union() {
     let tycheck = check("f pick(c) { if c { 1 } else { \"a\" } }");
     assert_eq!(errors(&tycheck), Vec::<String>::new());
-    assert_eq!(ret_of(&tycheck, "pick"), number_or_string());
+    assert_eq!(
+      ret_of(&tycheck, "pick"),
+      Ty::Union(vec![Ty::i32(), Ty::String(None)])
+    );
     assert_eq!(number_or_string().to_string(), "number | string");
   }
 
@@ -2173,13 +2160,10 @@ mod union_types {
 
   #[test]
   fn unions_are_normalized() {
-    assert_eq!(
-      Ty::union([Ty::Number(Some(1.0)), Ty::Number(Some(2.0))]),
-      Ty::Number(None)
-    );
+    assert_eq!(Ty::union([Ty::int(1), Ty::int(2)]), Ty::i32());
     assert_eq!(
       Ty::union([number_or_string(), Ty::String(None), Ty::Boolean(None)]),
-      Ty::Union(vec![Ty::Number(None), Ty::String(None), Ty::Boolean(None)])
+      Ty::Union(vec![Ty::number(), Ty::String(None), Ty::Boolean(None)])
     );
   }
 }
@@ -2266,10 +2250,7 @@ mod fold_types {
     );
     assert_eq!(messages(&tycheck), Vec::<String>::new());
     assert_eq!(written(&tycheck, "some").as_deref(), Some("Option<number>"));
-    assert_eq!(
-      written(&tycheck, "known").as_deref(),
-      Some("Option<number>")
-    );
+    assert_eq!(written(&tycheck, "known").as_deref(), Some("Option<i32>"));
   }
 
   #[test]
@@ -2471,7 +2452,7 @@ mod trait_types {
   fn a_trait_methods_return_type_comes_from_its_signature() {
     let tycheck = check(&format!("{AREA}f describe(shape: Area) {{ shape.area() }}"));
     match tycheck.ty_db.definition_expr("describe").map(|e| e.ty()) {
-      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::number()),
       other => panic!("unexpected type: {:?}", other),
     }
   }
@@ -2520,7 +2501,7 @@ mod narrowing {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     assert_eq!(
       ret_of(&tycheck, "f1"),
-      Ty::union([Ty::Number(None), Ty::String(None)])
+      Ty::union([Ty::number(), Ty::String(None)])
     );
     let wrong = check("f f2(x: number | string) { if x is number { x } else { -x } }");
     assert!(!errors(&wrong).is_empty(), "the else branch holds a string");
@@ -2566,7 +2547,7 @@ mod narrowing {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     assert_eq!(
       ret_of(&tycheck, "o"),
-      Ty::union([Ty::Number(None), Ty::String(None)])
+      Ty::union([Ty::i32(), Ty::String(None)])
     );
     // `&&`'s else branch can't say which side failed.
     let wrong = check("f w(x: number | string) { if x is number && x > 1 { 0 } else { -x } }");
@@ -2583,7 +2564,7 @@ mod narrowing {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     assert_eq!(
       ret_of(&tycheck, "r"),
-      Ty::union([Ty::String(None), Ty::Number(None)])
+      Ty::union([Ty::String(None), Ty::number()])
     );
   }
 
@@ -2634,7 +2615,7 @@ mod matching {
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
     assert_eq!(
       ret_of(&tycheck, "m"),
-      Ty::union([Ty::Number(None), Ty::String(None)])
+      Ty::union([Ty::number(), Ty::String(None)])
     );
   }
 
@@ -2806,7 +2787,7 @@ mod operand_rules {
     assert_eq!(messages(&tycheck, true), Vec::<String>::new());
     // Only the number member takes `+ 1`: the result is a number, not a union.
     match tycheck.ty_db.definition_expr("a").map(|e| e.ty()) {
-      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::Number(None)),
+      Some(Ty::Function { ret: Some(ret), .. }) => assert_eq!(*ret, Ty::number()),
       other => panic!("unexpected type: {:?}", other),
     }
   }
@@ -3057,9 +3038,9 @@ mod string_methods {
     );
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
-    assert_eq!(ty("a"), Some(Ty::Number(Some(6.0))));
+    assert_eq!(ty("a"), Some(Ty::i32_value(6)));
     assert_eq!(ty("b"), Some(Ty::String(Some("él".into()))));
-    assert_eq!(ty("c"), Some(Ty::Number(Some(2.0))));
+    assert_eq!(ty("c"), Some(Ty::i32_value(2)));
     assert_eq!(ty("d"), Some(Ty::String(Some("hi".into()))));
     assert_eq!(
       ty("e"),
@@ -3169,10 +3150,7 @@ mod rest_patterns {
     let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
     assert_eq!(
       ty("rest"),
-      Some(Ty::array_elements(vec![
-        Ty::Number(Some(2.0)),
-        Ty::Number(Some(3.0))
-      ]))
+      Some(Ty::array_elements(vec![Ty::int(2), Ty::int(3)]))
     );
     assert_eq!(ty("none"), Some(Ty::array_elements(vec![])));
   }
@@ -3251,10 +3229,10 @@ mod tasks {
     );
     assert!(!tycheck.diagnostics.has_errors());
     let task = |t: Ty| Some(Ty::Task(Box::new(t)));
-    assert_eq!(ty(&tycheck, "a"), task(Ty::Number(Some(1.0))));
-    assert_eq!(ty(&tycheck, "b"), task(Ty::Number(Some(2.0))));
-    assert_eq!(ty(&tycheck, "c"), Some(Ty::Number(Some(2.0))));
-    assert_eq!(ty(&tycheck, "d"), Some(Ty::Number(Some(2.0))));
+    assert_eq!(ty(&tycheck, "a"), task(Ty::int(1)));
+    assert_eq!(ty(&tycheck, "b"), task(Ty::int(2)));
+    assert_eq!(ty(&tycheck, "c"), Some(Ty::int(2)));
+    assert_eq!(ty(&tycheck, "d"), Some(Ty::int(2)));
   }
 
   #[test]
@@ -3275,7 +3253,7 @@ mod tasks {
     assert_eq!(
       ty(&tycheck, "xs"),
       Some(Ty::array_elements(vec![
-        Ty::Number(Some(1.0)),
+        Ty::int(1),
         Ty::String(Some("a".into()))
       ]))
     );
@@ -3344,15 +3322,15 @@ mod generics {
       ty("p").map(|t| t.deconst()),
       Some(Ty::Instance(
         "Pair".into(),
-        vec![Ty::Number(None), Ty::String(None)],
+        vec![Ty::i32(), Ty::String(None)],
         None
       ))
     );
     // A field of a struct instance has its type, as for any struct, with its value.
-    assert_eq!(ty("head"), Some(Ty::Number(Some(1.0))));
+    assert_eq!(ty("head"), Some(Ty::i32_value(1)));
     assert_eq!(
       ty("mixed").map(|t| t.written().to_string()),
-      Some("Pair<[number | string], boolean>".to_string())
+      Some("Pair<[i32 | string], boolean>".to_string())
     );
   }
 
@@ -3391,7 +3369,7 @@ mod generic_functions {
         .ty_db
         .definition_expr("q")
         .map(|e| e.ty().written().to_string()),
-      Some("Pair<string, number>".to_string())
+      Some("Pair<string, i32>".to_string())
     );
   }
 
@@ -3421,7 +3399,7 @@ mod generic_functions {
       x.map(|t| t.written().to_string()).unwrap_or_default()
     };
     let wrap = "struct Box<T> { it: T }\nf wrap<T>(x: T | [T], y: T): Box<T> = Box { it: y }\n";
-    assert_eq!(written(&format!("{wrap}let x = wrap(1, 2)")), "Box<number>");
+    assert_eq!(written(&format!("{wrap}let x = wrap(1, 2)")), "Box<i32>");
     assert_eq!(
       written(&format!("{wrap}let x = wrap([\"a\"], \"b\")")),
       "Box<string>"
@@ -3439,11 +3417,11 @@ mod generic_functions {
     let slot = "struct Slot<T> { held: T | [T] }\n";
     assert_eq!(
       written(&format!("{slot}let x = Slot {{ held: 1 }}")),
-      "Slot<number>"
+      "Slot<i32>"
     );
     assert_eq!(
       written(&format!("{slot}let x = Slot {{ held: [1] }}")),
-      "Slot<number>"
+      "Slot<i32>"
     );
   }
 
@@ -3486,7 +3464,7 @@ mod task_types {
     assert!(!tycheck.diagnostics.has_errors());
     assert_eq!(
       tycheck.ty_db.definition_expr("n").map(|e| e.ty()),
-      Some(Ty::Number(Some(2.0)))
+      Some(Ty::number_value(2.0))
     );
   }
 }
@@ -3808,7 +3786,7 @@ mod declared_type_arguments {
   fn a_type_parameter_keeps_what_the_call_gives_it() {
     let t = check("f wrap<T>(x: T): Option<T> = Option::Some { value: x }\nlet w = wrap(1)");
     assert!(!t.diagnostics.has_errors(), "{:?}", t.diagnostics.items());
-    assert_eq!(written(&t, "w"), "Option::Some<number>");
+    assert_eq!(written(&t, "w"), "Option::Some<i32>");
   }
 }
 
@@ -3867,7 +3845,7 @@ mod loop_break {
       t.diagnostics.items()
     );
     assert_eq!(written(&t, "largest"), "f([number]): Option<number>");
-    assert_eq!(written(&t, "last"), "f([string], string): Option<number>");
+    assert_eq!(written(&t, "last"), "f([string], string): Option<i32>");
     assert_eq!(written(&t, "sum"), "f([number]): Result<number, string>");
   }
 
@@ -4009,7 +3987,7 @@ mod array_search {
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(display(&t, "a"), "'a+b'");
     assert_eq!(display(&t, "b"), "'x, y'");
-    assert_eq!(display(&t, "c"), "Option::Some<number>");
+    assert_eq!(display(&t, "c"), "Option::Some<f64>");
     assert_eq!(display(&t, "d"), "Option::None");
   }
 
@@ -4059,7 +4037,7 @@ mod array_search {
       [
         "cannot sort by `boolean`",
         "cannot sort by `number | string`",
-        "cannot sort by `{ n: number }`"
+        "cannot sort by `{ n: i32 }`"
       ]
     );
   }
@@ -4125,7 +4103,7 @@ mod array_search {
     let t = check("f first(xs: [number]) = xs.find(f(x) = x > 2)\nf at(xs: [string]) = xs.position(f(x) = x == \"a\")\nf some(xs: [number]) = xs.any(f(x) = x > 2)\nf every(xs: [number]) = xs.all(f(x) = x > 2)");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(written(&t, "first"), "f([number]): Option<number>");
-    assert_eq!(written(&t, "at"), "f([string]): Option<number>");
+    assert_eq!(written(&t, "at"), "f([string]): Option<i32>");
     assert_eq!(written(&t, "some"), "f([number]): boolean");
     assert_eq!(written(&t, "every"), "f([number]): boolean");
   }
@@ -4138,7 +4116,7 @@ mod array_search {
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(display(&t, "some"), "true");
     assert_eq!(display(&t, "every"), "false");
-    assert_eq!(display(&t, "found"), "Option::Some<number>");
+    assert_eq!(display(&t, "found"), "Option::Some<i32>");
   }
 
   #[test]
@@ -4155,7 +4133,7 @@ mod array_search {
   fn a_programs_option_declared_the_same_is_the_preludes() {
     let t = check("let a = [1].find(f(x) = true)\nenum Option<A> { Some { value: A }, None }\nf g(o: Option<number>) = match o { Option::Some { value } => value, Option::None => 0 }\nlet b = g([1].get(0))\nlet c = g(for x in [1, 2] || |acc, i| acc + x)");
     assert_eq!(errors(&t), Vec::<String>::new());
-    assert_eq!(display(&t, "c"), "number");
+    assert_eq!(display(&t, "c"), "i32");
   }
 
   #[test]
@@ -4431,7 +4409,7 @@ mod known_arrays {
     assert_eq!(display(&t, "total"), "55");
     assert_eq!(display(&t, "some"), "true");
     assert_eq!(display(&t, "every"), "false");
-    assert_eq!(display(&t, "found"), "Option::Some<number>");
+    assert_eq!(display(&t, "found"), "Option::Some<i32>");
   }
 
   #[test]
@@ -4530,7 +4508,7 @@ mod for_patterns {
     let t = check("for { x: 1, y } in [{ x: 1, y: 2 }] { y }");
     assert_eq!(errors(&t), ["a `for` pattern can't test values"]);
     let t = check("for [a, b] in [1, 2] { a }");
-    assert_eq!(errors(&t), ["cannot destructure a `number` as an array"]);
+    assert_eq!(errors(&t), ["cannot destructure an `i32` as an array"]);
   }
 }
 
@@ -4573,8 +4551,8 @@ mod maps {
     types(
       "let a = [\"x\": 1, \"y\": 2]\nlet b = [1: \"x\", \"y\": true]\nlet c = [:]\nlet d: Map<string, number> = [:]",
       &[
-        ("a", "Map<string, number>"),
-        ("b", "Map<number | string, string | boolean>"),
+        ("a", "Map<string, i32>"),
+        ("b", "Map<i32 | string, string | boolean>"),
         ("c", "[:]"),
         ("d", "Map<string, number>"),
       ],
@@ -4586,12 +4564,12 @@ mod maps {
     types(
       "let m = [\"x\": 1]\nlet a = m[\"x\"]\nlet b = m.length()\nlet c = m.has(\"x\")\nlet d = m.get(\"x\")\nlet e = m.keys()\nlet g = m.entries()",
       &[
-        ("a", "number"),
-        ("b", "number"),
+        ("a", "i32"),
+        ("b", "i32"),
         ("c", "boolean"),
-        ("d", "Option<number>"),
+        ("d", "Option<i32>"),
         ("e", "[string]"),
-        ("g", "[{ key: string, value: number }]"),
+        ("g", "[{ key: string, value: i32 }]"),
       ],
     );
   }
@@ -4601,18 +4579,18 @@ mod maps {
     types(
       "let a = [:].set(\"x\", 1)\nlet b = for w in \"a b\".split(\" \") |[:]| |acc| acc.set(w, acc.get_or(w, 0) + 1)\nlet c = [:].update(1, [], f(xs) = xs.push(\"a\"))",
       &[
-        ("a", "Map<string, number>"),
-        ("b", "Map<string, number>"),
-        ("c", "Map<number, [string]>"),
+        ("a", "Map<string, i32>"),
+        ("b", "Map<string, i32>"),
+        ("c", "Map<i32, [string]>"),
       ],
     );
     // In a loop's state, and one in a map.
     types(
       "let a = for x in [1, 2] |{ seen: [:] }| |s| { seen: s.seen.set(x, true) }\nlet b = while true |[:]| |m| if m.length() > 2 { break } else { m.set(m.length(), \"\") }\nlet c = for x in [1, 2] |[:]| |m| m.set(x, m.get_or(x, [:]).set(\"a\", x))",
       &[
-        ("a", "{ seen: Map<number, boolean> }"),
-        ("b", "Map<number, string>"),
-        ("c", "Map<number, Map<string, number>>"),
+        ("a", "{ seen: Map<i32, boolean> }"),
+        ("b", "Map<i32, string>"),
+        ("c", "Map<i32, Map<string, i32>>"),
       ],
     );
     assert_eq!(
@@ -4628,7 +4606,7 @@ mod maps {
   fn values_that_are_variants_are_of_the_enum() {
     types(
       "let a = [\"x\": Option::None].set(\"y\", Option::Some { value: 1 })",
-      &[("a", "Map<string, Option<number>>")],
+      &[("a", "Map<string, Option<i32>>")],
     );
   }
 
@@ -4636,7 +4614,7 @@ mod maps {
   fn a_loop_goes_through_the_entries() {
     types(
       "let m = [\"x\": 1]\nlet a = for { key, value } in m { key + value }\nlet b = for e in m where e.value > 0 |0| |acc, i| acc + e.value * i",
-      &[("a", "[string]"), ("b", "number")],
+      &[("a", "[string]"), ("b", "i32")],
     );
   }
 
@@ -4644,7 +4622,7 @@ mod maps {
   fn a_map_is_told_from_an_array_and_an_object() {
     types(
       "f g(x: Map<string, number> | [number] | { a: number }) = match x { Map m => m.length(), array a => a[0], object o => o.a }\nlet a = g([\"x\": 1])\nlet b = [:] is Map\nlet c = [:] is object",
-      &[("a", "number")],
+      &[("a", "i32")],
     );
     let t = check("let b = [:] is Map\nlet c = [:] is object");
     assert_eq!(
@@ -4661,7 +4639,7 @@ mod maps {
   fn generic_functions_take_one_apart() {
     types(
       "f keys<K, V>(m: Map<K, V>): [K] = m.keys()\nlet a = keys([1: \"a\"])",
-      &[("a", "[number]")],
+      &[("a", "[i32]")],
     );
   }
 
@@ -4671,14 +4649,14 @@ mod maps {
     types(
       &format!("{decls}let a = [Color::Red: 1].set(Color::Other {{ name: \"x\" }}, 2)\nlet b = [Point {{ x: 1, y: 2 }}: Color::Red]\nlet c: Map<Tree, number> = [:]\nlet d = [Option::Some {{ value: 1 }}: 1]"),
       &[
-        ("a", "Map<Color, number>"),
+        ("a", "Map<Color, i32>"),
         ("b", "Map<Point, Color>"),
         ("c", "Map<Tree, number>"),
-        ("d", "Map<Option<number>, number>"),
+        ("d", "Map<Option<i32>, i32>"),
       ],
     );
     let t = check("struct Box<T> { it: T }\nlet a = [Box { it: [1] }: 1]");
-    assert_eq!(errors(&t), ["a `Box<[number]>` can't be a map's key"]);
+    assert_eq!(errors(&t), ["a `Box<[i32]>` can't be a map's key"]);
   }
 
   /// What's indexed with a key may be a map, until a call says.
@@ -4686,7 +4664,7 @@ mod maps {
   fn a_parameter_read_at_a_key_may_be_a_map() {
     types(
       "f g(m) = m[\"a\"] + 1\nlet a = g([\"a\": 1])",
-      &[("a", "number")],
+      &[("a", "i32")],
     );
     assert_eq!(
       errors(&check("f g(m) = m[\"a\"]\nlet a = g([1])")),
@@ -4699,7 +4677,7 @@ mod maps {
   fn a_program_may_have_a_map_of_its_own() {
     types(
       "struct Map { n: number }\ntrait Sized { f size(self); }\nimpl Sized for Map { f size(self) = self.n }\nf g(m: Map) = m.n\nlet a = g(Map { n: 1 })\nlet b = Map { n: 2 }.size()\nlet c = [\"x\": 1].get(\"x\")",
-      &[("a", "number"), ("b", "number"), ("c", "Option<number>")],
+      &[("a", "number"), ("b", "number"), ("c", "Option<i32>")],
     );
     assert!(!errors(&check(
       "struct Map { n: number }\ntrait Sized { f size(self); }\nimpl Sized for Map { f size(self) = self.n }\nlet a = [\"x\": 1].size()"
@@ -4749,7 +4727,7 @@ mod indexing {
     let t = check("f at(xs: [number], i: number) = xs[i]\nf pick(i: number) = [1, \"one\"][i]");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(display(&t, "at"), "([number], number) => number");
-    assert_eq!(display(&t, "pick"), "(number) => number | string");
+    assert_eq!(display(&t, "pick"), "(number) => i32 | string");
   }
 
   #[test]
@@ -4761,7 +4739,7 @@ mod indexing {
       ),
       ("[][0]", "index 0 is past the end of an array of 0 elements"),
       ("[1, 2][-1]", "index -1 is before the first element"),
-      ("[1, 2][0.5]", "index 0.5 isn't a whole number"),
+      ("[1, 2][0.5]", "an index is an integer, not an `f64`"),
       ("[1, 2][\"a\"]", "cannot index an array with a `string`"),
       ("\"ab\"[0]", "cannot index a `string`"),
       ("let o = { a: 1 }\no[0]", "cannot index a `{ a: number }`"),
@@ -4775,7 +4753,7 @@ mod indexing {
     let t = check("let xs = [10, 20, 30]\nlet a = xs.get(1)\nlet b = xs.get(3)\nf at(ys: [number], i: number) = ys.get(i)\nf pick(i: number) = [1, \"one\"].get(i)");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     // A written index in range gives `Some`, one out of range `None`; any other, either.
-    assert_eq!(display(&t, "a"), "Option::Some<number>");
+    assert_eq!(display(&t, "a"), "Option::Some<i32>");
     assert_eq!(display(&t, "b"), "Option::None");
     assert_eq!(
       display(&t, "at"),
@@ -4783,7 +4761,7 @@ mod indexing {
     );
     assert_eq!(
       display(&t, "pick"),
-      "(number) => Option::Some<number | string> | Option::None"
+      "(number) => Option::Some<i32 | string> | Option::None"
     );
   }
 
@@ -4832,11 +4810,10 @@ mod ranges {
 
   #[test]
   fn a_short_range_with_known_ends_lists_its_numbers() {
-    let t = check("let a = 0..3\nlet b = 1..=3\nlet c = 0.5..2\nlet total = for i in 1..=4 |0| |acc, k| acc + i");
+    let t = check("let a = 0..3\nlet b = 1..=3\nlet total = for i in 1..=4 |0| |acc, k| acc + i");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
     assert_eq!(display(&t, "a"), "[0, 1, 2]");
     assert_eq!(display(&t, "b"), "[1, 2, 3]");
-    assert_eq!(display(&t, "c"), "[0.5, 1.5]");
     assert_eq!(display(&t, "total"), "10");
   }
 
@@ -4844,9 +4821,9 @@ mod ranges {
   fn a_long_empty_or_unknown_range_is_an_array_of_numbers() {
     let t = check("let a = 0..1000\nlet b = 3..3\nlet c = 5..1\nf r(n: number) = 0..n");
     assert!(errors(&t).is_empty(), "{:?}", errors(&t));
-    assert_eq!(display(&t, "a"), "[number]");
-    assert_eq!(display(&t, "b"), "[number]");
-    assert_eq!(display(&t, "c"), "[number]");
+    assert_eq!(display(&t, "a"), "[i32]");
+    assert_eq!(display(&t, "b"), "[i32]");
+    assert_eq!(display(&t, "c"), "[i32]");
     assert_eq!(display(&t, "r"), "(number) => [number]");
   }
 
@@ -4854,11 +4831,15 @@ mod ranges {
   fn a_ranges_ends_are_numbers() {
     assert_eq!(
       errors(&check("0..\"a\"")),
-      ["a range's end must be a number"]
+      ["a range's end must be an integer"]
     );
     assert_eq!(
       errors(&check("true..3")),
-      ["a range's start must be a number"]
+      ["a range's start must be an integer"]
+    );
+    assert_eq!(
+      errors(&check("0.5..2")),
+      ["a range's start must be an integer"]
     );
   }
 }
@@ -4904,9 +4885,9 @@ f g(x: number) = "x is ${x}""#,
     assert_eq!(display(&t, "a"), "'hi Ada, true'");
     assert_eq!(display(&t, "b"), "'n: 1'");
     assert_eq!(display(&t, "c"), "'n: -2'");
-    // The program writes these.
+    // The program writes a float. (An integer `-0` is `0`.)
     assert_eq!(display(&t, "d"), "string");
-    assert_eq!(display(&t, "e"), "string");
+    assert_eq!(display(&t, "e"), "'n: 0'");
     assert_eq!(display(&t, "g"), "(number) => string");
   }
 
@@ -4914,7 +4895,7 @@ f g(x: number) = "x is ${x}""#,
   fn only_strings_numbers_and_booleans_go_in_a_string() {
     assert_eq!(
       errors(&check(r#""${[1]}""#)),
-      ["cannot put a `[number]` in a string"]
+      ["cannot put a `[i32]` in a string"]
     );
     assert_eq!(
       errors(&check(r#""${ {a: 1} }""#)),
@@ -4928,7 +4909,8 @@ mod infinity {
 
   #[test]
   fn infinity_and_nan_display_as_javascript_writes_them() {
-    let root = Root::cast(parse("let a = 1 / 0\nlet b = -1 / 0\nlet c = 0 / 0").syntax()).unwrap();
+    let root =
+      Root::cast(parse("let a = 1.0 / 0\nlet b = -1.0 / 0\nlet c = 0.0 / 0").syntax()).unwrap();
     let mut tycheck = TyCheck::new(hir::lower(root));
     tycheck.infer();
     let display = |name: &str| {
@@ -4974,7 +4956,7 @@ mod optional_parameters {
       ("foo(z=5, x=4)", [4.0, 2.0, 5.0]),
     ] {
       let t = tycheck(&format!("{FOO}let a = {call}"));
-      let elements = gives.iter().map(|n| Ty::Number(Some(*n))).collect();
+      let elements = gives.iter().map(|n| Ty::int(*n as i128)).collect();
       expect_type_for_definition(&t, "a", Ty::array_elements(elements));
     }
   }
@@ -5038,7 +5020,7 @@ mod optional_parameters {
     let t = tycheck(&format!(
       "{limit}f h(limit: string) = g()\nlet a = h(\"x\")"
     ));
-    expect_type_for_definition(&t, "a", Ty::Number(Some(5.0)));
+    expect_type_for_definition(&t, "a", Ty::int(5));
     // Another parameter isn't one of them, though one outside has its name.
     assert_eq!(
       errors("let a = 1\nf g(a, b = a) = b\ng(1)"),
@@ -5066,8 +5048,8 @@ mod optional_parameters {
     let t = tycheck(
       "f sum(n, acc = 0) = if n == 0 { acc } else { sum(n - 1, acc=acc + n) }\nlet a = sum(4)\nf early(n) = later(b=n)\nf later(a = 10, b) = a - b\nlet b = early(1)",
     );
-    expect_type_for_definition(&t, "a", Ty::Number(Some(10.0)));
-    expect_type_for_definition(&t, "b", Ty::Number(Some(9.0)));
+    expect_type_for_definition(&t, "a", Ty::int(10));
+    expect_type_for_definition(&t, "b", Ty::int(9));
   }
 
   /// A method's names and defaults are its trait's, whatever an impl calls its parameters.
@@ -5104,7 +5086,7 @@ mod struct_defaults {
   #[test]
   fn a_field_with_a_default_can_be_left_out() {
     let t = tycheck("struct S { a: number = 1 + 2, b: string }\nlet x = S { b: \"q\" }.a");
-    expect_type_for_definition(&t, "x", Ty::Number(Some(3.0)));
+    expect_type_for_definition(&t, "x", Ty::number_value(3.0));
     assert_eq!(
       errors("struct S { a: number = 1, b: string }\nlet x = S { a: 2 }"),
       ["missing field `b` in `S`"]
@@ -5286,7 +5268,7 @@ mod closure_shadowing {
   }
 
   fn number(value: f64) -> Ty {
-    Ty::Number(Some(value))
+    Ty::int(value as i128)
   }
 
   fn expect(code: &str, ty: Ty) {
@@ -5390,7 +5372,7 @@ mod later_function_names {
   use super::*;
 
   fn expect(code: &str, value: f64) {
-    expect_type_for_definition(&tycheck(code), "r", Ty::Number(Some(value)));
+    expect_type_for_definition(&tycheck(code), "r", Ty::int(value as i128));
   }
 
   const G: &str = "f g() {\n f a() = later()\n f later() = 2\n a()\n}\n";

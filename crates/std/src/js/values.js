@@ -91,6 +91,7 @@ Duckstruct.Lib.Values =
     // And `m[key]`.
     function index(xs, i) {
       if (xs[MAP]) return xs[MAP].at(xs, i);
+      if (typeof i === "bigint") i = Number(i);
       if (!(i >= 0 && i < xs.length)) {
         var whose = xs instanceof Uint8Array ? "the bytes' length" : "the array's length";
         console.error("index " + i + " is out of range: " + whose + " is " + xs.length);
@@ -101,6 +102,79 @@ Duckstruct.Lib.Values =
         process.exit(1);
       }
       return xs[i];
+    }
+
+    // Integer types: what each holds, and stopping the program when a result doesn't
+    // fit or an integer is divided by zero. `i64` and `u64` are `BigInt`s; the others,
+    // plain numbers.
+    var LIMITS = {
+      i8: [-128, 127],
+      i16: [-32768, 32767],
+      i32: [-2147483648, 2147483647],
+      u8: [0, 255],
+      u16: [0, 65535],
+      u32: [0, 4294967295],
+      i64: [-(2n ** 63n), 2n ** 63n - 1n],
+      u64: [0n, 2n ** 64n - 1n],
+    };
+    var BITS = { i8: 8, i16: 16, i32: 32, u8: 8, u16: 16, u32: 32, i64: 64, u64: 64 };
+
+    function stopWith(message) {
+      console.error(message);
+      process.exit(1);
+    }
+
+    // `v`, the result of arithmetic on integers of type `t`, if it fits in one.
+    function fit(v, t) {
+      var l = LIMITS[t];
+      if (!(v >= l[0] && v <= l[1])) {
+        stopWith("integer overflow: the result doesn't fit in " + (t[0] === "i" ? "an " : "a ") + t);
+      }
+      // `-0` is `0` for integers.
+      return typeof v === "number" ? v + 0 : v;
+    }
+
+    // `a / b` on integers: toward zero.
+    function idiv(a, b, t) {
+      if (typeof a === "bigint") {
+        if (b === 0n) stopWith("division by zero");
+        return fit(a / b, t);
+      }
+      if (b === 0) stopWith("division by zero");
+      return fit(Math.trunc(a / b), t);
+    }
+
+    // `a % b` on integers: with the sign of `a`.
+    function irem(a, b, t) {
+      if (typeof a === "bigint") {
+        if (b === 0n) stopWith("division by zero");
+        return a % b;
+      }
+      if (b === 0) stopWith("division by zero");
+      return (a % b) + 0;
+    }
+
+    // `v as to`, `v` of type `from`: a float to an integer truncates and saturates (`NaN`
+    // is 0), an integer to a narrower one wraps.
+    // A `from` of `null` is a number whose type isn't known when compiling: a `BigInt` is
+    // an `i64` or a `u64`, and another is taken as a float.
+    function cast(v, from, to) {
+      var float = from === null ? typeof v !== "bigint" : from === "f32" || from === "f64";
+      if (to === "f64") return Number(v);
+      if (to === "f32") return Math.fround(Number(v));
+      var l = LIMITS[to];
+      var big = to === "i64" || to === "u64";
+      if (float) {
+        if (v !== v) return big ? 0n : 0;
+        v = Math.trunc(v);
+        if (v <= Number(l[0])) return l[0];
+        if (v >= Number(l[1])) return l[1];
+        return big ? BigInt(v) : v;
+      }
+      var b = BigInt(v);
+      var bits = BigInt(BITS[to]);
+      var w = to[0] === "i" ? BigInt.asIntN(Number(bits), b) : BigInt.asUintN(Number(bits), b);
+      return big ? w : Number(w);
     }
 
     // `a..b` (`a..=b` when `inclusive`): the numbers from `a`, counting up by 1.
@@ -204,6 +278,7 @@ Duckstruct.Lib.Values =
     // What `print` gives the console: a number, string or boolean as it is, and anything
     // else as `text`.
     function printed(v) {
+      if (typeof v === "bigint") return String(v);
       return typeof v === "object" || typeof v === "function" ? text(v) : v;
     }
 
@@ -218,5 +293,9 @@ Duckstruct.Lib.Values =
       declare: declare,
       text: text,
       printed: printed,
+      fit: fit,
+      idiv: idiv,
+      irem: irem,
+      cast: cast,
     };
   })();

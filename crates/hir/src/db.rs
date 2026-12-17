@@ -78,6 +78,9 @@ pub struct Database {
   regex_lets: Vec<Stmt>,
   /// How many regex literals have been lowered, for each `let`'s name.
   regex_count: usize,
+  /// What's wrong in number literals (a suffix that isn't a type, a value too large for
+  /// its type), with where, which the checker reports.
+  num_problems: Vec<(TextRange, ast::num::NumProblem)>,
   /// Whether the code being lowered is a standard library module's, which may declare
   /// `opaque struct`s.
   pub(crate) standard_library: bool,
@@ -409,6 +412,11 @@ impl Database {
       ty: None,
     });
     self.lower_as_if(&name, span)
+  }
+
+  /// What's wrong in the program's number literals.
+  pub fn num_problems(&self) -> &[(TextRange, ast::num::NumProblem)] {
+    &self.num_problems
   }
 
   /// Each `opaque` written outside the standard library, which alone may declare
@@ -1124,10 +1132,34 @@ impl Database {
   pub(crate) fn lower_expr(&mut self, ast: Option<ast::Expr>) -> DatabaseIdx {
     if let Some(ast) = ast {
       match ast {
-        ast::Expr::NumberLit(ast) => self.exprs.alloc(Expr::Number {
-          n: ast.parse(),
-          ast,
-        }),
+        ast::Expr::NumberLit(ast) => {
+          use ast::num::{Num, NumProblem, NumTy};
+          let parsed = match ast.parse() {
+            // `-128i8`: too large for its type alone, but the `-` in front makes it fit.
+            Err(NumProblem::OutOfRange(t))
+              if ast
+                .negated_value()
+                .is_some_and(|v| Num::Int(v).fit(t).is_some()) =>
+            {
+              Ok((Num::Int(-ast.negated_value().unwrap_or_default()), t))
+            }
+            parsed => parsed,
+          };
+          let (n, ty) = parsed.unwrap_or_else(|problem| {
+            let ty = match &problem {
+              NumProblem::OutOfRange(t) | NumProblem::IntSuffixOnDecimal(t) => *t,
+              NumProblem::UnknownSuffix(_) => NumTy::Float,
+            };
+            self.num_problems.push((ast.span(), problem));
+            let zero = if ty.is_int() {
+              Num::Int(0)
+            } else {
+              Num::Float(0.0)
+            };
+            (zero, ty)
+          });
+          self.exprs.alloc(Expr::Number { n, ty, ast })
+        }
         ast::Expr::Interpolated(ast) => {
           let pieces = ast
             .parts()
@@ -1293,6 +1325,11 @@ impl Database {
           let subject = self.lower_expr(ast.subject());
           let ty = crate::ty::TypeExpr::lower(ast.ty());
           self.exprs.alloc(Expr::Is { subject, ty, ast })
+        }
+        ast::Expr::Cast(ast) => {
+          let value = self.lower_expr(ast.value());
+          let ty = crate::ty::TypeExpr::lower(ast.ty());
+          self.exprs.alloc(Expr::Cast { value, ty, ast })
         }
       }
     } else {

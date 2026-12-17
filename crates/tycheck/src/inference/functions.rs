@@ -330,6 +330,14 @@ impl TyCheck {
       }
       let declared = Self::substitute(&written, &views);
       declared_ret = Some(declared.clone());
+      if !is_async {
+        let span = self.type_span(annotation);
+        let converted = self.convert_to(body_idx, &declared, span);
+        if converted != body_idx {
+          body_idx = converted;
+          body_ty = self.ty_db.expr(&body_idx).ty();
+        }
+      }
       if !self.conforms(&body_ty, &declared, module_map) && !matches!(body_ty, Ty::Error) {
         let what = name
           .as_deref()

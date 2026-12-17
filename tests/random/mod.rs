@@ -1,7 +1,8 @@
 //! Random programs, to find where what the checker works out when compiling differs from
 //! what runs. Each has functions of one expression each, called twice with the same
 //! values: written in the call, so the answer is worked out, and read from JSON, so it
-//! isn't known until the program runs. Both must print the same.
+//! isn't known until the program runs. Both must print the same. Their numbers are all
+//! floats (`number`, and `f64` literals), with lengths and positions converted with `as`.
 //!
 //! The programs are the same every time. To try others, and more:
 //!
@@ -75,7 +76,7 @@ trait Size { f size(self): number; }
 impl Size for E {
   f size(self) = match self {
     E::A { v } => v,
-    E::B { w, k } => if k { w.length() } else { 0 - 1 },
+    E::B { w, k } => if k { w.length() as f64 } else { 0 - 1 },
     E::C => 7,
   }
 }
@@ -105,10 +106,12 @@ impl Ty {
 
   fn literal(self, c: &mut Choices) -> String {
     let options: &[&str] = match self {
-      Number => &["0", "1", "2", "3", "7", "10", "0.5", "-1", "-4"],
+      Number => &[
+        "0.0", "1.0", "2.0", "3.0", "7.0", "10.0", "0.5", "-1.0", "-4.0",
+      ],
       Text => &["\"\"", "\"a\"", "\"ab\"", "\"b,a\"", "\"é\"", "\"A b\""],
       Boolean => &["true", "false"],
-      Numbers => &["[1]", "[3, 1, 2]", "[5, 5]"],
+      Numbers => &["[1.0]", "[3.0, 1.0, 2.0]", "[5.0, 5.0]"],
       Texts => &["[\"a\"]", "[\"b\", \"a\"]", "[\"\", \"x y\"]"],
     };
     c.of(options).to_string()
@@ -280,12 +283,12 @@ fn expression(c: &mut Choices, ty: Ty, depth: usize) -> String {
         format!("({} {op} {})", x!(Number), x!(Number))
       }
       4 => format!("(-({}))", x!(Number)),
-      5 => format!("({}).length()", x!(Text)),
-      6 => format!("({}).index_of({})", x!(Text), x!(Text)),
-      7 => format!("({}).length()", x!(Numbers)),
+      5 => format!("(({}).length() as f64)", x!(Text)),
+      6 => format!("(({}).index_of({}) as f64)", x!(Text), x!(Text)),
+      7 => format!("(({}).length() as f64)", x!(Numbers)),
       8 => format!("(for i in {} |{}| |acc| acc + i)", x!(Numbers), x!(Number)),
       9 => format!(
-        "(match ({}).get({}) {{ Option::Some {{ value }} => value, Option::None => -9 }})",
+        "(match ({}).get({}) {{ Option::Some {{ value }} => value, Option::None => -9.0 }})",
         x!(Numbers),
         x!(Number)
       ),

@@ -476,6 +476,12 @@ pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
   Some(m.complete(p, SyntaxKind::UnionType))
 }
 
+/// The type after `as`: one type, never a union, so `|x as f64|` (a loop's starting
+/// state) ends at the `|`.
+pub(crate) fn cast_type(p: &mut Parser) -> Option<CompletedMarker> {
+  type_atom(p)
+}
+
 /// One type: `number`, `shapes::Point`, `[Type]`, `{ x: Type, ... }`, `f(Type, ...): Type`
 /// or `(Type)`.
 fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {

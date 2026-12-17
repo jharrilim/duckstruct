@@ -9,9 +9,10 @@ can write them when you want to; see [Type Annotations](../type-annotations/).)
 
 ## Numbers, strings and booleans
 
-Numbers are 64-bit floating point, written as integers or decimals. Strings are
-written in double quotes, with `\n` (newline), `\t` (tab), `\"` (a quote) and `\\` (a
-backslash) as escapes. Booleans are `true` and `false`.
+A whole number written without a decimal point (`42`) is an `i32`, and one with a
+decimal point (`0.5`) is an `f64`. Strings are written in double quotes, with `\n`
+(newline), `\t` (tab), `\"` (a quote) and `\\` (a backslash) as escapes. Booleans are
+`true` and `false`.
 
 ```duckstruct
 let half = 0.5
@@ -26,6 +27,39 @@ print(big)     // true
 
 Numbers print the way JavaScript prints them (`3.5`, `120`,
 `0.30000000000000004`), with either backend.
+
+### Number types
+
+The number types are `i8`, `i16`, `i32` and `i64` (signed integers), `u8`, `u16`, `u32`
+and `u64` (unsigned integers), and `f32` and `f64` (floating point). `number` stands for
+any of them. A suffix names a literal's type, and `_` can separate digits:
+
+```duckstruct
+let small = 255u8
+let big = 9_000_000_000i64
+let ratio = 1.5f32
+```
+
+A literal without a suffix takes the type it meets: in `small + 1` the `1` is a `u8`, and
+in `0.5 * 2` the `2` is an `f64`. Left to itself, a whole number is an `i32` (an `i64`,
+then a `u64`, if it doesn't fit) and a decimal is an `f64`.
+
+Two numbers of different types don't mix: `small + big` is an error. Convert one with
+`as`, which works as Rust's does: a float to an integer is rounded toward zero and held
+to the integer's range, and an integer to a smaller one keeps its low bits.
+
+```duckstruct
+let small = 255u8
+let big = 9_000_000_000i64
+print(small as i64 + big)   // 9000000255
+print(2.9 as i32)           // 2
+print(300 as u8)            // 44
+print(7 / 2)                // 3
+```
+
+Integer `/` rounds toward zero (`7 / 2` is `3`), and `%` takes the sign of its left side.
+An integer result that doesn't fit its type, or an integer divided by zero, stops the
+program; when the values are known while compiling, it's a compile error instead.
 
 ### Values in strings
 
@@ -273,7 +307,7 @@ f describe(o: Option<number>) {
   }
 }
 
-let p = Pair { first: 1, second: "a" }   // a Pair<number, string>
+let p = Pair { first: 1, second: "a" }   // a Pair<i32, string>
 print(swap(p).first)                     // a
 print(describe(Option::Some { value: 3 }))
 print(describe(Option::None))

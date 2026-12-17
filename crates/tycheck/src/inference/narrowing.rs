@@ -71,6 +71,11 @@ impl TyCheck {
         self.tested_structs.insert(name.to_string());
       }
     }
+    if matches!(ty, Ty::Boolean(None))
+      && !self.number_tests_decidable(&subject_ty, &tests, ast.span())
+    {
+      return self.ty_db.alloc(TypedExpr::Error);
+    }
     self.ty_db.alloc(TypedExpr::Is { subject, tests, ty })
   }
 
@@ -140,7 +145,7 @@ impl TyCheck {
         let lit_ty = self.ty_db.expr(&lit).ty();
         if !matches!(
           lit_ty,
-          Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
+          Ty::Number(_, Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
         ) {
           if !matches!(lit_ty, Ty::Error) {
             self.diagnostics.push_labeled(
@@ -251,7 +256,10 @@ impl TyCheck {
             let lit_span = self.hir_db.get_expr(lit_hir).span();
             if !matches!(
               lit_ty,
-              Ty::Number(Some(_)) | Ty::String(Some(_)) | Ty::Bytes(Some(_)) | Ty::Boolean(Some(_))
+              Ty::Number(_, Some(_))
+                | Ty::String(Some(_))
+                | Ty::Bytes(Some(_))
+                | Ty::Boolean(Some(_))
             ) {
               if !matches!(lit_ty, Ty::Error) {
                 self.diagnostics.push_labeled(
@@ -449,6 +457,15 @@ impl TyCheck {
       );
       return self.ty_db.alloc(TypedExpr::Error);
     };
+    // A flexible number a case gives is the type the cases make, and a literal case is
+    // the subject's number type.
+    let subject_ty = self.ty_db.expr(&subject).ty();
+    for case in typed_cases.iter_mut() {
+      case.body = self.convert_to(case.body, &ty, match_span);
+      if let Some(literal) = case.literal {
+        case.literal = Some(self.convert_to(literal, &subject_ty, match_span));
+      }
+    }
     self.ty_db.alloc(TypedExpr::Match {
       subject,
       subject_var,
@@ -556,7 +573,7 @@ impl TyCheck {
     let same_kind = |m: &Ty| {
       matches!(
         (m, literal),
-        (Ty::Number(_), Ty::Number(_))
+        (Ty::Number(..), Ty::Number(..))
           | (Ty::String(_), Ty::String(_))
           | (Ty::Bytes(_), Ty::Bytes(_))
           | (Ty::Boolean(_), Ty::Boolean(_))
@@ -567,7 +584,12 @@ impl TyCheck {
     for m in ty.members() {
       match &m {
         _ if m.has_value() && same_kind(&m) => {
-          if m == *literal {
+          // A number is the literal by its value, whatever their types (`1` and `1.0`).
+          let same = match (&m, literal) {
+            (Ty::Number(_, a), Ty::Number(_, b)) => a == b,
+            _ => m == *literal,
+          };
+          if same {
             pass.push(m);
           } else {
             fail.push(m);
@@ -658,10 +680,64 @@ impl TyCheck {
     (some(passes), some(fails))
   }
 
+  /// Whether tests for number types can be decided when the program runs: JavaScript
+  /// holds `i8` to `u32`, `f32` and `f64` all as plain numbers, and `i64` and `u64` both
+  /// as `BigInt`s, so a value that may be either of two such types can't be told apart
+  /// there. Reported at `span` when not.
+  pub(super) fn number_tests_decidable(
+    &mut self,
+    subject_ty: &Ty,
+    tests: &[TypeTest],
+    span: TextRange,
+  ) -> bool {
+    use crate::typed_hir::NumTy;
+    let big = |t: NumTy| matches!(t, NumTy::I64 | NumTy::U64);
+    let members: Vec<NumTy> = subject_ty
+      .each()
+      .iter()
+      .filter_map(|m| m.num_ty().map(crate::typed_hir::settled))
+      .collect();
+    for test in tests {
+      let TypeTest::Number(want) = test else {
+        continue;
+      };
+      if *want == NumTy::Any {
+        continue;
+      }
+      if let Some(other) = members
+        .iter()
+        .find(|m| **m != *want && big(**m) == big(*want))
+      {
+        self.diagnostics.push(
+          diagnostics::Diagnostic::error(
+            "type::type_test",
+            format!(
+              "`is {}` can't tell {} from {}",
+              want,
+              crate::english::a(want.name()),
+              crate::english::a(other.name())
+            ),
+            span,
+          )
+          .with_primary_label(format!(
+            "this may be {} or {}, which are kept alike when the program runs",
+            crate::english::a(want.name()),
+            crate::english::a(other.name())
+          ))
+          .with_help(
+            "keep the two apart in separate values, or convert to one type with `as`".to_string(),
+          ),
+        );
+        return false;
+      }
+    }
+    true
+  }
+
   /// The test a written type stands for, if it can be checked at runtime.
   fn type_test(&self, ty: &Ty) -> Option<TypeTest> {
     Some(match ty {
-      Ty::Number(None) => TypeTest::Number,
+      Ty::Number(t, None) => TypeTest::Number(*t),
       Ty::String(None) => TypeTest::String,
       Ty::Bytes(None) => TypeTest::Bytes,
       Ty::Boolean(None) => TypeTest::Boolean,
@@ -684,8 +760,11 @@ impl TyCheck {
       (Ty::Trait(_), _) => None,
       (Ty::Object(_), TypeTest::Trait(_)) => None,
       (m, TypeTest::Trait(name)) => Some(self.implements(m, name)),
-      (Ty::Number(_), TypeTest::Number)
-      | (Ty::String(_), TypeTest::String)
+      (Ty::Number(..), TypeTest::Number(crate::typed_hir::NumTy::Any)) => Some(true),
+      // A value of any number type may be any one of them.
+      (Ty::Number(crate::typed_hir::NumTy::Any, _), TypeTest::Number(_)) => None,
+      (Ty::Number(t, _), TypeTest::Number(want)) => Some(crate::typed_hir::settled(*t) == *want),
+      (Ty::String(_), TypeTest::String)
       | (Ty::Bytes(_), TypeTest::Bytes)
       | (Ty::Boolean(_), TypeTest::Boolean)
       | (Ty::Array(_), TypeTest::Array)

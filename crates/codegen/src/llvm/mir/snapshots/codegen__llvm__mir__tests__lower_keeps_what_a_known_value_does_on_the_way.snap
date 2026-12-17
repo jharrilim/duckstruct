@@ -1,12 +1,12 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 436
 expression: "mir_for(\"f side() { print(\\\"side\\\"); \\\"lit\\\" }\nprint(side() + \\\"!\\\")\nprint(if side() == \\\"lit\\\" { \\\"yes\\\" } else { \\\"no\\\" })\")"
 ---
 fn f_side() -> string {
 bb0:
   v0: string = string "side"
   print v0
-  v1: number = number 0
   v2: string = string "lit"
   ret v2
 }
@@ -17,13 +17,11 @@ bb0:
   v1: string = string "!"
   v2: string = concat v0 v1
   print v2
-  v3: number = number 0
   v4: string = call f_side()
   v5: string = string "lit"
   v6: bool = cmp.eq v4 v5
   v7: string = string "yes"
   print v7
-  v8: number = number 0
   v9: number = number 0
   ret v9
 }

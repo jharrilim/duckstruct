@@ -6,7 +6,7 @@
 //!   for arity / parameter-constraint checks regardless of constness.
 //! * `evaluate`: optional partial evaluator. When the receiver / arg `Ty`s carry concrete
 //!   values, the evaluator returns the constant result `Ty` so callers like `let a = xs.length()`
-//!   resolve to `Ty::Number(Some(3.0))`. Returning `None` falls back to `signature`'s `ret`.
+//!   resolve to `Ty::number_value(3.0)`. Returning `None` falls back to `signature`'s `ret`.
 //!
 //! What each method *is* lives in `duckstruct-std`; each backend implements them by name
 //! (`codegen::js::builtins`, and the LLVM lowering), and a test checks every method in the

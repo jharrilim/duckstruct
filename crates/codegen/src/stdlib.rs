@@ -438,6 +438,9 @@ pub const WRITE_NUMBER: &str = "ds_write_number";
 /// A number as a new counted string, for `"count: " + n`:
 /// `ds_number_to_string(double) -> i8*`.
 pub const NUMBER_TO_STRING: &str = "ds_number_to_string";
+/// An integer as a new counted string: `ds_int_to_string(i64, i1 unsigned) -> i8*`, the
+/// bits read as a `u64` when `unsigned`.
+pub const INT_TO_STRING: &str = "ds_int_to_string";
 
 /// Adds [`FORMAT_NUMBER`] to the module, and [`NUMBER_TO_STRING`] when `to_string` (a
 /// program that joins strings and numbers). The runtime's `ds_alloc_rc` must already be
@@ -490,6 +493,49 @@ pub fn add_number_formatting<'ctx>(
   ))?)?
   .into_pointer_value();
   e(builder.build_memcpy(out, 1, text, 1, bytes))?;
+  e(builder.build_return(Some(&out)))?;
+
+  // An integer, in full: `%lld`, or `%llu` for an unsigned one.
+  let snprintf = module
+    .get_function("snprintf")
+    .ok_or("snprintf isn't declared yet")?;
+  let int_to_string = module.add_function(
+    INT_TO_STRING,
+    ptr_t.fn_type(&[i64_t.into(), context.bool_type().into()], false),
+    None,
+  );
+  builder.position_at_end(context.append_basic_block(int_to_string, "entry"));
+  let x = int_to_string.get_nth_param(0).unwrap();
+  let unsigned = int_to_string.get_nth_param(1).unwrap().into_int_value();
+  let buf = e(builder.build_alloca(context.i8_type().array_type(32), "int_buf"))?;
+  let signed_fmt = crate::llvm::strings::c_string(module, "int_s_fmt", "%lld")?;
+  let unsigned_fmt = crate::llvm::strings::c_string(module, "int_u_fmt", "%llu")?;
+  let fmt = e(builder.build_select(
+    unsigned,
+    unsigned_fmt.as_pointer_value(),
+    signed_fmt.as_pointer_value(),
+    "fmt",
+  ))?;
+  let len = call_value(e(builder.build_call(
+    snprintf,
+    &[
+      buf.into(),
+      i64_t.const_int(32, false).into(),
+      fmt.into(),
+      x.into(),
+    ],
+    "written",
+  ))?)?
+  .into_int_value();
+  let len = e(builder.build_int_s_extend(len, i64_t, "len"))?;
+  let bytes = e(builder.build_int_add(len, i64_t.const_int(1, false), "bytes"))?;
+  let out = call_value(e(builder.build_call(
+    alloc_rc,
+    &[bytes.into(), len.into(), len.into()],
+    "out",
+  ))?)?
+  .into_pointer_value();
+  e(builder.build_memcpy(out, 1, buf, 1, bytes))?;
   e(builder.build_return(Some(&out)))?;
   Ok(())
 }

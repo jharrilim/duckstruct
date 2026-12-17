@@ -357,7 +357,7 @@ mod tests {
       tycheck.diagnostics.items()
     );
     let v = tycheck.ty_db.definition("").expect("final expr").value();
-    assert_eq!(tycheck.ty_db.expr(v).ty(), Ty::Number(Some(3.0)));
+    assert_eq!(tycheck.ty_db.expr(v).ty(), Ty::i32_value(3));
   }
 
   /// Same evaluation works on non-constant elements: only the array's static element
@@ -375,7 +375,7 @@ mod tests {
       tycheck.diagnostics.items()
     );
     let v = tycheck.ty_db.definition("").expect("final expr").value();
-    assert_eq!(tycheck.ty_db.expr(v).ty(), Ty::Number(Some(3.0)));
+    assert_eq!(tycheck.ty_db.expr(v).ty(), Ty::i32_value(3));
   }
 
   /// Constant receiver + arg: the evaluator folds `[1,2].push(3)` to `[1,2,3]` so the
@@ -395,11 +395,7 @@ mod tests {
     let v = tycheck.ty_db.definition("").expect("final expr").value();
     assert_eq!(
       tycheck.ty_db.expr(v).ty(),
-      Ty::array_elements(vec![
-        Ty::Number(Some(1.0)),
-        Ty::Number(Some(2.0)),
-        Ty::Number(Some(3.0)),
-      ])
+      Ty::array_elements(vec![Ty::int(1), Ty::int(2), Ty::int(3),])
     );
   }
 

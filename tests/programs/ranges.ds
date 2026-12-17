@@ -5,7 +5,7 @@ print(for i in 1..=10 |0| |acc, k| acc + i)
 // Ends only known when the function is called with a long range, built when it runs.
 f count(n) = for i in 0..n |0| |acc, k| acc + 1
 print(count(100))
-print(count(3.5))
+print(count(4))
 print(count(-2))
 f sum_to(n: number) = for i in 1..=n |0| |acc, k| acc + i
 print(sum_to(1000))

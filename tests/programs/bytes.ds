@@ -18,7 +18,7 @@ print(mixed == b"POST\x00\xff\n\"$\xc3\xa9")
 print(mixed[4])
 print(mixed[5])
 print(mixed[z + 10])
-print(for x in mixed |0| |acc, i| acc + x)
+print(for x in mixed |0| |acc, i| acc + x as i32)
 let small = for x in mixed where x < 80 |0| |acc, i| acc + 1
 print(small)
 

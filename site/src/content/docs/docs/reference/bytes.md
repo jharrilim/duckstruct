@@ -32,17 +32,17 @@ mistake in the program rather than something to handle.
 
 | Method | Gives |
 |---|---|
-| `b.length()` | how many bytes |
-| `b[i]` | the byte at `i`, a number |
+| `b.length()` | how many bytes, an `i32` |
+| `b[i]` | the byte at `i`, a `u8` |
 | `b.slice(start, end)` | the bytes from `start` up to `end`; `end` can be left out |
-| `b.index_of(x)` | where the bytes `x` first start, or `-1` |
+| `b.index_of(x)` | where the bytes `x` first start, or `-1`: an `i32` |
 | `b.contains(x)`, `b.starts_with(x)`, `b.ends_with(x)` | whether it does |
 | `b.split(sep)` | the pieces between each `sep` (each byte on its own, when `sep` is `b""`) |
 | `b.to_text()` | a `Result<string, TextError>`: the bytes as UTF-8 text |
 | `b.to_text_lossy()` | the bytes as text, with `�` for each part that isn't UTF-8 |
-| `b.to_array()` | the bytes as an array of numbers |
+| `b.to_array()` | the bytes as an array of `u8`s |
 | `b.to_hex()` | the bytes in lowercase hex, two digits each |
-| `for x in b` | each byte, as a number |
+| `for x in b` | each byte, as a `u8` |
 
 ```duckstruct
 let request = b"GET /index.html HTTP/1.0\r\n"
@@ -52,8 +52,11 @@ print(request.starts_with(b"GET "))         // true
 let line_end = request.index_of(b"\r\n")
 let parts = request.slice(0, line_end).split(b" ")
 print(parts[1].to_text_lossy())             // /index.html
-print(for x in b"abc" |0| |sum, i| sum + x) // 294
+print(for x in b"abc" |0| |sum, i| sum + x as i32) // 294
 ```
+
+A byte is a `u8`, which holds 0 to 255, so a sum of bytes is made in a wider type
+with `as`, as above: adding `u8`s past 255 stops the program.
 
 Positions are rounded down and kept within the bytes, as for strings, so `slice` never
 fails. Reading past the end with `b[i]` stops the program, as for arrays. When the bytes

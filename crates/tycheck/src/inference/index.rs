@@ -41,7 +41,7 @@ impl TyCheck {
     // What isn't known may be a map, which a key is right for.
     let unknown = matches!(array_ty, Ty::Generic | Ty::Error)
       || (matches!(array_ty, Ty::Object(_)) && self.is_learned_object(scope, &array_typed));
-    if unknown && !matches!(index_ty, Ty::Number(_) | Ty::Generic | Ty::Error) {
+    if unknown && !matches!(index_ty, Ty::Number(..) | Ty::Generic | Ty::Error) {
       let ty = match self.check_map_key(&index_ty, index_span) {
         true => Ty::Generic,
         false => return self.ty_db.alloc(TypedExpr::Error),
@@ -55,25 +55,34 @@ impl TyCheck {
 
     // The index: a number, and when it's known, a whole one from 0.
     let known = match &index_ty {
-      Ty::Number(Some(n)) if n.fract() != 0.0 || *n < 0.0 => {
-        let (title, label) = if n.fract() != 0.0 {
-          (
-            format!("index {} isn't a whole number", n),
-            "an index counts elements from 0".to_string(),
+      Ty::Number(t, v) if !t.is_int() && *t != crate::typed_hir::NumTy::Any => {
+        let t = crate::typed_hir::settle(*t, *v);
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::index",
+            format!(
+              "an index is an integer, not {}",
+              crate::english::a(t.name())
+            ),
+            index_span,
           )
-        } else {
-          (
-            format!("index {} is before the first element", n),
-            "the first element is at 0".to_string(),
-          )
-        };
+          .with_primary_label("an index counts elements from 0".to_string())
+          .with_help("convert it with `as`, like `i as i32`".to_string()),
+        );
+        return self.ty_db.alloc(TypedExpr::Error);
+      }
+      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) if *n < 0 => {
+        let (title, label) = (
+          format!("index {} is before the first element", n),
+          "the first element is at 0".to_string(),
+        );
         self
           .diagnostics
           .push(Diagnostic::error("type::index", title, index_span).with_primary_label(label));
         return self.ty_db.alloc(TypedExpr::Error);
       }
-      Ty::Number(Some(n)) => Some(*n as usize),
-      Ty::Number(None) | Ty::Generic | Ty::Error => None,
+      Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) => Some(*n as usize),
+      Ty::Number(..) | Ty::Generic | Ty::Error => None,
       other => {
         self.diagnostics.push(
           Diagnostic::error(
@@ -138,10 +147,13 @@ impl TyCheck {
           );
           return self.ty_db.alloc(TypedExpr::Error);
         }
-        Some(i) => Ty::Number(Some(bytes[i] as f64)),
-        None => Ty::Number(None),
+        Some(i) => Ty::num_value(
+          crate::typed_hir::NumTy::U8,
+          crate::typed_hir::Num::Int(bytes[i] as i128),
+        ),
+        None => Ty::num(crate::typed_hir::NumTy::U8),
       },
-      Ty::Bytes(None) => Ty::Number(None),
+      Ty::Bytes(None) => Ty::num(crate::typed_hir::NumTy::U8),
       Ty::Generic | Ty::Error => Ty::Generic,
       // A parameter whose type is still being learned from its uses (`xs.length()` made
       // it an object with a method): each call checks the array it's given.

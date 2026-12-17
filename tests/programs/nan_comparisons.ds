@@ -1,6 +1,6 @@
 // `nan` equals nothing, itself included, and isn't ordered against anything: `!=` is
 // true and every other comparison is false. Both backends agree with JavaScript.
-let nan = 0 / 0
+let nan = 0.0 / 0.0
 
 f compare(a: number, b: number) = {
   print(a == b)

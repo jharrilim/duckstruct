@@ -175,7 +175,7 @@ mod tests {
     let source = "let sum = for n in [1, 2, 3] |0| |acc, i| acc + n * i";
     for (name, uses) in [("n", 2), ("acc", 2), ("i", 2)] {
       for nth in 0..uses {
-        assert_eq!(shown(source, name, nth), "number", "{name} {nth}");
+        assert_eq!(shown(source, name, nth), "i32", "{name} {nth}");
       }
     }
   }

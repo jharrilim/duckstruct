@@ -182,7 +182,10 @@ impl TyCheck {
   ) -> Ty {
     match path {
       [name] => match name.as_str() {
-        "number" => Ty::Number(None),
+        // `number` (any number type), `i32`, `f64`, ...
+        n if crate::typed_hir::NumTy::from_name(n).is_some() => {
+          Ty::num(crate::typed_hir::NumTy::from_name(n).unwrap_or(crate::typed_hir::NumTy::Any))
+        }
         "string" => Ty::String(None),
         "bytes" => Ty::Bytes(None),
         "boolean" => Ty::Boolean(None),
@@ -553,7 +556,7 @@ impl TyCheck {
         None => ty.clone(),
       },
       // A primitive with trait impls: its trait methods.
-      Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) => {
+      Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) => {
         let key = Self::receiver_type_key(ty).expect("a primitive has a key");
         let methods = self.implemented_methods(&key);
         if methods.is_empty() {

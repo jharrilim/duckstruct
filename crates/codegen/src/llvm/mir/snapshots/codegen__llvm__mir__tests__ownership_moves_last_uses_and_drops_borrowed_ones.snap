@@ -1,5 +1,6 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 351
 expression: "mir_rc_for(\"f greet(name: string) { \\\"hello \\\" + name }\nf show(name: string) { let g = greet(name); print(g); print(g + \\\"!\\\") }\")"
 ---
 fn f_greet__s(v0 (name): string) -> string {
@@ -13,7 +14,6 @@ fn f_show__s(v0 (name): string) -> number {
 bb0:
   v1: string = call f_greet__s(v0)
   print v1
-  v2: number = number 0
   v3: string = string "!"
   v4: string = concat v1 v3
   drop v3

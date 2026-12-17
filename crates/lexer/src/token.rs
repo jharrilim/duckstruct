@@ -115,9 +115,11 @@ pub enum TokenKind {
   #[token(",")]
   Comma,
 
-  /// Decimal literals like `12` or `0.5`. A fraction needs digits on both sides of the
-  /// `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a method call.
-  #[regex(r"[0-9]+(\.[0-9]+)?")]
+  /// Number literals like `12`, `0.5`, `1_000` or `255u8`. A fraction needs digits on
+  /// both sides of the `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a method
+  /// call. Letters right after the digits are its suffix (`u8`), which the checker says
+  /// is wrong when it isn't a number type.
+  #[regex(r"[0-9][0-9_]*(\.[0-9][0-9_]*)?([a-zA-Z][a-zA-Z0-9_]*)?")]
   Number,
 
   // infix ops
@@ -524,6 +526,15 @@ mod tests {
   #[test]
   fn lex_number() {
     check("123456", TokenKind::Number);
+  }
+
+  #[test]
+  fn lex_number_with_suffix_and_separators() {
+    check("255u8", TokenKind::Number);
+    check("1_000_000", TokenKind::Number);
+    check("1_000_i64", TokenKind::Number);
+    check("2.5f32", TokenKind::Number);
+    check("5x", TokenKind::Number);
   }
 
   #[test]

@@ -223,6 +223,7 @@ impl Database {
         exprs.push(*subject);
         type_refs(ty, out);
       }
+      Expr::Cast { value, .. } => exprs.push(*value),
       Expr::Binary { lhs, rhs, .. } => exprs.extend([*lhs, *rhs]),
       Expr::Number { .. }
       | Expr::String { .. }

@@ -172,7 +172,7 @@ f __ended(ws: WebSocket, text: string): WebSocketError = {
 
 // The other side's close, which is answered with the same code.
 f __closed(ws: WebSocket, data: bytes): Result<Message, WebSocketError> = {
-  let code = if data.length() >= 2 { data[0] * 256 + data[1] } else { 1005 }
+  let code = if data.length() >= 2 { data[0] as i32 * 256 + data[1] as i32 } else { 1005 }
   let reason = data.slice(2)
   if data.length() == 1 || (data.length() >= 2 && !__sendable(code)) { Result::Err { error: __ended(ws, "WS 1002 it closed with a code that isn't one") } }
   else if reason.__text_error_at() >= 0 { Result::Err { error: __ended(ws, "WS 1007 its reason to close isn't UTF-8") } }
@@ -244,7 +244,7 @@ f __problem(ws: WebSocket, text: string): WebSocketError =
 /// `__net_ws_write(handle, kind, data)`: a frame sent, in one piece.
 fn write_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None), Ty::Number(None), Ty::Bytes(None)],
+    params: vec![Ty::number(), Ty::number(), Ty::Bytes(None)],
     ret: Some(Box::new(outcome())),
   }
 }
@@ -253,8 +253,8 @@ fn write_ty() -> Ty {
 /// closed.
 fn end_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None), Ty::Bytes(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    params: vec![Ty::number(), Ty::Bytes(None)],
+    ret: Some(Box::new(Ty::number())),
   }
 }
 
@@ -291,7 +291,7 @@ fn function(params: Vec<Ty>, ret: Ty) -> Ty {
 /// protocol as the text. Or what's wrong: 1 is the URL, 2 is that the address in the text
 /// took too long, and 0 is what the text says.
 fn js_connect_ty() -> Ty {
-  let (text, number) = (Ty::String(None), Ty::Number(None));
+  let (text, number) = (Ty::String(None), Ty::number());
   function(
     vec![text.clone(), Ty::array_of(text), number.clone(), number],
     outcome(),
@@ -300,24 +300,24 @@ fn js_connect_ty() -> Ty {
 
 /// `__ws_receive(handle)`: a text (1), bytes (2), or the code it was closed with.
 fn js_receive_ty() -> Ty {
-  function(vec![Ty::Number(None)], outcome())
+  function(vec![Ty::number()], outcome())
 }
 
 /// `__ws_send(handle, data)`: a string or bytes.
 fn js_send_ty() -> Ty {
   let data = Ty::union(vec![Ty::String(None), Ty::Bytes(None)]);
-  function(vec![Ty::Number(None), data], outcome())
+  function(vec![Ty::number(), data], outcome())
 }
 
 /// `__ws_finish(handle, code, reason, ms)`: `ok` if the other side closed it too.
 fn js_finish_ty() -> Ty {
-  let number = || Ty::Number(None);
+  let number = || Ty::number();
   function(vec![number(), number(), Ty::String(None), number()], outcome())
 }
 
 /// `__ws_close(handle)`: 1, or 0 if it was closed.
 fn js_close_ty() -> Ty {
-  function(vec![Ty::Number(None)], Ty::Number(None))
+  function(vec![Ty::number()], Ty::number())
 }
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {

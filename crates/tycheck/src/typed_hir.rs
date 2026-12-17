@@ -61,7 +61,8 @@ impl TypedStmt {
 /// What `x is T` tests for: the types that can be told apart at runtime.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeTest {
-  Number,
+  /// A number of this type, or any number (`NumTy::Any`).
+  Number(NumTy),
   String,
   Bytes,
   Boolean,
@@ -80,7 +81,7 @@ impl TypeTest {
   /// The type a value has when the test passes.
   pub fn ty(&self) -> Ty {
     match self {
-      TypeTest::Number => Ty::Number(None),
+      TypeTest::Number(t) => Ty::num(*t),
       TypeTest::String => Ty::String(None),
       TypeTest::Bytes => Ty::Bytes(None),
       TypeTest::Boolean => Ty::Boolean(None),
@@ -157,8 +158,16 @@ pub enum TypedExpr {
     tests: Vec<TypeTest>,
     ty: Ty,
   },
+  /// A number literal, of its suffix's type or a flexible one.
   Number {
-    val: Option<f64>,
+    ty: NumTy,
+    val: Option<Num>,
+  },
+  /// `expr as ty`, or a flexible number the checker made the type of what it met
+  /// (`x * 2` with `x` an `f64`): `expr`'s value converted to the number type `ty`.
+  Cast {
+    expr: TypedDatabaseIdx,
+    ty: Ty,
   },
   String {
     val: Option<Rc<str>>,
@@ -446,6 +455,7 @@ impl TypedExpr {
       | Self::ArrayRest { array, .. } => vec![*array],
       Self::Index { array, index, .. } => vec![*array, *index],
       Self::Range { start, end, .. } => vec![*start, *end],
+      Self::Cast { expr, .. } => vec![*expr],
       Self::Interpolated { parts, .. } => parts.clone(),
       Self::Number { .. }
       | Self::String { .. }
@@ -481,6 +491,7 @@ impl TypedExpr {
       | Self::While { ty, .. }
       | Self::Closing { ty, .. }
       | Self::Is { ty, .. }
+      | Self::Cast { ty, .. }
       | Self::Match { ty, .. }
       | Self::ArrayElement { ty, .. }
       | Self::Index { ty, .. }
@@ -516,7 +527,7 @@ impl TypedExpr {
       return ty.clone();
     }
     match self {
-      Self::Number { val } => Ty::Number(*val),
+      Self::Number { ty, val } => Ty::Number(*ty, *val),
       Self::String { val } => Ty::String(val.clone()),
       Self::Bytes { val } => Ty::Bytes(val.as_ref().cloned()),
       Self::Boolean { val } => Ty::Boolean(*val),
@@ -535,7 +546,7 @@ impl TypedExpr {
 
   pub fn ty_mut(&mut self) -> &mut Ty {
     match self {
-      Self::Number { val: _ } => unimplemented!(),
+      Self::Number { .. } => unimplemented!(),
       Self::String { val: _ } => unimplemented!(),
       Self::Bytes { val: _ } => unimplemented!(),
       Self::Boolean { val: _ } => unimplemented!(),
@@ -543,6 +554,7 @@ impl TypedExpr {
       Self::Binary { ty, .. } => ty,
       Self::Unary { ty, .. } => ty,
       Self::Is { ty, .. } => ty,
+      Self::Cast { ty, .. } => ty,
       Self::Match { ty, .. } => ty,
       Self::VariableRef { ty, .. } => ty,
       Self::Block { ty, .. } => ty,

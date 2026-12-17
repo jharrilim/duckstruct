@@ -253,8 +253,8 @@ f download(): Task<Result<string, NetError>> = {
   let exact = conn.read_exact(100000).await?
   let rest = conn.read_to_end().await?
   conn.close()
-  let wrong = for b in exact.to_array() |0| |n, i| if b == i % 251 { n } else { n + 1 }
-  let wrong_after = for b in rest.to_array() |0| |n, i| if b == (i + 100000) % 251 { n } else { n + 1 }
+  let wrong = for b in exact.to_array() |0| |n, i| if b as i32 == i % 251 { n } else { n + 1 }
+  let wrong_after = for b in rest.to_array() |0| |n, i| if b as i32 == (i + 100000) % 251 { n } else { n + 1 }
   let name = match first { Option::Some { value } => value, Option::None => "nothing" }
   "${name} ${exact.length() + rest.length()} bytes, ${wrong + wrong_after} wrong"
 }

@@ -64,7 +64,7 @@ for any module's type, but its methods need none.
 A `Match` says where it is and what it found:
 
 ```duckstruct nocheck
-struct Match { start: number, end: number, text: string, groups: [Option<string>] }
+struct Match { start: i32, end: i32, text: string, groups: [Option<string>] }
 ```
 
 `start` and `end` count characters, not bytes, so they line up with a string's `slice`

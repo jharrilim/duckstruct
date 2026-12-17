@@ -252,6 +252,11 @@ impl TyCheck {
         .iter()
         .find(|(n, _)| n == field)
         .map(|(n, t)| (n.clone(), Self::substitute(t, &bindings)));
+      // `S { n: 1 }` with `n: f64`: the flexible number is the field's type.
+      let typed = match declared_here.as_ref() {
+        Some((_, declared_ty)) => self.convert_to(typed, declared_ty, value_span),
+        None => typed,
+      };
       match declared_here.as_ref() {
         None => self.diagnostics.push(
           Diagnostic::error(
@@ -351,7 +356,7 @@ impl TyCheck {
       .filter(|(field, ty)| {
         matches!(
           ty,
-          Ty::Number(Some(_))
+          Ty::Number(_, Some(_))
             | Ty::String(Some(_))
             | Ty::Boolean(Some(_))
             | Ty::Bytes(Some(_))
@@ -713,7 +718,7 @@ impl TyCheck {
           ty,
           Ty::Generic
             | Ty::Instance(..)
-            | Ty::Number(_)
+            | Ty::Number(..)
             | Ty::String(_)
             | Ty::Bytes(_)
             | Ty::Boolean(_)
@@ -722,7 +727,7 @@ impl TyCheck {
           // A parameter declared `number`/`string`/`boolean` has no fields, only trait
           // methods implemented for that type.
           let primitive = match &ty {
-            Ty::Number(_) => Some("number"),
+            Ty::Number(..) => Some("number"),
             Ty::String(_) => Some("string"),
             Ty::Bytes(_) => Some("bytes"),
             Ty::Boolean(_) => Some("boolean"),
@@ -910,7 +915,7 @@ impl TyCheck {
       | Ty::Generic
       | Ty::Error
       | Ty::Object(None)
-      | Ty::Number(_)
+      | Ty::Number(..)
       | Ty::String(_)
       | Ty::Bytes(_)
       | Ty::Boolean(_)
@@ -1069,7 +1074,7 @@ impl TyCheck {
     let both = elem
       .members()
       .iter()
-      .all(|m| matches!(m, Ty::Number(_) | Ty::String(_)));
+      .all(|m| matches!(m, Ty::Number(..) | Ty::String(_)));
     let mut d = Diagnostic::error(
       "type::not_sortable",
       format!("cannot sort by `{}`", elem.written()),

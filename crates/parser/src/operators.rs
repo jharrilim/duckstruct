@@ -15,6 +15,8 @@ pub(crate) enum InfixOp {
   Neq,
   /// `x is Type`: its right side is a type.
   Is,
+  /// `x as Type`: its right side is a type.
+  As,
   And,
   Or,
   LParen, // For function calls
@@ -44,6 +46,9 @@ impl InfixOp {
       Self::Range | Self::RangeInclusive => (9, 10),
       Self::Add | Self::Sub => (11, 12),
       Self::Mul | Self::Div | Self::Rem => (13, 14),
+      // Tighter than arithmetic, looser than `-` and `!`: `-x as u8 * y` is
+      // `((-x) as u8) * y`, as in Rust.
+      Self::As => (14, 15),
       Self::LParen => (15, 15),
       Self::Dot | Self::Try | Self::Index => (16, 17),
     }
@@ -58,7 +63,7 @@ pub(crate) enum PrefixOp {
 impl PrefixOp {
   pub fn binding_power(&self) -> ((), u8) {
     match self {
-      Self::Not => ((), 14),
+      Self::Not => ((), 15),
       // As a prefix, negation binds the highest, as it is considered a part of the number
       Self::Neg => ((), 15),
     }

@@ -42,7 +42,7 @@ fn known_str(ty: &Ty) -> Option<&str> {
 
 fn known_num(ty: &Ty) -> Option<f64> {
   match ty {
-    Ty::Number(Some(n)) => Some(*n),
+    Ty::Number(_, Some(n)) => Some(n.as_f64()),
     _ => None,
   }
 }
@@ -72,19 +72,15 @@ pub fn is_trimmed(c: char) -> bool {
 }
 
 pub(super) fn length_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![], Ty::Number(None))
+  method(recv, vec![], Ty::i32())
 }
 
 pub(super) fn length_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
-  Some(Ty::Number(Some(known_str(recv)?.chars().count() as f64)))
+  Some(Ty::i32_value(known_str(recv)?.chars().count() as i128))
 }
 
 pub(super) fn slice_signature(recv: &Ty) -> Option<Ty> {
-  method(
-    recv,
-    vec![Ty::Number(None), Ty::Number(None)],
-    Ty::String(None),
-  )
+  method(recv, vec![Ty::number(), Ty::number()], Ty::String(None))
 }
 
 pub(super) fn slice_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
@@ -100,16 +96,16 @@ pub(super) fn slice_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn index_of_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![Ty::String(None)], Ty::Number(None))
+  method(recv, vec![Ty::String(None)], Ty::i32())
 }
 
 pub(super) fn index_of_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let s = known_str(recv)?;
   let found = s
     .find(known_str(args.first()?)?)
-    .map(|byte| s[..byte].chars().count() as f64)
-    .unwrap_or(-1.0);
-  Some(Ty::Number(Some(found)))
+    .map(|byte| s[..byte].chars().count() as i128)
+    .unwrap_or(-1);
+  Some(Ty::i32_value(found))
 }
 
 pub(super) fn test_signature(recv: &Ty) -> Option<Ty> {
@@ -240,17 +236,15 @@ pub(super) fn is_decimal_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn to_number_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![], Ty::Number(None))
+  method(recv, vec![], Ty::f64())
 }
 
 pub(super) fn to_number_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
-  Some(Ty::Number(Some(
-    decimal(known_str(recv)?).unwrap_or(f64::NAN),
-  )))
+  Some(Ty::f64_value(decimal(known_str(recv)?).unwrap_or(f64::NAN)))
 }
 
 pub(super) fn repeat_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![Ty::Number(None)], Ty::String(None))
+  method(recv, vec![Ty::number()], Ty::String(None))
 }
 
 pub(super) fn repeat_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {

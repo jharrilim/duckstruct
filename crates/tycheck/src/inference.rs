@@ -15,6 +15,7 @@ pub(crate) mod maps;
 mod methods;
 mod names;
 mod narrowing;
+mod numbers;
 mod opaque;
 mod ops;
 mod patterns;
@@ -203,6 +204,19 @@ pub struct TyCheck {
   /// variable holds, which was built where that function's captures are in scope
   /// (`let m = maker(s); m()` with `maker` returning a closure over its locals).
   pub calls_through_variables: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// A call given a number that isn't an `f64` (an `i32`, say), with its function's body
+  /// checked for its arguments' types alone, not their values: the body a code generator
+  /// that emits a function once for every call (JavaScript) emits a version of the function
+  /// from, as an integer's `/` truncates where a float's doesn't. Its parameters are
+  /// referred to by name. See `number_version`.
+  pub number_versions: FxHashMap<TypedDatabaseIdx, TypedDatabaseIdx>,
+  /// Those bodies, by function and argument types (`None` while one is checked, or where
+  /// checking it failed).
+  version_bodies: FxHashMap<(TypedDatabaseIdx, String), Option<TypedDatabaseIdx>>,
+  /// Whether the next body `check_called_body` checks is checked afresh (a version's).
+  fresh_body: bool,
+  /// Calls met while their version's body is checked (a recursive call): given it after.
+  version_callers: FxHashMap<(TypedDatabaseIdx, String), Vec<TypedDatabaseIdx>>,
   /// Structs some `x is Name` tests for: the JavaScript backend tags their instances, so
   /// the test can be made at runtime.
   pub tested_structs: FxHashSet<String>,
@@ -368,6 +382,10 @@ impl TyCheck {
       ahead_defs: FxHashMap::default(),
       ahead_calls: FxHashMap::default(),
       calls_through_variables: FxHashMap::default(),
+      number_versions: FxHashMap::default(),
+      version_bodies: FxHashMap::default(),
+      version_callers: FxHashMap::default(),
+      fresh_body: false,
       tested_structs: FxHashSet::default(),
     }
   }
@@ -447,6 +465,40 @@ impl TyCheck {
           span,
         )
         .with_primary_label(problem.reason),
+      );
+    }
+    for (span, problem) in self.hir_db.num_problems().to_vec() {
+      use ast::num::NumProblem;
+      let (message, label, help) = match problem {
+        NumProblem::UnknownSuffix(suffix) => (
+          format!("`{}` isn't a number type", suffix),
+          "unknown suffix".to_string(),
+          "the number types are `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32` and `f64`"
+            .to_string(),
+        ),
+        NumProblem::IntSuffixOnDecimal(t) => (
+          format!("{} is a whole number", crate::english::a(t.name())),
+          "this has a fraction".to_string(),
+          "write a float suffix (`f64`), or no fraction".to_string(),
+        ),
+        NumProblem::OutOfRange(t) if t.is_flexible() => (
+          "this number is too large for any integer type".to_string(),
+          "the largest is `u64`'s 18446744073709551615".to_string(),
+          "write it as a float, with a `.0` at the end".to_string(),
+        ),
+        NumProblem::OutOfRange(t) => {
+          let (lo, hi) = t.int_range();
+          (
+            format!("this number doesn't fit in {}", crate::english::a(t.name())),
+            format!("{} holds {} to {}", crate::english::a(t.name()), lo, hi),
+            "use a wider type".to_string(),
+          )
+        }
+      };
+      self.diagnostics.push(
+        Diagnostic::error("parse::number_literal", message, span)
+          .with_primary_label(label)
+          .with_help(help),
       );
     }
     self.report_misplaced_opaques();
@@ -618,8 +670,11 @@ impl TyCheck {
           }
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
+          let mut value = value;
           if let Some(annotation) = ty {
             let declared = self.resolve_type(annotation, module_map);
+            // `let x: f64 = 1`: the flexible number is the declared type.
+            value = self.convert_to(value, &declared, value_span);
             self.settle_map(&value, &declared);
             let actual = self.ty_db.expr(&value).ty();
             if !self.conforms(&actual, &declared, module_map) && !matches!(actual, Ty::Error) {
@@ -872,7 +927,10 @@ impl TyCheck {
         self.note_use(*expr_idx, t);
         return t;
       }
-      Expr::Number { n, .. } => TypedExpr::Number { val: Some(*n) },
+      Expr::Number { n, ty, .. } => TypedExpr::Number {
+        ty: *ty,
+        val: Some(*n),
+      },
       Expr::String { s, .. } => TypedExpr::String {
         val: Some(s.as_str().into()),
       },
@@ -951,6 +1009,7 @@ impl TyCheck {
         )
       }
       Expr::Is { subject, ty, ast } => return self.infer_is(scope, subject, ty, ast, module_map),
+      Expr::Cast { value, ty, ast } => return self.infer_cast(scope, value, ty, ast, module_map),
       Expr::Match {
         subject,
         cases,
@@ -1549,7 +1608,7 @@ impl TyCheck {
       // An element: the one at a known position, or any of them.
       TypedExpr::Index { array, index, .. } => {
         let at = match self.ty_db.expr(index).ty() {
-          Ty::Number(Some(n)) if n >= 0.0 && n.fract() == 0.0 => Some(n as usize),
+          Ty::Number(_, Some(crate::typed_hir::Num::Int(n))) if n >= 0 => Some(n as usize),
           _ => None,
         };
         self.array_function_defs(scope, *array, at, depth + 1)
@@ -1785,23 +1844,39 @@ impl TyCheck {
       return self.ty_db.alloc(TypedExpr::Error);
     }
     let ret_ty = ret.map(|t| *t).unwrap_or(Ty::Void);
+    // A flexible number given for a parameter of a number type is that type.
+    let spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+    let args: Vec<TypedDatabaseIdx> = args
+      .iter()
+      .zip(&params)
+      .enumerate()
+      .map(|(i, (arg, param))| {
+        let span = spans.get(i).copied().unwrap_or_else(|| ast.span());
+        self.convert_to(*arg, param, span)
+      })
+      .collect();
+    let args = &args[..];
     // A number leaf given known numbers (`__sqrt(2)`) is worked out now: its result
     // stands in for the body, so the call is pure and has a value, like any other
     // calculation on known numbers.
     let known: Option<Vec<f64>> = args
       .iter()
       .map(|a| match self.ty_db.expr(a).ty() {
-        Ty::Number(Some(n)) => Some(n),
+        Ty::Number(_, Some(n)) => Some(n.as_f64()),
         _ => None,
       })
       .collect();
     if let Some(val) = known.and_then(|ns| number_leaf(var, &ns)) {
-      let ret_idx = self.ty_db.alloc(TypedExpr::Number { val: Some(val) });
+      let val = crate::typed_hir::Num::Float(val);
+      let ret_idx = self.ty_db.alloc(TypedExpr::Number {
+        ty: crate::typed_hir::NumTy::F64,
+        val: Some(val),
+      });
       return self.ty_db.alloc(TypedExpr::FunctionCall {
         args: args.to_vec(),
         def: *callee,
         ret: ret_idx,
-        ty: Ty::Number(Some(val)),
+        ty: Ty::Number(crate::typed_hir::NumTy::F64, Some(val)),
       });
     }
     let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
@@ -2028,6 +2103,26 @@ impl TyCheck {
         // first argument, which isn't among the call's written arguments: line the rest up
         // with what was written.
         let receivers = args.len().saturating_sub(ast.args().count());
+        // A flexible number given to a parameter written with a number type (`2` for
+        // `x: f64`) is that type, in the body and in the call.
+        let arg_spans: Vec<TextRange> = ast.args().map(|a| a.span()).collect();
+        let converted: Vec<TypedDatabaseIdx> = params
+          .values()
+          .zip(args.iter())
+          .enumerate()
+          .map(|(i, (param, arg))| {
+            if !self.annotated_params.contains(param) {
+              return *arg;
+            }
+            let required = self.ty_db.expr(param).ty();
+            let span = i
+              .checked_sub(receivers)
+              .and_then(|i| arg_spans.get(i).copied())
+              .unwrap_or_else(|| ast.span());
+            self.convert_to(*arg, &required, span)
+          })
+          .collect();
+        let args = &converted;
         // An argument that doesn't fit its parameter is reported here; checking the body
         // with it would only report the same mistake again from inside.
         let mut misfit = false;
@@ -2060,7 +2155,7 @@ impl TyCheck {
               if let Ty::Trait(t) = &required {
                 if matches!(
                   actual,
-                  Ty::Number(_) | Ty::String(_) | Ty::Boolean(_) | Ty::Instance(..)
+                  Ty::Number(..) | Ty::String(_) | Ty::Boolean(_) | Ty::Instance(..)
                 ) {
                   d = d.with_help(format!(
                     "add `impl {} for {} {{ ... }}`, or pass a value whose type has one",
@@ -2175,12 +2270,17 @@ impl TyCheck {
             }
             _ => Ty::Generic,
           };
-          return self.ty_db.alloc(TypedExpr::FunctionCall {
+          let is_task = matches!(ty, Ty::Task(_));
+          let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
             def: *lhs,
             ret: ret_idx,
             ty,
           });
+          if !is_task && !over_budget {
+            self.number_version(scope, call, *lhs, args, module_map);
+          }
+          return call;
         }
 
         // An annotated parameter given an argument of unknown type, or an array of
@@ -2220,7 +2320,7 @@ impl TyCheck {
           .hir_db
           .is_from_prelude(body_hir)
           .then(|| prelude_call.unwrap_or(ast.span()));
-        let (body, checked_body_ty) = self.check_called_body(
+        let (mut body, mut checked_body_ty) = self.check_called_body(
           scope,
           *lhs,
           &closure_scope,
@@ -2231,6 +2331,14 @@ impl TyCheck {
         self.diagnostics.prelude_call = prelude_call;
         self.module_calls = module_calls;
         self.entry_call = entry_call;
+        // A declared number result: a flexible number the body gives is that type.
+        if let Some(declared) = self.declared_ret_types.get(lhs).cloned() {
+          let converted = self.convert_to(body, &declared, ast.span());
+          if converted != body {
+            body = converted;
+            checked_body_ty = self.ty_db.expr(&body).ty();
+          }
+        }
         // Its declared result's type arguments, in what this call gives.
         let body_ty = match self.declared_ret_types.get(lhs) {
           Some(declared) => Self::with_declared_args(&checked_body_ty, declared),
@@ -2271,7 +2379,11 @@ impl TyCheck {
           ret: body,
           def: *lhs,
         };
-        self.ty_db.alloc(expr)
+        let call = self.ty_db.alloc(expr);
+        if !is_async {
+          self.number_version(scope, call, *lhs, args, module_map);
+        }
+        call
       }
       TypedExpr::Unresolved => self.opaque_call(lhs, args),
       TypedExpr::ObjectFieldAccess {

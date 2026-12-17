@@ -1,4 +1,5 @@
 use super::*;
+use crate::typed_hir::{Num, NumTy};
 
 impl TyCheck {
   /// Infer `expr` where its value is used (an argument, a field, an element, a `let`'s
@@ -45,6 +46,7 @@ impl TyCheck {
     vals: &[DatabaseIdx],
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
+    let vals_hir = vals;
     let (vals, tys): (Vec<TypedDatabaseIdx>, Vec<Ty>) = vals
       .iter()
       .map(|val| {
@@ -53,6 +55,47 @@ impl TyCheck {
         (val, val_ty)
       })
       .unzip();
+    // Numbers of different types where one is flexible (`[1, 2.5]`, `[x, 0]` with `x` an
+    // `f64`): the flexible ones are the type the elements make.
+    let (vals, tys) = if tys
+      .iter()
+      .any(|t| t.num_ty().is_some_and(|n| n.is_flexible()))
+      && !tys
+        .iter()
+        .all(|t| t.num_ty().is_some_and(|n| n.is_flexible()))
+      && tys.windows(2).any(|w| w[0].num_ty() != w[1].num_ty())
+    {
+      let elem = Ty::union(tys.iter().cloned());
+      let spans: Vec<TextRange> = vals_hir
+        .iter()
+        .map(|v| self.hir_db.get_expr(v).span())
+        .collect();
+      let vals: Vec<TypedDatabaseIdx> = vals
+        .iter()
+        .zip(spans)
+        .map(|(v, span)| self.convert_to(*v, &elem, span))
+        .collect();
+      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      (vals, tys)
+    } else if tys.iter().any(|t| t.num_ty() == Some(NumTy::Float))
+      && tys.iter().any(|t| t.num_ty() == Some(NumTy::Int))
+    {
+      // Whole and decimal literals only (`[0, 2.5]`): all decimals, as `0 + 2.5` is.
+      let vals: Vec<TypedDatabaseIdx> = vals
+        .iter()
+        .map(|v| match self.ty_db.expr(v).ty() {
+          Ty::Number(NumTy::Int, value) => self.ty_db.alloc(TypedExpr::Cast {
+            expr: *v,
+            ty: Ty::Number(NumTy::Float, value.map(|n| Num::Float(n.as_f64()))),
+          }),
+          _ => *v,
+        })
+        .collect();
+      let tys = vals.iter().map(|v| self.ty_db.expr(v).ty()).collect();
+      (vals, tys)
+    } else {
+      (vals, tys)
+    };
 
     let ty = Ty::array_elements(tys);
     let expr = TypedExpr::Array {
@@ -94,8 +137,29 @@ impl TyCheck {
     }
     match op {
       hir::UnaryOp::Neg => match expr_ty {
-        Ty::Number(Some(n)) => Ty::Number(Some(-n)),
-        Ty::Number(None) => Ty::Number(None),
+        Ty::Number(t, _) if !t.is_signed() => {
+          self.diagnostics.push(
+            diagnostics::Diagnostic::error(
+              "type::operand",
+              format!("cannot negate {}", crate::english::a(t.name())),
+              ast.span(),
+            )
+            .with_primary_label(format!(
+              "{} has no negative values",
+              crate::english::a(t.name())
+            ))
+            .with_help("convert it to a signed type first, like `x as i64`".to_string()),
+          );
+          Ty::Error
+        }
+        Ty::Number(t, Some(n)) => match n.neg(t) {
+          Ok(n) => Ty::Number(t, Some(n)),
+          Err(_) => {
+            self.push_overflow(t, ast.span());
+            Ty::Error
+          }
+        },
+        Ty::Number(t, None) => Ty::num(t),
         // Not known yet (a parameter called with an unknown argument): decided at runtime.
         Ty::Generic => Ty::Generic,
         Ty::Error => Ty::Error,
@@ -116,8 +180,8 @@ impl TyCheck {
       hir::UnaryOp::Not => match expr_ty {
         Ty::Boolean(Some(b)) => Ty::Boolean(Some(!b)),
         Ty::Boolean(None) => Ty::Boolean(None),
-        Ty::Number(Some(n)) => Ty::Boolean(Some(n == 0.0)),
-        Ty::Number(None) => Ty::Boolean(None),
+        Ty::Number(_, Some(n)) => Ty::Boolean(Some(!n.truthy())),
+        Ty::Number(_, None) => Ty::Boolean(None),
         Ty::String(Some(s)) => Ty::Boolean(Some(s.is_empty())),
         Ty::String(None) => Ty::Boolean(None),
         Ty::Array(_) => Ty::Boolean(Some(false)),
@@ -214,6 +278,22 @@ impl TyCheck {
         );
       }
     }
+    // Two numbers are worked out in one type: a flexible side becomes the other's.
+    let (mut lhs_idx, mut rhs_idx, mut lhs_ty, mut rhs_ty) = (lhs_idx, rhs_idx, lhs_ty, rhs_ty);
+    if let (Ty::Number(a, _), Ty::Number(b, _)) = (&lhs_ty, &rhs_ty) {
+      if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
+        let Some(t) = a.meet(*b) else {
+          self.push_number_mismatch(*a, *b, ast);
+          return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
+        };
+        let lhs_span = ast.lhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+        let rhs_span = ast.rhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+        lhs_idx = self.convert_number(lhs_idx, t, lhs_span);
+        rhs_idx = self.convert_number(rhs_idx, t, rhs_span);
+        lhs_ty = self.ty_db.expr(&lhs_idx).ty();
+        rhs_ty = self.ty_db.expr(&rhs_idx).ty();
+      }
+    }
     let ty = self.binary_ty(op, lhs_ty, rhs_ty, ast);
     self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty })
   }
@@ -262,18 +342,20 @@ impl TyCheck {
       }
       return Ty::union(results);
     }
+    if let (Ty::Number(a, va), Ty::Number(b, vb)) = (&lhs_ty, &rhs_ty) {
+      if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
+        return self.number_binary_ty(op, (*a, *va), (*b, *vb), ast);
+      }
+    }
     match op {
       hir::BinaryOp::Add => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs + rhs)),
-        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
-        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::String(Some([&*lhs, &*rhs].concat().into())),
         (Ty::String(_), Ty::Generic) => Ty::String(None),
         (Ty::Generic, Ty::String(_)) => Ty::String(None),
         (Ty::String(_), Ty::String(_)) => Ty::String(None),
         // `"count: " + 3`: the number written as text.
-        (l @ Ty::String(_), r @ Ty::Number(_)) | (l @ Ty::Number(_), r @ Ty::String(_)) => {
+        (l @ Ty::String(_), r @ Ty::Number(..)) | (l @ Ty::Number(..), r @ Ty::String(_)) => {
           let text = l.known_text().zip(r.known_text()).map(|(l, r)| l + &r);
           Ty::String(text.map(Into::into))
         }
@@ -288,37 +370,23 @@ impl TyCheck {
         _ => Ty::Generic,
       },
       hir::BinaryOp::Sub => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs - rhs)),
-        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
-        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Mul => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs * rhs)),
-        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
-        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Div => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs / rhs)),
-        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
-        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
         _ => Ty::Generic,
       },
       // Rust's `%` on floats keeps the left side's sign, as JavaScript's and LLVM's `frem` do.
       hir::BinaryOp::Rem => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Number(Some(lhs % rhs)),
-        (Ty::Number(_), Ty::Generic) => Ty::Number(None),
-        (Ty::Generic, Ty::Number(_)) => Ty::Number(None),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Number(None),
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Eq => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs == rhs)),
@@ -345,8 +413,6 @@ impl TyCheck {
         _ => Ty::Boolean(Some(false)),
       },
       hir::BinaryOp::Neq => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         (Ty::Bytes(Some(lhs)), Ty::Bytes(Some(rhs))) => Ty::Boolean(Some(lhs != rhs)),
@@ -372,30 +438,22 @@ impl TyCheck {
         _ => Ty::Boolean(Some(true)),
       },
       hir::BinaryOp::Lt => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs < rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs < rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::Lte => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs <= rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs <= rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::Gt => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs > rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs > rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
       },
       hir::BinaryOp::And | hir::BinaryOp::Or => self.logical_ty(op, &lhs_ty, &rhs_ty, ast),
       hir::BinaryOp::Gte => match (lhs_ty, rhs_ty) {
-        (Ty::Number(Some(lhs)), Ty::Number(Some(rhs))) => Ty::Boolean(Some(lhs >= rhs)),
-        (Ty::Number(_), Ty::Number(_)) => Ty::Boolean(None),
         (Ty::String(Some(lhs)), Ty::String(Some(rhs))) => Ty::Boolean(Some(lhs >= rhs)),
         (Ty::String(_), Ty::String(_)) => Ty::Boolean(None),
         _ => Ty::Boolean(None),
@@ -403,11 +461,22 @@ impl TyCheck {
     }
   }
 
+  /// The type of arithmetic on a number of type `t` and a value whose type isn't known
+  /// (a parameter, a recursive call's result): `t`, as the two must be one type; for a
+  /// flexible number (a literal), any number, as the other may be any.
+  fn with_unknown(t: NumTy, _v: Option<Num>) -> Ty {
+    if t.is_flexible() {
+      Ty::number()
+    } else {
+      Ty::num(t)
+    }
+  }
+
   /// What kind of value a type is, for checking operators: `None` when it isn't known
   /// (a value of unknown type, a trait-typed one, an error).
   fn operand_kind(ty: &Ty) -> Option<&'static str> {
     Some(match ty {
-      Ty::Number(_) => "number",
+      Ty::Number(..) => "number",
       Ty::String(_) => "string",
       Ty::Bytes(_) => "bytes",
       Ty::Boolean(_) => "boolean",

@@ -257,7 +257,7 @@ impl TyCheck {
       return false;
     }
     members.iter().any(|m| match m {
-      Ty::Number(_)
+      Ty::Number(..)
       | Ty::String(_)
       | Ty::Boolean(_)
       | Ty::Array(_)

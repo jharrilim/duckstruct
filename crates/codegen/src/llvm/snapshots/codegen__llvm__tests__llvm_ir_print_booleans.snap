@@ -1,5 +1,6 @@
 ---
 source: crates/codegen/src/llvm/tests.rs
+assertion_line: 356
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -335,9 +336,9 @@ declare ptr @memset(ptr, i32, i64)
 
 declare i32 @dprintf(i32, ptr, ...)
 
-define double @f_show(double %0) {
+define double @f_show__i32(i32 %0) {
 bb0:
-  %1 = fcmp olt double %0, 2.000000e+00
+  %1 = icmp slt i32 %0, 2
   %bool_str = select i1 %1, ptr @bool_true, ptr @bool_false
   %2 = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_s_fmt, ptr %bool_str)
   ret double 0.000000e+00
@@ -345,7 +346,7 @@ bb0:
 
 define i32 @main() {
 bb0:
-  %0 = call double @f_show(double 1.000000e+00)
+  %0 = call double @f_show__i32(i32 1)
   ret i32 0
 }
 

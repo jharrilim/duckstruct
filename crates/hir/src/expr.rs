@@ -69,14 +69,23 @@ pub enum Expr {
     ty: crate::ty::TypeExpr,
     ast: ast::expr::IsExpr,
   },
+  /// `value as ty`: a number converted to another number type.
+  Cast {
+    value: Idx<Self>,
+    ty: crate::ty::TypeExpr,
+    ast: ast::expr::CastExpr,
+  },
   Binary {
     op: BinaryOp,
     lhs: Idx<Self>,
     rhs: Idx<Self>,
     ast: ast::expr::BinaryExpr,
   },
+  /// A number literal, with its type: its suffix's, or a flexible integer or decimal.
+  /// One with a problem (`db.num_problems`) is 0.
   Number {
-    n: f64,
+    n: ast::num::Num,
+    ty: ast::num::NumTy,
     ast: ast::expr::Number,
   },
   String {
@@ -252,6 +261,7 @@ impl Expr {
     match self {
       Expr::Match { span, .. } => *span,
       Expr::Is { ast, .. } => ast.span(),
+      Expr::Cast { ast, .. } => ast.span(),
       Expr::Binary { ast, .. } => ast.span(),
       Expr::Number { ast, .. } => ast.span(),
       Expr::String { ast, .. } => ast.span(),

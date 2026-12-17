@@ -2,6 +2,7 @@
 //! enough numbers, the type lists them, as an array literal's does, so loops over the
 //! range are worked out when compiling; otherwise it's `[number]`.
 
+use crate::typed_hir::{Num, NumTy};
 use diagnostics::Diagnostic;
 
 use super::*;
@@ -19,16 +20,23 @@ impl TyCheck {
     inclusive: bool,
     module_map: Option<&ModuleMap<'_>>,
   ) -> TypedDatabaseIdx {
-    let start_typed = self.infer_expr(scope, start, module_map);
-    let end_typed = self.infer_expr(scope, end, module_map);
+    let mut start_typed = self.infer_expr(scope, start, module_map);
+    let mut end_typed = self.infer_expr(scope, end, module_map);
     let mut bounds = Vec::new();
+    let mut tys = Vec::new();
     for (which, idx, typed) in [("start", start, start_typed), ("end", end, end_typed)] {
       // A missing end is a syntax error, already reported.
       if matches!(self.hir_db.get_expr(idx), hir::Expr::Missing) {
         return self.ty_db.alloc(TypedExpr::Error);
       }
       match self.ty_db.expr(&typed).ty().clone() {
-        Ty::Number(n) => bounds.push(n),
+        Ty::Number(t, n) if t.is_int() || t == NumTy::Any => {
+          tys.push(t);
+          bounds.push(match n {
+            Some(Num::Int(i)) => Some(i),
+            _ => None,
+          })
+        }
         Ty::Generic | Ty::Error => bounds.push(None),
         Ty::Void => {
           self.push_no_value(self.hir_db.get_expr(idx).span());
@@ -38,7 +46,7 @@ impl TyCheck {
           self.diagnostics.push(
             Diagnostic::error(
               "type::range",
-              format!("a range's {} must be a number", which),
+              format!("a range's {} must be an integer", which),
               self.hir_db.get_expr(idx).span(),
             )
             .with_primary_label(format!("this is {}", crate::english::a(other.written())))
@@ -48,14 +56,49 @@ impl TyCheck {
         }
       }
     }
+    // Both ends are one integer type: a flexible end becomes the other's.
+    let mut elem = NumTy::Int;
+    for t in tys {
+      match elem.meet(t) {
+        Some(m) => elem = m,
+        None => {
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::number_mismatch",
+              format!(
+                "a range's ends are `{}` and `{}`",
+                crate::typed_hir::settled(elem),
+                crate::typed_hir::settled(t)
+              ),
+              self
+                .hir_db
+                .get_expr(start)
+                .span()
+                .cover(self.hir_db.get_expr(end).span()),
+            )
+            .with_primary_label("both ends must be one integer type".to_string())
+            .with_help("convert one with `as`".to_string()),
+          );
+          return self.ty_db.alloc(TypedExpr::Error);
+        }
+      }
+    }
+    let elem = crate::typed_hir::settled(elem);
+    let start_span = self.hir_db.get_expr(start).span();
+    let end_span = self.hir_db.get_expr(end).span();
+    start_typed = self.convert_number(start_typed, elem, start_span);
+    end_typed = self.convert_number(end_typed, elem, end_span);
     let ty = match (bounds[0], bounds[1]) {
       (Some(a), Some(b)) => match listed(a, b, inclusive) {
         Some(numbers) => Ty::Array(ArrayTy::Elements(
-          numbers.into_iter().map(|n| Ty::Number(Some(n))).collect(),
+          numbers
+            .into_iter()
+            .map(|n| Ty::num_value(elem, Num::Int(n)))
+            .collect(),
         )),
-        None => Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None)))),
+        None => Ty::array_of(Ty::num(elem)),
       },
-      _ => Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None)))),
+      _ => Ty::array_of(Ty::num(elem)),
     };
     self.ty_db.alloc(TypedExpr::Range {
       start: start_typed,
@@ -68,10 +111,7 @@ impl TyCheck {
 
 /// The numbers from `a` up to `b`, when there are some and no more than [`MOST_LISTED`].
 /// An empty range is left a `[number]`, so it still has a type for its elements.
-fn listed(a: f64, b: f64, inclusive: bool) -> Option<Vec<f64>> {
-  if !a.is_finite() || !b.is_finite() {
-    return None;
-  }
+fn listed(a: i128, b: i128, inclusive: bool) -> Option<Vec<i128>> {
   let mut out = Vec::new();
   let mut x = a;
   while if inclusive { x <= b } else { x < b } {
@@ -79,7 +119,7 @@ fn listed(a: f64, b: f64, inclusive: bool) -> Option<Vec<f64>> {
       return None;
     }
     out.push(x);
-    x += 1.0;
+    x += 1;
   }
   (!out.is_empty()).then_some(out)
 }

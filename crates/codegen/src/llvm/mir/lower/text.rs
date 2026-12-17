@@ -12,7 +12,7 @@ impl Lowerer<'_, '_> {
   /// `v` as a program writes it: a string in quotes.
   pub(super) fn written(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
     let kind = b.kind(v);
-    if matches!(kind, Kind::Number | Kind::Bool) {
+    if matches!(kind, Kind::Number | Kind::Num(_) | Kind::Bool) {
       return self.as_text(b, v);
     }
     let func = self.text_function(kind)?;
@@ -39,7 +39,7 @@ impl Lowerer<'_, '_> {
 
   fn write_value(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
     match b.kind(v) {
-      Kind::Number | Kind::Bool => self.as_text(b, v),
+      Kind::Number | Kind::Num(_) | Kind::Bool => self.as_text(b, v),
       Kind::Int => {
         let n = b.emit(Kind::Number, Op::IntToNumber(v));
         self.as_text(b, n)
@@ -242,7 +242,8 @@ impl Lowerer<'_, '_> {
   fn write_bytes(&mut self, b: &mut FunctionBuilder, v: Var) -> Var {
     let open = Self::word(b, "b\"");
     let text = Self::each(b, v, open, |b, i, text| {
-      let byte = b.emit(Kind::Number, Op::ByteAt(v, i));
+      let byte = b.emit(Kind::Num(tycheck::typed_hir::NumTy::U8), Op::ByteAt(v, i));
+      let byte = b.emit(Kind::Number, Op::Convert(byte));
       let at = b.emit(Kind::Number, Op::IntToNumber(i));
       let written = Self::write_byte(b, v, at, byte);
       Ok(b.emit(Kind::Str, Op::Concat(text, written)))

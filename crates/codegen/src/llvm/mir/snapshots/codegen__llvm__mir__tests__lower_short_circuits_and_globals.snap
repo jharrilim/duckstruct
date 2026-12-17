@@ -1,47 +1,52 @@
 ---
 source: crates/codegen/src/llvm/mir/tests.rs
+assertion_line: 279
 expression: "mir_for(\"let limit = 10\nlet label = \\\"n=\\\" + (while false |1| |n| n + 1)\nf check(n: number) { n > 0 && n < limit }\nprint(check(5))\nprint(label)\")"
 ---
-global limit: number = 10
+global limit: i32 = 10
 global label: string
 
 fn f_check(v0 (n): number) -> bool {
 bb0:
-  v1: number = number 0
-  v2: bool = cmp.gt v0 v1
-  branch v2 bb1 bb2(v2)
+  v2: number = number 0
+  v3: bool = cmp.gt v0 v2
+  branch v3 bb1 bb2(v3)
 bb1:
-  v4: number = number 10
-  v5: bool = cmp.lt v0 v4
-  jump bb2(v5)
-bb2(v3: bool):
-  ret v3
+  v6: number = number 10
+  v7: bool = cmp.lt v0 v6
+  jump bb2(v7)
+bb2(v4: bool):
+  ret v4
 }
 
 fn main() -> number {
 bb0:
   v0: string = string "n="
-  v1: number = number 1
+  v1: i32 = num 1
   jump bb1(v1)
-bb1(v2 (n): number):
+bb1(v2 (n): i32):
   v4: bool = bool false
   branch v4 bb2 bb3(v2)
 bb2:
-  v5: number = number 1
-  v6: number = add v2 v5
-  jump bb1(v6)
-bb3(v3: number):
+  v5: i32 = num 1
+  v6: bool = add_ok v2 v5
+  branch v6 bb5 bb6
+bb3(v3: i32):
   jump bb4(v3)
-bb4(v7: number):
-  v8: string = number_to_string v7
-  v9: string = concat v0 v8
-  store_global label v9
-  v10: bool = bool true
-  print v10
-  v11: number = number 0
-  v12 (label): string = load_global label
+bb4(v9: i32):
+  v10: string = number_to_string v9
+  v11: string = concat v0 v10
+  store_global label v11
+  v12: bool = bool true
   print v12
-  v13: number = number 0
-  v14: number = number 0
-  ret v14
+  v14 (label): string = load_global label
+  print v14
+  v16: number = number 0
+  ret v16
+bb5:
+  v8: i32 = add v2 v5
+  jump bb1(v8)
+bb6:
+  v7: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v7
 }

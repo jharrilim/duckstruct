@@ -25,7 +25,7 @@ const SOURCE: &str = r#"
 pub enum Json {
   Null,
   Bool { value: boolean },
-  Number { value: number },
+  Number { value: f64 },
   String { value: string },
   Array { items: [Json] },
   Object { fields: [Field] },
@@ -404,7 +404,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     ExternalDescriptor {
       name: "__code_of",
       backends: BackendSet::ALL,
-      signature: string_to_number,
+      signature: string_to_code,
     },
     ExternalDescriptor {
       name: "__from_code",
@@ -417,13 +417,20 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 fn string_to_number() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::f64())),
+  }
+}
+
+fn string_to_code() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::i32())),
   }
 }
 
 fn number_to_string() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
+    params: vec![Ty::number()],
     ret: Some(Box::new(Ty::String(None))),
   }
 }

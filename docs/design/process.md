@@ -271,7 +271,8 @@ which fails on a pipe.
 4. **Never non-blocking.** `O_NONBLOCK` is on what fd 0 shares with every process that has it,
    so it would be left on the shell's terminal, and on the other end of a pipeline. It's read
    only after `poll()` says there's something, which a read of a pipe, a terminal or a file
-   then doesn't wait for.
+   then doesn't wait for. macOS's `poll()` refuses devices (`/dev/null`, `/dev/tty`), so there
+   `select()` does the waits that have one (`wait_on`).
 5. **Nothing closes it.** A `Stdin` has no `close()`, so a `with let` of one is an error rather
    than a way to close the real stdin.
 6. **A program started without a stdin** (fd 0 closed) reads `/dev/null` in its place: an empty

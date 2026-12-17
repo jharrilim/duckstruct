@@ -8,6 +8,7 @@ a|*: nothing to repeat at character 2
 \b+: nothing to repeat at character 2
 a{2,1}: a count's least is more than its most at character 1
 a{1001}: a count can be at most 1000 at character 1
+a{99999999999}: a count can be at most 1000 at character 1
 a{2,1001}: a count can be at most 1000 at character 1
 a{,2}: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 1
 a{x}: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 1

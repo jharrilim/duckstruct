@@ -392,7 +392,7 @@ fn string_to_boolean() -> Ty {
 }
 
 fn spawn_ty() -> Ty {
-  let (text, bytes, number) = (Ty::String(None), Ty::Bytes(None), Ty::Number(None));
+  let (text, bytes, number) = (Ty::String(None), Ty::Bytes(None), Ty::number());
   Ty::Function {
     params: vec![
       text.clone(),
@@ -418,28 +418,28 @@ fn problem_ty() -> Ty {
 
 fn stream_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None), Ty::Number(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    params: vec![Ty::number(), Ty::number()],
+    ret: Some(Box::new(Ty::number())),
   }
 }
 
 fn arg_count_ty() -> Ty {
   Ty::Function {
     params: vec![],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::number())),
   }
 }
 
 fn arg_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
+    params: vec![Ty::number()],
     ret: Some(Box::new(Ty::String(None))),
   }
 }
 
 fn os_write_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Generic, Ty::Number(None), Ty::Boolean(None)],
+    params: vec![Ty::Generic, Ty::number(), Ty::Boolean(None)],
     ret: None,
   }
 }
@@ -453,7 +453,7 @@ fn is_tty_ty() -> Ty {
 
 fn exit_ty() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
+    params: vec![Ty::number()],
     ret: Some(Box::new(Ty::Never)),
   }
 }

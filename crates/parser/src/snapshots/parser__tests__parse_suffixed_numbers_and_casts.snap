@@ -1,0 +1,43 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "-1_000i64 as f64 * 2.5f32 as f64 + !x as u8"
+---
+Root@0..43
+  InfixExpression@0..43
+    InfixExpression@0..33
+      CastExpression@0..17
+        UnaryExpression@0..10
+          Minus@0..1 "-"
+          Number@1..10
+            Number@1..9 "1_000i64"
+            Whitespace@9..10 " "
+        As@10..12 "as"
+        Whitespace@12..13 " "
+        NamedType@13..17
+          Identifier@13..16 "f64"
+          Whitespace@16..17 " "
+      Asterisk@17..18 "*"
+      Whitespace@18..19 " "
+      CastExpression@19..33
+        Number@19..26
+          Number@19..25 "2.5f32"
+          Whitespace@25..26 " "
+        As@26..28 "as"
+        Whitespace@28..29 " "
+        NamedType@29..33
+          Identifier@29..32 "f64"
+          Whitespace@32..33 " "
+    Plus@33..34 "+"
+    Whitespace@34..35 " "
+    CastExpression@35..43
+      UnaryExpression@35..38
+        Bang@35..36 "!"
+        VariableReference@36..38
+          Identifier@36..37 "x"
+          Whitespace@37..38 " "
+      As@38..40 "as"
+      Whitespace@40..41 " "
+      NamedType@41..43
+        Identifier@41..43 "u8"

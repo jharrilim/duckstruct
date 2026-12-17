@@ -356,10 +356,9 @@ impl Printer<'_> {
       InterpolatedString => self.as_written(node),
 
       // `a is T`, `await a`, `where a`, `Type name`, `: Type`
-      IsExpression | AwaitExpression | SyncExpression | BreakExpression | ForInExpression
-      | ForWhereCondition | MatchGuard | MatchPattern | TypedPattern | TypeAnnotation => {
-        self.joined(node, " ")
-      }
+      IsExpression | CastExpression | AwaitExpression | SyncExpression | BreakExpression
+      | ForInExpression | ForWhereCondition | MatchGuard | MatchPattern | TypedPattern
+      | TypeAnnotation => self.joined(node, " "),
       // `key: value`, `name: Type`, `T: Trait`
       ObjectField | MapEntry | ShapeTypeField | TypeParam => self.field(node),
       // `name: Type = default`, laid out as a `let`'s value is

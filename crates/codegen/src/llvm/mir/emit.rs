@@ -9,7 +9,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
   AggregateValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue,
   PointerValue, ValueKind,
@@ -51,6 +51,18 @@ pub(crate) fn build_module<'ctx>(
     let global = module.add_global(ty, None, &format!("g_{}", g.name.replace('-', "_")));
     let init: BasicValueEnum = match g.init {
       GlobalInit::Number(n) => context.f64_type().const_float(n).into(),
+      GlobalInit::Num(n) => match (n, ty) {
+        (tycheck::typed_hir::Num::Int(i), BasicTypeEnum::IntType(t)) => {
+          t.const_int(i as u64, i < 0).into()
+        }
+        (n, BasicTypeEnum::FloatType(t)) => t.const_float(n.as_f64()).into(),
+        _ => {
+          return Err(format!(
+            "MIR: global `{}` of {} set to {:?}",
+            g.name, g.kind, n
+          ))
+        }
+      },
       GlobalInit::Bool(v) => context.bool_type().const_int(u64::from(v), false).into(),
       GlobalInit::Zero => ty.const_zero(),
     };
@@ -574,6 +586,27 @@ impl<'ctx> Emitter<'_, 'ctx> {
       Kind::Str => {
         print_line(value)?;
       }
+      // An integer, in full: `%lld` or `%llu` of it widened to 64 bits.
+      Kind::Num(t) if t.is_int() => {
+        let dprintf = self.module.get_function("dprintf").ok_or_else(|| {
+          "LLVM backend: dprintf not declared (include print in externals)".to_string()
+        })?;
+        let (name, fmt) = if t.is_signed() {
+          ("print_lld_fmt", "%lld\n")
+        } else {
+          ("print_llu_fmt", "%llu\n")
+        };
+        let fmt = crate::llvm::strings::c_string(self.module, name, fmt)?.as_pointer_value();
+        let i64_t = self.context.i64_type();
+        let n = value.into_int_value();
+        let wide = if t.is_signed() {
+          e(builder.build_int_s_extend_or_bit_cast(n, i64_t, "wide"))?
+        } else {
+          e(builder.build_int_z_extend_or_bit_cast(n, i64_t, "wide"))?
+        };
+        let stdout_fd = self.context.i32_type().const_int(1, false);
+        e(builder.build_call(dprintf, &[stdout_fd.into(), fmt.into(), wide.into()], ""))?;
+      }
       Kind::Bool => {
         let true_str = crate::llvm::strings::c_string(self.module, "bool_true", "true")?;
         let false_str = crate::llvm::strings::c_string(self.module, "bool_false", "false")?;
@@ -636,6 +669,147 @@ impl<'ctx> Emitter<'_, 'ctx> {
     })?;
     e(builder.build_call(dprintf, &[fd.into(), fmt.into(), text.into()], ""))?;
     Ok(())
+  }
+
+  /// `n` as a constant of the number kind `kind`.
+  fn num_const(&self, kind: Kind, n: tycheck::typed_hir::Num) -> BasicValueEnum<'ctx> {
+    use tycheck::typed_hir::Num;
+    match (kind, n) {
+      (Kind::Num(t), Num::Int(i)) if t.is_int() => {
+        crate::llvm::kinds::int_type(self.context, t.bits())
+          .const_int(i as u64, false)
+          .into()
+      }
+      (Kind::Num(_), n) => self.context.f32_type().const_float(n.as_f64()).into(),
+      (_, n) => self.context.f64_type().const_float(n.as_f64()).into(),
+    }
+  }
+
+  /// Whether `a <op> b` on integers of kind `kind` means what it says (see `Op::ArithOk`).
+  fn arith_ok(
+    &self,
+    kind: Kind,
+    op: ArithOp,
+    a: BasicValueEnum<'ctx>,
+    b: BasicValueEnum<'ctx>,
+  ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+    let (context, builder) = (self.context, self.builder);
+    let Kind::Num(t) = kind else {
+      return Ok(context.bool_type().const_int(1, false));
+    };
+    if !t.is_int() {
+      return Ok(context.bool_type().const_int(1, false));
+    }
+    let (a, b) = (a.into_int_value(), b.into_int_value());
+    let int_t = a.get_type();
+    let signed = t.is_signed();
+    match op {
+      ArithOp::Add | ArithOp::Sub | ArithOp::Mul => {
+        let name = format!(
+          "llvm.{}{}.with.overflow",
+          if signed { "s" } else { "u" },
+          match op {
+            ArithOp::Add => "add",
+            ArithOp::Sub => "sub",
+            _ => "mul",
+          }
+        );
+        let decl = tasks::intrinsic(self.module, &name, &[int_t.into()])?;
+        let site = e(builder.build_call(decl, &[a.into(), b.into()], ""))?;
+        let pair = match site.try_as_basic_value() {
+          ValueKind::Basic(v) => v.into_struct_value(),
+          _ => return Err(format!("{} gave nothing", name)),
+        };
+        let over = e(builder.build_extract_value(pair, 1, "overflowed"))?.into_int_value();
+        Ok(e(builder.build_not(over, "fits"))?)
+      }
+      ArithOp::Div | ArithOp::Rem => {
+        let nonzero = e(builder.build_int_compare(IntPredicate::NE, b, int_t.const_zero(), ""))?;
+        if !signed || matches!(op, ArithOp::Rem) {
+          return Ok(nonzero);
+        }
+        // The smallest value over -1 doesn't fit (and LLVM's `sdiv` and `srem` of it
+        // aren't defined).
+        let min = int_t.const_int(1u64 << (t.bits() - 1), false);
+        let is_min = e(builder.build_int_compare(IntPredicate::EQ, a, min, ""))?;
+        let minus_one =
+          e(builder.build_int_compare(IntPredicate::EQ, b, int_t.const_all_ones(), ""))?;
+        let both = e(builder.build_and(is_min, minus_one, ""))?;
+        let not_both = e(builder.build_not(both, ""))?;
+        Ok(e(builder.build_and(nonzero, not_both, ""))?)
+      }
+    }
+  }
+
+  /// `v`, a number of kind `from`, as one of kind `to`, as `as` makes it.
+  fn convert(
+    &self,
+    v: BasicValueEnum<'ctx>,
+    from: Kind,
+    to: Kind,
+  ) -> Result<BasicValueEnum<'ctx>, String> {
+    let (context, builder) = (self.context, self.builder);
+    // An `int` (a length or index) converts as the `i64` it is.
+    let from_ty = match from {
+      Kind::Int => Some(tycheck::typed_hir::NumTy::I64),
+      _ => from.num_ty(),
+    };
+    let to_ty = match to {
+      Kind::Int => Some(tycheck::typed_hir::NumTy::I64),
+      _ => to.num_ty(),
+    };
+    let (Some(f), Some(t)) = (from_ty, to_ty) else {
+      return Err(format!("MIR: converting {} to {}", from, to));
+    };
+    if from == to {
+      return Ok(v);
+    }
+    let to_type = self.generator.kind_type(to, context);
+    Ok(match (f.is_int(), t.is_int()) {
+      (false, false) => {
+        let ft = to_type.into_float_type();
+        if t.bits() > f.bits() {
+          e(builder.build_float_ext(v.into_float_value(), ft, ""))?.into()
+        } else {
+          e(builder.build_float_trunc(v.into_float_value(), ft, ""))?.into()
+        }
+      }
+      (true, false) => {
+        let ft = to_type.into_float_type();
+        if f.is_signed() {
+          e(builder.build_signed_int_to_float(v.into_int_value(), ft, ""))?.into()
+        } else {
+          e(builder.build_unsigned_int_to_float(v.into_int_value(), ft, ""))?.into()
+        }
+      }
+      (false, true) => {
+        // Saturating, with `NaN` as 0: as Rust's `as`.
+        let name = if t.is_signed() {
+          "llvm.fptosi.sat"
+        } else {
+          "llvm.fptoui.sat"
+        };
+        let decl = tasks::intrinsic(self.module, name, &[to_type, v.get_type()])?;
+        let site = e(builder.build_call(decl, &[v.into()], ""))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => v,
+          _ => return Err(format!("{} gave nothing", name)),
+        }
+      }
+      (true, true) => {
+        let it = to_type.into_int_type();
+        let x = v.into_int_value();
+        if t.bits() < f.bits() {
+          e(builder.build_int_truncate(x, it, ""))?.into()
+        } else if t.bits() == f.bits() {
+          x.into()
+        } else if f.is_signed() {
+          e(builder.build_int_s_extend(x, it, ""))?.into()
+        } else {
+          e(builder.build_int_z_extend(x, it, ""))?.into()
+        }
+      }
+    })
   }
 
   fn op(
@@ -705,11 +879,34 @@ impl<'ctx> Emitter<'_, 'ctx> {
             "byte_ptr",
           ))?
         };
-        let byte = e(builder.build_load(i8_t, at, "byte"))?.into_int_value();
-        Some(e(builder.build_unsigned_int_to_float(byte, context.f64_type(), "byte_n"))?.into())
+        Some(e(builder.build_load(i8_t, at, "byte"))?)
       }
-      Op::Arith(a, l, r) => Some(
-        e(match a {
+      Op::NumConst(n) => Some(self.num_const(dest_kind()?, *n)),
+      Op::Arith(a, l, r) => Some(match func.kind(*l) {
+        Kind::Num(t) if t.is_int() => {
+          let (l, r) = (values[l].into_int_value(), values[r].into_int_value());
+          let signed = t.is_signed();
+          e(match a {
+            ArithOp::Add => builder.build_int_add(l, r, ""),
+            ArithOp::Sub => builder.build_int_sub(l, r, ""),
+            ArithOp::Mul => builder.build_int_mul(l, r, ""),
+            ArithOp::Div if signed => builder.build_int_signed_div(l, r, ""),
+            ArithOp::Div => builder.build_int_unsigned_div(l, r, ""),
+            // `x % -1` is 0, as `x % 1` is: LLVM's of the smallest value isn't defined.
+            ArithOp::Rem if signed => {
+              let minus_one =
+                builder.build_int_compare(IntPredicate::EQ, r, r.get_type().const_all_ones(), "");
+              let one = r.get_type().const_int(1, false);
+              let r = builder
+                .build_select(e(minus_one)?, one, r, "")
+                .map(|v| v.into_int_value());
+              builder.build_int_signed_rem(l, e(r)?, "")
+            }
+            ArithOp::Rem => builder.build_int_unsigned_rem(l, r, ""),
+          })?
+          .into()
+        }
+        _ => e(match a {
           ArithOp::Add => builder.build_float_add(f(l), f(r), ""),
           ArithOp::Sub => builder.build_float_sub(f(l), f(r), ""),
           ArithOp::Mul => builder.build_float_mul(f(l), f(r), ""),
@@ -717,8 +914,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ArithOp::Rem => builder.build_float_rem(f(l), f(r), ""),
         })?
         .into(),
+      }),
+      Op::ArithOk(a, l, r) => Some(
+        self
+          .arith_ok(func.kind(*l), *a, values[l], values[r])?
+          .into(),
       ),
-      Op::Neg(v) => Some(e(builder.build_float_neg(f(v), ""))?.into()),
+      Op::Convert(v) => Some(self.convert(values[v], func.kind(*v), dest_kind()?)?),
+      Op::Neg(v) => Some(match func.kind(*v) {
+        Kind::Num(t) if t.is_int() => {
+          let x = values[v].into_int_value();
+          e(builder.build_int_sub(x.get_type().const_zero(), x, ""))?.into()
+        }
+        _ => e(builder.build_float_neg(f(v), ""))?.into(),
+      }),
       Op::NumberIntrinsic(name, args) => {
         let decl = tasks::intrinsic(module, name, &[context.f64_type().into()])?;
         let args: Vec<_> = args.iter().map(|a| f(a).into()).collect();
@@ -730,7 +939,24 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       Op::Not(v) => Some(e(builder.build_not(values[v].into_int_value(), ""))?.into()),
       Op::Compare(c, l, r) => match func.kind(*l) {
-        Kind::Number => {
+        Kind::Num(t) if t.is_int() => {
+          let signed = t.is_signed();
+          let pred = match c {
+            CmpOp::Eq => IntPredicate::EQ,
+            CmpOp::Ne => IntPredicate::NE,
+            CmpOp::Lt if signed => IntPredicate::SLT,
+            CmpOp::Lt => IntPredicate::ULT,
+            CmpOp::Le if signed => IntPredicate::SLE,
+            CmpOp::Le => IntPredicate::ULE,
+            CmpOp::Gt if signed => IntPredicate::SGT,
+            CmpOp::Gt => IntPredicate::UGT,
+            CmpOp::Ge if signed => IntPredicate::SGE,
+            CmpOp::Ge => IntPredicate::UGE,
+          };
+          let (l, r) = (values[l].into_int_value(), values[r].into_int_value());
+          Some(e(builder.build_int_compare(pred, l, r, ""))?.into())
+        }
+        Kind::Number | Kind::Num(_) => {
           let pred = match c {
             CmpOp::Eq => FloatPredicate::OEQ,
             // Unordered: `nan != x` is true, as in JavaScript (only `==` and the orderings
@@ -845,11 +1071,33 @@ impl<'ctx> Emitter<'_, 'ctx> {
         }
       }
       Op::NumberToString(v) => {
+        let (name, arg): (&str, Vec<BasicMetadataValueEnum>) = match func.kind(*v) {
+          Kind::Num(t) if t.is_int() => {
+            let x = values[v].into_int_value();
+            let wide = if t.is_signed() {
+              e(builder.build_int_s_extend_or_bit_cast(x, context.i64_type(), ""))?
+            } else {
+              e(builder.build_int_z_extend_or_bit_cast(x, context.i64_type(), ""))?
+            };
+            let unsigned = context
+              .bool_type()
+              .const_int(u64::from(!t.is_signed()), false);
+            (
+              crate::stdlib::INT_TO_STRING,
+              vec![wide.into(), unsigned.into()],
+            )
+          }
+          Kind::Num(_) => {
+            let x = e(builder.build_float_ext(f(v), context.f64_type(), ""))?;
+            (crate::stdlib::NUMBER_TO_STRING, vec![x.into()])
+          }
+          _ => (crate::stdlib::NUMBER_TO_STRING, vec![value(v).into()]),
+        };
         let to_string = self
           .module
-          .get_function(crate::stdlib::NUMBER_TO_STRING)
+          .get_function(name)
           .ok_or("MIR: number formatting isn't defined")?;
-        let site = e(builder.build_call(to_string, &[value(v).into()], "text"))?;
+        let site = e(builder.build_call(to_string, &arg, "text"))?;
         match site.try_as_basic_value() {
           ValueKind::Basic(v) => Some(v),
           _ => return Err("MIR: number_to_string returned no value".to_string()),

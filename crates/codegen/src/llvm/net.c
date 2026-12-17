@@ -59,6 +59,10 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#ifdef __APPLE__
+/* For `select()` on descriptors past `FD_SETSIZE`, in sets made to fit them (`wait_on`). */
+#define _DARWIN_UNLIMITED_SELECT
+#endif
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +76,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/select.h>
+#endif
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -1663,7 +1670,7 @@ double ds_net_pipe(int fd) {
  *
  * It's a copy of fd 0, so that closing it leaves fd 0 to the children that inherit it. It isn't
  * made non-blocking, as that would be for whatever else shares it too (the shell, after this
- * program has ended): it's read only once `poll()` says there's something, which a read of a
+ * program has ended): it's read only once `wait_on` says there's something, which a read of a
  * pipe, a terminal or a file then never waits for. A program started without a stdin reads it
  * as empty. */
 double ds_net_stdin(void) {
@@ -1787,6 +1794,37 @@ static int deliver(void) {
   return any;
 }
 
+#ifdef __APPLE__
+/* `poll()`, but for devices too. macOS's refuses those that stdin can be (`/dev/null`,
+ * `/dev/tty`) with `POLLNVAL`, at once and each time, whether or not there's something to read.
+ * Its `select()` takes them, so it does the wait instead when there's one. */
+static int wait_on(struct pollfd *fds, nfds_t n, int ms) {
+  int got = poll(fds, n, ms);
+  int refused = 0, top = 0;
+  for (nfds_t i = 0; got > 0 && i < n; i++) {
+    if (fds[i].revents & POLLNVAL) refused = 1;
+    if (fds[i].fd > top) top = fds[i].fd;
+  }
+  if (!refused) return got;
+  size_t words = (size_t)top / NFDBITS + 1;
+  fd_mask *sets = must(calloc(2 * words, sizeof *sets));
+  fd_set *in = (fd_set *)sets, *out = (fd_set *)(sets + words);
+  for (nfds_t i = 0; i < n; i++) {
+    if (fds[i].events & POLLIN) FD_SET(fds[i].fd, in);
+    if (fds[i].events & POLLOUT) FD_SET(fds[i].fd, out);
+  }
+  struct timeval limit = {.tv_sec = ms / 1000, .tv_usec = ms % 1000 * 1000};
+  got = select(top + 1, in, out, NULL, ms < 0 ? NULL : &limit);
+  for (nfds_t i = 0; got > 0 && i < n; i++)
+    fds[i].revents = (short)((FD_ISSET(fds[i].fd, in) ? POLLIN : 0) |
+                             (FD_ISSET(fds[i].fd, out) ? POLLOUT : 0));
+  free(sets);
+  return got;
+}
+#else
+#define wait_on poll
+#endif
+
 int ds_net_wait(int fd) {
   setup();
 #ifdef DS_CANCEL
@@ -1843,7 +1881,7 @@ int ds_net_wait(int fd) {
     fputs("duckstruct: the net runtime was asked to wait with nothing to wait for\n", stderr);
     abort();
   }
-  int got = poll(fds, n, ready_head ? 0 : until_limit());
+  int got = wait_on(fds, n, ready_head ? 0 : until_limit());
   if (got > 0) {
     nfds_t k = 0;
     if (fd >= 0) readable = fds[k++].revents != 0;

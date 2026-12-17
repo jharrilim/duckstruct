@@ -298,7 +298,7 @@ pub f __net_error(code: string, address: string, host: string): NetError =
 pub(crate) fn outcome() -> Ty {
   let mut fields = FxIndexMap::default();
   fields.insert("ok".to_string(), Ty::Boolean(None));
-  fields.insert("n".to_string(), Ty::Number(None));
+  fields.insert("n".to_string(), Ty::number());
   fields.insert("data".to_string(), Ty::Bytes(None));
   fields.insert("text".to_string(), Ty::String(None));
   Ty::Task(Box::new(Ty::Object(Some(fields))))
@@ -315,7 +315,7 @@ fn leaf(params: Vec<Ty>, ret: Ty) -> Ty {
 /// or 0.
 fn connect_ty() -> Ty {
   leaf(
-    vec![Ty::String(None), Ty::String(None), Ty::Number(None)],
+    vec![Ty::String(None), Ty::String(None), Ty::number()],
     outcome(),
   )
 }
@@ -329,24 +329,24 @@ fn lookup_ty() -> Ty {
 }
 
 pub(crate) fn handle_ty() -> Ty {
-  leaf(vec![Ty::Number(None)], outcome())
+  leaf(vec![Ty::number()], outcome())
 }
 
 pub(crate) fn read_ty() -> Ty {
   leaf(
-    vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
+    vec![Ty::number(), Ty::number(), Ty::number()],
     outcome(),
   )
 }
 
 pub(crate) fn write_ty() -> Ty {
-  leaf(vec![Ty::Number(None), Ty::Bytes(None)], outcome())
+  leaf(vec![Ty::number(), Ty::Bytes(None)], outcome())
 }
 
 fn send_to_ty() -> Ty {
   leaf(
     vec![
-      Ty::Number(None),
+      Ty::number(),
       Ty::Bytes(None),
       Ty::String(None),
       Ty::String(None),
@@ -356,13 +356,13 @@ fn send_to_ty() -> Ty {
 }
 
 pub(crate) fn close_ty() -> Ty {
-  leaf(vec![Ty::Number(None)], Ty::Number(None))
+  leaf(vec![Ty::number()], Ty::number())
 }
 
 /// `__net_log(text)`: writes `text` and a newline to stderr, and gives 1. Not one of
 /// `net`'s own: it's for modules built on it (`http`, a handler's error).
 fn log_ty() -> Ty {
-  leaf(vec![Ty::String(None)], Ty::Number(None))
+  leaf(vec![Ty::String(None)], Ty::number())
 }
 
 /// `__net_limit(handle, what, n)`: how long a connection's reads (`what` 0) or writes (1)
@@ -371,31 +371,31 @@ fn log_ty() -> Ty {
 /// has arrived (4). For `http`, through `__limit_reads` and the like.
 pub(crate) fn limit_ty() -> Ty {
   leaf(
-    vec![Ty::Number(None), Ty::Number(None), Ty::Number(None)],
-    Ty::Number(None),
+    vec![Ty::number(), Ty::number(), Ty::number()],
+    Ty::number(),
   )
 }
 
 /// `__net_keep(handle, place)`: 1, or 0 for a connection closed instead.
 fn keep_ty() -> Ty {
-  leaf(vec![Ty::Number(None), Ty::String(None)], Ty::Number(None))
+  leaf(vec![Ty::number(), Ty::String(None)], Ty::number())
 }
 
 /// `__net_take(place, secure, ms)`: a handle, or 0.
 fn take_ty() -> Ty {
   leaf(
-    vec![Ty::String(None), Ty::Number(None), Ty::Number(None)],
-    Ty::Number(None),
+    vec![Ty::String(None), Ty::number(), Ty::number()],
+    Ty::number(),
   )
 }
 
 /// `__net_ws_open(handle, side)`: the WebSocket's handle, or 0.
 fn ws_open_ty() -> Ty {
-  leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::Number(None))
+  leaf(vec![Ty::number(), Ty::number()], Ty::number())
 }
 
 fn address_ty() -> Ty {
-  leaf(vec![Ty::Number(None), Ty::Number(None)], Ty::String(None))
+  leaf(vec![Ty::number(), Ty::number()], Ty::String(None))
 }
 
 /// The leaves, with what each is called and its signature.

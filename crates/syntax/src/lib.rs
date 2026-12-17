@@ -108,6 +108,8 @@ pub enum SyntaxKind {
   InfixExpression,
   /// `x is Type`.
   IsExpression,
+  /// `x as Type`: a number converted to another number type.
+  CastExpression,
   /// `match subject { pattern => value, ... }`.
   MatchExpression,
   MatchSubject,

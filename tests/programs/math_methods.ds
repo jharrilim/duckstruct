@@ -27,7 +27,7 @@ print((7).clamp(0, 5))
 print((-7).clamp(0, 5))
 // `nan` in, or a backwards range, gives `nan`.
 print((3).max(nan))
-print((7).clamp(5, 0))
+print((7.0).clamp(5.0, 0.0))
 print(nan.round())
 print(nan.is_nan())
 print((1).is_nan())

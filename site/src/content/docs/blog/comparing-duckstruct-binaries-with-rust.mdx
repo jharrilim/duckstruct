@@ -307,7 +307,7 @@ pool of freed blocks, in a few loads and stores each.
 ## Where Duckstruct still loses
 
 - **Every number is a double.** Rust's `u64` fib is 1.5 times faster than Duckstruct's.
-  Integer types, written like `12345i32`, are planned.
+  (Integer types, written like `12345i32`, have arrived since this was measured.)
 - **Backtraces say less.** Duckstruct's name functions, without files or lines, and leave
   out functions that were inlined.
 - **Splitting copies each word.** Strings carry a header before their characters and end

@@ -5,6 +5,8 @@ use super::Name;
 
 use data_structures::FxIndexMap;
 
+pub use ast::num::{settle, Arith, Num, NumError, NumTy, NUM_TYS};
+
 /// What's known about an array's elements.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ArrayTy {
@@ -41,7 +43,9 @@ pub type KnownFields = Option<Rc<FxIndexMap<String, Ty>>>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
-  Number(Option<f64>),
+  /// A number of this type, with its value when known. A flexible type (a literal
+  /// without a suffix) always has its value; `NumTy::Any` (`number`) never does.
+  Number(NumTy, Option<Num>),
   /// A string, with its value when known: shared by the copies of the type, as values
   /// worked out when compiling can be long.
   String(Option<Rc<str>>),
@@ -86,6 +90,64 @@ pub enum Ty {
 }
 
 impl Ty {
+  /// Any number: `number`, as a parameter's type, without a value.
+  pub fn number() -> Ty {
+    Ty::Number(NumTy::Any, None)
+  }
+
+  /// A number of type `t`, without a value.
+  pub fn num(t: NumTy) -> Ty {
+    Ty::Number(t, None)
+  }
+
+  /// A known number of type `t`.
+  pub fn num_value(t: NumTy, n: Num) -> Ty {
+    Ty::Number(t, Some(n))
+  }
+
+  /// A flexible integer: a literal like `5`.
+  pub fn int(n: i128) -> Ty {
+    Ty::Number(NumTy::Int, Some(Num::Int(n)))
+  }
+
+  /// A flexible decimal: a literal like `2.5`.
+  pub fn float(n: f64) -> Ty {
+    Ty::Number(NumTy::Float, Some(Num::Float(n)))
+  }
+
+  /// A known `i32`, as lengths and positions are.
+  /// `number` (any number) with this value: a literal given for one.
+  pub fn number_value(n: f64) -> Ty {
+    Ty::Number(NumTy::Any, Some(Num::Float(n)))
+  }
+
+  pub fn i32_value(n: i128) -> Ty {
+    Ty::Number(NumTy::I32, Some(Num::Int(n)))
+  }
+
+  /// An `i32` whose value isn't known.
+  pub fn i32() -> Ty {
+    Ty::num(NumTy::I32)
+  }
+
+  /// An `f64` whose value isn't known.
+  pub fn f64() -> Ty {
+    Ty::num(NumTy::F64)
+  }
+
+  /// A known `f64`.
+  pub fn f64_value(n: f64) -> Ty {
+    Ty::Number(NumTy::F64, Some(Num::Float(n)))
+  }
+
+  /// A number's type, when it is one.
+  pub fn num_ty(&self) -> Option<NumTy> {
+    match self {
+      Ty::Number(t, _) => Some(*t),
+      _ => None,
+    }
+  }
+
   /// An array whose every element is `elem` (`[number]`).
   pub fn array_of(elem: Ty) -> Ty {
     Ty::Array(ArrayTy::Of(Box::new(elem)))
@@ -142,7 +204,15 @@ impl Ty {
       return Ty::array_elements(Vec::new());
     }
     let mut out: Vec<Ty> = Vec::new();
+    // Flexible numbers (`0`) go in last, into a number type they can be, if there is one:
+    // `0` and a `u8` are a `u8`, whichever comes first.
+    // (Each with where it came, for one that stays a member of its own.)
+    let mut flexible: Vec<(usize, Ty)> = Vec::new();
     let mut add = |m: Ty| {
+      if m.num_ty().is_some_and(NumTy::is_flexible) {
+        flexible.push((out.len(), m));
+        return;
+      }
       let m = m.deconst();
       for existing in out.iter_mut() {
         if let Some(joined) = existing.join(&m) {
@@ -156,6 +226,25 @@ impl Ty {
       match m {
         Ty::Union(inner) => inner.into_iter().for_each(&mut add),
         other => add(other),
+      }
+    }
+    let mut placed = 0;
+    for (at, m) in flexible {
+      let into = out
+        .iter_mut()
+        .find_map(|existing| existing.join(&m).map(|j| (existing, j)));
+      match into {
+        Some((existing, joined)) => *existing = joined,
+        None => {
+          let m = m.deconst();
+          match out.iter_mut().find_map(|e| e.join(&m).map(|j| (e, j))) {
+            Some((existing, joined)) => *existing = joined,
+            None => {
+              out.insert((at + placed).min(out.len()), m);
+              placed += 1;
+            }
+          }
+        }
       }
     }
     match out.len() {
@@ -189,7 +278,8 @@ impl Ty {
     match self {
       Ty::String(text) => text.as_deref().map(str::to_string),
       Ty::Boolean(Some(b)) => Some(b.to_string()),
-      Ty::Number(Some(n))
+      Ty::Number(_, Some(Num::Int(i))) => Some(i.to_string()),
+      Ty::Number(_, Some(Num::Float(n)))
         if n.fract() == 0.0 && n.abs() <= MAX_WHOLE && !(*n == 0.0 && n.is_sign_negative()) =>
       {
         Some(number_text(*n))
@@ -212,7 +302,7 @@ impl Ty {
   }
 
   pub fn has_value(&self) -> bool {
-    matches!(self, |Ty::Number(Some(_))| Ty::String(Some(_))
+    matches!(self, |Ty::Number(_, Some(_))| Ty::String(Some(_))
       | Ty::Bytes(Some(_))
       | Ty::Boolean(Some(_))
       | Ty::Array(ArrayTy::Elements(_))
@@ -226,7 +316,7 @@ impl Ty {
 
   pub fn type_eq(&self, other: &Ty) -> bool {
     match (self, other) {
-      (Ty::Number(_), Ty::Number(_)) => true,
+      (Ty::Number(a, _), Ty::Number(b, _)) => a.meet(*b).is_some(),
       (Ty::String(_), Ty::String(_)) => true,
       (Ty::Bytes(_), Ty::Bytes(_)) => true,
       (Ty::Boolean(_), Ty::Boolean(_)) => true,
@@ -294,8 +384,14 @@ impl Ty {
   /// don't fit together. Values are dropped (`deconst`).
   pub fn join(&self, other: &Ty) -> Option<Ty> {
     match (self, other) {
+      // A literal number beside one not known is any number: the other may be a float.
+      (Ty::Generic, Ty::Number(t, _)) | (Ty::Number(t, _), Ty::Generic) if t.is_flexible() => {
+        Some(Ty::number())
+      }
       (Ty::Generic, t) | (t, Ty::Generic) => Some(t.deconst()),
       (Ty::Never, t) | (t, Ty::Never) => Some(t.clone()),
+      // Numbers of one type, or a flexible one and a type it can be (`1` and an `f64`).
+      (Ty::Number(a, _), Ty::Number(b, _)) => a.meet(*b).map(|t| Ty::num(settled(t))),
       (
         Ty::Function { params, ret },
         Ty::Function {
@@ -361,7 +457,12 @@ impl Ty {
         } else {
           x.iter()
             .zip(y)
-            .map(|(p, q)| if known(p) { p.clone() } else { q.clone() })
+            .map(|(p, q)| match (p, q) {
+              // Numbers of types that meet (an `i32` and any number) are what they make.
+              (Ty::Number(..), Ty::Number(..)) => p.join(q).unwrap_or_else(|| p.clone()),
+              _ if known(p) => p.clone(),
+              _ => q.clone(),
+            })
             .collect()
         };
         Some(Ty::Instance(
@@ -394,7 +495,7 @@ impl Ty {
 
   pub fn deconst(&self) -> Ty {
     match self {
-      Ty::Number(_) => Ty::Number(None),
+      Ty::Number(t, v) => Ty::num(settle(*t, *v)),
       Ty::String(_) => Ty::String(None),
       Ty::Bytes(_) => Ty::Bytes(None),
       Ty::Boolean(_) => Ty::Boolean(None),
@@ -444,7 +545,7 @@ impl Ty {
 
   pub fn truthy(&self) -> Truthiness {
     match self {
-      Ty::Number(Some(val)) => Truthiness::Known(*val != 0.0),
+      Ty::Number(_, Some(val)) => Truthiness::Known(val.truthy()),
       Ty::String(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Bytes(Some(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Boolean(Some(val)) => Truthiness::Known(*val),
@@ -479,10 +580,20 @@ impl Ty {
         .iter()
         .all(|a| Self::assignable_with(a, required, traits)),
       (Ty::Union(req), _) => req.iter().any(|r| Self::assignable_with(actual, r, traits)),
-      (Ty::Number(req), Ty::Number(act)) => match (req, act) {
-        (Some(a), Some(b)) => a == b,
-        _ => true,
-      },
+      // A number of the required type, or a flexible one that can be it and whose value
+      // it holds (`300` isn't a `u8`). A value of any number type (a `number` parameter)
+      // isn't known to be another, but isn't known not to be: it's taken.
+      (Ty::Number(rt, rv), Ty::Number(at, av)) => {
+        let fits = match av {
+          Some(v) if at.is_flexible() => rt.takes(*at) && v.fit(rt.concrete()).is_some(),
+          _ => rt.takes(*at) || *at == NumTy::Any,
+        };
+        fits
+          && match (rv, av) {
+            (Some(a), Some(b)) => b.fit(rt.concrete()) == Some(*a),
+            _ => true,
+          }
+      }
       (Ty::String(req), Ty::String(act)) => match (req, act) {
         (Some(a), Some(b)) => a == b,
         _ => true,
@@ -848,7 +959,7 @@ impl Ty {
 impl Display for Written<'_> {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self.0 {
-      Ty::Number(_) => write!(f, "number"),
+      Ty::Number(t, _) => write!(f, "{}", t),
       Ty::String(_) => write!(f, "string"),
       Ty::Bytes(_) => write!(f, "bytes"),
       Ty::Boolean(_) => write!(f, "boolean"),
@@ -922,19 +1033,22 @@ impl Display for Written<'_> {
 /// A number as written in JavaScript and by `print`: `NaN`, `Infinity` and `-Infinity`
 /// rather than Rust's `NaN`, `inf` and `-inf`.
 pub fn number_text(n: f64) -> String {
-  if n.is_nan() {
-    "NaN".to_string()
-  } else if n.is_infinite() {
-    if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string()
-  } else {
-    n.to_string()
+  ast::num::float_text(n)
+}
+
+/// The type a flexible number becomes when its value is lost: its default (`i32`,
+/// `f64`). Others stay as they are, `number` included.
+pub fn settled(t: NumTy) -> NumTy {
+  match t {
+    NumTy::Int | NumTy::Float => t.concrete(),
+    t => t,
   }
 }
 
 impl Display for Ty {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {
-      Ty::Number(Some(n)) => write!(f, "{}", number_text(*n)),
+      Ty::Number(_, Some(n)) => write!(f, "{}", n.text()),
       Ty::String(Some(s)) => write!(f, "'{}'", s),
       Ty::Bytes(Some(b)) => write!(f, "{}", bytes_text(b)),
       Ty::Boolean(Some(b)) => write!(f, "{}", b),
@@ -973,7 +1087,7 @@ impl Display for Ty {
           write!(f, "void")
         }
       }
-      Ty::Number(None) => write!(f, "number"),
+      Ty::Number(t, None) => write!(f, "{}", t),
       Ty::String(None) => write!(f, "string"),
       Ty::Bytes(None) => write!(f, "bytes"),
       Ty::Boolean(None) => write!(f, "boolean"),

@@ -28,7 +28,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = r#"
 // What's wrong with a pattern, and at which of its characters (counted from 0).
-pub struct RegexError { reason: string, at: number }
+pub struct RegexError { reason: string, at: i32 }
 
 impl Error for RegexError {
   f message(self) = self.reason + " at character " + self.at
@@ -36,7 +36,7 @@ impl Error for RegexError {
 
 // Where a match is (in characters, `end` after its last), its text, and each group's
 // text: `groups[0]` is the first `( )`'s, `Option::None` when it took no part.
-pub struct Match { start: number, end: number, text: string, groups: [Option<string>] }
+pub struct Match { start: i32, end: i32, text: string, groups: [Option<string>] }
 
 // An instruction. `op`:
 //   0 a character, `x` (lowercased when `y` is 1, for `(?i)`)
@@ -49,17 +49,17 @@ pub struct Match { start: number, end: number, text: string, groups: [Option<str
 //   6 go on only where assertion `x` holds: 0 `^`, 1 `$`, 2 `^` and 3 `$` with `(?m)`,
 //     4 `\b`, 5 `\B`
 //   7 a match
-struct Inst { op: number, x: number, y: number, set: [number] }
+struct Inst { op: i32, x: i32, y: i32, set: [i32] }
 
-pub opaque struct Regex { pattern: string, prog: [Inst], groups: number, fold: boolean }
+pub opaque struct Regex { pattern: string, prog: [Inst], groups: i32, fold: boolean }
 
-f __inst(op: number, x: number, y: number): Inst = Inst { op, x, y, set: [] }
+f __inst(op: i32, x: i32, y: i32): Inst = Inst { op, x, y, set: [] }
 
 f __cat(a: [Inst], b: [Inst]): [Inst] = for i in b |a| |acc| acc.push(i)
 
 f __digit(c: string): boolean = c >= "0" && c <= "9" && c.length() == 1
 
-f __hex_value(c: string): number =
+f __hex_value(c: string): i32 =
   if __digit(c) { __code_of(c) - 48 }
   else if c >= "a" && c <= "f" && c.length() == 1 { __code_of(c) - 87 }
   else if c >= "A" && c <= "F" && c.length() == 1 { __code_of(c) - 55 }
@@ -68,24 +68,24 @@ f __hex_value(c: string): number =
 f __alnum(c: string): boolean =
   __digit(c) || (c >= "a" && c <= "z" && c.length() == 1) || (c >= "A" && c <= "Z" && c.length() == 1)
 
-f __digits(): [number] = [48, 57]
+f __digits(): [i32] = [48, 57]
 
-f __word(): [number] = [48, 57, 65, 90, 95, 95, 97, 122]
+f __word(): [i32] = [48, 57, 65, 90, 95, 95, 97, 122]
 
-f __space(): [number] = [9, 13, 32, 32]
+f __space(): [i32] = [9, 13, 32, 32]
 
-f __in(set: [number], c: number): boolean = {
+f __in(set: [i32], c: i32): boolean = {
   let k = while k < set.length() && (c < set[k] || c > set[k + 1]) |0| |k| k + 2
   k < set.length()
 }
 
-f __is_word(c: number): boolean = __in(__word(), c)
+f __is_word(c: i32): boolean = __in(__word(), c)
 
-struct Gaps { out: [number], from: number }
+struct Gaps { out: [i32], from: i32 }
 
 // Every character not in `set`, whose ranges are in order and apart (as `\d`, `\w` and
 // `\s` are).
-f __complement(set: [number]): [number] = {
+f __complement(set: [i32]): [i32] = {
   let g = for k in 0..(set.length() / 2) |Gaps { out: [], from: 0 }| |g| {
     let lo = set[k * 2]
     Gaps { out: if lo > g.from { g.out.push(g.from).push(lo - 1) } else { g.out }, from: set[k * 2 + 1] + 1 }
@@ -96,17 +96,17 @@ f __complement(set: [number]): [number] = {
 // An escape, `\` at `i`: `kind` 0 a character (`code`), 1 a class (`set`, or every
 // character not in it when `neg`), 2 an assertion (`code`), 3 wrong (`error`, at `next`).
 // `next` is where the pattern goes on after it.
-struct Esc { kind: number, code: number, set: [number], neg: boolean, next: number, error: string }
+struct Esc { kind: i32, code: i32, set: [i32], neg: boolean, next: i32, error: string }
 
-f __esc_char(code: number, next: number): Esc = Esc { kind: 0, code, set: [], neg: false, next, error: "" }
+f __esc_char(code: i32, next: i32): Esc = Esc { kind: 0, code, set: [], neg: false, next, error: "" }
 
-f __esc_class(set: [number], neg: boolean, next: number): Esc = Esc { kind: 1, code: 0, set, neg, next, error: "" }
+f __esc_class(set: [i32], neg: boolean, next: i32): Esc = Esc { kind: 1, code: 0, set, neg, next, error: "" }
 
-f __esc_fail(error: string, at: number): Esc = Esc { kind: 3, code: 0, set: [], neg: false, next: at, error }
+f __esc_fail(error: string, at: i32): Esc = Esc { kind: 3, code: 0, set: [], neg: false, next: at, error }
 
 f __not_hex(c: string): boolean = __hex_value(c) < 0
 
-f __hex_escape(cs: [string], i: number): Esc =
+f __hex_escape(cs: [string], i: i32): Esc =
   if i + 2 < cs.length() && cs[i + 2] == "{" {
     let end = while j < cs.length() && cs[j] != "}" |i + 3| |j| j + 1
     let digits = cs.slice(i + 3, end)
@@ -122,7 +122,7 @@ f __hex_escape(cs: [string], i: number): Esc =
     __esc_char(__hex_value(cs[i + 2]) * 16 + __hex_value(cs[i + 3]), i + 4)
   } else { __esc_fail("expected two hex digits or `{...}` after `\\x`", i) }
 
-f __escape(cs: [string], i: number): Esc =
+f __escape(cs: [string], i: i32): Esc =
   if i + 1 >= cs.length() { __esc_fail("a `\\` at the end of the pattern", i) }
   else {
     let c = cs[i + 1]
@@ -146,16 +146,16 @@ f __escape(cs: [string], i: number): Esc =
   }
 
 // A class, `[` at `i`, read so far: its ranges, and where it goes on (`j`).
-struct Cls { set: [number], j: number, done: boolean, error: string, at: number }
+struct Cls { set: [i32], j: i32, done: boolean, error: string, at: i32 }
 
-f __cls_fail(s: Cls, error: string, at: number): Cls = Cls { set: s.set, j: s.j, done: true, error, at }
+f __cls_fail(s: Cls, error: string, at: i32): Cls = Cls { set: s.set, j: s.j, done: true, error, at }
 
-f __class_atom(cs: [string], j: number): Esc =
+f __class_atom(cs: [string], j: i32): Esc =
   if cs[j] == "\\" { __escape(cs, j) }
   else if cs[j] == "[" { __esc_fail("write `\\[` for a `[` in a class", j) }
   else { __esc_char(__code_of(cs[j]), j + 1) }
 
-f __class_item(cs: [string], s: Cls, first: number, open: number): Cls =
+f __class_item(cs: [string], s: Cls, first: i32, open: i32): Cls =
   if s.j >= cs.length() { __cls_fail(s, "unclosed `[`", open) }
   else if cs[s.j] == "]" && s.j > first { Cls { set: s.set, j: s.j + 1, done: true, error: "", at: 0 } }
   else {
@@ -177,12 +177,14 @@ f __class_item(cs: [string], s: Cls, first: number, open: number): Cls =
   }
 
 // A `{m}`, `{m,}` or `{m,n}` at `i`: `hi` -1 for no limit, `next` -1 when it's none of them.
-struct Count { lo: number, hi: number, next: number }
+struct Count { lo: i32, hi: i32, next: i32 }
 
-f __number(cs: [string], from: number, to: number): number =
-  for c in cs.slice(from, to) |0| |n| n * 10 + __code_of(c) - 48
+// Digits as a number, which stops growing past 100000: any count that large is too
+// large, and this can't overflow.
+f __number(cs: [string], from: i32, to: i32): i32 =
+  for c in cs.slice(from, to) |0| |n| if n > 100000 { n } else { n * 10 + __code_of(c) - 48 }
 
-f __count(cs: [string], i: number): Count = {
+f __count(cs: [string], i: i32): Count = {
   let a = while j < cs.length() && __digit(cs[j]) |i + 1| |j| j + 1
   if a == i + 1 || a >= cs.length() { Count { lo: 0, hi: 0, next: -1 } }
   else if cs[a] == "}" {
@@ -196,7 +198,7 @@ f __count(cs: [string], i: number): Count = {
   } else { Count { lo: 0, hi: 0, next: -1 } }
 }
 
-struct Reach { stack: [number], seen: Map<number, boolean>, found: boolean }
+struct Reach { stack: [i32], seen: Map<i32, boolean>, found: boolean }
 
 // Whether `e` can match without taking a character (its assertions taken to hold).
 f __nullable(e: [Inst]): boolean = {
@@ -234,7 +236,7 @@ f __optional(e: [Inst], lazy: boolean): [Inst] = {
 // `e` repeated from `lo` to `hi` times (`hi` -1 for no limit), compiled as Rust's `regex`
 // compiles it, so the two find the same matches: `e*` is a loop, or `(?:e+)?` when `e`
 // can match nothing, and `e{n,}` is `e{n-1}e+`.
-f __quantify(e: [Inst], lo: number, hi: number, lazy: boolean): [Inst] =
+f __quantify(e: [Inst], lo: i32, hi: i32, lazy: boolean): [Inst] =
   if hi < 0 {
     if lo == 0 {
       if __nullable(e) { __optional(__plus(e, lazy), lazy) }
@@ -260,12 +262,12 @@ f __alternate(alts: [[Inst]]): [Inst] = {
 
 // A group being read: its finished alternatives, the sequence so far, and its last
 // piece apart from that (`atom`, which a quantifier repeats if `can`). `group` is its
-// number, 0 for `(?:...)` and the whole pattern; `at` where it opened.
-struct Frame { alts: [[Inst]], seq: [Inst], atom: [Inst], can: boolean, group: number, at: number }
+// i32, 0 for `(?:...)` and the whole pattern; `at` where it opened.
+struct Frame { alts: [[Inst]], seq: [Inst], atom: [Inst], can: boolean, group: i32, at: i32 }
 
-struct Parse { stack: [Frame], cur: Frame, groups: number, i: number, error: string, at: number }
+struct Parse { stack: [Frame], cur: Frame, groups: i32, i: i32, error: string, at: i32 }
 
-struct Flags { fold: boolean, lines: boolean, dot: boolean, next: number }
+struct Flags { fold: boolean, lines: boolean, dot: boolean, next: i32 }
 
 f __flag(c: string): boolean = c == "i" || c == "m" || c == "s"
 
@@ -278,26 +280,26 @@ f __flags(cs: [string]): Flags = {
   } else { Flags { fold: false, lines: false, dot: false, next: 0 } }
 }
 
-f __fail(p: Parse, error: string, at: number): Parse =
+f __fail(p: Parse, error: string, at: i32): Parse =
   Parse { stack: p.stack, cur: p.cur, groups: p.groups, i: p.i, error, at }
 
 // `p` with `code` as its last piece, going on at `next`.
-f __put(p: Parse, code: [Inst], can: boolean, next: number): Parse = {
+f __put(p: Parse, code: [Inst], can: boolean, next: i32): Parse = {
   let { stack, cur, groups } = p
   let { alts, seq, atom, group, at } = cur
   Parse { stack, cur: Frame { alts, seq: __cat(seq, atom), atom: code, can, group, at }, groups, i: next, error: "", at: 0 }
 }
 
-f __char(code: number, fl: Flags): Inst =
+f __char(code: i32, fl: Flags): Inst =
   if fl.fold { __inst(0, __code_of(__from_code(code).to_lowercase()), 1) } else { __inst(0, code, 0) }
 
-f __class_inst(set: [number], neg: boolean, fl: Flags): Inst =
+f __class_inst(set: [i32], neg: boolean, fl: Flags): Inst =
   Inst { op: 2, x: if neg { 1 } else { 0 }, y: if fl.fold { 1 } else { 0 }, set }
 
 // The most instructions a program can have.
-f __limit(): number = 20000
+f __limit(): i32 = 20000
 
-f __repeat(p: Parse, lo: number, hi: number, at: number, next: number, cs: [string]): Parse =
+f __repeat(p: Parse, lo: i32, hi: i32, at: i32, next: i32, cs: [string]): Parse =
   if !p.cur.can { __fail(p, "nothing to repeat", at) }
   else if hi >= 0 && hi < lo { __fail(p, "a count's least is more than its most", at) }
   else if lo > 1000 || hi > 1000 { __fail(p, "a count can be at most 1000", at) }
@@ -408,7 +410,7 @@ pub f __literal(pattern: string): Regex = match __compile(pattern) {
 
 // The text matched against: its characters, their codes, and (for `(?i)`) their lower
 // and upper cases' codes.
-struct Text { chars: [string], codes: [number], lows: [number], ups: [number], n: number }
+struct Text { chars: [string], codes: [i32], lows: [i32], ups: [i32], n: i32 }
 
 f __text(s: string, fold: boolean): Text = {
   let chars = s.chars()
@@ -418,7 +420,7 @@ f __text(s: string, fold: boolean): Text = {
   Text { chars, codes, lows, ups, n: codes.length() }
 }
 
-f __holds(kind: number, pos: number, t: Text): boolean =
+f __holds(kind: i32, pos: i32, t: Text): boolean =
   if kind == 0 { pos == 0 }
   else if kind == 1 { pos == t.n }
   else if kind == 2 { pos == 0 || t.codes[pos - 1] == 10 }
@@ -429,7 +431,7 @@ f __holds(kind: number, pos: number, t: Text): boolean =
     (before != after) == (kind == 4)
   }
 
-f __takes(ins: Inst, t: Text, pos: number): boolean =
+f __takes(ins: Inst, t: Text, pos: i32): boolean =
   if ins.op == 0 { if ins.y == 1 { t.lows[pos] == ins.x } else { t.codes[pos] == ins.x } }
   else if ins.op == 1 { ins.x == 1 || t.codes[pos] != 10 }
   else if ins.op == 2 {
@@ -438,19 +440,19 @@ f __takes(ins: Inst, t: Text, pos: number): boolean =
   }
   else { false }
 
-struct Thread { pc: number, caps: [number] }
+struct Thread { pc: i32, caps: [i32] }
 
 // The threads at a position, in priority order, and the instructions they've reached.
-struct Threads { list: [Thread], seen: Map<number, boolean> }
+struct Threads { list: [Thread], seen: Map<i32, boolean> }
 
-struct Adding { stack: [Thread], list: [Thread], seen: Map<number, boolean> }
+struct Adding { stack: [Thread], list: [Thread], seen: Map<i32, boolean> }
 
-f __set(caps: [number], slot: number, pos: number): [number] =
+f __set(caps: [i32], slot: i32, pos: i32): [i32] =
   for c in caps |[]| |acc, k| acc.push(if k == slot { pos } else { c })
 
 // `ts` with `th` added at `pos`, following its jumps, splits, notes and assertions to
 // the instructions that take a character or match.
-f __add(ts: Threads, prog: [Inst], th: Thread, pos: number, t: Text): Threads = {
+f __add(ts: Threads, prog: [Inst], th: Thread, pos: i32, t: Text): Threads = {
   let { list, seen } = ts
   let a = while a.stack.length() > 0 |Adding { stack: [th], list, seen }| |a| {
     let { stack, list, seen } = a
@@ -476,15 +478,15 @@ f __add(ts: Threads, prog: [Inst], th: Thread, pos: number, t: Text): Threads = 
   Threads { list: a.list, seen: a.seen }
 }
 
-struct Run { now: [Thread], found: [number], i: number }
+struct Run { now: [Thread], found: [i32], i: i32 }
 
-struct Stepped { next: Threads, found: [number], matched: boolean }
+struct Stepped { next: Threads, found: [i32], matched: boolean }
 
 f __no_threads(): Threads = Threads { list: [], seen: [:] }
 
 // The slots of the first match at or after `start`: each group's start and end, `-1`
 // for a group that took no part. `[]` for no match.
-f __search(re: Regex, t: Text, start: number): [number] = {
+f __search(re: Regex, t: Text, start: i32): [i32] = {
   let fresh = for k in 0..(re.groups * 2 + 2) { -1 }
   let prog = re.prog
   let first = __add(__no_threads(), prog, Thread { pc: 0, caps: fresh }, start, t)
@@ -503,21 +505,21 @@ f __search(re: Regex, t: Text, start: number): [number] = {
   r.found
 }
 
-f __sub(t: Text, from: number, to: number): string = t.chars.slice(from, to).join("")
+f __sub(t: Text, from: i32, to: i32): string = t.chars.slice(from, to).join("")
 
-f __match(t: Text, caps: [number], groups: number): Match = Match {
+f __match(t: Text, caps: [i32], groups: i32): Match = Match {
   start: caps[0],
   end: caps[1],
   text: __sub(t, caps[0], caps[1]),
   groups: for g in 1..(groups + 1) if caps[g * 2] >= 0 { Option::Some { value: __sub(t, caps[g * 2], caps[g * 2 + 1]) } } else { Option::None },
 }
 
-struct All { found: [[number]], at: number, last: number }
+struct All { found: [[i32]], at: i32, last: i32 }
 
 // Every match's slots: left to right, apart, and an empty one never right where the
 // one before ended. (Each position is searched from at most twice: once, and once more
 // past an empty match there.)
-f __all(re: Regex, t: Text): [[number]] = {
+f __all(re: Regex, t: Text): [[i32]] = {
   let r = for p in 0..(t.n * 2 + 3) |All { found: [], at: 0, last: -1 }| |r| {
     let at = r.at
     let last = r.last
@@ -530,9 +532,9 @@ f __all(re: Regex, t: Text): [[number]] = {
 }
 
 // A replacement's pieces: text as it is (`group` -1), or a group's text.
-struct Part { text: string, group: number }
+struct Part { text: string, group: i32 }
 
-struct Template { parts: [Part], j: number }
+struct Template { parts: [Part], j: i32 }
 
 f __template(with: string): [Part] = {
   let cs = with.chars()
@@ -555,16 +557,16 @@ f __template(with: string): [Part] = {
   r.parts
 }
 
-f __expand(parts: [Part], t: Text, caps: [number]): string =
+f __expand(parts: [Part], t: Text, caps: [i32]): string =
   for p in parts |""| |out| {
     if p.group < 0 { out + p.text }
     else if p.group * 2 + 1 < caps.length() && caps[p.group * 2] >= 0 { out + __sub(t, caps[p.group * 2], caps[p.group * 2 + 1]) }
     else { out }
   }
 
-struct Rebuilt { out: string, from: number }
+struct Rebuilt { out: string, from: i32 }
 
-f __replace(t: Text, found: [[number]], with: string): string = {
+f __replace(t: Text, found: [[i32]], with: string): string = {
   let parts = __template(with)
   let r = for caps in found |Rebuilt { out: "", from: 0 }| |r| {
     Rebuilt { out: r.out + __sub(t, r.from, caps[0]) + __expand(parts, t, caps), from: caps[1] }
@@ -572,7 +574,7 @@ f __replace(t: Text, found: [[number]], with: string): string = {
   r.out + __sub(t, r.from, t.n)
 }
 
-struct Pieces { out: [string], from: number }
+struct Pieces { out: [string], from: i32 }
 
 // Searching text: positions count characters, as `slice` and `length` do.
 pub trait Pattern {
@@ -634,7 +636,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     ExternalDescriptor {
       name: "__code_of",
       backends: BackendSet::ALL,
-      signature: string_to_number,
+      signature: string_to_code,
     },
     ExternalDescriptor {
       name: "__from_code",
@@ -644,16 +646,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   ],
 };
 
-fn string_to_number() -> Ty {
+fn string_to_code() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
-    ret: Some(Box::new(Ty::Number(None))),
+    ret: Some(Box::new(Ty::i32())),
   }
 }
 
 fn number_to_string() -> Ty {
   Ty::Function {
-    params: vec![Ty::Number(None)],
+    params: vec![Ty::number()],
     ret: Some(Box::new(Ty::String(None))),
   }
 }

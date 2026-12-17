@@ -3,6 +3,7 @@
 /// accessible internally.
 // lib.rs
 pub mod expr;
+pub mod num;
 pub mod pat;
 pub mod stmt;
 pub mod ty;

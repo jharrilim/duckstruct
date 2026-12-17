@@ -21,7 +21,7 @@
 //! encoding standard define it (and Rust's [`String::from_utf8_lossy`] and JavaScript's
 //! `TextDecoder` follow): the longest start of a valid character there, or else one byte.
 
-use tycheck::typed_hir::{ArrayTy, Ty};
+use tycheck::typed_hir::{ArrayTy, Num, NumTy, Ty};
 
 use super::string::clamp_position;
 
@@ -45,7 +45,7 @@ fn known_bytes(ty: &Ty) -> Option<&[u8]> {
 
 fn known_num(ty: &Ty) -> Option<f64> {
   match ty {
-    Ty::Number(Some(n)) => Some(*n),
+    Ty::Number(_, Some(n)) => Some(n.as_f64()),
     _ => None,
   }
 }
@@ -68,19 +68,15 @@ pub fn text_error_at(b: &[u8]) -> Option<usize> {
 }
 
 pub(super) fn length_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![], Ty::Number(None))
+  method(recv, vec![], Ty::i32())
 }
 
 pub(super) fn length_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
-  Some(Ty::Number(Some(known_bytes(recv)?.len() as f64)))
+  Some(Ty::i32_value(known_bytes(recv)?.len() as i128))
 }
 
 pub(super) fn slice_signature(recv: &Ty) -> Option<Ty> {
-  method(
-    recv,
-    vec![Ty::Number(None), Ty::Number(None)],
-    Ty::Bytes(None),
-  )
+  method(recv, vec![Ty::number(), Ty::number()], Ty::Bytes(None))
 }
 
 pub(super) fn slice_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
@@ -94,12 +90,12 @@ pub(super) fn slice_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn index_of_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![Ty::Bytes(None)], Ty::Number(None))
+  method(recv, vec![Ty::Bytes(None)], Ty::i32())
 }
 
 pub(super) fn index_of_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let at = find(known_bytes(recv)?, known_bytes(args.first()?)?);
-  Some(Ty::Number(Some(at.map_or(-1.0, |i| i as f64))))
+  Some(Ty::i32_value(at.map_or(-1, |i| i as i128)))
 }
 
 pub(super) fn test_signature(recv: &Ty) -> Option<Ty> {
@@ -161,22 +157,27 @@ pub(super) fn to_text_lossy_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn text_error_at_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![], Ty::Number(None))
+  method(recv, vec![], Ty::i32())
 }
 
 pub(super) fn text_error_at_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   let at = text_error_at(known_bytes(recv)?);
-  Some(Ty::Number(Some(at.map_or(-1.0, |i| i as f64))))
+  Some(Ty::i32_value(at.map_or(-1, |i| i as i128)))
 }
 
 pub(super) fn to_array_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![], Ty::array_of(Ty::Number(None)))
+  method(recv, vec![], Ty::array_of(Ty::num(NumTy::U8)))
 }
 
 pub(super) fn to_array_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   let b = known_bytes(recv)?;
-  (b.len() <= FOLD_LIMIT)
-    .then(|| Ty::array_elements(b.iter().map(|x| Ty::Number(Some(*x as f64))).collect()))
+  (b.len() <= FOLD_LIMIT).then(|| {
+    Ty::array_elements(
+      b.iter()
+        .map(|x| Ty::num_value(NumTy::U8, Num::Int(*x as i128)))
+        .collect(),
+    )
+  })
 }
 
 pub(super) fn to_hex_signature(recv: &Ty) -> Option<Ty> {
@@ -215,7 +216,7 @@ pub(super) fn array_to_bytes_signature(recv: &Ty) -> Option<Ty> {
   let numbers = elem
     .members()
     .iter()
-    .any(|m| matches!(m, Ty::Number(_) | Ty::Generic | Ty::Error | Ty::Never));
+    .any(|m| matches!(m, Ty::Number(..) | Ty::Generic | Ty::Error | Ty::Never));
   numbers.then(|| Ty::Function {
     params: vec![],
     ret: Some(Box::new(Ty::Bytes(None))),
@@ -231,7 +232,7 @@ pub(super) fn array_to_bytes_evaluate(recv: &Ty, _: &[Ty]) -> Option<Ty> {
   let out: Option<Vec<u8>> = elems
     .iter()
     .map(|e| match e {
-      Ty::Number(Some(n)) if *n >= 0.0 && *n <= 255.0 && n.fract() == 0.0 => Some(*n as u8),
+      Ty::Number(_, Some(Num::Int(n))) if (0..=255).contains(n) => Some(*n as u8),
       _ => None,
     })
     .collect();

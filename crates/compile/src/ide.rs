@@ -256,7 +256,7 @@ fn shown_value(tycheck: &TyCheck, name: &str, value: TypedDatabaseIdx) -> String
     return format!("f {}({}){}", name, params.join(", "), gives);
   }
   let known = match &ty {
-    Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
+    Ty::Number(_, Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
     Ty::String(Some(text)) if text.len() <= LONGEST_VALUE => Some(format!("{:?}", text)),
     _ => None,
   };
