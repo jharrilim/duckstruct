@@ -650,15 +650,18 @@ mod loops {
 
   #[test]
   fn a_while_loops_state_takes_the_type_its_body_gives() {
-    // From `[]`, an array of what's pushed; the loop may also give a `break`'s value.
+    // From `[]`, an array of what's pushed; a loop that can end gives its state or a
+    // `break`'s value, and a `while true`, which ends only by a `break`, only that.
     let code = "let a = while xs.length() < 3 |[]| |xs| xs.push(1)\n\
-                let b = while true |0| |n| if n > 3 { break \"done\" } else { n + 1 }";
+                let b = while true |0| |n| if n > 3 { break \"done\" } else { n + 1 }\n\
+                let c = while n < 9 |0| |n| if n > 3 { break \"done\" } else { n + 1 }";
     let root = Root::cast(parse(code).syntax()).unwrap();
     let mut checked = TyCheck::new(hir::lower(root));
     checked.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
     // (Pushed onto what has no elements yet, which may be any: any number.)
     expect_type_for_definition(&checked, "a", Ty::array_of(Ty::number()));
-    expect_type_for_definition(&checked, "b", Ty::union([Ty::String(None), Ty::i32()]));
+    expect_type_for_definition(&checked, "b", Ty::String(None));
+    expect_type_for_definition(&checked, "c", Ty::union([Ty::String(None), Ty::i32()]));
   }
 
   #[test]

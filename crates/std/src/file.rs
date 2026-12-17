@@ -258,13 +258,13 @@ impl OpenFile for File {
   f lock(self, shared: boolean): Task<Result<boolean, FileError>> = {
     // Tried again and again, waiting longer each time up to 50 ms, so `within` can give up on
     // it and nothing waits on a thread that can't be stopped.
-    let got = while true |{ ok: true, n: 1, text: "" }| |last| {
+    let code = while true |1| |wait| {
       let r = await __fh(110, self.handle, 0, if shared { 1 } else { 0 }, b"")
-      if !r.ok || r.n == 1 { break { ok: r.ok, n: 0, text: r.text } }
-      await sleep(last.n)
-      { ok: true, n: if last.n < 32 { last.n * 2 } else { 50 }, text: "" }
+      if !r.ok || r.n == 1 { break r.text }
+      await sleep(wait)
+      if wait < 32 { wait * 2 } else { 50 }
     }
-    if got.ok { Result::Ok { value: true } } else { Result::Err { error: __file_error(got.text, self.path) } }
+    if code == "" { Result::Ok { value: true } } else { Result::Err { error: __file_error(code, self.path) } }
   }
   // Locks it if nobody else has: whether it's locked now.
   f try_lock(self, shared: boolean): Task<Result<boolean, FileError>> = {

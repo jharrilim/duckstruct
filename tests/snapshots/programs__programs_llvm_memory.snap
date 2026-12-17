@@ -39,7 +39,7 @@ equality: live=0 allocations=22 bytes=879
 field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=96 bytes=4594
 file_errors: live=0 allocations=72 bytes=4059
-file_open: live=0 allocations=783 bytes=38581
+file_open: live=0 allocations=783 bytes=38517
 file_system: live=0 allocations=1325 bytes=59795
 fold_from_empty_array: live=0 allocations=36 bytes=2086
 fold_from_empty_array_indexed: live=0 allocations=76 bytes=3457
@@ -218,6 +218,7 @@ type_parameters_in_unions: live=0 allocations=92 bytes=5208
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=96
 while_loops: live=0 allocations=11 bytes=340
+while_true_breaks: live=0 allocations=51 bytes=3142
 wider_declared_results: live=0 allocations=17 bytes=657
 with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=127 bytes=6316

@@ -342,6 +342,14 @@ print(collatz.steps)       // 111
 `break` ends it early, as in a `for` loop: `break value` gives `value`, and a bare
 `break` the state so far.
 
+A `while true` loop ends only at a `break`, so its value is what its `break`s give, which
+needn't be the state's type: here the state is a number, and the loop's value a string.
+
+```duckstruct
+let found = while true |1| |n| { if n > 40 { break "passed 40 at " + n }; n * 3 }
+print(found.length())   // 15
+```
+
 Without a state, `while condition body` runs the body for what it does, and gives
 nothing. Since a name can't be given a new value, its condition is one that can
 change by itself, like a function reading input, or it's `true` and the body ends the

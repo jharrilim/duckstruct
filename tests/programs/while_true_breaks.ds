@@ -1,0 +1,33 @@
+// A `while true` loop ends only by a `break`, so its value is the `break`'s, whatever its
+// state is: counting with a number and ending with a string gives a string. A loop whose
+// condition can be false gives its state, or a `break`'s value.
+struct Input { start: number, limit: number }
+let input = match Input::decode("{\"start\": 1, \"limit\": 100}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { start: 1, limit: 100 },
+}
+
+let found: string = while true |input.start| |n| { if n > 40 { break "passed 40 at " + n }; n * 3 }
+print(found)
+print(found.length())
+
+// A record for its state, and a number from its `break`.
+let steps: number = while true |{ at: input.start, count: 0 }| |s| {
+  if s.at >= input.limit { break s.count }
+  { at: s.at * 2, count: s.count + 1 }
+}
+print(steps)
+
+// Each `break` can give a different type.
+let either = while true |input.start| |n| {
+  if n == 9 { break "nine" }
+  if n > 20 { break n > 30 }
+  n + 4
+}
+print(either)
+
+// Its condition can be false: the state, or a `break`'s value.
+let maybe = while n < input.limit |input.start| |n| { if n == 7 { break "seven" }; n + 3 }
+print(maybe)
+let ran_out = while n < input.limit |input.start| |n| { if n == 50 { break "never" }; n + 30 }
+print(ran_out)

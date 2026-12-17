@@ -989,8 +989,12 @@ impl TyCheck {
         } else if breaks.is_empty() {
           state_ty
         } else {
-          // What the loop gives when it ends, or any of its `break`s' values.
-          let gives = Ty::union(breaks.into_iter().chain([state_ty.clone()]));
+          // What the loop gives when it ends, or any of its `break`s' values. A loop whose
+          // condition is always true (`while true`) ends only by a `break`, so it gives only
+          // theirs: one that counts with a number and breaks with a string is a `string`.
+          let ends_by_break = matches!(condition_ty, Ty::Boolean(Some(true)));
+          let state_if_it_ends = (!ends_by_break).then(|| state_ty.clone());
+          let gives = Ty::union(breaks.into_iter().chain(state_if_it_ends));
           match &start {
             Some(start) if Self::variants_of(start, &gives) => {
               self.enum_like(start, &gives).deconst()
