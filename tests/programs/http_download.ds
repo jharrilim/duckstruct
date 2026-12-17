@@ -1,0 +1,96 @@
+// skip-js: `net`, `http` and `file` need a native build
+// Downloads: a body written to a file as it comes, however it's sent, larger than
+// `max_body`; after a redirect; and the responses that write nothing.
+
+use net::{ listen, Listener }
+use http::{ Server, Client, text, send, redirect, Request, Response }
+use file::{ read, read_bytes, exists, make_folder }
+
+f shown(r: Result<Response, HttpError>): string = match r {
+  Result::Ok { value } => "${value.status} ${value.body.length()} bytes held",
+  Result::Err { error } => "error: ${error.message()}",
+}
+
+// What's at `path`, and whether its `.part` is left.
+f found(path: string): Task<string> = {
+  let part = if exists(path + ".part").await { ", and a .part" } else { "" }
+  match read_bytes(path).await {
+    Result::Ok { value } => "${path}: ${value.length()} bytes${part}",
+    Result::Err { error } => "${error.message()}${part}",
+  }
+}
+
+// More than the pieces a download writes at once (1 MiB).
+let big = "0123456789abcdef".repeat(200000)
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let serving = Server {}
+  .get("/big", f(req: Request) = send(200, big.to_bytes(), "application/octet-stream"))
+  .get("/small", f(req: Request) = text(200, "quack"))
+  .get("/empty", f(req: Request) = text(200, ""))
+  .get("/none", f(req: Request) = Response { status: 204, headers: [], body: b"" })
+  .get("/moved", f(req: Request) = redirect(302, "/small"))
+  .get("/missing", f(req: Request) = text(404, "no such duck"))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + address, max_body: 100 }
+// Larger than `max_body`, which a `get` can't take.
+print(shown(client.get("/big").await).split(address).join("HOST"))
+print(shown(client.download("/big", "big.bin").await))
+print(found("big.bin").await)
+print(read("big.bin").await? == big)
+// Again, over what was there.
+print(shown(client.download("/small", "big.bin").await))
+print(read("big.bin").await?)
+print(shown(client.download("/empty", "empty.txt").await))
+print(found("empty.txt").await)
+print(shown(client.download("/none", "none.txt").await))
+print(found("none.txt").await)
+// A redirect is followed if the client says so; then the file is what it led to.
+print(shown(client.download("/moved", "moved.txt").await))
+print(found("moved.txt").await)
+print(shown(Client { base: client.base, follow_redirects: 1 }.download("/moved", "moved.txt").await))
+print(read("moved.txt").await?)
+// Any other status isn't written: its body is held, as a `get`'s is.
+print(shown(client.download("/missing", "missing.txt").await))
+print(found("missing.txt").await)
+// Into a folder that isn't there.
+print(shown(client.download("/small", "nowhere/small.txt").await))
+let _ = make_folder("somewhere").await?
+print(shown(client.download("/small", "somewhere/small.txt").await))
+print(read("somewhere/small.txt").await?)
+listener.close()
+
+// Gives one connection `reply`, once it has sent a request, and closes it.
+f reply_once(listener: Listener, reply: string) {
+  let conn = listener.accept().await?
+  let asked = while true |""| |line| {
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "" { break line } else { value },
+      Option::None => break line,
+    }
+  }
+  conn.write_text(reply).await?
+  conn.close()
+}
+
+f told(reply: string, path: string): Task<Result<string, NetError>> {
+  let raw = listen("127.0.0.1:0").await?
+  let replying = reply_once(raw, reply)
+  let address = raw.address()
+  let got = Client { timeout: 5000, max_body: 10 }.download("http://${address}/", path).await
+  raw.close()
+  shown(got).split(address).join("HOST")
+}
+
+// In chunks, one of them larger than a piece; and to the end of the connection.
+let chunks = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nquack\r\n16E360\r\n" + "q".repeat(1500000) + "\r\n0\r\n\r\n"
+print(told(chunks, "chunks.txt").await?)
+print(found("chunks.txt").await)
+print(told("HTTP/1.0 200 OK\r\n\r\n" + "quack ".repeat(300000), "rest.txt").await?)
+print(found("rest.txt").await)
+// Ending too soon: nothing is left, not even the part written.
+print(told("HTTP/1.1 200 OK\r\nContent-Length: 2000000\r\n\r\n" + "q".repeat(1500000), "short.txt").await?)
+print(found("short.txt").await)
+print(told("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nquack\r\n0\r\n\r\n", "long.txt").await?)
+print(found("long.txt").await)

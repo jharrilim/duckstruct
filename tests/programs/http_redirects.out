@@ -1,0 +1,19 @@
+302 
+/middle
+200 GET /far/end?x=1 auth=- type=- body=
+200 GET /far/end?x=1 auth=- type=- body=
+error: too many redirects, the last from http://HOST/middle
+error: too many redirects, the last from http://HOST/loop
+302 no location
+error: not an http:// or https:// URL: ftp://example.com/file
+200 GET /a/c/e auth=- type=- body=
+200 GET /a/b/query?q=2 auth=- type=- body=
+200 GET / auth=- type=- body=
+200 GET /far/end?x=1 auth=Bearer duck type=- body=
+200 GET /landed auth=- type=- body=
+200 GET /landed auth=- type=- body=
+200 GET /seen auth=- type=- body=
+200 GET /seen auth=- type=- body=
+200 POST /seen auth=- type=text/plain body=quack
+200 PUT /seen auth=- type=text/plain body=quack
+200 

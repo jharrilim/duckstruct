@@ -13,7 +13,8 @@ use crate::registry::{BackendSet, ModuleDescriptor};
 const SOURCE: &str = r##"
 use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
-use time::{ within }
+use time::{ within, now }
+use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 
 // A header, or a query parameter: as sent, decoded.
 pub struct Pair { name: string, value: string }
@@ -601,7 +602,8 @@ f __decode(s: string, plus: boolean): string = {
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
 
 // What sends requests to servers, over TLS for an `https://` URL. A connection is kept once
-// its response is read, for the program's next request to the same place. A response is given whatever its status, and a redirect isn't followed.
+// its response is read, for the program's next request to the same place. A response is
+// given whatever its status, and a redirect is followed only if `follow_redirects` says so.
 pub struct Client {
   // What a URL starting with `/` is added to: "http://127.0.0.1:8080".
   base: string = "",
@@ -610,8 +612,12 @@ pub struct Client {
   // How long a request may take, from looking the host up to the end of the response, in
   // milliseconds: 0 is no limit.
   timeout: number = 30000,
-  // The most bytes a response's body may have: 0 is no limit.
+  // The most bytes a response's body may have: 0 is no limit. A body `download` writes to a
+  // file isn't held, so it can have any number.
   max_body: number = 16777216,
+  // How many redirects (a 301, 302, 303, 307 or 308 with a `location`) one request follows:
+  // one past that is `HttpError::TooManyRedirects`. 0 follows none, and gives the redirect.
+  follow_redirects: number = 0,
 }
 
 // What `get` and `delete` send when they aren't given a body.
@@ -626,15 +632,16 @@ trait Requests {
   f put(self, url: string, body: Json);
   f patch(self, url: string, body: Json);
   f request(self, method: string, url: string, body: bytes = b"", content_type: string = "");
+  f download(self, url: string, path: string);
 }
 
 impl Requests for Client {
   // The client sending one more header.
   f with_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body }
+    Client { base: self.base, headers: self.headers.push(Pair { name, value }), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
   // The client sending this header in place of any of that name.
   f set_header(self, name: string, value: string): Client =
-    Client { base: self.base, headers: __replaced(self.headers, name, value), timeout: self.timeout, max_body: self.max_body }
+    Client { base: self.base, headers: __replaced(self.headers, name, value), timeout: self.timeout, max_body: self.max_body, follow_redirects: self.follow_redirects }
   f get(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "GET", url, body)
   f delete(self, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> = __maybe_with(self, "DELETE", url, body)
   // `body` is sent as JSON.
@@ -647,6 +654,11 @@ impl Requests for Client {
   // Any method and body. A `content_type` of "" sends none.
   f request(self, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> =
     __request(self, method.to_uppercase(), url, body, content_type)
+  // A `GET` whose body, if its status is a 2xx, is written to the file at `path` as it comes,
+  // and not held: so it can be larger than `max_body`. It's written to `path` + ".part" first,
+  // which is moved to `path` once it's all there. The response is given without its body, and
+  // one with any other status is given as `get` gives it, with nothing written.
+  f download(self, url: string, path: string): Task<Result<Response, HttpError>> = __download(self, url, path)
 }
 
 f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> =
@@ -669,18 +681,51 @@ pub f url_encode(text: string): string =
 // A URL taken apart. (A struct goes above what reads its fields, as `__open` does.)
 struct Url { secure: boolean, host: string, address: string, target: string }
 
-f __request(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> = {
-  let whole =
-    if !url.starts_with("/") { url }
-    else if client.base.ends_with("/") { client.base.slice(0, client.base.length() - 1) + url }
-    else { client.base + url }
+// A request: the first, or one a redirect leads to. `count` is how many redirects led to it.
+struct Hop { method: string, url: string, body: bytes, content_type: string, headers: [Pair], count: number }
+
+// Where following redirects is: the request to send, and the last response.
+struct Step { hop: Hop, response: Response }
+
+f __request(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<Response, HttpError>> =
+  __follow(client, method, url, body, content_type, "")
+
+// The request, and those its redirects lead to, all in the client's `timeout`. The body of a
+// 2xx response is written to `file`, unless that's "".
+f __follow(client: Client, method: string, url: string, body: bytes, content_type: string, file: string): Task<Result<Response, HttpError>> = {
+  let start = now()
+  let first = Hop { method, url: __whole(client.base, url), body, content_type, headers: client.headers, count: 0 }
+  let last = while true |Step { hop: first, response: Response { status: 0, headers: [], body: b"" } }| |step| {
+    let hop = step.hop
+    let left = if client.timeout <= 0 { 0 } else { client.timeout - (now() - start) }
+    let res =
+      if client.timeout > 0 && left <= 0 {
+        Result::Err { error: HttpError::Network { error: NetError::TimedOut { address: __parse_url(hop.url)?.address } } }?
+      }
+      else { __send(client, hop, left, file).await? }
+    let next = __redirect(client, hop, res)?
+    if next.count < 0 { break Step { hop, response: res } } else { Step { hop: next, response: res } }
+  }
+  last.response
+}
+
+// `url`, after the client's `base` if it starts with `/`.
+f __whole(base: string, url: string): string =
+  if !url.starts_with("/") { url }
+  else if base.ends_with("/") { base.slice(0, base.length() - 1) + url }
+  else { base + url }
+
+// One request, on a kept connection if there's one, in `timeout` milliseconds (0: no limit).
+f __send(client: Client, hop: Hop, timeout: number, file: string): Task<Result<Response, HttpError>> = {
+  let method = hop.method
+  let whole = hop.url
   let to = __parse_url(whole)?
-  let sent = __request_bytes(client.headers, method, to, body, content_type)?
-  match __kept(to.address, to.secure, client.timeout) {
-    Option::None => __on_new(client, method, whole, to, sent, client.timeout).await?,
+  let sent = __request_bytes(hop.headers, method, to, hop.body, hop.content_type)?
+  match __kept(to.address, to.secure, timeout) {
+    Option::None => __on_new(client, method, whole, to, sent, timeout, file).await?,
     Option::Some { value } => {
       let first = with let conn = value {
-        let got = __exchange(conn, client, method, whole, sent).await
+        let got = __exchange(conn, client, method, whole, sent, file).await
         // The server may close a connection it has heard nothing on just as a request is sent.
         // One that's safe to send twice is then sent again; the server may have acted on any
         // other, so only the program can say.
@@ -691,9 +736,110 @@ f __request(client: Client, method: string, url: string, body: bytes, content_ty
         }
         { got, again: closed && __repeatable(method), left: __time_left(conn) }
       }
-      if first.again { __on_new(client, method, whole, to, sent, first.left).await? } else { first.got? }
+      if first.again { __on_new(client, method, whole, to, sent, first.left, file).await? } else { first.got? }
     },
   }
+}
+
+// The request a redirect leads to, if `res` is one the client follows (or else one whose
+// `count` is -1): to its `location`, taken as from `hop.url`. A 303 is answered with a `GET`
+// (a `HEAD` stays one), and so is a 301 or 302 to a `POST`, without the body; a 307 or 308 is
+// the same request again. Going to another place (scheme, host or port) leaves out what says
+// who's asking: `authorization`, `cookie`, `proxy-authorization` and `host`. (It gives a `Hop`
+// and not an `Option` of one: on LLVM, a `match` on what `?` took from a
+// `Result<Option<Hop>, _>` aborted.)
+f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = {
+  let status = res.status
+  let redirects = status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+  let location = match res.header("location") { Option::Some { value } => value.trim(), Option::None => "" }
+  if !redirects || location == "" || client.follow_redirects <= 0 {
+    Hop { method: hop.method, url: hop.url, body: hop.body, content_type: hop.content_type, headers: hop.headers, count: 0 - 1 }
+  }
+  else if hop.count >= client.follow_redirects { Result::Err { error: HttpError::TooManyRedirects { url: hop.url } }? }
+  else {
+    let from = __parse_url(hop.url)?
+    let url = __resolve(from, location)
+    let to = __parse_url(url)?
+    let elsewhere = from.secure != to.secure || from.address.to_lowercase() != to.address.to_lowercase()
+    let as_get = (status == 303 && hop.method != "HEAD") || ((status == 301 || status == 302) && hop.method == "POST")
+    let headers = for h in hop.headers |[]| |kept| {
+      let name = h.name.to_lowercase()
+      let private = name == "authorization" || name == "cookie" || name == "proxy-authorization" || name == "host"
+      if (as_get && name.starts_with("content-")) || (elsewhere && private) { kept } else { kept.push(h) }
+    }
+    Hop {
+      method: if as_get { "GET" } else { hop.method },
+      url,
+      body: if as_get { b"" } else { hop.body },
+      content_type: if as_get { "" } else { hop.content_type },
+      headers,
+      count: hop.count + 1,
+    }
+  }
+}
+
+// A redirect's `location`, as a URL, taken as from `from`: whole (with a scheme, which must
+// then be `http` or `https`), without a scheme (`//host/path`), a path, a query, or a path from
+// where `from`'s ends. `.` and `..` are taken out of its path.
+f __resolve(from: Url, location: string): string = {
+  let scheme = if from.secure { "https:" } else { "http:" }
+  let origin = scheme + "//" + from.host
+  let path = from.target.split("?")[0]
+  let colon = location.index_of(":")
+  let ends = [location.index_of("/"), location.index_of("?"), location.index_of("#")]
+  let has_scheme = colon > 0 && ends.all(f (at) = at < 0 || at > colon)
+  if has_scheme { location }
+  else if location.starts_with("//") { scheme + location }
+  else if location.starts_with("/") { origin + __without_dots(location) }
+  else if location.starts_with("?") { origin + path + location }
+  else if location.starts_with("#") { origin + from.target }
+  else {
+    let parts = path.split("/")
+    origin + __without_dots(parts.slice(0, parts.length() - 1).join("/") + "/" + location)
+  }
+}
+
+// A path, from `/`, with its `.` and `..` segments taken out; and its query, as it is.
+f __without_dots(target: string): string = {
+  let cut = target.split("#")[0]
+  let q = cut.index_of("?")
+  let path = if q < 0 { cut } else { cut.slice(0, q) }
+  let query = if q < 0 { "" } else { cut.slice(q) }
+  let segments = path.split("/")
+  // The first segment is the one before the path's `/`, which `..` never takes out.
+  let kept = for s in segments |[]| |acc| {
+    if s == "." { acc }
+    else if s == ".." { if acc.length() > 1 { acc.slice(0, acc.length() - 1) } else { acc } }
+    else { acc.push(s) }
+  }
+  let last = segments[segments.length() - 1]
+  let ended = if last == "." || last == ".." { kept.push("") } else { kept }
+  ended.join("/") + query
+}
+
+// A download: `__follow` writing a 2xx's body to `path` + ".part", which is then moved to
+// `path`. If it fails part of the way, what was written is removed.
+f __download(client: Client, url: string, path: string): Task<Result<Response, HttpError>> = {
+  let part = path + ".part"
+  match __follow(client, "GET", url, b"", "", part).await {
+    Result::Ok { value } => {
+      if value.status >= 200 && value.status < 300 {
+        // A 204 has no body, so nothing was written.
+        let _ = if exists(part).await { __saved(rename(part, path).await)? } else { __saved(write_bytes(path, b"").await)? > 0 }
+        value
+      }
+      else { value }
+    },
+    Result::Err { error } => {
+      let _ = remove(part).await
+      Result::Err { error }?
+    },
+  }
+}
+
+f __saved<T>(r: Result<T, FileError>): Result<T, HttpError> = match r {
+  Result::Ok { value } => Result::Ok { value },
+  Result::Err { error } => Result::Err { error: HttpError::File { error } },
 }
 
 // Whether a request with this method asks for the same thing sent twice as sent once.
@@ -701,8 +847,8 @@ f __repeatable(method: string): boolean =
   method == "GET" || method == "HEAD" || method == "PUT" || method == "DELETE" || method == "OPTIONS" || method == "TRACE"
 
 // The exchange on a new connection, all of it in `timeout` milliseconds.
-f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number): Task<Result<Response, HttpError>> =
-  with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent).await? }
+f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number, file: string): Task<Result<Response, HttpError>> =
+  with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent, file).await? }
 
 pub f __open(to: Url, timeout: number): Task<Result<Connection, HttpError>> =
   if to.secure { __network(__connect_tls_within(to.address, timeout).await) }
@@ -713,10 +859,10 @@ struct Exchanged { response: Response, reusable: boolean }
 
 // Sends a request on `conn`, and reads its response. If `conn` can take another request it's
 // given up for that, so closing it after does nothing.
-f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes): Task<Result<Response, HttpError>> = {
+f __exchange(conn: Connection, client: Client, method: string, url: string, sent: bytes, file: string): Task<Result<Response, HttpError>> = {
   let wrote = __network(conn.write(sent).await)
   // Even if it couldn't all be sent: a server may answer, and close, without reading it all.
-  let got = __read_response(conn, url, method == "HEAD", client.max_body).await
+  let got = __read_response(conn, url, method == "HEAD", client.max_body, file).await
   match got {
     Result::Ok { value } => {
       let sent_all = match wrote { Result::Ok { value: n } => true, Result::Err { error } => false }
@@ -821,7 +967,8 @@ f __has(headers: [Pair], name: string): boolean = match __lookup(headers, name, 
 // `keeps`: the server says nothing of closing the connection after it.
 struct Answer { status: number, headers: [Pair], keeps: boolean }
 
-f __read_response(conn: Connection, url: string, head_only: boolean, limit: number): Task<Result<Exchanged, HttpError>> = {
+// The body of a 2xx is written to `file`, unless that's "", and the response given without it.
+f __read_response(conn: Connection, url: string, head_only: boolean, limit: number, file: string): Task<Result<Exchanged, HttpError>> = {
   let answer = __read_answer(conn, url).await?
   let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
     Option::Some { value } => value.to_lowercase().ends_with("chunked"),
@@ -838,6 +985,10 @@ f __read_response(conn: Connection, url: string, head_only: boolean, limit: numb
   let bodiless = head_only || answer.status == 204 || answer.status == 304
   let body =
     if bodiless { b"" }
+    else if file != "" && answer.status >= 200 && answer.status < 300 {
+      let _ = __stream(conn, url, file, chunked, length).await?
+      b""
+    }
     else if chunked { __read_chunks(conn, url, limit).await? }
     else if length < 0 { __read_rest(conn, url, limit).await? }
     else if limit > 0 && length > limit { Result::Err { error: HttpError::TooLarge { url } }? }
@@ -909,6 +1060,58 @@ f __read_chunks(conn: Connection, url: string, limit: number): Task<Result<bytes
     }
   }
 }
+
+// The most of a body `__stream` reads at once.
+let __PIECE = 1048576
+
+// A body, written to `file` (made, or emptied) as it comes: by its chunks, its `length`, or
+// (when that's -1) to the end of the connection.
+f __stream(conn: Connection, url: string, file: string, chunked: boolean, length: number): Task<Result<number, HttpError>> =
+  with let out = __saved(open(file, OpenMode::Write).await)? {
+    if chunked { __stream_chunks(conn, url, out).await? }
+    else if length < 0 { __stream_rest(conn, url, out).await? }
+    else { __stream_exactly(conn, url, out, length).await? }
+  }
+
+// `n` bytes of a body, written to `out` a piece at a time.
+f __stream_exactly(conn: Connection, url: string, out: File, n: number): Task<Result<number, HttpError>> =
+  while true |0| |done| {
+    if done >= n { break done }
+    else {
+      let piece = __received(conn.read_exact(if n - done > __PIECE { __PIECE } else { n - done }).await, url)?
+      let _ = __saved(out.write(piece).await)?
+      done + piece.length()
+    }
+  }
+
+// The rest of what comes on the connection, written to `out` as it comes.
+f __stream_rest(conn: Connection, url: string, out: File): Task<Result<number, HttpError>> =
+  while true |0| |done| {
+    match __received(conn.read().await, url)? {
+      Option::Some { value } => {
+        let _ = __saved(out.write(value).await)?
+        done + value.length()
+      },
+      Option::None => break done,
+    }
+  }
+
+// A chunked body, written to `out`, read as `__read_chunks` reads one.
+f __stream_chunks(conn: Connection, url: string, out: File): Task<Result<number, HttpError>> =
+  while true |0| |done| {
+    let size = __hex_digits(__chunk_line(conn, url).await?.split(";")[0].trim())
+    if size < 0 { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk's length isn't a number" } }? }
+    else if size == 0 {
+      let after = __read_headers(conn, 0).await
+      break done
+    }
+    else {
+      let _ = __stream_exactly(conn, url, out, size).await?
+      let end = __chunk_line(conn, url).await?
+      if end != "" { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk is longer than its length" } }? }
+      else { done + size }
+    }
+  }
 
 f __chunk_line(conn: Connection, url: string): Task<Result<string, HttpError>> = {
   match __received(__read_line_within(conn, 1024).await, url)? {
