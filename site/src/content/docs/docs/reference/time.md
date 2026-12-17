@@ -1,9 +1,10 @@
 ---
 title: time
-description: What time it is, waiting for a while, and giving up on a task that takes too long.
+description: What time it is, dates and times as people write them, waiting for a while, and giving up on a task that takes too long.
 ---
 
-The `time` module is for waiting, for not waiting too long, and for asking what time it is. It works with both backends.
+The `time` module is for waiting, for not waiting too long, for asking what time it is, and for
+dates and times as people and other programs write them. It works with both backends.
 
 ```duckstruct
 use time::{ sleep }
@@ -38,6 +39,132 @@ print(took >= 45 && took < 5000)   // true
   `now()` can be a little smaller than an earlier one. To wait, use `sleep` or `within`, which
   that doesn't affect in a native program.
 - It's an ordinary call, with no `await`.
+
+## `monotonic`
+
+`monotonic()` reads a clock that never goes back, for measuring how long something takes:
+milliseconds, with a fraction, since a moment that means nothing. Only the difference of two
+readings means anything.
+
+```duckstruct
+use time::{ monotonic, sleep }
+
+let start = monotonic()
+sleep(20).await
+let took = monotonic() - start
+print(took >= 15.0)   // true
+```
+
+It's `CLOCK_MONOTONIC` in a native program and `performance.now()` in a page, which browsers
+round to about a tenth of a millisecond. Setting the system's clock doesn't change it.
+
+## Dates and times
+
+A `DateTime` is an instant, what `now()` gives, as a calendar date and a clock time at some
+offset from UTC.
+
+```duckstruct
+use time::{ now, DateTime }
+
+let d = DateTime::utc(1797457643104)
+print(d.year)                                   // 2026
+print(d.format("%B %-d, %Y"))                   // December 16, 2026
+print(d.format("%Y-%m-%dT%H:%M:%S"))            // 2026-12-16T21:47:23
+print(d.to_iso())                               // 2026-12-16T21:47:23.104Z
+print(DateTime::at(d.ms, -300).to_iso())        // 2026-12-16T16:47:23.104-05:00
+print(DateTime::local(now()).year >= 2026)      // true
+```
+
+| Making one | Gives |
+|---|---|
+| `DateTime::local(ms)` | the instant `ms` where the program runs, at the system's offset from UTC then |
+| `DateTime::utc(ms)` | the instant `ms` in UTC |
+| `DateTime::at(ms, offset)` | the instant `ms` at `offset` minutes east of UTC (`-300` is `-05:00`) |
+| `DateTime::parse(text)` | a `Result<DateTime, TimeError>`: the date and time ISO 8601 text writes |
+| `DateTime::of(year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0)` | a `Result<DateTime, TimeError>`: that local date and time |
+| `DateTime::of_utc(...)` | the same, in UTC |
+
+Its fields are `ms` (the instant, an `f64`), `offset` (minutes east of UTC), `year`, `month`
+(1 to 12), `day`, `hour` (0 to 23), `minute`, `second`, `millisecond` and `weekday` (1 for
+Monday to 7 for Sunday), all `i32`. Its methods:
+
+| Method | Gives |
+|---|---|
+| `format(pattern)` | a `string`, as `pattern` says (below) |
+| `to_iso()` | the RFC 3339 `string`, with milliseconds and the offset: `2026-12-16T21:47:23.104-05:00`, or `Z` for UTC |
+| `to_local()`, `to_utc()`, `in_offset(offset)` | the same instant at another offset |
+
+### Local time
+
+The system's offset from UTC changes during the year where clocks change, so `local` asks for
+the offset at the instant it's given, each time: a `DateTime::local` in July and one in
+December can be an hour apart. In a page, it's the browser's time zone. An offset is a whole
+number of minutes; offsets with seconds in them, as some places had before about 1940, are cut
+toward 0, as JavaScript's `getTimezoneOffset` does.
+
+Text without an offset, and `DateTime::of`, are local time. Where clocks go back and an hour
+happens twice, it's the first; where they skip ahead past it, it's read with the offset from
+before, so it comes out an hour later (`02:30` on the morning clocks go forward is `03:30`).
+That's what JavaScript does too.
+
+To store a time and read it back as the same instant anywhere, store `to_iso()`, which has the
+offset in it.
+
+### Formatting
+
+`format` writes `pattern`, with each code in it replaced:
+
+| Code | Gives | Example |
+|---|---|---|
+| `%Y` | the year, at least 4 digits | `2026` |
+| `%m`, `%-m` | the month, 2 digits or as few as it needs | `03`, `3` |
+| `%d`, `%-d` | the day | `07`, `7` |
+| `%H`, `%-H` | the hour, 0 to 23 | `09`, `9` |
+| `%I`, `%-I` | the hour, 1 to 12 | `09`, `9` |
+| `%p` | `AM` or `PM` | `PM` |
+| `%M` | the minute | `05` |
+| `%S` | the second | `03` |
+| `%3f` | the millisecond, 3 digits | `104` |
+| `%B`, `%b` | the month's name, or its first three letters | `December`, `Dec` |
+| `%A`, `%a` | the weekday's name, or its first three letters | `Wednesday`, `Wed` |
+| `%z`, `%:z` | the offset | `-0500`, `-05:00` |
+| `%%` | a `%` | `%` |
+
+Names are in English. Any other code is a mistake in the program, which stops it, saying which
+(`unknown format code %Q`). There are no time zones' names, such as `EST`: neither backend can
+give them the same way.
+
+### Parsing
+
+`DateTime::parse` reads what ISO 8601 and RFC 3339 write, each part after the one before:
+
+- the date, `YYYY-MM-DD` (or `+YYYYYY` and `-YYYYYY` for years past 9999 and before 0);
+- then `T` (or `t`, or a space) and the time, `HH:MM`;
+- then `:SS`;
+- then a fraction of a second after `.` or `,`, 1 to 9 digits, of which the first 3 count;
+- then `Z` (or `z`), or an offset `+HH:MM`, `-HH:MM`, `+HHMM` or `-HHMM`.
+
+Without an offset, it's local time, and a date alone is local midnight. Each part is checked:
+the month is 01 to 12, the day is in that month (February 29 only in leap years), the hour 00
+to 23, and the minute and second 00 to 59 (leap seconds aren't read). Anything else gives a
+`TimeError`, whose `message()` says what's wrong and at which character, counted from 0:
+
+```duckstruct
+use time::{ DateTime, TimeError }
+
+f show(r: Result<DateTime, TimeError>) = match r {
+  Result::Ok { value } => print(value.to_utc().to_iso()),
+  Result::Err { error } => print(error.message()),
+}
+
+show(DateTime::parse("2026-12-16T21:47:23.5+05:30"))   // 2026-12-16T16:17:23.500Z
+show(DateTime::parse("2026-02-29"))                    // the day must be from 01 to 28 in February 2026, not 29 at character 8
+show(DateTime::parse("2026-12-16T21:47Zx"))            // unexpected `x` after the offset at character 17
+```
+
+Dates go from `-271821-04-20T00:00Z` to `+275760-09-13T00:00Z`, as JavaScript's do. A `ms`
+outside them, or one that isn't a number, stops the program; text or parts outside them give a
+`TimeError`. The calendar is the Gregorian one throughout, before 1582 too.
 
 ## `sleep`
 

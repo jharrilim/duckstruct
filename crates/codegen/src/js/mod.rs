@@ -1617,6 +1617,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("Duckstruct.Lib.Time.sleep{}({})", sync, args_str)
         } else if callee == "__time_now" {
           "Date.now()".to_string()
+        } else if callee == "__time_monotonic" {
+          "performance.now()".to_string()
+        } else if callee == "__time_offset" {
+          // (`- x` would give -0 for UTC.)
+          format!(
+            "(0 - Math.trunc(new Date({}).getTimezoneOffset()))",
+            args_str
+          )
         } else if callee == "__time_within" {
           // (In a blocking version, what it's given is a value already.)
           if self.sync_mode.get() {

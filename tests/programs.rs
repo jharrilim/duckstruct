@@ -232,6 +232,62 @@ fn programs_javascript() {
   }
 }
 
+/// `time`'s local dates where clocks change, run with `TZ` set: `tests/time_zone/main.ds`,
+/// against `new_york.out` and `lord_howe.out`, in JavaScript and, with LLVM, natively.
+#[test]
+fn dates_in_a_time_zone() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/time_zone");
+  let source = fs::read_to_string(root.join("main.ds")).expect("read tests/time_zone/main.ds");
+  let zones = [
+    ("America/New_York", "new_york.out"),
+    ("Australia/Lord_Howe", "lord_howe.out"),
+  ];
+  let program = |expected: String| Program {
+    name: "time_zone".to_string(),
+    modules: Vec::new(),
+    source: source.clone(),
+    expected,
+    failure: None,
+    backtrace: None,
+  };
+  if has_node() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    fs::write(&entry, &source).expect("write program");
+    Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .expect("compile tests/time_zone/main.ds");
+    for (zone, out) in zones {
+      let expected = fs::read_to_string(root.join(out)).expect("read expected output");
+      let got = run(
+        &program(expected.clone()),
+        Command::new("node")
+          .arg(dir.path().join("main.js"))
+          .env("TZ", zone),
+        false,
+      )
+      .unwrap_or_else(|e| panic!("{}: {}", zone, e));
+      assert_eq!(got, expected, "JavaScript in {}", zone);
+    }
+  }
+  #[cfg(feature = "llvm")]
+  {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let exe = build_llvm(Compiler::new(), &program(String::new()), dir.path())
+      .expect("build tests/time_zone/main.ds");
+    for (zone, out) in zones {
+      let expected = fs::read_to_string(root.join(out)).expect("read expected output");
+      let got = run(
+        &program(expected.clone()),
+        Command::new(&exe).env("TZ", zone),
+        true,
+      )
+      .unwrap_or_else(|e| panic!("{}: {}", zone, e));
+      assert_eq!(got, expected, "native in {}", zone);
+    }
+  }
+}
+
 /// The checker works out whatever it can, but a draw from `random` is never known when
 /// compiling, even with every argument written out, and two calls are two draws.
 #[test]
@@ -1097,7 +1153,8 @@ fn programs_llvm_memory() {
     if program.failure.is_some() {
       return run(program, Command::new(exe).current_dir(dir), true);
     }
-    let (stdout, stderr) = run_with_stderr(Command::new(exe).current_dir(dir))?;
+    // In UTC, so what local time writes (`-05:00` or `Z`) is the same wherever it runs.
+    let (stdout, stderr) = run_with_stderr(Command::new(exe).current_dir(dir).env("TZ", "UTC"))?;
     let counts = stderr
       .lines()
       .find_map(|l| l.strip_prefix("ds-memory: "))

@@ -281,6 +281,23 @@ pub fn is_name_for(name: &str, written: &str) -> bool {
 }
 
 /// The name in the source that `name`, in the typed program, is for.
+/// A function's name as a program calls it: [`written_name`], and a standard library type's
+/// function (`time/__DateTime__parse`, which `DateTime::parse` is) as `Type::name`.
+pub fn called_name(name: &str) -> String {
+  let name = written_name(name);
+  // (A module's own names are `module/name` here.)
+  let own = name.rsplit('/').next().unwrap_or(name);
+  if let Some((ty, f)) = own
+    .strip_prefix("__")
+    .and_then(|rest| rest.split_once("__"))
+  {
+    if ty.starts_with(|c: char| c.is_ascii_uppercase()) && !f.is_empty() {
+      return format!("{}::{}", ty, f);
+    }
+  }
+  name.to_string()
+}
+
 pub fn written_name(name: &str) -> &str {
   // Names the compiler makes up start so.
   match name.find(HIDDEN) {

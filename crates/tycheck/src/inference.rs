@@ -2184,10 +2184,10 @@ impl TyCheck {
           let object_label = Self::argument_object_label(&arg_ast);
           // The function by its name, or the name it's called by (`let moo = f(a) ...`).
           let called = match ast.func() {
-            Some(AstExpr::VariableRef(v)) => Some(v.name()),
+            Some(AstExpr::VariableRef(v)) => Some(crate::scope::called_name(&v.name())),
             _ => None,
           };
-          let name = name.as_deref().map(|n| written_name(n).to_string());
+          let name = name.as_deref().map(crate::scope::called_name);
           let param = match name.or(called) {
             Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
             None => format!("this function's `{}` parameter", param_name),

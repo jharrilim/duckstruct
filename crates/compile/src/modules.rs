@@ -1180,6 +1180,22 @@ impl Double for number { f double(self) = self * 2 }
   }
 
   #[test]
+  fn dates_take_what_they_say() {
+    let (t, out) = check(
+      "use time::{ now, monotonic, DateTime, TimeError }\nlet d = DateTime::local(now())\nlet y: i32 = d.year\nlet ms: f64 = d.ms\nlet text: string = d.format(\"%Y\") + d.to_iso()\nlet m: f64 = monotonic()\nlet r: Result<DateTime, TimeError> = DateTime::parse(\"2026-12-16\")\nprint(y + d.to_utc().offset + d.in_offset(60).offset)\nprint(ms + m)\nprint(text)\nprint(r)\nprint(DateTime::of(2026, 1, 2, hour = 3))\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    // A standard library type's function is named as it's called.
+    let (_, out) = check(
+      "use time::{ DateTime }\nprint(DateTime::utc(\"now\"))\nprint(DateTime::at(0, 1.5))\n",
+      &[],
+    );
+    assert!(out.contains("`DateTime::utc`'s `ms` parameter"), "{out}");
+    assert!(out.contains("`DateTime::at`'s `offset` parameter"), "{out}");
+  }
+
+  #[test]
   fn random_takes_what_it_says() {
     let (t, out) = check(
       "use random::{ bytes, uuid, int, float, choice, shuffle }\nlet n: i32 = int(1, 7)\nlet x: f64 = float()\nlet s: string = uuid()\nprint(n + bytes(4).length())\nprint(x)\nprint(s)\nprint(choice([\"a\"]))\nprint(shuffle([1, 2]))\n",
