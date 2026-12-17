@@ -175,7 +175,7 @@ See the Reference section for what each builtin module has:
 [`base64`](../reference/base64/) for bytes as text and back,
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`random`](../reference/random/) for random bytes, UUIDs, numbers and shuffles,
-[`time`](../reference/time/) for what time it is, waiting, or giving up on waiting,
+[`time`](../reference/time/) for what time it is, dates and times, waiting, or giving up on waiting,
 [`websocket`](../reference/websocket/) for connections that stay open,
 [`testing`](../testing/#testing-libraries) for making tests, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's

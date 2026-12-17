@@ -79,6 +79,12 @@ pub(crate) enum StrMethod {
   /// The `random` module's `__random_bytes(n)`: `n` new bytes from `getentropy` (which
   /// gives at most 256 a call), or empty bytes if it fails.
   RandomBytes,
+  /// The `time` module's `__time_offset(ms)`: the system's offset from UTC at that instant,
+  /// in minutes, cut toward 0 (`localtime_r`'s `tm_gmtoff`, which follows `tm_isdst` in a
+  /// `struct tm` on Linux and macOS alike). And `__time_monotonic()`: `CLOCK_MONOTONIC`, in
+  /// milliseconds with a fraction.
+  LocalOffset,
+  Monotonic,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
   /// `arc4random` does, so most draws are a load.
@@ -137,6 +143,8 @@ impl StrMethod {
       StrMethod::IsTty => "__os_is_tty",
       StrMethod::RandomBytes => "__random_bytes",
       StrMethod::RandomU32 => "__random_u32",
+      StrMethod::LocalOffset => "__time_offset",
+      StrMethod::Monotonic => "__time_monotonic",
     }
   }
 
@@ -154,6 +162,7 @@ impl StrMethod {
       StrMethod::EnvGet,
       StrMethod::Arg,
       StrMethod::RandomBytes,
+      StrMethod::LocalOffset,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -169,7 +178,7 @@ impl StrMethod {
   pub(crate) fn takes_a_number_first(self) -> bool {
     matches!(
       self,
-      StrMethod::FromCode | StrMethod::Arg | StrMethod::RandomBytes
+      StrMethod::FromCode | StrMethod::Arg | StrMethod::RandomBytes | StrMethod::LocalOffset
     )
   }
 
@@ -722,6 +731,56 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_return(Some(&out)))?;
         b.position_at_end(done);
         e(b.build_return(Some(&out))).map(|_| ())
+      }),
+      StrMethod::LocalOffset => self.str_fn(&name, f64_t.into(), &[f64_t.into()], |rc, b, f| {
+        let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
+        let ms = f.get_nth_param(0).expect("ms").into_float_value();
+        // Seconds, rounded down: `floor` is an intrinsic.
+        let floor = inkwell::intrinsics::Intrinsic::find("llvm.floor")
+          .and_then(|i| i.get_declaration(rc.module, &[f64_t.into()]))
+          .ok_or("LLVM backend: no llvm.floor")?;
+        let s = e(b.build_float_div(ms, f64_t.const_float(1000.0), "s"))?;
+        let s = returned(e(b.build_call(floor, &[s.into()], "floor"))?)?.into_float_value();
+        let secs = e(b.build_float_to_signed_int(s, i64_t, "secs"))?;
+        let t = e(b.build_alloca(i64_t, "t"))?;
+        e(b.build_store(t, secs))?;
+        // A `struct tm`: nine ints, then `tm_gmtoff` (a long) at 40, then `tm_zone`.
+        let tm_t = i8_t.array_type(64);
+        let tm = e(b.build_alloca(tm_t, "tm"))?;
+        e(b.build_store(tm, tm_t.const_zero()))?;
+        let localtime = rc.libc("localtime_r", ptr.fn_type(&[ptr.into(), ptr.into()], false));
+        e(b.build_call(localtime, &[t.into(), tm.into()], ""))?;
+        let at = unsafe { e(b.build_gep(i8_t, tm, &[i64_t.const_int(40, false)], "gmtoff"))? };
+        let off = e(b.build_load(i64_t, at, "off"))?.into_int_value();
+        let minutes = e(b.build_int_signed_div(off, i64_t.const_int(60, false), "minutes"))?;
+        let minutes = e(b.build_signed_int_to_float(minutes, f64_t, "offset"))?;
+        e(b.build_return(Some(&minutes))).map(|_| ())
+      }),
+      // `CLOCK_MONOTONIC` is 1 on Linux and 6 on macOS; the backend builds for this machine.
+      StrMethod::Monotonic => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {
+        let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());
+        let spec_t = rc.context.struct_type(&[i64_t.into(), i64_t.into()], false);
+        let spec = e(b.build_alloca(spec_t, "spec"))?;
+        e(b.build_store(spec, spec_t.const_zero()))?;
+        let gettime = rc.libc(
+          "clock_gettime",
+          i32_t.fn_type(&[i32_t.into(), ptr.into()], false),
+        );
+        let clock = if cfg!(target_os = "macos") { 6 } else { 1 };
+        e(b.build_call(
+          gettime,
+          &[i32_t.const_int(clock, false).into(), spec.into()],
+          "",
+        ))?;
+        let read = e(b.build_load(spec_t, spec, "time"))?.into_struct_value();
+        let seconds = e(b.build_extract_value(read, 0, "seconds"))?.into_int_value();
+        let nanos = e(b.build_extract_value(read, 1, "nanos"))?.into_int_value();
+        let seconds = e(b.build_signed_int_to_float(seconds, f64_t, "s"))?;
+        let nanos = e(b.build_signed_int_to_float(nanos, f64_t, "ns"))?;
+        let whole = e(b.build_float_mul(seconds, f64_t.const_float(1000.0), "whole"))?;
+        let part = e(b.build_float_div(nanos, f64_t.const_float(1_000_000.0), "part"))?;
+        let ms = e(b.build_float_add(whole, part, "ms"))?;
+        e(b.build_return(Some(&ms))).map(|_| ())
       }),
       StrMethod::RandomU32 => self.str_fn(&name, f64_t.into(), &[], |rc, b, f| {
         let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());

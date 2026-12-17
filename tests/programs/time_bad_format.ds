@@ -1,0 +1,13 @@
+// A format code `format` doesn't have is a mistake in the program, which stops it, naming
+// the code.
+use time::{ DateTime }
+
+struct Input { ms: f64, pattern: string }
+let input = match Input::decode("{\"ms\": 0, \"pattern\": \"%Y-%Q\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { ms: 0.0, pattern: "" },
+}
+let d = DateTime::utc(input.ms)
+print(d.format("%Y"))
+print(d.format(input.pattern))
+print("never")

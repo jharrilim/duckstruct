@@ -1,0 +1,74 @@
+[1970, 1, 1, 0, 0, 0, 0, 4, 0]
+1970-01-01T00:00:00.000Z
+[1969, 12, 31, 23, 59, 59, 999, 3, 0]
+1969-12-31T23:59:59.999Z
+[2000, 2, 29, 0, 0, 0, 0, 2, 0]
+2000-02-29T00:00:00.000Z
+[2000, 3, 1, 0, 0, 0, 0, 3, 0]
+2000-03-01T00:00:00.000Z
+[2026, 6, 16, 21, 47, 23, 104, 2, 0]
+2026-06-16T21:47:23.104Z
+[2026, 12, 16, 21, 47, 23, 0, 3, 0]
+2026-12-16T21:47:23.000Z
+[1, 1, 1, 0, 0, 0, 0, 1, 0]
+0001-01-01T00:00:00.000Z
+[-1, 1, 1, 0, 0, 0, 0, 5, 0]
+-000001-01-01T00:00:00.000Z
+[9999, 12, 31, 23, 59, 59, 999, 5, 0]
+9999-12-31T23:59:59.999Z
+[275760, 9, 13, 0, 0, 0, 0, 6, 0]
++275760-09-13T00:00:00.000Z
+[-271821, 4, 20, 0, 0, 0, 0, 2, 0]
+-271821-04-20T00:00:00.000Z
+2026-06-16 21:47:23.104 +0000 +00:00
+Tuesday, June 16, 2026 at 9:47 PM (Tue Jun 16)
+6/16/2026 09PM 21% done
+12:00 AM, 12 AM
+12:00 PM
+11:59:59.999 PM
+2026-06-16T16:47:23.104-05:00
+2026-06-17T03:32:23.104+05:45
+2026-06-16T21:47:23.104Z
+18:17 -0330
+true
+2026-12-16T21:47:23.000Z 1797457643000 Wednesday
+2026-12-16T21:47:23.000Z 1797457643000 Wednesday
+2026-12-16T21:47:23.123+05:30 1797437843123 Wednesday
+2026-12-16T21:47:23.500-08:00 1797486443500 Wednesday
+2026-12-16T21:47:00.000+01:00 1797454020000 Wednesday
+2000-02-29T00:00:00.000Z 951782400000 Tuesday
++012345-06-07T08:09:10.000Z 327416976550000 Thursday
+-000001-12-31T23:59:59.999Z -62167219200001 Friday
+expected a digit of the year, not the end at character 0
+expected `-` after the year, not the end at character 4
+expected a digit of the year, not `-` at character 2
+expected `-` after the year, not `/` at character 4
+the month must be from 01 to 12, not 00 at character 5
+the month must be from 01 to 12, not 13 at character 5
+the day must be from 01 to 28 in February 1900, not 29 at character 8
+the day must be from 01 to 30 in April 2026, not 31 at character 8
+the hour must be from 00 to 23, not 24 at character 11
+the minute must be from 00 to 59, not 60 at character 14
+the second must be from 00 to 59, not 60 at character 17
+expected `:` after the hour, not the end at character 13
+expected a digit of the fraction of a second, not the end at character 20
+the offset's hours must be from 00 to 23, not 24 at character 20
+the offset's minutes must be from 00 to 59, not 60 at character 23
+unexpected `x` after the offset at character 20
+unexpected ` ` after the second at character 19
+unexpected `x` after the day at character 10
+a date and time must be from -271821-04-20T00:00Z to +275760-09-13T00:00Z at character 0
+expected a digit of the day, not `é` at character 9
+2026-12-16T00:00:00.000Z 1797379200000 Wednesday
+2024-02-29T23:59:59.999Z 1709251199999 Thursday
+the day must be from 1 to 28 in February 2026, not 29
+the hour must be from 0 to 23, not 24
+the millisecond must be from 0 to 999, not 1000
+the year must be from -271821 to 275760, not 275761
+true
+[12, 0]
+true
+[7, 4, 12]
+true
+true
+true

@@ -1,0 +1,16 @@
+// Local time where clocks change: New York (an hour, at 2:00) and Lord Howe Island (half an
+// hour). Run by `programs.rs`'s `dates_in_a_time_zone` with `TZ` set to each.
+use time::{ DateTime, TimeError }
+struct Input { walls: [string], instants: [f64] }
+let input = match Input::decode("{\"walls\": [\"2026-03-08T01:59\", \"2026-03-08T02:30\", \"2026-03-08T03:00\", \"2026-11-01T00:59\", \"2026-11-01T01:30\", \"2026-11-01T02:00\", \"2026-04-05T01:45\", \"2026-10-04T02:15\", \"2026-07-04\"], \"instants\": [1772953200000, 1772956800000, 1793510999999, 1793511000000, 1793514599999, 1793514600000]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { walls: [], instants: [] },
+}
+for w in input.walls {
+  match DateTime::parse(w) {
+    Result::Ok { value } => print(w + " -> " + value.to_iso() + " " + value.format("%-I:%M %p %z")),
+    Result::Err { error } => print(error.message()),
+  }
+}
+for ms in input.instants print(DateTime::local(ms).to_iso())
+match DateTime::of(2026, 3, 8, hour = 2, minute = 30) { Result::Ok { value } => print(value.to_iso()), Result::Err { error } => print(error.message()) }

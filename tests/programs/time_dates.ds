@@ -1,0 +1,75 @@
+// `time`'s dates: instants as dates and times in UTC and at offsets, every format code,
+// ISO 8601 text read and written, what isn't a date, and the monotonic clock. Local time
+// differs by where it runs, so here it's only what must hold anywhere; `programs.rs`'s
+// `dates_in_a_time_zone` runs a program in New York and Lord Howe Island.
+use time::{ now, monotonic, DateTime, TimeError }
+
+struct Input { instants: [f64], texts: [string], bad: [string] }
+let input = match Input::decode("{\"instants\": [0, -1, 951782400000, 951868800000, 1781646443104, 1797457643000, -62135596800000, -62198755200000, 253402300799999, 8640000000000000, -8640000000000000], \"texts\": [\"2026-12-16T21:47:23Z\", \"2026-12-16t21:47:23z\", \"2026-12-16T21:47:23.123456789+05:30\", \"2026-12-16 21:47:23,5-0800\", \"2026-12-16T21:47+01:00\", \"2000-02-29T00:00:00Z\", \"+012345-06-07T08:09:10Z\", \"-000001-12-31T23:59:59.999Z\"], \"bad\": [\"\", \"2026\", \"26-12-16\", \"2026/12/16\", \"2026-00-16\", \"2026-13-16\", \"1900-02-29\", \"2026-04-31\", \"2026-12-16T24:00\", \"2026-12-16T21:60\", \"2026-12-16T21:47:60\", \"2026-12-16T21\", \"2026-12-16T21:47:23.\", \"2026-12-16T21:47:23+24:00\", \"2026-12-16T21:47:23+05:60\", \"2026-12-16T21:47:23Zx\", \"2026-12-16T21:47:23 \", \"2026-12-16x\", \"+275760-09-13T00:00:00.001Z\", \"2026-12-1é\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { instants: [], texts: [], bad: [] },
+}
+
+f show(r: Result<DateTime, TimeError>) = match r {
+  Result::Ok { value } => print(value.to_iso() + " " + value.ms + " " + value.format("%A")),
+  Result::Err { error } => print(error.message()),
+}
+
+// Instants in UTC: the fields, and ISO 8601 back.
+for ms in input.instants {
+  let d = DateTime::utc(ms)
+  print([d.year, d.month, d.day, d.hour, d.minute, d.second, d.millisecond, d.weekday, d.offset])
+  print(d.to_iso())
+}
+
+// Every format code.
+let d = DateTime::utc(input.instants[4])
+print(d.format("%Y-%m-%d %H:%M:%S.%3f %z %:z"))
+print(d.format("%A, %B %-d, %Y at %-I:%M %p (%a %b %d)"))
+print(d.format("%-m/%-d/%Y %I%p %-H%% done"))
+print(DateTime::utc(input.instants[0]).format("%I:%M %p, %-I %p"))
+print(DateTime::utc(input.instants[0] + 43200000.0).format("%I:%M %p"))
+print(DateTime::utc(input.instants[0] + 86399999.0).format("%I:%M:%S.%3f %p"))
+
+// At other offsets: the same instant.
+print(DateTime::at(input.instants[4], -300).to_iso())
+print(DateTime::at(input.instants[4], 345).to_iso())
+print(DateTime::at(input.instants[4], -300).to_utc().to_iso())
+print(d.in_offset(-210).format("%H:%M %z"))
+print(DateTime::at(input.instants[4], -300).ms == d.ms)
+
+// Text, read.
+for t in input.texts show(DateTime::parse(t))
+for t in input.bad show(DateTime::parse(t))
+
+// Made from parts.
+show(DateTime::of_utc(2026, 12, 16))
+show(DateTime::of_utc(2024, 2, 29, hour = 23, minute = 59, second = 59, millisecond = 999))
+show(DateTime::of_utc(2026, 2, 29))
+show(DateTime::of_utc(2026, 1, 1, hour = 24))
+show(DateTime::of_utc(2026, 1, 1, millisecond = 1000))
+show(DateTime::of_utc(275761, 1, 1))
+
+// What `to_iso` writes reads back as the same instant at the same offset, wherever.
+let checked = for ms in input.instants |true| |ok| {
+  let l = DateTime::local(ms)
+  let a = DateTime::at(ms, -571)
+  let back = match DateTime::parse(l.to_iso()) { Result::Ok { value } => value.ms == ms && value.offset == l.offset, Result::Err { error } => false }
+  let back_at = match DateTime::parse(a.to_iso()) { Result::Ok { value } => value.ms == ms && value.offset == -571, Result::Err { error } => false }
+  ok && back && back_at
+}
+print(checked)
+
+// Local time without an offset: the wall clock it says, and the local offset then.
+let noon = match DateTime::parse(input.texts[4].slice(0, 10) + "T12:00") { Result::Ok { value } => value, Result::Err { error } => DateTime::utc(0) }
+print([noon.hour, noon.minute])
+print(noon.offset == DateTime::local(noon.ms).offset)
+let made = match DateTime::of(2026, 7, 4, hour = 12) { Result::Ok { value } => value, Result::Err { error } => DateTime::utc(0) }
+print([made.month, made.day, made.hour])
+print(made.to_local().ms == made.ms && made.to_local().offset == made.offset)
+
+// The clocks.
+let a = monotonic()
+let b = monotonic()
+print(b >= a)
+print(DateTime::local(now()).year >= 2026)
