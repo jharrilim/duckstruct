@@ -172,6 +172,8 @@ pub(crate) enum NetOp {
   Ended,
   Stop,
   End,
+  /// The `os` module's handle of the program's own stdin, which the others read.
+  Stdin,
   /// The `websocket` module's (`websocket.c`): making a connection one, sending a frame,
   /// closing it, a request's key, and what a server must answer that with. (Its reads are
   /// `Read`, of a kind of their own.)
@@ -183,7 +185,7 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 32] = [
+  pub(crate) const ALL: [NetOp; 33] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -211,6 +213,7 @@ impl NetOp {
     NetOp::Ended,
     NetOp::Stop,
     NetOp::End,
+    NetOp::Stdin,
     NetOp::WsOpen,
     NetOp::WsWrite,
     NetOp::WsEnd,
@@ -231,6 +234,7 @@ impl NetOp {
       "__os_ended" => return Some(NetOp::Ended),
       "__os_stop" => return Some(NetOp::Stop),
       "__os_end" => return Some(NetOp::End),
+      "__os_stdin" => return Some(NetOp::Stdin),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -267,6 +271,7 @@ impl NetOp {
       NetOp::Ended => "ended",
       NetOp::Stop => "stop",
       NetOp::End => "end",
+      NetOp::Stdin => "stdin",
       NetOp::WsOpen => "ws_open",
       NetOp::WsWrite => "ws_write",
       NetOp::WsEnd => "ws_end",
@@ -291,7 +296,7 @@ impl NetOp {
       | NetOp::End
       | NetOp::Within => &[Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
-      NetOp::Turned | NetOp::Problem | NetOp::WsKey => &[],
+      NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
       // what its stdin, stdout and stderr are.
       NetOp::Spawn => &[
@@ -342,6 +347,7 @@ impl NetOp {
         | NetOp::Stream
         | NetOp::Stop
         | NetOp::End
+        | NetOp::Stdin
         | NetOp::WsOpen
         | NetOp::WsEnd
     )

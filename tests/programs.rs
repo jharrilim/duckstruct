@@ -640,6 +640,165 @@ print(kept)
   );
 }
 
+/// `os::stdin` reads what the program is given as it comes: from a pipe, a file, a terminal
+/// or nothing, a line at a time or all of it, and every `Stdin` reads the same.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn stdin_as_it_comes() {
+  use std::io::{BufRead, Write};
+  use std::process::Stdio;
+
+  let source = r#"
+use os::{ args, stdin, is_tty, spawn, Stdio }
+
+f show(r: Result<Option<string>, ProcessError>): string = match r {
+  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
+  Result::Err { error } => "error: " + error.message(),
+}
+
+let what = args()[0]
+if what == "tty" { print(is_tty()) }
+if what == "lines" {
+  let n = while true |0| |n| {
+    let line = stdin().read_line().await
+    print(show(line))
+    match line { Result::Ok { value: Option::Some { value } } => n + 1, _ => break }
+  }
+  print(n)
+}
+if what == "mixed" {
+  print(show(stdin().read_line().await))
+  print(stdin().read_to_end().await?.to_text_lossy())
+  print(show(stdin().read_line().await))
+}
+if what == "chunks" {
+  let total = while true |0| |n| match stdin().read().await? {
+    Option::Some { value } => n + value.length(),
+    Option::None => break,
+  }
+  print(total)
+}
+if what == "answer" {
+  let input = stdin()
+  print("ready")
+  let _ = while true |0| |n| match input.read_line().await? {
+    Option::Some { value } => { print("you said " + value); n + 1 },
+    Option::None => break,
+  }
+  print("bye")
+}
+if what == "child" {
+  // One that inherits stdin reads what this program hasn't.
+  with let c = spawn("cat", stdin=Stdio::Inherit)? { print(c.read_to_end().await?.to_text_lossy().trim()) }
+}
+"#;
+  let program = Program {
+    name: "stdin_as_it_comes".to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let given = |what: &str, input: &[u8]| {
+    let mut child = Command::new(&exe)
+      .arg(what)
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()
+      .expect("runs");
+    child
+      .stdin
+      .take()
+      .expect("stdin")
+      .write_all(input)
+      .expect("written");
+    let out = child.wait_with_output().expect("ends");
+    assert!(out.status.success(), "{}: {}", what, out.status);
+    String::from_utf8(out.stdout).expect("UTF-8")
+  };
+  // A last line without a newline is a line, and `\r\n` ends one as `\n` does.
+  assert_eq!(
+    given("lines", b"one\n\nh\xc3\xa9\r\nlast"),
+    "line: one\nline: \nline: h\u{e9}\nline: last\nthe end\n4\n"
+  );
+  assert_eq!(given("lines", b""), "the end\n0\n");
+  assert_eq!(
+    given("lines", b"ok\nn\xffo\nmore\n"),
+    "line: ok\nerror: not UTF-8 text from stdin, from byte 1\n1\n"
+  );
+  // What one `Stdin` has taken in is there for the next.
+  assert_eq!(
+    given("mixed", b"first\nthe\nrest"),
+    "line: first\nthe\nrest\nthe end\n"
+  );
+  let big = vec![b'x'; 1 << 20];
+  assert_eq!(given("chunks", &big), "1048576\n");
+  assert_eq!(given("tty", b""), "false\n");
+  assert_eq!(given("child", b"for the child\n"), "for the child\n");
+
+  // A file, nothing at all, and a closed stdin, which reads as empty.
+  let file = dir.path().join("input.txt");
+  fs::write(&file, "from a file\n").expect("written");
+  let from = |stdin: Stdio| {
+    let out = Command::new(&exe)
+      .arg("lines")
+      .stdin(stdin)
+      .output()
+      .expect("runs");
+    String::from_utf8(out.stdout).expect("UTF-8")
+  };
+  assert_eq!(
+    from(fs::File::open(&file).expect("opened").into()),
+    "line: from a file\nthe end\n1\n"
+  );
+  assert_eq!(from(Stdio::null()), "the end\n0\n");
+  let closed = Command::new("sh")
+    .arg("-c")
+    .arg("exec \"$0\" lines <&-")
+    .arg(&exe)
+    .output()
+    .expect("runs");
+  assert_eq!(String::from_utf8_lossy(&closed.stdout), "the end\n0\n");
+
+  // Each line is answered as it comes, before the next is written.
+  let mut child = Command::new(&exe)
+    .arg("answer")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .spawn()
+    .expect("runs");
+  let mut input = child.stdin.take().expect("stdin");
+  let mut output = std::io::BufReader::new(child.stdout.take().expect("stdout"));
+  let mut line = || {
+    let mut l = String::new();
+    output.read_line(&mut l).expect("read");
+    l
+  };
+  assert_eq!(line(), "ready\n");
+  for word in ["quack", "honk"] {
+    writeln!(input, "{}", word).expect("written");
+    input.flush().expect("flushed");
+    assert_eq!(line(), format!("you said {}\n", word));
+  }
+  drop(input);
+  assert_eq!(line(), "bye\n");
+  assert!(child.wait().expect("ends").success());
+
+  // In a terminal, where `script` can make one.
+  if let Ok(out) = Command::new("script")
+    .args(["-qec", &format!("{} tty", exe.display()), "/dev/null"])
+    .stdin(Stdio::null())
+    .output()
+  {
+    if out.status.success() {
+      assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "true");
+    }
+  }
+}
+
 /// A program that runs many others keeps nothing of them: not a file handle, with barely
 /// enough for one at a time, nor a child the system still remembers.
 #[cfg(all(feature = "llvm", target_os = "linux"))]

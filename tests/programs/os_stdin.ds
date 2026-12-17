@@ -1,0 +1,14 @@
+// skip-js: `os` needs a native build
+// The program's own stdin, which here is empty (tests/programs.rs's `stdin_as_it_comes` gives
+// it something to read).
+use os::{ stdin, is_tty }
+
+print(is_tty())
+let input = stdin()
+print(match input.read_line().await? { Option::Some { value } => "line: " + value, Option::None => "the end" })
+print(match input.read().await? { Option::Some { value } => "some", Option::None => "the end" })
+print(input.read_to_end().await?.length())
+// Another `Stdin` is the same one, and it isn't closed.
+print(match stdin().read_line().await? { Option::Some { value } => "line: " + value, Option::None => "the end" })
+// Under `sync` too.
+print(match (sync stdin().read_line())? { Option::Some { value } => "line: " + value, Option::None => "the end" })

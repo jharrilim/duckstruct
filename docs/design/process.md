@@ -1,4 +1,4 @@
-# Processes: `args`, `exit`, `run` and `spawn` in `os`
+# Processes: `args`, `exit`, `run`, `spawn` and `stdin` in `os`
 
 Status: built, all three steps.
 
@@ -241,6 +241,42 @@ Both seen with a C program that sets its socket up as `net.c` does:
 - **Ignoring `SIGPIPE`.** `net.c` ignores it, and a child starts with that too, which changes how
   tools behave in pipelines (`yes | head`). `posix_spawn` is told to reset it.
 
+## The program's own stdin
+
+Asked for in [jharrilim/duckstruct#5](https://github.com/jharrilim/duckstruct/issues/5), by a
+terminal assistant that's both a REPL and something to pipe a prompt into.
+
+```duckstruct nocheck
+use os::{ stdin, is_tty }
+
+if is_tty() {
+  let line = stdin().read_line().await?   // Option<string>, None at the end
+} else {
+  let all = stdin().read_to_end().await?
+}
+```
+
+`stdin()` gives a `Stdin`, with `Child`'s three reads and its errors (`program` is `"stdin"`).
+`is_tty()` is `isatty(0)`, a leaf that needs only the C library, as `__time_now` is.
+
+`file::read("/dev/stdin")` couldn't do it: the native read seeks to the end to size the file,
+which fails on a pipe.
+
+1. **A slot in `net.c`'s table, read as a child's stdout is** (`ds_net_stdin`). Lines, the
+   buffer, `poll()`, cancelling and `sync` are all there already.
+2. **One for the program.** Every `stdin()` gives the same handle, so what one read has taken
+   in past a line is there for the next, however many `Stdin`s there are.
+3. **It's a copy of fd 0** (`F_DUPFD_CLOEXEC`), so a child given `Stdio::Inherit` still gets
+   fd 0 itself. What we've read into our buffer isn't there for it.
+4. **Never non-blocking.** `O_NONBLOCK` is on what fd 0 shares with every process that has it,
+   so it would be left on the shell's terminal, and on the other end of a pipeline. It's read
+   only after `poll()` says there's something, which a read of a pipe, a terminal or a file
+   then doesn't wait for.
+5. **Nothing closes it.** A `Stdin` has no `close()`, so a `with let` of one is an error rather
+   than a way to close the real stdin.
+6. **A program started without a stdin** (fd 0 closed) reads `/dev/null` in its place: an empty
+   stdin, as the issue asked.
+
 ## Tests
 
 - **`args`**: none, several, an empty one, spaces, non-ASCII, not UTF-8; through `ds run . --`.
@@ -273,7 +309,8 @@ Each is a branch with its tests and docs, and is useful without the next.
 ## Later
 
 - **Reading the program's own stdin, and writing to stderr.** Neither can be done today, and a
-  command-line tool soon wants both. The pipes of step 2 would carry stdin.
+  command-line tool soon wants both. The pipes of step 2 would carry stdin. **Fixed after,
+  for stdin:** `stdin()` and `is_tty()`, below. Writing to stderr is still to do.
 - **`cwd()`**, the folder the program runs in.
 - **`exec`**, replacing the program, and sending other signals.
 - **Catching signals**, so a server can finish its requests on SIGTERM.

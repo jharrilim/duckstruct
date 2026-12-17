@@ -128,16 +128,16 @@ pub(crate) fn build_module<'ctx>(
       (Op::Within { .. }, Some(dest)) => Some(f.kind(dest)),
       _ => None,
     });
-  // A program can start others (`os::spawn`) without ever waiting. `process.c` still needs
-  // `net.c`, and that the tasks it would finish.
-  let starts_programs = program
+  // A program can start others (`os::spawn`), or take its stdin (`os::stdin`), without ever
+  // waiting. Both are in `net.c`, or need it, and that the tasks it would finish.
+  let starts_alone = program
     .functions
     .iter()
     .chain([&program.main])
     .flat_map(|f| f.blocks.iter())
     .flat_map(|b| b.insts.iter())
-    .any(|i| matches!(i.op, Op::Net(super::NetOp::Spawn, _)));
-  let net_task = net_task.or_else(|| starts_programs.then(|| outcome_task(generator)));
+    .any(|i| matches!(i.op, Op::Net(super::NetOp::Spawn | super::NetOp::Stdin, _)));
+  let net_task = net_task.or_else(|| starts_alone.then(|| outcome_task(generator)));
   if let Some(task) = net_task {
     crate::llvm::net::Net {
       generator,
