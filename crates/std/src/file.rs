@@ -130,7 +130,7 @@ f __number(text: string): number = match text.to_number() {
 f __done(ok: boolean, code: string, path: string): Result<boolean, FileError> =
   if ok { Result::Ok { value: true } } else { Result::Err { error: __file_error(code, path) } }
 
-f __file_error(code: string, path: string): FileError =
+pub f __file_error(code: string, path: string): FileError =
   if code == "ENOENT" { FileError::NotFound { path } }
   else if code == "EACCES" || code == "EPERM" { FileError::Denied { path } }
   else if code == "EEXIST" { FileError::Exists { path } }

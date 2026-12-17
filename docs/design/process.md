@@ -342,7 +342,10 @@ Each is a branch with its tests and docs, and is useful without the next.
 - **Reading the program's own stdin, and writing to stderr.** Neither can be done today, and a
   command-line tool soon wants both. The pipes of step 2 would carry stdin. **Fixed after:**
   `stdin()` and `is_tty()`, then `eprint`, `stdout()` and `stderr()`, both below.
-- **`cwd()`**, the folder the program runs in.
+- **`cwd()`**, the folder the program runs in. **Fixed after:** `cwd()` and `chdir(path)`,
+  from [jharrilim/duckstruct#13](https://github.com/jharrilim/duckstruct/issues/13). Both are
+  synchronous system calls (`getcwd`, `chdir`), lowered as string helpers, so they need no C
+  runtime; they give `file`'s `FileError`, since what can go wrong is about a path.
 - **`exec`**, replacing the program, and sending other signals. **Fixed after** (the signals):
   `child.signal(s)`, in [signals.md](signals.md).
 - **Catching signals**, so a server can finish its requests on SIGTERM. **Fixed after:**

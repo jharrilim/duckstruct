@@ -3553,6 +3553,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        ("__os_cwd", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Str,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::Cwd,
+              args: vec![],
+            },
+          ));
+        }
         ("__time_monotonic", []) if is_external => {
           return Ok(b.emit(
             Kind::Number,
@@ -4313,11 +4322,10 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now | RandomU32
-          | LocalOffset | Monotonic => Kind::Number,
+          | LocalOffset | Monotonic | Chdir => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg => {
-            Kind::Str
-          }
+          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg
+          | Cwd => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

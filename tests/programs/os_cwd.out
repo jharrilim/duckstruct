@@ -1,0 +1,17 @@
+true
+true
+true
+true
+Result::Ok { value: true }
+true
+Result::Ok { value: 5 }
+Result::Ok { value: "quack" }
+quack
+true
+file not found: missing
+not a folder: inner/note.txt
+file not found: 
+true
+file not found: .
+ok
+true

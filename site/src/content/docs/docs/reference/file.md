@@ -42,7 +42,8 @@ write_bytes("data.bin", [0, 1, 255].to_bytes()).await?
 print(read_bytes("data.bin").await?.to_hex())   // 0001ff
 ```
 
-A path is used as it's written, from the folder the program runs in. `~` isn't your home
+A path is used as it's written, from the folder the program is in
+([`os::cwd()`](../os/#the-folder-its-in), which `os::chdir` changes). `~` isn't your home
 folder: that's [`os::env("HOME")`](../os/#environment-variables).
 
 ## Folders
