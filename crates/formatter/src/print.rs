@@ -1290,7 +1290,9 @@ fn is_only_a_string(arguments: &SyntaxNode) -> bool {
     return false;
   };
   match value.kind() {
-    SyntaxKind::String | SyntaxKind::InterpolatedString | SyntaxKind::Bytes => true,
+    SyntaxKind::String | SyntaxKind::InterpolatedString | SyntaxKind::Bytes | SyntaxKind::Regex => {
+      true
+    }
     SyntaxKind::FunctionCallExpression => {
       let mut parts = value.children();
       let is_name = |n: SyntaxNode| {

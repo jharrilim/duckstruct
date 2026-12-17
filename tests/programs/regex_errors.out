@@ -1,0 +1,52 @@
+a(b: unclosed `(` at character 1
+a)b: unmatched `)` at character 1
+(a)): unmatched `)` at character 3
+*a: nothing to repeat at character 0
+a**: nothing to repeat at character 2
+a|*: nothing to repeat at character 2
+^*: nothing to repeat at character 1
+\b+: nothing to repeat at character 2
+a{2,1}: a count's least is more than its most at character 1
+a{1001}: a count can be at most 1000 at character 1
+a{99999999999}: a count can be at most 1000 at character 1
+a{2,1001}: a count can be at most 1000 at character 1
+a{,2}: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 1
+a{x}: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 1
+a{2: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 1
+{: expected a count like `{2}`, `{2,}` or `{2,5}`: write `\{` for a `{` at character 0
+}: unmatched `}`: write `\}` for the character at character 0
+]: unmatched `]`: write `\]` for the character at character 0
+[a: unclosed `[` at character 0
+[]: unclosed `[` at character 0
+[^]: unclosed `[` at character 0
+[a-: unclosed `[` at character 0
+[z-a]: range out of order at character 1
+[a-\d]: a range needs a character at each end at character 3
+[\b]: an assertion can't be in a class at character 1
+[[:alpha:]]: write `\[` for a `[` in a class at character 1
+\: a `\` at the end of the pattern at character 0
+a\: a `\` at the end of the pattern at character 1
+\q: unknown escape `\q` at character 0
+\1: backreferences like `\1` aren't supported at character 0
+\x4: expected two hex digits or `{...}` after `\x` at character 0
+\xZZ: expected two hex digits or `{...}` after `\x` at character 0
+\x{}: expected 1 to 6 hex digits in `\x{...}` at character 0
+\x{1234567}: expected 1 to 6 hex digits in `\x{...}` at character 0
+\x{D800}: `\x{...}` isn't a character at character 0
+\x{110000}: `\x{...}` isn't a character at character 0
+\x{41: unclosed `\x{` at character 0
+(?i: flags are written `(?i)`, `(?ms)` and the like, on their own at character 0
+(?i:a): flags are written `(?i)`, `(?ms)` and the like, on their own at character 0
+a(?i)b: flags like `(?i)` go at the start of the pattern at character 1
+(?x)a: only `(?:...)` groups and flags at the start are supported at character 0
+(?P<n>a): only `(?:...)` groups and flags at the start are supported at character 0
+(?=a): only `(?:...)` groups and flags at the start are supported at character 0
+((((((((((a{1000}){1000}: the pattern is too large at character 18
+(?:a{100}){100}: ok
+(a{1000}){30}: the pattern is too large at character 9
+a{1000}b{1000}c{1000}d{1000}e{1000}f{1000}g{1000}h{1000}i{1000}j{1000}k{1000}l{1000}m{1000}n{1000}o{1000}p{1000}q{1000}r{1000}s{1000}t{1000}u{1000}: the pattern is too large at character 0
+é(: unclosed `(` at character 1
+🦆+[: unclosed `[` at character 2
+(?im)^a$|\": ok
+[\x{41}-\x{5A}\w-]{0,3}?: ok
+: ok

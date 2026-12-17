@@ -1,0 +1,9 @@
+---
+source: crates/compile/src/modules.rs
+expression: out
+---
+error[parse::regex_literal]: this regex literal doesn't compile
+ --> src/main.ds:1:17
+  |
+1 | let r = re"ab(c[d-a]"
+  |                 ^ range out of order

@@ -202,6 +202,12 @@ pub enum TokenKind {
   #[token("b\"")]
   Bytes,
 
+  /// `re"..."`, a regex literal. Logos only matches `re"`: [`crate::Lexer`] reads the rest,
+  /// to the closing `"` (a `\"` doesn't end it). Nothing in it is an escape of the
+  /// literal's own: its backslashes are the pattern's.
+  #[token("re\"")]
+  Regex,
+
   /// `"text ${`: the start of a string with a value in it, up to the first `${`.
   StringStart,
 
@@ -343,6 +349,7 @@ impl fmt::Display for TokenKind {
       Self::Root => "`root`",
       Self::String | Self::StringStart => "a string",
       Self::Bytes => "a byte literal",
+      Self::Regex => "a regex literal",
       Self::StringMiddle | Self::StringEnd => "a string's text",
       Self::Comment => "a comment",
       Self::CommentEnd => "`*/`",
@@ -369,6 +376,9 @@ mod tests {
     check(r#"b"a\"b""#, TokenKind::Bytes);
     check(r#"b"\x89PNG""#, TokenKind::Bytes);
     check(r#"b"""#, TokenKind::Bytes);
+    check(r#"re"\d+""#, TokenKind::Regex);
+    check(r#"re"a\"b""#, TokenKind::Regex);
+    check(r#"re"""#, TokenKind::Regex);
     // `${` is text in one: no value goes in.
     check(r#"b"a ${x} b""#, TokenKind::Bytes);
   }

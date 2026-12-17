@@ -13,6 +13,7 @@ fn starts_statement(kind: Option<TokenKind>) -> bool {
         | TokenKind::Number
         | TokenKind::String
         | TokenKind::Bytes
+        | TokenKind::Regex
         | TokenKind::StringStart
         | TokenKind::Boolean
         | TokenKind::Let

@@ -8,6 +8,7 @@ pub enum Expr {
   NumberLit(Number),
   StringLit(Str),
   BytesLit(ByteStr),
+  RegexLit(RegexLit),
   Interpolated(Interpolated),
   BooleanLit(Boolean),
   ParenExpr(ParenExpr),
@@ -119,6 +120,7 @@ impl Expr {
       SyntaxKind::Number => Self::NumberLit(Number(node)),
       SyntaxKind::String => Self::StringLit(Str(node)),
       SyntaxKind::Bytes => Self::BytesLit(ByteStr(node)),
+      SyntaxKind::Regex => Self::RegexLit(RegexLit(node)),
       SyntaxKind::InterpolatedString => Self::Interpolated(Interpolated(node)),
       SyntaxKind::Boolean => Self::BooleanLit(Boolean(node)),
       SyntaxKind::ParenExpression => Self::ParenExpr(ParenExpr(node)),
@@ -161,6 +163,7 @@ impl Expr {
       Self::NumberLit(expr) => expr.span(),
       Self::StringLit(expr) => expr.span(),
       Self::BytesLit(expr) => expr.span(),
+      Self::RegexLit(expr) => expr.span(),
       Self::Interpolated(expr) => expr.span(),
       Self::BooleanLit(expr) => expr.span(),
       Self::ParenExpr(expr) => expr.span(),
@@ -408,6 +411,63 @@ impl Number {
       .then(|| digits.parse::<i128>().ok())
       .flatten()
       .map(|v| -v)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `re"..."`, a regex literal.
+#[derive(Debug, Clone)]
+pub struct RegexLit(SyntaxNode);
+
+impl RegexLit {
+  /// The pattern: the text between `re"` and `"`, as it's written but for `\"`, which is
+  /// a `"` (where the `\` isn't itself after a `\`). Each of its characters' range in the
+  /// file comes with it, for errors in it.
+  pub fn pattern(&self) -> (String, Vec<TextRange>) {
+    let token = self.0.first_token().unwrap();
+    let start = token.text_range().start() + syntax::TextSize::from(3);
+    let inner = token
+      .text()
+      .strip_prefix("re\"")
+      .unwrap()
+      .strip_suffix('"')
+      .unwrap_or_default();
+    let at = |from: usize, len: usize| {
+      let from = start + syntax::TextSize::try_from(from).unwrap();
+      TextRange::at(from, syntax::TextSize::try_from(len).unwrap())
+    };
+    let mut pattern = String::with_capacity(inner.len());
+    let mut spans = Vec::with_capacity(inner.len());
+    let mut chars = inner.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+      // A `\` and the character after it go together, as the lexer reads them: in
+      // `\\\"`, the `\"` is the quote.
+      if c == '\\' {
+        match chars.next() {
+          Some((_, '"')) => {
+            pattern.push('"');
+            spans.push(at(i, 2));
+          }
+          Some((j, e)) => {
+            pattern.push('\\');
+            spans.push(at(i, 1));
+            pattern.push(e);
+            spans.push(at(j, e.len_utf8()));
+          }
+          None => {
+            pattern.push('\\');
+            spans.push(at(i, 1));
+          }
+        }
+      } else {
+        pattern.push(c);
+        spans.push(at(i, c.len_utf8()));
+      }
+    }
+    (pattern, spans)
   }
 
   pub fn span(&self) -> TextRange {

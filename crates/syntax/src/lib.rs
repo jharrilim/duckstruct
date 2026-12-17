@@ -68,6 +68,8 @@ pub enum SyntaxKind {
   String,
   /// `b"..."`.
   Bytes,
+  /// `re"..."`.
+  Regex,
   StringStart,
   StringMiddle,
   StringEnd,
@@ -281,6 +283,7 @@ impl From<TokenKind> for SyntaxKind {
       TokenKind::RightBracket => Self::RightBracket,
       TokenKind::String => Self::String,
       TokenKind::Bytes => Self::Bytes,
+      TokenKind::Regex => Self::Regex,
       TokenKind::StringStart => Self::StringStart,
       TokenKind::StringMiddle => Self::StringMiddle,
       TokenKind::StringEnd => Self::StringEnd,

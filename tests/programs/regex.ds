@@ -1,0 +1,83 @@
+// The `regex` module, and `re"..."` literals: matching, finding every match, splitting
+// and replacing, with groups, flags, classes, lazy quantifiers and text beyond ASCII.
+use regex::{ Regex, Match }
+
+struct Input { log: string, words: string, dates: string, duck: string, pattern: string }
+let input = match Input::decode("{\"log\": \"ok\\nTODO fix\\nTODOS later\\nok TODO\", \"words\": \"the cat  sat\", \"dates\": \"from 2024-05-06 to 1999-12-31\", \"duck\": \"Ünïcödé 🦆 École école\", \"pattern\": \"(\\\\w+)@(\\\\w+)\\\\.com\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { log: "", words: "", dates: "", duck: "", pattern: "" },
+}
+
+f groups(m: Match) = (for g in m.groups match g { Option::Some { value } => "'" + value + "'", Option::None => "-" }).join(",")
+
+f show(found: Option<Match>) = match found {
+  Option::Some { value } => print(value.start + ".." + value.end + " '" + value.text + "' [" + groups(value) + "]"),
+  Option::None => print("no match"),
+}
+
+f all(ms: [Match]) = print((for m in ms m.start + ":" + m.text).join(" | "))
+
+// A compiled pattern, used for each line.
+match Regex::compile("\\bTODO\\b") {
+  Result::Ok { value } => for line in input.log.split("\n") where value.is_match(line) print("found: " + line),
+  Result::Err { error } => print(error.message()),
+}
+
+// Groups: one that takes no part is `Option::None`; leftmost, then as the pattern prefers.
+show(re"(a|ab)(c|bcd)(d*)".find("abcd"))
+show(re"(\d+)-(\d+)-(\d+)".find(input.dates))
+show(re"x(y)?z".find("axzb"))
+show(re"nothing".find(input.words))
+
+// Every match, left to right, apart; an empty one never right after the last.
+all(re"\w+".find_all(input.words))
+all(re"a*".find_all("baaac"))
+all(re"\d{4}".find_all(input.dates))
+
+// Splitting and replacing.
+print(re" +".split(input.words).join("|"))
+print(re"".split("abc").join("|"))
+print(re"\d+".split("12ab3").join("|"))
+print(re"(\d+)-(\d+)-(\d+)".replace_all(input.dates, "$3/$2/$1"))
+print(re"(\d+)-(\d+)-(\d+)".replace(input.dates, "<$0>"))
+print(re"a*".replace_all("baaac", "-"))
+print(re"(\w+)".replace_all("ab cd", "[$1$$ $9 \${1}x $x]"))
+
+// Greedy and lazy.
+show(re"<.+>".find("<a><b>"))
+show(re"<.+?>".find("<a><b>"))
+show(re"a{2,3}".find("aaaa"))
+show(re"a{2,3}?".find("aaaa"))
+show(re"(?:ab){2,}".find("abababx"))
+
+// Anchors, and flags at the start: `(?i)`, `(?m)`, `(?s)`.
+all(re"^\w+".find_all(input.log))
+all(re"(?m)^\w+$".find_all(input.log))
+show(re"(?i)todos".find(input.log))
+show(re"a.b".find("a\nb"))
+show(re"(?s)a.b".find("a\nb"))
+show(re"\Bat".find("at cat"))
+
+// Classes: ranges, negation, escapes in them, and a `-` or `]` that's a character.
+all(re"[a-c-]+".find_all("abc-d cab"))
+all(re"[^\s\d]+".find_all("a1 bc2"))
+all(re"[]x]+".find_all("a]x]b"))
+all(re"[\x41-\x43]+".find_all("ABCD"))
+
+// Text beyond ASCII: positions count characters, as `slice` does.
+show(re"🦆".find(input.duck))
+show(re"(?i)école".find(input.duck))
+all(re"(?i)école".find_all(input.duck))
+all(re"[à-ÿ]+".find_all(input.duck))
+show(re"\x{1F986}".find(input.duck))
+print(input.duck.slice(8, 9))
+
+// A pattern read as the program runs.
+match Regex::compile(input.pattern) {
+  Result::Ok { value } => print(value.replace_all("ada@duck.com, bo@pond.com", "$2:$1")),
+  Result::Err { error } => print(error.message()),
+}
+match Regex::compile(input.pattern + "(") {
+  Result::Ok { value } => print("compiled?"),
+  Result::Err { error } => print(error.message()),
+}

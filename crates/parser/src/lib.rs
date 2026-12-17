@@ -174,6 +174,14 @@ let c = b"x" + b"\x89""#;
   }
 
   #[test]
+  fn parse_regex_literals() {
+    let code = r#"let a = re"\d+\"x"
+let e = re""
+print(re"a|b".is_match("b"))"#;
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_byte_literal_in_match_and_patterns() {
     let code = r#"match m { b"GET" => 1, b"POST" where ok => 2, _ => 3 }
 let { kind: b"a" } = v"#;

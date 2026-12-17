@@ -109,6 +109,20 @@ how, with `b.to_text()`, `b.to_text_lossy()` or `b.to_hex()`. See
 [Bytes](../reference/bytes/) for their methods, and [`file`](../reference/file/) for
 reading and writing them.
 
+## Regex literals
+
+`re"..."` is a pattern, compiled once and checked as the program is compiled: a mistake in
+it is a compile error. Its backslashes are the pattern's own, so `re"\d+\.\d+"` needs no
+doubling, and only `\"` is different, a `"` in the pattern. It's a `Regex` from the
+[`regex`](../reference/regex/) module, which needs no `use` for this:
+
+```duckstruct
+let version = re"(\d+)\.(\d+)"
+
+print(version.is_match("v1.20"))                    // true
+print(version.replace_all("v1.20", "$2 of $1"))     // v20 of 1
+```
+
 ## Arrays
 
 Array literals use `[ ... ]`. Arrays are immutable: `push` returns a new array

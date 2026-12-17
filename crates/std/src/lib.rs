@@ -237,6 +237,7 @@ register_stdlib! {
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
+    regex => regex::DESCRIPTOR;
     time => time::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
     net => net::DESCRIPTOR;
