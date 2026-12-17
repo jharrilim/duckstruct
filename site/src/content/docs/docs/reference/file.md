@@ -1,10 +1,11 @@
 ---
 title: file
-description: Reading and writing files, and listing, making, removing and renaming files and folders.
+description: Reading and writing files, whole or a part at a time, and listing, making, removing and renaming files and folders.
 ---
 
 ```duckstruct nocheck
 use file::{ read, write, read_bytes, write_bytes, list, info, exists, make_folder, remove, remove_all, rename, set_mode, FileKind, Info }
+use file::{ open, File, OpenMode, SeekFrom }
 ```
 
 `file` is a builtin module: `use file::...` means this one, not a `file.ds` of your own.
@@ -24,6 +25,7 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `remove_all(path: string)` | a `Task<Result<boolean, FileError>>`: removes a folder and all that's in it |
 | `rename(from: string, to: string)` | a `Task<Result<boolean, FileError>>`: moves a file or folder |
 | `set_mode(path: string, mode: string)` | a `Task<Result<boolean, FileError>>`: sets permissions |
+| `open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = "")` | a `Task<Result<File, FileError>>`: a file to read and write [a part at a time](#open-files) |
 
 Text is read and written as UTF-8. A file that isn't UTF-8 can't be read as text, but
 can be read as bytes.
@@ -152,6 +154,140 @@ write("askpass.sh", "#!/bin/sh\necho secret\n", mode="700").await?
 print(info("askpass.sh").await?.mode)   // 700
 ```
 
+## Open files
+
+`read` and `write` take a whole file at once. To read one a line at a time, append to it,
+or read and write parts of it in place, `open` it:
+
+```duckstruct
+use file::{ open, OpenMode }
+
+with let log = open("app.log", mode=OpenMode::Append).await? {
+  log.write_text("started\n").await?
+  log.write_text("stopped\n").await?
+}
+with let log = open("app.log").await? {
+  while true {
+    match log.read_line().await? {
+      Option::Some { value } => print(value),   // started, then stopped
+      Option::None => break,
+    }
+  }
+}
+```
+
+Open one in a [`with let`](../../syntax/#closing-what-you-open-with-let), which closes it when the
+block ends, however it ends, or call `close()`.
+
+```duckstruct nocheck
+enum OpenMode {
+  Read,     // to read; it must be there
+  Write,    // to write; made if it isn't there, and emptied if it is
+  Append,   // to write at its end; made if it isn't there
+  Update,   // to read and write; made if it isn't there, and never emptied
+  New,      // to read and write a file that isn't there yet: `FileError::Exists` if it is
+}
+```
+
+`permissions`, as octal digits, gives a file it can make those permissions, as `write`'s
+`mode` does, whether or not it made it. It doesn't apply to one opened with `Read`.
+
+| Method | Gives |
+|---|---|
+| `read(max = 65536)` | `Task<Result<Option<bytes>, FileError>>`: up to `max` bytes after the cursor, or `None` at the end |
+| `read_line()` | `Task<Result<Option<string>, FileError>>`: the next line, without its `\n` or `\r\n`, or `None` at the end |
+| `read_to_end()` | `Task<Result<bytes, FileError>>`: all that's after the cursor |
+| `write(data)`, `write_text(text)` | `Task<Result<number, FileError>>`: writes at the cursor; how many bytes |
+| `read_at(offset, n)` | `Task<Result<bytes, FileError>>`: `n` bytes from `offset`, fewer only at the end, without moving the cursor |
+| `write_at(offset, data)` | `Task<Result<number, FileError>>`: writes at `offset`, without moving the cursor |
+| `seek(offset, from = SeekFrom::Start)` | `Task<Result<number, FileError>>`: moves the cursor; where it is then |
+| `position()` | `Task<Result<number, FileError>>`: where the cursor is |
+| `size()` | `Task<Result<number, FileError>>`: how many bytes the file has |
+| `truncate(length)` | `Task<Result<boolean, FileError>>`: cuts it to `length` bytes, or adds zeros up to it |
+| `sync_to_disk()` | `Task<Result<boolean, FileError>>`: waits until what's been written is on the disk |
+| `lock(shared = false)` | `Task<Result<boolean, FileError>>`: waits until the file is locked for this `File` |
+| `try_lock(shared = false)` | `Task<Result<boolean, FileError>>`: locks it if nobody else has; whether it did |
+| `unlock()` | `Task<Result<boolean, FileError>>`: lets go of the lock |
+| `close()` | `boolean`: closes it; `false` if it was closed already |
+
+`SeekFrom` is `Start`, `Current` or `End`: `seek(-5, SeekFrom::End)` is 5 bytes before the end.
+Positions, offsets and lengths count bytes, from 0.
+
+### In order
+
+What's done with one `File` happens in the order it was asked for, even when nothing waits in
+between. Two records written one after the other land one after the other:
+
+```duckstruct
+use file::{ open, read, OpenMode }
+
+with let out = open("records.txt", mode=OpenMode::Write).await? {
+  let first = out.write_text("one;")
+  let second = out.write_text("two;")
+  let _ = await [first, second]
+}
+print(read("records.txt").await?)   // one;two;
+```
+
+Where several tasks share a file, `read_at` and `write_at` say where each one reads or writes,
+so none depends on where another left the cursor.
+
+### Appending
+
+A file opened with `Append` is written only at its end, even when another program appends to
+it too: each write lands whole, after everything before it. `write_at` on one is an error.
+
+### Reaching the disk
+
+When `write`'s task is done, the bytes are with the system: another program reading the file
+sees them, and they survive your program ending. They reach the disk a little later. When
+they must survive a crash of the whole machine, as a database's must, await `sync_to_disk()`
+after writing. (On macOS it's `F_FULLFSYNC`, as a plain `fsync` there can leave them in the
+drive's cache.) It's slow, so call it for what matters, not after every line.
+
+There's no `flush()`, as nothing is kept back: each `write` goes to the system.
+
+### Cutting a file short
+
+`truncate(length)` makes the file `length` bytes long: what's after is gone, and a file shorter
+than that gets zeros. The cursor doesn't move. To drop a half-written record at the end of a
+file after a crash, where each record is 3 bytes:
+
+```duckstruct
+use file::{ open, write, OpenMode }
+
+write("store.bin", "ok;ok;o").await?
+with let store = open("store.bin", mode=OpenMode::Update).await? {
+  let size = store.size().await?
+  store.truncate(size - size % 3).await?
+  print(store.size().await?)   // 6
+}
+```
+
+### Locks
+
+A lock keeps two programs, or two parts of one, from writing the same file at once. `lock()`
+waits until it's this `File`'s alone, and `lock(shared=true)` until no `File` has it alone:
+several can share it, to read. `try_lock()` doesn't wait, and gives `false` when another has
+it. Closing a `File` lets go of its lock, as does the program ending.
+
+```duckstruct
+use file::{ open, OpenMode }
+use time::{ within }
+
+with let lockfile = open("store.lock", mode=OpenMode::Update).await? {
+  match within(2000, lockfile.lock()).await {
+    Result::Ok { value } => print("ours"),   // ours
+    Result::Err { error } => print("another program is using the store"),
+  }
+}
+```
+
+Locks are advisory: they keep out only those that ask for one, not a program that just
+writes. They belong to a `File`: two `File`s of one path don't share one, even in one
+program. A `lock()` that has to wait asks again every few milliseconds, up to 50, so one
+freed by another program is taken soon after, and a `within` around it can give up.
+
 ## `FileError`
 
 When a file can't be used, the `Result` is an `Err` holding a `FileError`:
@@ -166,11 +302,14 @@ enum FileError {
   IsFolder { path: string },   // a file was needed, and it's a folder
   Failed { path: string, code: string },  // anything else, with the system's name for it
   NotText { path: string, at: number },   // `read` of a file that isn't UTF-8, from byte `at`
+  Closed { path: string },                // a `File` used after `close()`
 }
 ```
 
 `code` is the system's name for what went wrong, such as `EXDEV` or `ENOSPC`, or `""` when it
-isn't known (from `read` and `write` without a mode). An error from `rename` is about `from`,
+isn't known (from `read` and `write` without a mode). A `File` written to when it was opened
+only to read, or read when it was opened only to write, is `Failed` with `EBADF`; and an
+offset or length that isn't a whole number, or a cursor moved before the start, `EINVAL`. An error from `rename` is about `from`,
 except `NotEmpty`, `Exists` and `IsFolder`, which are about `to`.
 
 A program that uses `file` has `FileError` without importing it. It implements

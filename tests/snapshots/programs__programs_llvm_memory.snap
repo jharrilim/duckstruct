@@ -1,6 +1,5 @@
 ---
 source: tests/programs.rs
-assertion_line: 992
 expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
@@ -10,9 +9,9 @@ array_search: live=0 allocations=22 bytes=755
 array_sort: live=0 allocations=1168 bytes=113874
 arrays: live=0 allocations=5 bytes=170
 assert: live=0 allocations=58 bytes=3975
-async_files: live=0 allocations=217 bytes=13270
-async_files_many: live=0 allocations=1607 bytes=111150
-async_fire_and_forget: live=0 allocations=29 bytes=1669
+async_files: live=0 allocations=217 bytes=13654
+async_files_many: live=0 allocations=1607 bytes=114798
+async_fire_and_forget: live=0 allocations=29 bytes=1709
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1597
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6751
@@ -22,7 +21,7 @@ block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=39 bytes=2260
 booleans: live=0 allocations=0 bytes=0
 bytes: live=0 allocations=3 bytes=107
-bytes_files: live=0 allocations=68 bytes=3550
+bytes_files: live=0 allocations=68 bytes=3614
 bytes_methods: live=0 allocations=35 bytes=1280
 case_conversion: live=0 allocations=55 bytes=2081
 clock: live=0 allocations=12 bytes=492
@@ -39,8 +38,9 @@ enums_recursive: live=0 allocations=2 bytes=96
 equality: live=0 allocations=22 bytes=879
 field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=96 bytes=4594
-file_errors: live=0 allocations=72 bytes=3971
-file_system: live=0 allocations=1325 bytes=59267
+file_errors: live=0 allocations=72 bytes=4059
+file_open: live=0 allocations=783 bytes=38581
+file_system: live=0 allocations=1325 bytes=59795
 fold_from_empty_array: live=0 allocations=36 bytes=2086
 fold_from_variant: live=0 allocations=31 bytes=1255
 fold_unchanged_branch: live=0 allocations=5 bytes=328
@@ -62,14 +62,14 @@ generics: live=0 allocations=6 bytes=169
 grouping_in_expressions: live=0 allocations=168 bytes=10788
 guards: live=0 allocations=101 bytes=5372
 http_bad_headers: live=0 allocations=2003 bytes=105263
-http_basic: live=0 allocations=415 bytes=25590
+http_basic: live=0 allocations=415 bytes=25750
 http_body: live=0 allocations=566 bytes=32362
 http_client: live=0 allocations=11381 bytes=815105
-http_errors: live=0 allocations=1391 bytes=204375
+http_errors: live=0 allocations=1391 bytes=204495
 http_framing: live=0 allocations=2051 bytes=131283
 http_handler_timeout: live=0 allocations=2178 bytes=134710
 http_keepalive: live=0 allocations=518 bytes=30888
-http_middleware: live=0 allocations=201 bytes=10430
+http_middleware: live=0 allocations=201 bytes=10526
 http_params: live=0 allocations=776 bytes=38016
 http_repeated_headers: live=0 allocations=1335 bytes=78369
 http_responses: live=0 allocations=420 bytes=20898
@@ -135,12 +135,12 @@ object_function_fields: live=0 allocations=9 bytes=349
 objects: live=0 allocations=0 bytes=0
 operators_on_unknown_values: live=0 allocations=248 bytes=16403
 optional_params: live=0 allocations=86 bytes=4235
-optional_params_async: live=0 allocations=74 bytes=4311
+optional_params_async: live=0 allocations=74 bytes=4327
 os_args: live=0 allocations=1 bytes=27
-os_cwd: live=0 allocations=206 bytes=9944
+os_cwd: live=0 allocations=206 bytes=9992
 os_env: live=0 allocations=1 bytes=106
 os_run: live=0 allocations=526 bytes=5274166
-os_run_alone: live=0 allocations=157 bytes=8544
+os_run_alone: live=0 allocations=157 bytes=8552
 os_signals: live=0 allocations=430 bytes=20491
 os_spawn: live=0 allocations=366 bytes=20555
 os_spawn_only: live=0 allocations=0 bytes=0
@@ -148,7 +148,7 @@ os_stdin: live=0 allocations=33 bytes=1586
 os_write: live=0 allocations=40 bytes=1538
 own_error: live=0 allocations=75 bytes=5110
 own_error_trait: live=0 allocations=37 bytes=2203
-own_file_error: live=0 allocations=26 bytes=1744
+own_file_error: live=0 allocations=26 bytes=1760
 own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=69 bytes=4574
 own_result: live=0 allocations=238 bytes=12683
@@ -220,4 +220,4 @@ with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=127 bytes=6316
 within: live=0 allocations=597 bytes=24352
 within_http: live=0 allocations=1229 bytes=79313
-within_net: live=0 allocations=3644 bytes=32161131
+within_net: live=0 allocations=3644 bytes=32161171
