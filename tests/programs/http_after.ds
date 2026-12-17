@@ -1,0 +1,79 @@
+// skip-js: `file` and `http` need a native build
+// Middleware after the handler: each gets the request and the response on its way out, the
+// last added first, and gives the response to send. Every answer goes through it: a route's,
+// a 404 or 405, a middleware's own, and the 500 for an `Err`, which stderr tells of.
+use http::{ Server, Client, text, json, Request, Response, Pair }
+use file::{ read }
+use net::{ listen }
+use time::{ monotonic }
+
+f request(method: string, path: string): Request =
+  Request { method, target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
+
+f show(label: string, r: Result<Response, Error>) = match r {
+  Result::Ok { value } => {
+    let names = for h in value.headers |[]| |acc| acc.push(h.name + "=" + h.value)
+    print(label + ": " + value.status + " " + value.body.to_text_lossy() + " [" + names.join(", ") + "]")
+  },
+  Result::Err { error } => print(label + ": error " + error.message()),
+}
+
+// CORS on every answer, and a preflight a middleware answers before routing.
+f cors(req: Request, res: Response): Response = res.set_header("access-control-allow-origin", "*")
+f preflight(req: Request) =
+  if req.method == "OPTIONS" { text(204, "").with_header("access-control-allow-methods", "GET, POST") } else { req }
+// Each says it ran, to show the order: the last added runs first.
+f inner(req: Request, res: Response): Response = { print("  inner sees " + res.status); res.with_header("x-order", "inner") }
+f outer(req: Request, res: Response): Response = { print("  outer sees " + res.status); res.with_header("x-order", "outer") }
+// An after can wait, and fail: its `Err` is a 500, which those before it still get.
+f slow(req: Request, res: Response): Task<Response> = { await time::sleep(1); res.with_header("x-slow", "yes") }
+f picky(req: Request, res: Response) = {
+  if req.path == "/picky" {
+    let found = read("no-such-file.txt").await?
+    print("never: " + found)
+  }
+  res
+}
+// One that turns the router's 404 into one of its own, as an error page would.
+f not_found(req: Request, res: Response): Response =
+  if res.status == 404 { text(404, "nothing at " + req.path) } else { res }
+
+let app = Server {}
+  .middleware(preflight)
+  .get("/", f(req: Request) = text(200, "home"))
+  .get("/broken", f(req: Request) = { let t = read("missing.txt").await?; text(200, t) })
+  .get("/picky", f(req: Request) = text(200, "picky"))
+  .after(cors)
+  .after(outer)
+  .after(inner)
+  .after(slow)
+  .after(picky)
+  .after(not_found)
+let handle = app.handler()
+
+show("route", handle(request("GET", "/")).await)
+show("404", handle(request("GET", "/nowhere")).await)
+show("405", handle(request("POST", "/")).await)
+show("preflight", handle(request("OPTIONS", "/")).await)
+show("handler error", handle(request("GET", "/broken")).await)
+show("after error", handle(request("GET", "/picky")).await)
+
+// Without middleware after, an `Err` is still the handler's to give.
+show("no after", Server {}.get("/broken", f(req: Request) = { let t = read("missing.txt").await?; text(200, t) }).handler()(request("GET", "/broken")).await)
+
+// Served for real: an access log line, with how long the request took.
+let listener = listen("127.0.0.1:0").await?
+f logged(req: Request, res: Response): Response = {
+  let ms = monotonic() - req.received
+  print("access: " + req.method + " " + req.path + " " + res.status + (if req.received > 0 && ms >= 0 && ms < 10000 { " (timed)" } else { " (not timed)" }))
+  res
+}
+let served = Server {}.get("/hi", f(req: Request) = text(200, "hi")).after(logged).after(cors).listen_on(listener)
+match (Client {}).get("http://" + listener.address() + "/hi").await {
+  Result::Ok { value } => {
+    let origin = match value.header("access-control-allow-origin") { Option::Some { value } => value, Option::None => "none" }
+    print("client: " + value.status + " " + value.text()? + ", origin " + origin)
+  },
+  Result::Err { error } => print("client: " + error.message()),
+}
+listener.close()

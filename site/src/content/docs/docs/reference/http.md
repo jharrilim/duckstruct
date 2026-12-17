@@ -52,6 +52,7 @@ built by chaining, and building one never changes another.
 | `s.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `s` with a route for that method |
 | `s.route(method, path, handler)` | the same, for any method |
 | `s.middleware(m)` | `s` with `m` run on every request, after the middleware added before it |
+| `s.after(m)` | `s` with `m` run on every response [on its way out](#middleware-after-the-handler), before the ones added before it |
 | `s.handler()` | the server as one handler, giving a `Task<Result<Response, Error>>`: to test it without a socket, or to pass to `serve` |
 | `s.timeouts(limits)` | `s` with [limits](#timeouts) on how long it waits for a client |
 | `s.listen(address)` | a `Task<Result<..., NetError>>` that serves requests until listening fails |
@@ -171,7 +172,68 @@ status([]).await                                              // GET /admin, the
 status([Pair { name: "Authorization", value: "duck" }]).await   // GET /admin, then 200
 ```
 
-A middleware doesn't see the response: there is no middleware after the handler yet.
+A middleware doesn't see the response. For that, add middleware after the handler.
+
+## Middleware after the handler
+
+`s.after(m)` runs `m` on every response on its way out: to add headers to every answer, log
+each request, or change the server's own pages. It's a function of the `Request` and the
+`Response`, and gives the response to send, changed or not. Like a handler, it can wait and
+can fail.
+
+```duckstruct
+use http::{ Server, text, Request, Response }
+
+// CORS and security headers on every answer.
+f headers(req: Request, res: Response): Response =
+  res.set_header("access-control-allow-origin", "*").set_header("x-content-type-options", "nosniff")
+
+// An access log line.
+f logged(req: Request, res: Response): Response = {
+  print(req.method + " " + req.path + " " + res.status)
+  res
+}
+
+let server = Server {}
+  .get("/", f(req: Request) = text(200, "quack"))
+  .after(logged)
+  .after(headers)
+
+f ask(path: string) {
+  let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
+  match server.handler()(req).await {
+    Result::Ok { value } => print(value.header("access-control-allow-origin")),
+    Result::Err { error } => print(error.message()),
+  }
+}
+ask("/").await         // GET / 200, then Option::Some { value: "*" }
+ask("/nowhere").await  // GET /nowhere 404, then Option::Some { value: "*" }
+```
+
+- **Every answer goes through it:** a route's, the router's 404 and 405, a middleware's own
+  (such as one answering a CORS preflight `OPTIONS`), and the 500 for an `Err`, whose message
+  is on stderr before the middleware after sees the 500.
+- **The last added runs first,** as if each wrapped the ones added after it. Here `headers`
+  runs, then `logged`, which sees the final response. Add a logger first.
+- **An `Err` from one is a 500** too, and the ones added before it still get it.
+- **It gets the request as it arrived,** not as middleware before the handler changed it.
+- **The server's own answers to a broken or slow request don't go through it:** a 400, 408 or
+  431 for a request it couldn't read, and the 503 when `handler` [time](#timeouts) runs out.
+  It counts toward that time.
+
+With middleware after, `s.handler()` is always `Ok`: an `Err` has already become a 500.
+
+`req.received` is when the server started reading the request, as
+[`time::monotonic()`](../time/) gives, so an access log can say how long each took. It's `0`
+in a `Request` made by hand.
+
+```duckstruct nocheck
+f logged(req: Request, res: Response): Response = {
+  let ms = monotonic() - req.received
+  print(req.method + " " + req.path + " " + res.status + " " + ms + " ms")
+  res
+}
+```
 
 ## `Request`
 
@@ -185,6 +247,7 @@ pub struct Request {
   body: bytes,
   params: [Pair],   // the route's parameters, filled in by the router
   remote: string,   // the client's address
+  received: f64 = 0.0,  // when the server started reading it, as `time::monotonic()` gives
 }
 pub struct Pair { name: string, value: string }
 ```
@@ -283,7 +346,7 @@ four limits, in milliseconds:
 | `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
 | `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
 | `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
-| `handler` | `0`: no limit | for your own answer: the middleware and the handler together | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed |
+| `handler` | `0`: no limit | for your own answer: the middleware, the handler and the middleware after together | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed |
 
 `s.timeouts(limits)` gives the server with limits of your own. A limit left out of
 `Timeouts { ... }` keeps its default, and `0` is no limit.

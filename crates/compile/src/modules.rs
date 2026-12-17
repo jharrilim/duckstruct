@@ -1563,6 +1563,39 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
   }
 
+  /// `http`'s `after`: a function of the request and the response, giving a response in any
+  /// of a handler's shapes. Anything else is an error where it's given.
+  #[test]
+  fn http_after_takes_what_it_says() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let (t, out) = check_for(
+      r#"use http::{ Server, Request, Response, text }
+use time::{ monotonic, sleep }
+use file::{ read }
+f plain(req: Request, res: Response): Response = res.set_header("x-a", "1")
+f waits(req: Request, res: Response): Task<Response> = { await sleep(1); res }
+f fails(req: Request, res: Response) = { let t = read("x").await?; res.with_header("x-t", t) }
+f timed(req: Request, res: Response): Response = { let ms: f64 = monotonic() - req.received; res }
+let s = Server {}.get("/", f(req: Request) = text(200, "hi")).after(plain).after(waits).after(fails).after(timed)
+let r: Result<Response, Error> = s.handler()(Request { method: "GET", target: "/", path: "/", query: [], headers: [], body: b"", params: [], remote: "t" }).await
+print(r)
+"#,
+      &[],
+      llvm,
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check_for(
+      r#"use http::{ Server, Request, Response, text }
+let a = Server {}.after(f(req: Request) = text(200, "one parameter"))
+let b = Server {}.after(f(req: Request, res: Response) = "not a response")
+"#,
+      &[],
+      llvm,
+    );
+    assert_eq!(out.matches("error[").count(), 2, "{out}");
+    assert!(out.contains("`after`'s `finish` parameter"), "{out}");
+  }
+
   /// `file`'s open files: what `open` and each method take and give.
   #[test]
   fn open_files_take_what_they_say() {

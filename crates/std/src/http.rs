@@ -13,7 +13,7 @@ use crate::registry::{BackendSet, ModuleDescriptor};
 const SOURCE: &str = r##"
 use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
-use time::{ within, now }
+use time::{ within, now, monotonic }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 
 // A header, or a query parameter: as sent, decoded.
@@ -31,6 +31,9 @@ pub struct Request {
   // The route's parameters (`:id`), which the router fills in.
   params: [Pair],
   remote: string,
+  // When the server started reading it, as `time::monotonic()` gives (0 for one made by
+  // hand): `monotonic() - req.received` is how long it has taken so far.
+  received: f64 = 0.0,
 }
 
 pub struct Response { status: number, headers: [Pair], body: bytes }
@@ -186,17 +189,21 @@ struct Route {
 }
 
 // A server: its routes, tried in the order they were added, and its middleware, run on
-// each request in the order added before routing. `Server {}` has neither, and answers
+// each request in the order added before routing, and on each response, the last added
+// first, after it. `Server {}` has neither, and answers
 // every request with a 404.
 pub struct Server {
   routes: [Route] = [],
   stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>] = [],
   limits: Timeouts = Timeouts {},
+  // The middleware run on each response on its way out, in the order added.
+  finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>] = [],
 }
 
 trait Routing {
   f route(self, method: string, path: string, handle);
   f middleware(self, stage);
+  f after(self, finish);
   f timeouts(self, limits: Timeouts);
   f get(self, path: string, handle);
   f post(self, path: string, handle);
@@ -218,14 +225,22 @@ impl Routing for Server {
     routes: self.routes.push(Route { method: method.to_uppercase(), segments: __segments(path), handle }),
     stages: self.stages,
     limits: self.limits,
+    finishers: self.finishers,
   }
   // The server with `stage` run on each request after the middleware added before it. A
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
   f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): Server =
-    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits }
+    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits, finishers: self.finishers }
+  // The server with `finish` run on each response on its way out, before the ones added
+  // before it, as if each wrapped those added after it. It gets the request as it arrived and
+  // the response, and gives the response to send, changed or not. Every answer goes through
+  // it: a route's, a 404 or 405, a middleware's, and a 500 for an `Err`. An `Err` from it is
+  // a 500 too, which the rest still get.
+  f after(self, finish: f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): Server =
+    Server { routes: self.routes, stages: self.stages, limits: self.limits, finishers: self.finishers.push(finish) }
   // The server waiting for clients no longer than `limits`.
-  f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits }
+  f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits, finishers: self.finishers }
   f get(
     self,
     path: string,
@@ -251,9 +266,13 @@ impl Routing for Server {
     path: string,
     handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   ): Server = self.route("DELETE", path, handle)
-  // The server as one handler: its middleware, then its routing, giving a task of a
-  // `Result`. For tests, and for `serve`.
-  f handler(self) = f (req: Request) = __run(self.routes, self.stages, req)
+  // The server as one handler: its middleware, then its routing, then the middleware after
+  // it, giving a task of a `Result`. For tests, and for `serve`. With middleware after, an
+  // `Err` has been answered with a 500 before they see it, so this is always `Ok`.
+  // (Without middleware after, it's `__run` itself, with no task around it.)
+  f handler(self) = f (req: Request) =
+    if self.finishers.length() == 0 { __run(self.routes, self.stages, req) }
+    else { __run_all(self.routes, self.stages, self.finishers, req) }
   // Listens on `address` and serves requests until listening fails.
   f listen(self, address: string) = {
     let listener = listen(address).await?
@@ -275,6 +294,19 @@ f __run(routes: [Route], stages: [f(Request): Request | Response | Task<Request 
     Request { method } => __dispatch(routes, last).await?,
     Response { status } => last,
   }
+}
+
+// `__run`, and then the middleware after, the last added first, each given the response the
+// one before gave.
+f __run_all(
+  routes: [Route],
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>],
+  finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>],
+  req: Request,
+): Task<Result<Response, Error>> = {
+  let first = __settle(__run(routes, stages, req).await, req)
+  let count = finishers.length()
+  Result::Ok { value: for i in 0..count |first| |res| __settle(finishers[count - 1 - i](req, res).await, req) }
 }
 
 // What a middleware gave, as a `Result` of the request it passes on or its response.
@@ -340,6 +372,7 @@ f __dispatch(routes: [Route], req: Request) = {
       body: req.body,
       params: found.params,
       remote: req.remote,
+      received: req.received,
     }
     __as_result(routes[found.index].handle(routed).await)
   } else if found.allowed.length() == 0 {
@@ -446,13 +479,14 @@ f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Rea
   let _ = __limit_reads(conn, timeouts.idle)
   match __read_line_within(conn, HEAD_LIMIT).await {
     Result::Ok { value: Option::Some { value: line } } => {
+      let received = monotonic()
       let _ = __limit_reads(conn, timeouts.request)
       let parts = line.split(" ")
       if parts.length() != 3 || !parts[2].starts_with("HTTP/1.") { Read::Bad { status: 400 } }
       else {
         let head = __read_headers(conn, line.length() + 2).await
         if head.status != 200 { Read::Bad { status: head.status } }
-        else { __read_body(conn, parts[0], parts[1], parts[2], head.headers, remote).await }
+        else { __read_body(conn, parts[0], parts[1], parts[2], head.headers, remote, received).await }
       }
     },
     Result::Err { error: NetError::Failed { address, code } } => if code == "EMSGSIZE" { Read::Bad { status: 431 } } else { Read::End },
@@ -497,6 +531,7 @@ f __read_body(
   version: string,
   headers: [Pair],
   remote: string,
+  received: f64,
 ): Task<Read> = {
   let length_text = __lookup(headers, "content-length", true)
   let chunked = __lookup(headers, "transfer-encoding", true)
@@ -541,6 +576,7 @@ f __read_body(
                 body: value,
                 params: [],
                 remote,
+                received,
               },
               close,
             }

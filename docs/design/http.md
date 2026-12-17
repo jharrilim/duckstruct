@@ -97,7 +97,34 @@ before passed on. The first to answer or fail ends the loop; if none did, the ro
 the last request. An `Err` from a middleware is a 500, as a handler's is.
 
 A middleware runs before the handler and doesn't see the response: there is nothing to
-wrap, so nothing nests. What that leaves out is under "Later".
+wrap, so nothing nests.
+
+### Middleware after the handler
+
+`s.after(m)` adds a step on the way out: `m` is a function of the `Request` and the
+`Response`, giving the response to send in any of a handler's shapes:
+`f(Request, Response): Response | Task<Response> | Result<Response, Error> |
+Task<Result<Response, Error>>`. Still no `next` and no nesting: the server runs these in a
+second loop, after the first.
+
+- **The last added runs first.** Read as if each wrapped those added after it, the first
+  added is the outermost and sees the final response, which is what a logger wants; and
+  `after(cors)` added first puts its headers on whatever the rest did. The middleware before
+  the handler runs in the order added for the same reason, the first outermost.
+- **Every answer goes through it,** the router's 404 and 405, a middleware's own answer (a
+  CORS preflight answered before routing still needs CORS headers), and an `Err` as the 500
+  it becomes, logged first. An `Err` from one is a 500 the rest still see, so headers every
+  response needs are on that one too. It doesn't get the `Err` itself: a step that turns an
+  error into a 404 is an `on_error`, under "Later".
+- **It gets the request as it arrived,** not as the middleware before the handler changed it:
+  the first loop doesn't hand its last request back, and what a logger wants (method, path,
+  `received`) doesn't change.
+- **The server's own answers to a request it couldn't read (400, 408, 431) and the 503 for a
+  handler out of time don't go through it.** They aren't the program's answers, and the 503
+  is given when the program's own work, this included, is cancelled.
+- **`Request.received`** is `time::monotonic()` when the request's first line arrived, with a
+  default of 0 so a `Request` built by hand still is one. It's what an access log's time
+  needs, as the step only sees the request and response.
 
 There are no type aliases, so the types are written out in full; `Handler` would be the
 first alias if the language gets them (see "Before `http`").
@@ -519,7 +546,12 @@ Handlers are also tested without a socket, through `s.handler()`.
 - **Chunked request bodies**, streaming responses, and server-sent events.
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an
-  error into a 404. With it, Express's four-argument error middleware.
+  error into a 404. With it, Express's four-argument error middleware. **Fixed after:**
+  `s.after(m)`, from [jharrilim/duckstruct#33](https://github.com/jharrilim/duckstruct/issues/33),
+  with `m` a function of the request and the response. It sees an `Err` as the 500 it
+  became, so turning an error into something else is still for later: an
+  `s.on_error(f(Request, Error))` that gives the response, which the middleware after
+  would then see.
 - **Middleware for one route**, beside a handler calling a check itself.
 - **Mounting** one server's routes under a path of another (`s.mount("/api", api)`), Express's
   `Router`.
