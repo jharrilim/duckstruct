@@ -138,6 +138,7 @@ os_run_alone: live=0 allocations=157 bytes=8504
 os_spawn: live=0 allocations=367 bytes=20643
 os_spawn_only: live=0 allocations=0 bytes=0
 os_stdin: live=0 allocations=33 bytes=1586
+os_write: live=0 allocations=37 bytes=1460
 own_error: live=0 allocations=75 bytes=5118
 own_error_trait: live=0 allocations=37 bytes=2203
 own_file_error: live=0 allocations=26 bytes=1664

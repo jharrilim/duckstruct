@@ -1,15 +1,16 @@
 ---
 title: os
-description: A program's arguments, exit status, environment variables and stdin, and running other programs.
+description: A program's arguments, exit status, environment variables, stdin, stdout and stderr, and running other programs.
 ---
 
 ```duckstruct nocheck
-use os::{ args, exit, env, stdin, is_tty, run, spawn, Exit, Output, Stdio }
+use os::{ args, exit, env, stdin, is_tty, eprint, stdout, stderr, run, spawn, Exit, Output, Stdio }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a command-line program needs: its arguments, its exit status, its environment
-variables, what it's given on stdin, and running other programs.
+variables, what it's given on stdin, writing to stderr and part of a line, and running other
+programs.
 It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
@@ -19,6 +20,8 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `env(name)` | `Option<string>`: an environment variable's value |
 | `stdin()` | `Stdin`: what the program is given to read |
 | `is_tty()` | `boolean`: whether stdin is a terminal |
+| `eprint(x)` | nothing: `print`, to stderr |
+| `stdout()`, `stderr()` | `Writer`: to write to, a line or part of one |
 | `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
 | `spawn(program, args, ...)` | `Result<Child, ProcessError>`: starts another program, to use while it runs |
 
@@ -165,6 +168,56 @@ if is_tty() {
   print("answering " + piped.length() + " characters")   // answering 0 characters
 }
 ```
+
+## Writing to stdout and stderr
+
+`print` writes a line to stdout. `eprint(x)` writes one to stderr, which is for what isn't the
+program's output: messages, progress and warnings. A tool whose stdout is piped somewhere,
+or has to be exactly one JSON document, can still tell its user what's going on.
+
+`stdout()` and `stderr()` give a `Writer`, for writing part of a line too:
+
+| Method | Writes |
+|---|---|
+| `print(x)` | `x` and a newline |
+| `write(x)` | `x` alone |
+
+Each takes what `print` does, and writes it the same way: a string as it is, a number, a
+boolean, or anything else as it's written in a program. Not [bytes](../bytes/): say how to
+write them, with `.to_hex()` or `.to_text_lossy()`. `stdout().print(x)` is `print(x)`, and
+`stderr().print(x)` is `eprint(x)`.
+
+```duckstruct
+use os::{ eprint, stdout }
+
+eprint("reading the config")       // on stderr
+stdout().write("3 + 4 = ")
+stdout().print(3 + 4)              // 3 + 4 = 7, on one line
+```
+
+Nothing is kept back to write later, as with `print`. What's written is there at once, even
+without a newline, so a prompt is on the screen before the program waits for what's typed:
+
+```duckstruct
+use os::{ stdin, stdout }
+
+let input = stdin()
+let count = while true |0| |n| {
+  stdout().write("> ")
+  match input.read_line().await? {
+    Option::Some { value } => {
+      print("you said " + value)
+      n + 1
+    },
+    Option::None => break,
+  }
+}
+print("${count} lines")   // > 0 lines, with nothing on stdin
+```
+
+It also keeps stdout and stderr in the order they were written in when they go to the same
+place, as a terminal, and an [`exit`](#exit-status) keeps the last line even if it isn't
+finished.
 
 ## Running programs
 

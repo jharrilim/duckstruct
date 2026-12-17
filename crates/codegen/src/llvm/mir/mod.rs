@@ -597,6 +597,14 @@ pub(crate) enum Op {
   },
   /// The `print` builtin; its operand's kind decides how it prints.
   Print(Var),
+  /// `os`'s stdout and stderr (`__os_write`): `value` (a number, a bool or a string) as
+  /// `print` writes it, to the file descriptor `fd` (a number), then a newline if `line` (a
+  /// bool) is true.
+  Write {
+    value: Var,
+    fd: Var,
+    line: Var,
+  },
   /// `file::read(path)`: the text, or a null string if it couldn't be read.
   ReadFile(Var),
   /// `file::write(path, contents)` (a string, or bytes): the number of bytes written, or
@@ -804,6 +812,7 @@ impl Op {
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Within { ms, task } => vec![*ms, *task],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
+      Op::Write { value, fd, line } => vec![*value, *fd, *line],
       Op::Call { args, .. }
       | Op::StrMethod { args, .. }
       | Op::BytesMethod { args, .. }

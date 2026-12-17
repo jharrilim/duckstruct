@@ -107,6 +107,9 @@ A struct's fields are in the order it declares them, and an object's in the orde
 names. `print` doesn't take [bytes](../reference/bytes/) themselves: say how to write them,
 with `.to_hex()` or `.to_text_lossy()`.
 
+A native program can write to stderr, or part of a line, with
+[`os`](../reference/os/#writing-to-stdout-and-stderr)'s `eprint`, `stdout()` and `stderr()`.
+
 ## Operators
 
 ```duckstruct

@@ -1135,14 +1135,21 @@ impl TyCheck {
       .map(|arg| self.infer_value(scope, arg, module_map))
       .collect::<Vec<_>>();
     // `print` writes text: bytes have none until the program says how (hex, or as UTF-8).
-    if source_name.as_deref() == Some("print") {
-      for (hir, typed) in arg_hirs.iter().zip(&args) {
+    // So do `os`'s `eprint` and `Writer`'s methods, through `__os_write`: its first argument
+    // is what's written, and the error is at the call of them.
+    let writes = match source_name.as_deref() {
+      Some("print") => Some(("`print` doesn't write bytes", arg_hirs.len())),
+      Some("__os_write") => Some(("`eprint`, `print` and `write` don't write bytes", 1)),
+      _ => None,
+    };
+    if let Some((message, written)) = writes {
+      for (hir, typed) in arg_hirs.iter().zip(&args).take(written) {
         let ty = self.ty_db.expr(typed).ty();
         if ty.each().iter().any(|m| matches!(m, Ty::Bytes(_))) {
           self.diagnostics.push(
             Diagnostic::error(
               "type::print_bytes",
-              "`print` doesn't write bytes".to_string(),
+              message.to_string(),
               self.hir_db.get_expr(hir).span(),
             )
             .with_primary_label(format!("this is {}", crate::english::a(ty.written())))
