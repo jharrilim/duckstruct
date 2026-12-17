@@ -11,7 +11,7 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r##"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
 use time::{ within, now }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
@@ -1084,10 +1084,10 @@ f __stream_exactly(conn: Connection, url: string, out: File, n: number): Task<Re
     }
   }
 
-// The rest of what comes on the connection, written to `out` as it comes.
+// The rest of what comes on the connection, written to `out` a piece at a time.
 f __stream_rest(conn: Connection, url: string, out: File): Task<Result<number, HttpError>> =
   while true |0| |done| {
-    match __received(conn.read().await, url)? {
+    match __received(__read_up_to(conn, __PIECE).await, url)? {
       Option::Some { value } => {
         let _ = __saved(out.write(value).await)?
         done + value.length()

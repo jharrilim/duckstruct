@@ -229,6 +229,16 @@ pub f __read_line_within(conn: Connection, limit: number): Task<Result<Option<st
   if r.ok { __line(r.data, r.n == 1) } else { Result::Err { error: __net_error(r.text, conn.label, "") } }
 }
 
+// Up to `n` bytes (more than 0), waiting for all `n` unless the connection ends first; `None`
+// once nothing is left. Unlike `conn.read()`, how many reads something takes doesn't depend on
+// how it arrives: what `http` streams a body to its end with.
+pub f __read_up_to(conn: Connection, n: number): Task<Result<Option<bytes>, NetError>> = {
+  let r = await __net_read(conn.handle, 5, n)
+  if !r.ok { Result::Err { error: __net_error(r.text, conn.label, "") } }
+  else if r.n == 1 { Result::Ok { value: Option::None } }
+  else { Result::Ok { value: Option::Some { value: r.data } } }
+}
+
 // A line read, or `None` at the end.
 f __line(data: bytes, end: boolean): Result<Option<string>, NetError> =
   if end { Result::Ok { value: Option::None } }

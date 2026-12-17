@@ -132,7 +132,9 @@ enum ws_kind { WS_MORE = 0, WS_CLOSE = 8, WS_PONG = 10 };
 #define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
 
 enum kind { CONNECTING, HANDSHAKE, CONNECTION, IDLE, LISTENER, DATAGRAMS };
-enum mode { SOME, EXACT, LINE, TO_END, MESSAGE };
+/* FILL: up to `n` bytes, waiting for all `n` unless the connection ends first, so how many
+ * reads a body takes doesn't depend on how it arrives. */
+enum mode { SOME, EXACT, LINE, TO_END, MESSAGE, FILL };
 enum write_kind { WRITE, CLOSE_WRITE, PONG };
 
 /* A queued read, write or accept; for UDP, a receive (a read) or a send (a write). */
@@ -585,6 +587,18 @@ static void serve_reads(sock *s) {
     if (r->what == SOME) {
       if (have > 0) {
         int64_t n = have < CHUNK ? have : CHUNK;
+        ready(r->task, 1, 0, copy(at, n), n, "");
+        s->start += n;
+      } else if (s->error) {
+        fail(r->task, s->error);
+      } else if (s->eof) {
+        succeed(r->task, 1);
+      } else {
+        return;
+      }
+    } else if (r->what == FILL) {
+      if (have >= r->n || (have > 0 && (s->eof || s->error))) {
+        int64_t n = have < r->n ? have : r->n;
         ready(r->task, 1, 0, copy(at, n), n, "");
         s->start += n;
       } else if (s->error) {
