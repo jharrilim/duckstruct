@@ -1,0 +1,52 @@
+// skip-js: `os` needs a native build
+// The folder the program is in, and moving it: relative paths in `file`, and programs run
+// without a `cwd`, follow it. In a new folder of its own, so the paths it prints are the same
+// wherever it runs.
+use os::{ cwd, chdir, run }
+use file::{ read, write, make_folder, remove, remove_all }
+
+f said(r: Result<string, FileError>): string = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+f path(r: Result<string, FileError>): string = match r { Result::Ok { value } => value, Result::Err { error } => "" }
+f shell(command: string): Task<string> = {
+  match await run("sh", ["-c", command]) {
+    Result::Ok { value } => value.text().trim(),
+    Result::Err { error } => error.message(),
+  }
+}
+
+let start = path(cwd())
+print(start.starts_with("/"))
+// `pwd -P` gives the folder without links, as the system's own does.
+print(start == await shell("pwd -P"))
+
+let top = path(chdir(await shell("mktemp -d")))
+print(top == await shell("pwd -P"))
+print(top == path(cwd()))
+
+// Relative to where it is now.
+print(make_folder("inner").await)
+print(path(chdir("inner")) == top + "/inner")
+print(write("note.txt", "quack").await)
+print(read(top + "/inner/note.txt").await)
+print(await shell("cat note.txt"))
+print(path(chdir("..")) == top)
+
+// What can't be moved to.
+print(said(chdir("missing")))
+print(said(chdir("inner/note.txt")))
+print(said(chdir("")))
+print(path(cwd()) == top)
+
+// A folder removed while the program is in it.
+let _ = chdir("inner")
+let _ = await remove(top + "/inner/note.txt")
+let _ = await remove(top + "/inner")
+print(said(cwd()))
+let _ = chdir(top)
+print(said(cwd()))
+let _ = await remove_all(top)
+let _ = chdir(start)
+print(path(cwd()) == start)

@@ -6,6 +6,9 @@
 //! - `__env_has(name)`: whether the variable is set (to anything, `""` included).
 //! - `__env_get(name)`: its value, or `""` when it isn't set.
 //! - `__os_arg_count()`, and `__os_arg(i)`: the arguments, from 0, without the program's name.
+//! - `__os_cwd()`: the folder the program is in, or `""` if it has been removed.
+//! - `__os_chdir(path)`: moves the program to `path`; 0, or `errno` if it can't. With `file`'s
+//!   `__file_error`, which brings `FileError` (`file`'s part of the prelude) with it.
 //! - `__os_exit(status)`: ends the program. `exit` has checked that it's a status.
 //! - `__os_spawn(program, args, count, env, count, cwd, in, out, err)`: starts a program, and
 //!   gives a handle, or 0, and then `__os_problem()` says why. `args` and `env` hold each
@@ -52,6 +55,8 @@ use crate::net::external;
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = r#"
+use file::{ __file_error }
+
 // The environment variable `name`'s value, or `None` when it isn't set. A name that's
 // empty or holds `=` is never set.
 pub f env(name: string): Option<string> =
@@ -62,6 +67,29 @@ pub f env(name: string): Option<string> =
 // The arguments the program was started with, without its own name. What isn't UTF-8 in one
 // is replaced, as a string has to be.
 pub f args(): [string] = for i in 0..__os_arg_count() { __os_arg(i).to_bytes().to_text_lossy() }
+
+// The folder the program is in, as an absolute path: where relative paths start from. A
+// `FileError::NotFound` if it has been removed since the program moved there.
+pub f cwd(): Result<string, FileError> = {
+  let dir = __os_cwd()
+  if dir.length() == 0 { Result::Err { error: FileError::NotFound { path: "." } } }
+  else { Result::Ok { value: dir } }
+}
+
+// Moves the program to the folder `path`, which may be relative to where it is now. From
+// then on, relative paths in `file`, and programs `run` or `spawn`ed without a `cwd`, start
+// there. Gives back the folder, as `cwd()` would.
+pub f chdir(path: string): Result<string, FileError> = {
+  let code = if path.length() == 0 { 2 } else { __os_chdir(path) }
+  if code != 0 { Result::Err { error: __file_error(__errno_name(code), path) } }
+  else { cwd() }
+}
+
+// The system's name for the `errno` values that `chdir` gives (the same on Linux and macOS),
+// as `file` names them.
+f __errno_name(code: number): string =
+  if code == 2 { "ENOENT" } else if code == 13 { "EACCES" } else if code == 1 { "EPERM" }
+  else if code == 20 { "ENOTDIR" } else { "errno " + code }
 
 // Ends the program with `status`. The system keeps only its low 8 bits, so 256 would look
 // like success: anything but a whole number from 0 to 255 is a mistake, and stops the program.
@@ -493,6 +521,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_stdin", arg_count_ty),
     external("__os_is_tty", is_tty_ty),
     external("__os_write", os_write_ty),
+    external("__os_cwd", problem_ty),
+    external("__os_chdir", chdir_ty),
     external("__os_signal_set", two_numbers_ty),
     external("__os_signal_next", crate::net::handle_ty),
     external("__os_signal_done", crate::net::close_ty),
@@ -527,6 +557,14 @@ fn spawn_ty() -> Ty {
       number.clone(),
     ],
     ret: Some(Box::new(number)),
+  }
+}
+
+/// `__os_chdir(path)`: 0, or `errno`.
+fn chdir_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::number())),
   }
 }
 

@@ -1,16 +1,16 @@
 ---
 title: os
-description: A program's arguments, exit status, environment variables, stdin, stdout and stderr, running other programs, and signals.
+description: A program's arguments, exit status, environment variables, folder, stdin, stdout and stderr, running other programs, and signals.
 ---
 
 ```duckstruct nocheck
-use os::{ args, exit, env, stdin, is_tty, eprint, stdout, stderr, run, spawn, Exit, Output, Stdio }
+use os::{ args, exit, env, cwd, chdir, stdin, is_tty, eprint, stdout, stderr, run, spawn, Exit, Output, Stdio }
 use os::{ on_signal, ignore_signal, reset_signal, until_signal, exit_by, Signal }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a command-line program needs: its arguments, its exit status, its environment
-variables, what it's given on stdin, writing to stderr and part of a line, running other
+variables, the folder it's in, what it's given on stdin, writing to stderr and part of a line, running other
 programs, and signals.
 It needs a native build: see [Targets](../../cli/#targets).
 
@@ -19,6 +19,8 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `args()` | `[string]`: the arguments the program was started with |
 | `exit(status)` | nothing: the program ends there, with `status` |
 | `env(name)` | `Option<string>`: an environment variable's value |
+| `cwd()` | `Result<string, FileError>`: the folder the program is in |
+| `chdir(path)` | `Result<string, FileError>`: moves the program to another folder, and gives it |
 | `stdin()` | `Stdin`: what the program is given to read |
 | `is_tty()` | `boolean`: whether stdin is a terminal |
 | `eprint(x)` | nothing: `print`, to stderr |
@@ -106,6 +108,39 @@ let port = match env("PORT") {
 }
 print("would listen on 0.0.0.0:" + port)   // would listen on 0.0.0.0:8080, without PORT
 ```
+
+## The folder it's in
+
+`cwd()` is the folder the program is in, as an absolute path: the one it was started in, until
+it moves. `chdir(path)` moves it, and gives the folder it's in then, as `cwd()` would:
+
+```duckstruct
+use os::{ cwd, chdir }
+
+let start = cwd()?
+print(chdir("/")?)   // /
+print(cwd()?)        // /
+chdir(start)?
+```
+
+Both are the program's own, so after `chdir`:
+
+- a relative path given to [`file`](../file/), such as `read("notes.txt")`, is from the new
+  folder;
+- a program [`run` or `spawn`ed](#running-programs) without a `cwd` runs in it, and a relative
+  `cwd` is from it.
+
+A `file` task already running when the program moves may use either folder: move before
+starting it, or after awaiting it.
+
+`chdir` gives a [`FileError`](../file/#fileerror) when it can't move: `NotFound` for a path
+that isn't there (`""` included), `NotFolder` for one that isn't a folder, and `Denied` for one
+the program can't enter. `cwd()` gives `FileError::NotFound` if the folder has been removed
+since the program moved there. A program that uses `os` has `FileError` in its prelude, as one
+that uses `file` does.
+
+`env("PWD")` isn't the same: it's what the shell that started the program said, it's not
+always set, and `chdir` doesn't change it.
 
 ## Reading stdin
 
@@ -256,7 +291,7 @@ No shell is involved. Arguments reach the program exactly as they are, so spaces
 `run("sh", ["-c", "ls *.ds | wc -l"])`. Don't put text from outside in such a command.
 
 A `program` without a `/` is looked for on your program's `PATH`. One with a `/` is a path from
-the folder your program runs in, whatever `cwd` is.
+the folder your program is in ([`cwd()`](#the-folder-its-in)), whatever `cwd` is.
 
 It's async, so several can run at once:
 

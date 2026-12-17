@@ -85,6 +85,11 @@ pub(crate) enum StrMethod {
   /// milliseconds with a fraction.
   LocalOffset,
   Monotonic,
+  /// The `os` module's `__os_cwd()`: the folder the program is in (`getcwd`), or `""` if it
+  /// has none (it was removed). And `__os_chdir(path)`: moves it there (`chdir`), giving 0,
+  /// or `errno` if it can't.
+  Cwd,
+  Chdir,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
   /// `arc4random` does, so most draws are a load.
@@ -145,6 +150,8 @@ impl StrMethod {
       StrMethod::RandomU32 => "__random_u32",
       StrMethod::LocalOffset => "__time_offset",
       StrMethod::Monotonic => "__time_monotonic",
+      StrMethod::Cwd => "__os_cwd",
+      StrMethod::Chdir => "__os_chdir",
     }
   }
 
@@ -163,6 +170,7 @@ impl StrMethod {
       StrMethod::Arg,
       StrMethod::RandomBytes,
       StrMethod::LocalOffset,
+      StrMethod::Chdir,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -755,6 +763,54 @@ impl<'ctx> Rc<'_, 'ctx> {
         let minutes = e(b.build_int_signed_div(off, i64_t.const_int(60, false), "minutes"))?;
         let minutes = e(b.build_signed_int_to_float(minutes, f64_t, "offset"))?;
         e(b.build_return(Some(&minutes))).map(|_| ())
+      }),
+      // `getcwd(NULL, 0)` allocates what it needs, on Linux and macOS alike: copied, then freed.
+      StrMethod::Cwd => self.str_fn(&name, ptr.into(), &[], |rc, b, f| {
+        let i64_t = rc.context.i64_type();
+        let getcwd = rc.libc("getcwd", ptr.fn_type(&[ptr.into(), i64_t.into()], false));
+        let null = ptr.const_null();
+        let v = returned(e(b.build_call(
+          getcwd,
+          &[null.into(), i64_t.const_zero().into()],
+          "v",
+        ))?)?
+        .into_pointer_value();
+        let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(v, "found"))?)?;
+        b.position_at_end(missing);
+        let empty = rc.new_string(b, i64_t.const_zero())?;
+        e(b.build_return(Some(&empty)))?;
+        b.position_at_end(found);
+        let strlen = rc.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
+        let len = returned(e(b.build_call(strlen, &[v.into()], "len"))?)?.into_int_value();
+        let r = rc.call_ptr(b, rc.str_from()?, &[v.into(), len.into()])?;
+        let free = rc.libc("free", rc.context.void_type().fn_type(&[ptr.into()], false));
+        e(b.build_call(free, &[v.into()], ""))?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      // `errno` is a function's result on each system: `__error()` on macOS,
+      // `__errno_location()` on Linux.
+      StrMethod::Chdir => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+        let i32_t = rc.context.i32_type();
+        let chdir = rc.libc("chdir", i32_t.fn_type(&[ptr.into()], false));
+        let r = rc.call_int(b, chdir, &[param_ptr(f, 0).into()])?;
+        let (ok, failed) = rc.branch_on(
+          b,
+          f,
+          e(b.build_int_compare(IntPredicate::EQ, r, i32_t.const_zero(), "ok"))?,
+        )?;
+        b.position_at_end(ok);
+        e(b.build_return(Some(&f64_t.const_zero())))?;
+        b.position_at_end(failed);
+        let errno_at = if cfg!(target_os = "macos") {
+          "__error"
+        } else {
+          "__errno_location"
+        };
+        let at = rc.libc(errno_at, ptr.fn_type(&[], false));
+        let at = returned(e(b.build_call(at, &[], "at"))?)?.into_pointer_value();
+        let code = e(b.build_load(i32_t, at, "errno"))?.into_int_value();
+        let code = e(b.build_signed_int_to_float(code, f64_t, "code"))?;
+        e(b.build_return(Some(&code))).map(|_| ())
       }),
       // `CLOCK_MONOTONIC` is 1 on Linux and 6 on macOS; the backend builds for this machine.
       StrMethod::Monotonic => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {

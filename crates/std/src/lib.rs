@@ -316,7 +316,7 @@ pub fn check_stdlib_module(name: &str, backend: Backend) -> Result<tycheck::TyCh
 }
 
 /// The standard library module whose public items include `name` (`pi` → `math`), for
-/// suggesting a `use`. Worked out once, from the modules' sources.
+/// suggesting a `use`, never a `__` helper. Worked out once, from the modules' sources.
 pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
   static EXPORTS: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
   let exports = EXPORTS.get_or_init(|| {
@@ -333,7 +333,8 @@ pub fn stdlib_module_exporting(name: &str) -> Option<&'static str> {
             | hir::Stmt::StructDef { pub_vis: true, .. }
             | hir::Stmt::TraitDef { pub_vis: true, .. }
         );
-        if public {
+        // `__` names are public only for other modules (`os` uses `file`'s `__file_error`).
+        if public && !def.starts_with("__") {
           out.push((def.clone(), m.name));
         }
       }

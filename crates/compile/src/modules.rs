@@ -1560,6 +1560,27 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
   }
 
+  /// `os`'s `cwd` and `chdir` give a `FileError`, which a program that uses `os` and not
+  /// `file` has too.
+  #[test]
+  fn cwd_and_chdir_take_what_they_say() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let (t, out) = check_for(
+      r#"use os::{ cwd, chdir }
+let here: Result<string, FileError> = cwd()
+let there: Result<string, FileError> = chdir("/tmp")
+print(match there { Result::Ok { value } => value, Result::Err { error } => error.message() })
+print(here)
+"#,
+      &[],
+      llvm,
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check_for("use os::{ chdir }\nprint(chdir(5))\n", &[], llvm);
+    assert!(out.contains("`chdir`'s `path` parameter"), "{out}");
+    assert_eq!(out.matches("error[").count(), 1, "{out}");
+  }
+
   /// `os`'s signals: a handler is a function of a `Signal`, and gives anything or a task of
   /// it; `until_signal` gives the task's value or the signal. A wrong argument is an error
   /// where it's given, not in `os`.
