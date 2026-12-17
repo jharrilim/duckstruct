@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - site/**
+      # The grammar that highlights code, shared with the VS Code extension.
+      - dscode/syntaxes/**
       # The playground runs the compiler, so compiler changes redeploy the site.
       - crates/**
       - Cargo.toml

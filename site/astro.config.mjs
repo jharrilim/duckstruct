@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+// The VS Code extension's grammar, so code looks the same in the docs and the editor.
 const duckstructGrammar = JSON.parse(
-	readFileSync(new URL('./src/grammars/duckstruct.tmLanguage.json', import.meta.url), 'utf8'),
+	readFileSync(new URL('../dscode/syntaxes/duckstruct.tmLanguage.json', import.meta.url), 'utf8'),
 );
 
 const site = 'https://josephharrisonlim.com';
@@ -18,6 +19,8 @@ const ogImageAlt = 'The Duckstruct duck logo next to the tagline "Strongly-typed
 export default defineConfig({
 	site,
 	base,
+	// The playground imports the grammar, which is outside this folder.
+	vite: { server: { fs: { allow: ['.', '../dscode/syntaxes'] } } },
 	// Pages that moved under /guide and /docs: the old URLs still lead to them.
 	redirects: {
 		'/intro': `${base}/guide/intro/`,

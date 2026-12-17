@@ -5,7 +5,7 @@ import { createHighlighterCore, type HighlighterCore } from '@shikijs/core';
 import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
 import dark from '@shikijs/themes/github-dark-default';
 import light from '@shikijs/themes/github-light-default';
-import grammar from '../../grammars/duckstruct.tmLanguage.json';
+import grammar from '../../../../dscode/syntaxes/duckstruct.tmLanguage.json';
 
 let highlighter: Promise<HighlighterCore> | undefined;
 

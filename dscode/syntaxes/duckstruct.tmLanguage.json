@@ -1,103 +1,222 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "duckstruct",
   "scopeName": "source.duckstruct",
-  "patterns": [
-    { "include": "#keyword" },
-    { "include": "#comment" },
-    { "include": "#object" },
-    { "include": "#object-property"},
-    { "include": "#boolean" },
-    { "include": "#string" },
-    { "include": "#number" },
-    { "include": "#function-def" },
-    { "include": "#local-def" },
-    { "include": "#parameter-def" },
-    { "include": "#generic-identifier" },
-    { "include": "#punctuation" },
-    { "include": "#operator" }
-  ],
+  "fileTypes": ["ds"],
+  "patterns": [{ "include": "#code" }],
   "repository": {
-    "keyword": {
-      "match": "\\b(f|let)\\b",
-      "name": "keyword.duckstruct"
+    "code": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#string" },
+        { "include": "#function" },
+        { "include": "#keyword" },
+        { "include": "#constant" },
+        { "include": "#path" },
+        { "include": "#type" },
+        { "include": "#name" },
+        { "include": "#operator" },
+        { "include": "#punctuation" }
+      ]
     },
     "comment": {
-      "match": "//.*",
-      "name": "comment.duckstruct"
+      "patterns": [
+        { "name": "comment.line.double-slash.duckstruct", "match": "//.*$" },
+        { "include": "#block-comment" }
+      ]
     },
-    "boolean": {
-      "match": "\\b(true|false)\\b",
-      "name": "constant.language.duckstruct"
+    "block-comment": {
+      "name": "comment.block.duckstruct",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [{ "include": "#block-comment" }]
     },
-    "object": {
-      "begin": "\\bnew\\s*\\{",
-      "end": "\\}",
+    "string": {
       "patterns": [
         {
-          "include": "#object-property"
-        }
-      ],
-      "name": "constant.language.duckstruct"
-    },
-    "object-property": {
-      "begin": "(?<=\\w+:)",
-      "end": "(?=,|\\})",
-      "patterns": [
-        {
-          "include": "#string"
+          "name": "string.quoted.double.bytes.duckstruct",
+          "begin": "\\b(b)\"",
+          "beginCaptures": { "1": { "name": "storage.type.string.duckstruct" } },
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.duckstruct", "match": "\\\\(x[0-9a-fA-F]{2}|.)" }
+          ]
         },
         {
-          "include": "#number"
-        },
-        {
-          "include": "#object"
-        },
-        {
-          "include": "#generic-identifier"
+          "name": "string.quoted.double.duckstruct",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.duckstruct", "match": "\\\\." },
+            { "include": "#interpolation" }
+          ]
         }
       ]
     },
-    "string": {
-      "match": "\".*\"",
-      "name": "string.duckstruct"
+    "interpolation": {
+      "name": "meta.interpolation.duckstruct",
+      "contentName": "meta.embedded.line.duckstruct",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.duckstruct" } },
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.duckstruct" } },
+      "patterns": [{ "include": "#braces" }, { "include": "#code" }]
     },
-    "number": {
-      "match": "\\b[0-9]+\\b",
-      "name": "constant.numeric.duckstruct"
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "endCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "patterns": [{ "include": "#nested" }]
     },
-    "function-def": {
-      "begin": "\\b(f)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
-      "end": "[\\{;]",
+    "parentheses": {
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "endCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "patterns": [{ "include": "#nested" }]
+    },
+    "brackets": {
+      "begin": "\\[",
+      "end": "\\]",
+      "beginCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "endCaptures": { "0": { "name": "punctuation.duckstruct" } },
+      "patterns": [{ "include": "#nested" }]
+    },
+    "nested": {
+      "patterns": [
+        { "include": "#braces" },
+        { "include": "#parentheses" },
+        { "include": "#brackets" },
+        { "include": "#code" }
+      ]
+    },
+    "function": {
+      "comment": "`f name<T>(...)`, `f(...)`, or the type `f(number): string`, to the end of its parameters.",
+      "begin": "\\b(f)\\b(?:[ \\t]+([a-zA-Z_]\\w*))?[ \\t]*(<[^>(){}]*>)?[ \\t]*(\\()",
+      "end": "\\)",
       "beginCaptures": {
-        "1": {
-          "name": "keyword.other.fn.duckstruct"
-        },
-        "2": {
-          "name": "entity.name.function.duckstruct"
-        }
+        "1": { "name": "storage.type.function.duckstruct" },
+        "2": { "name": "entity.name.function.duckstruct" },
+        "3": { "patterns": [{ "include": "#type" }, { "include": "#operator" }, { "include": "#punctuation" }] },
+        "4": { "name": "punctuation.definition.parameters.begin.duckstruct" }
       },
-      "name": "entity.name.function.duckstruct"
+      "endCaptures": { "0": { "name": "punctuation.definition.parameters.end.duckstruct" } },
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "comment": "A parameter's type or default value.",
+          "begin": "::|:|=",
+          "end": "(?=[,)])",
+          "beginCaptures": { "0": { "name": "keyword.operator.duckstruct" } },
+          "patterns": [{ "include": "#nested" }]
+        },
+        { "name": "variable.language.self.duckstruct", "match": "\\bself\\b" },
+        { "include": "#function" },
+        { "include": "#path" },
+        { "include": "#type" },
+        { "name": "variable.parameter.duckstruct", "match": "\\b[a-zA-Z_]\\w*\\b" },
+        { "include": "#nested" }
+      ]
     },
-    "local-def": {
-      "match": "(?<=let\\s*)[a-zA-Z][a-zA-Z0-9_]*",
-      "name": "entity.name.variable.duckstruct"
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.control.duckstruct", "match": "\\bwith(?= +let\\b)" },
+        { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
+        { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break|match|guard|await|sync)\\b" },
+        { "name": "keyword.control.import.duckstruct", "match": "\\b(use|as|mod|root)\\b" },
+        { "name": "keyword.operator.word.duckstruct", "match": "\\b(is|new)\\b" },
+        { "name": "storage.modifier.duckstruct", "match": "\\bpub\\b" },
+        { "name": "storage.type.duckstruct", "match": "\\b(f|let|struct|enum|trait|impl)\\b" },
+        { "name": "variable.language.self.duckstruct", "match": "\\bself\\b" }
+      ]
     },
-    "parameter-def": {
-      "match": "[a-zA-Z][a-zA-Z0-9_]*(?=:)",
-      "name": "variable.parameter.duckstruct"
+    "constant": {
+      "patterns": [
+        { "name": "constant.language.boolean.duckstruct", "match": "\\b(true|false)\\b" },
+        { "name": "constant.numeric.duckstruct", "match": "\\b\\d+(\\.\\d+)?\\b" },
+        { "name": "variable.other.constant.duckstruct", "match": "\\b[A-Z][A-Z0-9_]+\\b(?!::)" }
+      ]
     },
-    "generic-identifier": {
-      "match": "[a-zA-Z][a-zA-Z0-9_]*",
-      "name": "variable.duckstruct"
+    "path": {
+      "patterns": [
+        {
+          "comment": "An enum's variant, such as `Option::Some`.",
+          "match": "\\b([A-Z]\\w*)(::)([A-Z]\\w*)\\b",
+          "captures": {
+            "1": { "name": "entity.name.type.duckstruct" },
+            "2": { "name": "punctuation.separator.namespace.duckstruct" },
+            "3": { "name": "variable.other.enummember.duckstruct" }
+          }
+        },
+        {
+          "comment": "A module, such as `sqlite::`.",
+          "match": "\\b([a-z_]\\w*)(::)",
+          "captures": {
+            "1": { "name": "entity.name.namespace.duckstruct" },
+            "2": { "name": "punctuation.separator.namespace.duckstruct" }
+          }
+        },
+        { "name": "punctuation.separator.namespace.duckstruct", "match": "::" }
+      ]
     },
-    "punctuation": {
-      "match": "(\\.|=|{|}|:|,|->|;)",
-      "name": "punctuation.duckstruct"
+    "type": {
+      "patterns": [
+        {
+          "comment": "These aren't reserved, so not where one names a field, variable or function.",
+          "name": "support.type.primitive.duckstruct",
+          "match": "\\b(number|string|boolean|bytes|array|object)\\b(?!\\s*(:|\\(|\\.|=(?!>)))"
+        },
+        { "name": "entity.name.type.duckstruct", "match": "\\b[A-Z]\\w*\\b" }
+      ]
+    },
+    "name": {
+      "patterns": [
+        {
+          "match": "(\\.)(await)\\b",
+          "captures": {
+            "1": { "name": "punctuation.accessor.duckstruct" },
+            "2": { "name": "keyword.control.duckstruct" }
+          }
+        },
+        {
+          "match": "(\\.)([a-zA-Z_]\\w*)[ \\t]*(?=\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.duckstruct" },
+            "2": { "name": "entity.name.function.call.duckstruct" }
+          }
+        },
+        {
+          "match": "(\\.)([a-zA-Z_]\\w*)",
+          "captures": {
+            "1": { "name": "punctuation.accessor.duckstruct" },
+            "2": { "name": "variable.other.property.duckstruct" }
+          }
+        },
+        {
+          "match": "\\b([a-zA-Z_]\\w*)[ \\t]*(?=\\()",
+          "captures": { "1": { "name": "entity.name.function.call.duckstruct" } }
+        },
+        {
+          "comment": "A field, as it's declared, given or matched: `name: value`.",
+          "name": "variable.other.property.duckstruct",
+          "match": "\\b[a-zA-Z_]\\w*\\b(?=\\s*:(?!:))"
+        },
+        {
+          "comment": "An argument given by name, which `ds fmt` writes without spaces: `tip=3`.",
+          "name": "variable.parameter.duckstruct",
+          "match": "\\b[a-zA-Z_]\\w*\\b(?==(?![=>]))"
+        },
+        { "name": "variable.other.readwrite.duckstruct", "match": "\\b[a-zA-Z_]\\w*\\b" }
+      ]
     },
     "operator": {
-      "match": "(\\+|-|\\*|/|\\^|&&|\\|\\||&|\\||!|>|<|>=|<=|==|!=|\\?)",
-      "name": "keyword.operator.duckstruct"
+      "name": "keyword.operator.duckstruct",
+      "match": "\\.\\.[.=]?|=>|==|!=|<=|>=|&&|\\|\\||[-+*/%=<>!|?]"
+    },
+    "punctuation": {
+      "name": "punctuation.duckstruct",
+      "match": "[{}\\[\\]().,;:]"
     }
-  },
-  "fileTypes": ["ds"]
+  }
 }
