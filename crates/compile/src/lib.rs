@@ -858,6 +858,27 @@ mod tests {
     assert!(out.is_ok(), "compile should succeed, got: {:?}", out.err());
   }
 
+  /// `self` (or any unannotated parameter) has only the shape its uses so far gave it, so
+  /// reading `self.year` and then passing `self` to a `D` parameter isn't a mismatch: what
+  /// it really is is checked at each call.
+  #[test]
+  fn a_learned_parameter_can_be_passed_where_a_struct_is_wanted() {
+    let source = "struct D { year: number }
+f label(d: D): string = \"y\" + d.year
+trait Show { f show(self); }
+impl Show for D { f show(self) = \"\" + self.year + label(self) }
+f twice(x) = { let y = x.year; label(x) + label(x) }
+let a = D { year: 1 }.show()
+let b = twice(D { year: 2 })
+";
+    let out = Compiler::new().compile_js(source);
+    assert!(out.is_ok(), "compile should succeed, got: {:?}", out.err());
+    // A call with something that isn't one is still reported.
+    let out = Compiler::new()
+      .compile_js("struct D { year: number }\nstruct E { year: number }\nf label(d: D) = d.year\nf g(x) = { let y = x.year; label(x) }\nlet a = g(E { year: 1 })\n");
+    assert!(out.is_err(), "a call with an `E` is a mistake");
+  }
+
   #[test]
   fn js_compile_trait_method_call_dispatches() {
     let out = Compiler::new().compile_js(

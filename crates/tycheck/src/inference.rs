@@ -2181,6 +2181,12 @@ impl TyCheck {
           if Ty::assignable_from(&actual, &required) && !has_trait {
             continue;
           }
+          // A parameter whose type is still being learned (`self` in an impl's method, after
+          // `self.year`) has only the shape its uses so far gave it: what it really is is
+          // checked at each call, against this parameter too.
+          if matches!(actual, Ty::Object(_)) && self.is_learned_object(scope, arg_idx) {
+            continue;
+          }
           let object_label = Self::argument_object_label(&arg_ast);
           // The function by its name, or the name it's called by (`let moo = f(a) ...`).
           let called = match ast.func() {

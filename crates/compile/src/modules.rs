@@ -1104,6 +1104,42 @@ impl Double for number { f double(self) = self * 2 }
     assert_eq!(last_value(&tycheck), "8");
   }
 
+  /// A module's trait method that reads a field of `self` and then passes `self` to a
+  /// function of the struct. A mistake in a module's code no call of the program's reaches
+  /// isn't reported in the program's check, and the JavaScript backend writes every impl's
+  /// methods, so a wrong one panicked there; `time`'s `DateTime` methods were written so.
+  #[test]
+  fn a_modules_method_can_pass_self_on_after_reading_its_fields() {
+    let calendar = "
+pub struct Date { year: number, month: number }
+f pad(n: number, width: number): string = {
+  let s = \"\" + n
+  if s.length() < width { \"0\" + s } else { s }
+}
+f render(d: Date, fmt: string): string = {
+  let parts = for c in fmt.chars() |[]| |acc| acc.push(if c == \"m\" { pad(d.month, 2) } else { c })
+  parts.join(\"\")
+}
+pub trait Calendar { f to_iso(self); }
+impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\") }
+";
+    let modules = [("lib/calendar.ds", calendar)];
+    // Never calling the method.
+    let (tycheck, out) = check(
+      "use root::lib::calendar::{ Date }\nprint(Date { year: 7, month: 3 }.year)\n",
+      &modules,
+    );
+    assert_eq!(out, "");
+    codegen::js::JsGenerator::new(&tycheck).generate_js();
+    // Calling it.
+    let (tycheck, out) = check(
+      "use root::lib::calendar::{ Date, Calendar }\nDate { year: 7, month: 3 }.to_iso()\n",
+      &modules,
+    );
+    assert_eq!(out, "");
+    assert_eq!(last_value(&tycheck), "'07-03'");
+  }
+
   #[test]
   fn messages_call_a_modules_items_by_their_own_names() {
     let shapes = "pub struct Circle { r: number }\n";
