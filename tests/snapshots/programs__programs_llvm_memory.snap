@@ -1,6 +1,5 @@
 ---
 source: tests/programs.rs
-
 expression: "reports.into_inner().join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
