@@ -3553,6 +3553,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        ("__random_u32", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Number,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::RandomU32,
+              args: vec![],
+            },
+          ));
+        }
         ("__time_now", []) if is_external => {
           return Ok(b.emit(
             Kind::Number,
@@ -3573,6 +3582,7 @@ impl Lowerer<'_, '_> {
             FromCode | Arg => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
             EnvGet => (Kind::Str, Kind::Str),
+            RandomBytes => (Kind::Number, Kind::Bytes),
             _ => (Kind::Str, Kind::Number),
           };
           let x = self.expect_kind(b, x, scope, takes)?;
@@ -4291,12 +4301,14 @@ impl Lowerer<'_, '_> {
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now => Kind::Number,
+          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now | RandomU32 => {
+            Kind::Number
+          }
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg => {
             Kind::Str
           }
-          ToBytes => Kind::Bytes,
+          ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
         let out = b.emit(

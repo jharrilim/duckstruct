@@ -90,6 +90,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "base64",
     source: include_str!("js/base64.js"),
   },
+  // The `random` module's leaf, over `crypto.getRandomValues` (`Duckstruct.Lib.Random`).
+  JsRuntimeAsset {
+    id: "random",
+    source: include_str!("js/random.js"),
+  },
   // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
   JsRuntimeAsset {
     id: "testing",
@@ -243,6 +248,7 @@ register_stdlib! {
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
+    random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     time => time::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;

@@ -76,6 +76,13 @@ pub(crate) enum StrMethod {
   /// The `os` module's `__os_is_tty()`: whether stdin is a terminal (`isatty(0)`). Here for
   /// the same reason.
   IsTty,
+  /// The `random` module's `__random_bytes(n)`: `n` new bytes from `getentropy` (which
+  /// gives at most 256 a call), or empty bytes if it fails.
+  RandomBytes,
+  /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
+  /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
+  /// `arc4random` does, so most draws are a load.
+  RandomU32,
 }
 
 /// The globals `main` keeps its parameters in, in a program that reads its arguments.
@@ -128,6 +135,8 @@ impl StrMethod {
       StrMethod::Arg => "__os_arg",
       StrMethod::Now => "__time_now",
       StrMethod::IsTty => "__os_is_tty",
+      StrMethod::RandomBytes => "__random_bytes",
+      StrMethod::RandomU32 => "__random_u32",
     }
   }
 
@@ -144,6 +153,7 @@ impl StrMethod {
       StrMethod::EnvHas,
       StrMethod::EnvGet,
       StrMethod::Arg,
+      StrMethod::RandomBytes,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -157,7 +167,10 @@ impl StrMethod {
   /// Whether its first argument is a number rather than a string (`__from_code`,
   /// `__os_arg`).
   pub(crate) fn takes_a_number_first(self) -> bool {
-    matches!(self, StrMethod::FromCode | StrMethod::Arg)
+    matches!(
+      self,
+      StrMethod::FromCode | StrMethod::Arg | StrMethod::RandomBytes
+    )
   }
 
   /// Whether it reads the program's arguments, which `main` then has to keep.
@@ -667,6 +680,98 @@ impl<'ctx> Rc<'_, 'ctx> {
           "tty",
         ))?;
         e(b.build_return(Some(&tty))).map(|_| ())
+      }),
+      StrMethod::RandomBytes => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
+        let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());
+        let n = f.get_nth_param(0).expect("count").into_float_value();
+        let n = e(b.build_float_to_signed_int(n, i64_t, "n"))?;
+        let out = rc.new_string(b, n)?;
+        let getentropy = rc.libc(
+          "getentropy",
+          i32_t.fn_type(&[ptr.into(), i64_t.into()], false),
+        );
+        let entry = b.get_insert_block().unwrap();
+        let [head, step, next, failed, done] = rc.blocks(
+          f,
+          ["fill", "fill_step", "fill_next", "fill_failed", "fill_done"],
+        );
+        e(b.build_unconditional_branch(head))?;
+        b.position_at_end(head);
+        let at = e(b.build_phi(i64_t, "at"))?;
+        at.add_incoming(&[(&i64_t.const_zero(), entry)]);
+        let atv = at.as_basic_value().into_int_value();
+        let more = e(b.build_int_compare(IntPredicate::ULT, atv, n, "more"))?;
+        e(b.build_conditional_branch(more, step, done))?;
+        b.position_at_end(step);
+        let left = e(b.build_int_sub(n, atv, "left"))?;
+        let most = i64_t.const_int(256, false);
+        let big = e(b.build_int_compare(IntPredicate::UGT, left, most, "big"))?;
+        let size = e(b.build_select(big, most, left, "size"))?.into_int_value();
+        let to = rc.byte_ptr(b, out, atv)?;
+        let r = rc.call_int(b, getentropy, &[to.into(), size.into()])?;
+        let ok = e(b.build_int_compare(IntPredicate::EQ, r, i32_t.const_zero(), "ok"))?;
+        e(b.build_conditional_branch(ok, next, failed))?;
+        b.position_at_end(next);
+        let after = e(b.build_int_add(atv, size, "after"))?;
+        at.add_incoming(&[(&after, next)]);
+        e(b.build_unconditional_branch(head))?;
+        // Empty bytes, in the same block: its length 0, and the NUL after none.
+        b.position_at_end(failed);
+        e(b.build_store(rc.header_ptr(b, out, 1)?, i64_t.const_zero()))?;
+        e(b.build_store(out, rc.context.i8_type().const_zero()))?;
+        e(b.build_return(Some(&out)))?;
+        b.position_at_end(done);
+        e(b.build_return(Some(&out))).map(|_| ())
+      }),
+      StrMethod::RandomU32 => self.str_fn(&name, f64_t.into(), &[], |rc, b, f| {
+        let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());
+        let pool_t = i32_t.array_type(64);
+        let global = |name: &str, ty: BasicTypeEnum<'ctx>, init: BasicValueEnum<'ctx>| {
+          let g = rc.module.get_global(name).unwrap_or_else(|| {
+            let g = rc.module.add_global(ty, None, name);
+            g.set_linkage(Linkage::Private);
+            g.set_initializer(&init);
+            g
+          });
+          g.as_pointer_value()
+        };
+        let pool = global("ds_random_pool", pool_t.into(), pool_t.const_zero().into());
+        // The next draw's index: 64 when the pool is used up (and at first).
+        let next = global(
+          "ds_random_next",
+          i64_t.into(),
+          i64_t.const_int(64, false).into(),
+        );
+        let getentropy = rc.libc(
+          "getentropy",
+          i32_t.fn_type(&[ptr.into(), i64_t.into()], false),
+        );
+        let at = e(b.build_load(i64_t, next, "at"))?.into_int_value();
+        let empty =
+          e(b.build_int_compare(IntPredicate::UGE, at, i64_t.const_int(64, false), "empty"))?;
+        let [fill, failed, draw] = rc.blocks(f, ["refill", "refill_failed", "draw"]);
+        let start = b.get_insert_block().unwrap();
+        e(b.build_conditional_branch(empty, fill, draw))?;
+        b.position_at_end(fill);
+        let r = rc.call_int(
+          b,
+          getentropy,
+          &[pool.into(), i64_t.const_int(256, false).into()],
+        )?;
+        let ok = e(b.build_int_compare(IntPredicate::EQ, r, i32_t.const_zero(), "ok"))?;
+        e(b.build_conditional_branch(ok, draw, failed))?;
+        b.position_at_end(failed);
+        e(b.build_return(Some(&f64_t.const_float(-1.0))))?;
+        b.position_at_end(draw);
+        let i = e(b.build_phi(i64_t, "i"))?;
+        i.add_incoming(&[(&at, start), (&i64_t.const_zero(), fill)]);
+        let i = i.as_basic_value().into_int_value();
+        let slot = unsafe { e(b.build_gep(i32_t, pool, &[i], "slot"))? };
+        let v = e(b.build_load(i32_t, slot, "v"))?.into_int_value();
+        let after = e(b.build_int_add(i, i64_t.const_int(1, false), "after"))?;
+        e(b.build_store(next, after))?;
+        let v = e(b.build_unsigned_int_to_float(v, f64_t, "u32"))?;
+        e(b.build_return(Some(&v))).map(|_| ())
       }),
       StrMethod::Arg => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
         let i64_t = rc.context.i64_type();

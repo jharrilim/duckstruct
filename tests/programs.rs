@@ -232,6 +232,39 @@ fn programs_javascript() {
   }
 }
 
+/// The checker works out whatever it can, but a draw from `random` is never known when
+/// compiling, even with every argument written out, and two calls are two draws.
+#[test]
+fn random_is_never_worked_out_when_compiling() {
+  for line in [
+    "print(int(1, 7))",
+    "print(float())",
+    "print(bytes(4).to_hex())",
+    "print(uuid())",
+    "print(uuid() == uuid())",
+    "print(choice([1, 2, 3]))",
+    "print(shuffle([1, 2, 3]))",
+  ] {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = dir.path().join("main.ds");
+    let source = format!(
+      "use random::{{ bytes, uuid, int, float, choice, shuffle }}\n{}\n",
+      line
+    );
+    fs::write(&entry, source).expect("write program");
+    Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .unwrap_or_else(|e| panic!("{}: {}", line, e));
+    let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
+    assert!(
+      !prints_only_constants(&js),
+      "{} was worked out when compiling:\n{}",
+      line,
+      console_log_args(&js).join("\n")
+    );
+  }
+}
+
 /// `base64` on JavaScript goes through the engine's own base64 first, and falls back to
 /// the module's own code. `programs_javascript` runs whichever path the `node` installed
 /// takes; this runs `base64.ds` again on the others, against the same `.out`: without

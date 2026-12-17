@@ -1180,6 +1180,20 @@ impl Double for number { f double(self) = self * 2 }
   }
 
   #[test]
+  fn random_takes_what_it_says() {
+    let (t, out) = check(
+      "use random::{ bytes, uuid, int, float, choice, shuffle }\nlet n: i32 = int(1, 7)\nlet x: f64 = float()\nlet s: string = uuid()\nprint(n + bytes(4).length())\nprint(x)\nprint(s)\nprint(choice([\"a\"]))\nprint(shuffle([1, 2]))\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check(
+      "use random::{ bytes, int, choice, shuffle }\nprint(int(1.5, 2))\nprint(bytes(\"4\").length())\nprint(choice(5))\nprint(shuffle(\"abc\"))\n",
+      &[],
+    );
+    assert_eq!(out.matches("this argument doesn't fit").count(), 4, "{out}");
+  }
+
+  #[test]
   fn a_regex_literal_needs_no_use() {
     // The literal links the `regex` module, and its type's methods come with it.
     let (t, out) = check(
