@@ -72,6 +72,8 @@ call itself can't be stopped, and is forgotten when it's done.
   would end a native string there.)
 - `info` gives `<kind> <size> <modified> <mode>` as text.
 - An error is the system's name for it (`ENOENT`), which the module turns into a `FileError`.
+- `__append_bytes(path, data)`, not public, adds to the end of a file (`O_APPEND`), making it
+  if it isn't there: `http`'s `download` writes a body with it a piece at a time.
 
 A program that uses these is linked with `net.c` and `files.c` (`DS_FILES`). One that only reads
 and writes isn't.

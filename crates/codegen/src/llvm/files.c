@@ -47,6 +47,7 @@ enum {
   RENAME = 6,
   MODE = 7,
   WRITE = 8,
+  APPEND = 9,
 };
 
 typedef struct job {
@@ -284,19 +285,22 @@ static void remove_all(job *j) {
 }
 
 /* The data, to the file at the path, made with the mode if it isn't there, and given it if
- * it is, before anything is written. `n` is how many bytes were written. */
-static void write_with_mode(job *j) {
-  int mode = mode_of(j->arg);
+ * it is, before anything is written. `n` is how many bytes were written. With `append`, the
+ * data goes after what the file has, and one that isn't there is made as `open` would (0666,
+ * less the umask), with no mode of its own. */
+static void write_with_mode(job *j, int append) {
+  int mode = append ? 0666 : mode_of(j->arg);
   if (mode < 0) {
     failed(j, EINVAL);
     return;
   }
-  int fd = open(j->path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, (mode_t)mode);
+  int how = append ? O_APPEND : O_TRUNC;
+  int fd = open(j->path, O_WRONLY | O_CREAT | how | O_CLOEXEC, (mode_t)mode);
   if (fd < 0) {
     failed(j, errno);
     return;
   }
-  if (fchmod(fd, (mode_t)mode) < 0) {
+  if (!append && fchmod(fd, (mode_t)mode) < 0) {
     int err = errno;
     close(fd);
     failed(j, err);
@@ -346,7 +350,8 @@ static void run(job *j) {
     else j->ok = 1;
     break;
   }
-  case WRITE: write_with_mode(j); break;
+  case WRITE: write_with_mode(j, 0); break;
+  case APPEND: write_with_mode(j, 1); break;
   default: failed(j, EINVAL);
   }
 }

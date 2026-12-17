@@ -239,8 +239,8 @@ for them, `first` is still the plan.
 ### The client
 
 `Client` is `Server`'s other side: a struct built with a literal, with defaulted fields
-(`base`, `headers`, `timeout`, `max_body`), whose requests give the same `Response` a
-handler does.
+(`base`, `headers`, `timeout`, `max_body`, `follow_redirects`), whose requests give the same
+`Response` a handler does.
 
 - **Every response is an `Ok`.** The server did answer; what a 404 means is the caller's
   to say. `HttpError` is for when there's no response to give: `Network { error }` wraps
@@ -263,6 +263,23 @@ handler does.
   character or a byte outside ASCII, or a header with a line break, is an error; the
   headers that frame a message are always the client's own.
 - **`https://`** is the same over TLS (built later: [https.md](https.md)).
+- **Redirects are followed only when asked** (built later), with `follow_redirects`, a
+  number, `0` by default: a redirect is an answer, as a 404 is. One past the number is
+  `HttpError::TooManyRedirects`, not the last redirect, so a program asking for the page
+  doesn't take a redirect for it. What's sent next is what browsers send (the Fetch
+  standard): a 303 becomes a `GET`, as does a 301 or 302 to a `POST`, both without the body;
+  a 307 or 308 is sent again as it was. Going to another scheme, host or port leaves out
+  `authorization`, `cookie`, `proxy-authorization` and a `host` of the program's own. The
+  `timeout` is for all the requests together, as it's for all of one.
+- **`download(url, path)` streams a body to a file** (built later). A `GET`, following
+  redirects as the client does; a 2xx's body is written as it comes to `path` + `.part`,
+  in pieces of up to 1 MiB, then moved to `path`, so `path` never holds part of a body, and
+  the `.part` is removed if it fails. `max_body` is for what's held, so it doesn't apply.
+  Any other status is read as `get` reads it, and nothing is written. Writing a piece is
+  `file`'s `__append_bytes`, a job for `files.c` like its others (`O_APPEND`), and
+  `HttpError::File` wraps a `FileError`. A body to read as it comes, without a file
+  (`res.body_reader()`), is still to do: a `Response` would hold its connection, so it
+  couldn't be kept or closed when the response is made.
 
 A response's body is read by its `Transfer-Encoding: chunked`, then its `Content-Length`,
 then to the end of the connection; there's none for `HEAD`, 204 and 304. Up to ten `1xx`
@@ -498,7 +515,8 @@ Handlers are also tested without a socket, through `s.handler()`.
 
 ## Later
 
-- **More of the client** (see "The client"): following redirects, and streaming bodies.
+- **More of the client** (see "The client"): reading a body as it comes, without writing it
+  to a file (`res.body_reader()`). Redirects and `download` are done.
 - **Chunked request bodies**, streaming responses, and server-sent events.
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an

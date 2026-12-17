@@ -337,8 +337,9 @@ can be given when it's built:
 |---|---|---|
 | `base` | `""` | what a URL starting with `/` is added to, such as `"http://127.0.0.1:8080"` |
 | `headers` | `[]` | `Pair`s sent with every request |
-| `timeout` | `30000` | how long a request may take, in milliseconds, from looking up the host to the end of the response; `0` is no limit |
-| `max_body` | `16777216` | the most bytes a response's body may have; `0` is no limit |
+| `timeout` | `30000` | how long a request may take, in milliseconds, from looking up the host to the end of the response (of the last request, when redirects are followed); `0` is no limit |
+| `max_body` | `16777216` | the most bytes a response's body may have; `0` is no limit. A `download` writes its body to a file instead, so it isn't limited |
+| `follow_redirects` | `0` | how many redirects one request follows (see [Redirects](#redirects)); `0` follows none |
 
 | Method | What it does |
 |---|---|
@@ -346,6 +347,7 @@ can be given when it's built:
 | `c.get(url, body)`, `c.delete(url, body)` | sends a `Json` value too, for servers that read one |
 | `c.post(url, body)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
 | `c.request(method, url, body, content_type)` | sends any method and any bytes; `body` can be left out, and so can `content_type`, which sends none |
+| `c.download(url, path)` | sends a `GET`, and writes the body to the file at `path` as it comes (see [Downloads](#downloads)) |
 | `c.with_header(name, value)` | gives a new `Client` that sends one more header |
 | `c.set_header(name, value)` | gives a new `Client` that sends this header in place of any of that name |
 
@@ -373,7 +375,8 @@ listener.close()
 ```
 
 **Any response is an `Ok`**, whatever its status: a 404 is an answer, so check
-`res.status`. A redirect isn't followed: it's a response with a `location` header.
+`res.status`. A redirect isn't followed unless the client's `follow_redirects` says so: it's a
+response with a `location` header.
 
 **URLs** start with `https://` or `http://`, or with `/` when the client has a `base`. A URL is sent as written, and a space or
 a character outside ASCII in it is an error, so pass any text you put in one through
@@ -429,6 +432,71 @@ is sent instead of the client's, but ones that say how the message is sent
 closes the connection at the end. Over `https://`, a server that says neither and then
 closes without ending TLS properly gives `BadResponse`, since part could be missing.
 
+### Redirects
+
+With `follow_redirects` above `0`, a 301, 302, 303, 307 or 308 response with a `location`
+header is followed: the client sends the next request there, and gives the response it ends
+at. One redirect more than `follow_redirects` allows is `HttpError::TooManyRedirects`. One
+without a `location` is given as it is.
+
+```duckstruct
+use http::{ Server, Client, text, redirect, Request }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/old", f(req: Request) = redirect(301, "/new"))
+  .get("/new", f(req: Request) = text(200, "here now"))
+  .listen_on(listener)
+
+let base = "http://" + listener.address()
+print(Client { base }.get("/old").await?.status)                                    // 301
+print(Client { base, follow_redirects: 5 }.get("/old").await?.text()?)              // here now
+listener.close()
+```
+
+- **Where to:** a `location` can be a whole `http://` or `https://` URL, one without a
+  scheme (`//host/path`), a path, a query (`?page=2`), or a path from where the last
+  request's ended (`next`, `../up`). Any other scheme is `HttpError::InvalidUrl`.
+- **What's sent:** a 303 is followed with a `GET` (a `HEAD` stays one), and so is a 301 or
+  302 to a `POST`. Those leave out the body and its `content-` headers. A 307 or 308 is the
+  same request again, body and all.
+- **To another place**, a different scheme, host or port, the client leaves out the headers
+  that say who's asking: `authorization`, `cookie`, `proxy-authorization` and `host`.
+- **One `timeout`** covers all the requests together.
+
+### Downloads
+
+`c.download(url, path)` sends a `GET`, following redirects as the client does. If the response's
+status is a 2xx, its body is written to the file at `path` as it comes. The body is never held
+whole, so it can be as large as the disk allows, and `max_body` doesn't apply. The file is
+written as `path` + `.part` and moved to `path` once all of it has come, so `path` never holds
+part of a body. If the download fails part of the way, the `.part` file is removed.
+
+The response is given without its body. A response with any other status is given as `get`
+gives it, its body held, and no file is written:
+
+```duckstruct
+use http::{ Server, Client, send, text, Request }
+use net::{ listen }
+use file::{ read }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/duck.txt", f(req: Request) = send(200, "quack".repeat(1000).to_bytes(), "text/plain"))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address(), timeout: 0, follow_redirects: 5 }
+let res = client.download("/duck.txt", "duck.txt").await?
+print(res.status)                               // 200
+print(read("duck.txt").await?.length())         // 5000
+print(client.download("/goose.txt", "goose.txt").await?.status)   // 404
+listener.close()
+```
+
+`timeout` covers the whole download, so give a large file a large one, or `0`. A file that
+can't be written, such as one in a folder that isn't there, is `HttpError::File`.
+
 ## `HttpError`
 
 ```duckstruct nocheck
@@ -438,11 +506,13 @@ enum HttpError {
   InvalidRequest { problem: string },            // a line break in a header, say
   BadResponse { url: string, problem: string },  // what came back isn't HTTP/1.1
   TooLarge { url: string },                      // more than `max_body`
+  TooManyRedirects { url: string },              // more than `follow_redirects`, the last from `url`
+  File { error: FileError },                     // a download couldn't write its file
 }
 ```
 
 A program that uses `http` has `HttpError` without importing it, and
-[`NetError`](../net/#neterror) with it. Like it, `HttpError` implements
+[`NetError`](../net/#neterror) and [`FileError`](../file/#fileerror) with it. Like it, `HttpError` implements
 [`Error`](../prelude/#error). A request that took longer than `timeout` is a
 `NetError::TimedOut`:
 

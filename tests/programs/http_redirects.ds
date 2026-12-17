@@ -1,0 +1,95 @@
+// skip-js: `net` and `http` need a native build
+// A client following redirects, or not: the methods and bodies they lead to, where they lead,
+// the headers that go with them, and those that go round in circles.
+
+use net::{ listen }
+use http::{ Server, Client, text, redirect, Request, Response }
+
+f shown(r: Result<Response, HttpError>): string = match r {
+  Result::Ok { value } => "${value.status} ${value.body.to_text_lossy()}",
+  Result::Err { error } => "error: ${error.message()}",
+}
+
+f said(req: Request, name: string): string = match req.header(name) {
+  Option::Some { value } => value,
+  Option::None => "-",
+}
+
+f said_back(res: Response, name: string): string = match res.header(name) {
+  Option::Some { value } => value,
+  Option::None => "-",
+}
+
+// What a request was, as an answer.
+f echoed(req: Request): Response =
+  text(200, "${req.method} ${req.target} auth=${said(req, "authorization")} type=${said(req, "content-type")} body=${req.body.to_text_lossy()}")
+
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+// Another place: a redirect there is to another host and port.
+let other_listener = listen("127.0.0.1:0").await?
+let other = other_listener.address()
+
+let serving = Server {}
+  .get("/start", f(req: Request) = redirect(302, "/middle"))
+  .get("/middle", f(req: Request) = redirect(301, "far/end?x=1"))
+  .get("/far/end", echoed)
+  .get("/loop", f(req: Request) = redirect(302, "/loop"))
+  .get("/bare", f(req: Request) = text(302, "no location"))
+  .get("/ftp", f(req: Request) = redirect(301, "ftp://example.com/file"))
+  .get("/away", f(req: Request) = redirect(302, "http://${other}/landed"))
+  .get("/scheme-less", f(req: Request) = redirect(302, "//${other}/landed"))
+  .get("/a/b/dots", f(req: Request) = redirect(302, "../c/./d/../e"))
+  .get("/a/b/query", f(req: Request) = match req.query_value("q") {
+    Option::Some { value } => echoed(req),
+    Option::None => redirect(302, "?q=2"),
+  })
+  .get("/a/b/up", f(req: Request) = redirect(302, "../../../../top/.."))
+  .post("/303", f(req: Request) = redirect(303, "/seen"))
+  .post("/302", f(req: Request) = redirect(302, "/seen"))
+  .post("/307", f(req: Request) = redirect(307, "/seen"))
+  .put("/308", f(req: Request) = redirect(308, "/seen"))
+  .route("HEAD", "/303", f(req: Request) = redirect(303, "/seen"))
+  .get("/*", echoed)
+  .post("/*", echoed)
+  .put("/*", echoed)
+  .listen_on(listener)
+let serving_other = Server {}.get("/*", echoed).listen_on(other_listener)
+
+let base = "http://" + address
+let follows = Client { base, follow_redirects: 5 }
+
+// Not followed unless the client says so.
+print(shown(Client { base }.get("/start").await))
+print(said_back(Client { base }.get("/start").await?, "location"))
+// Followed: a path, then a path from where the last ended.
+print(shown(follows.get("/start").await))
+// As many as the client allows, and no more.
+print(shown(Client { base, follow_redirects: 2 }.get("/start").await))
+print(shown(Client { base, follow_redirects: 1 }.get("/start").await).split(address).join("HOST"))
+print(shown(follows.get("/loop").await).split(address).join("HOST"))
+// One without a location is given as it is.
+print(shown(follows.get("/bare").await))
+// To somewhere a request can't go.
+print(shown(follows.get("/ftp").await))
+
+// Where they lead: paths with `.` and `..`, a query, and another host.
+print(shown(follows.get("/a/b/dots").await))
+print(shown(follows.get("/a/b/query").await))
+print(shown(follows.get("/a/b/up").await))
+let signed = follows.with_header("Authorization", "Bearer duck")
+print(shown(signed.get("/start").await))
+print(shown(signed.get("/away").await))
+print(shown(signed.get("/scheme-less").await))
+
+// What's sent after: a 303 is a GET (a HEAD stays one), as is a 302 to a POST, without the
+// body; a 307 or 308 is sent again as it was.
+let typed = follows.with_header("Content-Type", "duck/json")
+print(shown(follows.request("POST", "/303", "quack".to_bytes(), "text/plain").await))
+print(shown(typed.request("POST", "/302", "quack".to_bytes(), "").await))
+print(shown(follows.request("POST", "/307", "quack".to_bytes(), "text/plain").await))
+print(shown(follows.request("PUT", "/308", "quack".to_bytes(), "text/plain").await))
+print(shown(follows.request("HEAD", "/303", b"", "").await))
+
+listener.close()
+other_listener.close()

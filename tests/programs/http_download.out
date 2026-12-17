@@ -1,0 +1,27 @@
+error: the response is too large: http://HOST/big
+200 0 bytes held
+big.bin: 3200000 bytes
+true
+200 0 bytes held
+quack
+200 0 bytes held
+empty.txt: 0 bytes
+204 0 bytes held
+none.txt: 0 bytes
+302 0 bytes held
+file not found: moved.txt
+200 0 bytes held
+quack
+404 12 bytes held
+file not found: missing.txt
+error: file not found: nowhere/small.txt.part
+200 0 bytes held
+quack
+200 0 bytes held
+chunks.txt: 1500005 bytes
+200 0 bytes held
+rest.txt: 1800000 bytes
+error: bad response from http://HOST/: it ends in the middle of its body
+file not found: short.txt
+error: bad response from http://HOST/: a chunk is longer than its length
+file not found: long.txt

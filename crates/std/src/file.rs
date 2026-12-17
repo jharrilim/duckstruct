@@ -50,6 +50,12 @@ f __write_with_mode(path: string, data: bytes, mode: string): Task<Result<number
   let r = await __fs(8, path, mode, data)
   if r.ok { Result::Ok { value: r.n } } else { Result::Err { error: __file_error(r.text, path) } }
 }
+// `data` after what's in the file at `path`, which is made if it isn't there. For modules
+// that write a file a piece at a time (`http`'s `download`).
+pub f __append_bytes(path: string, data: bytes): Task<Result<number, FileError>> = {
+  let r = await __fs(9, path, "", data)
+  if r.ok { Result::Ok { value: r.n } } else { Result::Err { error: __file_error(r.text, path) } }
+}
 
 // What's at a path.
 pub enum FileKind { File, Folder, Other }
