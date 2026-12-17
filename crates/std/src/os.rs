@@ -371,6 +371,7 @@ pub f on_signal(signal: Signal, handler: f(Signal)) = {
 f __watch(code: number, signal: Signal, handler: f(Signal)) = while true |0| |n| {
   let got = await __os_signal_next(code)
   if got.n > 0 {
+    // Run to its end in place, async or not: `await` would make a task for each signal.
     sync handler(signal)
     __os_signal_done(code)
   } else { break n }
