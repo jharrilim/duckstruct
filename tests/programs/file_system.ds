@@ -1,0 +1,114 @@
+// skip-js: `file` needs a native build
+// Folders and paths: listing, `info`, making and removing folders and files, renaming,
+// permissions, and writing with a mode.
+use file::{ list, info, exists, make_folder, remove, remove_all, rename, set_mode, write, write_bytes, read, FileKind, Info }
+use os::{ run }
+use time::{ now, within }
+
+f message(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+f kind(i: Info): string = match i.kind {
+  FileKind::File => "file",
+  FileKind::Folder => "folder",
+  FileKind::Other => "other",
+}
+// A folder's size, and the mode of what the test didn't give one, depend on the system.
+f about(path: string): Task<string> = match info(path).await {
+  Result::Ok { value } => kind(value) + (if kind(value) == "file" { " of " + value.size } else { "" }),
+  Result::Err { error } => "error: " + error.message(),
+}
+f mode(path: string): Task<string> = match info(path).await {
+  Result::Ok { value } => about(path).await + ", mode " + value.mode,
+  Result::Err { error } => "error: " + error.message(),
+}
+
+print("-- making folders")
+print((make_folder("box/inner/deep").await))
+print((make_folder("box/inner/deep").await))
+print((make_folder("box/inner", parents=false).await))
+print((make_folder("missing/one", parents=false).await))
+print(message(make_folder("box/inner", parents=false).await))
+print((make_folder("box/new", parents=false).await))
+write("box/plain", "x").await?
+print((make_folder("box/plain/below").await))
+print((make_folder("box/plain").await))
+print(message(make_folder("box/plain").await))
+
+print("-- listing")
+write("box/.hidden", "").await?
+write("box/Zed", "").await?
+write("box/émoji", "").await?
+print((list("box").await))
+print((list("box/inner/deep").await))
+print((list("not-there").await))
+print((list("box/plain").await))
+print(message(list("box/plain").await))
+
+print("-- info")
+print(about("box/plain").await)
+print(about("box/inner").await)
+print(about("nothing").await)
+print((exists("box").await))
+print((exists("box/plain").await))
+print((exists("nothing").await))
+let modified = info("box/plain").await?.modified
+print(modified % 1 == 0 && now() - modified >= 0 && now() - modified < 60000)
+// A link is followed.
+run("ln", ["-s", "plain", "box/link"]).await?
+print(about("box/link").await)
+run("ln", ["-s", "nowhere", "box/dangling"]).await?
+print(about("box/dangling").await)
+print((exists("box/dangling").await))
+
+print("-- modes")
+print((write("box/secret", "shh", mode="600").await))
+print(mode("box/secret").await)
+print((read("box/secret").await))
+print((write("box/plain", "now private", mode="0640").await))
+print(mode("box/plain").await)
+print((write_bytes("box/data", b"\x00\x01", mode="644").await))
+print(mode("box/data").await)
+print((set_mode("box/secret", "755").await))
+print(mode("box/secret").await)
+print((set_mode("box/secret", "9").await))
+print(message(set_mode("box/secret", "9").await))
+print((set_mode("box/secret", "").await))
+print((write("box/bad", "x", mode="rw").await))
+print((exists("box/bad").await))
+print((set_mode("nothing", "600").await))
+
+print("-- renaming")
+write("box/new.tmp", "new").await?
+print((rename("box/new.tmp", "box/secret").await))
+print((read("box/secret").await))
+print((exists("box/new.tmp").await))
+print((rename("nothing", "box/x").await))
+make_folder("box/full/x").await?
+make_folder("box/empty").await?
+print((rename("box/empty", "box/full").await))
+print((rename("box/full", "box/empty").await))
+print((list("box/empty").await))
+
+print("-- removing")
+print((remove("box/secret").await))
+print((remove("box/secret").await))
+print((remove("box/inner").await))
+print(message(remove("box/inner").await))
+print((remove("box/inner/deep").await))
+// A link, not what it links to.
+print((remove("box/link").await))
+print((exists("box/plain").await))
+make_folder("elsewhere").await?
+write("elsewhere/kept", "k").await?
+run("ln", ["-s", "../elsewhere", "box/inner/out"]).await?
+print((remove_all("box").await))
+print((exists("box").await))
+print((list("elsewhere").await))
+print((remove_all("box").await))
+print((remove_all("elsewhere/kept").await))
+print((list("elsewhere").await))
+
+print("-- under within")
+print((within(10000, list("elsewhere")).await))

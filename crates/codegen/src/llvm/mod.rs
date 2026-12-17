@@ -58,6 +58,8 @@ pub struct Needs {
   pub process: bool,
   /// It can open a WebSocket (`websocket.c`).
   pub websocket: bool,
+  /// It uses the `file` module's folders and paths (`files.c`).
+  pub files: bool,
   /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
   /// program, which then defines what it calls. A program can use a module that uses
   /// `net` (`http`'s `url_encode`) without either.
@@ -274,6 +276,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       process: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
       websocket: module::uses(&module, &format!("ds_net_{}", mir::NetOp::WsOpen.name())),
+      files: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Fs.name())),
       testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
       backtrace: module::uses(&module, backtrace::WALK),

@@ -174,6 +174,8 @@ pub(crate) enum NetOp {
   End,
   /// The `os` module's handle of the program's own stdin, which the others read.
   Stdin,
+  /// The `file` module's folders and paths (`files.c`): `__fs(what, path, arg, data)`.
+  Fs,
   /// The `websocket` module's (`websocket.c`): making a connection one, sending a frame,
   /// closing it, a request's key, and what a server must answer that with. (Its reads are
   /// `Read`, of a kind of their own.)
@@ -185,7 +187,7 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 33] = [
+  pub(crate) const ALL: [NetOp; 34] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -214,6 +216,7 @@ impl NetOp {
     NetOp::Stop,
     NetOp::End,
     NetOp::Stdin,
+    NetOp::Fs,
     NetOp::WsOpen,
     NetOp::WsWrite,
     NetOp::WsEnd,
@@ -235,6 +238,7 @@ impl NetOp {
       "__os_stop" => return Some(NetOp::Stop),
       "__os_end" => return Some(NetOp::End),
       "__os_stdin" => return Some(NetOp::Stdin),
+      "__fs" => return Some(NetOp::Fs),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -272,6 +276,7 @@ impl NetOp {
       NetOp::Stop => "stop",
       NetOp::End => "end",
       NetOp::Stdin => "stdin",
+      NetOp::Fs => "fs",
       NetOp::WsOpen => "ws_open",
       NetOp::WsWrite => "ws_write",
       NetOp::WsEnd => "ws_end",
@@ -311,6 +316,7 @@ impl NetOp {
         Kind::Number,
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
+      NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write | NetOp::WsEnd => &[Kind::Number, Kind::Bytes],
       NetOp::WsWrite => &[Kind::Number, Kind::Number, Kind::Bytes],

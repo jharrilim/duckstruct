@@ -154,22 +154,17 @@ impl FileOp {
 }
 
 /// The built-in a linked `file` module's function stands for (`file/read` is `read`):
-/// LLVM implements the module's functions itself rather than compiling its code, which
-/// calls leaves only JavaScript has.
+/// LLVM implements these itself rather than compiling their code, which calls leaves it
+/// doesn't have. (`write` and `write_bytes` call `__write` and `__write_bytes`, unless
+/// they're given a mode.) The module's other functions are compiled.
 fn file_builtin(name: &str) -> Option<&'static str> {
   match name {
     "file/read" => Some("read"),
-    "file/write" => Some("write"),
+    "file/__write" => Some("write"),
     "file/read_bytes" => Some("read_bytes"),
-    "file/write_bytes" => Some("write_bytes"),
+    "file/__write_bytes" => Some("write_bytes"),
     _ => None,
   }
-}
-
-/// Whether `name` is the linked `file` module's (its functions aren't compiled: see
-/// [`file_builtin`]).
-fn in_file_module(name: &str) -> bool {
-  name.starts_with("file/")
 }
 
 /// `k` spelled out for an error message: a task's result, a union's members and an
@@ -328,7 +323,8 @@ fn lower_with<'g>(
         });
       }
       TypedStmt::FunctionDef { value, .. } => {
-        if externals.contains_key(name) || (in_file_module(name) && externals.contains_key("read"))
+        if externals.contains_key(name)
+          || (file_builtin(name).is_some() && externals.contains_key("read"))
         {
           continue;
         }
@@ -1317,13 +1313,23 @@ impl Lowerer<'_, '_> {
         None
       };
       let (kind, shape) = member(self, error_kind, variant)?;
-      let error = b.emit(
-        kind,
-        Op::MakeObject {
-          shape,
-          fields: vec![path],
-        },
-      );
+      // `Failed` has a `code` too: the system's name for what went wrong, which isn't
+      // known here.
+      let names: Vec<String> = self
+        .generator
+        .shape(shape)
+        .fields
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+      let fields = names
+        .iter()
+        .map(|name| match name.as_str() {
+          "code" => b.emit(Kind::Str, Op::Str(String::new())),
+          _ => path,
+        })
+        .collect();
+      let error = b.emit(kind, Op::MakeObject { shape, fields });
       let error = self.coerce(b, error, error_kind)?;
       let value = b.emit(
         err,

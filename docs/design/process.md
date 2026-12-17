@@ -346,4 +346,5 @@ Each is a branch with its tests and docs, and is useful without the next.
 - **Catching signals**, so a server can finish its requests on SIGTERM.
 - **Leaving a variable out of the child's environment**, or starting from an empty one.
 - **A limit on how much `run` keeps.**
-- **Listing, making and removing files and folders**: in `file`, not here.
+- **Listing, making and removing files and folders**: in `file`, not here. **Fixed after:**
+  `list`, `info`, `make_folder`, `remove`, `rename` and `set_mode`, in [files.md](files.md).

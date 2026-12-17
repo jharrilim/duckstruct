@@ -43,6 +43,10 @@
  *   children's ends too.
  * - The program's own stdin (`ds_net_stdin`) is such a `pipe` too.
  *
+ * - The `file` module's folders and paths (`files.c`, in a program compiled with `DS_FILES`)
+ *   are jobs for a helper thread of their own, which tells of each one done through a pipe
+ *   `ds_net_wait` watches too.
+ *
  * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
  *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
  *   pong or a close, with its kind as the number. One that arrives in several frames is put
@@ -217,6 +221,14 @@ typedef struct job {
 int ds_process_fd(void);
 void ds_process_ended(void);
 void ds_process_drop(void *task);
+#endif
+
+#ifdef DS_FILES
+/* Folders and paths (`files.c`): what to watch to hear of a job's end, or -1; what to do
+ * then; and giving up on a task one has. */
+int ds_files_fd(void);
+void ds_files_done(void);
+void ds_files_drop(void *task);
 #endif
 
 #ifdef DS_CANCEL
@@ -1607,14 +1619,25 @@ static void expire(void) {
   }
 }
 
-#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS)
-/* For `cancel.c`, `testing.c` and `process.c`, about tasks of their own: one they will end, and its end. */
+#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES)
+/* For `cancel.c`, `testing.c`, `process.c` and `files.c`, about tasks of their own: one they
+ * will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
 }
 
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
+#endif
+
+#ifdef DS_FILES
+/* For `files.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
+ * NULL when there are none), and a copy of `text`. */
+void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
+                          const char *text) {
+  ready(task, ok, n, data ? copy(data, len) : NULL, data ? len : 0, "");
+  if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
+}
 #endif
 
 #ifdef DS_PROCESS
@@ -1734,6 +1757,9 @@ void ds_net_drop(void *task) {
 #ifdef DS_PROCESS
   ds_process_drop(task);
 #endif
+#ifdef DS_FILES
+  ds_files_drop(task);
+#endif
 }
 #endif
 
@@ -1790,17 +1816,21 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int ended = -1;
+  int ended = -1, files = -1;
 #ifdef DS_PROCESS
   ended = ds_process_fd();
 #endif
-  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0);
+#ifdef DS_FILES
+  files = ds_files_fd();
+#endif
+  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
   if (fd >= 0) fds[n++] = (struct pollfd){.fd = fd, .events = POLLIN};
   if (resolving > 0) fds[n++] = (struct pollfd){.fd = lookup_pipe[0], .events = POLLIN};
   if (ended >= 0) fds[n++] = (struct pollfd){.fd = ended, .events = POLLIN};
+  if (files >= 0) fds[n++] = (struct pollfd){.fd = files, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -1818,9 +1848,16 @@ int ds_net_wait(int fd) {
     nfds_t k = 0;
     if (fd >= 0) readable = fds[k++].revents != 0;
     int looked_up = resolving > 0 && fds[k++].revents;
+    int children_ended = ended >= 0 && fds[k++].revents;
+    int files_done = files >= 0 && fds[k++].revents;
 #ifdef DS_PROCESS
-    if (ended >= 0 && fds[k].revents) ds_process_ended();
+    if (children_ended) ds_process_ended();
 #endif
+#ifdef DS_FILES
+    if (files_done) ds_files_done();
+#endif
+    (void)children_ended;
+    (void)files_done;
     if (looked_up) take_lookups();
     for (nfds_t at = first_socket; at < n; at++) {
       short revents = fds[at].revents;

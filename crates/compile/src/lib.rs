@@ -120,10 +120,13 @@ fn llvm_externals(
     externals.insert("read".to_string(), 1);
     externals.insert("write".to_string(), 2);
   }
-  // The leaves a linked standard library module calls (`math`'s `__sqrt`). `file`'s
-  // aren't: LLVM implements its functions themselves.
-  for m in modules.iter().filter(|m| m.name != "file") {
+  // The leaves a linked standard library module calls (`math`'s `__sqrt`). Not `file`'s
+  // `__io_read` and `__io_write`: LLVM implements the functions that call them itself.
+  for m in modules {
     for (name, ty) in duckstruct_std::module_external_signatures(&m.name) {
+      if m.name == "file" && name.starts_with("__io_") {
+        continue;
+      }
       if let tycheck::typed_hir::Ty::Function { params, .. } = ty {
         externals.insert(name, params.len());
       }
