@@ -554,18 +554,6 @@ impl TyCheck {
   /// The implementation of `method` for type key `for_type`, and whether the receiver is
   /// passed as its first argument. `None` when there's none, or more than one trait
   /// provides it.
-  /// The method call written at `range` in the checked file (its name), if the checker
-  /// resolved it to an impl: the impl's checked function, and the HIR function (in the file
-  /// or a linked module) it was checked from.
-  pub fn method_call_at(&self, offset: TextSize) -> Option<(TypedDatabaseIdx, DatabaseIdx)> {
-    let (_, impl_fn) = self
-      .method_calls
-      .iter()
-      .rev()
-      .find(|(range, _)| range.start() <= offset && offset < range.end())?;
-    Some((*impl_fn, *self.impl_method_sources.get(impl_fn)?))
-  }
-
   /// The impl of `method` for `for_type`, from `trait_name` when that's known; `None` if
   /// there's none, or (with no trait given) more than one.
   pub fn trait_impl_for(

@@ -241,6 +241,11 @@ impl TyCheck {
         (key, idx)
       })
       .collect();
+    if self.hir_db.default_of(body).is_none() {
+      for (token, (_, param)) in tokens.iter().zip(&params) {
+        self.note_name(*body, token.text_range(), *param);
+      }
+    }
     match &own {
       Some(own) => scope.push_named_frame(own),
       None => scope.push_function_frame(),
@@ -388,6 +393,10 @@ impl TyCheck {
     let idx = self.ty_db.alloc(expr);
     if let Some(own) = own {
       own.reach(idx);
+    }
+    // (A default's function has no name of its own: its syntax is the field's.)
+    if let (None, Some(token)) = (&default_of, ast.name()) {
+      self.note_name(*body, token.text_range(), idx);
     }
     if let Some(ret) = generic_ret {
       self.generic_ret_types.insert(idx, ret);

@@ -24,7 +24,7 @@
 //! A check that reports an error isn't kept, nor is one whose result has a function in it
 //! (which is called by looking into the body that made it, with this call's arguments).
 //! The rest of what a check does besides finding a type (counting bodies, numbering hidden
-//! names, noting types for hover) is done again for the call it stands for, so a program
+//! names) is done again for the call it stands for, so a program
 //! is checked to the same result as without this.
 
 use std::cell::RefCell;
@@ -56,9 +56,6 @@ struct Checked {
   unrolls: bool,
   shadows: usize,
   arguments_before: usize,
-  /// The types it noted in the checked file's own code, and the methods it called there.
-  uses: Vec<(DatabaseIdx, Ty)>,
-  methods: Vec<(TextRange, TypedDatabaseIdx)>,
   /// The types whose definitions or impls it looked at, in order of their names, each
   /// once.
   types: Vec<String>,
@@ -85,8 +82,6 @@ pub(super) struct Repeats {
   /// How many bodies are being checked.
   within: usize,
   followed: Vec<Followed>,
-  uses: Vec<(DatabaseIdx, Ty)>,
-  methods: Vec<(TextRange, TypedDatabaseIdx)>,
   /// The types whose definitions or impls were looked at (see [`TyCheck::note_type`]),
   /// which is noted where only a shared borrow of the checker is at hand.
   types: RefCell<Vec<String>>,
@@ -164,8 +159,6 @@ pub(super) struct Start {
   shadows: usize,
   arguments_before: usize,
   followed: usize,
-  uses: usize,
-  methods: usize,
   types: usize,
 }
 
@@ -220,8 +213,6 @@ impl TyCheck {
     self.repeats.within -= 1;
     if self.repeats.within == 0 {
       self.repeats.followed.clear();
-      self.repeats.uses.clear();
-      self.repeats.methods.clear();
       self.repeats.types.get_mut().clear();
     }
     (body, ty)
@@ -241,8 +232,6 @@ impl TyCheck {
       shadows: self.local_shadows,
       arguments_before: self.arguments_before,
       followed: self.repeats.followed.len(),
-      uses: self.repeats.uses.len(),
-      methods: self.repeats.methods.len(),
       types: self.repeats.types.borrow().len(),
     }
   }
@@ -291,27 +280,6 @@ impl TyCheck {
         depth,
       });
     }
-  }
-
-  /// Notes the type of the variable or path `expr` where it's used, for hover, which only
-  /// asks about the checked file's own code.
-  pub(super) fn note_use(&mut self, expr: DatabaseIdx, value: TypedDatabaseIdx) {
-    if self.hir_db.module_of(expr).is_some() || self.hir_db.is_from_prelude(expr) {
-      return;
-    }
-    let ty = self.ty_db.expr(&value).ty();
-    if self.repeats.within > 0 {
-      self.repeats.uses.push((expr, ty.clone()));
-    }
-    self.expr_ty_at_use_site.insert(expr, ty);
-  }
-
-  /// Notes that the method call whose name is at `span` in the checked file calls `impl_fn`.
-  pub(super) fn note_method_call(&mut self, span: TextRange, impl_fn: TypedDatabaseIdx) {
-    if self.repeats.within > 0 {
-      self.repeats.methods.push((span, impl_fn));
-    }
-    self.method_calls.push((span, impl_fn));
   }
 
   /// Notes that what's defined of the type `name` (a struct's name, or a type key such as
@@ -386,17 +354,11 @@ impl TyCheck {
     self.repeats.unrolls += usize::from(checked.unrolls);
     self.local_shadows += checked.shadows;
     self.arguments_before += checked.arguments_before;
-    for (expr, ty) in &checked.uses {
-      self.expr_ty_at_use_site.insert(*expr, ty.clone());
-    }
-    self.method_calls.extend(checked.methods.iter().copied());
     if self.repeats.within > 0 {
       for f in &checked.followed {
         let depth = f.depth + self.times_inlining(f.function);
         self.repeats.followed.push(Followed { depth, ..f.clone() });
       }
-      self.repeats.uses.extend(checked.uses.iter().cloned());
-      self.repeats.methods.extend(checked.methods.iter().copied());
       let types = checked.types.iter().cloned();
       self.repeats.types.get_mut().extend(types);
     }
@@ -453,18 +415,6 @@ impl TyCheck {
       .chain([function])
       .map(|idx| u32::from(idx.into_raw()) + 1)
       .fold(refers_before, u32::max);
-    // The last type noted at each place is the one kept there.
-    let mut uses: FxIndexMap<DatabaseIdx, &Ty> = FxIndexMap::default();
-    uses.extend(
-      self.repeats.uses[start.uses..]
-        .iter()
-        .map(|(expr, ty)| (*expr, ty)),
-    );
-    let mut methods: FxIndexMap<(TextSize, TextSize), (TextRange, TypedDatabaseIdx)> =
-      FxIndexMap::default();
-    for (span, impl_fn) in &self.repeats.methods[start.methods..] {
-      methods.insert((span.start(), span.end()), (*span, *impl_fn));
-    }
     let mut types = self.repeats.types.borrow()[start.types..].to_vec();
     types.sort_unstable();
     types.dedup();
@@ -479,8 +429,6 @@ impl TyCheck {
       unrolls: self.repeats.unrolls != start.unrolls,
       shadows: self.local_shadows - start.shadows,
       arguments_before: self.arguments_before - start.arguments_before,
-      uses: uses.into_iter().map(|(e, ty)| (e, ty.clone())).collect(),
-      methods: methods.into_values().collect(),
       types,
     })
   }
@@ -1073,20 +1021,6 @@ mod tests {
     let errors = tycheck.diagnostics.errors().count();
     let twice = check("f g(x) = x.y\nf h(p) = g(p)\nlet a = h(1)\nlet b = h(2)");
     assert_eq!(errors, twice.diagnostics.errors().count());
-  }
-
-  /// Hover shows the types of the last check of a body, whichever call it was for.
-  #[test]
-  fn a_repeated_call_is_the_last_to_note_its_types() {
-    let source = "f g(x) = x\nlet a = g(1)\nlet b = g(\"s\")\nlet c = g(1)";
-    let tycheck = check(source);
-    let used = source.find("x\nlet").expect("the body");
-    let hir_db = &tycheck.hir_db;
-    let reference = hir_db.ref_hir_idx_at_byte_offset(used).expect("a use");
-    assert_eq!(
-      tycheck.ty_at_hir_expr(&reference),
-      Some(Ty::Number(Some(1.0)))
-    );
   }
 
   /// Bodies count towards the budget of one statement whether or not they're repeats, so

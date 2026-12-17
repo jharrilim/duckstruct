@@ -266,6 +266,7 @@ impl TyCheck {
     acc_ty: Ty,
     where_clause: Option<&DatabaseIdx>,
     body: &DatabaseIdx,
+    ast: &ast::expr::ForExpression,
     module_map: Option<&ModuleMap<'_>>,
   ) -> (Option<TypedDatabaseIdx>, TypedDatabaseIdx) {
     scope.push_frame();
@@ -276,12 +277,19 @@ impl TyCheck {
       self.learned_elements.insert(element);
     }
     scope.define(bind_name.to_string(), element);
+    if let Some(token) = ast.binding_ident_token() {
+      self.note_name(*body, token.text_range(), element);
+    }
     if let Some((acc_n, idx_n)) = fold_params {
       // The accumulator changes every iteration, so only its type carries over from the
       // initializer (`acc_ty`), not the initial value (folding `acc` to it would be wrong).
-      scope.define(acc_n.clone(), self.alloc_binding(acc_n, acc_ty));
-      if let Some(idx_n) = idx_n {
-        scope.define(idx_n.clone(), self.alloc_binding(idx_n, Ty::Number(None)));
+      let named = std::iter::once((acc_n, acc_ty));
+      for (name, ty) in named.chain(idx_n.iter().map(|n| (n, Ty::Number(None)))) {
+        let value = self.alloc_binding(name, ty);
+        scope.define(name.clone(), value);
+        if let Some(token) = ast.fold_param_ident_token(name) {
+          self.note_name(*body, token.text_range(), value);
+        }
       }
     }
     let where_shaped = where_clause.map(|w| self.infer_expr(scope, w, module_map));
@@ -417,6 +425,7 @@ impl TyCheck {
           acc_ty.clone(),
           where_clause,
           body,
+          for_ast,
           module_map,
         );
         let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
@@ -468,6 +477,7 @@ impl TyCheck {
           acc_ty,
           where_clause,
           body,
+          for_ast,
           module_map,
         );
         let breaks = self.loop_scopes.pop().unwrap_or_default().breaks;
@@ -498,6 +508,7 @@ impl TyCheck {
       // Warnings come from checking the body for every element at once (above), not for
       // one of them: `x == "a"` is always false for `true`, but not in the loop.
       self.diagnostics.quiet_warnings += 1;
+      self.names.for_one += 1;
       {
         let mut determinate_ok = true;
         // With no starting value, nothing until the first element kept.
@@ -618,6 +629,7 @@ impl TyCheck {
           determinate_ty = determinate_ty.map(|_| Ty::Void);
         }
       }
+      self.names.for_one -= 1;
       self.diagnostics.quiet_warnings -= 1;
     }
     // The body as checked for any element (what the program runs), whose type must be the
@@ -764,7 +776,9 @@ impl TyCheck {
     let ty = self.ty_db.expr(&typed).ty();
     // What's wrong with the call is said of the value: nobody wrote the call.
     let reported = self.diagnostics.bundle.items.len();
+    self.names.unwritten += 1;
     let closes = self.infer_expr(scope, close, module_map);
+    self.names.unwritten -= 1;
     let refused = self.diagnostics.bundle.items[reported..]
       .iter()
       .any(|d| d.is_error());
@@ -787,7 +801,9 @@ impl TyCheck {
     let Some(opened) = opened else {
       return self.ty_db.alloc(TypedExpr::Error);
     };
+    self.names.unwritten += 1;
     let opened = self.infer_expr(scope, &opened, module_map);
+    self.names.unwritten -= 1;
     let closed = self.ty_db.expr(&opened).ty();
     if matches!(closed, Ty::Error) {
       return self.ty_db.alloc(TypedExpr::Error);
@@ -860,8 +876,15 @@ impl TyCheck {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
         let start_of_check = self.start_check();
-        let parts =
-          self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map);
+        let parts = self.infer_while_parts(
+          scope,
+          condition,
+          state,
+          state_ty.clone(),
+          body,
+          while_ast,
+          module_map,
+        );
         let body_typed = parts.1;
         // A `break`'s value ends the loop rather than becoming the state.
         let gives = self.ty_db.expr(&body_typed).ty().deconst();
@@ -899,7 +922,15 @@ impl TyCheck {
     }
     let (condition_typed, body_typed, breaks) = match settled {
       Some(parts) => parts,
-      None => self.infer_while_parts(scope, condition, state, state_ty.clone(), body, module_map),
+      None => self.infer_while_parts(
+        scope,
+        condition,
+        state,
+        state_ty.clone(),
+        body,
+        while_ast,
+        module_map,
+      ),
     };
     let condition_ty = self.ty_db.expr(&condition_typed).ty();
     if !matches!(condition_ty, Ty::Boolean(_) | Ty::Generic | Ty::Error) {
@@ -989,6 +1020,7 @@ impl TyCheck {
 
   /// A `while` loop's condition and body checked once, its state (if it has one) of type
   /// `state_ty`, and the types its `break`s give.
+  #[allow(clippy::too_many_arguments)]
   fn infer_while_parts(
     &mut self,
     scope: &mut Scope,
@@ -996,12 +1028,16 @@ impl TyCheck {
     state: Option<&(String, DatabaseIdx)>,
     state_ty: Option<Ty>,
     body: &DatabaseIdx,
+    ast: &ast::expr::WhileExpression,
     module_map: Option<&ModuleMap<'_>>,
   ) -> (TypedDatabaseIdx, TypedDatabaseIdx, Vec<Ty>) {
     scope.push_frame();
     if let Some((name, _)) = state {
       let value = self.alloc_binding(name, state_ty.clone().unwrap_or(Ty::Generic));
       scope.define(name.clone(), value);
+      if let Some(token) = ast.state_token() {
+        self.note_name(*body, token.text_range(), value);
+      }
     }
     let condition_typed = self.infer_expr(scope, condition, module_map);
     self.loop_scopes.push(LoopScope {

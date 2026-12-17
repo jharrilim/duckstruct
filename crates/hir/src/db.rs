@@ -24,6 +24,9 @@ pub struct Database {
   pub uses: Vec<(Vec<String>, Option<String>)>,
   /// Spans of variable and path reference expressions for IDE hover (HIR use sites).
   pub(crate) ref_expr_hir_idx_by_span: FxIndexMap<TextRange, DatabaseIdx>,
+  /// Where the name bound to a value is written, by the value: a `let`'s, or a pattern's;
+  /// and for a `match` case that names the whole value, by the case's body.
+  name_spans: data_structures::FxHashMap<DatabaseIdx, TextRange>,
   /// Numbers the hidden variables destructuring `let`s are lowered through.
   destructure_count: usize,
   /// The prelude's definitions in this program (`lower_prelude`).
@@ -486,6 +489,11 @@ impl Database {
     }
   }
 
+  /// Where the name bound to `value` is written, if one is (see `name_spans`).
+  pub fn name_span(&self, value: &DatabaseIdx) -> Option<TextRange> {
+    self.name_spans.get(value).copied()
+  }
+
   /// Smallest registered variable/path reference span containing `byte_offset`, if any.
   pub fn ref_hir_idx_at_byte_offset(&self, byte_offset: usize) -> Option<DatabaseIdx> {
     let pos = TextSize::try_from(byte_offset).ok()?;
@@ -807,6 +815,7 @@ impl Database {
           steps,
           span,
         });
+        self.name_spans.insert(value, ident.span);
         out.push(CaseStep::Let(Stmt::VariableDef {
           name: ident.name.clone(),
           value,
@@ -836,8 +845,8 @@ impl Database {
               });
               // A bare `...` (or `..._`) binds nothing.
               if let Some(name) = &rest.name {
-                let name = ast::pat::Ident { name: name.clone() };
-                self.bind_pattern(temp, steps, &ast::Pat::Ident(name), span, pub_vis, out);
+                let name = ast::Pat::Ident(name.clone());
+                self.bind_pattern(temp, steps, &name, span, pub_vis, out);
               }
             }
             (ast::Pat::Rest(rest), _) => {
@@ -909,12 +918,17 @@ impl Database {
         self.discarded.insert(value);
         Stmt::Expr(value)
       }
-      ast::Stmt::VariableDef(ast) => Stmt::VariableDef {
-        name: ast.name()?.text().to_string(),
-        value: self.lower_expr(ast.value()),
-        pub_vis: ast.is_pub(),
-        ty: ast.ty().map(|t| TypeExpr::lower(Some(t))),
-      },
+      ast::Stmt::VariableDef(ast) => {
+        let name = ast.name()?;
+        let value = self.lower_expr(ast.value());
+        self.name_spans.insert(value, name.text_range());
+        Stmt::VariableDef {
+          name: name.text().to_string(),
+          value,
+          pub_vis: ast.is_pub(),
+          ty: ast.ty().map(|t| TypeExpr::lower(Some(t))),
+        }
+      }
       ast::Stmt::FunctionDef(ast) => {
         let pub_vis = ast.is_pub();
         let name = ast.name()?.text().to_string();
@@ -1044,7 +1058,7 @@ impl Database {
             .collect(),
         },
         ast::Pat::Rest(ast) => Pat::Rest {
-          name: ast.name.unwrap_or_default(),
+          name: ast.name.map(|n| n.name).unwrap_or_default(),
         },
         ast::Pat::Literal(_) | ast::Pat::Typed(_) => Pat::None,
       }
@@ -1206,6 +1220,9 @@ impl Database {
               );
               let guard = case.guard().map(|g| self.lower_expr(Some(g)));
               let body = self.lower_expr(case.body());
+              if let Some(name) = case.binding() {
+                self.name_spans.insert(body, name.text_range());
+              }
               Self::match_case(pattern, guard, body, case.span())
             })
             .collect();
@@ -1467,6 +1484,7 @@ impl Database {
       value: written,
       span,
     });
+    self.name_spans.insert(value, name.text_range());
     let bound = Stmt::VariableDef {
       name: name.text().to_string(),
       value,
@@ -1606,6 +1624,9 @@ impl Database {
           ast.pattern_span(),
         );
         let body = self.lower_rest(rest, function_body, ast.span().end(), end);
+        if let Some(name) = ast.binding() {
+          self.name_spans.insert(body, name.text_range());
+        }
         let (else_branch, else_span) = self.lower_else(ast.else_block(), ast.span());
         let otherwise = CasePattern {
           ty: None,

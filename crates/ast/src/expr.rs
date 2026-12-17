@@ -1261,11 +1261,7 @@ impl ForExpression {
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
       .find(|t| t.kind() == SyntaxKind::Identifier)
-      .map(|t| {
-        Pat::Ident(crate::pat::Ident {
-          name: t.text().to_string(),
-        })
-      })
+      .map(|t| Pat::Ident(crate::pat::Ident::new(&t)))
   }
 
   /// Where the loop variable or pattern is written (without the space after it).

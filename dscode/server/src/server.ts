@@ -482,12 +482,9 @@ connection.onHover(async (params, token): Promise<Hover | null> => {
 		return null;
 	}
 	if (q.error) {
-		return {
-			contents: {
-				kind: MarkupKind.Markdown,
-				value: '```\n' + q.error + '\n```'
-			}
-		};
+		// Why there's nothing to show (a syntax error, say) is already a diagnostic.
+		connection.console.info(`duckstruct hover: ${q.error}`);
+		return null;
 	}
 	const h = q.hover;
 	if (h === null || h === undefined || h === '') {

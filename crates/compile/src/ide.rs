@@ -1,16 +1,20 @@
 //! Hover types and go-to-definition (used by `ds ide` and the language server).
 
-use std::path::{Path, PathBuf};
+mod resolve;
 
-use ast::expr::{ForExpression, PathExpr};
-use ast::{Expr, Pat, Root, Stmt};
+use std::path::Path;
+
+use ast::{Root, Stmt};
 use diagnostics::{
   byte_offset_to_line_character_utf16, line_character_utf16_to_byte_offset, TextRange,
 };
 use parser::parse;
-use syntax::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
-use tycheck::typed_hir::Ty;
+use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
+use tycheck::typed_db::TypedDatabaseIdx;
+use tycheck::typed_hir::{Ty, TypedExpr};
 use tycheck::TyCheck;
+
+use resolve::{Origin, Site, Source};
 
 use crate::manifest::{self, Backend as ManifestBackend};
 use crate::modules::{self, resolve_module_path};
@@ -73,556 +77,6 @@ fn path_to_file_uri(path: &Path) -> String {
   format!("file://{}", abs.display())
 }
 
-fn byte_in_text_range(offset: usize, r: TextRange) -> bool {
-  let start = u32::from(r.start()) as usize;
-  let end = u32::from(r.end()) as usize;
-  offset >= start && offset < end
-}
-
-fn path_last_ident_range(p: &PathExpr) -> Option<TextRange> {
-  p.last_ident_token().map(|t| t.text_range())
-}
-
-#[derive(Clone)]
-struct BindingSite {
-  file: PathBuf,
-  range: TextRange,
-}
-
-struct GotoCtx<'a> {
-  offset: usize,
-  current_file: &'a Path,
-  project_root: Option<&'a Path>,
-  layers: Vec<Vec<(String, BindingSite)>>,
-}
-
-impl<'a> GotoCtx<'a> {
-  fn new(offset: usize, current_file: &'a Path, project_root: Option<&'a Path>) -> Self {
-    Self {
-      offset,
-      current_file,
-      project_root,
-      layers: vec![Vec::new()],
-    }
-  }
-
-  fn lookup(&self, name: &str) -> Option<BindingSite> {
-    for layer in self.layers.iter().rev() {
-      for (n, site) in layer.iter().rev() {
-        if n == name {
-          return Some(site.clone());
-        }
-      }
-    }
-    None
-  }
-
-  fn push_layer(&mut self) {
-    self.layers.push(Vec::new());
-  }
-
-  fn pop_layer(&mut self) {
-    self.layers.pop();
-  }
-
-  fn define(&mut self, name: String, site: BindingSite) {
-    if let Some(top) = self.layers.last_mut() {
-      top.push((name, site));
-    }
-  }
-}
-
-fn source_for_location(site: &BindingSite, entry_source: &str, entry_path: &Path) -> String {
-  if site.file.as_path() == entry_path {
-    return entry_source.to_string();
-  }
-  std::fs::read_to_string(&site.file).unwrap_or_default()
-}
-
-fn site_to_location(site: &BindingSite, entry_source: &str, entry_path: &Path) -> IdeLocationJson {
-  let src = source_for_location(site, entry_source, entry_path);
-  IdeLocationJson {
-    uri: path_to_file_uri(&site.file),
-    range: text_range_to_lsp_range(&src, site.range),
-  }
-}
-
-fn resolve_path_goto(
-  ctx: &GotoCtx<'_>,
-  segments: &[String],
-  entry_source: &str,
-  entry_path: &Path,
-) -> Option<IdeLocationJson> {
-  if segments.is_empty() {
-    return None;
-  }
-  if segments.len() == 1 {
-    let site = ctx.lookup(segments.first()?)?;
-    return Some(site_to_location(&site, entry_source, entry_path));
-  }
-  let mod_key = segments[0..segments.len() - 1].join("::");
-  let item = segments.last()?;
-  if duckstruct_std::is_stdlib_module(&mod_key) {
-    return None;
-  }
-  let target_path = resolve_module_path(ctx.current_file, &mod_key, ctx.project_root).ok()?;
-  let dep_src = std::fs::read_to_string(&target_path).ok()?;
-  let dep_parse = parse(&dep_src);
-  if !dep_parse.errors.is_empty() {
-    return None;
-  }
-  let dep_root = Root::cast(dep_parse.syntax())?;
-  let site = pub_def_binding_site(&dep_root, item, &target_path)?;
-  Some(site_to_location(&site, &dep_src, &target_path))
-}
-
-fn pub_def_binding_site(root: &Root, name: &str, file: &Path) -> Option<BindingSite> {
-  root.stmts().find_map(|stmt| {
-    let token = match &stmt {
-      Stmt::VariableDef(def) if def.is_pub() => def.name(),
-      Stmt::FunctionDef(def) if def.is_pub() => def.name(),
-      Stmt::StructDef(def) if def.is_pub() => def.name(),
-      Stmt::TraitDef(def) if def.is_pub() => def.name(),
-      _ => None,
-    }?;
-    (token.text() == name).then(|| BindingSite {
-      file: file.to_path_buf(),
-      range: token.text_range(),
-    })
-  })
-}
-
-fn walk_stmts(
-  stmts: impl Iterator<Item = Stmt>,
-  ctx: &mut GotoCtx<'_>,
-  entry_source: &str,
-  entry_path: &Path,
-) -> Option<IdeLocationJson> {
-  for stmt in stmts {
-    if let Some(loc) = walk_stmt(stmt, ctx, entry_source, entry_path) {
-      return Some(loc);
-    }
-  }
-  None
-}
-
-fn walk_stmt(
-  stmt: Stmt,
-  ctx: &mut GotoCtx<'_>,
-  entry_source: &str,
-  entry_path: &Path,
-) -> Option<IdeLocationJson> {
-  match stmt {
-    // The `else` first: the pattern's name is only for the statements after it.
-    Stmt::LetElse(def) => {
-      for e in [def.value(), def.else_block().map(Expr::Block)]
-        .into_iter()
-        .flatten()
-      {
-        if let Some(loc) = walk_expr(&e, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      if let Some(name_tok) = def.binding() {
-        let site = BindingSite {
-          file: ctx.current_file.to_path_buf(),
-          range: name_tok.text_range(),
-        };
-        ctx.define(name_tok.text().to_string(), site);
-      }
-      None
-    }
-    Stmt::Guard(guard) => [guard.condition(), guard.else_block().map(Expr::Block)]
-      .into_iter()
-      .flatten()
-      .find_map(|e| walk_expr(&e, ctx, entry_source, entry_path)),
-    Stmt::Test(test) => test
-      .exprs()
-      .find_map(|e| walk_expr(&e, ctx, entry_source, entry_path)),
-    Stmt::VariableDef(def) => {
-      if let Some(val) = def.value() {
-        if let Some(loc) = walk_expr(&val, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      if let Some(name_tok) = def.name() {
-        let site = BindingSite {
-          file: ctx.current_file.to_path_buf(),
-          range: name_tok.text_range(),
-        };
-        ctx.define(name_tok.text().to_string(), site);
-      }
-      None
-    }
-    Stmt::FunctionDef(def) => {
-      let name_tok = def.name()?;
-      let fn_site = BindingSite {
-        file: ctx.current_file.to_path_buf(),
-        range: name_tok.text_range(),
-      };
-      ctx.define(name_tok.text().to_string(), fn_site);
-
-      let func_expr = def.func()?;
-      let Expr::Function(func) = func_expr else {
-        return None;
-      };
-      // Its parameters' defaults, which don't see the parameters.
-      if let Some(loc) = func
-        .param_defaults()
-        .into_iter()
-        .flatten()
-        .filter_map(|d| d.value())
-        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
-      {
-        return Some(loc);
-      }
-      ctx.push_layer();
-      for p in func.params() {
-        let site = BindingSite {
-          file: ctx.current_file.to_path_buf(),
-          range: p.text_range(),
-        };
-        ctx.define(p.text().to_string(), site);
-      }
-      let out = func
-        .body()
-        .and_then(|b| walk_expr(&b, ctx, entry_source, entry_path));
-      ctx.pop_layer();
-      out
-    }
-    Stmt::StructDef(def) => {
-      let name_tok = def.name()?;
-      let site = BindingSite {
-        file: ctx.current_file.to_path_buf(),
-        range: name_tok.text_range(),
-      };
-      ctx.define(name_tok.text().to_string(), site);
-      def
-        .fields()
-        .filter_map(|field| field.default())
-        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
-    }
-    // The enum, and each variant as `Enum::Variant`, go to their names.
-    Stmt::EnumDef(def) => {
-      let name_tok = def.name()?;
-      let file = ctx.current_file.to_path_buf();
-      ctx.define(
-        name_tok.text().to_string(),
-        BindingSite {
-          file: file.clone(),
-          range: name_tok.text_range(),
-        },
-      );
-      for variant in def.variants() {
-        if let Some(v) = variant.name() {
-          ctx.define(
-            format!("{}::{}", name_tok.text(), v.text()),
-            BindingSite {
-              file: file.clone(),
-              range: v.text_range(),
-            },
-          );
-        }
-      }
-      None
-    }
-    Stmt::TraitDef(def) => {
-      let name_tok = def.name()?;
-      let site = BindingSite {
-        file: ctx.current_file.to_path_buf(),
-        range: name_tok.text_range(),
-      };
-      ctx.define(name_tok.text().to_string(), site);
-      def
-        .methods()
-        .flat_map(|method| method.param_defaults())
-        .flatten()
-        .filter_map(|d| d.value())
-        .find_map(|value| walk_expr(&value, ctx, entry_source, entry_path))
-    }
-    Stmt::ImplDef(_) => None,
-    Stmt::Use(u) => {
-      let segments = u.path().map(|p| p.segments()).unwrap_or_default();
-      if segments.is_empty() {
-        return None;
-      }
-      let mod_key = if segments.len() == 1 {
-        segments[0].clone()
-      } else {
-        segments.join("::")
-      };
-      if duckstruct_std::is_stdlib_module(&mod_key) {
-        return None;
-      }
-      let target_path = resolve_module_path(ctx.current_file, &mod_key, ctx.project_root).ok()?;
-      let dep_src = std::fs::read_to_string(&target_path).ok()?;
-      let dep_parse = parse(&dep_src);
-      if !dep_parse.errors.is_empty() {
-        return None;
-      }
-      let dep_root = Root::cast(dep_parse.syntax())?;
-      for item in u.items() {
-        if let Some(site) = pub_def_binding_site(&dep_root, &item, &target_path) {
-          ctx.define(item, site);
-        }
-      }
-      None
-    }
-    Stmt::Expr(e) => walk_expr(&e, ctx, entry_source, entry_path),
-  }
-}
-
-fn walk_expr(
-  expr: &Expr,
-  ctx: &mut GotoCtx<'_>,
-  entry_source: &str,
-  entry_path: &Path,
-) -> Option<IdeLocationJson> {
-  match expr {
-    Expr::VariableRef(v) => {
-      let tok = v.name_token();
-      let r = tok.text_range();
-      if !byte_in_text_range(ctx.offset, r) {
-        return None;
-      }
-      let name = tok.text().to_string();
-      let site = ctx.lookup(&name)?;
-      Some(site_to_location(&site, entry_source, entry_path))
-    }
-    Expr::PathExpr(p) => {
-      let last_r = path_last_ident_range(p)?;
-      if !byte_in_text_range(ctx.offset, last_r) {
-        return None;
-      }
-      let segs = p.segments();
-      resolve_path_goto(ctx, &segs, entry_source, entry_path)
-    }
-    Expr::ParenExpr(p) => walk_expr(&p.expr()?, ctx, entry_source, entry_path),
-    Expr::UnaryExpr(u) => walk_expr(&u.expr()?, ctx, entry_source, entry_path),
-    Expr::Await(k) | Expr::Sync(k) => walk_expr(&k.expr()?, ctx, entry_source, entry_path),
-    Expr::Try(t) => walk_expr(&t.expr()?, ctx, entry_source, entry_path),
-    Expr::Break(b) => walk_expr(&b.value()?, ctx, entry_source, entry_path),
-    Expr::BinaryExpr(b) => walk_expr(&b.lhs()?, ctx, entry_source, entry_path)
-      .or_else(|| walk_expr(&b.rhs()?, ctx, entry_source, entry_path)),
-    Expr::FunctionCall(c) => {
-      if let Some(f) = c.func() {
-        if let Some(loc) = walk_expr(&f, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      for a in c.args() {
-        if let Some(loc) = walk_expr(&a, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      None
-    }
-    Expr::Block(b) => {
-      ctx.push_layer();
-      let out = walk_stmts(b.stmts(), ctx, entry_source, entry_path);
-      ctx.pop_layer();
-      out
-    }
-    Expr::Array(a) => {
-      for el in a.elements() {
-        if let Some(loc) = walk_expr(&el, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      None
-    }
-    Expr::Map(m) => {
-      for el in m.entries().flat_map(|(key, value)| [key, value]).flatten() {
-        if let Some(loc) = walk_expr(&el, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      None
-    }
-    Expr::Conditional(c) => walk_expr(&c.predicate()?, ctx, entry_source, entry_path)
-      .or_else(|| walk_expr(&c.then_branch()?, ctx, entry_source, entry_path))
-      .or_else(|| walk_expr(&c.else_branch()?, ctx, entry_source, entry_path)),
-    Expr::Object(o) => {
-      for (_, v) in o.fields() {
-        if let Some(ref ve) = v {
-          if let Some(loc) = walk_expr(ve, ctx, entry_source, entry_path) {
-            return Some(loc);
-          }
-        }
-      }
-      None
-    }
-    Expr::ObjectFieldAccess(o) => walk_expr(&o.object()?, ctx, entry_source, entry_path),
-    Expr::Interpolated(s) => s.parts().into_iter().find_map(|p| match p {
-      ast::expr::Part::Value(Some(v)) => walk_expr(&v, ctx, entry_source, entry_path),
-      _ => None,
-    }),
-    Expr::Range(r) => r
-      .start()
-      .and_then(|a| walk_expr(&a, ctx, entry_source, entry_path))
-      .or_else(|| walk_expr(&r.end()?, ctx, entry_source, entry_path)),
-    Expr::Index(i) => i
-      .array()
-      .and_then(|a| walk_expr(&a, ctx, entry_source, entry_path))
-      .or_else(|| walk_expr(&i.index()?, ctx, entry_source, entry_path)),
-    Expr::StructLiteral(s) => {
-      if let Some(te) = s.type_expr() {
-        if let Some(loc) = walk_expr(&te, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      for (_, v) in s.fields() {
-        if let Some(ref ve) = v {
-          if let Some(loc) = walk_expr(ve, ctx, entry_source, entry_path) {
-            return Some(loc);
-          }
-        }
-      }
-      None
-    }
-    Expr::Function(f) => {
-      ctx.push_layer();
-      for p in f.params() {
-        let site = BindingSite {
-          file: ctx.current_file.to_path_buf(),
-          range: p.text_range(),
-        };
-        ctx.define(p.text().to_string(), site);
-      }
-      let out = f
-        .body()
-        .and_then(|b| walk_expr(&b, ctx, entry_source, entry_path));
-      ctx.pop_layer();
-      out
-    }
-    Expr::ForExpression(for_e) => {
-      if let Some(it) = for_e.iterable() {
-        if let Some(loc) = walk_expr(&it, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      ctx.push_layer();
-      bind_pat_from_for(for_e, ctx);
-      if let Some(w) = for_e.where_clause() {
-        if let Some(loc) = walk_expr(&w, ctx, entry_source, entry_path) {
-          ctx.pop_layer();
-          return Some(loc);
-        }
-      }
-      if let Some(acc) = for_e.acc_init() {
-        if let Some(loc) = walk_expr(&acc, ctx, entry_source, entry_path) {
-          ctx.pop_layer();
-          return Some(loc);
-        }
-      }
-      if let Some((acc_n, idx_n)) = for_e.fold_params() {
-        if let Some(acc_tok) = for_e.fold_param_ident_token(&acc_n) {
-          ctx.define(
-            acc_n,
-            BindingSite {
-              file: ctx.current_file.to_path_buf(),
-              range: acc_tok.text_range(),
-            },
-          );
-        }
-        if let Some(idx_tok) = idx_n.as_ref().and_then(|n| for_e.fold_param_ident_token(n)) {
-          ctx.define(
-            idx_tok.text().to_string(),
-            BindingSite {
-              file: ctx.current_file.to_path_buf(),
-              range: idx_tok.text_range(),
-            },
-          );
-        }
-      }
-      let out = for_e
-        .body()
-        .and_then(|b| walk_expr(&b, ctx, entry_source, entry_path));
-      ctx.pop_layer();
-      out
-    }
-    Expr::While(w) => {
-      for part in [w.condition(), w.init()].into_iter().flatten() {
-        if let Some(loc) = walk_expr(&part, ctx, entry_source, entry_path) {
-          return Some(loc);
-        }
-      }
-      ctx.push_layer();
-      if let (Some(name), Some(tok)) = (w.state(), w.state_token()) {
-        ctx.define(
-          name,
-          BindingSite {
-            file: ctx.current_file.to_path_buf(),
-            range: tok.text_range(),
-          },
-        );
-      }
-      let out = w
-        .body()
-        .and_then(|b| walk_expr(&b, ctx, entry_source, entry_path));
-      ctx.pop_layer();
-      out
-    }
-    Expr::With(w) => {
-      if let Some(loc) = w
-        .value()
-        .and_then(|v| walk_expr(&v, ctx, entry_source, entry_path))
-      {
-        return Some(loc);
-      }
-      ctx.push_layer();
-      if let Some(tok) = w.name_token() {
-        ctx.define(
-          tok.text().to_string(),
-          BindingSite {
-            file: ctx.current_file.to_path_buf(),
-            range: tok.text_range(),
-          },
-        );
-      }
-      let out = w
-        .body()
-        .and_then(|b| walk_expr(&Expr::Block(b), ctx, entry_source, entry_path));
-      ctx.pop_layer();
-      out
-    }
-    _ => None,
-  }
-}
-
-fn bind_pat_from_for(for_e: &ForExpression, ctx: &mut GotoCtx<'_>) {
-  if let Some(pat) = for_e.binding_pattern() {
-    match pat {
-      Pat::Ident(id) => {
-        if let Some(tok) = for_e.binding_ident_token() {
-          ctx.define(
-            id.name.clone(),
-            BindingSite {
-              file: ctx.current_file.to_path_buf(),
-              range: tok.text_range(),
-            },
-          );
-        }
-      }
-      // Names inside a destructuring pattern aren't bound: patterns don't record where
-      // their names are in the source, so there's no location to jump to.
-      Pat::Array(_) | Pat::Object(_) | Pat::Rest(_) | Pat::Literal(_) | Pat::Typed(_) => {}
-    }
-  }
-}
-
-/// `entry_source` is the buffer used to typecheck the entry module (may differ from disk).
-pub fn ide_goto_definition(
-  root: &Root,
-  entry_source: &str,
-  entry_path: &Path,
-  project_root: Option<&Path>,
-  byte_offset: usize,
-) -> Option<IdeLocationJson> {
-  let mut ctx = GotoCtx::new(byte_offset, entry_path, project_root);
-  walk_stmts(root.stmts(), &mut ctx, entry_source, entry_path)
-}
-
 fn std_backend_from_manifest_dir(project_root: Option<&Path>) -> ManifestBackend {
   let Some(root) = project_root else {
     return ManifestBackend::Js;
@@ -638,11 +92,6 @@ fn std_backend(backend: ManifestBackend) -> duckstruct_std::Backend {
     ManifestBackend::Js => duckstruct_std::Backend::Js,
     ManifestBackend::Llvm => duckstruct_std::Backend::Llvm,
   }
-}
-
-/// Hover text: use full [`Ty`] formatting so structural types (e.g. objects with fields) stay visible.
-fn format_ty_for_hover(ty: &Ty) -> String {
-  format!("{}", ty)
 }
 
 /// First line: module path; second: type in a `duckstruct` fence (editor highlighting when supported).
@@ -690,361 +139,138 @@ fn duckstruct_module_display(file_path: &Path, project_root: Option<&Path>) -> S
     .to_string()
 }
 
-fn hover_token_at_offset(root: &Root, byte_offset: usize) -> Option<SyntaxToken> {
-  let root_node = root.syntax();
-  let pos = TextSize::try_from(byte_offset).ok()?;
-  root_node.token_at_offset(pos).right_biased()
+/// The name at `offset`, or ending there.
+fn name_at(root: &Root, offset: usize) -> Option<SyntaxToken> {
+  let offset = TextSize::try_from(offset).ok()?;
+  let around = root.syntax().token_at_offset(offset);
+  let is_name = |t: &SyntaxToken| t.kind() == SyntaxKind::Identifier;
+  around
+    .clone()
+    .right_biased()
+    .filter(is_name)
+    .or_else(|| around.left_biased().filter(is_name))
 }
 
-/// Statement (or import) node whose leading trivia is the doc comment for this binding/decl.
-fn doc_comment_anchor_ancestor(token: &SyntaxToken) -> Option<SyntaxNode> {
-  let mut n = token.parent()?;
-  loop {
-    match n.kind() {
-      SyntaxKind::LetStatement
-      | SyntaxKind::NamedFunction
-      | SyntaxKind::StructStatement
-      | SyntaxKind::UseStatement => return Some(n),
-      SyntaxKind::Root => return None,
-      _ => n = n.parent()?,
-    }
-  }
-}
-
-/// Leading `//` / `/* */` block attached to the syntax anchor containing `byte_offset` in `root`.
-fn leading_docs_for_token_in_root(root: &Root, byte_offset: usize) -> Option<String> {
-  let token = hover_token_at_offset(root, byte_offset)?;
-  let anchor = doc_comment_anchor_ancestor(&token)?;
-  let first = anchor.first_token()?;
-  preceding_trivia_docs_before_token(first)
-}
-
-fn path_from_file_uri(uri: &str) -> Option<PathBuf> {
-  let rest = uri.strip_prefix("file://")?;
-  // `file:///abs/path` on Unix; Windows may use `file:///C:/...`
-  let p = if cfg!(windows) {
-    PathBuf::from(rest.trim_start_matches('/'))
-  } else {
-    PathBuf::from(rest)
-  };
-  Some(p)
-}
-
-fn paths_point_to_same_file(a: &Path, b: &Path) -> bool {
-  let ca = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
-  let cb = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
-  ca == cb
-}
-
-fn lsp_start_to_byte_offset(source: &str, start: &LspPositionJson) -> Option<usize> {
-  line_character_utf16_to_byte_offset(source, start.line, start.character)
-}
-
-/// Docs from the comment block before the **definition** at `def` (same or other file on disk).
-fn leading_docs_for_definition_location(
-  def: &IdeLocationJson,
-  entry_source: &str,
-  entry_path: &Path,
-  entry_root: &Root,
-) -> Option<String> {
-  let def_path = path_from_file_uri(&def.uri)?;
-  if paths_point_to_same_file(&def_path, entry_path) {
-    let off = lsp_start_to_byte_offset(entry_source, &def.range.start)?;
-    return leading_docs_for_token_in_root(entry_root, off);
-  }
-  let dep_src = std::fs::read_to_string(&def_path).ok()?;
-  let dep_parse = parse(&dep_src);
-  if !dep_parse.errors.is_empty() {
-    return None;
-  }
-  let dep_root = Root::cast(dep_parse.syntax())?;
-  let off = lsp_start_to_byte_offset(&dep_src, &def.range.start)?;
-  leading_docs_for_token_in_root(&dep_root, off)
-}
-
-/// Trivia for hover: use leading comments at the **definition** when go-to-def resolves
-/// (so references show the same doc as the decl), else comments at the cursor.
-fn hover_documentation(
-  root: &Root,
-  source: &str,
-  file_path: &Path,
-  byte_offset: usize,
-  definition: Option<&IdeLocationJson>,
-) -> Option<String> {
-  if let Some(def) = definition {
-    if let Some(doc) = leading_docs_for_definition_location(def, source, file_path, root) {
-      if !doc.trim().is_empty() {
-        return Some(doc);
-      }
-    }
-  }
-  leading_docs_for_token_in_root(root, byte_offset)
-}
-
-fn preceding_trivia_docs_before_token(first: SyntaxToken) -> Option<String> {
+/// The comment right above `declaration`, without its `//`s. Not one that ends a line of
+/// code, which is about that line.
+fn docs_of(declaration: &SyntaxNode) -> Option<String> {
   let mut lines: Vec<String> = Vec::new();
-  let mut t = first.prev_token();
-  while let Some(tok) = t {
-    match tok.kind() {
-      SyntaxKind::Whitespace => {
-        if tok.text().contains("\n\n") {
+  let mut token = declaration.first_token()?;
+  while let Some(before) = token.prev_token() {
+    match before.kind() {
+      SyntaxKind::Whitespace if before.text().matches('\n').count() < 2 => {}
+      SyntaxKind::Comment => {
+        let own_line = before
+          .prev_token()
+          .is_none_or(|t| t.kind() == SyntaxKind::Whitespace && t.text().contains('\n'));
+        if !own_line {
           break;
         }
-        t = tok.prev_token();
-      }
-      SyntaxKind::Comment => {
-        let text = tok.text().trim();
-        if let Some(rest) = text.strip_prefix("//") {
-          lines.push(rest.trim().to_string());
-        } else if text.starts_with("/*") {
-          let inner = text.trim_start_matches("/*").trim_end_matches("*/").trim();
-          if !inner.is_empty() {
-            lines.push(inner.to_string());
-          }
-        }
-        t = tok.prev_token();
+        let text = before.text().trim();
+        let text = match text.strip_prefix("//") {
+          Some(line) => line,
+          None => text.trim_start_matches("/*").trim_end_matches("*/"),
+        };
+        lines.push(text.trim().to_string());
       }
       _ => break,
     }
+    token = before;
   }
   lines.reverse();
-  if lines.is_empty() {
-    None
-  } else {
-    Some(lines.join("\n"))
-  }
+  let docs = lines.join("\n");
+  (!docs.trim().is_empty()).then_some(docs)
 }
 
-/// Hover on a `let` binding identifier (top-level only: matches [`TypedDatabase::definition`]).
-fn hover_top_level_let_binding_name(
-  root: &Root,
-  byte_offset: usize,
-  tycheck: &TyCheck,
-) -> Option<String> {
-  let (name, is_top_level) = find_let_binding_name_at_offset(root, byte_offset)?;
-  if !is_top_level {
-    return None;
-  }
-  let def = tycheck.ty_db.definition(&name)?;
-  let ty = tycheck.ty_db.expr(def.value()).ty();
-  Some(format_ty_for_hover(&ty))
-}
+/// The longest declaration shown whole, in lines.
+const MOST_LINES: usize = 24;
 
-/// Returns `(name, is_top_level_let_for_tycheck_db)` when `byte_offset` lies on a `let` binding name.
-fn find_let_binding_name_at_offset(root: &Root, byte_offset: usize) -> Option<(String, bool)> {
-  for stmt in root.stmts() {
-    if let Some(r) = find_let_in_stmt(stmt, byte_offset, true) {
-      return Some(r);
+/// A type's declaration, a field's or a variant's as it's written.
+fn written_declaration(site: &Site) -> Option<String> {
+  let declaration = site.declaration()?;
+  // What comes after it (the next one's comment) is in its node, too.
+  let end = declaration
+    .descendants_with_tokens()
+    .filter_map(SyntaxElement::into_token)
+    .filter(|t| !matches!(t.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment))
+    .last()?
+    .text_range()
+    .end();
+  let start = declaration.text_range().start();
+  let text = declaration.text().to_string();
+  let text = &text[..u32::from(end - start) as usize];
+  if let Some(Stmt::StructDef(def)) = Stmt::cast(declaration.clone()) {
+    if def.opaque().is_some() {
+      // What's in it is its module's own business.
+      return Some(text.split('{').next()?.trim_end().to_string());
     }
   }
-  None
-}
-
-fn find_let_in_stmt(
-  stmt: Stmt,
-  byte_offset: usize,
-  stmt_from_root: bool,
-) -> Option<(String, bool)> {
-  match stmt {
-    Stmt::VariableDef(def) => {
-      if let Some(nt) = def.name() {
-        if byte_in_text_range(byte_offset, nt.text_range()) {
-          let top_level = stmt_from_root && def.is_top_level_in_source_file();
-          return Some((nt.text().to_string(), top_level));
-        }
+  match declaration.kind() {
+    SyntaxKind::StructStatement | SyntaxKind::EnumStatement | SyntaxKind::TraitStatement => {
+      if text.lines().count() <= MOST_LINES {
+        return Some(text.to_string());
       }
-      def.value().and_then(|e| find_let_in_expr(&e, byte_offset))
+      let shown: Vec<&str> = text.lines().take(MOST_LINES).collect();
+      Some(format!("{}\n  // ...", shown.join("\n")))
     }
-    Stmt::FunctionDef(def) => {
-      let func_expr = def.func()?;
-      let Expr::Function(f) = func_expr else {
+    SyntaxKind::StructField | SyntaxKind::TraitMethodSignature => Some(text.to_string()),
+    SyntaxKind::EnumVariant => {
+      let Some(Stmt::EnumDef(owner)) = Stmt::cast(declaration.parent()?) else {
         return None;
       };
-      for p in f.params() {
-        if byte_in_text_range(byte_offset, p.text_range()) {
-          return None;
-        }
-      }
-      f.param_defaults()
-        .into_iter()
-        .flatten()
-        .filter_map(|d| d.value())
-        .chain(f.body())
-        .find_map(|e| find_let_in_expr(&e, byte_offset))
+      Some(format!("{}::{}", owner.name()?.text(), text))
     }
-    Stmt::StructDef(def) => def
-      .fields()
-      .filter_map(|field| field.default())
-      .find_map(|value| find_let_in_expr(&value, byte_offset)),
-    Stmt::EnumDef(_) | Stmt::TraitDef(_) | Stmt::ImplDef(_) | Stmt::Use(_) => None,
-    Stmt::LetElse(def) => {
-      if let Some(nt) = def.binding() {
-        if byte_in_text_range(byte_offset, nt.text_range()) {
-          return Some((nt.text().to_string(), false));
-        }
-      }
-      [def.value(), def.else_block().map(Expr::Block)]
-        .into_iter()
-        .flatten()
-        .find_map(|e| find_let_in_expr(&e, byte_offset))
-    }
-    Stmt::Guard(guard) => [guard.condition(), guard.else_block().map(Expr::Block)]
-      .into_iter()
-      .flatten()
-      .find_map(|e| find_let_in_expr(&e, byte_offset)),
-    Stmt::Test(test) => test.exprs().find_map(|e| find_let_in_expr(&e, byte_offset)),
-    Stmt::Expr(e) => find_let_in_expr(&e, byte_offset),
+    _ => None,
   }
 }
 
-fn find_let_in_expr(expr: &Expr, byte_offset: usize) -> Option<(String, bool)> {
-  match expr {
-    Expr::ParenExpr(p) => find_let_in_expr(&p.expr()?, byte_offset),
-    Expr::UnaryExpr(u) => find_let_in_expr(&u.expr()?, byte_offset),
-    Expr::Await(k) | Expr::Sync(k) => find_let_in_expr(&k.expr()?, byte_offset),
-    Expr::Try(t) => find_let_in_expr(&t.expr()?, byte_offset),
-    Expr::Break(b) => find_let_in_expr(&b.value()?, byte_offset),
-    Expr::Is(i) => find_let_in_expr(&i.subject()?, byte_offset),
-    Expr::Match(m) => m
-      .subject()
-      .and_then(|s| find_let_in_expr(&s, byte_offset))
-      .or_else(|| {
-        m.cases()
-          .find_map(|c| find_let_in_expr(&c.body()?, byte_offset))
-      }),
-    Expr::BinaryExpr(b) => {
-      find_let_in_expr(&b.lhs()?, byte_offset).or_else(|| find_let_in_expr(&b.rhs()?, byte_offset))
-    }
-    Expr::FunctionCall(c) => {
-      if let Some(f) = c.func() {
-        if let Some(r) = find_let_in_expr(&f, byte_offset) {
-          return Some(r);
-        }
-      }
-      for a in c.args() {
-        if let Some(r) = find_let_in_expr(&a, byte_offset) {
-          return Some(r);
-        }
-      }
-      None
-    }
-    Expr::Block(b) => {
-      for s in b.stmts() {
-        if let Some(r) = find_let_in_stmt(s, byte_offset, false) {
-          return Some(r);
-        }
-      }
-      None
-    }
-    Expr::Array(a) => {
-      for el in a.elements() {
-        if let Some(r) = find_let_in_expr(&el, byte_offset) {
-          return Some(r);
-        }
-      }
-      None
-    }
-    Expr::Map(m) => {
-      for el in m.entries().flat_map(|(key, value)| [key, value]).flatten() {
-        if let Some(r) = find_let_in_expr(&el, byte_offset) {
-          return Some(r);
-        }
-      }
-      None
-    }
-    Expr::Conditional(c) => find_let_in_expr(&c.predicate()?, byte_offset)
-      .or_else(|| find_let_in_expr(&c.then_branch()?, byte_offset))
-      .or_else(|| find_let_in_expr(&c.else_branch()?, byte_offset)),
-    Expr::Object(o) => {
-      for (_, v) in o.fields() {
-        if let Some(ref ve) = v {
-          if let Some(r) = find_let_in_expr(ve, byte_offset) {
-            return Some(r);
-          }
-        }
-      }
-      None
-    }
-    Expr::ObjectFieldAccess(o) => find_let_in_expr(&o.object()?, byte_offset),
-    Expr::Interpolated(s) => s.parts().into_iter().find_map(|p| match p {
-      ast::expr::Part::Value(Some(v)) => find_let_in_expr(&v, byte_offset),
-      _ => None,
-    }),
-    Expr::Range(r) => r
-      .start()
-      .and_then(|a| find_let_in_expr(&a, byte_offset))
-      .or_else(|| find_let_in_expr(&r.end()?, byte_offset)),
-    Expr::Index(i) => i
-      .array()
-      .and_then(|a| find_let_in_expr(&a, byte_offset))
-      .or_else(|| find_let_in_expr(&i.index()?, byte_offset)),
-    Expr::StructLiteral(s) => {
-      if let Some(te) = s.type_expr() {
-        if let Some(r) = find_let_in_expr(&te, byte_offset) {
-          return Some(r);
-        }
-      }
-      for (_, v) in s.fields() {
-        if let Some(ref ve) = v {
-          if let Some(r) = find_let_in_expr(ve, byte_offset) {
-            return Some(r);
-          }
-        }
-      }
-      None
-    }
-    Expr::Function(f) => {
-      for p in f.params() {
-        if byte_in_text_range(byte_offset, p.text_range()) {
-          return None;
-        }
-      }
-      f.body().and_then(|b| find_let_in_expr(&b, byte_offset))
-    }
-    Expr::ForExpression(for_e) => {
-      if let Some(tok) = for_e.binding_ident_token() {
-        if byte_in_text_range(byte_offset, tok.text_range()) {
-          return None;
-        }
-      }
-      if let Some(it) = for_e.iterable() {
-        if let Some(r) = find_let_in_expr(&it, byte_offset) {
-          return Some(r);
-        }
-      }
-      if let Some(w) = for_e.where_clause() {
-        if let Some(r) = find_let_in_expr(&w, byte_offset) {
-          return Some(r);
-        }
-      }
-      if let Some(acc) = for_e.acc_init() {
-        if let Some(r) = find_let_in_expr(&acc, byte_offset) {
-          return Some(r);
-        }
-      }
-      for_e.body().and_then(|b| find_let_in_expr(&b, byte_offset))
-    }
-    Expr::While(w) => {
-      if let Some(tok) = w.state_token() {
-        if byte_in_text_range(byte_offset, tok.text_range()) {
-          return None;
-        }
-      }
-      [w.condition(), w.init(), w.body()]
-        .into_iter()
-        .flatten()
-        .find_map(|e| find_let_in_expr(&e, byte_offset))
-    }
-    Expr::With(w) => [w.value(), w.body().map(Expr::Block)]
-      .into_iter()
-      .flatten()
-      .find_map(|e| find_let_in_expr(&e, byte_offset)),
-    Expr::VariableRef(_)
-    | Expr::PathExpr(_)
-    | Expr::NumberLit(_)
-    | Expr::StringLit(_)
-    | Expr::BytesLit(_)
-    | Expr::BooleanLit(_) => None,
+/// The longest string shown with the name it's bound to.
+const LONGEST_VALUE: usize = 60;
+
+/// What `value`, called `name`, is, as it'd be declared: `f grow(c: Circle): Circle`,
+/// `count: number`, or `most: number = 100` for a value that's always the same.
+fn shown_value(tycheck: &TyCheck, name: &str, value: TypedDatabaseIdx) -> String {
+  let expr = tycheck.ty_db.expr(&value);
+  let ty = expr.ty();
+  if let (TypedExpr::FunctionDef(def), Ty::Function { ret, .. }) = (expr, &ty) {
+    let params: Vec<String> = def
+      .params
+      .iter()
+      .map(|(name, param)| match name.as_str() {
+        "self" => name.clone(),
+        name => typed(name, &tycheck.ty_db.expr(param).ty()),
+      })
+      .collect();
+    let declared = tycheck
+      .declared_results()
+      .find(|(body, _)| *body == def.body);
+    let ret = match (declared, ret.as_deref()) {
+      (Some((_, declared)), Some(Ty::Task(_))) => Ty::Task(Box::new(declared.clone())),
+      (Some((_, declared)), _) => declared.clone(),
+      (None, ret) => ret.cloned().unwrap_or(Ty::Void),
+    };
+    let gives = match ret {
+      Ty::Void | Ty::Generic | Ty::Error => String::new(),
+      ret => format!(": {}", ret.written()),
+    };
+    return format!("f {}({}){}", name, params.join(", "), gives);
+  }
+  let known = match &ty {
+    Ty::Number(Some(_)) | Ty::Boolean(Some(_)) => Some(ty.to_string()),
+    Ty::String(Some(text)) if text.len() <= LONGEST_VALUE => Some(format!("{:?}", text)),
+    _ => None,
+  };
+  match known {
+    Some(known) => format!("{} = {}", typed(name, &ty), known),
+    None => typed(name, &ty),
+  }
+}
+
+/// `name: Type`, or only the name when nothing's known of its type.
+fn typed(name: &str, ty: &Ty) -> String {
+  match ty {
+    Ty::Generic | Ty::Error => name.to_string(),
+    ty => format!("{}: {}", name, ty.written()),
   }
 }
 
@@ -1059,37 +285,13 @@ fn typecheck_from_root(
   modules::check_file(root, file_path, project_root, backend).map_err(String::from)
 }
 
-/// The module that defines the item called `name` in a linked program, as hover shows it:
-/// its file's path in the project (`lib::shapes`), or a standard library module's name;
-/// `None` for the file's own items.
-fn defining_module(
-  name: &str,
-  files: &diagnostics::SourceFiles,
-  project_root: Option<&Path>,
-) -> Option<String> {
-  let (owner, _) = name.rsplit_once('/')?;
-  // An enum's variant (`m/Shape::Circle`) is owned like its enum.
-  let module = owner.replace('/', "::");
-  let file = files.get(&module)?;
-  Some(match file.path.strip_prefix("std::") {
-    Some(std_module) => std_module.to_string(),
-    None => duckstruct_module_display(Path::new(&file.path), project_root),
-  })
-}
-
-/// The linked name the reference at `idx` uses (`root/lib/shapes/ring`).
-fn referenced_name(tycheck: &TyCheck, idx: &hir::DatabaseIdx) -> Option<String> {
-  match tycheck.hir_db.get_expr(idx) {
-    hir::expr::Expr::VariableRef { var, .. } => Some(var.clone()),
-    hir::expr::Expr::PathRef { path, .. } => path.first().cloned(),
-    _ => None,
-  }
-}
-
 /// Hover + definition at LSP `(line, character)` in `source`.
 ///
 /// `file_path` is the on-disk path of the document (module resolution). `source` is the text
 /// to parse and typecheck (may be unsaved editor content).
+///
+/// What's shown of a name is what holds wherever the code it's in runs: a parameter's type,
+/// not the argument of some call.
 pub fn ide_query_at_position(
   source: &str,
   file_path: &Path,
@@ -1097,74 +299,170 @@ pub fn ide_query_at_position(
   line: u32,
   character: u32,
 ) -> IdeQueryResult {
-  let Some(byte_offset) = line_character_utf16_to_byte_offset(source, line, character) else {
-    return IdeQueryResult {
-      hover: None,
-      definition: None,
-      error: Some("invalid position (line out of range)".into()),
-    };
+  let nothing = |error: Option<String>| IdeQueryResult {
+    hover: None,
+    definition: None,
+    error,
   };
-
+  let Some(byte_offset) = line_character_utf16_to_byte_offset(source, line, character) else {
+    return nothing(Some("invalid position (line out of range)".into()));
+  };
   let parse = parse(source);
   if !parse.errors.is_empty() {
-    return IdeQueryResult {
-      hover: None,
-      definition: None,
-      error: Some("parse errors".into()),
-    };
+    return nothing(Some("parse errors".into()));
   }
   let Some(root) = Root::cast(parse.syntax()) else {
-    return IdeQueryResult {
-      hover: None,
-      definition: None,
-      error: Some("failed to build AST".into()),
-    };
+    return nothing(Some("failed to build AST".into()));
   };
-
+  let Some(name) = name_at(&root, byte_offset) else {
+    return nothing(None);
+  };
   let (tycheck, files) = match typecheck_from_root(root.clone(), file_path, project_root) {
     Ok(t) => t,
-    Err(e) => {
-      return IdeQueryResult {
-        hover: None,
-        definition: None,
-        error: Some(e),
-      };
-    }
+    Err(e) => return nothing(Some(e)),
   };
-
-  if let Some(found) = method_query(
-    &tycheck,
-    &files,
-    source,
-    file_path,
-    project_root,
-    byte_offset,
-  ) {
+  if let Some(found) = method_query(&tycheck, &files, source, file_path, project_root, &name) {
     return found;
   }
-  let definition = ide_goto_definition(&root, source, file_path, project_root, byte_offset);
-  let doc = hover_documentation(&root, source, file_path, byte_offset, definition.as_ref());
-  let reference = tycheck
-    .hir_db
-    .as_ref()
-    .ref_hir_idx_at_byte_offset(byte_offset);
-  // An imported item is shown with the module it's from.
-  let module = reference
-    .and_then(|idx| referenced_name(&tycheck, &idx))
-    .and_then(|name| defining_module(&name, &files, project_root))
-    .unwrap_or_else(|| duckstruct_module_display(file_path, project_root));
-  let hover = reference
-    .and_then(|idx| tycheck.ty_at_hir_expr(&idx))
-    .map(|ty| format_ty_for_hover(&ty))
-    .or_else(|| hover_top_level_let_binding_name(&root, byte_offset, &tycheck))
-    .map(|ty| tycheck.diagnostics.unqualified(&ty))
-    .map(|ty| format_hover_markdown(&module, &ty, doc.as_deref()));
 
+  let backend = std_backend(std_backend_from_manifest_dir(project_root));
+  let site = resolve::declaration_of(&name, &root, source, file_path, project_root, backend)
+    .or_else(|| field_read(&tycheck, &files, &name, source, file_path));
+  let value = value_at(&tycheck, &files, &name, site.as_ref());
+  let hover = site
+    .as_ref()
+    .and_then(written_declaration)
+    // A field read has a type of its own, which a generic struct's declaration doesn't say.
+    .or_else(|| {
+      let value = value?;
+      let ty = tycheck.ty_db.expr(&value).ty();
+      // One of the compiler's own, such as `push`: it has no declaration to go by.
+      let built_in = site.is_none() && matches!(ty, Ty::Function { .. });
+      match ty.written().to_string().strip_prefix("f(") {
+        Some(rest) if built_in => Some(format!("f {}({}", name.text(), rest)),
+        _ => Some(shown_value(&tycheck, name.text(), value)),
+      }
+    })
+    .map(|text| {
+      let module = match site.as_ref().map(|s| &s.source.origin) {
+        Some(Origin::File(path)) => duckstruct_module_display(path, project_root),
+        Some(Origin::Std(module)) => module.clone(),
+        Some(Origin::Prelude) => "prelude".to_string(),
+        None => duckstruct_module_display(file_path, project_root),
+      };
+      let docs = site.as_ref().and_then(Site::declaration);
+      let docs = docs.and_then(|d| docs_of(&d));
+      let text = tycheck.diagnostics.unqualified(&text);
+      format_hover_markdown(&module, &text, docs.as_deref())
+    });
+  let definition = site.and_then(|site| match &site.source.origin {
+    Origin::File(path) => Some(IdeLocationJson {
+      uri: path_to_file_uri(path),
+      range: text_range_to_lsp_range(&site.source.text, site.span),
+    }),
+    Origin::Std(_) | Origin::Prelude => None,
+  });
   IdeQueryResult {
     hover,
     definition,
     error: None,
   }
+}
+
+/// Where the field `name` reads is declared, when it's a struct's.
+fn field_read(
+  tycheck: &TyCheck,
+  files: &diagnostics::SourceFiles,
+  name: &SyntaxToken,
+  source: &str,
+  file_path: &Path,
+) -> Option<Site> {
+  let read = tycheck.named_at(name.text_range())?;
+  let TypedExpr::ObjectFieldAccess { object, .. } = tycheck.ty_db.expr(&read) else {
+    return None;
+  };
+  let Ty::Instance(owner, ..) = tycheck.ty_db.expr(object).ty() else {
+    return None;
+  };
+  let here = Origin::File(file_path.to_path_buf());
+  // A linked module's is named with its module (`lib/shapes/Circle`).
+  let (origin, text, owner) = match owner.rsplit_once('/') {
+    None => (here, source.to_string(), &owner[..]),
+    Some((module, owner)) => {
+      let file = files.get(&module.replace('/', "::"))?;
+      let origin = match (file.path.strip_prefix("std::"), &file.uri) {
+        (Some(module), _) => Origin::Std(module.to_string()),
+        (None, Some(uri)) => Origin::File(uri.strip_prefix("file://")?.into()),
+        (None, None) => return None,
+      };
+      (origin, file.source.clone(), owner)
+    }
+  };
+  Source::new(origin, text)?.field(owner, name.text())
+}
+
+/// What the checker made of `name`, declared at `site`.
+fn value_at(
+  tycheck: &TyCheck,
+  files: &diagnostics::SourceFiles,
+  name: &SyntaxToken,
+  site: Option<&Site>,
+) -> Option<TypedDatabaseIdx> {
+  let is_function =
+    |value: &TypedDatabaseIdx| matches!(tycheck.ty_db.expr(value), TypedExpr::FunctionDef(_));
+  // A function is what its definition says, also where it calls itself, before all of that
+  // is known.
+  let declared = site.and_then(|site| match &site.source.origin {
+    Origin::File(path) => {
+      // (However each path is written.)
+      let is_it = |uri: &str| {
+        let file = uri.strip_prefix("file://").map(Path::new);
+        file.is_some_and(|file| path_to_file_uri(file) == path_to_file_uri(path))
+      };
+      match files
+        .iter()
+        .find(|(_, f)| f.uri.as_deref().is_some_and(is_it))
+      {
+        Some((module, _)) => defined_in(tycheck, module, name.text()),
+        None => tycheck.named_at(site.span),
+      }
+    }
+    Origin::Std(module) => defined_in(tycheck, module, name.text()),
+    Origin::Prelude => None,
+  });
+  if let Some(function) = declared.filter(is_function) {
+    return Some(function);
+  }
+  let used = || {
+    // A path is its last name's value.
+    let parent = name.parent()?;
+    let is_last = parent
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .filter(|t| t.kind() == SyntaxKind::Identifier)
+      .last()
+      .as_ref()
+      == Some(name);
+    let is_use = matches!(
+      parent.kind(),
+      SyntaxKind::VariableReference | SyntaxKind::PathExpression
+    );
+    if !is_last || !is_use {
+      return None;
+    }
+    let offset = u32::from(name.text_range().start()) as usize;
+    tycheck.referred_to(&tycheck.hir_db.ref_hir_idx_at_byte_offset(offset)?)
+  };
+  tycheck
+    .named_at(name.text_range())
+    .or_else(used)
+    .or(declared)
+}
+
+/// What the item `name` of the linked module `module` is.
+fn defined_in(tycheck: &TyCheck, module: &str, name: &str) -> Option<TypedDatabaseIdx> {
+  let definition = tycheck.ty_db.definition(&hir::qualified(module, name))?;
+  Some(*definition.value())
 }
 
 /// Hover and definition for a trait method call (`area` in `c.area()`) the checker resolved:
@@ -1175,16 +473,25 @@ fn method_query(
   source: &str,
   file_path: &Path,
   project_root: Option<&Path>,
-  byte_offset: usize,
+  name: &SyntaxToken,
 ) -> Option<IdeQueryResult> {
-  let offset = syntax::TextSize::try_from(byte_offset).ok()?;
-  let (impl_fn, hir_fn) = tycheck.method_call_at(offset)?;
+  let (impl_fn, hir_fn) = tycheck.method_call_at(name.text_range())?;
   let db = &tycheck.hir_db;
-  let ty = format_ty_for_hover(&tycheck.ty_db.expr(&impl_fn).ty());
-  let ty = tycheck.diagnostics.unqualified(&ty);
-  let name_range = match db.get_expr(&hir_fn) {
-    hir::expr::Expr::Function { ast, .. } => ast.name().map(|t| t.text_range()),
+  let shown = shown_value(tycheck, name.text(), impl_fn);
+  let shown = tycheck.diagnostics.unqualified(&shown);
+  let written = match db.get_expr(&hir_fn) {
+    hir::expr::Expr::Function { ast, .. } => ast.name(),
     _ => None,
+  };
+  let docs = written
+    .as_ref()
+    .and_then(|name| docs_of(&name.parent()?))
+    .filter(|_| !db.is_from_prelude(hir_fn));
+  let location = |uri: String, source: &str| {
+    written.as_ref().map(|name| IdeLocationJson {
+      uri,
+      range: text_range_to_lsp_range(source, name.text_range()),
+    })
   };
   // Where the impl is: the prelude, a linked module (its file, if it has one), or here.
   let (module, definition) = if db.is_from_prelude(hir_fn) {
@@ -1195,27 +502,16 @@ fn method_query(
       Some(std_module) => std_module.to_string(),
       None => duckstruct_module_display(Path::new(&file.path), project_root),
     };
-    let definition = file
-      .uri
-      .clone()
-      .zip(name_range)
-      .map(|(uri, range)| IdeLocationJson {
-        uri,
-        range: text_range_to_lsp_range(&file.source, range),
-      });
+    let definition = file.uri.clone().and_then(|uri| location(uri, &file.source));
     (shown, definition)
   } else {
-    let definition = name_range.map(|range| IdeLocationJson {
-      uri: path_to_file_uri(file_path),
-      range: text_range_to_lsp_range(source, range),
-    });
     (
       duckstruct_module_display(file_path, project_root),
-      definition,
+      location(path_to_file_uri(file_path), source),
     )
   };
   Some(IdeQueryResult {
-    hover: Some(format_hover_markdown(&module, &ty, None)),
+    hover: Some(format_hover_markdown(&module, &shown, docs.as_deref())),
     definition,
     error: None,
   })
@@ -1233,7 +529,7 @@ fn ty_display_for_def(tycheck: &TyCheck, name: &str) -> String {
   tycheck
     .ty_db
     .definition_expr(name)
-    .map(|e| format_ty_for_hover(&e.ty()))
+    .map(|e| e.ty().written().to_string())
     .unwrap_or_default()
 }
 
@@ -1281,6 +577,19 @@ fn collect_top_level_symbols_ast(
             name: n.clone(),
             kind: "struct".into(),
             ty: ty_display_for_def(tycheck, &n),
+            file: file.display().to_string(),
+            range: text_range_to_lsp_range(source, nt.text_range()),
+          });
+        }
+      }
+      Stmt::EnumDef(def) => {
+        if let Some(nt) = def.name() {
+          let n = nt.text().to_string();
+          out.push(IdeSymbol {
+            module: module.to_string(),
+            name: n.clone(),
+            kind: "enum".into(),
+            ty: n,
             file: file.display().to_string(),
             range: text_range_to_lsp_range(source, nt.text_range()),
           });
@@ -1381,7 +690,7 @@ mod tests {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert_eq!(
       r.hover.as_deref(),
-      Some("**main**\n\n```duckstruct\n1\n```")
+      Some("**main**\n\n```duckstruct\nx: number = 1\n```")
     );
     let def = r.definition.expect("goto x");
     assert!(def.uri.contains("main.ds"));
@@ -1407,7 +716,7 @@ mod tests {
     // Shown with the module it's from.
     assert_eq!(
       r.hover.as_deref(),
-      Some("**helper**\n\n```duckstruct\n1\n```")
+      Some("**helper**\n\n```duckstruct\nONE: number = 1\n```")
     );
     let def = r.definition.expect("goto ONE");
     assert!(def.uri.contains("helper.ds"));
@@ -1512,7 +821,7 @@ mod tests {
     let r = ide_query_at_position(src, &main_ds, None, line, col);
     assert_eq!(
       r.hover.as_deref(),
-      Some("**main**\n\n```duckstruct\n5\n```")
+      Some("**main**\n\n```duckstruct\nlimit: number = 5\n```")
     );
     assert_eq!(r.definition.expect("goto limit").range.start.line, 0);
   }
@@ -1529,7 +838,9 @@ mod tests {
       let r = ide_query_at_position(src, &main_ds, None, at_line, at_col);
       assert_eq!(
         r.hover,
-        Some(format!("**main**\n\n```duckstruct\n{hover}\n```"))
+        Some(format!(
+          "**main**\n\n```duckstruct\n{name}: number = {hover}\n```"
+        ))
       );
       assert_eq!(r.definition.expect("goto").range.start.line, line);
     }
@@ -1559,7 +870,10 @@ mod tests {
     );
     let hover = r.hover.expect("hover");
     assert!(hover.starts_with("**lib::shapes**"), "{hover}");
-    assert!(hover.contains("(Circle, number) => Circle"), "{hover}");
+    assert!(
+      hover.contains("f grow(c: Circle, by: number): Circle"),
+      "{hover}"
+    );
   }
 
   /// The prelude's own code isn't the file's: its references don't answer for the file's
@@ -1575,7 +889,7 @@ mod tests {
       let r = ide_query_at_position(&src, &main_ds, None, line, col);
       assert_eq!(
         r.hover.as_deref(),
-        Some("**main**\n\n```duckstruct\n5\n```")
+        Some("**main**\n\n```duckstruct\ntotal: number = 5\n```")
       );
     }
   }
@@ -1623,8 +937,265 @@ mod tests {
     assert!(r.error.is_none(), "{:?}", r.error);
     let h = r.hover.expect("hover on p");
     assert!(
-      h.contains("name") && (h.contains("'duck'") || h.contains("duck")),
+      h.contains("p: { name: string }"),
       "expected structured object hover, got: {h}"
     );
+  }
+
+  /// What hover shows of the `nth` whole word `name` in `source` (without its module and
+  /// docs), and the line and column its definition is at.
+  fn at(source: &str, name: &str, nth: usize) -> (Option<String>, Option<(u32, u32)>) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("main.ds");
+    fs::write(&path, source).unwrap();
+    let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let found = source
+      .match_indices(name)
+      .map(|(at, _)| at)
+      .filter(|at| {
+        !is_word(source[..*at].chars().next_back())
+          && !is_word(source[at + name.len()..].chars().next())
+      })
+      .nth(nth)
+      .expect("the name");
+    let (line, col) = byte_offset_to_line_character_utf16(source, found);
+    let r = ide_query_at_position(source, &path, None, line, col);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let shown = r.hover.map(|h| {
+      let code = h.split("```duckstruct\n").nth(1).expect("a fence");
+      code.split("\n```").next().unwrap_or_default().to_string()
+    });
+    let start = r.definition.map(|d| d.range.start);
+    (shown, start.map(|s| (s.line, s.character)))
+  }
+
+  fn shown(source: &str, name: &str, nth: usize) -> String {
+    at(source, name, nth).0.expect("a hover")
+  }
+
+  /// A call's argument isn't what its parameter is: it's one call's, and only there.
+  #[test]
+  fn ide_a_parameter_isnt_shown_as_a_calls_argument() {
+    let source = "let MOST = 100\n\
+      f can_buy(quantity: number) = quantity >= 1 && quantity <= MOST\n\
+      test \"t\" {\n  assert(can_buy(1) && !can_buy(101))\n}\n";
+    for nth in 0..3 {
+      assert_eq!(
+        at(source, "quantity", nth),
+        (Some("quantity: number".to_string()), Some((1, 10)))
+      );
+    }
+    assert_eq!(shown(source, "MOST", 1), "MOST: number = 100");
+    let function = "f can_buy(quantity: number): boolean";
+    assert_eq!(shown(source, "can_buy", 0), function);
+    assert_eq!(shown(source, "can_buy", 2), function);
+  }
+
+  /// A function is shown whole where it calls itself, and where it's used before it.
+  #[test]
+  fn ide_a_function_is_the_same_wherever_its_named() {
+    let source = "f first() = fact(3)\n\
+      f fact(n: number): number = if n < 2 { 1 } else { n * fact(n - 1) }\n";
+    for nth in 0..3 {
+      assert_eq!(
+        at(source, "fact", nth),
+        (Some("f fact(n: number): number".to_string()), Some((1, 2)))
+      );
+    }
+  }
+
+  /// The comment above a function is about it, not about the names in it.
+  #[test]
+  fn ide_docs_are_the_names_own() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("main.ds");
+    let source = "let a = 1   // Of a.\nf g(x: number) = x\n// Of h.\nf h(y: number) = y + g(y)\n";
+    fs::write(&path, source).unwrap();
+    let hover = |line, character| {
+      let r = ide_query_at_position(source, &path, None, line, character);
+      r.hover.expect("a hover")
+    };
+    assert!(hover(3, 2).contains("Of h."));
+    assert!(!hover(3, 4).contains("Of h."));
+    assert!(!hover(3, 17).contains("Of h."));
+    assert!(!hover(1, 2).contains("Of a."));
+  }
+
+  /// Names are found in every construct that binds them, and by every one that uses them.
+  #[test]
+  fn ide_definitions_of_names_bound_by_patterns_and_loops() {
+    for (source, name, nth, definition) in [
+      (
+        "f g(v: number | string) = match v { number n => n, string s => s }",
+        "n",
+        1,
+        (0, 43),
+      ),
+      (
+        "f g(v: number | string) = match v { number n => n, string s => s }",
+        "v",
+        1,
+        (0, 4),
+      ),
+      (
+        "let { x, at: [first, ...rest] } = { x: 1, at: [2, 3] }\nprint(rest)",
+        "rest",
+        1,
+        (0, 24),
+      ),
+      (
+        "for { w, h } in [{ w: 1, h: 2 }] where w > 0 { h }",
+        "h",
+        2,
+        (0, 9),
+      ),
+      ("let w = 1\nfor w in [w] { w }", "w", 2, (0, 4)),
+      ("let w = 1\nfor w in [w] { w }", "w", 3, (1, 4)),
+      ("for x in [1] |0| |acc, i| acc + i", "acc", 1, (0, 18)),
+      ("while n > 1 |100| |n| n / 2", "n", 0, (0, 19)),
+      (
+        "f g(r: Option<number>) = {\n  let Option::Some { value } = r else { 0 }\n  value\n}",
+        "value",
+        1,
+        (1, 21),
+      ),
+      (
+        "trait T { f t(self): number; }\nimpl T for number { f t(self) = self }",
+        "self",
+        2,
+        (1, 24),
+      ),
+      ("f g(a: number, b = 1) = a + b\ng(1, b=2)", "b", 2, (0, 15)),
+    ] {
+      let (hover, found) = at(source, name, nth);
+      assert_eq!(found, Some(definition), "{name} {nth} in {source}");
+      assert!(hover.is_some(), "{name} {nth} in {source}");
+    }
+  }
+
+  /// Types: in annotations, in literals and patterns, and where they're declared.
+  #[test]
+  fn ide_types_show_their_declaration() {
+    let source = "struct Duck { name: string }\n// After it.\n\
+      enum Pond { Dry, Wet { ducks: [Duck] } }\n\
+      f g(p: Pond) = match p { Pond::Wet { ducks } => ducks, Pond::Dry => [] }\n";
+    let duck = "struct Duck { name: string }";
+    for nth in 0..2 {
+      assert_eq!(
+        at(source, "Duck", nth),
+        (Some(duck.to_string()), Some((0, 7)))
+      );
+    }
+    assert_eq!(at(source, "Pond", 1).1, Some((2, 5)));
+    assert_eq!(
+      at(source, "Wet", 1),
+      (
+        Some("Pond::Wet { ducks: [Duck] }".to_string()),
+        Some((2, 17))
+      )
+    );
+    assert_eq!(shown(source, "ducks", 1), "ducks: [Duck]");
+    assert_eq!(
+      shown("let a = Option::None", "Option", 0),
+      "enum Option<T> { Some { value: T }, None }"
+    );
+  }
+
+  /// A field that's read goes to the struct's.
+  #[test]
+  fn ide_a_field_goes_to_its_declaration() {
+    let source = "struct Duck { name: string, quacks: number }\nf g(d: Duck) = d.quacks\n";
+    assert_eq!(
+      at(source, "quacks", 1),
+      (Some("quacks: number".to_string()), Some((0, 28)))
+    );
+    let r = query_in_project(
+      &[("lib/shapes.ds", SHAPES)],
+      "use root::lib::shapes::{ Circle }\nf g(c: Circle) = c.r\n",
+      "r\n",
+    );
+    let def = r.definition.expect("goto r");
+    assert!(def.uri.ends_with("lib/shapes.ds"), "{}", def.uri);
+    assert_eq!((def.range.start.line, def.range.start.character), (0, 20));
+  }
+
+  /// The names in a `use`, and an enum it imports with its variants.
+  #[test]
+  fn ide_imports_go_to_the_module() {
+    let module = "pub enum Shape { Dot, Square { side: number } }\npub f ring(r: number) = r\n";
+    let files = [("lib/shapes.ds", module)];
+    let main = "use root::lib::shapes::{ Shape, ring }\nprint(ring(1))\nlet d = Shape::Dot\n";
+    for (needle, start) in [
+      ("ring }", (1, 6)),
+      ("ring(1", (1, 6)),
+      ("Shape,", (0, 9)),
+      ("Dot", (0, 17)),
+      ("shapes::", (0, 0)),
+    ] {
+      let r = query_in_project(&files, main, needle);
+      let def = r.definition.unwrap_or_else(|| panic!("goto {needle}"));
+      assert!(def.uri.ends_with("lib/shapes.ds"), "{}", def.uri);
+      assert_eq!(
+        (def.range.start.line, def.range.start.character),
+        start,
+        "{needle}"
+      );
+    }
+    let hover = query_in_project(&files, main, "ring }")
+      .hover
+      .expect("hover");
+    assert!(hover.contains("f ring(r: number): number"), "{hover}");
+  }
+
+  /// The standard library has no file to go to, but says what its items are.
+  #[test]
+  fn ide_standard_library_items_are_shown() {
+    let r = query_in_project(
+      &[],
+      "use json::{ stringify, Json }\nprint(stringify(Json::Null))\n",
+      "stringify(",
+    );
+    let hover = r.hover.expect("hover");
+    assert!(hover.starts_with("**json**"), "{hover}");
+    assert!(
+      hover.contains("f stringify(value: Json): string"),
+      "{hover}"
+    );
+    assert!(r.definition.is_none());
+  }
+
+  /// `with let` closes what it opens with a call nobody wrote, which isn't what's hovered.
+  #[test]
+  fn ide_with_lets_hidden_call_isnt_shown() {
+    let source = "struct Door { name: string }\ntrait Closes { f close(self); }\n\
+      impl Closes for Door { f close(self) = print(self.name) }\n\
+      f open(name: string) = Door { name }\nwith let d = open(\"a\") { d.name }\n";
+    assert_eq!(shown(source, "open", 1), "f open(name: string): Door");
+    assert_eq!(shown(source, "d", 1), "d: Door");
+  }
+
+  /// Every name in every example and test program can be asked about.
+  #[test]
+  fn ide_queries_never_panic() {
+    let programs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/programs");
+    let mut asked = 0;
+    for entry in fs::read_dir(programs).unwrap().flatten().step_by(19) {
+      let path = entry.path();
+      if path.extension().is_none_or(|e| e != "ds") {
+        continue;
+      }
+      let source = fs::read_to_string(&path).unwrap();
+      let parsed = parse(&source);
+      let names = parsed.syntax().descendants_with_tokens();
+      let names = names.filter_map(SyntaxElement::into_token);
+      let names = names.filter(|t| t.kind() == SyntaxKind::Identifier);
+      for name in names.step_by(13) {
+        let offset = u32::from(name.text_range().start()) as usize;
+        let (line, col) = byte_offset_to_line_character_utf16(&source, offset);
+        ide_query_at_position(&source, &path, None, line, col);
+        asked += 1;
+      }
+    }
+    assert!(asked > 20, "{asked}");
   }
 }

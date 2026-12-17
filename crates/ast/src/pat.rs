@@ -1,4 +1,4 @@
-use syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
+use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pat {
@@ -11,6 +11,19 @@ pub enum Pat {
 }
 
 impl Pat {
+  /// The names it binds, in order, and where each is written. `_` binds nothing.
+  pub fn names(&self) -> Vec<Ident> {
+    match self {
+      Self::Ident(ident) if ident.name == "_" => Vec::new(),
+      Self::Ident(ident) => vec![ident.clone()],
+      Self::Array(array) => array.items.iter().flat_map(Self::names).collect(),
+      Self::Object(object) => object.items.iter().flat_map(|(_, p)| p.names()).collect(),
+      Self::Rest(rest) => rest.name.iter().cloned().collect(),
+      Self::Typed(typed) => typed.inner().map(|p| p.names()).unwrap_or_default(),
+      Self::Literal(_) => Vec::new(),
+    }
+  }
+
   /// A pattern node: `{ x, y: alias, z: { ... } }` or `[a, _, [b]]`. Names in a pattern
   /// are tokens, nested patterns are child nodes, so this walks both in order.
   pub fn cast(node: SyntaxNode) -> Option<Self> {
@@ -20,9 +33,7 @@ impl Pat {
           .children_with_tokens()
           .filter_map(|el| match el {
             SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
-              Some(Pat::Ident(Ident {
-                name: t.text().to_string(),
-              }))
+              Some(Pat::Ident(Ident::new(&t)))
             }
             SyntaxElement::Node(n) => Pat::cast(n),
             _ => None,
@@ -37,24 +48,24 @@ impl Pat {
           .children_with_tokens()
           .filter_map(SyntaxElement::into_token)
           .find(|t| t.kind() == SyntaxKind::Identifier)
-          .map(|t| t.text().to_string()),
+          .map(|t| Ident::new(&t)),
         span: node.text_range(),
       }),
       SyntaxKind::StructPattern => {
         // `key` binds field `key` to a variable of the same name; `key: alias` to `alias`;
         // `key: <pattern>` destructures the field further.
         let mut items = Vec::new();
-        let mut key: Option<String> = None;
+        let mut key: Option<Ident> = None;
         let mut after_colon = false;
         for el in node.children_with_tokens() {
           match el {
             SyntaxElement::Token(t) => match t.kind() {
               SyntaxKind::Identifier => {
-                let name = t.text().to_string();
+                let name = Ident::new(&t);
                 match key.take() {
-                  Some(k) if after_colon => items.push((k, Pat::Ident(Ident { name }))),
+                  Some(k) if after_colon => items.push((k.name, Pat::Ident(name))),
                   Some(k) => {
-                    items.push((k.clone(), Pat::Ident(Ident { name: k })));
+                    items.push((k.name.clone(), Pat::Ident(k)));
                     key = Some(name);
                   }
                   None => key = Some(name),
@@ -64,7 +75,7 @@ impl Pat {
               SyntaxKind::Colon => after_colon = true,
               SyntaxKind::Comma | SyntaxKind::RightBrace => {
                 if let Some(k) = key.take() {
-                  items.push((k.clone(), Pat::Ident(Ident { name: k })));
+                  items.push((k.name.clone(), Pat::Ident(k)));
                 }
                 after_colon = false;
               }
@@ -72,7 +83,7 @@ impl Pat {
             },
             SyntaxElement::Node(n) => {
               if let (Some(k), true, Some(p)) = (key.take(), after_colon, Pat::cast(n)) {
-                items.push((k, p));
+                items.push((k.name, p));
               }
               after_colon = false;
             }
@@ -90,6 +101,17 @@ impl Pat {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
   pub name: String,
+  /// Where the name is written.
+  pub span: TextRange,
+}
+
+impl Ident {
+  pub(crate) fn new(token: &SyntaxToken) -> Self {
+    Self {
+      name: token.text().to_string(),
+      span: token.text_range(),
+    }
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,7 +133,7 @@ impl Literal {
     self.0.children().find_map(crate::expr::Expr::cast)
   }
 
-  pub fn span(&self) -> syntax::TextRange {
+  pub fn span(&self) -> TextRange {
     self.0.text_range()
   }
 }
@@ -129,15 +151,15 @@ impl Typed {
   /// The name or pattern after the type, if any.
   pub fn inner(&self) -> Option<Pat> {
     self.0.children_with_tokens().find_map(|el| match el {
-      SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => Some(Pat::Ident(Ident {
-        name: t.text().to_string(),
-      })),
+      SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
+        Some(Pat::Ident(Ident::new(&t)))
+      }
       SyntaxElement::Node(n) => Pat::cast(n),
       _ => None,
     })
   }
 
-  pub fn span(&self) -> syntax::TextRange {
+  pub fn span(&self) -> TextRange {
     self.0.text_range()
   }
 }
@@ -145,6 +167,6 @@ impl Typed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rest {
   /// `None` for a bare `...`, which binds nothing.
-  pub name: Option<String>,
-  pub span: syntax::TextRange,
+  pub name: Option<Ident>,
+  pub span: TextRange,
 }

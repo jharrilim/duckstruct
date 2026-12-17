@@ -13,6 +13,7 @@ mod index;
 mod interpolation;
 pub(crate) mod maps;
 mod methods;
+mod names;
 mod narrowing;
 mod opaque;
 mod ops;
@@ -97,11 +98,8 @@ pub struct TyCheck {
   module_calls: CallPath,
   #[allow(unused)]
   pub diagnostics: Diagnostics,
-  /// Types at **use sites** for variable and path reference HIR expressions.
-  ///
-  /// `infer_variable_ref` returns the defining expression's index, so hover cannot use the
-  /// returned `TypedDatabaseIdx` alone to distinguish a reference from its definition.
-  pub expr_ty_at_use_site: FxIndexMap<DatabaseIdx, Ty>,
+  /// What the checked file's names are, for an editor to show (see `names.rs`).
+  names: names::Names,
   /// Built-in methods on primitives (e.g. array `length`), from `duckstruct-std` when compiling.
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
@@ -113,9 +111,6 @@ pub struct TyCheck {
   pub(crate) pure_methods_in_progress: std::cell::RefCell<FxHashSet<TypedDatabaseIdx>>,
   /// See [`TyCheck::uses_block_names`].
   block_methods: FxHashSet<TypedDatabaseIdx>,
-  /// The trait method calls in the checked file's own code (not a linked module's): where
-  /// each method's name is written, and the impl it calls. For hover and go to definition.
-  pub method_calls: Vec<(TextRange, TypedDatabaseIdx)>,
   struct_names: FxHashSet<String>,
   /// Each generic struct's type parameters (`Pair` to `A`, `B`); an enum's variants have
   /// the enum's.
@@ -326,7 +321,7 @@ impl TyCheck {
       hir_db: Rc::new(hir_db),
       ty_db: TypedDatabase::default(),
       diagnostics,
-      expr_ty_at_use_site: FxIndexMap::default(),
+      names: names::Names::default(),
       primitive_methods: None,
       trait_requirements,
       impl_registry: FxHashSet::default(),
@@ -334,7 +329,6 @@ impl TyCheck {
       impl_method_sources: FxHashMap::default(),
       pure_methods_in_progress: Default::default(),
       block_methods: FxHashSet::default(),
-      method_calls: Vec::new(),
       struct_names,
       struct_params,
       type_param_scope: Vec::new(),
@@ -399,11 +393,6 @@ impl TyCheck {
         through: self.module_calls.clone(),
       });
     before
-  }
-
-  /// Type of a variable/path **reference** HIR expression, if recorded during inference.
-  pub fn ty_at_hir_expr(&self, idx: &DatabaseIdx) -> Option<Ty> {
-    self.expr_ty_at_use_site.get(idx).cloned()
   }
 
   /// Infers types for all statements in the HIR database.
@@ -612,7 +601,11 @@ impl TyCheck {
         } => {
           let value_span = self.hir_db.get_expr(value).span();
           scope.start_let(name);
+          let written = *value;
           let value = self.infer_value(scope, value, module_map);
+          if let Some(span) = self.hir_db.name_span(&written) {
+            self.note_name(written, span, value);
+          }
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
           if let Some(annotation) = ty {

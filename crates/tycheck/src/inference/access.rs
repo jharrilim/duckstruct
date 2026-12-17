@@ -539,14 +539,18 @@ impl TyCheck {
   ) -> TypedDatabaseIdx {
     let typed_object = self.infer_expr(scope, object, module_map);
     let object_name = self.query_object_name(object).map(str::to_string);
-    self.field_access(
+    let read = self.field_access(
       scope,
       typed_object,
       field,
       ast.span(),
       object_name,
       module_map,
-    )
+    );
+    if let Some(span) = ast.field_span() {
+      self.note_name(*object, span, read);
+    }
+    read
   }
 
   /// Reading `field` of the already-typed `typed_object`. `object_name` names the object

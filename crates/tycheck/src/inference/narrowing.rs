@@ -204,6 +204,11 @@ impl TyCheck {
       for (var, ty) in &bindings {
         let binding = self.alloc_binding(var, ty.clone());
         scope.define(var.clone(), binding);
+        if case.binding.as_ref() == Some(var) {
+          if let Some(span) = self.hir_db.name_span(&case.body) {
+            self.note_name(case.body, span, binding);
+          }
+        }
       }
       // A pattern's names and tests, in order. A test that may fail makes the case cover
       // nothing, as a guard does.
