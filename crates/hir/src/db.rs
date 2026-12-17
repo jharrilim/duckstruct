@@ -69,6 +69,15 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
   byte_problems: Vec<ast::expr::ByteProblem>,
+  /// What's wrong in regex literals' patterns, each with the range of the character it's
+  /// at, which the checker reports.
+  regex_problems: Vec<(TextRange, crate::regex::RegexProblem)>,
+  /// A `let` for each regex literal lowered and not yet given to its file: the literal
+  /// names it, so its pattern is compiled once, as the program starts (see
+  /// [`Database::take_regex_lets`]).
+  regex_lets: Vec<Stmt>,
+  /// How many regex literals have been lowered, for each `let`'s name.
+  regex_count: usize,
   /// Whether the code being lowered is a standard library module's, which may declare
   /// `opaque struct`s.
   pub(crate) standard_library: bool,
@@ -358,6 +367,50 @@ impl Database {
     &self.byte_problems
   }
 
+  /// What's wrong in the program's regex literals.
+  pub fn regex_problems(&self) -> &[(TextRange, crate::regex::RegexProblem)] {
+    &self.regex_problems
+  }
+
+  /// The `let`s of the regex literals lowered since the last call, which go at the start
+  /// of the file they're in: each `re"..."` names one, compiled as the program starts.
+  pub(crate) fn take_regex_lets(&mut self) -> Vec<Stmt> {
+    std::mem::take(&mut self.regex_lets)
+  }
+
+  /// `re"..."`: a reference to a `let` of its compiled pattern, which
+  /// [`Database::take_regex_lets`] gives its file. A pattern with a problem is reported,
+  /// and stands for one that matches nothing.
+  fn lower_regex(&mut self, ast: ast::expr::RegexLit) -> DatabaseIdx {
+    let span = ast.span();
+    let (pattern, spans) = ast.pattern();
+    let pattern = match crate::regex::check(&pattern) {
+      Ok(()) => pattern,
+      Err(problem) => {
+        let at = spans.get(problem.at).copied().unwrap_or(span);
+        self.regex_problems.push((at, problem));
+        "[^\\x{0}-\\x{10FFFF}]".to_string()
+      }
+    };
+    let name = format!("__ds_regex{}", self.regex_count);
+    self.regex_count += 1;
+    let value = self.lower_as_if("regex::__literal(\"\")", span);
+    let arg = match &self.exprs[value] {
+      Expr::FunctionCall { args, .. } => args.first().copied(),
+      _ => None,
+    };
+    if let Some(Expr::String { s, .. }) = arg.map(|a| &mut self.exprs[a]) {
+      *s = pattern;
+    }
+    self.regex_lets.push(Stmt::VariableDef {
+      name: name.clone(),
+      value,
+      pub_vis: false,
+      ty: None,
+    });
+    self.lower_as_if(&name, span)
+  }
+
   /// Each `opaque` written outside the standard library, which alone may declare
   /// `opaque struct`s.
   pub fn misplaced_opaques(&self) -> &[TextRange] {
@@ -512,7 +565,8 @@ impl Database {
       .stmts()
       .flat_map(|stmt| self.lower_stmts(stmt))
       .collect();
-    for stmt in stmts.into_iter() {
+    let regex_lets = self.take_regex_lets();
+    for stmt in regex_lets.into_iter().chain(stmts) {
       match &stmt {
         Stmt::VariableDef { name, .. } => {
           self.define(name.clone(), stmt);
@@ -1099,6 +1153,7 @@ impl Database {
           });
           self.exprs.alloc(Expr::Bytes { bytes, ast })
         }
+        ast::Expr::RegexLit(ast) => self.lower_regex(ast),
         ast::Expr::BooleanLit(ast) => self.exprs.alloc(Expr::Boolean {
           b: ast.parse(),
           ast,

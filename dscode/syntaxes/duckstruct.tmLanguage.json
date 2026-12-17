@@ -34,6 +34,15 @@
     "string": {
       "patterns": [
         {
+          "name": "string.regexp.duckstruct",
+          "begin": "\\b(re)\"",
+          "beginCaptures": { "1": { "name": "storage.type.string.duckstruct" } },
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.duckstruct", "match": "\\\\." }
+          ]
+        },
+        {
           "name": "string.quoted.double.bytes.duckstruct",
           "begin": "\\b(b)\"",
           "beginCaptures": { "1": { "name": "storage.type.string.duckstruct" } },

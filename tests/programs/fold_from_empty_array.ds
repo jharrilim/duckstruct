@@ -1,0 +1,11 @@
+// A fold that starts from `[]` and loops over its accumulator: the loop runs over what
+// the accumulator has become, not over the empty array it started as.
+struct Input { n: number }
+let input = match Input::decode("{\"n\": 3}") { Result::Ok { value } => value, Result::Err { error } => Input { n: 0 } }
+
+f cat(a: [number], b: [number]): [number] = for x in b |a| |acc| acc.push(x)
+
+let nested = for k in 0..input.n |[]| |acc| for x in acc |[k]| |a| a.push(x)
+print(nested.length())
+let called = for k in 0..input.n |[]| |acc| cat([k], acc)
+print((for x in called "" + x).join(","))

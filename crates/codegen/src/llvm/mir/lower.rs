@@ -4988,7 +4988,19 @@ impl Lowerer<'_, '_> {
     // The accumulator's kind is fixed here, before the body is lowered: a union of the
     // initial value's and the loop's type when they differ (`|Tree::Leaf|`, where
     // iterations give a `Tree::Node`). Each iteration's value is put into it.
-    let init = match self.kind_of_possible(lp.ty) {
+    let whole = self.kind_of_possible(lp.ty);
+    // Starting from `[]`, an array of nothing yet: the array the loop makes, or a loop
+    // over the accumulator in the body would be one over an empty array, which never runs.
+    let starts_empty = match whole {
+      Some(whole @ Kind::Array(_)) if lp.acc_init.is_some() && whole != b.kind(init) => {
+        matches!(b.kind(init), Kind::Array(_))
+          && self.array_elem(b.kind(init))?.is_none()
+          && self.array_elem(whole)?.is_some()
+      }
+      _ => false,
+    };
+    let init = match whole {
+      Some(whole) if starts_empty => self.coerce(b, init, whole)?,
       // The loop's kind itself, when the start converts into it (`Result::Ok` of a `Cat`
       // into one of a `Cat | Dog`).
       Some(whole)

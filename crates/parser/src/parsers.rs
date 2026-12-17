@@ -72,6 +72,14 @@ pub(super) fn string_literal(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::String)
 }
 
+pub(super) fn regex_literal(p: &mut Parser) -> CompletedMarker {
+  p.expect(TokenKind::Regex);
+
+  let m = p.start();
+  p.bump();
+  m.complete(p, SyntaxKind::Regex)
+}
+
 pub(super) fn bytes_literal(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::Bytes);
 
@@ -168,6 +176,7 @@ pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
             | TokenKind::Boolean
             | TokenKind::String
             | TokenKind::Bytes
+            | TokenKind::Regex
             | TokenKind::StringStart
             | TokenKind::LeftBracket
             | TokenKind::Identifier

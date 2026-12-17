@@ -70,7 +70,9 @@ impl ParseError {
       return "parse::unmatched_delimiter";
     }
     match self.unrecognized() {
-      Some(Unrecognized::String | Unrecognized::Bytes) => "parse::unterminated_string",
+      Some(Unrecognized::String | Unrecognized::Bytes | Unrecognized::Regex) => {
+        "parse::unterminated_string"
+      }
       Some(Unrecognized::Comment) => "parse::unterminated_comment",
       Some(Unrecognized::Character(_)) => "parse::unknown_character",
       None => "parse::expected",
@@ -109,6 +111,7 @@ impl ParseError {
     match self.unrecognized() {
       Some(Unrecognized::String) => return "unterminated string".to_string(),
       Some(Unrecognized::Bytes) => return "unterminated byte literal".to_string(),
+      Some(Unrecognized::Regex) => return "unterminated regex literal".to_string(),
       Some(Unrecognized::Comment) => return "unterminated comment".to_string(),
       Some(Unrecognized::Character(c)) => return format!("unknown character `{}`", c),
       None => {}
@@ -178,6 +181,7 @@ impl ParseError {
     match self.unrecognized() {
       Some(Unrecognized::String) => "this string is never closed".to_string(),
       Some(Unrecognized::Bytes) => "this byte literal is never closed".to_string(),
+      Some(Unrecognized::Regex) => "this regex literal is never closed".to_string(),
       Some(Unrecognized::Comment) => "this comment is never closed".to_string(),
       Some(Unrecognized::Character(_)) => "not part of the language".to_string(),
       None => match self.found {
@@ -234,6 +238,7 @@ impl ParseError {
     match self.unrecognized() {
       Some(Unrecognized::String) => Some("end the string with `\"`".to_string()),
       Some(Unrecognized::Bytes) => Some("end the byte literal with `\"`".to_string()),
+      Some(Unrecognized::Regex) => Some("end the regex literal with `\"`".to_string()),
       Some(Unrecognized::Comment) => Some(
         "end the comment with `*/`; a `/*` inside it opens another, which needs its own"
           .to_string(),
@@ -283,6 +288,7 @@ impl ParseError {
           | TokenKind::Number
           | TokenKind::String
           | TokenKind::Bytes
+          | TokenKind::Regex
           | TokenKind::Boolean,
         ),
         Some(text),
@@ -334,6 +340,9 @@ impl ParseError {
     if text.starts_with("b\"") {
       return Some(Unrecognized::Bytes);
     }
+    if text.starts_with("re\"") {
+      return Some(Unrecognized::Regex);
+    }
     // A string, or the rest of one after a value's `}`, with no closing quote.
     if text.starts_with('"') || (text.starts_with('}') && text.len() > 1) {
       Some(Unrecognized::String)
@@ -347,6 +356,8 @@ enum Unrecognized {
   String,
   /// A byte literal with no closing quote.
   Bytes,
+  /// A regex literal with no closing quote.
+  Regex,
   Comment,
   Character(char),
 }

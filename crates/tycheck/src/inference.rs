@@ -439,6 +439,16 @@ impl TyCheck {
           .with_help(help),
       );
     }
+    for (span, problem) in self.hir_db.regex_problems().to_vec() {
+      self.diagnostics.push(
+        Diagnostic::error(
+          "parse::regex_literal",
+          "this regex literal doesn't compile".to_string(),
+          span,
+        )
+        .with_primary_label(problem.reason),
+      );
+    }
     self.report_misplaced_opaques();
     for span in self.hir_db.misplaced_uses().to_vec() {
       self.diagnostics.push(

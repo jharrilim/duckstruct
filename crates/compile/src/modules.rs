@@ -75,9 +75,15 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   let mut deps = Vec::new();
   // `Shape::decode(text)` and `Shape::from_json(value)` read JSON with the `json` module,
   // and `Shape::encode(shape)` and `Shape::to_json(shape)` write it: they bring it in
-  // without a `use`. So does `Duck::from_row(row)` the `sqlite` module.
+  // without a `use`. So does `Duck::from_row(row)` the `sqlite` module, and a `re"..."`
+  // the `regex` module.
   let decodes = method_path(ast, &["decode", "from_json", "encode", "to_json"]).is_some();
   let reads_rows = method_path(ast, &["from_row"]).is_some();
+  // A `re"..."` literal is compiled by the `regex` module.
+  let regex_literal = ast
+    .syntax()
+    .descendants_with_tokens()
+    .any(|t| t.kind() == syntax::SyntaxKind::Regex);
   for stmt in ast.stmts() {
     if let ast::Stmt::Use(use_stmt) = stmt {
       if let Some(path) = use_stmt.path() {
@@ -101,6 +107,9 @@ pub fn collect_use_deps(ast: &Root) -> Vec<String> {
   }
   if reads_rows && !deps.iter().any(|d| d == "sqlite") {
     deps.push("sqlite".to_string());
+  }
+  if regex_literal && !deps.iter().any(|d| d == "regex") {
+    deps.push("regex".to_string());
   }
   deps
 }
@@ -1155,6 +1164,43 @@ impl Double for number { f double(self) = self * 2 }
 
   const DOUBLE: &str =
     "pub trait Double { f double(self); }\nimpl Double for number { f double(self) = self * 2 }\n";
+
+  #[test]
+  fn a_regex_literal_needs_no_use() {
+    // The literal links the `regex` module, and its type's methods come with it.
+    let (t, out) = check(
+      "let words = re\"\\w+\".find_all(\"a b\")\nprint(words.length())\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    // Naming its type is an import, as for any module's.
+    let (t, out) = check(
+      "use regex::{ Regex }\nf count(r: Regex, s: string) = r.find_all(s).length()\nprint(count(re\"x\", \"xax\"))\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+  }
+
+  #[test]
+  fn a_regex_literal_that_doesnt_compile_is_reported_where_it_breaks() {
+    let (_, out) = check("let r = re\"ab(c[d-a]\"\nprint(r.is_match(\"x\"))\n", &[]);
+    insta::assert_snapshot!(out);
+  }
+
+  #[test]
+  fn regex_compile_is_a_function_of_the_type() {
+    let (_, out) = check(
+      "use regex::{ Regex }\nmatch Regex::compile(\"a+\") {\n  Result::Ok { value } => print(value.is_match(\"caat\")),\n  Result::Err { error } => print(error.message()),\n}\n",
+      &[],
+    );
+    assert!(!out.contains("error"), "{out}");
+    // Only a standard library type has one.
+    let (_, out) = check(
+      "struct Regex { x: number }\nprint(Regex::compile(\"a\"))\n",
+      &[],
+    );
+    assert!(out.contains("error"), "{out}");
+  }
 
   #[test]
   fn a_trait_method_needs_its_trait_in_scope() {

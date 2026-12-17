@@ -11,6 +11,7 @@ pub mod pat;
 mod prelude;
 mod prune;
 mod reach;
+pub mod regex;
 mod rows;
 mod stable_ids;
 pub mod stmt;
