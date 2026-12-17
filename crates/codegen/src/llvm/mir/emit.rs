@@ -592,6 +592,52 @@ impl<'ctx> Emitter<'_, 'ctx> {
     Ok(())
   }
 
+  /// `os`'s write of a number, boolean or string, as `print` writes it, to the file descriptor
+  /// `fd` (a double), then a newline if `line`. Straight to it, as `print` is, so nothing is
+  /// kept back: a prompt without a newline is on the screen at once.
+  fn write(
+    &self,
+    kind: Kind,
+    value: BasicValueEnum<'ctx>,
+    fd: BasicValueEnum<'ctx>,
+    line: BasicValueEnum<'ctx>,
+  ) -> Result<(), String> {
+    let builder = self.builder;
+    let i32_t = self.context.i32_type();
+    let fd = e(builder.build_float_to_signed_int(fd.into_float_value(), i32_t, "fd"))?;
+    let with_line =
+      crate::llvm::strings::c_string(self.module, "print_s_fmt", "%s\n")?.as_pointer_value();
+    let alone =
+      crate::llvm::strings::c_string(self.module, "write_s_fmt", "%s")?.as_pointer_value();
+    let fmt = e(builder.build_select(line.into_int_value(), with_line, alone, "fmt"))?;
+    let text = match kind {
+      Kind::Number => {
+        let write = crate::stdlib::write_number_function(self.context, self.module)?;
+        e(builder.build_call(write, &[value.into(), fd.into(), fmt.into()], ""))?;
+        return Ok(());
+      }
+      Kind::Str => value,
+      Kind::Bool => {
+        let true_str = crate::llvm::strings::c_string(self.module, "bool_true", "true")?;
+        let false_str = crate::llvm::strings::c_string(self.module, "bool_false", "false")?;
+        e(builder.build_select(
+          value.into_int_value(),
+          true_str.as_pointer_value(),
+          false_str.as_pointer_value(),
+          "bool_str",
+        ))?
+      }
+      _ => {
+        return Err("LLVM backend: `os` writes a number, boolean or string".to_string());
+      }
+    };
+    let dprintf = self.module.get_function("dprintf").ok_or_else(|| {
+      "LLVM backend: dprintf not declared (include print in externals)".to_string()
+    })?;
+    e(builder.build_call(dprintf, &[fd.into(), fmt.into(), text.into()], ""))?;
+    Ok(())
+  }
+
   fn op(
     &self,
     func: &Function,
@@ -829,6 +875,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       Op::Print(v) => {
         self.print(func.kind(*v), value(v))?;
+        None
+      }
+      Op::Write { value: v, fd, line } => {
+        self.write(func.kind(*v), value(v), value(fd), value(line))?;
         None
       }
       Op::ReadFile(p) => call(external("read")?, &[value(p).into()])?,

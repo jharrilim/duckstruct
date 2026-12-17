@@ -1,0 +1,35 @@
+// skip-js: `os` needs a native build
+// Writing to stdout as `print` does, with a newline or without, and to stderr (which
+// tests/programs.rs's `stdout_and_stderr` reads).
+use os::{ args, eprint, stdout, stderr }
+
+struct Point { x: number, y: number }
+enum Color { Red, Rgb { r: number } }
+
+// Worked out as it runs, so each kind of value is written by the program itself.
+let n = args().length()
+let out = stdout()
+out.write("> ")
+out.write(n)
+out.write(" ")
+out.write(n == 0)
+out.print("")
+out.write("a")
+out.write("")
+out.print("b")
+out.print(1.5 + n)
+out.print(-0 * (n + 1))
+out.print("ü${n}")
+out.print(Point { x: n, y: 2 })
+out.print([Color::Red, Color::Rgb { r: n }])
+out.print(["k": n])
+out.print(if n == 0 { "zero" } else { n })
+out.print(if n == 1 { "one" } else { n })
+// The same as `print`.
+print(Point { x: n, y: 2 })
+stdout().print("another `Writer` is the same")
+// To stderr, which isn't this test's output.
+eprint("to stderr " + n)
+stderr().write(n)
+stderr().print("")
+out.write("the end, without a newline")

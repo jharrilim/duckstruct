@@ -126,6 +126,7 @@ impl Display for Op {
       Op::ArrayRest(a, from, trailing) => write!(f, "array_rest {} {} {}", a, from, trailing),
       Op::Call { func, args } => write!(f, "call {}({})", func, list(args)),
       Op::Print(v) => write!(f, "print {}", v),
+      Op::Write { value, fd, line } => write!(f, "write {} to {} line {}", value, fd, line),
       Op::ReadFile(v) => write!(f, "read_file {}", v),
       Op::IsNull(v) => write!(f, "is_null {}", v),
       Op::FileErrorKind { path, write } => write!(

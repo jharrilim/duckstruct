@@ -1,6 +1,6 @@
-//! Standard library `os` module (`use os::{ env, args, exit, run, spawn, stdin }`): the
-//! program and the system it runs on: its environment variables, its arguments, its exit
-//! status, its stdin, and running other programs (see docs/design/process.md), which gives a
+//! Standard library `os` module (`use os::{ env, args, exit, run, spawn, stdin, eprint }`):
+//! the program and the system it runs on: its environment variables, its arguments, its exit
+//! status, its stdin, stdout and stderr, and running other programs (see docs/design/process.md), which gives a
 //! `ProcessError` (which programs using the module get in their prelude) when one can't be.
 //!
 //! - `__env_has(name)`: whether the variable is set (to anything, `""` included).
@@ -25,6 +25,8 @@
 //!   same each time, so what one read has taken in and not given is there for the next. In
 //!   `net.c`, as it's read as a child's stdout is.
 //! - `__os_is_tty()`: whether stdin is a terminal (`isatty`).
+//! - `__os_write(x, fd, line)`: writes `x` to stdout (1) or stderr (2) as `print` does, and
+//!   then a newline if `line`. It takes what `print` takes, and is lowered as it is.
 //!
 //! Native only (docs/design/targets.md). Nothing here is worked out when compiling: the
 //! environment and the arguments are those the program runs with. The module refuses an empty
@@ -182,6 +184,31 @@ pub f stdin(): Stdin = Stdin { handle: __os_stdin() }
 
 // Whether the program's stdin is a terminal, rather than a pipe, a file or nothing.
 pub f is_tty(): boolean = __os_is_tty()
+
+// The program's stdout or stderr, to write to as `print` does: straight away, with nothing
+// kept back, so a prompt without a newline is on the screen before what's typed after it.
+pub opaque struct Writer { fd: number }
+
+// The program's stdout, where `print` writes.
+pub f stdout(): Writer = Writer { fd: 1 }
+
+// The program's stderr, for what isn't its output: messages, progress, warnings.
+pub f stderr(): Writer = Writer { fd: 2 }
+
+// `print`, to stderr.
+pub f eprint(x) = __os_write(x, 2, true)
+
+trait Writes {
+  f print(self, x);
+  f write(self, x);
+}
+
+impl Writes for Writer {
+  // `x` and a newline, as `print` writes them.
+  f print(self, x) = __os_write(x, self.fd, true)
+  // `x` alone, without a newline.
+  f write(self, x) = __os_write(x, self.fd, false)
+}
 
 impl Reads for Stdin {
   f read(self): Task<Result<Option<bytes>, ProcessError>> = {
@@ -350,6 +377,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_end", crate::net::close_ty),
     external("__os_stdin", arg_count_ty),
     external("__os_is_tty", is_tty_ty),
+    external("__os_write", os_write_ty),
     external("__net_read", crate::net::read_ty),
     external("__net_write", crate::net::write_ty),
     external("__net_close_write", crate::net::handle_ty),
@@ -406,6 +434,13 @@ fn arg_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::Number(None)],
     ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+fn os_write_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic, Ty::Number(None), Ty::Boolean(None)],
+    ret: None,
   }
 }
 

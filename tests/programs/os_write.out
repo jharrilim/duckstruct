@@ -1,0 +1,13 @@
+> 0 true
+ab
+1.5
+-0
+ü0
+Point { x: 0, y: 2 }
+[Color::Red, Color::Rgb { r: 0 }]
+["k": 0]
+zero
+0
+Point { x: 0, y: 2 }
+another `Writer` is the same
+the end, without a newline

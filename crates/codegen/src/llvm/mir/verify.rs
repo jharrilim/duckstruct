@@ -576,6 +576,13 @@ fn check_kinds(
     Op::ReadFile(v) | Op::IsNull(v) | Op::FileErrorKind { path: v, .. } => {
       expect(*v, "a string", |k| k == Kind::Str)
     }
+    Op::Write { value, fd, line } => {
+      expect(*value, "a number, a bool or a string", |k| {
+        matches!(k, Kind::Number | Kind::Bool | Kind::Str)
+      });
+      expect(*fd, "a number", |k| k == Kind::Number);
+      expect(*line, "a bool", |k| k == Kind::Bool);
+    }
     Op::WriteFile(a, b) => {
       expect(*a, "a string", |k| k == Kind::Str);
       expect(*b, "a string or bytes", |k| {

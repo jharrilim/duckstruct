@@ -799,6 +799,95 @@ if what == "child" {
   }
 }
 
+/// `os`'s stdout and stderr: what goes to each, in the order it's written when they're the
+/// same pipe, as nothing is kept back, and kept when the program ends in the middle of a line.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn stdout_and_stderr() {
+  let source = r#"
+use os::{ args, eprint, exit, stdout, stderr }
+use time::{ sleep }
+
+f later(text: string) = {
+  sleep(1).await
+  stderr().write(text)
+  text.length()
+}
+
+let what = args()[0]
+if what == "both" {
+  print("out 1")
+  eprint("err 1")
+  stdout().write("out 2 ")
+  stderr().print(2)
+  stdout().print(true)
+  eprint(["err", "3"])
+}
+if what == "partial" {
+  stdout().write("no newline")
+  stderr().write("nor here")
+  exit(3)
+}
+if what == "async" {
+  let n = later("a").await + sync later("b")
+  eprint("")
+  print(n)
+}
+if what == "big" {
+  let line = "x".repeat(4096)
+  let all = for _ in 0..256 |""| |acc| acc + line
+  stderr().write(all)
+  print(all.length())
+}
+"#;
+  let program = Program {
+    name: "stdout_and_stderr".to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let run = |what: &str| {
+    let out = Command::new(&exe).arg(what).output().expect("runs");
+    let text = |b: Vec<u8>| String::from_utf8(b).expect("UTF-8");
+    (text(out.stdout), text(out.stderr), out.status.code())
+  };
+  assert_eq!(
+    run("both"),
+    (
+      "out 1\nout 2 true\n".to_string(),
+      "err 1\n2\n[\"err\", \"3\"]\n".to_string(),
+      Some(0)
+    )
+  );
+  // Into the same pipe, in the order they're written.
+  let together = Command::new("sh")
+    .arg("-c")
+    .arg("\"$0\" both 2>&1")
+    .arg(&exe)
+    .output()
+    .expect("runs");
+  assert_eq!(
+    String::from_utf8_lossy(&together.stdout),
+    "out 1\nerr 1\nout 2 2\ntrue\n[\"err\", \"3\"]\n"
+  );
+  assert_eq!(
+    run("partial"),
+    ("no newline".to_string(), "nor here".to_string(), Some(3))
+  );
+  assert_eq!(
+    run("async"),
+    ("2\n".to_string(), "ab\n".to_string(), Some(0))
+  );
+  // All of it, however much the pipe takes at a time.
+  let (out, err, status) = run("big");
+  assert_eq!((out.as_str(), status), ("1048576\n", Some(0)));
+  assert!(err.len() == 1 << 20 && err.bytes().all(|b| b == b'x'));
+}
+
 /// A program that runs many others keeps nothing of them: not a file handle, with barely
 /// enough for one at a time, nor a child the system still remembers.
 #[cfg(all(feature = "llvm", target_os = "linux"))]

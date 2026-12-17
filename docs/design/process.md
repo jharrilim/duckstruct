@@ -1,4 +1,4 @@
-# Processes: `args`, `exit`, `run`, `spawn` and `stdin` in `os`
+# Processes: `args`, `exit`, `run`, `spawn`, stdin, stdout and stderr in `os`
 
 Status: built, all three steps.
 
@@ -277,6 +277,36 @@ which fails on a pipe.
 6. **A program started without a stdin** (fd 0 closed) reads `/dev/null` in its place: an empty
    stdin, as the issue asked.
 
+## Writing to stdout and stderr
+
+Asked for in [jharrilim/duckstruct#6](https://github.com/jharrilim/duckstruct/issues/6), by a
+tool whose stdout has to be one JSON document, and that asks for input after a `> `.
+
+```duckstruct nocheck
+use os::{ eprint, stdout, stderr }
+
+eprint("reading the config")   // a line, to stderr
+stdout().write("> ")           // part of a line
+stderr().print(3)              // the same as eprint(3)
+```
+
+1. **In `os`, not the prelude.** JavaScript is for the browser, whose console has no stderr
+   to speak of and no part of a line, and `os` is native only.
+2. **`eprint(x)`, and `Writer`s for the rest.** `eprint` is the call most programs want.
+   `stdout()` and `stderr()` give a `Writer`, with `print(x)` and `write(x)` (without a
+   newline). Functions named `write` and `write_err` would clash with `file`'s `write`, and a
+   program can't import a name as another. A method can't, and the same two methods cover
+   both streams.
+3. **They take what `print` takes,** and write it as it does: through one leaf,
+   `__os_write(x, fd, line)`, lowered as `print` is (`Op::Write`), with `dprintf` to the file
+   descriptor and the number formatting `print` uses (`ds_write_number`). Bytes are refused
+   as `print` refuses them, where the program calls them.
+4. **Nothing is kept back.** As with `print`, it's written straight to the descriptor, not
+   through stdio's buffer, so a prompt is on the screen at once, the two streams keep their
+   order in one place, and `exit` keeps an unfinished line.
+5. **Not async.** `print` isn't, and a write to a terminal or a pipe that's being read doesn't
+   wait long. One to a pipe nobody reads waits until it is, as `print` does.
+
 ## Tests
 
 - **`args`**: none, several, an empty one, spaces, non-ASCII, not UTF-8; through `ds run . --`.
@@ -309,8 +339,8 @@ Each is a branch with its tests and docs, and is useful without the next.
 ## Later
 
 - **Reading the program's own stdin, and writing to stderr.** Neither can be done today, and a
-  command-line tool soon wants both. The pipes of step 2 would carry stdin. **Fixed after,
-  for stdin:** `stdin()` and `is_tty()`, below. Writing to stderr is still to do.
+  command-line tool soon wants both. The pipes of step 2 would carry stdin. **Fixed after:**
+  `stdin()` and `is_tty()`, then `eprint`, `stdout()` and `stderr()`, both below.
 - **`cwd()`**, the folder the program runs in.
 - **`exec`**, replacing the program, and sending other signals.
 - **Catching signals**, so a server can finish its requests on SIGTERM.

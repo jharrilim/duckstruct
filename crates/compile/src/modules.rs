@@ -1434,6 +1434,38 @@ impl Double for number { f double(self) = self * 2 }
     assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
   }
 
+  /// `os`'s `eprint`, `stdout()` and `stderr()` take what `print` takes: anything but bytes,
+  /// which is an error where they're called, not in `os`.
+  #[test]
+  fn os_writers_take_what_print_takes() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let (_, out) = check_for(
+      "use os::{ eprint, stdout, stderr }\n\
+       struct P { x: number }\n\
+       eprint(\"a\")\neprint(1)\neprint(true)\neprint(P { x: 1 })\neprint([\"a\": 1])\n\
+       stdout().write(\"> \")\nstdout().print(2)\nstderr().write([1, 2])\n\
+       stderr().print(if 1 > 0 { \"a\" } else { 3 })\n",
+      &[],
+      llvm,
+    );
+    assert!(!out.contains("error["), "{out}");
+    let (_, out) = check_for(
+      "use os::{ eprint, stdout, stderr }\n\
+       eprint(b\"a\")\nstdout().write(b\"b\")\nstderr().print(b\"c\")\nprint(\"fine\")\n",
+      &[],
+      llvm,
+    );
+    assert_eq!(out.matches("error[type::print_bytes]").count(), 3, "{out}");
+    assert_eq!(out.matches("error[").count(), 3, "{out}");
+    for at in ["src/main.ds:2:", "src/main.ds:3:", "src/main.ds:4:"] {
+      assert!(out.contains(at), "{at}: {out}");
+    }
+    assert!(
+      out.contains("`eprint`, `print` and `write` don't write bytes"),
+      "{out}"
+    );
+  }
+
   /// JavaScript runs in the browser: a module that needs the system is an error there,
   /// where the program uses it, or at its `use` of the module of its own that does.
   #[test]

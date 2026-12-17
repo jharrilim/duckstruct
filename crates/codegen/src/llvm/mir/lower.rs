@@ -3049,18 +3049,33 @@ impl Lowerer<'_, '_> {
 
   /// `print(v)`, switching on a union's members. Produces 0, as `print` does.
   fn print(&mut self, b: &mut FunctionBuilder, v: Var) -> Result<Var, String> {
+    self.print_to(b, v, None)
+  }
+
+  /// `print`, or with `to`, `os`'s write of `v` to a file descriptor, with a newline or
+  /// without (`Op::Write`'s `fd` and `line`).
+  fn print_to(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    to: Option<(Var, Var)>,
+  ) -> Result<Var, String> {
+    let op = |value| match to {
+      Some((fd, line)) => Op::Write { value, fd, line },
+      None => Op::Print(value),
+    };
     match b.kind(v) {
-      Kind::Union(_) => {
-        self.switch_on_union(b, v, |lowerer, b, member, _| lowerer.print(b, member))
-      }
+      Kind::Union(_) => self.switch_on_union(b, v, |lowerer, b, member, _| {
+        lowerer.print_to(b, member, to)
+      }),
       Kind::Number | Kind::Bool | Kind::Str => {
-        b.emit_void(Op::Print(v));
+        b.emit_void(op(v));
         Ok(b.emit(Kind::Number, Op::Number(0.0)))
       }
       // Anything else, as it's written in a program.
       _ => {
         let text = self.written(b, v)?;
-        b.emit_void(Op::Print(text));
+        b.emit_void(op(text));
         Ok(b.emit(Kind::Number, Op::Number(0.0)))
       }
     }
@@ -3174,6 +3189,16 @@ impl Lowerer<'_, '_> {
           let message = self.expect_kind(b, arg, scope, Kind::Str)?;
           b.terminate(super::Terminator::Fail(message));
           return Ok(self.never_value(b));
+        }
+        // `os`'s stdout and stderr: what `print` writes, to either, with a newline or without.
+        ("__os_write", [x, fd, line]) if is_external => {
+          let v = self.expr(b, x, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          let fd = self.expect_kind(b, fd, scope, Kind::Number)?;
+          let line = self.expect_kind(b, line, scope, Kind::Bool)?;
+          return self.print_to(b, v, Some((fd, line)));
         }
         // `os`'s `exit`, which has checked the status.
         ("__os_exit", [status]) if is_external => {

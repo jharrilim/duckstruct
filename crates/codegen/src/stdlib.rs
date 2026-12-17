@@ -432,6 +432,9 @@ fn add_format_number<'ctx>(
 
 /// Writes a number as text (see [`add_format_number`]).
 pub const FORMAT_NUMBER: &str = "ds_format_number";
+
+/// `(double x, i32 fd, ptr fmt)`: writes `x` as `print` does, with `fmt`, to `fd`.
+pub const WRITE_NUMBER: &str = "ds_write_number";
 /// A number as a new counted string, for `"count: " + n`:
 /// `ds_number_to_string(double) -> i8*`.
 pub const NUMBER_TO_STRING: &str = "ds_number_to_string";
@@ -501,40 +504,46 @@ fn call_value<'ctx>(
   }
 }
 
-/// Adds the body of the `print` function to the module: the number as
-/// [`add_format_number`] writes it, then a newline. `print_fn` must be the
-/// already-declared function (`f_print(double) -> double`), and [`add_number_formatting`]
-/// must have run.
-pub fn add_print_implementation<'ctx>(
-  context: &'ctx Context,
-  module: &Module<'ctx>,
-  builder: &Builder<'ctx>,
-  print_fn: FunctionValue<'ctx>,
-  f64_type: inkwell::types::FloatType<'ctx>,
-) -> Result<(), String> {
-  fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
-    r.map_err(|err| err.to_string())
-  }
-  let ptr_t = context.ptr_type(AddressSpace::default());
-  // Straight to file descriptor 1, not through stdio's `stdout`: a line reaches a pipe
-  // or file when it's printed (as `console.log`'s does), not when the buffer fills or the
-  // program exits, and it keeps its place among stderr's lines, which are written the
-  // same way. `print` in `mir::emit` uses this declaration too.
-  let i32_t = context.i32_type();
-  let dprintf_fn = module.get_function("dprintf").unwrap_or_else(|| {
+fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
+  r.map_err(|err| err.to_string())
+}
+
+/// `dprintf`, declared once. Output goes straight to a file descriptor, not through stdio's
+/// `stdout`: a line reaches a pipe or file when it's printed (as `console.log`'s does), not
+/// when the buffer fills or the program exits, and it keeps its place among stderr's lines,
+/// which are written the same way. `print` in `mir::emit` uses this declaration too.
+fn dprintf<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
+  module.get_function("dprintf").unwrap_or_else(|| {
+    let i32_t = context.i32_type();
     let f = module.add_function(
       "dprintf",
-      i32_t.fn_type(&[i32_t.into(), ptr_t.into()], true),
+      i32_t.fn_type(
+        &[
+          i32_t.into(),
+          context.ptr_type(AddressSpace::default()).into(),
+        ],
+        true,
+      ),
       None,
     );
     f.set_linkage(Linkage::External);
     f
-  });
+  })
+}
+
+/// Writes the number `x` as `print` shows it, with `fmt` to `fd`: `print`'s own `%s\n` if
+/// it's `None`. [`add_number_formatting`] must have run.
+fn write_number<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  x: inkwell::values::BasicValueEnum<'ctx>,
+  fd: inkwell::values::IntValue<'ctx>,
+  fmt: Option<inkwell::values::PointerValue<'ctx>>,
+) -> Result<(), String> {
   let format = module
     .get_function(FORMAT_NUMBER)
     .ok_or("number formatting isn't defined yet")?;
-  builder.position_at_end(context.append_basic_block(print_fn, "entry"));
-  let x = print_fn.get_nth_param(0).unwrap();
   let buf = e(builder.build_alloca(context.i8_type().array_type(32), "num_buf"))?;
   let text = call_value(e(builder.build_call(
     format,
@@ -558,16 +567,70 @@ pub fn add_print_implementation<'ctx>(
     text.into_pointer_value(),
     "shown",
   ))?;
-  let line_fmt =
-    crate::llvm::strings::c_string(module, "print_line_fmt", "%s\n")?.as_pointer_value();
-  let stdout_fd = i32_t.const_int(1, false);
-  e(builder.build_call(
-    dprintf_fn,
-    &[stdout_fd.into(), line_fmt.into(), text.into()],
-    "dprintf",
-  ))?;
+  let fmt = match fmt {
+    Some(fmt) => fmt,
+    None => crate::llvm::strings::c_string(module, "print_line_fmt", "%s\n")?.as_pointer_value(),
+  };
+  let dprintf_fn = dprintf(context, module);
+  e(builder.build_call(dprintf_fn, &[fd.into(), fmt.into(), text.into()], "dprintf"))?;
+  Ok(())
+}
+
+/// Adds the body of the `print` function to the module: the number as
+/// [`add_format_number`] writes it, then a newline. `print_fn` must be the
+/// already-declared function (`f_print(double) -> double`), and [`add_number_formatting`]
+/// must have run.
+pub fn add_print_implementation<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+  builder: &Builder<'ctx>,
+  print_fn: FunctionValue<'ctx>,
+  f64_type: inkwell::types::FloatType<'ctx>,
+) -> Result<(), String> {
+  dprintf(context, module);
+  builder.position_at_end(context.append_basic_block(print_fn, "entry"));
+  let x = print_fn.get_nth_param(0).unwrap();
+  let stdout_fd = context.i32_type().const_int(1, false);
+  write_number(context, module, builder, x, stdout_fd, None)?;
   e(builder.build_return(Some(&f64_type.const_float(0.0))))?;
   Ok(())
+}
+
+/// [`WRITE_NUMBER`], for `os`'s stdout and stderr (`mir::emit`): defined the first time it's
+/// asked for, so a program that doesn't use them hasn't got it.
+pub fn write_number_function<'ctx>(
+  context: &'ctx Context,
+  module: &Module<'ctx>,
+) -> Result<FunctionValue<'ctx>, String> {
+  if let Some(f) = module.get_function(WRITE_NUMBER) {
+    return Ok(f);
+  }
+  let (i32_t, ptr_t) = (
+    context.i32_type(),
+    context.ptr_type(AddressSpace::default()),
+  );
+  let f = module.add_function(
+    WRITE_NUMBER,
+    context.void_type().fn_type(
+      &[context.f64_type().into(), i32_t.into(), ptr_t.into()],
+      false,
+    ),
+    None,
+  );
+  f.set_linkage(Linkage::Private);
+  let builder = context.create_builder();
+  builder.position_at_end(context.append_basic_block(f, "entry"));
+  let param = |i| f.get_nth_param(i).unwrap();
+  write_number(
+    context,
+    module,
+    &builder,
+    param(0),
+    param(1).into_int_value(),
+    Some(param(2).into_pointer_value()),
+  )?;
+  e(builder.build_return(None))?;
+  Ok(f)
 }
 
 /// `read_fn`: `(i8* path) -> i8*`. Reads the entire file into a new counted NUL-terminated

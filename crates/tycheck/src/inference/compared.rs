@@ -78,9 +78,10 @@ impl TyCheck {
     }
   }
 
-  /// Whether `def`, what's called, writes values of any type: `print`, or what `assert` shows its sides with.
+  /// Whether `def`, what's called, writes values of any type: `print`, `os`'s leaf for
+  /// stdout and stderr, or what `assert` shows its sides with.
   pub fn writes_its_arguments(&self, def: &TypedDatabaseIdx) -> bool {
-    matches!(self.ty_db.expr(def), TypedExpr::VariableRef { var, .. } if var == "print" || var == hir::asserts::WRITTEN)
+    matches!(self.ty_db.expr(def), TypedExpr::VariableRef { var, .. } if var == "print" || var == "__os_write" || var == hir::asserts::WRITTEN)
   }
 
   /// `fields`, of an instance of the struct `name`, in the order it declares them.
