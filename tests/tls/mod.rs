@@ -441,6 +441,7 @@ fn http_client_reuses_connections() {
   let source = r#"
 use http::{ Client, Response }
 use os::{ env }
+use time::{ sleep }
 
 let client = Client { timeout: 1500 }
 
@@ -449,14 +450,20 @@ f shown(got: Result<Response, HttpError>): string = match got {
   Result::Err { error } => error.message(),
 }
 
-// Requests one after another.
-f several(url: string, methods: [string]): Task<string> =
-  for method in methods |url| |acc, i| acc + " | " + shown(client.request(method, url).await)
+// Requests one after another, each `pause` milliseconds after the last.
+f several(url: string, methods: [string], pause: number = 0): Task<string> =
+  for method in methods |url| |acc, i| {
+    if pause > 0 { sleep(pause).await }
+    acc + " | " + shown(client.request(method, url).await)
+  }
 
 f url(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
 
 for name in ["STAYS", "STAYS_PLAIN", "CHUNKED", "ONCE", "SAYS_CLOSE", "TWO_LENGTHS", "SAYS_MORE", "CLOSES_ON_SECOND", "CLOSES_ON_SECOND_TLS"] {
-  print(name + several(url(name), ["GET", "GET", "POST"]).await.slice(url(name).length()))
+  // `ONCE` hangs up after its answer without saying it will. A POST sent before that's noticed
+  // fails, rightly, as it isn't safe to send twice: so give it time to be.
+  let pause = if name == "ONCE" { 300 } else { 0 }
+  print(name + several(url(name), ["GET", "GET", "POST"], pause).await.slice(url(name).length()))
 }
 // A request that isn't safe to send twice isn't, and the next is on a new connection.
 print("POSTED" + several(url("CLOSES_ON_SECOND"), ["GET", "POST", "GET"]).await.slice(url("CLOSES_ON_SECOND").length()))
