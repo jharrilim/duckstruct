@@ -376,7 +376,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// Where the bytes `t` first start in the `n` bytes at `p`, or null (`memmem`; at `p`
-  /// when `t` is empty).
+  /// when `t` is empty, which is checked here: macOS's `memmem` gives null for an empty `t`).
   fn find(
     &self,
     b: &inkwell::builder::Builder<'ctx>,
@@ -390,7 +390,9 @@ impl<'ctx> Rc<'_, 'ctx> {
       ptr.fn_type(&[ptr.into(), i64_t.into(), ptr.into(), i64_t.into()], false),
     );
     let lt = self.byte_len(b, t)?;
-    self.call_ptr(b, memmem, &[p.into(), n.into(), t.into(), lt.into()])
+    let at = self.call_ptr(b, memmem, &[p.into(), n.into(), t.into(), lt.into()])?;
+    let empty = e(b.build_int_compare(IntPredicate::EQ, lt, i64_t.const_zero(), "empty"))?;
+    Ok(e(b.build_select(empty, p, at, "at"))?.into_pointer_value())
   }
 
   /// `ds_utf8_step(p, len, i) -> i64`: how many bytes the UTF-8 character at byte `i` takes,

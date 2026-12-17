@@ -172,10 +172,12 @@ print(for i in 0..600 |0| |n| match once().await {
 })
 "#;
   let (_dir, exe) = build("tls_frees_its_connections", source);
-  // Python's own memory is in the figure too, about 10 MB.
+  // Python's own memory is in the figure too, about 10 MB. `ru_maxrss` is in kilobytes on
+  // Linux but in bytes on macOS.
   let script = "import resource, subprocess, sys
 print(subprocess.run(sys.argv[1:], check=True, capture_output=True, text=True).stdout.strip())
-print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)";
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+print(peak // 1024 if sys.platform == 'darwin' else peak)";
   let (stdout, _) = run_with_stderr(
     Command::new("python3")
       .args(["-c", script])
