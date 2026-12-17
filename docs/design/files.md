@@ -79,4 +79,6 @@ and writes isn't.
 ## Later
 
 - A recursive walk, and temporary files.
+- **Reading and writing a part of a file.** **Fixed after:** `open` and `File`, in
+  [open-files.md](open-files.md).
 - Copying, and links: making one, and `info` about a link itself.

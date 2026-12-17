@@ -184,8 +184,12 @@ pub(crate) enum NetOp {
   SignalDone,
   SignalChild,
   ExitBy,
-  /// The `file` module's folders and paths (`files.c`): `__fs(what, path, arg, data)`.
+  /// The `file` module's folders and paths (`files.c`): `__fs(what, path, arg, data)`. And
+  /// its open files: `__fh(what, file, a, b, data)`, something done with one, and
+  /// `__fh_close(file)`.
   Fs,
+  Fh,
+  FhClose,
   /// The `websocket` module's (`websocket.c`): making a connection one, sending a frame,
   /// closing it, a request's key, and what a server must answer that with. (Its reads are
   /// `Read`, of a kind of their own.)
@@ -197,7 +201,7 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 39] = [
+  pub(crate) const ALL: [NetOp; 41] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -232,6 +236,8 @@ impl NetOp {
     NetOp::SignalChild,
     NetOp::ExitBy,
     NetOp::Fs,
+    NetOp::Fh,
+    NetOp::FhClose,
     NetOp::WsOpen,
     NetOp::WsWrite,
     NetOp::WsEnd,
@@ -259,6 +265,8 @@ impl NetOp {
       "__os_signal_child" => return Some(NetOp::SignalChild),
       "__os_exit_by" => return Some(NetOp::ExitBy),
       "__fs" => return Some(NetOp::Fs),
+      "__fh" => return Some(NetOp::Fh),
+      "__fh_close" => return Some(NetOp::FhClose),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -302,6 +310,8 @@ impl NetOp {
       NetOp::SignalChild => "signal_child",
       NetOp::ExitBy => "exit_by",
       NetOp::Fs => "fs",
+      NetOp::Fh => "fh",
+      NetOp::FhClose => "fh_close",
       NetOp::WsOpen => "ws_open",
       NetOp::WsWrite => "ws_write",
       NetOp::WsEnd => "ws_end",
@@ -327,7 +337,8 @@ impl NetOp {
       | NetOp::Within
       | NetOp::SignalNext
       | NetOp::SignalDone
-      | NetOp::ExitBy => &[Kind::Number],
+      | NetOp::ExitBy
+      | NetOp::FhClose => &[Kind::Number],
       NetOp::SignalSet | NetOp::SignalChild => &[Kind::Number, Kind::Number],
       NetOp::Turn => &[Kind::Str, Kind::Number],
       NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
@@ -346,6 +357,13 @@ impl NetOp {
       ],
       NetOp::SendTo => &[Kind::Number, Kind::Bytes, Kind::Str, Kind::Str],
       NetOp::Fs => &[Kind::Number, Kind::Str, Kind::Str, Kind::Bytes],
+      NetOp::Fh => &[
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Bytes,
+      ],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write | NetOp::WsEnd => &[Kind::Number, Kind::Bytes],
       NetOp::WsWrite => &[Kind::Number, Kind::Number, Kind::Bytes],
@@ -387,6 +405,7 @@ impl NetOp {
         | NetOp::SignalDone
         | NetOp::SignalChild
         | NetOp::ExitBy
+        | NetOp::FhClose
         | NetOp::WsOpen
         | NetOp::WsEnd
     )

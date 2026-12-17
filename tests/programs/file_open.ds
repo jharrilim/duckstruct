@@ -1,0 +1,128 @@
+// skip-js: `file` needs a native build
+// Open files: read and written a part at a time, at a cursor or at an offset, appended to,
+// cut short, made to reach the disk, and locked; and each way of opening one.
+use file::{ open, read, info, File, OpenMode, SeekFrom }
+use time::{ within, sleep }
+
+f message(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+f line(r: Result<Option<string>, FileError>): string = match r {
+  Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
+  Result::Err { error } => error.message(),
+}
+
+// Written at the cursor, then read back a line at a time: `\r\n` and a last line without
+// one, text that isn't ASCII, and an empty line.
+with let out = open("log.txt", mode=OpenMode::Write).await? {
+  print(out.write_text("first\r\nsécond\n\nlast").await?)
+  print(out.position().await?)
+}
+with let log = open("log.txt").await? {
+  print(line(log.read_line().await))
+  print(line(log.read_line().await))
+  // The cursor is after what was given, not what was read ahead.
+  print(log.position().await?)
+  print(line(log.read_line().await))
+  print(line(log.read_line().await))
+  print(line(log.read_line().await))
+  print(log.read(4).await?)
+  // Anywhere, without moving the cursor; fewer bytes at the end, and none past it.
+  print(log.read_at(7, 7).await?.to_text())
+  print(log.read_at(20, 100).await?.to_text())
+  print(log.read_at(100, 5).await?.length())
+  print(log.seek(0 - 4, SeekFrom::End).await?)
+  print(log.read_to_end().await?.to_text())
+  print(log.seek(7).await?)
+  print(log.read(2).await?)
+  print(log.seek(2, SeekFrom::Current).await?)
+  print(log.size().await?)
+  // Opened to read: not to write.
+  print(message(log.write_text("x").await))
+  print(message(log.seek(0 - 1).await))
+}
+
+// Records appended from two handles land one after another, in the order they were asked
+// for, even when nothing waits between them.
+with let a = open("records.bin", mode=OpenMode::Append, permissions="600").await? {
+  with let b = open("records.bin", mode=OpenMode::Append).await? {
+    let _ = a.write_text("a1;")
+    let _ = b.write_text("b1;")
+    print(a.write_text("a2;").await?)
+    // Appending writes only at the end.
+    print(message(b.write_at(0, b"zz").await))
+  }
+}
+print(read("records.bin").await?)
+print(info("records.bin").await?.mode)
+
+// Opened to update: never emptied, written anywhere, cut short or made longer, and made to
+// reach the disk.
+with let u = open("records.bin", mode=OpenMode::Update).await? {
+  print(u.write_at(0, b"A").await?)
+  print(u.truncate(4).await?)
+  print(u.read_to_end().await?.to_text())
+  print(u.truncate(6).await?)
+  print(u.size().await?)
+  print(u.sync_to_disk().await?)
+  print(u.position().await?)
+  print(u.write_text("!").await?)
+}
+print(read("records.bin").await?.to_bytes().to_hex())
+
+// Cut short after reading a line: what was read ahead past the cut is gone too.
+with let w = open("lines.txt", mode=OpenMode::Update).await? {
+  print(w.write_text("aa\nbb\ncc").await?)
+  print(w.seek(0).await?)
+  print(line(w.read_line().await))
+  print(w.truncate(4).await?)
+  print(w.read_to_end().await?.to_text())
+}
+
+// Each way of opening, where it can't.
+print(message(open("records.bin", mode=OpenMode::New).await))
+print(message(open("missing.txt").await))
+print(message(open("no-such-dir/x.txt", mode=OpenMode::Write).await))
+print(message(open(".").await))
+print(message(open("x.txt", mode=OpenMode::Write, permissions="9").await))
+with let fresh = open("fresh.txt", mode=OpenMode::New).await? {
+  print(fresh.size().await?)
+}
+// Write empties a file that's there.
+with let again = open("fresh.txt", mode=OpenMode::Write).await? {
+  print(again.write_text("abc").await?)
+}
+with let again = open("fresh.txt", mode=OpenMode::Write).await? {
+  print(again.size().await?)
+}
+
+// Closed: once, and then nothing can be done with it.
+let gone = open("log.txt").await?
+print(gone.close())
+print(gone.close())
+print(message(gone.read().await))
+print(message(gone.lock().await))
+
+// Locks belong to a handle: another one, here or in another program, can't have it too,
+// and waits for it.
+with let one = open("store.lock", mode=OpenMode::Update).await? {
+  with let two = open("store.lock", mode=OpenMode::Update).await? {
+    print(one.try_lock().await?)
+    print(two.try_lock().await?)
+    print(two.try_lock(shared=true).await?)
+    print(message(within(30, two.lock()).await))
+    let later = f(held: File) = { await sleep(40); print("unlocking"); held.unlock().await }
+    let _ = later(one)
+    print(two.lock().await?)
+    print(one.try_lock().await?)
+    // Shared, with each other.
+    print(two.unlock().await?)
+    print(one.lock(shared=true).await?)
+    print(two.try_lock(shared=true).await?)
+  }
+}
+// Closing let go of them.
+with let three = open("store.lock", mode=OpenMode::Update).await? {
+  print(three.try_lock().await?)
+}
