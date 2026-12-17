@@ -58,9 +58,6 @@ monotonic(): f64
 - **`monotonic()` has a fraction:** `CLOCK_MONOTONIC` natively (1 on Linux, 6 on macOS; the
   backend builds for the machine it runs on), `performance.now()` in a page. Short things are
   what it's for, and whole milliseconds would hide them.
-- **Methods delegate to typed functions.** In the module's `impl`, `"a" + __render(self, ...)`
-  reached the JavaScript generator as an unreported type error; each method calls a function
-  of a `DateTime` instead. (A separate fix for the checker is noted as its own task.)
 - **Errors name `DateTime::parse`, not `__DateTime__parse`.** The checker's "this argument
   doesn't fit" message now writes a standard library type's function as it's called, which
   fixes `Regex::compile`'s too.

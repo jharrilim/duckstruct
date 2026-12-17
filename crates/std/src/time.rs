@@ -379,21 +379,17 @@ pub trait Calendar {
   f in_offset(self, offset: i32): DateTime;
 }
 
-// RFC 3339, with milliseconds and the offset (`Z` for UTC).
-f __iso(d: DateTime): string = {
-  let year = if d.year >= 0 && d.year <= 9999 { __pad(d.year, 4) }
-    else { (if d.year < 0 { "-" } else { "+" }) + __pad(if d.year < 0 { 0 - d.year } else { d.year }, 6) }
-  year + __render(d, "-%m-%dT%H:%M:%S.%3f") + (if d.offset == 0 { "Z" } else { __offset_text(d.offset, true) })
-}
-
-// (Each method is a function of a `DateTime`, whose type its body then knows.)
 impl Calendar for DateTime {
   // The date and time as `pattern` says, with `strftime`'s codes (see the reference).
   f format(self, pattern: string) = __render(self, pattern)
 
   // RFC 3339, with milliseconds and the offset (`Z` for UTC): what `DateTime::parse` reads
   // back as the same instant, at the same offset.
-  f to_iso(self) = __iso(self)
+  f to_iso(self) = {
+    let year = if self.year >= 0 && self.year <= 9999 { __pad(self.year, 4) }
+      else { (if self.year < 0 { "-" } else { "+" }) + __pad(if self.year < 0 { 0 - self.year } else { self.year }, 6) }
+    year + __render(self, "-%m-%dT%H:%M:%S.%3f") + (if self.offset == 0 { "Z" } else { __offset_text(self.offset, true) })
+  }
 
   // The same instant in UTC, where the program runs, or at another offset.
   f to_utc(self) = __DateTime__utc(self.ms)
