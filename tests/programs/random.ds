@@ -1,0 +1,66 @@
+// The `random` module. What it gives is different each run, so this prints what must hold
+// of it: lengths, ranges, the UUID's form, that a shuffle keeps its elements, that two
+// draws differ, and counts close enough to even that an off-by-one would show.
+use random::{ bytes, uuid, int, float, choice, shuffle }
+
+struct Input { n: i32, words: [string] }
+let input = match Input::decode("{\"n\": 60000, \"words\": [\"ant\", \"bee\", \"cat\", \"dog\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, words: [] },
+}
+
+// Bytes: as many as asked, and two draws of 16 differ.
+print(bytes(16).length())
+print(bytes(0).length())
+print(bytes(70000).length())
+print(bytes(16) != bytes(16))
+
+// UUIDs: the form, version 4 and variant 10, and two differ.
+let id = uuid()
+print(id.length())
+print(for i in [8, 13, 18, 23] { id.slice(i, i + 1) })
+print(id.slice(14, 15))
+print(["8", "9", "a", "b"].contains(id.slice(19, 20)))
+print(id == id.to_lowercase())
+print(uuid() != uuid())
+
+// `int`: within `low..high`, every value turns up, and about as often.
+let faces = for i in 0..input.n |[:]| |m| {
+  let r = int(1, 7)
+  m.set(r, m.get_or(r, 0) + 1)
+}
+print(faces.keys().sort())
+print(for k in 1..7 { faces.get_or(k, 0) > 9000 && faces.get_or(k, 0) < 11000 })
+print(int(-3, -2))
+print(for i in 0..1000 |true| |ok| { let r = int(-2147483648, 2147483647)
+  ok && r >= -2147483648 && r < 2147483647 })
+
+// `float`: from 0 up to 1, averaging a half.
+let sum = for i in 0..input.n |0.0| |s| {
+  let x = float()
+  if x < 0.0 || x >= 1.0 { s + 1000000.0 } else { s + x }
+}
+let mean = sum / (input.n as f64)
+print(mean > 0.49 && mean < 0.51)
+
+// `choice`: one of them, or `None`.
+let picked = for i in 0..200 |[:]| |m| {
+  match choice(input.words) {
+    Option::Some { value } => m.set(value, true),
+    Option::None => m,
+  }
+}
+print(picked.keys().sort())
+let none: [string] = []
+print(choice(none))
+
+// `shuffle`: the same elements, each order about as likely.
+print(shuffle(input.words).sort())
+print(shuffle(none))
+let firsts = for i in 0..(input.n / 6) |[:]| |m| {
+  let w = shuffle(input.words)[0]
+  m.set(w, m.get_or(w, 0) + 1)
+}
+print(for w in input.words { firsts.get_or(w, 0) > 2000 && firsts.get_or(w, 0) < 3000 })
+let many = for i in 0..input.n { i }
+print(shuffle(many).sort() == many)

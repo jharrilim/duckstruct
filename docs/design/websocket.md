@@ -211,6 +211,10 @@ has answered. The test for that waits longer than the timeout, over TLS.
 A public `random` module is worth having, with a design of its own: whether it can be
 seeded, and what it gives in the browser. Nothing here should decide that by accident.
 
+Built after: the `random` module ([random.md](random.md)), unseeded and over
+`crypto.getRandomValues` in the browser. Its native leaves use `getentropy` as this does;
+the runtime's own masking bytes still come from `websocket.c`.
+
 ### 8. The name `connect`
 
 `net` has a `connect` too, and a `use` can't rename what it brings in, so a file can't use
