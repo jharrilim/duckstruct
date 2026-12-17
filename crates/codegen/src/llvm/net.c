@@ -243,6 +243,14 @@ void ds_files_drop(void *task);
 void ds_out_of_time(void *watch);
 #endif
 
+#ifdef DS_SIGNALS
+/* Signals (`signals.c`): what to watch to hear of one, or -1; what to do then; and ending
+ * the handlers' waits when there's nothing else to wait for. */
+int ds_signals_fd(void);
+void ds_signals_arrived(void);
+int ds_signals_quiet(void);
+#endif
+
 /* A task that finishes at a time, by `now_ms()`, or else a `within` to tell; and how many timers were set before it, as
  * those due together go off in the order they were set. */
 typedef struct {
@@ -1495,7 +1503,13 @@ void *ds_net_address(double handle, double peer) {
   return ds_net_block(text, show_address(&at, text));
 }
 
-int64_t ds_net_pending(void) { return pending; }
+int64_t ds_net_pending(void) {
+#ifdef DS_SIGNALS
+  /* Signals' handlers don't keep the program running: with nothing else, they stop. */
+  if (pending == 0 && !ready_head) ds_signals_quiet();
+#endif
+  return pending;
+}
 
 /* Has a listener with no file handles left for a connection try again shortly, and says so
  * on stderr, at most once a minute. The connections waiting stay with the system. */
@@ -1626,9 +1640,10 @@ static void expire(void) {
   }
 }
 
-#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES)
-/* For `cancel.c`, `testing.c`, `process.c` and `files.c`, about tasks of their own: one they
- * will end, and its end. */
+#if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES) || \
+    defined(DS_SIGNALS)
+/* For `cancel.c`, `testing.c`, `process.c`, `files.c` and `signals.c`, about tasks of their
+ * own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
@@ -1647,12 +1662,15 @@ void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_
 }
 #endif
 
-#ifdef DS_PROCESS
-/* For `process.c`: the same, with a number and a copy of `text`. */
+#if defined(DS_PROCESS) || defined(DS_SIGNALS)
+/* For `process.c` and `signals.c`: the same, with a number and a copy of `text`. */
 void ds_net_end_with(void *task, int ok, double n, const char *text) {
   ready(task, ok, n, NULL, 0, "");
   if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);
 }
+#endif
+
+#ifdef DS_PROCESS
 
 /* A slot for `fd`, one end of a child's pipe, or 0 if the table is full (it's then closed). */
 double ds_net_pipe(int fd) {
@@ -1854,14 +1872,17 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int ended = -1, files = -1;
+  int ended = -1, files = -1, signalled = -1;
 #ifdef DS_PROCESS
   ended = ds_process_fd();
 #endif
 #ifdef DS_FILES
   files = ds_files_fd();
 #endif
-  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0);
+#ifdef DS_SIGNALS
+  signalled = ds_signals_fd();
+#endif
+  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0) + (signalled >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
@@ -1869,6 +1890,7 @@ int ds_net_wait(int fd) {
   if (resolving > 0) fds[n++] = (struct pollfd){.fd = lookup_pipe[0], .events = POLLIN};
   if (ended >= 0) fds[n++] = (struct pollfd){.fd = ended, .events = POLLIN};
   if (files >= 0) fds[n++] = (struct pollfd){.fd = files, .events = POLLIN};
+  if (signalled >= 0) fds[n++] = (struct pollfd){.fd = signalled, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -1888,14 +1910,19 @@ int ds_net_wait(int fd) {
     int looked_up = resolving > 0 && fds[k++].revents;
     int children_ended = ended >= 0 && fds[k++].revents;
     int files_done = files >= 0 && fds[k++].revents;
+    int signals_came = signalled >= 0 && fds[k++].revents;
 #ifdef DS_PROCESS
     if (children_ended) ds_process_ended();
 #endif
 #ifdef DS_FILES
     if (files_done) ds_files_done();
 #endif
+#ifdef DS_SIGNALS
+    if (signals_came) ds_signals_arrived();
+#endif
     (void)children_ended;
     (void)files_done;
+    (void)signals_came;
     if (looked_up) take_lookups();
     for (nfds_t at = first_socket; at < n; at++) {
       short revents = fds[at].revents;

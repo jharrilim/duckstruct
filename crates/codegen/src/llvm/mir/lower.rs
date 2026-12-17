@@ -3618,9 +3618,10 @@ impl Lowerer<'_, '_> {
           }
           return Ok(b.emit(Kind::Number, Op::NumberIntrinsic(name, xs)));
         }
-        // `time`'s `within`, on a task. (In a blocking version what it's given is a value
-        // already: it ends at once.)
-        ("__time_within", [ms, task]) if is_external => {
+        // `time`'s `within`, on a task, and `os`'s `until_signal`, which is a `within` with no
+        // time and minus the signals' mask in its place. (In a blocking version what it's given
+        // is a value already: it ends at once.)
+        ("__time_within" | "__os_until_signal", [ms, task]) if is_external => {
           let ms = self.expect_kind(b, ms, scope, Kind::Number)?;
           let task = self.expr(b, task, scope)?;
           let kind = match self.generator.kind_from_ty(ty) {

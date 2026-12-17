@@ -40,6 +40,10 @@ pub const TESTING_C: &str = include_str!("testing.c");
 /// Running other programs, for the `os` module: linked too into a program that can start one.
 pub const PROCESS_C: &str = include_str!("process.c");
 
+/// Signals, for the `os` module: linked too into a program that catches, ignores or sends
+/// one, whose `net.c`, `cancel.c` and `process.c` are compiled with `DS_SIGNALS`.
+pub const SIGNALS_C: &str = include_str!("signals.c");
+
 /// The `file` module's folders and paths: linked too into a program that uses them, whose
 /// `net.c` is compiled with `DS_FILES`.
 pub const FILES_C: &str = include_str!("files.c");

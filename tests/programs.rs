@@ -813,6 +813,92 @@ print(kept)
   );
 }
 
+/// Signals that end a program: `os::exit_by`, from the top level or a handler, and the same
+/// signal coming again while its handler runs. And `reset_signal` gives back what the program
+/// was started with, so one started ignoring SIGHUP (`nohup`) still does.
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn signals_end_a_program() {
+  use std::os::unix::process::ExitStatusExt;
+
+  let source = r#"
+use os::{ args, on_signal, reset_signal, exit_by, run, Signal }
+use time::{ sleep }
+
+f send(name: string) = { let _ = await run("sh", ["-c", "kill -" + name + " $PPID"]); await sleep(50) }
+
+let what = args()[0]
+if what == "exit_by" { print("tidied"); exit_by(Signal::Term) }
+if what == "stop" { exit_by(Signal::Stop) }
+if what == "handler" {
+  on_signal(Signal::Int, f(s: Signal) = { print("tidied"); exit_by(Signal::Int) })
+  await send("INT")
+  await sleep(1000)
+}
+if what == "twice" {
+  on_signal(Signal::Int, f(s: Signal) = { print("handler"); await sleep(1000); print("never") })
+  await send("INT")
+  await send("INT")
+  await sleep(1000)
+}
+if what == "reset" {
+  on_signal(Signal::Hup, f(s: Signal) = print("never"))
+  reset_signal(Signal::Hup)
+  await send("HUP")
+}
+print("still here")
+"#;
+  let program = Program {
+    name: "signals_end_a_program".to_string(),
+    modules: Vec::new(),
+    source: source.to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+  let text = |b: &[u8]| String::from_utf8(b.to_vec()).expect("UTF-8");
+  let ends = |out: std::process::Output| {
+    (
+      text(&out.stdout),
+      text(&out.stderr),
+      out.status.signal(),
+      out.status.code(),
+    )
+  };
+  let run = |what: &str| ends(Command::new(&exe).arg(what).output().expect("runs"));
+  // What it printed is out before it ends, and what started it sees the signal.
+  assert_eq!(
+    run("exit_by"),
+    ("tidied\n".into(), "".into(), Some(15), None)
+  );
+  assert_eq!(
+    run("handler"),
+    ("tidied\n".into(), "".into(), Some(2), None)
+  );
+  // A second Ctrl-C while the handler for the first runs isn't caught.
+  assert_eq!(run("twice"), ("handler\n".into(), "".into(), Some(2), None));
+  let (_, err, signal, code) = run("stop");
+  assert!(
+    err.starts_with("SIGSTOP doesn't end a program\n"),
+    "{}",
+    err
+  );
+  assert_eq!((signal, code), (None, Some(1)));
+  // Reset, SIGHUP ends it, as it does any program; unless it was started ignoring it.
+  assert_eq!(run("reset"), ("".into(), "".into(), Some(1), None));
+  let nohup = Command::new("sh")
+    .args(["-c", "trap '' HUP; exec \"$0\" reset"])
+    .arg(&exe)
+    .output()
+    .expect("runs");
+  assert_eq!(
+    ends(nohup),
+    ("still here\n".into(), "".into(), None, Some(0))
+  );
+}
+
 /// `os::stdin` reads what the program is given as it comes: from a pipe, a file, a terminal
 /// or nothing, a line at a time or all of it, and every `Stdin` reads the same.
 #[cfg(all(feature = "llvm", unix))]

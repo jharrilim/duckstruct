@@ -140,6 +140,7 @@ os_args: live=0 allocations=1 bytes=27
 os_env: live=0 allocations=1 bytes=106
 os_run: live=0 allocations=526 bytes=5274166
 os_run_alone: live=0 allocations=157 bytes=8544
+os_signals: live=0 allocations=430 bytes=20491
 os_spawn: live=0 allocations=366 bytes=20555
 os_spawn_only: live=0 allocations=0 bytes=0
 os_stdin: live=0 allocations=33 bytes=1586

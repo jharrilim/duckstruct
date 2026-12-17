@@ -1,0 +1,17 @@
+usr1 handled
+usr1 handled
+after two
+usr2 sent
+usr2 handled, later
+Term
+slept
+Usr1
+usr1 handled
+slept
+usr1 ignored
+SIGUSR1
+usr1 handled again
+true
+SIGINT
+false
+the end

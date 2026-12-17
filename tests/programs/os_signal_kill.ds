@@ -1,0 +1,7 @@
+// skip-js: `os` needs a native build
+// SIGKILL can't be caught, so a handler for it stops the program.
+use os::{ on_signal, Signal }
+
+print("before")
+on_signal(Signal::Kill, f(s: Signal) = print("never"))
+print("not here")

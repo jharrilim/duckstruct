@@ -1,16 +1,17 @@
 ---
 title: os
-description: A program's arguments, exit status, environment variables, stdin, stdout and stderr, and running other programs.
+description: A program's arguments, exit status, environment variables, stdin, stdout and stderr, running other programs, and signals.
 ---
 
 ```duckstruct nocheck
 use os::{ args, exit, env, stdin, is_tty, eprint, stdout, stderr, run, spawn, Exit, Output, Stdio }
+use os::{ on_signal, ignore_signal, reset_signal, until_signal, exit_by, Signal }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a command-line program needs: its arguments, its exit status, its environment
-variables, what it's given on stdin, writing to stderr and part of a line, and running other
-programs.
+variables, what it's given on stdin, writing to stderr and part of a line, running other
+programs, and signals.
 It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
@@ -24,6 +25,10 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `stdout()`, `stderr()` | `Writer`: to write to, a line or part of one |
 | `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
 | `spawn(program, args, ...)` | `Result<Child, ProcessError>`: starts another program, to use while it runs |
+| `on_signal(signal, handler)` | nothing: runs `handler` each time `signal` comes |
+| `until_signal(signals, task)` | `Task<Result<T, Signal>>`: `task`'s value, unless one of `signals` comes first |
+| `ignore_signal(signal)`, `reset_signal(signal)` | nothing: ignores `signal`, or does with it what the program was started doing |
+| `exit_by(signal)` | nothing: the program ends there, as `signal` would end it |
 
 ## Arguments
 
@@ -364,6 +369,7 @@ to read its stdout, pass `stdout=Stdio::Inherit` or `stdout=Stdio::Null`.
 | `wait()` | `Task<Result<Exit, ProcessError>>`: how it ended, once it has |
 | `stop()` | `boolean`: asks it to end (`SIGTERM`); `false` if it already had |
 | `close()` | `boolean`: kills it if it's still running; `false` if it was closed already |
+| `signal(s)` | `boolean`: sends it the [signal](#signals) `s`; `false` if it had already ended |
 
 Many programs wait for the end of their input before they finish, so call `close_write()`
 when you've written it all:
@@ -392,6 +398,91 @@ with let child = spawn("sleep", ["60"])? {
   }
 }
 ```
+
+## Signals
+
+The system sends a program a signal to ask something of it: Ctrl-C in a terminal sends
+`SIGINT`, and a service manager stopping it sends `SIGTERM`. Unless the program says otherwise,
+most of them end it at once.
+
+```duckstruct nocheck
+enum Signal {
+  Hup,     // SIGHUP: its terminal has gone, or, by custom, read your settings again
+  Int,     // SIGINT: Ctrl-C
+  Quit,    // SIGQUIT: Ctrl-\
+  Kill,    // SIGKILL: ends it at once; can't be caught or ignored
+  Usr1,    // SIGUSR1 and SIGUSR2: whatever the program says they mean
+  Usr2,
+  Term,    // SIGTERM: asks it to end
+  Stop,    // SIGSTOP: pauses it; can't be caught or ignored
+  Cont,    // SIGCONT: carries on after a pause
+  Winch,   // SIGWINCH: its terminal's size has changed
+}
+```
+
+### Finishing what it's doing
+
+`until_signal` waits for a task, but only until one of the signals comes. Then the task is
+cancelled, as [`within`](../time/) cancels one, and the result is the signal:
+
+```duckstruct
+use os::{ until_signal, exit_by, Signal }
+use time::{ sleep }
+
+f serve() = {
+  await sleep(10)   // the program's work, until it's asked to stop
+  "served"
+}
+
+match until_signal([Signal::Int, Signal::Term], serve()).await {
+  Result::Ok { value } => print(value),   // served
+  Result::Err { error } => {
+    print("tidying up")
+    exit_by(error)
+  },
+}
+```
+
+`exit_by(signal)` ends the program as the signal would have, after what it's printed is out,
+so the shell or service manager that started it sees that it was stopped, not that it failed.
+Only the signals that end a program can be given: `Hup`, `Int`, `Quit`, `Kill`, `Usr1`, `Usr2`
+and `Term`.
+
+### Handlers
+
+`on_signal` runs a function each time a signal comes, as a task of its own, between the
+program's `await`s. It can be async:
+
+```duckstruct
+use os::{ on_signal, Signal }
+
+on_signal(Signal::Hup, f(s: Signal) = print("reading the settings again"))
+on_signal(Signal::Usr1, f(s: Signal) = print("still here"))
+print("waiting")
+```
+
+- **A handler doesn't keep the program running.** Once there's nothing else to wait for, the
+  program ends, as it would without it.
+- **The same signal again, while its handler hasn't finished, isn't caught.** Most end the
+  program, so pressing Ctrl-C a second time stops one that's slow to tidy up.
+- **An `until_signal` that's waiting comes first.** Its signals go to it, not to a handler,
+  and the handler gets them again once it's done.
+- **`Kill` and `Stop` can't be caught or ignored.** A handler for them, or ignoring them, stops
+  the program.
+- A second `on_signal` for a signal replaces the first.
+
+`ignore_signal(signal)` makes it do nothing, and `reset_signal(signal)` puts back what the
+program was started with, its handler gone: usually the system's default, but ignored if it was
+started ignoring it, as `nohup` does with `SIGHUP`.
+
+### Signals and other programs
+
+`child.signal(s)` sends one to a program [started with `spawn`](#programs-that-keep-running).
+`stop()` is `signal(Signal::Term)`.
+
+What your program catches or ignores isn't passed on: a program it starts gets each signal's
+default (except what your program was started ignoring, which stays ignored). Ctrl-C in a
+terminal goes to every program it started, not only yours, so each gets its own `SIGINT`.
 
 ## `ProcessError`
 
