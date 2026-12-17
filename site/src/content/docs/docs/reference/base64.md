@@ -9,6 +9,8 @@ use base64::{ encode, decode, Base64Error }
 
 `base64` is a builtin module, on both backends: `use base64::...` means this one, not a
 `base64.ds` of your own. It follows [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648).
+In a page it uses the browser's own base64 where that gives the same answer, so large
+data is quick there too.
 
 | Function | Gives |
 | --- | --- |

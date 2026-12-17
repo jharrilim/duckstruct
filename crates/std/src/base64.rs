@@ -12,13 +12,18 @@
 //!   character at the end (6 bits can't make a byte), and a last character with bits
 //!   left over that aren't 0, so each bytes value has one encoding.
 //!
-//! One leaf: `__code_of(text)`, as the `json` module has it.
+//! Two leaves on both backends: `__code_of(text)`, as the `json` module has it, and
+//! `__from_code(n)`. On JavaScript, `encode` and `decode` go through the engine's own
+//! base64 first (`JS_SOURCE`).
 
 use tycheck::typed_hir::Ty;
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
-const SOURCE: &str = r#"
+/// What both backends share: everything but `encode` and `decode` themselves.
+macro_rules! common {
+  () => {
+    r#"
 // What's wrong with the text, and at which character (counted from 0; for bytes, which
 // byte).
 pub struct Base64Error { reason: string, at: i32 }
@@ -35,7 +40,7 @@ f __bytes_of(data: string | bytes): bytes = if data is string { data.to_bytes() 
 
 // The text for `data`'s bytes, three to four characters, with `=` to fill the last four
 // when `padding`.
-pub f encode(data: string | bytes, url: boolean = false, padding: boolean = true): string = {
+f __encode(data: string | bytes, url: boolean, padding: boolean): string = {
   let b = __bytes_of(data)
   let table = __alphabet(url)
   let n = b.length()
@@ -124,7 +129,7 @@ f __bytes(values: [i32]): bytes = {
 }
 
 // The bytes `text` encodes, as a string or as bytes (which can only be ASCII).
-pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Error> = {
+f __decode(text: string | bytes, url: boolean): Result<bytes, Base64Error> = {
   let codes = if text is string { for c in text.chars() __code_of(c) } else { for x in text x as i32 }
   let start = Read { values: [], dec: Dec { bits: 0, count: 0, last: 0, pads: 0, need: 0, error: "", at: 0 } }
   let read = for c in codes |start| |r, i| {
@@ -140,13 +145,51 @@ pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Er
   if end.error != "" { Result::Err { error: Base64Error { reason: end.error, at: end.at } } }
   else { Result::Ok { value: __bytes(read.values) } }
 }
-"#;
+"#
+  };
+}
+
+/// The native version: `encode` and `decode` are the shared code.
+const SOURCE: &str = concat!(
+  common!(),
+  r#"
+// The text for `data`'s bytes (a string's are its UTF-8), in the standard alphabet or,
+// with `url`, the URL-safe one, with `=` to fill the last group of four when `padding`.
+pub f encode(data: string | bytes, url: boolean = false, padding: boolean = true): string =
+  __encode(data, url, padding)
+
+// The bytes `text` encodes, as a string or as bytes (which can only be ASCII).
+pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Error> =
+  __decode(text, url)
+"#
+);
+
+/// JavaScript's, over the engine's own base64 (`js/base64.js`): `toBase64` and
+/// `fromBase64` where it has them, `btoa` and `atob` where it doesn't. Encoding there
+/// gives what the shared code would. `__b64_decode` gives empty bytes for anything it
+/// isn't sure of (`""`, whitespace only, or text breaking a rule), and the shared code
+/// then decides, so results and errors are the same as natively.
+const JS_SOURCE: &str = concat!(
+  common!(),
+  r#"
+// The text for `data`'s bytes (a string's are its UTF-8), in the standard alphabet or,
+// with `url`, the URL-safe one, with `=` to fill the last group of four when `padding`.
+pub f encode(data: string | bytes, url: boolean = false, padding: boolean = true): string =
+  __b64_encode(__bytes_of(data), url, padding)
+
+// The bytes `text` encodes, as a string or as bytes (which can only be ASCII).
+pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Error> = {
+  let fast = __b64_decode(text, url)
+  if fast.length() > 0 { Result::Ok { value: fast } } else { __decode(text, url) }
+}
+"#
+);
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "base64",
   backends: BackendSet::ALL,
   source: SOURCE,
-  js_source: None,
+  js_source: Some(JS_SOURCE),
   globals: &[],
   externals: &[
     ExternalDescriptor {
@@ -158,6 +201,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__from_code",
       backends: BackendSet::ALL,
       signature: number_to_string,
+    },
+    ExternalDescriptor {
+      name: "__b64_encode",
+      backends: BackendSet::JS,
+      signature: js_encode_ty,
+    },
+    ExternalDescriptor {
+      name: "__b64_decode",
+      backends: BackendSet::JS,
+      signature: js_decode_ty,
     },
   ],
 };
@@ -173,5 +226,24 @@ fn number_to_string() -> Ty {
   Ty::Function {
     params: vec![Ty::number()],
     ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+/// `__b64_encode(data, url, padding)`.
+fn js_encode_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Bytes(None), Ty::Boolean(None), Ty::Boolean(None)],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+/// `__b64_decode(text, url)`: the bytes, or empty bytes to leave it to the shared code.
+fn js_decode_ty() -> Ty {
+  Ty::Function {
+    params: vec![
+      Ty::union(vec![Ty::String(None), Ty::Bytes(None)]),
+      Ty::Boolean(None),
+    ],
+    ret: Some(Box::new(Ty::Bytes(None))),
   }
 }

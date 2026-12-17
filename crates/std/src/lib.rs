@@ -85,6 +85,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "websocket",
     source: include_str!("js/websocket.js"),
   },
+  // The `base64` module's fast path, over the engine's own base64 (`Duckstruct.Lib.Base64`).
+  JsRuntimeAsset {
+    id: "base64",
+    source: include_str!("js/base64.js"),
+  },
   // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
   JsRuntimeAsset {
     id: "testing",

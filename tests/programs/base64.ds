@@ -44,3 +44,11 @@ show(decode(""))
 for t in input.bad show(decode(t))
 show(decode("+/+/", url = true))
 show(decode(b"Zm9v\xc3\xa9"))
+
+// More than one 32 KB piece, which JavaScript's `btoa` and `atob` path works in.
+let n = 40000 + input.words.length()
+let big = (for i in 0..n { (i * 7 % 256) as u8 }).to_bytes()
+let big_text = encode(big)
+print(big_text.length())
+match decode(big_text) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }
+match decode(encode(big, url = true, padding = false), url = true) { Result::Ok { value } => print(value == big), Result::Err { error } => print(error.message()) }
