@@ -1,0 +1,67 @@
+-- making folders
+Result::Ok { value: true }
+Result::Ok { value: false }
+Result::Err { error: FileError::Exists { path: "box/inner" } }
+Result::Err { error: FileError::NotFound { path: "missing/one" } }
+already exists: box/inner
+Result::Ok { value: true }
+Result::Err { error: FileError::NotFolder { path: "box/plain/below" } }
+Result::Err { error: FileError::Exists { path: "box/plain" } }
+already exists: box/plain
+-- listing
+Result::Ok { value: [".hidden", "Zed", "inner", "new", "plain", "émoji"] }
+Result::Ok { value: [] }
+Result::Err { error: FileError::NotFound { path: "not-there" } }
+Result::Err { error: FileError::NotFolder { path: "box/plain" } }
+not a folder: box/plain
+-- info
+file of 1
+folder
+error: file not found: nothing
+true
+true
+false
+true
+file of 1
+error: file not found: box/dangling
+false
+-- modes
+Result::Ok { value: 3 }
+file of 3, mode 600
+Result::Ok { value: "shh" }
+Result::Ok { value: 11 }
+file of 11, mode 640
+Result::Ok { value: 2 }
+file of 2, mode 644
+Result::Ok { value: true }
+file of 3, mode 755
+Result::Err { error: FileError::Failed { path: "box/secret", code: "EINVAL" } }
+couldn't use file: box/secret (EINVAL)
+Result::Err { error: FileError::Failed { path: "box/secret", code: "EINVAL" } }
+Result::Err { error: FileError::Failed { path: "box/bad", code: "EINVAL" } }
+false
+Result::Err { error: FileError::NotFound { path: "nothing" } }
+-- renaming
+Result::Ok { value: true }
+Result::Ok { value: "new" }
+false
+Result::Err { error: FileError::NotFound { path: "nothing" } }
+Result::Err { error: FileError::NotEmpty { path: "box/full" } }
+Result::Ok { value: true }
+Result::Ok { value: ["x"] }
+-- removing
+Result::Ok { value: true }
+Result::Err { error: FileError::NotFound { path: "box/secret" } }
+Result::Err { error: FileError::NotEmpty { path: "box/inner" } }
+folder isn't empty: box/inner
+Result::Ok { value: true }
+Result::Ok { value: true }
+true
+Result::Ok { value: true }
+false
+Result::Ok { value: ["kept"] }
+Result::Err { error: FileError::NotFound { path: "box" } }
+Result::Ok { value: true }
+Result::Ok { value: [] }
+-- under within
+Result::Ok { value: Result::Ok { value: [] } }

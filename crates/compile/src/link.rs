@@ -121,11 +121,11 @@ pub(crate) fn link_executable(
   let mut parts = Parts::default();
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
-  // `time`, `testing` and `os` wait with the `net` runtime.
+  // `time`, `testing`, `os` and `file` (for folders and paths) wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "testing" | "os" => "net",
+      "time" | "testing" | "os" | "file" => "net",
       other => other,
     })
     .collect();
@@ -163,6 +163,9 @@ pub(crate) fn link_executable(
   if needs.websocket {
     runtime("websocket", net::WEBSOCKET_C);
   }
+  if needs.files {
+    runtime("files", net::FILES_C);
+  }
   if needs.backtrace {
     runtime("backtrace", backtrace::RUNTIME_C);
   }
@@ -195,6 +198,9 @@ pub(crate) fn link_executable(
   }
   if needs.websocket {
     parts.defines.push("-DDS_WEBSOCKET");
+  }
+  if needs.files {
+    parts.defines.push("-DDS_FILES");
   }
   if needs.cancel {
     parts.defines.push("-DDS_CANCEL");

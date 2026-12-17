@@ -40,6 +40,10 @@ pub const TESTING_C: &str = include_str!("testing.c");
 /// Running other programs, for the `os` module: linked too into a program that can start one.
 pub const PROCESS_C: &str = include_str!("process.c");
 
+/// The `file` module's folders and paths: linked too into a program that uses them, whose
+/// `net.c` is compiled with `DS_FILES`.
+pub const FILES_C: &str = include_str!("files.c");
+
 /// WebSocket frames, for the `websocket` module: linked too into a program that can open one,
 /// whose `net.c` is compiled with `DS_WEBSOCKET`.
 pub const WEBSOCKET_C: &str = include_str!("websocket.c");
