@@ -681,11 +681,12 @@ print(kept)
 #[cfg(all(feature = "llvm", unix))]
 #[test]
 fn stdin_as_it_comes() {
-  use std::io::{BufRead, Write};
+  use std::io::{BufRead, Read, Write};
   use std::process::Stdio;
 
   let source = r#"
 use os::{ args, stdin, is_tty, spawn, Stdio }
+use time::{ sleep }
 
 f show(r: Result<Option<string>, ProcessError>): string = match r {
   Result::Ok { value } => match value { Option::Some { value } => "line: " + value, Option::None => "the end" },
@@ -722,6 +723,12 @@ if what == "answer" {
     Option::None => break,
   }
   print("bye")
+}
+if what == "meanwhile" {
+  let line = stdin().read_line()
+  sleep(20).await
+  print("slept")
+  print(show(line.await))
 }
 if what == "child" {
   // One that inherits stdin reads what this program hasn't.
@@ -823,15 +830,48 @@ if what == "child" {
   assert_eq!(line(), "bye\n");
   assert!(child.wait().expect("ends").success());
 
-  // In a terminal, where `script` can make one.
-  if let Ok(out) = Command::new("script")
-    .args(["-qec", &format!("{} tty", exe.display()), "/dev/null"])
+  // In a terminal, where `script` can make one. Its arguments aren't the same everywhere.
+  let in_terminal = |command: &str| {
+    let mut script = Command::new("script");
+    if cfg!(target_os = "macos") {
+      script.args(["-q", "/dev/null", "sh", "-c", command]);
+    } else {
+      script.args(["-qec", command, "/dev/null"]);
+    }
+    script
+  };
+  if let Ok(out) = in_terminal(&format!("{} tty", exe.display()))
     .stdin(Stdio::null())
     .output()
   {
     if out.status.success() {
-      assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "true");
+      // macOS's `script` shows the `^D` it ends the input with.
+      let out = String::from_utf8_lossy(&out.stdout);
+      assert!(out.trim().ends_with("true"), "{:?}", out);
     }
+  }
+
+  // Waiting for a line from a terminal, by either name, doesn't keep the rest of the program
+  // waiting: the line is typed only once something else has happened.
+  for from in ["", " < /dev/tty"] {
+    let Ok(mut child) = in_terminal(&format!("{} meanwhile{}", exe.display(), from))
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()
+    else {
+      break;
+    };
+    let mut input = child.stdin.take().expect("stdin");
+    let mut output = std::io::BufReader::new(child.stdout.take().expect("stdout"));
+    let mut said = String::new();
+    output.read_line(&mut said).expect("read");
+    assert_eq!(said.trim(), "slept", "{:?}", from);
+    writeln!(input, "quack").expect("written");
+    input.flush().expect("flushed");
+    let mut rest = String::new();
+    output.read_to_string(&mut rest).expect("read");
+    assert!(rest.contains("line: quack"), "{:?}: {:?}", from, rest);
+    assert!(child.wait().expect("ends").success());
   }
 }
 
