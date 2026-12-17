@@ -1,0 +1,66 @@
+// Loops whose length is known before they run: over a range, which is counted rather than
+// made into an array, and giving an element for each one they're over.
+struct Input { n: number, half: number, words: [string] }
+let input = Input::decode("{\"n\": 5, \"half\": 2.5, \"words\": [\"a\", \"bb\", \"ccc\"]}")?
+let n = input.n
+let half = input.half
+
+f line(xs) = "[" + (for x in xs "${x}").join(", ") + "]"
+
+// Ranges' ends, whole or not, either way round, and not a number.
+print(line(for i in 0..n { i }))
+print(line(for i in 0..=n { i }))
+print(line(for i in 0..half { i }))
+print(line(for i in 0..=half { i }))
+print(line(for i in -2..half { i }))
+print(line(for i in 3..n + 1 { i * half }))
+print(line(for i in 4..half { i }))
+print(line(for i in 0..-n { i }))
+print(line(for i in 0..=0 - n { i }))
+print(line(for i in 0..0 / (n - 5) { i }))
+print(line(for i in 0..=0 / (n - 5) { i }))
+print(line(for i in half..n { i }))
+print(line(for i in 0.1..n { i }))
+print(line(for i in -0..n { 1 / i }))
+print(line(for i in 4294967295..4294967293 + n { i }))
+
+// A range that starts from a counter, and indexes worked out from counters.
+let xs = for i in 0..n { i * i }
+print(line(for i in 0..n { line(for j in i + 1..n { xs[j] - xs[j - 1] }) }))
+print(line(for i in 0..xs.length() { xs[xs.length() - 1 - i] }))
+print(for x in xs |0| |sum, i| sum + x * xs[i])
+print(line(for i in 0..n where i % 2 == 1 { xs[i] }))
+print(for i in 2..n || |a, k| a * 10 + i + k)
+
+// Strings, arrays and objects, some of which are used again.
+let words = for i in 0..input.words.length() { "${input.words[i]}${i}" }
+print(line(words))
+let rows = for w in words { for i in 0..w.length() { w + i } }
+print(line(for r in rows { line(r) }))
+let points = for w in words { { name: w, at: w.length() } }
+print(line(for p in points { p.name + p.at }))
+print(line((for w in words { w }).push("more")))
+print(words.length())
+print(line(for flag in (for i in 0..n { i > half }) { flag }))
+print(line(for w in input.words.slice(5) { w + "!" }))
+
+// Loops that end early.
+f checked(i: number): Result<string, string> =
+  if i == 3 { Result::Err { error: "no ${i}" } } else { Result::Ok { value: "ok ${i}" } }
+f all_checked(upto: number): Result<[string], string> {
+  let got = for i in 0..upto { checked(i)? }
+  got
+}
+f told(r: Result<[string], string>) = match r {
+  Result::Ok { value } => line(value),
+  Result::Err { error } => error,
+}
+print(told(all_checked(half)))
+print(told(all_checked(n)))
+print(line(for i in 0..n { if i > half { break } else { "b" + i } }))
+print(line(for i in 0..n { let inner = for j in 0..n { if j == i { break } else { j } }; inner.length() }))
+
+// Waiting partway.
+f later(i: number | Task<number>) = "w" + i.await
+f waits(upto: number) = for i in 0..upto { later(i).await }
+print(line(waits(n).await))

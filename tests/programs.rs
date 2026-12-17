@@ -396,6 +396,42 @@ fn programs_llvm() {
   check_all("llvm", run_llvm);
 }
 
+/// LLVM works on several numbers at once in a loop that gives a number for each one, only
+/// as long as nothing is in its way: a `.push` for each, an index checked as a float, or a
+/// range made into an array. How fast a program is says too little to test, so this looks
+/// for the instructions. (Any processor LLVM builds for has two numbers to a register.)
+#[cfg(feature = "llvm")]
+#[test]
+fn loops_over_numbers_are_vectorized() {
+  for body in [
+    "for x in xs { x * k }",
+    "for x in xs { if x > 3 { x * k } else { 0 } }",
+    "for i in 0..xs.length() { xs[i] * k }",
+    "for i in 1..xs.length() { xs[i] * xs[i - 1] }",
+  ] {
+    let program = Program {
+      name: "loops_over_numbers_are_vectorized".to_string(),
+      source: format!(
+        r#"
+struct Input {{ xs: [number], k: number }}
+f go(xs: [number], k: number): [number] = {}
+let input = Input::decode("{{\"xs\": [1, 2, 3, 4], \"k\": 2}}")?
+for y in go(input.xs, input.k) print(y)
+"#,
+        body
+      ),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+    let ir = fs::read_to_string(dir.path().join("output/llvm/index.ll")).expect("the IR");
+    assert!(ir.contains("fmul <2 x double>"), "not vectorized: {}", body);
+  }
+}
+
 /// An `http` server that runs out of file handles goes on once connections close. The
 /// program opens connections to itself until one fails. Each takes two handles, so with one
 /// of two limits next to each other it's the server that runs out first.

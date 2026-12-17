@@ -2190,45 +2190,16 @@ impl Lowerer<'_, '_> {
         }
         Ok(joined.unwrap_or_else(|| b.emit(Kind::Str, Op::Str(String::new()))))
       }
-      // `a..b`: a loop pushing each number onto an array, which `.push` updates in place
-      // as the only one holding it.
+      // `a..b`, as an array. (A loop over one written in it counts instead, where it can:
+      // see `elements`.)
       TypedExpr::Range {
         start,
         end,
         inclusive,
         ty,
       } => {
-        let from = self.expr(b, start, scope)?;
-        let to = self.expr(b, end, scope)?;
-        for v in [from, to] {
-          if b.kind(v) != Kind::Number {
-            return Err(format!(
-              "LLVM backend: a range's end is {}, not a number",
-              b.kind(v)
-            ));
-          }
-        }
-        let numbers = Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None))));
-        let kind = self
-          .generator
-          .kind_from_ty(&numbers)
-          .ok_or_else(|| "LLVM backend: no kind for an array of numbers".to_string())?;
-        let empty = b.emit(kind, Op::Zero);
-        let (header, body, exit) = (b.block(), b.block(), b.block());
-        let x = b.block_param(header, Kind::Number, None);
-        let acc = b.block_param(header, kind, None);
-        let done = b.block_param(exit, kind, None);
-        b.jump(header, vec![from, empty]);
-        b.switch_to(header);
-        let cmp = if *inclusive { CmpOp::Le } else { CmpOp::Lt };
-        let more = b.emit(Kind::Bool, Op::Compare(cmp, x, to));
-        b.branch(more, (body, vec![]), (exit, vec![acc]));
-        b.switch_to(body);
-        let pushed = b.emit(kind, Op::ArrayPush(acc, x));
-        let one = b.emit(Kind::Number, Op::Number(1.0));
-        let next = b.emit(Kind::Number, Op::Arith(ArithOp::Add, x, one));
-        b.jump(header, vec![next, pushed]);
-        b.switch_to(exit);
+        let (from, to) = self.range_ends(b, start, end, scope)?;
+        let done = self.range_array(b, from, to, *inclusive)?;
         self.narrow_to_ty(b, done, ty)
       }
       // `xs[i]` as written: an index out of range, or not a whole number, stops the program
@@ -2268,6 +2239,26 @@ impl Lowerer<'_, '_> {
           b.terminate(super::Terminator::Fail(message));
           return Ok(self.never_value(b));
         };
+        // A loop's counter, say: sure to be whole, so it's only checked against the length.
+        if let Some(i) = Self::whole(b, n) {
+          let within = b.emit(Kind::Bool, Op::IntWithin(i, len));
+          let (ok, out_of_range) = (b.block(), b.block());
+          b.branch(within, (ok, vec![]), (out_of_range, vec![]));
+          b.switch_to(out_of_range);
+          let message = self.fail_message(
+            b,
+            &[
+              Piece::Text("index "),
+              Piece::Number(n),
+              Piece::Text(length_is),
+              Piece::Number(len_n),
+            ],
+          );
+          b.terminate(super::Terminator::Fail(message));
+          b.switch_to(ok);
+          let got = Self::element_at(b, xs, i, elem);
+          return self.narrow_to_ty(b, got, ty);
+        }
         let zero = b.emit(Kind::Number, Op::Number(0.0));
         let from_start = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, n, zero));
         let (before_end_check, out_of_range) = (b.block(), b.block());
@@ -4633,6 +4624,200 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// The start and end of a range, as they're worked out: both numbers.
+  fn range_ends(
+    &mut self,
+    b: &mut FunctionBuilder,
+    start: &TypedDatabaseIdx,
+    end: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<(Var, Var), String> {
+    let from = self.expr(b, start, scope)?;
+    let to = self.expr(b, end, scope)?;
+    for v in [from, to] {
+      if b.kind(v) != Kind::Number {
+        return Err(format!(
+          "LLVM backend: a range's end is {}, not a number",
+          b.kind(v)
+        ));
+      }
+    }
+    Ok((from, to))
+  }
+
+  /// `from..to` as an array: a loop pushing each number onto one, which `.push` updates in
+  /// place as the only one holding it.
+  fn range_array(
+    &mut self,
+    b: &mut FunctionBuilder,
+    from: Var,
+    to: Var,
+    inclusive: bool,
+  ) -> Result<Var, String> {
+    let numbers = Ty::Array(ArrayTy::Of(Box::new(Ty::Number(None))));
+    let kind = self
+      .generator
+      .kind_from_ty(&numbers)
+      .ok_or_else(|| "LLVM backend: no kind for an array of numbers".to_string())?;
+    let empty = b.emit(kind, Op::Zero);
+    let (header, body, exit) = (b.block(), b.block(), b.block());
+    let x = b.block_param(header, Kind::Number, None);
+    let acc = b.block_param(header, kind, None);
+    let done = b.block_param(exit, kind, None);
+    b.jump(header, vec![from, empty]);
+    b.switch_to(header);
+    let cmp = if inclusive { CmpOp::Le } else { CmpOp::Lt };
+    let more = b.emit(Kind::Bool, Op::Compare(cmp, x, to));
+    b.branch(more, (body, vec![]), (exit, vec![acc]));
+    b.switch_to(body);
+    let pushed = b.emit(kind, Op::ArrayPush(acc, x));
+    let one = b.emit(Kind::Number, Op::Number(1.0));
+    let next = b.emit(Kind::Number, Op::Arith(ArithOp::Add, x, one));
+    b.jump(header, vec![next, pushed]);
+    b.switch_to(exit);
+    Ok(done)
+  }
+
+  /// What a loop over `iterable` is over. A range written in the loop isn't made into an
+  /// array: if its start is sure to be a whole number, as `0` and `i + 1` are, its numbers
+  /// are counted.
+  ///
+  /// (From any other start, each number is the one before `+ 1`, rounded, which isn't always
+  /// the start `+ i`.)
+  fn elements(
+    &mut self,
+    b: &mut FunctionBuilder,
+    iterable: &TypedDatabaseIdx,
+    scope: &Scope,
+  ) -> Result<Elements, String> {
+    let range = match self.generator.tycheck().ty_db.expr(iterable) {
+      TypedExpr::Range {
+        start,
+        end,
+        inclusive,
+        ..
+      } => Some((*start, *end, *inclusive)),
+      _ => None,
+    };
+    let xs = match range {
+      Some((start, end, inclusive)) => {
+        let (from, to) = self.range_ends(b, &start, &end, scope)?;
+        if let Some(first) = Self::whole(b, from) {
+          let len = Self::range_length(b, from, first, to, inclusive);
+          // The first number isn't added where it's 0.
+          let first = (!matches!(b.defined_by(first), Some(Op::Int(0)))).then_some(first);
+          return Ok(Elements::Counted { first, len });
+        }
+        self.range_array(b, from, to, inclusive)?
+      }
+      None => self.expr(b, iterable, scope)?,
+    };
+    let xs = match b.kind(xs) {
+      Kind::Map(_) => self.map_entries(b, xs),
+      _ => xs,
+    };
+    let elem = match b.kind(xs) {
+      Kind::Array(arr) => self.generator.array_elem(arr),
+      Kind::Bytes => Some(Kind::Number),
+      other => {
+        return Err(format!(
+          "LLVM backend: `for` needs an array to loop over, but got {}",
+          other
+        ))
+      }
+    };
+    Ok(Elements::Of { xs, elem })
+  }
+
+  /// How many numbers there are in a range from the whole number `from` (`first`, as an
+  /// integer): 0 or less if there are none. One with no end in reach (`infinity`) stops at
+  /// 2^53, where numbers stop counting by 1.
+  fn range_length(b: &mut FunctionBuilder, from: Var, first: Var, to: Var, inclusive: bool) -> Var {
+    const LAST: f64 = 9007199254740992.0;
+    let end = match Self::whole(b, to) {
+      Some(end) => end,
+      // The whole number the range stops before, or with `..=`, at. Not a number (`nan`),
+      // there are none.
+      None => {
+        let round = if inclusive {
+          "llvm.floor.f64"
+        } else {
+          "llvm.ceil.f64"
+        };
+        let (some, fits, join) = (b.block(), b.block(), b.block());
+        let end = b.block_param(join, Kind::Int, None);
+        let cmp = if inclusive { CmpOp::Le } else { CmpOp::Lt };
+        let any = b.emit(Kind::Bool, Op::Compare(cmp, from, to));
+        let one = b.emit(Kind::Int, Op::Int(1));
+        let none = b.emit(Kind::Int, Op::IntSub(first, one));
+        b.branch(any, (some, vec![]), (join, vec![none]));
+        b.switch_to(some);
+        let last = b.emit(Kind::Number, Op::Number(LAST));
+        let whole = b.emit(Kind::Number, Op::NumberIntrinsic(round, vec![to]));
+        let in_reach = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, whole, last));
+        let most = b.emit(Kind::Int, Op::Int(LAST as i64));
+        b.branch(in_reach, (fits, vec![]), (join, vec![most]));
+        b.switch_to(fits);
+        let end_at = b.emit(Kind::Int, Op::NumberToInt(whole));
+        b.jump(join, vec![end_at]);
+        b.switch_to(join);
+        end
+      }
+    };
+    let end = if inclusive {
+      let one = b.emit(Kind::Int, Op::Int(1));
+      b.emit(Kind::Int, Op::IntAdd(end, one))
+    } else {
+      end
+    };
+    if matches!(b.defined_by(first), Some(Op::Int(0))) {
+      end
+    } else {
+      b.emit(Kind::Int, Op::IntSub(end, first))
+    }
+  }
+
+  /// The number `n` as an integer, where it's sure to be a whole one, and exactly that: a
+  /// loop's counter, a length, a constant, or one of those added to or taken from another.
+  fn whole(b: &mut FunctionBuilder, n: Var) -> Option<Var> {
+    Self::is_whole(b, n).then(|| Self::as_whole(b, n))
+  }
+
+  /// Counters and lengths stay far below the 2^53 where numbers stop being exact, as each
+  /// is of something counted or held; constants are kept to what can't take them there.
+  fn is_whole(b: &FunctionBuilder, n: Var) -> bool {
+    const MOST: f64 = 4294967296.0;
+    match b.defined_by(n) {
+      Some(Op::IntToNumber(_)) => true,
+      // `-0` isn't the integer 0: it's written differently.
+      Some(Op::Number(n)) => {
+        n.fract() == 0.0 && n.abs() <= MOST && !(*n == 0.0 && n.is_sign_negative())
+      }
+      Some(Op::Arith(ArithOp::Add | ArithOp::Sub, x, y)) => {
+        Self::is_whole(b, *x) && Self::is_whole(b, *y)
+      }
+      _ => false,
+    }
+  }
+
+  /// `n`, for which `is_whole`, as an integer.
+  fn as_whole(b: &mut FunctionBuilder, n: Var) -> Var {
+    let op = match b.defined_by(n).cloned() {
+      Some(Op::IntToNumber(i)) => return i,
+      Some(Op::Number(n)) => Op::Int(n as i64),
+      Some(Op::Arith(op, x, y)) => {
+        let (x, y) = (Self::as_whole(b, x), Self::as_whole(b, y));
+        if op == ArithOp::Add {
+          Op::IntAdd(x, y)
+        } else {
+          Op::IntSub(x, y)
+        }
+      }
+      _ => unreachable!("a number that `is_whole`"),
+    };
+    b.emit(Kind::Int, op)
+  }
+
   /// `for x in xs [where c] [|init|] [|acc, i|] body`: the last body value, or with
   /// `|acc, i|` the accumulator, which each iteration replaces with the body's value.
   ///
@@ -4682,21 +4867,8 @@ impl Lowerer<'_, '_> {
     scope: &Scope,
     start: Option<Kind>,
   ) -> Result<Result<Var, Kind>, String> {
-    let xs = self.expr(b, lp.iterable, scope)?;
-    let xs = match b.kind(xs) {
-      Kind::Map(_) => self.map_entries(b, xs),
-      _ => xs,
-    };
-    let elem = match b.kind(xs) {
-      Kind::Array(arr) => self.generator.array_elem(arr),
-      Kind::Bytes => Some(Kind::Number),
-      other => {
-        return Err(format!(
-          "LLVM backend: `for` needs an array to loop over, but got {}",
-          other
-        ))
-      }
-    };
+    let elements = self.elements(b, lp.iterable, scope)?;
+    let elem = elements.kind();
     // A plain loop whose value is used: the kind of the array of its body's values. (Its
     // body giving nothing, it gives nothing.)
     let mapped = if lp.fold_acc.is_none() && !lp.discarded {
@@ -4724,6 +4896,14 @@ impl Lowerer<'_, '_> {
       None if learned => Some(Kind::Array(self.generator.intern_array(None))),
       known => known,
     };
+    // A plain loop over everything gives as many elements as it's over, so its array is
+    // made that size, and each is written in its place, where `.push` would check each time
+    // who else holds the array and whether it has room. (LLVM can then write several at
+    // once.) One that may `break` can end long before, so it pushes.
+    let sized = mapped.is_some()
+      && elem.is_some()
+      && lp.where_clause.is_none()
+      && !self.generator.tycheck.ty_db.contains_break(lp.body);
     // With `||`: the `Option` kind the loop gives, where to go with no element kept, and
     // what's known once the first is found.
     let mut first = None;
@@ -4738,7 +4918,7 @@ impl Lowerer<'_, '_> {
       let Some(elem) = elem else {
         return self.option(b, option_name, None, option).map(Ok);
       };
-      let len = Self::length_of(b, xs);
+      let len = elements.length(b);
       let zero = b.emit(Kind::Int, Op::Int(0));
       let find = b.block();
       let look = b.block();
@@ -4750,7 +4930,7 @@ impl Lowerer<'_, '_> {
       let more = b.emit(Kind::Bool, Op::IntLt(j, len));
       b.branch(more, (look, vec![]), (none, vec![]));
       b.switch_to(look);
-      let x = Self::element_at(b, xs, j, elem);
+      let x = elements.at(b, j, elem);
       if let Some(w) = lp.where_clause {
         // The `where` sees the names the body does; the accumulator would be this element.
         let mut scope = scope.clone();
@@ -4782,6 +4962,10 @@ impl Lowerer<'_, '_> {
         Some(i) => self.expr(b, i, scope)?,
         // A plain loop: an empty array, or with nothing to build, a placeholder.
         None => match mapped {
+          Some(kind) if sized => {
+            let len = elements.length(b);
+            b.emit(kind, Op::ArrayReserve(len))
+          }
           Some(Kind::Array(arr)) => b.emit(
             Kind::Array(arr),
             Op::MakeArray {
@@ -4828,7 +5012,7 @@ impl Lowerer<'_, '_> {
     let mut acc_kind = b.kind(init);
     let (len, start) = match first {
       Some((_, _, len, start)) => (len, start),
-      None => (Self::length_of(b, xs), b.emit(Kind::Int, Op::Int(0))),
+      None => (elements.length(b), b.emit(Kind::Int, Op::Int(0))),
     };
     let header = b.block();
     let body_bb = b.block();
@@ -4848,7 +5032,7 @@ impl Lowerer<'_, '_> {
     b.branch(more, (body_bb, vec![]), (finished, vec![acc]));
 
     b.switch_to(body_bb);
-    let x = Self::element_at(b, xs, i, elem);
+    let x = elements.at(b, i, elem);
     b.name(x, lp.binding);
     let mut scope = scope.clone();
     scope.insert(lp.binding.to_string(), x);
@@ -4878,7 +5062,7 @@ impl Lowerer<'_, '_> {
     // build, keeps its placeholder.
     let value = match mapped {
       _ if lp.fold_acc.is_some() || self.nevers.contains(&value) => value,
-      Some(_) if learned => {
+      Some(_) if learned && !sized => {
         let arr = self.generator.intern_array(Some(b.kind(value)));
         b.emit(Kind::Array(arr), Op::ArrayPush(acc, value))
       }
@@ -4897,7 +5081,12 @@ impl Lowerer<'_, '_> {
             b.set_kind(v, acc_kind);
           }
         }
-        b.emit(acc_kind, Op::ArrayPush(acc, value))
+        if sized {
+          b.emit_void(Op::ArrayInit(acc, i, value));
+          acc
+        } else {
+          b.emit(acc_kind, Op::ArrayPush(acc, value))
+        }
       }
       _ => acc,
     };
@@ -5113,6 +5302,46 @@ impl Lowerer<'_, '_> {
 }
 
 /// The parts of a `for` expression.
+/// What a loop is over.
+enum Elements {
+  /// An array's elements, of this kind (`None` for `[]`, which has none), or the bytes of
+  /// bytes.
+  Of { xs: Var, elem: Option<Kind> },
+  /// This many numbers (none if it's negative), counting up from `first`, an integer, or
+  /// from 0: a range, for which there's no array.
+  Counted { first: Option<Var>, len: Var },
+}
+
+impl Elements {
+  fn kind(&self) -> Option<Kind> {
+    match self {
+      Elements::Of { elem, .. } => *elem,
+      Elements::Counted { .. } => Some(Kind::Number),
+    }
+  }
+
+  fn length(&self, b: &mut FunctionBuilder) -> Var {
+    match self {
+      Elements::Of { xs, .. } => Lowerer::length_of(b, *xs),
+      Elements::Counted { len, .. } => *len,
+    }
+  }
+
+  /// The one at `i`, an integer less than the length.
+  fn at(&self, b: &mut FunctionBuilder, i: Var, elem: Kind) -> Var {
+    match self {
+      Elements::Of { xs, .. } => Lowerer::element_at(b, *xs, i, elem),
+      Elements::Counted { first, .. } => {
+        let n = match first {
+          Some(first) => b.emit(Kind::Int, Op::IntAdd(*first, i)),
+          None => i,
+        };
+        b.emit(Kind::Number, Op::IntToNumber(n))
+      }
+    }
+  }
+}
+
 struct Loop<'a> {
   /// Whether nothing uses the loop's value.
   discarded: bool,

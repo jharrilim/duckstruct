@@ -114,6 +114,35 @@ to give a name a new value, it's for loops driven by what they do (`while true` 
   to the body (which jumps back with the new state) or to the exit, as `for` without
   the index.
 
+## Loops of known length, on LLVM
+
+Most `for` loops go round a number of times known before they start, and one that gives an
+array (with no `where`, accumulator or `break`) gives exactly that many elements. LLVM can
+work on several numbers at once in such a loop (vectorize it), but only if the loop is
+plain, which lowering sees to (`mir/lower.rs`):
+
+- **A range written in the loop is counted.** `for i in 0..n` doesn't make an array of the
+  numbers first. The counter is an integer (`Elements::Counted`), and the number the body
+  sees is made from it. The range has to start at a whole number the compiler can see is
+  one (`Lowerer::whole`): a constant, a length, a loop's counter, or one of those plus or
+  minus another, as in `for j in i + 1..n`. From any other start the numbers are made one
+  from another, `x + 1`, which rounds differently from `start + i`, so that range is still an
+  array, as is one that isn't written in the loop (`let r = 0..n`).
+- **A counter stays an integer as an index.** `xs[i]`, and `xs[i - 1]`, are one integer
+  comparison with the length (`Op::IntWithin`). Other numbers are checked to be in range
+  and whole as floats. LLVM can move the integer one out of the loop.
+- **The array a loop gives is made its whole size** (`Op::ArrayReserve`) and each element
+  stored in its place (`Op::ArrayInit`), where `.push` checks every time whether the array is
+  shared or full. A loop that may `break` still pushes, as it can end long before. A `?` in
+  the body can leave the array partly written, so where its elements are counted, its
+  header says how many are there to be released.
+
+`loops_over_numbers_are_vectorized` (`tests/programs.rs`) checks that LLVM does.
+
+**Sums aren't vectorized.** Adding several numbers at once adds them in another order, which
+rounds differently, and a fold gives the same number on both backends and in the checker.
+A method that defines its own order (`sum`, say) could be.
+
 ## Array methods in the prelude
 
 11. **`impl ... for array`.** An `impl` names its type with an identifier

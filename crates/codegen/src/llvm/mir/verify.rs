@@ -148,6 +148,11 @@ impl Layouts<'_, '_, '_> {
           }
         }
       }
+      Op::ArrayInit(xs, _, v) => {
+        if let Some(want) = elem(func.kind(*xs)) {
+          flow(format!("element {}", v), func.kind(*v), want);
+        }
+      }
       Op::ArrayGet(xs, _) => {
         if let (Some(d), Some(have)) = (dest, elem(func.kind(*xs))) {
           flow("the element".to_string(), d, have);
@@ -597,7 +602,11 @@ fn check_kinds(
       expect(*v, "a union", |k| matches!(k, Kind::Union(_)))
     }
     Op::Unbox(v) => expect(*v, "a box", |k| matches!(k, Kind::Boxed(_))),
-    Op::IntAdd(a, b) | Op::IntSub(a, b) | Op::IntLt(a, b) | Op::IntEq(a, b) => {
+    Op::IntAdd(a, b)
+    | Op::IntSub(a, b)
+    | Op::IntLt(a, b)
+    | Op::IntEq(a, b)
+    | Op::IntWithin(a, b) => {
       expect(*a, "an int", |k| k == Kind::Int);
       expect(*b, "an int", |k| k == Kind::Int);
     }
@@ -622,10 +631,11 @@ fn check_kinds(
         errors.push(format!("`{}` takes {} operands", op.name(), count));
       }
     }
-    Op::ArrayGet(a, i) => {
+    Op::ArrayGet(a, i) | Op::ArrayInit(a, i, _) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
     }
+    Op::ArrayReserve(n) => expect(*n, "an int", |k| k == Kind::Int),
     _ => {}
   }
   // Operations with a fixed result kind.
@@ -649,6 +659,7 @@ fn check_kinds(
     | Op::Compare(..)
     | Op::IntLt(..)
     | Op::IntEq(..)
+    | Op::IntWithin(..)
     | Op::Equal(..)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),

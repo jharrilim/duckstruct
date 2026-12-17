@@ -110,7 +110,8 @@ impl FunctionBuilder {
     self.func.vars[var.0 as usize].kind = kind;
   }
 
-  /// Make `var`, an array written out with nothing in it, one of kind `arr`.
+  /// Make `var`, an array written out with nothing in it (or one reserved, with nothing
+  /// written in it yet), one of kind `arr`.
   pub(crate) fn retype_empty_array(&mut self, var: Var, arr: usize) {
     let made = self
       .func
@@ -119,11 +120,12 @@ impl FunctionBuilder {
       .flat_map(|b| &mut b.insts)
       .find(|i| i.dest == Some(var));
     if let Some(Inst { op, .. }) = made {
-      debug_assert!(matches!(op, Op::MakeArray { elems, .. } if elems.is_empty()));
-      *op = Op::MakeArray {
-        arr,
-        elems: Vec::new(),
-      };
+      if let Op::MakeArray { arr: made, elems } = op {
+        debug_assert!(elems.is_empty());
+        *made = arr;
+      } else {
+        debug_assert!(matches!(op, Op::ArrayReserve(_)));
+      }
       self.set_kind(var, Kind::Array(arr));
     }
   }

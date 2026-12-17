@@ -238,6 +238,8 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     | Op::MakeArray { elems: vs, .. } => (vs.clone(), Vec::new()),
     // `.push` and `+` update their receiver in place when they hold its only reference.
     Op::ArrayPush(xs, v) => (vec![*xs, *v], Vec::new()),
+    // The array isn't shared yet: it's written in place, and takes the element over.
+    Op::ArrayInit(xs, i, v) => (vec![*v], vec![*xs, *i]),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
     Op::Map(MapOp::Set, args) => (args.clone(), Vec::new()),
     Op::Map(MapOp::Remove | MapOp::Emptied, args) => (args[..1].to_vec(), args[1..].to_vec()),
