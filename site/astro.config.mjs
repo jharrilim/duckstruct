@@ -13,7 +13,7 @@ const base = '/duckstruct';
 
 // Link-preview image (rendered from brand/og-image.html by brand/render-og.sh).
 const ogImage = `${site}${base}/og.png`;
-const ogImageAlt = 'The Duckstruct duck logo next to the tagline "Strongly-typed duck typing, inferred at compile time."';
+const ogImageAlt = 'The Duckstruct duck logo next to the tagline "A functional language that feels dynamic and compiles to native code."';
 
 // https://astro.build/config
 export default defineConfig({
@@ -35,7 +35,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'Duckstruct',
-			description: 'Strongly-typed duck typing, inferred at compile time.',
+			description: 'A functional language that feels dynamic and compiles to native code, with ahead-of-time partial evaluation.',
 			logo: { src: './src/assets/logo.svg' },
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/jharrilim/duckstruct' }],
 			components: {
