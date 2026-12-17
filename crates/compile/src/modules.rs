@@ -888,11 +888,14 @@ read(0)
       result.err()
     );
     let (_entry_hir, deps) = result.unwrap();
-    assert_eq!(deps.len(), 1, "expected one dependency (file)");
-    assert_eq!(deps[0].name, "file");
-    assert_eq!(deps[0].file.path, "std::file");
+    // `file`, and `time`, which `file` uses (`File::lock` waits with `sleep`).
+    let mut names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["file", "time"]);
+    let file = deps.iter().find(|d| d.name == "file").expect("file");
+    assert_eq!(file.file.path, "std::file");
     // Nothing of its own to report: it's only checked as part of a program.
-    assert!(deps[0].tycheck.is_none());
+    assert!(file.tycheck.is_none());
   }
 
   /// `pub struct` is exported and visible as `TypedStmt::StructDef` with `pub_vis`.
@@ -1558,6 +1561,57 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
     let inside = format!("{start}f g(x: Task<number>) = sync waits(x)\nprint(g(t))\n");
     let (_, out) = check(&inside, &[]);
     assert_eq!(out.matches("error[type::sync]").count(), 1, "{out}");
+  }
+
+  /// `file`'s open files: what `open` and each method take and give.
+  #[test]
+  fn open_files_take_what_they_say() {
+    let llvm = duckstruct_std::Backend::Llvm;
+    let (t, out) = check_for(
+      r#"use file::{ open, File, OpenMode, SeekFrom }
+f use_it(h: File): Task<Result<number, FileError>> = {
+  let some: Option<bytes> = h.read(10).await?
+  let line: Option<string> = h.read_line().await?
+  let rest: bytes = h.read_to_end().await?
+  let written: number = h.write(b"x").await? + h.write_text("y").await? + h.write_at(0, b"z").await?
+  let at: bytes = h.read_at(0, 5).await?
+  let moved: number = h.seek(0 - 1, SeekFrom::End).await? + h.position().await? + h.size().await?
+  let done: boolean = h.truncate(0).await? && h.sync_to_disk().await? && h.lock().await?
+  let got: boolean = h.try_lock(shared=true).await? && h.unlock().await?
+  let closed: boolean = h.close()
+  print(some)
+  print(line)
+  print(rest.length() + at.length())
+  print(done && got && closed)
+  written + moved
+}
+let opened: Result<File, FileError> = open("data.bin", mode=OpenMode::Update, permissions="600").await
+match opened {
+  Result::Ok { value } => print(use_it(value).await),
+  Result::Err { error } => print(error.message()),
+}
+"#,
+      &[],
+      llvm,
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check_for(
+      r#"use file::{ open, OpenMode, SeekFrom }
+let a = open("x", mode="r")
+let b = open("x", mode=OpenMode::Read).await
+match b {
+  Result::Ok { value } => {
+    let _ = value.write("text")
+    let _ = value.seek(1, from=OpenMode::Read)
+  },
+  Result::Err { error } => print(error.message()),
+}
+"#,
+      &[],
+      llvm,
+    );
+    assert_eq!(out.matches("error[").count(), 3, "{out}");
+    assert!(!out.contains("std::file"), "{out}");
   }
 
   /// `os`'s `cwd` and `chdir` give a `FileError`, which a program that uses `os` and not

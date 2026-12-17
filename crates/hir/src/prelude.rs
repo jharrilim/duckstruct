@@ -354,6 +354,7 @@ enum FileError {
   IsFolder { path: string },
   Failed { path: string, code: string },
   NotText { path: string, at: number },
+  Closed { path: string },
 }
 impl Error for FileError {
   f message(self) = match self {
@@ -365,6 +366,7 @@ impl Error for FileError {
     FileError::IsFolder { path } => "is a folder: " + path,
     FileError::Failed { path, code } => "couldn't use file: " + path + (if code.length() == 0 { "" } else { " (" + code + ")" }),
     FileError::NotText { path, at } => "not UTF-8 text: " + path + ", from byte " + at,
+    FileError::Closed { path } => "the file is closed: " + path,
   }
 }
 "#;

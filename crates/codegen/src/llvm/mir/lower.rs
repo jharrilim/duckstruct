@@ -5400,7 +5400,23 @@ impl Lowerer<'_, '_> {
         .for_loop_from(b, &lp, scope, None)?
         .map_err(|_| "LLVM backend: a loop without a start started again".to_string());
     }
-    self.starting_again(b, |this, b, start| this.for_loop_from(b, &lp, scope, start))
+    // `|[]|`, an array of nothing yet, where the loop's type doesn't say what it holds: what
+    // the body builds does, and the loop starts again from an array of that.
+    let empty_start = self.starts_from_empty_array(&lp);
+    self.starting_again(b, empty_start, |this, b, start| {
+      this.for_loop_from(b, &lp, scope, start)
+    })
+  }
+
+  /// Whether a loop's accumulator starts as `[]`, an array of nothing yet.
+  fn starts_from_empty_array(&self, lp: &Loop<'_>) -> bool {
+    lp.acc_init.is_some_and(|init| {
+      let ty = self.generator.tycheck.ty_db.expr(init).ty();
+      matches!(
+        self.generator.kind_from_ty(&ty),
+        Some(Kind::Array(id)) if self.generator.array_elem(id).is_none()
+      )
+    })
   }
 
   /// [`Lowerer::for_loop`], its accumulator of kind `start` if that's given. `Err` of the kind
@@ -5697,6 +5713,17 @@ impl Lowerer<'_, '_> {
             .to_string()
         }
       })?;
+    // `|[]|` where the loop's type doesn't say what the array holds: the body, lowered with
+    // the accumulator still an array of nothing, read it as one (`acc[0]`, `acc.slice(..)`
+    // would find no elements), so the loop starts again from an array of what it builds.
+    if let (Kind::Array(started), Kind::Array(filled)) = (acc_kind, finished_kind) {
+      if self.generator.array_elem(started).is_none()
+        && self.generator.array_elem(filled).is_some()
+        && self.starts_from_empty_array(lp)
+      {
+        return Ok(Err(finished_kind));
+      }
+    }
     if !b.is_terminated() {
       b.jump(step, vec![value]);
     }
@@ -5770,7 +5797,7 @@ impl Lowerer<'_, '_> {
     ty: &Ty,
     scope: &Scope,
   ) -> Result<Var, String> {
-    self.starting_again(b, |this, b, start| {
+    self.starting_again(b, false, |this, b, start| {
       this.while_loop_from(b, condition, state, state_ty, body, ty, scope, start)
     })
   }

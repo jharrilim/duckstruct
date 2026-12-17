@@ -1,4 +1,4 @@
-//! Standard library `file` module (use file::{ read, write, list, info, make_folder, ... }).
+//! Standard library `file` module (use file::{ read, write, list, info, make_folder, open, ... }).
 //!
 //! Each is async and gives a `Result`: the text or bytes read, the number of bytes
 //! written, what's in a folder or at a path, or a `FileError` (which programs using the
@@ -12,6 +12,10 @@
 //! - The rest are compiled: they call `__fs(what, path, arg, data)`, a job for `files.c`
 //!   (docs/design/files.md), which gives `net`'s `{ ok, n, data, text }`, with the system's
 //!   name for what went wrong in `text`.
+//! - `open` is `__fs(9, path, mode, permissions)`, whose `n` is the open file's number. What's
+//!   done with one is `__fh(what, file, a, b, data)`, from 100 (`files.c` has the list), in the
+//!   order asked for; and `__fh_close(file)`, 1 or 0 if it was closed already, which doesn't
+//!   wait (docs/design/open-files.md).
 
 use tycheck::typed_hir::Ty;
 use tycheck::FxIndexMap;
@@ -19,6 +23,8 @@ use tycheck::FxIndexMap;
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = r#"
+use time::{ sleep }
+
 pub f read(path: string): Task<Result<string, FileError>> = {
   let r = await __io_read(path)
   if !r.ok { Result::Err { error: __file_error(r.code, path) } }
@@ -48,12 +54,6 @@ f __write_bytes(path: string, data: bytes): Task<Result<number, FileError>> = {
 }
 f __write_with_mode(path: string, data: bytes, mode: string): Task<Result<number, FileError>> = {
   let r = await __fs(8, path, mode, data)
-  if r.ok { Result::Ok { value: r.n } } else { Result::Err { error: __file_error(r.text, path) } }
-}
-// `data` after what's in the file at `path`, which is made if it isn't there. For modules
-// that write a file a piece at a time (`http`'s `download`).
-pub f __append_bytes(path: string, data: bytes): Task<Result<number, FileError>> = {
-  let r = await __fs(9, path, "", data)
   if r.ok { Result::Ok { value: r.n } } else { Result::Err { error: __file_error(r.text, path) } }
 }
 
@@ -133,6 +133,155 @@ f __number(text: string): number = match text.to_number() {
   Option::None => 0,
 }
 
+// How a file is opened.
+pub enum OpenMode {
+  // To read. It must be there.
+  Read,
+  // To write: made if it isn't there, and emptied if it is.
+  Write,
+  // To write at its end, whatever else writes to it too: made if it isn't there.
+  Append,
+  // To read and write: made if it isn't there, and never emptied.
+  Update,
+  // To read and write a file that isn't there yet: `FileError::Exists` if it is.
+  New,
+}
+
+// Where `seek` counts from.
+pub enum SeekFrom { Start, Current, End }
+
+// A file that's open, to read and write a part at a time (docs/design/open-files.md). What's
+// done with one happens in the order it was asked for. `close` it, or open it in a `with let`.
+pub opaque struct File { handle: number, path: string }
+
+// Opens a file. With `permissions` (octal digits, as `write`'s `mode`), a file it can make
+// has them, whether it made it or not: not one opened to read.
+pub f open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = ""): Task<Result<File, FileError>> = {
+  let letter = match mode {
+    OpenMode::Read => "r", OpenMode::Write => "w", OpenMode::Append => "a",
+    OpenMode::Update => "u", OpenMode::New => "n",
+  }
+  let r = await __fs(9, path, letter, permissions.to_bytes())
+  if r.ok { Result::Ok { value: File { handle: r.n, path } } }
+  else { Result::Err { error: __file_error(r.text, path) } }
+}
+
+trait OpenFile {
+  f read(self, max: number = 65536);
+  f read_line(self);
+  f read_to_end(self);
+  f write(self, data: bytes);
+  f write_text(self, text: string);
+  f read_at(self, offset: number, n: number);
+  f write_at(self, offset: number, data: bytes);
+  f seek(self, offset: number, from: SeekFrom = SeekFrom::Start);
+  f position(self);
+  f size(self);
+  f truncate(self, length: number);
+  f sync_to_disk(self);
+  f lock(self, shared: boolean = false);
+  f try_lock(self, shared: boolean = false);
+  f unlock(self);
+  f close(self);
+}
+
+impl OpenFile for File {
+  // Some of what's after the cursor, at most `max` bytes, or `None` at the end.
+  f read(self, max: number): Task<Result<Option<bytes>, FileError>> = {
+    let r = await __fh(100, self.handle, max, 0, b"")
+    if !r.ok { Result::Err { error: __file_error(r.text, self.path) } }
+    else if r.n == 0 { Result::Ok { value: Option::None } }
+    else { Result::Ok { value: Option::Some { value: r.data } } }
+  }
+  // The next line, without its `\n` or `\r\n`, or `None` at the end.
+  f read_line(self): Task<Result<Option<string>, FileError>> = {
+    let r = await __fh(101, self.handle, 0, 0, b"")
+    let at = r.data.__text_error_at()
+    if !r.ok { Result::Err { error: __file_error(r.text, self.path) } }
+    else if at >= 0 { Result::Err { error: FileError::NotText { path: self.path, at } } }
+    else if r.n == 0 { Result::Ok { value: Option::None } }
+    else { Result::Ok { value: Option::Some { value: r.data.to_text_lossy() } } }
+  }
+  // All that's after the cursor.
+  f read_to_end(self): Task<Result<bytes, FileError>> = {
+    let r = await __fh(102, self.handle, 0, 0, b"")
+    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __file_error(r.text, self.path) } }
+  }
+  // Writes at the cursor (at the end, opened to append): how many bytes.
+  f write(self, data: bytes): Task<Result<number, FileError>> = {
+    let r = await __fh(103, self.handle, 0, 0, data)
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  f write_text(self, text: string): Task<Result<number, FileError>> = {
+    let r = await __fh(103, self.handle, 0, 0, text.to_bytes())
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  // `n` bytes from `offset`, fewer only at the end, without moving the cursor.
+  f read_at(self, offset: number, n: number): Task<Result<bytes, FileError>> = {
+    let r = await __fh(104, self.handle, offset, n, b"")
+    if r.ok { Result::Ok { value: r.data } } else { Result::Err { error: __file_error(r.text, self.path) } }
+  }
+  // Writes at `offset`, without moving the cursor: how many bytes. Not to a file opened to
+  // append, which writes only at its end.
+  f write_at(self, offset: number, data: bytes): Task<Result<number, FileError>> = {
+    let r = await __fh(105, self.handle, offset, 0, data)
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  // Moves the cursor: where it is then, from the start.
+  f seek(self, offset: number, from: SeekFrom): Task<Result<number, FileError>> = {
+    let whence = match from { SeekFrom::Start => 0, SeekFrom::Current => 1, SeekFrom::End => 2 }
+    let r = await __fh(106, self.handle, offset, whence, b"")
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  // Where the cursor is, from the start.
+  f position(self): Task<Result<number, FileError>> = {
+    let r = await __fh(106, self.handle, 0, 1, b"")
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  // How many bytes it has.
+  f size(self): Task<Result<number, FileError>> = {
+    let r = await __fh(107, self.handle, 0, 0, b"")
+    __number_of(r.ok, r.n, r.text, self.path)
+  }
+  // Cuts it to `length` bytes, or makes it that long with zeros. The cursor stays.
+  f truncate(self, length: number): Task<Result<boolean, FileError>> = {
+    let r = await __fh(108, self.handle, length, 0, b"")
+    __done(r.ok, r.text, self.path)
+  }
+  // Waits until what's been written is on the disk (`fsync`).
+  f sync_to_disk(self): Task<Result<boolean, FileError>> = {
+    let r = await __fh(109, self.handle, 0, 0, b"")
+    __done(r.ok, r.text, self.path)
+  }
+  // Waits until the file is locked for this handle: alone, or `shared` with other shared
+  // ones. A lock is advisory: only those that ask for one wait for it.
+  f lock(self, shared: boolean): Task<Result<boolean, FileError>> = {
+    // Tried again and again, waiting longer each time up to 50 ms, so `within` can give up on
+    // it and nothing waits on a thread that can't be stopped.
+    let got = while true |{ ok: true, n: 1, text: "" }| |last| {
+      let r = await __fh(110, self.handle, 0, if shared { 1 } else { 0 }, b"")
+      if !r.ok || r.n == 1 { break { ok: r.ok, n: 0, text: r.text } }
+      await sleep(last.n)
+      { ok: true, n: if last.n < 32 { last.n * 2 } else { 50 }, text: "" }
+    }
+    if got.ok { Result::Ok { value: true } } else { Result::Err { error: __file_error(got.text, self.path) } }
+  }
+  // Locks it if nobody else has: whether it's locked now.
+  f try_lock(self, shared: boolean): Task<Result<boolean, FileError>> = {
+    let r = await __fh(110, self.handle, 0, if shared { 1 } else { 0 }, b"")
+    if r.ok { Result::Ok { value: r.n == 1 } } else { Result::Err { error: __file_error(r.text, self.path) } }
+  }
+  f unlock(self): Task<Result<boolean, FileError>> = {
+    let r = await __fh(111, self.handle, 0, 0, b"")
+    __done(r.ok, r.text, self.path)
+  }
+  // Closes it, after what was asked before, and lets go of its lock. Whether it was open.
+  f close(self): boolean = __fh_close(self.handle) > 0
+}
+
+f __number_of(ok: boolean, n: number, code: string, path: string): Result<number, FileError> =
+  if ok { Result::Ok { value: n } } else { Result::Err { error: __file_error(code, path) } }
+
 f __done(ok: boolean, code: string, path: string): Result<boolean, FileError> =
   if ok { Result::Ok { value: true } } else { Result::Err { error: __file_error(code, path) } }
 
@@ -143,6 +292,7 @@ pub f __file_error(code: string, path: string): FileError =
   else if code == "ENOTEMPTY" { FileError::NotEmpty { path } }
   else if code == "ENOTDIR" { FileError::NotFolder { path } }
   else if code == "EISDIR" { FileError::IsFolder { path } }
+  else if code == "ECLOSED" { FileError::Closed { path } }
   else { FileError::Failed { path, code } }
 "#;
 
@@ -182,6 +332,24 @@ fn fs_ty() -> Ty {
   }
 }
 
+/// `__fh(what, file, a, b, data)`: something done with an open file, after what was asked
+/// before; `net`'s outcome.
+fn fh_ty() -> Ty {
+  let n = Ty::number();
+  Ty::Function {
+    params: vec![n.clone(), n.clone(), n.clone(), n, Ty::Bytes(None)],
+    ret: Some(Box::new(crate::net::outcome())),
+  }
+}
+
+/// `__fh_close(file)`: 1, or 0 if it was closed already.
+fn fh_close_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number()],
+    ret: Some(Box::new(Ty::number())),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "file",
   backends: BackendSet::LLVM,
@@ -203,6 +371,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__fs",
       backends: BackendSet::ALL,
       signature: fs_ty,
+    },
+    ExternalDescriptor {
+      name: "__fh",
+      backends: BackendSet::ALL,
+      signature: fh_ty,
+    },
+    ExternalDescriptor {
+      name: "__fh_close",
+      backends: BackendSet::ALL,
+      signature: fh_close_ty,
     },
   ],
 };

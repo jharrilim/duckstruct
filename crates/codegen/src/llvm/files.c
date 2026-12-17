@@ -12,6 +12,12 @@
  * - What a job gives is `net.c`'s: whether it worked, a number, bytes, and, if it didn't, the
  *   system's name for why (`ENOENT`), which the module's code turns into a `FileError`.
  *
+ * - An open file (`open`, docs/design/open-files.md) is a handle: a number the program holds,
+ *   for a `handle` that only the helper thread uses, so what's done with one happens in the
+ *   order the program asked for it. Only the main thread knows the numbers (`handles`): it
+ *   gives one when an `OPEN` is done, and forgets it when the program closes it, so a closed
+ *   one fails at once (`ECLOSED`), and the helper thread closes it after what came before.
+ *
  * Strings and bytes from the program are counted blocks, as in `net.c`: they're copied. */
 
 #ifndef _GNU_SOURCE
@@ -26,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -47,8 +54,31 @@ enum {
   RENAME = 6,
   MODE = 7,
   WRITE = 8,
-  APPEND = 9,
+  OPEN = 9,
+  /* What's done with an open file: `__fh`'s first argument, from 100 here. */
+  H_READ = 100,
+  H_READ_LINE = 101,
+  H_READ_TO_END = 102,
+  H_WRITE = 103,
+  H_READ_AT = 104,
+  H_WRITE_AT = 105,
+  H_SEEK = 106,
+  H_SIZE = 107,
+  H_TRUNCATE = 108,
+  H_SYNC = 109,
+  H_TRY_LOCK = 110,
+  H_UNLOCK = 111,
+  H_CLOSE = 112,
 };
+
+/* An open file, the helper thread's alone: its descriptor, whether it was opened to append,
+ * and what's been read past the cursor for `read_line`, which the cursor is put back over
+ * before anything else is done at it. */
+typedef struct handle {
+  int fd, append;
+  char *buf;
+  int64_t buf_start, buf_len, buf_room;
+} handle;
 
 typedef struct job {
   struct job *next;
@@ -56,6 +86,8 @@ typedef struct job {
   int what;
   char *path, *arg, *data;
   int64_t data_len;
+  handle *h; /* an open file's, or the one an `OPEN` made */
+  double a, b;
   /* What it gave. */
   int ok;
   double n;
@@ -112,6 +144,8 @@ static const char *errno_name(int err) {
   case EMFILE: return "EMFILE";
   case ENFILE: return "ENFILE";
   case ENOMEM: return "ENOMEM";
+  case EBADF: return "EBADF";
+  case ESPIPE: return "ESPIPE";
   case EMLINK: return "EMLINK";
   case EFBIG: return "EFBIG";
   case EDQUOT: return "EDQUOT";
@@ -285,22 +319,19 @@ static void remove_all(job *j) {
 }
 
 /* The data, to the file at the path, made with the mode if it isn't there, and given it if
- * it is, before anything is written. `n` is how many bytes were written. With `append`, the
- * data goes after what the file has, and one that isn't there is made as `open` would (0666,
- * less the umask), with no mode of its own. */
-static void write_with_mode(job *j, int append) {
-  int mode = append ? 0666 : mode_of(j->arg);
+ * it is, before anything is written. `n` is how many bytes were written. */
+static void write_with_mode(job *j) {
+  int mode = mode_of(j->arg);
   if (mode < 0) {
     failed(j, EINVAL);
     return;
   }
-  int how = append ? O_APPEND : O_TRUNC;
-  int fd = open(j->path, O_WRONLY | O_CREAT | how | O_CLOEXEC, (mode_t)mode);
+  int fd = open(j->path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, (mode_t)mode);
   if (fd < 0) {
     failed(j, errno);
     return;
   }
-  if (!append && fchmod(fd, (mode_t)mode) < 0) {
+  if (fchmod(fd, (mode_t)mode) < 0) {
     int err = errno;
     close(fd);
     failed(j, err);
@@ -324,6 +355,229 @@ static void write_with_mode(job *j, int append) {
   }
   j->ok = 1;
   j->n = (double)at;
+}
+
+/* Opens the path: the mode is a letter, `r`ead, `w`rite (made or emptied), `a`ppend (made),
+ * `u`pdate (read and write, made) or `n`ew (read and write, made, and not there before); and
+ * with permissions (`data`, octal digits), a file it can make has them, as `write` gives
+ * them. A folder can't be opened. */
+static void open_file(job *j) {
+  int flags = O_CLOEXEC;
+  switch (j->arg[0]) {
+  case 'r': flags |= O_RDONLY; break;
+  case 'w': flags |= O_WRONLY | O_CREAT | O_TRUNC; break;
+  case 'a': flags |= O_WRONLY | O_CREAT | O_APPEND; break;
+  case 'u': flags |= O_RDWR | O_CREAT; break;
+  case 'n': flags |= O_RDWR | O_CREAT | O_EXCL; break;
+  default: failed(j, EINVAL); return;
+  }
+  int mode = -1;
+  if (j->data_len > 0 && (mode = mode_of(j->data)) < 0) {
+    failed(j, EINVAL);
+    return;
+  }
+  int fd = open(j->path, flags, mode >= 0 ? (mode_t)mode : (mode_t)0666);
+  if (fd < 0) {
+    failed(j, errno);
+    return;
+  }
+  struct stat st;
+  int err = fstat(fd, &st) < 0 ? errno : S_ISDIR(st.st_mode) ? EISDIR : 0;
+  if (!err && mode >= 0 && (flags & O_CREAT) && fchmod(fd, (mode_t)mode) < 0) err = errno;
+  if (err) {
+    close(fd);
+    failed(j, err);
+    return;
+  }
+  j->h = must(calloc(1, sizeof *j->h));
+  j->h->fd = fd;
+  j->h->append = (flags & O_APPEND) != 0;
+  j->ok = 1;
+}
+
+/* What's been read ahead, given back: the cursor where the program thinks it is. */
+static int unbuffer(handle *h) {
+  if (h->buf_len > 0 && lseek(h->fd, -h->buf_len, SEEK_CUR) < 0) return errno;
+  h->buf_start = h->buf_len = 0;
+  return 0;
+}
+
+/* Reads up to `n` more bytes into the buffer: how many, 0 at the end, or -1 (`errno`). */
+static int64_t fill(handle *h, int64_t n) {
+  if (h->buf_start > 0) {
+    memmove(h->buf, h->buf + h->buf_start, (size_t)h->buf_len);
+    h->buf_start = 0;
+  }
+  if (h->buf_len + n > h->buf_room) {
+    h->buf_room = (h->buf_len + n) * 2;
+    h->buf = must(realloc(h->buf, (size_t)h->buf_room));
+  }
+  for (;;) {
+    ssize_t got = read(h->fd, h->buf + h->buf_len, (size_t)n);
+    if (got < 0 && errno == EINTR) continue;
+    if (got > 0) h->buf_len += got;
+    return got;
+  }
+}
+
+/* The first `n` bytes of the buffer, taken. */
+static void take(job *j, handle *h, int64_t n, int64_t skip) {
+  j->out = must(malloc(n > 0 ? (size_t)n : 1));
+  memcpy(j->out, h->buf + h->buf_start, (size_t)n);
+  j->out_len = n;
+  h->buf_start += n + skip;
+  h->buf_len -= n + skip;
+  if (h->buf_len == 0) h->buf_start = 0;
+}
+
+static void handle_job(job *j) {
+  handle *h = j->h;
+  int64_t a = (int64_t)j->a, b = (int64_t)j->b;
+  int err = 0;
+  j->ok = 1;
+  /* Offsets, lengths and counts are whole numbers. */
+  if (j->a != (double)a || j->b != (double)b) {
+    failed(j, EINVAL);
+    return;
+  }
+  switch (j->what) {
+  case H_READ: {
+    /* What's buffered, or one `read` of up to `a` bytes: `n` 1 for some, 0 at the end. */
+    if (a < 1) a = 65536;
+    if (h->buf_len == 0 && fill(h, a) < 0) {
+      err = errno;
+      break;
+    }
+    j->n = h->buf_len > 0;
+    take(j, h, h->buf_len < a ? h->buf_len : a, 0);
+    break;
+  }
+  case H_READ_LINE: {
+    /* A line, without its `\n` (or `\r\n`); the last may have none. `n` 0 at the end. */
+    int64_t searched = 0;
+    for (;;) {
+      char *at = h->buf + h->buf_start;
+      char *nl = h->buf_len > searched ? memchr(at + searched, '\n', (size_t)(h->buf_len - searched)) : NULL;
+      if (nl) {
+        int64_t end = nl - at;
+        int64_t kept = end > 0 && at[end - 1] == '\r' ? end - 1 : end;
+        j->n = 1;
+        take(j, h, kept, end - kept + 1);
+        break;
+      }
+      searched = h->buf_len;
+      int64_t got = fill(h, 65536);
+      if (got < 0) {
+        err = errno;
+        break;
+      }
+      if (got == 0) {
+        j->n = h->buf_len > 0;
+        take(j, h, h->buf_len, 0);
+        break;
+      }
+    }
+    break;
+  }
+  case H_READ_TO_END: {
+    int64_t got;
+    while ((got = fill(h, 65536)) > 0) {
+    }
+    if (got < 0) err = errno;
+    else take(j, h, h->buf_len, 0);
+    break;
+  }
+  case H_WRITE:
+  case H_WRITE_AT: {
+    if (j->what == H_WRITE_AT && h->append) {
+      err = EBADF;
+      break;
+    }
+    if ((err = unbuffer(h))) break;
+    int64_t at = 0;
+    while (at < j->data_len) {
+      ssize_t n = j->what == H_WRITE
+                      ? write(h->fd, j->data + at, (size_t)(j->data_len - at))
+                      : pwrite(h->fd, j->data + at, (size_t)(j->data_len - at), (off_t)(a + at));
+      if (n < 0 && errno == EINTR) continue;
+      if (n < 0) {
+        err = errno;
+        break;
+      }
+      at += n;
+    }
+    j->n = (double)at;
+    break;
+  }
+  case H_READ_AT: {
+    /* Up to `b` bytes from `a`: fewer only at the end. */
+    if (a < 0 || b < 0) {
+      err = EINVAL;
+      break;
+    }
+    j->out = must(malloc(b > 0 ? (size_t)b : 1));
+    int64_t at = 0;
+    while (at < b) {
+      ssize_t n = pread(h->fd, j->out + at, (size_t)(b - at), (off_t)(a + at));
+      if (n < 0 && errno == EINTR) continue;
+      if (n < 0) {
+        err = errno;
+        break;
+      }
+      if (n == 0) break;
+      at += n;
+    }
+    j->out_len = at;
+    break;
+  }
+  case H_SEEK: {
+    /* To `a` from the start (`b` 0), the cursor (1) or the end (2): `n` is where it is. */
+    if ((err = unbuffer(h))) break;
+    off_t to = lseek(h->fd, (off_t)a, b == 1 ? SEEK_CUR : b == 2 ? SEEK_END : SEEK_SET);
+    if (to < 0) err = errno;
+    else j->n = (double)to;
+    break;
+  }
+  case H_SIZE: {
+    struct stat st;
+    if (fstat(h->fd, &st) < 0) err = errno;
+    else j->n = (double)st.st_size;
+    break;
+  }
+  case H_TRUNCATE:
+    /* What was read ahead may be gone. */
+    if (a < 0) err = EINVAL;
+    else if (!(err = unbuffer(h)) && ftruncate(h->fd, (off_t)a) < 0) err = errno;
+    break;
+  case H_SYNC:
+#ifdef __APPLE__
+    /* `fsync` on macOS leaves it in the drive's cache. */
+    if (fcntl(h->fd, F_FULLFSYNC) < 0 && fsync(h->fd) < 0) err = errno;
+#else
+    if (fsync(h->fd) < 0) err = errno;
+#endif
+    break;
+  case H_TRY_LOCK:
+    /* `n` 1 if it's ours now, 0 if another has it. */
+    if (flock(h->fd, (b ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0) j->n = 1;
+    else if (errno == EWOULDBLOCK) j->n = 0;
+    else err = errno;
+    break;
+  case H_UNLOCK:
+    if (flock(h->fd, LOCK_UN) < 0) err = errno;
+    break;
+  case H_CLOSE:
+    close(h->fd);
+    free(h->buf);
+    free(h);
+    break;
+  }
+  if (err) {
+    free(j->out);
+    j->out = NULL;
+    j->out_len = 0;
+    failed(j, err);
+  }
 }
 
 static void run(job *j) {
@@ -350,9 +604,11 @@ static void run(job *j) {
     else j->ok = 1;
     break;
   }
-  case WRITE: write_with_mode(j, 0); break;
-  case APPEND: write_with_mode(j, 1); break;
-  default: failed(j, EINVAL);
+  case WRITE: write_with_mode(j); break;
+  case OPEN: open_file(j); break;
+  default:
+    if (j->what >= H_READ && j->h) handle_job(j);
+    else failed(j, EINVAL);
   }
 }
 
@@ -396,16 +652,8 @@ static void start(void) {
   started = 1;
 }
 
-/* `__fs(what, path, arg, data)`: hands the job to the helper thread. */
-void ds_net_fs(void *task, double what, const void *path, const void *arg, const void *data) {
-  ds_net_hold();
+static void enqueue(job *j) {
   start();
-  job *j = must(calloc(1, sizeof *j));
-  j->task = task;
-  j->what = (int)what;
-  j->path = copy_block(path, NULL);
-  j->arg = copy_block(arg, NULL);
-  j->data = copy_block(data, &j->data_len);
   outstanding++;
   pthread_mutex_lock(&mutex);
   if (work_tail) work_tail->next = j;
@@ -413,6 +661,70 @@ void ds_net_fs(void *task, double what, const void *path, const void *arg, const
   work_tail = j;
   pthread_cond_signal(&work);
   pthread_mutex_unlock(&mutex);
+}
+
+/* `__fs(what, path, arg, data)`: hands the job to the helper thread. */
+void ds_net_fs(void *task, double what, const void *path, const void *arg, const void *data) {
+  ds_net_hold();
+  job *j = must(calloc(1, sizeof *j));
+  j->task = task;
+  j->what = (int)what;
+  j->path = copy_block(path, NULL);
+  j->arg = copy_block(arg, NULL);
+  j->data = copy_block(data, &j->data_len);
+  enqueue(j);
+}
+
+/* The open files, by the numbers the program holds (from 1), the main thread's alone: NULL
+ * once closed. Numbers aren't given twice, so one kept after `close` stays closed. */
+static handle **handles;
+static int64_t handle_count, handle_room;
+
+static handle *handle_of(double id) {
+  int64_t i = (int64_t)id;
+  return i >= 1 && i <= handle_count && (double)i == id ? handles[i - 1] : NULL;
+}
+
+/* `__fh(what, file, a, b, data)`: something done with an open file, after what was asked
+ * before. One that's closed fails at once. */
+void ds_net_fh(void *task, double what, double id, double a, double b, const void *data) {
+  ds_net_hold();
+  handle *h = handle_of(id);
+  if (!h) {
+    ds_net_end_with_data(task, 0, 0, NULL, 0, "ECLOSED");
+    return;
+  }
+  job *j = must(calloc(1, sizeof *j));
+  j->task = task;
+  j->what = (int)what;
+  j->h = h;
+  j->a = a;
+  j->b = b;
+  j->data = copy_block(data, &j->data_len);
+  enqueue(j);
+}
+
+/* `__fh_close(file)`: 1, and it's closed once what was asked before is done; or 0 if it was
+ * closed already. Nobody waits for it: the program can end first, and the system closes it. */
+double ds_net_fh_close(double id) {
+  handle *h = handle_of(id);
+  if (!h) return 0;
+  handles[(int64_t)id - 1] = NULL;
+  job *j = must(calloc(1, sizeof *j));
+  j->what = H_CLOSE;
+  j->h = h;
+  enqueue(j);
+  return 1;
+}
+
+/* An `OPEN` is done: its file gets a number. */
+static void opened(job *j) {
+  if (handle_count == handle_room) {
+    handle_room = handle_room ? handle_room * 2 : 16;
+    handles = must(realloc(handles, (size_t)handle_room * sizeof *handles));
+  }
+  handles[handle_count++] = j->h;
+  j->n = (double)handle_count;
 }
 
 /* For `ds_net_wait`: what to watch to hear of a job's end, or -1 for nothing; and what to do
@@ -438,6 +750,14 @@ void ds_files_done(void) {
   while (j) {
     job *next = j->next;
     outstanding--;
+    if (j->what == OPEN && j->ok) {
+      /* Given up on: nobody has its number to close it. */
+      if (j->task) opened(j);
+      else {
+        close(j->h->fd);
+        free(j->h);
+      }
+    }
     if (j->task) {
       const char *text = j->ok ? "" : j->code;
       ds_net_end_with_data(j->task, j->ok, j->n, j->out, j->out_len, text);

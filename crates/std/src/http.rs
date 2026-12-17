@@ -14,7 +14,7 @@ const SOURCE: &str = r##"
 use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
 use time::{ within, now }
-use file::{ write_bytes, rename, remove, exists, __append_bytes }
+use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 
 // A header, or a query parameter: as sent, decoded.
 pub struct Pair { name: string, value: string }
@@ -806,20 +806,15 @@ f __without_dots(target: string): string = {
   let path = if q < 0 { cut } else { cut.slice(0, q) }
   let query = if q < 0 { "" } else { cut.slice(q) }
   let segments = path.split("/")
-  // (Built as a string: on LLVM, taking a slice of an array a fold built from `[]` fails.)
-  let kept = for s in segments |""| |acc| {
+  // The first segment is the one before the path's `/`, which `..` never takes out.
+  let kept = for s in segments |[]| |acc| {
     if s == "." { acc }
-    else if s == ".." {
-      // Not past the root, `/` (from the first segment, the one before it).
-      let parts = acc.split("/")
-      if parts.length() > 2 { parts.slice(0, parts.length() - 1).join("/") } else { acc }
-    }
-    else { acc + "/" + s }
+    else if s == ".." { if acc.length() > 1 { acc.slice(0, acc.length() - 1) } else { acc } }
+    else { acc.push(s) }
   }
   let last = segments[segments.length() - 1]
-  let ended = if last == "." || last == ".." { kept + "/" } else { kept }
-  // Without the `/` the first segment added.
-  ended.slice(1) + query
+  let ended = if last == "." || last == ".." { kept.push("") } else { kept }
+  ended.join("/") + query
 }
 
 // A download: `__follow` writing a 2xx's body to `path` + ".part", which is then moved to
@@ -1066,49 +1061,43 @@ f __read_chunks(conn: Connection, url: string, limit: number): Task<Result<bytes
   }
 }
 
-// The most of a body `__stream` holds before writing it.
+// The most of a body `__stream` reads at once.
 let __PIECE = 1048576
 
-// A body, to the end of `file` (which is emptied first) as it comes: by its chunks, its
-// `length`, or (when that's -1) to the end of the connection.
-f __stream(conn: Connection, url: string, file: string, chunked: boolean, length: number): Task<Result<number, HttpError>> = {
-  let _ = __saved(write_bytes(file, b"").await)?
-  if chunked { __stream_chunks(conn, url, file).await? }
-  else if length < 0 { __stream_rest(conn, url, file).await? }
-  else { __stream_exactly(conn, url, file, length).await? }
-}
+// A body, written to `file` (made, or emptied) as it comes: by its chunks, its `length`, or
+// (when that's -1) to the end of the connection.
+f __stream(conn: Connection, url: string, file: string, chunked: boolean, length: number): Task<Result<number, HttpError>> =
+  with let out = __saved(open(file, OpenMode::Write).await)? {
+    if chunked { __stream_chunks(conn, url, out).await? }
+    else if length < 0 { __stream_rest(conn, url, out).await? }
+    else { __stream_exactly(conn, url, out, length).await? }
+  }
 
-// `n` bytes of a body, to the end of `file`, a piece at a time.
-f __stream_exactly(conn: Connection, url: string, file: string, n: number): Task<Result<number, HttpError>> =
+// `n` bytes of a body, written to `out` a piece at a time.
+f __stream_exactly(conn: Connection, url: string, out: File, n: number): Task<Result<number, HttpError>> =
   while true |0| |done| {
     if done >= n { break done }
     else {
       let piece = __received(conn.read_exact(if n - done > __PIECE { __PIECE } else { n - done }).await, url)?
-      let _ = __saved(__append_bytes(file, piece).await)?
+      let _ = __saved(out.write(piece).await)?
       done + piece.length()
     }
   }
 
-// The rest of what comes on the connection, to the end of `file`.
-f __stream_rest(conn: Connection, url: string, file: string): Task<Result<number, HttpError>> = {
-  let held = while true |b""| |held| {
+// The rest of what comes on the connection, written to `out` as it comes.
+f __stream_rest(conn: Connection, url: string, out: File): Task<Result<number, HttpError>> =
+  while true |0| |done| {
     match __received(conn.read().await, url)? {
       Option::Some { value } => {
-        let more = held + value
-        if more.length() < __PIECE { more }
-        else {
-          let _ = __saved(__append_bytes(file, more).await)?
-          b""
-        }
+        let _ = __saved(out.write(value).await)?
+        done + value.length()
       },
-      Option::None => break held,
+      Option::None => break done,
     }
   }
-  __saved(__append_bytes(file, held).await)?
-}
 
-// A chunked body, to the end of `file`, as `__read_chunks` reads one.
-f __stream_chunks(conn: Connection, url: string, file: string): Task<Result<number, HttpError>> =
+// A chunked body, written to `out`, read as `__read_chunks` reads one.
+f __stream_chunks(conn: Connection, url: string, out: File): Task<Result<number, HttpError>> =
   while true |0| |done| {
     let size = __hex_digits(__chunk_line(conn, url).await?.split(";")[0].trim())
     if size < 0 { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk's length isn't a number" } }? }
@@ -1117,7 +1106,7 @@ f __stream_chunks(conn: Connection, url: string, file: string): Task<Result<numb
       break done
     }
     else {
-      let _ = __stream_exactly(conn, url, file, size).await?
+      let _ = __stream_exactly(conn, url, out, size).await?
       let end = __chunk_line(conn, url).await?
       if end != "" { Result::Err { error: HttpError::BadResponse { url, problem: "a chunk is longer than its length" } }? }
       else { done + size }

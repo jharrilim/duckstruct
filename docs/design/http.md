@@ -273,11 +273,10 @@ for them, `first` is still the plan.
   `timeout` is for all the requests together, as it's for all of one.
 - **`download(url, path)` streams a body to a file** (built later). A `GET`, following
   redirects as the client does; a 2xx's body is written as it comes to `path` + `.part`,
-  in pieces of up to 1 MiB, then moved to `path`, so `path` never holds part of a body, and
-  the `.part` is removed if it fails. `max_body` is for what's held, so it doesn't apply.
-  Any other status is read as `get` reads it, and nothing is written. Writing a piece is
-  `file`'s `__append_bytes`, a job for `files.c` like its others (`O_APPEND`), and
-  `HttpError::File` wraps a `FileError`. A body to read as it comes, without a file
+  read in pieces of up to 1 MiB, then moved to `path`, so `path` never holds part of a body,
+  and the `.part` is removed if it fails. `max_body` is for what's held, so it doesn't apply.
+  Any other status is read as `get` reads it, and nothing is written. The `.part` is one
+  `file::open`ed `File` for the whole body, and `HttpError::File` wraps a `FileError`. A body to read as it comes, without a file
   (`res.body_reader()`), is still to do: a `Response` would hold its connection, so it
   couldn't be kept or closed when the response is made.
 
