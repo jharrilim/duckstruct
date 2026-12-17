@@ -90,6 +90,7 @@ export default defineConfig({
 						'docs/reference/strings',
 						'docs/reference/bytes',
 						'docs/reference/arrays',
+						'docs/reference/base64',
 						'docs/reference/maps',
 						'docs/reference/file',
 						'docs/reference/json',

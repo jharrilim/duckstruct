@@ -1166,6 +1166,20 @@ impl Double for number { f double(self) = self * 2 }
     "pub trait Double { f double(self); }\nimpl Double for number { f double(self) = self * 2 }\n";
 
   #[test]
+  fn base64_encodes_strings_and_bytes_and_nothing_else() {
+    let (t, out) = check(
+      "use base64::{ encode, decode }\nprint(encode(\"hi\") + encode(b\"hi\", url = true, padding = false))\nprint(decode(\"aGk=\"))\nprint(decode(b\"aGk\", url = true))\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check(
+      "use base64::{ encode }\nprint(encode(5))\nprint(encode([1, 2]))\n",
+      &[],
+    );
+    assert_eq!(out.matches("expected `string | bytes`").count(), 2, "{out}");
+  }
+
+  #[test]
   fn a_regex_literal_needs_no_use() {
     // The literal links the `regex` module, and its type's methods come with it.
     let (t, out) = check(

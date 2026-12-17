@@ -172,6 +172,7 @@ use file::{ read }
 See the Reference section for what each builtin module has:
 [`file`](../reference/file/) for reading and writing files,
 [`json`](../reference/json/) for parsing and writing JSON,
+[`base64`](../reference/base64/) for bytes as text and back,
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`time`](../reference/time/) for what time it is, waiting, or giving up on waiting,
 [`websocket`](../reference/websocket/) for connections that stay open,

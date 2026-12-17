@@ -233,6 +233,7 @@ register_stdlib! {
     }
   }
   modules {
+    base64 => base64::DESCRIPTOR;
     file => file::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
