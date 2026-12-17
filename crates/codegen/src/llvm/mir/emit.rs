@@ -1090,6 +1090,16 @@ impl<'ctx> Emitter<'_, 'ctx> {
         ))?
         .into(),
       ),
+      // One unsigned comparison: a negative index is a huge one.
+      Op::IntWithin(a, b) => Some(
+        e(builder.build_int_compare(
+          IntPredicate::ULT,
+          values[a].into_int_value(),
+          values[b].into_int_value(),
+          "",
+        ))?
+        .into(),
+      ),
       Op::IntToNumber(v) => Some(
         e(builder.build_signed_int_to_float(values[v].into_int_value(), context.f64_type(), ""))?
           .into(),
@@ -1194,6 +1204,23 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ValueKind::Basic(v) => Some(v),
           _ => return Err("MIR: push returned no value".to_string()),
         }
+      }
+      Op::ArrayReserve(n) => {
+        let reserve = self.rc().reserve(dest_kind()?)?;
+        let site = e(builder.build_call(reserve, &[value(n).into()], "reserved"))?;
+        match site.try_as_basic_value() {
+          ValueKind::Basic(v) => Some(v),
+          _ => return Err("MIR: reserve returned no value".to_string()),
+        }
+      }
+      Op::ArrayInit(xs, i, x) => {
+        let (data, _) = array::array_parts(builder, values[xs].into_struct_value())?;
+        let i = values[i].into_int_value();
+        array::store_element(builder, data, i, value(x))?;
+        if self.generator.is_counted(func.kind(*x)) {
+          self.rc().set_written(builder, data, i)?;
+        }
+        None
       }
       Op::Map(op, args) => {
         let map = values[&args[0]].into_pointer_value();

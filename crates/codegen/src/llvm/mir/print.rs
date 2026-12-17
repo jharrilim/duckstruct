@@ -144,6 +144,7 @@ impl Display for Op {
       Op::IntAdd(a, b) => write!(f, "int_add {} {}", a, b),
       Op::IntSub(a, b) => write!(f, "int_sub {} {}", a, b),
       Op::IntLt(a, b) => write!(f, "int_lt {} {}", a, b),
+      Op::IntWithin(a, b) => write!(f, "int_within {} {}", a, b),
       Op::IntEq(a, b) => write!(f, "int_eq {} {}", a, b),
       Op::MakeUnion {
         union,
@@ -157,6 +158,8 @@ impl Display for Op {
       Op::IntToNumber(v) => write!(f, "int_to_number {}", v),
       Op::NumberToInt(v) => write!(f, "number_to_int {}", v),
       Op::ArrayLen(v) => write!(f, "len {}", v),
+      Op::ArrayReserve(n) => write!(f, "reserve {}", n),
+      Op::ArrayInit(xs, i, v) => write!(f, "init {}[{}] = {}", xs, i, v),
       Op::ArrayPush(a, b) => write!(f, "push {} {}", a, b),
       Op::Map(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();

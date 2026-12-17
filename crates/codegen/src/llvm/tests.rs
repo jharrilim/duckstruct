@@ -818,6 +818,37 @@ fn llvm_push_loop_grows_in_place() {
   assert_snapshot!(rows.join("\n"));
 }
 
+/// How many allocations a program makes shows whether a loop builds what it's over, or
+/// grows what it gives.
+#[test]
+fn llvm_loops_of_known_length_allocate_once() {
+  let counts = |source: &str| run_program_with_memory_report(source).1;
+  // A range that's looped over isn't an array.
+  let sum = "f sum(n) = for i in 0..n |0| |acc| acc + i\nprint(sum(1000))";
+  assert_eq!(counts(sum), "live=0 allocations=0 bytes=0");
+  // What a plain loop gives is made its whole size: 1,000 numbers and a header.
+  let squares = "f squares(n) = for i in 0..n { i * i }\nprint(squares(1000).length())";
+  assert_eq!(counts(squares), "live=0 allocations=1 bytes=8024");
+  // Nothing, for none.
+  let none = "f squares(n) = for i in 0..n { i * i }\nprint(squares(-1000).length())";
+  assert_eq!(counts(none), "live=0 allocations=0 bytes=0");
+}
+
+#[test]
+fn llvm_loops_left_partway_free_what_they_made() {
+  // The array is made its whole size, and released with only some of its strings written.
+  let source = "f checked(i: number): Result<string, string> =\n\
+                  if i == 3 { Result::Err { error: \"no \" + i } } else { Result::Ok { value: \"ok \" + i } }\n\
+                f all(n: number): Result<[string], string> {\n\
+                  let got = for i in 0..n { checked(i)? }\n\
+                  got\n\
+                }\n\
+                f told(n: number) = match all(n) { Result::Ok { value } => value.join(\" \"), Result::Err { error } => error }\n\
+                f show(n: number) { print(told(n)); print(told(n - 100)) }\n\
+                show(103)";
+  assert_eq!(run_program(source), "no 3\nok 0 ok 1 ok 2\n");
+}
+
 #[test]
 fn llvm_address_sanitizer_instruments_objects() {
   // The memory tests rely on it: without instrumentation, a use after free goes unnoticed.

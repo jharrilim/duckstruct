@@ -25,6 +25,8 @@ fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
 
 /// A new `[]` gets room for this many elements on its first push.
 const FIRST_CAPACITY: u64 = 4;
+/// The most elements room is made for at once (a million million).
+const MOST_RESERVED: u64 = 1 << 40;
 
 impl<'ctx> Rc<'_, 'ctx> {
   /// `ds_push_{code}(array, value) -> array`, for arrays of kind `result` (the kind after
@@ -123,6 +125,78 @@ impl<'ctx> Rc<'_, 'ctx> {
     self.store_element(&b, elem_ty, buffer, len, v)?;
     self.return_array(&b, buffer, new_len)?;
     Ok(f)
+  }
+
+  /// `ds_reserve_{code}(length) -> array`: a new array of kind `result` with exactly this
+  /// many elements, for a loop to write one after another (`Op::ArrayInit`), with no check
+  /// of whether there's room. `[]` if there are none (or less).
+  ///
+  /// Its header says how many are written, where they're counted: the array may be released
+  /// partway (a `?` in the loop's body), and that's how many are dropped (see
+  /// `set_written`). Otherwise nothing is done to the elements then, and it says how many
+  /// there will be, so that writing one is a store and no more.
+  pub(crate) fn reserve(&self, result: Kind) -> Result<FunctionValue<'ctx>, String> {
+    let Kind::Array(arr) = result else {
+      return Err(format!(
+        "LLVM backend: a loop makes {}, not an array",
+        result
+      ));
+    };
+    let name = format!("ds_reserve_{}", self.generator.code(result));
+    if let Some(f) = self.module.get_function(&name) {
+      return Ok(f);
+    }
+    let (context, i64_t) = (self.context, self.context.i64_type());
+    let arr_ty = super::array::array_type(context);
+    let f = self
+      .module
+      .add_function(&name, arr_ty.fn_type(&[i64_t.into()], false), None);
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let (entry, some, none) = (
+      context.append_basic_block(f, "entry"),
+      context.append_basic_block(f, "some"),
+      context.append_basic_block(f, "none"),
+    );
+    b.position_at_end(entry);
+    let len = f.get_nth_param(0).expect("length").into_int_value();
+    let any = e(b.build_int_compare(IntPredicate::SGT, len, i64_t.const_zero(), "any"))?;
+    e(b.build_conditional_branch(any, some, none))?;
+    b.position_at_end(some);
+    match self.generator.array_elem(arr) {
+      Some(elem) => {
+        let size = self.elem_size(&b, self.generator.kind_type(elem, context))?;
+        // More than any memory holds: kept from overflowing to a small number of bytes.
+        let most = i64_t.const_int(MOST_RESERVED, false);
+        let too_many = e(b.build_int_compare(IntPredicate::SGT, len, most, "too_many"))?;
+        let room = e(b.build_select(too_many, most, len, "room"))?.into_int_value();
+        let written = if self.generator.is_counted(elem) {
+          i64_t.const_zero()
+        } else {
+          len
+        };
+        let data = self.alloc_rc(&b, size, room, written)?;
+        self.return_array(&b, data, len)?;
+      }
+      // The loop's body never gives an element.
+      None => e(b.build_return(Some(&arr_ty.const_zero()))).map(|_| ())?,
+    }
+    b.position_at_end(none);
+    e(b.build_return(Some(&arr_ty.const_zero())))?;
+    Ok(f)
+  }
+
+  /// Say in the header of a reserved array that its elements up to the one at `index` are
+  /// written.
+  pub(crate) fn set_written(
+    &self,
+    b: &Builder<'ctx>,
+    data: PointerValue<'ctx>,
+    index: IntValue<'ctx>,
+  ) -> Result<(), String> {
+    let one = self.context.i64_type().const_int(1, false);
+    let written = e(b.build_int_add(index, one, "written"))?;
+    e(b.build_store(self.header_ptr(b, data, 1)?, written)).map(|_| ())
   }
 
   /// `ds_concat(left, right) -> string`: consumes `left`, reads `right`. (The ownership

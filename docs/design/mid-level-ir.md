@@ -62,7 +62,9 @@ fn area__o0(v0: Object(0)) -> Number {
   - function values: `make_func shape(captures)`; calls through them resolve to a version
     at lowering time, so they're ordinary `call`s with the captures as the first argument
   - arrays: `make_array elem(values)`, `array_len`, `array_push`, `array_get v i`
-    (unchecked: lowering branches to an `abort` block first where needed)
+    (unchecked: lowering branches to an `abort` block first where needed). A loop that gives an element
+    for each one it's over makes its array whole with `array_reserve len`, then writes each
+    with `array_init v i value` (see [loops.md](loops.md#loops-of-known-length-on-llvm))
   - unions, a value that is one of several kinds decided at runtime (choosing between two
     functions with `if`/`else`, the elements of a mixed array like `[n, "a"]`):
     `make_union`, `tag v`, `member v.i`, and `int_eq` to test the tag. A union is a tag

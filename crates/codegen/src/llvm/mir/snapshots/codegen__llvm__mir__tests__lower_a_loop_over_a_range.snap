@@ -1,0 +1,89 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: "mir_for(\"f differences(xs) { for i in 1..xs.length() { xs[i] - xs[i - 1] } }\\n\\\n     f show(n) { print(differences([n, n * 2, n * 4]).length()) }\\n\\\n     show(1)\")"
+---
+fn f_differences__a41c801a72d(v0 (xs): array#0) -> array#0 {
+bb0:
+  v1: number = number 1
+  v2: int = len v0
+  v3: number = int_to_number v2
+  v4: int = int 1
+  v5: int = int_sub v2 v4
+  v6: array#0 = reserve v5
+  v7: int = int 0
+  jump bb1(v7, v6)
+bb1(v8 (i): int, v9: array#0):
+  v12: bool = int_lt v8 v5
+  branch v12 bb2 bb4(v9)
+bb2:
+  v13: int = int_add v4 v8
+  v14 (i): number = int_to_number v13
+  v15: int = len v0
+  v16: number = int_to_number v15
+  v17: bool = int_within v13 v15
+  branch v17 bb6 bb7
+bb3(v10: array#0):
+  v42: int = int 1
+  v43: int = int_add v8 v42
+  jump bb1(v43, v10)
+bb4(v11: array#0):
+  jump bb5(v11)
+bb5(v44: array#0):
+  ret v44
+bb6:
+  v25: number = get v0[v13]
+  v26: number = number 1
+  v27: number = sub v14 v26
+  v28: int = len v0
+  v29: number = int_to_number v28
+  v30: int = int 1
+  v31: int = int_sub v13 v30
+  v32: bool = int_within v31 v28
+  branch v32 bb8 bb9
+bb7:
+  v18: string = string "index "
+  v19: string = number_to_string v14
+  v20: string = concat v18 v19
+  v21: string = string " is out of range: the array's length is "
+  v22: string = concat v20 v21
+  v23: string = number_to_string v16
+  v24: string = concat v22 v23
+  fail v24
+bb8:
+  v40: number = get v0[v31]
+  v41: number = sub v25 v40
+  init v9[v8] = v41
+  jump bb3(v9)
+bb9:
+  v33: string = string "index "
+  v34: string = number_to_string v27
+  v35: string = concat v33 v34
+  v36: string = string " is out of range: the array's length is "
+  v37: string = concat v35 v36
+  v38: string = number_to_string v29
+  v39: string = concat v37 v38
+  fail v39
+}
+
+fn f_show(v0 (n): number) -> number {
+bb0:
+  v1: number = number 2
+  v2: number = mul v0 v1
+  v3: number = number 4
+  v4: number = mul v0 v3
+  v5: array#0 = array#0 [v0, v2, v4]
+  v6: array#0 = call f_differences__a41c801a72d(v5)
+  v7: int = len v6
+  v8: number = int_to_number v7
+  print v8
+  v9: number = number 0
+  ret v9
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 1
+  v1: number = call f_show(v0)
+  v2: number = number 0
+  ret v2
+}

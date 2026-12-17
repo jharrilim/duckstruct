@@ -311,6 +311,17 @@ print(corner(p))"
 }
 
 #[test]
+fn lower_a_loop_over_a_range() {
+  // The range is counted, not made into an array; the counter stays an integer where it's an
+  // index; and the array the loop gives is made its whole size, then written in place.
+  assert_snapshot!(mir_for(
+    "f differences(xs) { for i in 1..xs.length() { xs[i] - xs[i - 1] } }\n\
+     f show(n) { print(differences([n, n * 2, n * 4]).length()) }\n\
+     show(1)"
+  ));
+}
+
+#[test]
 fn lower_a_closure() {
   // `add` captures `n`: the function value holds it, and the closure's version takes it as
   // a first parameter and reads it back out.

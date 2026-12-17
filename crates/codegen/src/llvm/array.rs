@@ -4,7 +4,8 @@
 //! generator's array registry says which). Literals put their elements in a counted
 //! buffer from `ds_alloc_rc`, shared by copies of the array value and freed when its count
 //! reaches zero (see `rc`). `.push` is in `updates`: it returns a new array, reusing the
-//! buffer in place when nothing else holds it.
+//! buffer in place when nothing else holds it. So is `reserve`, for a loop that gives an
+//! element for each one it's over.
 
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -139,5 +140,19 @@ pub(crate) fn load_element<'ctx>(
   let slot = element_ptr(builder, elem_ty, data, index)?;
   builder
     .build_load(elem_ty, slot, "elem")
+    .map_err(|e| e.to_string())
+}
+
+/// Write element `index` of the array whose data starts at `data`.
+pub(crate) fn store_element<'ctx>(
+  builder: &Builder<'ctx>,
+  data: PointerValue<'ctx>,
+  index: IntValue<'ctx>,
+  value: BasicValueEnum<'ctx>,
+) -> Result<(), String> {
+  let slot = element_ptr(builder, value.get_type(), data, index)?;
+  builder
+    .build_store(slot, value)
+    .map(|_| ())
     .map_err(|e| e.to_string())
 }

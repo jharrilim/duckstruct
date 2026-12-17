@@ -672,6 +672,8 @@ pub(crate) enum Op {
   IntLt(Var, Var),
   /// `a == b` on integers.
   IntEq(Var, Var),
+  /// Whether an integer is an index into this many elements: `0 <= a < b`.
+  IntWithin(Var, Var),
   /// An integer as a language number (`.length()`, a loop's index).
   IntToNumber(Var),
   /// A language number as an integer, toward zero. Only for a number known to be in an
@@ -687,6 +689,11 @@ pub(crate) enum Op {
   ArrayLen(Var),
   /// A new array: the old one's elements, then the value.
   ArrayPush(Var, Var),
+  /// A new array of this many elements, none of them written yet: an `ArrayInit` follows
+  /// for each, in order, before anything reads it.
+  ArrayReserve(Var),
+  /// Write the element at an integer index of an `ArrayReserve`d array, in place.
+  ArrayInit(Var, Var, Var),
   /// The map first, then a key (or a place, for `ValueAt`) and a value.
   Map(MapOp, Vec<Var>),
   /// The element at an integer index. Not checked: lowering branches to an `abort` block
@@ -776,6 +783,7 @@ impl Op {
       | Op::BytesLen(v)
       | Op::IntToNumber(v)
       | Op::NumberToInt(v)
+      | Op::ArrayReserve(v)
       | Op::NumberToString(v)
       | Op::UnionTag(v)
       | Op::UnionMember(v, _)
@@ -806,11 +814,13 @@ impl Op {
       | Op::IntSub(a, b)
       | Op::IntLt(a, b)
       | Op::IntEq(a, b)
+      | Op::IntWithin(a, b)
       | Op::ArrayGet(a, b)
       | Op::ByteAt(a, b)
       | Op::ArrayOrder(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Within { ms, task } => vec![*ms, *task],
+      Op::ArrayInit(xs, i, v) => vec![*xs, *i, *v],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
       Op::Write { value, fd, line } => vec![*value, *fd, *line],
       Op::Call { args, .. }
