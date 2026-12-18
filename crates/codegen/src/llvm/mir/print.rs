@@ -115,6 +115,8 @@ impl Display for Op {
       Op::TaskResult(t) => write!(f, "task_result {}", t),
       Op::LetGo(t) => write!(f, "let_go {}", t),
       Op::Within { ms, task } => write!(f, "within {} {}", ms, task),
+      Op::Race => write!(f, "race"),
+      Op::RaceAdd { race, task, index } => write!(f, "race_add {} {} {}", race, task, index),
       Op::AwaitBlocking(t) => write!(f, "await_blocking {}", t),
       Op::ReadFileAsync(p) => write!(f, "read_file_async {}", p),
       Op::WriteFileAsync(p, c) => write!(f, "write_file_async {} {}", p, c),

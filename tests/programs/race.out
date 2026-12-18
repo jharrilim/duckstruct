@@ -1,0 +1,60 @@
+the quickest wins, and the others are cancelled
+  quick 0
+  quick 1
+  quick 2
+  closed quick
+  closed slow
+  closed slower
+quickquickquick
+in order of when they end, not where they are
+  a 0
+  a 1
+  a 2
+  closed a
+  closed b
+aaa
+one that's done already wins
+  done 0
+  done 1
+  done 2
+  closed done
+  closed late
+donedonedone
+timers, which are taken back
+slept
+one task alone
+  alone 0
+  alone 1
+  alone 2
+  closed alone
+alonealonealone
+the tasks they started stop too
+  first 0
+  first 1
+  first 2
+  closed first
+  closed left
+  closed right
+  closed two
+firstfirstfirst
+tasks of different kinds
+42
+word
+inside a `within`, which cancels them all
+  closed x
+  closed y
+took longer than 30 ms
+a `within` in a race
+  closed timed
+  closed untimed
+took longer than 10 ms
+  sync a 0
+  sync a 1
+  sync a 2
+  closed sync a
+  sync b 0
+  sync b 1
+  sync b 2
+  closed sync b
+sync async async a
+end

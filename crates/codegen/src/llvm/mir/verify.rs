@@ -563,6 +563,11 @@ fn check_kinds(
       expect(*ms, "a number", |k| k == Kind::Number);
       expect(*task, "a task", |k| matches!(k, Kind::Task(_)));
     }
+    Op::RaceAdd { race, task, index } => {
+      expect(*race, "a task", |k| matches!(k, Kind::Task(_)));
+      expect(*task, "a task", |k| matches!(k, Kind::Task(_)));
+      expect(*index, "a number", |k| k == Kind::Number);
+    }
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
     Op::Net(..) | Op::Sqlite(..) => {
       let (params, args) = match op {

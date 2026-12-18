@@ -44,7 +44,7 @@ pub(crate) struct Program {
 
 impl Program {
   /// Whether the program can come to cancel a task: from its top level, whether some
-  /// `Op::Within` can be reached. (Calls through function values are by name too.)
+  /// `Op::Within` or `Op::Race` can be reached. (Calls through function values are by name too.)
   pub(crate) fn can_cancel(&self) -> bool {
     let by_name: HashMap<&str, &Function> = self
       .functions
@@ -56,7 +56,7 @@ impl Program {
     while let Some(f) = left.pop() {
       for inst in f.blocks.iter().flat_map(|b| &b.insts) {
         let called = match &inst.op {
-          Op::Within { .. } => return true,
+          Op::Within { .. } | Op::Race => return true,
           Op::Call { func, .. } => Some(func.as_str()),
           _ => None,
         };
@@ -705,6 +705,16 @@ pub(crate) enum Op {
     ms: Var,
     task: Var,
   },
+  /// `task::race`'s: a task (of what the `net` runtime's give) that ends when the first of
+  /// those `Op::RaceAdd` puts in it does, with the others cancelled (`llvm::cancel`), and
+  /// gives which that was as its `n`.
+  Race,
+  /// Puts `task` in race `race`, as its `index`th (a number).
+  RaceAdd {
+    race: Var,
+    task: Var,
+    index: Var,
+  },
   /// `await task` outside a coroutine (in a blocking version, for `sync`): runs the
   /// scheduler until the task is done, then its result.
   AwaitBlocking(Var),
@@ -842,7 +852,8 @@ impl Op {
       | Op::Bytes(_)
       | Op::Int(_)
       | Op::LoadGlobal(_)
-      | Op::Zero => Vec::new(),
+      | Op::Zero
+      | Op::Race => Vec::new(),
       Op::Neg(v)
       | Op::Convert(v)
       | Op::Not(v)
@@ -891,6 +902,7 @@ impl Op {
       | Op::ArrayOrder(a, b)
       | Op::ArrayPush(a, b) => vec![*a, *b],
       Op::Within { ms, task } => vec![*ms, *task],
+      Op::RaceAdd { race, task, index } => vec![*race, *task, *index],
       Op::ArrayInit(xs, i, v) => vec![*xs, *i, *v],
       Op::ArrayRest(a, from, trailing) => vec![*a, *from, *trailing],
       Op::Write { value, fd, line } => vec![*value, *fd, *line],

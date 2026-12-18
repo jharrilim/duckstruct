@@ -35,8 +35,8 @@ something that never comes holds its connection for ever.
 implements `Error`, so `within(2000, read(path)).await??` works: one `?` for the time, one
 for the read.
 
-There's no `cancel(task)`, and no `first([...])`, which async.md planned. `within` is
-the need there is; both can be added on the same machinery when there's another.
+There's no `cancel(task)`. The `first([...])` async.md planned came later, on the same
+machinery, as `task::race` ([below](#race)).
 
 ## Decisions
 
@@ -237,3 +237,26 @@ Each is a branch with its tests and docs, and is useful without the next.
 - **`cancel(task)`**, if something needs to stop work for another reason than time.
 - **Scopes that wait for the tasks started in them**, and fail if one does. Which tasks are
   whose is the part they'd need, and this builds it.
+
+## `race`
+
+`task::race(tasks)` waits for whichever of `tasks` ends first, gives its value, and cancels
+the others (issue #62). It's in a module of its own, `task`, rather than the prelude: `first`
+read as the first element as much as the first to finish.
+
+- **It's `within` with many tasks and no timer.** It's written over one leaf,
+  `__task_race(tasks)`, a task that ends when the first of them does and gives its index as
+  `n`. `race` then awaits that one, which has ended, for its value.
+- **Natively** (`cancel.c`) the leaf is a race record: each task in it has a `racer` on its
+  record. The first to end (`ds_task_ended`) takes every racer of that race off its task,
+  cancels the other tasks, and queues the leaf's end with its index, so the losers go on, and
+  close what they opened, before whoever waits for the race. Cancelling the leaf cancels all
+  of them. A task that has ended already when it's put in wins at once, and one put in a
+  race that's over is cancelled. MIR lowers the call to an `Op::Race` and an `Op::RaceAdd` for
+  each element in a loop, taking the task out of a union element the way `await` on an array
+  does, so tasks of different result kinds can race.
+- **In JavaScript** (`js/tasks.js`) it's a leaf that settles when the first promise does; it
+  cancels the others' tasks and waits for those with code of their own to end, for the same
+  order.
+- **With no tasks** nothing could win: the program ends with a message, as `__stop` does.
+- **In a blocking version** (`sync`) the tasks are values already, and the first wins.

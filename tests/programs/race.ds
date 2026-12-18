@@ -1,0 +1,67 @@
+// `task::race` waits for whichever task ends first and gives what it gives. The others are
+// cancelled: they stop at an `await`, what they opened is closed, and the tasks they started
+// stop too.
+use task::{ race }
+use time::{ TookTooLong, sleep, within }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("  closed " + self.name) }
+f say(text: string) = print("  " + text)
+
+f steps(name: string, ms: number): Task<string> = with let d = (Door { name }) {
+  for i in 0..3 |""| |done| {
+    sleep(ms).await
+    say("${name} ${i}")
+    done + name
+  }
+}
+
+print("the quickest wins, and the others are cancelled")
+print(race([steps("slow", 100), steps("quick", 10), steps("slower", 150)]).await)
+
+print("in order of when they end, not where they are")
+print(race([steps("b", 60), steps("a", 5)]).await)
+
+print("one that's done already wins")
+let done = steps("done", 1)
+done.await
+print(race([steps("late", 5), done]).await)
+
+print("timers, which are taken back")
+race([sleep(5000), sleep(5)]).await
+print("slept")
+
+print("one task alone")
+print(race([steps("alone", 1)]).await)
+
+print("the tasks they started stop too")
+f two(): Task<string> = with let d = (Door { name: "two" }) {
+  let [l, r] = [steps("left", 100), steps("right", 100)].await
+  l + r
+}
+print(race([two(), steps("first", 20)]).await)
+
+print("tasks of different kinds")
+f number_later(ms: number): Task<number> = { sleep(ms).await; 42 }
+f word_later(ms: number): Task<string> = { sleep(ms).await; "word" }
+print(race([number_later(5), word_later(100)]).await)
+print(race([number_later(100), word_later(5)]).await)
+
+print("inside a `within`, which cancels them all")
+match within(30, race([steps("x", 100), steps("y", 200)])).await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+
+print("a `within` in a race")
+f timed(): Task<string> = match within(10, steps("timed", 100)).await {
+  Result::Ok { value } => value,
+  Result::Err { error } => error.message(),
+}
+print(race([timed(), steps("untimed", 50)]).await)
+
+// With `sync` there are no tasks: the first is what it gives.
+f blocking() = race([steps("sync a", 5), steps("sync b", 1)]).await
+print(sync blocking())
+print("end")

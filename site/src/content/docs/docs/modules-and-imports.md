@@ -227,6 +227,7 @@ See the Reference section for what each builtin module has:
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`random`](../reference/random/) for random bytes, UUIDs, numbers and shuffles,
 [`time`](../reference/time/) for what time it is, dates and times, waiting, or giving up on waiting,
+[`task`](../reference/task/) for waiting for whichever of several tasks finishes first,
 [`websocket`](../reference/websocket/) for connections that stay open,
 [`testing`](../testing/#testing-libraries) for making tests, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's

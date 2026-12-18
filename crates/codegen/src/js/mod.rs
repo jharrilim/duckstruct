@@ -994,7 +994,9 @@ impl<'tycheck> JsGenerator<'tycheck> {
   }
 
   pub fn generate_js(&self) -> String {
-    if self.tycheck.hir_db.uses_item_of("time", "within") {
+    if self.tycheck.hir_db.uses_item_of("time", "within")
+      || self.tycheck.hir_db.uses_item_of("task", "race")
+    {
       self.cancels.set(true);
       self.used_runtime_ids.borrow_mut().insert(TASKS_RUNTIME_ID);
     }
@@ -1631,6 +1633,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
             "({ ok: true })".to_string()
           } else {
             format!("{}.within({})", TASKS, args_str)
+          }
+        } else if callee == "__task_race" {
+          // (In a blocking version, what it's given are values already.)
+          if self.sync_mode.get() {
+            "({ ok: true, n: 0 })".to_string()
+          } else {
+            format!("{}.race({})", TASKS, args_str)
           }
         } else if callee == "json/__parse_text" {
           // `json`'s `parse`: the engine's `JSON.parse`, with the module's own parser

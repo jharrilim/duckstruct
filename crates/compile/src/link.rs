@@ -121,11 +121,11 @@ pub(crate) fn link_executable(
   let mut parts = Parts::default();
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
-  // `time`, `testing`, `os` and `file` (for folders and paths) wait with the `net` runtime.
+  // `time`, `task`, `testing`, `os` and `file` (for folders and paths) wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "testing" | "os" | "file" => "net",
+      "time" | "task" | "testing" | "os" | "file" => "net",
       other => other,
     })
     .collect();
