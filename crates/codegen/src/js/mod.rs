@@ -1609,6 +1609,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
+        } else if callee == "__log_write" {
+          format!("console.error({})", args_str)
+        } else if callee == "__log_env" {
+          format!(
+            "((typeof process !== \"undefined\" && process.env && process.env[{}]) || \"\")",
+            args_str
+          )
         } else if callee == "__json_quote" {
           format!("JSON.stringify({})", args_str)
         } else if callee == "__code_of" {

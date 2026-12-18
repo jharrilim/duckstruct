@@ -1,6 +1,6 @@
 # Logging: the `log` module
 
-Status: building. Step 1 (`json::to_json` and `json::encode` for any value) is done.
+Status: built, all three steps. Users' docs: the reference page (`site/.../reference/log.md`).
 
 Asked for in [jharrilim/duckstruct#61](https://github.com/jharrilim/duckstruct/issues/61): levels, structured
 fields and a stderr default, so a program can say "this is a warning" and let whoever runs it
@@ -11,7 +11,7 @@ choose what to see, apart from what it prints.
 ```duckstruct nocheck
 use log::{ Logger, Level }
 
-let log = Logger::new("pengy")
+let log = Logger::named("pengy")
 log.info("server listening", { port: 5020, addr: "0.0.0.0" })
 log.warn("slow query: " + ms + " ms")
 log.debug(f() = "state: " + expensive_dump())   // the closure runs only if debug is on
@@ -36,7 +36,7 @@ pub enum Level { Trace, Debug, Info, Warn, Error, Off }
 // What a handler gets.
 pub struct Record { time: number, level: Level, logger: string, message: string, fields: [Field] }
 
-Logger::new(name: string): Logger
+Logger::named(name: string): Logger
 log.level(l: Level): Logger       // the level when LOG doesn't say; Info if never set
 log.with(fields): Logger          // fields every line carries, after its parents'
 log.json(): Logger, log.text(): Logger
@@ -126,9 +126,17 @@ Step 1, its own piece of work:
    `tests/programs/json_any.ds`, and `tests/cli_check.rs` for the errors. Strings are
    quoted by a new leaf, `__json_quote` (a table of each byte's escape natively,
    `JSON.stringify` in JavaScript), which `stringify` uses too. A `Json` is written as what it
-   holds. `{}` is an empty block, not an object, so there's no empty object to write.)*
-2. The `log` module.
+   holds. `{}` was an empty block then; it's the empty object since
+   [jharrilim/duckstruct#98](https://github.com/jharrilim/duckstruct/pull/98), so `fields = {}`
+   is the methods' default.)*
+2. The `log` module. *(Done: `tests/programs/log.ds`, through a handler, and
+   `tests/log_lines.rs` for stderr, `LOG` and `LOG_FORMAT`, on both backends. `Logger::new`
+   is `Logger::named`, as `new` is a reserved word. Two leaves of its own, `__log_env` and
+   `__log_write`, as `os` (whose are the same natively) is native only: `process.env` and
+   `console.error` in JavaScript. A field that isn't an object is one field, `value`. The
+   JSON line leaves `logger` out for the process's own, as the text line does.)*
 3. Docs: a reference page for `log`; `json`'s page for `to_json`; `http::json` with a plain object.
+   *(Done.)*
 
 ## Later
 

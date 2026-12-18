@@ -223,6 +223,7 @@ print(math::pi)   // 3.141592653589793
 See the Reference section for what each builtin module has:
 [`file`](../reference/file/) for reading and writing files,
 [`json`](../reference/json/) for parsing and writing JSON,
+[`log`](../reference/log/) for lines on stderr with a level and fields, chosen with `LOG`,
 [`base64`](../reference/base64/) for bytes as text and back,
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`random`](../reference/random/) for random bytes, UUIDs, numbers and shuffles,

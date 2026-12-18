@@ -3704,6 +3704,24 @@ impl Lowerer<'_, '_> {
           }
           return self.written(b, v);
         }
+        // `log`'s leaves: a line on stderr, as `os`'s `eprint` writes one, and a variable of the
+        // environment, as `os`'s `env` reads it.
+        ("__log_write", [line]) if is_external => {
+          let v = self.expect_kind(b, line, scope, Kind::Str)?;
+          let fd = b.emit(Kind::Number, Op::Number(2.0));
+          let newline = b.emit(Kind::Bool, Op::Bool(true));
+          return self.print_to(b, v, Some((fd, newline)));
+        }
+        ("__log_env", [name]) if is_external => {
+          let name = self.expect_kind(b, name, scope, Kind::Str)?;
+          return Ok(b.emit(
+            Kind::Str,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::EnvGet,
+              args: vec![name],
+            },
+          ));
+        }
         // `json`'s writer of any value, as `__written` is `print`'s.
         ("__json_text", [arg]) if is_external => {
           let v = self.expr(b, arg, scope)?;

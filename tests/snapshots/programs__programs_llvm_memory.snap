@@ -112,6 +112,7 @@ let_alias_of_shadowed_binding: live=0 allocations=36 bytes=2044
 let_function_recursion: live=0 allocations=10 bytes=293
 local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
+log: live=0 allocations=499 bytes=30211
 logic_parentheses: live=0 allocations=60 bytes=3853
 loop_break: live=0 allocations=103 bytes=5433
 loop_over_union_of_arrays: live=0 allocations=8 bytes=440
