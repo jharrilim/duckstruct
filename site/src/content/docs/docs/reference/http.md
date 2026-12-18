@@ -5,7 +5,7 @@ description: HTTP/1.1 servers, with routes, path parameters, middleware, and res
 
 ```duckstruct nocheck
 use http::{ Server, Timeouts, serve, serve_on, text, html, json, send, redirect, Request, Response, Pair }
-use http::{ Client }
+use http::{ Part, FormError, Client }
 ```
 
 `http` is a builtin module: `use http::...` means this one, not an `http.ds` of your own.
@@ -55,6 +55,7 @@ built by chaining, and building one never changes another.
 | `s.after(m)` | `s` with `m` run on every response [on its way out](#middleware-after-the-handler), before the ones added before it |
 | `s.handler()` | the server as one handler, giving a `Task<Result<Response, Error>>`: to test it without a socket, or to pass to `serve` |
 | `s.timeouts(limits)` | `s` with [limits](#timeouts) on how long it waits for a client |
+| `Server { max_body: n }` | a server that takes request bodies of up to `n` bytes (1 MiB if it isn't given), answering a larger one with `413`; `0` is no limit |
 | `s.listen(address)` | a `Task<Result<..., NetError>>` that serves requests until listening fails |
 | `s.listen_on(listener)` | the same, on a [`Listener`](../net/#listener) already made: listen on port `0`, then read the port it got from `address()` |
 
@@ -259,6 +260,71 @@ pub struct Pair { name: string, value: string }   // the url module's
 | `req.query_value(name)` | a query parameter's value, an `Option<string>` (the first, if it's repeated) |
 | `req.param(name)` | a route parameter, a `string`; `""` if the route has none of that name |
 | `req.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
+| `req.form()` | the body as an HTML form sends it, a `Result<[Pair], FormError>` (see [Forms](#forms)) |
+| `req.multipart()` | the parts of a `multipart/form-data` body, a `Result<[Part], FormError>` (see [Forms](#forms)) |
+
+### Forms
+
+An HTML form sends its fields in the body. Without a file, they're
+`application/x-www-form-urlencoded`: `req.form()` gives their names and values, decoded, in
+order, as [`url::parse_query`](../url/) reads a query (`+` is a space). A name sent without
+`=` has the value `""`.
+
+A form with a file (`enctype="multipart/form-data"`) sends each field as a part, and
+`req.multipart()` gives them in order:
+
+```duckstruct nocheck
+pub struct Part {
+  name: string,                // the field's name
+  filename: Option<string>,    // the file's name, if it's a file; `Some("")` when none was chosen
+  content_type: string,        // the part's media type: `text/plain` if it says none
+  headers: [Pair],             // the part's own headers, as sent
+  body: bytes,                 // as sent: a file's bytes, or a field's value
+}
+```
+
+`p.text()` gives a part's body as text, a `Result<string, TextError>`.
+
+Each gives a `FormError` if the body isn't what it reads: its `content-type` is another
+(or there's none), a form isn't UTF-8, or a multipart body doesn't parse (no `boundary`, no
+closing `--boundary--`, or a part without a `form-data` disposition and a `name`). Its
+`message()` says which.
+
+```duckstruct
+use http::{ Server, Client, text, Request, Response }
+use net::{ listen }
+
+let upload = f (req: Request): Response = match req.multipart() {
+  Result::Ok { value } => {
+    let files = value.length()
+    text(200, "got ${files} parts, the first named ${value[0].name}")
+  },
+  Result::Err { error } => text(400, error.message()),
+}
+let login = f (req: Request): Response = match req.form() {
+  Result::Ok { value } => text(200, "fields: " + (for p in value { p.name }).join(", ")),
+  Result::Err { error } => text(400, error.message()),
+}
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server { max_body: 10485760 }
+  .post("/upload", upload)
+  .post("/login", login)
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+let body = "--b\r\ncontent-disposition: form-data; name=\"photo\"; filename=\"duck.png\"\r\n\r\nPNG...\r\n--b--"
+let sent = client.request("POST", "/upload", body.to_bytes(), "multipart/form-data; boundary=b").await?
+print(sent.text()?)   // got 1 parts, the first named photo
+let form = "user=ada&pass=quack+quack"
+print(client.request("POST", "/login", form.to_bytes(), "application/x-www-form-urlencoded").await?.text()?)
+// fields: user, pass
+print(client.request("POST", "/login", form.to_bytes(), "text/plain").await?.status)   // 400
+listener.close()
+```
+
+A form's whole body is read before the handler runs, so `max_body` must allow for the files
+it takes.
 
 ## Responses
 
@@ -323,8 +389,11 @@ Otherwise text from a request, such as where to redirect to, could add headers o
 
 - A request's head (its first line and headers) can be up to 16 KiB: more is answered
   with `431`, as soon as that much has arrived. A line that doesn't parse is `400`. Both close the connection.
-- A body is read whole, with `Content-Length`, up to 1 MiB (`413` above that). A chunked
-  body (`Transfer-Encoding: chunked`) is answered with `411` for now.
+- A body is read whole, by its `Content-Length` or its chunks (`Transfer-Encoding: chunked`),
+  up to the server's `max_body`, 1 MiB unless it says otherwise: `413` above that. A chunked
+  body's trailer headers are read, and left out. Any other `Transfer-Encoding` is answered
+  with `501`, and a request with both a `Transfer-Encoding` and a `Content-Length` with
+  `400`, since something between the client and the server could read it the other way.
 - `Expect: 100-continue` is answered with `100 Continue` before the body is read.
 - A connection is kept for the next request unless either side says
   `Connection: close`, or the request is HTTP/1.0. Requests on one connection are

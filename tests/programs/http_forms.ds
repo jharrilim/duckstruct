@@ -1,0 +1,84 @@
+// skip-js: `net` and `http` need a native build
+// A request's body read as a form: names and values as an HTML form sends them, and the
+// parts of a multipart body, files with any bytes among them; and bodies that aren't.
+
+use net::{ listen }
+use http::{ Server, Client, text, Request, Part, Pair, FormError }
+
+f request(content_type: string, body: bytes): Request =
+  Request {
+    method: "POST",
+    target: "/",
+    path: "/",
+    query: [],
+    headers: if content_type == "" { [] } else { [Pair { name: "Content-Type", value: content_type }] },
+    body,
+    params: [],
+    remote: "test",
+  }
+
+f pairs(r: Result<[Pair], FormError>): string = match r {
+  Result::Ok { value } => (for p in value { "${p.name}=[${p.value}]" }).join(" "),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+f part(p: Part): string = {
+  let file = match p.filename { Option::Some { value } => " file=[${value}]", Option::None => "" }
+  let body = match p.body.to_text() { Result::Ok { value } => "[${value}]", Result::Err { error } => p.body.to_hex() }
+  "${p.name}${file} ${p.content_type} ${p.headers.length()} headers ${body}"
+}
+
+f parts(r: Result<[Part], FormError>): string = match r {
+  Result::Ok { value } => "${value.length()} parts" + (for p in value { "\n  " + part(p) }).join(""),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+// Forms: `+` is a space, `%xx` a byte, a name without `=` has "".
+let form = "application/x-www-form-urlencoded"
+print(pairs(request(form, "user=ada&pass=a+b%26c&remember&x=&caf%C3%A9=1".to_bytes()).form()))
+print(pairs(request(form + "; charset=UTF-8", "".to_bytes()).form()))
+print(pairs(request("Application/X-WWW-Form-URLencoded", "a=1".to_bytes()).form()))
+print(pairs(request("text/plain", "a=1".to_bytes()).form()))
+print(pairs(request("", "a=1".to_bytes()).form()))
+print(pairs(request(form, [97, 61, 255].to_bytes()).form()))
+
+// Multipart: a preamble, fields, a file with bytes of every kind (a line break and `--`
+// too), one with no file chosen, and an epilogue.
+let png = [137, 80, 78, 71, 0, 255, 13, 10, 45, 45, 120].to_bytes()
+let body =
+  "ignored preamble\r\n--XyZ\r\n".to_bytes()
+  + "Content-Disposition: form-data; name=\"title\"\r\n\r\nA duck\r\n".to_bytes()
+  + "--XyZ\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"my duck.png\"\r\nContent-Type: image/png\r\n\r\n".to_bytes()
+  + png
+  + "\r\n--XyZ  \r\ncontent-disposition: FORM-DATA; name=empty; filename=\"\"\r\ncontent-type: application/octet-stream\r\n\r\n".to_bytes()
+  + "\r\n--XyZ\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nline one\r\nline two\r\n--XyZ--\r\nignored epilogue".to_bytes()
+print(parts(request("multipart/form-data; boundary=XyZ", body).multipart()))
+print(parts(request("multipart/form-data; boundary=\"a b\"", "--a b\r\nContent-Disposition: form-data; name=x\r\n\r\n1\r\n--a b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=e", "--e--\r\n".to_bytes()).multipart()))
+
+// Bodies that aren't.
+let one = "--b\r\nContent-Disposition: form-data; name=x\r\n\r\n1\r\n"
+print(parts(request("multipart/form-data", (one + "--b--").to_bytes()).multipart()))
+print(parts(request(form, (one + "--b--").to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=c", (one + "--b--").to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", one.to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: attachment; name=x\r\n\r\n1\r\n--b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; filename=x\r\n\r\n1\r\n--b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b\r\n\r\n1\r\n--b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b\r\nno colon here\r\n\r\n1\r\n--b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=x\r\n1\r\n--b--".to_bytes()).multipart()))
+print(parts(request("multipart/form-data; boundary=b", "--b and more\r\nContent-Disposition: form-data; name=x\r\n\r\n1\r\n--b--".to_bytes()).multipart()))
+
+// Through a server: an upload, and a handler giving a form's error as a 400.
+let upload = f (req: Request) = match req.multipart() {
+  Result::Ok { value } => text(200, (for p in value { part(p) }).join("; ")),
+  Result::Err { error } => text(400, error.message()),
+}
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}.post("/upload", upload).listen_on(listener)
+let client = Client { base: "http://" + listener.address() }
+let sent = client.request("POST", "/upload", body, "multipart/form-data; boundary=XyZ").await?
+print("${sent.status} ${sent.body.to_text_lossy()}")
+let wrong = client.request("POST", "/upload", "a=1".to_bytes(), form).await?
+print("${wrong.status} ${wrong.body.to_text_lossy()}")
+listener.close()

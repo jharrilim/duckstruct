@@ -16,12 +16,12 @@ content-length: 11
 connection: close
 
 Bad Request
-HTTP/1.1 411 Length Required
+HTTP/1.1 501 Not Implemented
 content-type: text/plain; charset=utf-8
 content-length: 15
 connection: close
 
-Length Required
+Not Implemented
 HTTP/1.1 413 Content Too Large
 content-type: text/plain; charset=utf-8
 content-length: 17

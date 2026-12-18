@@ -76,7 +76,9 @@ pub(crate) fn build_module<'ctx>(
     let params: Vec<BasicMetadataTypeEnum> = f
       .params
       .iter()
-      .map(|p| generator.kind_type(f.kind(*p), context).into())
+      .map(|p| generator.kind_type(f.kind(*p), context))
+      .filter(|t| !holds_nothing(*t))
+      .map(Into::into)
       .collect();
     // A coroutine gives its task.
     let ret = if f.coroutine {
@@ -307,11 +309,17 @@ impl<'ctx> Emitter<'_, 'ctx> {
       None => None,
     };
     let mut values: HashMap<Var, BasicValueEnum<'ctx>> = HashMap::new();
-    for (i, p) in func.params.iter().enumerate() {
-      values.insert(
-        *p,
-        llvm.get_nth_param(i as u32).expect("declared parameter"),
-      );
+    // A parameter that holds nothing isn't passed (see `holds_nothing`): it's its one value.
+    let mut passed = 0;
+    for p in &func.params {
+      let ty = self.generator.kind_type(func.kind(*p), context);
+      let v = if holds_nothing(ty) {
+        ty.const_zero()
+      } else {
+        passed += 1;
+        llvm.get_nth_param(passed - 1).expect("declared parameter")
+      };
+      values.insert(*p, v);
     }
     // Block parameters become phis, filled in once every block is emitted.
     let mut phis: HashMap<Var, PhiValue<'ctx>> = HashMap::new();
@@ -1118,7 +1126,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .get(callee)
           .copied()
           .ok_or_else(|| format!("MIR: call to unknown version {}", callee))?;
-        let args: Vec<BasicMetadataValueEnum> = args.iter().map(|a| value(a).into()).collect();
+        let args: Vec<BasicMetadataValueEnum> = args
+          .iter()
+          .map(value)
+          .filter(|v| !holds_nothing(v.get_type()))
+          .map(Into::into)
+          .collect();
         call(callee, &args)?
       }
       Op::Print(v) => {
@@ -1510,5 +1523,19 @@ impl<'ctx> Emitter<'_, 'ctx> {
         None
       }
     })
+  }
+}
+
+/// Whether a value of `ty` holds nothing: an empty struct (a function with nothing captured,
+/// say), or one of only such. One isn't passed to a function of the program's, and its
+/// parameter is left out: LLVM's x86 code generation could give a register to an empty
+/// struct argument in one function's call and none to the parameter in the one it called,
+/// once a coroutine's frame held the value, and every argument after it was read from the
+/// wrong register.
+fn holds_nothing(ty: BasicTypeEnum<'_>) -> bool {
+  match ty {
+    BasicTypeEnum::StructType(st) => st.get_field_types().into_iter().all(holds_nothing),
+    BasicTypeEnum::ArrayType(at) => at.is_empty() || holds_nothing(at.get_element_type()),
+    _ => false,
   }
 }

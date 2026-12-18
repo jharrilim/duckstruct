@@ -1,0 +1,28 @@
+user=[ada] pass=[a b&c] remember=[] x=[] café=[1]
+
+a=[1]
+error: the body isn't application/x-www-form-urlencoded: its content-type is text/plain
+error: the body isn't application/x-www-form-urlencoded: it has no content-type
+error: the form: not UTF-8: the character at byte 2 (255) isn't valid
+4 parts
+  title text/plain 1 headers [A duck]
+  photo file=[my duck.png] image/png 2 headers 89504e4700ff0d0a2d2d78
+  empty file=[] application/octet-stream 2 headers []
+  note text/plain 1 headers [line one
+line two]
+1 parts
+  x text/plain 1 headers [1]
+0 parts
+error: the multipart body's content-type has no boundary
+error: the body isn't multipart/form-data: its content-type is application/x-www-form-urlencoded
+error: the multipart body has no `--c` line
+error: the multipart body doesn't end with `--b--`
+error: a multipart part isn't form-data: attachment; name=x
+error: a multipart part has no name: form-data; filename=x
+error: a multipart part has no content-disposition
+error: a multipart part's header has no name: no colon here
+error: a multipart part's headers don't end
+error: a multipart delimiter has more on its line
+200 title text/plain 1 headers [A duck]; photo file=[my duck.png] image/png 2 headers 89504e4700ff0d0a2d2d78; empty file=[] application/octet-stream 2 headers []; note text/plain 1 headers [line one
+line two]
+400 the body isn't multipart/form-data: its content-type is application/x-www-form-urlencoded

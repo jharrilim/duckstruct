@@ -197,7 +197,9 @@ HTTP/1.1, the part a server behind a proxy or for local tools needs:
   to a blank line. More than 16 KiB of head is 431; a line that doesn't parse is 400.
   Both close the connection.
 - **The body**: with `Content-Length`, read with `read_exact`, up to 1 MiB (413 above
-  that). With `Transfer-Encoding: chunked`, 411 for now. With neither, empty.
+  that). With `Transfer-Encoding: chunked`, 411 for now. With neither, empty. **Changed
+  after**: the limit is the server's `max_body` (1 MiB by default, 0 for none), and chunked
+  bodies are read (see "Request bodies and forms").
 - **`Expect: 100-continue`**: answered with `100 Continue` before reading the body, as
   `curl` sends it for large bodies.
 - **Keep-alive**: HTTP/1.1 keeps the connection for the next request unless either side
@@ -447,7 +449,11 @@ tests check the bytes on the wire and need no HTTP client.
 
 - `http_basic`: a route, 404, 405 with `Allow`, `HEAD`.
 - `http_params`: `:id`, `*`, percent-decoding, the query.
-- `http_body`: `Content-Length` bodies, 413, 411 for chunked, `100-continue`.
+- `http_body`: `Content-Length` bodies, 413, `100-continue`. (It answered chunked bodies
+  with 411, before they were read.)
+- `http_request_bodies`: chunked bodies, `max_body` (413 either way, and 0), 501, 400 for a
+  body said two ways.
+- `http_forms`: `form()` and `multipart()`, and the bodies they refuse.
 - `http_keepalive`: two requests on one connection, `Connection: close`, HTTP/1.0.
 - `http_middleware`: the order middleware runs in, one that answers early, one that
   changes the request, one that waits and fails.
@@ -539,11 +545,35 @@ Handlers are also tested without a socket, through `s.handler()`.
    `site/src/content/docs/guide/json-api.md`, a notes service kept in a file, whose
    program is checked with the docs' examples and gives the same answers on LLVM.
 
+## Request bodies and forms
+
+Built after the steps above, for uploads and HTML forms (#28):
+
+- **`Server { max_body }`**, a field like `Client`'s (1 MiB by default, 0 for none), and not a
+  part of `Timeouts`, which are all times. A larger body is a 413, by its `content-length`
+  before any of it is read, or once its chunks pass it.
+- **Chunked request bodies** are read as a client reads a chunked response; trailer headers
+  are read and dropped. A `transfer-encoding` other than `chunked` is a 501. One with a
+  `content-length` too is a 400, not "the chunks win" as RFC 9112 allows: a proxy that reads
+  the length could see a second request in the body (request smuggling), and refusing is
+  what costs nothing.
+- **`req.form()` and `req.multipart()`**, giving a `Result` with a `FormError`, a struct of
+  the module's (as `url`'s `UrlError` is), not part of the prelude: it's only for those two.
+  Both check the `content-type`, through `mime::parse`, so a form isn't read from a body that
+  isn't one. A form's pairs are `url::parse_query`'s. Multipart is split on `\r\n--boundary`
+  as bytes, so a file's bytes are kept as sent; a part's `content-disposition` is read with
+  `mime::__token_params`, `mime`'s parameter reading for a value without a `/`. `filename` is
+  an `Option`, as a field and a file with no name are different things.
+- What's left of #28 is a body read as it comes, for uploads larger than a server should
+  hold: the request side of `res.body_reader()`, under "Later".
+
 ## Later
 
 - **More of the client** (see "The client"): reading a body as it comes, without writing it
   to a file (`res.body_reader()`). Redirects and `download` are done.
-- **Chunked request bodies**, streaming responses, and server-sent events.
+- **Streaming responses**, and server-sent events. A request body a handler reads as it
+  comes, for uploads larger than it should hold (chunked bodies are read whole: see
+  "Request bodies and forms").
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an
   error into a 404. With it, Express's four-argument error middleware. **Fixed after:**
@@ -581,6 +611,6 @@ Handlers are also tested without a socket, through `s.handler()`.
   only the first two, with a `fallible` wrapper for `?`; trying `Result` showed one type
   takes all four on both backends.)
 - **405 for a known path with another method**, unlike Express.
-- **Bodies are read whole**, up to a limit, with `Content-Length`; chunked bodies later.
+- **Bodies are read whole**, up to a limit, with `Content-Length` or in chunks.
 - **All in duckstruct over `net`**: no new leaves, so both backends get it at once, and the
   gaps it finds in the language get fixed rather than worked around.

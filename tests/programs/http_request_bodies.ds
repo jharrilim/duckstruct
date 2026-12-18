@@ -1,0 +1,77 @@
+// skip-js: `net` and `http` need a native build
+// A server reads a request's body by its length or its chunks, up to its `max_body`, and
+// answers what it won't read with a status: 413 for too large, 501 for a coding it doesn't
+// know, 400 for a body said two ways or chunks that aren't.
+
+use net::{ listen, connect, Connection }
+use http::{ Server, Client, text, Request }
+
+f digits(s: string) = for c in s.chars() |0| |n, i| n * 10 + "0123456789".index_of(c)
+
+// A response as the client reads it: its status line, then as many bytes as it says.
+f response(conn: Connection) = {
+  let head = for i in 0..50 |""| |acc, n| match conn.read_line().await? {
+    Option::Some { value } => if value == "" { break acc } else { acc + value + "\n" },
+    Option::None => break acc,
+  }
+  let length = for line in head.split("\n") |0| |n, i|
+    if line.starts_with("content-length: ") { digits(line.slice(16)) } else { n }
+  let body = conn.read_exact(length).await?
+  head.split("\n")[0] + " " + body.to_text_lossy()
+}
+
+// `raw` sent on a connection of its own, and the answer.
+f exchange(address: string, raw: string) = {
+  let conn = connect(address).await?
+  conn.write_text(raw).await?
+  let answer = response(conn).await?
+  conn.close()
+  answer
+}
+
+let echo = f (req: Request) = text(200, "${req.body.length()}: ${req.body.to_text_lossy()}")
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let serving = Server { max_body: 20 }.post("/", echo).listen_on(listener)
+
+// In chunks, with an extension and a trailer.
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nqua\r\n2;x=y\r\nck\r\n0\r\nX-Sum: 5\r\n\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\n0\r\n\r\n").await?)
+// Two on one connection, the first in chunks.
+let conn = connect(address).await?
+conn.write_text("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n0\r\n\r\n").await?
+print(response(conn).await?)
+conn.write_text("POST / HTTP/1.1\r\nContent-Length: 6\r\n\r\nsecond").await?
+print(response(conn).await?)
+// Asked to, the server says to go on before chunks are sent too.
+conn.write_text("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n").await?
+print(response(conn).await?)
+conn.write_text("4\r\nlate\r\n0\r\n\r\n").await?
+print(response(conn).await?)
+conn.close()
+
+// Up to `max_body`, and no more, however it's sent.
+print(exchange(address, "POST / HTTP/1.1\r\nContent-Length: 20\r\n\r\n" + "q".repeat(20)).await?)
+print(exchange(address, "POST / HTTP/1.1\r\nContent-Length: 21\r\n\r\n" + "q".repeat(21)).await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n" + "q".repeat(10) + "\r\nB\r\n" + "q".repeat(11) + "\r\n0\r\n\r\n").await?)
+
+// What it won't read.
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nquack\r\n0\r\n\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n").await?)
+print(exchange(address, "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nquack\r\n0\r\n\r\n").await?)
+listener.close()
+
+// By default a body can have 1 MiB; with `max_body: 0`, any number of bytes.
+let big = "duck".repeat(300000).to_bytes()
+let counting = f (req: Request) = text(200, "${req.body.length()} bytes")
+let small = listen("127.0.0.1:0").await?
+let large = listen("127.0.0.1:0").await?
+let serving_small = Server {}.post("/", counting).listen_on(small)
+let serving_large = Server { max_body: 0 }.post("/", counting).listen_on(large)
+let sent = Client { timeout: 10000 }.request("POST", "http://" + small.address() + "/", big).await?
+print("${sent.status} ${sent.body.to_text_lossy()}")
+let taken = Client { timeout: 10000 }.request("POST", "http://" + large.address() + "/", big).await?
+print("${taken.status} ${taken.body.to_text_lossy()}")
+small.close()
+large.close()
