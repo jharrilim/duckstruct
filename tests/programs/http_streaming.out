@@ -1,0 +1,41 @@
+lines as they're sent, and the headers they come with
+  200 text/plain chunked -
+  client: count 1
+  client: count 2
+  client: count 3
+  server: closed count
+3
+server-sent events
+  text/event-stream no-cache
+  event= id= retry=0 data=hello
+  event=note id=7 retry=1500 data=two|lines
+  event= id= retry=0 data=
+3
+a client that goes cancels the writer
+  client: forever 1
+  client: going
+  server: closed forever
+a writer's error ends the body where it is
+before|
+a stream that isn't sent: one middleware replaces, and one that can't be
+  server: closed replaced
+  client: 200 in its place
+  server: closed unsendable
+  client: 500 Internal Server Error
+a streamed body read whole, and a HEAD, which has none
+  server: closed count
+200 count 1|count 2|count 3|
+  server: closed count
+200 0
+cut short when the handler's time is up
+  client: timed 1
+  client: timed 2
+  server: closed timed
+bad response from http://HOST/forever: it ends in the middle of its body
+bodies however they're framed: a length, chunks that split lines, and up to the end
+hello /  / then none
+ab / cd|e| / then none
+to the end /  / then none
+bad response from http://HOST/: its chunks don't parse
+bad response from http://HOST/: it ends in the middle of its body
+end

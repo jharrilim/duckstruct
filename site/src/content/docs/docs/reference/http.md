@@ -329,8 +329,10 @@ it takes.
 ## Responses
 
 ```duckstruct nocheck
-pub struct Response { status: number, headers: [Pair], body: bytes }
+pub struct Response { status: number, headers: [Pair], body: bytes, streams: [Streamed] = [] }
 ```
+
+(`streams` is for a [body sent over time](#streaming-a-response): leave it out.)
 
 | Function or method | Gives |
 |---|---|
@@ -383,13 +385,82 @@ A response with a line break in a header's value, or a name that can't be a head
 sent: the client gets `500 Internal Server Error`, and stderr says which header it was.
 Otherwise text from a request, such as where to redirect to, could add headers of its own.
 
+## Streaming a response
+
+A response's body can be sent a piece at a time, each piece going to the client as soon as
+it's sent: a long job's progress, a model's answer as it's generated, or a feed of events
+that stays open.
+
+`stream(status, content_type, write)` gives a response whose body `write` sends. It's given a
+`Sender`, whose `send(text)` sends a piece at once. `events(write)` is a stream of
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html), which a
+browser's `EventSource` reads, sent with `event`:
+
+```duckstruct
+use http::{ Server, Sender, Event, Request, stream, events }
+use net::{ listen }
+use time::{ sleep }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/progress", f(req: Request) = stream(200, "text/plain", f(out: Sender) =
+    for step in 1..4 |0| |sent| {
+      out.send("step ${step} of 3\n").await?
+      sleep(100).await
+      sent + 1
+    }))
+  .get("/ticks", f(req: Request) = events(f(out: Sender) =
+    for n in 1..4 |0| |sent| {
+      out.event(Event { data: "tick ${n}", event: "tick", id: "${n}" }).await?
+      sleep(1000).await
+      sent + 1
+    }))
+  .listen_on(listener)
+listener.close()
+```
+
+| `Sender` method | What it does |
+|---|---|
+| `out.send(text)` | sends `text` at once: a `Task<Result<number, NetError>>`, how many bytes |
+| `out.send_bytes(data)` | the same, for bytes |
+| `out.event(e)` | sends a server-sent `Event` at once |
+
+`Event { data, event: "", id: "", retry: 0 }` is written as the format says: a line break in
+`data` is another `data:` line, and `event`, `id` and `retry` (in milliseconds) are sent only if
+they're set. A comment, which a browser passes over, is `out.send(": ping\n\n")`: one now and
+then keeps a connection that's otherwise quiet from being closed by something in between.
+
+- **It's sent chunked** (`transfer-encoding: chunked`), with no `content-length`, and the
+  connection is closed after it. `events` adds `cache-control: no-cache`, and its status is
+  200.
+- **`write` starts at once**, when `stream` is called, and what it sends waits to go until the
+  status and headers have. So it can't change them. An `Err` it gives is written to stderr,
+  and the body ends there. It has to give a value, as above: one that ends in `print(...)`
+  doesn't.
+- **When the client goes**, such as a browser leaving the page, `write` is cancelled, as
+  [`time::within`](../time/#what-cancelling-does) cancels a task: it stops at its next `await`,
+  what it opened with `with let` is closed, and the tasks it started stop too. So work done only
+  for that client stops with it. A `send` after the client has gone fails.
+- **The `handler` timeout** (see [Timeouts](#timeouts)) is for all of it, the handler and the
+  body together, counted from when the request was read. A stream that should stay open
+  for long needs a server whose `handler` is 0, as it is unless you set it. Once the time is
+  up, `write` is cancelled and the connection closed, so the client sees a body that ends in
+  the middle. The `response` timeout is for each piece, as for any response.
+- **A `HEAD`** gets the status and headers, and `write` is cancelled.
+- Middleware after the handler gets the response before any of the body is sent, and can add
+  headers with `with_header` and `set_header`. If it gives another response in its place, or
+  the response can't be sent (a 500 for a header with a line break), `write` is cancelled.
+  A stream a handler makes and doesn't give back, as when a `?` after `stream` fails, isn't
+  the server's to know of: its `write` waits once it has sent as much as can wait to go (64 KiB
+  on Linux), so call `stream` last.
+
 ## The protocol
 
 `http` speaks HTTP/1.1, the part a server behind a proxy or for local tools needs:
 
 - A request's head (its first line and headers) can be up to 16 KiB: more is answered
   with `431`, as soon as that much has arrived. A line that doesn't parse is `400`. Both close the connection.
-- A body is read whole, by its `Content-Length` or its chunks (`Transfer-Encoding: chunked`),
+- A request's body is read whole, by its `Content-Length` or its chunks (`Transfer-Encoding: chunked`),
   up to the server's `max_body`, 1 MiB unless it says otherwise: `413` above that. A chunked
   body's trailer headers are read, and left out. Any other `Transfer-Encoding` is answered
   with `501`, and a request with both a `Transfer-Encoding` and a `Content-Length` with
@@ -415,7 +486,7 @@ four limits, in milliseconds:
 | `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
 | `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
 | `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
-| `handler` | `0`: no limit | for your own answer: the middleware, the handler and the middleware after together | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed |
+| `handler` | `0`: no limit | for your own answer: the middleware, the handler and the middleware after together, and a [streamed body](#streaming-a-response) | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed (a streamed body is cut short) |
 
 `s.timeouts(limits)` gives the server with limits of your own. A limit left out of
 `Timeouts { ... }` keeps its default, and `0` is no limit.
@@ -630,6 +701,68 @@ listener.close()
 
 `timeout` covers the whole download, so give a large file a large one, or `0`. A file that
 can't be written, such as one in a folder that isn't there, is `HttpError::File`.
+
+### Reading a body as it comes
+
+`c.open(method, url, body, content_type)` sends a request, as `request` does, and gives the
+response as soon as its status and headers have come: a `ResponseStream`, whose body is read
+as it arrives. Use it for a body that's sent over time, such as a model's answer, or one too
+large to hold. `body` and `content_type` can be left out.
+
+```duckstruct
+use http::{ Server, Client, Sender, Event, Request, events }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/words", f(req: Request) = events(f(out: Sender) =
+    for word in ["streamed", "a", "word", "at", "a", "time"] |0| |sent| {
+      out.event(Event { data: word }).await?
+      sent + 1
+    }))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+let said = with let res = (client.open("GET", "/words").await?) {
+  print(res.status)   // 200
+  while true |""| |text| {
+    match res.next_event().await? {
+      Option::Some { value } => if text == "" { value.data } else { text + " " + value.data },
+      Option::None => break text,
+    }
+  }
+}
+print(said)   // streamed a word at a time
+listener.close()
+```
+
+| `ResponseStream` | Gives |
+|---|---|
+| `res.status`, `res.headers` | as a `Response`'s |
+| `res.header(name)`, `res.header_values(name)` | as a `Response`'s |
+| `res.read()` | what has arrived of the body, an `Option<bytes>`: `None` at its end |
+| `res.read_line()` | the next line without its line break (`\n` or `\r\n`), an `Option<string>`: `None` at the end |
+| `res.read_all()` | the rest of the body, as `bytes` |
+| `res.next_event()` | the next server-sent `Event`, an `Option<Event>`: `None` at the end |
+| `res.close()` | closes the connection |
+
+Each read is a task of a `Result` with an `HttpError`. The reads take the body alone, however
+it's sent: by its `content-length`, in chunks, which they put back together, or up to the end
+of the connection. A body that ends before its length says, or chunks that don't parse, are
+`HttpError::BadResponse`.
+
+`next_event` reads the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
+format: an event's `data` lines are joined with line breaks, comments are passed over, and an
+event with no `data` isn't one. Its `event` and `id` are `""`, and its `retry` 0, when they
+weren't sent.
+
+- **`timeout` is for getting the status and headers.** The body's reads have no limit, so a
+  long answer can take as long as it takes; to give up on one, put the reading in a
+  [`time::within`](../time/#within).
+- **`max_body` doesn't apply**, as none of the body is held but what you read.
+- **Redirects aren't followed**: a redirect is given as it is.
+- **The connection is the response's own.** Close it when you're done (`with let` does, as
+  above); one left open stays open. It's never kept for another request.
 
 ## `HttpError`
 

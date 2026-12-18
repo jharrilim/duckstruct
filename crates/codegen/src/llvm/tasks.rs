@@ -70,6 +70,7 @@ mod hooks {
   pub const WAITS: &str = "ds_task_waits";
   pub const STOPPED: &str = "ds_task_stopped";
   pub const LET_GO: &str = "ds_task_let_go";
+  pub const ADOPT: &str = "ds_task_adopt";
   pub const LOST: &str = "ds_task_lost";
   pub const WITHIN: &str = "ds_task_within";
   pub const RACE: &str = "ds_task_race";
@@ -168,6 +169,7 @@ impl<'ctx> Tasks<'_, 'ctx> {
         self.context.i32_type().fn_type(&[ptr.into()], false),
       ),
       (hooks::LET_GO, void.fn_type(&[ptr.into()], false)),
+      (hooks::ADOPT, void.fn_type(&[ptr.into()], false)),
       (hooks::LOST, void.fn_type(&[ptr.into()], false)),
       (
         hooks::WITHIN,
@@ -218,6 +220,11 @@ impl<'ctx> Tasks<'_, 'ctx> {
       self.context.i32_type().const_zero(),
       "stopped",
     ))
+  }
+
+  /// `Op::Adopt`: the running task takes `task` as one it started.
+  pub(crate) fn adopt(&self, b: &Builder<'ctx>, task: PointerValue<'ctx>) -> Result<(), String> {
+    self.hook(b, hooks::ADOPT, &[task.into()]).map(|_| ())
   }
 
   pub(crate) fn let_go(&self, b: &Builder<'ctx>, task: PointerValue<'ctx>) -> Result<(), String> {

@@ -305,9 +305,9 @@ for them, `first` is still the plan.
   read in pieces of up to 1 MiB, then moved to `path`, so `path` never holds part of a body,
   and the `.part` is removed if it fails. `max_body` is for what's held, so it doesn't apply.
   Any other status is read as `get` reads it, and nothing is written. The `.part` is one
-  `file::open`ed `File` for the whole body, and `HttpError::File` wraps a `FileError`. A body to read as it comes, without a file
-  (`res.body_reader()`), is still to do: a `Response` would hold its connection, so it
-  couldn't be kept or closed when the response is made.
+  `file::open`ed `File` for the whole body, and `HttpError::File` wraps a `FileError`. A body to read as it comes, without a file,
+  isn't a `Response`'s: one would hold its connection, so it couldn't be kept or closed when
+  the response is made. It's `open`'s `ResponseStream` (see "Streaming").
 
 A response's body is read by its `Transfer-Encoding: chunked`, then its `Content-Length`,
 then to the end of the connection; there's none for `HEAD`, 204 and 304. Up to ten `1xx`
@@ -454,6 +454,10 @@ tests check the bytes on the wire and need no HTTP client.
 - `http_request_bodies`: chunked bodies, `max_body` (413 either way, and 0), 501, 400 for a
   body said two ways.
 - `http_forms`: `form()` and `multipart()`, and the bodies they refuse.
+- `http_streaming`: `stream` and `events`, a client that goes, a writer's `Err`, the handler
+  timeout cutting a stream short, `HEAD`, a stream middleware replaces and one with a header
+  that can't be sent; and `Client.open` on chunks that split lines, a
+  length, the end of the connection, chunks that don't parse, and a body that ends early.
 - `http_keepalive`: two requests on one connection, `Connection: close`, HTTP/1.0.
 - `http_middleware`: the order middleware runs in, one that answers early, one that
   changes the request, one that waits and fails.
@@ -565,15 +569,69 @@ Built after the steps above, for uploads and HTML forms (#28):
   `mime::__token_params`, `mime`'s parameter reading for a value without a `/`. `filename` is
   an `Option`, as a field and a file with no name are different things.
 - What's left of #28 is a body read as it comes, for uploads larger than a server should
-  hold: the request side of `res.body_reader()`, under "Later".
+  hold: the request side of `Client.open`'s reads, under "Later".
+
+## Streaming
+
+Built for a chat app's two directions (#27): a server sending an answer as it's generated,
+over server-sent events, and a client reading a model's streamed answer.
+
+- **A streamed body is a `Response` too**, so routes, middleware and `with_header` work on it
+  as on any other. It has one more field, `streams: [Streamed] = []`, an array of at most
+  one, which `stream(status, content_type, write)` and `events(write)` fill in. A handler
+  gives it as it gives any other.
+- **`Streamed` holds a pipe's read end and the task writing into its other end**, not the
+  function that would write. Natively a struct's layout comes from its declared type, and a
+  function type has none (each closure has its own), so a `Response` holding one couldn't
+  meet another at a `match` or a loop: the first try, `writes: [f(Sender): Task<number>]`,
+  broke the middleware's folds. A task and a connection have layouts. So `stream` makes a
+  pipe (`net`'s `__pipe`, two of `net.c`'s slots) and starts `write` at once, on a `Sender`
+  over the write end; what it sends waits in the pipe, which `write` closes when it's done or
+  cancelled (`with let`), so the pipe's end is the body's end.
+- **`stream` is generic in what `write` gives**: it awaits it, and writes an `Err` to stderr
+  (a match on its value, `_` for anything else). The task's type can't be generic, and
+  handlers' long unions of what they may give would be one more thing to spell out.
+- **The server writes the head, chunked and closing, then pumps the pipe into chunks while it
+  races the writer against a read of the connection** (`task::race`, #62). The client sends
+  nothing more, so that read ends only when it goes; then the writer is cancelled, with what
+  it opened closed, so a model isn't asked for an answer nobody will read. When the writer is
+  done, the read is cancelled, and once the pump has sent what's left, the last chunk. The
+  race is inside a `within` for what's left of the `handler` timeout, counted from when the
+  request was read; one that runs out sends no last chunk, so the client sees a body cut
+  short. A `HEAD`'s writer is cancelled by racing it against a task that ends next turn.
+- **A stream that isn't sent is cancelled where the server drops it.** Its writer has started,
+  and once the pipe is full it would wait for ever. Each stream has an id (its pipe's read
+  end), and where the server gives one response in place of another (each middleware after
+  the handler, and the 500 for a header that can't be sent) it cancels the writer of a stream
+  the new one doesn't have (`__dropped`). A stream a handler makes and doesn't give back can't
+  be seen from there: cancelling whatever a request leaves running would catch it, but would
+  also cancel tasks a handler keeps without letting them go, which nothing else does.
+- **No `flush`**: each piece is a chunk as soon as the pump reads it. Pieces sent between two
+  of its reads go as one chunk.
+- **A converted task stands for the one it converts.** The writer is a `Task<i32>` where a
+  `Task<number>` is declared, so natively it's wrapped in a task that waits for it and
+  converts its value; cancelling the wrapper didn't reach the writer, which went on writing
+  after its client had gone. The wrapper now adopts the task it converts as one it started
+  (`ds_task_adopt`), so cancelling it cancels that one (`cancel_converted_task`).
+- **The client's `open` gives a `ResponseStream` once the head has come**, holding the
+  connection. Its reads are the connection's, through a mode `net.c` has for `http`
+  (`__frame_body`): from where reads have got to, they take only the body, of a length or
+  chunked, and end where it does. Chunks are taken apart in the runtime's buffer, as bytes
+  arrive (`unframe`), so `read_line` reads lines that span chunks, as a server-sent event's
+  can. In Duckstruct it would need state carried from one read to the next, which a struct
+  can't hold.
+- **`next_event` is the format's parsing**, over `read_line`: `data` lines joined, comments
+  and events with no `data` passed over. The last event ID isn't remembered from one event to
+  the next, as a browser's `EventSource` does to reconnect.
+- **`open` doesn't follow redirects, and its connection is never kept.** It's for streams, not
+  for every request; following them could come later with no change to what it gives.
 
 ## Later
 
-- **More of the client** (see "The client"): reading a body as it comes, without writing it
-  to a file (`res.body_reader()`). Redirects and `download` are done.
-- **Streaming responses**, and server-sent events. A request body a handler reads as it
-  comes, for uploads larger than it should hold (chunked bodies are read whole: see
-  "Request bodies and forms").
+- **More of the client** (see "The client"): `open` following redirects.
+- **A request body a handler reads as it comes**, for uploads larger than it should hold
+  (chunked bodies are read whole: see "Request bodies and forms"). The server's side of what
+  `Client.open` does, through the same `__frame_body`.
 - **Middleware after the handler**: an `s.after(m)` whose `m` gets the response (or the
   error) on its way out, to add headers to every response, log statuses, or turn an
   error into a 404. With it, Express's four-argument error middleware. **Fixed after:**

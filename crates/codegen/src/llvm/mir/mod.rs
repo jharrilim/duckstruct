@@ -699,6 +699,9 @@ pub(crate) enum Op {
   TaskResult(Var),
   /// Nobody will wait for this task: it isn't cancelled with the one that started it.
   LetGo(Var),
+  /// The running task takes this one as one it started, so cancelling it cancels this one:
+  /// for a task that only converts this one's result (`convert_task`).
+  Adopt(Var),
   /// A task (of what the `net` runtime's give) that ends when `task` does, or after `ms`
   /// milliseconds with `task` cancelled (`llvm::cancel`).
   Within {
@@ -880,6 +883,7 @@ impl Op {
       | Op::Stopped(v)
       | Op::TaskResult(v)
       | Op::LetGo(v)
+      | Op::Adopt(v)
       | Op::AwaitBlocking(v)
       | Op::ReadFileAsync(v)
       | Op::IsNull(v)
