@@ -186,6 +186,15 @@ typedef struct {
   int pipe;
   /* Whether anything has arrived since it was made, or taken. */
   int answered;
+  /* For `http`, while reads take a response's body (`ds_net_limit`): how it's framed
+   * (`BODY_LENGTH` or `BODY_CHUNKS`, or 0 when reads take all there is), and its bytes that
+   * reads can have, buf[start..framed]. After that, in buf[framed..len], is what's still to
+   * be unframed. For a length, `left` is how much more of it there is; for chunks, how much
+   * more of the chunk, and `chunk` is where it is in them. */
+  int framing, chunk, body_done;
+  int64_t framed, left;
+  /* For the read end of a pipe made for `http` (`ds_net_limit`): its write end's handle. */
+  double other_end;
   /* While it's kept: where it goes, as who kept it says, and when to close it, by
    * `now_ms()`. */
   char *place;
@@ -577,13 +586,94 @@ static int serve_message(sock *s, op *r) {
 }
 #endif
 
+enum { BODY_LENGTH = 1, BODY_CHUNKS = 2 };
+enum { CHUNK_SIZE, CHUNK_DATA, CHUNK_END, CHUNK_TRAILER };
+
+/* The longest line of a chunked body that isn't data: a chunk's size, or a trailer. */
+#define CHUNK_LINE 4096
+
+/* Takes `n` bytes out of the buffer at `framed`, which aren't the body's. */
+static void unbuffer(sock *s, int64_t n) {
+  memmove(s->buf + s->framed, s->buf + s->framed + n, (size_t)(s->len - s->framed - n));
+  s->len -= n;
+}
+
+/* A chunked body's line that isn't data, if it has all arrived: its length without the line
+ * break, or -1. Too long a one is an error. */
+static int64_t chunk_line(sock *s) {
+  int64_t have = s->len - s->framed;
+  char *at = s->buf + s->framed;
+  char *nl = have > 0 ? memchr(at, '\n', (size_t)have) : NULL;
+  if (!nl) {
+    if (have > CHUNK_LINE) s->error = "EBADMSG";
+    return -1;
+  }
+  return nl - at;
+}
+
+/* Makes what has arrived of a response's body readable, as far as it can: for chunks, takes
+ * out their sizes and line breaks. A body the connection ends in the middle of is an error. */
+static void unframe(sock *s) {
+  if (!s->framing || s->body_done || s->error) return;
+  if (s->framing == BODY_LENGTH) {
+    int64_t take = s->len - s->framed < s->left ? s->len - s->framed : s->left;
+    s->framed += take;
+    s->left -= take;
+    if (s->left == 0) s->body_done = 1;
+  } else {
+    while (!s->body_done && !s->error) {
+      if (s->chunk == CHUNK_DATA) {
+        int64_t take = s->len - s->framed < s->left ? s->len - s->framed : s->left;
+        s->framed += take;
+        s->left -= take;
+        if (s->left > 0) break;
+        s->chunk = CHUNK_END;
+        continue;
+      }
+      int64_t line = chunk_line(s);
+      if (line < 0) break;
+      char *at = s->buf + s->framed;
+      int64_t text = line > 0 && at[line - 1] == '\r' ? line - 1 : line;
+      if (s->chunk == CHUNK_END) {
+        if (text != 0) s->error = "EBADMSG";
+        else s->chunk = CHUNK_SIZE;
+      } else if (s->chunk == CHUNK_TRAILER) {
+        if (text == 0) s->body_done = 1;
+      } else {
+        int64_t size = 0, digits = 0;
+        for (; digits < text && digits < 15; digits++) {
+          char c = at[digits];
+          int v = c >= '0' && c <= '9' ? c - '0'
+                  : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                  : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                         : -1;
+          if (v < 0) break;
+          size = size * 16 + v;
+        }
+        char after = digits < text ? at[digits] : ';';
+        if (digits == 0 || (after != ';' && after != ' ' && after != '\t')) s->error = "EBADMSG";
+        else if (size == 0) s->chunk = CHUNK_TRAILER;
+        else {
+          s->chunk = CHUNK_DATA;
+          s->left = size;
+        }
+      }
+      unbuffer(s, line + 1);
+    }
+  }
+  if (!s->body_done && !s->error && s->eof) s->error = "CLOSED";
+}
+
 /* Gives each waiting read, in order, what it can have: what has arrived, even if the
  * connection has ended or failed since. */
 static void serve_reads(sock *s) {
+  unframe(s);
+  /* A body's end is the end of what reads can have. */
+  int eof = s->eof || s->body_done;
   while (s->reads.head) {
     op *r = s->reads.head;
     char *at = s->buf + s->start;
-    int64_t have = s->len - s->start;
+    int64_t have = (s->framing ? s->framed : s->len) - s->start;
     if (r->what == SOME) {
       if (have > 0) {
         int64_t n = have < CHUNK ? have : CHUNK;
@@ -591,19 +681,19 @@ static void serve_reads(sock *s) {
         s->start += n;
       } else if (s->error) {
         fail(r->task, s->error);
-      } else if (s->eof) {
+      } else if (eof) {
         succeed(r->task, 1);
       } else {
         return;
       }
     } else if (r->what == FILL) {
-      if (have >= r->n || (have > 0 && (s->eof || s->error))) {
+      if (have >= r->n || (have > 0 && (eof || s->error))) {
         int64_t n = have < r->n ? have : r->n;
         ready(r->task, 1, 0, copy(at, n), n, "");
         s->start += n;
       } else if (s->error) {
         fail(r->task, s->error);
-      } else if (s->eof) {
+      } else if (eof) {
         succeed(r->task, 1);
       } else {
         return;
@@ -614,7 +704,7 @@ static void serve_reads(sock *s) {
         s->start += r->n;
       } else if (s->error) {
         fail(r->task, s->error);
-      } else if (s->eof) {
+      } else if (eof) {
         fail(r->task, "CLOSED");
       } else {
         return;
@@ -630,7 +720,7 @@ static void serve_reads(sock *s) {
         s->start += end + 1;
       } else if (s->error) {
         fail(r->task, s->error);
-      } else if (!s->eof) {
+      } else if (!eof) {
         return;
       } else if (have == 0) {
         succeed(r->task, 1);
@@ -645,13 +735,13 @@ static void serve_reads(sock *s) {
     } else if (s->error) {
       fail(r->task, s->error);
     } else {
-      if (!s->eof) return;
+      if (!eof) return;
       ready(r->task, 1, 0, copy(at, have), have, "");
       s->start += have;
     }
     free_op(pop(&s->reads));
   }
-  if (s->start == s->len) s->start = s->len = 0;
+  if (s->start == s->len) s->start = s->len = s->framed = 0;
 }
 
 /* Room for a `CHUNK` at the end of the buffer. */
@@ -659,6 +749,7 @@ static void make_room(sock *s) {
   if (s->start > 0) {
     memmove(s->buf, s->buf + s->start, (size_t)(s->len - s->start));
     s->len -= s->start;
+    s->framed = s->framed > s->start ? s->framed - s->start : 0;
     s->start = 0;
   }
   if (s->cap - s->len < CHUNK) {
@@ -1415,8 +1506,8 @@ double ds_net_keep(double handle, const void *place) {
   sock *s = lookup_handle(handle);
   if (!s || s->kind != CONNECTION) return 0;
   int busy = s->reads.head || s->writes.head;
-  if (busy || s->eof || s->error || s->len > s->start || (s->tls && ds_tls_pending(s->tls)) ||
-      goes_to_itself(s)) {
+  if (busy || s->eof || s->error || s->framing || s->len > s->start ||
+      (s->tls && ds_tls_pending(s->tls)) || goes_to_itself(s)) {
     ds_net_close(handle);
     return 0;
   }
@@ -1464,14 +1555,45 @@ double ds_net_take(const void *place, double secure, double ms) {
   }
 }
 
+/* A pipe whose ends are slots, as a child's are: its read end's handle, which knows its write
+ * end's, or 0. */
+static double new_pipe(void) {
+  setup();
+  int ends[2];
+  if (pipe(ends) < 0) return 0;
+  nonblocking(ends[0]);
+  nonblocking(ends[1]);
+  int64_t r = new_slot(CONNECTION, ends[0]);
+  if (r < 0) {
+    close(ends[1]);
+    return 0;
+  }
+  slots[r].pipe = 1;
+  int64_t w = new_slot(CONNECTION, ends[1]);
+  if (w < 0) {
+    close_connection(&slots[r]);
+    return 0;
+  }
+  slots[w].pipe = 1;
+  slots[r].other_end = handle_of(w);
+  return handle_of(r);
+}
+
 /* Limits how long a connection waits. Its reads (`what` 0): those still waiting `ms`
  * milliseconds from now fail with ETIMEDOUT. Its writes (1): they fail once the other side
  * has taken nothing for `ms`. 0 is no limit. And for a listener (2), whether its accepts
  * wait for file handles rather than fail. Gives 1, or 0 if the handle is closed.
  *
  * And two questions: how many milliseconds a connection's reads have left (3), or 0 for no
- * limit; and whether anything has arrived since it was made or taken (4). */
+ * limit; and whether anything has arrived since it was made or taken (4).
+ *
+ * For `http`, from where reads have got to, reads take only a response's body: `ms` more
+ * bytes (5), or chunks (6), with their sizes taken out. They then end where it does.
+ *
+ * And for `http`'s streamed bodies, a pipe (7, whatever `handle` is): its read end's handle,
+ * or 0 if it can't be made; then the write end's (8, given the read end's). */
 double ds_net_limit(double handle, double what, double ms) {
+  if (what == 7) return new_pipe();
   sock *s = lookup_handle(handle);
   if (what == 2) {
     if (!s || s->kind != LISTENER) return 0;
@@ -1484,6 +1606,16 @@ double ds_net_limit(double handle, double what, double ms) {
     return !s->read_by ? 0 : left < 1 ? 1 : (double)left;
   }
   if (what == 4) return s->answered;
+  if (what == 8) return s->other_end;
+  if (what == 5 || what == 6) {
+    s->framing = what == 5 ? BODY_LENGTH : BODY_CHUNKS;
+    s->framed = s->start;
+    s->left = what == 5 ? (int64_t)ms : 0;
+    s->chunk = CHUNK_SIZE;
+    s->body_done = 0;
+    serve_reads(s);
+    return 1;
+  }
   int64_t wait = wait_of(ms), by = deadline(wait);
   if (what != 0) {
     s->write_within = wait;

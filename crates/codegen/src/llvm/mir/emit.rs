@@ -1186,6 +1186,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
           self.generator.task_result(id),
         )?)
       }
+      Op::Adopt(t) => {
+        Tasks { context, module }.adopt(builder, value(t).into_pointer_value())?;
+        None
+      }
       Op::LetGo(t) => {
         Tasks { context, module }.let_go(builder, value(t).into_pointer_value())?;
         None

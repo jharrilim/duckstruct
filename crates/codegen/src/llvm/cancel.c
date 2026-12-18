@@ -123,6 +123,15 @@ void ds_task_leave(void *before) { current = before; }
 
 void *ds_task_current(void) { return current; }
 
+/* The running task takes `t` as one it started, so cancelling it cancels `t`: for one that
+ * only converts `t`'s value. */
+void ds_task_adopt(void *t) {
+  record *r = *record_of(t);
+  if (!r || !current || r == current) return;
+  unlink_from_starter(r);
+  link_to(r, current);
+}
+
 /* Nobody will wait for `t`: it goes on whatever happens to who started it. */
 void ds_task_let_go(void *t) {
   record *r = *record_of(t);

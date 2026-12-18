@@ -1,0 +1,25 @@
+// A task of whole numbers kept where a `Task<number>` is declared is converted, natively by a
+// task that waits for it. Cancelling the converted one cancels the task it stands for.
+use task::{ race }
+use time::{ sleep, within }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("closed " + self.name) }
+
+struct Held { job: Task<number> }
+
+f counting(name: string) = with let d = (Door { name }) {
+  for i in 1..10 |0| |n| { print("${name} ${i}"); sleep(20).await; n + 1 }
+}
+f held(name: string): Held = Held { job: counting(name) }
+f soon(ms: number): Task<number> = { sleep(ms).await; 0 }
+
+print(race([held("raced").job, soon(30)]).await)
+sleep(100).await
+match within(30, held("timed").job).await {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+sleep(100).await
+print("end")

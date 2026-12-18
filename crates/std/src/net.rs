@@ -260,6 +260,22 @@ pub f __limit_reads(conn: Connection, ms: number): number = __net_limit(conn.han
 // Writes fail with `TimedOut` once the other side has taken nothing for `ms` milliseconds.
 pub f __limit_writes(conn: Connection, ms: number): number = __net_limit(conn.handle, 1, ms)
 
+// For `http`: from where its reads have got to, `conn`'s reads take only a response's body,
+// of `n` bytes, or chunked (`n` -1) with the chunks' sizes taken out, and end where it does.
+// A connection that ends before the body does fails them with `Closed`, and chunks that don't
+// parse with `Failed` and the code `EBADMSG`. It can't be kept after.
+pub f __frame_body(conn: Connection, n: number): number =
+  if n < 0 { __net_limit(conn.handle, 6, 0) } else { __net_limit(conn.handle, 5, n) }
+
+// For `http`'s streamed bodies: a pipe's two ends, as connections, `to` written and `from` read
+// to its end once `to` is closed. If one can't be made, both are closed handles, whose reads
+// and writes fail with `Closed`.
+pub struct PipeEnds { from: Connection, to: Connection }
+pub f __pipe(): PipeEnds = {
+  let from = __net_limit(0, 7, 0)
+  PipeEnds { from: Connection { handle: from, label: "a pipe" }, to: Connection { handle: __net_limit(from, 8, 0), label: "a pipe" } }
+}
+
 // The first of `addresses` that is IPv6 if `v6`, and IPv4 if not; or the first, if none is.
 f __pick(addresses: [string], v6: boolean): string = {
   let fits = addresses.find(f (a) = a.contains(":") == v6)
@@ -378,7 +394,9 @@ fn log_ty() -> Ty {
 /// `__net_limit(handle, what, n)`: how long a connection's reads (`what` 0) or writes (1)
 /// may wait, or whether a listener waits for file handles (2). Gives 1, or 0 for a closed
 /// handle. Or asks about a connection: how long its reads have left (3), and whether anything
-/// has arrived (4). For `http`, through `__limit_reads` and the like.
+/// has arrived (4); or has its reads take only a response's body, of `n` bytes (5) or chunked
+/// (6). Or makes a pipe, giving its read end (7), whose write end it then gives (8). For
+/// `http`, through `__limit_reads` and the like.
 pub(crate) fn limit_ty() -> Ty {
   leaf(
     vec![Ty::number(), Ty::number(), Ty::number()],

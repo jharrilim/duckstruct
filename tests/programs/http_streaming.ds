@@ -1,0 +1,159 @@
+// skip-js: `net` and `http` need a native build
+// Bodies sent and read over time: a handler's `stream` and `events`, which go out chunked as
+// they're sent, and a client's `open`, which reads a body as it comes, however it's framed.
+// A stream ends when its writer is done, when the client goes (which cancels it), or when the
+// handler's time is up.
+
+use net::{ listen, Listener }
+use time::{ sleep }
+use http::{ Server, Client, Timeouts, Sender, Event, Request, Response, ResponseStream, text, stream, events }
+
+struct Door { name: string }
+trait Closes { f close(self); }
+impl Closes for Door { f close(self) = print("  server: closed " + self.name) }
+
+f lines(out: Sender, name: string, count: number, ms: number) = with let d = (Door { name }) {
+  for i in 1..count + 1 |0| |sent| {
+    out.send("${name} ${i}\n").await?
+    sleep(ms).await
+    sent + 1
+  }
+}
+
+f said(s: ResponseStream, name: string): string = match s.header(name) {
+  Option::Some { value } => value,
+  Option::None => "-",
+}
+
+// Each line as it comes, to the body's end.
+f each_line(s: ResponseStream) = while true |0| |n| {
+  match s.read_line().await? {
+    Option::Some { value } => { print("  client: " + value); n + 1 },
+    Option::None => break n,
+  }
+}
+
+f shown_event(e: Event): string = "event=${e.event} id=${e.id} retry=${e.retry} data=${e.data.split("\n").join("|")}"
+
+// Answers every connection with `answer`, once it has sent a request.
+f say(listener: Listener, answer: string) = while true |0| |n| {
+  let conn = listener.accept().await?
+  let asked = while true |""| |line| {
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "" { break line } else { value },
+      Option::None => break line,
+    }
+  }
+  conn.write_text(answer).await?
+  conn.close()
+  n + 1
+}
+
+let listener = listen("127.0.0.1:0").await?
+let base = "http://" + listener.address()
+let serving = Server {}
+  .get("/count", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "count", 3, 10).await))
+  .get("/events", f(req: Request) = events(f(out: Sender) = {
+    out.event(Event { data: "hello" }).await?
+    out.send(": a comment, which isn't an event\n\n").await?
+    out.event(Event { data: "two\nlines", event: "note", id: "7", retry: 1500 }).await?
+    out.event(Event { data: "" }).await?
+    1
+  }))
+  .get("/forever", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "forever", 1000, 20).await))
+  .get("/fails", f(req: Request) = stream(200, "text/plain", f(out: Sender) = {
+    out.send("before\n").await?
+    Result::Err { error: TextError { at: 0, byte: 255 } }?
+    out.send("after\n").await?
+    1
+  }))
+  .listen_on(listener)
+
+let client = Client { base, timeout: 5000 }
+
+print("lines as they're sent, and the headers they come with")
+let counted = with let s = (client.open("GET", "/count").await?) {
+  print("  ${s.status} ${said(s, "content-type")} ${said(s, "transfer-encoding")} ${said(s, "content-length")}")
+  each_line(s).await?
+}
+print(counted)
+
+print("server-sent events")
+let seen = with let s = (client.open("GET", "/events").await?) {
+  print("  ${said(s, "content-type")} ${said(s, "cache-control")}")
+  while true |0| |n| {
+    match s.next_event().await? {
+      Option::Some { value } => { print("  " + shown_event(value)); n + 1 },
+      Option::None => break n,
+    }
+  }
+}
+print(seen)
+
+print("a client that goes cancels the writer")
+let left = with let s = (client.open("GET", "/forever").await?) {
+  match s.read_line().await? { Option::Some { value } => print("  client: " + value), Option::None => print("  client: nothing") }
+  print("  client: going")
+  1
+}
+sleep(200).await
+
+print("a writer's error ends the body where it is")
+let failed = with let s = (client.open("GET", "/fails").await?) { s.read_all().await?.to_text_lossy() }
+print(failed.split("\n").join("|"))
+
+print("a streamed body read whole, and a HEAD, which has none")
+let whole = client.get("/count").await?
+print("${whole.status} ${whole.body.to_text_lossy().split("\n").join("|")}")
+let headed = with let s = (client.open("HEAD", "/count").await?) { "${s.status} ${s.read_all().await?.length()}" }
+print(headed)
+
+print("cut short when the handler's time is up")
+let timed_listener = listen("127.0.0.1:0").await?
+let timed = Server {}
+  .timeouts(Timeouts { handler: 150 })
+  .get("/forever", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "timed", 1000, 100).await))
+  .listen_on(timed_listener)
+let cut = with let s = (Client {}.open("GET", "http://" + timed_listener.address() + "/forever").await?) {
+  match each_line(s).await {
+    Result::Ok { value } => "ended",
+    Result::Err { error } => error.message().split(timed_listener.address()).join("HOST"),
+  }
+}
+print(cut)
+
+print("bodies however they're framed: a length, chunks that split lines, and up to the end")
+let sized = listen("127.0.0.1:0").await?
+let sized_up = say(sized, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloEXTRA")
+let chunked = listen("127.0.0.1:0").await?
+let chunked_up = say(chunked, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nab\nc\r\n3;x=1\r\nd\ne\r\n1\r\n\n\r\n0\r\nX-Trailer: 1\r\n\r\nEXTRA")
+let ended = listen("127.0.0.1:0").await?
+let ended_up = say(ended, "HTTP/1.1 200 OK\r\n\r\nto the end")
+let broken = listen("127.0.0.1:0").await?
+let broken_up = say(broken, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\nzz\r\n")
+let short = listen("127.0.0.1:0").await?
+let short_up = say(short, "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nnot 50")
+let raw = Client {}
+for l in [sized, chunked, ended] {
+  let got = with let s = (raw.open("GET", "http://" + l.address() + "/").await?) {
+    let first = match s.read_line().await? { Option::Some { value } => value, Option::None => "(none)" }
+    let rest = s.read_all().await?
+    let after = match s.read().await? { Option::Some { value } => "more", Option::None => "then none" }
+    "${first} / ${rest.to_text_lossy().split("\n").join("|")} / ${after}"
+  }
+  print(got)
+}
+for l in [broken, short] {
+  let got = with let s = (raw.open("GET", "http://" + l.address() + "/").await?) {
+    match s.read_all().await {
+      Result::Ok { value } => value.to_text_lossy(),
+      Result::Err { error } => error.message().split(l.address()).join("HOST"),
+    }
+  }
+  print(got)
+}
+
+listener.close()
+timed_listener.close()
+for l in [sized, chunked, ended, broken, short] { l.close() }
+print("end")

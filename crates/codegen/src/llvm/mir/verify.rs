@@ -556,6 +556,7 @@ fn check_kinds(
     | Op::Stopped(t)
     | Op::TaskResult(t)
     | Op::LetGo(t)
+    | Op::Adopt(t)
     | Op::AwaitBlocking(t) => {
       expect(*t, "a task", |k| matches!(k, Kind::Task(_)));
     }

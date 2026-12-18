@@ -260,3 +260,12 @@ read as the first element as much as the first to finish.
   order.
 - **With no tasks** nothing could win: the program ends with a message, as `__stop` does.
 - **In a blocking version** (`sync`) the tasks are values already, and the first wins.
+
+## Converted tasks
+
+Natively, a task whose result has another kind than where it's kept (a `Task<i32>` in a
+`Task<number>` field) is wrapped in one that waits for it and converts its value. Cancelling
+the wrapper used to leave the task it waits for running, as that wasn't one it had started:
+`http`'s streamed bodies ran into it. The wrapper now adopts that task when it starts
+(`ds_task_adopt` in `cancel.c`), so cancelling it cancels the task it stands for.
+`tests/programs/cancel_converted_task.ds` races and times out one.

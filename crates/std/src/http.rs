@@ -11,9 +11,10 @@
 use crate::registry::{BackendSet, ModuleDescriptor};
 
 const SOURCE: &str = r##"
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
+use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
-use time::{ within, now, monotonic }
+use time::{ within, now, monotonic, sleep }
+use task::{ race }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 use url::{ parse as parse_url, join as join_url, decode as url_decode, parse_query, Url }
 use mime::{ parse as parse_media, __token_params, MediaType }
@@ -39,7 +40,20 @@ pub struct Request {
   received: f64 = 0.0,
 }
 
-pub struct Response { status: number, headers: [Pair], body: bytes }
+// `streams` is for a body sent over time (`stream`): there's one, or none.
+pub struct Response { status: number, headers: [Pair], body: bytes, streams: [Streamed] = [] }
+
+// A body being sent over time: what's written is read from `from`, and `writer` is writing it.
+pub struct Streamed { from: Connection, writer: Task<number> }
+
+// What a streamed body (`stream`) is sent through, a piece at a time.
+pub struct Sender { conn: Connection }
+
+// A server-sent event (`text/event-stream`): its `data`, a line break in it sent as another
+// `data` line, and optionally its type (`event`), its `id`, and how long a browser should wait
+// before connecting again (`retry`, in milliseconds). One read has `""` and 0 for those that
+// weren't sent.
+pub struct Event { data: string, event: string = "", id: string = "", retry: number = 0 }
 
 // Why a request's body couldn't be read as a form.
 pub struct FormError { reason: string }
@@ -220,11 +234,82 @@ impl ResponseParts for Response {
   f text(self) = self.body.to_text()
   // One more header, whether or not it has some of that name.
   f with_header(self, name: string, value: string): Response =
-    Response { status: self.status, headers: self.headers.push(Pair { name, value }), body: self.body }
+    Response { status: self.status, headers: self.headers.push(Pair { name, value }), body: self.body, streams: self.streams }
   // This header in place of any of that name.
   f set_header(self, name: string, value: string): Response =
-    Response { status: self.status, headers: __replaced(self.headers, name, value), body: self.body }
+    Response { status: self.status, headers: __replaced(self.headers, name, value), body: self.body, streams: self.streams }
 }
+
+trait Sending {
+  f send(self, text: string);
+  f send_bytes(self, data: bytes);
+  f event(self, e: Event);
+}
+
+impl Sending for Sender {
+  // Sends `text` at once: how many bytes it is. It fails once the client has gone.
+  f send(self, text: string): Task<Result<number, NetError>> = self.conn.write(text.to_bytes())
+  f send_bytes(self, data: bytes): Task<Result<number, NetError>> = self.conn.write(data)
+  // Sends a server-sent event at once.
+  f event(self, e: Event): Task<Result<number, NetError>> = self.conn.write(__event_text(e).to_bytes())
+}
+
+// A response whose body is sent over time: `write` is given a `Sender`, and each piece it
+// sends goes to the client at once, chunked. It starts now, and what it sends waits for the
+// server to send the status and headers. The connection is closed when it's done, or the
+// client goes. If the client goes first, `write` is cancelled, as `within` cancels a task. It
+// has to give a value; an `Err` it gives is written to stderr.
+pub f stream<T>(status: number, content_type: string, write: f(Sender): Task<T>): Response = {
+  let ends = __pipe()
+  Response {
+    status,
+    headers: [Pair { name: "content-type", value: content_type }],
+    body: b"",
+    streams: [Streamed { from: ends.from, writer: __write_into(write, ends.to) }],
+  }
+}
+
+// A stream of server-sent events (`text/event-stream`), which `write` sends with `event`.
+pub f events<T>(write: f(Sender): Task<T>): Response =
+  stream(200, "text/event-stream", write).with_header("cache-control", "no-cache")
+
+// `write`'s body, into the pipe `to`, which is closed when it's done or cancelled: 1 once
+// it's done, with an `Err` or not.
+f __write_into<T>(write: f(Sender): Task<T>, to: Connection): Task<number> = with let pipe = to {
+  __streamed(write(Sender { conn: pipe }).await)
+}
+
+f __streamed(r): number = match r {
+  Result::Err { error } => {
+    let _ = __net_log("http: a streamed body: " + error.message())
+    1
+  },
+  _ => 1,
+}
+
+f __send_chunk(conn: Connection, data: bytes): Task<Result<number, NetError>> =
+  if data.length() == 0 { 0 }
+  else {
+    let _ = conn.write((__to_hex(data.length()) + "\r\n").to_bytes() + data + "\r\n".to_bytes()).await?
+    data.length()
+  }
+
+f __to_hex(n: number): string =
+  if n < 16 { "0123456789abcdef".slice(n, n + 1) }
+  else { __to_hex((n - n % 16) / 16) + "0123456789abcdef".slice(n % 16, n % 16 + 1) }
+
+// An event as it's sent: a line for each field, then an empty one.
+f __event_text(e: Event): string = {
+  let named = if e.event == "" { "" } else { "event: " + __one_line(e.event) + "\n" }
+  let id = if e.id == "" { named } else { named + "id: " + __one_line(e.id) + "\n" }
+  let retry = if e.retry > 0 { id + "retry: " + e.retry + "\n" } else { id }
+  let lines = e.data.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+  let data = for line in lines |retry| |acc| acc + "data: " + line + "\n"
+  data + "\n"
+}
+
+// What's before a line break, which would end the field there.
+f __one_line(text: string): string = text.replace("\r", "\n").split("\n")[0]
 
 pub f send(status: number, body: bytes, content_type: string): Response =
   Response { status, headers: [Pair { name: "content-type", value: content_type }], body }
@@ -562,8 +647,16 @@ f __serve_connection(
         } else {
           Reply { response: __settle(handle(request).await, request), close: false }
         }
+        let res = __checked(answer.response, request)
+        let head_only = request.method == "HEAD"
+        if res.streams.length() > 0 {
+          let wrote = conn.write(__stream_head(res)).await
+          let ok = match wrote { Result::Ok { value } => true, Result::Err { error } => false }
+          let _ = if ok && !head_only { __stream_body(conn, res.streams[0], request, timeouts).await } else { __stop_stream(res.streams[0]).await }
+          break n + 1
+        }
         let last = close || answer.close
-        let wrote = conn.write(__response_bytes(__checked(answer.response, request), last, request.method == "HEAD")).await
+        let wrote = conn.write(__response_bytes(res, last, head_only)).await
         let ok = match wrote { Result::Ok { value } => true, Result::Err { error } => false }
         if last || !ok { break n + 1 } else { n + 1 }
       },
@@ -573,6 +666,69 @@ f __serve_connection(
       },
       Read::End => break n,
     }
+  }
+}
+
+// A streamed response's status line and headers: chunked, and the connection closed after.
+f __stream_head(res: Response): bytes = {
+  let status_line = "HTTP/1.1 " + res.status + " " + __reason(res.status) + "\r\n"
+  let head = for h in res.headers |status_line| |acc| if __frames(h) { acc } else { acc + h.name + ": " + h.value + "\r\n" }
+  (head + "transfer-encoding: chunked\r\nconnection: close\r\n\r\n").to_bytes()
+}
+
+// A streamed body: what its writer sends, each piece a chunk as it comes, until it's done or
+// the client goes, whichever is first, in what's left of the handler's time; then, if it was
+// done, the chunk that ends it. The client has nothing more to send, so a read ends only when
+// it goes. The writer's end of the pipe is closed when it's done or cancelled, so the pipe's
+// end is then where the body is.
+f __stream_body(conn: Connection, s: Streamed, req: Request, timeouts: Timeouts): Task<number> = with let from = s.from {
+  let _ = __limit_reads(conn, 0)
+  let pumping = __pump(from, conn)
+  let both = race([s.writer, __until_gone(conn)])
+  let done = if timeouts.handler > 0 {
+    let spent = monotonic() - req.received
+    let left = timeouts.handler - spent
+    match within(if left > 1 { left } else { 1 }, both).await {
+      Result::Ok { value } => value,
+      Result::Err { error } => {
+        let _ = __net_log("http: " + req.method + " " + req.path + ": took longer than " + timeouts.handler + " ms")
+        0
+      },
+    }
+  }
+  else { both.await }
+  let sent = pumping.await
+  if done == 1 && sent { let _ = conn.write("0\r\n\r\n".to_bytes()).await; 1 } else { 0 }
+}
+
+// Each piece read from `from` written to `conn` as a chunk, to `from`'s end: whether it all was.
+f __pump(from: Connection, conn: Connection): Task<boolean> = while true |true| |ok| {
+  match from.read().await {
+    Result::Ok { value: Option::Some { value } } => match __send_chunk(conn, value).await {
+      Result::Ok { value: n } => true,
+      Result::Err { error } => break false,
+    },
+    Result::Ok { value: Option::None } => break true,
+    Result::Err { error } => break false,
+  }
+}
+
+// A stream that won't be sent (an answer to `HEAD`, or a client that has gone): its writer is
+// cancelled, by losing a race to a task that ends on the next turn, unless it's done by then.
+f __stop_stream(s: Streamed): Task<number> = with let from = s.from {
+  race([__next_turn(), s.writer]).await
+}
+
+f __next_turn(): Task<number> = {
+  sleep(0).await
+  0
+}
+
+// Ends when the client goes, or its connection fails.
+f __until_gone(conn: Connection): Task<number> = while true |0| |n| {
+  match conn.read().await {
+    Result::Ok { value: Option::Some { value } } => n + 1,
+    _ => break 0,
   }
 }
 
@@ -813,6 +969,114 @@ pub struct Client {
   follow_redirects: number = 0,
 }
 
+// A response whose body is read as it arrives (`Client.open`): through its methods, which
+// read the body alone, however it's sent, and end where it does.
+pub struct ResponseStream { status: number, headers: [Pair], url: string, conn: Connection }
+
+trait ResponseStreams {
+  f header(self, name: string);
+  f header_values(self, name: string);
+  f read(self);
+  f read_line(self);
+  f read_all(self);
+  f next_event(self);
+  f close(self);
+}
+
+impl ResponseStreams for ResponseStream {
+  f header(self, name: string): Option<string> = __lookup(self.headers, name.to_lowercase(), true)
+  f header_values(self, name: string): [string] = __values_of(self.headers, name)
+  // What has arrived of the body, or `None` at its end.
+  f read(self): Task<Result<Option<bytes>, HttpError>> = __received(self.conn.read().await, self.url)
+  // The next line, without its line break (`\n` or `\r\n`), or `None` at the body's end.
+  f read_line(self): Task<Result<Option<string>, HttpError>> = __received(self.conn.read_line().await, self.url)
+  // The rest of the body.
+  f read_all(self): Task<Result<bytes, HttpError>> = __received(self.conn.read_to_end().await, self.url)
+  // The next server-sent event, or `None` at the body's end. Comments, and fields with no
+  // `data`, are passed over.
+  f next_event(self): Task<Result<Option<Event>, HttpError>> = __next_event(self)
+  f close(self): boolean = self.conn.close()
+}
+
+// An event as it's read: what has come of it so far.
+struct Reading { event: Event, lines: [string], has_data: boolean, ended: boolean }
+
+f __next_event(s: ResponseStream): Task<Result<Option<Event>, HttpError>> = {
+  let none = Reading { event: Event { data: "" }, lines: [], has_data: false, ended: false }
+  let got = while true |none| |r| {
+    match __received(s.conn.read_line().await, s.url)? {
+      Option::None => break Reading { event: r.event, lines: r.lines, has_data: r.has_data, ended: true },
+      Option::Some { value } => {
+        if value == "" { if r.has_data { break r } else { none } }
+        else if value.starts_with(":") { r }
+        else { __field(r, value) }
+      },
+    }
+  }
+  // At the end, what has come of one that wasn't ended with an empty line isn't one.
+  if got.ended || !got.has_data { Option::None }
+  else {
+    let e = got.event
+    Option::Some { value: Event { data: got.lines.join("\n"), event: e.event, id: e.id, retry: e.retry } }
+  }
+}
+
+// One `name: value` line of an event, added to what has come of it.
+f __field(r: Reading, line: string): Reading = {
+  let colon = line.index_of(":")
+  let name = if colon < 0 { line } else { line.slice(0, colon) }
+  let raw = if colon < 0 { "" } else { line.slice(colon + 1) }
+  let value = if raw.starts_with(" ") { raw.slice(1) } else { raw }
+  let e = r.event
+  if name == "data" { Reading { event: e, lines: r.lines.push(value), has_data: true, ended: false } }
+  else if name == "event" { Reading { event: Event { data: "", event: value, id: e.id, retry: e.retry }, lines: r.lines, has_data: r.has_data, ended: false } }
+  else if name == "id" { Reading { event: Event { data: "", event: e.event, id: value, retry: e.retry }, lines: r.lines, has_data: r.has_data, ended: false } }
+  else if name == "retry" && __digits(value) >= 0 { Reading { event: Event { data: "", event: e.event, id: e.id, retry: __digits(value) }, lines: r.lines, has_data: r.has_data, ended: false } }
+  else { r }
+}
+
+f __open_stream(client: Client, method: string, url: string, body: bytes, content_type: string): Task<Result<ResponseStream, HttpError>> = {
+  let whole = __whole(client.base, url)
+  let to = __parse_url(whole)?
+  let sent = __request_bytes(client.headers, method, to, body, content_type)?
+  let conn = __open(to, client.timeout).await?
+  match __stream_answer(conn, method, whole, sent).await {
+    Result::Ok { value } => value,
+    Result::Err { error } => {
+      let _ = conn.close()
+      Result::Err { error }?
+    },
+  }
+}
+
+// Sends the request on `conn`, and reads its response's status and headers.
+f __stream_answer(conn: Connection, method: string, url: string, sent: bytes): Task<Result<ResponseStream, HttpError>> = {
+  // Even if it couldn't all be sent: a server may answer without reading it all.
+  let wrote = conn.write(sent).await
+  let answer = __read_answer(conn, url).await?
+  let chunked = match __lookup(answer.headers, "transfer-encoding", true) {
+    Option::Some { value } => value.to_lowercase().ends_with("chunked"),
+    Option::None => false,
+  }
+  let length = match __lookup(answer.headers, "content-length", true) {
+    Option::Some { value } => {
+      let n = __digits(value)
+      if n < 0 { Result::Err { error: HttpError::BadResponse { url, problem: "its content-length isn't a number" } }? } else { n }
+    },
+    Option::None => 0 - 1,
+  }
+  let bodiless = method == "HEAD" || answer.status == 204 || answer.status == 304
+  // With neither, the body is all there is until the server closes.
+  let _ =
+    if bodiless { __frame_body(conn, 0) }
+    else if chunked { __frame_body(conn, 0 - 1) }
+    else if length >= 0 { __frame_body(conn, length) }
+    else { 0 }
+  let _ = __limit_reads(conn, 0)
+  let _ = __limit_writes(conn, 0)
+  ResponseStream { status: answer.status, headers: answer.headers, url, conn }
+}
+
 // What `get` and `delete` send when they aren't given a body.
 pub struct NoBody {}
 
@@ -826,6 +1090,7 @@ trait Requests {
   f patch(self, url: string, body: Json);
   f request(self, method: string, url: string, body: bytes = b"", content_type: string = "");
   f download(self, url: string, path: string);
+  f open(self, method: string, url: string, body: bytes = b"", content_type: string = "");
 }
 
 impl Requests for Client {
@@ -852,6 +1117,12 @@ impl Requests for Client {
   // which is moved to `path` once it's all there. The response is given without its body, and
   // one with any other status is given as `get` gives it, with nothing written.
   f download(self, url: string, path: string): Task<Result<Response, HttpError>> = __download(self, url, path)
+  // Sends a request, and gives its response once its status and headers have come, with
+  // the body to read as it arrives. The client's `timeout` is for that much; the body's
+  // reads have no limit, and `max_body` and `follow_redirects` don't apply. Close it when
+  // done (`with let` does).
+  f open(self, method: string, url: string, body: bytes, content_type: string): Task<Result<ResponseStream, HttpError>> =
+    __open_stream(self, method, url, body, content_type)
 }
 
 f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody): Task<Result<Response, HttpError>> =
@@ -1047,6 +1318,7 @@ f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = mat
   Result::Err { error: NetError::Insecure { address, problem } } => Result::Err { error: HttpError::BadResponse { url, problem } },
   Result::Err { error: NetError::Failed { address, code } } => {
     if code == "EMSGSIZE" { Result::Err { error: HttpError::BadResponse { url, problem: "a line is too long" } } }
+    else if code == "EBADMSG" { Result::Err { error: HttpError::BadResponse { url, problem: "its chunks don't parse" } } }
     else { Result::Err { error: HttpError::Network { error: NetError::Failed { address, code } } } }
   },
   Result::Err { error } => Result::Err { error: HttpError::Network { error } },

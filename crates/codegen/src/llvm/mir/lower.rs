@@ -1774,6 +1774,8 @@ impl Lowerer<'_, '_> {
       fb.set_coroutine();
       let inner = fb.param(b.kind(task), Some("task"));
       let raw = if self.generator.cancels() {
+        // It stands for `inner`: cancelling it is cancelling that.
+        fb.emit_void(Op::Adopt(inner));
         let (leave, go_on) = Self::suspend(&mut fb, inner);
         fb.switch_to(leave);
         fb.terminate(super::Terminator::Cancelled);
