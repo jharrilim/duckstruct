@@ -1,0 +1,21 @@
+// `{}` where a value goes is the empty object; where only a block goes (the body of an
+// `if`, a loop, `f name() { }`), it's an empty block.
+let empty = {}
+print(empty)
+print({} == {})
+f show(x) = print(x)
+show({})
+f make() = {}
+print(make())
+let list = [{}, {}]
+print(list.length())
+let got = list.length()
+
+// Blocks still.
+for x in [1, 2] {}
+for i in 0..3 {}
+if got > 0 {} else {}
+f nothing() {}
+nothing()
+let r = if got > 0 { "yes" } else { "no" }
+print(r)

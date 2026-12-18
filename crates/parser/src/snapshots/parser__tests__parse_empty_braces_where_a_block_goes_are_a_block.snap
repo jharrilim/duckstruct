@@ -1,0 +1,54 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "for x in xs {}\nif done {} else {}\nf nothing() {}"
+---
+Root@0..48
+  ForExpression@0..15
+    For@0..3 "for"
+    Whitespace@3..4 " "
+    ForPattern@4..6
+      Identifier@4..5 "x"
+      Whitespace@5..6 " "
+    ForInExpression@6..12
+      In@6..8 "in"
+      Whitespace@8..9 " "
+      VariableReference@9..12
+        Identifier@9..11 "xs"
+        Whitespace@11..12 " "
+    ForBody@12..15
+      BlockExpression@12..15
+        LeftBrace@12..13 "{"
+        RightBrace@13..14 "}"
+        Whitespace@14..15 "\n"
+  ConditionalExpression@15..34
+    If@15..17 "if"
+    Whitespace@17..18 " "
+    ConditionalPredicate@18..23
+      VariableReference@18..23
+        Identifier@18..22 "done"
+        Whitespace@22..23 " "
+    IfCondition@23..26
+      BlockExpression@23..26
+        LeftBrace@23..24 "{"
+        RightBrace@24..25 "}"
+        Whitespace@25..26 " "
+    Else@26..30 "else"
+    Whitespace@30..31 " "
+    ElseCondition@31..34
+      BlockExpression@31..34
+        LeftBrace@31..32 "{"
+        RightBrace@32..33 "}"
+        Whitespace@33..34 "\n"
+  NamedFunction@34..48
+    Function@34..35 "f"
+    Whitespace@35..36 " "
+    Identifier@36..43 "nothing"
+    ArgumentList@43..46
+      LeftParenthesis@43..44 "("
+      RightParenthesis@44..45 ")"
+      Whitespace@45..46 " "
+    BlockExpression@46..48
+      LeftBrace@46..47 "{"
+      RightBrace@47..48 "}"
