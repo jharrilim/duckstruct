@@ -29,6 +29,7 @@ closure_shadowing: live=0 allocations=87 bytes=5686
 closures: live=0 allocations=0 bytes=0
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
+empty_argument_after_await: live=0 allocations=44 bytes=1880
 empty_array_of_structs: live=0 allocations=32 bytes=1381
 empty_array_pattern: live=0 allocations=7 bytes=232
 enum_equality: live=0 allocations=28 bytes=1788

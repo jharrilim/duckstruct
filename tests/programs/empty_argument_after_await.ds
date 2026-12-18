@@ -1,0 +1,21 @@
+// A named function passed as a value holds nothing, and isn't passed: the arguments after it,
+// here an `i32`, arrive as they were sent. On LLVM, `inner` once read the `i32` from the
+// register the caller had given the function, after `outer` resumed from an `await`.
+use time::{ sleep }
+
+f tenfold(x: number): number = x * 10
+
+f inner(scale: f(number): number, limit: i32, label: string) = {
+  let _ = sleep(1).await
+  print("${label}: ${limit} ${scale(limit)}")
+}
+
+f outer(scale: f(number): number, limit: i32) = {
+  let _ = sleep(1).await
+  inner(scale, limit, "after an await").await
+  // Started and not waited for, as a server starts a connection's task.
+  let started = inner(scale, limit + 1, "started")
+  let _ = sleep(20).await
+}
+
+outer(tenfold, 1048576).await
