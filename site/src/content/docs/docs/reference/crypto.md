@@ -1,10 +1,11 @@
 ---
 title: crypto
-description: SHA-256 and SHA-512 digests, HMACs, and comparing secrets safely.
+description: SHA-256 and SHA-512 digests, HMACs, password hashing, and comparing secrets safely.
 ---
 
 ```duckstruct nocheck
-use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt }
+use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt,
+  hash_password, verify_password, CryptoError }
 ```
 
 `crypto` is a builtin module, on both backends: `use crypto::...` means this one, not a
@@ -21,6 +22,8 @@ JavaScript, so it works in any browser, secure page or not.
 | `equal(a, b)` | whether `a` and `b` hold the same bytes, in a time that gives away only their lengths |
 | `pbkdf2_sha256(password, salt, iterations, length = 32)` | a `Task<bytes>`: PBKDF2-HMAC-SHA256's `length` bytes |
 | `scrypt(password, salt, cost = Scrypt {}, length = 32)` | a `Task<bytes>`: scrypt's `length` bytes |
+| `hash_password(password)` | a `Task<string>`: the password hashed for storing |
+| `verify_password(password, stored)` | a `Task<Result<boolean, CryptoError>>`: whether `password` is the one `stored` was made from |
 
 ```duckstruct
 use crypto::{ sha256, sha512 }
@@ -61,8 +64,63 @@ SHA-512) is hashed first, as RFC 2104 says. Use a random one, from
 
 Don't store a password's `sha256`: digests are fast on purpose, so a stolen table of them
 can be tried against billions of guesses a second. A password hash is slow on purpose, and
-salted, so each guess costs as much as logging in, for each account. `scrypt` is the one to
-use; `pbkdf2_sha256` is for reading hashes other programs made with it.
+salted, so each guess costs as much as logging in, for each account.
+
+`hash_password` gives the string to store, and `verify_password` checks a password against
+it:
+
+```duckstruct
+use crypto::{ hash_password, verify_password }
+
+f main() = {
+  let stored = hash_password("hunter2").await
+  print(stored.starts_with("\$scrypt\$ln=15,r=8,p=1\$"))   // true
+  match verify_password("hunter2", stored).await {
+    Result::Ok { value } => print(value),             // true
+    Result::Err { error } => print(error.message()),
+  }
+  match verify_password("hunter3", stored).await {
+    Result::Ok { value } => print(value),             // false
+    Result::Err { error } => print(error.message()),
+  }
+}
+main().await
+```
+
+`hash_password` writes a [PHC string](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md),
+the format passlib and most password libraries use: scrypt with the `Scrypt` defaults (below),
+a salt of 16 random bytes and a 32-byte hash, both in base64 without padding:
+
+```text
+$scrypt$ln=15,r=8,p=1$<salt>$<hash>
+```
+
+Hashing the same password twice gives two strings, as each has a new salt; store the whole
+string, which holds what checking it needs. The settings are in it too, so a stronger default
+later doesn't stop older strings being checked.
+
+`verify_password` gives `Ok(true)` or `Ok(false)`, and reads strings other programs made as
+well, so the users of an app you're moving from can log in:
+
+| Written by | Looks like |
+| --- | --- |
+| `hash_password`, passlib's `scrypt` | `$scrypt$ln=15,r=8,p=1$<salt>$<hash>` |
+| passlib's `pbkdf2_sha256` | `$pbkdf2-sha256$29000$<salt>$<hash>` (base64 with `.` for `+`) |
+| PHC's PBKDF2 | `$pbkdf2-sha256$i=600000,l=32$<salt>$<hash>` |
+| werkzeug (Flask) | `scrypt:32768:8:1$<salt>$<hex>`, `pbkdf2:sha256:600000$<salt>$<hex>` |
+
+It gives `Err` with a `CryptoError` (whose `message()` says why) for a string it can't read:
+another format, another hash such as `pbkdf2:sha1`, or text that isn't base64 or hex where
+it should be. And for one asking for more than is safe to run, as a stored string could
+otherwise ask for gigabytes or hours: scrypt with more than 256 MiB or a `p` above 16, PBKDF2
+with more than 10 million iterations, a salt over 1024 bytes, or a hash under 16 or over 4096.
+The hashes are compared with `equal`.
+
+### scrypt and PBKDF2
+
+`scrypt` and `pbkdf2_sha256` are what those two use, for when another format is wanted.
+`scrypt` is the one to choose; `pbkdf2_sha256` is for reading hashes other programs made
+with it.
 
 ```duckstruct
 use crypto::{ scrypt, pbkdf2_sha256, Scrypt }
@@ -86,10 +144,7 @@ main().await
 - `length` is from 1 to 4096 bytes. Parameters out of range stop the program with a message,
   as does scrypt asking for more memory than the system will give.
 
-They give tasks, as they take a while. In a native program the work is done on a thread of
-its own, so the program goes on meanwhile: a server answers others while one person logs
-in, and `time::within` can give up on one. In a page the hash is worked out when it's asked
-for, and the task given is already done.
-
-Storing and checking passwords in a standard format, `hash_password` and `verify_password`,
-is coming next (see the design notes, `docs/design/crypto.md`).
+All four give tasks, as they take a while. In a native program the work is done on a thread
+of its own, so the program goes on meanwhile: a server answers others while one person logs
+in, and `time::within` can give up on one. Two at once take turns on that thread. In a page
+the hash is worked out when it's asked for, and the task given is already done.
