@@ -1,0 +1,40 @@
+// A whole module `use`d, its items then written `module::item`; and items renamed as
+// they're imported.
+use url
+use base64::{ encode as b64, decode }
+use geometry::units
+use geometry::units::{ Unit as U, double as twice }
+
+// "" when it runs, but not known while compiling: what's added to it is worked out then.
+let none = "x".slice(0, 0)
+
+// A standard library module's functions and types.
+print(url::url_decode("a%20b" + none))
+let parsed: Result<url::Url, url::UrlError> = url::parse_url("http://example.com/p" + none)
+print(match parsed { Result::Ok { value } => value.host, Result::Err { error } => error.message() })
+print(url::encode_query([url::Pair { name: "q", value: "a b" + none }]))
+
+// Renamed: called by the name it has here.
+print(b64("hi" + none))
+print(decode("aGk=" + none))
+
+// A module of the program's own, by the last part of its path: functions, a `let`, a
+// struct, an enum and its variants, in types and patterns too.
+print(units::double(21))
+print(units::PER_INCH)
+let size = units::Size { n: 3, unit: units::Unit::Inch }
+f in_cm(s: units::Size): number = match s.unit {
+  units::Unit::Cm => s.n,
+  units::Unit::Inch => s.n * units::PER_INCH,
+}
+print(in_cm(size))
+print(in_cm(units::Size { n: 4, unit: U::Cm }))
+print(twice(5))
+// Its whole path works too.
+print(geometry::units::double(1))
+
+// A local named like a module: after `::`, the name is still the module's.
+let url = "a local"
+f also(units: number) = units + units::double(units)
+print(url + " " + url::url_encode("a b"))
+print(also(2))

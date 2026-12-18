@@ -181,6 +181,7 @@ pub(super) fn declaration_of(
     backend,
     scopes: Vec::new(),
     found: None,
+    modules: Vec::new(),
   };
   resolver.statements(&root.syntax());
   resolver.found
@@ -195,6 +196,9 @@ struct Resolver<'a> {
   /// What's declared around the code being walked, innermost last.
   scopes: Vec<Vec<(String, Site)>>,
   found: Option<Site>,
+  /// Each module `use`d whole, by the name it has here (`units` for `use geometry::units`),
+  /// and its path.
+  modules: Vec<(String, Vec<String>)>,
 }
 
 impl Resolver<'_> {
@@ -299,17 +303,30 @@ impl Resolver<'_> {
       return;
     };
     let declared = module.declares();
-    for item in import.items() {
+    if import.is_whole() {
+      if let Some(name) = segments.last() {
+        self.modules.push((name.clone(), segments.clone()));
+      }
+    }
+    for (item, local) in import.imports() {
       let variants = format!("{}::", item);
       for (name, site) in &declared {
-        if *name == item || name.starts_with(&variants) {
-          self.declare(name.clone(), site.clone());
+        if *name == item {
+          self.declare(local.clone(), site.clone());
+        } else if let Some(variant) = name.strip_prefix(&variants) {
+          self.declare(format!("{}::{}", local, variant), site.clone());
         }
       }
     }
     if import.span().contains(self.offset()) {
-      self.found = match self.name.parent().map(|p| p.kind()) {
+      let parent = self.name.parent();
+      self.found = match parent.as_ref().map(|p| p.kind()) {
         Some(SyntaxKind::UseList) => module.declaration(self.name.text()),
+        // `name as other`: the item, either way.
+        Some(SyntaxKind::UseItem) => parent
+          .as_ref()
+          .and_then(first_name)
+          .and_then(|n| module.declaration(n.text())),
         // The path: the file itself.
         _ => Some(Site {
           source: module,
@@ -514,7 +531,18 @@ impl Resolver<'_> {
     // In a module: an item, or an enum's variant.
     (1..parts.len()).rev().find_map(|at| {
       let (module, item) = parts.split_at(at);
-      self.module(module)?.declaration(&item.join("::"))
+      let whole = match module {
+        [name] => self
+          .modules
+          .iter()
+          .rev()
+          .find(|(n, _)| n == name)
+          .map(|(_, path)| path.as_slice()),
+        _ => None,
+      };
+      self
+        .module(whole.unwrap_or(module))?
+        .declaration(&item.join("::"))
     })
   }
 }

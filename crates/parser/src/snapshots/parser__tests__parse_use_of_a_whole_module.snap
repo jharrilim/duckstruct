@@ -1,0 +1,20 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "use geometry::units\nuse url"
+---
+Root@0..27
+  UseStatement@0..20
+    Use@0..3 "use"
+    Whitespace@3..4 " "
+    UsePath@4..20
+      Identifier@4..12 "geometry"
+      DoubleColon@12..14 "::"
+      Identifier@14..19 "units"
+      Whitespace@19..20 "\n"
+  UseStatement@20..27
+    Use@20..23 "use"
+    Whitespace@23..24 " "
+    UsePath@24..27
+      Identifier@24..27 "url"

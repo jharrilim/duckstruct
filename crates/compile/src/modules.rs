@@ -143,6 +143,7 @@ pub fn check_linked(
   tests: hir::Tests,
 ) -> TyCheck {
   let native_only = native_only_uses(&program, modules, backend);
+  let (not_used, unloaded) = std_paths_without_use(&program);
   let for_js = backend == duckstruct_std::Backend::Js;
   let in_tests: Vec<_> = program
     .stmts()
@@ -156,10 +157,85 @@ pub fn check_linked(
   tycheck.diagnostics.bundle.items.retain(|d| {
     d.code != "type::unreachable_case" || !in_tests.iter().any(|t| t.contains_range(d.span))
   });
-  for d in native_only {
+  // What else is said at a path into a module that isn't loaded follows from that.
+  let overlaps =
+    |a: syntax::TextRange, b: syntax::TextRange| a.contains_range(b) || b.contains_range(a);
+  tycheck
+    .diagnostics
+    .bundle
+    .items
+    .retain(|d| !unloaded.iter().any(|&path| overlaps(d.span, path)));
+  for d in native_only.into_iter().chain(not_used) {
     tycheck.diagnostics.push(d);
   }
   tycheck
+}
+
+/// An error for each standard library module the program writes a path into
+/// (`math::pi`) without a `use` of it, at the first such path; and where each such path is.
+/// The module isn't loaded without one, so the path can't name anything.
+fn std_paths_without_use(program: &Root) -> (Vec<diagnostics::Diagnostic>, Vec<syntax::TextRange>) {
+  use syntax::SyntaxKind;
+  let used = collect_use_deps(program);
+  // A program's own item (an enum `time`) is what its name means.
+  let own: Vec<String> = program
+    .stmts()
+    .filter_map(|stmt| match stmt {
+      ast::Stmt::FunctionDef(d) => d.name().map(|n| n.text().to_string()),
+      ast::Stmt::StructDef(d) => d.name().map(|n| n.text().to_string()),
+      ast::Stmt::EnumDef(d) => d.name().map(|n| n.text().to_string()),
+      ast::Stmt::TraitDef(d) => d.name().map(|n| n.text().to_string()),
+      ast::Stmt::VariableDef(d) => d.name().map(|n| n.text().to_string()),
+      _ => None,
+    })
+    .collect();
+  let mut reported: Vec<String> = Vec::new();
+  let mut out = Vec::new();
+  let mut paths = Vec::new();
+  for node in program.syntax().descendants() {
+    if !matches!(
+      node.kind(),
+      SyntaxKind::PathExpression
+        | SyntaxKind::NamedType
+        | SyntaxKind::StructPattern
+        | SyntaxKind::Pattern
+    ) {
+      continue;
+    }
+    let mut tokens = node
+      .children_with_tokens()
+      .filter_map(syntax::SyntaxElement::into_token)
+      .filter(|t| !matches!(t.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment));
+    let (Some(first), Some(sep)) = (tokens.next(), tokens.next()) else {
+      continue;
+    };
+    let name = first.text().to_string();
+    if first.kind() != SyntaxKind::Identifier
+      || sep.kind() != SyntaxKind::DoubleColon
+      || !duckstruct_std::is_stdlib_module(&name)
+      || used.contains(&name)
+      || own.contains(&name)
+    {
+      continue;
+    }
+    paths.push(node.text_range());
+    if reported.contains(&name) {
+      continue;
+    }
+    out.push(
+      diagnostics::Diagnostic::error(
+        "module::not_used",
+        format!("`{}` isn't `use`d here", name),
+        node.text_range(),
+      )
+      .with_primary_label(format!("a path into the `{}` module", name))
+      .with_help(format!(
+        "`{name}` is a module of the standard library: add `use {name}`"
+      )),
+    );
+    reported.push(name);
+  }
+  (out, paths)
 }
 
 /// [`check_linked`] without the check that the modules it uses can be compiled for
@@ -1172,6 +1248,49 @@ impl Calendar for Date { f to_iso(self) = pad(self.year, 4) + render(self, \"-m\
       "{out}"
     );
     assert!(!out.contains("__ds_prelude"), "{out}");
+  }
+
+  /// `use module`: its items as `module::item` (by the last part of a longer path), what's
+  /// private still private, and a renamed item only by its new name.
+  #[test]
+  fn a_whole_module_and_renamed_items() {
+    let units = "pub f double(x: number): number = x * 2\nf secret(): number = 1\n";
+    let (t, out) = check(
+      "use root::lib::units\nuse root::lib::units::{ double as twice }\nprint(units::double(1) + twice(2))\n",
+      &[("lib/units.ds", units)],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+    let (_, out) = check(
+      "use root::lib::units\nuse root::lib::units::{ double as twice }\nprint(units::secret())\nprint(double(1))\n",
+      &[("lib/units.ds", units)],
+    );
+    assert!(
+      out.contains("`secret` is private to `root::lib::units`"),
+      "{out}"
+    );
+    assert!(out.contains("cannot find function `double`"), "{out}");
+  }
+
+  /// A path into a standard library module the program doesn't `use` says so, once for each
+  /// module, and nothing else at that path.
+  #[test]
+  fn a_path_into_a_module_not_used_says_to_use_it() {
+    let (_, out) = check(
+      "print(math::pi)\nprint(math::e)\nprint(base64::encode(\"hi\"))\n",
+      &[],
+    );
+    assert_eq!(out.matches("error[").count(), 2, "{out}");
+    assert!(
+      out.contains("error[module::not_used]: `math` isn't `use`d here"),
+      "{out}"
+    );
+    assert!(out.contains("add `use base64`"), "{out}");
+    // A program's own item of that name is what it means.
+    let (t, out) = check(
+      "enum math { pi }\nprint(math::pi)\nuse base64\nprint(base64::encode(\"hi\"))\n",
+      &[],
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
   }
 
   #[test]

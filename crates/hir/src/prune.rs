@@ -9,8 +9,9 @@
 //! - Every name in a kept item counts, wherever it's written (a local variable or a field
 //!   named like an item keeps the item), except one after a `.`, which is a field or a
 //!   method.
-//! - A name is the module's own item, or what its `use`s import by that name; a path
-//!   (`json::parse`, `root::lib::shapes::ring`) is a module's item.
+//! - A name is the module's own item, or what its `use`s import by that name (or rename it
+//!   to); a path (`json::parse`, `root::lib::shapes::ring`, or `shapes::ring` after
+//!   `use root::lib::shapes`) is a module's item.
 //! - What a module runs when it starts is kept: a `let` of anything but a function, and
 //!   any other statement that isn't an item.
 //! - An `impl` is kept with its type, or always, for a type that isn't the module's own.
@@ -38,6 +39,9 @@ struct File<'a> {
   globs: Vec<String>,
   /// What the file's module paths name.
   imports: &'a Imports,
+  /// Each module `use`d whole, by the name it has here (`units` for `use geometry::units`),
+  /// and its path as written.
+  modules: FxHashMap<String, String>,
 }
 
 /// For each module, by name, whether to lower each of its top-level statements other than
@@ -130,6 +134,7 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
     imported: FxHashMap::default(),
     globs: Vec::new(),
     imports,
+    modules: FxHashMap::default(),
   };
   for node in root.syntax().children() {
     let Some(stmt) = ast::Stmt::cast(node.clone()) else {
@@ -142,8 +147,13 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
         if u.path().is_some_and(|p| p.is_glob()) {
           f.globs.push(module.clone());
         }
-        for item in u.items() {
-          f.imported.insert(item.clone(), (module.clone(), item));
+        for (item, local) in u.imports() {
+          f.imported.insert(local, (module.clone(), item));
+        }
+        if u.is_whole() {
+          if let Some(name) = path.last() {
+            f.modules.insert(name.clone(), path.join("::"));
+          }
         }
       }
       continue;
@@ -309,6 +319,7 @@ fn resolve<'f>(
   }
   for k in 1..path.len() {
     let written = path[..k].join("::");
+    let written = f.modules.get(&written).cloned().unwrap_or(written);
     let module = f
       .imports
       .get(&written)

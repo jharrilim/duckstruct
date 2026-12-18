@@ -287,6 +287,7 @@ impl Printer<'_> {
     match node.kind() {
       // Statements
       UseStatement => self.use_statement(node),
+      UseItem => self.joined(node, " "),
       LetStatement | LetElseStatement => self.let_statement(node),
       GuardStatement | TestStatement => self.joined(node, " "),
       StructStatement | EnumStatement | EnumVariant => self.declaration(node),
@@ -428,14 +429,22 @@ impl Printer<'_> {
   fn use_statement(&self, node: &SyntaxNode) -> Doc {
     let mut docs = Vec::new();
     let mut list = Vec::new();
+    let mut has_list = false;
     for part in parts(node) {
       match part.kind() {
         SyntaxKind::Use => docs.extend([self.part(&part), text(" ")]),
         SyntaxKind::UsePath | SyntaxKind::DoubleColon => docs.push(self.part(&part)),
         SyntaxKind::Semicolon => {}
-        SyntaxKind::UseList => list.extend(part.as_node().map(parts).unwrap_or_default()),
+        SyntaxKind::UseList => {
+          has_list = true;
+          list.extend(part.as_node().map(parts).unwrap_or_default());
+        }
         _ => list.push(part),
       }
+    }
+    // `use helper`: the module itself, with no list.
+    if !has_list {
+      return concat(docs);
     }
     docs.push(self.list(
       &list,
