@@ -1,0 +1,55 @@
+// The `url` module: parsing, writing back, joining, and encoding, read at run time.
+use url::{ parse_url, join_url, url_encode, url_decode, parse_query, encode_query, Url, UrlError }
+
+struct Input { text: string }
+let input = match Input::decode("{\"text\": \"HTTPS://ana:p%40w@Example.com:8443/a/b/c?q=bread+%26+jam&x#top\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { text: "" },
+}
+// "" when it runs, but not known while compiling: what's added to it is worked out then.
+let none = input.text.slice(0, 0)
+
+f shown(r: Result<Url, UrlError>): string = match r {
+  Result::Ok { value } => value.to_string(),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+match parse_url(input.text) {
+  Result::Ok { value } => {
+    print(value.scheme + " | " + value.user + " | " + value.password + " | " + value.host + " | " + value.path + " | " + value.query + " | " + value.fragment)
+    print(value.port)
+    print(value.to_string())
+    for p in value.query_pairs() { print(p.name + " = " + p.value) }
+    // RFC 3986's resolution, from a base with a user, a port, a query and a fragment.
+    for r in ["../d?y=1", "/z", "//other.org/p", "?k", "#f", "", "g/./h/..", "../../../../up", ".", "mailto:x@y", "HTTP://Q.org/./a/../b", "a b"] {
+      print("\"" + r + "\" -> " + shown(join_url(value, r + none)))
+    }
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+for t in [
+  "/no/scheme", "http://a b", "http://h:99999/", "http://h:x/", "http://[::1]:8080/x", "http://[::1/", "http://[zz]/",
+  "file:///etc/hosts", "urn:isbn:0451450523", "mailto:duck@example.com", "http://h:/p", "https://example.com",
+  "http://a@b@c.org/", "https://example.com/caf%C3%A9/ä?x=ü", "1http://x", "http://h/\tx",
+] {
+  print(t + " -> " + shown(parse_url(t + none)))
+}
+
+// A base without `//` and a host: a path from where its ends.
+match parse_url("urn:a/b" + none) {
+  Result::Ok { value } => print(shown(join_url(value, "c" + none))),
+  Result::Err { error } => print(error.message()),
+}
+// One with a host and no path: a relative path is from `/`.
+match parse_url("https://example.com" + none) {
+  Result::Ok { value } => print(shown(join_url(value, "x/y" + none))),
+  Result::Err { error } => print(error.message()),
+}
+
+print(url_encode("a b&c=d/é~" + none))
+print(url_decode("a%20b+c%2fd%zz%C3%A9%" + none))
+print(url_decode("%FF%41" + none))
+print(encode_query([Pair { name: "q", value: "a b&c" + none }, Pair { name: "é", value: "" }, Pair { name: "", value: "=" }]))
+for p in parse_query("?a=1&&b=x+y&c&=v&d=%2B%20" + none) { print("[" + p.name + "] [" + p.value + "]") }
+print(parse_query("" + none).length())

@@ -15,8 +15,10 @@ use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_l
 use json::{ stringify, Json }
 use time::{ within, now, monotonic }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
+use url::{ parse_url, join_url, url_decode, parse_query, Url, __encode }
 
-// A header, or a query parameter: as sent, decoded.
+// A header, or a query parameter: as sent, decoded. (The `url` module's, which the
+// prelude has: this is declared the same.)
 pub struct Pair { name: string, value: string }
 
 pub struct Request {
@@ -353,7 +355,7 @@ f __dispatch(routes: [Route], req: Request) = {
   // segment.
   let at = req.target.index_of("?")
   let raw = if at < 0 { req.target } else { req.target.slice(0, at) }
-  let path = for s in __segments(raw) |[]| |acc| acc.push(__decode(s, false))
+  let path = for s in __segments(raw) |[]| |acc| acc.push(url_decode(s))
   // A `GET` route answers `HEAD` too; the server leaves out the body.
   let method = if req.method == "HEAD" { "GET" } else { req.method }
   let found = for r in routes |Found { index: 0 - 1, params: [], allowed: [] }| |acc, i| {
@@ -570,8 +572,8 @@ f __read_body(
               request: Request {
                 method,
                 target,
-                path: __decode(path, false),
-                query: __query(query),
+                path: url_decode(path),
+                query: parse_query(query),
                 headers,
                 body: value,
                 params: [],
@@ -599,40 +601,6 @@ f __digits(s: string): number = {
       if d < 0 { break 0 - 1 } else { n * 10 + d }
     }
   }
-}
-
-f __query(q: string): [Pair] =
-  if q == "" { [] }
-  else {
-    for part in q.split("&") |[]| |pairs| {
-      if part == "" { pairs }
-      else {
-        let eq = part.index_of("=")
-        let pair = if eq < 0 { Pair { name: __decode(part, true), value: "" } }
-          else { Pair { name: __decode(part.slice(0, eq), true), value: __decode(part.slice(eq + 1), true) } }
-        pairs.push(pair)
-      }
-    }
-  }
-
-struct Decoding { data: bytes, skip: number }
-
-// `%41` as `A`, and in a query `+` as a space. A `%` without two hex digits stays.
-f __decode(s: string, plus: boolean): string = {
-  let cs = s.chars()
-  let count = cs.length()
-  let decoded = for i in 0..count |Decoding { data: b"", skip: 0 }| |acc, n| {
-    if acc.skip > 0 { Decoding { data: acc.data, skip: acc.skip - 1 } }
-    else {
-      let c = cs[i]
-      let hi = if c == "%" && i + 2 < count { __hex(cs[i + 1]) } else { 0 - 1 }
-      let lo = if hi >= 0 { __hex(cs[i + 2]) } else { 0 - 1 }
-      if hi >= 0 && lo >= 0 { Decoding { data: acc.data + [hi * 16 + lo].to_bytes(), skip: 2 } }
-      else if plus && c == "+" { Decoding { data: acc.data + " ".to_bytes(), skip: 0 } }
-      else { Decoding { data: acc.data + c.to_bytes(), skip: 0 } }
-    }
-  }
-  decoded.data.to_text_lossy()
 }
 
 f __hex(c: string): number = "0123456789abcdef".index_of(c.to_lowercase())
@@ -703,19 +671,14 @@ f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody)
     Json json => __request(client, method, url, stringify(json).to_bytes(), "application/json"),
   }
 
-// What `url_encode` leaves as it is.
-let __URL_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-
 // `text` as one part of a URL, a path's segment or a query's name or value: each byte but
-// letters, digits and `-._~` as `%` and two hex digits.
-pub f url_encode(text: string): string =
-  for b in text.to_bytes() |""| |acc| {
-    let at = if b < 128 { __URL_PLAIN.index_of([b].to_bytes().to_text_lossy()) } else { 0 - 1 }
-    if at >= 0 { acc + __URL_PLAIN.slice(at, at + 1) } else { acc + "%" + [b].to_bytes().to_hex().to_uppercase() }
-  }
+// letters, digits and `-._~` as `%` and two hex digits. (The `url` module's `url_encode`.)
+pub f url_encode(text: string): string = __encode(text)
 
-// A URL taken apart. (A struct goes above what reads its fields, as `__open` does.)
-struct Url { secure: boolean, host: string, address: string, target: string }
+// Where a request goes: an `http://` or `https://` URL taken apart, `host` with its port if
+// it has one, `address` always with one. (A struct goes above what reads its fields, as
+// `__open` does.)
+struct Endpoint { secure: boolean, host: string, address: string, target: string }
 
 // A request: the first, or one a redirect leads to. `count` is how many redirects led to it.
 struct Hop { method: string, url: string, body: bytes, content_type: string, headers: [Pair], count: number }
@@ -794,7 +757,7 @@ f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = 
   else if hop.count >= client.follow_redirects { Result::Err { error: HttpError::TooManyRedirects { url: hop.url } }? }
   else {
     let from = __parse_url(hop.url)?
-    let url = __resolve(from, location)
+    let url = __joined(hop.url, location)?
     let to = __parse_url(url)?
     let elsewhere = from.secure != to.secure || from.address.to_lowercase() != to.address.to_lowercase()
     let as_get = (status == 303 && hop.method != "HEAD") || ((status == 301 || status == 302) && hop.method == "POST")
@@ -814,44 +777,16 @@ f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = 
   }
 }
 
-// A redirect's `location`, as a URL, taken as from `from`: whole (with a scheme, which must
-// then be `http` or `https`), without a scheme (`//host/path`), a path, a query, or a path from
-// where `from`'s ends. `.` and `..` are taken out of its path.
-f __resolve(from: Url, location: string): string = {
-  let scheme = if from.secure { "https:" } else { "http:" }
-  let origin = scheme + "//" + from.host
-  let path = from.target.split("?")[0]
-  let colon = location.index_of(":")
-  let ends = [location.index_of("/"), location.index_of("?"), location.index_of("#")]
-  let has_scheme = colon > 0 && ends.all(f (at) = at < 0 || at > colon)
-  if has_scheme { location }
-  else if location.starts_with("//") { scheme + location }
-  else if location.starts_with("/") { origin + __without_dots(location) }
-  else if location.starts_with("?") { origin + path + location }
-  else if location.starts_with("#") { origin + from.target }
-  else {
-    let parts = path.split("/")
-    origin + __without_dots(parts.slice(0, parts.length() - 1).join("/") + "/" + location)
+// A redirect's `location`, as a URL, taken as from `from` (`url::join_url`): whole, without
+// a scheme (`//host/path`), a path, a query, or a path from where `from`'s ends.
+f __joined(from: string, location: string): Result<string, HttpError> =
+  match parse_url(from) {
+    Result::Ok { value } => match join_url(value, location) {
+      Result::Ok { value } => Result::Ok { value: value.to_string() },
+      Result::Err { error } => Result::Err { error: HttpError::InvalidUrl { url: location } },
+    },
+    Result::Err { error } => Result::Err { error: HttpError::InvalidUrl { url: from } },
   }
-}
-
-// A path, from `/`, with its `.` and `..` segments taken out; and its query, as it is.
-f __without_dots(target: string): string = {
-  let cut = target.split("#")[0]
-  let q = cut.index_of("?")
-  let path = if q < 0 { cut } else { cut.slice(0, q) }
-  let query = if q < 0 { "" } else { cut.slice(q) }
-  let segments = path.split("/")
-  // The first segment is the one before the path's `/`, which `..` never takes out.
-  let kept = for s in segments |[]| |acc| {
-    if s == "." { acc }
-    else if s == ".." { if acc.length() > 1 { acc.slice(0, acc.length() - 1) } else { acc } }
-    else { acc.push(s) }
-  }
-  let last = segments[segments.length() - 1]
-  let ended = if last == "." || last == ".." { kept.push("") } else { kept }
-  ended.join("/") + query
-}
 
 // A download: `__follow` writing a 2xx's body to `path` + ".part", which is then moved to
 // `path`. If it fails part of the way, what was written is removed.
@@ -883,10 +818,10 @@ f __repeatable(method: string): boolean =
   method == "GET" || method == "HEAD" || method == "PUT" || method == "DELETE" || method == "OPTIONS" || method == "TRACE"
 
 // The exchange on a new connection, all of it in `timeout` milliseconds.
-f __on_new(client: Client, method: string, url: string, to: Url, sent: bytes, timeout: number, file: string): Task<Result<Response, HttpError>> =
+f __on_new(client: Client, method: string, url: string, to: Endpoint, sent: bytes, timeout: number, file: string): Task<Result<Response, HttpError>> =
   with let conn = __open(to, timeout).await? { __exchange(conn, client, method, url, sent, file).await? }
 
-pub f __open(to: Url, timeout: number): Task<Result<Connection, HttpError>> =
+pub f __open(to: Endpoint, timeout: number): Task<Result<Connection, HttpError>> =
   if to.secure { __network(__connect_tls_within(to.address, timeout).await) }
   else { __network(__connect_within(to.address, timeout).await) }
 
@@ -932,26 +867,33 @@ f __received<T>(r: Result<T, NetError>, url: string): Result<T, HttpError> = mat
 
 // `http://host:port/path?query`, or `https://...`, without its `#fragment`. Every character must be one a
 // request can be written with.
-pub f __parse_url(url: string): Result<Url, HttpError> = {
+pub f __parse_url(url: string): Result<Endpoint, HttpError> = {
+  // Any other scheme is turned away before it's taken apart.
   let start = url.slice(0, 8).to_lowercase()
-  let secure = start == "https://"
-  if !(secure || start.starts_with("http://")) || !url.to_bytes().to_array().all(f (b) = b > 32 && b < 127) {
+  if !(start == "https://" || start.starts_with("http://")) { Result::Err { error: HttpError::InvalidUrl { url } } }
+  else {
+    match parse_url(url) {
+      Result::Ok { value } => __endpoint(value, url),
+      Result::Err { error } => Result::Err { error: HttpError::InvalidUrl { url } },
+    }
+  }
+}
+
+// Where a request to `u` goes: an `http` or `https` URL with a host, no user or password, and
+// only ASCII.
+f __endpoint(u: Url, url: string): Result<Endpoint, HttpError> = {
+  let secure = u.scheme == "https"
+  let ascii = for b in url.to_bytes() |true| |ok| if b >= 127 { break false } else { ok }
+  if (!secure && u.scheme != "http") || u.host == "" || u.user != "" || u.password != "" || !ascii {
     Result::Err { error: HttpError::InvalidUrl { url } }
   }
   else {
-    let rest = url.slice(if secure { 8 } else { 7 }).split("#")[0]
-    let slash = rest.index_of("/")
-    let question = rest.index_of("?")
-    let at = if slash < 0 || (question >= 0 && question < slash) { question } else { slash }
-    let host = if at < 0 { rest } else { rest.slice(0, at) }
-    let path = if at < 0 { "/" } else { rest.slice(at) }
-    let target = if path.starts_with("/") { path } else { "/" + path }
-    let has_port = if host.starts_with("[") { !host.ends_with("]") } else { host.contains(":") }
-    if host == "" || host.starts_with(":") || host.contains("@") { Result::Err { error: HttpError::InvalidUrl { url } } }
-    else {
-      let address = if has_port { host } else if secure { host + ":443" } else { host + ":80" }
-      Result::Ok { value: Url { secure, host, address, target } }
-    }
+    let port = match u.port { Option::Some { value } => ":" + value, Option::None => "" }
+    let host = u.host + port
+    let address = if port != "" { host } else if secure { host + ":443" } else { host + ":80" }
+    let path = if u.path.starts_with("/") { u.path } else { "/" + u.path }
+    let target = if u.query == "" { path } else { path + "?" + u.query }
+    Result::Ok { value: Endpoint { secure, host, address, target } }
   }
 }
 
@@ -972,7 +914,7 @@ f __frames(h: Pair): boolean = {
 
 // The request as written. How the message is framed is the client's own business, so
 // headers that say so are left out; the rest of `headers` win over what it would send.
-f __request_bytes(headers: [Pair], method: string, to: Url, body: bytes, content_type: string): Result<bytes, HttpError> = {
+f __request_bytes(headers: [Pair], method: string, to: Endpoint, body: bytes, content_type: string): Result<bytes, HttpError> = {
   match __unsendable(headers) {
     Option::Some { value } => Result::Err { error: HttpError::InvalidRequest { problem: "can't send the header `" + value.name + "`: it has a line break, or a name that isn't one" } },
     Option::None => {

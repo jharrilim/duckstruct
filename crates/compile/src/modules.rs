@@ -1596,6 +1596,57 @@ let b = Server {}.after(f(req: Request, res: Response) = "not a response")
     assert!(out.contains("`after`'s `finish` parameter"), "{out}");
   }
 
+  /// `url` and `mime`: what each function and method takes and gives, on both backends.
+  #[test]
+  fn url_and_mime_take_what_they_say() {
+    let program = r#"use url::{ parse_url, join_url, url_encode, url_decode, parse_query, encode_query, Url, UrlError }
+use mime::{ mime_type, parse_media_type, parse_media_types, MediaType, MimeError }
+f parts(u: Url): string = u.scheme + u.user + u.password + u.host + u.path + u.query + u.fragment + u.to_string()
+f joined(base: Url, link: string): Result<string, UrlError> = { let u = join_url(base, link)?; parts(u) }
+let u: Result<Url, UrlError> = parse_url("https://example.com/a?b=1")
+let port: Option<number> = match u { Result::Ok { value } => value.port, Result::Err { error } => Option::None }
+let pairs: [Pair] = parse_query("a=1") + (match u { Result::Ok { value } => value.query_pairs(), Result::Err { error } => [] })
+let text: string = url_encode("a b") + url_decode("a%20b") + encode_query(pairs)
+let t: Option<string> = mime_type("a.png")
+let m: Result<MediaType, MimeError> = parse_media_type("text/html; charset=utf-8")
+let ms: Result<[MediaType], MimeError> = parse_media_types("text/html, */*")
+let charset: Option<string> = match m { Result::Ok { value } => value.param("charset"), Result::Err { error } => Option::None }
+let kind: string = match m { Result::Ok { value } => value.kind + value.to_string(), Result::Err { error } => error.message() }
+print(port)
+print(text)
+print(t)
+print(ms)
+print(charset)
+print(kind)
+print(match u { Result::Ok { value } => joined(value, "../c"), Result::Err { error } => Result::Err { error } })
+"#;
+    for backend in [duckstruct_std::Backend::Js, duckstruct_std::Backend::Llvm] {
+      let (t, out) = check_for(program, &[], backend);
+      assert!(t.diagnostics.bundle.items.is_empty(), "{backend:?}: {out}");
+    }
+    let (_, out) = check(
+      "use url::{ parse_url, encode_query }\nuse mime::{ mime_type }\nprint(parse_url(5))\nprint(encode_query([\"a=1\"]))\nprint(mime_type(b\"a.png\"))\n",
+      &[],
+    );
+    assert_eq!(out.matches("error[").count(), 3, "{out}");
+  }
+
+  /// `http`'s `Pair` is `url`'s: what one gives, the other takes.
+  #[test]
+  fn http_and_url_share_pair() {
+    let (t, out) = check_for(
+      r#"use http::{ Pair, Request }
+use url::{ encode_query, parse_query }
+let mine: [Pair] = parse_query("a=1&b=2")
+let req = Request { method: "GET", target: "/", path: "/", query: mine, headers: [], body: b"", params: [], remote: "t" }
+print(encode_query(req.query) + encode_query([Pair { name: "c", value: "3" }]))
+"#,
+      &[],
+      duckstruct_std::Backend::Llvm,
+    );
+    assert!(t.diagnostics.bundle.items.is_empty(), "{out}");
+  }
+
   /// `file`'s open files: what `open` and each method take and give.
   #[test]
   fn open_files_take_what_they_say() {

@@ -248,6 +248,7 @@ register_stdlib! {
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     math => math::DESCRIPTOR;
+    mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     time => time::DESCRIPTOR;
@@ -256,6 +257,7 @@ register_stdlib! {
     os => os::DESCRIPTOR;
     sqlite => sqlite::DESCRIPTOR;
     testing => testing::DESCRIPTOR;
+    url => url::DESCRIPTOR;
   }
 }
 

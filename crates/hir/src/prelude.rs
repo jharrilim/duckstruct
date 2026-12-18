@@ -147,12 +147,13 @@ pub(crate) const ITEMS: &[&str] = &[
   "SqliteError",
   "ProcessError",
   "WebSocketError",
+  "Pair",
 ];
 
 /// The prelude's types (and its one trait without impls for built-in types) that a
 /// program's own may stand in for, if it's declared the same. Any other item of the
 /// program's hides the prelude's.
-const REPLACEABLE: &[&str] = &["Result", "Option", "Error", "TextError"];
+const REPLACEABLE: &[&str] = &["Result", "Option", "Error", "TextError", "Pair"];
 
 /// What the name of a prelude item that the program's own hides starts with, as if it were
 /// the item of a module. (Not `prelude/`, which the items of a `prelude.ds` start with.)
@@ -496,6 +497,12 @@ impl Error for WebSocketError {
 }
 "#;
 
+/// The `url` module's part of the prelude: `Pair`, a query's or a header's name and value,
+/// which `http` and `mime` give too (each declares it the same, so it's this one).
+pub const URL_PRELUDE: &str = r#"
+struct Pair { name: string, value: string }
+"#;
+
 /// The parts of the prelude a standard library module adds to the programs that use it
 /// (and to the module itself): each module's name, and its part.
 pub const MODULE_PRELUDES: &[(&str, &str)] = &[
@@ -505,6 +512,7 @@ pub const MODULE_PRELUDES: &[(&str, &str)] = &[
   ("sqlite", SQLITE_PRELUDE),
   ("os", OS_PRELUDE),
   ("websocket", WEBSOCKET_PRELUDE),
+  ("url", URL_PRELUDE),
 ];
 
 #[cfg(test)]
