@@ -1,7 +1,7 @@
 # Hashes and passwords: the `crypto` module
 
-Status: building. Steps 1 to 3 are done: the digests, HMACs, `equal`, `pbkdf2_sha256` and
-`scrypt` are in, with a reference page (`site/.../reference/crypto.md`).
+Status: built, all five steps. Users' docs: the reference page
+(`site/.../reference/crypto.md`), listed on the modules page.
 
 Asked for in [jharrilim/duckstruct#30](https://github.com/jharrilim/duckstruct/issues/30): what a
 web app needs to log people in and to name files by their content.
@@ -113,4 +113,5 @@ password comes from a form as one.
    format. Too much to run is: scrypt over 256 MiB or with a `p` above 16, PBKDF2 over 10
    million iterations, a salt over 1024 bytes, a hash under 16 or over 4096. werkzeug's bare
    `scrypt` and `pbkdf2:sha256` are its defaults, as it reads them.)*
-5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list.
+5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list. *(Done: the reference
+   page came with steps 2 to 4; the modules page lists it.)*

@@ -255,9 +255,13 @@ None: `sqlite` needs a native build, as `file` and `net` do (see
 
 - **Postgres**, for a database that lasts on Heroku and elsewhere. It's a client written
   over `net`, and needs:
-  - reading and writing big-endian integers in `bytes`;
-  - SHA-256, HMAC, PBKDF2, base64 and random bytes, for Postgres's SCRAM-SHA-256 login;
-  - TLS, which Heroku Postgres requires (a TLS library).
+  - reading and writing big-endian integers in `bytes` (the bitwise operators,
+    [bitwise.md](bitwise.md), make this short Duckstruct; no methods for it yet);
+  - SHA-256, HMAC, PBKDF2, base64 and random bytes, for Postgres's SCRAM-SHA-256 login:
+    all built, in `crypto` ([crypto.md](crypto.md)), `base64` and `random`;
+  - TLS, which Heroku Postgres requires: built for clients ([https.md](https.md)), though
+    Postgres starts TLS partway, after a request in plain text, which `net` doesn't offer
+    yet.
 - **`db.transaction(f)`**, committing or rolling back.
 - **Named parameters** (`:name`), read from a struct.
 - **Queries on the helper thread** on LLVM, if a long one holding the scheduler matters.
