@@ -1,17 +1,17 @@
-//! Standard library `mime` module (`use mime::{ mime_type, parse_media_type,
-//! parse_media_types, MediaType, MimeError }`): the media type a file name says, and
+//! Standard library `mime` module (`use mime`, then `mime::type_of`, `mime::parse`,
+//! `mime::parse_list`, `mime::MediaType`, `mime::MimeError`): the media type a file name says, and
 //! `content-type` and `accept` headers taken apart (RFC 9110), on both backends. Written in
 //! Duckstruct, with no leaves.
 //!
-//! `mime_type` looks the file's extension up, ignoring case, in a table of about 100 common
+//! `type_of` looks the file's extension up, ignoring case, in a table of about 100 common
 //! ones; text types say `; charset=utf-8`, as strings are UTF-8. An extension it doesn't
 //! have is `Option::None`, not a guess.
 //!
-//! `parse_media_type` takes one media type: its type and subtype in lowercase, then its
+//! `parse` takes one media type: its type and subtype in lowercase, then its
 //! parameters in order, each name in lowercase and each value as written (a quoted one
 //! unquoted). Space around `/` isn't allowed; around `;` and `=`'s parameter it is. An empty
 //! parameter (`;;`, or a `;` at the end) is skipped; one named twice is an error.
-//! `parse_media_types` takes a list of them, as an `accept` header has it: split at commas
+//! `parse_list` takes a list of them, as an `accept` header has it: split at commas
 //! outside quotes, empty entries skipped. `q` is a parameter like any other.
 
 use crate::registry::{BackendSet, ModuleDescriptor};
@@ -166,7 +166,7 @@ let __TYPES = [
 
 // The media type a file's name says, by its extension (in any case): `photo.PNG` is
 // `image/png`. `Option::None` for an extension it doesn't know, or a name without one.
-pub f mime_type(path: string): Option<string> = {
+pub f type_of(path: string): Option<string> = {
   let parts = path.split("/")
   let pieces = parts[parts.length() - 1].split(".")
   if pieces.length() < 2 { Option::None } else { __TYPES.get(pieces[pieces.length() - 1].to_lowercase()) }
@@ -246,7 +246,7 @@ f __quoted_at(cs: [string], i: number): Quoted =
   }
 
 // One media type, as a `content-type` header has it: `multipart/form-data; boundary=x`.
-pub f parse_media_type(text: string): Result<MediaType, MimeError> = {
+pub f parse(text: string): Result<MediaType, MimeError> = {
   let cs = text.chars()
   match __media(cs, 0) {
     Result::Ok { value } =>
@@ -260,7 +260,7 @@ pub f parse_media_type(text: string): Result<MediaType, MimeError> = {
 struct Listing { at: number, list: [MediaType], error: Option<MimeError> }
 
 // Media types split at commas, as an `accept` header has them, in order.
-pub f parse_media_types(text: string): Result<[MediaType], MimeError> = {
+pub f parse_list(text: string): Result<[MediaType], MimeError> = {
   let cs = text.chars()
   let done = while true |Listing { at: 0, list: [], error: Option::None }| |l| {
     let j = __skip(cs, l.at)

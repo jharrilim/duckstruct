@@ -704,7 +704,7 @@ fn programs_have_only_what_they_use_of_a_module() {
   let client = "use http::{ Client }\nlet got = (Client {}).get(\"http://127.0.0.1:9/\").await\nprint(match got { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
   let plain = "use net::{ connect }\nprint(match connect(\"127.0.0.1:9\").await { Result::Ok { value } => \"ok\", Result::Err { error } => error.message() })\n";
   let tls = plain.replace("connect", "connect_tls");
-  let neither = "use http::{ url_encode }\nprint(url_encode(\"a b\"))\n";
+  let neither = "use http::{ text }\nprint(text(200, \"a b\").status)\n";
   assert_eq!(uses("server", server), (false, false, true));
   assert_eq!(uses("client", client), (true, true, false));
   assert_eq!(uses("plain", plain), (true, false, false));

@@ -788,6 +788,21 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_use_of_a_whole_module() {
+    parse_snapshot!("use geometry::units\nuse url");
+    assert_eq!(parse("use url\nuse a::b;\nprint(url::x)").errors, []);
+    assert_ne!(parse("use url::").errors, []);
+  }
+
+  #[test]
+  fn parse_use_renaming_items() {
+    parse_snapshot!("use base64::{ encode as b64, decode, }");
+    assert_eq!(parse("use a::{ b as c, d as e }").errors, []);
+    assert_ne!(parse("use a::{ b as }").errors, []);
+    assert_ne!(parse("use a::{ as c }").errors, []);
+  }
+
+  #[test]
   fn parse_windows_line_endings() {
     let code = "let a = 1 // one\r\nlet b = [\r\n  a,\r\n]\r\n\r\nprint(b)\r\n";
     let parsed = parse(code);

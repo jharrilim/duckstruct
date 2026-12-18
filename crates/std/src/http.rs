@@ -15,7 +15,7 @@ use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __read_l
 use json::{ stringify, Json }
 use time::{ within, now, monotonic }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
-use url::{ parse_url, join_url, url_decode, parse_query, Url, __encode }
+use url::{ parse as parse_url, join as join_url, decode as url_decode, parse_query, Url }
 
 // A header, or a query parameter: as sent, decoded. (The `url` module's, which the
 // prelude has: this is declared the same.)
@@ -671,10 +671,6 @@ f __maybe_with(client: Client, method: string, url: string, body: Json | NoBody)
     Json json => __request(client, method, url, stringify(json).to_bytes(), "application/json"),
   }
 
-// `text` as one part of a URL, a path's segment or a query's name or value: each byte but
-// letters, digits and `-._~` as `%` and two hex digits. (The `url` module's `url_encode`.)
-pub f url_encode(text: string): string = __encode(text)
-
 // Where a request goes: an `http://` or `https://` URL taken apart, `host` with its port if
 // it has one, `address` always with one. (A struct goes above what reads its fields, as
 // `__open` does.)
@@ -777,7 +773,7 @@ f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = 
   }
 }
 
-// A redirect's `location`, as a URL, taken as from `from` (`url::join_url`): whole, without
+// A redirect's `location`, as a URL, taken as from `from` (`url::join`): whole, without
 // a scheme (`//host/path`), a path, a query, or a path from where `from`'s ends.
 f __joined(from: string, location: string): Result<string, HttpError> =
   match parse_url(from) {

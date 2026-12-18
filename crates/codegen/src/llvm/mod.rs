@@ -64,7 +64,7 @@ pub struct Needs {
   pub files: bool,
   /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
   /// program, which then defines what it calls. A program can use a module that uses
-  /// `net` (`http`'s `url_encode`) without either.
+  /// `net` (`http`'s `text`) without either.
   pub net: bool,
   /// It can fail at run time, and print a backtrace (`backtrace.c`).
   pub backtrace: bool,

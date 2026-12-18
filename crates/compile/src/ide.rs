@@ -722,6 +722,32 @@ mod tests {
     assert!(def.uri.contains("helper.ds"));
   }
 
+  /// Go to definition through a renamed import (`ONE as one`), and through a whole module
+  /// `use`d by a longer path (`units::double` after `use geometry::units`).
+  #[test]
+  fn ide_goto_through_a_rename_and_a_whole_module() {
+    let dir = tempdir().unwrap();
+    let main_ds = dir.path().join("main.ds");
+    fs::create_dir_all(dir.path().join("geometry")).unwrap();
+    fs::write(dir.path().join("helper.ds"), "pub let ONE = 1;\n").unwrap();
+    fs::write(
+      dir.path().join("geometry/units.ds"),
+      "pub f double(x: number) = x * 2\n",
+    )
+    .unwrap();
+    let main_src = "use helper::{ ONE as one }\nuse geometry::units\none\nunits::double(2)\n";
+    fs::write(&main_ds, main_src).unwrap();
+    let r = ide_query_at_position(main_src, &main_ds, None, 2, 0);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.definition.expect("goto one").uri.contains("helper.ds"));
+    let r = ide_query_at_position(main_src, &main_ds, None, 3, 8);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.definition.expect("goto double").uri.contains("units.ds"));
+    // The `ONE` of `ONE as one`: the item itself.
+    let r = ide_query_at_position(main_src, &main_ds, None, 0, 14);
+    assert!(r.definition.expect("goto ONE").uri.contains("helper.ds"));
+  }
+
   /// Hover on the `r` of `let r = ...` in `main_src` (a project with `helper.ds`).
   fn hover_on_r(helper_src: &str, main_src: &str) -> IdeQueryResult {
     let dir = tempdir().unwrap();

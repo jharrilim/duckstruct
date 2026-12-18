@@ -36,6 +36,54 @@ pub f double(x) { x + x }
 Functions, values, structs, enums and traits can all be `pub`. Importing an enum brings
 its variants with it: `use shapes::{ Shape }` lets you write `Shape::Circle { r: 2 }`.
 
+### A whole module
+
+`use` with just the module's path brings in the module itself, and its items are written
+`module::item`. A module with a longer path is called by its last part:
+
+```duckstruct nocheck
+use helper
+use geometry::units
+
+print(helper::double(helper::ONE))   // 2
+print(units::inches(25.4))           // 1
+let r: units::Ratio = units::Ratio { per: 2 }
+```
+
+This keeps short names apart: `base64` and `url` both have something to encode and
+decode, and `base64::encode` and `url::encode` can't be mixed up. The whole path works
+too (`geometry::units::inches`), and so does a path into a module that a `use` with a list
+loaded. A local variable can share a module's name: after `::`, the name is the module's.
+
+A path into a standard library module the file doesn't `use` is an error that says so:
+
+```text
+error[module::not_used]: `math` isn't `use`d here
+ --> src/main.ds:1:7
+  |
+1 | print(math::pi)
+  |       ^^^^^^^^ a path into the `math` module
+  |
+  = help: `math` is a module of the standard library: add `use math`
+```
+
+### Renaming
+
+`as` gives an imported item another name in this file, for one that's taken, or one that
+reads better here:
+
+```duckstruct nocheck
+use base64::{ encode as to_base64, decode as from_base64 }
+use shapes::{ Shape as Figure }
+
+print(to_base64("hi"))           // aGk=
+let c = Figure::Circle { r: 2 }  // an enum's variants come with its new name
+```
+
+The item is then only known by its new name in this file.
+
+### Private items
+
 An item that isn't `pub` stays private to its module. Its module's own code can still
 use it, so a public function can call private helpers, but another file can't import
 it:
@@ -167,6 +215,9 @@ a builtin module, not a local `file.ds` on disk:
 
 ```duckstruct
 use file::{ read }
+use math
+
+print(math::pi)   // 3.141592653589793
 ```
 
 See the Reference section for what each builtin module has:

@@ -246,6 +246,7 @@ fn link_as(
       exports: &exports,
       imports: &module.imports,
       imported: FxHashSet::default(),
+      modules: FxHashMap::default(),
       scopes: Vec::new(),
       at: Some(module.name.clone()),
       problems: &mut problems,
@@ -281,6 +282,7 @@ fn link_as(
     exports: &exports,
     imports,
     imported: FxHashSet::default(),
+    modules: FxHashMap::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut problems,
@@ -359,7 +361,7 @@ fn link_as(
     db.defs.shift_remove("");
   }
   for u in &uses {
-    for item in &u.items {
+    for (item, _) in &u.items {
       let path = u.path.iter().cloned().chain([item.clone()]).collect();
       db.uses.push((path, None));
     }
@@ -540,6 +542,7 @@ fn add_generated(
     exports,
     imports: &Imports::default(),
     imported: FxHashSet::default(),
+    modules: FxHashMap::default(),
     scopes: Vec::new(),
     at: Some(module.to_string()),
     problems: &mut ignored,
@@ -558,10 +561,13 @@ fn add_generated(
   Generated { module, stmts }
 }
 
-/// A `use` statement: the module's path, the names it imports, and where it's written.
+/// A `use` statement: the module's path, the names it imports (each as the module has it,
+/// and as it's called here), whether it's the module itself (`use helper`), and where it's
+/// written.
 struct Use {
   path: Vec<String>,
-  items: Vec<String>,
+  items: Vec<(String, String)>,
+  whole: bool,
   span: TextRange,
 }
 
@@ -579,7 +585,8 @@ fn lower_items(db: &mut Database, root: ast::Root, keep: Option<&[bool]>) -> (Ve
     if let ast::Stmt::Use(u) = &stmt {
       uses.push(Use {
         path: u.path().map(|p| p.segments()).unwrap_or_default(),
-        items: u.items(),
+        items: u.imports(),
+        whole: u.is_whole(),
         span: u.span(),
       });
       continue;
@@ -666,6 +673,7 @@ pub(crate) fn rename_hidden(db: &mut Database, stmt: Stmt) -> Stmt {
     exports: &FxHashMap::default(),
     imports: &Imports::default(),
     imported: FxHashSet::default(),
+    modules: FxHashMap::default(),
     scopes: Vec::new(),
     at: None,
     problems: &mut Vec::new(),
@@ -693,6 +701,9 @@ struct Renamer<'a> {
   imports: &'a Imports,
   /// The linked items its `use`s import, by their qualified names.
   imported: FxHashSet<String>,
+  /// What each module it `use`s whole is called here (`use geometry::units` is `units`),
+  /// and its path as written.
+  modules: FxHashMap<String, String>,
   /// Local names, innermost last: they shadow `names`.
   scopes: Vec<FxHashSet<String>>,
   /// The module being renamed (`None`: the program), for problems.
@@ -710,17 +721,22 @@ impl Renamer<'_> {
       let Some(given) = exports.get(self.linked_name(&module)) else {
         continue;
       };
-      for item in &u.items {
+      if u.whole {
+        if let Some(name) = u.path.last() {
+          self.modules.insert(name.clone(), module.clone());
+        }
+      }
+      for (item, local) in &u.items {
         if let Some(q) = self.export(given, &module, item, u.span) {
           self.imported.insert(q.clone());
-          self.names.insert(item.clone(), q);
-          // An enum brings its variants (`Shape::Circle`).
+          self.names.insert(local.clone(), q);
+          // An enum brings its variants (`Shape::Circle`), under the name it has here.
           let prefix = format!("{}::", item);
           for (name, (q, _)) in &given.items {
             if let Some(variant) = name.strip_prefix(&prefix) {
               self
                 .names
-                .insert(format!("{}::{}", item, variant), q.clone());
+                .insert(format!("{}::{}", local, variant), q.clone());
             }
           }
         }
@@ -761,13 +777,24 @@ impl Renamer<'_> {
     }
   }
 
-  /// The linked module a module path written in this code names.
+  /// The linked module a module path written in this code names: as written, or by the
+  /// name a whole module's `use` gives it (`units` for `use geometry::units`).
   fn linked_name<'m>(&'m self, written: &'m str) -> &'m str {
+    let written = self
+      .modules
+      .get(written)
+      .map(String::as_str)
+      .unwrap_or(written);
     self
       .imports
       .get(written)
       .map(String::as_str)
       .unwrap_or(written)
+  }
+
+  /// Whether `name` is a module this code can reach items of with `name::item`.
+  fn is_module(&self, name: &str) -> bool {
+    self.exports.contains_key(self.linked_name(name))
   }
 
   fn bound(&self, name: &str) -> bool {
@@ -825,14 +852,18 @@ impl Renamer<'_> {
       path[0] = q;
       return;
     }
-    if self.bound(first) {
+    // A local value has nothing after `::`, so `path::join` with a local `path` is still the
+    // module's.
+    if self.bound(first) && !(path.len() > 1 && self.is_module(first)) {
       return;
     }
     let exports = self.exports;
     for k in (1..path.len()).rev() {
       let module = path[..k].join("::");
       if let Some(given) = exports.get(self.linked_name(&module)) {
-        if let Some(q) = self.export(given, &module, &path[k].clone(), span) {
+        // Told by its path, also when it's called by its last name (`units`).
+        let shown = self.modules.get(&module).cloned().unwrap_or(module);
+        if let Some(q) = self.export(given, &shown, &path[k].clone(), span) {
           let rest = path.split_off(k + 1);
           *path = std::iter::once(q).chain(rest).collect();
         }

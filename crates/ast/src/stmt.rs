@@ -114,14 +114,32 @@ impl UseStatement {
     self.0.children().find_map(UsePath::cast)
   }
 
-  /// Names imported from the module (inside the braces): `use helper::{ONE, double}` => `["ONE", "double"]`.
+  /// Names imported from the module (inside the braces), as the module has them:
+  /// `use helper::{ONE, double as twice}` => `["ONE", "double"]`.
   pub fn items(&self) -> Vec<String> {
+    self.imports().into_iter().map(|(name, _)| name).collect()
+  }
+
+  /// Each name imported, and the name it has here: `use helper::{ONE, double as twice}`
+  /// => `[("ONE", "ONE"), ("double", "twice")]`.
+  pub fn imports(&self) -> Vec<(String, String)> {
     self
       .0
       .children()
       .find_map(UseList::cast)
-      .map(|list| list.names())
+      .map(|list| list.pairs())
       .unwrap_or_default()
+  }
+
+  /// Whether it names the module itself (`use helper`), with no list: its items are then
+  /// reached as `helper::item`.
+  pub fn is_whole(&self) -> bool {
+    !self.0.children().any(|c| c.kind() == SyntaxKind::UseList)
+  }
+
+  /// What a whole module is called here (`use geometry::units` => `units`).
+  pub fn module_name(&self) -> Option<String> {
+    self.path().and_then(|p| p.segments().last().cloned())
   }
 }
 
@@ -178,13 +196,36 @@ impl UseList {
     }
   }
 
+  /// The names as the module has them.
   pub fn names(&self) -> Vec<String> {
+    self.pairs().into_iter().map(|(name, _)| name).collect()
+  }
+
+  /// Each name as the module has it, and as it's called here (`double as twice`).
+  pub fn pairs(&self) -> Vec<(String, String)> {
+    let idents = |node: &SyntaxNode| -> Vec<String> {
+      node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|t| t.kind() == SyntaxKind::Identifier)
+        .map(|t| t.text().to_string())
+        .collect()
+    };
     self
       .0
       .children_with_tokens()
-      .filter_map(SyntaxElement::into_token)
-      .filter(|t| t.kind() == SyntaxKind::Identifier)
-      .map(|t| t.text().to_string())
+      .filter_map(|part| match part {
+        SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
+          Some((t.text().to_string(), t.text().to_string()))
+        }
+        SyntaxElement::Node(n) if n.kind() == SyntaxKind::UseItem => {
+          let names = idents(&n);
+          let name = names.first()?.clone();
+          let local = names.get(1).cloned().unwrap_or_else(|| name.clone());
+          Some((name, local))
+        }
+        _ => None,
+      })
       .collect()
   }
 }

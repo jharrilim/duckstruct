@@ -1,0 +1,28 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "use base64::{ encode as b64, decode, }"
+---
+Root@0..38
+  UseStatement@0..38
+    Use@0..3 "use"
+    Whitespace@3..4 " "
+    UsePath@4..10
+      Identifier@4..10 "base64"
+    DoubleColon@10..12 "::"
+    LeftBrace@12..13 "{"
+    Whitespace@13..14 " "
+    UseList@14..37
+      UseItem@14..27
+        Identifier@14..20 "encode"
+        Whitespace@20..21 " "
+        As@21..23 "as"
+        Whitespace@23..24 " "
+        Identifier@24..27 "b64"
+      Comma@27..28 ","
+      Whitespace@28..29 " "
+      Identifier@29..35 "decode"
+      Comma@35..36 ","
+      Whitespace@36..37 " "
+    RightBrace@37..38 "}"

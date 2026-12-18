@@ -3,7 +3,8 @@
 // bodies with a length, in chunks, and up to the end; and answers that aren't any good.
 
 use net::{ listen, Listener }
-use http::{ Server, Client, text, json, send, Request, Response, url_encode }
+use http::{ Server, Client, text, json, send, Request, Response }
+use url
 
 struct Duck { name: string, quacks: number }
 
@@ -56,7 +57,7 @@ print(shown(client.get("/search", duck).await))
 print(shown(client.delete("/ducks", body=duck).await))
 print(shown(client.request("patch", "/note").await))
 print(shown(client.request("post", "/note", "quack".to_bytes(), "text/plain").await))
-print(shown(client.get("/hello/" + url_encode("Döt & co/100%")).await))
+print(shown(client.get("/hello/" + url::encode("Döt & co/100%")).await))
 print(shown(client.get("/host").await))
 
 // A whole URL, with the base's slash or not, and without a path.

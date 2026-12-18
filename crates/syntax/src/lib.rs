@@ -102,6 +102,8 @@ pub enum SyntaxKind {
   UseStatement,
   UsePath,
   UseList,
+  /// `name as other`, in a `use`'s list.
+  UseItem,
 
   // Expressions
   PathExpression,

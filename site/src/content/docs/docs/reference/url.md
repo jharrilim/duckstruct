@@ -4,32 +4,33 @@ description: URLs taken apart, put back together and resolved against each other
 ---
 
 ```duckstruct nocheck
-use url::{ parse_url, join_url, url_encode, url_decode, parse_query, encode_query, Url, UrlError, Pair }
+use url
 ```
 
-`url` is a builtin module, on both backends: `use url::...` means this one, not a `url.ds`
-of your own. It follows [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986), and reads
+`url` is a builtin module, on both backends: `use url` means this one, not a `url.ds` of
+your own. Its functions are written with the module's name, `url::parse(text)`, as their
+names are short and other modules have an `encode` or a `parse` too. It follows [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986), and reads
 queries as a browser's form writes them.
 
 | Function | Gives |
 | --- | --- |
-| `parse_url(text)` | a `Result<Url, UrlError>`: `text` taken apart |
-| `join_url(base, reference)` | a `Result<Url, UrlError>`: `reference`, a link, taken as from the `Url` `base` |
-| `url_encode(text)` | a `string`: `text` as one part of a URL, a space as `%20` |
-| `url_decode(text)` | a `string`: `text` with each `%` and two hex digits as the byte they write |
-| `parse_query(text)` | a `[Pair]`: a query's names and values, decoded, a `+` as a space |
-| `encode_query(pairs)` | a `string`: a query from names and values, a space as `+` |
+| `url::parse(text)` | a `Result<Url, UrlError>`: `text` taken apart |
+| `url::join(base, reference)` | a `Result<Url, UrlError>`: `reference`, a link, taken as from the `Url` `base` |
+| `url::encode(text)` | a `string`: `text` as one part of a URL, a space as `%20` |
+| `url::decode(text)` | a `string`: `text` with each `%` and two hex digits as the byte they write |
+| `url::parse_query(text)` | a `[Pair]`: a query's names and values, decoded, a `+` as a space |
+| `url::encode_query(pairs)` | a `string`: a query from names and values, a space as `+` |
 
 ```duckstruct
-use url::{ parse_url, join_url }
+use url
 
-match parse_url("https://example.com:8443/docs/guide?page=2#install") {
+match url::parse("https://example.com:8443/docs/guide?page=2#install") {
   Result::Ok { value } => {
     print(value.host)        // example.com
     print(value.port)        // Option::Some { value: 8443 }
     print(value.path)        // /docs/guide
     print(value.query)       // page=2
-    match join_url(value, "../api/") {
+    match url::join(value, "../api/") {
       Result::Ok { value } => print(value.to_string()),   // https://example.com:8443/api/
       Result::Err { error } => print(error.message()),
     }
@@ -56,20 +57,20 @@ pub struct Url {
 | Method | Gives |
 | --- | --- |
 | `u.to_string()` | the URL as text |
-| `u.query_pairs()` | `parse_query(u.query)`: the query's names and values, decoded, in order |
+| `u.query_pairs()` | `url::parse_query(u.query)`: the query's names and values, decoded, in order |
 
 **The path, query and fragment are kept as written.** Written back, a URL is the text it was
 parsed from. An encoded `/` (`%2F`) in a path stays apart from a real one, which decoding
-would lose. Decode a part when you need it, with `url_decode` or `query_pairs()`.
+would lose. Decode a part when you need it, with `url::decode` or `query_pairs()`.
 
 A URL needs a scheme: letters, digits, `+`, `-` and `.`, starting with a letter, then `:`.
 Any scheme will do, so `mailto:duck@example.com` and `postgres://db.local/app` parse too.
 After the scheme, `//` starts the host, with a `user:password@` before it and a `:port`
 after it if the URL has them.
 
-`parse_url` gives an error for:
+`url::parse` gives an error for:
 
-- no scheme: `/docs` or `example.com/docs`, which only `join_url` takes;
+- no scheme: `/docs` or `example.com/docs`, which only `url::join` takes;
 - a space or a control character anywhere: encode it first;
 - a host with a character a host can't have, or an IPv6 address without its `]`;
 - a port that isn't a number from 0 to 65535.
@@ -82,9 +83,9 @@ again, and a `?`, `#` or `:` with nothing after it is left out. A URL with no ho
 without `//`, except a `file:` URL, so `file:///etc/hosts` stays as it is.
 
 ```duckstruct
-use url::{ parse_url }
+use url
 
-match parse_url("HTTPS://Ana:p%40ss@Example.COM/a%2Fb?x=1") {
+match url::parse("HTTPS://Ana:p%40ss@Example.COM/a%2Fb?x=1") {
   Result::Ok { value } => {
     print(value.user + " " + value.password)   // Ana p@ss
     print(value.path)                          // /a%2Fb
@@ -92,13 +93,13 @@ match parse_url("HTTPS://Ana:p%40ss@Example.COM/a%2Fb?x=1") {
   },
   Result::Err { error } => print(error.message()),
 }
-print(parse_url("example.com/docs"))
+print(url::parse("example.com/docs"))
 // Result::Err { error: UrlError { reason: "no scheme", url: "example.com/docs" } }
 ```
 
 ## Joining
 
-`join_url(base, reference)` resolves a link as a browser does: an `href` on a page, or a
+`url::join(base, reference)` resolves a link as a browser does: an `href` on a page, or a
 redirect's `location`. `reference` can be:
 
 | `reference` | From `https://example.com/a/b?q=1` |
@@ -117,38 +118,38 @@ error.
 
 ## Encoding and decoding
 
-`url_encode` writes each byte but letters, digits and `-._~` as `%` and two hex digits, so
+`url::encode` writes each byte but letters, digits and `-._~` as `%` and two hex digits, so
 its result can go anywhere in a URL: a path's segment, or a query's name or value.
 
-`url_decode` never fails, as a browser's decoding doesn't. A `%` without two hex digits stays
+`url::decode` never fails, as a browser's decoding doesn't. A `%` without two hex digits stays
 as it is, and bytes that aren't UTF-8 become `�`. It leaves a `+` as it is, which is right
-for a path. In a query a `+` is a space, which `parse_query` and `query_pairs()` know.
+for a path. In a query a `+` is a space, which `url::parse_query` and `query_pairs()` know.
 
 ```duckstruct
-use url::{ url_encode, url_decode }
+use url
 
-print(url_encode("bread & jam/é"))      // bread%20%26%20jam%2F%C3%A9
-print(url_decode("bread%20%26+jam"))    // bread &+jam
-print(url_decode("100%"))               // 100%
+print(url::encode("bread & jam/é"))      // bread%20%26%20jam%2F%C3%A9
+print(url::decode("bread%20%26+jam"))    // bread &+jam
+print(url::decode("100%"))               // 100%
 ```
 
 ## Queries
 
-`parse_query` reads a query, with or without its `?`, as `Pair`s in order. A name without `=`
-has the value `""`, and empty pieces (`a=1&&b=2`) are skipped. `encode_query` writes one as a
-browser's form does: `name=value` joined by `&`, each encoded as `url_encode` does, but with
+`url::parse_query` reads a query, with or without its `?`, as `Pair`s in order. A name without `=`
+has the value `""`, and empty pieces (`a=1&&b=2`) are skipped. `url::encode_query` writes one as a
+browser's form does: `name=value` joined by `&`, each encoded as `url::encode` does, but with
 a space as `+`.
 
 ```duckstruct
-use url::{ parse_query, encode_query }
+use url
 
-for p in parse_query("?q=bread+%26+jam&page=2&raw") {
+for p in url::parse_query("?q=bread+%26+jam&page=2&raw") {
   print(p.name + " = " + p.value)
 }
 // q = bread & jam
 // page = 2
 // raw =
-print(encode_query([Pair { name: "q", value: "bread & jam" }, Pair { name: "page", value: "2" }]))
+print(url::encode_query([Pair { name: "q", value: "bread & jam" }, Pair { name: "page", value: "2" }]))
 // q=bread+%26+jam&page=2
 ```
 
