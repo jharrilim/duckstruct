@@ -16,6 +16,7 @@ use json::{ stringify, Json }
 use time::{ within, now, monotonic }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 use url::{ parse as parse_url, join as join_url, decode as url_decode, parse_query, Url }
+use mime::{ parse as parse_media, __token_params, MediaType }
 
 // A header, or a query parameter: as sent, decoded. (The `url` module's, which the
 // prelude has: this is declared the same.)
@@ -40,12 +41,35 @@ pub struct Request {
 
 pub struct Response { status: number, headers: [Pair], body: bytes }
 
+// Why a request's body couldn't be read as a form.
+pub struct FormError { reason: string }
+
+impl Error for FormError {
+  f message(self) = self.reason
+}
+
+// A part of a `multipart/form-data` body: the form field it's for; the name of the file it
+// holds, if it's a file; its media type (`text/plain` if it says none); its headers, as sent;
+// and its body.
+pub struct Part { name: string, filename: Option<string>, content_type: string, headers: [Pair], body: bytes }
+
+trait PartParts {
+  f text(self);
+}
+
+impl PartParts for Part {
+  // The body as text: `Err` if it isn't UTF-8.
+  f text(self) = self.body.to_text()
+}
+
 trait RequestParts {
   f header(self, name: string);
   f header_values(self, name: string);
   f query_value(self, name: string);
   f text(self);
   f param(self, name: string);
+  f form(self);
+  f multipart(self);
 }
 
 impl RequestParts for Request {
@@ -62,6 +86,120 @@ impl RequestParts for Request {
   f param(self, name: string): string = match __lookup(self.params, name, false) {
     Option::Some { value } => value,
     Option::None => "",
+  }
+  // The body as an HTML form sends it (`application/x-www-form-urlencoded`): its names and
+  // values, decoded, in order, as `url::parse_query` reads a query.
+  f form(self): Result<[Pair], FormError> = __form(self)
+  // The parts of a `multipart/form-data` body, as a form with a file sends it, in order.
+  f multipart(self): Result<[Part], FormError> = __multipart(self)
+}
+
+// The request's media type, or why it isn't `kind`.
+f __media_of(req: Request, kind: string): Result<MediaType, FormError> = {
+  let said = match req.header("content-type") { Option::Some { value } => value, Option::None => "" }
+  let not = "the body isn't " + kind + ": "
+  if said == "" { Result::Err { error: FormError { reason: not + "it has no content-type" } } }
+  else {
+    match parse_media(said) {
+      Result::Ok { value } =>
+        if value.kind == kind { Result::Ok { value } }
+        else { Result::Err { error: FormError { reason: not + "its content-type is " + said } } },
+      Result::Err { error } => Result::Err { error: FormError { reason: not + error.message() } },
+    }
+  }
+}
+
+f __form(req: Request): Result<[Pair], FormError> = {
+  let _ = __media_of(req, "application/x-www-form-urlencoded")?
+  match req.body.to_text() {
+    Result::Ok { value } => parse_query(value),
+    Result::Err { error } => Result::Err { error: FormError { reason: "the form: " + error.message() } }?,
+  }
+}
+
+f __multipart(req: Request): Result<[Part], FormError> = {
+  let media = __media_of(req, "multipart/form-data")?
+  match media.param("boundary") {
+    Option::Some { value } => __parts(req.body, value)?,
+    Option::None => Result::Err { error: FormError { reason: "the multipart body's content-type has no boundary" } }?,
+  }
+}
+
+// The parts so far, and whether the last delimiter (`--boundary--`) has come.
+struct Collected { parts: [Part], ended: boolean }
+
+// A multipart body's parts, between lines of `--` and `boundary` (RFC 2046): what's before
+// the first and after the last, `--boundary--`, is left out.
+f __parts(body: bytes, boundary: string): Result<[Part], FormError> = {
+  let crlf = "\r\n".to_bytes()
+  let delimiter = ("--" + boundary).to_bytes()
+  // The first delimiter starts the body, or a line after some preamble.
+  let after = body.index_of(crlf + delimiter)
+  let first = if body.starts_with(delimiter) { 0 } else if after < 0 { 0 - 1 } else { after + 2 }
+  if first < 0 { Result::Err { error: FormError { reason: "the multipart body has no `--" + boundary + "` line" } }? }
+  else {
+    // Each piece after the first starts after a delimiter: a part, or `--` for the last.
+    let pieces = (crlf + body.slice(first)).split(crlf + delimiter)
+    let got = for i in 1..pieces.length() |Collected { parts: [], ended: false }| |c| {
+      if pieces[i].starts_with("--".to_bytes()) { break Collected { parts: c.parts, ended: true } }
+      else { Collected { parts: c.parts.push(__part(pieces[i])?), ended: false } }
+    }
+    if !got.ended { Result::Err { error: FormError { reason: "the multipart body doesn't end with `--" + boundary + "--`" } }? }
+    else { got.parts }
+  }
+}
+
+// A part's `content-disposition`, taken apart.
+f __disposition(said: string): Result<MediaType, FormError> =
+  if said == "" { Result::Err { error: FormError { reason: "a multipart part has no content-disposition" } } }
+  else {
+    match __token_params(said) {
+      Result::Ok { value } => Result::Ok { value },
+      Result::Err { error } => Result::Err { error: FormError { reason: "a multipart part's content-disposition: " + error.message() } },
+    }
+  }
+
+// What's after a delimiter: the rest of its line (spaces, if anything), the part's headers,
+// an empty line, and its body.
+f __part(piece: bytes): Result<Part, FormError> = {
+  let crlf = "\r\n".to_bytes()
+  let line_end = piece.index_of(crlf)
+  let rest = if line_end < 0 { b"" } else { piece.slice(line_end + 2) }
+  // With no headers, the empty line is the first.
+  let head_end = if rest.starts_with(crlf) { 0 } else { rest.index_of("\r\n\r\n".to_bytes()) }
+  if line_end < 0 || piece.slice(0, line_end).to_text_lossy().trim() != "" {
+    Result::Err { error: FormError { reason: "a multipart delimiter has more on its line" } }?
+  }
+  else if head_end < 0 { Result::Err { error: FormError { reason: "a multipart part's headers don't end" } }? }
+  else {
+    let head = rest.slice(0, head_end).to_text_lossy()
+    let body = rest.slice(if head_end == 0 { 2 } else { head_end + 4 })
+    let lines = head.split("\r\n")
+    let nameless = if head == "" { Option::None } else { lines.find(f (line: string) = line.index_of(":") <= 0) }
+    let headers = match nameless {
+      Option::Some { value } => Result::Err { error: FormError { reason: "a multipart part's header has no name: " + value } }?,
+      Option::None => if head == "" { [] } else {
+        for line in lines { Pair { name: line.slice(0, line.index_of(":")).trim(), value: line.slice(line.index_of(":") + 1).trim() } }
+      },
+    }
+    let said = match __lookup(headers, "content-disposition", true) { Option::Some { value } => value, Option::None => "" }
+    let disposition = __disposition(said)?
+    let name = disposition.param("name")
+    if disposition.kind != "form-data" {
+      Result::Err { error: FormError { reason: "a multipart part isn't form-data: " + said } }?
+    }
+    else {
+      match name {
+        Option::None => Result::Err { error: FormError { reason: "a multipart part has no name: " + said } }?,
+        Option::Some { value } => Part {
+          name: value,
+          filename: disposition.param("filename"),
+          content_type: match __lookup(headers, "content-type", true) { Option::Some { value: t } => t, Option::None => "text/plain" },
+          headers,
+          body,
+        },
+      }
+    }
   }
 }
 
@@ -105,6 +243,10 @@ pub f json(status: number, value: Json): Response =
 pub f redirect(status: number, location: string): Response =
   Response { status, headers: [Pair { name: "location", value: location }], body: b"" }
 
+// The most a request's line and headers may take, and by default its body.
+let HEAD_LIMIT = 16384
+let BODY_LIMIT = 1048576
+
 // How long a server waits for a client, and for its own handlers, in milliseconds: 0 is no
 // limit.
 pub struct Timeouts {
@@ -134,18 +276,19 @@ pub f serve_on(
   listener: Listener,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
 ) = {
-  __serve_within(listener, handle, Timeouts {}).await?
+  __serve_within(listener, handle, Timeouts {}, BODY_LIMIT).await?
 }
 
 f __serve_within(
   listener: Listener,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   timeouts: Timeouts,
+  max_body: number,
 ) = {
   let _ = __accept_patiently(listener)
   while true |0| |served| {
     let conn = listener.accept().await?
-    let _ = __serve_connection(conn, handle, timeouts)
+    let _ = __serve_connection(conn, handle, timeouts, max_body)
     served + 1
   }
 }
@@ -178,10 +321,6 @@ enum Read {
 
 struct Head { headers: [Pair], size: number, status: number }
 
-// The most a request's line and headers may take, and its body.
-let HEAD_LIMIT = 16384
-let BODY_LIMIT = 1048576
-
 // A route: the method it answers, its path's segments (`:name` and a last `*` match
 // any), and its handler.
 struct Route {
@@ -200,6 +339,9 @@ pub struct Server {
   limits: Timeouts = Timeouts {},
   // The middleware run on each response on its way out, in the order added.
   finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>] = [],
+  // The most bytes a request's body may have, however it's sent: a larger one is answered
+  // with a 413. 0 is no limit.
+  max_body: number = 1048576,
 }
 
 trait Routing {
@@ -228,21 +370,22 @@ impl Routing for Server {
     stages: self.stages,
     limits: self.limits,
     finishers: self.finishers,
+    max_body: self.max_body,
   }
   // The server with `stage` run on each request after the middleware added before it. A
   // stage gives the request to pass on (changed or not), or a response to answer with,
   // which skips the rest; an `Err` is answered with a 500.
   f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): Server =
-    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits, finishers: self.finishers }
+    Server { routes: self.routes, stages: self.stages.push(stage), limits: self.limits, finishers: self.finishers, max_body: self.max_body }
   // The server with `finish` run on each response on its way out, before the ones added
   // before it, as if each wrapped those added after it. It gets the request as it arrived and
   // the response, and gives the response to send, changed or not. Every answer goes through
   // it: a route's, a 404 or 405, a middleware's, and a 500 for an `Err`. An `Err` from it is
   // a 500 too, which the rest still get.
   f after(self, finish: f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): Server =
-    Server { routes: self.routes, stages: self.stages, limits: self.limits, finishers: self.finishers.push(finish) }
+    Server { routes: self.routes, stages: self.stages, limits: self.limits, finishers: self.finishers.push(finish), max_body: self.max_body }
   // The server waiting for clients no longer than `limits`.
-  f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits, finishers: self.finishers }
+  f timeouts(self, limits: Timeouts): Server = Server { routes: self.routes, stages: self.stages, limits, finishers: self.finishers, max_body: self.max_body }
   f get(
     self,
     path: string,
@@ -278,10 +421,10 @@ impl Routing for Server {
   // Listens on `address` and serves requests until listening fails.
   f listen(self, address: string) = {
     let listener = listen(address).await?
-    __serve_within(listener, self.handler(), self.limits).await?
+    __serve_within(listener, self.handler(), self.limits, self.max_body).await?
   }
   // Serves requests on a listener already made, until accepting fails.
-  f listen_on(self, listener: Listener) = __serve_within(listener, self.handler(), self.limits)
+  f listen_on(self, listener: Listener) = __serve_within(listener, self.handler(), self.limits, self.max_body)
 }
 
 // The middleware in order, each given the request the one before passed on, until one
@@ -407,11 +550,12 @@ f __serve_connection(
   accepted: Connection,
   handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
   timeouts: Timeouts,
+  max_body: number,
 ) = with let conn = accepted {
   let remote = conn.peer()
   let _ = __limit_writes(conn, timeouts.response)
   while true |0| |n| {
-    match __read_request(conn, remote, timeouts).await {
+    match __read_request(conn, remote, timeouts, max_body).await {
       Read::Got { request, close } => {
         let answer = if timeouts.handler > 0 {
           __answer_within(timeouts.handler, handle, request).await
@@ -477,7 +621,7 @@ f __checked(res: Response, req: Request): Response = match __unsendable(res.head
 
 // A connection that sends no request in time is closed without an answer, as an idle one
 // is; one that starts a request and doesn't finish it in time gets a 408.
-f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Read> = {
+f __read_request(conn: Connection, remote: string, timeouts: Timeouts, max_body: number): Task<Read> = {
   let _ = __limit_reads(conn, timeouts.idle)
   match __read_line_within(conn, HEAD_LIMIT).await {
     Result::Ok { value: Option::Some { value: line } } => {
@@ -488,7 +632,7 @@ f __read_request(conn: Connection, remote: string, timeouts: Timeouts): Task<Rea
       else {
         let head = __read_headers(conn, line.length() + 2).await
         if head.status != 200 { Read::Bad { status: head.status } }
-        else { __read_body(conn, parts[0], parts[1], parts[2], head.headers, remote, received).await }
+        else { __read_body(conn, parts[0], parts[1], parts[2], head.headers, remote, received, max_body).await }
       }
     },
     Result::Err { error: NetError::Failed { address, code } } => if code == "EMSGSIZE" { Read::Bad { status: 431 } } else { Read::End },
@@ -526,6 +670,9 @@ f __read_headers(conn: Connection, size: number): Task<Head> = {
   if head.status == 0 { Head { headers: head.headers, size: head.size, status: 431 } } else { head }
 }
 
+// The body, by its `content-length` or its chunks, no larger than `max_body` (0: no limit).
+// A request that says both (which a proxy before the server might read the other way) is a
+// 400, and one with a `transfer-encoding` other than `chunked` is a 501.
 f __read_body(
   conn: Connection,
   method: string,
@@ -534,9 +681,14 @@ f __read_body(
   headers: [Pair],
   remote: string,
   received: f64,
+  max_body: number,
 ): Task<Read> = {
   let length_text = __lookup(headers, "content-length", true)
-  let chunked = __lookup(headers, "transfer-encoding", true)
+  let coding = match __lookup(headers, "transfer-encoding", true) {
+    Option::Some { value } => value.trim().to_lowercase(),
+    Option::None => "",
+  }
+  let chunked = coding == "chunked"
   let length = match length_text {
     Option::Some { value } => __digits(value),
     Option::None => 0,
@@ -546,50 +698,87 @@ f __read_body(
     Option::None => "",
   }
   let close = connection == "close" || (version == "HTTP/1.0" && connection != "keep-alive")
-  match chunked {
-    Option::Some { value } => Read::Bad { status: 411 },
-    Option::None => {
-      if length < 0 { Read::Bad { status: 400 } }
-      else if length > BODY_LIMIT { Read::Bad { status: 413 } }
-      else {
-        let expect = match __lookup(headers, "expect", true) {
-          Option::Some { value } => value.to_lowercase(),
-          Option::None => "",
-        }
-        let continued = if expect == "100-continue" && length > 0 {
-          match conn.write("HTTP/1.1 100 Continue\r\n\r\n".to_bytes()).await {
-            Result::Ok { value } => true,
-            Result::Err { error } => false,
-          }
-        } else { true }
-        let body = if length == 0 || !continued { Result::Ok { value: b"" } } else { conn.read_exact(length).await }
-        match body {
-          Result::Ok { value } => {
-            let at = target.index_of("?")
-            let path = if at < 0 { target } else { target.slice(0, at) }
-            let query = if at < 0 { "" } else { target.slice(at + 1) }
-            Read::Got {
-              request: Request {
-                method,
-                target,
-                path: url_decode(path),
-                query: parse_query(query),
-                headers,
-                body: value,
-                params: [],
-                remote,
-                received,
-              },
-              close,
-            }
-          },
-          Result::Err { error: NetError::TimedOut { address } } => Read::Bad { status: 408 },
-          Result::Err { error } => Read::End,
-        }
+  let both = coding != "" && match length_text { Option::Some { value } => true, Option::None => false }
+  if both { Read::Bad { status: 400 } }
+  else if coding != "" && !chunked { Read::Bad { status: 501 } }
+  else if length < 0 { Read::Bad { status: 400 } }
+  else if max_body > 0 && length > max_body { Read::Bad { status: 413 } }
+  else {
+    let expect = match __lookup(headers, "expect", true) {
+      Option::Some { value } => value.to_lowercase(),
+      Option::None => "",
+    }
+    let continued = if expect == "100-continue" && (chunked || length > 0) {
+      match conn.write("HTTP/1.1 100 Continue\r\n\r\n".to_bytes()).await {
+        Result::Ok { value } => true,
+        Result::Err { error } => false,
       }
-    },
+    } else { true }
+    let body =
+      if !continued { Result::Ok { value: b"" } }
+      else if chunked { __request_chunks(conn, max_body).await }
+      else if length == 0 { Result::Ok { value: b"" } }
+      else { __in_body(conn.read_exact(length).await) }
+    match body {
+      Result::Ok { value } => {
+        let at = target.index_of("?")
+        let path = if at < 0 { target } else { target.slice(0, at) }
+        let query = if at < 0 { "" } else { target.slice(at + 1) }
+        Read::Got {
+          request: Request {
+            method,
+            target,
+            path: url_decode(path),
+            query: parse_query(query),
+            headers,
+            body: value,
+            params: [],
+            remote,
+            received,
+          },
+          close,
+        }
+      },
+      Result::Err { error } => if error == 0 { Read::End } else { Read::Bad { status: error } },
+    }
   }
 }
+
+// `r`, of reading part of a request's body: an error is the status to answer with, a 408 if
+// the client was too slow, or 0 when there's no one to answer (it closed).
+f __in_body<T>(r: Result<T, NetError>): Result<T, number> = match r {
+  Result::Ok { value } => Result::Ok { value },
+  Result::Err { error: NetError::TimedOut { address } } => Result::Err { error: 408 },
+  Result::Err { error: NetError::Failed { address, code } } => Result::Err { error: if code == "EMSGSIZE" { 400 } else { 0 } },
+  Result::Err { error } => Result::Err { error: 0 },
+}
+
+// A line of a chunked request body: its chunk's length, or the empty line after a chunk.
+f __request_chunk_line(conn: Connection): Task<Result<string, number>> =
+  match __in_body(__read_line_within(conn, 1024).await) {
+    Result::Ok { value: Option::Some { value } } => Result::Ok { value },
+    Result::Ok { value: Option::None } => Result::Err { error: 0 },
+    Result::Err { error } => Result::Err { error },
+  }
+
+// A chunked request body, as a client reads a chunked response, and then its trailer
+// headers, which are left out: a 413 once it's more than `max_body` (0: no limit), and a 400
+// if it isn't chunks.
+f __request_chunks(conn: Connection, max_body: number): Task<Result<bytes, number>> =
+  while true |b""| |data| {
+    let size = __hex_digits(__request_chunk_line(conn).await?.split(";")[0].trim())
+    if size < 0 { Result::Err { error: 400 }? }
+    else if size == 0 {
+      let trailers = __read_headers(conn, 0).await
+      if trailers.status != 200 { Result::Err { error: trailers.status }? } else { break data }
+    }
+    else if max_body > 0 && data.length() + size > max_body { Result::Err { error: 413 }? }
+    else {
+      let chunk = __in_body(conn.read_exact(size).await)?
+      let end = __request_chunk_line(conn).await?
+      if end != "" { Result::Err { error: 400 }? } else { data + chunk }
+    }
+  }
 
 // A whole number written in decimal digits, or -1.
 f __digits(s: string): number = {

@@ -203,20 +203,40 @@ f __media(cs: [string], start: number): Result<Parsed, MimeError> = {
   else if type_end >= n || cs[type_end] != "/" { Result::Err { error: __error("no `/` after the type", cs, type_end) } }
   else if sub_end == type_end + 1 { Result::Err { error: __error("no subtype", cs, sub_end) } }
   else {
-    let scan = while true |Scan { at: sub_end, params: [], problem: "" }| |s| {
-      let j = __skip(cs, s.at)
-      let k = __skip(cs, j + 1)
-      if j >= n || cs[j] == "," { break Scan { at: j, params: s.params, problem: "" } }
-      else if cs[j] != ";" { break Scan { at: j, params: s.params, problem: "no `;` before a parameter" } }
-      else if k >= n || cs[k] == ";" || cs[k] == "," { Scan { at: k, params: s.params, problem: "" } }
-      else {
-        let next = __param(cs, k, s.params)
-        if next.problem != "" { break next } else { next }
-      }
-    }
+    let scan = __params(cs, sub_end)
     if scan.problem != "" { Result::Err { error: __error(scan.problem, cs, scan.at) } }
     else { Result::Ok { value: Parsed { media: MediaType { kind: __text(cs, i, sub_end).to_lowercase(), params: scan.params }, end: scan.at } } }
   }
+}
+
+// The parameters from `at`, each after a `;`: up to the end, or a `,` outside quotes.
+f __params(cs: [string], at: number): Scan = {
+  let n = cs.length()
+  while true |Scan { at, params: [], problem: "" }| |s| {
+    let j = __skip(cs, s.at)
+    let k = __skip(cs, j + 1)
+    if j >= n || cs[j] == "," { break Scan { at: j, params: s.params, problem: "" } }
+    else if cs[j] != ";" { break Scan { at: j, params: s.params, problem: "no `;` before a parameter" } }
+    else if k >= n || cs[k] == ";" || cs[k] == "," { Scan { at: k, params: s.params, problem: "" } }
+    else {
+      let next = __param(cs, k, s.params)
+      if next.problem != "" { break next } else { next }
+    }
+  }
+}
+
+// A token and its parameters, as a `content-disposition` header has them
+// (`form-data; name="file"`): the token in lowercase as `kind`, and the parameters as
+// `parse` reads a media type's. For modules (`http`'s multipart forms).
+pub f __token_params(text: string): Result<MediaType, MimeError> = {
+  let cs = text.chars()
+  let i = __skip(cs, 0)
+  let end = __token_end(cs, i)
+  let scan = __params(cs, end)
+  if end == i { Result::Err { error: __error("no value", cs, i) } }
+  else if scan.problem != "" { Result::Err { error: __error(scan.problem, cs, scan.at) } }
+  else if scan.at < cs.length() { Result::Err { error: __error("more than one value", cs, scan.at) } }
+  else { Result::Ok { value: MediaType { kind: __text(cs, i, end).to_lowercase(), params: scan.params } } }
 }
 
 // The parameter at `k`, after `params`: where parsing goes on from, or the problem.
