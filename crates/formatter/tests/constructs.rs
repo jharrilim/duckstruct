@@ -152,6 +152,8 @@ fn declarations() {
 #[test]
 fn uses() {
   check("use  a::b::{c,d}", "use a::b::{ c, d }\n");
+  check("use   url\nuse a::b ;", "use url\nuse a::b\n");
+  check("use a::{c   as  d,e}", "use a::{ c as d, e }\n");
   check_narrow(
     "use root::lib::shapes::{ circle, square, triangle }",
     "use root::lib::shapes::{\n  circle,\n  square,\n  triangle,\n}\n",

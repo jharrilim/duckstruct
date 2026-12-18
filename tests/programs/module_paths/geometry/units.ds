@@ -1,0 +1,6 @@
+pub f double(x: number): number = x * 2
+pub enum Unit { Cm, Inch }
+pub struct Size { n: number, unit: Unit }
+pub let PER_INCH = 2.54
+
+f secret(): number = 1

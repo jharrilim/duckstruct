@@ -1,0 +1,38 @@
+"photo.PNG" -> image/png
+"a/b/index.html" -> text/html; charset=utf-8
+"style.css" -> text/css; charset=utf-8
+"app.mjs" -> text/javascript; charset=utf-8
+"data.json" -> application/json
+"noext" -> none
+".bashrc" -> none
+"archive.tar.gz" -> application/gzip
+"dir.d/file" -> none
+"x.unknown" -> none
+"font.woff2" -> font/woff2
+"" -> none
+multipart/Form-Data; Boundary="x \"y" ;; charset=UTF-8;
+multipart/form-data [boundary=x "y][charset=UTF-8] => multipart/form-data; boundary="x \"y"; charset=UTF-8
+"text/html" -> text/html  => text/html
+"  Text/HTML  " -> text/html  => text/html
+"" -> error: no media type at character 0 of 
+"text" -> error: no `/` after the type at character 4 of text
+"text/" -> error: no subtype at character 5 of text/
+"text /html" -> error: no `/` after the type at character 4 of text /html
+"a/b; c" -> error: no `=` after a parameter's name at character 6 of a/b; c
+"a/b; c=" -> error: no parameter value at character 7 of a/b; c=
+"a/b; c="x" -> error: no closing `"` at character 9 of a/b; c="x
+"a/b; c=1; C=2" -> error: a second `c` parameter at character 10 of a/b; c=1; C=2
+"a/b x" -> error: no `;` before a parameter at character 4 of a/b x
+"a/b, c/d" -> error: more than one media type at character 3 of a/b, c/d
+"a/b;q=0.5" -> a/b [q=0.5] => a/b; q=0.5
+"a/b; c=""" -> a/b [c=] => a/b; c=""
+"a/b ; c = d" -> error: no `=` after a parameter's name at character 7 of a/b ; c = d
+"a/b; c="é"" -> a/b [c=é] => a/b; c="é"
+"a/b; c=d;" -> a/b [c=d] => a/b; c=d
+text/html
+application/json; q=0.9
+*/*; q="a,b"
+0
+no `/` after the type at character 14 of text/html, bad
+Option::Some { value: "utf-8" }
+Option::None

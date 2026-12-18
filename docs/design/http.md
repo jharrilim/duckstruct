@@ -555,7 +555,10 @@ Handlers are also tested without a socket, through `s.handler()`.
 - **Middleware for one route**, beside a handler calling a check itself.
 - **Mounting** one server's routes under a path of another (`s.mount("/api", api)`), Express's
   `Router`.
-- **Static files** from a folder, and cookies.
+- **Static files** from a folder, and cookies. (The `mime` module's `mime::type_of` gives a file's
+  `content-type`, and the `url` module parses and resolves URLs: both from
+  [jharrilim/duckstruct#36](https://github.com/jharrilim/duckstruct/issues/36). The client's
+  URLs and redirects go through `url` since.)
 - **TLS for servers** ([https.md](https.md)); and HTTP/2, which isn't planned.
 
 ## Decisions

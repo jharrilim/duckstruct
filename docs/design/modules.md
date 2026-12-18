@@ -127,6 +127,12 @@ on both backends, and is worked out when compiling.
   of them visible to the program. Qualified names keep them apart internally, but
   messages and printed values would show `Point` for both. The program would only see
   both if it imports both, which needs an alias, so this may be rare enough to leave.
+  **Fixed after:** `use module` (no list) brings in the module itself, its items written
+  `module::item` (a longer path's module by its last part, `units` for `use
+  geometry::units`), and `use module::{ item as other }` renames one. The linker binds
+  each name to the qualified one as before: a whole module's name to its module path, and
+  a renamed item's new name to the item. A path into a standard library module the file
+  doesn't `use` is `module::not_used`.
 - **Large programs.** Programs are checked whole, so a big project's check time grows
   with everything it uses. Per-call checking already costs this within one file, but
   it's worth measuring once the standard library is larger.

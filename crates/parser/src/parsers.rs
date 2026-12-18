@@ -233,41 +233,56 @@ pub(super) fn use_path(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UsePath)
 }
 
-/// Brace-enclosed list of imported item names: `{ ONE, double }`. A trailing comma is
-/// allowed.
+/// Brace-enclosed list of imported item names: `{ ONE, double }`, each perhaps renamed
+/// (`{ join as join_path }`). A trailing comma is allowed.
 fn use_list(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
-  if p.at(TokenKind::Identifier) {
-    p.bump();
-  } else {
-    p.expect(TokenKind::Identifier);
-  }
+  use_item(p);
   while p.at(TokenKind::Comma) {
     p.bump();
     if p.at(TokenKind::RightBrace) {
       break;
     }
-    if p.at(TokenKind::Identifier) {
-      p.bump();
-    } else {
-      p.expect(TokenKind::Identifier);
-    }
+    use_item(p);
   }
   m.complete(p, SyntaxKind::UseList)
 }
 
+/// One name in a `use`'s list: `double`, or `double as twice` (a `UseItem` node).
+fn use_item(p: &mut Parser) {
+  if !p.at(TokenKind::Identifier) {
+    p.expect(TokenKind::Identifier);
+    return;
+  }
+  if p.source.peek_next_kind() != Some(TokenKind::As) {
+    p.bump();
+    return;
+  }
+  let m = p.start();
+  p.bump();
+  p.bump();
+  p.expect(TokenKind::Identifier);
+  if p.at(TokenKind::Identifier) {
+    p.bump();
+  }
+  m.complete(p, SyntaxKind::UseItem);
+}
+
+/// `use module::{ items }`, or `use module` for the module itself, its items then
+/// reached as `module::item`.
 pub(super) fn use_stmt(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.expect(TokenKind::Use);
   p.bump();
   use_path(p);
-  p.expect(TokenKind::DoubleColon);
-  p.bump();
-  p.expect(TokenKind::LeftBrace);
-  p.bump();
-  use_list(p);
-  p.expect(TokenKind::RightBrace);
-  p.bump();
+  if p.at(TokenKind::DoubleColon) {
+    p.bump();
+    p.expect(TokenKind::LeftBrace);
+    p.bump();
+    use_list(p);
+    p.expect(TokenKind::RightBrace);
+    p.bump();
+  }
   if p.at(TokenKind::Semicolon) {
     p.bump();
   }
