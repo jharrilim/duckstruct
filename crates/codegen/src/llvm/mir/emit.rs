@@ -746,6 +746,10 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let not_both = e(builder.build_not(both, ""))?;
         Ok(e(builder.build_and(nonzero, not_both, ""))?)
       }
+      // Checked before, in the amount's own kind.
+      ArithOp::And | ArithOp::Or | ArithOp::Xor | ArithOp::Shl | ArithOp::Shr => {
+        Ok(context.bool_type().const_int(1, false))
+      }
     }
   }
 
@@ -911,6 +915,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
               builder.build_int_signed_rem(l, e(r)?, "")
             }
             ArithOp::Rem => builder.build_int_unsigned_rem(l, r, ""),
+            ArithOp::And => builder.build_and(l, r, ""),
+            ArithOp::Or => builder.build_or(l, r, ""),
+            ArithOp::Xor => builder.build_xor(l, r, ""),
+            ArithOp::Shl => builder.build_left_shift(l, r, ""),
+            // Arithmetic (keeping the sign) for a signed type, logical for an unsigned one.
+            ArithOp::Shr => builder.build_right_shift(l, r, signed, ""),
           })?
           .into()
         }
@@ -920,6 +930,13 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ArithOp::Mul => builder.build_float_mul(f(l), f(r), ""),
           ArithOp::Div => builder.build_float_div(f(l), f(r), ""),
           ArithOp::Rem => builder.build_float_rem(f(l), f(r), ""),
+          op => {
+            return Err(format!(
+              "`{}` on {}, which isn't an integer",
+              op,
+              func.kind(*l)
+            ))
+          }
         })?
         .into(),
       }),

@@ -52,6 +52,11 @@ impl Display for ArithOp {
       ArithOp::Mul => "mul",
       ArithOp::Div => "div",
       ArithOp::Rem => "rem",
+      ArithOp::And => "and",
+      ArithOp::Or => "or",
+      ArithOp::Xor => "xor",
+      ArithOp::Shl => "shl",
+      ArithOp::Shr => "shr",
     })
   }
 }

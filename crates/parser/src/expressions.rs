@@ -20,6 +20,12 @@ pub(super) fn expr_binding_power(
       Some(TokenKind::Asterisk) => InfixOp::Mul,
       Some(TokenKind::ForwardSlash) => InfixOp::Div,
       Some(TokenKind::Percent) => InfixOp::Rem,
+      Some(TokenKind::Ampersand) => InfixOp::BitAnd,
+      // In a loop's head a `|` ends the expression (`for x in xs |0| |acc|`).
+      Some(TokenKind::Pipe) if !p.pipes_end() => InfixOp::BitOr,
+      Some(TokenKind::Caret) => InfixOp::BitXor,
+      Some(TokenKind::ShiftLeft) => InfixOp::Shl,
+      Some(TokenKind::ShiftRight) => InfixOp::Shr,
 
       Some(TokenKind::LessThan) => InfixOp::Lt,
       Some(TokenKind::LessThanOrEqual) => InfixOp::Lte,
@@ -152,6 +158,7 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     }
     Some(TokenKind::Minus) => parsers::negation_expr(p),
     Some(TokenKind::Bang) => parsers::not_expr(p),
+    Some(TokenKind::Tilde) => parsers::bit_not_expr(p),
     Some(TokenKind::Await) => parsers::prefix_keyword_expr(p, SyntaxKind::AwaitExpression),
     Some(TokenKind::Sync) => parsers::prefix_keyword_expr(p, SyntaxKind::SyncExpression),
     Some(TokenKind::LeftParenthesis) => parsers::paren_expr(p),

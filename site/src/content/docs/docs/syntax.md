@@ -129,6 +129,7 @@ Each operator takes particular types, and using one on others is a compile error
 |---|---|
 | `+` | two numbers, two strings, a string and a number (in either order), or two arrays |
 | `-` `*` `/` `%` | two numbers |
+| `&` `\|` `^` `<<` `>>` `~` | integers (see [below](#bitwise-operators)) |
 | `<` `>` `<=` `>=` | two numbers, or two strings |
 | `==` `!=` | any two values |
 | `&&` `\|\|` `!` | booleans |
@@ -143,6 +144,38 @@ a string is written as `print` writes it: `"n is " + 0.5` is `"n is 0.5"`.
 
 `%` binds like `*` and `/`, and its result has the sign of the left side, as in
 JavaScript: `-7 % 3` is `-1`.
+
+### Bitwise operators
+
+`&` (and), `|` (or), `^` (exclusive or), `<<` and `>>` (shifts) and prefix `~` (flip every
+bit) work on the bits of [integers](../core-types/#number-types):
+
+```duckstruct
+let flags = 0b0101u8
+print(flags & 0b0100u8)       // 4
+print(flags | 0b1000u8)       // 13
+print(flags ^ 0xff)           // 250
+print(~0u32)                  // 4294967295
+print(1u32 << 31)             // 2147483648
+print(-16 >> 2)               // -4
+print(0x80000000u32 >> 4)     // 134217728
+print(flags & 4 == 4)         // true: `&` binds tighter than `==`
+```
+
+- `&`, `|` and `^` take two integers of one type, as `+` does: `flags & 4` makes the `4` a
+  `u8`, and an `i32` with a `u8` is an error.
+- A shift gives its left side's type, and the amount may be any integer type. Bits shifted
+  past the type's width are dropped, not an overflow: `1u8 << 7 << 1` is `0`. The amount
+  must be from 0 to one less than the type's width in bits (0 to 7 for a `u8`); any other
+  stops the program, and is a compile error when it's known while compiling.
+- `>>` keeps a signed type's sign (`-16 >> 2` is `-4`) and fills an unsigned one with 0s.
+- `~x` flips every bit of `x`'s type: `~0u8` is `255`, and `~0` is `-1` (an `i32`).
+- Floats, and `number`, which may be one, are refused: convert with `as` first, like
+  `(x as u32) & 0xff`.
+
+They bind as in Rust: tighter than comparisons and looser than `+` and `-`; among
+themselves, shifts first, then `&`, then `^`, then `|`. In a loop's head a `|` ends the part
+it's in, so write `(a | b)` there ([Loops](#loops)).
 
 ## Conditionals
 
@@ -214,6 +247,8 @@ one above, gives nothing. Two optional parts make it a filter or a fold:
   nothing to the array.
 - `|init| |acc|` starts an accumulator `acc` at `init`, and each iteration's body
   value becomes the new `acc`. Name a second one, `|acc, i|`, for the element's index.
+  Since a `|` ends the parts of a loop's head, a [bitwise or](#bitwise-operators) in
+  `xs`, the `where` condition or `init` goes in brackets: `|(a | b)|`.
   The accumulator's names shadow the element's: in `for i in 0..n |0| |acc, i|`, `i`
   is the index (here the same number as the element).
 

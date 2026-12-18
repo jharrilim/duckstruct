@@ -585,6 +585,13 @@ pub(crate) enum ArithOp {
   Mul,
   Div,
   Rem,
+  /// The bitwise operators, on integers only. A shift's amount is of the left side's
+  /// kind, and checked to be less than its width before.
+  And,
+  Or,
+  Xor,
+  Shl,
+  Shr,
 }
 
 /// A comparison. On numbers, booleans (`Eq`/`Ne` only) or strings, by the operands' kind.

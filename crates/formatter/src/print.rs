@@ -112,6 +112,10 @@ fn chains_with(a: SyntaxKind, b: SyntaxKind) -> bool {
     SyntaxKind::Asterisk | SyntaxKind::ForwardSlash | SyntaxKind::Percent => 2,
     SyntaxKind::And => 3,
     SyntaxKind::Or => 4,
+    SyntaxKind::Ampersand => 5,
+    SyntaxKind::Pipe => 6,
+    SyntaxKind::Caret => 7,
+    SyntaxKind::ShiftLeft | SyntaxKind::ShiftRight => 8,
     _ => 0,
   };
   class(a) != 0 && class(a) == class(b)

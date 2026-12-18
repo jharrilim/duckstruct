@@ -119,6 +119,9 @@ impl TyCheck {
     ast: &ast::expr::BinaryExpr,
   ) -> Ty {
     // Members of a union that don't mix: reported for the whole expression, if at all.
+    if matches!(op, hir::BinaryOp::Shl | hir::BinaryOp::Shr) {
+      return self.shift_ty(op, (a, va), (b, vb), ast);
+    }
     let Some(t) = a.meet(b) else {
       return Ty::Error;
     };
@@ -128,8 +131,15 @@ impl TyCheck {
       hir::BinaryOp::Mul => Some(Arith::Mul),
       hir::BinaryOp::Div => Some(Arith::Div),
       hir::BinaryOp::Rem => Some(Arith::Rem),
+      hir::BinaryOp::BitAnd => Some(Arith::BitAnd),
+      hir::BinaryOp::BitOr => Some(Arith::BitOr),
+      hir::BinaryOp::BitXor => Some(Arith::BitXor),
       _ => None,
     };
+    if arith.is_some_and(Arith::is_bitwise) && !t.is_int() {
+      self.push_not_integer(&super::ops::hir_op_text(op), t, ast.span());
+      return Ty::Error;
+    }
     if let Some(arith) = arith {
       let (Some(x), Some(y)) = (va, vb) else {
         // An integer divided by a known zero stops whatever the other side is.
@@ -149,6 +159,7 @@ impl TyCheck {
           self.push_divide_by_zero(ast.span());
           Ty::Error
         }
+        Err(NumError::ShiftAmount | NumError::NotInteger) => Ty::Error,
       };
     }
     let (Some(x), Some(y)) = (va, vb) else {
@@ -332,6 +343,84 @@ impl TyCheck {
           a
         })
       )),
+    );
+  }
+
+  /// `lhs << rhs` or `lhs >> rhs` for two numbers: the left side's type, the amount any
+  /// integer type. An amount known to be out of range is reported.
+  fn shift_ty(
+    &mut self,
+    op: &hir::BinaryOp,
+    (a, va): (NumTy, Option<Num>),
+    (b, vb): (NumTy, Option<Num>),
+    ast: &ast::expr::BinaryExpr,
+  ) -> Ty {
+    let sym = super::ops::hir_op_text(op);
+    for t in [a, b] {
+      if !t.is_int() {
+        self.push_not_integer(&sym, t, ast.span());
+        return Ty::Error;
+      }
+    }
+    let arith = if matches!(op, hir::BinaryOp::Shl) {
+      Arith::Shl
+    } else {
+      Arith::Shr
+    };
+    let amount_span = ast.rhs().map(|e| e.span()).unwrap_or_else(|| ast.span());
+    if let Some(Num::Int(n)) = vb {
+      if !(0..crate::typed_hir::shift_limit(a)).contains(&n) {
+        self.push_shift_amount(a, n, amount_span);
+        return Ty::Error;
+      }
+    }
+    let (Some(x), Some(y)) = (va, vb) else {
+      return Ty::num(crate::typed_hir::settled(a));
+    };
+    match x.arith(arith, y, a) {
+      Ok(v) => Ty::Number(a, Some(v)),
+      Err(NumError::Overflow) => {
+        self.push_overflow(a, ast.span());
+        Ty::Error
+      }
+      Err(_) => Ty::Error,
+    }
+  }
+
+  /// A bitwise operator (`sym`) on a number of type `t` that isn't an integer.
+  pub(super) fn push_not_integer(&mut self, sym: &str, t: NumTy, span: TextRange) {
+    let (label, help) = if t == NumTy::Any {
+      (
+        "a `number` may be a float".to_string(),
+        "convert it to an integer type first, like `x as u32`".to_string(),
+      )
+    } else {
+      (
+        format!(
+          "this is {}",
+          crate::english::a(crate::typed_hir::settled(t).name())
+        ),
+        "convert it to an integer type first, like `x as i64`".to_string(),
+      )
+    };
+    self.diagnostics.push(
+      Diagnostic::error("type::operand", format!("`{}` needs integers", sym), span)
+        .with_primary_label(label)
+        .with_help(help),
+    );
+  }
+
+  /// A shift by `n`, which a value of type `t` can't be shifted by.
+  fn push_shift_amount(&mut self, t: NumTy, n: i128, span: TextRange) {
+    let limit = crate::typed_hir::shift_limit(t);
+    let what = if t == NumTy::Int {
+      "a whole number".to_string()
+    } else {
+      crate::english::a(t.name())
+    };
+    self.diagnostics.push(
+      Diagnostic::error("type::shift_amount", format!("cannot shift by {}", n), span)
+        .with_primary_label(format!("{} shifts by 0 to {}", what, limit - 1)),
     );
   }
 

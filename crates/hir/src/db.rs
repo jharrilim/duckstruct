@@ -1149,6 +1149,7 @@ impl Database {
             let ty = match &problem {
               NumProblem::OutOfRange(t) | NumProblem::IntSuffixOnDecimal(t) => *t,
               NumProblem::UnknownSuffix(_) => NumTy::Float,
+              NumProblem::BadRadix(_) => NumTy::Int,
             };
             self.num_problems.push((ast.span(), problem));
             let zero = if ty.is_int() {
@@ -1881,6 +1882,11 @@ impl Database {
       SyntaxKind::Asterisk => BinaryOp::Mul,
       SyntaxKind::ForwardSlash => BinaryOp::Div,
       SyntaxKind::Percent => BinaryOp::Rem,
+      SyntaxKind::Ampersand => BinaryOp::BitAnd,
+      SyntaxKind::Pipe => BinaryOp::BitOr,
+      SyntaxKind::Caret => BinaryOp::BitXor,
+      SyntaxKind::ShiftLeft => BinaryOp::Shl,
+      SyntaxKind::ShiftRight => BinaryOp::Shr,
       SyntaxKind::DoubleEquals => BinaryOp::Eq,
       SyntaxKind::NotEquals => BinaryOp::Neq,
       SyntaxKind::LessThan => BinaryOp::Lt,
@@ -1901,6 +1907,7 @@ impl Database {
     let op = match ast.op().unwrap().kind() {
       SyntaxKind::Minus => UnaryOp::Neg,
       SyntaxKind::Bang => UnaryOp::Not,
+      SyntaxKind::Tilde => UnaryOp::BitNot,
       _ => unreachable!(),
     };
 

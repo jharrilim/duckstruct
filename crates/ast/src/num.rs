@@ -183,6 +183,10 @@ pub enum NumError {
   Overflow,
   /// An integer divided by zero (`/` or `%`).
   DivideByZero,
+  /// A shift by a negative amount, or by at least the left side's width in bits.
+  ShiftAmount,
+  /// A bitwise operator on a float.
+  NotInteger,
 }
 
 /// An arithmetic operator on two numbers.
@@ -193,6 +197,36 @@ pub enum Arith {
   Mul,
   Div,
   Rem,
+  BitAnd,
+  BitOr,
+  BitXor,
+  /// `<<`: `ty` is the left side's type, and the right side may be any integer.
+  Shl,
+  /// `>>`: arithmetic for a signed type, logical for an unsigned one.
+  Shr,
+}
+
+impl Arith {
+  pub fn is_bitwise(self) -> bool {
+    matches!(
+      self,
+      Arith::BitAnd | Arith::BitOr | Arith::BitXor | Arith::Shl | Arith::Shr
+    )
+  }
+
+  pub fn is_shift(self) -> bool {
+    matches!(self, Arith::Shl | Arith::Shr)
+  }
+}
+
+/// How far a value of type `ty` may be shifted: less than its width in bits, or than 64
+/// for a flexible integer, whose value must then fit some integer type.
+pub fn shift_limit(ty: NumTy) -> i128 {
+  if ty == NumTy::Int {
+    64
+  } else {
+    ty.bits() as i128
+  }
 }
 
 impl PartialEq for Num {
@@ -245,6 +279,9 @@ impl Num {
 
   /// `self op other`, both of type `ty` (what `NumTy::meet` gave for their types).
   pub fn arith(self, op: Arith, other: Num, ty: NumTy) -> Result<Num, NumError> {
+    if op.is_bitwise() {
+      return self.bitwise(op, other, ty);
+    }
     if !ty.is_int() {
       let (a, b) = (self.as_f64(), other.as_f64());
       let r = match op {
@@ -253,6 +290,7 @@ impl Num {
         Arith::Mul => a * b,
         Arith::Div => a / b,
         Arith::Rem => a % b,
+        _ => unreachable!("bitwise operators are worked out by `bitwise`"),
       };
       return Ok(Num::Float(Self::rounded(r, ty)));
     }
@@ -267,9 +305,53 @@ impl Num {
       Arith::Div | Arith::Rem if b == 0 => return Err(NumError::DivideByZero),
       Arith::Div => a.checked_div(b),
       Arith::Rem => a.checked_rem(b),
+      _ => unreachable!("bitwise operators are worked out by `bitwise`"),
     }
     .ok_or(NumError::Overflow)?;
     Num::Int(r).fit(ty).ok_or(NumError::Overflow)
+  }
+
+  /// `self op other` for a bitwise operator: `&`, `|` and `^` on two values of type `ty`,
+  /// whose results always fit it (a negative value is its two's complement); a shift of
+  /// a value of type `ty` by any integer, the bits shifted past its width dropped.
+  fn bitwise(self, op: Arith, other: Num, ty: NumTy) -> Result<Num, NumError> {
+    let (Num::Int(a), Num::Int(b)) = (self, other) else {
+      return Err(NumError::NotInteger);
+    };
+    if !ty.is_int() {
+      return Err(NumError::NotInteger);
+    }
+    if op.is_shift() && !(0..shift_limit(ty)).contains(&b) {
+      return Err(NumError::ShiftAmount);
+    }
+    let r = match op {
+      Arith::BitAnd => a & b,
+      Arith::BitOr => a | b,
+      Arith::BitXor => a ^ b,
+      // A flexible integer keeps every bit: it's an overflow when no type holds it.
+      Arith::Shl if ty == NumTy::Int => {
+        return a
+          .checked_mul(1i128 << b)
+          .and_then(|r| Num::Int(r).fit(ty))
+          .ok_or(NumError::Overflow)
+      }
+      Arith::Shl => return Ok(Num::Int(((a as u128) << b) as i128).cast(ty)),
+      // An `i128` keeps the sign, and an unsigned value is never negative.
+      Arith::Shr => a >> b,
+      _ => unreachable!("not a bitwise operator"),
+    };
+    Ok(Num::Int(r))
+  }
+
+  /// `!self` for an integer of type `ty`: every bit flipped. A flexible integer is worked
+  /// out as a signed one, so `~0` is -1.
+  pub fn bit_not(self, ty: NumTy) -> Result<Num, NumError> {
+    match self {
+      Num::Int(i) if ty.is_int() => {
+        Ok(Num::Int(!i).cast(if ty == NumTy::Int { NumTy::I64 } else { ty }))
+      }
+      _ => Err(NumError::NotInteger),
+    }
   }
 
   /// `-self`, of type `ty`.
@@ -343,11 +425,66 @@ pub enum NumProblem {
   IntSuffixOnDecimal(NumTy),
   /// A value its type can't hold (`300u8`).
   OutOfRange(NumTy),
+  /// A `0x` or `0b` literal with no digits, a digit its base doesn't have (`0b12`), or
+  /// something other than an integer type after its digits: the base, 16 or 2.
+  BadRadix(u32),
+}
+
+/// A `0x` or `0b` literal's base and what follows the prefix.
+fn radix_prefix(text: &str) -> Option<(u32, &str)> {
+  if let Some(rest) = text.strip_prefix("0x") {
+    Some((16, rest))
+  } else {
+    text.strip_prefix("0b").map(|rest| (2, rest))
+  }
+}
+
+/// A `0x` or `0b` literal's digits (without separators) and suffix.
+fn radix_parts(rest: &str, radix: u32) -> (String, &str) {
+  let split = rest
+    .char_indices()
+    .find(|(_, c)| !(c.is_digit(radix) || *c == '_'))
+    .map(|(i, _)| i)
+    .unwrap_or(rest.len());
+  let (digits, suffix) = rest.split_at(split);
+  (digits.chars().filter(|c| *c != '_').collect(), suffix)
+}
+
+/// An integer literal's value without its suffix or a `-` in front (`0x80` of `-0x80i8`):
+/// what the `-` may make fit its type.
+pub fn literal_magnitude(text: &str) -> Option<i128> {
+  if let Some((radix, rest)) = radix_prefix(text) {
+    return i128::from_str_radix(&radix_parts(rest, radix).0, radix).ok();
+  }
+  let digits: String = text
+    .chars()
+    .take_while(|c| c.is_ascii_digit() || *c == '_')
+    .filter(|c| *c != '_')
+    .collect();
+  digits.parse::<i128>().ok()
 }
 
 /// A number literal's text (`1_000u16`, `2.5`) as its value and type: a suffix's type, or
 /// a flexible integer or decimal.
 pub fn parse_literal(text: &str) -> Result<(Num, NumTy), NumProblem> {
+  // `0xff`, `0b1010_0000u8`: whole numbers written in base 16 or 2.
+  if let Some((radix, rest)) = radix_prefix(text) {
+    let (digits, suffix) = radix_parts(rest, radix);
+    let ty = match suffix {
+      "" => NumTy::Int,
+      s => match NumTy::from_name(s) {
+        Some(t) if t.is_int() && t != NumTy::Any => t,
+        _ => return Err(NumProblem::BadRadix(radix)),
+      },
+    };
+    if digits.is_empty() {
+      return Err(NumProblem::BadRadix(radix));
+    }
+    // Too many digits for an `i128` is out of range for every type.
+    let value = Num::Int(i128::from_str_radix(&digits, radix).unwrap_or(i128::MAX));
+    let value = value.fit(ty).ok_or(NumProblem::OutOfRange(ty))?;
+    return Ok((value, ty));
+  }
   let split = text
     .char_indices()
     .find(|(_, c)| c.is_ascii_alphabetic())
@@ -403,9 +540,80 @@ mod tests {
       parse_literal("5x"),
       Err(NumProblem::UnknownSuffix("x".to_string()))
     );
+    assert_eq!(parse_literal("0xff"), Ok((Num::Int(255), NumTy::Int)));
+    assert_eq!(parse_literal("0xFF_u8"), Ok((Num::Int(255), NumTy::U8)));
+    assert_eq!(
+      parse_literal("0b1010_0000u8"),
+      Ok((Num::Int(160), NumTy::U8))
+    );
+    assert_eq!(
+      parse_literal("0x100u8"),
+      Err(NumProblem::OutOfRange(NumTy::U8))
+    );
+    assert_eq!(parse_literal("0b12"), Err(NumProblem::BadRadix(2)));
+    assert_eq!(parse_literal("0x"), Err(NumProblem::BadRadix(16)));
+    assert_eq!(parse_literal("0b1f32"), Err(NumProblem::BadRadix(2)));
+    assert_eq!(parse_literal("0xg"), Err(NumProblem::BadRadix(16)));
+    assert_eq!(literal_magnitude("0x80i8"), Some(128));
+    assert_eq!(literal_magnitude("1_28i8"), Some(128));
     assert_eq!(
       parse_literal("5number"),
       Err(NumProblem::UnknownSuffix("number".to_string()))
+    );
+  }
+
+  #[test]
+  fn bitwise() {
+    let i = |n| Num::Int(n);
+    assert_eq!(
+      i(0b1100).arith(Arith::BitAnd, i(0b1010), NumTy::U8),
+      Ok(i(0b1000))
+    );
+    assert_eq!(
+      i(0b1100).arith(Arith::BitOr, i(0b1010), NumTy::U8),
+      Ok(i(0b1110))
+    );
+    assert_eq!(
+      i(0b1100).arith(Arith::BitXor, i(0b1010), NumTy::U8),
+      Ok(i(0b0110))
+    );
+    assert_eq!(i(-1).arith(Arith::BitAnd, i(0xff), NumTy::I32), Ok(i(0xff)));
+    assert_eq!(i(0x81).arith(Arith::Shl, i(1), NumTy::U8), Ok(i(2)));
+    assert_eq!(i(1).arith(Arith::Shl, i(7), NumTy::I8), Ok(i(-128)));
+    assert_eq!(
+      i(-1).arith(Arith::Shl, i(63), NumTy::I64),
+      Ok(i(i64::MIN as i128))
+    );
+    assert_eq!(
+      i(u64::MAX as i128).arith(Arith::Shl, i(63), NumTy::U64),
+      Ok(i(1 << 63))
+    );
+    assert_eq!(i(-16).arith(Arith::Shr, i(2), NumTy::I32), Ok(i(-4)));
+    assert_eq!(i(0xf0).arith(Arith::Shr, i(4), NumTy::U8), Ok(i(0x0f)));
+    assert_eq!(i(1).arith(Arith::Shl, i(40), NumTy::Int), Ok(i(1 << 40)));
+    assert_eq!(
+      i(1).arith(Arith::Shl, i(8), NumTy::U8),
+      Err(NumError::ShiftAmount)
+    );
+    assert_eq!(
+      i(1).arith(Arith::Shr, i(-1), NumTy::I32),
+      Err(NumError::ShiftAmount)
+    );
+    assert_eq!(
+      i(-1).arith(Arith::Shl, i(64), NumTy::Int),
+      Err(NumError::ShiftAmount)
+    );
+    assert_eq!(
+      i(u64::MAX as i128).arith(Arith::Shl, i(1), NumTy::Int),
+      Err(NumError::Overflow)
+    );
+    assert_eq!(i(0).bit_not(NumTy::U8), Ok(i(255)));
+    assert_eq!(i(0).bit_not(NumTy::I8), Ok(i(-1)));
+    assert_eq!(i(0).bit_not(NumTy::Int), Ok(i(-1)));
+    assert_eq!(i(5).bit_not(NumTy::U32), Ok(i(0xffff_fffa)));
+    assert_eq!(
+      Num::Float(1.0).bit_not(NumTy::F64),
+      Err(NumError::NotInteger)
     );
   }
 

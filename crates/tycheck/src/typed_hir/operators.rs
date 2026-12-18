@@ -8,6 +8,12 @@ pub enum BinaryOp {
   Div,
   Rem,
 
+  BitAnd,
+  BitOr,
+  BitXor,
+  Shl,
+  Shr,
+
   Eq,
   Neq,
   Lt,
@@ -27,6 +33,11 @@ impl Display for BinaryOp {
       BinaryOp::Mul => write!(f, "*"),
       BinaryOp::Div => write!(f, "/"),
       BinaryOp::Rem => write!(f, "%"),
+      BinaryOp::BitAnd => write!(f, "&"),
+      BinaryOp::BitOr => write!(f, "|"),
+      BinaryOp::BitXor => write!(f, "^"),
+      BinaryOp::Shl => write!(f, "<<"),
+      BinaryOp::Shr => write!(f, ">>"),
       BinaryOp::Eq => write!(f, "==="),
       BinaryOp::Neq => write!(f, "!=="),
       BinaryOp::Lt => write!(f, "<"),
@@ -47,6 +58,11 @@ impl From<&hir::BinaryOp> for BinaryOp {
       hir::BinaryOp::Mul => Self::Mul,
       hir::BinaryOp::Div => Self::Div,
       hir::BinaryOp::Rem => Self::Rem,
+      hir::BinaryOp::BitAnd => Self::BitAnd,
+      hir::BinaryOp::BitOr => Self::BitOr,
+      hir::BinaryOp::BitXor => Self::BitXor,
+      hir::BinaryOp::Shl => Self::Shl,
+      hir::BinaryOp::Shr => Self::Shr,
       hir::BinaryOp::Eq => Self::Eq,
       hir::BinaryOp::Neq => Self::Neq,
       hir::BinaryOp::Lt => Self::Lt,
@@ -63,6 +79,8 @@ impl From<&hir::BinaryOp> for BinaryOp {
 pub enum UnaryOp {
   Neg,
   Not,
+  /// `~`: every bit of an integer flipped.
+  BitNot,
 }
 
 impl From<&hir::UnaryOp> for UnaryOp {
@@ -70,6 +88,7 @@ impl From<&hir::UnaryOp> for UnaryOp {
     match op {
       hir::UnaryOp::Neg => Self::Neg,
       hir::UnaryOp::Not => Self::Not,
+      hir::UnaryOp::BitNot => Self::BitNot,
     }
   }
 }
@@ -79,6 +98,7 @@ impl Display for UnaryOp {
     match self {
       UnaryOp::Neg => write!(f, "-"),
       UnaryOp::Not => write!(f, "!"),
+      UnaryOp::BitNot => write!(f, "~"),
     }
   }
 }

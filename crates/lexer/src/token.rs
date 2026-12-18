@@ -115,10 +115,11 @@ pub enum TokenKind {
   #[token(",")]
   Comma,
 
-  /// Number literals like `12`, `0.5`, `1_000` or `255u8`. A fraction needs digits on
-  /// both sides of the `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a method
-  /// call. Letters right after the digits are its suffix (`u8`), which the checker says
-  /// is wrong when it isn't a number type.
+  /// Number literals like `12`, `0.5`, `1_000`, `255u8` or `0xff`. A fraction needs digits
+  /// on both sides of the `.`, so `1.` and `.5` are not numbers and `1.foo()` stays a
+  /// method call. Letters right after the digits are its suffix (`u8`), which the checker
+  /// says is wrong when it isn't a number type. A `0x` or `0b` literal is a `0` with
+  /// letters after it here; `ast::num` reads its digits.
   #[regex(r"[0-9][0-9_]*(\.[0-9][0-9_]*)?([a-zA-Z][a-zA-Z0-9_]*)?")]
   Number,
 
@@ -137,6 +138,25 @@ pub enum TokenKind {
 
   #[token("%")]
   Percent,
+
+  // bitwise ops, on integers
+  #[token("&")]
+  Ampersand,
+
+  #[token("^")]
+  Caret,
+
+  /// `~x`: every bit of an integer flipped.
+  #[token("~")]
+  Tilde,
+
+  #[token("<<")]
+  ShiftLeft,
+
+  /// `a >> b`. A type that closes two argument lists at once (`Task<Option<T>>`) has one of
+  /// these: the parser reads it as two `>`s there.
+  #[token(">>")]
+  ShiftRight,
 
   // equality
   #[token("==")]
@@ -324,6 +344,11 @@ impl fmt::Display for TokenKind {
       Self::Asterisk => "`*`",
       Self::ForwardSlash => "`/`",
       Self::Percent => "`%`",
+      Self::Ampersand => "`&`",
+      Self::Caret => "`^`",
+      Self::Tilde => "`~`",
+      Self::ShiftLeft => "`<<`",
+      Self::ShiftRight => "`>>`",
       Self::DoubleEquals => "`==`",
       Self::NotEquals => "`!=`",
       Self::LessThan => "`<`",
@@ -535,6 +560,9 @@ mod tests {
     check("1_000_i64", TokenKind::Number);
     check("2.5f32", TokenKind::Number);
     check("5x", TokenKind::Number);
+    check("0xff", TokenKind::Number);
+    check("0xFF_FFu16", TokenKind::Number);
+    check("0b1010_0000u8", TokenKind::Number);
   }
 
   #[test]
@@ -649,6 +677,11 @@ mod tests {
   #[test]
   fn lex_percent() {
     check("%", TokenKind::Percent);
+    check("&", TokenKind::Ampersand);
+    check("^", TokenKind::Caret);
+    check("~", TokenKind::Tilde);
+    check("<<", TokenKind::ShiftLeft);
+    check(">>", TokenKind::ShiftRight);
   }
 
   #[test]

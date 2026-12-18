@@ -755,6 +755,26 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_bitwise_precedence() {
+    // `a | (b ^ (c & ((d << 1) + 2)))`, and `&` before `==`.
+    let code = "a | b ^ c & d << 1 + 2 == ~e >> 3";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_bitwise_or_in_loop_heads() {
+    // A `|` in a loop's head ends its parts; inside brackets it's `|` again.
+    let code = "while (a | b) > 0 |(x | y)| |s| s | 1\nfor v in vs where (v & 1) == 0 |[a | b][0]| |acc| acc ^ v";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_nested_type_arguments_closed_by_shift() {
+    let code = "let m: Map<string, Option<i32>> = x >> 1\nf g(h: Option<Option<i32>>, n: Map<i32, Option<i32>> | i32) = 1";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_for_object_pattern() {
     let code = "for { x, y: [a, ...rest] } in ps where x > 0 |0| |acc, i| acc + x";
     parse_snapshot!(code);

@@ -457,6 +457,13 @@ const MISTAKES: &[(&str, &str)] = &[
   ("assert without a condition", "assert()"),
   ("map in a string", "print(\"${[\"a\": 1]}\")"),
   ("adding maps", "let m = [\"a\": 1] + [\"b\": 2]"),
+  ("bitwise operator on floats", "let a = 1.5 & 2.0"),
+  ("bitwise operator on any number", "f g(x: number) = x | 1"),
+  ("bitwise operator on strings", "let a = \"a\" ^ \"b\""),
+  ("flipping the bits of a string", "let a = ~\"x\""),
+  ("shifting too far", "let a = 1u8 << 8"),
+  ("shifting by a negative amount", "f g(x: i32) = x >> -1"),
+  ("binary literal with a digit it doesn't have", "let a = 0b102"),
   // `opaque struct` is the standard library's alone.
   (
     "opaque struct in a program",

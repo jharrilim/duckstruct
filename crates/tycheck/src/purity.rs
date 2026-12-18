@@ -178,7 +178,8 @@ impl TyCheck {
   }
 
   /// Whether `op` with `rhs` on its right, giving a `ty`, may stop the program: arithmetic
-  /// on integers does when its result doesn't fit or it divides by zero. A known result
+  /// on integers does when its result doesn't fit or it divides by zero, a shift when its
+  /// amount is out of range. A known result
   /// was worked out, so it did neither.
   fn may_stop(&self, op: &BinaryOp, rhs: &TypedDatabaseIdx, ty: &Ty) -> bool {
     match op {
@@ -191,7 +192,14 @@ impl TyCheck {
         );
         !divides && may_be_unknown_integer(ty)
       }
-      BinaryOp::Eq
+      // An amount out of range stops it: a known one in range was checked.
+      BinaryOp::Shl | BinaryOp::Shr => {
+        !matches!(self.ty_db.expr(rhs).ty(), Ty::Number(_, Some(_))) && may_be_unknown_integer(ty)
+      }
+      BinaryOp::BitAnd
+      | BinaryOp::BitOr
+      | BinaryOp::BitXor
+      | BinaryOp::Eq
       | BinaryOp::Neq
       | BinaryOp::Lt
       | BinaryOp::Lte

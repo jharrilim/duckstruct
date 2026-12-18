@@ -40,6 +40,9 @@ let big = 9_000_000_000i64
 let ratio = 1.5f32
 ```
 
+Whole numbers can be written in hex after `0x` and in binary after `0b`, with a suffix
+and `_` too: `0xff` is 255, and `0b1010_0000u8` is a `u8` of 160.
+
 A literal without a suffix takes the type it meets: in `small + 1` the `1` is a `u8`, and
 in `0.5 * 2` the `2` is an `f64`. Left to itself, a whole number is an `i32` (an `i64`,
 then a `u64`, if it doesn't fit) and a decimal is an `f64`.
