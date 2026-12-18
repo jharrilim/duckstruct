@@ -698,8 +698,10 @@ f __follow(client: Client, method: string, url: string, body: bytes, content_typ
         Result::Err { error: HttpError::Network { error: NetError::TimedOut { address: __parse_url(hop.url)?.address } } }?
       }
       else { __send(client, hop, left, file).await? }
-    let next = __redirect(client, hop, res)?
-    if next.count < 0 { break Step { hop, response: res } } else { Step { hop: next, response: res } }
+    match __redirect(client, hop, res)? {
+      Option::Some { value } => Step { hop: value, response: res },
+      Option::None => break Step { hop, response: res },
+    }
   }
   last.response
 }
@@ -736,19 +738,17 @@ f __send(client: Client, hop: Hop, timeout: number, file: string): Task<Result<R
   }
 }
 
-// The request a redirect leads to, if `res` is one the client follows (or else one whose
-// `count` is -1): to its `location`, taken as from `hop.url`. A 303 is answered with a `GET`
-// (a `HEAD` stays one), and so is a 301 or 302 to a `POST`, without the body; a 307 or 308 is
-// the same request again. Going to another place (scheme, host or port) leaves out what says
-// who's asking: `authorization`, `cookie`, `proxy-authorization` and `host`. (It gives a `Hop`
-// and not an `Option` of one: on LLVM, a `match` on what `?` took from a
-// `Result<Option<Hop>, _>` aborted.)
-f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = {
+// The request a redirect leads to, if `res` is one the client follows: to its `location`,
+// taken as from `hop.url`. A 303 is answered with a `GET` (a `HEAD` stays one), and so is a 301
+// or 302 to a `POST`, without the body; a 307 or 308 is the same request again. Going to
+// another place (scheme, host or port) leaves out what says who's asking: `authorization`,
+// `cookie`, `proxy-authorization` and `host`.
+f __redirect(client: Client, hop: Hop, res: Response): Result<Option<Hop>, HttpError> = {
   let status = res.status
   let redirects = status == 301 || status == 302 || status == 303 || status == 307 || status == 308
   let location = match res.header("location") { Option::Some { value } => value.trim(), Option::None => "" }
   if !redirects || location == "" || client.follow_redirects <= 0 {
-    Hop { method: hop.method, url: hop.url, body: hop.body, content_type: hop.content_type, headers: hop.headers, count: 0 - 1 }
+    Option::None
   }
   else if hop.count >= client.follow_redirects { Result::Err { error: HttpError::TooManyRedirects { url: hop.url } }? }
   else {
@@ -762,13 +762,15 @@ f __redirect(client: Client, hop: Hop, res: Response): Result<Hop, HttpError> = 
       let private = name == "authorization" || name == "cookie" || name == "proxy-authorization" || name == "host"
       if (as_get && name.starts_with("content-")) || (elsewhere && private) { kept } else { kept.push(h) }
     }
-    Hop {
-      method: if as_get { "GET" } else { hop.method },
-      url,
-      body: if as_get { b"" } else { hop.body },
-      content_type: if as_get { "" } else { hop.content_type },
-      headers,
-      count: hop.count + 1,
+    Option::Some {
+      value: Hop {
+        method: if as_get { "GET" } else { hop.method },
+        url,
+        body: if as_get { b"" } else { hop.body },
+        content_type: if as_get { "" } else { hop.content_type },
+        headers,
+        count: hop.count + 1,
+      },
     }
   }
 }
