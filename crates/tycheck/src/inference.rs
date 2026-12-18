@@ -2217,9 +2217,13 @@ impl TyCheck {
             Some(&param),
           ) {
             misfit = true;
-            self
-              .diagnostics
-              .push_labeled("type::argument", title, arg_ast.span(), label);
+            let mut d =
+              Diagnostic::error("type::argument", title, arg_ast.span()).with_primary_label(label);
+            // `sha256("abc")`: text where bytes are wanted.
+            if matches!(actual, Ty::String(_)) && matches!(required, Ty::Bytes(_)) {
+              d = d.with_help("`.to_bytes()` gives a string's UTF-8 bytes".to_string());
+            }
+            self.diagnostics.push(d);
           } else if has_trait {
             // It fits but for a trait inside the parameter's type (a function's error
             // type that must implement `Error`, say): checked against the impls.

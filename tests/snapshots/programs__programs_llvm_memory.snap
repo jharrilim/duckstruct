@@ -28,6 +28,7 @@ case_conversion: live=0 allocations=55 bytes=2081
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=87 bytes=5686
 closures: live=0 allocations=0 bytes=0
+crypto_digests: live=0 allocations=260 bytes=1016821
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1880

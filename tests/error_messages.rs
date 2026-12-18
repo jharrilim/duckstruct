@@ -457,6 +457,10 @@ const MISTAKES: &[(&str, &str)] = &[
   ("assert without a condition", "assert()"),
   ("map in a string", "print(\"${[\"a\": 1]}\")"),
   ("adding maps", "let m = [\"a\": 1] + [\"b\": 2]"),
+  (
+    "string where bytes are wanted",
+    "f digest(data: bytes) = data.length()\nlet n = digest(\"abc\")",
+  ),
   ("bitwise operator on floats", "let a = 1.5 & 2.0"),
   ("bitwise operator on any number", "f g(x: number) = x | 1"),
   ("bitwise operator on strings", "let a = \"a\" ^ \"b\""),

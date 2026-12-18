@@ -1,6 +1,7 @@
 # Hashes and passwords: the `crypto` module
 
-Status: planned. [Bitwise operators](bitwise.md) come first.
+Status: building. Steps 1 and 2 are done: the digests, HMACs and `equal` are in, with a
+reference page (`site/.../reference/crypto.md`).
 
 Asked for in [jharrilim/duckstruct#30](https://github.com/jharrilim/duckstruct/issues/30): what a
 web app needs to log people in and to name files by their content.
@@ -52,7 +53,9 @@ password comes from a form as one.
   file to name it needs speed too. And whether a comparison takes the same time whatever it
   finds can't be promised from Duckstruct code on either backend.
 - **Natively, from the vendored mbedtls**: SHA-256, SHA-512, HMAC and PBKDF2, audited, and
-  already built (and cached) for TLS. A program that uses `crypto` links its library, as one
+  already built (and cached) for TLS. (This Mbed TLS keeps its own HMAC out of its public
+  interface, so `crypto.c` does RFC 2104's two hashes over the public `mbedtls_md_*`
+  functions: a dozen lines. `equal` is its `mbedtls_ct_memcmp`.) A program that uses `crypto` links its library, as one
   that uses `https` does. scrypt isn't in mbedtls: its core (Salsa20/8, BlockMix, ROMix, RFC
   7914) is about 80 lines of our own C in a `crypto.c`, over mbedtls's PBKDF2.
 - **In JavaScript, `js/crypto.js`**, pure JavaScript, as the runtime files must run in a
@@ -97,7 +100,8 @@ password comes from a form as one.
 1. Bitwise operators ([bitwise.md](bitwise.md)), which a few of the pieces around this (the
    base64 of salts, checking a hash's length) are easier with, and which are worth having on
    their own.
-2. The digests, HMAC and `equal`, natively and in JavaScript, with their vectors.
+2. The digests, HMAC and `equal`, natively and in JavaScript, with their vectors. *(Done:
+   `tests/programs/crypto_digests.ds`.)*
 3. PBKDF2 and scrypt, as tasks off the main thread natively.
 4. `hash_password` and `verify_password`, written in Duckstruct over those.
 5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list.

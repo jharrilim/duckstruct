@@ -533,6 +533,60 @@ impl SqliteOp {
   }
 }
 
+/// The `crypto` module's leaves (`__crypto_sha256`, ...), which a C runtime over Mbed TLS
+/// implements (`llvm::crypto`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CryptoOp {
+  Sha256,
+  Sha512,
+  HmacSha256,
+  HmacSha512,
+  Equal,
+}
+
+impl CryptoOp {
+  pub(crate) const ALL: [CryptoOp; 5] = [
+    CryptoOp::Sha256,
+    CryptoOp::Sha512,
+    CryptoOp::HmacSha256,
+    CryptoOp::HmacSha512,
+    CryptoOp::Equal,
+  ];
+
+  /// The leaf `name` is (`__crypto_sha256` is `Sha256`).
+  pub(crate) fn leaf(name: &str) -> Option<CryptoOp> {
+    let name = name.strip_prefix("__crypto_")?;
+    CryptoOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__crypto_`, and the C function's without `ds_crypto_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      CryptoOp::Sha256 => "sha256",
+      CryptoOp::Sha512 => "sha512",
+      CryptoOp::HmacSha256 => "hmac_sha256",
+      CryptoOp::HmacSha512 => "hmac_sha512",
+      CryptoOp::Equal => "equal",
+    }
+  }
+
+  /// What it takes.
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      CryptoOp::Sha256 | CryptoOp::Sha512 => &[Kind::Bytes],
+      CryptoOp::HmacSha256 | CryptoOp::HmacSha512 | CryptoOp::Equal => &[Kind::Bytes, Kind::Bytes],
+    }
+  }
+
+  /// What it gives: bytes, or for `equal` 1 or 0.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      CryptoOp::Equal => Kind::Number,
+      _ => Kind::Bytes,
+    }
+  }
+}
+
 /// One instruction, defining `dest` if it produces a value.
 /// What's done to a map (`maps.rs`). `set`, `remove` and `emptied` change it in place when
 /// nothing else holds it.
@@ -736,6 +790,8 @@ pub(crate) enum Op {
   Net(NetOp, Vec<Var>),
   /// A `sqlite` module leaf (`llvm::sqlite`).
   Sqlite(SqliteOp, Vec<Var>),
+  /// A `crypto` module leaf (`llvm::crypto`).
+  Crypto(CryptoOp, Vec<Var>),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -923,7 +979,8 @@ impl Op {
       | Op::NumberIntrinsic(_, args)
       | Op::Net(_, args)
       | Op::Map(_, args)
-      | Op::Sqlite(_, args) => args.clone(),
+      | Op::Sqlite(_, args)
+      | Op::Crypto(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

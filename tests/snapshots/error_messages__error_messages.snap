@@ -1825,6 +1825,18 @@ error[type::operand]: cannot add a `Map<string, i32>` to a `Map<string, i32>`
 error: could not compile `main.ds` due to 1 error
 
 
+==== string where bytes are wanted
+error[type::argument]: this argument doesn't fit `digest`'s `data` parameter
+ --> main.ds:2:16
+  |
+2 | let n = digest("abc")
+  |                ^^^^^ expected `bytes`, found `string`
+  |
+  = help: `.to_bytes()` gives a string's UTF-8 bytes
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== bitwise operator on floats
 error[type::operand]: `&` needs integers
  --> main.ds:1:9

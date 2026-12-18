@@ -17,8 +17,8 @@ use tycheck::{
 };
 
 use super::{
-  ArithOp, BlockId, CmpOp, Function, FunctionBuilder, Global, GlobalInit, Kind, NetOp, Op, Program,
-  SqliteOp, Var,
+  ArithOp, BlockId, CmpOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit, Kind, NetOp,
+  Op, Program, SqliteOp, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -3879,6 +3879,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
+        }
+        // The `crypto` module's leaves: calls of its C runtime (`llvm::crypto`).
+        (leaf, args)
+          if is_external
+            && CryptoOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = CryptoOp::leaf(leaf).unwrap_or(CryptoOp::Equal);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Crypto(op, xs)));
         }
         // `file::read` and `file::write` give `Result`s: tasks of them for work the file
         // helper thread does, or in a blocking version the `Result` itself.
