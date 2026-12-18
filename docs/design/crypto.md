@@ -1,0 +1,103 @@
+# Hashes and passwords: the `crypto` module
+
+Status: planned. [Bitwise operators](bitwise.md) come first.
+
+Asked for in [jharrilim/duckstruct#30](https://github.com/jharrilim/duckstruct/issues/30): what a
+web app needs to log people in and to name files by their content.
+[sqlite.md](sqlite.md) lists the same set for Postgres's SCRAM-SHA-256 login. Signed cookies
+([jharrilim/duckstruct#29](https://github.com/jharrilim/duckstruct/issues/29)) are built on it.
+
+## Goal
+
+```duckstruct nocheck
+use crypto::{ sha256, hmac_sha256, hash_password, verify_password, equal }
+
+let digest = sha256(file_bytes).to_hex()          // 64 hex digits
+let mac = hmac_sha256(secret, payload.to_bytes())  // 32 bytes
+
+let stored = hash_password("hunter2").await        // $scrypt$ln=15,r=8,p=1$...$...
+print(verify_password("hunter2", stored).await?)   // true
+
+print(equal(mac, sent_mac))                        // takes as long whatever they hold
+```
+
+## The API
+
+```duckstruct nocheck
+sha256(data: bytes): bytes                        // 32 bytes
+sha512(data: bytes): bytes                        // 64 bytes
+hmac_sha256(key: bytes, data: bytes): bytes
+hmac_sha512(key: bytes, data: bytes): bytes
+pbkdf2_sha256(password: bytes, salt: bytes, iterations: i32, length: i32): Task<bytes>
+scrypt(password: bytes, salt: bytes, cost: Scrypt, length: i32): Task<bytes>
+hash_password(password: string): Task<string>
+verify_password(password: string, stored: string): Task<Result<boolean, CryptoError>>
+equal(a: bytes, b: bytes): boolean
+
+struct Scrypt { log_n: i32 = 15, r: i32 = 8, p: i32 = 1 }
+struct CryptoError { reason: string }            // implements `Error`
+```
+
+Text is hashed as its UTF-8 bytes (`text.to_bytes()`), and a digest is `bytes`, which
+`to_hex()` and `base64` write out. `hash_password` and `verify_password` take strings, as a
+password comes from a form as one.
+
+## Decisions
+
+- **The algorithms are native code and a JavaScript file, not Duckstruct.** Even with bitwise
+  operators, password hashing is slow on purpose: PBKDF2 at a sensible strength is about
+  600,000 HMACs, and scrypt reads and rewrites a 32 MiB buffer at random. Written in
+  Duckstruct, with arrays rebuilt at each step and floats in a browser, it would be many times
+  slower than C, so logins would be slow or hashes weak for the time they take. Hashing a
+  file to name it needs speed too. And whether a comparison takes the same time whatever it
+  finds can't be promised from Duckstruct code on either backend.
+- **Natively, from the vendored mbedtls**: SHA-256, SHA-512, HMAC and PBKDF2, audited, and
+  already built (and cached) for TLS. A program that uses `crypto` links its library, as one
+  that uses `https` does. scrypt isn't in mbedtls: its core (Salsa20/8, BlockMix, ROMix, RFC
+  7914) is about 80 lines of our own C in a `crypto.c`, over mbedtls's PBKDF2.
+- **In JavaScript, `js/crypto.js`**, pure JavaScript, as the runtime files must run in a
+  browser: Web Crypto's `subtle.digest` is asynchronous and only in secure pages, and Node's
+  `crypto` isn't in a browser. SHA-256 and SHA-512 (the latter over `BigInt`s or pairs of 32
+  bits), HMAC, PBKDF2 and scrypt, on `Uint8Array`s.
+- **Password hashing is a task, run off the main thread natively.** It takes 50 to 100 ms by
+  design; run on the main thread, a server would stop answering everyone else for each login.
+  It goes to the helper thread `file` already uses (`io::submit_job`). In JavaScript it's
+  worked out at once, and the task given is already done, so the code is the same on both.
+  `pbkdf2_sha256` and `scrypt` are tasks for the same reason. The digests and HMACs are plain
+  calls: they take microseconds a kilobyte.
+- **`hash_password` writes a PHC string**, the format passlib, argon2 and most libraries
+  outside Python's werkzeug use: `$scrypt$ln=15,r=8,p=1$<salt>$<hash>`, the salt 16 random
+  bytes (`random::bytes`), the hash 32, both in base64 without padding. scrypt with N = 2^15,
+  r = 8, p = 1 (32 MiB, the werkzeug and OWASP figure) is the default, as it's harder to break
+  with many processors at once than PBKDF2.
+- **`verify_password` also reads werkzeug's**, so a Flask app's existing users can log in to a
+  Duckstruct one: `scrypt:32768:8:1$<salt>$<hex>` and `pbkdf2:sha256:600000$<salt>$<hex>`,
+  whose salt is text used as its UTF-8 bytes. And PHC's `$pbkdf2-sha256$i=...$<salt>$<hash>`
+  (passlib writes its base64 with `.` for `+`). It gives `Ok(false)` for a wrong password and
+  `Err` for a string it can't read, or parameters too large to be safe to run (a stored string
+  could otherwise ask for gigabytes).
+- **`equal` compares in the same time whatever the bytes hold**: every byte is looked at, the
+  differences ORed together, and only the lengths are let out. Natively that's C; in
+  JavaScript it's as close as a JIT allows. `verify_password` uses it.
+- **No SHA-1, MD5, ciphers or signatures yet.** SHA-1 is in the WebSocket handshake already,
+  inside `net`. Encryption (AES-GCM, ChaCha20-Poly1305) and signatures (Ed25519) are for when
+  something needs them: mbedtls has the first two.
+
+## Tests
+
+- RFC and FIPS vectors on both backends: SHA-256 and SHA-512 (FIPS 180-4, including the empty
+  input and one of a million `a`s), HMAC (RFC 4231's seven cases), PBKDF2-HMAC-SHA256 (RFC
+  7914's), scrypt (RFC 7914's, the large one natively only).
+- `hash_password` then `verify_password`, right and wrong; strings werkzeug and passlib wrote;
+  strings that don't parse and ones that ask too much.
+- A server answering while a password is hashed (natively the hashing is off the main thread).
+
+## Steps
+
+1. Bitwise operators ([bitwise.md](bitwise.md)), which a few of the pieces around this (the
+   base64 of salts, checking a hash's length) are easier with, and which are worth having on
+   their own.
+2. The digests, HMAC and `equal`, natively and in JavaScript, with their vectors.
+3. PBKDF2 and scrypt, as tasks off the main thread natively.
+4. `hash_password` and `verify_password`, written in Duckstruct over those.
+5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list.

@@ -481,6 +481,18 @@ impl TyCheck {
           "this has a fraction".to_string(),
           "write a float suffix (`f64`), or no fraction".to_string(),
         ),
+        NumProblem::BadRadix(radix) => {
+          let (prefix, digits, example) = if radix == 16 {
+            ("0x", "`0`-`9` and `a`-`f`", "0xffu8")
+          } else {
+            ("0b", "`0` and `1`", "0b1010u8")
+          };
+          (
+            format!("this isn't a `{}` number", prefix),
+            format!("`{}` numbers are written with {}", prefix, digits),
+            format!("an integer type may follow the digits, like `{}`", example),
+          )
+        }
         NumProblem::OutOfRange(t) if t.is_flexible() => (
           "this number is too large for any integer type".to_string(),
           "the largest is `u64`'s 18446744073709551615".to_string(),

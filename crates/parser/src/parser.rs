@@ -25,6 +25,12 @@ pub struct Parser<'l, 'input> {
   /// In the header of an `if`, `match` or `for` (or a `for`'s `where`), a `{` after a name
   /// starts the body, not a struct literal (as in Rust). Brackets lift it.
   no_struct_literal: bool,
+  /// In a loop's head: a `|` ends the expression (`pipes_end_in`).
+  pipes_end: bool,
+  /// How many type argument lists (`<...>`) are open, and whether the innermost one just
+  /// closed took a `>>` that closes the one around it too.
+  pub(crate) type_args_depth: u32,
+  pub(crate) closed_by_inner: bool,
   /// The openers already reported as never closed: each is reported once, though the
   /// parser may miss its closer more than once at the end of the input.
   reported_unclosed: Vec<TextRange>,
@@ -39,6 +45,9 @@ impl<'l, 'input> Parser<'l, 'input> {
       parse_errors_emitted: 0,
       last_line: None,
       no_struct_literal: false,
+      pipes_end: false,
+      type_args_depth: 0,
+      closed_by_inner: false,
       reported_unclosed: Vec::new(),
     }
   }
@@ -47,9 +56,29 @@ impl<'l, 'input> Parser<'l, 'input> {
   /// restore what was in force.
   pub(crate) fn struct_literals<T>(&mut self, allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T {
     let outer = std::mem::replace(&mut self.no_struct_literal, !allowed);
+    // In brackets, a `|` is an "or" again, even in a loop's head.
+    let pipes = if allowed {
+      std::mem::replace(&mut self.pipes_end, false)
+    } else {
+      self.pipes_end
+    };
     let out = f(self);
     self.no_struct_literal = outer;
+    self.pipes_end = pipes;
     out
+  }
+
+  /// Parses with a `|` ending the expression rather than or-ing: in a loop's head, where
+  /// `|init|` and `|acc|` come next.
+  pub(crate) fn pipes_end_in<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = std::mem::replace(&mut self.pipes_end, true);
+    let out = f(self);
+    self.pipes_end = outer;
+    out
+  }
+
+  pub(crate) fn pipes_end(&self) -> bool {
+    self.pipes_end
   }
 
   pub(crate) fn struct_literals_allowed(&self) -> bool {

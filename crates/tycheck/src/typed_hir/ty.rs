@@ -5,7 +5,7 @@ use super::Name;
 
 use data_structures::FxIndexMap;
 
-pub use ast::num::{settle, Arith, Num, NumError, NumTy, NUM_TYS};
+pub use ast::num::{settle, shift_limit, Arith, Num, NumError, NumTy, NUM_TYS};
 
 /// What's known about an array's elements.
 #[derive(Debug, Clone, PartialEq)]

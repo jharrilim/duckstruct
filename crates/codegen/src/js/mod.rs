@@ -1792,8 +1792,32 @@ impl<'tycheck> JsGenerator<'tycheck> {
           (Ty::Number(..), Ty::Number(..), Ty::Number(t, v)) if arith => Some(runtime_num(*t, *v)),
           _ => None,
         };
+        // Bitwise operators on integers of a known type: JavaScript's work on 32 bits, so
+        // a `u32`'s result is made unsigned again, and shifts are checked and wrapped.
+        let bitwise = match (op, &ty) {
+          (
+            BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr,
+            Ty::Number(t, v),
+          ) => Some(runtime_num(*t, *v)).filter(|t| t.is_int()),
+          _ => None,
+        };
         let lhs = self.generate_operand(lhs);
         let rhs = self.generate_operand(rhs);
+        if let Some(t) = bitwise {
+          return match op {
+            BinaryOp::Shl | BinaryOp::Shr => {
+              self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+              let f = if matches!(op, BinaryOp::Shl) {
+                "shl"
+              } else {
+                "shr"
+              };
+              format!("{}.{}({}, {}, \"{}\")", VALUES, f, lhs, rhs, t)
+            }
+            _ if t == NumTy::U32 => format!("(({} {} {}) >>> 0)", lhs, op, rhs),
+            _ => format!("({} {} {})", lhs, op, rhs),
+          };
+        }
         match num {
           Some(t) if t.is_int() => {
             self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
@@ -1818,6 +1842,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
             self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
             format!("{}.fit(-{}, \"{}\")", VALUES, code, t)
           }
+          // JavaScript's `~` gives a signed 32-bit number, or a `BigInt` without bounds.
+          (UnaryOp::BitNot, Some(NumTy::U8)) => format!("(~{} & 0xff)", code),
+          (UnaryOp::BitNot, Some(NumTy::U16)) => format!("(~{} & 0xffff)", code),
+          (UnaryOp::BitNot, Some(NumTy::U32)) => format!("(~{} >>> 0)", code),
+          (UnaryOp::BitNot, Some(NumTy::U64)) => format!("BigInt.asUintN(64, ~{})", code),
           _ => format!("{}{}", op, code),
         }
       }

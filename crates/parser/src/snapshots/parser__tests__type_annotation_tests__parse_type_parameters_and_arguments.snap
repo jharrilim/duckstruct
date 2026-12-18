@@ -88,9 +88,9 @@ Root@0..125
           Identifier@92..98 "Option"
           TypeArgs@98..120
             LessThan@98..99 "<"
-            NamedType@99..119
+            NamedType@99..120
               Identifier@99..103 "Pair"
-              TypeArgs@103..119
+              TypeArgs@103..120
                 LessThan@103..104 "<"
                 NamedType@104..110
                   Identifier@104..110 "number"
@@ -98,8 +98,7 @@ Root@0..125
                 Whitespace@111..112 " "
                 NamedType@112..118
                   Identifier@112..118 "string"
-                GreaterThan@118..119 ">"
-            GreaterThan@119..120 ">"
+                ShiftRight@118..120 ">>"
       RightParenthesis@120..121 ")"
       Whitespace@121..122 " "
     Equals@122..123 "="

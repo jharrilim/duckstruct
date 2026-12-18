@@ -1825,6 +1825,82 @@ error[type::operand]: cannot add a `Map<string, i32>` to a `Map<string, i32>`
 error: could not compile `main.ds` due to 1 error
 
 
+==== bitwise operator on floats
+error[type::operand]: `&` needs integers
+ --> main.ds:1:9
+  |
+1 | let a = 1.5 & 2.0
+  |         ^^^^^^^^^ this is an `f64`
+  |
+  = help: convert it to an integer type first, like `x as i64`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== bitwise operator on any number
+error[type::operand]: `|` needs integers
+ --> main.ds:1:18
+  |
+1 | f g(x: number) = x | 1
+  |                  ^^^^^ a `number` may be a float
+  |
+  = help: convert it to an integer type first, like `x as u32`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== bitwise operator on strings
+error[type::operand]: cannot apply `^` to a `string` and a `string`
+ --> main.ds:1:9
+  |
+1 | let a = "a" ^ "b"
+  |         ^^^^^^^^^ `^` needs two integers
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== flipping the bits of a string
+error[type::operand]: cannot flip the bits of a `string`
+ --> main.ds:1:9
+  |
+1 | let a = ~"x"
+  |         ^^^^ `~` needs an integer
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== shifting too far
+error[type::shift_amount]: cannot shift by 8
+ --> main.ds:1:16
+  |
+1 | let a = 1u8 << 8
+  |                ^ a `u8` shifts by 0 to 7
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== shifting by a negative amount
+error[type::shift_amount]: cannot shift by -1
+ --> main.ds:1:20
+  |
+1 | f g(x: i32) = x >> -1
+  |                    ^^ an `i32` shifts by 0 to 31
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== binary literal with a digit it doesn't have
+error[parse::number_literal]: this isn't a `0b` number
+ --> main.ds:1:9
+  |
+1 | let a = 0b102
+  |         ^^^^^ `0b` numbers are written with `0` and `1`
+  |
+  = help: an integer type may follow the digits, like `0b1010u8`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== opaque struct in a program
 error[type::opaque_outside_std]: `opaque` is only for the standard library
  --> main.ds:1:5

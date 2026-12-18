@@ -302,6 +302,14 @@ pub enum BinaryOp {
   Div,
   /// `%`: what's left after dividing, with the sign of the left side (as in JavaScript).
   Rem,
+  /// `&`, `|`, `^`: on integers, bit by bit.
+  BitAnd,
+  BitOr,
+  BitXor,
+  /// `<<`, `>>`: an integer's bits moved by an amount of any integer type. `>>` keeps a
+  /// signed type's sign.
+  Shl,
+  Shr,
 
   Eq,
   Neq,
@@ -318,6 +326,8 @@ pub enum BinaryOp {
 pub enum UnaryOp {
   Neg,
   Not,
+  /// `~x`: every bit of an integer flipped.
+  BitNot,
 }
 
 /// A step from a destructured value to one of its parts.

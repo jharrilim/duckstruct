@@ -368,6 +368,11 @@ impl BinaryExpr {
           | SyntaxKind::Asterisk
           | SyntaxKind::ForwardSlash
           | SyntaxKind::Percent
+          | SyntaxKind::Ampersand
+          | SyntaxKind::Pipe
+          | SyntaxKind::Caret
+          | SyntaxKind::ShiftLeft
+          | SyntaxKind::ShiftRight
           | SyntaxKind::DoubleEquals
           | SyntaxKind::NotEquals
           | SyntaxKind::LessThan
@@ -395,20 +400,15 @@ impl Number {
     crate::num::parse_literal(self.0.first_token().unwrap().text())
   }
 
-  /// The literal's text without separators or suffix, as an integer: what `-` in front of
-  /// it may make fit (`-128i8`).
+  /// The literal's value without its suffix, negated, when a `-` is in front of it: what
+  /// may make it fit its type (`-128i8`, `-0x80i8`).
   pub fn negated_value(&self) -> Option<i128> {
     let parent = self.0.parent()?;
     let minus = parent.kind() == SyntaxKind::UnaryExpression
       && UnaryExpr(parent).op().map(|t| t.kind()) == Some(SyntaxKind::Minus);
     let text = self.0.first_token()?.text().to_string();
-    let digits: String = text
-      .chars()
-      .take_while(|c| c.is_ascii_digit() || *c == '_')
-      .filter(|c| *c != '_')
-      .collect();
     minus
-      .then(|| digits.parse::<i128>().ok())
+      .then(|| crate::num::literal_magnitude(&text))
       .flatten()
       .map(|v| -v)
   }
@@ -713,7 +713,12 @@ impl UnaryExpr {
       .0
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
-      .find(|token| matches!(token.kind(), SyntaxKind::Minus | SyntaxKind::Bang))
+      .find(|token| {
+        matches!(
+          token.kind(),
+          SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Tilde
+        )
+      })
   }
 
   pub fn span(&self) -> TextRange {

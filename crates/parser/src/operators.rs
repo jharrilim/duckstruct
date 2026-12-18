@@ -5,6 +5,12 @@ pub(crate) enum InfixOp {
   Mul,
   Div,
   Rem,
+  /// `&`, `|`, `^`, `<<` and `>>`, on integers.
+  BitAnd,
+  BitOr,
+  BitXor,
+  Shl,
+  Shr,
   /// `xs[i]`.
   Index,
   Lt,
@@ -44,13 +50,19 @@ impl InfixOp {
       Self::Lt | Self::Lte | Self::Gt | Self::Gte => (7, 8),
       // Looser than arithmetic, so `0..n - 1` is `0..(n - 1)`.
       Self::Range | Self::RangeInclusive => (9, 10),
-      Self::Add | Self::Sub => (11, 12),
-      Self::Mul | Self::Div | Self::Rem => (13, 14),
+      // Rust's order: tighter than comparisons, so `x & mask == 0` is `(x & mask) == 0`,
+      // and looser than `+`, so `1 << n - 1` is `1 << (n - 1)`.
+      Self::BitOr => (11, 12),
+      Self::BitXor => (13, 14),
+      Self::BitAnd => (15, 16),
+      Self::Shl | Self::Shr => (17, 18),
+      Self::Add | Self::Sub => (19, 20),
+      Self::Mul | Self::Div | Self::Rem => (21, 22),
       // Tighter than arithmetic, looser than `-` and `!`: `-x as u8 * y` is
       // `((-x) as u8) * y`, as in Rust.
-      Self::As => (14, 15),
-      Self::LParen => (15, 15),
-      Self::Dot | Self::Try | Self::Index => (16, 17),
+      Self::As => (22, 23),
+      Self::LParen => (23, 23),
+      Self::Dot | Self::Try | Self::Index => (24, 25),
     }
   }
 }
@@ -58,14 +70,16 @@ impl InfixOp {
 pub(crate) enum PrefixOp {
   Neg,
   Not,
+  /// `~x`.
+  BitNot,
 }
 
 impl PrefixOp {
   pub fn binding_power(&self) -> ((), u8) {
     match self {
-      Self::Not => ((), 15),
+      Self::Not | Self::BitNot => ((), 23),
       // As a prefix, negation binds the highest, as it is considered a part of the number
-      Self::Neg => ((), 15),
+      Self::Neg => ((), 23),
     }
   }
 }

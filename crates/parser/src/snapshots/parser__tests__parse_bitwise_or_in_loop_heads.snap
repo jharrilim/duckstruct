@@ -1,0 +1,128 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "while (a | b) > 0 |(x | y)| |s| s | 1\nfor v in vs where (v & 1) == 0 |[a | b][0]| |acc| acc ^ v"
+---
+Root@0..95
+  WhileExpression@0..38
+    While@0..5 "while"
+    Whitespace@5..6 " "
+    WhileCondition@6..18
+      InfixExpression@6..18
+        ParenExpression@6..14
+          LeftParenthesis@6..7 "("
+          InfixExpression@7..12
+            VariableReference@7..9
+              Identifier@7..8 "a"
+              Whitespace@8..9 " "
+            Pipe@9..10 "|"
+            Whitespace@10..11 " "
+            VariableReference@11..12
+              Identifier@11..12 "b"
+          RightParenthesis@12..13 ")"
+          Whitespace@13..14 " "
+        GreaterThan@14..15 ">"
+        Whitespace@15..16 " "
+        Number@16..18
+          Number@16..17 "0"
+          Whitespace@17..18 " "
+    WhileInit@18..28
+      Pipe@18..19 "|"
+      ParenExpression@19..26
+        LeftParenthesis@19..20 "("
+        InfixExpression@20..25
+          VariableReference@20..22
+            Identifier@20..21 "x"
+            Whitespace@21..22 " "
+          Pipe@22..23 "|"
+          Whitespace@23..24 " "
+          VariableReference@24..25
+            Identifier@24..25 "y"
+        RightParenthesis@25..26 ")"
+      Pipe@26..27 "|"
+      Whitespace@27..28 " "
+    WhileState@28..32
+      Pipe@28..29 "|"
+      Identifier@29..30
+        Identifier@29..30 "s"
+      Pipe@30..31 "|"
+      Whitespace@31..32 " "
+    WhileBody@32..38
+      InfixExpression@32..38
+        VariableReference@32..34
+          Identifier@32..33 "s"
+          Whitespace@33..34 " "
+        Pipe@34..35 "|"
+        Whitespace@35..36 " "
+        Number@36..38
+          Number@36..37 "1"
+          Whitespace@37..38 "\n"
+  ForExpression@38..95
+    For@38..41 "for"
+    Whitespace@41..42 " "
+    ForPattern@42..44
+      Identifier@42..43 "v"
+      Whitespace@43..44 " "
+    ForInExpression@44..50
+      In@44..46 "in"
+      Whitespace@46..47 " "
+      VariableReference@47..50
+        Identifier@47..49 "vs"
+        Whitespace@49..50 " "
+    ForWhereCondition@50..69
+      Where@50..55 "where"
+      Whitespace@55..56 " "
+      InfixExpression@56..69
+        ParenExpression@56..64
+          LeftParenthesis@56..57 "("
+          InfixExpression@57..62
+            VariableReference@57..59
+              Identifier@57..58 "v"
+              Whitespace@58..59 " "
+            Ampersand@59..60 "&"
+            Whitespace@60..61 " "
+            Number@61..62
+              Number@61..62 "1"
+          RightParenthesis@62..63 ")"
+          Whitespace@63..64 " "
+        DoubleEquals@64..66 "=="
+        Whitespace@66..67 " "
+        Number@67..69
+          Number@67..68 "0"
+          Whitespace@68..69 " "
+    ForPipePattern@69..82
+      Pipe@69..70 "|"
+      IndexExpression@70..80
+        ArrayExpression@70..77
+          LeftBracket@70..71 "["
+          InfixExpression@71..76
+            VariableReference@71..73
+              Identifier@71..72 "a"
+              Whitespace@72..73 " "
+            Pipe@73..74 "|"
+            Whitespace@74..75 " "
+            VariableReference@75..76
+              Identifier@75..76 "b"
+          RightBracket@76..77 "]"
+        LeftBracket@77..78 "["
+        Number@78..79
+          Number@78..79 "0"
+        RightBracket@79..80 "]"
+      Pipe@80..81 "|"
+      Whitespace@81..82 " "
+    ForFoldParams@82..88
+      Pipe@82..83 "|"
+      Identifier@83..86
+        Identifier@83..86 "acc"
+      Pipe@86..87 "|"
+      Whitespace@87..88 " "
+    ForBody@88..95
+      InfixExpression@88..95
+        VariableReference@88..92
+          Identifier@88..91 "acc"
+          Whitespace@91..92 " "
+        Caret@92..93 "^"
+        Whitespace@93..94 " "
+        VariableReference@94..95
+          Identifier@94..95 "v"

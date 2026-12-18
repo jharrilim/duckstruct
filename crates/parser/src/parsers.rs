@@ -149,6 +149,15 @@ pub(super) fn not_expr(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::UnaryExpression)
 }
 
+/// `~x`: every bit flipped. Binds as `!` does.
+pub(super) fn bit_not_expr(p: &mut Parser) -> CompletedMarker {
+  let m = p.start();
+  let ((), right_binding_power) = PrefixOp::BitNot.binding_power();
+  p.bump();
+  expr_binding_power(p, right_binding_power);
+  m.complete(p, SyntaxKind::UnaryExpression)
+}
+
 /// `await e` or `sync e`: binds like `!`, so `await read(p).trim()` awaits the result of
 /// `read(p).trim()` (calls and field reads bind tighter), and `await a + b` is
 /// `(await a) + b`.
@@ -480,11 +489,12 @@ pub(crate) fn type_annotation(p: &mut Parser) -> CompletedMarker {
 /// function type's return type takes the whole union after it).
 pub(crate) fn type_expr(p: &mut Parser) -> Option<CompletedMarker> {
   let first = type_atom(p)?;
-  if !p.at(TokenKind::Pipe) {
+  // After a `>>` that closed the list around this type too, a `|` is that list's type's.
+  if !p.at(TokenKind::Pipe) || p.closed_by_inner {
     return Some(first);
   }
   let m = first.precede(p);
-  while p.at(TokenKind::Pipe) {
+  while p.at(TokenKind::Pipe) && !p.closed_by_inner {
     p.bump();
     type_atom(p);
   }
@@ -524,16 +534,25 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
       if p.at(TokenKind::LessThan) {
         let args = p.start();
         p.bump();
+        p.type_args_depth += 1;
         loop {
           type_expr(p);
-          if p.at(TokenKind::Comma) {
+          // The list inside took a `>>` that closed this one too: what follows is after it.
+          if !p.closed_by_inner && p.at(TokenKind::Comma) {
             p.bump();
             continue;
           }
           break;
         }
-        if p.at(TokenKind::GreaterThan) {
+        p.type_args_depth -= 1;
+        if p.closed_by_inner {
+          // The list inside this one took a `>>` that closes both.
+          p.closed_by_inner = false;
+        } else if p.at(TokenKind::GreaterThan) {
           p.bump();
+        } else if p.at(TokenKind::ShiftRight) && p.type_args_depth > 0 {
+          p.bump();
+          p.closed_by_inner = true;
         } else {
           p.expected(TokenKind::GreaterThan);
         }
@@ -1538,14 +1557,14 @@ pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
   p.bump();
   {
     let m = p.start();
-    p.struct_literals(false, expr);
+    p.pipes_end_in(|p| p.struct_literals(false, expr));
     m.complete(p, SyntaxKind::WhileCondition);
   }
   if p.at(TokenKind::Pipe) {
     {
       let m = p.start();
       p.bump();
-      expr(p);
+      p.pipes_end_in(expr);
       p.expect(TokenKind::Pipe);
       p.bump();
       m.complete(p, SyntaxKind::WhileInit);
@@ -1605,14 +1624,14 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
   {
     let m = p.start();
     p.bump();
-    p.struct_literals(false, expr);
+    p.pipes_end_in(|p| p.struct_literals(false, expr));
     m.complete(p, SyntaxKind::ForInExpression);
   }
 
   if p.at(TokenKind::Where) {
     let m = p.start();
     p.bump();
-    p.struct_literals(false, expr);
+    p.pipes_end_in(|p| p.struct_literals(false, expr));
     m.complete(p, SyntaxKind::ForWhereCondition);
   }
 
@@ -1626,7 +1645,7 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     p.bump();
 
-    expr(p);
+    p.pipes_end_in(expr);
 
     p.expect(TokenKind::Pipe);
     p.bump();

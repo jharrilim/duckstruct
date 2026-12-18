@@ -1,0 +1,97 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let m: Map<string, Option<i32>> = x >> 1\nf g(h: Option<Option<i32>>, n: Map<i32, Option<i32>> | i32) = 1"
+---
+Root@0..104
+  LetStatement@0..41
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "m"
+    TypeAnnotation@5..32
+      Colon@5..6 ":"
+      Whitespace@6..7 " "
+      NamedType@7..32
+        Identifier@7..10 "Map"
+        TypeArgs@10..32
+          LessThan@10..11 "<"
+          NamedType@11..17
+            Identifier@11..17 "string"
+          Comma@17..18 ","
+          Whitespace@18..19 " "
+          NamedType@19..32
+            Identifier@19..25 "Option"
+            TypeArgs@25..32
+              LessThan@25..26 "<"
+              NamedType@26..29
+                Identifier@26..29 "i32"
+              ShiftRight@29..31 ">>"
+              Whitespace@31..32 " "
+    Equals@32..33 "="
+    Whitespace@33..34 " "
+    InfixExpression@34..41
+      VariableReference@34..36
+        Identifier@34..35 "x"
+        Whitespace@35..36 " "
+      ShiftRight@36..38 ">>"
+      Whitespace@38..39 " "
+      Number@39..41
+        Number@39..40 "1"
+        Whitespace@40..41 "\n"
+  NamedFunctionExpression@41..104
+    Function@41..42 "f"
+    Whitespace@42..43 " "
+    Identifier@43..44 "g"
+    ArgumentList@44..101
+      LeftParenthesis@44..45 "("
+      VariableReference@45..46
+        Identifier@45..46 "h"
+      TypeAnnotation@46..67
+        Colon@46..47 ":"
+        Whitespace@47..48 " "
+        NamedType@48..67
+          Identifier@48..54 "Option"
+          TypeArgs@54..67
+            LessThan@54..55 "<"
+            NamedType@55..67
+              Identifier@55..61 "Option"
+              TypeArgs@61..67
+                LessThan@61..62 "<"
+                NamedType@62..65
+                  Identifier@62..65 "i32"
+                ShiftRight@65..67 ">>"
+      Comma@67..68 ","
+      Whitespace@68..69 " "
+      VariableReference@69..70
+        Identifier@69..70 "n"
+      TypeAnnotation@70..99
+        Colon@70..71 ":"
+        Whitespace@71..72 " "
+        UnionType@72..99
+          NamedType@72..94
+            Identifier@72..75 "Map"
+            TypeArgs@75..94
+              LessThan@75..76 "<"
+              NamedType@76..79
+                Identifier@76..79 "i32"
+              Comma@79..80 ","
+              Whitespace@80..81 " "
+              NamedType@81..94
+                Identifier@81..87 "Option"
+                TypeArgs@87..94
+                  LessThan@87..88 "<"
+                  NamedType@88..91
+                    Identifier@88..91 "i32"
+                  ShiftRight@91..93 ">>"
+                  Whitespace@93..94 " "
+          Pipe@94..95 "|"
+          Whitespace@95..96 " "
+          NamedType@96..99
+            Identifier@96..99 "i32"
+      RightParenthesis@99..100 ")"
+      Whitespace@100..101 " "
+    Equals@101..102 "="
+    Whitespace@102..103 " "
+    Number@103..104
+      Number@103..104 "1"

@@ -5521,3 +5521,113 @@ mod later_function_names {
     );
   }
 }
+
+mod bitwise {
+  use super::*;
+  use tycheck::typed_hir::{Num, NumTy};
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn errors(code: &str) -> Vec<String> {
+    check(code)
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect()
+  }
+
+  #[test]
+  fn known_values_are_worked_out_in_their_type() {
+    let tycheck = check(
+      "let a = 0b1100u8 & 0b1010u8\n\
+       let b = 0xf0u8 | 0x0f\n\
+       let c = 0xffu8 ^ 0x0f\n\
+       let d = ~0u8\n\
+       let e = 0x81u8 << 1\n\
+       let g = -16i32 >> 2u8\n\
+       let h = 0xf0u8 >> 4i64\n\
+       let i = 1 << 40\n\
+       let j = ~0\n\
+       let k = -0x80i8",
+    );
+    let errors: Vec<String> = tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect();
+    assert_eq!(errors, Vec::<String>::new());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    let u8_value = |n| Some(Ty::num_value(NumTy::U8, Num::Int(n)));
+    assert_eq!(ty("a"), u8_value(0b1000));
+    assert_eq!(ty("b"), u8_value(0xff));
+    assert_eq!(ty("c"), u8_value(0xf0));
+    assert_eq!(ty("d"), u8_value(255));
+    assert_eq!(ty("e"), u8_value(2));
+    assert_eq!(ty("g"), Some(Ty::num_value(NumTy::I32, Num::Int(-4))));
+    assert_eq!(ty("h"), u8_value(0x0f));
+    assert_eq!(ty("i"), Some(Ty::int(1 << 40)));
+    assert_eq!(ty("j"), Some(Ty::int(-1)));
+    assert_eq!(ty("k"), Some(Ty::num_value(NumTy::I8, Num::Int(-128))));
+  }
+
+  #[test]
+  fn a_shift_takes_the_left_sides_type() {
+    let tycheck = check("f g(x: u16, n: u8) = x << n\nlet a = g(1u16, 3u8)\nf h(n: i64) = 1 << n");
+    let errors: Vec<String> = tycheck
+      .diagnostics
+      .errors()
+      .map(|d| d.message().to_string())
+      .collect();
+    assert_eq!(errors, Vec::<String>::new());
+    let ty = |name: &str| tycheck.ty_db.definition_expr(name).map(|e| e.ty());
+    assert_eq!(ty("a"), Some(Ty::num_value(NumTy::U16, Num::Int(8))));
+  }
+
+  #[test]
+  fn they_need_integers() {
+    assert_eq!(errors("let a = 1.5 & 2.0"), vec!["`&` needs integers"]);
+    assert_eq!(errors("f g(x: number) = x | 1"), vec!["`|` needs integers"]);
+    assert_eq!(errors("f g(x: f64) = x << 1"), vec!["`<<` needs integers"]);
+    assert_eq!(
+      errors("f g(x: i32) = x >> 1.0"),
+      vec!["`>>` needs integers"]
+    );
+    assert_eq!(errors("f g(x: f32) = ~x"), vec!["`~` needs integers"]);
+    assert_eq!(
+      errors("let a = ~\"x\""),
+      vec!["cannot flip the bits of a `string`"]
+    );
+    assert_eq!(
+      errors("let a = \"a\" ^ \"b\""),
+      vec!["cannot apply `^` to a `string` and a `string`"]
+    );
+    assert_eq!(
+      errors("let a = 1i32 & 2u8"),
+      vec!["`i32` and `u8` don't mix"]
+    );
+  }
+
+  #[test]
+  fn a_known_shift_amount_is_checked() {
+    assert_eq!(errors("let a = 1u8 << 8"), vec!["cannot shift by 8"]);
+    assert_eq!(errors("f g(x: i32) = x >> -1"), vec!["cannot shift by -1"]);
+    assert_eq!(errors("let a = 1 << 64"), vec!["cannot shift by 64"]);
+    assert_eq!(errors("let a = 1i64 << 63"), Vec::<String>::new());
+  }
+
+  #[test]
+  fn radix_literals_are_checked() {
+    assert_eq!(errors("let a = 0b102"), vec!["this isn't a `0b` number"]);
+    assert_eq!(errors("let a = 0x1f32"), Vec::<String>::new());
+    assert_eq!(errors("let a = 0b1f32"), vec!["this isn't a `0b` number"]);
+    assert_eq!(
+      errors("let a = 0x100u8"),
+      vec!["this number doesn't fit in a `u8`"]
+    );
+  }
+}

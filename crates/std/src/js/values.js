@@ -134,6 +134,45 @@ Duckstruct.Lib.Values =
       return typeof v === "number" ? v + 0 : v;
     }
 
+    // `v` wrapped to the bits of integer type `t`, as a shift left gives it.
+    function wrap(v, t) {
+      switch (t) {
+        case "i8": return (v << 24) >> 24;
+        case "i16": return (v << 16) >> 16;
+        case "i32": return v | 0;
+        case "u8": return v & 0xff;
+        case "u16": return v & 0xffff;
+        case "u32": return v >>> 0;
+        case "i64": return BigInt.asIntN(64, v);
+        case "u64": return BigInt.asUintN(64, v);
+      }
+      return v;
+    }
+
+    // `n`, an amount to shift a value of type `t` by, as a plain number, if it's less
+    // than the type's width in bits.
+    function amount(n, t) {
+      var bits = BITS[t];
+      if (!(n >= 0 && n < bits)) {
+        stopWith("shift amount is out of range: " + (t[0] === "i" ? "an " : "a ") + t + " shifts by 0 to " + (bits - 1));
+      }
+      return Number(n);
+    }
+
+    // `a << n` for `a` of integer type `t`: the bits shifted past its width dropped.
+    function shl(a, n, t) {
+      n = amount(n, t);
+      return wrap(typeof a === "bigint" ? a << BigInt(n) : a << n, t);
+    }
+
+    // `a >> n` for `a` of integer type `t`: arithmetic for a signed type, logical for an
+    // unsigned one.
+    function shr(a, n, t) {
+      n = amount(n, t);
+      if (typeof a === "bigint") return a >> BigInt(n);
+      return t === "u32" ? a >>> n : a >> n;
+    }
+
     // `a / b` on integers: toward zero.
     function idiv(a, b, t) {
       if (typeof a === "bigint") {
@@ -296,6 +335,8 @@ Duckstruct.Lib.Values =
       fit: fit,
       idiv: idiv,
       irem: irem,
+      shl: shl,
+      shr: shr,
       cast: cast,
     };
   })();

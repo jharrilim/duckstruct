@@ -177,6 +177,35 @@ impl TyCheck {
           Ty::Error
         }
       },
+      hir::UnaryOp::BitNot => match expr_ty {
+        Ty::Number(t, v) if t.is_int() => match v.map(|n| n.bit_not(t)) {
+          Some(Ok(n)) => Ty::Number(t, Some(n)),
+          Some(Err(_)) => Ty::Error,
+          None => Ty::num(crate::typed_hir::settled(t)),
+        },
+        Ty::Number(t, _) => {
+          self.push_not_integer("~", t, ast.span());
+          Ty::Error
+        }
+        Ty::Generic => Ty::Generic,
+        Ty::Error => Ty::Error,
+        Ty::Void => {
+          self.push_no_value(ast.span());
+          Ty::Error
+        }
+        _ => {
+          self.diagnostics.push_labeled(
+            "type::operand",
+            format!(
+              "cannot flip the bits of {}",
+              crate::english::a(expr_ty.written())
+            ),
+            ast.span(),
+            "`~` needs an integer".to_string(),
+          );
+          Ty::Error
+        }
+      },
       hir::UnaryOp::Not => match expr_ty {
         Ty::Boolean(Some(b)) => Ty::Boolean(Some(!b)),
         Ty::Boolean(None) => Ty::Boolean(None),
@@ -280,8 +309,9 @@ impl TyCheck {
     }
     // Two numbers are worked out in one type: a flexible side becomes the other's.
     let (mut lhs_idx, mut rhs_idx, mut lhs_ty, mut rhs_ty) = (lhs_idx, rhs_idx, lhs_ty, rhs_ty);
+    // A shift's amount is any integer, whatever the left side's type.
     if let (Ty::Number(a, _), Ty::Number(b, _)) = (&lhs_ty, &rhs_ty) {
-      if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or) {
+      if !matches!(op, hir::BinaryOp::And | hir::BinaryOp::Or | hir::BinaryOp::Shl | hir::BinaryOp::Shr) {
         let Some(t) = a.meet(*b) else {
           self.push_number_mismatch(*a, *b, ast);
           return self.ty_db.alloc(TypedExpr::Binary { op: op.into(), lhs: lhs_idx, rhs: rhs_idx, ty: Ty::Error });
@@ -384,6 +414,23 @@ impl TyCheck {
       // Rust's `%` on floats keeps the left side's sign, as JavaScript's and LLVM's `frem` do.
       hir::BinaryOp::Rem => match (lhs_ty, rhs_ty) {
         (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
+        _ => Ty::Generic,
+      },
+      hir::BinaryOp::BitAnd | hir::BinaryOp::BitOr | hir::BinaryOp::BitXor => match (lhs_ty, rhs_ty) {
+        (Ty::Number(t, _), Ty::Generic) | (Ty::Generic, Ty::Number(t, _)) if !t.is_int() => {
+          self.push_not_integer(&hir_op_text(op), t, ast.span());
+          Ty::Error
+        }
+        (Ty::Number(t, v), Ty::Generic) | (Ty::Generic, Ty::Number(t, v)) => Self::with_unknown(t, v),
+        _ => Ty::Generic,
+      },
+      // The left side's type, whatever integer the amount is.
+      hir::BinaryOp::Shl | hir::BinaryOp::Shr => match (lhs_ty, rhs_ty) {
+        (Ty::Number(t, _), Ty::Generic) | (Ty::Generic, Ty::Number(t, _)) if !t.is_int() => {
+          self.push_not_integer(&hir_op_text(op), t, ast.span());
+          Ty::Error
+        }
+        (Ty::Number(t, _), Ty::Generic) => Ty::num(crate::typed_hir::settled(t)),
         _ => Ty::Generic,
       },
       hir::BinaryOp::Eq => match (lhs_ty, rhs_ty) {
@@ -512,9 +559,15 @@ impl TyCheck {
         ("bytes", "bytes"),
         ("array", "array"),
       ],
-      hir::BinaryOp::Sub | hir::BinaryOp::Mul | hir::BinaryOp::Div | hir::BinaryOp::Rem => {
-        &[("number", "number")]
-      }
+      hir::BinaryOp::Sub
+      | hir::BinaryOp::Mul
+      | hir::BinaryOp::Div
+      | hir::BinaryOp::Rem
+      | hir::BinaryOp::BitAnd
+      | hir::BinaryOp::BitOr
+      | hir::BinaryOp::BitXor
+      | hir::BinaryOp::Shl
+      | hir::BinaryOp::Shr => &[("number", "number")],
       hir::BinaryOp::Lt | hir::BinaryOp::Lte | hir::BinaryOp::Gt | hir::BinaryOp::Gte => {
         &[("number", "number"), ("string", "string")]
       }
@@ -619,6 +672,28 @@ impl TyCheck {
         },
         "`%` needs two numbers".to_string(),
       ),
+      bit @ (hir::BinaryOp::BitAnd
+      | hir::BinaryOp::BitOr
+      | hir::BinaryOp::BitXor
+      | hir::BinaryOp::Shl
+      | hir::BinaryOp::Shr) => {
+        let sym = hir_op_text(bit);
+        (
+          match (&l, &r) {
+            (Some(l), Some(r)) => format!(
+              "cannot apply `{}` to {} and {}",
+              sym,
+              crate::english::a(l),
+              crate::english::a(r)
+            ),
+            (Some(k), None) | (None, Some(k)) => {
+              format!("cannot apply `{}` to {}", sym, crate::english::a(k))
+            }
+            (None, None) => format!("cannot apply `{}` to these", sym),
+          },
+          format!("`{}` needs two integers", sym),
+        )
+      }
       cmp => {
         let sym = match cmp {
           hir::BinaryOp::Lt => "<",
@@ -681,4 +756,9 @@ impl TyCheck {
       _ => Ty::Boolean(None),
     }
   }
+}
+
+/// How `op` is written.
+pub(super) fn hir_op_text(op: &hir::BinaryOp) -> String {
+  crate::typed_hir::BinaryOp::from(op).to_string()
 }

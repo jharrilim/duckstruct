@@ -2971,6 +2971,46 @@ impl Lowerer<'_, '_> {
           op
         )),
       },
+      // `x << n`, `x >> n`: `n` of any integer type, checked to be less than `x`'s width.
+      (lk, rk)
+        if matches!(op, BinaryOp::Shl | BinaryOp::Shr) && lk.is_integer() && rk.is_integer() =>
+      {
+        let arith = if matches!(op, BinaryOp::Shl) {
+          ArithOp::Shl
+        } else {
+          ArithOp::Shr
+        };
+        self.shift(b, arith, l, r)
+      }
+      // Integers of two types, in a body lowered for arguments the checker didn't see
+      // (`v & 0xff`, `v` a `u32`): the right side as the left's type, as the checker
+      // makes a literal.
+      (lk, rk)
+        if matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
+          && lk.is_integer()
+          && rk.is_integer()
+          && lk != rk =>
+      {
+        let r = self.convert_number(b, r, lk)?;
+        self.binary_vars(b, op, l, r)
+      }
+      (lk, rk)
+        if matches!(
+          op,
+          BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr
+        ) && lk.is_number()
+          && rk.is_number()
+          && !(lk.is_integer() && rk.is_integer()) =>
+      {
+        let arith = match op {
+          BinaryOp::BitAnd => ArithOp::And,
+          BinaryOp::BitOr => ArithOp::Or,
+          BinaryOp::BitXor => ArithOp::Xor,
+          BinaryOp::Shl => ArithOp::Shl,
+          _ => ArithOp::Shr,
+        };
+        self.float_bitwise(b, arith, l, Some(r))
+      }
       (lk, rk) if lk.is_number() && rk.is_number() => {
         // Of one type, as the checker has made them; or one is any number (`number`),
         // which works as an `f64`.
@@ -2989,9 +3029,20 @@ impl Lowerer<'_, '_> {
           BinaryOp::Mul => Some(ArithOp::Mul),
           BinaryOp::Div => Some(ArithOp::Div),
           BinaryOp::Rem => Some(ArithOp::Rem),
+          BinaryOp::BitAnd => Some(ArithOp::And),
+          BinaryOp::BitOr => Some(ArithOp::Or),
+          BinaryOp::BitXor => Some(ArithOp::Xor),
           _ => None,
         };
         match (arith, cmp) {
+          // Their results always fit.
+          (Some(a @ (ArithOp::And | ArithOp::Or | ArithOp::Xor)), _) if kind.is_integer() => {
+            Ok(b.emit(kind, Op::Arith(a, l, r)))
+          }
+          (Some(ArithOp::And | ArithOp::Or | ArithOp::Xor), _) => Err(format!(
+            "LLVM backend: `{}` needs integers, not {}",
+            op, kind
+          )),
           (Some(a), _) if kind.is_integer() => self.checked_arith(b, a, l, r),
           (Some(a), _) => Ok(b.emit(kind, Op::Arith(a, l, r))),
           (_, Some(c)) => Ok(b.emit(Kind::Bool, Op::Compare(c, l, r))),
@@ -3110,6 +3161,82 @@ impl Lowerer<'_, '_> {
     };
     b.terminate(super::Terminator::Fail(message));
     b.switch_to(fine);
+    Ok(b.emit(kind, Op::Arith(op, l, r)))
+  }
+
+  /// A bitwise operator on numbers that aren't both integers, as JavaScript works it out:
+  /// each made a 32-bit integer (`r` `None` for `~`), a shift's amount taken modulo 32,
+  /// and the result made a number of `l`'s kind again. The checker only lets an integer
+  /// reach one (a function's body for numbers of a type not known when it's checked).
+  fn float_bitwise(
+    &mut self,
+    b: &mut FunctionBuilder,
+    op: ArithOp,
+    l: Var,
+    r: Option<Var>,
+  ) -> Result<Var, String> {
+    use tycheck::typed_hir::{Num, NumTy};
+    // An integer with a number of another kind gives a number, as arithmetic on them does.
+    let kind = match b.kind(l) {
+      k if k.is_integer() => Kind::Number,
+      k => k,
+    };
+    let (wide, narrow) = (Kind::Num(NumTy::I64), Kind::Num(NumTy::I32));
+    let to_i32 = |lowerer: &mut Self, b: &mut FunctionBuilder, v: Var| {
+      let w = lowerer.convert_number(b, v, wide)?;
+      lowerer.convert_number(b, w, narrow)
+    };
+    let l32 = to_i32(self, b, l)?;
+    let r32 = match r {
+      Some(r) => to_i32(self, b, r)?,
+      None => b.emit(narrow, Op::NumConst(Num::Int(-1))),
+    };
+    let r32 = if matches!(op, ArithOp::Shl | ArithOp::Shr) {
+      let mask = b.emit(narrow, Op::NumConst(Num::Int(31)));
+      b.emit(narrow, Op::Arith(ArithOp::And, r32, mask))
+    } else {
+      r32
+    };
+    let result = b.emit(narrow, Op::Arith(op, l32, r32));
+    self.convert_number(b, result, kind)
+  }
+
+  /// `l << r` or `l >> r` on integers: `r`, of any integer kind, is checked to be from 0
+  /// to one less than `l`'s width in bits, in its own kind, then made `l`'s kind.
+  fn shift(&mut self, b: &mut FunctionBuilder, op: ArithOp, l: Var, r: Var) -> Result<Var, String> {
+    use tycheck::typed_hir::Num;
+    let (kind, amount_kind) = (b.kind(l), b.kind(r));
+    let t = kind
+      .num_ty()
+      .ok_or("LLVM backend: shifting a number without a type")?;
+    let amount_t = amount_kind
+      .num_ty()
+      .ok_or("LLVM backend: shifting by a number without a type")?;
+    let (fine, stop) = (b.block(), b.block());
+    if amount_t.is_signed() {
+      let zero = b.emit(amount_kind, Op::NumConst(Num::Int(0)));
+      let not_negative = b.emit(Kind::Bool, Op::Compare(CmpOp::Ge, r, zero));
+      let next = b.block();
+      b.branch(not_negative, (next, vec![]), (stop, vec![]));
+      b.switch_to(next);
+    }
+    let bits = b.emit(amount_kind, Op::NumConst(Num::Int(t.bits() as i128)));
+    let below = b.emit(Kind::Bool, Op::Compare(CmpOp::Lt, r, bits));
+    b.branch(below, (fine, vec![]), (stop, vec![]));
+    b.switch_to(stop);
+    let article = if t.is_signed() { "an" } else { "a" };
+    let message = b.emit(
+      Kind::Str,
+      Op::Str(format!(
+        "shift amount is out of range: {} {} shifts by 0 to {}",
+        article,
+        t.name(),
+        t.bits() - 1
+      )),
+    );
+    b.terminate(super::Terminator::Fail(message));
+    b.switch_to(fine);
+    let r = self.convert_number(b, r, kind)?;
     Ok(b.emit(kind, Op::Arith(op, l, r)))
   }
 
@@ -3495,6 +3622,14 @@ impl Lowerer<'_, '_> {
         self.checked_arith(b, ArithOp::Sub, zero, inner)
       }
       (UnaryOp::Neg, kind) if kind.is_number() => Ok(b.emit(kind, Op::Neg(inner))),
+      // `~n` is `n ^ -1`: every bit flipped.
+      (UnaryOp::BitNot, kind) if kind.is_integer() => {
+        let ones = b.emit(kind, Op::NumConst(tycheck::typed_hir::Num::Int(-1)));
+        Ok(b.emit(kind, Op::Arith(ArithOp::Xor, inner, ones)))
+      }
+      (UnaryOp::BitNot, kind) if kind.is_number() => {
+        self.float_bitwise(b, ArithOp::Xor, inner, None)
+      }
       (UnaryOp::Not, Kind::Bool) => Ok(b.emit(Kind::Bool, Op::Not(inner))),
       // `!n` on a number is true exactly when `n` is zero.
       (UnaryOp::Not, kind) if kind.is_number() => {
