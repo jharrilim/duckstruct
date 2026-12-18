@@ -184,7 +184,10 @@ pub(crate) fn declare_runtime<'ctx>(
   external_names.sort();
   for (name, param_count) in external_names {
     // `assert`, and what it's written with, are generated where they're called.
-    if matches!(name.as_str(), "assert" | WRITTEN | STOP | HERE) {
+    if matches!(
+      name.as_str(),
+      "assert" | WRITTEN | STOP | HERE | "__json_text"
+    ) {
       continue;
     }
     let fn_name = format!("f_{}", name.replace("-", "_"));

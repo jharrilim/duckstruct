@@ -1,0 +1,27 @@
+{"name":"a \"b\"\n\t\\ é🦆","at":{"x":1.5,"y":2},"tags":["x","y"],"note":null,"color":"Green","shape":{"type":"Circle","r":3},"more":{"x":0,"y":-1}}
+true
+true
+{"addr":"0.0.0.0","list":[1,2],"nested":{"a":[],"z":1},"ok":true,"port":5020}
+{"type":"Square"}
+["Red","Green"]
+"hi"
+""
+7
+true
+[9007199254740993,255]
+[0,1e+21,0.1,123456789012]
+[null,null,null]
+{"k":1,"j":2}
+{}
+{"first":"a","second":[1]}
+{"label":"r","kids":[{"label":"k","kids":[]}]}
+{"type":"Err","error":"bad"}
+["a",1]
+["tab\there","nul\u0001\u001f"]
+1
+{"data":{"k":[null,true,"s"]}}
+true
+{"port":5020,"tags":["a"]}
+port
+tags
+3

@@ -4,7 +4,7 @@ description: Parsing JSON text into Json values or your own types, reading their
 ---
 
 ```duckstruct nocheck
-use json::{ parse, stringify, pretty, Json, Field, JsonError, Access }
+use json::{ parse, stringify, pretty, encode, to_json, Json, Field, JsonError, Access }
 ```
 
 `json` is a builtin module: `use json::...` means this one, not a `json.ds` of your own.
@@ -220,3 +220,33 @@ print(pretty(Point::to_json(Point { x: 1, y: 2 })))
 - A value of a union is written as the member it is. So a type whose union has two array
   types, or an object type, can't be written: the value doesn't say which it is. That's
   an error where `encode` or `to_json` is written, as is a function or trait field.
+
+## Writing any value
+
+`encode(value)` writes any value as JSON text, and `to_json(value)` gives it as a `Json`:
+a plain object, an array, a number, or a struct or enum without naming its type. They
+write a struct or enum just as `Type::encode` does, so the text is the same.
+
+```duckstruct
+use json::{ encode, to_json, pretty }
+
+struct Point { x: number, y: number }
+
+print(encode({ port: 5020, host: "0.0.0.0", tags: ["web"] }))
+// {"host":"0.0.0.0","port":5020,"tags":["web"]}
+print(encode([Point { x: 1, y: 2 }]))   // [{"x":1,"y":2}]
+print(encode(["a": 1, "b": 2]))         // {"a":1,"b":2}
+print(pretty(to_json({ ok: true })))
+// {
+//   "ok": true
+// }
+```
+
+- A plain object's fields are written in the order of their names, as `print` writes them.
+- A `Json` is written as the JSON it holds.
+- A number that isn't finite (`nan`, the infinities) is written as `null`, as
+  JavaScript's `JSON.stringify` writes it.
+- A function, a task, bytes, a trait's value, or a map whose keys aren't strings,
+  anywhere in the value, is a compile error at the call, saying where it is
+  (`this has bytes at [].data`). Bytes have no JSON of their own: write them as
+  [`base64`](../base64/) or `to_hex()`.

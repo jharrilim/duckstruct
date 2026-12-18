@@ -1,0 +1,64 @@
+// `json::encode` and `json::to_json` for any value: written by each backend from the value's
+// type, as `print`'s text is, with the same rules as `T::encode` (and the same text for the
+// same value); a `Json` as what it holds.
+use json::{ encode, to_json, stringify, parse, Json, Field }
+
+struct Point { x: number, y: number }
+enum Color { Red, Green }
+enum Shape { Circle { r: number }, Square }
+struct Thing { name: string, at: Point, tags: [string], note: Option<string>, color: Color, shape: Shape, more: Option<Point> }
+struct Pair<A, B> { first: A, second: B }
+struct Tree { label: string, kids: [Tree] }
+
+f main() = {
+  let t = Thing {
+    name: "a \"b\"\n\t\\ é🦆", at: Point { y: 2, x: 1.5 }, tags: ["x", "y"], note: Option::None,
+    color: Color::Green, shape: Shape::Circle { r: 3 }, more: Option::Some { value: Point { x: 0, y: -1 } },
+  }
+  print(encode(t))
+  print(encode(t) == Thing::encode(t))
+  print(encode(Shape::Square) == Shape::encode(Shape::Square))
+  // A plain object's fields in the order of their names, as `print` writes them.
+  print(encode({ port: 5020, addr: "0.0.0.0", ok: true, list: [1, 2], nested: { z: 1, a: [] } }))
+  print(encode(Shape::Square))
+  print(encode([Color::Red, Color::Green]))
+  print(encode("hi"))
+  print(encode(""))
+  print(encode(7))
+  print(encode(true))
+  let big: i64 = 9007199254740993
+  let byte: u8 = 255
+  print(encode([big, byte as i64]))
+  print(encode([0.0 - 0.0, 1000000000000000000000.0, 0.1, 123456789012.0]))
+  // Not finite: `null`, as JavaScript's `JSON.stringify` writes it.
+  print(encode([0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0]))
+  print(encode(["k": 1, "j": 2]))
+  let empty: Map<string, number> = [:]
+  print(encode(empty))
+  print(encode(Pair { first: "a", second: [1] }))
+  print(encode(Tree { label: "r", kids: [Tree { label: "k", kids: [] }] }))
+  let r: Result<number, string> = Result::Err { error: "bad" }
+  print(encode(r))
+  let mixed: [string | number] = ["a", 1]
+  print(encode(mixed))
+  let control = [1, 31].to_bytes().to_text_lossy()
+  print(encode(["tab\there", "nul" + control]))
+
+  // A `Json` is the JSON it holds.
+  print(encode(Json::Number { value: 1 }))
+  print(encode({ data: Json::Object { fields: [Field { key: "k", value: Json::Array { items: [Json::Null, Json::Bool { value: true }, Json::String { value: "s" }] } }] } }))
+  match parse("{\"b\":1,\"a\":[2,{\"c\":null}]}") {
+    Result::Ok { value } => print(encode({ v: value }) == "{\"v\":" + stringify(value) + "}"),
+    Result::Err { error } => print(error.message()),
+  }
+
+  // `to_json` gives the `Json`.
+  let j = to_json({ port: 5020, tags: ["a"] })
+  print(stringify(j))
+  match j {
+    Json::Object { fields } => for field in fields print(field.key),
+    _ => print("not an object"),
+  }
+  print(stringify(to_json(Option::Some { value: 3 })))
+}
+main()

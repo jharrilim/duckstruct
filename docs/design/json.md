@@ -69,7 +69,13 @@ can't fail, so give no `Result`.
   member that fits is taken).
 - **An associated function, not `json::encode(value)`**: linking writes the encoders, and
   only knows a type where the program names it. A generic `encode` would need the
-  checker to choose the encoder by the argument's type.
+  checker to choose the encoder by the argument's type. **Since:** `json::encode(value)` and
+  `json::to_json(value)` write any value, for logging's fields ([logging.md](logging.md)).
+  They aren't written while linking: each backend writes JSON from the value's type, as it
+  writes `print`'s text (`__json_text`: `json` in `values.js`, `mir/lower/json.rs` on LLVM),
+  so a plain object's type needn't be named. They follow the rules here, and give the same
+  text as `T::encode`, which stays: it's what `T::decode` reads back, and it reports a type
+  it can't write where it's named.
 
 ## Not yet
 

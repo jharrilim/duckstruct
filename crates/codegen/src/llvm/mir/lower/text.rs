@@ -103,12 +103,12 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  fn word(b: &mut FunctionBuilder, text: &str) -> Var {
+  pub(super) fn word(b: &mut FunctionBuilder, text: &str) -> Var {
     b.emit(Kind::Str, Op::Str(text.to_string()))
   }
 
   /// `yes`'s string where `is` holds, or else `no`'s.
-  fn either(
+  pub(super) fn either(
     b: &mut FunctionBuilder,
     is: Var,
     yes: impl FnOnce(&mut FunctionBuilder) -> Var,
@@ -178,7 +178,7 @@ impl Lowerer<'_, '_> {
   }
 
   /// A loop over the positions of `xs`, an array or bytes, each adding to `text`.
-  fn each(
+  pub(super) fn each(
     b: &mut FunctionBuilder,
     xs: Var,
     text: Var,

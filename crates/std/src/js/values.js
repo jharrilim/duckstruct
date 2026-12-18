@@ -262,8 +262,11 @@ Duckstruct.Lib.Values =
 
     // Each struct's fields, in the order it declares them, for those with more than one.
     var declared = Object.create(null);
-    function declare(structs) {
+    // The variants of enums none of whose variants have fields, which JSON writes as names.
+    var namesOnly = Object.create(null);
+    function declare(structs, names) {
       for (var name of Object.keys(structs)) declared[name] = structs[name];
+      for (var variant of names || []) namesOnly[variant] = true;
     }
 
     // `v` as it's written in a program: `Point { x: 1, y: 2 }`, `["a"]`, `["k": 1]`.
@@ -288,6 +291,47 @@ Duckstruct.Lib.Values =
         return k + ": " + text(v[k]);
       });
       return (own ? own + " " : "") + "{ " + fields.join(", ") + " }";
+    }
+
+    // `v` as JSON text, as `T::encode` writes it (see the json module): a struct's fields in
+    // declared order, a plain object's by name, `None` as `null`, an enum's variant tagged
+    // with `"type"`, or as its name when no variant of its enum has fields. The checker
+    // keeps out what JSON can't hold.
+    function json(v) {
+      if (typeof v === "string") return JSON.stringify(v);
+      if (typeof v === "number") return isFinite(v) ? String(v) : "null";
+      if (typeof v === "bigint" || typeof v === "boolean") return String(v);
+      if (!isObject(v)) return "null";
+      if (Array.isArray(v)) return "[" + v.map(json).join(",") + "]";
+      if (v[MAP]) {
+        var entries = v[MAP].entries(v).map(function (e) {
+          return JSON.stringify(String(e.key)) + ":" + json(e.value);
+        });
+        return "{" + entries.join(",") + "}";
+      }
+      var name = v[Symbol.for("duckstruct.struct")];
+      var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
+      if (own === "Option::None") return "null";
+      if (own === "Option::Some") return json(v.value);
+      // A `Json` value is the JSON it holds.
+      if (name !== undefined && name.indexOf("json/Json::") === 0) {
+        if (own === "Json::Null") return "null";
+        if (own === "Json::Array") return json(v.items);
+        if (own === "Json::Object") {
+          return "{" + v.fields.map(function (f) { return JSON.stringify(f.key) + ":" + json(f.value); }).join(",") + "}";
+        }
+        return json(v.value);
+      }
+      var cut = own.lastIndexOf("::");
+      var variant = cut >= 0 ? own.slice(cut + 2) : "";
+      if (cut >= 0 && namesOnly[name]) return JSON.stringify(variant);
+      var keys = (name !== undefined && declared[name]) || Object.keys(v);
+      if (name === undefined) keys = keys.slice().sort();
+      var fields = keys.map(function (k) {
+        return JSON.stringify(k) + ":" + json(v[k]);
+      });
+      if (cut >= 0) fields.unshift('"type":' + JSON.stringify(variant));
+      return "{" + fields.join(",") + "}";
     }
 
     function quoted(s) {
@@ -331,6 +375,7 @@ Duckstruct.Lib.Values =
       order: order,
       declare: declare,
       text: text,
+      json: json,
       printed: printed,
       fit: fit,
       idiv: idiv,

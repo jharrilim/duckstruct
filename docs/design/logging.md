@@ -1,6 +1,6 @@
 # Logging: the `log` module
 
-Status: planned. Step 1 (`json::to_json` for any value) comes first.
+Status: building. Step 1 (`json::to_json` and `json::encode` for any value) is done.
 
 Asked for in [jharrilim/duckstruct#61](https://github.com/jharrilim/duckstruct/issues/61): levels, structured
 fields and a stderr default, so a program can say "this is a warning" and let whoever runs it
@@ -122,7 +122,11 @@ Step 1, its own piece of work:
 
 ## Steps
 
-1. `json::to_json` and `json::encode` for any value, on both backends.
+1. `json::to_json` and `json::encode` for any value, on both backends. *(Done:
+   `tests/programs/json_any.ds`, and `tests/cli_check.rs` for the errors. Strings are
+   quoted by a new leaf, `__json_quote` (a table of each byte's escape natively,
+   `JSON.stringify` in JavaScript), which `stringify` uses too. A `Json` is written as what it
+   holds. `{}` is an empty block, not an object, so there's no empty object to write.)*
 2. The `log` module.
 3. Docs: a reference page for `log`; `json`'s page for `to_json`; `http::json` with a plain object.
 

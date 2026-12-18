@@ -22,6 +22,7 @@ use super::{
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
+mod json;
 mod maps;
 mod text;
 
@@ -3703,6 +3704,14 @@ impl Lowerer<'_, '_> {
           }
           return self.written(b, v);
         }
+        // `json`'s writer of any value, as `__written` is `print`'s.
+        ("__json_text", [arg]) if is_external => {
+          let v = self.expr(b, arg, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          return self.json_written(b, v);
+        }
         (tycheck::asserts::STOP, [arg]) if is_external => {
           let message = self.expect_kind(b, arg, scope, Kind::Str)?;
           b.terminate(super::Terminator::Fail(message));
@@ -3788,7 +3797,7 @@ impl Lowerer<'_, '_> {
           let (takes, gives) = match m {
             FromCode | Arg => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
-            EnvGet => (Kind::Str, Kind::Str),
+            EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
             LocalOffset => (Kind::Number, Kind::Number),
             _ => (Kind::Str, Kind::Number),
@@ -4536,7 +4545,7 @@ impl Lowerer<'_, '_> {
           | LocalOffset | Monotonic | Chdir => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg
-          | Cwd => Kind::Str,
+          | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
