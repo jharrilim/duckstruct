@@ -1,0 +1,17 @@
+// skip-js: in JavaScript a password is hashed when it's asked for, so nothing runs meanwhile
+// Natively a password is hashed on a thread of its own: a timer set after starting one fires
+// while it's worked out, not after.
+use crypto::{ scrypt, Scrypt }
+use time::{ sleep, monotonic }
+
+f main() = {
+  let started = monotonic()
+  let hashing = scrypt("pw".to_bytes(), "salt".to_bytes(), Scrypt { log_n: 16 })
+  sleep(5).await
+  let woke = monotonic() - started
+  let hash = hashing.await
+  let done = monotonic() - started
+  print(if woke < done / 2.0 { "the timer fired while hashing" } else { "the timer waited for the hash" })
+  print(hash.length())
+}
+main().await

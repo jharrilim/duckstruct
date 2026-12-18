@@ -1,0 +1,25 @@
+// PBKDF2-HMAC-SHA256 and scrypt against RFC 7914's vectors (its largest, which takes 1 GiB,
+// left out), with the inputs read when the program runs.
+use crypto::{ pbkdf2_sha256, scrypt, Scrypt }
+
+struct Input { passwd: string, salt: string, password: string, nacl: string, please: string, sodium: string }
+let i = match Input::decode("{\"passwd\": \"passwd\", \"salt\": \"salt\", \"password\": \"password\", \"nacl\": \"NaCl\", \"please\": \"pleaseletmein\", \"sodium\": \"SodiumChloride\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { passwd: "", salt: "", password: "", nacl: "", please: "", sodium: "" },
+}
+
+f main() = {
+  print(pbkdf2_sha256(i.passwd.to_bytes(), i.salt.to_bytes(), 1, 64).await.to_hex())
+  print(pbkdf2_sha256("Password".to_bytes(), i.nacl.to_bytes(), 80000, 64).await.to_hex())
+  // The default length, 32 bytes.
+  print(pbkdf2_sha256(i.passwd.to_bytes(), i.salt.to_bytes(), 2).await.to_hex())
+  print(scrypt("".to_bytes(), "".to_bytes(), Scrypt { log_n: 4, r: 1, p: 1 }, 64).await.to_hex())
+  // Two at once.
+  let a = scrypt(i.password.to_bytes(), i.nacl.to_bytes(), Scrypt { log_n: 10, r: 8, p: 16 }, 64)
+  let b = scrypt(i.please.to_bytes(), i.sodium.to_bytes(), Scrypt { log_n: 14 }, 64)
+  print(a.await.to_hex())
+  print(b.await.to_hex())
+  // The defaults: N = 2^15, r = 8, p = 1, 32 bytes.
+  print(scrypt(i.password.to_bytes(), i.salt.to_bytes()).await.to_hex())
+}
+main().await

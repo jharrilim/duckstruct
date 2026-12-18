@@ -25,7 +25,12 @@ pub fn functions() -> impl Iterator<Item = String> {
   CryptoOp::ALL
     .into_iter()
     .map(|op| format!("ds_crypto_{}", op.name()))
+    .chain([JOBS.to_string()])
 }
+
+/// The password hashing leaf's C function, a `net` leaf (`NetOp::Kdf`): a program that
+/// calls it is compiled with `DS_CRYPTO`, with `net.c`, for the helper thread it runs on.
+pub const JOBS: &str = "ds_net_kdf";
 
 /// A leaf's call, with its arguments' values. `c` is the program's side of C calls.
 pub(crate) fn emit<'ctx>(

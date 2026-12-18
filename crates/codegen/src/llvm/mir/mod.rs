@@ -198,10 +198,12 @@ pub(crate) enum NetOp {
   WsEnd,
   WsKey,
   WsAnswer,
+  /// The `crypto` module's password hashing (`crypto.c`): a job for its helper thread.
+  Kdf,
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 41] = [
+  pub(crate) const ALL: [NetOp; 42] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -243,6 +245,7 @@ impl NetOp {
     NetOp::WsEnd,
     NetOp::WsKey,
     NetOp::WsAnswer,
+    NetOp::Kdf,
   ];
 
   /// The leaf `name` is (`__net_read` is `Read`, and `__time_sleep` is `Sleep`).
@@ -267,6 +270,7 @@ impl NetOp {
       "__fs" => return Some(NetOp::Fs),
       "__fh" => return Some(NetOp::Fh),
       "__fh_close" => return Some(NetOp::FhClose),
+      "__crypto_kdf" => return Some(NetOp::Kdf),
       _ => {}
     }
     let name = name.strip_prefix("__net_")?;
@@ -317,6 +321,7 @@ impl NetOp {
       NetOp::WsEnd => "ws_end",
       NetOp::WsKey => "ws_key",
       NetOp::WsAnswer => "ws_answer",
+      NetOp::Kdf => "kdf",
     }
   }
 
@@ -370,6 +375,16 @@ impl NetOp {
       NetOp::Address | NetOp::Stream | NetOp::WsOpen => &[Kind::Number, Kind::Number],
       NetOp::Keep => &[Kind::Number, Kind::Str],
       NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
+      // What (PBKDF2 or scrypt), the password, the salt, three parameters, and the length.
+      NetOp::Kdf => &[
+        Kind::Number,
+        Kind::Bytes,
+        Kind::Bytes,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+        Kind::Number,
+      ],
     }
   }
 

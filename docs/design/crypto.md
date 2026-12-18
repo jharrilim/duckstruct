@@ -1,7 +1,7 @@
 # Hashes and passwords: the `crypto` module
 
-Status: building. Steps 1 and 2 are done: the digests, HMACs and `equal` are in, with a
-reference page (`site/.../reference/crypto.md`).
+Status: building. Steps 1 to 3 are done: the digests, HMACs, `equal`, `pbkdf2_sha256` and
+`scrypt` are in, with a reference page (`site/.../reference/crypto.md`).
 
 Asked for in [jharrilim/duckstruct#30](https://github.com/jharrilim/duckstruct/issues/30): what a
 web app needs to log people in and to name files by their content.
@@ -64,7 +64,8 @@ password comes from a form as one.
   bits), HMAC, PBKDF2 and scrypt, on `Uint8Array`s.
 - **Password hashing is a task, run off the main thread natively.** It takes 50 to 100 ms by
   design; run on the main thread, a server would stop answering everyone else for each login.
-  It goes to the helper thread `file` already uses (`io::submit_job`). In JavaScript it's
+  It goes to a helper thread of `crypto.c`'s own, which `net.c`'s wait loop hears from as it
+  hears from `files.c`'s. One thread: two logins at once take turns. In JavaScript it's
   worked out at once, and the task given is already done, so the code is the same on both.
   `pbkdf2_sha256` and `scrypt` are tasks for the same reason. The digests and HMACs are plain
   calls: they take microseconds a kilobyte.
@@ -102,6 +103,10 @@ password comes from a form as one.
    their own.
 2. The digests, HMAC and `equal`, natively and in JavaScript, with their vectors. *(Done:
    `tests/programs/crypto_digests.ds`.)*
-3. PBKDF2 and scrypt, as tasks off the main thread natively.
+3. PBKDF2 and scrypt, as tasks off the main thread natively. *(Done:
+   `tests/programs/crypto_kdfs.ds` and `crypto_off_thread.ds`. Natively they're a `net` leaf,
+   `__crypto_kdf`, a job for a helper thread of `crypto.c`'s own (as `files.c` has one), so
+   file jobs don't wait behind a hash. PBKDF2 is ours too, over `mbedtls_md_*`, with the
+   padded keys hashed once and cloned for each iteration. `length` is capped at 4096 bytes.)*
 4. `hash_password` and `verify_password`, written in Duckstruct over those.
 5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list.
