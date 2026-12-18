@@ -197,8 +197,9 @@ the other methods, and for what can be a key.
 
 ## Objects
 
-An object literal is written `{ key: value, ... }`. Fields are read with `.`,
-and fields can hold any value, including other objects and functions.
+An object literal is written `{ key: value, ... }`, and `{}` is the empty object.
+Fields are read with `.`, and fields can hold any value, including other objects and
+functions.
 
 ```duckstruct
 let point = { x: 3, y: 4 }

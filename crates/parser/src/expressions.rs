@@ -147,7 +147,7 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::Bytes) => parsers::bytes_literal(p),
     Some(TokenKind::Regex) => parsers::regex_literal(p),
     Some(TokenKind::StringStart) => parsers::interpolated_string(p),
-    // `{ name: ...` or `{ name, ...`: an object; any other `{`, a block.
+    // `{ name: ...`, `{ name, ...` or `{}`: an object; any other `{`, a block.
     Some(TokenKind::LeftBrace) if p.at_object_start() => parsers::object_expr(p),
     Some(TokenKind::LeftBrace) => parsers::block_expr(p),
     Some(TokenKind::LeftBracket) => parsers::array_literal(p),

@@ -970,6 +970,7 @@ impl Display for Written<'_> {
         e @ Ty::Union(_) => write!(f, "[{}]", e.written()),
         e => write!(f, "[{}]", e.written()),
       },
+      Ty::Object(Some(fields)) if fields.is_empty() => write!(f, "{{}}"),
       Ty::Object(Some(fields)) => {
         write!(f, "{{ ")?;
         for (i, (name, ty)) in fields.iter().enumerate() {
@@ -1062,6 +1063,7 @@ impl Display for Ty {
         }
         write!(f, "]")
       }
+      Ty::Object(Some(o)) if o.is_empty() => write!(f, "{{}}"),
       Ty::Object(Some(o)) => {
         write!(f, "{{ ")?;
         for (i, (key, ty)) in o.iter().enumerate() {

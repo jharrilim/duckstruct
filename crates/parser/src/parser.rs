@@ -98,9 +98,18 @@ impl<'l, 'input> Parser<'l, 'input> {
       && self.source.peek_nth_kind(1) == Some(TokenKind::Pipe)
   }
 
-  /// Whether a `{` here starts an object (`{ name: ...` or `{ name, ...`) rather than a
-  /// block.
+  /// Whether a `{` here starts an object (`{ name: ...`, `{ name, ...`, or `{}`, the empty
+  /// object) rather than a block. Where only a block can go (the body of an `if`, a loop or
+  /// `f name() { }`), `{}` is an empty block, which isn't asked about here.
   pub(crate) fn at_object_start(&self) -> bool {
+    (self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
+      && self.source.peek_nth_kind(1) == Some(TokenKind::RightBrace))
+      || self.at_object_with_fields()
+  }
+
+  /// Whether a `{` here starts an object with fields (`{ name: ...` or `{ name, ...`): what
+  /// a `{}` can't be told apart from where a block may follow (`for x in xs {}`).
+  pub(crate) fn at_object_with_fields(&self) -> bool {
     self.source.peek_nth_kind(0) == Some(TokenKind::LeftBrace)
       && self.source.peek_nth_kind(1) == Some(TokenKind::Identifier)
       && matches!(

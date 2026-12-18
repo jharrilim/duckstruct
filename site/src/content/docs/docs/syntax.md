@@ -225,6 +225,16 @@ Braces make an object when the first thing inside is a field (`name:` or
 `name,`); otherwise they're a block. So a one-field shorthand needs a comma,
 `{ x, }`, and `{ x }` is a block giving `x`.
 
+Empty braces, `{}`, are the empty object wherever a value goes: `let options = {}`,
+`log({})`, `f() = {}`, a `match` case's value. Where only a block can go, they're an empty
+block: the body of an `if`, `else` or loop, and of `f name() {}`.
+
+```duckstruct
+let empty = {}
+print(empty)        // {}
+for x in [1, 2] {}  // a loop with nothing to do
+```
+
 To give an object a name and a fixed set of fields, declare a
 [struct](../core-types/#structs).
 

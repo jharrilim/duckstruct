@@ -1,0 +1,27 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let o = {}\nshow({})"
+---
+Root@0..19
+  LetStatement@0..11
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "o"
+    Whitespace@5..6 " "
+    Equals@6..7 "="
+    Whitespace@7..8 " "
+    ObjectExpression@8..11
+      LeftBrace@8..9 "{"
+      RightBrace@9..10 "}"
+      Whitespace@10..11 "\n"
+  FunctionCallExpression@11..19
+    VariableReference@11..15
+      Identifier@11..15 "show"
+    ArgumentList@15..19
+      LeftParenthesis@15..16 "("
+      ObjectExpression@16..18
+        LeftBrace@16..17 "{"
+        RightBrace@17..18 "}"
+      RightParenthesis@18..19 ")"

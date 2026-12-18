@@ -475,6 +475,18 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_empty_braces_as_a_value_are_an_object() {
+    let code = "let o = {}\nshow({})";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_empty_braces_where_a_block_goes_are_a_block() {
+    let code = "for x in xs {}\nif done {} else {}\nf nothing() {}";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_nested_object_literal() {
     let code = r#"
       {

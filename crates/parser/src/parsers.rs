@@ -177,7 +177,7 @@ pub(super) fn break_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.bump();
   let value_follows = p.next_on_same_line()
-    && (p.at_object_start()
+    && (p.at_object_with_fields()
       || matches!(
         p.peek(),
         Some(
@@ -1178,6 +1178,17 @@ pub(crate) fn block_expr(p: &mut Parser) -> CompletedMarker {
   }
 }
 
+/// The body of an `if`, an `else` or a loop: any expression, but `{}` is an empty block here,
+/// not the empty object it is where a value goes.
+fn body(p: &mut Parser) -> Option<CompletedMarker> {
+  if p.peek() == Some(TokenKind::LeftBrace)
+    && p.source.peek_nth_kind(1) == Some(TokenKind::RightBrace)
+  {
+    return Some(block_expr(p));
+  }
+  expr(p)
+}
+
 pub(crate) fn conditional_expr(p: &mut Parser) -> CompletedMarker {
   p.expect(TokenKind::If);
   let conditional_expr_marker = p.start();
@@ -1189,14 +1200,14 @@ pub(crate) fn conditional_expr(p: &mut Parser) -> CompletedMarker {
   }
 
   let m = p.start();
-  expr(p);
+  body(p);
   m.complete(p, SyntaxKind::IfCondition);
 
   if p.peek() == Some(TokenKind::Else) {
     p.bump();
     let m = p.start();
     // `else` with nothing after it.
-    if expr(p).is_none() && p.at_end() {
+    if body(p).is_none() && p.at_end() {
       p.error();
     }
     m.complete(p, SyntaxKind::ElseCondition);
@@ -1442,7 +1453,7 @@ pub(crate) fn maybe_struct_literal(p: &mut Parser, name: CompletedMarker) -> Com
     return name;
   }
   if !p.struct_literals_allowed() {
-    if !p.at_object_start() {
+    if !p.at_object_with_fields() {
       return name;
     }
     p.report(crate::parse_error::Expectations::StructLiteralInHeader);
@@ -1588,7 +1599,7 @@ pub(crate) fn while_expr(p: &mut Parser) -> CompletedMarker {
   }
   {
     let m = p.start();
-    expr(p);
+    body(p);
     m.complete(p, SyntaxKind::WhileBody);
   }
   m.complete(p, SyntaxKind::WhileExpression)
@@ -1681,7 +1692,7 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
 
   {
     let m = p.start();
-    expr(p);
+    body(p);
     m.complete(p, SyntaxKind::ForBody);
   }
 
