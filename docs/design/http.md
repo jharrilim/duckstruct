@@ -455,7 +455,8 @@ tests check the bytes on the wire and need no HTTP client.
   body said two ways.
 - `http_forms`: `form()` and `multipart()`, and the bodies they refuse.
 - `http_streaming`: `stream` and `events`, a client that goes, a writer's `Err`, the handler
-  timeout cutting a stream short, `HEAD`; and `Client.open` on chunks that split lines, a
+  timeout cutting a stream short, `HEAD`, a stream middleware replaces and one with a header
+  that can't be sent; and `Client.open` on chunks that split lines, a
   length, the end of the connection, chunks that don't parse, and a body that ends early.
 - `http_keepalive`: two requests on one connection, `Connection: close`, HTTP/1.0.
 - `http_middleware`: the order middleware runs in, one that answers early, one that
@@ -598,6 +599,13 @@ over server-sent events, and a client reading a model's streamed answer.
   race is inside a `within` for what's left of the `handler` timeout, counted from when the
   request was read; one that runs out sends no last chunk, so the client sees a body cut
   short. A `HEAD`'s writer is cancelled by racing it against a task that ends next turn.
+- **A stream that isn't sent is cancelled where the server drops it.** Its writer has started,
+  and once the pipe is full it would wait for ever. Each stream has an id (its pipe's read
+  end), and where the server gives one response in place of another (each middleware after
+  the handler, and the 500 for a header that can't be sent) it cancels the writer of a stream
+  the new one doesn't have (`__dropped`). A stream a handler makes and doesn't give back can't
+  be seen from there: cancelling whatever a request leaves running would catch it, but would
+  also cancel tasks a handler keeps without letting them go, which nothing else does.
 - **No `flush`**: each piece is a chunk as soon as the pump reads it. Pieces sent between two
   of its reads go as one chunk.
 - **A converted task stands for the one it converts.** The writer is a `Task<i32>` where a

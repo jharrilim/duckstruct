@@ -17,6 +17,11 @@ a client that goes cancels the writer
   server: closed forever
 a writer's error ends the body where it is
 before|
+a stream that isn't sent: one middleware replaces, and one that can't be
+  server: closed replaced
+  client: 200 in its place
+  server: closed unsendable
+  client: 500 Internal Server Error
 a streamed body read whole, and a HEAD, which has none
   server: closed count
 200 count 1|count 2|count 3|

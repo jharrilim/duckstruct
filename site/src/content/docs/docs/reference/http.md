@@ -448,9 +448,11 @@ then keeps a connection that's otherwise quiet from being closed by something in
   the middle. The `response` timeout is for each piece, as for any response.
 - **A `HEAD`** gets the status and headers, and `write` is cancelled.
 - Middleware after the handler gets the response before any of the body is sent, and can add
-  headers with `with_header` and `set_header`. A streamed response that isn't sent, such as one
-  middleware replaces, leaves its `write` waiting once it has sent as much as can wait to go
-  (64 KiB on Linux), so give it back, or return before calling `stream`.
+  headers with `with_header` and `set_header`. If it gives another response in its place, or
+  the response can't be sent (a 500 for a header with a line break), `write` is cancelled.
+  A stream a handler makes and doesn't give back, as when a `?` after `stream` fails, isn't
+  the server's to know of: its `write` waits once it has sent as much as can wait to go (64 KiB
+  on Linux), so call `stream` last.
 
 ## The protocol
 

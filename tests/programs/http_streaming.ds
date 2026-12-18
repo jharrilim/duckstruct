@@ -67,6 +67,10 @@ let serving = Server {}
     out.send("after\n").await?
     1
   }))
+  .get("/replaced", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "replaced", 100000, 0).await))
+  .get("/unsendable", f(req: Request) = stream(200, "text/plain", f(out: Sender) = lines(out, "unsendable", 100000, 0).await)
+    .with_header("x-bad", "a\nb"))
+  .after(f(req: Request, res: Response) = if req.path == "/replaced" { text(200, "in its place") } else { res })
   .listen_on(listener)
 
 let client = Client { base, timeout: 5000 }
@@ -101,6 +105,13 @@ sleep(200).await
 print("a writer's error ends the body where it is")
 let failed = with let s = (client.open("GET", "/fails").await?) { s.read_all().await?.to_text_lossy() }
 print(failed.split("\n").join("|"))
+
+print("a stream that isn't sent: one middleware replaces, and one that can't be")
+for path in ["/replaced", "/unsendable"] {
+  let res = client.get(path).await?
+  print("  client: ${res.status} ${res.body.to_text_lossy()}")
+  sleep(100).await
+}
 
 print("a streamed body read whole, and a HEAD, which has none")
 let whole = client.get("/count").await?

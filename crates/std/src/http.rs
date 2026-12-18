@@ -44,7 +44,8 @@ pub struct Request {
 pub struct Response { status: number, headers: [Pair], body: bytes, streams: [Streamed] = [] }
 
 // A body being sent over time: what's written is read from `from`, and `writer` is writing it.
-pub struct Streamed { from: Connection, writer: Task<number> }
+// `id` tells it from any other.
+pub struct Streamed { from: Connection, writer: Task<number>, id: number }
 
 // What a streamed body (`stream`) is sent through, a piece at a time.
 pub struct Sender { conn: Connection }
@@ -265,7 +266,7 @@ pub f stream<T>(status: number, content_type: string, write: f(Sender): Task<T>)
     status,
     headers: [Pair { name: "content-type", value: content_type }],
     body: b"",
-    streams: [Streamed { from: ends.from, writer: __write_into(write, ends.to) }],
+    streams: [Streamed { from: ends.from, writer: __write_into(write, ends.to), id: ends.id }],
   }
 }
 
@@ -536,7 +537,13 @@ f __run_all(
 ): Task<Result<Response, Error>> = {
   let first = __settle(__run(routes, stages, req).await, req)
   let count = finishers.length()
-  Result::Ok { value: for i in 0..count |first| |res| __settle(finishers[count - 1 - i](req, res).await, req) }
+  Result::Ok {
+    value: for i in 0..count |first| |res| {
+      let next = __settle(finishers[count - 1 - i](req, res).await, req)
+      let _ = __dropped(res, next).await
+      next
+    },
+  }
 }
 
 // What a middleware gave, as a `Result` of the request it passes on or its response.
@@ -648,6 +655,7 @@ f __serve_connection(
           Reply { response: __settle(handle(request).await, request), close: false }
         }
         let res = __checked(answer.response, request)
+        let _ = __dropped(answer.response, res).await
         let head_only = request.method == "HEAD"
         if res.streams.length() > 0 {
           let wrote = conn.write(__stream_head(res)).await
@@ -713,7 +721,15 @@ f __pump(from: Connection, conn: Connection): Task<boolean> = while true |true| 
   }
 }
 
-// A stream that won't be sent (an answer to `HEAD`, or a client that has gone): its writer is
+// If `before` has a stream that `after`, which is sent in its place, doesn't, its writer is
+// cancelled: nothing would read what it writes, and it would wait for ever once the pipe was
+// full.
+f __dropped(before: Response, after: Response): Task<number> =
+  if before.streams.length() == 0 { 0 }
+  else if after.streams.length() > 0 && after.streams[0].id == before.streams[0].id { 0 }
+  else { __stop_stream(before.streams[0]).await }
+
+// A stream that won't be sent (an answer to `HEAD`, one replaced, or a client that has gone): its writer is
 // cancelled, by losing a race to a task that ends on the next turn, unless it's done by then.
 f __stop_stream(s: Streamed): Task<number> = with let from = s.from {
   race([__next_turn(), s.writer]).await

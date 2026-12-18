@@ -268,12 +268,12 @@ pub f __frame_body(conn: Connection, n: number): number =
   if n < 0 { __net_limit(conn.handle, 6, 0) } else { __net_limit(conn.handle, 5, n) }
 
 // For `http`'s streamed bodies: a pipe's two ends, as connections, `to` written and `from` read
-// to its end once `to` is closed. If one can't be made, both are closed handles, whose reads
-// and writes fail with `Closed`.
-pub struct PipeEnds { from: Connection, to: Connection }
+// to its end once `to` is closed, and a number no other open pipe has. If one can't be made,
+// both are closed handles, whose reads and writes fail with `Closed`, and the number is 0.
+pub struct PipeEnds { from: Connection, to: Connection, id: number }
 pub f __pipe(): PipeEnds = {
   let from = __net_limit(0, 7, 0)
-  PipeEnds { from: Connection { handle: from, label: "a pipe" }, to: Connection { handle: __net_limit(from, 8, 0), label: "a pipe" } }
+  PipeEnds { from: Connection { handle: from, label: "a pipe" }, to: Connection { handle: __net_limit(from, 8, 0), label: "a pipe" }, id: from }
 }
 
 // The first of `addresses` that is IPv6 if `v6`, and IPv4 if not; or the first, if none is.
