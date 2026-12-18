@@ -1,4 +1,4 @@
-error: the response is too large: http://HOST/big
+error: the response is too large: http://HOST/large
 200 0 bytes held
 big.bin: 3200000 bytes
 true

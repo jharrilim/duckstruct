@@ -26,6 +26,7 @@ let listener = listen("127.0.0.1:0").await?
 let address = listener.address()
 let serving = Server {}
   .get("/big", f(req: Request) = send(200, big.to_bytes(), "application/octet-stream"))
+  .get("/large", f(req: Request) = text(200, "quack".repeat(100)))
   .get("/small", f(req: Request) = text(200, "quack"))
   .get("/empty", f(req: Request) = text(200, ""))
   .get("/none", f(req: Request) = Response { status: 204, headers: [], body: b"" })
@@ -34,8 +35,10 @@ let serving = Server {}
   .listen_on(listener)
 
 let client = Client { base: "http://" + address, max_body: 100 }
-// Larger than `max_body`, which a `get` can't take.
-print(shown(client.get("/big").await).split(address).join("HOST"))
+// Larger than `max_body`, which a `get` can't take. Not `/big`: the client stops reading
+// it, and whether the server's write of all of it then ends or fails depends on how much the
+// system buffers, and so does what the program allocates.
+print(shown(client.get("/large").await).split(address).join("HOST"))
 print(shown(client.download("/big", "big.bin").await))
 print(found("big.bin").await)
 print(read("big.bin").await? == big)
