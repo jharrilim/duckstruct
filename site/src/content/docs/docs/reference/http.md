@@ -249,7 +249,7 @@ pub struct Request {
   remote: string,   // the client's address
   received: f64 = 0.0,  // when the server started reading it, as `time::monotonic()` gives
 }
-pub struct Pair { name: string, value: string }
+pub struct Pair { name: string, value: string }   // the url module's
 ```
 
 | Method | Gives |
@@ -443,12 +443,15 @@ response with a `location` header.
 
 **URLs** start with `https://` or `http://`, or with `/` when the client has a `base`. A URL is sent as written, and a space or
 a character outside ASCII in it is an error, so pass any text you put in one through
-`url_encode`:
+`url_encode` (the [`url`](../url/) module's, which `http` has too), or build the query with
+`encode_query`:
 
 ```duckstruct
 use http::{ url_encode }
+use url::{ encode_query }
 
 print("/search?q=" + url_encode("bread & butter"))   // /search?q=bread%20%26%20butter
+print("/search?" + encode_query([Pair { name: "q", value: "bread & butter" }]))   // /search?q=bread+%26+butter
 ```
 
 **Over `https://`,** the connection uses TLS 1.2 or 1.3, and the server must prove it's the
@@ -520,7 +523,8 @@ listener.close()
 
 - **Where to:** a `location` can be a whole `http://` or `https://` URL, one without a
   scheme (`//host/path`), a path, a query (`?page=2`), or a path from where the last
-  request's ended (`next`, `../up`). Any other scheme is `HttpError::InvalidUrl`.
+  request's ended (`next`, `../up`), resolved as [`url::join_url`](../url/#joining) does. Any
+  other scheme is `HttpError::InvalidUrl`.
 - **What's sent:** a 303 is followed with a `GET` (a `HEAD` stays one), and so is a 301 or
   302 to a `POST`. Those leave out the body and its `content-` headers. A 307 or 308 is the
   same request again, body and all.

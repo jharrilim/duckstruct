@@ -1,0 +1,45 @@
+https | ana | p@w | example.com | /a/b/c | q=bread+%26+jam&x | top
+Option::Some { value: 8443 }
+https://ana:p%40w@example.com:8443/a/b/c?q=bread+%26+jam&x#top
+q = bread & jam
+x = 
+"../d?y=1" -> https://ana:p%40w@example.com:8443/a/d?y=1
+"/z" -> https://ana:p%40w@example.com:8443/z
+"//other.org/p" -> https://other.org/p
+"?k" -> https://ana:p%40w@example.com:8443/a/b/c?k
+"#f" -> https://ana:p%40w@example.com:8443/a/b/c?q=bread+%26+jam&x#f
+"" -> https://ana:p%40w@example.com:8443/a/b/c?q=bread+%26+jam&x
+"g/./h/.." -> https://ana:p%40w@example.com:8443/a/b/g/
+"../../../../up" -> https://ana:p%40w@example.com:8443/up
+"." -> https://ana:p%40w@example.com:8443/a/b/
+"mailto:x@y" -> mailto:x@y
+"HTTP://Q.org/./a/../b" -> http://q.org/b
+"a b" -> error: a space or a control character in the URL a b
+/no/scheme -> error: no scheme in the URL /no/scheme
+http://a b -> error: a space or a control character in the URL http://a b
+http://h:99999/ -> error: a port that isn't a number from 0 to 65535 in the URL http://h:99999/
+http://h:x/ -> error: a port that isn't a number from 0 to 65535 in the URL http://h:x/
+http://[::1]:8080/x -> http://[::1]:8080/x
+http://[::1/ -> error: a host that can't be one in the URL http://[::1/
+http://[zz]/ -> error: a host that can't be one in the URL http://[zz]/
+file:///etc/hosts -> file:///etc/hosts
+urn:isbn:0451450523 -> urn:isbn:0451450523
+mailto:duck@example.com -> mailto:duck@example.com
+http://h:/p -> http://h/p
+https://example.com -> https://example.com
+http://a@b@c.org/ -> http://a%40b@c.org/
+https://example.com/caf%C3%A9/ä?x=ü -> https://example.com/caf%C3%A9/ä?x=ü
+1http://x -> error: no scheme in the URL 1http://x
+http://h/	x -> error: a space or a control character in the URL http://h/	x
+urn:a/c
+https://example.com/x/y
+a%20b%26c%3Dd%2F%C3%A9~
+a b+c/d%zzé%
+�A
+q=a+b%26c&%C3%A9=&=%3D
+[a] [1]
+[b] [x y]
+[c] []
+[] [v]
+[d] [+ ]
+0

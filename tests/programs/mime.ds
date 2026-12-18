@@ -1,0 +1,39 @@
+// The `mime` module: media types by extension, and content-type and accept headers.
+use mime::{ mime_type, parse_media_type, parse_media_types, MediaType, MimeError }
+
+struct Input { text: string }
+let input = match Input::decode("{\"text\": \"multipart/Form-Data; Boundary=\\\"x \\\\\\\"y\\\" ;; charset=UTF-8;\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { text: "" },
+}
+// "" when it runs, but not known while compiling: what's added to it is worked out then.
+let none = input.text.slice(0, 0)
+
+for p in ["photo.PNG", "a/b/index.html", "style.css", "app.mjs", "data.json", "noext", ".bashrc", "archive.tar.gz", "dir.d/file", "x.unknown", "font.woff2", ""] {
+  print("\"" + p + "\" -> " + match mime_type(p + none) { Option::Some { value } => value, Option::None => "none" })
+}
+
+f shown(r: Result<MediaType, MimeError>): string = match r {
+  Result::Ok { value } => value.kind + " " + (for p in value.params |""| |acc| acc + "[" + p.name + "=" + p.value + "]") + " => " + value.to_string(),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+print(input.text)
+print(shown(parse_media_type(input.text)))
+for t in [
+  "text/html", "  Text/HTML  ", "", "text", "text/", "text /html", "a/b; c", "a/b; c=", "a/b; c=\"x", "a/b; c=1; C=2",
+  "a/b x", "a/b, c/d", "a/b;q=0.5", "a/b; c=\"\"", "a/b ; c = d", "a/b; c=\"é\"", "a/b; c=d;",
+] {
+  print("\"" + t + "\" -> " + shown(parse_media_type(t + none)))
+}
+
+match parse_media_types("text/html, application/json;q=0.9, , */*; q=\"a,b\"" + none) {
+  Result::Ok { value } => for m in value { print(m.to_string()) },
+  Result::Err { error } => print(error.message()),
+}
+match parse_media_types("" + none) { Result::Ok { value } => print(value.length()), Result::Err { error } => print(error.message()) }
+match parse_media_types("text/html, bad" + none) { Result::Ok { value } => print(value.length()), Result::Err { error } => print(error.message()) }
+match parse_media_type("a/b; charset=utf-8" + none) {
+  Result::Ok { value } => { print(value.param("CHARSET")); print(value.param("boundary")) },
+  Result::Err { error } => print(error.message()),
+}
