@@ -108,5 +108,9 @@ password comes from a form as one.
    `__crypto_kdf`, a job for a helper thread of `crypto.c`'s own (as `files.c` has one), so
    file jobs don't wait behind a hash. PBKDF2 is ours too, over `mbedtls_md_*`, with the
    padded keys hashed once and cloned for each iteration. `length` is capped at 4096 bytes.)*
-4. `hash_password` and `verify_password`, written in Duckstruct over those.
+4. `hash_password` and `verify_password`, written in Duckstruct over those. *(Done:
+   `tests/programs/crypto_passwords.ds`, with strings made by Python's `hashlib` in each
+   format. Too much to run is: scrypt over 256 MiB or with a `p` above 16, PBKDF2 over 10
+   million iterations, a salt over 1024 bytes, a hash under 16 or over 4096. werkzeug's bare
+   `scrypt` and `pbkdf2:sha256` are its defaults, as it reads them.)*
 5. Docs: a reference page for `crypto`; [sqlite.md](sqlite.md)'s list.
