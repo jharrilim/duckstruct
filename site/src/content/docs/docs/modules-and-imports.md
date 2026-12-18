@@ -51,7 +51,7 @@ let r: units::Ratio = units::Ratio { per: 2 }
 ```
 
 This keeps short names apart: `base64` and `url` both have something to encode and
-decode, and `base64::encode` and `url::url_encode` can't be mixed up. The whole path works
+decode, and `base64::encode` and `url::encode` can't be mixed up. The whole path works
 too (`geometry::units::inches`), and so does a path into a module that a `use` with a list
 loaded. A local variable can share a module's name: after `::`, the name is the module's.
 

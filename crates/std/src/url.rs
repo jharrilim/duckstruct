@@ -1,16 +1,16 @@
-//! Standard library `url` module (`use url::{ parse_url, join_url, url_encode, url_decode,
-//! parse_query, encode_query, Url, UrlError }`): URLs taken apart, put back together and
-//! resolved against each other, by RFC 3986, on both backends. Written in Duckstruct, with
-//! no leaves.
+//! Standard library `url` module (`use url`, then `url::parse`, `url::join`, `url::encode`,
+//! `url::decode`, `url::parse_query`, `url::encode_query`, `url::Url`, `url::UrlError`):
+//! URLs taken apart, put back together and resolved against each other, by RFC 3986, on
+//! both backends. Written in Duckstruct, with no leaves.
 //!
 //! A `Url` keeps its path, query and fragment as written, still encoded: written back, it's
 //! the text it was parsed from (with its scheme and host in lowercase), an encoded `/`
-//! (`%2F`) in a path stays apart from a real one, and `join_url` works on the text as RFC
-//! 3986 says to. `query_pairs()` and `url_decode` decode. `user` and `password` are kept
+//! (`%2F`) in a path stays apart from a real one, and `join` works on the text as RFC
+//! 3986 says to. `query_pairs()` and `decode` decode. `user` and `password` are kept
 //! decoded, and encoded again when written.
 //!
 //! Decoding never fails, as a browser's doesn't: a `%` without two hex digits stays as it
-//! is, and bytes that aren't UTF-8 become `�`. `url_encode` writes a space as `%20`;
+//! is, and bytes that aren't UTF-8 become `�`. `encode` writes a space as `%20`;
 //! `encode_query` writes one as `+`, as a browser's form does, and `parse_query` reads `+`
 //! as a space.
 //!
@@ -53,8 +53,8 @@ trait UrlParts {
 impl UrlParts for Url {
   f to_string(self): string = {
     let info = if self.user == "" && self.password == "" { "" }
-      else if self.password == "" { url_encode(self.user) + "@" }
-      else { url_encode(self.user) + ":" + url_encode(self.password) + "@" }
+      else if self.password == "" { encode(self.user) + "@" }
+      else { encode(self.user) + ":" + encode(self.password) + "@" }
     let port = match self.port { Option::Some { value } => ":" + value, Option::None => "" }
     let authority = if __has_authority(self) { "//" + info + self.host + port } else { "" }
     let query = if self.query == "" { "" } else { "?" + self.query }
@@ -101,7 +101,7 @@ f __error(reason: string, url: string): Result<Url, UrlError> = Result::Err { er
 
 // `text` taken apart: a scheme, then a `:`, then the rest (`//` and a host, a path, a query
 // and a fragment).
-pub f parse_url(text: string): Result<Url, UrlError> = {
+pub f parse(text: string): Result<Url, UrlError> = {
   let end = __scheme_end(text)
   if end < 0 { __error("no scheme", text)? }
   else if !__printable(text) { __error("a space or a control character", text)? }
@@ -116,7 +116,7 @@ pub f parse_url(text: string): Result<Url, UrlError> = {
 }
 
 // What follows a scheme's `:`, or a reference without a scheme, taken apart: whether it has
-// a `//` and a host, a `?` and a `#`, as `join_url` needs to know.
+// a `//` and a host, a `?` and a `#`, as `join` needs to know.
 struct Reference {
   authority: boolean,
   user: string,
@@ -164,8 +164,8 @@ f __authority(text: string, whole: string): Result<Authority, UrlError> = {
   let info = if has_info { pieces.slice(0, pieces.length() - 1).join("@") } else { "" }
   let hostport = if has_info { pieces[pieces.length() - 1] } else { text }
   let colon = info.index_of(":")
-  let user = if colon < 0 { url_decode(info) } else { url_decode(info.slice(0, colon)) }
-  let password = if colon < 0 { "" } else { url_decode(info.slice(colon + 1)) }
+  let user = if colon < 0 { decode(info) } else { decode(info.slice(0, colon)) }
+  let password = if colon < 0 { "" } else { decode(info.slice(colon + 1)) }
   let bracketed = hostport.starts_with("[")
   let close = hostport.index_of("]")
   let c = hostport.index_of(":")
@@ -202,9 +202,9 @@ f __digits(s: string): number =
 // `reference` (a link, or a redirect's `location`) as a URL, taken as from `base`, by RFC
 // 3986: whole (with a scheme), from `//` and a host, a path from `/`, a path from where
 // `base`'s ends, a query, or a fragment. The path's `.` and `..` segments are taken out.
-pub f join_url(base: Url, reference: string): Result<Url, UrlError> =
+pub f join(base: Url, reference: string): Result<Url, UrlError> =
   if __scheme_end(reference) > 0 {
-    let u = parse_url(reference)?
+    let u = parse(reference)?
     Url {
       scheme: u.scheme, user: u.user, password: u.password, host: u.host, port: u.port,
       path: __without_dots(u.path), query: u.query, fragment: u.fragment,
@@ -253,15 +253,12 @@ f __without_dots(path: string): string =
     ended.join("/")
   }
 
-// What `url_encode` leaves as it is.
+// What `encode` leaves as it is.
 let __PLAIN = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
 
 // `text` as one part of a URL, a path's segment or a query's name or value: each byte but
 // letters, digits and `-._~` as `%` and two hex digits (a space as `%20`).
-pub f url_encode(text: string): string = __encode(text)
-
-// `url_encode`, for the `http` module's.
-pub f __encode(text: string): string =
+pub f encode(text: string): string =
   for b in text.to_bytes() |""| |acc| {
     let at = if b < 128 { __PLAIN.index_of([b].to_bytes().to_text_lossy()) } else { 0 - 1 }
     if at >= 0 { acc + __PLAIN.slice(at, at + 1) } else { acc + "%" + [b].to_bytes().to_hex().to_uppercase() }
@@ -269,7 +266,7 @@ pub f __encode(text: string): string =
 
 // `text` with each `%` and two hex digits as the byte they write. A `%` without two hex
 // digits stays, and bytes that aren't UTF-8 are `�`. A `+` stays a `+`.
-pub f url_decode(text: string): string = __decode(text, false)
+pub f decode(text: string): string = __decode(text, false)
 
 // A query's names and values, decoded, in order: `a=1&b=x+y` (or `?a=1&b=x+y`) is `a` with
 // "1" and `b` with "x y". A name without `=` has the value "".
@@ -287,11 +284,11 @@ pub f parse_query(text: string): [Pair] = {
 }
 
 // A query from names and values, as a form sends it: `name=value` joined by `&`, each
-// encoded as `url_encode` does, but a space as `+`.
+// encoded as `encode` does, but a space as `+`.
 pub f encode_query(pairs: [Pair]): string =
   (for p in pairs { __form(p.name) + "=" + __form(p.value) }).join("&")
 
-f __form(text: string): string = url_encode(text).replace("%20", "+")
+f __form(text: string): string = encode(text).replace("%20", "+")
 
 struct Decoding { data: bytes, skip: number }
 

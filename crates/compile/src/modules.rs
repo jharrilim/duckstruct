@@ -1718,17 +1718,17 @@ let b = Server {}.after(f(req: Request, res: Response) = "not a response")
   /// `url` and `mime`: what each function and method takes and gives, on both backends.
   #[test]
   fn url_and_mime_take_what_they_say() {
-    let program = r#"use url::{ parse_url, join_url, url_encode, url_decode, parse_query, encode_query, Url, UrlError }
-use mime::{ mime_type, parse_media_type, parse_media_types, MediaType, MimeError }
+    let program = r#"use url::{ parse, join, encode, decode, parse_query, encode_query, Url, UrlError }
+use mime
 f parts(u: Url): string = u.scheme + u.user + u.password + u.host + u.path + u.query + u.fragment + u.to_string()
-f joined(base: Url, link: string): Result<string, UrlError> = { let u = join_url(base, link)?; parts(u) }
-let u: Result<Url, UrlError> = parse_url("https://example.com/a?b=1")
+f joined(base: Url, link: string): Result<string, UrlError> = { let u = join(base, link)?; parts(u) }
+let u: Result<Url, UrlError> = parse("https://example.com/a?b=1")
 let port: Option<number> = match u { Result::Ok { value } => value.port, Result::Err { error } => Option::None }
 let pairs: [Pair] = parse_query("a=1") + (match u { Result::Ok { value } => value.query_pairs(), Result::Err { error } => [] })
-let text: string = url_encode("a b") + url_decode("a%20b") + encode_query(pairs)
-let t: Option<string> = mime_type("a.png")
-let m: Result<MediaType, MimeError> = parse_media_type("text/html; charset=utf-8")
-let ms: Result<[MediaType], MimeError> = parse_media_types("text/html, */*")
+let text: string = encode("a b") + decode("a%20b") + encode_query(pairs)
+let t: Option<string> = mime::type_of("a.png")
+let m: Result<mime::MediaType, mime::MimeError> = mime::parse("text/html; charset=utf-8")
+let ms: Result<[mime::MediaType], mime::MimeError> = mime::parse_list("text/html, */*")
 let charset: Option<string> = match m { Result::Ok { value } => value.param("charset"), Result::Err { error } => Option::None }
 let kind: string = match m { Result::Ok { value } => value.kind + value.to_string(), Result::Err { error } => error.message() }
 print(port)
@@ -1744,7 +1744,7 @@ print(match u { Result::Ok { value } => joined(value, "../c"), Result::Err { err
       assert!(t.diagnostics.bundle.items.is_empty(), "{backend:?}: {out}");
     }
     let (_, out) = check(
-      "use url::{ parse_url, encode_query }\nuse mime::{ mime_type }\nprint(parse_url(5))\nprint(encode_query([\"a=1\"]))\nprint(mime_type(b\"a.png\"))\n",
+      "use url::{ parse, encode_query }\nuse mime\nprint(parse(5))\nprint(encode_query([\"a=1\"]))\nprint(mime::type_of(b\"a.png\"))\n",
       &[],
     );
     assert_eq!(out.matches("error[").count(), 3, "{out}");

@@ -9,8 +9,8 @@ use geometry::units::{ Unit as U, double as twice }
 let none = "x".slice(0, 0)
 
 // A standard library module's functions and types.
-print(url::url_decode("a%20b" + none))
-let parsed: Result<url::Url, url::UrlError> = url::parse_url("http://example.com/p" + none)
+print(url::decode("a%20b" + none))
+let parsed: Result<url::Url, url::UrlError> = url::parse("http://example.com/p" + none)
 print(match parsed { Result::Ok { value } => value.host, Result::Err { error } => error.message() })
 print(url::encode_query([url::Pair { name: "q", value: "a b" + none }]))
 
@@ -36,5 +36,5 @@ print(geometry::units::double(1))
 // A local named like a module: after `::`, the name is still the module's.
 let url = "a local"
 f also(units: number) = units + units::double(units)
-print(url + " " + url::url_encode("a b"))
+print(url + " " + url::encode("a b"))
 print(also(2))
