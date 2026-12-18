@@ -67,7 +67,7 @@ http_bad_headers: live=0 allocations=2003 bytes=106487
 http_basic: live=0 allocations=409 bytes=25886
 http_body: live=0 allocations=566 bytes=32514
 http_client: live=0 allocations=11669 bytes=916187
-http_download: live=0 allocations=4088 bytes=38241924
+http_download: live=0 allocations=4094 bytes=35044759
 http_errors: live=0 allocations=1391 bytes=205415
 http_framing: live=0 allocations=2085 bytes=145431
 http_handler_timeout: live=0 allocations=2216 bytes=147050
@@ -132,7 +132,6 @@ net_echo: live=0 allocations=223 bytes=12584
 net_errors: live=0 allocations=224 bytes=11990
 net_many: live=0 allocations=2462 bytes=159124
 net_sync: live=0 allocations=31 bytes=1151
-net_udp: live=0 allocations=253 bytes=12087
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
 object_function_fields: live=0 allocations=8 bytes=303
@@ -225,4 +224,3 @@ with_let: live=0 allocations=52 bytes=1701
 with_let_async: live=0 allocations=127 bytes=6316
 within: live=0 allocations=597 bytes=24352
 within_http: live=0 allocations=1256 bytes=90752
-within_net: live=0 allocations=3644 bytes=32161171

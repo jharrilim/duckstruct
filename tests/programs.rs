@@ -11,7 +11,8 @@
 //! Each program runs in its own temporary directory, so it can write and read files.
 //!
 //! A program can opt out of one backend for a known gap with a leading comment line:
-//! `// skip-llvm: reason` or `// skip-js: reason`.
+//! `// skip-llvm: reason` or `// skip-js: reason`. One whose allocations depend on the
+//! machine it runs on has a `// memory-varies: reason` line (see `programs_llvm_memory`).
 //!
 //! Each program must print something worked out when it runs, or start with a
 //! `// folds: reason` line saying it's about what the checker decides (see
@@ -1229,6 +1230,9 @@ print(run("true").await?.ok())
 /// must end with nothing live (globals are released before the count). Each line of the
 /// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are
 /// the measuring stick for reusing memory in place (docs/design/memory-management.md).
+/// A program with a `// memory-varies: reason` line is still checked for what it leaves, but
+/// left out of the snapshot: what it allocates depends on the machine it runs on (its hosts
+/// file, its network), so a count recorded on one would fail on another.
 #[cfg(feature = "llvm")]
 #[test]
 fn programs_llvm_memory() {
@@ -1247,6 +1251,9 @@ fn programs_llvm_memory() {
       .ok_or_else(|| format!("no memory report on stderr:\n{}", stderr))?;
     if !counts.starts_with("live=0 ") {
       return Err(format!("memory still in use at exit: {}", counts));
+    }
+    if leading_comment(program, "// memory-varies:").is_some() {
+      return Ok(stdout);
     }
     reports
       .borrow_mut()

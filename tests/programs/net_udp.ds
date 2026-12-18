@@ -1,4 +1,5 @@
 // skip-js: `net` needs a native build
+// memory-varies: `localhost` is one address or two (`::1` too), by the system's hosts file
 // UDP: datagrams between two sockets in one program, each kept whole and told apart, with
 // who sent it; a name looked up to send to; and what goes wrong.
 use net::{ bind }
