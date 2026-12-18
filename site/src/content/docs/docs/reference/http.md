@@ -5,7 +5,7 @@ description: HTTP/1.1 servers, with routes, path parameters, middleware, and res
 
 ```duckstruct nocheck
 use http::{ Server, Timeouts, serve, serve_on, text, html, json, send, redirect, Request, Response, Pair }
-use http::{ Part, FormError, Client }
+use http::{ Part, FormError, Client, Cookie }
 ```
 
 `http` is a builtin module: `use http::...` means this one, not an `http.ds` of your own.
@@ -262,6 +262,8 @@ pub struct Pair { name: string, value: string }   // the url module's
 | `req.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
 | `req.form()` | the body as an HTML form sends it, a `Result<[Pair], FormError>` (see [Forms](#forms)) |
 | `req.multipart()` | the parts of a `multipart/form-data` body, a `Result<[Part], FormError>` (see [Forms](#forms)) |
+| `req.cookie(name)` | the value of the cookie of that name the browser sent, an `Option<string>` (see [Cookies](#cookies)) |
+| `req.cookies()` | every cookie it sent, a `[Pair]` in order |
 
 ### Forms
 
@@ -364,8 +366,8 @@ let moved = redirect(301, "/notes").with_header("cache-control", "no-store")
 print(moved.headers.length())     // 2
 ```
 
-A header's name can be sent more than once, as `set-cookie` is for each cookie. Add those
-with `with_header`, and use `set_header` for one there should be only one of, such as a
+A header's name can be sent more than once, as `set-cookie` is for each cookie ([Cookies](#cookies)
+has `with_cookie` for those). Add those with `with_header`, and use `set_header` for one there should be only one of, such as a
 `content-type` other than the one `text` gives:
 
 ```duckstruct
@@ -384,6 +386,101 @@ print(res.header_values("location").length())         // 0
 A response with a line break in a header's value, or a name that can't be a header's, isn't
 sent: the client gets `500 Internal Server Error`, and stderr says which header it was.
 Otherwise text from a request, such as where to redirect to, could add headers of its own.
+
+## Cookies
+
+A browser keeps a cookie a response sets, and sends it back with each request to the site.
+`req.cookie(name)` reads one; `res.with_cookie(c)` sets one, and `res.clear_cookie(name)`
+tells the browser to drop it:
+
+```duckstruct nocheck
+pub struct Cookie {
+  name: string,
+  value: string,
+  path: string = "/",        // sent with requests under this path ("" for the browser's default)
+  domain: string = "",       // and to this domain's subdomains; "" for this host only
+  max_age: number = -1,      // seconds to keep it; below 0, until the browser closes
+  http_only: boolean = true, // hidden from scripts in the page
+  secure: boolean = false,   // sent only over HTTPS
+  same_site: string = "Lax", // "Lax", "Strict" or "None"
+}
+```
+
+```duckstruct
+use http::{ text, Request, Pair, Cookie }
+
+let res = text(200, "saved")
+  .with_cookie(Cookie { name: "theme", value: "dark", max_age: 31536000 })
+  .clear_cookie("old")
+for v in res.header_values("set-cookie") print(v)
+// theme=dark; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax
+// old=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax
+
+let req = Request {
+  method: "GET", target: "/", path: "/", query: [], body: b"", params: [], remote: "",
+  headers: [Pair { name: "cookie", value: "theme=dark; lang=en" }],
+}
+print(req.cookie("lang"))            // Option::Some { value: "en" }
+print(req.cookies().length())        // 2
+```
+
+- A value can be any text: it's percent-encoded in the header and decoded when read, so a
+  `;`, a space or a line break in it can't end it or start another header. Quotes around a
+  value sent are taken off.
+- `same_site` decides whether the browser sends the cookie with requests another site
+  starts: with `"Lax"` only when following a link here, with `"Strict"` never, with
+  `"None"` always, which browsers allow only with `secure`. `"Lax"` keeps another site's
+  forms from posting as your logged-in user.
+- `clear_cookie(name, path = "/", domain = "")` has to be given the path and domain the
+  cookie was set with.
+- A name that isn't an HTTP token (letters, digits and ``!#$%&'*+-.^_`|~``), a `;` or a control
+  character in a path or domain, a `same_site` other than those three, or `"None"` without
+  `secure`, stops the program with a message: they're written in the code, not sent.
+- Turn `secure` on for a site served over HTTPS. It's off by default so that a server on
+  `http://localhost` works.
+
+### A login in a signed cookie
+
+A cookie comes back as the browser has it, and anyone can change what their browser has.
+To know who's logged in, keep the user in a token [`crypto`](../crypto/#signed-tokens)'s
+`sign_token` signs, which `verify_token` takes back only unchanged and only from the same
+secret:
+
+```duckstruct nocheck
+use http::{ Server, text, redirect, Request, Cookie }
+use crypto::{ sign_token, verify_token }
+use os::{ env, eprint, exit }
+
+let secret = match env("SESSION_SECRET") {   // a long random string, kept out of the source
+  Option::Some { value } => value.to_bytes(),
+  Option::None => { eprint("SESSION_SECRET isn't set"); exit(1); b"" },
+}
+let week = 604800
+
+f user(req: Request): Option<string> = match req.cookie("session") {
+  Option::Some { value } => match verify_token(value, secret, max_age = week, purpose = "session") {
+    Result::Ok { value } => Option::Some { value },
+    Result::Err { error } => Option::None,
+  },
+  Option::None => Option::None,
+}
+
+let server = Server {}
+  .post("/login", f(req: Request) = {
+    // ... check the password with `crypto::verify_password` ...
+    redirect(303, "/").with_cookie(Cookie {
+      name: "session", value: sign_token("daisy", secret, purpose = "session"), max_age: week,
+    })
+  })
+  .post("/logout", f(req: Request) = redirect(303, "/").clear_cookie("session"))
+  .get("/", f(req: Request) = match user(req) {
+    Option::Some { value } => text(200, "hello, " + value),
+    Option::None => redirect(303, "/login"),
+  })
+```
+
+The payload is signed, not hidden: anyone with the cookie can read it. Put an id in it, not
+a secret. To log everyone out at once, change the secret.
 
 ## Streaming a response
 

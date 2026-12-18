@@ -1,11 +1,11 @@
 ---
 title: crypto
-description: SHA-256 and SHA-512 digests, HMACs, password hashing, and comparing secrets safely.
+description: SHA-256 and SHA-512 digests, HMACs, password hashing, signed tokens, and comparing secrets safely.
 ---
 
 ```duckstruct nocheck
 use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt,
-  hash_password, verify_password, CryptoError }
+  hash_password, verify_password, CryptoError, sign_token, verify_token, TokenError }
 ```
 
 `crypto` is a builtin module, on both backends: `use crypto::...` means this one, not a
@@ -23,6 +23,8 @@ JavaScript, so it works in any browser, secure page or not.
 | `pbkdf2_sha256(password, salt, iterations, length = 32)` | a `Task<bytes>`: PBKDF2-HMAC-SHA256's `length` bytes |
 | `scrypt(password, salt, cost = Scrypt {}, length = 32)` | a `Task<bytes>`: scrypt's `length` bytes |
 | `hash_password(password)` | a `Task<string>`: the password hashed for storing |
+| `sign_token(payload, secret, purpose = "")` | a `string`: `payload` and the time, signed (see [Signed tokens](#signed-tokens)) |
+| `verify_token(token, secret, max_age = -1, purpose = "")` | a `Result<string, TokenError>`: the payload of a token that's unchanged and young enough |
 | `verify_password(password, stored)` | a `Task<Result<boolean, CryptoError>>`: whether `password` is the one `stored` was made from |
 
 ```duckstruct
@@ -59,6 +61,45 @@ print(equal(mac, hmac_sha256(key, "user=8".to_bytes())))           // false
 A key may be any length: one longer than the hash's block (64 bytes for SHA-256, 128 for
 SHA-512) is hashed first, as RFC 2104 says. Use a random one, from
 [`random`](../random/)'s `bytes(32)`, kept secret.
+
+## Signed tokens
+
+A signed token carries some text (a user's id, an email address to confirm) to someone and
+back, and shows it wasn't changed on the way: `sign_token` adds the time and an HMAC under
+a secret only the program has, and `verify_token` gives the text back only if the HMAC is
+right. It's what a [signed cookie](../http/#a-login-in-a-signed-cookie) keeps a login in, and
+what a password reset link carries.
+
+```duckstruct
+use crypto::{ sign_token, verify_token }
+
+let secret = "0123456789abcdef0123456789abcdef".to_bytes()   // for a real one, see below
+let token = sign_token("user 7", secret, purpose = "reset")
+print(token.split(".")[0])   // dXNlciA3
+
+match verify_token(token, secret, max_age = 3600, purpose = "reset") {
+  Result::Ok { value } => print(value),                           // user 7
+  Result::Err { error } => print(error.message()),
+}
+match verify_token(token.replace("dXNlciA3", "dXNlciA4"), secret, purpose = "reset") {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),   // the token's signature doesn't match
+}
+```
+
+- A token is `<payload>.<seconds>.<mac>`: the payload's UTF-8 in base64url, the Unix time it
+  was signed at, and the HMAC-SHA256, so it can go in a URL or a cookie as it is.
+  **Anyone can read the payload**: signing stops it being changed, not read.
+- `max_age` is how many seconds old a token may be; below 0, the default, any age. It's
+  checked when verifying, so it can change without making new tokens.
+- `purpose` keeps tokens for different things apart: one signed for `"reset"` isn't taken
+  as a `"session"`, even under the same secret. Give each use its own.
+- `verify_token` gives `Err` with a `TokenError` (`reason`, and `expired`, true when the
+  token was only too old) for a token that was changed, signed with another secret or
+  purpose, isn't a token, or is too old.
+- The secret is 16 bytes or more, or the program stops: a short one can be guessed. Make
+  one with `random::bytes(32)` and keep it out of the source, in an environment variable,
+  say, as hex or base64. Changing it makes every token made with the old one fail.
 
 ## Passwords
 

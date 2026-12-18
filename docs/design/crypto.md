@@ -1,7 +1,8 @@
 # Hashes and passwords: the `crypto` module
 
 Status: built, all five steps. Users' docs: the reference page
-(`site/.../reference/crypto.md`), listed on the modules page.
+(`site/.../reference/crypto.md`), listed on the modules page. Signed tokens
+(`sign_token`, `verify_token`) came after, for cookies: [cookies.md](cookies.md).
 
 Asked for in [jharrilim/duckstruct#30](https://github.com/jharrilim/duckstruct/issues/30): what a
 web app needs to log people in and to name files by their content.
