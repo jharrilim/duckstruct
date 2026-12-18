@@ -1,0 +1,40 @@
+// SHA-256, SHA-512 and their HMACs against FIPS 180-4's and RFC 4231's vectors, with the
+// inputs read when the program runs, and `equal`.
+use crypto::{ sha256, sha512, hmac_sha256, hmac_sha512, equal }
+
+struct Input { abc: string, jefe: string, want: string, hi: string, big_key: string, n: i32 }
+let input = match Input::decode("{\"abc\": \"abc\", \"jefe\": \"Jefe\", \"want\": \"what do ya want for nothing?\", \"hi\": \"Hi There\", \"big_key\": \"Test Using Larger Than Block-Size Key - Hash Key First\", \"n\": 1000000}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { abc: "", jefe: "", want: "", hi: "", big_key: "", n: 0 },
+}
+let empty = "".to_bytes()
+let abc = input.abc.to_bytes()
+print(sha256(empty).to_hex())
+print(sha256(abc).to_hex())
+print(sha512(empty).to_hex())
+print(sha512(abc).to_hex())
+// Two blocks' worth, and a length that leaves no room for the padding in the first block.
+let long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".to_bytes()
+print(sha256(long).to_hex())
+print(sha512(("a".repeat(input.n / 10000 + 11)).to_bytes()).to_hex())
+// A million `a`s.
+let million = "a".repeat(input.n).to_bytes()
+print(sha256(million).to_hex())
+print(sha512(million).to_hex())
+// RFC 4231's cases 1, 2 and 6.
+let eleven = (for i in 0..20 { 11u8 }).to_bytes()
+print(hmac_sha256(eleven, input.hi.to_bytes()).to_hex())
+print(hmac_sha512(eleven, input.hi.to_bytes()).to_hex())
+print(hmac_sha256(input.jefe.to_bytes(), input.want.to_bytes()).to_hex())
+print(hmac_sha512(input.jefe.to_bytes(), input.want.to_bytes()).to_hex())
+let aa = (for i in 0..131 { 170u8 }).to_bytes()
+print(hmac_sha256(aa, input.big_key.to_bytes()).to_hex())
+print(hmac_sha512(aa, input.big_key.to_bytes()).to_hex())
+// An empty key.
+print(hmac_sha256(empty, abc).to_hex())
+print(sha256(abc).length())
+print(sha512(abc).length())
+print(equal(sha256(abc), sha256(input.abc.to_bytes())))
+print(equal(sha256(abc), sha256(empty)))
+print(equal(sha256(abc), sha512(abc)))
+print(equal(empty, "".to_bytes()))

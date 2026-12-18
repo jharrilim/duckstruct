@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{backtrace, maps, mbedtls, net, sort, sqlite, tasks, Needs};
+use codegen::llvm::{backtrace, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -148,6 +148,9 @@ pub(crate) fn link_executable(
   if needs.tls {
     runtime("tls", mbedtls::RUNTIME_C);
   }
+  if needs.crypto {
+    runtime("crypto", crypto::RUNTIME_C);
+  }
   if needs.maps {
     runtime("map", maps::RUNTIME_C);
   }
@@ -183,15 +186,17 @@ pub(crate) fn link_executable(
     parts.objects.extend(built.objects);
     parts.threads = true;
   }
-  if needs.tls {
+  if needs.tls || needs.crypto {
     let built = compiled(&mbedtls_library(), &compiler, &cache)?;
     parts
       .includes
       .extend(mbedtls::INCLUDES.iter().map(|dir| built.dir.join(dir)));
     parts.objects.extend(built.objects);
-    parts.defines.push("-DDS_TLS");
     parts.defines.extend(mbedtls::OPTIONS);
     parts.link_flags.push(DROP_UNUSED);
+  }
+  if needs.tls {
+    parts.defines.push("-DDS_TLS");
   }
   if needs.testing {
     parts.defines.push("-DDS_TESTING");

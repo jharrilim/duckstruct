@@ -21,6 +21,7 @@ mod array;
 pub mod backtrace;
 pub mod builtins;
 mod bytes_methods;
+pub mod crypto;
 mod functions;
 mod io;
 mod kinds;
@@ -46,6 +47,8 @@ pub(crate) use kinds::{FuncShape, Kind, Shape};
 pub struct Needs {
   /// It can make a TLS connection (`mbedtls`), rather than only use the `net` module.
   pub tls: bool,
+  /// It hashes (`crypto.c`, over `mbedtls`).
+  pub crypto: bool,
   /// It can cancel tasks (`cancel.c`).
   pub cancel: bool,
   /// It uses maps (`map.c`).
@@ -273,6 +276,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         &module,
         &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
       ),
+      crypto: crypto::functions().any(|f| module::uses(&module, &f)),
       cancel: module::uses(&module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),

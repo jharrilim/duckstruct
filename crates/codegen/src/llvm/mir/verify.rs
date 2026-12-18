@@ -570,10 +570,11 @@ fn check_kinds(
       expect(*index, "a number", |k| k == Kind::Number);
     }
     Op::ReadFileAsync(p) => expect(*p, "a string path", |k| k == Kind::Str),
-    Op::Net(..) | Op::Sqlite(..) => {
+    Op::Net(..) | Op::Sqlite(..) | Op::Crypto(..) => {
       let (params, args) = match op {
         Op::Net(net, args) => (net.params(), args),
         Op::Sqlite(sqlite, args) => (sqlite.params(), args),
+        Op::Crypto(crypto, args) => (crypto.params(), args),
         _ => return,
       };
       if args.len() != params.len() {

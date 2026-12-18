@@ -95,6 +95,11 @@ pub static JS_RUNTIMES: &[JsRuntimeAsset] = &[
     id: "random",
     source: include_str!("js/random.js"),
   },
+  // The `crypto` module's hashes, in pure JavaScript (`Duckstruct.Lib.Crypto`).
+  JsRuntimeAsset {
+    id: "crypto",
+    source: include_str!("js/crypto.js"),
+  },
   // Whose turn it is among a file's tests (`Duckstruct.Lib.Testing`).
   JsRuntimeAsset {
     id: "testing",
@@ -244,6 +249,7 @@ register_stdlib! {
   }
   modules {
     base64 => base64::DESCRIPTOR;
+    crypto => crypto::DESCRIPTOR;
     file => file::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
