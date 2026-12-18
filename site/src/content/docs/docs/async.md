@@ -70,6 +70,17 @@ let both = await { a: read("a.txt"), b: read("b.txt") }
 print(a? + " " + b? + " " + both.b?)
 ```
 
+To wait for only the first of them to finish, use [`race`](../reference/task/), from the
+`task` module. The others are cancelled:
+
+```duckstruct
+use task::{ race }
+use time::{ sleep }
+
+f answer(from: string, ms: number) = { sleep(ms).await; "from " + from }
+print(race([answer("east", 50), answer("west", 5)]).await)   // from west
+```
+
 To wait for a time rather than for work, use [`sleep`](../reference/time/), from the `time`
 module.
 

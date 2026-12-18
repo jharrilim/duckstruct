@@ -11,7 +11,9 @@
  * - A task that ends hands those it started that are still going to the one that started it,
  *   which may have been given them.
  * - The tasks a runtime makes for what the system does (a read, a timer) have records like
- *   any other, but no code of their own: cancelling one takes it out of whatever it's in. */
+ *   any other, but no code of their own: cancelling one takes it out of whatever it's in.
+ * - A `race` (`task`'s) is one of those: it ends when the first of its tasks does, and
+ *   cancels the rest. Cancelling it cancels them all. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +32,7 @@ typedef struct {
 } task;
 
 struct watch;
+struct racer;
 typedef struct record {
   task *task;
   struct record *starter, *first, *last, *next, *previous;
@@ -39,7 +42,18 @@ typedef struct record {
   int cancelled;
   struct watch *watches; /* who gives up on it, and when */
   struct watch *gives_up; /* for a `within`'s own task: what it's waiting for */
+  struct racer *racers;   /* the races it's in */
+  struct racer *race;     /* for a race's own task: those in it, until it's decided */
+  int decided;
 } record;
+
+/* One task in a race: the `index`th of those in `race`. */
+typedef struct racer {
+  struct racer *next_on; /* the next in a race on the same task */
+  struct racer *next;    /* the next in the same race */
+  record *on, *race;
+  double index;
+} racer;
 
 /* A `within`: `leaf` ends when `on` does, or when its time is up. An `until_signal` is one
  * with no time (`signals.c`), whose `n` is the signal that came, for its `leaf`. */
@@ -59,8 +73,8 @@ void ds_net_done(void *task, int ok);
 void ds_net_time(void *watch, double ms);
 void ds_net_untime(void *watch);
 void ds_net_drop(void *task);
-#ifdef DS_SIGNALS
 void ds_net_end_with(void *task, int ok, double n, const char *text);
+#ifdef DS_SIGNALS
 /* `signals.c`'s: an `until_signal` waits for the signals in `mask`, or is over. */
 void ds_signals_until(void *watch, double mask);
 void ds_signals_unwatch(void *watch);
@@ -126,10 +140,40 @@ static void forget(watch *w) {
 #endif
 }
 
+static void cancel(record *r);
+
+/* Race `race` is over: those in it are no longer, and are cancelled, but for `winner`. */
+static void end_race(record *race, record *winner) {
+  race->decided = 1;
+  racer *x = race->race;
+  race->race = NULL;
+  /* All out first: cancelling one doesn't end it, but leaves nothing to undo. */
+  for (racer *y = x; y; y = y->next) {
+    racer **at = &y->on->racers;
+    while (*at != y) at = &(*at)->next_on;
+    *at = y->next_on;
+  }
+  while (x) {
+    racer *next = x->next;
+    if (x->on != winner) cancel(x->on);
+    free(x);
+    x = next;
+  }
+}
+
 /* `t` is ending, with a value or not. */
 void ds_task_ended(void *t) {
   record *r = *record_of(t);
   if (!r) return;
+  /* It wins the races it's in. Those cancelled go on before whoever waits for the race, as
+   * its end is only queued. */
+  while (r->racers) {
+    racer *x = r->racers;
+    record *race = x->race;
+    double index = x->index;
+    end_race(race, r);
+    ds_net_end_with(race->task, 1, index, "");
+  }
   while (r->first) {
     record *child = r->first;
     unlink_from_starter(child);
@@ -166,6 +210,12 @@ static void cancel(record *r) {
     forget(w);
     free(w);
     ds_net_done(r->task, 0);
+  } else if (r->race) {
+    /* A race no task has won: they're all cancelled. */
+    end_race(r, NULL);
+    ds_net_done(r->task, 0);
+  } else if (r->decided) {
+    /* A race that's over, though its end hasn't come yet: it comes as it is. */
   } else if (r->waits_for) {
     /* Its code goes on now, rather than when what it's waiting for ends. (If that has ended,
      * it's going on already.) */
@@ -256,4 +306,37 @@ void ds_out_of_time(void *of) {
 #endif
   (void)n;
   ds_net_done(leaf, 0);
+}
+
+/* `leaf` is a race (`task`'s `race`), which `ds_task_race_add` puts tasks in. */
+void ds_task_race(void *leaf) {
+  ds_net_hold();
+  (void)leaf;
+}
+
+/* Puts `t` in race `leaf`, as its `index`th: one that's ended already wins it, and one put
+ * in a race that's over is cancelled at once. */
+void ds_task_race_add(void *leaf, void *t, double index) {
+  record *race = *record_of(leaf);
+  record *on = *record_of(t);
+  if (!race || race->decided) {
+    if (on) cancel(on);
+    return;
+  }
+  if (!on) {
+    end_race(race, NULL);
+    ds_net_end_with(leaf, 1, index, "");
+    return;
+  }
+  racer *x = calloc(1, sizeof *x);
+  if (!x) abort();
+  x->on = on;
+  x->race = race;
+  x->index = index;
+  x->next_on = on->racers;
+  on->racers = x;
+  /* At the end, so they're cancelled in order. */
+  racer **at = &race->race;
+  while (*at) at = &(*at)->next;
+  *at = x;
 }

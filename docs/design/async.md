@@ -193,7 +193,8 @@ The blocking variants (for `sync`) call the C library directly.
    API (connections first, HTTP later). Revisit whether to link libuv into the runtime
    then.
 3. **Later, with error handling:** scopes that wait for the tasks started in them, a
-   "first to finish" (`first([...])`), and `for await` over streams.
+   "first to finish" (`first([...])`, built as `task::race`, see
+   [cancelling.md](cancelling.md#race)), and `for await` over streams.
 
 ## Decisions
 

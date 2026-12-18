@@ -1,8 +1,8 @@
 // Tasks that can be cancelled (see docs/design/cancelling.md): a promise can't be stopped, so
 // an async function that has been cancelled stops itself, at an `await`. Loaded only when a
-// program can cancel one (it uses `time`'s `within`), whose async functions then run through
-// `run`, and their `await`s through `wait` and `on`. All assignments are idempotent so the
-// same file may be embedded multiple times.
+// program can cancel one (it uses `time`'s `within` or `task`'s `race`), whose async
+// functions then run through `run`, and their `await`s through `wait` and `on`. All
+// assignments are idempotent so the same file may be embedded multiple times.
 
 var Duckstruct = (typeof Duckstruct === "object" && Duckstruct) || {};
 Duckstruct.Lib = Duckstruct.Lib || {};
@@ -148,6 +148,47 @@ Duckstruct.Lib.Tasks =
           },
           function () {
             clearTimeout(timer);
+          },
+        );
+      },
+      // `task`'s `race`: a task that ends when the first of `promises` does, with which one
+      // as `n`, once the others are cancelled and have ended. Cancelling it cancels them all.
+      race: function (promises) {
+        var over = false;
+        function cancelAll(except, then) {
+          var left = 1;
+          function one() {
+            if (--left === 0) then();
+          }
+          promises.forEach(function (p) {
+            var task = p && p.__ds_task;
+            if (p === except || !task || task.ended) return;
+            cancel(task);
+            // (One the system does has ended now; one with code of its own ends when it
+            // gets to go on.)
+            if (task.ended) return;
+            left++;
+            p.then(one, one);
+          });
+          one();
+        }
+        return leaf(
+          function (done) {
+            promises.forEach(function (p, i) {
+              function ended() {
+                if (over) return;
+                over = true;
+                cancelAll(p, function () {
+                  done({ ok: true, n: i });
+                });
+              }
+              Promise.resolve(p).then(ended, ended);
+            });
+          },
+          function () {
+            if (over) return;
+            over = true;
+            cancelAll(null, function () {});
           },
         );
       },

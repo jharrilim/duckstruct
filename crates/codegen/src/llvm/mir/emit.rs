@@ -139,7 +139,7 @@ pub(crate) fn build_module<'ctx>(
     .flat_map(|(f, b)| b.insts.iter().map(move |i| (f, i)))
     .find_map(|(f, i)| match (&i.op, i.dest) {
       (Op::Net(op, _), Some(dest)) if op.is_async() => Some(f.kind(dest)),
-      (Op::Within { .. }, Some(dest)) => Some(f.kind(dest)),
+      (Op::Within { .. } | Op::Race, Some(dest)) => Some(f.kind(dest)),
       _ => None,
     });
   // A program can start others (`os::spawn`), or take its stdin (`os::stdin`), without ever
@@ -1204,6 +1204,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
           value(task).into_pointer_value(),
         )?;
         Some(leaf.into())
+      }
+      Op::Race => {
+        let net = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let leaf = net.new_task(builder, func.kind(dest.expect("a task")))?;
+        Tasks { context, module }.race(builder, leaf)?;
+        Some(leaf.into())
+      }
+      Op::RaceAdd { race, task, index } => {
+        Tasks { context, module }.race_add(
+          builder,
+          value(race).into_pointer_value(),
+          value(task).into_pointer_value(),
+          value(index).into_float_value(),
+        )?;
+        None
       }
       Op::AwaitBlocking(t) => {
         let Kind::Task(id) = func.kind(*t) else {

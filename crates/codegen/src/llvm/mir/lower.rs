@@ -1695,6 +1695,58 @@ impl Lowerer<'_, '_> {
     Ok(done)
   }
 
+  /// `__task_race(xs)`: a task of kind `kind` that ends when the first of the tasks in array
+  /// `xs` does, the others cancelled, with its index as `n`. An element that's a value
+  /// already (a union member that isn't a task) is a task that ends on the next turn; an
+  /// array of no tasks at all, one of values, is won by the first.
+  fn race(&mut self, b: &mut FunctionBuilder, xs: Var, kind: Kind) -> Result<Var, String> {
+    let elem = self.array_elem(b.kind(xs))?;
+    let has_tasks = elem.is_some_and(|elem| {
+      self
+        .generator
+        .members(elem)
+        .iter()
+        .any(|m| matches!(m, Kind::Task(_)))
+    });
+    let (Some(elem), true) = (elem, has_tasks) else {
+      let now = b.emit(Kind::Number, Op::Number(0.0));
+      return Ok(b.emit(kind, Op::Net(NetOp::Sleep, vec![now])));
+    };
+    let race = b.emit(kind, Op::Race);
+    let len = b.emit(Kind::Int, Op::ArrayLen(xs));
+    let start = b.emit(Kind::Int, Op::Int(0));
+    let (header, body, exit) = (b.block(), b.block(), b.block());
+    let i = b.block_param(header, Kind::Int, Some("i"));
+    b.jump(header, vec![start]);
+    b.switch_to(header);
+    let more = b.emit(Kind::Bool, Op::IntLt(i, len));
+    b.branch(more, (body, vec![]), (exit, vec![]));
+    b.switch_to(body);
+    let index = b.emit(Kind::Number, Op::IntToNumber(i));
+    let t = b.emit(elem, Op::ArrayGet(xs, i));
+    let add = |b: &mut FunctionBuilder, task: Var| {
+      let task = match b.kind(task) {
+        Kind::Task(_) => task,
+        _ => {
+          let now = b.emit(Kind::Number, Op::Number(0.0));
+          b.emit(kind, Op::Net(NetOp::Sleep, vec![now]))
+        }
+      };
+      b.emit_void(Op::RaceAdd { race, task, index });
+      b.emit(Kind::Int, Op::Int(0))
+    };
+    if matches!(elem, Kind::Task(_)) {
+      add(b, t);
+    } else {
+      self.switch_on_union(b, t, |_, b, member, _| Ok(add(b, member)))?;
+    }
+    let one = b.emit(Kind::Int, Op::Int(1));
+    let next = b.emit(Kind::Int, Op::IntAdd(i, one));
+    b.jump(header, vec![next]);
+    b.switch_to(exit);
+    Ok(race)
+  }
+
   /// Waits for `task`, in a program that can cancel tasks: the blocks to leave in, and to go
   /// on in with its result.
   /// Task `task` as a task of kind `to` (a `Task<i32>` where a `Task<number>` is
@@ -3642,6 +3694,16 @@ impl Lowerer<'_, '_> {
           }
           let now = b.emit(Kind::Number, Op::Number(0.0));
           return Ok(b.emit(kind, Op::Net(NetOp::Sleep, vec![now])));
+        }
+        // `task`'s `race`, on an array of tasks. (In a blocking version they're values
+        // already: the first wins.)
+        ("__task_race", [tasks]) if is_external => {
+          let tasks = self.expr(b, tasks, scope)?;
+          let kind = match self.generator.kind_from_ty(ty) {
+            Some(kind @ Kind::Task(_)) => kind,
+            _ => return Err("LLVM backend: `race` gives a task with no layout".to_string()),
+          };
+          return self.race(b, tasks, kind);
         }
         // The `net` module's leaves: the socket runtime's (`llvm::net`). Most give a task,
         // which a blocking version awaits like any other, running the scheduler.

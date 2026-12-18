@@ -1676,8 +1676,8 @@ void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_
 }
 #endif
 
-#if defined(DS_PROCESS) || defined(DS_SIGNALS)
-/* For `process.c` and `signals.c`: the same, with a number and a copy of `text`. */
+#if defined(DS_PROCESS) || defined(DS_SIGNALS) || defined(DS_CANCEL)
+/* For `process.c`, `signals.c` and `cancel.c`: the same, with a number and a copy of `text`. */
 void ds_net_end_with(void *task, int ok, double n, const char *text) {
   ready(task, ok, n, NULL, 0, "");
   if (*text) ready_tail->from = copy(text, (int64_t)strlen(text) + 1);

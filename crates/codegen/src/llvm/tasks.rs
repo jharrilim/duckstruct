@@ -72,6 +72,8 @@ mod hooks {
   pub const LET_GO: &str = "ds_task_let_go";
   pub const LOST: &str = "ds_task_lost";
   pub const WITHIN: &str = "ds_task_within";
+  pub const RACE: &str = "ds_task_race";
+  pub const RACE_ADD: &str = "ds_task_race_add";
 }
 /// The queue's own function, which `cancel.c` calls.
 pub(crate) const READY_PUSH_NODE: &str = "ds_ready_push_node";
@@ -171,6 +173,11 @@ impl<'ctx> Tasks<'_, 'ctx> {
         hooks::WITHIN,
         void.fn_type(&[ptr.into(), f64_t.into(), ptr.into()], false),
       ),
+      (hooks::RACE, void.fn_type(&[ptr.into()], false)),
+      (
+        hooks::RACE_ADD,
+        void.fn_type(&[ptr.into(), ptr.into(), f64_t.into()], false),
+      ),
     ] {
       self.module.add_function(name, ty, Some(Linkage::External));
     }
@@ -232,6 +239,28 @@ impl<'ctx> Tasks<'_, 'ctx> {
   ) -> Result<(), String> {
     self
       .hook(b, hooks::WITHIN, &[leaf.into(), ms.into(), task.into()])
+      .map(|_| ())
+  }
+
+  /// `Op::Race`: `leaf` is a race, which ends when the first task put in it does.
+  pub(crate) fn race(&self, b: &Builder<'ctx>, leaf: PointerValue<'ctx>) -> Result<(), String> {
+    self.hook(b, hooks::RACE, &[leaf.into()]).map(|_| ())
+  }
+
+  /// `Op::RaceAdd`: puts `task` in race `leaf`, as its `index`th.
+  pub(crate) fn race_add(
+    &self,
+    b: &Builder<'ctx>,
+    leaf: PointerValue<'ctx>,
+    task: PointerValue<'ctx>,
+    index: inkwell::values::FloatValue<'ctx>,
+  ) -> Result<(), String> {
+    self
+      .hook(
+        b,
+        hooks::RACE_ADD,
+        &[leaf.into(), task.into(), index.into()],
+      )
       .map(|_| ())
   }
 

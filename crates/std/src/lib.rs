@@ -251,6 +251,7 @@ register_stdlib! {
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
+    task => task::DESCRIPTOR;
     time => time::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
     net => net::DESCRIPTOR;
