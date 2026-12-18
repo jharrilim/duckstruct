@@ -1,0 +1,21 @@
+3
+eyJ1c2VyIjo3fQ
+43
+ok: {"user":7}
+ok: {"user":7}
+error: the token's signature doesn't match
+error: the token's signature doesn't match
+error: the token's signature doesn't match
+error: the token's signature doesn't match
+error: the token's signature doesn't match
+error: the token's signature doesn't match
+error: not a signed token
+error: not a signed token
+error: not a signed token
+true
+ok: 
+ok: {"user":7,"name":"Daisy"}
+expired: the token is more than 3600 seconds old
+ok: héllo 🦆
+expired: the token is more than 0 seconds old
+ok: soon

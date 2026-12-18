@@ -16,7 +16,7 @@ use json::{ stringify, Json }
 use time::{ within, now, monotonic, sleep }
 use task::{ race }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
-use url::{ parse as parse_url, join as join_url, decode as url_decode, parse_query, Url }
+use url::{ parse as parse_url, join as join_url, decode as url_decode, encode as url_encode, parse_query, Url }
 use mime::{ parse as parse_media, __token_params, MediaType }
 
 // A header, or a query parameter: as sent, decoded. (The `url` module's, which the
@@ -85,6 +85,8 @@ trait RequestParts {
   f param(self, name: string);
   f form(self);
   f multipart(self);
+  f cookie(self, name: string);
+  f cookies(self);
 }
 
 impl RequestParts for Request {
@@ -107,6 +109,67 @@ impl RequestParts for Request {
   f form(self): Result<[Pair], FormError> = __form(self)
   // The parts of a `multipart/form-data` body, as a form with a file sends it, in order.
   f multipart(self): Result<[Part], FormError> = __multipart(self)
+  // The value of the first cookie of that name the request sent, decoded.
+  f cookie(self, name: string): Option<string> = __lookup(__cookies(self.headers), name, false)
+  // Every cookie the request sent, in order, their values decoded: a name can come more than
+  // once, when cookies for different paths or domains match.
+  f cookies(self): [Pair] = __cookies(self.headers)
+}
+
+// A cookie to set, for `with_cookie`. It lasts `max_age` seconds, or with one below 0 until the
+// browser closes. `http_only` keeps it from scripts in the page; `secure` sends it only over
+// HTTPS; `same_site` is "Lax" (sent when following a link here from another site, not with
+// another site's forms or requests), "Strict" (not even then) or "None" (always, which needs
+// `secure`).
+pub struct Cookie {
+  name: string,
+  value: string,
+  path: string = "/",
+  domain: string = "",
+  max_age: number = -1,
+  http_only: boolean = true,
+  secure: boolean = false,
+  same_site: string = "Lax",
+}
+
+// The cookies in each `cookie` header, `a=1; b=2`: names as sent, values without the quotes
+// around them and percent-decoded. A part without `=` isn't one.
+f __cookies(headers: [Pair]): [Pair] =
+  for value in __values_of(headers, "cookie") |[]| |all|
+    for part in value.split(";") |all| |acc| {
+      let eq = part.index_of("=")
+      if eq < 0 { acc }
+      else {
+        let name = part.slice(0, eq).trim()
+        let raw = part.slice(eq + 1).trim()
+        let unquoted = if raw.length() >= 2 && raw.starts_with("\"") && raw.ends_with("\"") { raw.slice(1, raw.length() - 1) } else { raw }
+        if name == "" { acc } else { acc.push(Pair { name, value: url_decode(unquoted) }) }
+      }
+    }
+
+// Whether `name` can be a cookie's: an HTTP token, letters, digits and `!#$%&'*+-.^_`|~`.
+f __cookie_name(name: string): boolean =
+  name != "" && name.to_bytes().to_array().all(f (b) = b < 127 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~".contains([b].to_bytes().to_text_lossy()))
+
+// Whether `text` has a `;` or a control character, which would end or break a `set-cookie`.
+f __breaks_cookie(text: string): boolean =
+  for b in text.to_bytes() |false| |bad| if b < 32 || b == 127 || b == 59 { break true } else { bad }
+
+// The `set-cookie` header for `c`; a name, path, domain or `same_site` that can't be stops the
+// program, as they're written in the code. The value is percent-encoded, so any text can be one.
+f __set_cookie(c: Cookie): string = {
+  if !__cookie_name(c.name) { __stop("http: a cookie's name has to be letters, digits and `!#$%&'*+-.^_`|~`, not \"" + c.name + "\"") }
+  if __breaks_cookie(c.path) || __breaks_cookie(c.domain) { __stop("http: the cookie `" + c.name + "` has a `;` or a control character in its path or domain") }
+  if c.same_site != "Lax" && c.same_site != "Strict" && c.same_site != "None" {
+    __stop("http: the cookie `" + c.name + "` needs a same_site of \"Lax\", \"Strict\" or \"None\", not \"" + c.same_site + "\"")
+  }
+  if c.same_site == "None" && !c.secure { __stop("http: the cookie `" + c.name + "` has same_site \"None\", which browsers take only with `secure: true`") }
+  let path = if c.path == "" { "" } else { "; Path=" + c.path }
+  let domain = if c.domain == "" { path } else { path + "; Domain=" + c.domain }
+  let age = if c.max_age < 0 { domain } else { domain + "; Max-Age=" + ((c.max_age as f64) as i64) }
+  let http_only = if c.http_only { age + "; HttpOnly" } else { age }
+  let secure = if c.secure { http_only + "; Secure" } else { http_only }
+  c.name + "=" + url_encode(c.value) + secure + "; SameSite=" + c.same_site
 }
 
 // The request's media type, or why it isn't `kind`.
@@ -224,6 +287,8 @@ trait ResponseParts {
   f text(self);
   f with_header(self, name: string, value: string);
   f set_header(self, name: string, value: string);
+  f with_cookie(self, c: Cookie);
+  f clear_cookie(self, name: string, path: string = "/", domain: string = "");
 }
 
 impl ResponseParts for Response {
@@ -239,6 +304,12 @@ impl ResponseParts for Response {
   // This header in place of any of that name.
   f set_header(self, name: string, value: string): Response =
     Response { status: self.status, headers: __replaced(self.headers, name, value), body: self.body, streams: self.streams }
+  // A `set-cookie` header for `c`, beside any others.
+  f with_cookie(self, c: Cookie): Response = self.with_header("set-cookie", __set_cookie(c))
+  // A `set-cookie` header telling the browser to drop the cookie of that name, path and
+  // domain (they have to be what it was set with).
+  f clear_cookie(self, name: string, path: string, domain: string): Response =
+    self.with_cookie(Cookie { name, value: "", path, domain, max_age: 0 })
 }
 
 trait Sending {

@@ -1,0 +1,25 @@
+theme = "dark"
+lang = "en"
+spaced = "out"
+quoted = "q v"
+enc = "a;b c"
+bad = "50%"
+theme = "light"
+"dark"
+none
+none
+7
+0
+theme=dark; Path=/; HttpOnly; SameSite=Lax
+note=a%3B%20b%3Dc%0D%0Ax-evil%3A%201; Path=/; SameSite=Lax
+sid=abc; Path=/app; Domain=example.com; Max-Age=3600; HttpOnly; Secure; SameSite=Strict
+cross=1; Path=/; Max-Age=1; HttpOnly; Secure; SameSite=None
+nopath=1; HttpOnly; SameSite=Lax
+old=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax
+older=; Path=/app; Domain=example.com; Max-Age=0; HttpOnly; SameSite=Lax
+"a; b=c
+x-evil: 1"
+daisy
+nobody
+nobody (the token's signature doesn't match)
+nobody (the token's signature doesn't match)

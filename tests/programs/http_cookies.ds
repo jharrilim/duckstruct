@@ -1,0 +1,59 @@
+// skip-js: `http` needs a native build
+// Cookies: read from the `cookie` header (one or several, with spaces, quotes and
+// percent-encoding), written as `set-cookie` with each attribute, and cleared; and a login
+// kept in a signed one.
+use http::{ Request, Response, Pair, Cookie, text }
+use crypto::{ sign_token, verify_token }
+
+f request(headers: [Pair]): Request =
+  Request { method: "GET", target: "/", path: "/", query: [], headers, body: b"", params: [], remote: "test" }
+
+f shown(o: Option<string>): string = match o { Option::Some { value } => "\"" + value + "\"", Option::None => "none" }
+
+let secret = "0123456789abcdef0123456789abcdef".to_bytes()
+
+// Who's logged in: the user in the signed `session` cookie, if it's good and under a week old.
+f user(req: Request): string = match req.cookie("session") {
+  Option::Some { value } => match verify_token(value, secret, max_age = 604800, purpose = "session") {
+    Result::Ok { value } => value,
+    Result::Err { error } => "nobody (" + error.message() + ")",
+  },
+  Option::None => "nobody",
+}
+
+f main() = {
+  let req = request([
+    Pair { name: "Cookie", value: "theme=dark;lang=en;  spaced = out ; quoted=\"q v\"; enc=a%3Bb%20c; bad=50%; flag; =nameless" },
+    Pair { name: "cookie", value: "theme=light" },
+  ])
+  for p in req.cookies() print(p.name + " = \"" + p.value + "\"")
+  print(shown(req.cookie("theme")))
+  print(shown(req.cookie("THEME")))
+  print(shown(req.cookie("missing")))
+  print(req.cookies().length())
+  print(request([]).cookies().length())
+
+  let res = text(200, "hi")
+    .with_cookie(Cookie { name: "theme", value: "dark" })
+    .with_cookie(Cookie { name: "note", value: "a; b=c\r\nx-evil: 1", http_only: false })
+    .with_cookie(Cookie { name: "sid", value: "abc", path: "/app", domain: "example.com", max_age: 3600, secure: true, same_site: "Strict" })
+    .with_cookie(Cookie { name: "cross", value: "1", max_age: 1.9, secure: true, same_site: "None" })
+    .with_cookie(Cookie { name: "nopath", value: "1", path: "" })
+    .clear_cookie("old")
+    .clear_cookie("older", path = "/app", domain = "example.com")
+  for v in res.header_values("set-cookie") print(v)
+
+  // What's written is read back the same.
+  let back = request([Pair { name: "cookie", value: "note=" + res.header_values("set-cookie")[1].split(";")[0].slice(5) }])
+  print(shown(back.cookie("note")))
+
+  // A login: the token in a cookie, then read from the next request.
+  let login = text(200, "welcome").with_cookie(Cookie { name: "session", value: sign_token("daisy", secret, purpose = "session"), max_age: 604800 })
+  let set = login.header_values("set-cookie")[0]
+  let next = request([Pair { name: "cookie", value: set.split(";")[0] }])
+  print(user(next))
+  print(user(request([])))
+  print(user(request([Pair { name: "cookie", value: set.split(";")[0].replace("session=", "session=x") }])))
+  print(user(request([Pair { name: "cookie", value: "session=" + sign_token("daisy", secret, purpose = "reset") }])))
+}
+main()

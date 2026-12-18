@@ -1,6 +1,6 @@
 //! Standard library `crypto` module (`use crypto::{ sha256, sha512, hmac_sha256,
 //! hmac_sha512, equal, pbkdf2_sha256, scrypt, Scrypt, hash_password, verify_password,
-//! CryptoError }`): hashes, on both backends (see docs/design/crypto.md).
+//! CryptoError, sign_token, verify_token, TokenError }`): hashes, on both backends (see docs/design/crypto.md).
 //!
 //! Each function is a leaf: natively a call into `crypto.c` over the bundled Mbed TLS,
 //! linked only into a program that uses one; in JavaScript `js/crypto.js`, in pure
@@ -16,6 +16,8 @@
 //!   out at once, the task already done. Parameters out of range stop the program.
 //! - `hash_password` and `verify_password` are Duckstruct over those: a PHC string written,
 //!   and PHC's, passlib's and werkzeug's read, with limits on what a stored string may ask.
+//! - `sign_token` and `verify_token` are an HMAC over a payload and a time, for signed
+//!   cookies and links (see docs/design/cookies.md).
 
 use tycheck::typed_hir::Ty;
 
@@ -24,6 +26,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 const SOURCE: &str = r#"
 use base64::{ encode as __base64_encode, decode as __base64_decode }
 use random::{ bytes as __random_bytes }
+use time::{ now as __now }
 
 // The SHA-256 digest of `data`: 32 bytes. A string's is of its UTF-8, `text.to_bytes()`.
 pub f sha256(data: bytes): bytes = __crypto_sha256(data)
@@ -100,17 +103,24 @@ struct __Recipe { scrypt: boolean, a: i32, r: i32, p: i32, salt: bytes, hash: by
 f __unreadable(why: string): Result<__Recipe, CryptoError> =
   Result::Err { error: CryptoError { reason: "the stored password hash " + why } }
 
+// The whole number `text` writes in at most `most` digits, or -1 when it writes something
+// else.
+f __digits(text: string, most: i32): f64 = {
+  let digits = for c in text.chars() |text.length() > 0 && text.length() <= most| |ok| if "0123456789".contains(c) { ok } else { break false }
+  if !digits { 0.0 - 1.0 }
+  else {
+    match text.to_number() {
+      Option::Some { value } => value as f64,
+      Option::None => 0.0 - 1.0,
+    }
+  }
+}
+
 // The whole number `text` writes in digits, or -1 when it writes something else or a number
 // above 2^31 - 1.
 f __whole(text: string): i32 = {
-  let digits = for c in text.chars() |text.length() > 0 && text.length() <= 10| |ok| if "0123456789".contains(c) { ok } else { break false }
-  if !digits { 0 - 1 }
-  else {
-    match text.to_number() {
-      Option::Some { value } => if value > 2147483647.0 { 0 - 1 } else { value as i32 },
-      Option::None => 0 - 1,
-    }
-  }
+  let n = __digits(text, 10)
+  if n > 2147483647.0 { 0 - 1 } else { n as i32 }
 }
 
 // The bytes base64 text writes, with or without padding, and with `.` for `+` as passlib
@@ -212,6 +222,59 @@ pub f verify_password(password: string, stored: string): Task<Result<boolean, Cr
       }
       Result::Ok { value: equal(got, value.hash) }
     },
+  }
+}
+
+// Why `verify_token` turned a token down: `expired` when it was signed too long ago, and
+// otherwise its signature doesn't match or it isn't a token.
+pub struct TokenError { reason: string, expired: boolean = false }
+
+impl Error for TokenError {
+  f message(self) = self.reason
+}
+
+// The HMAC a token carries, of its payload and time under `secret` for `purpose`.
+f __token_mac(body: string, secret: bytes, purpose: string): bytes = {
+  if secret.length() < 16 {
+    __stop("crypto::sign_token and verify_token need a secret of 16 bytes or more, not " + secret.length() + ": random::bytes(32) makes one")
+  }
+  hmac_sha256(secret, (purpose.to_bytes().length() + ":" + purpose + ":" + body).to_bytes())
+}
+
+// `payload` signed with `secret`, for `purpose`, and the time: `<payload>.<seconds>.<mac>`,
+// URL- and cookie-safe. Anyone can read the payload; only someone with the secret can make
+// a token that `verify_token` takes. Give each use its own `purpose` (a "session", a
+// "reset" link), so a token made for one can't be used for another.
+pub f sign_token(payload: string, secret: bytes, purpose: string = ""): string = {
+  let body = __base64_encode(payload, url = true, padding = false) + "." + ((__now() / 1000.0) as i64)
+  body + "." + __base64_encode(__token_mac(body, secret, purpose), url = true, padding = false)
+}
+
+f __bad_token(reason: string): Result<string, TokenError> = Result::Err { error: TokenError { reason } }
+
+// The payload of a token `sign_token` made with `secret` and `purpose`, or `Err` when its
+// signature doesn't match, it isn't a token, or it was signed more than `max_age` seconds
+// ago (below 0: no limit), with `expired` set.
+pub f verify_token(token: string, secret: bytes, max_age: number = -1, purpose: string = ""): Result<string, TokenError> = {
+  let parts = token.split(".")
+  if parts.length() != 3 { __bad_token("not a signed token") }
+  else {
+    let mac = match __base64_decode(parts[2], url = true) { Result::Ok { value } => value, Result::Err { error } => b"" }
+    let seconds = __digits(parts[1], 15)
+    if !equal(mac, __token_mac(parts[0] + "." + parts[1], secret, purpose)) { __bad_token("the token's signature doesn't match") }
+    else if seconds < 0.0 { __bad_token("not a signed token") }
+    else if max_age >= 0 && __now() / 1000.0 - seconds > max_age {
+      Result::Err { error: TokenError { reason: "the token is more than " + max_age + " seconds old", expired: true } }
+    }
+    else {
+      match __base64_decode(parts[0], url = true) {
+        Result::Ok { value } => match value.to_text() {
+          Result::Ok { value } => Result::Ok { value },
+          Result::Err { error } => __bad_token("not a signed token"),
+        },
+        Result::Err { error } => __bad_token("not a signed token"),
+      }
+    }
   }
 }
 "#;

@@ -1,0 +1,50 @@
+// sign_token and verify_token: made then read back; changed, signed with another secret or
+// purpose, cut short, or too old; and fixed tokens made with Python's hmac, so the format
+// stays the same.
+use crypto::{ sign_token, verify_token, TokenError }
+use time::{ sleep }
+
+f shown(r: Result<string, TokenError>): string = match r {
+  Result::Ok { value } => "ok: " + value,
+  Result::Err { error } => (if error.expired { "expired: " } else { "error: " }) + error.message(),
+}
+
+f main() = {
+  let secret = "0123456789abcdef0123456789abcdef".to_bytes()
+  let other = "fedcba9876543210fedcba9876543210".to_bytes()
+
+  let token = sign_token("{\"user\":7}", secret, purpose = "session")
+  let parts = token.split(".")
+  print(parts.length())
+  print(parts[0])
+  print(parts[2].length())
+  print(shown(verify_token(token, secret, purpose = "session")))
+  print(shown(verify_token(token, secret, max_age = 60, purpose = "session")))
+  print(shown(verify_token(token, other, purpose = "session")))
+  print(shown(verify_token(token, secret)))
+  print(shown(verify_token(token, secret, purpose = "reset")))
+  // Changed in each part.
+  print(shown(verify_token("eyJ1c2VyIjo4fQ." + parts[1] + "." + parts[2], secret, purpose = "session")))
+  print(shown(verify_token(parts[0] + ".1" + parts[1] + "." + parts[2], secret, purpose = "session")))
+  print(shown(verify_token(parts[0] + "." + parts[1] + "." + parts[2].slice(1), secret, purpose = "session")))
+  print(shown(verify_token(parts[0] + "." + parts[1], secret, purpose = "session")))
+  print(shown(verify_token("", secret)))
+  print(shown(verify_token("a.b.c.d", secret)))
+  // Any text, and an empty payload.
+  let odd = "line one\nline two; with = signs, 🦆"
+  print(shown(verify_token(sign_token(odd, secret), secret)) == "ok: " + odd)
+  print(shown(verify_token(sign_token("", secret), secret)))
+
+  // Made by Python at 1000000000 (2001), so too old for any max_age but none.
+  let fixed = "eyJ1c2VyIjo3LCJuYW1lIjoiRGFpc3kifQ.1000000000.UN41zXoTXkYfy44CWHDljBQQX10KW1-Vm29ALGOMQOA"
+  print(shown(verify_token(fixed, secret, purpose = "session")))
+  print(shown(verify_token(fixed, secret, max_age = 3600, purpose = "session")))
+  print(shown(verify_token("aMOpbGxvIPCfpoY.1000000000.MbqixJCt2CEgm8uL9eUCun8QSYH9b8FpS8DxWa_7HxI", secret)))
+
+  // max_age 0: too old once a second has gone by.
+  let now = sign_token("soon", secret)
+  sleep(1100).await
+  print(shown(verify_token(now, secret, max_age = 0)))
+  print(shown(verify_token(now, secret, max_age = 5)))
+}
+main().await

@@ -32,6 +32,7 @@ crypto_digests: live=0 allocations=260 bytes=1016821
 crypto_kdfs: live=0 allocations=230 bytes=12559
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3191 bytes=140121
+crypto_tokens: live=0 allocations=1840 bytes=80196
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1880
@@ -73,6 +74,7 @@ http_bad_headers: live=0 allocations=1820 bytes=103459
 http_basic: live=0 allocations=363 bytes=25063
 http_body: live=0 allocations=549 bytes=32294
 http_client: live=0 allocations=11758 bytes=915842
+http_cookies: live=0 allocations=1613 bytes=61209
 http_download: live=0 allocations=4091 bytes=35046024
 http_errors: live=0 allocations=1358 bytes=207582
 http_forms: live=0 allocations=2429 bytes=120669
