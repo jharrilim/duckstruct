@@ -261,6 +261,10 @@ impl<'a, 'ctx> Net<'a, 'ctx> {
     args: &[BasicValueEnum<'ctx>],
   ) -> Result<BasicValueEnum<'ctx>, String> {
     let function = self.function(op);
+    // `crypto.c`, which this one is in, makes bytes for its other leaves with this.
+    if op == NetOp::Kdf {
+      self.block(super::crypto::BLOCK)?;
+    }
     let mut call_args: Vec<BasicMetadataValueEnum<'ctx>> = args.iter().map(|&a| a.into()).collect();
     if !op.is_async() {
       return self

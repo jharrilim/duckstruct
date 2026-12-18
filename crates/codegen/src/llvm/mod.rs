@@ -49,6 +49,8 @@ pub struct Needs {
   pub tls: bool,
   /// It hashes (`crypto.c`, over `mbedtls`).
   pub crypto: bool,
+  /// It hashes passwords, on `crypto.c`'s helper thread (with `net.c`).
+  pub crypto_jobs: bool,
   /// It can cancel tasks (`cancel.c`).
   pub cancel: bool,
   /// It uses maps (`map.c`).
@@ -277,6 +279,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
         &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
       ),
       crypto: crypto::functions().any(|f| module::uses(&module, &f)),
+      crypto_jobs: module::uses(&module, crypto::JOBS),
       cancel: module::uses(&module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),

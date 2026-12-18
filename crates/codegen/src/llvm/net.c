@@ -45,7 +45,8 @@
  *
  * - The `file` module's folders and paths (`files.c`, in a program compiled with `DS_FILES`)
  *   are jobs for a helper thread of their own, which tells of each one done through a pipe
- *   `ds_net_wait` watches too.
+ *   `ds_net_wait` watches too. So is the `crypto` module's password hashing (`crypto.c`, with
+ *   `DS_CRYPTO`), on a thread of its own.
  *
  * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
  *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
@@ -247,6 +248,13 @@ void ds_process_drop(void *task);
 int ds_files_fd(void);
 void ds_files_done(void);
 void ds_files_drop(void *task);
+#endif
+
+#ifdef DS_CRYPTO
+/* Password hashing (`crypto.c`): the same, for its jobs. */
+int ds_crypto_fd(void);
+void ds_crypto_done(void);
+void ds_crypto_drop(void *task);
 #endif
 
 #ifdef DS_CANCEL
@@ -1787,8 +1795,8 @@ static void expire(void) {
 }
 
 #if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES) || \
-    defined(DS_SIGNALS)
-/* For `cancel.c`, `testing.c`, `process.c`, `files.c` and `signals.c`, about tasks of their
+    defined(DS_SIGNALS) || defined(DS_CRYPTO)
+/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c` and `crypto.c`, about tasks of their
  * own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
@@ -1798,8 +1806,8 @@ void ds_net_hold(void) {
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
 #endif
 
-#ifdef DS_FILES
-/* For `files.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
+#if defined(DS_FILES) || defined(DS_CRYPTO)
+/* For `files.c` and `crypto.c`: the same, with a number, a copy of `len` bytes at `data` (which may be
  * NULL when there are none), and a copy of `text`. */
 void ds_net_end_with_data(void *task, int ok, double n, const char *data, int64_t len,
                           const char *text) {
@@ -1931,6 +1939,9 @@ void ds_net_drop(void *task) {
 #ifdef DS_FILES
   ds_files_drop(task);
 #endif
+#ifdef DS_CRYPTO
+  ds_crypto_drop(task);
+#endif
 }
 #endif
 
@@ -2018,7 +2029,7 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int ended = -1, files = -1, signalled = -1;
+  int ended = -1, files = -1, signalled = -1, hashed = -1;
 #ifdef DS_PROCESS
   ended = ds_process_fd();
 #endif
@@ -2028,7 +2039,11 @@ int ds_net_wait(int fd) {
 #ifdef DS_SIGNALS
   signalled = ds_signals_fd();
 #endif
-  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0) + (signalled >= 0);
+#ifdef DS_CRYPTO
+  hashed = ds_crypto_fd();
+#endif
+  int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0) + (signalled >= 0) +
+              (hashed >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
@@ -2037,6 +2052,7 @@ int ds_net_wait(int fd) {
   if (ended >= 0) fds[n++] = (struct pollfd){.fd = ended, .events = POLLIN};
   if (files >= 0) fds[n++] = (struct pollfd){.fd = files, .events = POLLIN};
   if (signalled >= 0) fds[n++] = (struct pollfd){.fd = signalled, .events = POLLIN};
+  if (hashed >= 0) fds[n++] = (struct pollfd){.fd = hashed, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -2057,6 +2073,7 @@ int ds_net_wait(int fd) {
     int children_ended = ended >= 0 && fds[k++].revents;
     int files_done = files >= 0 && fds[k++].revents;
     int signals_came = signalled >= 0 && fds[k++].revents;
+    int hashes_done = hashed >= 0 && fds[k++].revents;
 #ifdef DS_PROCESS
     if (children_ended) ds_process_ended();
 #endif
@@ -2066,9 +2083,13 @@ int ds_net_wait(int fd) {
 #ifdef DS_SIGNALS
     if (signals_came) ds_signals_arrived();
 #endif
+#ifdef DS_CRYPTO
+    if (hashes_done) ds_crypto_done();
+#endif
     (void)children_ended;
     (void)files_done;
     (void)signals_came;
+    (void)hashes_done;
     if (looked_up) take_lookups();
     for (nfds_t at = first_socket; at < n; at++) {
       short revents = fds[at].revents;

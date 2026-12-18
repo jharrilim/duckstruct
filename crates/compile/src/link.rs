@@ -121,11 +121,12 @@ pub(crate) fn link_executable(
   let mut parts = Parts::default();
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
-  // `time`, `task`, `testing`, `os` and `file` (for folders and paths) wait with the `net` runtime.
+  // `time`, `task`, `testing`, `os`, `file` (for folders and paths) and `crypto` (for
+  // password hashing) wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "task" | "testing" | "os" | "file" => "net",
+      "time" | "task" | "testing" | "os" | "file" | "crypto" => "net",
       other => other,
     })
     .collect();
@@ -215,6 +216,9 @@ pub(crate) fn link_executable(
   }
   if needs.cancel {
     parts.defines.push("-DDS_CANCEL");
+  }
+  if needs.crypto_jobs {
+    parts.defines.push("-DDS_CRYPTO");
   }
 
   let mut flags = vec!["-O2".to_string()];

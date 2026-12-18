@@ -1603,7 +1603,13 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if let Some(leaf) = callee.strip_prefix("__crypto_") {
           // The `crypto` module's leaves.
           self.used_runtime_ids.borrow_mut().insert(CRYPTO_RUNTIME_ID);
-          format!("Duckstruct.Lib.Crypto.{}({})", leaf, args_str)
+          let call = format!("Duckstruct.Lib.Crypto.{}({})", leaf, args_str);
+          // Password hashing gives a task, done at once (in a blocking version, its value).
+          if leaf == "kdf" && !self.sync_mode.get() {
+            format!("Promise.resolve({})", call)
+          } else {
+            call
+          }
         } else if let Some(leaf) = callee.strip_prefix("__b64_") {
           // The `base64` module's fast path.
           self.used_runtime_ids.borrow_mut().insert(BASE64_RUNTIME_ID);

@@ -127,46 +127,56 @@ Duckstruct.Lib.Crypto =
       return out;
     }
 
-    function sha256(data) {
-      var m = padded(data, 64, 8);
-      var h = H256.slice();
-      var w = new Int32Array(64);
-      for (var off = 0; off < m.length; off += 64) {
-        for (var i = 0; i < 16; i++) w[i] = word(m, off + i * 4);
-        for (i = 16; i < 64; i++) {
-          var x = w[i - 15];
-          var y = w[i - 2];
-          var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
-          var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
-          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-        }
-        var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
-        for (i = 0; i < 64; i++) {
-          var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-          var ch = (e & f) ^ (~e & g);
-          var t1 = (k + S1 + ch + K256[i] + w[i]) | 0;
-          var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-          var maj = (a & b) ^ (a & c) ^ (b & c);
-          var t2 = (S0 + maj) | 0;
-          k = g;
-          g = f;
-          f = e;
-          e = (d + t1) | 0;
-          d = c;
-          c = b;
-          b = a;
-          a = (t1 + t2) | 0;
-        }
-        h[0] = (h[0] + a) | 0;
-        h[1] = (h[1] + b) | 0;
-        h[2] = (h[2] + c) | 0;
-        h[3] = (h[3] + d) | 0;
-        h[4] = (h[4] + e) | 0;
-        h[5] = (h[5] + f) | 0;
-        h[6] = (h[6] + g) | 0;
-        h[7] = (h[7] + k) | 0;
+    // SHA-256's compression of one block into `h`, 8 words: `w`, 64 words, holds the block's
+    // 16 in its first, and is used for the rest.
+    function compress256(h, w) {
+      for (var i = 16; i < 64; i++) {
+        var x = w[i - 15];
+        var y = w[i - 2];
+        var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+        var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
       }
-      return bytes(h);
+      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
+      for (i = 0; i < 64; i++) {
+        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (k + S1 + ch + K256[i] + w[i]) | 0;
+        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        k = g;
+        g = f;
+        f = e;
+        e = (d + t1) | 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + t2) | 0;
+      }
+      h[0] = (h[0] + a) | 0;
+      h[1] = (h[1] + b) | 0;
+      h[2] = (h[2] + c) | 0;
+      h[3] = (h[3] + d) | 0;
+      h[4] = (h[4] + e) | 0;
+      h[5] = (h[5] + f) | 0;
+      h[6] = (h[6] + g) | 0;
+      h[7] = (h[7] + k) | 0;
+    }
+
+    var W256 = new Int32Array(64);
+
+    // The 8 words of SHA-256's state after `m`, whole blocks, from `h`.
+    function blocks256(h, m) {
+      for (var off = 0; off < m.length; off += 64) {
+        for (var i = 0; i < 16; i++) W256[i] = word(m, off + i * 4);
+        compress256(h, W256);
+      }
+      return h;
+    }
+
+    function sha256(data) {
+      return bytes(blocks256(Int32Array.from(H256), padded(data, 64, 8)));
     }
 
     // SHA-512 keeps each 64-bit word as `hi[i]` and `lo[i]`. The rotations of a pair by `n`
@@ -267,7 +277,173 @@ Duckstruct.Lib.Crypto =
       return hash(outer);
     }
 
+    // HMAC-SHA-256 under one key, for PBKDF2: the state after each padded key, hashed once.
+    function prf(key) {
+      if (key.length > 64) key = sha256(key);
+      var pad = new Uint8Array(64);
+      for (var i = 0; i < 64; i++) pad[i] = (i < key.length ? key[i] : 0) ^ 0x36;
+      var inner = blocks256(Int32Array.from(H256), pad);
+      for (i = 0; i < 64; i++) pad[i] = (i < key.length ? key[i] : 0) ^ 0x5c;
+      var outer = blocks256(Int32Array.from(H256), pad);
+      return { inner: inner, outer: outer };
+    }
+
+    // The HMAC of `data`, any length, as 8 words.
+    function mac(f, data) {
+      var m = padded(data, 64, 8);
+      // The length the padding gives is `data`'s: the padded key's 64 bytes come first.
+      var bits = (data.length + 64) * 8;
+      var end = m.length - 4;
+      m[end] = bits >>> 24;
+      m[end + 1] = (bits >>> 16) & 0xff;
+      m[end + 2] = (bits >>> 8) & 0xff;
+      m[end + 3] = bits & 0xff;
+      m[end - 4] = Math.floor(bits / 0x100000000);
+      return mac32(f, blocks256(Int32Array.from(f.inner), m), new Int32Array(8));
+    }
+
+    // The outer hash of an inner one, `inner`'s 8 words, into `out`: one block, the 32
+    // bytes, the 0x80, and the length, (64 + 32) * 8 bits.
+    function mac32(f, inner, out) {
+      out.set(f.outer);
+      for (var i = 0; i < 8; i++) W256[i] = inner[i];
+      W256[8] = 0x80000000 | 0;
+      for (i = 9; i < 15; i++) W256[i] = 0;
+      W256[15] = 768;
+      compress256(out, W256);
+      return out;
+    }
+
+    // The HMAC of a previous one, `u`'s 8 words, into `out`.
+    function macOfMac(f, u, out, scratch) {
+      scratch.set(f.inner);
+      for (var i = 0; i < 8; i++) W256[i] = u[i];
+      W256[8] = 0x80000000 | 0;
+      for (i = 9; i < 15; i++) W256[i] = 0;
+      W256[15] = 768;
+      compress256(scratch, W256);
+      return mac32(f, scratch, out);
+    }
+
+    // PBKDF2-HMAC-SHA256 (RFC 8018): `length` bytes.
+    function pbkdf2(password, salt, iterations, length) {
+      var f = prf(password);
+      var out = new Uint8Array(length);
+      var u = new Int32Array(8), t = new Int32Array(8), scratch = new Int32Array(8);
+      var message = new Uint8Array(salt.length + 4);
+      message.set(salt);
+      for (var block = 1, at = 0; at < length; block++, at += 32) {
+        var n = salt.length;
+        message[n] = block >>> 24;
+        message[n + 1] = (block >>> 16) & 0xff;
+        message[n + 2] = (block >>> 8) & 0xff;
+        message[n + 3] = block & 0xff;
+        u.set(mac(f, message));
+        t.set(u);
+        for (var k = 1; k < iterations; k++) {
+          macOfMac(f, u, u, scratch);
+          for (var i = 0; i < 8; i++) t[i] ^= u[i];
+        }
+        out.set(bytes(t).subarray(0, Math.min(32, length - at)), at);
+      }
+      return out;
+    }
+
+    // Salsa20/8's core on the 16 words at `b[at]`, in place, with `x` to work in.
+    function salsa8(b, at, x) {
+      for (var i = 0; i < 16; i++) x[i] = b[at + i];
+      for (i = 0; i < 8; i += 2) {
+        var t;
+        t = (x[0] + x[12]) | 0; x[4] ^= (t << 7) | (t >>> 25);
+        t = (x[4] + x[0]) | 0; x[8] ^= (t << 9) | (t >>> 23);
+        t = (x[8] + x[4]) | 0; x[12] ^= (t << 13) | (t >>> 19);
+        t = (x[12] + x[8]) | 0; x[0] ^= (t << 18) | (t >>> 14);
+        t = (x[5] + x[1]) | 0; x[9] ^= (t << 7) | (t >>> 25);
+        t = (x[9] + x[5]) | 0; x[13] ^= (t << 9) | (t >>> 23);
+        t = (x[13] + x[9]) | 0; x[1] ^= (t << 13) | (t >>> 19);
+        t = (x[1] + x[13]) | 0; x[5] ^= (t << 18) | (t >>> 14);
+        t = (x[10] + x[6]) | 0; x[14] ^= (t << 7) | (t >>> 25);
+        t = (x[14] + x[10]) | 0; x[2] ^= (t << 9) | (t >>> 23);
+        t = (x[2] + x[14]) | 0; x[6] ^= (t << 13) | (t >>> 19);
+        t = (x[6] + x[2]) | 0; x[10] ^= (t << 18) | (t >>> 14);
+        t = (x[15] + x[11]) | 0; x[3] ^= (t << 7) | (t >>> 25);
+        t = (x[3] + x[15]) | 0; x[7] ^= (t << 9) | (t >>> 23);
+        t = (x[7] + x[3]) | 0; x[11] ^= (t << 13) | (t >>> 19);
+        t = (x[11] + x[7]) | 0; x[15] ^= (t << 18) | (t >>> 14);
+        t = (x[0] + x[3]) | 0; x[1] ^= (t << 7) | (t >>> 25);
+        t = (x[1] + x[0]) | 0; x[2] ^= (t << 9) | (t >>> 23);
+        t = (x[2] + x[1]) | 0; x[3] ^= (t << 13) | (t >>> 19);
+        t = (x[3] + x[2]) | 0; x[0] ^= (t << 18) | (t >>> 14);
+        t = (x[5] + x[4]) | 0; x[6] ^= (t << 7) | (t >>> 25);
+        t = (x[6] + x[5]) | 0; x[7] ^= (t << 9) | (t >>> 23);
+        t = (x[7] + x[6]) | 0; x[4] ^= (t << 13) | (t >>> 19);
+        t = (x[4] + x[7]) | 0; x[5] ^= (t << 18) | (t >>> 14);
+        t = (x[10] + x[9]) | 0; x[11] ^= (t << 7) | (t >>> 25);
+        t = (x[11] + x[10]) | 0; x[8] ^= (t << 9) | (t >>> 23);
+        t = (x[8] + x[11]) | 0; x[9] ^= (t << 13) | (t >>> 19);
+        t = (x[9] + x[8]) | 0; x[10] ^= (t << 18) | (t >>> 14);
+        t = (x[15] + x[14]) | 0; x[12] ^= (t << 7) | (t >>> 25);
+        t = (x[12] + x[15]) | 0; x[13] ^= (t << 9) | (t >>> 23);
+        t = (x[13] + x[12]) | 0; x[14] ^= (t << 13) | (t >>> 19);
+        t = (x[14] + x[13]) | 0; x[15] ^= (t << 18) | (t >>> 14);
+      }
+      for (i = 0; i < 16; i++) b[at + i] = (b[at + i] + x[i]) | 0;
+    }
+
+    // BlockMix: the 2r blocks of 16 words at `b[from]` mixed into `y[to]`, the even ones
+    // first, then the odd.
+    function blockMix(b, from, y, to, r, x, s) {
+      for (var k = 0; k < 16; k++) s[k] = b[from + (2 * r - 1) * 16 + k];
+      for (var i = 0; i < 2 * r; i++) {
+        for (k = 0; k < 16; k++) s[k] ^= b[from + i * 16 + k];
+        salsa8(s, 0, x);
+        y.set(s, to + ((i % 2) * r + (i >> 1)) * 16);
+      }
+    }
+
+    // scrypt (RFC 7914): `length` bytes, or null when its memory can't be had.
+    function scrypt(password, salt, logN, r, p, length) {
+      var n = Math.pow(2, logN);
+      var words = 32 * r;
+      var v, t, b;
+      try {
+        v = new Int32Array(n * words);
+        t = new Int32Array(words);
+      } catch (e) {
+        return null;
+      }
+      var start = pbkdf2(password, salt, 1, p * words * 4);
+      var view = new DataView(start.buffer);
+      b = new Int32Array(p * words);
+      for (var i = 0; i < b.length; i++) b[i] = view.getInt32(i * 4, true);
+      var x = new Int32Array(16), s = new Int32Array(16);
+      for (var part = 0; part < p; part++) {
+        var at = part * words;
+        for (i = 0; i < n; i++) {
+          v.set(b.subarray(at, at + words), i * words);
+          blockMix(v, i * words, b, at, r, x, s);
+        }
+        for (i = 0; i < n; i++) {
+          // Integerify: the last block's first word (N is at most 2^31).
+          var j = (b[at + (2 * r - 1) * 16] >>> 0) % n;
+          for (var k = 0; k < words; k++) t[k] = b[at + k] ^ v[j * words + k];
+          blockMix(t, 0, b, at, r, x, s);
+        }
+      }
+      for (i = 0; i < b.length; i++) view.setInt32(i * 4, b[i], true);
+      return pbkdf2(password, start, 1, length);
+    }
+
     return {
+      // `__crypto_kdf(what, password, salt, a, b, c, length)`: PBKDF2 with `a` iterations,
+      // or scrypt with N = 2^`a`, r = `b` and p = `c`, as `net`'s outcome. (The module's
+      // code checks the parameters before.)
+      kdf: function (what, password, salt, a, b, c, length) {
+        var data = what === 0 ? pbkdf2(password, salt, a, length) : scrypt(password, salt, a, b, c, length);
+        return data
+          ? { ok: true, n: 0, data: data, text: "" }
+          : { ok: false, n: 0, data: new Uint8Array(0), text: "ENOMEM" };
+      },
       sha256: sha256,
       sha512: sha512,
       hmac_sha256: function (key, data) {
