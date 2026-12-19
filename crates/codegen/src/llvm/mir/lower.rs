@@ -4549,11 +4549,16 @@ impl Lowerer<'_, '_> {
         if m == crate::llvm::string_methods::StrMethod::Slice && args.len() == 1 {
           vars.push(b.emit(Kind::Number, Op::Number(f64::INFINITY)));
         }
-        // `s.index_of(t, from)`: searched from `from`.
-        let m = if m == crate::llvm::string_methods::StrMethod::IndexOf && args.len() == 2 {
-          crate::llvm::string_methods::StrMethod::IndexFrom
-        } else {
-          m
+        // `s.index_of(t, from)`: searched from `from`; `s.split(sep, times)`: cut at most
+        // `times` times.
+        let m = match m {
+          crate::llvm::string_methods::StrMethod::IndexOf if args.len() == 2 => {
+            crate::llvm::string_methods::StrMethod::IndexFrom
+          }
+          crate::llvm::string_methods::StrMethod::Split if args.len() == 2 => {
+            crate::llvm::string_methods::StrMethod::SplitTimes
+          }
+          m => m,
         };
         for (i, v) in vars.iter_mut().enumerate().skip(1) {
           let want = if m.number_at(i) {
@@ -4581,7 +4586,7 @@ impl Lowerer<'_, '_> {
           Slice | Trim | TrimStart | TrimEnd | Fixed | Repeat | ToUppercase | ToLowercase
           | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
-          Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
+          Split | SplitTimes | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
         let out = b.emit(
           kind,

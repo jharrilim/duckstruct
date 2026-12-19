@@ -17,9 +17,7 @@ positions count characters, not bytes, so text beyond ASCII works as you'd expec
 | `s.count(t)` | how many times `t` is in it, not overlapping |
 | `s.contains(t)`, `s.starts_with(t)`, `s.ends_with(t)` | whether it does |
 | `s.starts_with_ignoring_case(t)`, `s.ends_with_ignoring_case(t)`, `s.equals_ignoring_case(t)` | the same, with case ignored |
-| `s.split(sep)` | the pieces between each `sep` (the characters, when `sep` is `""`) |
-| `s.split_once(sep)` | `Option::Some { value: { before, after } }` around the first `sep`, or `Option::None` |
-| `s.split_n(sep, n)` | at most `n` pieces: the last is the rest, `sep`s and all |
+| `s.split(sep, times)` | the pieces between each `sep` (the characters, when `sep` is `""`); with `times`, split at most that many times, the rest in the last piece |
 | `s.words()` | the pieces between runs of whitespace, none of them empty |
 | `s.lines()` | the lines, split at `\n` or `\r\n` |
 | `s.chars()` | the characters, as an array |
@@ -65,26 +63,26 @@ Positions are rounded down and kept within the string, so `slice` never fails:
 
 ## Splitting
 
-`split_once` splits around the first `sep`, and gives `Option::None` when there isn't one.
-`split_n` splits at most `n - 1` times and leaves the rest whole:
+`split` splits at every `sep`. Given `times` as well, it splits at most that many times, from
+the start, and leaves the rest whole in the last piece:
 
 ```duckstruct
-f setting(line: string) = match line.split_once("=") {
-  Option::Some { value } => value.before.trim() + " is " + value.after.trim(),
-  Option::None => line + " sets nothing",
+f setting(line: string) = match line.split("=", 1) {
+  [name, value] => name.trim() + " is " + value.trim(),
+  _ => line + " sets nothing",
 }
 
 print(setting("name = duck"))      // name is duck
 print(setting("a=b=c"))            // a is b=c
 print(setting("quack"))            // quack sets nothing
-print("a:b:c:d".split_n(":", 2))   // ["a", "b:c:d"]
+print("a:b:c:d".split(":", 2))     // ["a", "b", "c:d"]
 print("  one\ttwo \n three ".words())  // ["one", "two", "three"]
 print("a\r\nb\n\nc\n".lines())       // ["a", "b", "", "c"]
 ```
 
-A `sep` of `""` splits before the first character: `"ab".split_once("")` gives `before`
-`""` and `after` `"ab"`. `split_n` with `n` of 1 is the whole string, and below 1 is `[]`.
-`lines` has no empty last line after a final line break, and a `\r` on its own doesn't end
+`times` is rounded down, and a `times` of 0 or less gives the whole string, as one piece.
+With a `sep` of `""`, the first `times` characters are pieces of their own:
+`"duck".split("", 2)` is `["d", "u", "ck"]`. `lines` has no empty last line after a final line break, and a `\r` on its own doesn't end
 one. The lines of `""` are `[]`.
 
 ## Trimming and padding

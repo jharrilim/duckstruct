@@ -58,19 +58,10 @@ impl ToNumber for string {
 // The rest of the string toolkit (docs/design/string-toolkit.md), over the built-in methods.
 // Positions and widths count characters, as theirs do.
 trait Parts {
-  f split_n(self, sep: string, n: number);
   f words(self);
   f lines(self);
 }
 impl Parts for string {
-  // At most `n` pieces: the last is the rest, its `sep`s and all.
-  f split_n(self, sep: string, n: number): [string] =
-    if n < 1 { [] }
-    else if n < 2 { [self] }
-    else {
-      let parts = self.split(sep)
-      if parts.length() <= n { parts } else { parts.slice(0, n - 1).push(parts.slice(n - 1).join(sep)) }
-    }
   // The pieces between runs of whitespace (`trim`'s six characters), none empty.
   f words(self): [string] = {
     let spaced = self.replace("\t", " ").replace("\n", " ").replace("\r", " ")
@@ -88,18 +79,11 @@ impl Parts for string {
 }
 
 // The methods that give an `Option`, apart, so that a program's own `Option` hides only them.
-trait Cut {
-  f split_once(self, sep: string);
+trait Strip {
   f strip_prefix(self, t: string);
   f strip_suffix(self, t: string);
 }
-impl Cut for string {
-  // Around the first `sep`, or `None` without one.
-  f split_once(self, sep: string) = {
-    let at = self.index_of(sep)
-    if at < 0 { Option::None }
-    else { Option::Some { value: { before: self.slice(0, at), after: self.slice(at + sep.length()) } } }
-  }
+impl Strip for string {
   // Without `t` at the start, or `None` when it doesn't start with it.
   f strip_prefix(self, t: string) =
     if self.starts_with(t) { Option::Some { value: self.slice(t.length()) } } else { Option::None }
@@ -272,7 +256,7 @@ const USES: &[(&str, &[&str])] = &[
   ("Lookup", &["Option"]),
   ("ToNumber", &["Option"]),
   ("ToText", &["Result"]),
-  ("Cut", &["Option"]),
+  ("Strip", &["Option"]),
 ];
 
 /// The names of the prelude's items, its modules' parts included.
@@ -286,7 +270,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Replace",
   "ToNumber",
   "Parts",
-  "Cut",
+  "Strip",
   "Find",
   "IgnoringCase",
   "Shape",

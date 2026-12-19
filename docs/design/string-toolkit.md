@@ -16,8 +16,7 @@ All methods, with no `use`:
 | --- | --- |
 | `s.trim_start()`, `s.trim_end()` | `s` without whitespace at that end (the same six characters as `trim`) |
 | `s.trim_matches(chars)` | `s` without any of the characters of `chars` at either end |
-| `s.split_once(sep)` | `Option<{ before: string, after: string }>`: around the first `sep` |
-| `s.split_n(sep, n)` | at most `n` pieces: the last is the rest, `sep`s and all |
+| `s.split(sep, times)` | with `times`, split at most that many times: the last piece is the rest, `sep`s and all |
 | `s.words()` | the pieces between runs of whitespace, none empty |
 | `s.lines()` | the lines: split at `\n` or `\r\n`, no empty last one after a final line break |
 | `s.index_of(t, from = 0)` | the first `t` at or after character `from`, or -1 |
@@ -37,18 +36,22 @@ All methods, with no `use`:
 ## Decisions
 
 - **In the prelude where it can be.** Most are a few lines over `split`, `index_of`, `slice` and
-  `length` (`split_once`, `count`, `replace_first`, `pad_start`, `lines`), so both backends agree
-  without code of their own. Built in: `trim_start` and `trim_end` (beside `trim`) and `index_of`'s
-  `from`. `code`, `from_code` and `to_fixed` are prelude code over leaves both backends implement
+  `length` (`count`, `replace_first`, `pad_start`, `lines`), so both backends agree without code
+  of their own. Built in: `trim_start` and `trim_end` (beside `trim`), `index_of`'s `from` and
+  `split`'s `times`. `code`, `from_code` and `to_fixed` are prelude code over leaves both backends implement
   (`__code_of` and `__from_code`, which `json` has too, and `__fixed`), as they need what the
-  language can't write. The three methods that give an `Option` (`split_once`, `strip_prefix`,
-  `strip_suffix`) are a trait of their own, so a program's own `Option` hides only them.
+  language can't write. The methods that give an `Option` (`strip_prefix`, `strip_suffix`) are a
+  trait of their own, so a program's own `Option` hides only them.
 - **Positions and widths count characters** (code points), as every string method does.
-- **No tuples, so `split_once` gives an object**: `Option<{ before, after }>`, `None` without the
-  separator, read with a `match` as `strip_prefix`'s `Option` is.
-- **Edge cases, defined:** a `sep` or `t` of `""`: `split_once` gives `before` `""`, `count` gives
-  0, `replace_first` puts `to` in front, `last_index_of` gives the length, `strip_prefix` gives
-  `s`. `split_n` with `n` below 1 gives `[]`, and 1 gives `[s]`. `pad_start` with `fill` of `""`,
+- **One `split`, with how many times to split.** `s.split(sep, times)` splits at most `times`
+  times, from the start, and the last piece is the rest; without `times` it splits at every `sep`,
+  as before. `times` counts the cuts, so `s.split("=", 1)` is the two sides of the first `=`
+  (`[s]` without one), read with an array pattern: `[name, value] => ...`. It's what a
+  `split_once` giving `Option<{ before, after }>` and a `split_n` counting pieces would have been,
+  as one method. `times` is rounded down; 0 or less gives `[s]`. With a `sep` of `""` the first
+  `times` characters are pieces of their own.
+- **Edge cases, defined:** a `sep` or `t` of `""`: `count` gives 0, `replace_first` puts `to` in front, `last_index_of` gives the length, `strip_prefix` gives
+  `s`. `pad_start` with `fill` of `""`,
   or a `width` not above the length, gives `s`; a `fill` of several characters is repeated and
   cut to fit (`"7".pad_start(4, "ab")` is `"aba7"`). `lines` of `""` is `[]`; a lone `\r` isn't a
   line break. `truncate` below 0 is `""`.
@@ -70,7 +73,7 @@ All methods, with no `use`:
 - **`to_hex` is of the number rounded toward zero**, lowercase, with `-` before a negative one:
   `(255).to_hex()` is `"ff"`, `(-1.9).to_hex()` is `"-1"`, and `NaN` and the infinities are
   written as `print` writes them. Hex digits with padding are `n.to_hex().pad_start(4, "0")`.
-- **Names spelled out**, as Duckstruct's others are: `split_n`, not `splitn`; `words`, not
+- **Names spelled out**, as Duckstruct's others are: `words`, not
   `split_whitespace`; `equals_ignoring_case`.
 
 ## Tests

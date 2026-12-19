@@ -7,7 +7,7 @@
 //! | `s.slice(start, end)` | the characters from `start` up to `end` (positions rounded down and clamped to the string; `end` defaults to the end) |
 //! | `s.index_of(t, from)` | where the first `t` at or after character `from` (rounded down and clamped; 0 by default) starts, or `-1` |
 //! | `s.contains(t)`, `s.starts_with(t)`, `s.ends_with(t)` | whether it does |
-//! | `s.split(sep)` | the pieces between `sep`s (its characters when `sep` is `""`) |
+//! | `s.split(sep, times)` | the pieces between `sep`s (its characters when `sep` is `""`); with `times` (rounded down, and 0 below 0), cut at most that many times, the rest whole in the last piece |
 //! | `s.chars()` | its characters |
 //! | `s.trim()` | without ASCII whitespace (space, tab, newlines, form feed) at either end |
 //! | `s.trim_start()`, `s.trim_end()` | without it at that end |
@@ -138,17 +138,30 @@ pub(super) fn ends_with_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
 }
 
 pub(super) fn split_signature(recv: &Ty) -> Option<Ty> {
-  method(recv, vec![Ty::String(None)], Ty::array_of(Ty::String(None)))
+  method(
+    recv,
+    vec![Ty::String(None), Ty::number()],
+    Ty::array_of(Ty::String(None)),
+  )
 }
 
 pub(super) fn split_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
   let s = known_str(recv)?;
   let sep = known_str(args.first()?)?;
-  Some(if sep.is_empty() {
-    strings(s.chars().map(String::from))
+  let mut pieces: Vec<String> = if sep.is_empty() {
+    s.chars().map(String::from).collect()
   } else {
-    strings(s.split(sep).map(String::from))
-  })
+    s.split(sep).map(String::from).collect()
+  };
+  if let Some(times) = args.get(1) {
+    // The pieces after the first `times`, joined back.
+    let cuts = clamp_position(known_num(times)?, pieces.len());
+    if pieces.len() > cuts + 1 {
+      let rest = pieces.split_off(cuts).join(sep);
+      pieces.push(rest);
+    }
+  }
+  Some(strings(pieces.into_iter()))
 }
 
 pub(super) fn chars_signature(recv: &Ty) -> Option<Ty> {

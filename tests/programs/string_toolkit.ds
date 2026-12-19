@@ -7,27 +7,8 @@ let i = match Input::decode("{\"csv\": \"a,b,,c\", \"empty\": \"\", \"duck\": \"
   Result::Err { error } => Input { csv: "", empty: "", duck: "", spaced: "", crlf: "", sep: "", seven: "", mixed: "" },
 }
 
-f shown(o: Option<{ before: string, after: string }>): string = match o {
-  Option::Some { value } => "[" + value.before + "|" + value.after + "]",
-  Option::None => "none",
-}
 f text(o: Option<string>): string = match o { Option::Some { value } => "\"" + value + "\"", Option::None => "none" }
 f list(xs: [string]): string = "[" + (for x in xs "\"" + x + "\"").join(", ") + "]"
-
-print("-- split_once")
-print(shown(i.csv.split_once(",")))
-print(shown(i.duck.split_once("🦆")))
-print(shown(i.csv.split_once(";")))
-print(shown(i.csv.split_once(i.empty)))
-print(shown(("a" + i.sep + "b" + i.sep + "c").split_once(i.sep)))
-
-print("-- split_n")
-print(list(i.csv.split_n(",", 2)))
-print(list(i.csv.split_n(",", 3)))
-print(list(i.csv.split_n(",", 10)))
-print(list(i.csv.split_n(",", 1)))
-print(list(i.csv.split_n(",", 0)))
-print(list(i.duck.split_n("🦆", 2)))
 
 print("-- words and lines")
 print(list(i.spaced.words()))

@@ -79,7 +79,7 @@ What the file can't do is name the prelude's:
 - **With your own `Option`,** the methods that give the prelude's aren't there, as you
   couldn't take what they give apart: `xs.get(i)`, `xs.find(keep)`, `xs.position(keep)`
   and the other methods of their traits (`any`, `all`), `s.to_number()`,
-  `s.split_once(sep)`, `s.strip_prefix(t)`, `s.strip_suffix(t)`, and a map's `m.get(k)`. With your own
+  `s.strip_prefix(t)`, `s.strip_suffix(t)`, and a map's `m.get(k)`. With your own
   `Result`, `b.to_text()` isn't.
 - **With your own `Result`,** `match` can't take apart what `parse(text)` gives, say, but
   `?` works on it.

@@ -52,6 +52,9 @@ pub(crate) enum StrMethod {
   IsDecimal,
   /// `__to_number()`: the number a decimal string writes (`strtod`).
   ToNumber,
+  /// `split(sep, times)`: cut at most `times` times, the rest whole in the last piece (not in
+  /// `ALL`: the call with two arguments is lowered to it).
+  SplitTimes,
   /// `index_of(t, from)`, with the position to search from (not in `ALL`: the call with
   /// two arguments is lowered to it).
   IndexFrom,
@@ -150,6 +153,7 @@ impl StrMethod {
       StrMethod::TrimStart => "trim_start",
       StrMethod::TrimEnd => "trim_end",
       StrMethod::IndexFrom => "index_from",
+      StrMethod::SplitTimes => "split_times",
       StrMethod::Fixed => "__fixed",
       StrMethod::Repeat => "repeat",
       StrMethod::ToUppercase => "to_uppercase",
@@ -229,7 +233,9 @@ impl StrMethod {
 
   /// Whether its argument `i` (from 1, after the string) is a number rather than a string.
   pub(crate) fn number_at(self, i: usize) -> bool {
-    self.takes_numbers() || (self == StrMethod::IndexFrom && i == 2) || self == StrMethod::Fixed
+    self.takes_numbers()
+      || (matches!(self, StrMethod::IndexFrom | StrMethod::SplitTimes) && i == 2)
+      || self == StrMethod::Fixed
   }
 }
 
@@ -635,6 +641,137 @@ impl<'ctx> Rc<'_, 'ctx> {
         let arr = rc.array_value(b, data, pieces)?;
         e(b.build_return(Some(&arr))).map(|_| ())
       }),
+      StrMethod::SplitTimes => self.str_fn(
+        &name,
+        array_t,
+        &[ptr.into(), ptr.into(), f64_t.into()],
+        |rc, b, f| {
+          let (s, sep) = (param_ptr(f, 0), param_ptr(f, 1));
+          let i64_t = rc.context.i64_type();
+          let one = i64_t.const_int(1, false);
+          let len = rc.byte_len(b, s)?;
+          // At most `most` pieces: `times` rounded down and clamped (there are never more cuts
+          // than bytes), and one.
+          let cuts = rc.call_int(
+            b,
+            rc.position()?,
+            &[f.get_nth_param(2).unwrap().into(), len.into()],
+          )?;
+          let most = e(b.build_int_add(cuts, one, "most"))?;
+          let lsep = rc.byte_len(b, sep)?;
+          let empty = e(b.build_int_compare(IntPredicate::EQ, lsep, i64_t.const_zero(), "empty"))?;
+          let (by_char, by_sep) = rc.branch_on(b, f, empty)?;
+          // `split("", times)`: the first `times` characters, then the rest.
+          b.position_at_end(by_char);
+          let n = rc.call_int(b, rc.count()?, &[s.into(), len.into()])?;
+          let few = e(b.build_int_compare(IntPredicate::ULE, n, most, "few"))?;
+          let (all_chars, cut_chars) = rc.branch_on(b, f, few)?;
+          b.position_at_end(all_chars);
+          let arr = rc.chars_of(b, f, s)?;
+          e(b.build_return(Some(&arr)))?;
+          b.position_at_end(cut_chars);
+          let data = rc.new_array(b, most)?;
+          let entry = b.get_insert_block().unwrap();
+          let [head, step, last] = rc.blocks(f, ["char", "char_step", "char_rest"]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(head);
+          let j = e(b.build_phi(i64_t, "j"))?;
+          j.add_incoming(&[(&i64_t.const_zero(), entry)]);
+          let jv = j.as_basic_value().into_int_value();
+          let more = e(b.build_int_compare(IntPredicate::ULT, jv, cuts, "more"))?;
+          e(b.build_conditional_branch(more, step, last))?;
+          b.position_at_end(step);
+          let next = e(b.build_int_add(jv, one, "next"))?;
+          let from = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), jv.into()])?;
+          let to = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), next.into()])?;
+          let bytes = e(b.build_int_sub(to, from, "bytes"))?;
+          let piece = rc.call_ptr(
+            b,
+            rc.str_from()?,
+            &[rc.byte_ptr(b, s, from)?.into(), bytes.into()],
+          )?;
+          rc.store_string(b, data, jv, piece)?;
+          j.add_incoming(&[(&next, step)]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(last);
+          let from = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), cuts.into()])?;
+          let bytes = e(b.build_int_sub(len, from, "bytes"))?;
+          let piece = rc.call_ptr(
+            b,
+            rc.str_from()?,
+            &[rc.byte_ptr(b, s, from)?.into(), bytes.into()],
+          )?;
+          rc.store_string(b, data, cuts, piece)?;
+          let arr = rc.array_value(b, data, most)?;
+          e(b.build_return(Some(&arr)))?;
+          b.position_at_end(by_sep);
+          // First count the pieces, up to `most`, then cut all but the last at a separator.
+          let pieces = {
+            let entry = b.get_insert_block().unwrap();
+            let [head, check, step, done] =
+              rc.blocks(f, ["count", "count_check", "count_step", "count_done"]);
+            e(b.build_unconditional_branch(head))?;
+            b.position_at_end(head);
+            let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
+            let n = e(b.build_phi(i64_t, "n"))?;
+            cur.add_incoming(&[(&s, entry)]);
+            n.add_incoming(&[(&one, entry)]);
+            let nv = n.as_basic_value().into_int_value();
+            let under = e(b.build_int_compare(IntPredicate::ULT, nv, most, "under"))?;
+            e(b.build_conditional_branch(under, check, done))?;
+            b.position_at_end(check);
+            let at = rc.call_ptr(
+              b,
+              rc.libc_strstr(),
+              &[cur.as_basic_value().into(), sep.into()],
+            )?;
+            let found = e(b.build_is_not_null(at, "found"))?;
+            e(b.build_conditional_branch(found, step, done))?;
+            b.position_at_end(step);
+            let after = rc.byte_ptr(b, at, lsep)?;
+            let more = e(b.build_int_add(nv, one, "more"))?;
+            cur.add_incoming(&[(&after, step)]);
+            n.add_incoming(&[(&more, step)]);
+            e(b.build_unconditional_branch(head))?;
+            b.position_at_end(done);
+            nv
+          };
+          let data = rc.new_array(b, pieces)?;
+          let end = rc.byte_ptr(b, s, len)?;
+          let cut = e(b.build_int_sub(pieces, one, "cut"))?;
+          let entry = b.get_insert_block().unwrap();
+          let [head, step, last] = rc.blocks(f, ["cut", "cut_step", "cut_last"]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(head);
+          let cur = e(b.build_phi(rc.ptr_t(), "cur"))?;
+          let j = e(b.build_phi(i64_t, "j"))?;
+          cur.add_incoming(&[(&s, entry)]);
+          j.add_incoming(&[(&i64_t.const_zero(), entry)]);
+          let (curv, jv) = (
+            cur.as_basic_value().into_pointer_value(),
+            j.as_basic_value().into_int_value(),
+          );
+          // Each of the first `pieces - 1` ends at a separator, which the count found.
+          let more = e(b.build_int_compare(IntPredicate::ULT, jv, cut, "more"))?;
+          e(b.build_conditional_branch(more, step, last))?;
+          b.position_at_end(step);
+          let at = rc.call_ptr(b, rc.libc_strstr(), &[curv.into(), sep.into()])?;
+          let bytes = rc.distance(b, curv, at)?;
+          let piece = rc.call_ptr(b, rc.str_from()?, &[curv.into(), bytes.into()])?;
+          rc.store_string(b, data, jv, piece)?;
+          let after = rc.byte_ptr(b, at, lsep)?;
+          let next = e(b.build_int_add(jv, one, "next"))?;
+          cur.add_incoming(&[(&after, step)]);
+          j.add_incoming(&[(&next, step)]);
+          e(b.build_unconditional_branch(head))?;
+          b.position_at_end(last);
+          let bytes = rc.distance(b, curv, end)?;
+          let piece = rc.call_ptr(b, rc.str_from()?, &[curv.into(), bytes.into()])?;
+          rc.store_string(b, data, jv, piece)?;
+          let arr = rc.array_value(b, data, pieces)?;
+          e(b.build_return(Some(&arr))).map(|_| ())
+        },
+      ),
       StrMethod::ParseNumber | StrMethod::ToNumber => {
         self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
           let strtod = rc.libc("strtod", f64_t.fn_type(&[ptr.into(), ptr.into()], false));

@@ -38,8 +38,13 @@ Duckstruct.Lib.Primitive.Str =
         var at = s.indexOf(t, start);
         return at < 0 ? -1 : skip + Array.from(s.slice(start, at)).length;
       },
-      split: function (s, sep) {
-        return sep === "" ? Array.from(s) : s.split(sep);
+      // With `times`, cut at most that many times: the pieces after them are joined back.
+      split: function (s, sep, times) {
+        var pieces = sep === "" ? Array.from(s) : s.split(sep);
+        if (times === undefined) return pieces;
+        var cuts = position(times, pieces.length);
+        if (pieces.length <= cuts + 1) return pieces;
+        return pieces.slice(0, cuts).concat([pieces.slice(cuts).join(sep)]);
       },
       chars: function (s) {
         return Array.from(s);
