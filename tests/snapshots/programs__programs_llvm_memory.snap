@@ -209,11 +209,11 @@ sqlite_errors: live=0 allocations=68 bytes=4023
 sqlite_from_row: live=0 allocations=197 bytes=14248
 sqlite_values: live=0 allocations=304 bytes=16982
 string_basics: live=0 allocations=142 bytes=5687
-string_builtins: live=0 allocations=287 bytes=15918
+string_builtins: live=0 allocations=1103 bytes=41258
 string_escapes: live=0 allocations=57 bytes=3353
 string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
-string_toolkit: live=0 allocations=480 bytes=21700
+string_toolkit: live=0 allocations=411 bytes=19148
 strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=57 bytes=2852
 struct_equality_any: live=0 allocations=22 bytes=1564
