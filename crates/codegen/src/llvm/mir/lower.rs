@@ -2009,6 +2009,25 @@ impl Lowerer<'_, '_> {
     }
   }
 
+  /// The constant `v` holds, as a number of kind `to`, if `v` is a constant and `to` holds
+  /// it exactly.
+  fn constant_as(b: &FunctionBuilder, v: Var, to: Kind) -> Option<Op> {
+    use tycheck::typed_hir::Num;
+    let n = match b.defined_by(v)? {
+      Op::NumConst(n) => *n,
+      Op::Number(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => Num::Int(*f as i128),
+      Op::Number(f) => Num::Float(*f),
+      _ => return None,
+    };
+    let t = to.num_ty()?;
+    let fitted = n.fit(t)?;
+    // (An `f32` that isn't the decimal written isn't it exactly.)
+    if fitted.as_f64() != n.as_f64() {
+      return None;
+    }
+    Some(Self::number_op(to, fitted))
+  }
+
   /// `v`, a number, as one of kind `to` (unchanged when it is one already).
   fn convert_number(&mut self, b: &mut FunctionBuilder, v: Var, to: Kind) -> Result<Var, String> {
     let from = b.kind(v);
@@ -3266,9 +3285,15 @@ impl Lowerer<'_, '_> {
       }
       (lk, rk) if lk.is_number() && rk.is_number() => {
         // Of one type, as the checker has made them; or one is any number (`number`),
-        // which works as an `f64`.
+        // which works as an `f64`. In a body lowered for arguments the checker didn't see
+        // (`n - 1`, `n` a `u64`), a constant is made the other side's type, as the checker
+        // makes a literal, where it's exactly that.
         let (l, r) = if lk == rk {
           (l, r)
+        } else if let Some(c) = Self::constant_as(b, r, lk) {
+          (l, b.emit(lk, c))
+        } else if let Some(c) = Self::constant_as(b, l, rk) {
+          (b.emit(rk, c), r)
         } else {
           (
             self.convert_number(b, l, Kind::Number)?,

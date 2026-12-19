@@ -1,0 +1,5 @@
+// Reading a number past the end of bytes stops the program, as `b[i]` does.
+f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }
+let data = b"abcdef"
+print(data.read_u16_le(count(100) - 96))
+print(data.read_u32_le(count(100) - 97))

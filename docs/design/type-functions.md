@@ -1,6 +1,6 @@
 # Type functions: `impl Type { f name(...) }`, called as `Type::name(...)`
 
-Status: steps 1 to 3 built; step 4 planned. Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
+Status: built (steps 1 to 4). Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
 `f64::from_bits(b)`; also what `Set::of(xs)` ([sequence-helpers.md](sequence-helpers.md)) was
 waiting for.
 
@@ -106,7 +106,7 @@ print(Point::origin().shift(1, dy=2))
    `f32::from_bits(b)`, over hidden built-ins on each backend. (Built: see below.)
 4. **Bytes as numbers (#21):** `x.to_le_bytes()` and `x.to_be_bytes()` on every number type, and
    `b.read_u32_le(at)`-style readers for each type both ways, stopping the program past the end
-   as `b[i]` does. `f16` and `bf16` are left for later.
+   as `b[i]` does. `f16` and `bf16` are left for later. (Built: see below.)
 
 ## Float bits (step 3)
 
@@ -126,3 +126,22 @@ print(Point::origin().shift(1, dy=2))
 - **`to_hex` of unsigned integers** failed to compile (`self <= 0 - 1` put `-1` in a `u64`), and
   of `i64` and `u64` failed in JavaScript (`slice` at a `BigInt`). Both fixed, as bits are
   usually written in hex.
+
+## Bytes as numbers (step 4)
+
+- **All in the prelude, in Duckstruct:** `trait ToBytes` for numbers and `trait ReadNumbers` for
+  bytes, from `as`, the bitwise operators, `to_bits` and `from_bits`. No new built-ins.
+- **`to_le_bytes` and `to_be_bytes`** give as many bytes as the type is wide (`__width`), from
+  its bits as a `u64` (`__raw_bits`: a float's own, an integer's two's complement). `number` and
+  an unsuffixed decimal are `f64`s, 8 bytes; an unsuffixed whole number is an `i32`, 4. They
+  pick with `is`, `is f64` first, as `to_bits` does.
+- **Readers:** `read_u8` and `read_i8`, and `read_{u,i}{16,32,64}_{le,be}` and
+  `read_f{32,64}_{le,be}`, each from a position `at: i32`. `__read` checks that the bytes are all
+  there first, stopping the program with "can't read 4 bytes at 3: the bytes' length is 6", and
+  then puts them together in a `u64`; signed ones wrap with `as` from the unsigned type of their
+  width.
+- **Fixed on the way:** LLVM did arithmetic between a number of one type and a constant of
+  another (`n - 1`, `n` a `u64`, in a body lowered for arguments the checker didn't see) as
+  `f64`s, losing a big integer's low bits. A constant is now made the other side's type where it
+  holds it exactly, as the checker makes a literal. `to_hex` of a `u64` was wrong on LLVM because
+  of it, and `__hex_of` lost its `number` annotation, which converted a `u64` to an `f64`.

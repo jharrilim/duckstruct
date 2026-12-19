@@ -21,6 +21,7 @@ block_functions_mutual: live=0 allocations=0 bytes=0
 block_redefinition: live=0 allocations=39 bytes=2260
 booleans: live=0 allocations=0 bytes=0
 bytes: live=0 allocations=3 bytes=107
+bytes_as_numbers: live=0 allocations=287 bytes=15517
 bytes_files: live=0 allocations=68 bytes=3614
 bytes_methods: live=0 allocations=35 bytes=1280
 cancel_converted_task: live=0 allocations=91 bytes=3674
@@ -36,7 +37,7 @@ crypto_passwords: live=0 allocations=3191 bytes=140121
 crypto_tokens: live=0 allocations=1840 bytes=80196
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
-empty_argument_after_await: live=0 allocations=44 bytes=1880
+empty_argument_after_await: live=0 allocations=44 bytes=1816
 empty_array_of_structs: live=0 allocations=32 bytes=1381
 empty_array_pattern: live=0 allocations=7 bytes=232
 empty_object: live=0 allocations=1 bytes=32
@@ -178,7 +179,7 @@ own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=69 bytes=4574
 own_result: live=0 allocations=164 bytes=10577
 param_named_like_a_global: live=0 allocations=4 bytes=114
-path: live=0 allocations=2260 bytes=113311
+path: live=0 allocations=2252 bytes=112863
 pattern_literals: live=0 allocations=19 bytes=742
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783

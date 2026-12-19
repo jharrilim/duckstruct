@@ -14,6 +14,7 @@ gives new bytes and leaves the old ones alone.
 | `b"..."` | the bytes written (see [byte literals](../../core-types/#bytes)) |
 | `s.to_bytes()` | a string's UTF-8 bytes |
 | `xs.to_bytes()` | an array of numbers as bytes |
+| `x.to_le_bytes()`, `x.to_be_bytes()` | a number as the bytes of its type (see [Numbers in bytes](#numbers-in-bytes)) |
 | `a + b` | the two joined |
 
 ```duckstruct
@@ -61,6 +62,41 @@ with `as`, as above: adding `u8`s past 255 stops the program.
 Positions are rounded down and kept within the bytes, as for strings, so `slice` never
 fails. Reading past the end with `b[i]` stops the program, as for arrays. When the bytes
 are known as the program is compiled, so are these methods' results.
+
+## Numbers in bytes
+
+Binary formats write numbers as the bytes of their type, the least significant byte first
+(little-endian, `le`) or last (big-endian, `be`). A number's `to_le_bytes()` and
+`to_be_bytes()` give those bytes, and bytes' `read_` methods read one back from a position:
+
+| Method | Gives |
+|---|---|
+| `x.to_le_bytes()`, `x.to_be_bytes()` | the bytes of `x`'s type: 1 for an `i8` or `u8`, 2 for an `i16` or `u16`, 4 for an `i32`, `u32` or `f32`, 8 for an `i64`, `u64`, `f64` or `number` |
+| `b.read_u8(at)`, `b.read_i8(at)` | the byte at `at`, as a `u8` or an `i8` |
+| `b.read_u16_le(at)`, `b.read_u16_be(at)`, `b.read_i16_le(at)`, `b.read_i16_be(at)` | the 2 bytes from `at`, as a `u16` or an `i16` |
+| `b.read_u32_le(at)`, `b.read_u32_be(at)`, `b.read_i32_le(at)`, `b.read_i32_be(at)` | the 4 bytes from `at`, as a `u32` or an `i32` |
+| `b.read_u64_le(at)`, `b.read_u64_be(at)`, `b.read_i64_le(at)`, `b.read_i64_be(at)` | the 8 bytes from `at`, as a `u64` or an `i64` |
+| `b.read_f32_le(at)`, `b.read_f32_be(at)` | the 4 bytes from `at`, as an `f32` |
+| `b.read_f64_le(at)`, `b.read_f64_be(at)` | the 8 bytes from `at`, as an `f64` |
+
+```duckstruct
+let record = (2u32).to_le_bytes() + 0.5.to_le_bytes()
+print(record.to_hex())                    // 02000000000000000000e03f
+print(record.read_u32_le(0))              // 2
+print(record.read_f64_le(4))              // 0.5
+print((258u16).to_be_bytes().to_hex())    // 0102
+print(b"\xfe\xff".read_i16_le(0))         // -2
+```
+
+A signed integer's bytes are its two's complement, and a float's are its IEEE 754 bits (as
+`to_bits` gives them, so every NaN is the same one). Reading bytes that aren't all there
+stops the program, as `b[i]` past the end does:
+
+```text
+can't read 4 bytes at 3: the bytes' length is 6
+```
+
+These come from the [prelude](../prelude/).
 
 ## Text
 

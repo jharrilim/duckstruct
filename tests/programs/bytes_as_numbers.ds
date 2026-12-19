@@ -1,0 +1,60 @@
+// Numbers as bytes (`to_le_bytes`, `to_be_bytes`) and read from bytes (`read_u32_le` and the
+// rest), least significant byte first or last. Inputs are read at runtime.
+
+struct Input { xs: [number], at: i32, n: i32, half: f64 }
+let i = match Input::decode("{\"xs\": [1, 2, 3, 4, 5, 6, 7, 8, 255], \"at\": 1, \"n\": -2, \"half\": 0.5}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { xs: [], at: 0, n: 0, half: 0.0 },
+}
+let b = i.xs.to_bytes()
+
+// Reading.
+print(b.read_u8(i.at))
+print(b.read_i8(8))
+print(b.read_u16_le(0).to_hex())
+print(b.read_u16_be(0).to_hex())
+print(b.read_i16_le(7))
+print(b.read_i16_be(7))
+print(b.read_u32_le(i.at).to_hex())
+print(b.read_u32_be(i.at).to_hex())
+print(b.read_i32_le(5))
+print(b.read_u64_le(i.at).to_hex())
+print(b.read_u64_be(0).to_hex())
+print(b.read_i64_le(i.at))
+print(b.read_i64_be(i.at))
+// Up to the very end.
+print(b.read_u8(8))
+print(b.read_u32_be(5).to_hex())
+
+// Writing: as wide as the type.
+print(i.n.to_le_bytes().to_hex())
+print(i.n.to_be_bytes().to_hex())
+print((i.n as i8).to_le_bytes().to_hex())
+print((i.n as i16).to_le_bytes().to_hex())
+print((i.n as i64).to_be_bytes().to_hex())
+print((i.n as u8).to_le_bytes().to_hex())
+print((i.at as u16).to_be_bytes().to_hex())
+print((i.at as u32).to_le_bytes().to_hex())
+print((i.at as u64).to_le_bytes().to_hex())
+print(i.half.to_le_bytes().to_hex())
+print(i.half.to_be_bytes().to_hex())
+print((i.half as f32).to_be_bytes().to_hex())
+
+// And back.
+print(i.half.to_le_bytes().read_f64_le(0))
+print(i.half.to_be_bytes().read_f64_be(0))
+print((i.half as f32).to_le_bytes().read_f32_le(0))
+print((i.half as f32).to_be_bytes().read_f32_be(0))
+print((i.n as i64).to_le_bytes().read_i64_le(0))
+print((i.n as i64).to_be_bytes().read_u64_be(0))
+// A record: a length, then that many bytes.
+let record = (3 as u32).to_le_bytes() + b.slice(i.at, i.at + 3)
+let len = record.read_u32_le(0) as i32
+print(record.slice(4, 4 + len).to_hex())
+
+// A 64-bit integer with an untyped literal, in a function's body lowered for it.
+f minus_one(x) = x - 1
+f low_hex(x) = (x % 4096).to_hex()
+let big = b.read_u64_le(i.at)
+print(minus_one(big).to_hex())
+print(low_hex(big))
