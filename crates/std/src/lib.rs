@@ -254,6 +254,39 @@ fn fixed_ty() -> Ty {
   }
 }
 
+/// A function from one number type to another.
+fn number_to(from: tycheck::typed_hir::NumTy, to: tycheck::typed_hir::NumTy) -> Ty {
+  Ty::Function {
+    params: vec![Ty::num(from)],
+    ret: Some(Box::new(Ty::num(to))),
+  }
+}
+
+/// `__f64_bits(x)`: the 64 bits of `x` (the prelude's `to_bits`), each NaN as the one
+/// `0x7ff8000000000000`, since a NaN's other bits aren't the same on every machine.
+fn f64_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::F64, NumTy::U64)
+}
+
+/// `__f32_bits(x)`: the 32 bits of `x`, each NaN as `0x7fc00000`.
+fn f32_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::F32, NumTy::U32)
+}
+
+/// `__f64_of_bits(b)`: the `f64` whose bits are `b` (the prelude's `f64::from_bits`).
+fn f64_of_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::U64, NumTy::F64)
+}
+
+/// `__f32_of_bits(b)`: the `f32` whose bits are `b`.
+fn f32_of_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::U32, NumTy::F32)
+}
+
 /// `__here()`: where it's called, which the checker works out.
 fn here_ty() -> Ty {
   Ty::Function {
@@ -275,6 +308,10 @@ register_stdlib! {
       __code_of = code_of_ty, backends = ALL;
       __from_code = from_code_ty, backends = ALL;
       __fixed = fixed_ty, backends = ALL;
+      __f64_bits = f64_bits_ty, backends = ALL;
+      __f32_bits = f32_bits_ty, backends = ALL;
+      __f64_of_bits = f64_of_bits_ty, backends = ALL;
+      __f32_of_bits = f32_of_bits_ty, backends = ALL;
     }
   }
   modules {

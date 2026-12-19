@@ -1000,7 +1000,7 @@ error[type::unknown_field]: `number` has no field or method `nope`
 1 | f g(n: number) { n.nope() }
   |                  ^^^^^^ `n` is declared `number`
   |
-  = help: numbers have the methods `to_fixed`, `to_hex`
+  = help: numbers have the methods `to_bits`, `to_fixed`, `to_hex`
 
 error: could not compile `main.ds` due to 1 error
 

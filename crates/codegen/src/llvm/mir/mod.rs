@@ -697,6 +697,10 @@ pub(crate) enum Op {
   /// A number as the destination's number kind, as `as` makes it: a float to an integer
   /// truncates and saturates (`NaN` is 0), an integer to a narrower one wraps.
   Convert(Var),
+  /// A float's bits as the destination's unsigned integer kind of its width, or an
+  /// unsigned integer's as the float: `to_bits` and `from_bits`. A NaN's bits are the one
+  /// NaN with only its quiet bit set.
+  BitCast(Var),
   Neg(Var),
   /// A calculation on numbers LLVM has an intrinsic for: `llvm.sqrt.f64` of one number,
   /// or `llvm.pow.f64` of two (the `math` module's leaves).
@@ -939,6 +943,7 @@ impl Op {
       | Op::Race => Vec::new(),
       Op::Neg(v)
       | Op::Convert(v)
+      | Op::BitCast(v)
       | Op::Not(v)
       | Op::Print(v)
       | Op::ReadFile(v)

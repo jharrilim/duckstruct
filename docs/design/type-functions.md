@@ -1,6 +1,6 @@
 # Type functions: `impl Type { f name(...) }`, called as `Type::name(...)`
 
-Status: steps 1 and 2 built; steps 3 and 4 planned. Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
+Status: steps 1 to 3 built; step 4 planned. Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
 `f64::from_bits(b)`; also what `Set::of(xs)` ([sequence-helpers.md](sequence-helpers.md)) was
 waiting for.
 
@@ -103,7 +103,26 @@ print(Point::origin().shift(1, dy=2))
    rule that found them deleted (`Renamer::associated`, its pruning counterpart, and the
    checker's naming of `__Type__name` as `Type::name`). (Built.)
 3. **Float bits (#21):** `x.to_bits()` on `f64` and `f32`, `f64::from_bits(b)` and
-   `f32::from_bits(b)`, over hidden built-ins on each backend.
+   `f32::from_bits(b)`, over hidden built-ins on each backend. (Built: see below.)
 4. **Bytes as numbers (#21):** `x.to_le_bytes()` and `x.to_be_bytes()` on every number type, and
    `b.read_u32_le(at)`-style readers for each type both ways, stopping the program past the end
    as `b[i]` does. `f16` and `bf16` are left for later.
+
+## Float bits (step 3)
+
+- **`to_bits` is the prelude's** (`trait Bits`, `impl Bits for number`): an `f32`'s 32 bits as a
+  `u32`, any other number's as the `f64` it is, 64 bits as a `u64`. Its body picks with `is`:
+  `is f64` first, since a call on an `f64` runs the body as written, where JavaScript can only
+  tell that `self` is a number; every other number type has a version of the body (see
+  `number_versions`), where each `is` is decided while compiling.
+- **`f64::from_bits(b: u64)` and `f32::from_bits(b: u32)`** are the prelude's `impl f64` and
+  `impl f32`.
+- **Four hidden built-ins:** `__f64_bits`, `__f32_bits`, `__f64_of_bits`, `__f32_of_bits`.
+  JavaScript goes through a `DataView` (a `u64` is a `BigInt`); LLVM bitcasts (`Op::BitCast`).
+- **NaN:** `to_bits` gives every NaN as the one with only its quiet bit set
+  (`0x7ff8000000000000`, `0x7fc00000`). x86 makes `0.0 / 0.0` a negative NaN where JavaScript's
+  is positive, and a `DataView` may not keep a NaN's payload, so the backends couldn't agree
+  otherwise.
+- **`to_hex` of unsigned integers** failed to compile (`self <= 0 - 1` put `-1` in a `u64`), and
+  of `i64` and `u64` failed in JavaScript (`slice` at a `BigInt`). Both fixed, as bits are
+  usually written in hex.

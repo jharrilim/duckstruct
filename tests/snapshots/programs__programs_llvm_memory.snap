@@ -50,6 +50,7 @@ field_named_proto: live=0 allocations=57 bytes=3472
 file_errors: live=0 allocations=72 bytes=4059
 file_open: live=0 allocations=783 bytes=38517
 file_system: live=0 allocations=1325 bytes=59795
+float_bits: live=0 allocations=364 bytes=14569
 fold_from_empty_array: live=0 allocations=36 bytes=2086
 fold_from_empty_array_indexed: live=0 allocations=76 bytes=3457
 fold_from_variant: live=0 allocations=31 bytes=1255

@@ -96,6 +96,7 @@ impl Display for Op {
       Op::NumConst(n) => write!(f, "num {}", n.text()),
       Op::ArithOk(op, a, b) => write!(f, "{}_ok {} {}", op, a, b),
       Op::Convert(v) => write!(f, "convert {}", v),
+      Op::BitCast(v) => write!(f, "bitcast {}", v),
       Op::NumberIntrinsic(name, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "{} {}", name, args.join(" "))

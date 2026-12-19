@@ -74,7 +74,9 @@ an array, and `Set::empty()` an empty one.
 
 Strings, bytes, arrays and maps have methods without a `use`: see [Strings](../strings/),
 [Bytes](../bytes/), [Arrays](../arrays/), [Maps](../maps/) and [Sets](../sets/). Numbers have `to_fixed` and
-`to_hex`: see [Numbers as text](../strings/#numbers-as-text).
+`to_hex`: see [Numbers as text](../strings/#numbers-as-text). They have `to_bits`, and
+`f64::from_bits` and `f32::from_bits` turn bits back into a float: see
+[Number types](../../core-types/#number-types).
 
 ## Using your own
 
