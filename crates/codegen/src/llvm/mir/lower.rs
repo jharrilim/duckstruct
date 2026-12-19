@@ -2329,6 +2329,28 @@ impl Lowerer<'_, '_> {
         let fields: Vec<_> = fields.iter().collect();
         self.object(b, None, &fields, scope)
       }
+      // An object of its elements, named `0`, `1`, ..., each of the kind its type has.
+      TypedExpr::Tuple { vals, ty } => {
+        let Ty::Tuple(tys) = ty else {
+          return Err(format!("LLVM backend: a tuple of type `{}`", ty.written()));
+        };
+        let mut fields = Vec::with_capacity(vals.len());
+        for (i, (value, t)) in vals.iter().zip(tys).enumerate() {
+          let mut v = self.expr(b, value, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          if let Some(to) = self
+            .generator
+            .kind_from_ty(t)
+            .filter(|to| self.goes_in(b.kind(v), *to))
+          {
+            v = self.coerce(b, v, to)?;
+          }
+          fields.push((i.to_string(), v));
+        }
+        Ok(self.make_object(b, Some(crate::llvm::kinds::TUPLE), fields))
+      }
       TypedExpr::StructInstance { name, fields, .. } => {
         let fields: Vec<_> = fields.iter().collect();
         let args = match self.generator.tycheck.ty_db.expr(idx).ty() {
@@ -5278,7 +5300,7 @@ impl Lowerer<'_, '_> {
     struct_name: Option<&str>,
     mut vals: Vec<(String, Var)>,
   ) -> Var {
-    vals.sort_by(|a, b| a.0.cmp(&b.0));
+    vals.sort_by(|a, b| crate::llvm::kinds::field_order(&a.0, &b.0));
     let shape = self.generator.intern_shape(Shape {
       name: struct_name.map(str::to_string),
       fields: vals.iter().map(|(n, v)| (n.clone(), b.kind(*v))).collect(),

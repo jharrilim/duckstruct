@@ -55,7 +55,7 @@ fn may_be(ty: &Ty, pred: fn(&Ty) -> bool) -> bool {
 fn is_compound(ty: &Ty) -> bool {
   matches!(
     ty,
-    Ty::Array(_) | Ty::Bytes(_) | Ty::Map(..) | Ty::Object(_) | Ty::Instance(..)
+    Ty::Array(_) | Ty::Tuple(_) | Ty::Bytes(_) | Ty::Map(..) | Ty::Object(_) | Ty::Instance(..)
   )
 }
 
@@ -1791,6 +1791,16 @@ impl<'tycheck> JsGenerator<'tycheck> {
           .join(", ");
         format!("[{}]", vals)
       }
+      // An array, marked as a tuple so it's written as one.
+      TypedExpr::Tuple { vals, .. } => {
+        self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+        let vals = vals
+          .iter()
+          .map(|a| self.generate_expr(a))
+          .collect::<Vec<_>>()
+          .join(", ");
+        format!("{}.tuple([{}])", VALUES, vals)
+      }
       TypedExpr::Map { entries, .. } => {
         self
           .used_runtime_ids
@@ -1999,7 +2009,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
       }
       TypedExpr::ObjectFieldAccess { object, field, .. } => {
         let object = self.generate_operand(object);
-        format!("{}.{}", object, field)
+        // A tuple's element, `t.0`.
+        if field.parse::<usize>().is_ok() {
+          format!("{}[{}]", object, field)
+        } else {
+          format!("{}.{}", object, field)
+        }
       }
       TypedExpr::StructConstructor { name } => name.to_string(),
       // A plain object with the fields given; trait methods are resolved statically, so

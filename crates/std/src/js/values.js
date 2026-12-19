@@ -12,6 +12,14 @@ Duckstruct.Lib.Values =
   (function () {
     // Where a map keeps the functions on maps (see `primitive/map.js`).
     var MAP = Symbol.for("duckstruct.map");
+    // What marks an array as a tuple, `(a, b)`: it's written so, and is otherwise an array.
+    var TUPLE = Symbol.for("duckstruct.tuple");
+
+    // The array `xs`, as a tuple.
+    function tuple(xs) {
+      Object.defineProperty(xs, TUPLE, { value: true });
+      return xs;
+    }
 
     function isObject(v) {
       return v !== null && typeof v === "object";
@@ -274,6 +282,9 @@ Duckstruct.Lib.Values =
       if (typeof v === "string") return quoted(v);
       if (typeof v === "function") return "f(" + Array(v.length).fill("_").join(", ") + ")";
       if (!isObject(v)) return String(v);
+      if (Array.isArray(v) && v[TUPLE]) {
+        return "(" + v.map(text).join(", ") + (v.length === 1 ? ",)" : ")");
+      }
       if (Array.isArray(v)) return "[" + v.map(text).join(", ") + "]";
       if (v instanceof Promise) return "Task";
       if (v instanceof Uint8Array) return bytes(v);
@@ -368,6 +379,7 @@ Duckstruct.Lib.Values =
     return {
       equals: equals,
       add: add,
+      tuple: tuple,
       index: index,
       range: range,
       finished: finished,

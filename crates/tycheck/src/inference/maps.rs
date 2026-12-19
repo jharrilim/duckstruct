@@ -91,7 +91,8 @@ impl TyCheck {
       )
       .with_primary_label(label)
       .with_help(
-        "a key is a number, a string, a boolean or bytes, or an enum or struct of them".to_string(),
+        "a key is a number, a string, a boolean or bytes, or an enum, struct or tuple of them"
+          .to_string(),
       ),
     );
     false
@@ -118,6 +119,13 @@ impl TyCheck {
             .map(|why| Some(why.unwrap_or_else(|| (field.clone(), ty.clone()))))
         })
       }
+      // A tuple of keys, element by element.
+      Ty::Tuple(elements) => elements.iter().enumerate().find_map(|(i, ty)| {
+        ty.each()
+          .iter()
+          .find_map(|t| self.not_a_key(t, inside))
+          .map(|why| Some(why.unwrap_or_else(|| (i.to_string(), ty.clone()))))
+      }),
       _ => Some(None),
     }
   }

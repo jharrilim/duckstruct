@@ -318,6 +318,7 @@ fn check(
         .try_for_each(|t| check(db, option, t, writes, seen))
     }
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
+    TypeExpr::Tuple(_) => Err(Problem::Leaf("a tuple".to_string())),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
   }
 }
@@ -374,6 +375,13 @@ impl Gen<'_> {
       TypeExpr::Union(members) => {
         let members: Vec<String> = members.iter().map(|t| self.written(t)).collect();
         members.join(" | ")
+      }
+      TypeExpr::Tuple(elements) => {
+        let elements: Vec<String> = elements.iter().map(|t| self.written(t)).collect();
+        match elements.as_slice() {
+          [one] => format!("({},)", one),
+          _ => format!("({})", elements.join(", ")),
+        }
       }
       TypeExpr::Function { .. } | TypeExpr::Missing => "Json".to_string(),
     }
@@ -448,7 +456,9 @@ impl Gen<'_> {
         }
         out
       }
-      TypeExpr::Function { .. } | TypeExpr::Missing => format!("Result::Ok {{ value: {} }}", v),
+      TypeExpr::Function { .. } | TypeExpr::Tuple(_) | TypeExpr::Missing => {
+        format!("Result::Ok {{ value: {} }}", v)
+      }
     }
   }
 
@@ -663,7 +673,9 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
         }
         format!("match {} {{ {} }}", v, cases.join(", "))
       }
-      TypeExpr::Function { .. } | TypeExpr::Missing => "Json::Null".to_string(),
+      TypeExpr::Function { .. } | TypeExpr::Tuple(_) | TypeExpr::Missing => {
+        "Json::Null".to_string()
+      }
     }
   }
 

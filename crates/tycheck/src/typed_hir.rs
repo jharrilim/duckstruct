@@ -229,6 +229,12 @@ pub enum TypedExpr {
     fields: FxIndexMap<String, TypedDatabaseIdx>,
     ty: Ty,
   },
+  /// `(a, b)`: a tuple's elements, in order. Its type is a `Ty::Tuple`, and its elements are
+  /// read as an `ObjectFieldAccess` of `0`, `1`, ...
+  Tuple {
+    vals: Vec<TypedDatabaseIdx>,
+    ty: Ty,
+  },
   ObjectFieldAccess {
     object: TypedDatabaseIdx,
     field: String,
@@ -395,6 +401,7 @@ impl TypedExpr {
       }
       Self::Is { subject, .. } => vec![*subject],
       Self::Array { vals, .. } => vals.clone().unwrap_or_default(),
+      Self::Tuple { vals, .. } => vals.clone(),
       Self::Map { entries, .. } => entries.iter().flat_map(|(k, v)| [*k, *v]).collect(),
       Self::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
       Self::Unary { expr, .. }
@@ -475,6 +482,7 @@ impl TypedExpr {
   fn held_ty(&self) -> Option<&Ty> {
     match self {
       Self::Array { ty, .. }
+      | Self::Tuple { ty, .. }
       | Self::Map { ty, .. }
       | Self::Binary { ty, .. }
       | Self::Unary { ty, .. }
@@ -551,6 +559,7 @@ impl TypedExpr {
       Self::Bytes { val: _ } => unimplemented!(),
       Self::Boolean { val: _ } => unimplemented!(),
       Self::Array { vals: _, ty } | Self::Map { entries: _, ty } => ty,
+      Self::Tuple { ty, .. } => ty,
       Self::Binary { ty, .. } => ty,
       Self::Unary { ty, .. } => ty,
       Self::Is { ty, .. } => ty,

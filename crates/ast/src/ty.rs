@@ -17,6 +17,8 @@ pub enum TypeExpr {
   Union(UnionType),
   /// `(Type)`.
   Paren(ParenType),
+  /// `(Type, Type)`, or `(Type,)`.
+  Tuple(TupleType),
 }
 
 impl TypeExpr {
@@ -28,6 +30,7 @@ impl TypeExpr {
       SyntaxKind::FunctionType => Some(Self::Function(FunctionType(node))),
       SyntaxKind::UnionType => Some(Self::Union(UnionType(node))),
       SyntaxKind::ParenType => Some(Self::Paren(ParenType(node))),
+      SyntaxKind::TupleType => Some(Self::Tuple(TupleType(node))),
       _ => None,
     }
   }
@@ -40,6 +43,7 @@ impl TypeExpr {
       Self::Function(t) => t.0.text_range(),
       Self::Union(t) => t.0.text_range(),
       Self::Paren(t) => t.0.text_range(),
+      Self::Tuple(t) => t.0.text_range(),
     }
   }
 }
@@ -141,6 +145,16 @@ pub(crate) fn type_params(decl: &SyntaxNode) -> Vec<String> {
     .into_iter()
     .map(|(name, _)| name)
     .collect()
+}
+
+#[derive(Debug, Clone)]
+pub struct TupleType(SyntaxNode);
+
+impl TupleType {
+  /// The elements' types, in order.
+  pub fn elements(&self) -> impl Iterator<Item = TypeExpr> + '_ {
+    self.0.children().filter_map(TypeExpr::cast)
+  }
 }
 
 #[derive(Debug, Clone)]

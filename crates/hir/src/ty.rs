@@ -23,6 +23,8 @@ pub enum TypeExpr {
   },
   /// `Type | Type | ...`: a value of any of these types.
   Union(Vec<TypeExpr>),
+  /// `(Type, Type)`: a tuple's elements' types, in order.
+  Tuple(Vec<TypeExpr>),
   /// A type that failed to parse (the parser already reported it).
   Missing,
 }
@@ -47,6 +49,7 @@ impl TypeExpr {
       },
       Some(A::Union(u)) => Self::Union(u.members().map(|t| Self::lower(Some(t))).collect()),
       Some(A::Paren(p)) => Self::lower(p.inner()),
+      Some(A::Tuple(t)) => Self::Tuple(t.elements().map(|t| Self::lower(Some(t))).collect()),
     }
   }
 }

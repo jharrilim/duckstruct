@@ -1,0 +1,89 @@
+// Tuples (docs/design/tuples.md), with their values read when the program runs: made,
+// printed, read by position and taken apart in `let`, `for` and `match`; nested ones and one
+// of one element; `==`; tuples as map keys; and functions that give or take one.
+struct I { n: i32, s: string, x: f64, flag: boolean, words: [string] }
+let i = match I::decode("{\"n\": 7, \"s\": \"duck\", \"x\": 2.5, \"flag\": true, \"words\": [\"a\", \"bb\", \"ccc\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => I { n: 0, s: "", x: 0, flag: false, words: [] },
+}
+
+// Made and read.
+let pair = (i.n, i.s)
+print(pair)
+print(pair.0 + 1)
+print(pair.1.length())
+let one = (i.s,)
+print(one)
+let nested = (i.n, (i.x, i.flag), i.words)
+print(nested)
+print(nested.1.0 * 2)
+print(nested.2.length())
+let many = (i.n, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, i.s)
+print(many)
+print(many.10 + many.11.length())
+
+// Taken apart.
+let (n, s) = pair
+print(s + n)
+let ((a, b), c) = ((i.n, i.x), i.words)
+print(a as f64 + b)
+print(c)
+let (_, last) = pair
+print(last)
+
+// From functions, and to them.
+f divide(a: i32, b: i32): (i32, i32) = (a / b, a % b)
+f describe(t: (i32, i32)): string = match t {
+  (q, 0) => "exactly ${q}",
+  (q, r) => "${q} rest ${r}",
+}
+print(divide(i.n, 2))
+print(describe(divide(i.n, 2)))
+print(describe(divide(i.n + 1, 2)))
+f swap(t) = (t.1, t.0)
+print(swap(pair))
+f wider(flag: boolean): (f64, string) = if flag { (1, "one") } else { (i.x, "other") }
+print(wider(i.flag))
+print(wider(!i.flag))
+
+// In loops.
+let pairs = for w in i.words { (w, w.length()) }
+print(pairs)
+for (word, size) in pairs where size > 1 { print("${word}: ${size}") }
+print(for (word, size) in pairs |0| |acc| acc + size)
+
+// Two values matched together.
+f both(a: Option<i32>, b: Option<i32>): string = match (a, b) {
+  (Option::Some { value: x }, Option::Some { value: y }) => "both ${x + y}",
+  (Option::Some { value }, Option::None) => "first ${value}",
+  (Option::None, Option::Some { value }) => "second ${value}",
+  (Option::None, Option::None) => "neither",
+}
+print(both(Option::Some { value: i.n }, Option::None))
+print(both(Option::None, Option::Some { value: i.n }))
+print(both(Option::Some { value: i.n }, Option::Some { value: 1 }))
+print(both(Option::None, Option::None))
+f flags(a: boolean, b: boolean): string = match (a, b) {
+  (true, true) => "both",
+  (true, false) => "first",
+  (false, true) => "second",
+  (false, false) => "none",
+}
+print(flags(i.flag, !i.flag))
+print(flags(!i.flag, !i.flag))
+
+// `==`.
+print(pair == (7, "duck"))
+print(pair == (i.n, "goose"))
+print(pair != (i.n + 1, i.s))
+print(nested == (i.n, (i.x, i.flag), ["a", "bb", "ccc"]))
+print(one == ("duck",))
+
+// As map keys.
+let grid = for x in 0..3 |[:]| |m| m.set((x, x * i.n), "${x}")
+print(grid)
+print(grid.get((1, 7)))
+print(grid.get((1, 8)))
+print(grid.has((2, i.n * 2)))
+let counts = for w in ["a", "b", "a"] |[:]| |m| m.update((w, w.length()), 0, f(c) = c + 1)
+print(counts)

@@ -88,6 +88,7 @@ fn opens_early(kind: SyntaxKind) -> bool {
         | SyntaxKind::ConditionalExpression
         | SyntaxKind::ObjectExpression
         | SyntaxKind::ArrayExpression
+        | SyntaxKind::TupleExpression
         | SyntaxKind::MapExpression
         | SyntaxKind::StructLiteralExpression
     )
@@ -317,6 +318,14 @@ impl Printer<'_> {
       ArgumentList | ArrayExpression | MapExpression | ArrayPattern => {
         self.list(&parts(node), BRACKETS)
       }
+      // `(a,)` keeps its comma, which makes it a tuple.
+      TupleExpression | TuplePattern | TupleType => self.list(
+        &parts(node),
+        ListStyle {
+          always_comma: is_lone_item(node),
+          ..BRACKETS
+        },
+      ),
       TypeParams | TypeArgs => self.list(
         &parts(node),
         ListStyle {
@@ -1321,6 +1330,24 @@ fn is_only_a_string(arguments: &SyntaxNode) -> bool {
 }
 
 /// Whether an object has one field, given by its name alone: `{ n, }`.
+/// Whether a tuple has one element: `(a,)`.
+fn is_lone_item(tuple: &SyntaxNode) -> bool {
+  tuple
+    .children_with_tokens()
+    .filter(|el| {
+      !matches!(
+        el.kind(),
+        SyntaxKind::LeftParenthesis
+          | SyntaxKind::RightParenthesis
+          | SyntaxKind::Comma
+          | SyntaxKind::Whitespace
+          | SyntaxKind::Comment
+      )
+    })
+    .count()
+    == 1
+}
+
 fn is_lone_shorthand(object: &SyntaxNode) -> bool {
   let mut fields = object.children();
   let lone = fields.next().filter(|_| fields.next().is_none());

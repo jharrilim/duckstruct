@@ -166,6 +166,11 @@ pub enum Expr {
     vals: Vec<Idx<Self>>,
     ast: ast::expr::Array,
   },
+  /// `(a, b)`: a tuple's elements, in order.
+  Tuple {
+    vals: Vec<Idx<Self>>,
+    ast: ast::expr::Tuple,
+  },
   /// `[key: value, ...]`: each entry's key and value, in order.
   Map {
     entries: Vec<(Idx<Self>, Idx<Self>)>,
@@ -247,6 +252,14 @@ pub enum Expr {
     steps: Vec<PatternStep>,
     span: syntax::TextRange,
   },
+  /// A tuple pattern of `arity` parts, taking apart `read` (a `PatternRead`): the value must
+  /// be a tuple of that many elements, which its parts read as fields `0`, `1`, ... The
+  /// checker leaves only `read`, as nothing need be tested as the program runs.
+  TupleShape {
+    read: Idx<Self>,
+    arity: usize,
+    span: syntax::TextRange,
+  },
   /// A pattern that can't be (reported when checked).
   BadPattern {
     span: syntax::TextRange,
@@ -280,6 +293,7 @@ impl Expr {
       Expr::Function { ast, .. } => ast.span(),
       Expr::FunctionCall { ast, .. } => ast.span(),
       Expr::Array { ast, .. } => ast.span(),
+      Expr::Tuple { ast, .. } => ast.span(),
       Expr::Map { ast, .. } => ast.span(),
       Expr::Conditional { span, .. } => *span,
       Expr::Object { ast, .. } => ast.span(),
@@ -288,7 +302,7 @@ impl Expr {
       Expr::For { ast, .. } => ast.span(),
       Expr::While { ast, .. } => ast.span(),
       Expr::PatternRead { span, .. } | Expr::Closing { span, .. } => *span,
-      Expr::BadPattern { span, .. } => *span,
+      Expr::BadPattern { span, .. } | Expr::TupleShape { span, .. } => *span,
       Expr::Missing => syntax::TextRange::default(),
     }
   }

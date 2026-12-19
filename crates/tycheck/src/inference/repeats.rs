@@ -548,8 +548,10 @@ impl TyCheck {
           None => return true,
         },
         TypedExpr::ObjectFieldAccess { object, .. } => {
-          return !matches!(self.ty_db.expr(object).ty(), Ty::Object(_) | Ty::Generic)
-            || self.made_by_signature(scope, *object)
+          return !matches!(
+            self.ty_db.expr(object).ty(),
+            Ty::Object(_) | Ty::Tuple(_) | Ty::Generic
+          ) || self.made_by_signature(scope, *object)
         }
         e @ (TypedExpr::VariableRef { .. } | TypedExpr::FunctionParameter { .. }) => {
           return is_plain(&e.ty(), true)
@@ -644,6 +646,7 @@ fn is_data(ty: &Ty) -> bool {
     Ty::Array(ArrayTy::Elements(elements)) => elements.iter().all(is_data),
     Ty::Array(ArrayTy::Of(element)) => matches!(**element, Ty::Generic) || is_data(element),
     Ty::Object(Some(fields)) => fields.values().all(is_data),
+    Ty::Tuple(elements) => elements.iter().all(is_data),
     Ty::Union(members) => members.iter().all(is_data),
     Ty::Task(value) => is_data(value),
     Ty::Map(key, value) => is_data(key) && is_data(value),
@@ -691,6 +694,7 @@ fn kind(expr: &TypedExpr) -> u8 {
     TypedExpr::Closing { .. } => 34,
     TypedExpr::Map { .. } => 35,
     TypedExpr::Cast { .. } => 36,
+    TypedExpr::Tuple { .. } => 37,
   }
 }
 
@@ -799,6 +803,10 @@ fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
       out.push(22);
       write_ty(out, key);
       write_ty(out, value);
+    }
+    Ty::Tuple(elements) => {
+      out.push(23);
+      write_tys(out, elements);
     }
   }
 }
