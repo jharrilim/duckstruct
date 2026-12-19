@@ -1,15 +1,20 @@
-//! Standard library `json` module (`use json::{ parse, stringify, pretty, Json, Field,
-//! JsonError, Access }`): JSON text to `Json` values and back.
+//! Standard library `json` module (`use json::{ parse, stringify, pretty, encode, to_json,
+//! Json, Field, JsonError, Access }`): JSON text to `Json` values and back.
 //!
 //! Written in Duckstruct, as two folds with no recursion to overflow on long input: one
 //! over the text's characters, giving tokens (strings with their escapes decoded, numbers,
 //! words, punctuation), and one over the tokens, with a stack of the arrays and objects
-//! still open. Three leaves the backends implement by name do what the language can't yet:
+//! still open. Five leaves the backends implement by name do what the language can't yet:
 //!
 //! - `__parse_number(text)`: a JSON number's text (already checked against JSON's grammar)
 //!   as a number. JavaScript's `Number`, C's `strtod` on LLVM.
 //! - `__code_of(text)`: the code point of its first character, `-1` for `""`.
 //! - `__from_code(n)`: the character with code point `n`.
+//! - `__json_text(value)`: any value as JSON text, for `encode` and `to_json`: written by
+//!   each backend from the value's type, as `print`'s text is (`values.js`'s `json`, and
+//!   `mir/lower/json.rs` on LLVM). The checker rejects a value JSON can't hold.
+//! - `__json_quote(text)`: the text as a JSON string, in quotes and escaped: JavaScript's
+//!   `JSON.stringify`, a loop over a table of each byte's escape on LLVM.
 //!
 //! Parsing follows RFC 8259: anything else at the top level is an error, and so is a
 //! lone surrogate (`"\ud800"`), which no string can hold everywhere. An object keeps
@@ -282,22 +287,7 @@ f __step(p: Parse, t: Tok): Parse =
   else if t.kind == "end" { p }
   else { __fail(p, t) }
 
-f __hex1(n: number): string = "0123456789abcdef".slice(n, n + 1)
-
-f __hex2(n: number): string = __hex1((n - n % 16) / 16) + __hex1(n % 16)
-
-f __escaped(c: string): string =
-  if c == "\"" { "\\\"" }
-  else if c == "\\" { "\\\\" }
-  else if c == "\n" { "\\n" }
-  else if c == "\r" { "\\r" }
-  else if c == "\t" { "\\t" }
-  else if c == __from_code(8) { "\\b" }
-  else if c == __from_code(12) { "\\f" }
-  else if __code_of(c) < 32 { "\\u00" + __hex2(__code_of(c)) }
-  else { c }
-
-f __quote(s: string): string = "\"" + (for c in s.chars() |""| |out, i| out + __escaped(c)) + "\""
+f __quote(s: string): string = __json_quote(s)
 
 f __write_at(j: Json, indent: string, line: string, at: string): string = match j {
   Json::Null => "null",
@@ -387,6 +377,19 @@ pub f parse(text: string): Result<Json, JsonError> = __parse_text(text)
 pub f stringify(value: Json): string = __write(value, "", "")
 
 pub f pretty(value: Json): string = __write(value, "  ", "\n")
+
+// Any value as JSON text, as `T::encode` writes a struct or enum: a struct's fields in the
+// order it declares them, a plain object's in the order of their names, `None` as `null`, an
+// enum's variant as an object with its name as `"type"` (or the name alone, when no variant
+// has fields), a map as an object. A value JSON can't hold (a function, a task, bytes, a map
+// whose keys aren't strings), anywhere in it, is a compile error.
+pub f encode(value): string = __json_text(value)
+
+// Any value as a `Json`, as `encode` writes it.
+pub f to_json(value): Json = match parse(__json_text(value)) {
+  Result::Ok { value } => value,
+  Result::Err { error } => Json::Null,
+}
 "#;
 
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
@@ -411,6 +414,16 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       backends: BackendSet::ALL,
       signature: number_to_string,
     },
+    ExternalDescriptor {
+      name: "__json_text",
+      backends: BackendSet::ALL,
+      signature: any_to_string,
+    },
+    ExternalDescriptor {
+      name: "__json_quote",
+      backends: BackendSet::ALL,
+      signature: string_to_string,
+    },
   ],
 };
 
@@ -425,6 +438,21 @@ fn string_to_code() -> Ty {
   Ty::Function {
     params: vec![Ty::String(None)],
     ret: Some(Box::new(Ty::i32())),
+  }
+}
+
+/// `__json_text(value)`: any value as JSON text, written as the compiler knows its type to be.
+fn any_to_string() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+fn string_to_string() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::String(None))),
   }
 }
 

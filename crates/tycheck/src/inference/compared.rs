@@ -79,9 +79,37 @@ impl TyCheck {
   }
 
   /// Whether `def`, what's called, writes values of any type: `print`, `os`'s leaf for
-  /// stdout and stderr, or what `assert` shows its sides with.
+  /// stdout and stderr, `json`'s writer, or what `assert` shows its sides with.
   pub fn writes_its_arguments(&self, def: &TypedDatabaseIdx) -> bool {
-    matches!(self.ty_db.expr(def), TypedExpr::VariableRef { var, .. } if var == "print" || var == "__os_write" || var == hir::asserts::WRITTEN)
+    matches!(self.ty_db.expr(def), TypedExpr::VariableRef { var, .. } if var == "print" || var == "__os_write" || var == "__json_text" || var == hir::asserts::WRITTEN)
+  }
+
+  /// For an enum's variant (`Shape::Circle`), whether every variant of its enum is without
+  /// fields, so JSON writes them as their names alone; `None` for a struct that isn't one.
+  pub fn names_only_enum(&self, variant: &str) -> Option<bool> {
+    let variants = self
+      .enum_variants
+      .values()
+      .find(|vs| vs.iter().any(|v| v == variant))?;
+    Some(
+      variants
+        .iter()
+        .all(|v| self.struct_fields.get(v).is_none_or(|f| f.is_empty())),
+    )
+  }
+
+  /// The enums whose variants are all without fields, by their variants' names.
+  pub fn names_only_variants(&self) -> Vec<String> {
+    self
+      .enum_variants
+      .values()
+      .filter(|vs| {
+        vs.iter()
+          .all(|v| self.struct_fields.get(v).is_none_or(|f| f.is_empty()))
+      })
+      .flatten()
+      .cloned()
+      .collect()
   }
 
   /// `fields`, of an instance of the struct `name`, in the order it declares them.

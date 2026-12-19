@@ -366,6 +366,9 @@ let moved = redirect(301, "/notes").with_header("cache-control", "no-store")
 print(moved.headers.length())     // 2
 ```
 
+A plain object needs no type of its own: [`json::to_json`](../json/#writing-any-value)
+writes any value, so `json(200, to_json({ ok: true, count: 3 }))` sends `{"count":3,"ok":true}`.
+
 A header's name can be sent more than once, as `set-cookie` is for each cookie ([Cookies](#cookies)
 has `with_cookie` for those). Add those with `with_header`, and use `set_header` for one there should be only one of, such as a
 `content-type` other than the one `text` gives:

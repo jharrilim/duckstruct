@@ -90,6 +90,9 @@ pub(crate) enum StrMethod {
   /// or `errno` if it can't.
   Cwd,
   Chdir,
+  /// The `json` module's `__json_quote(text)`: the text as a JSON string, in quotes, with `"`,
+  /// `\` and control characters escaped as `json`'s writer escapes them.
+  JsonQuote,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
   /// `arc4random` does, so most draws are a load.
@@ -152,6 +155,7 @@ impl StrMethod {
       StrMethod::Monotonic => "__time_monotonic",
       StrMethod::Cwd => "__os_cwd",
       StrMethod::Chdir => "__os_chdir",
+      StrMethod::JsonQuote => "__json_quote",
     }
   }
 
@@ -171,6 +175,7 @@ impl StrMethod {
       StrMethod::RandomBytes,
       StrMethod::LocalOffset,
       StrMethod::Chdir,
+      StrMethod::JsonQuote,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -787,6 +792,48 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_call(free, &[v.into()], ""))?;
         e(b.build_return(Some(&r))).map(|_| ())
       }),
+      // Measured, then written, a byte at a time from a table of what each byte becomes: UTF-8
+      // past ASCII is kept as it is.
+      StrMethod::JsonQuote => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
+        let s = param_ptr(f, 0);
+        let (i64_t, i8_t) = (rc.context.i64_type(), rc.context.i8_type());
+        let (lens, slots) = rc.json_escapes();
+        let total = e(b.build_alloca(i64_t, "total"))?;
+        let o = e(b.build_alloca(i64_t, "o"))?;
+        let len = rc.byte_len(b, s)?;
+        e(b.build_store(total, i64_t.const_int(2, false)))?;
+        let width = |b: &Builder<'ctx>,
+                     i: IntValue<'ctx>|
+         -> Result<(IntValue<'ctx>, IntValue<'ctx>), String> {
+          let c = e(b.build_load(i8_t, rc.byte_ptr(b, s, i)?, "c"))?.into_int_value();
+          let c = e(b.build_int_z_extend(c, i64_t, "c"))?;
+          let at = rc.byte_ptr(b, lens, c)?;
+          let w = e(b.build_load(i8_t, at, "w"))?.into_int_value();
+          Ok((c, e(b.build_int_z_extend(w, i64_t, "w"))?))
+        };
+        rc.each_index(b, f, len, |b, i| {
+          let (_, w) = width(b, i)?;
+          let t = e(b.build_load(i64_t, total, "t"))?.into_int_value();
+          e(b.build_store(total, e(b.build_int_add(t, w, "t"))?)).map(|_| ())
+        })?;
+        let n = e(b.build_load(i64_t, total, "n"))?.into_int_value();
+        let out = rc.new_string(b, n)?;
+        let quote = i8_t.const_int(b'"' as u64, false);
+        e(b.build_store(out, quote))?;
+        e(b.build_store(o, i64_t.const_int(1, false)))?;
+        rc.each_index(b, f, len, |b, i| {
+          let (c, w) = width(b, i)?;
+          let slot = e(b.build_int_mul(c, i64_t.const_int(8, false), "slot"))?;
+          let from = rc.byte_ptr(b, slots, slot)?;
+          let at = e(b.build_load(i64_t, o, "at"))?.into_int_value();
+          let to = rc.byte_ptr(b, out, at)?;
+          e(b.build_memcpy(to, 1, from, 1, w))?;
+          e(b.build_store(o, e(b.build_int_add(at, w, "at"))?)).map(|_| ())
+        })?;
+        let last = e(b.build_int_sub(n, i64_t.const_int(1, false), "last"))?;
+        e(b.build_store(rc.byte_ptr(b, out, last)?, quote))?;
+        e(b.build_return(Some(&out))).map(|_| ())
+      }),
       // `errno` is a function's result on each system: `__error()` on macOS,
       // `__errno_location()` on Linux.
       StrMethod::Chdir => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
@@ -1254,6 +1301,43 @@ impl<'ctx> Rc<'_, 'ctx> {
   /// each character in upper (or lower) case, written to `out` unless it's null; returns
   /// how many. A character is looked up in a table of those that change, built from
   /// Rust's own mappings (see [`case_table`]), by binary search.
+  /// What `__json_quote` writes for each byte: its length (`ds_json_lens`, 256 bytes), and
+  /// the bytes, eight to a byte (`ds_json_slots`).
+  fn json_escapes(&self) -> (PointerValue<'ctx>, PointerValue<'ctx>) {
+    let mut lens = vec![0u8; 256];
+    let mut slots = vec![0u8; 256 * 8];
+    for c in 0..256usize {
+      let text: Vec<u8> = match c as u8 {
+        b'"' => b"\\\"".to_vec(),
+        b'\\' => b"\\\\".to_vec(),
+        b'\n' => b"\\n".to_vec(),
+        b'\r' => b"\\r".to_vec(),
+        b'\t' => b"\\t".to_vec(),
+        8 => b"\\b".to_vec(),
+        12 => b"\\f".to_vec(),
+        x if x < 32 => format!("\\u{:04x}", x).into_bytes(),
+        x => vec![x],
+      };
+      lens[c] = text.len() as u8;
+      slots[c * 8..c * 8 + text.len()].copy_from_slice(&text);
+    }
+    let global = |name: &str, bytes: &[u8]| {
+      if let Some(g) = self.module.get_global(name) {
+        return g.as_pointer_value();
+      }
+      let value = self.context.const_string(bytes, false);
+      let g = self.module.add_global(value.get_type(), None, name);
+      g.set_linkage(Linkage::Private);
+      g.set_constant(true);
+      g.set_initializer(&value);
+      g.as_pointer_value()
+    };
+    (
+      global("ds_json_lens", &lens),
+      global("ds_json_slots", &slots),
+    )
+  }
+
   fn case_walk(&self, upper: bool) -> Result<FunctionValue<'ctx>, String> {
     let name = if upper {
       "ds_case_upper"

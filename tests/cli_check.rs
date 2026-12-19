@@ -83,3 +83,31 @@ fn a_module_that_cant_be_loaded_is_an_error_on_its_use() {
   let message = d[0]["message"].as_str().unwrap();
   assert!(!message.contains('\u{1b}'), "no color codes: {:?}", message);
 }
+
+#[test]
+fn json_encode_of_what_json_cant_hold_is_an_error_at_the_call() {
+  for (value, what, at) in [
+    ("{ on: f(x) = x }", "a function", "`.on`"),
+    ("[{ data: b\"x\" }]", "bytes", "`[].data`"),
+    ("[1: \"a\"]", "a map whose keys aren't strings", ""),
+  ] {
+    let main = format!("use json::{{ encode }}\nprint(encode({}))\n", value);
+    let d = check(&[], &main);
+    assert_eq!(d.len(), 1, "{}: {:?}", value, d);
+    assert_eq!(d[0]["code"], "type::not_json", "{}", value);
+    assert_eq!(d[0]["range"]["start"]["line"], 1, "{}", value);
+    // The note says where in the value, from the `json` module's call it's written by.
+    let message = d[0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains(what), "{}: {}", value, message);
+    assert!(message.contains(at), "{}: {}", value, message);
+  }
+}
+
+#[test]
+fn json_encode_of_what_json_can_hold_has_no_diagnostics() {
+  let d = check(
+    &[],
+    "use json::{ encode, to_json }\nstruct P { x: number }\nprint(encode({ p: P { x: 1 }, xs: [\"a\"], m: [\"k\": Option::Some { value: 1 }] }))\nprint(to_json(1))\n",
+  );
+  assert!(d.is_empty(), "{:?}", d);
+}

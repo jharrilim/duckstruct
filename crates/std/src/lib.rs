@@ -253,6 +253,7 @@ register_stdlib! {
     file => file::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
+    log => log::DESCRIPTOR;
     math => math::DESCRIPTOR;
     mime => mime::DESCRIPTOR;
     random => random::DESCRIPTOR;

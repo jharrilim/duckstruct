@@ -1241,7 +1241,78 @@ impl TyCheck {
         }
       }
     }
+    // `json`'s writer of any value: the value has to be one JSON can hold, all through.
+    if source_name.as_deref() == Some("__json_text") {
+      if let (Some(hir), Some(typed)) = (arg_hirs.first(), args.first()) {
+        let ty = self.ty_db.expr(typed).ty();
+        if let Some((what, at)) = self.not_json(&ty, String::new(), &mut Vec::new()) {
+          let label = if at.is_empty() {
+            format!("this is {}", what)
+          } else {
+            format!("this has {} at `{}`", what, at)
+          };
+          self.diagnostics.push(
+            Diagnostic::error(
+              "type::not_json",
+              format!("`json::encode` and `json::to_json` can't write {}", what),
+              self.hir_db.get_expr(hir).span(),
+            )
+            .with_primary_label(label)
+            .with_help(
+              "JSON holds numbers, strings, booleans, arrays, objects, `Option`s and maps with string keys".to_string(),
+            ),
+          );
+        }
+      }
+    }
     self.infer_matched_call(scope, &callee_hir, &lhs, &args, ast, module_map)
+  }
+
+  /// What in a value of type `ty` JSON can't hold, and where (`.a[]`), if anything: a
+  /// function, a task, bytes, a trait's value, or a map whose keys aren't strings. `seen`
+  /// holds the structs being looked into, for one that holds itself.
+  fn not_json(&self, ty: &Ty, at: String, seen: &mut Vec<String>) -> Option<(String, String)> {
+    match ty {
+      Ty::Function { .. } => Some(("a function".to_string(), at)),
+      Ty::Void => Some(("nothing (what gives no value)".to_string(), at)),
+      Ty::Task(_) => Some(("a task".to_string(), at)),
+      Ty::Bytes(_) => Some(("bytes".to_string(), at)),
+      Ty::Trait(name) => Some((format!("a `{}` (a trait's value)", name.as_str()), at)),
+      Ty::Map(k, v) => {
+        if k
+          .each()
+          .iter()
+          .any(|m| !matches!(m, Ty::String(_) | Ty::Generic | Ty::Param(_)))
+        {
+          return Some(("a map whose keys aren't strings".to_string(), at));
+        }
+        self.not_json(v, format!("{}[]", at), seen)
+      }
+      Ty::Array(arr) => self.not_json(&arr.element(), format!("{}[]", at), seen),
+      Ty::Union(members) => members
+        .iter()
+        .find_map(|m| self.not_json(m, at.clone(), seen)),
+      Ty::Object(Some(fields)) => fields
+        .iter()
+        .find_map(|(name, t)| self.not_json(t, format!("{}.{}", at, name), seen)),
+      Ty::Instance(name, args, _) => {
+        let name = name.as_str().to_string();
+        if seen.contains(&name) {
+          return None;
+        }
+        seen.push(name.clone());
+        let found = match self.struct_fields.get(&name) {
+          Some(fields) => fields
+            .clone()
+            .iter()
+            .find_map(|(field, t)| self.not_json(t, format!("{}.{}", at, field), seen)),
+          None => None,
+        };
+        seen.pop();
+        found.or_else(|| args.iter().find_map(|t| self.not_json(t, at.clone(), seen)))
+      }
+      _ => None,
+    }
   }
 
   /// A call of `callee`, as written at `callee_hir`, with `args` lined up with its

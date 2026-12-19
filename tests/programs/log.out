@@ -1,0 +1,15 @@
+info [app] listening host="0.0.0.0" port=5020
+warn [app] slow
+error [app] failed code=42
+trace [app] now shown
+true
+false
+true
+false
+info [app] made when written
+info [app] handled request_id="r1" user=7 status=200
+info [app] again user=8 request_id="r2"
+info [app] nested request_id="r1" user=7 at={"x":1,"y":[true]} empty={} note=null
+info [app] not an object value=3
+info [app] no fields
+false

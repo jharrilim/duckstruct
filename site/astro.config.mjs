@@ -95,6 +95,7 @@ export default defineConfig({
 						'docs/reference/maps',
 						'docs/reference/file',
 						'docs/reference/json',
+						'docs/reference/log',
 						'docs/reference/math',
 						'docs/reference/mime',
 						'docs/reference/random',

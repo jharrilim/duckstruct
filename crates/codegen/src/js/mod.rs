@@ -875,7 +875,28 @@ impl<'tycheck> JsGenerator<'tycheck> {
         format!("{}: [{}]", js_string(name, '"'), fields.join(", "))
       })
       .collect();
-    (!structs.is_empty()).then(|| format!("{}.declare({{ {} }});", VALUES, structs.join(", ")))
+    // Variants of enums JSON writes as names, of those that may be written.
+    let names: Vec<String> = self
+      .tycheck
+      .names_only_variants()
+      .into_iter()
+      .filter(|v| self.compared_structs.contains(v))
+      .map(|v| js_string(&v, '"'))
+      .collect();
+    if structs.is_empty() && names.is_empty() {
+      return None;
+    }
+    let names = if names.is_empty() {
+      String::new()
+    } else {
+      format!(", [{}]", names.join(", "))
+    };
+    Some(format!(
+      "{}.declare({{ {} }}{});",
+      VALUES,
+      structs.join(", "),
+      names
+    ))
   }
 
   /// Snapshot of the runtime ids recorded during this generator's `generate_js`. Stable
@@ -1578,6 +1599,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           }
         } else if callee == tycheck::asserts::WRITTEN {
           format!("{}.text({})", self.writes_values(), args_str)
+        } else if callee == "__json_text" {
+          format!("{}.json({})", self.writes_values(), args_str)
         } else if callee == tycheck::asserts::STOP {
           format!("(console.error({}), process.exit(1))", args_str)
         } else if let Some(f) = math_leaf(callee) {
@@ -1586,6 +1609,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else if callee == "__parse_number" {
           // The `json` module's leaves.
           format!("Number({})", args_str)
+        } else if callee == "__log_write" {
+          format!("console.error({})", args_str)
+        } else if callee == "__log_env" {
+          format!(
+            "((typeof process !== \"undefined\" && process.env && process.env[{}]) || \"\")",
+            args_str
+          )
+        } else if callee == "__json_quote" {
+          format!("JSON.stringify({})", args_str)
         } else if callee == "__code_of" {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {

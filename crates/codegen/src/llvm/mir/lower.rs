@@ -22,6 +22,7 @@ use super::{
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
+mod json;
 mod maps;
 mod text;
 
@@ -3703,6 +3704,32 @@ impl Lowerer<'_, '_> {
           }
           return self.written(b, v);
         }
+        // `log`'s leaves: a line on stderr, as `os`'s `eprint` writes one, and a variable of the
+        // environment, as `os`'s `env` reads it.
+        ("__log_write", [line]) if is_external => {
+          let v = self.expect_kind(b, line, scope, Kind::Str)?;
+          let fd = b.emit(Kind::Number, Op::Number(2.0));
+          let newline = b.emit(Kind::Bool, Op::Bool(true));
+          return self.print_to(b, v, Some((fd, newline)));
+        }
+        ("__log_env", [name]) if is_external => {
+          let name = self.expect_kind(b, name, scope, Kind::Str)?;
+          return Ok(b.emit(
+            Kind::Str,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::EnvGet,
+              args: vec![name],
+            },
+          ));
+        }
+        // `json`'s writer of any value, as `__written` is `print`'s.
+        ("__json_text", [arg]) if is_external => {
+          let v = self.expr(b, arg, scope)?;
+          if self.nevers.contains(&v) {
+            return Ok(v);
+          }
+          return self.json_written(b, v);
+        }
         (tycheck::asserts::STOP, [arg]) if is_external => {
           let message = self.expect_kind(b, arg, scope, Kind::Str)?;
           b.terminate(super::Terminator::Fail(message));
@@ -3788,7 +3815,7 @@ impl Lowerer<'_, '_> {
           let (takes, gives) = match m {
             FromCode | Arg => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
-            EnvGet => (Kind::Str, Kind::Str),
+            EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
             LocalOffset => (Kind::Number, Kind::Number),
             _ => (Kind::Str, Kind::Number),
@@ -4536,7 +4563,7 @@ impl Lowerer<'_, '_> {
           | LocalOffset | Monotonic | Chdir => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg
-          | Cwd => Kind::Str,
+          | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

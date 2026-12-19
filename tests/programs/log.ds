@@ -1,0 +1,51 @@
+// The `log` module, with lines given to a handler so they can be printed: levels against a
+// logger's, fields from `with` and from a line (a name given twice keeping its later value),
+// messages made only when they're written, and `enabled`. What reaches stderr, and `LOG`,
+// are in `tests/log_lines.rs`.
+use log::{ Logger, Level, Record }
+use json::{ stringify }
+
+f shown(r: Record) = {
+  let level = match r.level {
+    Level::Trace => "trace", Level::Debug => "debug", Level::Info => "info",
+    Level::Warn => "warn", Level::Error => "error", Level::Off => "off",
+  }
+  let fields = for field in r.fields |""| |out| out + " " + field.key + "=" + stringify(field.value)
+  print(level + " [" + r.logger + "] " + r.message + fields)
+}
+
+f main() = {
+  let log = Logger::named("app").to(shown)
+  log.trace("not at info")
+  log.debug("not at info")
+  log.info("listening", { port: 5020, host: "0.0.0.0" })
+  log.warn("slow")
+  log.error("failed", { code: 42 })
+
+  let verbose = log.level(Level::Trace)
+  verbose.trace("now shown")
+  print(verbose.enabled(Level::Trace))
+  print(log.enabled(Level::Debug))
+  print(log.enabled(Level::Warn))
+  print(log.enabled(Level::Off))
+  log.level(Level::Off).error("not even errors")
+  log.level(Level::Error).warn("not at error")
+
+  // A message that's a function is called only for a line that's written.
+  log.debug(f() = { print("never called"); "x" })
+  log.info(f() = "made when written")
+
+  // Fields: the logger's, then the line's; a name given twice keeps the later value.
+  let req = log.with({ request_id: "r1", user: 7 })
+  req.info("handled", { status: 200 })
+  req.with({ user: 8 }).info("again", { request_id: "r2" })
+  req.info("nested", { at: { x: 1, y: [true] }, note: Option::None, empty: {} })
+
+  // Anything but an object is one field, `value`.
+  log.info("not an object", 3)
+  log.info("no fields", {})
+
+  // Each logger is its own value: setting one up leaves the others as they were.
+  print(log.enabled(Level::Trace))
+}
+main()
