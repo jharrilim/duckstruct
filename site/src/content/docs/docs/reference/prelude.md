@@ -16,6 +16,11 @@ print("hello")   // hello
 print(1 + 2)     // 3
 ```
 
+## `from_code`
+
+`from_code(n)` gives the character with code point `n`, the other way from a string's
+[`code()`](../strings/#code-points): `from_code(233)` is `"é"`.
+
 ## `Option`
 
 ```duckstruct nocheck
@@ -59,7 +64,8 @@ aren't. It implements `Error`.
 ## Methods
 
 Strings, bytes, arrays and maps have methods without a `use`: see [Strings](../strings/),
-[Bytes](../bytes/), [Arrays](../arrays/) and [Maps](../maps/).
+[Bytes](../bytes/), [Arrays](../arrays/) and [Maps](../maps/). Numbers have `to_fixed` and
+`to_hex`: see [Numbers as text](../strings/#numbers-as-text).
 
 ## Using your own
 
@@ -72,8 +78,8 @@ What the file can't do is name the prelude's:
 
 - **With your own `Option`,** the methods that give the prelude's aren't there, as you
   couldn't take what they give apart: `xs.get(i)`, `xs.find(keep)`, `xs.position(keep)`
-  and the other methods of their traits (`any`, `all`), `s.to_number()`, and a map's
-  `m.get(k)`. With your own
+  and the other methods of their traits (`any`, `all`), `s.to_number()`,
+  `s.split_once(sep)`, `s.strip_prefix(t)`, `s.strip_suffix(t)`, and a map's `m.get(k)`. With your own
   `Result`, `b.to_text()` isn't.
 - **With your own `Result`,** `match` can't take apart what `parse(text)` gives, say, but
   `?` works on it.

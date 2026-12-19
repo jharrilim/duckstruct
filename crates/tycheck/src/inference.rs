@@ -2539,10 +2539,15 @@ impl TyCheck {
         // The prelude's use of a built-in function, checked without knowing of any (the
         // built-ins it calls are its own, and the externals a program is checked with have
         // them).
-        if self.prelude_code
-          && Self::function_call_callee_display_name(ast).is_some_and(|n| n.starts_with("__"))
+        if let Some(name) = Self::function_call_callee_display_name(ast)
+          .filter(|n| self.prelude_code && n.starts_with("__"))
         {
-          return self.opaque_call(lhs, args);
+          // Called by its name, as the externals are.
+          let callee = self.ty_db.alloc(TypedExpr::VariableRef {
+            var: name,
+            ty: Ty::Generic,
+          });
+          return self.opaque_call(&callee, args);
         }
         // A name that isn't defined; anything else in error was reported already.
         if let Some(name) =

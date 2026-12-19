@@ -55,7 +55,7 @@ All methods, with no `use`:
 - **Ignoring case is comparing `to_lowercase`s**, character by character as `to_lowercase` maps
   them: no locale, and no folding (`ß` isn't `ss`).
 - **Code points:** `code()` on `""` is -1, as `index_of` gives for nothing found. `from_code` of a
-  number that isn't a code point (below 0, above `0x10FFFF`, a surrogate, not whole) is `"\u{FFFD}"`
+  number that isn't a code point (below 0, above `0x10FFFF`, a surrogate, not whole) is U+FFFD
   (`�`), as text that isn't UTF-8 reads.
 - **`to_fixed` rounds the number's exact value**, half to even at an exact tie, as C's `printf`
   does: `(0.125).to_fixed(2)` is `"0.12"`, `(2.5).to_fixed(0)` is `"2"`. (JavaScript's own

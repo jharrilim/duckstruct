@@ -58,18 +58,11 @@ impl ToNumber for string {
 // The rest of the string toolkit (docs/design/string-toolkit.md), over the built-in methods.
 // Positions and widths count characters, as theirs do.
 trait Parts {
-  f split_once(self, sep: string);
   f split_n(self, sep: string, n: number);
   f words(self);
   f lines(self);
 }
 impl Parts for string {
-  // Around the first `sep`, or `None` without one.
-  f split_once(self, sep: string) = {
-    let at = self.index_of(sep)
-    if at < 0 { Option::None }
-    else { Option::Some { value: { before: self.slice(0, at), after: self.slice(at + sep.length()) } } }
-  }
   // At most `n` pieces: the last is the rest, its `sep`s and all.
   f split_n(self, sep: string, n: number): [string] =
     if n < 1 { [] }
@@ -92,6 +85,27 @@ impl Parts for string {
       let ended = if self.ends_with("\n") { parts.slice(0, parts.length() - 1) } else { parts }
       for line in ended |[]| |lines| lines.push(if line.ends_with("\r") { line.slice(0, line.length() - 1) } else { line })
     }
+}
+
+// The methods that give an `Option`, apart, so that a program's own `Option` hides only them.
+trait Cut {
+  f split_once(self, sep: string);
+  f strip_prefix(self, t: string);
+  f strip_suffix(self, t: string);
+}
+impl Cut for string {
+  // Around the first `sep`, or `None` without one.
+  f split_once(self, sep: string) = {
+    let at = self.index_of(sep)
+    if at < 0 { Option::None }
+    else { Option::Some { value: { before: self.slice(0, at), after: self.slice(at + sep.length()) } } }
+  }
+  // Without `t` at the start, or `None` when it doesn't start with it.
+  f strip_prefix(self, t: string) =
+    if self.starts_with(t) { Option::Some { value: self.slice(t.length()) } } else { Option::None }
+  // Without `t` at the end, or `None` when it doesn't end with it.
+  f strip_suffix(self, t: string) =
+    if self.ends_with(t) { Option::Some { value: self.slice(0, self.length() - t.length()) } } else { Option::None }
 }
 
 trait Find {
@@ -131,8 +145,6 @@ trait Shape {
   f trim_matches(self, chars: string);
   f pad_start(self, width: number, fill: string = " ");
   f pad_end(self, width: number, fill: string = " ");
-  f strip_prefix(self, t: string);
-  f strip_suffix(self, t: string);
   f truncate(self, width: number);
   f is_empty(self);
 }
@@ -155,12 +167,6 @@ impl Shape for string {
     let need = width - self.length()
     if need < 1 || fill.length() == 0 { self } else { self + fill.repeat(need / fill.length() + 1).slice(0, need) }
   }
-  // Without `t` at the start, or `None` when it doesn't start with it.
-  f strip_prefix(self, t: string) =
-    if self.starts_with(t) { Option::Some { value: self.slice(t.length()) } } else { Option::None }
-  // Without `t` at the end, or `None` when it doesn't end with it.
-  f strip_suffix(self, t: string) =
-    if self.ends_with(t) { Option::Some { value: self.slice(0, self.length() - t.length()) } } else { Option::None }
   // The first `width` characters.
   f truncate(self, width: number): string = self.slice(0, width)
   f is_empty(self): boolean = self.length() == 0
@@ -266,8 +272,7 @@ const USES: &[(&str, &[&str])] = &[
   ("Lookup", &["Option"]),
   ("ToNumber", &["Option"]),
   ("ToText", &["Result"]),
-  ("Parts", &["Option"]),
-  ("Shape", &["Option"]),
+  ("Cut", &["Option"]),
 ];
 
 /// The names of the prelude's items, its modules' parts included.
@@ -281,6 +286,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Replace",
   "ToNumber",
   "Parts",
+  "Cut",
   "Find",
   "IgnoringCase",
   "Shape",

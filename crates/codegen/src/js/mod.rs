@@ -1028,7 +1028,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     // top level (`await` there).
     let mut body: Vec<String> = Vec::new();
     let mut top_level_awaits = false;
-    let mut prelude_defaults: Vec<(String, String)> = Vec::new();
+    let mut prelude_defaults: Vec<(String, String, HashSet<&'static str>)> = Vec::new();
     for (name, stmt) in defs {
       // A built-in: but not a program's own function named `assert`.
       let own = name == "assert" && matches!(stmt, TypedStmt::FunctionDef { .. });
@@ -1050,13 +1050,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
       if let TypedStmt::VariableDef { value, .. } | TypedStmt::Expr(value) = stmt {
         top_level_awaits |= self.tycheck.ty_db.contains_await(value);
       }
-      // Definitions with nothing to run (a struct, a trait) give nothing.
-      let js = self.generate_stmt(name, stmt);
-      // What gives a default in the prelude: only where something uses it.
+      // What gives a default in the prelude, and its other functions: only where something
+      // uses them, and with them the runtimes they call.
       if matches!(stmt, TypedStmt::FunctionDef { .. }) && self.tycheck.hir_db.is_prelude(name) {
-        prelude_defaults.push((js_name(name), js));
+        let before = self.used_runtime_ids.borrow().clone();
+        let js = self.generate_stmt(name, stmt);
+        let after = self.used_runtime_ids.replace(before);
+        let runtimes = after
+          .into_iter()
+          .filter(|id| !self.used_runtime_ids.borrow().contains(id))
+          .collect();
+        prelude_defaults.push((js_name(name), js, runtimes));
         continue;
       }
+      // Definitions with nothing to run (a struct, a trait) give nothing.
+      let js = self.generate_stmt(name, stmt);
       if !js.is_empty() {
         body.push(js);
       }
@@ -1080,9 +1088,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
     let mut registrations = registered.js;
     registrations.splice(0..0, self.local_method_variables());
     registrations.splice(0..0, self.declared_fields());
-    for (name, js) in prelude_defaults {
+    for (name, js, runtimes) in prelude_defaults {
       if registrations.iter().chain(&body).any(|s| s.contains(&name)) {
         body.push(js);
+        self.used_runtime_ids.borrow_mut().extend(runtimes);
       }
     }
     if top_level_awaits {
