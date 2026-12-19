@@ -30,9 +30,13 @@ Duckstruct.Lib.Primitive.Str =
         var b = end === undefined ? chars.length : position(end, chars.length);
         return b > a ? chars.slice(a, b).join("") : "";
       },
-      index_of: function (s, t) {
-        var at = s.indexOf(t);
-        return at < 0 ? -1 : Array.from(s.slice(0, at)).length;
+      // Searched from character `from` (0 by default), which is a UTF-16 unit index there.
+      index_of: function (s, t, from) {
+        var chars = Array.from(s);
+        var skip = from === undefined ? 0 : position(from, chars.length);
+        var start = chars.slice(0, skip).join("").length;
+        var at = s.indexOf(t, start);
+        return at < 0 ? -1 : skip + Array.from(s.slice(start, at)).length;
       },
       split: function (s, sep) {
         return sep === "" ? Array.from(s) : s.split(sep);
@@ -46,6 +50,16 @@ Duckstruct.Lib.Primitive.Str =
         while (a < b && isTrimmed(s[a])) a++;
         while (b > a && isTrimmed(s[b - 1])) b--;
         return s.slice(a, b);
+      },
+      trim_start: function (s) {
+        var a = 0;
+        while (a < s.length && isTrimmed(s[a])) a++;
+        return s.slice(a);
+      },
+      trim_end: function (s) {
+        var b = s.length;
+        while (b > 0 && isTrimmed(s[b - 1])) b--;
+        return s.slice(0, b);
       },
       // One character at a time, so `Σ` at a word's end is `σ` as on LLVM (JavaScript's
       // own whole-string conversion would make it `ς`).

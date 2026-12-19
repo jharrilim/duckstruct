@@ -534,8 +534,8 @@ fn check_kinds(
           expect(*s, "a string", |k| k == Kind::Str);
         }
       }
-      for a in args.iter().skip(1) {
-        if method.takes_numbers() {
+      for (i, a) in args.iter().enumerate().skip(1) {
+        if method.number_at(i) {
           expect(*a, "a number", |k| k == Kind::Number);
         } else {
           expect(*a, "a string", |k| k == Kind::Str);

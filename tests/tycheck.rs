@@ -3591,11 +3591,11 @@ mod statement_order {
       })
       .collect();
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
-    // for bytes, `Replace`, `ToNumber`, `Parts`, `Find`, `IgnoringCase` and `Shape` for
+    // for bytes, `Replace`, `ToNumber`, `Parts`, `Find`, `IgnoringCase`, `Shape` and `CodePoint` for
     // strings, `Lookup` and `Update` for maps) come first, before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 14], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 15], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }

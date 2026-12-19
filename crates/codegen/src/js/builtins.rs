@@ -62,8 +62,8 @@ pub fn call(
     // Counting characters, or rules of their own.
     (
       String,
-      m @ ("length" | "slice" | "index_of" | "split" | "chars" | "trim" | "repeat" | "to_uppercase"
-      | "to_lowercase" | "__is_decimal" | "__to_number"),
+      m @ ("length" | "slice" | "index_of" | "split" | "chars" | "trim" | "trim_start" | "trim_end"
+      | "repeat" | "to_uppercase" | "to_lowercase" | "__is_decimal" | "__to_number"),
     ) => (
       format!(
         "Duckstruct.Lib.Primitive.Str.{}({})",

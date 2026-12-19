@@ -2531,6 +2531,14 @@ impl TyCheck {
       }
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
+        // The prelude's use of a built-in function, checked without knowing of any (the
+        // built-ins it calls are its own, and the externals a program is checked with have
+        // them).
+        if self.prelude_code
+          && Self::function_call_callee_display_name(ast).is_some_and(|n| n.starts_with("__"))
+        {
+          return self.opaque_call(lhs, args);
+        }
         // A name that isn't defined; anything else in error was reported already.
         if let Some(name) =
           Self::function_call_callee_display_name(ast).filter(|name| scope.is_too_early(name))

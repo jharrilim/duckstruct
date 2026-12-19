@@ -530,7 +530,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 1 | print("abc".size())
   |       ^^^^^^^^^^ this is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `split_n`, `split_once`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `split_n`, `split_once`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -634,7 +634,7 @@ error[type::unknown_field]: `string` has no field or method `size`
 2 | print(s.size())
   |       ^^^^^^ `s` is a `string`
   |
-  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `split_n`, `split_once`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
+  = help: strings have the methods `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`, `trim`, `trim_start`, `trim_end`, `to_uppercase`, `to_lowercase`, `repeat`, `to_bytes`, `code`, `count`, `ends_with_ignoring_case`, `equals_ignoring_case`, `is_empty`, `last_index_of`, `lines`, `pad_end`, `pad_start`, `replace`, `replace_first`, `split_n`, `split_once`, `starts_with_ignoring_case`, `strip_prefix`, `strip_suffix`, `to_number`, `trim_matches`, `truncate`, `words`
 
 error: could not compile `main.ds` due to 1 error
 

@@ -138,6 +138,20 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   ),
   method(
     Str,
+    "trim_start",
+    0,
+    string::trim_signature,
+    string::trim_start_evaluate,
+  ),
+  method(
+    Str,
+    "trim_end",
+    0,
+    string::trim_signature,
+    string::trim_end_evaluate,
+  ),
+  method(
+    Str,
     "to_uppercase",
     0,
     string::to_uppercase_signature,

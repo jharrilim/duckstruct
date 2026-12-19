@@ -41,6 +41,8 @@ pub(crate) enum StrMethod {
   Split,
   Chars,
   Trim,
+  TrimStart,
+  TrimEnd,
   Repeat,
   ToUppercase,
   ToLowercase,
@@ -50,6 +52,9 @@ pub(crate) enum StrMethod {
   IsDecimal,
   /// `__to_number()`: the number a decimal string writes (`strtod`).
   ToNumber,
+  /// `index_of(t, from)`, with the position to search from (not in `ALL`: the call with
+  /// two arguments is lowered to it).
+  IndexFrom,
   /// An array's `join(sep)`, not a string's (it's not in `ALL`): the array of strings is
   /// the first argument.
   Join,
@@ -114,6 +119,8 @@ impl StrMethod {
     StrMethod::Split,
     StrMethod::Chars,
     StrMethod::Trim,
+    StrMethod::TrimStart,
+    StrMethod::TrimEnd,
     StrMethod::Repeat,
     StrMethod::ToUppercase,
     StrMethod::ToLowercase,
@@ -133,6 +140,9 @@ impl StrMethod {
       StrMethod::Split => "split",
       StrMethod::Chars => "chars",
       StrMethod::Trim => "trim",
+      StrMethod::TrimStart => "trim_start",
+      StrMethod::TrimEnd => "trim_end",
+      StrMethod::IndexFrom => "index_from",
       StrMethod::Repeat => "repeat",
       StrMethod::ToUppercase => "to_uppercase",
       StrMethod::ToLowercase => "to_lowercase",
@@ -203,6 +213,11 @@ impl StrMethod {
   /// Whether its arguments (after the string) are numbers; otherwise they're strings.
   pub(crate) fn takes_numbers(self) -> bool {
     matches!(self, StrMethod::Slice | StrMethod::Repeat)
+  }
+
+  /// Whether its argument `i` (from 1, after the string) is a number rather than a string.
+  pub(crate) fn number_at(self, i: usize) -> bool {
+    self.takes_numbers() || (self == StrMethod::IndexFrom && i == 2)
   }
 }
 
@@ -279,6 +294,34 @@ impl<'ctx> Rc<'_, 'ctx> {
           e(b.build_return(Some(&r))).map(|_| ())
         },
       ),
+      StrMethod::IndexFrom => self.str_fn(
+        &name,
+        f64_t.into(),
+        &[ptr.into(), ptr.into(), f64_t.into()],
+        |rc, b, f| {
+          let (s, t) = (param_ptr(f, 0), param_ptr(f, 1));
+          let len = rc.byte_len(b, s)?;
+          let n = rc.call_int(b, rc.count()?, &[s.into(), len.into()])?;
+          // Searched from character `start`, `from` rounded down and clamped.
+          let start = rc.call_int(
+            b,
+            rc.position()?,
+            &[f.get_nth_param(2).unwrap().into(), n.into()],
+          )?;
+          let skip = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), start.into()])?;
+          let rest = rc.byte_ptr(b, s, skip)?;
+          let at = rc.call_ptr(b, rc.libc_strstr(), &[rest.into(), t.into()])?;
+          let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(at, "found"))?)?;
+          b.position_at_end(missing);
+          e(b.build_return(Some(&f64_t.const_float(-1.0))))?;
+          b.position_at_end(found);
+          let bytes = rc.distance(b, rest, at)?;
+          let k = rc.call_int(b, rc.count()?, &[rest.into(), bytes.into()])?;
+          let k = e(b.build_int_add(start, k, "at"))?;
+          let r = e(b.build_signed_int_to_float(k, f64_t, "at"))?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
       StrMethod::Contains => self.str_fn(
         &name,
         bool_t.into(),
@@ -323,62 +366,77 @@ impl<'ctx> Rc<'_, 'ctx> {
           },
         )
       }
-      StrMethod::Trim => self.str_fn(&name, ptr.into(), &[ptr.into()], |rc, b, f| {
-        let s = param_ptr(f, 0);
-        let len = rc.byte_len(b, s)?;
-        let i64_t = rc.context.i64_type();
-        let one = i64_t.const_int(1, false);
-        // from the start: skip whitespace.
-        let entry = b.get_insert_block().unwrap();
-        let [lhead, lstep, ldone] =
-          rc.blocks(f, ["trim_start", "trim_start_step", "trim_start_done"]);
-        e(b.build_unconditional_branch(lhead))?;
-        b.position_at_end(lhead);
-        let a = e(b.build_phi(i64_t, "a"))?;
-        a.add_incoming(&[(&i64_t.const_zero(), entry)]);
-        let av = a.as_basic_value().into_int_value();
-        let more = e(b.build_int_compare(IntPredicate::ULT, av, len, "more"))?;
-        let check = rc.context.append_basic_block(f, "trim_start_check");
-        e(b.build_conditional_branch(more, check, ldone))?;
-        b.position_at_end(check);
-        let space = rc.is_space(b, s, av)?;
-        e(b.build_conditional_branch(space, lstep, ldone))?;
-        b.position_at_end(lstep);
-        let next = e(b.build_int_add(av, one, "next"))?;
-        a.add_incoming(&[(&next, lstep)]);
-        e(b.build_unconditional_branch(lhead))?;
-        b.position_at_end(ldone);
-        let start = av;
-        // from the end: back over whitespace, not past `start`.
-        let [rhead, rcheck, rstep, rdone] = rc.blocks(
-          f,
-          [
-            "trim_end",
-            "trim_end_check",
-            "trim_end_step",
-            "trim_end_done",
-          ],
-        );
-        e(b.build_unconditional_branch(rhead))?;
-        b.position_at_end(rhead);
-        let z = e(b.build_phi(i64_t, "z"))?;
-        z.add_incoming(&[(&len, ldone)]);
-        let zv = z.as_basic_value().into_int_value();
-        let more = e(b.build_int_compare(IntPredicate::UGT, zv, start, "more"))?;
-        e(b.build_conditional_branch(more, rcheck, rdone))?;
-        b.position_at_end(rcheck);
-        let last = e(b.build_int_sub(zv, one, "last"))?;
-        let space = rc.is_space(b, s, last)?;
-        e(b.build_conditional_branch(space, rstep, rdone))?;
-        b.position_at_end(rstep);
-        z.add_incoming(&[(&last, rstep)]);
-        e(b.build_unconditional_branch(rhead))?;
-        b.position_at_end(rdone);
-        let at = rc.byte_ptr(b, s, start)?;
-        let bytes = e(b.build_int_sub(zv, start, "bytes"))?;
-        let r = rc.call_ptr(b, rc.str_from()?, &[at.into(), bytes.into()])?;
-        e(b.build_return(Some(&r))).map(|_| ())
-      }),
+      StrMethod::Trim | StrMethod::TrimStart | StrMethod::TrimEnd => {
+        // Whitespace off the front, the back, or both.
+        let front = method != StrMethod::TrimEnd;
+        let back = method != StrMethod::TrimStart;
+        self.str_fn(&name, ptr.into(), &[ptr.into()], move |rc, b, f| {
+          let s = param_ptr(f, 0);
+          let len = rc.byte_len(b, s)?;
+          let i64_t = rc.context.i64_type();
+          let one = i64_t.const_int(1, false);
+          // from the start: skip whitespace.
+          let start = if front {
+            let entry = b.get_insert_block().unwrap();
+            let [lhead, lstep, ldone] =
+              rc.blocks(f, ["trim_start", "trim_start_step", "trim_start_done"]);
+            e(b.build_unconditional_branch(lhead))?;
+            b.position_at_end(lhead);
+            let a = e(b.build_phi(i64_t, "a"))?;
+            a.add_incoming(&[(&i64_t.const_zero(), entry)]);
+            let av = a.as_basic_value().into_int_value();
+            let more = e(b.build_int_compare(IntPredicate::ULT, av, len, "more"))?;
+            let check = rc.context.append_basic_block(f, "trim_start_check");
+            e(b.build_conditional_branch(more, check, ldone))?;
+            b.position_at_end(check);
+            let space = rc.is_space(b, s, av)?;
+            e(b.build_conditional_branch(space, lstep, ldone))?;
+            b.position_at_end(lstep);
+            let next = e(b.build_int_add(av, one, "next"))?;
+            a.add_incoming(&[(&next, lstep)]);
+            e(b.build_unconditional_branch(lhead))?;
+            b.position_at_end(ldone);
+            av
+          } else {
+            i64_t.const_zero()
+          };
+          // from the end: back over whitespace, not past `start`.
+          let end = if back {
+            let before = b.get_insert_block().unwrap();
+            let [rhead, rcheck, rstep, rdone] = rc.blocks(
+              f,
+              [
+                "trim_end",
+                "trim_end_check",
+                "trim_end_step",
+                "trim_end_done",
+              ],
+            );
+            e(b.build_unconditional_branch(rhead))?;
+            b.position_at_end(rhead);
+            let z = e(b.build_phi(i64_t, "z"))?;
+            z.add_incoming(&[(&len, before)]);
+            let zv = z.as_basic_value().into_int_value();
+            let more = e(b.build_int_compare(IntPredicate::UGT, zv, start, "more"))?;
+            e(b.build_conditional_branch(more, rcheck, rdone))?;
+            b.position_at_end(rcheck);
+            let last = e(b.build_int_sub(zv, one, "last"))?;
+            let space = rc.is_space(b, s, last)?;
+            e(b.build_conditional_branch(space, rstep, rdone))?;
+            b.position_at_end(rstep);
+            z.add_incoming(&[(&last, rstep)]);
+            e(b.build_unconditional_branch(rhead))?;
+            b.position_at_end(rdone);
+            zv
+          } else {
+            len
+          };
+          let at = rc.byte_ptr(b, s, start)?;
+          let bytes = e(b.build_int_sub(end, start, "bytes"))?;
+          let r = rc.call_ptr(b, rc.str_from()?, &[at.into(), bytes.into()])?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        })
+      }
       // Measured, then written: the result's length isn't known until each character's
       // mapping is (`ß` uppercases to two).
       StrMethod::ToUppercase | StrMethod::ToLowercase => {

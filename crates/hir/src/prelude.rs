@@ -166,6 +166,16 @@ impl Shape for string {
   f is_empty(self): boolean = self.length() == 0
 }
 
+trait CodePoint { f code(self); }
+impl CodePoint for string {
+  // The first character's code point, or -1 for `""`.
+  f code(self): i32 = __code_of(self)
+}
+// The character with code point `n`, or U+FFFD for a number that isn't one.
+f from_code(n: number): string =
+  if n >= 0 && n <= 1114111 && (n < 55296 || n > 57343) && n % 1 == 0 { __from_code(n) }
+  else { __from_code(65533) }
+
 trait Get {
   f get(self, i: number);
 }
@@ -253,6 +263,8 @@ pub(crate) const ITEMS: &[&str] = &[
   "Find",
   "IgnoringCase",
   "Shape",
+  "CodePoint",
+  "from_code",
   "Get",
   "Sequence",
   "Sort",

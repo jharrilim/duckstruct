@@ -45,8 +45,8 @@ All methods, with no `use`:
   separator, read with a `match` as `strip_prefix`'s `Option` is.
 - **Edge cases, defined:** a `sep` or `t` of `""`: `split_once` gives `before` `""`, `count` gives
   0, `replace_first` puts `to` in front, `last_index_of` gives the length, `strip_prefix` gives
-  `s`. `split_n` with `n` below 1 gives `[]`, and 1 gives `[s]`. `pad_start` with `with` of `""`,
-  or a `width` not above the length, gives `s`; a `with` of several characters is repeated and
+  `s`. `split_n` with `n` below 1 gives `[]`, and 1 gives `[s]`. `pad_start` with `fill` of `""`,
+  or a `width` not above the length, gives `s`; a `fill` of several characters is repeated and
   cut to fit (`"7".pad_start(4, "ab")` is `"aba7"`). `lines` of `""` is `[]`; a lone `\r` isn't a
   line break. `truncate` below 0 is `""`.
 - **Whitespace is `trim`'s six characters** (space, `\t`, `\n`, `\r`, `\v`, `\f`), for

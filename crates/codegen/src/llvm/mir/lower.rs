@@ -4537,33 +4537,37 @@ impl Lowerer<'_, '_> {
         if m == crate::llvm::string_methods::StrMethod::Slice && args.len() == 1 {
           vars.push(b.emit(Kind::Number, Op::Number(f64::INFINITY)));
         }
-        let want = if m.takes_numbers() {
-          Kind::Number
+        // `s.index_of(t, from)`: searched from `from`.
+        let m = if m == crate::llvm::string_methods::StrMethod::IndexOf && args.len() == 2 {
+          crate::llvm::string_methods::StrMethod::IndexFrom
         } else {
-          Kind::Str
+          m
         };
-        if want == Kind::Number {
-          for v in vars.iter_mut().skip(1) {
-            if b.kind(*v).is_number() {
-              *v = self.convert_number(b, *v, Kind::Number)?;
-            }
+        for (i, v) in vars.iter_mut().enumerate().skip(1) {
+          let want = if m.number_at(i) {
+            Kind::Number
+          } else {
+            Kind::Str
+          };
+          if want == Kind::Number && b.kind(*v).is_number() {
+            *v = self.convert_number(b, *v, Kind::Number)?;
           }
-        }
-        if let Some(bad) = vars.iter().skip(1).find(|v| b.kind(**v) != want) {
-          return Err(format!(
-            "LLVM backend: `{}` takes {}s, not {}",
-            method,
-            want,
-            b.kind(*bad)
-          ));
+          if b.kind(*v) != want {
+            return Err(format!(
+              "LLVM backend: `{}` takes {}s, not {}",
+              method,
+              want,
+              b.kind(*v)
+            ));
+          }
         }
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
-          Length | IndexOf | ParseNumber | CodeOf | ToNumber | ArgCount | Now | RandomU32
-          | LocalOffset | Monotonic | Chdir => Kind::Number,
+          Length | IndexOf | IndexFrom | ParseNumber | CodeOf | ToNumber | ArgCount | Now
+          | RandomU32 | LocalOffset | Monotonic | Chdir => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
-          Slice | Trim | Repeat | ToUppercase | ToLowercase | FromCode | Join | EnvGet | Arg
-          | Cwd | JsonQuote => Kind::Str,
+          Slice | Trim | TrimStart | TrimEnd | Repeat | ToUppercase | ToLowercase | FromCode
+          | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
