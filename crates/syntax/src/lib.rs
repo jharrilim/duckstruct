@@ -128,6 +128,8 @@ pub enum SyntaxKind {
   /// A case's `where condition`.
   MatchGuard,
   ParenExpression,
+  /// `(a, b)`, or `(a,)`.
+  TupleExpression,
   UnaryExpression,
   ConditionalExpression,
   ConditionalPredicate,
@@ -182,6 +184,8 @@ pub enum SyntaxKind {
   Pattern,
   StructPattern,
   ArrayPattern,
+  /// `(a, b)`, taking a tuple apart.
+  TuplePattern,
   RestPattern,
   AwaitExpression,
   TryExpression,
@@ -215,6 +219,8 @@ pub enum SyntaxKind {
   UnionType,
   /// `(Type)`, for grouping (`(f(): number) | string`).
   ParenType,
+  /// `(A, B)`, or `(A,)`.
+  TupleType,
   /// `x: number` inside `struct Name { ... }`.
   StructField,
   /// A parameter's default, `= value`, after its name and type.

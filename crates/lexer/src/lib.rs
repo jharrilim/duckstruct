@@ -13,6 +13,10 @@ pub struct Lexer<'a> {
   /// For each `${` in a string not yet closed, how many `{`s are open inside it: its `}`
   /// is the one met with none open.
   values: Vec<usize>,
+  /// The last token that wasn't whitespace or a comment.
+  last: Option<TokenKind>,
+  /// The rest of a token split in two: the `.1` of `t.0.1`.
+  pending: Vec<Token<'a>>,
 }
 
 impl<'a> Lexer<'a> {
@@ -21,7 +25,32 @@ impl<'a> Lexer<'a> {
       inner: TokenKind::lexer(input),
       line: 0,
       values: Vec::new(),
+      last: None,
+      pending: Vec::new(),
     }
+  }
+
+  /// After a `.`, a number with a point is two tuple indexes: `t.0.1` is `t`, `.`, `0`, `.`,
+  /// `1`, not `t`, `.`, `0.1`. Gives the first, keeping the other two for the next calls.
+  fn split_index(&mut self, token: Token<'a>) -> Token<'a> {
+    let Some(point) = token.text.find('.') else {
+      return token;
+    };
+    let start = token.range.start();
+    let at = |n: usize| start + TextSize::try_from(n).unwrap();
+    let piece = |kind, from: usize, to: usize| Token {
+      kind,
+      text: &token.text[from..to],
+      range: TextRange::new(at(from), at(to)),
+      line: token.line,
+    };
+    let len = token.text.len();
+    // Given back last first.
+    self.pending.push(piece(TokenKind::Number, point + 1, len));
+    self
+      .pending
+      .push(piece(TokenKind::Period, point, point + 1));
+    piece(TokenKind::Number, 0, point)
   }
 
   /// Reads a string's text on from its `"` or a value's closing `}`, to the closing `"`
@@ -75,6 +104,26 @@ impl<'a> Iterator for Lexer<'a> {
   type Item = Token<'a>;
 
   fn next(&mut self) -> Option<Self::Item> {
+    let token = match self.pending.pop() {
+      Some(token) => token,
+      None => {
+        let token = self.read()?;
+        if token.kind == TokenKind::Number && self.last == Some(TokenKind::Period) {
+          self.split_index(token)
+        } else {
+          token
+        }
+      }
+    };
+    if !matches!(token.kind, TokenKind::Whitespace | TokenKind::Comment) {
+      self.last = Some(token.kind);
+    }
+    Some(token)
+  }
+}
+
+impl<'a> Lexer<'a> {
+  fn read(&mut self) -> Option<Token<'a>> {
     let mut kind = self.inner.next()?;
     match kind {
       TokenKind::String => kind = self.string_text(TokenKind::String, TokenKind::StringStart),
@@ -110,7 +159,7 @@ impl<'a> Iterator for Lexer<'a> {
       TextRange::new(start, end)
     };
 
-    Some(Self::Item {
+    Some(Token {
       kind,
       text,
       range,
@@ -145,5 +194,42 @@ mod line_tests {
     assert_eq!(line_of("f"), 4);
     // A string spanning a line break: what follows it is on the next line.
     assert_eq!(line_of("t"), 7);
+  }
+}
+
+#[cfg(test)]
+mod index_tests {
+  use super::*;
+
+  fn tokens(src: &str) -> Vec<(TokenKind, &str)> {
+    Lexer::new(src)
+      .filter(|t| t.kind != TokenKind::Whitespace)
+      .map(|t| (t.kind, t.text))
+      .collect()
+  }
+
+  #[test]
+  fn a_number_with_a_point_after_a_period_is_two_indexes() {
+    use TokenKind::*;
+    assert_eq!(
+      tokens("t.0.1 + 2.5"),
+      [
+        (Identifier, "t"),
+        (Period, "."),
+        (Number, "0"),
+        (Period, "."),
+        (Number, "1"),
+        (Plus, "+"),
+        (Number, "2.5"),
+      ]
+    );
+    // Ranges stay as they were.
+    assert_eq!(
+      tokens("0..1.5"),
+      [(Number, "0"), (DotDot, ".."), (Number, "1.5")]
+    );
+    let pieces: Vec<TextRange> = Lexer::new("t.10.2").map(|t| t.range).collect();
+    assert_eq!(pieces[2], TextRange::new(2.into(), 4.into()));
+    assert_eq!(pieces[4], TextRange::new(5.into(), 6.into()));
   }
 }

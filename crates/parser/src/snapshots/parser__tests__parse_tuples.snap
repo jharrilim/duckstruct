@@ -1,0 +1,79 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let t: (i32, (string,)) = (1, (\"a\",))\nprint(t.1.0, (t), (2, 3,))"
+---
+Root@0..64
+  LetStatement@0..38
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    Identifier@4..5 "t"
+    TypeAnnotation@5..24
+      Colon@5..6 ":"
+      Whitespace@6..7 " "
+      TupleType@7..24
+        LeftParenthesis@7..8 "("
+        NamedType@8..11
+          Identifier@8..11 "i32"
+        Comma@11..12 ","
+        Whitespace@12..13 " "
+        TupleType@13..22
+          LeftParenthesis@13..14 "("
+          NamedType@14..20
+            Identifier@14..20 "string"
+          Comma@20..21 ","
+          RightParenthesis@21..22 ")"
+        RightParenthesis@22..23 ")"
+        Whitespace@23..24 " "
+    Equals@24..25 "="
+    Whitespace@25..26 " "
+    TupleExpression@26..38
+      LeftParenthesis@26..27 "("
+      Number@27..28
+        Number@27..28 "1"
+      Comma@28..29 ","
+      Whitespace@29..30 " "
+      TupleExpression@30..36
+        LeftParenthesis@30..31 "("
+        String@31..34
+          String@31..34 "\"a\""
+        Comma@34..35 ","
+        RightParenthesis@35..36 ")"
+      RightParenthesis@36..37 ")"
+      Whitespace@37..38 "\n"
+  FunctionCallExpression@38..64
+    VariableReference@38..43
+      Identifier@38..43 "print"
+    ArgumentList@43..64
+      LeftParenthesis@43..44 "("
+      ObjectFieldAccessExpression@44..49
+        ObjectFieldAccessExpression@44..47
+          VariableReference@44..45
+            Identifier@44..45 "t"
+          Period@45..46 "."
+          ObjectFieldKey@46..47
+            Number@46..47 "1"
+        Period@47..48 "."
+        ObjectFieldKey@48..49
+          Number@48..49 "0"
+      Comma@49..50 ","
+      Whitespace@50..51 " "
+      ParenExpression@51..54
+        LeftParenthesis@51..52 "("
+        VariableReference@52..53
+          Identifier@52..53 "t"
+        RightParenthesis@53..54 ")"
+      Comma@54..55 ","
+      Whitespace@55..56 " "
+      TupleExpression@56..63
+        LeftParenthesis@56..57 "("
+        Number@57..58
+          Number@57..58 "2"
+        Comma@58..59 ","
+        Whitespace@59..60 " "
+        Number@60..61
+          Number@60..61 "3"
+        Comma@61..62 ","
+        RightParenthesis@62..63 ")"
+      RightParenthesis@63..64 ")"

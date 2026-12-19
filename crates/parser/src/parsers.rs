@@ -217,10 +217,22 @@ pub(super) fn paren_expr(p: &mut Parser) -> CompletedMarker {
   // Any expression, `&&` and `||` included: the parentheses bound it.
   p.struct_literals(true, |p| expr_binding_power(p, 0));
 
+  // A `,` makes it a tuple, `(a, b)`; `(a,)` is one of one element.
+  if !p.at(TokenKind::Comma) {
+    p.expect(TokenKind::RightParenthesis);
+    p.bump();
+    return m.complete(p, SyntaxKind::ParenExpression);
+  }
+  while p.at(TokenKind::Comma) {
+    p.bump();
+    if p.at(TokenKind::RightParenthesis) {
+      break;
+    }
+    p.struct_literals(true, |p| expr_binding_power(p, 0));
+  }
   p.expect(TokenKind::RightParenthesis);
   p.bump();
-
-  m.complete(p, SyntaxKind::ParenExpression)
+  m.complete(p, SyntaxKind::TupleExpression)
 }
 
 /// Module path only (e.g. `helper`, `subdir::helper`, or `root::src::main`). Stops before `::{` for the item list.
@@ -515,12 +527,28 @@ fn type_atom(p: &mut Parser) -> Option<CompletedMarker> {
       let m = p.start();
       p.bump();
       type_expr(p);
+      // A `,` makes it a tuple's type, `(A, B)`, or `(A,)`.
+      let tuple = p.at(TokenKind::Comma);
+      while p.at(TokenKind::Comma) {
+        p.bump();
+        if p.at(TokenKind::RightParenthesis) {
+          break;
+        }
+        type_expr(p);
+      }
       if p.at(TokenKind::RightParenthesis) {
         p.bump();
       } else {
         p.expected(TokenKind::RightParenthesis);
       }
-      Some(m.complete(p, SyntaxKind::ParenType))
+      Some(m.complete(
+        p,
+        if tuple {
+          SyntaxKind::TupleType
+        } else {
+          SyntaxKind::ParenType
+        },
+      ))
     }
     Some(TokenKind::Identifier) => {
       let m = p.start();
@@ -823,6 +851,9 @@ pub(super) fn let_stmt(p: &mut Parser) -> CompletedMarker {
     Some(TokenKind::LeftBracket) => {
       array_pattern(p);
     }
+    Some(TokenKind::LeftParenthesis) => {
+      tuple_pattern(p);
+    }
     Some(
       TokenKind::Identifier
       | TokenKind::Number
@@ -935,6 +966,9 @@ pub(crate) fn struct_pattern(p: &mut Parser) -> CompletedMarker {
       Some(TokenKind::LeftBracket) => {
         array_pattern(p);
       }
+      Some(TokenKind::LeftParenthesis) => {
+        tuple_pattern(p);
+      }
       // A field's literal value (`kind: "circle"`): the field must equal it.
       Some(
         TokenKind::Number
@@ -990,23 +1024,51 @@ fn typed_pattern(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::TypedPattern)
 }
 
-/// array_pattern = [ ident|struct_pattern|array_pattern|typed_pattern ,* ]
+/// array_pattern = [ ident|struct_pattern|array_pattern|tuple_pattern|typed_pattern ,* ]
 pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
-  p.expect(TokenKind::LeftBracket);
+  list_pattern(
+    p,
+    TokenKind::LeftBracket,
+    TokenKind::RightBracket,
+    SyntaxKind::ArrayPattern,
+  )
+}
+
+/// tuple_pattern = ( the parts an array pattern has, but `...` ,* )
+pub(crate) fn tuple_pattern(p: &mut Parser) -> CompletedMarker {
+  list_pattern(
+    p,
+    TokenKind::LeftParenthesis,
+    TokenKind::RightParenthesis,
+    SyntaxKind::TuplePattern,
+  )
+}
+
+/// The parts of an array or tuple pattern, between `open` and `close`.
+fn list_pattern(
+  p: &mut Parser,
+  open: TokenKind,
+  close: TokenKind,
+  kind: SyntaxKind,
+) -> CompletedMarker {
+  p.expect(open);
   let m = p.start();
   p.bump();
 
   loop {
     match p.peek() {
-      Some(TokenKind::RightBracket) => {
+      Some(k) if k == close => {
         p.bump();
-        break m.complete(p, SyntaxKind::ArrayPattern);
+        break m.complete(p, kind);
       }
       Some(TokenKind::LeftBrace) => {
         struct_pattern(p);
       }
       Some(TokenKind::LeftBracket) => {
         array_pattern(p); // A nested array pattern
+      }
+      Some(TokenKind::LeftParenthesis) => {
+        tuple_pattern(p);
       }
       // A literal value (`0`, `"circle"`, `true`, `-1`): the part must equal it.
       Some(
@@ -1037,14 +1099,14 @@ pub(crate) fn array_pattern(p: &mut Parser) -> CompletedMarker {
         rest.complete(p, SyntaxKind::RestPattern);
       }
       Some(_) => {
-        p.expected_kinds_extend(&[TokenKind::Identifier, TokenKind::RightBracket]);
-        if !list_item_progressed(p, TokenKind::RightBracket, |p| p.error()) {
-          break m.complete(p, SyntaxKind::ArrayPattern);
+        p.expected_kinds_extend(&[TokenKind::Identifier, close]);
+        if !list_item_progressed(p, close, |p| p.error()) {
+          break m.complete(p, kind);
         }
       }
       None => {
-        p.expected(TokenKind::RightBracket);
-        break m.complete(p, SyntaxKind::ArrayPattern);
+        p.expected(close);
+        break m.complete(p, kind);
       }
     }
   }
@@ -1296,6 +1358,8 @@ fn case_pattern(p: &mut Parser) {
   let pattern = p.start();
   if p.at(TokenKind::LeftBracket) {
     array_pattern(p);
+  } else if p.at(TokenKind::LeftParenthesis) {
+    tuple_pattern(p);
   } else {
     typed_parts(p);
   }
@@ -1622,10 +1686,14 @@ pub(crate) fn for_expr(p: &mut Parser) -> CompletedMarker {
       Some(TokenKind::LeftBracket) => {
         array_pattern(p);
       }
+      Some(TokenKind::LeftParenthesis) => {
+        tuple_pattern(p);
+      }
       _ => p.error_expected_one_of(&[
         TokenKind::Identifier,
         TokenKind::LeftBrace,
         TokenKind::LeftBracket,
+        TokenKind::LeftParenthesis,
       ]),
     }
     m.complete(p, SyntaxKind::ForPattern);

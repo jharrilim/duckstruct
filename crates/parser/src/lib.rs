@@ -106,6 +106,18 @@ mod tests {
   }
 
   #[test]
+  fn parse_tuples() {
+    let code = "let t: (i32, (string,)) = (1, (\"a\",))\nprint(t.1.0, (t), (2, 3,))";
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn parse_tuple_patterns() {
+    let code = "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some { value }) => value }";
+    parse_snapshot!(code);
+  }
+
+  #[test]
   fn parse_nested_parentheses() {
     let code = "((((10))))";
     parse_snapshot!(code);

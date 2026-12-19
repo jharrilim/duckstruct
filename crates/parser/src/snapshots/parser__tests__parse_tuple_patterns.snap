@@ -1,0 +1,121 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "let (a, [b, (c, _)]) = x\nfor (i, { key }) in ys { i }\nmatch t { (q, 0) => q, (_, Option::Some { value }) => value }"
+---
+Root@0..115
+  LetStatement@0..25
+    Let@0..3 "let"
+    Whitespace@3..4 " "
+    TuplePattern@4..21
+      LeftParenthesis@4..5 "("
+      Identifier@5..6 "a"
+      Comma@6..7 ","
+      Whitespace@7..8 " "
+      ArrayPattern@8..19
+        LeftBracket@8..9 "["
+        Identifier@9..10 "b"
+        Comma@10..11 ","
+        Whitespace@11..12 " "
+        TuplePattern@12..18
+          LeftParenthesis@12..13 "("
+          Identifier@13..14 "c"
+          Comma@14..15 ","
+          Whitespace@15..16 " "
+          Identifier@16..17 "_"
+          RightParenthesis@17..18 ")"
+        RightBracket@18..19 "]"
+      RightParenthesis@19..20 ")"
+      Whitespace@20..21 " "
+    Equals@21..22 "="
+    Whitespace@22..23 " "
+    VariableReference@23..25
+      Identifier@23..24 "x"
+      Whitespace@24..25 "\n"
+  ForExpression@25..54
+    For@25..28 "for"
+    Whitespace@28..29 " "
+    ForPattern@29..42
+      TuplePattern@29..42
+        LeftParenthesis@29..30 "("
+        Identifier@30..31 "i"
+        Comma@31..32 ","
+        Whitespace@32..33 " "
+        StructPattern@33..40
+          LeftBrace@33..34 "{"
+          Whitespace@34..35 " "
+          Identifier@35..38 "key"
+          Whitespace@38..39 " "
+          RightBrace@39..40 "}"
+        RightParenthesis@40..41 ")"
+        Whitespace@41..42 " "
+    ForInExpression@42..48
+      In@42..44 "in"
+      Whitespace@44..45 " "
+      VariableReference@45..48
+        Identifier@45..47 "ys"
+        Whitespace@47..48 " "
+    ForBody@48..54
+      BlockExpression@48..54
+        LeftBrace@48..49 "{"
+        Whitespace@49..50 " "
+        VariableReference@50..52
+          Identifier@50..51 "i"
+          Whitespace@51..52 " "
+        RightBrace@52..53 "}"
+        Whitespace@53..54 "\n"
+  MatchExpression@54..115
+    Match@54..59 "match"
+    Whitespace@59..60 " "
+    MatchSubject@60..62
+      VariableReference@60..62
+        Identifier@60..61 "t"
+        Whitespace@61..62 " "
+    LeftBrace@62..63 "{"
+    Whitespace@63..64 " "
+    MatchCase@64..75
+      MatchPattern@64..71
+        TuplePattern@64..71
+          LeftParenthesis@64..65 "("
+          Identifier@65..66 "q"
+          Comma@66..67 ","
+          Whitespace@67..68 " "
+          LiteralPattern@68..69
+            Number@68..69
+              Number@68..69 "0"
+          RightParenthesis@69..70 ")"
+          Whitespace@70..71 " "
+      FatArrow@71..73 "=>"
+      Whitespace@73..74 " "
+      VariableReference@74..75
+        Identifier@74..75 "q"
+    Comma@75..76 ","
+    Whitespace@76..77 " "
+    MatchCase@77..114
+      MatchPattern@77..105
+        TuplePattern@77..105
+          LeftParenthesis@77..78 "("
+          Identifier@78..79 "_"
+          Comma@79..80 ","
+          Whitespace@80..81 " "
+          TypedPattern@81..103
+            NamedType@81..94
+              Identifier@81..87 "Option"
+              DoubleColon@87..89 "::"
+              Identifier@89..93 "Some"
+              Whitespace@93..94 " "
+            StructPattern@94..103
+              LeftBrace@94..95 "{"
+              Whitespace@95..96 " "
+              Identifier@96..101 "value"
+              Whitespace@101..102 " "
+              RightBrace@102..103 "}"
+          RightParenthesis@103..104 ")"
+          Whitespace@104..105 " "
+      FatArrow@105..107 "=>"
+      Whitespace@107..108 " "
+      VariableReference@108..114
+        Identifier@108..113 "value"
+        Whitespace@113..114 " "
+    RightBrace@114..115 "}"

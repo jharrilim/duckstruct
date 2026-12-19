@@ -116,8 +116,13 @@ pub(super) fn expr_binding_power(
       InfixOp::Dot => {
         let m = lhs.precede(p);
         p.bump();
-        p.expect(TokenKind::Identifier);
-        {
+        // A field's name, or a tuple's index: `t.0`.
+        if p.at(TokenKind::Number) {
+          let m = p.start();
+          p.bump();
+          m.complete(p, SyntaxKind::ObjectFieldKey);
+        } else {
+          p.expect(TokenKind::Identifier);
           let m = p.start();
           p.bump();
           m.complete(p, SyntaxKind::ObjectFieldKey);
