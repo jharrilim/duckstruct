@@ -327,6 +327,27 @@ impl Runs for array {
     self.slice(at)
   }
 }
+// Runs of elements next to each other. `n` is rounded toward zero, as `slice`'s positions
+// are; below 1 there are none. (It's kept to the length, so `i + size` can't overflow.)
+trait Chunks {
+  f chunks(self, n: number);
+  f windows(self, n: number);
+}
+impl Chunks for array {
+  f chunks(self, n: number) = {
+    let count = self.length()
+    let size = n as i32
+    if size < 1 || count == 0 { [] } else {
+      let size = if size > count { count } else { size }
+      for i in 0..count where i % size == 0 { self.slice(i, i + size) }
+    }
+  }
+  f windows(self, n: number) = {
+    let count = self.length()
+    let size = n as i32
+    if size < 1 || size > count { [] } else { for i in 0..(count - size + 1) { self.slice(i, i + size) } }
+  }
+}
 // A set: each value once, in the order it was added. Its elements are a map's keys, so a
 // set holds what a map's keys can, and `==` ignores their order, as a map's does. Text and
 // JSON show the elements alone (the backends know a `Set` by its `__elements`).
@@ -402,6 +423,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Extremes",
   "Edges",
   "Runs",
+  "Chunks",
   "Set",
   "ToSet",
   "Members",

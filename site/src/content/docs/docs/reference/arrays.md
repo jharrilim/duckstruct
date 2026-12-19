@@ -28,6 +28,8 @@ arrays are immutable, so `push` gives a new one.
 | `xs.skip_while(test)` | a new array of the elements from the first one `test` doesn't accept |
 | `xs.enumerate()` | a new array of `(i, x)` tuples: each element with its index |
 | `xs.zip(ys)` | a new array of `(x, y)` tuples: each element with the one at its index in `ys` |
+| `xs.chunks(n)` | a new array of the elements `n` at a time, the last shorter if they don't divide |
+| `xs.windows(n)` | a new array of each run of `n` elements next to each other |
 | `xs.flatten()` | an array of arrays' elements in one array |
 | `xs.flat_map(each)` | the arrays `each(x)` gives, in one array |
 | `xs.distinct()` | a new array of the elements, each once, where it first appears |
@@ -148,6 +150,24 @@ print(xs.skip_while(f(x) = x < 16))                    // [16, 23, 42]
 `take_while` and `skip_while` stop at the first element `test` doesn't accept, and split
 the array there: together they give back every element, in order.
 
+## Chunks and windows
+
+```duckstruct
+let xs = [1, 4, 9, 16, 25]
+
+print(xs.chunks(2))       // [[1, 4], [9, 16], [25]]
+print(xs.windows(3))      // [[1, 4, 9], [4, 9, 16], [9, 16, 25]]
+print(xs.windows(9))      // []
+
+// The difference between each element and the next.
+for w in xs.windows(2) { print(w[1] - w[0]) }   // 3, 5, 7, 9
+```
+
+`chunks(n)` splits the array into arrays of `n` elements, in order, so that joining them gives
+the array back. `windows(n)` gives each run of `n` elements next to each other, one starting at
+each index, so an array shorter than `n` has none. Both round `n` toward zero, as `slice` does
+its positions, and give `[]` for an `n` below 1.
+
 ## Smallest and largest
 
 ```duckstruct
@@ -215,7 +235,7 @@ array once, rather than comparing every pair.
 `length`, `push` and `join` are built into the compiler. The others are written in Duckstruct,
 in the [prelude](../prelude/), in its traits `Get`, `Search`, `Sequence` (`slice`, `reverse` and
 `contains`), `Sort`, `Edges` (`first` and `last`), `Extremes` (`min_by` and `max_by`), `Runs`
-(`count`, `take_while` and `skip_while`), `Pairs` (`enumerate` and `zip`), `Flatten`
+(`count`, `take_while` and `skip_while`), `Chunks` (`chunks` and `windows`), `ToSet` (`to_set`), `Pairs` (`enumerate` and `zip`), `Flatten`
 (`flatten` and `flat_map`) and `Grouping` (`group_by`, `join_by` and `distinct`): `find` is in
 `impl Search for array`, using [`break`](../../syntax/#leaving-a-loop-early). A program can give arrays methods
 the same way, with its own trait and `impl ... for array`. One with the name of a method
