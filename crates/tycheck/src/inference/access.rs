@@ -1126,10 +1126,28 @@ impl TyCheck {
       Ty::Array(a) => a.element(),
       other => other.clone(),
     };
-    let both = elem
-      .members()
+    let members = elem.members();
+    let scalar = |t: &Ty| {
+      t.each()
+        .iter()
+        .all(|m| matches!(m, Ty::Number(..) | Ty::String(_) | Ty::Generic | Ty::Never))
+    };
+    let both = members.iter().all(scalar);
+    // Tuples or arrays of numbers and strings, whose parts don't line up.
+    let of_parts = members.iter().all(|m| match m {
+      Ty::Tuple(parts) => parts.iter().all(scalar),
+      Ty::Array(a) => {
+        scalar(&a.element()) || matches!(a, ArrayTy::Elements(es) if es.iter().all(scalar))
+      }
+      _ => false,
+    });
+    let lengths: Vec<usize> = members
       .iter()
-      .all(|m| matches!(m, Ty::Number(..) | Ty::String(_)));
+      .filter_map(|m| match m {
+        Ty::Tuple(parts) => Some(parts.len()),
+        _ => None,
+      })
+      .collect();
     let mut d = Diagnostic::error(
       "type::not_sortable",
       format!("cannot sort by `{}`", elem.written()),
@@ -1137,9 +1155,15 @@ impl TyCheck {
     );
     d = if both {
       d.with_primary_label("numbers and strings have no order together")
+    } else if of_parts && lengths.len() == members.len() && lengths.iter().any(|n| *n != lengths[0])
+    {
+      d.with_primary_label("tuples of different lengths have no order together")
+    } else if of_parts {
+      d.with_primary_label("numbers and strings have no order together")
+        .with_help("the parts at each place must be all numbers or all strings")
     } else {
-      d.with_primary_label("only numbers, or strings, have an order")
-        .with_help("give a number or a string to sort each by: `.sort_by(f(x) = ...)`")
+      d.with_primary_label("only numbers and strings, and tuples or arrays of them, have an order")
+        .with_help("give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`")
     };
     self.diagnostics.push(d);
     Ty::Error

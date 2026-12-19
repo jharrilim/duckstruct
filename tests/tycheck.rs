@@ -4048,6 +4048,40 @@ mod array_search {
   }
 
   #[test]
+  fn keys_of_more_than_one_part_are_ordered_at_compile_time() {
+    let t = check(
+      "let a = [(2, \"b\"), (1, \"z\"), (2, \"a\")].sort_by(f(p) = p)\n\
+       let b = [[3], [1, 2], [1], []].sort()\n\
+       let c = [[3], [1, 2], [1], []].sort(descending=true)\n\
+       let d = [(1, 0.0 / 0.0), (1, 2.0), (0, 5.0)].sort(descending=true)",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "[(1, 'z'), (2, 'a'), (2, 'b')]");
+    assert_eq!(display(&t, "b"), "[[], [1], [1, 2], [3]]");
+    assert_eq!(display(&t, "c"), "[[3], [1, 2], [1], []]");
+    assert_eq!(display(&t, "d"), "[(1, 2), (1, NaN), (0, 5)]");
+  }
+
+  #[test]
+  fn keys_of_more_than_one_part_must_line_up() {
+    let t = check(
+      "f a(xs: [(number, string)]) = xs.sort()\n\
+       f b(xs: [[string]]) = xs.sort(descending=true)\n\
+       f c(xs: [(number, boolean)]) = xs.sort()\n\
+       f d(xs: [[number | string]]) = xs.sort()\n\
+       let e = [(1, 2), (1, 2, 3)].sort()",
+    );
+    assert_eq!(
+      errors(&t),
+      [
+        "cannot sort by `(number, boolean)`",
+        "cannot sort by `[number | string]`",
+        "cannot sort by `(i32, i32) | (i32, i32, i32)`"
+      ]
+    );
+  }
+
+  #[test]
   fn join_takes_an_array_of_strings() {
     let t = check("let a = [1, 2].join(\",\")");
     assert_eq!(errors(&t).len(), 1, "{:?}", errors(&t));

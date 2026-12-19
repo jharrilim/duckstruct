@@ -2030,6 +2030,236 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(to, Op::Convert(v)))
   }
 
+  /// `__order` of `keys`, each of kind `key` a tuple or an array of numbers or strings: put
+  /// in order part by part, the first that differs deciding, and one that runs out first
+  /// being less. That's stable sorts by each part in turn, the last part first, so each is
+  /// a sort of numbers or strings (`nan` going last in each, as alone).
+  fn order_by_parts(
+    &mut self,
+    b: &mut FunctionBuilder,
+    keys: Var,
+    key: Kind,
+    descending: Var,
+  ) -> Result<Var, String> {
+    let numbers = Kind::Array(self.generator.intern_array(Some(Kind::Number)));
+    let n = b.emit(Kind::Int, Op::ArrayLen(keys));
+    let first = self.array_from(b, n, numbers, &mut |_, b, i| {
+      Ok(b.emit(Kind::Number, Op::IntToNumber(i)))
+    })?;
+    match key {
+      Kind::Object(id) => {
+        let parts: Vec<Kind> = {
+          let shape = self.generator.shape(id);
+          (0..shape.fields.len())
+            .map(|p| {
+              let name = p.to_string();
+              shape
+                .fields
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, k)| Self::part_kind(*k))
+                .ok_or_else(|| format!("LLVM backend: a key without part {}", p))
+            })
+            .collect::<Result<_, _>>()?
+        };
+        let mut order = first;
+        for (p, part) in parts.into_iter().enumerate().rev() {
+          let name = p.to_string();
+          order =
+            self.sorted_by_part(b, keys, key, order, n, descending, part, &mut |l, b, k| {
+              let x = l.read_field(b, k, &name)?;
+              l.as_part(b, x)
+            })?;
+        }
+        Ok(order)
+      }
+      Kind::Array(arr) => {
+        let part = match self.generator.array_elem(arr) {
+          Some(k) => Self::part_kind(k),
+          // Keys that are all `[]`: as they are.
+          None => return Ok(first),
+        };
+        // The longest key's length.
+        let zero = b.emit(Kind::Int, Op::Int(0));
+        let longest = Self::longest(b, keys, key, n);
+        // Each place from the last: by the part there (or, where a key has none, a stand-in),
+        // then by whether there's one, a key without coming first.
+        let (header, body, exit) = (b.block(), b.block(), b.block());
+        let at = b.block_param(header, Kind::Int, Some("at"));
+        let so_far = b.block_param(header, numbers, None);
+        let done = b.block_param(exit, numbers, None);
+        b.jump(header, vec![longest, first]);
+        b.switch_to(header);
+        let more = b.emit(Kind::Bool, Op::IntLt(zero, at));
+        b.branch(more, (body, vec![]), (exit, vec![so_far]));
+        b.switch_to(body);
+        let one = b.emit(Kind::Int, Op::Int(1));
+        let place = b.emit(Kind::Int, Op::IntSub(at, one));
+        let elem = part;
+        let by_part =
+          self.sorted_by_part(b, keys, key, so_far, n, descending, part, &mut |l, b, k| {
+            let len = b.emit(Kind::Int, Op::ArrayLen(k));
+            let has = b.emit(Kind::Bool, Op::IntLt(place, len));
+            let (yes, no, join) = (b.block(), b.block(), b.block());
+            let value = b.block_param(join, elem, None);
+            b.branch(has, (yes, vec![]), (no, vec![]));
+            b.switch_to(yes);
+            let inner = match b.kind(k) {
+              Kind::Array(a) => l.generator.array_elem(a),
+              _ => None,
+            }
+            .ok_or("LLVM backend: a key that isn't an array")?;
+            let x = b.emit(inner, Op::ArrayGet(k, place));
+            let x = l.as_part(b, x)?;
+            b.jump(join, vec![x]);
+            b.switch_to(no);
+            let stand_in = match elem {
+              Kind::Str => b.emit(Kind::Str, Op::Str(String::new())),
+              _ => b.emit(Kind::Number, Op::Number(0.0)),
+            };
+            b.jump(join, vec![stand_in]);
+            b.switch_to(join);
+            Ok(value)
+          })?;
+        let by_having = self.sorted_by_part(
+          b,
+          keys,
+          key,
+          by_part,
+          n,
+          descending,
+          Kind::Number,
+          &mut |_, b, k| {
+            let len = b.emit(Kind::Int, Op::ArrayLen(k));
+            let has = b.emit(Kind::Bool, Op::IntLt(place, len));
+            let (yes, no) = (
+              b.emit(Kind::Number, Op::Number(1.0)),
+              b.emit(Kind::Number, Op::Number(0.0)),
+            );
+            Ok(Self::pick(b, has, Kind::Number, yes, no))
+          },
+        )?;
+        b.jump(header, vec![place, by_having]);
+        b.switch_to(exit);
+        Ok(done)
+      }
+      other => Err(format!("LLVM backend: {} can't be sorted", other)),
+    }
+  }
+
+  /// What a part of a key is sorted as: a number as an `f64`, a string as it is.
+  fn part_kind(k: Kind) -> Kind {
+    if k.is_number() {
+      Kind::Number
+    } else {
+      k
+    }
+  }
+
+  /// A part of a key as [`Lowerer::part_kind`] has it.
+  fn as_part(&mut self, b: &mut FunctionBuilder, x: Var) -> Result<Var, String> {
+    match b.kind(x) {
+      Kind::Int => Ok(b.emit(Kind::Number, Op::IntToNumber(x))),
+      k if k.is_number() => self.convert_number(b, x, Kind::Number),
+      Kind::Str => Ok(x),
+      other => Err(format!("LLVM backend: a key's part can't be {}", other)),
+    }
+  }
+
+  /// `order`, the positions of the `n` `keys` in order so far, put in order by each key's
+  /// `part` (of kind `kind`, a number or a string), ties keeping their order.
+  #[allow(clippy::too_many_arguments)]
+  fn sorted_by_part(
+    &mut self,
+    b: &mut FunctionBuilder,
+    keys: Var,
+    key: Kind,
+    order: Var,
+    n: Var,
+    descending: Var,
+    kind: Kind,
+    part: &mut dyn FnMut(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let numbers = b.kind(order);
+    let column_kind = Kind::Array(self.generator.intern_array(Some(kind)));
+    let column = self.array_from(b, n, column_kind, &mut |l, b, j| {
+      let at = b.emit(Kind::Number, Op::ArrayGet(order, j));
+      let at = b.emit(Kind::Int, Op::NumberToInt(at));
+      let k = b.emit(key, Op::ArrayGet(keys, at));
+      part(l, b, k)
+    })?;
+    let moves = b.emit(numbers, Op::ArrayOrder(column, descending));
+    self.array_from(b, n, numbers, &mut |_, b, j| {
+      let from = b.emit(Kind::Number, Op::ArrayGet(moves, j));
+      let from = b.emit(Kind::Int, Op::NumberToInt(from));
+      Ok(b.emit(Kind::Number, Op::ArrayGet(order, from)))
+    })
+  }
+
+  /// A new array of kind `kind` of `n` elements, each `each(i)`.
+  fn array_from(
+    &mut self,
+    b: &mut FunctionBuilder,
+    n: Var,
+    kind: Kind,
+    each: &mut dyn FnMut(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let empty = b.emit(kind, Op::Zero);
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let (header, body, exit) = (b.block(), b.block(), b.block());
+    let i = b.block_param(header, Kind::Int, Some("i"));
+    let acc = b.block_param(header, kind, None);
+    let done = b.block_param(exit, kind, None);
+    b.jump(header, vec![zero, empty]);
+    b.switch_to(header);
+    let more = b.emit(Kind::Bool, Op::IntLt(i, n));
+    b.branch(more, (body, vec![]), (exit, vec![acc]));
+    b.switch_to(body);
+    let x = each(self, b, i)?;
+    let next = b.emit(kind, Op::ArrayPush(acc, x));
+    let one = b.emit(Kind::Int, Op::Int(1));
+    let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
+    b.jump(header, vec![i_next, next]);
+    b.switch_to(exit);
+    Ok(done)
+  }
+
+  /// The length of the longest of the `n` arrays in `keys`, each of kind `key` (0 for none).
+  fn longest(b: &mut FunctionBuilder, keys: Var, key: Kind, n: Var) -> Var {
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let (header, body, exit) = (b.block(), b.block(), b.block());
+    let i = b.block_param(header, Kind::Int, Some("i"));
+    let most = b.block_param(header, Kind::Int, None);
+    let done = b.block_param(exit, Kind::Int, None);
+    b.jump(header, vec![zero, zero]);
+    b.switch_to(header);
+    let more = b.emit(Kind::Bool, Op::IntLt(i, n));
+    b.branch(more, (body, vec![]), (exit, vec![most]));
+    b.switch_to(body);
+    let k = b.emit(key, Op::ArrayGet(keys, i));
+    let len = b.emit(Kind::Int, Op::ArrayLen(k));
+    let longer = b.emit(Kind::Bool, Op::IntLt(most, len));
+    let next = Self::pick(b, longer, Kind::Int, len, most);
+    let one = b.emit(Kind::Int, Op::Int(1));
+    let i_next = b.emit(Kind::Int, Op::IntAdd(i, one));
+    b.jump(header, vec![i_next, next]);
+    b.switch_to(exit);
+    done
+  }
+
+  /// `yes` where `is` holds, else `no`: values already made, of kind `kind`.
+  fn pick(b: &mut FunctionBuilder, is: Var, kind: Kind, yes: Var, no: Var) -> Var {
+    let (on_yes, on_no, join) = (b.block(), b.block(), b.block());
+    let v = b.block_param(join, kind, None);
+    b.branch(is, (on_yes, vec![]), (on_no, vec![]));
+    b.switch_to(on_yes);
+    b.jump(join, vec![yes]);
+    b.switch_to(on_no);
+    b.jump(join, vec![no]);
+    b.switch_to(join);
+    v
+  }
+
   /// A runtime helper's f64 result as the number type the checker gave the call.
   fn checked_number_result(
     &mut self,
@@ -4526,6 +4756,11 @@ impl Lowerer<'_, '_> {
               let want = self.generator.intern_array(Some(Kind::Number));
               let xs = self.convert_array(b, recv, k, want)?;
               let o = b.emit(order, Op::ArrayOrder(xs, descending));
+              self.checked_number_result(b, o, ty)
+            }
+            // Keys of more than one part: a tuple's, or an array's.
+            Some(k @ (Kind::Object(_) | Kind::Array(_))) => {
+              let o = self.order_by_parts(b, recv, k, descending)?;
               self.checked_number_result(b, o, ty)
             }
             Some(other) => Err(format!(

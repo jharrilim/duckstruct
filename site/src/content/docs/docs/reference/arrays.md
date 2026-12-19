@@ -19,8 +19,8 @@ arrays are immutable, so `push` gives a new one.
 | `xs.contains(x)` | `true` if some element is `== x` |
 | `xs.slice(start, end)` | a new array of the elements from index `start` up to `end`; `end` can be left out |
 | `xs.reverse()` | a new array of the elements, last first |
-| `xs.sort()` | a new array of the elements, all numbers or all strings, smallest first |
-| `xs.sort_by(key)` | a new array of the elements in the order of `key(x)`, a number or a string |
+| `xs.sort()` | a new array of the elements, smallest first: numbers, strings, or tuples or arrays of them |
+| `xs.sort_by(key)` | a new array of the elements in the order of `key(x)`: a number, a string, or a tuple or array of them |
 | `xs.first()`, `xs.last()` | `Option::Some { value }` with the first or last element, or `Option::None` |
 | `xs.min_by(key)`, `xs.max_by(key)` | `Option::Some { value }` with the element whose `key(x)` is smallest or largest, or `Option::None` |
 | `xs.count(test)` | how many elements `test` accepts |
@@ -98,18 +98,25 @@ for d in ducks.sort_by(f(d) = d.name) { print(d.name) }  // Al, Bo, Dot
 // The duck that quacks most.
 let top = ducks.sort_by(f(d) = d.quacks, descending=true)[0]
 print(top.name)                                          // Bo
+
+// By quacks, then by name where those are equal.
+for d in ducks.sort_by(f(d) = (d.quacks, d.name)) { print(d.name) }   // Al, Dot, Bo
 ```
 
 `sort` and `sort_by` put the smallest first, or the largest with `descending=true`.
 
-- **Equal elements keep their order,** whichever way it goes. So to sort by two things, sort
-  twice, by the one that matters most last: `ducks.sort_by(f(d) = d.name).sort_by(f(d) = d.quacks)`
-  has Al before Dot.
-- **Numbers or strings,** but not both, and nothing else: sort other values by one of their
+- **Equal elements keep their order,** whichever way it goes.
+- **Numbers or strings,** but not both at one place: sort other values by one of their
   fields, or by a number you give each.
+- **To sort by more than one thing,** give a [tuple](../../core-types/#tuples) of them, the one
+  that matters most first: `(d.quacks, d.name)`. Keys are compared part by part, and the first
+  part that differs decides. An array works too, its elements compared the same way, and one
+  that runs out first is less: `[1, 2]` comes before `[1, 2, 0]` and `[2]`. `descending=true`
+  turns the whole order round. To go one way by one part and the other way by another, sort
+  twice, by the one that matters most last: `ducks.sort_by(f(d) = d.name, descending=true).sort_by(f(d) = d.quacks)`.
 - **Strings** go by their characters' codes, as `<` does: capitals before small letters,
   and accented letters after `z`.
-- **`nan`** goes last either way.
+- **`nan`** goes last either way, and in a tuple or an array last at its place.
 
 ## Searching
 

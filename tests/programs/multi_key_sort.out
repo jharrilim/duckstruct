@@ -1,0 +1,27 @@
+tuples against two stable sorts
+true
+true
+true
+true
+arrays of one length against two stable sorts
+true
+true
+a few by hand
+0 0.5 
+0 NaN bee
+2 2 bee
+2 2 
+2 2 
+3 0.5 ant
+arrays of other lengths: one that runs out first is less
+["", "an", "ant", "b", "bee"]
+["bee", "b", "ant", "an", ""]
+[[], [1, 5], [1, 5, 0], [2], [2, 1], [2, 1, 0]]
+[[2, 1, 0], [2, 1], [2], [1, 5, 0], [1, 5], []]
+[[], [1, 5], [1, 5, 0], [2], [2, 1], [2, 1, 0]]
+nan goes last at its place, either way
+[(0, 3), (1, 1), (1, 2), (1, NaN), (NaN, 1)]
+[(1, 2), (1, 1), (1, NaN), (0, 3), (NaN, 1)]
+min_by and max_by
+Option::Some { value: Row { a: 0, b: "", c: 0.5 } }
+Option::Some { value: Row { a: 3, b: "ant", c: 0.5 } }
