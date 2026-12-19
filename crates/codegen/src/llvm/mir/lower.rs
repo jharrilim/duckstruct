@@ -3769,6 +3769,15 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        ("__os_pid", []) if is_external => {
+          return Ok(b.emit(
+            Kind::Number,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::Pid,
+              args: vec![],
+            },
+          ));
+        }
         ("__os_cwd", []) if is_external => {
           return Ok(b.emit(
             Kind::Str,
@@ -3813,7 +3822,7 @@ impl Lowerer<'_, '_> {
             .unwrap_or(crate::llvm::string_methods::StrMethod::Length);
           use crate::llvm::string_methods::StrMethod::*;
           let (takes, gives) = match m {
-            FromCode | Arg => (Kind::Number, Kind::Str),
+            FromCode | Arg | SysInfo => (Kind::Number, Kind::Str),
             EnvHas => (Kind::Str, Kind::Bool),
             EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
@@ -4581,10 +4590,10 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | IndexFrom | ParseNumber | CodeOf | ToNumber | ArgCount | Now
-          | RandomU32 | LocalOffset | Monotonic | Chdir => Kind::Number,
+          | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
-          Slice | Trim | TrimStart | TrimEnd | Fixed | Repeat | ToUppercase | ToLowercase
-          | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
+          Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase
+          | ToLowercase | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | SplitTimes | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };

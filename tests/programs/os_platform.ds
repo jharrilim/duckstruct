@@ -1,0 +1,68 @@
+// skip-js: `os` needs a native build
+// Where the user's files go, who and where the program is, finding programs on `PATH`, and
+// quoting for `sh` (docs/design/paths-and-platform.md). What differs between machines is
+// checked against the system's own tools (`id`, `uname`, `sh`), and the folders against the
+// program itself run again with the environment each case needs.
+use os::{ args, run, home, config_dir, cache_dir, data_dir, temp_dir, username, pid, hostname, platform, arch, which, absolute, shell_quote, chdir }
+
+f opt(o: Option<string>): string = match o { Option::Some { value } => value, Option::None => "none" }
+
+// `xs` then `ys`.
+f both(xs: [string], ys: [string]): [string] = for y in ys |xs| |all| all.push(y)
+
+// The program run again, as a child, with `vars` set and the XDG variables, `TMPDIR` and
+// `unset` left out: what it says.
+f child(vars: [string], unset: [string]) = {
+  let out_of = for name in both(["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "TMPDIR"], unset) |[]| |all| all.push("-u").push(name)
+  let exe = "/proc/" + pid() + "/exe"
+  let out = run("env", both(both(out_of, vars), [exe, "child"])).await?
+  out.text().trim()
+}
+
+// The command's output, trimmed.
+f said(program: string, given: [string]) = {
+  let out = run(program, given).await?
+  out.text().trim()
+}
+
+f main() = {
+  print("-- folders")
+  print(child(["HOME=/h/me"], []).await?)
+  print(child(["HOME=/h/me/", "XDG_CONFIG_HOME=/x/conf", "XDG_CACHE_HOME=relative", "XDG_DATA_HOME=/x/data", "TMPDIR=/t/x/"], []).await?)
+  // Without `HOME`, the user records' home: an absolute path, whatever it is here.
+  print(child([], ["HOME"]).await?.starts_with("home /"))
+
+  print("-- who and where")
+  print(platform())
+  print(arch() == "x86_64" || arch() == "aarch64")
+  print(opt(username()) == said("id", ["-un"]).await?)
+  print(hostname() == said("uname", ["-n"]).await?)
+  print(("" + pid()) == said("sh", ["-c", "echo $PPID"]).await?)
+
+  print("-- which")
+  let sh = opt(which("sh"))
+  print(sh.starts_with("/") && sh.ends_with("/sh"))
+  print(opt(which("duckstruct-surely-not-a-program-42")))
+  print(opt(which("/bin/sh")))
+  print(opt(which("/etc")))
+  print(opt(which("/etc/passwd")))
+  print(opt(which("")))
+
+  print("-- absolute")
+  chdir("/tmp")?
+  print(absolute("a/../b")?)
+  print(absolute("/x/./y/")?)
+  print(absolute(".")?)
+
+  print("-- shell_quote")
+  for s in ["plain-word_1.txt", "", "two words", "it's", "\"$HOME\" `x` \\ ; | & * ?", "é", "a\nb"] {
+    let quoted = shell_quote(s)
+    print(quoted + " -> ${said("sh", ["-c", "printf '<%s>' " + quoted]).await? == "<" + s + ">"}")
+  }
+}
+
+if args() == ["child"] {
+  print("home " + opt(home()) + ", config " + opt(config_dir()) + ", cache " + opt(cache_dir()) + ", data " + opt(data_dir()) + ", temp " + temp_dir())
+} else {
+  main().await?
+}

@@ -964,10 +964,11 @@ read(0)
       result.err()
     );
     let (_entry_hir, deps) = result.unwrap();
-    // `file`, and `time`, which `file` uses (`File::lock` waits with `sleep`).
+    // `file`, and those `file` uses: `time` (`File::lock` waits with `sleep`) and `path`
+    // (`glob` and the temporary files).
     let mut names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["file", "time"]);
+    assert_eq!(names, ["file", "path", "time"]);
     let file = deps.iter().find(|d| d.name == "file").expect("file");
     assert_eq!(file.file.path, "std::file");
     // Nothing of its own to report: it's only checked as part of a program.

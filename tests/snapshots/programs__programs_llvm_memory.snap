@@ -47,6 +47,7 @@ equality: live=0 allocations=22 bytes=879
 field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=57 bytes=3472
 file_errors: live=0 allocations=72 bytes=4059
+file_glob: live=0 allocations=2251 bytes=89758
 file_open: live=0 allocations=783 bytes=38517
 file_system: live=0 allocations=1325 bytes=59795
 fold_from_empty_array: live=0 allocations=36 bytes=2086
@@ -159,6 +160,8 @@ optional_params_async: live=0 allocations=74 bytes=4327
 os_args: live=0 allocations=1 bytes=27
 os_cwd: live=0 allocations=206 bytes=9992
 os_env: live=0 allocations=1 bytes=106
+os_limits: live=0 allocations=197 bytes=11510
+os_platform: live=0 allocations=619 bytes=32414
 os_run: live=0 allocations=526 bytes=5274166
 os_run_alone: live=0 allocations=157 bytes=8552
 os_signals: live=0 allocations=430 bytes=20491
@@ -173,6 +176,7 @@ own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=69 bytes=4574
 own_result: live=0 allocations=164 bytes=10577
 param_named_like_a_global: live=0 allocations=4 bytes=114
+path: live=0 allocations=2260 bytes=113311
 pattern_literals: live=0 allocations=19 bytes=742
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783

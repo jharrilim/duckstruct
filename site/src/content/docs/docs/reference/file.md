@@ -6,6 +6,7 @@ description: Reading and writing files, whole or a part at a time, and listing, 
 ```duckstruct nocheck
 use file::{ read, write, read_bytes, write_bytes, list, info, exists, make_folder, remove, remove_all, rename, set_mode, FileKind, Info }
 use file::{ open, File, OpenMode, SeekFrom }
+use file::{ glob, temp_file, temp_folder, TempFile, TempFolder }
 ```
 
 `file` is a builtin module: `use file::...` means this one, not a `file.ds` of your own.
@@ -26,6 +27,9 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `rename(from: string, to: string)` | a `Task<Result<boolean, FileError>>`: moves a file or folder |
 | `set_mode(path: string, mode: string)` | a `Task<Result<boolean, FileError>>`: sets permissions |
 | `open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = "")` | a `Task<Result<File, FileError>>`: a file to read and write [a part at a time](#open-files) |
+| `glob(pattern: string)` | a `Task<[string]>`: the paths that fit a [wildcard pattern](#wildcards), sorted |
+| `temp_file(prefix: string = "")` | a `Task<Result<TempFile, FileError>>`: a new, empty [file of the program's own](#temporary-files), open |
+| `temp_folder(prefix: string = "")` | a `Task<Result<TempFolder, FileError>>`: a new, empty folder of the program's own |
 
 Text is read and written as UTF-8. A file that isn't UTF-8 can't be read as text, but
 can be read as bytes.
@@ -153,6 +157,59 @@ use file::{ write, info }
 write("askpass.sh", "#!/bin/sh\necho secret\n", mode="700").await?
 print(info("askpass.sh").await?.mode)   // 700
 ```
+
+## Wildcards
+
+`glob(pattern)` finds the paths that fit `pattern`, with the wildcards
+[`path::matches`](../path/#wildcards) has: `*`, `?`, sets such as `[a-z]`, and `**` for any
+number of folders. They're sorted, and written as the pattern writes them, so a relative
+pattern gives paths from the folder the program is in:
+
+```duckstruct
+use file::{ glob, make_folder, write }
+
+make_folder("src/parse").await?
+write("src/main.ds", "").await?
+write("src/parse/lexer.ds", "").await?
+write("src/notes.txt", "").await?
+print(glob("src/*.ds").await)      // ["src/main.ds"]
+print(glob("src/**/*.ds").await)   // ["src/main.ds", "src/parse/lexer.ds"]
+```
+
+It reads folders only as far as the pattern needs: `src/*.ds` lists `src` alone. As in a
+shell, `*` doesn't fit a name that starts with `.`, and `**` doesn't go into hidden folders
+or follow links to folders, so a link back up can't make it go on forever. A pattern with no
+wildcards gives itself if there's something there. A folder that can't be read is passed
+over, so `glob` has no errors: nothing fits a pattern in a folder that isn't there.
+
+## Temporary files
+
+`temp_file(prefix)` makes a new, empty file in the temporary folder (`$TMPDIR`, or `/tmp`),
+named `prefix` and six characters no other file there has, which only you can read and
+write. It's a `TempFile`, with its `path` and its `file`, a [`File`](#open-files) open to read
+and write. `temp_folder(prefix)` makes a folder the same way, which only you can use: a
+`TempFolder`, with its `path`.
+
+Closing one removes it: a folder with everything in it. `with let` closes it at the end of
+its block, whatever happens in it:
+
+```duckstruct
+use file::{ temp_file, temp_folder, write, read, exists }
+
+let used = with let scratch = temp_file("notes-").await? {
+  scratch.file.write_text("draft").await?
+  print(read(scratch.path).await?)   // draft
+  scratch.path
+}
+print(exists(used).await)   // false
+
+with let work = temp_folder().await? {
+  write(work.path + "/out.txt", "built").await?
+}
+```
+
+A prefix with a `/` in it is `FileError::Failed` with `EINVAL`: to make one somewhere else,
+make a folder there.
 
 ## Open files
 

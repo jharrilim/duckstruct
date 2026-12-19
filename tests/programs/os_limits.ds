@@ -1,0 +1,53 @@
+// skip-js: running programs needs a native build
+// Limits on what a program `run` or `spawn` starts can use: CPU time and memory.
+use os::{ run, spawn, Limit, Exit }
+use time::{ now }
+
+f how(e: Exit): string = match e {
+  Exit::Success => "success",
+  Exit::Code { code } => "status " + code,
+  Exit::Signal { name } => name,
+}
+f message(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+
+f main() = {
+  // One that never stops is ended when its second of CPU time is up.
+  let started = now()
+  let spun = run("sh", ["-c", "while :; do :; done"], limit=Limit { cpu: 1 }).await?
+  print(how(spun.exit))
+  print(now() - started < 5000)
+  // A part of a second is a whole one.
+  print(how(run("sh", ["-c", "while :; do :; done"], limit=Limit { cpu: 0.2 }).await?.exit))
+
+  // One that catches SIGXCPU is killed a second later.
+  let caught = run("sh", ["-c", "trap 'echo caught' XCPU; while :; do :; done"], limit=Limit { cpu: 1 }).await?
+  print(caught.stdout.to_text_lossy().trim() + ", then " + how(caught.exit))
+
+  // What it's held to, as it sees it: KiB of memory, and whole seconds.
+  let seen = run("sh", ["-c", "ulimit -v; ulimit -t"], limit=Limit { cpu: 2.5, memory: 64000000 }).await?
+  print(seen.stdout.to_text_lossy())
+  print(run("sh", ["-c", "ulimit -v; ulimit -t"]).await?.stdout.to_text_lossy() == "unlimited\nunlimited\n")
+
+  // Within its limits, it runs as any other: its streams, folder and environment are given.
+  let fine = run("sh", ["-c", "pwd; echo $GREETING; cat"], cwd="/", env=["GREETING": "hi"], input=b"in",
+    limit=Limit { cpu: 10, memory: 500000000 }).await?
+  print(fine.stdout.to_text_lossy())
+  print(how(fine.exit))
+  let child = spawn("sh", ["-c", "echo spawned"], limit=Limit { cpu: 10 })?
+  print(child.read_to_end().await?.to_text_lossy().trim())
+  print(how(child.wait().await?))
+
+  // Its errors are those of any other.
+  print(message(run("no-such-program", limit=Limit { cpu: 1 }).await))
+  print(message(run("sh", cwd="/no/such/folder", limit=Limit { cpu: 1 }).await))
+  print(message(run("sh", limit=Limit { cpu: 0 - 1 }).await))
+  "done"
+}
+
+print(match main().await {
+  Result::Ok { value } => value,
+  Result::Err { error } => "error: " + error.message(),
+})

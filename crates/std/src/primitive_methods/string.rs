@@ -161,7 +161,7 @@ pub(super) fn split_evaluate(recv: &Ty, args: &[Ty]) -> Option<Ty> {
       pieces.push(rest);
     }
   }
-  Some(strings(pieces.into_iter()))
+  Some(strings(pieces))
 }
 
 pub(super) fn chars_signature(recv: &Ty) -> Option<Ty> {

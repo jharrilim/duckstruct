@@ -1,0 +1,25 @@
+// The `path` module (docs/design/paths-and-platform.md) with the paths read when the program
+// runs: "", the root, a `/` at the end, doubled `/`s, dotfiles, `..` past the start, and text
+// that isn't ASCII.
+use path
+struct I { paths: [string], pairs: [[string]], names: [[string]] }
+let i = match I::decode("{\"paths\": [\"\", \"/\", \"//\", \"a\", \"/a\", \"a/b/c\", \"a/b/\", \"/a//b///\", \"./a/./b\", \"a/../../b\", \"/../a\", \"../x/..\", \"dir/.bashrc\", \"a.tar.gz\", \"a.\", \"..\", \"dü/ñame.tëxt\", \"a/b/..\"], \"pairs\": [[\"a\", \"b\"], [\"a/\", \"b\"], [\"a\", \"/etc\"], [\"\", \"b\"], [\"a\", \"\"], [\"/\", \"x\"]], \"names\": [[\"main.ds\", \"*.ds\"], [\"src/main.ds\", \"*.ds\"], [\"src/main.ds\", \"src/*.ds\"], [\"src/a/b/c.ds\", \"src/**/*.ds\"], [\"src/c.ds\", \"src/**/*.ds\"], [\"src/.hidden/c.ds\", \"src/**/*.ds\"], [\".env\", \"*\"], [\".env\", \".*\"], [\"a1\", \"a?\"], [\"a\", \"a?\"], [\"b\", \"[abc]\"], [\"d\", \"[a-c]\"], [\"d\", \"[!a-c]\"], [\"]\", \"[]]\"], [\"a*\", \"a\\\\*\"], [\"ab\", \"a\\\\*\"], [\"[\", \"[\"], [\"ü.txt\", \"?.txt\"], [\"aXbXc\", \"a*b*c\"], [\"/abs/x\", \"/abs/*\"]]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => I { paths: [], pairs: [], names: [] },
+}
+
+f q(s: string): string = "\"" + s + "\""
+
+for p in i.paths {
+  print(q(p) + ": parent " + q(path::parent(p)) + ", filename " + q(path::filename(p)) + ", stem " + q(path::stem(p))
+    + ", extension " + q(path::extension(p)) + ", absolute ${path::is_absolute(p)}, normalized " + q(path::normalize(p)))
+}
+print("-- join")
+for pair in i.pairs { print(q(pair[0]) + " + " + q(pair[1]) + " = " + q(path::join(pair[0], pair[1]))) }
+print("-- matches")
+for pair in i.names { print(q(pair[0]) + " ~ " + q(pair[1]) + ": ${path::matches(pair[0], pair[1])}") }
+print("-- known")
+print(path::join("src", "main.ds"))
+print(path::normalize("a/./b/../c"))
+print(path::extension("notes.txt"))
+print(path::matches("lib/x/y.ds", "lib/**/*.ds"))

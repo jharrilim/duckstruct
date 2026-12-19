@@ -222,6 +222,7 @@ print(math::pi)   // 3.141592653589793
 
 See the Reference section for what each builtin module has:
 [`file`](../reference/file/) for reading and writing files,
+[`path`](../reference/path/) for putting paths together and taking them apart,
 [`json`](../reference/json/) for parsing and writing JSON,
 [`log`](../reference/log/) for lines on stderr with a level and fields, chosen with `LOG`,
 [`base64`](../reference/base64/) for bytes as text and back,

@@ -1,0 +1,18 @@
+SIGXCPU
+true
+SIGXCPU
+caught, then SIGKILL
+62500
+3
+
+true
+/
+hi
+in
+success
+spawned
+success
+no such program: no-such-program
+not a folder to run in: /no/such/folder
+couldn't run sh: EINVAL
+done

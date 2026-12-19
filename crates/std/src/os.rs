@@ -10,11 +10,12 @@
 //! - `__os_chdir(path)`: moves the program to `path`; 0, or `errno` if it can't. With `file`'s
 //!   `__file_error`, which brings `FileError` (`file`'s part of the prelude) with it.
 //! - `__os_exit(status)`: ends the program. `exit` has checked that it's a status.
-//! - `__os_spawn(program, args, count, env, count, cwd, in, out, err)`: starts a program, and
+//! - `__os_spawn(program, args, count, env, count, cwd, in, out, err, cpu, memory)`: starts a program, and
 //!   gives a handle, or 0, and then `__os_problem()` says why. `args` and `env` hold each
 //!   argument or `name=value` followed by a NUL, and how many there should be: one that has a
 //!   NUL of its own makes more. The last three say what its streams are: 0 for a pipe, 1 for
-//!   the program's own, and 2 for nothing.
+//!   the program's own, and 2 for nothing. Then its limits on CPU seconds and bytes of
+//!   memory, or -1 for none.
 //! - `__os_stream(handle, i)`: the handle of its stdin, stdout or stderr, if it's a pipe, which
 //!   `net`'s leaves then read and write.
 //! - `__os_ended(handle)`: a task that gives how it ended: `n`, its status, or `text`, the
@@ -56,6 +57,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = r#"
 use file::{ __file_error }
+use path::{ join, normalize }
 
 // The environment variable `name`'s value, or `None` when it isn't set. A name that's
 // empty or holds `=` is never set.
@@ -84,6 +86,98 @@ pub f chdir(path: string): Result<string, FileError> = {
   if code != 0 { Result::Err { error: __file_error(__errno_name(code), path) } }
   else { cwd() }
 }
+
+// `p` as an absolute path, normalized: after the current folder when it's relative. A
+// `FileError::NotFound` if that folder has been removed.
+pub f absolute(p: string): Result<string, FileError> =
+  if p.starts_with("/") { normalize(p) } else { normalize(join(cwd()?, p)) }
+
+// `text`, or `None` when it's "".
+f __given(text: string): Option<string> =
+  if text.length() == 0 { Option::None } else { Option::Some { value: text } }
+
+// The user's home folder: `$HOME`, or else the one the system's user records give.
+pub f home(): Option<string> = {
+  let set = __env_get("HOME")
+  if set.length() > 0 { Option::Some { value: set } } else { __given(__os_info(0)) }
+}
+
+// `rest` in the home folder.
+f __at_home(rest: string): Option<string> = match home() {
+  Option::Some { value } => Option::Some { value: join(value, rest) },
+  Option::None => Option::None,
+}
+
+// The XDG variable `name` when it's an absolute path, as the XDG spec says, or else `rest` in
+// the home folder.
+f __xdg(name: string, rest: string): Option<string> = {
+  let set = __env_get(name)
+  if set.starts_with("/") { Option::Some { value: set } } else { __at_home(rest) }
+}
+
+// Where apps keep this user's settings: `$XDG_CONFIG_HOME` or `~/.config` on Linux, and
+// `~/Library/Application Support` on macOS. A program adds a folder of its own name to it.
+pub f config_dir(): Option<string> =
+  if platform() == "macos" { __at_home("Library/Application Support") } else { __xdg("XDG_CONFIG_HOME", ".config") }
+
+// Where apps keep what they can make again: `$XDG_CACHE_HOME` or `~/.cache`, and
+// `~/Library/Caches` on macOS.
+pub f cache_dir(): Option<string> =
+  if platform() == "macos" { __at_home("Library/Caches") } else { __xdg("XDG_CACHE_HOME", ".cache") }
+
+// Where apps keep this user's data: `$XDG_DATA_HOME` or `~/.local/share`, and
+// `~/Library/Application Support` on macOS.
+pub f data_dir(): Option<string> =
+  if platform() == "macos" { __at_home("Library/Application Support") } else { __xdg("XDG_DATA_HOME", ".local/share") }
+
+// Where temporary files go: `$TMPDIR`, or `/tmp`.
+pub f temp_dir(): string = {
+  let set = __env_get("TMPDIR")
+  if set.length() > 0 { normalize(set) } else { "/tmp" }
+}
+
+// The name of the user the program runs as.
+pub f username(): Option<string> = __given(__os_info(1))
+
+// The program's process ID.
+pub f pid(): number = __os_pid()
+
+// The machine's name.
+pub f hostname(): string = __os_info(2)
+
+// The system the program was built for: "linux" or "macos".
+pub f platform(): string = __os_info(3)
+
+// The processor the program was built for: "x86_64" or "aarch64".
+pub f arch(): string = __os_info(4)
+
+// The program `run` would start for `program`: the first file of that name in a folder on
+// `$PATH` that may be executed, or `program` itself when it has a `/` in it and may be.
+pub f which(program: string): Option<string> =
+  if program.length() == 0 { Option::None }
+  else if program.contains("/") { if __os_can_run(program) == 1 { Option::Some { value: program } } else { Option::None } }
+  else {
+    // Without `$PATH`, where `execvp` looks.
+    let dirs = if __env_has("PATH") { __env_get("PATH") } else { "/usr/bin:/bin" }
+    for dir in dirs.split(":") |Option::None| |found| {
+      // An empty one is the current folder.
+      let candidate = if dir.length() == 0 { "./" + program } else { join(dir, program) }
+      if __os_can_run(candidate) == 1 { break Option::Some { value: candidate } } else { found }
+    }
+  }
+
+// `s` as one word for `sh`, whatever it holds: as it is when it's only letters, digits and
+// `@%+=:,./-_`, and otherwise in `'...'`, each `'` in it written `'"'"'`.
+pub f shell_quote(s: string): string =
+  if s.length() == 0 { "''" }
+  else if __plain(s) { s }
+  else { "'" + s.replace("'", "'\"'\"'") + "'" }
+
+f __plain(s: string): boolean =
+  for c in s.chars() |true| |plain| if __plain_char(c) { plain } else { break false }
+
+f __plain_char(c: string): boolean =
+  (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || "@%+=:,./-_".contains(c)
 
 // The system's name for the `errno` values that `chdir` gives (the same on Linux and macOS),
 // as `file` names them.
@@ -287,6 +381,13 @@ f __count(ok: boolean, n: number, code: string, program: string): Result<number,
   if ok { Result::Ok { value: n } }
   else { Result::Err { error: __process_error(code, program, "", 0) } }
 
+// How much a program `run` or `spawn` starts can use; 0 is no limit. `cpu` is seconds of CPU
+// time (a part of one is a whole one): past it, the program is sent SIGXCPU, which ends it
+// unless it's caught, and SIGKILL a second later. `memory` is bytes it can map, its code and
+// libraries included: past it, allocating fails, as the program then handles that. macOS
+// doesn't hold programs to `memory`.
+pub struct Limit { cpu: number = 0, memory: number = 0 }
+
 // Starts `program`, as `run` does, without waiting for it: what it gives is to read from,
 // write to, wait for and stop. Unless it's told otherwise, its stdout is to read, its stderr
 // is our own, and there's nothing in its stdin.
@@ -298,7 +399,9 @@ pub f spawn(
   stdin: Stdio = Stdio::Null,
   stdout: Stdio = Stdio::Pipe,
   stderr: Stdio = Stdio::Inherit,
-): Result<Child, ProcessError> = __start(program, args, cwd, env, __stdio(stdin), __stdio(stdout), __stdio(stderr))
+  limit: Limit = Limit {},
+): Result<Child, ProcessError> = __start(program, args, cwd, env, __stdio(stdin), __stdio(stdout), __stdio(stderr), limit)
+
 
 f __stdio(s: Stdio): number = match s {
   Stdio::Pipe => 0,
@@ -315,8 +418,9 @@ pub f run(
   cwd: string = "",
   env: Map<string, string> = [:],
   input: bytes = b"",
+  limit: Limit = Limit {},
 ): Task<Result<Output, ProcessError>> =
-  with let child = __start(program, args, cwd, env, 0, 0, 0)? {
+  with let child = __start(program, args, cwd, env, 0, 0, 0, limit)? {
     // All at once: a child waiting for us to read one stream never ends the other. These are
     // the leaves themselves, which give tasks even in a `sync` call, where a function that
     // waits would run to its end first.
@@ -448,13 +552,17 @@ f __start(
   stdin: number,
   stdout: number,
   stderr: number,
+  limit: Limit,
 ): Result<Child, ProcessError> = {
   let nul = [0].to_bytes().to_text_lossy()
   let given = for a in args |""| |acc| acc + a + nul
   let set = for { key, value } in env |""| |acc| acc + key + "=" + value + nul
   let named = !env.keys().any(f(name) = name == "" || name.contains("="))
+    && limit.cpu >= 0 && limit.memory >= 0
+  let cpu = if limit.cpu > 0 { limit.cpu } else { 0 - 1 }
+  let memory = if limit.memory > 0 { limit.memory } else { 0 - 1 }
   let handle = if named {
-    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, stdin, stdout, stderr)
+    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, stdin, stdout, stderr, cpu, memory)
   } else { 0 }
   if handle > 0 {
     Result::Ok { value: Child {
@@ -524,6 +632,9 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__os_write", os_write_ty),
     external("__os_cwd", problem_ty),
     external("__os_chdir", chdir_ty),
+    external("__os_info", arg_ty),
+    external("__os_can_run", chdir_ty),
+    external("__os_pid", arg_count_ty),
     external("__os_signal_set", two_numbers_ty),
     external("__os_signal_next", crate::net::handle_ty),
     external("__os_signal_done", crate::net::close_ty),
@@ -553,6 +664,8 @@ fn spawn_ty() -> Ty {
       bytes,
       number.clone(),
       text,
+      number.clone(),
+      number.clone(),
       number.clone(),
       number.clone(),
       number.clone(),

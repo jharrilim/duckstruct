@@ -173,6 +173,9 @@ pub(crate) fn link_executable(
   if needs.files {
     runtime("files", net::FILES_C);
   }
+  if needs.system {
+    runtime("system", net::SYSTEM_C);
+  }
   if needs.backtrace {
     runtime("backtrace", backtrace::RUNTIME_C);
   }

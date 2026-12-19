@@ -296,6 +296,7 @@ register_stdlib! {
     sqlite => sqlite::DESCRIPTOR;
     testing => testing::DESCRIPTOR;
     url => url::DESCRIPTOR;
+    path => path::DESCRIPTOR;
   }
 }
 

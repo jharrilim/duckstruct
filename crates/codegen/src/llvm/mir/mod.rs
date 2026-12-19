@@ -348,7 +348,7 @@ impl NetOp {
       NetOp::Turn => &[Kind::Str, Kind::Number],
       NetOp::Turned | NetOp::Problem | NetOp::WsKey | NetOp::Stdin => &[],
       // The program, its arguments and how many, its environment and how many, its folder, and
-      // what its stdin, stdout and stderr are.
+      // what its stdin, stdout and stderr are, and its limits on CPU time and memory.
       NetOp::Spawn => &[
         Kind::Str,
         Kind::Bytes,
@@ -356,6 +356,8 @@ impl NetOp {
         Kind::Bytes,
         Kind::Number,
         Kind::Str,
+        Kind::Number,
+        Kind::Number,
         Kind::Number,
         Kind::Number,
         Kind::Number,
