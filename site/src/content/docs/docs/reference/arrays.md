@@ -31,6 +31,7 @@ arrays are immutable, so `push` gives a new one.
 | `xs.flatten()` | an array of arrays' elements in one array |
 | `xs.flat_map(each)` | the arrays `each(x)` gives, in one array |
 | `xs.distinct()` | a new array of the elements, each once, where it first appears |
+| `xs.to_set()` | a [set](../sets/) of the elements |
 | `xs.group_by(key)` | a map from each `key(x)` to the elements with that key |
 | `xs.join_by(ys, key, ys_key, combine)` | `combine(x, y)` for each `x` and `y` whose keys are equal |
 

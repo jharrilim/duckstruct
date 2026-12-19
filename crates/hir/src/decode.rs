@@ -15,6 +15,7 @@
 //! - An enum: an object whose `"type"` is the variant's name, with its fields; a variant
 //!   without fields may also be just its name, as a string.
 //! - `Map<string, T>`: an object with any keys, each with a `T`.
+//! - `Set<T>`: an array of `T`s. Read, an element repeated is there once.
 //! - `A | B`: the first that the value is. Written, the one it is (so at most one of them
 //!   can be an array, and none an object type, which the value can't be told apart by).
 //!
@@ -49,6 +50,14 @@ pub(crate) struct Decoders {
   pub entries: FxHashMap<(String, String), String>,
 }
 
+/// What two of the prelude's types are called in the linked program, which JSON has
+/// forms for: `Option<T>`, as `null` or a `T`, and `Set<T>`, as an array of its elements.
+#[derive(Clone, Copy)]
+pub(crate) struct Prelude<'a> {
+  pub option: &'a str,
+  pub set: &'a str,
+}
+
 /// A struct's fields, or an enum's variants and theirs.
 enum Def<'a> {
   Struct(&'a [StructField]),
@@ -59,6 +68,8 @@ struct Gen<'a> {
   db: &'a [StructInfo],
   /// What the prelude's `Option` is called in the linked program.
   option: &'a str,
+  /// What the prelude's `Set` is called there.
+  set: &'a str,
   /// Each type's id (see `stable_ids`).
   ids: StableIds,
   /// The types whose decoder (`false`) or encoder (`true`) is asked for, each once.
@@ -81,17 +92,17 @@ struct Gen<'a> {
 
 /// Decoders and encoders for `requests`, `(type, method)` with `type` named as in the
 /// linked program, and for each `(type, writes)` that can't be read or written, why.
-/// `option` is what the prelude's `Option` is called there.
+/// `names` are what the prelude's `Option` and `Set` are called there.
 pub(crate) fn generate(
   db: &[StructInfo],
-  option: &str,
+  names: Prelude<'_>,
   requests: &[(String, String)],
 ) -> (Decoders, Vec<(String, bool, String)>) {
   let mut problems: Vec<(String, bool, String)> = Vec::new();
   let mut ok = Vec::new();
   for (ty, method) in requests {
     let w = writes(method);
-    match check_root(db, option, ty, w) {
+    match check_root(db, names, ty, w) {
       Ok(()) => ok.push((ty.clone(), method.clone())),
       Err(reason) => {
         if !problems.iter().any(|(t, pw, _)| t == ty && *pw == w) {
@@ -102,7 +113,8 @@ pub(crate) fn generate(
   }
   let mut gen = Gen {
     db,
-    option,
+    option: names.option,
+    set: names.set,
     ids: StableIds::default(),
     asked: FxHashSet::default(),
     pending: Vec::new(),
@@ -209,10 +221,15 @@ fn def<'a>(db: &'a [StructInfo], name: &str) -> Option<Result<Def<'a>, String>> 
 
 /// Whether a value of the type named `root` can be read from JSON (or written as JSON, if
 /// `writes`), and if not, why.
-fn check_root(db: &[StructInfo], option: &str, root: &str, writes: bool) -> Result<(), String> {
+fn check_root(
+  db: &[StructInfo],
+  names: Prelude<'_>,
+  root: &str,
+  writes: bool,
+) -> Result<(), String> {
   let mut seen = FxHashSet::default();
   match def(db, root) {
-    Some(Ok(_)) => check_named(db, option, root, writes, &mut seen),
+    Some(Ok(_)) => check_named(db, names, root, writes, &mut seen),
     Some(Err(reason)) => Err(reason),
     None => Err(format!("`{}` isn't a struct or an enum", own_name(root))),
   }
@@ -220,7 +237,7 @@ fn check_root(db: &[StructInfo], option: &str, root: &str, writes: bool) -> Resu
 
 fn check_named(
   db: &[StructInfo],
-  option: &str,
+  names: Prelude<'_>,
   name: &str,
   writes: bool,
   seen: &mut FxHashSet<String>,
@@ -235,7 +252,7 @@ fn check_named(
     None => return Err(format!("`{}` isn't a struct or an enum", own_name(name))),
   };
   for field in fields {
-    check(db, option, &field.ty, writes, seen).map_err(|what| match what {
+    check(db, names, &field.ty, writes, seen).map_err(|what| match what {
       Problem::Leaf(what) => format!("field `{}` of `{}` is {}", field.name, own_name(name), what),
       Problem::Inner(reason) => reason,
     })?;
@@ -257,7 +274,7 @@ fn is_number(name: &str) -> bool {
 
 fn check(
   db: &[StructInfo],
-  option: &str,
+  names: Prelude<'_>,
   ty: &TypeExpr,
   writes: bool,
   seen: &mut FxHashSet<String>,
@@ -267,13 +284,15 @@ fn check(
       ([p], []) if matches!(p.as_str(), "string" | "boolean" | "json/Json") || is_number(p) => {
         Ok(())
       }
-      ([p], [inner]) if p == option => check(db, option, inner, writes, seen),
+      ([p], [inner]) if p == names.option => check(db, names, inner, writes, seen),
+      // A set is an array of its elements.
+      ([p], [inner]) if p == names.set => check(db, names, inner, writes, seen),
       ([p], []) if def(db, p).is_some() => {
-        check_named(db, option, p, writes, seen).map_err(Problem::Inner)
+        check_named(db, names, p, writes, seen).map_err(Problem::Inner)
       }
       ([p], [key, value]) if is_map_name(p) => match key {
         TypeExpr::Named { path, .. } if path == &["string"] => {
-          check(db, option, value, writes, seen)
+          check(db, names, value, writes, seen)
         }
         _ => Err(Problem::Leaf(
           "a map whose keys aren't strings, which an object in JSON has".to_string(),
@@ -288,10 +307,10 @@ fn check(
         }
       ))),
     },
-    TypeExpr::Array(t) => check(db, option, t, writes, seen),
+    TypeExpr::Array(t) => check(db, names, t, writes, seen),
     TypeExpr::Shape(fields) => fields
       .iter()
-      .try_for_each(|(_, t)| check(db, option, t, writes, seen)),
+      .try_for_each(|(_, t)| check(db, names, t, writes, seen)),
     TypeExpr::Union(members) => {
       // Written, the member a value is is found by its type: arrays (any element type)
       // all look alike, and an object type is no type a value has.
@@ -318,13 +337,13 @@ fn check(
       }
       members
         .iter()
-        .try_for_each(|t| check(db, option, t, writes, seen))
+        .try_for_each(|t| check(db, names, t, writes, seen))
     }
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
     // A tuple is an array of so many elements.
     TypeExpr::Tuple(elements) => elements
       .iter()
-      .try_for_each(|t| check(db, option, t, writes, seen)),
+      .try_for_each(|t| check(db, names, t, writes, seen)),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
   }
 }
@@ -366,6 +385,7 @@ impl Gen<'_> {
         ([p], []) if p == "json/Json" => "Json".to_string(),
         ([p], []) if matches!(p.as_str(), "string" | "boolean") || is_number(p) => p.clone(),
         ([p], [inner]) if p == self.option => format!("Option<{}>", self.written(inner)),
+        ([p], [inner]) if p == self.set => format!("Set<{}>", self.written(inner)),
         ([p], [_, value]) if is_map_name(p) => format!("Map<string, {}>", self.written(value)),
         ([p], _) => format!("__ds_jt{}", self.id(p)),
         _ => "Json".to_string(),
@@ -427,6 +447,14 @@ impl Gen<'_> {
           let inner = self.dec(inner, v, at);
           format!(
             "match {v} {{ Json::Null => Result::Ok {{ value: Option::None }}, _ => match {inner} {{ Result::Ok {{ value: __ds_o{k} }} => Result::Ok {{ value: Option::Some {{ value: __ds_o{k} }} }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }} }}"
+          )
+        }
+        // An array of its elements, each once.
+        ([p], [inner]) if p == self.set => {
+          let k = self.fresh();
+          let elements = self.dec(&TypeExpr::Array(Box::new(inner.clone())), v, at);
+          format!(
+            "match {elements} {{ Result::Ok {{ value: __ds_s{k} }} => Result::Ok {{ value: __ds_s{k}.to_set() }}, Result::Err {{ error: __ds_e{k} }} => Result::Err {{ error: __ds_e{k} }} }}"
           )
         }
         ([p], [_, value]) if is_map_name(p) => {
@@ -662,6 +690,10 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
             "match {v} {{ Option::Some {{ value: __ds_s{k} }} => {inner}, Option::None => Json::Null }}"
           )
         }
+        ([p], [inner]) if p == self.set => self.enc(
+          &TypeExpr::Array(Box::new(inner.clone())),
+          &format!("({}).to_array()", v),
+        ),
         ([p], [_, value]) if is_map_name(p) => {
           format!("__ds_json_tmap{}({})", self.map(value, true), v)
         }

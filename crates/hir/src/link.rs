@@ -457,8 +457,14 @@ fn link_generated(
         requests.push(request);
       }
     }
-    let (decoders, undecodable) =
-      crate::decode::generate(structs, db.prelude_name("Option"), &requests);
+    let (decoders, undecodable) = crate::decode::generate(
+      structs,
+      crate::decode::Prelude {
+        option: db.prelude_name("Option"),
+        set: db.prelude_name("Set"),
+      },
+      &requests,
+    );
     for (idx, ty, method) in &json {
       let writes = crate::decode::writes(method);
       if let Some((_, _, reason)) = undecodable.iter().find(|(t, w, _)| t == ty && *w == writes) {
@@ -1574,7 +1580,14 @@ pub f unit(): Shape = Shape::Square { side: 1 }
       ("shop/Ticket".to_string(), "encode".to_string()),
       ("Order".to_string(), "decode".to_string()),
     ];
-    let (_, problems) = crate::decode::generate(&structs, "Option", &requests);
+    let (_, problems) = crate::decode::generate(
+      &structs,
+      crate::decode::Prelude {
+        option: "Option",
+        set: "Set",
+      },
+      &requests,
+    );
     let reasons: Vec<&str> = problems.iter().map(|(_, _, r)| r.as_str()).collect();
     assert_eq!(
       reasons,

@@ -144,6 +144,7 @@ Each type reads as:
 | `Option<T>` | `null`, or a missing field, as `Option::None`; else a `T` |
 | `[T]` | An array of `T`s |
 | `Map<string, T>` | An object with any keys, each with a `T`. A repeated key has its last value |
+| `Set<T>` | An array of `T`s. A repeated element is in the set once |
 | A struct, or `{ x: T, ... }` | An object with those fields; any others are ignored |
 | An enum | An object whose `"type"` names the variant, with its fields: `{ "type": "Custom", "hex": "#f00" }`. A variant without fields can also be just its name, `"Red"` |
 | `A \| B` | The first of them the value is |
@@ -215,6 +216,7 @@ print(pretty(Point::to_json(Point { x: 1, y: 2 })))
 - A struct's fields are written in the order it declares them.
 - `Option::None` is written as `null`.
 - A `Map<string, T>` is an object, with its keys in the order they were added.
+- A [`Set<T>`](../sets/) is an array of its elements, in the order they were added.
 - A variant of an enum is an object with its name in `"type"`, then its fields. An enum
   whose variants all have no fields, like `Color`, is written as just their names.
 - A value of a union is written as the member it is. So a type whose union has two array

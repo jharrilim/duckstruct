@@ -327,6 +327,36 @@ impl Runs for array {
     self.slice(at)
   }
 }
+// A set: each value once, in the order it was added. Its elements are a map's keys, so a
+// set holds what a map's keys can, and `==` ignores their order, as a map's does. Text and
+// JSON show the elements alone (the backends know a `Set` by its `__elements`).
+struct Set<T> { __elements: __ds_map<T, boolean> }
+trait ToSet { f to_set(self); }
+impl ToSet for array {
+  f to_set(self) = Set { __elements: for x in self |[:]| |m| m.set(x, true) }
+}
+trait Members {
+  f has(self, x);
+  f add(self, x);
+  f remove(self, x);
+  f length(self);
+  f to_array(self);
+  f union(self, other);
+  f intersect(self, other);
+  f difference(self, other);
+  f is_subset(self, other);
+}
+impl Members for Set {
+  f has(self, x) = self.__elements.has(x)
+  f add(self, x) = if self.__elements.has(x) { self } else { Set { __elements: self.__elements.set(x, true) } }
+  f remove(self, x) = Set { __elements: self.__elements.remove(x) }
+  f length(self) = self.__elements.length()
+  f to_array(self) = self.__elements.keys()
+  f union(self, other) = for x in other.to_array() |self| |s| s.add(x)
+  f intersect(self, other) = Set { __elements: for x in self.to_array() |[:]| |m| if other.has(x) { m.set(x, true) } else { m } }
+  f difference(self, other) = Set { __elements: for x in self.to_array() |[:]| |m| if other.has(x) { m } else { m.set(x, true) } }
+  f is_subset(self, other) = self.to_array().all(f(x) = other.has(x))
+}
 "#;
 
 /// The prelude's traits whose methods give others of its items: a program that hides one
@@ -372,6 +402,9 @@ pub(crate) const ITEMS: &[&str] = &[
   "Extremes",
   "Edges",
   "Runs",
+  "Set",
+  "ToSet",
+  "Members",
   "FileError",
   "NetError",
   "HttpError",

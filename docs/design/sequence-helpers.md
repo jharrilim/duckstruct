@@ -1,7 +1,7 @@
 # Sequence helpers: tuples, `Set`, and the rest of the query operators
 
-Status: steps 1 (tuples, [tuples.md](tuples.md)) and 2 (the core operators) built; steps 3 to 6
-planned.
+Status: steps 1 (tuples, [tuples.md](tuples.md)), 2 (the core operators) and 3 (`Set`) built;
+steps 4 to 6 planned.
 
 Asked for in [jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66), with
 C#'s LINQ as the yardstick. Loops already cover much of it: `for x in xs where p { f(x) }` is
@@ -45,8 +45,7 @@ A prelude type, over a `Map<T, boolean>`:
 
 | | Gives |
 | --- | --- |
-| `xs.to_set()`, `Set::of(xs)` | a set of the elements of `xs` |
-| `Set::empty()` | a set with nothing in it |
+| `xs.to_set()` | a set of the elements of `xs`; `[].to_set()` is an empty one |
 | `s.has(x)` | whether `x` is in it |
 | `s.add(x)`, `s.remove(x)` | a set with `x` in it, or without it |
 | `s.length()` | how many it holds |
@@ -76,6 +75,19 @@ A prelude type, over a `Map<T, boolean>`:
   everywhere: `nan` last both ways, and multi-key keys once step 5 is in. That sorts where a
   single pass would do; a pass that compares keys would need a third copy of the ordering rules,
   and can come later if it shows up in a profile.
+- **No `Set::of` or `Set::empty`.** The language has no functions on a type without a value
+  (only the built-in `Type::decode`), so the prelude can't write them. `xs.to_set()` and
+  `[].to_set()` do the same; `Set::of` can come with such functions, if they're added.
+- **A `Set` prints and is JSON as its elements:** `Set {1, 2}`, and an array. Both backends know
+  the prelude's set as a struct named `Set` whose one field is `__elements`, as they know
+  `Option::None` by its name; a program's own `Set` has other fields, so it prints as a struct.
+  `T::decode` reads a `Set<T>` field from an array (keeping a repeated element once) and
+  `T::encode` writes one, as for `Option<T>`. The field's type is written `__ds_map`, so a program
+  with its own `Map` doesn't change it, and `__` keeps it out of the help that lists what a
+  struct has, which shows the set's methods instead.
+- **`==` on sets is `==` on their maps,** which ignores order. On LLVM, a set made from `[]` has a
+  map whose kinds aren't known, so two structs of one name whose fields' kinds don't meet are now
+  compared field by field; and `xs == []` is `xs.length() == 0`, where it was always `false`.
 - **`count(test)` takes a test,** as `any` does; `xs.length()` is the count of all. A string's
   `count(t)` is another trait's, on another type, as `get` is on arrays and maps.
 - **`chunks(n)` and `windows(n)`** round `n` down. Below 1 there are none (`[]`), as `slice` never
@@ -108,7 +120,7 @@ A prelude type, over a `Map<T, boolean>`:
 1. **Tuples** ([tuples.md](tuples.md)).
 2. **The core operators** (built): `enumerate`, `zip`, `flatten`, `flat_map`, `group_by`, `join_by`,
    `min_by`, `max_by`, `distinct`, `count`, `first`, `last`, `take_while`, `skip_while`.
-3. **`Set`** and `to_set`.
+3. **`Set`** and `to_set`, with its reference page (built).
 4. **`chunks` and `windows`.**
 5. **Multi-key sorting:** `__order` with tuple and array keys, in `sort.c`, the JavaScript
    runtime and the checker.

@@ -3593,10 +3593,11 @@ mod statement_order {
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits` for numbers, `Lookup` and `Update` for maps, then `Pairs`, `Flatten`,
-    // `Grouping`, `Extremes`, `Edges` and `Runs` for arrays) come first, before the program's own.
+    // `Grouping`, `Extremes`, `Edges` and `Runs` for arrays, `ToSet` for arrays and `Members` for
+    // `Set`) come first, before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 23], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 25], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }
@@ -5696,5 +5697,65 @@ mod sequence_operators {
       display(&t, "ends"),
       "([string]) => Option::None | Option::Some<string>"
     );
+  }
+}
+
+/// The prelude's `Set`: the types the checker gives its methods (it doesn't work out a
+/// known set's contents, which are a map's keys), and what it says about a mistake.
+mod sets {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  #[test]
+  fn method_types() {
+    let t = check(
+      "let s = [1, 2, 2].to_set()\n\
+       let n = s.length()\n\
+       let yes = s.has(2)\n\
+       let same = s == [2, 1].to_set()\n\
+       let xs = s.union([3].to_set()).to_array()",
+    );
+    let errors: Vec<String> = t.diagnostics.errors().map(|d| d.message.clone()).collect();
+    assert!(errors.is_empty(), "{:?}", errors);
+    let got: Vec<String> = ["s", "n", "yes", "same", "xs"]
+      .iter()
+      .map(|n| display(&t, n))
+      .collect();
+    assert_eq!(got, ["Set<i32>", "i32", "boolean", "boolean", "[i32]"]);
+  }
+
+  #[test]
+  fn a_missing_method_lists_the_sets_and_not_its_map() {
+    let t = check("f g(s: Set<i32>) = s.contains(1)");
+    let help: Vec<String> = t
+      .diagnostics
+      .errors()
+      .flat_map(|d| d.help.clone())
+      .collect();
+    assert_eq!(
+      help,
+      ["`Set` has the methods `add`, `difference`, `has`, `intersect`, `is_subset`, `length`, `remove`, `to_array`, `union`"]
+    );
+  }
+
+  #[test]
+  fn its_elements_must_be_keys() {
+    let t = check("let s = [f(x) = x].to_set()");
+    let codes: Vec<String> = t.diagnostics.errors().map(|d| d.code.to_string()).collect();
+    assert_eq!(codes, ["type::map_key"]);
   }
 }
