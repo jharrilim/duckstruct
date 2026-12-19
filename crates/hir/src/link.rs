@@ -882,6 +882,11 @@ impl Renamer<'_> {
         }
       }
       TypeExpr::Array(t) => self.ty(t),
+      TypeExpr::Tuple(elements) => {
+        for t in elements {
+          self.ty(t);
+        }
+      }
       TypeExpr::Shape(fields) => {
         for (_, t) in fields {
           self.ty(t);
@@ -1155,11 +1160,12 @@ impl Renamer<'_> {
           self.expr(db, *a);
         }
       }
-      Expr::Array { vals, .. } => {
+      Expr::Array { vals, .. } | Expr::Tuple { vals, .. } => {
         for v in vals {
           self.expr(db, *v);
         }
       }
+      Expr::TupleShape { read, .. } => self.expr(db, *read),
       Expr::Map { entries, .. } => {
         for (key, value) in entries {
           self.expr(db, *key);

@@ -932,6 +932,26 @@ impl Database {
           }
         }
       }
+      // Its parts are fields `0`, `1`, ..., and the value must be a tuple of that many: so
+      // `match` coverage, which follows fields, sees them as it does a struct's.
+      ast::Pat::Tuple(tuple) => {
+        let read = self.exprs.alloc(Expr::PatternRead {
+          temp: temp.to_string(),
+          steps: steps.clone(),
+          span,
+        });
+        let shape = self.exprs.alloc(Expr::TupleShape {
+          read,
+          arity: tuple.items.len(),
+          span,
+        });
+        out.push(CaseStep::Let(Stmt::Expr(shape)));
+        for (i, sub) in tuple.items.iter().enumerate() {
+          let mut steps = steps.clone();
+          steps.push(PatternStep::Field(i.to_string()));
+          self.bind_pattern(temp, steps, sub, span, pub_vis, out);
+        }
+      }
       // Only meaningful inside an array pattern (above).
       ast::Pat::Rest(_) => {}
       ast::Pat::Literal(lit) => {
@@ -1112,6 +1132,14 @@ impl Database {
             .map(|p| self.lower_pat(Some(p.clone())))
             .collect(),
         },
+        ast::Pat::Tuple(ast) => Pat::Object {
+          items: ast
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (i.to_string(), self.lower_pat(Some(p.clone()))))
+            .collect(),
+        },
         ast::Pat::Object(ast) => Pat::Object {
           items: ast
             .items
@@ -1240,6 +1268,13 @@ impl Database {
         ast::Expr::FunctionCall(ast) => self.lower_function_call(ast),
         ast::Expr::Block(ast) => self.lower_block(ast),
         ast::Expr::Array(ast) => self.lower_array(ast),
+        ast::Expr::Tuple(ast) => {
+          let vals = ast
+            .elements()
+            .map(|val| self.lower_expr(Some(val)))
+            .collect();
+          self.exprs.alloc(Expr::Tuple { vals, ast })
+        }
         ast::Expr::Map(ast) => self.lower_map(ast),
         ast::Expr::Conditional(ast) => self.lower_conditional(ast),
         ast::Expr::Object(ast) => self.lower_object(ast),
@@ -1354,7 +1389,7 @@ impl Database {
       // the body each start with a `let` per name in the pattern, reading its part, as a
       // destructuring `let` does. They're checked as two copies, and a mistake in the
       // pattern is one error (diagnostics at one spot are reported once).
-      Some(pat @ (ast::Pat::Object(_) | ast::Pat::Array(_))) => {
+      Some(pat @ (ast::Pat::Object(_) | ast::Pat::Array(_) | ast::Pat::Tuple(_))) => {
         let temp = format!("__ds_for{}", self.destructure_count);
         self.destructure_count += 1;
         let span = ast.binding_span();
@@ -1461,7 +1496,15 @@ impl Database {
       (&written_ty, &destructure),
       (Some(None) | None, Some(ast::Pat::Array(_)))
     );
-    let ty = if array_only {
+    // A tuple pattern alone (`(q, 0)`) has no type to test: its shape is checked when
+    // compiling, and its parts by its steps.
+    let tuple_only = matches!(
+      (&written_ty, &destructure),
+      (Some(None) | None, Some(ast::Pat::Tuple(_)))
+    );
+    let ty = if tuple_only {
+      None
+    } else if array_only {
       Some(TypeExpr::Named {
         path: vec!["array".to_string()],
         args: Vec::new(),

@@ -131,6 +131,9 @@ impl Lowerer<'_, '_> {
   /// none, or a plain object's in the order of their names.
   fn write_object(&mut self, b: &mut FunctionBuilder, v: Var, id: usize) -> Result<Var, String> {
     let shape = self.generator.shape(id);
+    if shape.name.as_deref() == Some(crate::llvm::kinds::TUPLE) {
+      return self.write_tuple(b, v, shape.fields.len());
+    }
     let mut fields: Vec<String> = shape.fields.iter().map(|(name, _)| name.clone()).collect();
     if let Some(name) = &shape.name {
       fields = self.generator.tycheck().fields_as_declared(name, fields);
@@ -154,6 +157,22 @@ impl Lowerer<'_, '_> {
       text = b.emit(Kind::Str, Op::Concat(text, value));
     }
     let end = Self::word(b, " }");
+    Ok(b.emit(Kind::Str, Op::Concat(text, end)))
+  }
+
+  /// `(a, b)`, or `(a,)`: a tuple of `n` elements.
+  fn write_tuple(&mut self, b: &mut FunctionBuilder, v: Var, n: usize) -> Result<Var, String> {
+    let mut text = Self::word(b, "(");
+    for i in 0..n {
+      if i > 0 {
+        let comma = Self::word(b, ", ");
+        text = b.emit(Kind::Str, Op::Concat(text, comma));
+      }
+      let value = self.read_field(b, v, &i.to_string())?;
+      let value = self.written(b, value)?;
+      text = b.emit(Kind::Str, Op::Concat(text, value));
+    }
+    let end = Self::word(b, if n == 1 { ",)" } else { ")" });
     Ok(b.emit(Kind::Str, Op::Concat(text, end)))
   }
 

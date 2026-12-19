@@ -274,6 +274,8 @@ impl TyCheck {
         .instance_field(struct_name, args, name, module_map)?
         .deconst(),
       Ty::Object(Some(fields)) => fields.get(name)?.deconst(),
+      // A tuple's elements are its fields `0`, `1`, ...
+      Ty::Tuple(elements) => elements.get(name.parse::<usize>().ok()?)?.deconst(),
       _ => return None,
     };
     Some(Self::space_of(&ty))
@@ -300,7 +302,23 @@ impl TyCheck {
   pub(super) fn space_written(space: &Space) -> String {
     let mut parts: Vec<String> = Vec::new();
     for atom in &space.atoms {
-      let part = if atom.fields.is_empty() {
+      let part = if let Ty::Tuple(elements) = &atom.ty {
+        // `(Option::None, Option::Some)`: each element, limited or as its type.
+        let shown: Vec<String> = elements
+          .iter()
+          .enumerate()
+          .map(
+            |(i, t)| match atom.fields.iter().find(|(n, _)| *n == i.to_string()) {
+              Some((_, s)) => Self::space_written(s),
+              None => t.written().to_string(),
+            },
+          )
+          .collect();
+        match shown.as_slice() {
+          [one] => format!("({},)", one),
+          _ => format!("({})", shown.join(", ")),
+        }
+      } else if atom.fields.is_empty() {
         Self::value_written(&atom.ty)
       } else {
         let head = match &atom.ty {

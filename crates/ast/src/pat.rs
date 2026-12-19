@@ -4,6 +4,8 @@ use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 pub enum Pat {
   Ident(Ident),
   Array(Array),
+  /// `(a, b)`.
+  Tuple(Array),
   Object(Object),
   Rest(Rest),
   Literal(Literal),
@@ -16,7 +18,7 @@ impl Pat {
     match self {
       Self::Ident(ident) if ident.name == "_" => Vec::new(),
       Self::Ident(ident) => vec![ident.clone()],
-      Self::Array(array) => array.items.iter().flat_map(Self::names).collect(),
+      Self::Array(array) | Self::Tuple(array) => array.items.iter().flat_map(Self::names).collect(),
       Self::Object(object) => object.items.iter().flat_map(|(_, p)| p.names()).collect(),
       Self::Rest(rest) => rest.name.iter().cloned().collect(),
       Self::Typed(typed) => typed.inner().map(|p| p.names()).unwrap_or_default(),
@@ -28,18 +30,8 @@ impl Pat {
   /// are tokens, nested patterns are child nodes, so this walks both in order.
   pub fn cast(node: SyntaxNode) -> Option<Self> {
     let result = match node.kind() {
-      SyntaxKind::ArrayPattern => Self::Array(Array {
-        items: node
-          .children_with_tokens()
-          .filter_map(|el| match el {
-            SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
-              Some(Pat::Ident(Ident::new(&t)))
-            }
-            SyntaxElement::Node(n) => Pat::cast(n),
-            _ => None,
-          })
-          .collect(),
-      }),
+      SyntaxKind::ArrayPattern => Self::Array(Array::of(&node)),
+      SyntaxKind::TuplePattern => Self::Tuple(Array::of(&node)),
       SyntaxKind::LiteralPattern => Self::Literal(Literal(node)),
       SyntaxKind::TypedPattern => Self::Typed(Typed(node)),
       // `...name`: the name after the `...` (none for a bare `...`).
@@ -114,9 +106,27 @@ impl Ident {
   }
 }
 
+/// The parts of an array or a tuple pattern, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Array {
   pub items: Vec<Pat>,
+}
+
+impl Array {
+  fn of(node: &SyntaxNode) -> Self {
+    Self {
+      items: node
+        .children_with_tokens()
+        .filter_map(|el| match el {
+          SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => {
+            Some(Pat::Ident(Ident::new(&t)))
+          }
+          SyntaxElement::Node(n) => Pat::cast(n),
+          _ => None,
+        })
+        .collect(),
+    }
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

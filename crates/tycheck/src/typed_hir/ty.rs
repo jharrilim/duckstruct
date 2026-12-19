@@ -54,6 +54,9 @@ pub enum Ty {
   Boolean(Option<bool>),
   Array(ArrayTy),
   Object(Option<FxIndexMap<String, Ty>>),
+  /// `(A, B)`: so many elements, each of its own type, with what's known of its value. Two
+  /// tuple types are the same only with the same number of elements, each the same type.
+  Tuple(Vec<Ty>),
   Function {
     params: Vec<Ty>,
     ret: Option<Box<Ty>>,
@@ -182,6 +185,7 @@ impl Ty {
       Ty::Map(k, v) => matches!(**k, Ty::Never) || v.has_open_map(),
       Ty::Array(a) => a.element().has_open_map(),
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_open_map),
+      Ty::Tuple(es) => es.iter().any(Ty::has_open_map),
       Ty::Instance(_, args, _) => args.iter().any(Ty::has_open_map),
       Ty::Union(members) => members.iter().any(Ty::has_open_map),
       _ => false,
@@ -302,6 +306,9 @@ impl Ty {
   }
 
   pub fn has_value(&self) -> bool {
+    if let Ty::Tuple(es) = self {
+      return !es.is_empty() && es.iter().all(Ty::has_value);
+    }
     matches!(self, |Ty::Number(_, Some(_))| Ty::String(Some(_))
       | Ty::Bytes(Some(_))
       | Ty::Boolean(Some(_))
@@ -331,6 +338,14 @@ impl Ty {
         matches!(a, Ty::Generic) || matches!(b, Ty::Generic) || a.type_eq(&b)
       }
       (Ty::Object(_), Ty::Object(_)) => true,
+      // Tuples of as many elements, each of which could be the other's.
+      (Ty::Tuple(a), Ty::Tuple(b)) => {
+        a.len() == b.len()
+          && a
+            .iter()
+            .zip(b)
+            .all(|(p, q)| matches!(p, Ty::Generic) || matches!(q, Ty::Generic) || p.type_eq(q))
+      }
       // Type arguments match when each pair does; none given (`[]`) fits any.
       (Ty::Instance(a, x, _), Ty::Instance(b, y, _)) => {
         a == b
@@ -471,6 +486,13 @@ impl Ty {
           None,
         ))
       }
+      // Tuples of as many elements join element by element, when each pair does.
+      (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => Some(Ty::Tuple(
+        a.iter()
+          .zip(b)
+          .map(|(p, q)| p.join(q))
+          .collect::<Option<Vec<_>>>()?,
+      )),
       // Objects with the same fields join field by field, when each pair does; others are
       // just objects.
       (Ty::Object(Some(a)), Ty::Object(Some(b)))
@@ -510,6 +532,7 @@ impl Ty {
           .collect(),
       )),
       Ty::Object(None) => Ty::Object(None),
+      Ty::Tuple(es) => Ty::Tuple(es.iter().map(Ty::deconst).collect()),
       Ty::Function { params, ret } => Ty::Function {
         params: params.iter().map(|p| p.deconst()).collect(),
         ret: ret.as_ref().map(|r| Box::new(r.deconst())),
@@ -537,6 +560,7 @@ impl Ty {
         fields.iter().map(|(k, t)| (k.clone(), t.shape())).collect(),
       )),
       Ty::Array(a) => Ty::array_of(a.element().shape()),
+      Ty::Tuple(es) => Ty::Tuple(es.iter().map(Ty::shape).collect()),
       Ty::Union(ms) => Ty::union(ms.iter().map(Ty::shape)),
       Ty::Task(t) => Ty::Task(Box::new(t.shape())),
       other => other.deconst(),
@@ -551,6 +575,7 @@ impl Ty {
       Ty::Boolean(Some(val)) => Truthiness::Known(*val),
       Ty::Array(ArrayTy::Elements(val)) => Truthiness::Known(!val.is_empty()),
       Ty::Object(Some(val)) => Truthiness::Known(!val.is_empty()),
+      Ty::Tuple(_) => Truthiness::Known(true),
       Ty::Function { .. } => Truthiness::Known(true),
       Ty::Instance(..) => Truthiness::Unknown,
       Ty::Void => Truthiness::Unknown,
@@ -625,6 +650,14 @@ impl Ty {
           rv.iter().all(|r| Self::assignable_with(a, r, traits))
         }
       },
+      // As many elements, each fitting its place.
+      (Ty::Tuple(req), Ty::Tuple(act)) => {
+        req.len() == act.len()
+          && req
+            .iter()
+            .zip(act)
+            .all(|(r, a)| Self::assignable_with(a, r, traits))
+      }
       (Ty::Object(req), Ty::Object(act)) => match (req, act) {
         (None, _) | (_, None) => true,
         // Every required field must be there; one whose type isn't known yet takes any
@@ -941,6 +974,7 @@ impl Ty {
       Ty::Array(ArrayTy::Elements(ts)) => ts.iter().any(Ty::has_unknown),
       Ty::Union(ts) | Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_unknown),
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_unknown),
+      Ty::Tuple(es) => es.iter().any(Ty::has_unknown),
       Ty::Function { params, ret } => {
         params.iter().any(Ty::has_unknown) || ret.as_ref().is_some_and(|r| r.has_unknown())
       }
@@ -982,6 +1016,7 @@ impl Display for Written<'_> {
         write!(f, " }}")
       }
       Ty::Object(None) => write!(f, "object"),
+      Ty::Tuple(es) => write_tuple(f, es, |t| t.written().to_string()),
       Ty::Function { params, ret } => {
         write!(f, "f(")?;
         for (i, p) in params.iter().enumerate() {
@@ -1028,6 +1063,19 @@ impl Display for Written<'_> {
       Ty::Never => write!(f, "never"),
       Ty::Generic | Ty::Error => write!(f, "_"),
     }
+  }
+}
+
+/// A tuple's type, `(A, B)`, or `(A,)` with one element.
+fn write_tuple(
+  f: &mut std::fmt::Formatter<'_>,
+  es: &[Ty],
+  shown: impl Fn(&Ty) -> String,
+) -> std::fmt::Result {
+  let parts: Vec<String> = es.iter().map(shown).collect();
+  match parts.as_slice() {
+    [one] => write!(f, "({},)", one),
+    _ => write!(f, "({})", parts.join(", ")),
   }
 }
 
@@ -1096,6 +1144,7 @@ impl Display for Ty {
       Ty::Array(ArrayTy::Of(t)) if matches!(**t, Ty::Generic) => write!(f, "array"),
       Ty::Array(ArrayTy::Of(t)) => write!(f, "[{}]", t),
       Ty::Object(None) => write!(f, "object"),
+      Ty::Tuple(es) => write_tuple(f, es, |t| t.to_string()),
       Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.to_string()),
       Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),

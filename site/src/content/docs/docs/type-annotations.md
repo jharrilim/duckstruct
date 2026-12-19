@@ -47,6 +47,7 @@ print(inc(41))                     // 42
 | `Point` | An instance of struct `Point` (from another module: `shapes::Point`). |
 | `{ x: number, y: number }` | A *shape*: any value with these fields. |
 | `[number]` | An array whose every element is a number. |
+| `(number, string)` | A [tuple](../core-types/#tuples) of a number and then a string; `(number,)` of one number. |
 | `Map<string, number>` | A [map](../reference/maps/) of string keys to number values. |
 | `number \| string` | A value that's either: a number or a string (a *union*). |
 | `Area` | Any value whose type implements trait `Area` (see [traits as types](../functions-and-traits/#traits-as-types)). |

@@ -262,7 +262,8 @@ impl Database {
         exprs.push(*func);
         exprs.extend(args);
       }
-      Expr::Array { vals, .. } => exprs.extend(vals),
+      Expr::Array { vals, .. } | Expr::Tuple { vals, .. } => exprs.extend(vals),
+      Expr::TupleShape { read, .. } => exprs.push(*read),
       Expr::Map { entries, .. } => {
         for (key, value) in entries {
           exprs.extend([*key, *value]);
@@ -325,6 +326,7 @@ fn type_refs<'a>(ty: &'a TypeExpr, out: &mut Vec<&'a str>) {
       }
     }
     TypeExpr::Array(t) => type_refs(t, out),
+    TypeExpr::Tuple(elements) => elements.iter().for_each(|t| type_refs(t, out)),
     TypeExpr::Shape(fields) => fields.iter().for_each(|(_, t)| type_refs(t, out)),
     TypeExpr::Function { params, ret } => {
       params.iter().for_each(|t| type_refs(t, out));

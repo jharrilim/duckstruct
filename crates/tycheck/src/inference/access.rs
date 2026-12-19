@@ -607,6 +607,31 @@ impl TyCheck {
       // An object whose fields aren't known (e.g. the elements of `[{ w: 1 }, { w: n }]`
       // joined into one type): the field's type isn't known either.
       Ty::Object(None) => Ty::Generic,
+      // A tuple's element, by its position: `t.0`.
+      Ty::Tuple(elements) => match field.parse::<usize>().ok().and_then(|i| elements.get(i)) {
+        Some(ty) => ty.clone(),
+        None => {
+          let ty = Ty::Tuple(elements.clone());
+          let label = if field.parse::<usize>().is_ok() {
+            "past its end".to_string()
+          } else {
+            "a tuple's elements are read by position".to_string()
+          };
+          self.diagnostics.push(
+            diagnostics::Diagnostic::error(
+              "type::unknown_field",
+              format!("`{}` has no element `{}`", ty.written(), field),
+              span,
+            )
+            .with_primary_label(label)
+            .with_help(match elements.len() {
+              1 => "it has one element, `.0`".to_string(),
+              n => format!("it has {} elements, `.0` to `.{}`", n, n - 1),
+            }),
+          );
+          Ty::Error
+        }
+      },
       // A struct instance's field has the type its value has, when that's known, or else
       // its declared type.
       Ty::Instance(_, _, Some(known)) if known.contains_key(field) => known[field].clone(),
@@ -1004,8 +1029,13 @@ impl TyCheck {
         // read: there's no constraint to learn.
         if matches!(
           *self.ty_db.expr(object).ty_ref(),
-          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_)
+          Ty::Instance(..) | Ty::Union(_) | Ty::Trait(_) | Ty::Array(_) | Ty::Tuple(_)
         ) {
+          return;
+        }
+        // `p.0` on a value not known yet may be a tuple's element: it doesn't make `p` an
+        // object with a field `0`.
+        if field.parse::<usize>().is_ok() {
           return;
         }
         // A variable whose value isn't known yet (a recursive call's result, say) used with

@@ -19,6 +19,8 @@ pub enum Expr {
   FunctionCall(FunctionCall),
   Block(Block),
   Array(Array),
+  /// `(a, b)`.
+  Tuple(Tuple),
   Map(Map),
   Object(Object),
   StructLiteral(StructLiteral),
@@ -138,6 +140,7 @@ impl Expr {
       SyntaxKind::FunctionCallExpression => Self::FunctionCall(FunctionCall::new(node)),
       SyntaxKind::BlockExpression => Self::Block(Block(node)),
       SyntaxKind::ArrayExpression => Self::Array(Array(node)),
+      SyntaxKind::TupleExpression => Self::Tuple(Tuple(node)),
       SyntaxKind::MapExpression => Self::Map(Map(node)),
       SyntaxKind::ConditionalExpression => Self::Conditional(Conditional(node)),
       SyntaxKind::ObjectExpression => Self::Object(Object(node)),
@@ -174,6 +177,7 @@ impl Expr {
       Self::FunctionCall(expr) => expr.span(),
       Self::Block(expr) => expr.span(),
       Self::Array(expr) => expr.span(),
+      Self::Tuple(expr) => expr.span(),
       Self::Map(expr) => expr.span(),
       Self::Object(expr) => expr.span(),
       Self::StructLiteral(expr) => expr.span(),
@@ -990,6 +994,19 @@ impl Block {
 #[derive(Debug, Clone)]
 pub struct Array(SyntaxNode);
 impl Array {
+  pub fn elements(&self) -> impl Iterator<Item = Expr> {
+    self.0.children().filter_map(Expr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
+/// `(a, b)`, or `(a,)`: a tuple's elements, in order.
+#[derive(Debug, Clone)]
+pub struct Tuple(SyntaxNode);
+impl Tuple {
   pub fn elements(&self) -> impl Iterator<Item = Expr> {
     self.0.children().filter_map(Expr::cast)
   }

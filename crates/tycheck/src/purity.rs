@@ -37,6 +37,7 @@ impl TyCheck {
       // Waiting on work, or doing it: never folded away.
       TypedExpr::Unresolved | TypedExpr::Error | TypedExpr::Await { .. } | TypedExpr::Sync { .. } | TypedExpr::Try { .. } | TypedExpr::Break { .. } => false,
       TypedExpr::Array { vals, .. } => vals.iter().flatten().all(|v| self.is_pure(v)),
+      TypedExpr::Tuple { vals, .. } => vals.iter().all(|v| self.is_pure(v)),
       TypedExpr::Map { entries, .. } => {
         entries.iter().all(|(k, v)| self.is_pure(k) && self.is_pure(v))
       }

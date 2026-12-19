@@ -73,6 +73,8 @@ struct Gen<'a> {
   maps: StableIds,
   /// Each object-shape helper's id, by its type as written.
   shapes: StableIds,
+  /// Each tuple helper's id, by its type as written.
+  tuples: StableIds,
   out: String,
   fresh: usize,
 }
@@ -108,6 +110,7 @@ pub(crate) fn generate(
     written_arrays: StableIds::default(),
     maps: StableIds::default(),
     shapes: StableIds::default(),
+    tuples: StableIds::default(),
     out: String::from(HELPERS),
     fresh: 0,
   };
@@ -295,11 +298,11 @@ fn check(
       if writes {
         let arrays = members
           .iter()
-          .filter(|m| matches!(m, TypeExpr::Array(_)))
+          .filter(|m| matches!(m, TypeExpr::Array(_) | TypeExpr::Tuple(_)))
           .count();
         if arrays > 1 {
           return Err(Problem::Leaf(
-            "a union of arrays, which a value can't be told apart by".to_string(),
+            "a union of arrays or tuples, which a value can't be told apart by".to_string(),
           ));
         }
         if members.iter().filter(|m| is_map(m)).count() > 1 {
@@ -318,6 +321,10 @@ fn check(
         .try_for_each(|t| check(db, option, t, writes, seen))
     }
     TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
+    // A tuple is an array of so many elements.
+    TypeExpr::Tuple(elements) => elements
+      .iter()
+      .try_for_each(|t| check(db, option, t, writes, seen)),
     TypeExpr::Missing => Err(Problem::Leaf("a type that couldn't be read".to_string())),
   }
 }
@@ -374,6 +381,13 @@ impl Gen<'_> {
       TypeExpr::Union(members) => {
         let members: Vec<String> = members.iter().map(|t| self.written(t)).collect();
         members.join(" | ")
+      }
+      TypeExpr::Tuple(elements) => {
+        let elements: Vec<String> = elements.iter().map(|t| self.written(t)).collect();
+        match elements.as_slice() {
+          [one] => format!("({},)", one),
+          _ => format!("({})", elements.join(", ")),
+        }
       }
       TypeExpr::Function { .. } | TypeExpr::Missing => "Json".to_string(),
     }
@@ -448,6 +462,10 @@ impl Gen<'_> {
         }
         out
       }
+      TypeExpr::Tuple(elements) => {
+        let k = self.tuple(ty, elements);
+        format!("__ds_json_tup{}({}, {})", k, v, at)
+      }
       TypeExpr::Function { .. } | TypeExpr::Missing => format!("Result::Ok {{ value: {} }}", v),
     }
   }
@@ -488,6 +506,37 @@ impl Gen<'_> {
       )
     };
     self.out += &helper;
+    k
+  }
+
+  /// The id of the helper reading a tuple of type `ty` from a JSON array of exactly as many
+  /// elements, written if it's new.
+  fn tuple(&mut self, ty: &TypeExpr, elements: &[TypeExpr]) -> String {
+    let written = self.written(ty);
+    let (k, new) = self.tuples.id(&written);
+    if !new {
+      return k;
+    }
+    let n = elements.len();
+    let mut reads = String::new();
+    let mut made = Vec::new();
+    for (i, t) in elements.iter().enumerate() {
+      let read = self.dec(t, &format!("items[{}]", i), &format!("at + \"[{}]\"", i));
+      reads += &format!("    let __ds_t{i} = ({read})?\n");
+      made.push(format!("__ds_t{}", i));
+    }
+    let made = match made.as_slice() {
+      [one] => format!("({},)", one),
+      _ => format!("({})", made.join(", ")),
+    };
+    let what = if n == 1 {
+      "1 element".to_string()
+    } else {
+      format!("{} elements", n)
+    };
+    self.out += &format!(
+      "\npub f __ds_json_tup{k}(j: Json, at: string): Result<{written}, JsonError> = match j {{\n  Json::Array {{ items }} => if items.length() == {n} {{\n{reads}    {made}\n  }} else {{ __ds_json_fail(\"expected an array of {what}\", at)? }},\n  _ => __ds_json_fail(\"expected an array\", at)?,\n}}\n"
+    );
     k
   }
 
@@ -662,6 +711,15 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           }
         }
         format!("match {} {{ {} }}", v, cases.join(", "))
+      }
+      // An array of its elements.
+      TypeExpr::Tuple(elements) => {
+        let items: Vec<String> = elements
+          .iter()
+          .enumerate()
+          .map(|(i, t)| self.enc(t, &format!("({}).{}", v, i)))
+          .collect();
+        format!("Json::Array {{ items: [{}] }}", items.join(", "))
       }
       TypeExpr::Function { .. } | TypeExpr::Missing => "Json::Null".to_string(),
     }

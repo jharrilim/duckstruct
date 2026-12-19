@@ -434,6 +434,17 @@ const MISTAKES: &[(&str, &str)] = &[
   // Maps.
   ("map with a key twice", "let m = [\"a\": 1, \"b\": 2, \"a\": 3]"),
   ("map key that can't be one", "let m = [[1, 2]: 3]"),
+  // Tuples.
+  ("tuple element past its end", "let t = (1, \"a\")\nprint(t.2)"),
+  ("tuple element by name", "let t = (1, \"a\")\nprint(t.x)"),
+  ("tuple pattern of another length", "let (a, b, c) = (1, 2)"),
+  ("tuple pattern for an array", "let (a, b) = [1, 2]"),
+  ("tuple of the wrong types", "let t: (i32, string) = (\"a\", 1)"),
+  (
+    "match on two values missing a case",
+    "f g(a: Option<i32>, b: boolean): string = match (a, b) {\n  (Option::Some { value }, true) => \"x\",\n  (Option::None, _) => \"y\",\n}",
+  ),
+  ("tuple key with an array in it", "let m = [(1, [2]): 3]"),
   (
     "map key type that can't be one",
     "f g(m: Map<[number], string>) = m.length()",

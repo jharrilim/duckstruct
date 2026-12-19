@@ -19,6 +19,19 @@ impl TyCheck {
     let mut current = self.infer_variable_ref(scope, temp);
     for step in steps {
       current = match step {
+        // A tuple pattern's element: when the value isn't a tuple, its `TupleShape` said so.
+        // And when it's a tuple of another length, past its end.
+        PatternStep::Field(field)
+          if field
+            .parse::<usize>()
+            .is_ok_and(|i| match &*self.ty_db.expr(&current).ty_ref() {
+              Ty::Tuple(es) => i >= es.len(),
+              Ty::Generic => false,
+              _ => true,
+            }) =>
+        {
+          self.ty_db.alloc(TypedExpr::Error)
+        }
         PatternStep::Field(field) => {
           // A value whose fields are all known (an object literal) must have the field.
           // A parameter's fields are still being learned, so reading one teaches it.
@@ -53,6 +66,47 @@ impl TyCheck {
       };
     }
     current
+  }
+
+  /// A tuple pattern of `arity` parts taking apart what `read` reads: it must be a tuple of
+  /// that many elements. Nothing is left to test as the program runs, so it's the read.
+  pub(super) fn infer_tuple_shape(
+    &mut self,
+    scope: &mut Scope,
+    read: &DatabaseIdx,
+    arity: usize,
+    span: TextRange,
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let typed = self.infer_expr(scope, read, module_map);
+    let ty = self.ty_db.expr(&typed).ty();
+    let elements = |n: usize| match n {
+      1 => "1 element".to_string(),
+      n => format!("{} elements", n),
+    };
+    match &ty {
+      Ty::Tuple(es) if es.len() == arity => {}
+      Ty::Generic | Ty::Error => {}
+      Ty::Tuple(es) => self.diagnostics.push(
+        Diagnostic::error(
+          "type::destructure",
+          format!("a pattern of {} for `{}`", elements(arity), ty.written()),
+          span,
+        )
+        .with_primary_label(format!("this takes apart {}", elements(arity)))
+        .with_help(format!("the tuple has {}", elements(es.len()))),
+      ),
+      other => self.diagnostics.push_labeled(
+        "type::destructure",
+        format!(
+          "cannot destructure {} as a tuple",
+          crate::english::a(other.written())
+        ),
+        span,
+        format!("expected a tuple, found `{}`", other.written()),
+      ),
+    }
+    typed
   }
 
   /// Whether `idx`'s type is being learned from use (it refers, possibly through `let`s,

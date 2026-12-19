@@ -195,6 +195,49 @@ Maps are immutable: `set` gives a new one. `ages[key]` stops the program when th
 such key, and `ages.get(key)` gives an `Option` instead. See [Maps](../reference/maps/) for
 the other methods, and for what can be a key.
 
+## Tuples
+
+A tuple holds a fixed number of values, each of its own type, without names: `(a, b)`. Its
+type is written the same way, `(i32, string)`, and its elements are read by position, from
+`.0`:
+
+```duckstruct
+let point = (3, "three")
+print(point.0 + 1)   // 4
+print(point.1)       // three
+print(point)         // (3, "three")
+
+f divide(a: i32, b: i32): (i32, i32) = (a / b, a % b)
+let (quotient, rest) = divide(7, 2)
+print(quotient)      // 3
+print(rest)          // 1
+```
+
+A tuple of one element is written with a comma, `(a,)`, as `(a)` is `a` in brackets.
+Tuples nest, `t.1.0` reading inside one, and are immutable, as arrays are.
+
+A tuple's type is exact: `(i32, string)` is a tuple of an `i32` and then a string, and no
+other length. Two are `==` when their elements are, one by one, and a tuple of keys can
+be a [map](#maps)'s key: `[(0, 0): "start"]`. As JSON, a tuple is an array of that many
+elements.
+
+`match` takes a tuple apart by position, so two values can be matched together. Every
+combination has to be covered:
+
+```duckstruct
+f both(a: Option<i32>, b: Option<i32>): string = match (a, b) {
+  (Option::Some { value: x }, Option::Some { value: y }) => "both: ${x + y}",
+  (Option::Some { value }, Option::None) => "first: ${value}",
+  (Option::None, Option::Some { value }) => "second: ${value}",
+  (Option::None, Option::None) => "neither",
+}
+
+print(both(Option::Some { value: 1 }, Option::None))   // first: 1
+```
+
+Reach for a [struct](#structs) when the parts deserve names, and a tuple for a pair that's
+clear from where it's used: a function's two results, or an element with its index.
+
 ## Objects
 
 An object literal is written `{ key: value, ... }`, and `{}` is the empty object.

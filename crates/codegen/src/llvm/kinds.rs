@@ -99,6 +99,18 @@ impl Kind {
   }
 }
 
+/// The name of a tuple's shape, whose fields are its elements, named `0`, `1`, ...: no
+/// struct can have it.
+pub(crate) const TUPLE: &str = "()";
+
+/// The order of an object's fields: by name, and a tuple's by position (`2` before `10`).
+pub(crate) fn field_order(a: &str, b: &str) -> std::cmp::Ordering {
+  match (a.parse::<usize>(), b.parse::<usize>()) {
+    (Ok(a), Ok(b)) => a.cmp(&b),
+    _ => a.cmp(b),
+  }
+}
+
 /// The layout of an object: its fields sorted by name (so `{ a, b }` and `{ b, a }` share
 /// one layout), plus the struct name for `Name { }` instances. Lowered to an LLVM
 /// struct with the fields in this order.
@@ -361,10 +373,22 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .iter()
           .map(|(name, t)| self.kind_from_ty(t).map(|k| (name.clone(), k)))
           .collect::<Option<Vec<_>>>()?;
-        kinds.sort_by(|a, b| a.0.cmp(&b.0));
+        kinds.sort_by(|a, b| field_order(&a.0, &b.0));
         Some(Kind::Object(self.intern_shape(Shape {
           name: None,
           fields: kinds,
+        })))
+      }
+      // `(A, B)`: an object of the elements, named by their positions.
+      Ty::Tuple(elements) => {
+        let fields = elements
+          .iter()
+          .enumerate()
+          .map(|(i, t)| self.kind_from_ty(t).map(|k| (i.to_string(), k)))
+          .collect::<Option<Vec<_>>>()?;
+        Some(Kind::Object(self.intern_shape(Shape {
+          name: Some(TUPLE.to_string()),
+          fields,
         })))
       }
       // `A | B`: a union of the members' kinds.

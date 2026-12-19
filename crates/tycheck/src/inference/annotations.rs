@@ -302,6 +302,13 @@ impl TyCheck {
       }
       // `[T]`: an array whose every element is `T`.
       TypeExpr::Array(elem) => Ty::array_of(self.resolve_type(elem, module_map)),
+      // `(A, B)`: so many elements, of these types.
+      TypeExpr::Tuple(elements) => Ty::Tuple(
+        elements
+          .iter()
+          .map(|t| self.resolve_type(t, module_map))
+          .collect(),
+      ),
       // `A | B`: a value of either.
       TypeExpr::Union(members) => Ty::union(
         members

@@ -18,6 +18,27 @@ impl TyCheck {
     typed
   }
 
+  /// `(a, b)`: each element's type, with what's known of its value.
+  pub(super) fn infer_tuple(
+    &mut self,
+    scope: &mut Scope,
+    vals: &[DatabaseIdx],
+    module_map: Option<&ModuleMap<'_>>,
+  ) -> TypedDatabaseIdx {
+    let (vals, tys): (Vec<TypedDatabaseIdx>, Vec<Ty>) = vals
+      .iter()
+      .map(|val| {
+        let val = self.infer_value(scope, val, module_map);
+        let ty = self.ty_db.expr(&val).ty();
+        (val, ty)
+      })
+      .unzip();
+    self.ty_db.alloc(TypedExpr::Tuple {
+      vals,
+      ty: Ty::Tuple(tys),
+    })
+  }
+
   pub(super) fn infer_object(
     &mut self,
     scope: &mut Scope,
@@ -448,6 +469,13 @@ impl TyCheck {
           Ty::Boolean(Some(lhs == rhs))
         }
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        // Tuples, element by element, likewise; ones of other lengths never are equal.
+        (Ty::Tuple(lhs), Ty::Tuple(rhs))
+          if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
+        {
+          Ty::Boolean(Some(lhs == rhs))
+        }
+        (Ty::Tuple(lhs), Ty::Tuple(rhs)) if lhs.len() == rhs.len() => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),
@@ -474,6 +502,13 @@ impl TyCheck {
           Ty::Boolean(Some(lhs != rhs))
         }
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        // Tuples, element by element, likewise; ones of other lengths never are equal.
+        (Ty::Tuple(lhs), Ty::Tuple(rhs))
+          if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
+        {
+          Ty::Boolean(Some(lhs != rhs))
+        }
+        (Ty::Tuple(lhs), Ty::Tuple(rhs)) if lhs.len() == rhs.len() => Ty::Boolean(None),
         // Functions, and instances of one struct, are compared when the program runs.
         (Ty::Function { .. }, Ty::Function { .. }) => Ty::Boolean(None),
         (Ty::Instance(a, _, _), Ty::Instance(b, _, _)) if a == b => Ty::Boolean(None),
@@ -528,6 +563,7 @@ impl TyCheck {
       Ty::Bytes(_) => "bytes",
       Ty::Boolean(_) => "boolean",
       Ty::Array(_) => "array",
+      Ty::Tuple(_) => "tuple",
       Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
@@ -586,6 +622,10 @@ impl TyCheck {
   /// Whether `==` between these is always false: both kinds are known and no pairing of
   /// them is the same kind of value.
   fn never_equal(lhs: &Ty, rhs: &Ty) -> bool {
+    // Tuples of different lengths.
+    if let (Ty::Tuple(a), Ty::Tuple(b)) = (lhs, rhs) {
+      return a.len() != b.len();
+    }
     let kinds =
       |t: &Ty| -> Option<Vec<&'static str>> { t.each().iter().map(Self::operand_kind).collect() };
     match (kinds(lhs), kinds(rhs)) {

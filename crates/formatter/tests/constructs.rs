@@ -393,3 +393,13 @@ fn deep_nesting_is_not_slow() {
   nested("match a { _ => [1, (", ")] }");
   nested("for x in xs |0| |a| P { x, y: ", " }");
 }
+
+#[test]
+fn tuples() {
+  check(
+    "let t:( i32,string )=( 1 ,\"a\" )\nlet one=( 1, )\nlet ( a,( b,_ ) )=t\nprint(t.0 ,(t))\nfor ( i ,x ) in xs { i }",
+    "let t: (i32, string) = (1, \"a\")\nlet one = (1,)\nlet (a, (b, _)) = t\nprint(t.0, (t))\nfor (i, x) in xs { i }\n",
+  );
+  unchanged("match t {\n  (q, 0) => q,\n  (_, Option::Some { value }) => value,\n}\n");
+  unchanged("let single: (string,) = (\"a\",)\n");
+}

@@ -1013,6 +1013,10 @@ impl TyCheck {
         return self.infer_function_call(scope, func, args, ast, module_map);
       }
       Expr::Array { vals, .. } => return self.infer_array(scope, vals, module_map),
+      Expr::Tuple { vals, .. } => return self.infer_tuple(scope, vals, module_map),
+      Expr::TupleShape { read, arity, span } => {
+        return self.infer_tuple_shape(scope, read, *arity, *span, module_map)
+      }
       Expr::Map { entries, .. } => return self.infer_map(scope, entries, module_map),
       Expr::Conditional {
         condition,
