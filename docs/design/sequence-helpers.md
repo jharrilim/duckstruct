@@ -1,6 +1,6 @@
 # Sequence helpers: tuples, `Set`, and the rest of the query operators
 
-Status: steps 1 (tuples, [tuples.md](tuples.md)) to 5 (multi-key sorting) built; step 6 planned.
+Status: built, all six steps (tuples in [tuples.md](tuples.md)).
 
 Asked for in [jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66), with
 C#'s LINQ as the yardstick. Loops already cover much of it: `for x in xs where p { f(x) }` is
@@ -131,4 +131,5 @@ A prelude type, over a `Map<T, boolean>`:
 4. **`chunks` and `windows`** (built).
 5. **Multi-key sorting** (built): `__order` with tuple and array keys, in `sort.c`, the JavaScript
    runtime and the checker.
-6. **Docs:** the arrays page, a sets section, and a line on loops for hot paths.
+6. **Docs** (built): each step's went in with it (the arrays page's sections, a Sets page); last,
+   a section on chaining and when one loop does better, and one mapping LINQ's names to these.

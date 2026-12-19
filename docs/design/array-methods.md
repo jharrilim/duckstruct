@@ -44,8 +44,9 @@ Each gives a new array and leaves `xs` as it was.
 3. **Equal keys keep their order,** both ways. So sorting by two things is sorting twice,
    by the one that matters least first: `ducks.sort_by(name).sort_by(quacks)`.
 4. **Numbers or strings, not both.** `<` compares only two of the same, so an array or a key
-   of anything else is an error where it's sorted, naming the type found. Booleans, enums
-   and arrays of keys could be allowed later without changing what's here.
+   of anything else is an error where it's sorted, naming the type found. Booleans and enums
+   could be allowed later without changing what's here. (Tuples and arrays of keys since were:
+   see [sequence-helpers.md](sequence-helpers.md).)
 5. **NaN goes last,** both ways, as it's neither less nor more than anything. `0` and `-0`
    are equal.
 6. **Strings are in the order of their characters** (code points), as `<` has them:
@@ -122,6 +123,9 @@ Trying this out, and then building it, found bugs that were there already:
 
 ## Later
 
-- A `Set`, which `contains` on a long array is a slow stand-in for.
-- `min_by` and `max_by`: `sort_by(key)` then `get(0)` does it, slower.
-- Keys of more than one part, `f(d) = [d.age, d.name]`.
+- A `Set`, which `contains` on a long array is a slow stand-in for. **Fixed after:** the
+  prelude's `Set`, made with `xs.to_set()` ([sequence-helpers.md](sequence-helpers.md), step 3).
+- `min_by` and `max_by`: `sort_by(key)` then `get(0)` does it, slower. **Fixed after:** both, in
+  the prelude, built on `__order` so they share `sort_by`'s rules (sequence-helpers.md, step 2).
+- Keys of more than one part, `f(d) = [d.age, d.name]`. **Fixed after:** a tuple or an array of
+  numbers or strings, compared part by part (sequence-helpers.md, step 5).

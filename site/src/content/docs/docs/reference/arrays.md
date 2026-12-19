@@ -38,7 +38,9 @@ arrays are immutable, so `push` gives a new one.
 | `xs.join_by(ys, key, ys_key, combine)` | `combine(x, y)` for each `x` and `y` whose keys are equal |
 
 To change every element, or keep some, use a [loop](../../syntax/#loops): `for x in xs { x * 2 }`
-and `for x in xs where x > 1 { x }`.
+and `for x in xs where x > 1 { x }`. [Chaining](#chaining) says when one loop does better than a chain of
+methods, and [From LINQ and iterators](#from-linq-and-iterators) gives these methods' names
+in other languages.
 
 `find`, `position`, `any` and `all` take a function that tests an element, and stop at
 the first element that settles the answer.
@@ -236,6 +238,77 @@ arrays keep the elements' order. A key can be anything a map's can.
 gives what `combine` makes of each pair, in the order of `xs` and then of `ys`. An element
 with no partner is left out; one with several gives a result for each. It looks at each
 array once, rather than comparing every pair.
+
+## Chaining
+
+Each method gives a new array, so they chain, each step reading what the one before made:
+
+```duckstruct
+struct Sale { item: string, amount: number }
+
+let sales = [
+  Sale { item: "bread", amount: 3 },
+  Sale { item: "seed", amount: 12 },
+  Sale { item: "bread", amount: 5 },
+  Sale { item: "pond", amount: 40 },
+]
+
+// The items with sales over 4, by how much they sold, most first.
+let totals = sales.group_by(f(s) = s.item).entries()
+let big = for e in totals where e.value.any(f(s) = s.amount > 4) {
+  (e.key, for s in e.value |0| |sum| sum + s.amount)
+}
+print(big.sort_by(f(t) = t.1, descending=true))   // [("pond", 40), ("seed", 12), ("bread", 8)]
+```
+
+The methods are eager, as loops are: each step makes its whole array before the next one
+starts, rather than passing elements along one at a time. That's simple to follow, and fine
+for most arrays. Where it matters, in a loop that runs often over a big array, write the steps
+as one `for` loop, which makes no array between them:
+
+```duckstruct
+let xs = [5, 2, 8, 1, 9, 4]
+
+// The squares of the even numbers before the first 9 or more, added up: two arrays
+// (the run before 9, then the squares), then the sum.
+let chained = for x in (for y in xs.take_while(f(y) = y < 9) where y % 2 == 0 { y * y }) |0| |sum| sum + x
+
+// One loop, and no array in between.
+let looped = for x in xs |0| |sum| if x >= 9 { break sum } else if x % 2 == 0 { sum + x * x } else { sum }
+
+print(chained)   // 68
+print(looped)    // 68
+```
+
+`where` keeps some elements, `{ ... }` makes each into something else, `|init| |acc|` folds them
+into one value, and [`break`](../../syntax/#leaving-a-loop-early) stops early: together they do
+what `take_while`, `count`, `find` and the rest do, in one pass.
+
+## From LINQ and iterators
+
+What C#'s LINQ, or another language's iterators, call these:
+
+| LINQ | Duckstruct |
+| --- | --- |
+| `Where`, `Select` | `for x in xs where test(x) { f(x) }` |
+| `Aggregate`, `Sum` | `for x in xs \|init\| \|acc\| ...` |
+| `First`, `FirstOrDefault` | `xs.first()`, `xs.find(test)` |
+| `Last` | `xs.last()` |
+| `Any`, `All`, `Contains`, `Count` | `xs.any(test)`, `xs.all(test)`, `xs.contains(x)`, `xs.count(test)` |
+| `Skip`, `Take` | `xs.slice(n)`, `xs.slice(0, n)` |
+| `SkipWhile`, `TakeWhile` | `xs.skip_while(test)`, `xs.take_while(test)` |
+| `OrderBy`, `ThenBy` | `xs.sort_by(f(x) = (x.a, x.b))` |
+| `OrderByDescending` | `xs.sort_by(key, descending=true)` |
+| `Reverse` | `xs.reverse()` |
+| `MinBy`, `MaxBy` | `xs.min_by(key)`, `xs.max_by(key)` |
+| `Distinct` | `xs.distinct()` |
+| `GroupBy` | `xs.group_by(key)` |
+| `Join` | `xs.join_by(ys, key, ys_key, combine)` |
+| `SelectMany` | `xs.flat_map(each)` |
+| `Zip` | `xs.zip(ys)` |
+| `Select((x, i) => ...)` | `for (i, x) in xs.enumerate() { ... }` |
+| `Chunk` | `xs.chunks(n)` |
+| `ToHashSet`, `Union`, `Intersect`, `Except` | `xs.to_set()`, then a [set](../sets/)'s `union`, `intersect`, `difference` |
 
 ## Where they come from
 
