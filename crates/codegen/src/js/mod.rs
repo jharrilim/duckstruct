@@ -1622,6 +1622,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if callee == "__fixed" {
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(builtins::STRING_RUNTIME_ID);
+          format!("Duckstruct.Lib.Primitive.Str.__fixed({})", args_str)
         } else if let Some(leaf) = callee.strip_prefix("__test_") {
           self
             .used_runtime_ids

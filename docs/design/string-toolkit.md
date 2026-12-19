@@ -60,11 +60,13 @@ All methods, with no `use`:
 - **`to_fixed` rounds the number's exact value**, half to even at an exact tie, as C's `printf`
   does: `(0.125).to_fixed(2)` is `"0.12"`, `(2.5).to_fixed(0)` is `"2"`. (JavaScript's own
   `toFixed` rounds a tie up, so the JavaScript backend works it out from the exact digits.)
-  `places` is from 0 to 100. Every digit is written, never an exponent: `(1e21).to_fixed(1)` is
-  `"1000000000000000000000.0"`. `nan` and the infinities are written as `print` writes them.
+  `places` is from 0 to 100 (rounded down, and clamped). Every digit is written, never an
+  exponent: 10²¹ `.to_fixed(1)` is `"1000000000000000000000.0"`. `NaN` and the infinities are
+  written as `print` writes them, and `-0` as `0` is (`"0.00"`); a negative number that rounds to
+  0 keeps its sign (`(-0.001).to_fixed(2)` is `"-0.00"`), as `printf` writes it.
 - **`to_hex` is of the number rounded toward zero**, lowercase, with `-` before a negative one:
-  `(255).to_hex()` is `"ff"`, `(-1.9).to_hex()` is `"-1"`. Hex digits with padding are
-  `n.to_hex().pad_start(4, "0")`.
+  `(255).to_hex()` is `"ff"`, `(-1.9).to_hex()` is `"-1"`, and `NaN` and the infinities are
+  written as `print` writes them. Hex digits with padding are `n.to_hex().pad_start(4, "0")`.
 - **Names spelled out**, as Duckstruct's others are: `split_n`, not `splitn`; `words`, not
   `split_whitespace`; `equals_ignoring_case`.
 

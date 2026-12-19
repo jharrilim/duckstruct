@@ -176,6 +176,27 @@ f from_code(n: number): string =
   if n >= 0 && n <= 1114111 && (n < 55296 || n > 57343) && n % 1 == 0 { __from_code(n) }
   else { __from_code(65533) }
 
+trait Digits {
+  f to_fixed(self, places: number);
+  f to_hex(self);
+}
+impl Digits for number {
+  // With `places` digits after the point (0 to 100), rounded half to even at an exact tie;
+  // `NaN` and the infinities as `print` writes them, and `-0` as `0`.
+  f to_fixed(self, places: number): string =
+    if self - self != 0 { "${self}" } else if self == 0 { __fixed(0, places) } else { __fixed(self, places) }
+  // Rounded toward zero, in lowercase hex, with `-` before a negative one.
+  f to_hex(self): string =
+    if self - self != 0 { "${self}" } else if self <= 0 - 1 { "-" + __hex_of(0 - self) } else { __hex_of(self) }
+}
+// `n`, not below 0, rounded down, in hex.
+f __hex_of(n: number): string = {
+  let whole = n - n % 1
+  let d = whole % 16
+  let digit = "0123456789abcdef".slice(d, d + 1)
+  if whole < 16 { digit } else { __hex_of((whole - d) / 16) + digit }
+}
+
 trait Get {
   f get(self, i: number);
 }
@@ -265,6 +286,8 @@ pub(crate) const ITEMS: &[&str] = &[
   "Shape",
   "CodePoint",
   "from_code",
+  "Digits",
+  "__hex_of",
   "Get",
   "Sequence",
   "Sort",

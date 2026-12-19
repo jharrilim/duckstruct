@@ -2292,12 +2292,17 @@ impl TyCheck {
             Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
             None => format!("this function's `{}` parameter", param_name),
           };
-          if let Some((title, label)) = Ty::parameter_argument_constraint_message(
-            &actual,
-            &required,
-            &object_label,
-            Some(&param),
-          ) {
+          // A number, string or boolean is told as what it is, not as the object of its trait
+          // methods it meets a shape as.
+          let own = self.ty_db.expr(arg_idx).ty();
+          let shown = if matches!(own, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_)) {
+            &own
+          } else {
+            &actual
+          };
+          if let Some((title, label)) =
+            Ty::parameter_argument_constraint_message(shown, &required, &object_label, Some(&param))
+          {
             misfit = true;
             let mut d =
               Diagnostic::error("type::argument", title, arg_ast.span()).with_primary_label(label);

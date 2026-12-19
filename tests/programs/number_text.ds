@@ -1,0 +1,38 @@
+// `to_fixed` and `to_hex` (docs/design/string-toolkit.md), with the inputs read when the program
+// runs: ties rounded half to even as C's `printf` rounds them, numbers too large for an exponent-free
+// `toFixed` in JavaScript, the smallest double, `NaN` and the infinities, and places out of range.
+struct I { eighth: number, half: number, three: number, big: number, tenth: number, tricky: number, tiny_neg: number, zero: number, max: number, min: number, ff: number, neg: number, two32: number, two53: number }
+let i = match I::decode("{\"eighth\":0.125,\"half\":2.5,\"three\":3.5,\"big\":1e21,\"tenth\":0.1,\"tricky\":1.005,\"tiny_neg\":-0.001,\"zero\":0,\"max\":1.7976931348623157e308,\"min\":5e-324,\"ff\":255,\"neg\":-1.9,\"two32\":4294967296,\"two53\":9007199254740993}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => I { eighth: 0, half: 0, three: 0, big: 0, tenth: 0, tricky: 0, tiny_neg: 0, zero: 0, max: 0, min: 0, ff: 0, neg: 0, two32: 0, two53: 0 },
+}
+print(i.eighth.to_fixed(2))
+print(i.half.to_fixed(0))
+print(i.three.to_fixed(0))
+print(i.big.to_fixed(1))
+print(i.tenth.to_fixed(20))
+print(i.tricky.to_fixed(2))
+print(i.tiny_neg.to_fixed(2))
+print((0 - i.zero).to_fixed(2))
+print((i.zero / i.zero).to_fixed(2))
+print((1 / i.zero).to_fixed(2))
+print((-1 / i.zero).to_fixed(2))
+print(i.tenth.to_fixed(150).length())
+print(i.tenth.to_fixed(0 - 1))
+print(i.tenth.to_fixed(2.9))
+print(i.max.to_fixed(0).length())
+print(i.max.to_fixed(0).slice(0, 20))
+print(i.min.to_fixed(100).slice(95))
+print(i.ff.to_fixed(3))
+print((7).to_fixed(1))
+print(i.ff.to_hex())
+print(i.neg.to_hex())
+print(i.zero.to_hex())
+print((0 - 0.5 + i.zero).to_hex())
+print(i.two32.to_hex())
+print(i.two53.to_hex())
+print(i.max.to_hex().length())
+print((i.zero / i.zero).to_hex())
+print((255).to_hex())
+print((-4096).to_hex())
+print((255).to_hex().pad_start(4, "0"))

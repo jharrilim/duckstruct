@@ -245,6 +245,15 @@ fn from_code_ty() -> Ty {
   }
 }
 
+/// `__fixed(x, places)`: `x` with `places` digits after the point (the prelude's `to_fixed`, which
+/// writes `nan` and the infinities itself).
+fn fixed_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::number()],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
 /// `__here()`: where it's called, which the checker works out.
 fn here_ty() -> Ty {
   Ty::Function {
@@ -265,6 +274,7 @@ register_stdlib! {
       __here = here_ty, backends = ALL;
       __code_of = code_of_ty, backends = ALL;
       __from_code = from_code_ty, backends = ALL;
+      __fixed = fixed_ty, backends = ALL;
     }
   }
   modules {

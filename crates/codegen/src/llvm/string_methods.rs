@@ -55,6 +55,9 @@ pub(crate) enum StrMethod {
   /// `index_of(t, from)`, with the position to search from (not in `ALL`: the call with
   /// two arguments is lowered to it).
   IndexFrom,
+  /// The prelude's `__fixed(x, places)`: `x` with `places` digits after the point, rounded
+  /// as `printf`'s `%.*f` rounds (`places` rounded down and clamped to 0..100).
+  Fixed,
   /// An array's `join(sep)`, not a string's (it's not in `ALL`): the array of strings is
   /// the first argument.
   Join,
@@ -104,6 +107,10 @@ pub(crate) enum StrMethod {
   RandomU32,
 }
 
+/// The bytes `__fixed` writes into: the most `%.*f` writes for an `f64` with 100 places, and
+/// its NUL.
+const FIXED_MOST: u64 = 416;
+
 /// The globals `main` keeps its parameters in, in a program that reads its arguments.
 pub(crate) const ARGC: &str = "ds_argc";
 pub(crate) const ARGV: &str = "ds_argv";
@@ -143,6 +150,7 @@ impl StrMethod {
       StrMethod::TrimStart => "trim_start",
       StrMethod::TrimEnd => "trim_end",
       StrMethod::IndexFrom => "index_from",
+      StrMethod::Fixed => "__fixed",
       StrMethod::Repeat => "repeat",
       StrMethod::ToUppercase => "to_uppercase",
       StrMethod::ToLowercase => "to_lowercase",
@@ -201,7 +209,11 @@ impl StrMethod {
   pub(crate) fn takes_a_number_first(self) -> bool {
     matches!(
       self,
-      StrMethod::FromCode | StrMethod::Arg | StrMethod::RandomBytes | StrMethod::LocalOffset
+      StrMethod::FromCode
+        | StrMethod::Arg
+        | StrMethod::RandomBytes
+        | StrMethod::LocalOffset
+        | StrMethod::Fixed
     )
   }
 
@@ -217,7 +229,7 @@ impl StrMethod {
 
   /// Whether its argument `i` (from 1, after the string) is a number rather than a string.
   pub(crate) fn number_at(self, i: usize) -> bool {
-    self.takes_numbers() || (self == StrMethod::IndexFrom && i == 2)
+    self.takes_numbers() || (self == StrMethod::IndexFrom && i == 2) || self == StrMethod::Fixed
   }
 }
 
@@ -319,6 +331,51 @@ impl<'ctx> Rc<'_, 'ctx> {
           let k = rc.call_int(b, rc.count()?, &[rest.into(), bytes.into()])?;
           let k = e(b.build_int_add(start, k, "at"))?;
           let r = e(b.build_signed_int_to_float(k, f64_t, "at"))?;
+          e(b.build_return(Some(&r))).map(|_| ())
+        },
+      ),
+      StrMethod::Fixed => self.str_fn(
+        &name,
+        ptr.into(),
+        &[f64_t.into(), f64_t.into()],
+        |rc, b, f| {
+          let (i32_t, i64_t, i8_t) = (
+            rc.context.i32_type(),
+            rc.context.i64_type(),
+            rc.context.i8_type(),
+          );
+          let x = f.get_nth_param(0).unwrap();
+          // At most 309 digits before the point, 100 after it, a sign and the point.
+          let size = i64_t.const_int(FIXED_MOST, false);
+          let places = rc.call_int(
+            b,
+            rc.position()?,
+            &[
+              f.get_nth_param(1).unwrap().into(),
+              i64_t.const_int(100, false).into(),
+            ],
+          )?;
+          let places = e(b.build_int_truncate(places, i32_t, "places"))?;
+          let buf = e(b.build_array_alloca(i8_t, size, "buf"))?;
+          let snprintf = rc.libc(
+            "snprintf",
+            i32_t.fn_type(&[ptr.into(), i64_t.into(), ptr.into()], true),
+          );
+          let format = super::strings::c_string(&rc.module, "ds_fixed_format", "%.*f")?;
+          let n = e(b.build_call(
+            snprintf,
+            &[
+              buf.into(),
+              size.into(),
+              format.as_pointer_value().into(),
+              places.into(),
+              x.into(),
+            ],
+            "n",
+          ))?;
+          let n = returned(n)?.into_int_value();
+          let n = e(b.build_int_s_extend(n, i64_t, "n"))?;
+          let r = rc.call_ptr(b, rc.str_from()?, &[buf.into(), n.into()])?;
           e(b.build_return(Some(&r))).map(|_| ())
         },
       ),

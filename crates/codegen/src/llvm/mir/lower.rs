@@ -3829,6 +3829,18 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        // The prelude's `to_fixed`, written with `printf`.
+        ("__fixed", [x, places]) if is_external => {
+          let x = self.expect_kind(b, x, scope, Kind::Number)?;
+          let places = self.expect_kind(b, places, scope, Kind::Number)?;
+          return Ok(b.emit(
+            Kind::Str,
+            Op::StrMethod {
+              method: crate::llvm::string_methods::StrMethod::Fixed,
+              args: vec![x, places],
+            },
+          ));
+        }
         // The `math` module's leaves: LLVM's intrinsics, which become the C library's
         // functions or single instructions.
         (leaf, args)
@@ -4566,8 +4578,8 @@ impl Lowerer<'_, '_> {
           Length | IndexOf | IndexFrom | ParseNumber | CodeOf | ToNumber | ArgCount | Now
           | RandomU32 | LocalOffset | Monotonic | Chdir => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
-          Slice | Trim | TrimStart | TrimEnd | Repeat | ToUppercase | ToLowercase | FromCode
-          | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
+          Slice | Trim | TrimStart | TrimEnd | Fixed | Repeat | ToUppercase | ToLowercase
+          | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,
           ToBytes | RandomBytes => Kind::Bytes,
           Split | Chars => Kind::Array(self.generator.intern_array(Some(Kind::Str))),
         };
