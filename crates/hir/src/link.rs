@@ -1285,9 +1285,11 @@ mod tests {
   }
 
   /// Every name a variable reference uses, and every path, anywhere in the program.
+  /// The names the program's and its modules' code reads (not the prelude's).
   fn references(db: &Database) -> Vec<String> {
     db.exprs
       .iter()
+      .filter(|(idx, _)| !db.is_from_prelude(*idx))
       .filter_map(|(_, e)| match e {
         Expr::VariableRef { var, .. } => Some(var.clone()),
         Expr::PathRef { path, .. } => Some(path.join("::")),

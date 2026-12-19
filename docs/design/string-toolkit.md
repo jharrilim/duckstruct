@@ -24,7 +24,7 @@ All methods, with no `use`:
 | `s.count(t)` | how many `t`s, not overlapping |
 | `s.replace_first(from, to)` | `s` with the first `from` as `to` |
 | `s.starts_with_ignoring_case(t)`, `s.ends_with_ignoring_case(t)`, `s.equals_ignoring_case(t)` | as `to_lowercase` makes them |
-| `s.pad_start(width, with = " ")`, `s.pad_end(width, with = " ")` | `s` filled to `width` characters with `with`, at that end |
+| `s.pad_start(width, fill = " ")`, `s.pad_end(width, fill = " ")` | `s` filled to `width` characters with `fill`, at that end |
 | `s.strip_prefix(t)`, `s.strip_suffix(t)` | `Option<string>`: `s` without `t`, when it has it there |
 | `s.truncate(width)` | `s`'s first `width` characters |
 | `s.is_empty()` | whether `s` is `""` |

@@ -55,6 +55,117 @@ impl ToNumber for string {
     if self.__is_decimal() { Option::Some { value: self.__to_number() } } else { Option::None }
 }
 
+// The rest of the string toolkit (docs/design/string-toolkit.md), over the built-in methods.
+// Positions and widths count characters, as theirs do.
+trait Parts {
+  f split_once(self, sep: string);
+  f split_n(self, sep: string, n: number);
+  f words(self);
+  f lines(self);
+}
+impl Parts for string {
+  // Around the first `sep`, or `None` without one.
+  f split_once(self, sep: string) = {
+    let at = self.index_of(sep)
+    if at < 0 { Option::None }
+    else { Option::Some { value: { before: self.slice(0, at), after: self.slice(at + sep.length()) } } }
+  }
+  // At most `n` pieces: the last is the rest, its `sep`s and all.
+  f split_n(self, sep: string, n: number): [string] =
+    if n < 1 { [] }
+    else if n < 2 { [self] }
+    else {
+      let parts = self.split(sep)
+      if parts.length() <= n { parts } else { parts.slice(0, n - 1).push(parts.slice(n - 1).join(sep)) }
+    }
+  // The pieces between runs of whitespace (`trim`'s six characters), none empty.
+  f words(self): [string] = {
+    let spaced = self.replace("\t", " ").replace("\n", " ").replace("\r", " ")
+      .replace([11].to_bytes().to_text_lossy(), " ").replace([12].to_bytes().to_text_lossy(), " ")
+    for piece in spaced.split(" ") |[]| |words| if piece.length() == 0 { words } else { words.push(piece) }
+  }
+  // Split at each `\n` or `\r\n`, with no empty last line after a final line break.
+  f lines(self): [string] =
+    if self.length() == 0 { [] }
+    else {
+      let parts = self.split("\n")
+      let ended = if self.ends_with("\n") { parts.slice(0, parts.length() - 1) } else { parts }
+      for line in ended |[]| |lines| lines.push(if line.ends_with("\r") { line.slice(0, line.length() - 1) } else { line })
+    }
+}
+
+trait Find {
+  f last_index_of(self, t: string);
+  f count(self, t: string);
+  f replace_first(self, from: string, to: string);
+}
+impl Find for string {
+  // Where the last `t` starts, or -1; the length for `""`.
+  f last_index_of(self, t: string): i32 =
+    if t.length() == 0 { self.length() }
+    else {
+      let parts = self.split(t)
+      if parts.length() < 2 { 0 - 1 } else { self.length() - parts[parts.length() - 1].length() - t.length() }
+    }
+  // How many `t`s, not overlapping; 0 for `""`.
+  f count(self, t: string): i32 = if t.length() == 0 { 0 } else { self.split(t).length() - 1 }
+  // With the first `from` as `to` (`to` in front, for `""`).
+  f replace_first(self, from: string, to: string): string = {
+    let at = self.index_of(from)
+    if at < 0 { self } else { self.slice(0, at) + to + self.slice(at + from.length()) }
+  }
+}
+
+trait IgnoringCase {
+  f starts_with_ignoring_case(self, t: string);
+  f ends_with_ignoring_case(self, t: string);
+  f equals_ignoring_case(self, t: string);
+}
+impl IgnoringCase for string {
+  f starts_with_ignoring_case(self, t: string): boolean = self.to_lowercase().starts_with(t.to_lowercase())
+  f ends_with_ignoring_case(self, t: string): boolean = self.to_lowercase().ends_with(t.to_lowercase())
+  f equals_ignoring_case(self, t: string): boolean = self.to_lowercase() == t.to_lowercase()
+}
+
+trait Shape {
+  f trim_matches(self, chars: string);
+  f pad_start(self, width: number, fill: string = " ");
+  f pad_end(self, width: number, fill: string = " ");
+  f strip_prefix(self, t: string);
+  f strip_suffix(self, t: string);
+  f truncate(self, width: number);
+  f is_empty(self);
+}
+impl Shape for string {
+  // Without any of the characters of `chars` at either end.
+  f trim_matches(self, chars: string): string = {
+    let cs = self.chars()
+    let n = cs.length()
+    let start = for i in 0..n |n| |at| if chars.contains(cs[i]) { at } else { break i }
+    let end = for k in 0..(n - start) |start| |at| if chars.contains(cs[n - 1 - k]) { at } else { break n - k }
+    self.slice(start, end)
+  }
+  // Filled to `width` characters at the start with `fill`, repeated and cut to fit.
+  f pad_start(self, width: number, fill: string): string = {
+    let need = width - self.length()
+    if need < 1 || fill.length() == 0 { self } else { fill.repeat(need / fill.length() + 1).slice(0, need) + self }
+  }
+  // Filled to `width` characters at the end.
+  f pad_end(self, width: number, fill: string): string = {
+    let need = width - self.length()
+    if need < 1 || fill.length() == 0 { self } else { self + fill.repeat(need / fill.length() + 1).slice(0, need) }
+  }
+  // Without `t` at the start, or `None` when it doesn't start with it.
+  f strip_prefix(self, t: string) =
+    if self.starts_with(t) { Option::Some { value: self.slice(t.length()) } } else { Option::None }
+  // Without `t` at the end, or `None` when it doesn't end with it.
+  f strip_suffix(self, t: string) =
+    if self.ends_with(t) { Option::Some { value: self.slice(0, self.length() - t.length()) } } else { Option::None }
+  // The first `width` characters.
+  f truncate(self, width: number): string = self.slice(0, width)
+  f is_empty(self): boolean = self.length() == 0
+}
+
 trait Get {
   f get(self, i: number);
 }
@@ -124,6 +235,8 @@ const USES: &[(&str, &[&str])] = &[
   ("Lookup", &["Option"]),
   ("ToNumber", &["Option"]),
   ("ToText", &["Result"]),
+  ("Parts", &["Option"]),
+  ("Shape", &["Option"]),
 ];
 
 /// The names of the prelude's items, its modules' parts included.
@@ -136,6 +249,10 @@ pub(crate) const ITEMS: &[&str] = &[
   "ToText",
   "Replace",
   "ToNumber",
+  "Parts",
+  "Find",
+  "IgnoringCase",
+  "Shape",
   "Get",
   "Sequence",
   "Sort",

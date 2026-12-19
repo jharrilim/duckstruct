@@ -1,0 +1,78 @@
+// The string toolkit's prelude methods (docs/design/string-toolkit.md), with the inputs read
+// when the program runs so the backends' code is what's checked: `""`, non-ASCII text,
+// separators of several characters, and each edge case the design defines.
+struct Input { csv: string, empty: string, duck: string, spaced: string, crlf: string, sep: string, seven: string, mixed: string }
+let i = match Input::decode("{\"csv\": \"a,b,,c\", \"empty\": \"\", \"duck\": \"héllo🦆wörld🦆!\", \"spaced\": \"  one\\ttwo \\n\\n three\\r\\n\", \"crlf\": \"a\\r\\nb\\n\\nc\\n\", \"sep\": \"::\", \"seven\": \"7\", \"mixed\": \"HéLLo\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { csv: "", empty: "", duck: "", spaced: "", crlf: "", sep: "", seven: "", mixed: "" },
+}
+
+f shown(o: Option<{ before: string, after: string }>): string = match o {
+  Option::Some { value } => "[" + value.before + "|" + value.after + "]",
+  Option::None => "none",
+}
+f text(o: Option<string>): string = match o { Option::Some { value } => "\"" + value + "\"", Option::None => "none" }
+f list(xs: [string]): string = "[" + (for x in xs "\"" + x + "\"").join(", ") + "]"
+
+print("-- split_once")
+print(shown(i.csv.split_once(",")))
+print(shown(i.duck.split_once("🦆")))
+print(shown(i.csv.split_once(";")))
+print(shown(i.csv.split_once(i.empty)))
+print(shown(("a" + i.sep + "b" + i.sep + "c").split_once(i.sep)))
+
+print("-- split_n")
+print(list(i.csv.split_n(",", 2)))
+print(list(i.csv.split_n(",", 3)))
+print(list(i.csv.split_n(",", 10)))
+print(list(i.csv.split_n(",", 1)))
+print(list(i.csv.split_n(",", 0)))
+print(list(i.duck.split_n("🦆", 2)))
+
+print("-- words and lines")
+print(list(i.spaced.words()))
+print(list(i.empty.words()))
+print(list(i.crlf.lines()))
+print(list(i.empty.lines()))
+print(list(i.seven.lines()))
+print(list((i.seven + "\n").lines()))
+print(list(("\n" + i.seven).lines()))
+
+print("-- last_index_of, count, replace_first")
+print(i.duck.last_index_of("🦆"))
+print(i.duck.last_index_of("ö"))
+print(i.duck.last_index_of("x"))
+print(i.duck.last_index_of(i.empty))
+print(i.csv.count(","))
+print(("aaaa").count(i.seven.replace("7", "aa")))
+print(i.csv.count(i.empty))
+print(i.csv.replace_first(",", " then "))
+print(i.csv.replace_first(";", "x"))
+print(i.csv.replace_first(i.empty, ">"))
+
+print("-- ignoring case")
+print(i.mixed.starts_with_ignoring_case("hÉl"))
+print(i.mixed.ends_with_ignoring_case("LO"))
+print(i.mixed.equals_ignoring_case("héllo"))
+print(i.mixed.equals_ignoring_case("hello"))
+
+print("-- shape")
+print(i.seven.pad_start(3, "0"))
+print(i.seven.pad_start(4, "ab"))
+print(i.seven.pad_start(1, "0"))
+print(i.seven.pad_start(5, i.empty))
+print("[" + i.seven.pad_end(4) + "]")
+print(i.duck.pad_start(14, "·"))
+print(i.mixed.trim_matches("Ho"))
+print(("--" + i.duck + "-!").trim_matches("-!"))
+print("[" + i.csv.trim_matches("abc,") + "]")
+print(i.csv.trim_matches(i.empty))
+print(text(i.duck.strip_prefix("hé")))
+print(text(i.duck.strip_prefix("x")))
+print(text(i.duck.strip_suffix("🦆!")))
+print(text(i.duck.strip_suffix(i.empty)))
+print(i.duck.truncate(6))
+print("[" + i.duck.truncate(-2) + "]")
+print(i.duck.truncate(99))
+print(i.empty.is_empty())
+print(i.seven.is_empty())

@@ -430,7 +430,8 @@ impl TyCheck {
       }
       // The prelude's use of a built-in method, checked without knowing of any.
       MethodTarget::Missing { .. }
-        if self.primitive_methods.is_none() && method.starts_with("__") =>
+        if self.primitive_methods.is_none() && method.starts_with("__")
+          || self.trusts_builtins() =>
       {
         self.make_dynamic_method_call(object, method, args, None)
       }

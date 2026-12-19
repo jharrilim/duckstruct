@@ -21,9 +21,10 @@ impl TyCheck {
   /// A parameter whose type is being learned learns nothing from using one: it may be a
   /// string or an array, so the call is dispatched when the program runs.
   pub(super) fn is_builtin_method_name(&self, name: &str) -> bool {
-    self
-      .primitive_methods
-      .is_some_and(|methods| methods.iter().any(|d| d.name == name))
+    self.trusts_builtins()
+      || self
+        .primitive_methods
+        .is_some_and(|methods| methods.iter().any(|d| d.name == name))
   }
 
   /// A parameter without an annotation: its type is learned from how it's used.

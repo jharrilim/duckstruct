@@ -1,0 +1,57 @@
+-- split_once
+[a|b,,c]
+[héllo|wörld🦆!]
+none
+[|a,b,,c]
+[a|b::c]
+-- split_n
+["a", "b,,c"]
+["a", "b", ",c"]
+["a", "b", "", "c"]
+["a,b,,c"]
+[]
+["héllo", "wörld🦆!"]
+-- words and lines
+["one", "two", "three"]
+[]
+["a", "b", "", "c"]
+[]
+["7"]
+["7"]
+["", "7"]
+-- last_index_of, count, replace_first
+11
+7
+-1
+13
+3
+2
+0
+a then b,,c
+a,b,,c
+>a,b,,c
+-- ignoring case
+true
+true
+true
+false
+-- shape
+007
+aba7
+7
+7
+[7   ]
+·héllo🦆wörld🦆!
+éLL
+héllo🦆wörld🦆
+[]
+a,b,,c
+"llo🦆wörld🦆!"
+none
+"héllo🦆wörld"
+"héllo🦆wörld🦆!"
+héllo🦆
+[]
+héllo🦆wörld🦆!
+true
+false

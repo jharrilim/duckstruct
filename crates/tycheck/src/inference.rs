@@ -103,6 +103,8 @@ pub struct TyCheck {
   names: names::Names,
   /// Built-in methods on primitives (e.g. array `length`), from `duckstruct-std` when compiling.
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
+  /// Whether the expression being checked is the prelude's code.
+  prelude_code: bool,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
@@ -242,6 +244,12 @@ const RED_ZONE: usize = 256 * 1024;
 const STACK_SEGMENT: usize = 4 * 1024 * 1024;
 
 impl TyCheck {
+  /// Whether this is the prelude's code, checked without knowing of any built-in method
+  /// (as the checker's own tests check): its calls of them are taken on trust.
+  pub(crate) fn trusts_builtins(&self) -> bool {
+    self.primitive_methods.is_none() && self.prelude_code
+  }
+
   pub fn new(hir_db: hir::Database) -> Self {
     let struct_names = hir_db
       .defs_iter()
@@ -337,6 +345,7 @@ impl TyCheck {
       diagnostics,
       names: names::Names::default(),
       primitive_methods: None,
+      prelude_code: false,
       trait_requirements,
       impl_registry: FxHashSet::default(),
       trait_impl_methods: FxHashMap::default(),
@@ -897,9 +906,11 @@ impl TyCheck {
     let module = hir_db.module_of(*expr_idx);
     let outer = (self.code_module.as_deref() != module)
       .then(|| std::mem::replace(&mut self.code_module, module.map(Rc::from)));
+    let prelude_code = std::mem::replace(&mut self.prelude_code, hir_db.is_from_prelude(*expr_idx));
     let typed = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
+    self.prelude_code = prelude_code;
     if let Some(outer) = outer {
       self.code_module = outer;
     }

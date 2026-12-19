@@ -680,7 +680,9 @@ impl TyCheck {
           // A method a trait impl for `array` gives (`xs.find(keep)`): call dispatch
           // resolves it.
           Ty::Generic
-        } else if self.primitive_methods.is_none() && field.starts_with("__") {
+        } else if self.primitive_methods.is_none() && field.starts_with("__")
+          || self.trusts_builtins()
+        {
           // The prelude's use of a built-in method, checked without knowing of any.
           Ty::Generic
         } else {
@@ -745,7 +747,7 @@ impl TyCheck {
           }
           // A number, string or boolean has no fields, only the methods trait impls for
           // its type provide.
-          if let Some(primitive) = primitive {
+          if let Some(primitive) = primitive.filter(|_| !self.trusts_builtins()) {
             let key = Self::receiver_type_key(&ty).unwrap_or_default();
             if !self.struct_has_trait_method(&key, field) {
               let label = match self.ty_db.expr(&typed_object) {
