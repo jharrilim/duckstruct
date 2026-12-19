@@ -1,0 +1,2 @@
+
+struct Pair { name: string, value: string }

@@ -1,6 +1,6 @@
 //! Checking a `re"..."` literal's pattern as the program is compiled.
 //!
-//! This reads the pattern as the `regex` module's parser does (`crates/std/src/regex.rs`,
+//! This reads the pattern as the `regex` module's parser does (`crates/std/ds/regex.ds`,
 //! `__compile`), and reports the same problem at the same character, so a literal that
 //! passes here compiles there. It keeps only the size of what each piece compiles to,
 //! which is all a problem can depend on (`the pattern is too large`). A test runs the

@@ -1,0 +1,49 @@
+
+// A page isn't told why it couldn't connect, nor how large a message is until it's there.
+
+pub f connect(
+  url: string,
+  protocols: [string] = [],
+  timeout: number = 30000,
+  max_message: number = 16777216,
+): Task<Result<WebSocket, WebSocketError>> = {
+  let r = await __ws_connect(url, protocols, timeout, max_message)
+  if r.ok { WebSocket { handle: r.n, url, protocol: r.text, max_message } }
+  else {
+    Result::Err { error:
+      if r.n == 1 { WebSocketError::InvalidUrl { url } }
+      else if r.n == 2 { WebSocketError::Network { error: NetError::TimedOut { address: r.text } } }
+      else { WebSocketError::Refused { url, problem: r.text } }
+    }?
+  }
+}
+
+impl Messages for WebSocket {
+  f receive(self) = __receive(self).await
+  f send(self, text) = __sent(self, await __ws_send(self.handle, text), text.to_bytes().length())
+  f send_bytes(self, data) = __sent(self, await __ws_send(self.handle, data), data.length())
+  f finish(self, code, reason) = {
+    if code != 1000 && !(code >= 3000 && code <= 4999 && code % 1 == 0) { __stop("a WebSocket can't be closed with the code ${code} by a web page") }
+    if reason.to_bytes().length() > 123 { __stop("a WebSocket's reason to close can't be over 123 bytes") }
+    let r = await __ws_finish(self.handle, code, reason, 5000)
+    r.ok
+  }
+  f protocol(self) = self.protocol
+  f close(self) = __ws_close(self.handle) > 0
+}
+
+f __receive(ws: WebSocket): Task<Result<Message, WebSocketError>> = {
+  let r = await __ws_receive(ws.handle)
+  if !r.ok { Result::Err { error: __problem(ws, r.text) } }
+  else if r.n == 1 { Result::Ok { value: Message::Text { text: r.text } } }
+  else if r.n == 2 { Result::Ok { value: Message::Binary { data: r.data } } }
+  else { Result::Ok { value: Message::Closed { code: r.n, reason: r.text } } }
+}
+
+f __sent(ws: WebSocket, r: { ok: boolean, n: number, data: bytes, text: string }, length: number): Result<number, WebSocketError> =
+  if r.ok { Result::Ok { value: length } } else { Result::Err { error: __problem(ws, r.text) } }
+
+f __problem(ws: WebSocket, text: string): WebSocketError =
+  if text == "CLOSED" { WebSocketError::Finished { url: ws.url } }
+  else if text == "LARGE" { WebSocketError::BadMessage { url: ws.url, problem: "a message is too large" } }
+  else { WebSocketError::Dropped { url: ws.url } }
