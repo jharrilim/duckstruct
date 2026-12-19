@@ -103,6 +103,7 @@ export default defineConfig({
 						'docs/reference/task',
 						'docs/reference/time',
 						'docs/reference/url',
+						'docs/reference/path',
 						'docs/reference/net',
 						'docs/reference/http',
 						'docs/reference/websocket',

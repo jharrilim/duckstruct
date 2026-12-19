@@ -1,6 +1,6 @@
 # Paths and the platform: `path`, and the rest of `os` and `file`
 
-Status: planned.
+Status: implemented.
 
 Asked for in [jharrilim/duckstruct#67](https://github.com/jharrilim/duckstruct/issues/67): the dull
 operating-system helpers every tool ends up writing for itself, with Python's `os`, `os.path`,
@@ -47,7 +47,7 @@ on Linux and macOS, which both use `/`.
 
 | Function | Gives |
 | --- | --- |
-| `glob(pattern)` | `Task<Result<[string], FileError>>`: the paths that fit, sorted |
+| `glob(pattern)` | `Task<[string]>`: the paths that fit, sorted |
 | `temp_file(prefix = "")` | `Task<Result<TempFile, FileError>>`: a new, empty file with a name no other has, open to read and write |
 | `temp_folder(prefix = "")` | `Task<Result<TempFolder, FileError>>`: a new, empty folder with a name no other has |
 
@@ -80,7 +80,8 @@ in it.
 - **`glob`** lists from the longest part of the pattern without wildcards, going into folders only
   as far as the pattern needs, and gives the paths as the pattern writes them (relative to the
   current folder when it's relative). It doesn't follow links to folders for `**`, so a loop of
-  links can't make it run forever.
+  links can't make it run forever, and `**` doesn't go into hidden folders. A folder that can't be
+  read is passed over, as shells do, so `glob` gives no errors: it's a `Task<[string]>`.
 - **Where apps keep things, per platform:**
   - On Linux, the XDG variables, when set to an absolute path: `$XDG_CONFIG_HOME`,
     `$XDG_CACHE_HOME`, `$XDG_DATA_HOME`. Otherwise `~/.config`, `~/.cache` and `~/.local/share`.
@@ -89,8 +90,8 @@ in it.
 
   They're `None` only without a home. They're the folders that hold every app's, so a program
   adds its own name: `path::join(os::config_dir()?, "mytool")`. Nothing is made.
-- **`platform` and `arch` are the build's.** They're known when compiling for a target, so they're
-  constants in the program: one built for `aarch64-apple-darwin` says `"macos"` and `"aarch64"`.
+- **`platform` and `arch` are the build's.** `system.c` is compiled for the target, so they're
+  what it was built for: one built for `aarch64-apple-darwin` says `"macos"` and `"aarch64"`.
 - **`which`** looks in each folder of `$PATH`, in order, for a file of that name that the program
   may execute (`access(X_OK)`), as `run` would. A name with a `/` in it isn't looked up: it's
   given back if it may be executed. An empty part of `$PATH` means the current folder.
@@ -101,8 +102,10 @@ in it.
   `prefix` then six random characters, so no two programs can get the same one. A temp file is
   made only for its owner to read and write (`0600`), and a folder only for its owner (`0700`).
 - **Limits:** `run` and `spawn` take `limit: Limit = Limit {}`, where
-  `struct Limit { cpu: Option<number>, memory: Option<number> }` is in seconds of CPU time and
-  bytes. `posix_spawn` can't set a child's limits, so with any, the child is started with `fork`,
+  `struct Limit { cpu: number = 0, memory: number = 0 }` is in seconds of CPU time (rounded up)
+  and bytes, and 0 is none: no limit of 0 is any use, and `Limit { cpu: 2 }` reads better than an
+  `Option`. One below 0 is `EINVAL`. The hard CPU limit is a second past the soft one, so a
+  program that catches `SIGXCPU` is killed then. `posix_spawn` can't set a child's limits, so with any, the child is started with `fork`,
   sets them with `setrlimit` (`RLIMIT_CPU`; `RLIMIT_AS` for memory), and then `exec`s; without, it's
   started as now. A program that uses up its CPU time is ended by `SIGXCPU`, its `Exit` a signal.
   One over its memory finds allocating fails, however it then handles that. macOS doesn't enforce
@@ -119,8 +122,9 @@ in it.
   through `sh -c 'printf %s ...'`.
 - `file`: `glob` over a folder the test makes (`*`, `**`, `?`, sets, dotfiles, no match), and a
   temp file and folder that are gone after their `with let`.
-- Limits: a child that spins until a 1-second CPU limit ends it, and one whose memory limit stops
-  a big allocation, on Linux.
+- Limits: a child that spins until a 1-second CPU limit ends it, one that catches `SIGXCPU` and is
+  killed a second later, and what `ulimit` says in a child given both limits. (How a program
+  handles an allocation failing is its own: `dash` crashes, so that isn't tested.)
 
 ## Steps
 

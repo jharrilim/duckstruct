@@ -6,12 +6,14 @@ description: A program's arguments, exit status, environment variables, folder, 
 ```duckstruct nocheck
 use os::{ args, exit, env, cwd, chdir, stdin, is_tty, eprint, stdout, stderr, run, spawn, Exit, Output, Stdio }
 use os::{ on_signal, ignore_signal, reset_signal, until_signal, exit_by, Signal }
+use os::{ absolute, home, config_dir, cache_dir, data_dir, temp_dir, which, shell_quote, Limit }
+use os::{ username, hostname, pid, platform, arch }
 ```
 
 `os` is a builtin module: `use os::...` means this one, not an `os.ds` of your own. It
 gives what a command-line program needs: its arguments, its exit status, its environment
-variables, the folder it's in, what it's given on stdin, writing to stderr and part of a line, running other
-programs, and signals.
+variables, the folder it's in, where the user's files go, what it's given on stdin, writing
+to stderr and part of a line, running other programs, signals, and which system it's on.
 It needs a native build: see [Targets](../../cli/#targets).
 
 | Function | Gives |
@@ -21,16 +23,26 @@ It needs a native build: see [Targets](../../cli/#targets).
 | `env(name)` | `Option<string>`: an environment variable's value |
 | `cwd()` | `Result<string, FileError>`: the folder the program is in |
 | `chdir(path)` | `Result<string, FileError>`: moves the program to another folder, and gives it |
+| `absolute(p)` | `Result<string, FileError>`: `p` as an absolute path, normalized |
+| `home()` | `Option<string>`: the user's home folder |
+| `config_dir()`, `cache_dir()`, `data_dir()` | `Option<string>`: where apps keep this user's settings, caches and data |
+| `temp_dir()` | `string`: where temporary files go |
 | `stdin()` | `Stdin`: what the program is given to read |
 | `is_tty()` | `boolean`: whether stdin is a terminal |
 | `eprint(x)` | nothing: `print`, to stderr |
 | `stdout()`, `stderr()` | `Writer`: to write to, a line or part of one |
 | `run(program, args, ...)` | `Task<Result<Output, ProcessError>>`: runs another program to its end |
 | `spawn(program, args, ...)` | `Result<Child, ProcessError>`: starts another program, to use while it runs |
+| `which(program)` | `Option<string>`: the program `run` would start, found on `PATH` |
+| `shell_quote(s)` | `string`: `s` as one word for `sh` |
 | `on_signal(signal, handler)` | nothing: runs `handler` each time `signal` comes |
 | `until_signal(signals, task)` | `Task<Result<T, Signal>>`: `task`'s value, unless one of `signals` comes first |
 | `ignore_signal(signal)`, `reset_signal(signal)` | nothing: ignores `signal`, or does with it what the program was started doing |
 | `exit_by(signal)` | nothing: the program ends there, as `signal` would end it |
+| `username()` | `Option<string>`: who the program runs as |
+| `hostname()` | `string`: the machine's name |
+| `pid()` | `number`: the program's process ID |
+| `platform()`, `arch()` | `string`: `"linux"` or `"macos"`, and `"x86_64"` or `"aarch64"` |
 
 ## Arguments
 
@@ -141,6 +153,55 @@ that uses `file` does.
 
 `env("PWD")` isn't the same: it's what the shell that started the program said, it's not
 always set, and `chdir` doesn't change it.
+
+`absolute(p)` is `p` after the folder the program is in when it's relative, and
+[normalized](../path/#putting-paths-together) either way. Like `cwd()`, it's a
+`FileError::NotFound` if that folder has been removed. It works on the text, as `path` does:
+it doesn't follow links, or ask whether the path is there.
+
+```duckstruct
+use os::{ absolute, chdir }
+
+chdir("/usr")?
+print(absolute("lib/../bin")?)   // /usr/bin
+print(absolute("/etc/./hosts")?)   // /etc/hosts
+```
+
+## Where things go
+
+`home()` is the user's home folder: `$HOME`, or, when that isn't set, the one the system has
+for the user the program runs as. It's `None` only when neither has one.
+
+Apps keep a user's files in folders the platform chooses. These are the folders all apps share,
+so add a folder of your program's own to them. Nothing is made: make your folder when you first
+write to it.
+
+| | Linux | macOS |
+| --- | --- | --- |
+| `config_dir()`: settings | `$XDG_CONFIG_HOME`, or `~/.config` | `~/Library/Application Support` |
+| `cache_dir()`: what can be made again | `$XDG_CACHE_HOME`, or `~/.cache` | `~/Library/Caches` |
+| `data_dir()`: everything else | `$XDG_DATA_HOME`, or `~/.local/share` | `~/Library/Application Support` |
+
+An `XDG` variable counts only when it's an absolute path, as the XDG spec says. Each is `None`
+only when there's no home.
+
+```duckstruct
+use os::{ config_dir }
+use file::{ make_folder, write }
+use path
+
+match config_dir() {
+  Option::Some { value } => {
+    let mine = path::join(value, "pond")
+    make_folder(mine).await?
+    write(path::join(mine, "settings.toml"), "quack = true\n").await?
+  },
+  Option::None => print("no home to keep settings in"),
+}
+```
+
+`temp_dir()` is where temporary files go: `$TMPDIR`, normalized, or `/tmp`.
+[`file::temp_file`](../file/#temporary-files) makes one there that's gone when you're done.
 
 ## Reading stdin
 
@@ -355,6 +416,65 @@ match within(100, run("sleep", ["60"])).await {
 
 Only that program is killed, not others it started.
 
+### Limits
+
+`limit` holds a program to some CPU time and memory, which `run` and `spawn` both take:
+
+```duckstruct nocheck
+struct Limit { cpu: number = 0, memory: number = 0 }
+```
+
+| Field | Limit | 0 |
+| --- | --- | --- |
+| `cpu` | seconds of CPU time (a part of a second is a whole one) | no limit |
+| `memory` | bytes it can map, its code and libraries included | no limit |
+
+A program past its CPU time is sent `SIGXCPU`, which ends it, and `SIGKILL` a second later if it
+caught that. Its `exit` is then `Exit::Signal`. CPU time is what it spends computing, not waiting,
+so a program that sleeps isn't stopped: use [`within`](#stopping-one-that-takes-too-long) for that.
+A program past its memory finds allocating fails, and what it does then is up to it: most end with
+an error, and some crash. On macOS, `memory` isn't held to.
+
+```duckstruct
+use os::{ run, Limit, Exit }
+
+let spun = run("sh", ["-c", "while :; do :; done"], limit=Limit { cpu: 1 }).await?
+match spun.exit {
+  Exit::Signal { name } => print(name),   // SIGXCPU
+  _ => print("it ended"),
+}
+```
+
+A limit below 0 is `ProcessError::Failed` with `EINVAL`.
+
+### Finding programs and quoting
+
+`which(program)` is the file `run(program)` would start: the first in a folder on `PATH` that
+the program may run, or `None`. A name with a `/` isn't looked for: it's given back when it may be
+run. Without `PATH`, it's `/usr/bin:/bin`, and an empty part of it is the folder the program is in.
+
+```duckstruct
+use os::{ which }
+
+match which("sh") {
+  Option::Some { value } => print(value),   // /usr/bin/sh, or /bin/sh
+  Option::None => print("no shell"),
+}
+```
+
+`shell_quote(s)` writes `s` as one word for `sh`, however it's written: put text from outside in
+a command with it. Plain words are left as they are, and anything else is put in `'...'`:
+
+```duckstruct
+use os::{ run, shell_quote }
+
+let name = "it's a \"duck\"; rm -rf /"
+print(shell_quote("notes.txt"))   // notes.txt
+print(shell_quote(name))          // 'it'"'"'s a "duck"; rm -rf /'
+let out = run("sh", ["-c", "printf %s " + shell_quote(name)]).await?
+print(out.text() == name)         // true
+```
+
 ## Programs that keep running
 
 `spawn` starts a program and gives a `Child` at once, to read from and write to while it runs:
@@ -518,6 +638,26 @@ started ignoring it, as `nohup` does with `SIGHUP`.
 What your program catches or ignores isn't passed on: a program it starts gets each signal's
 default (except what your program was started ignoring, which stays ignored). Ctrl-C in a
 terminal goes to every program it started, not only yours, so each gets its own `SIGINT`.
+
+## The system it's on
+
+| Function | Gives |
+| --- | --- |
+| `platform()` | `"linux"` or `"macos"` |
+| `arch()` | `"x86_64"` or `"aarch64"` |
+| `hostname()` | the machine's name |
+| `username()` | `Option<string>`: the name of the user the program runs as, or `None` if the system has none for it |
+| `pid()` | the program's process ID |
+
+`platform()` and `arch()` are those the program was built for.
+
+```duckstruct
+use os::{ platform, arch, pid }
+
+if platform() == "macos" { print("on a Mac") } else { print("on Linux") }
+print(arch())   // x86_64
+print(pid() > 0)   // true
+```
 
 ## `ProcessError`
 
