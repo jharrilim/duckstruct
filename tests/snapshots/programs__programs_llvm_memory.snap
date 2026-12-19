@@ -148,6 +148,7 @@ net_echo: live=0 allocations=223 bytes=12584
 net_errors: live=0 allocations=224 bytes=11990
 net_many: live=0 allocations=2462 bytes=159124
 net_sync: live=0 allocations=31 bytes=1151
+number_text: live=0 allocations=699 bytes=29950
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401
 object_function_fields: live=0 allocations=8 bytes=303
@@ -208,9 +209,11 @@ sqlite_errors: live=0 allocations=68 bytes=4023
 sqlite_from_row: live=0 allocations=197 bytes=14248
 sqlite_values: live=0 allocations=304 bytes=16982
 string_basics: live=0 allocations=142 bytes=5687
+string_builtins: live=0 allocations=287 bytes=15918
 string_escapes: live=0 allocations=57 bytes=3353
 string_methods: live=0 allocations=36 bytes=1211
 string_numbers: live=0 allocations=15 bytes=518
+string_toolkit: live=0 allocations=480 bytes=21700
 strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=57 bytes=2852
 struct_equality_any: live=0 allocations=22 bytes=1564

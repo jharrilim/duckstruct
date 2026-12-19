@@ -361,7 +361,7 @@ impl<'ctx> Rc<'_, 'ctx> {
             "snprintf",
             i32_t.fn_type(&[ptr.into(), i64_t.into(), ptr.into()], true),
           );
-          let format = super::strings::c_string(&rc.module, "ds_fixed_format", "%.*f")?;
+          let format = super::strings::c_string(rc.module, "ds_fixed_format", "%.*f")?;
           let n = e(b.build_call(
             snprintf,
             &[
