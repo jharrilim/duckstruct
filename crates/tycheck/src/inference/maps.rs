@@ -75,7 +75,12 @@ impl TyCheck {
       // The type itself.
       None => format!("this is {}", crate::english::a(key.written())),
       Some((field, ty)) => format!(
-        "its field `{}` is {}",
+        "its {} `{}` is {}",
+        if field.parse::<usize>().is_ok() {
+          "element"
+        } else {
+          "field"
+        },
         field,
         crate::english::a(ty.written())
       ),

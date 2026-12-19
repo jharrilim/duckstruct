@@ -146,6 +146,21 @@ impl Lowerer<'_, '_> {
   /// name as `"type"`, or its name alone when no variant of its enum has fields.
   fn json_object(&mut self, b: &mut FunctionBuilder, v: Var, id: usize) -> Result<Var, String> {
     let shape = self.generator.shape(id);
+    // A tuple: an array of its elements.
+    if shape.name.as_deref() == Some(crate::llvm::kinds::TUPLE) {
+      let mut text = Self::word(b, "[");
+      for i in 0..shape.fields.len() {
+        if i > 0 {
+          let comma = Self::word(b, ",");
+          text = b.emit(Kind::Str, Op::Concat(text, comma));
+        }
+        let element = self.read_field(b, v, &i.to_string())?;
+        let written = self.json_written(b, element)?;
+        text = b.emit(Kind::Str, Op::Concat(text, written));
+      }
+      let close = Self::word(b, "]");
+      return Ok(b.emit(Kind::Str, Op::Concat(text, close)));
+    }
     let mut fields: Vec<String> = shape.fields.iter().map(|(name, _)| name.clone()).collect();
     let full = shape.name.clone();
     if let Some(name) = &full {

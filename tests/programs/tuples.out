@@ -37,3 +37,11 @@ Option::Some { value: "1" }
 Option::None
 true
 [("a", 1): 2, ("b", 1): 1]
+{"from":[0,1.5],"to":[2,3],"label":["x"],"tags":[["a",1],["b",2]]}
+3.5
+true
+expected an array of 2 elements at from
+expected a number at to[1]
+expected an array at from
+expected an array of 2 elements at tags[0]
+[7,"duck",[true],[2.5]]

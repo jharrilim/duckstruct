@@ -1,6 +1,7 @@
 // Tuples (docs/design/tuples.md), with their values read when the program runs: made,
 // printed, read by position and taken apart in `let`, `for` and `match`; nested ones and one
-// of one element; `==`; tuples as map keys; and functions that give or take one.
+// of one element; `==`; tuples as map keys; functions that give or take one; and JSON.
+use json
 struct I { n: i32, s: string, x: f64, flag: boolean, words: [string] }
 let i = match I::decode("{\"n\": 7, \"s\": \"duck\", \"x\": 2.5, \"flag\": true, \"words\": [\"a\", \"bb\", \"ccc\"]}") {
   Result::Ok { value } => value,
@@ -87,3 +88,24 @@ print(grid.get((1, 8)))
 print(grid.has((2, i.n * 2)))
 let counts = for w in ["a", "b", "a"] |[:]| |m| m.update((w, w.length()), 0, f(c) = c + 1)
 print(counts)
+
+// JSON: an array of exactly so many elements.
+struct Line { from: (f64, f64), to: (f64, f64), label: (string,), tags: [(string, i32)] }
+f shown(r: Result<Line, json::JsonError>): string = match r {
+  Result::Ok { value } => Line::encode(value),
+  Result::Err { error } => error.message(),
+}
+let line = Line::decode("{\"from\": [0, 1.5], \"to\": [2, 3], \"label\": [\"x\"], \"tags\": [[\"a\", 1], [\"b\", 2]]}")
+print(shown(line))
+match line {
+  Result::Ok { value } => {
+    print(value.from.1 + value.to.0)
+    print(Line::decode(Line::encode(value)) == line)
+  },
+  Result::Err { error } => print(error.message()),
+}
+print(shown(Line::decode("{\"from\": [0], \"to\": [2, 3], \"label\": [\"x\"], \"tags\": []}")))
+print(shown(Line::decode("{\"from\": [0, 1], \"to\": [2, \"3\"], \"label\": [\"x\"], \"tags\": []}")))
+print(shown(Line::decode("{\"from\": {}, \"to\": [2, 3], \"label\": [\"x\"], \"tags\": []}")))
+print(shown(Line::decode("{\"from\": [0, 1], \"to\": [2, 3], \"label\": [\"x\"], \"tags\": [[\"a\"]]}")))
+print(json::encode((i.n, i.s, [i.flag], (i.x,))))
