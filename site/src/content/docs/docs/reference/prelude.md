@@ -61,10 +61,18 @@ struct TextError { at: number, byte: number }
 Why bytes aren't UTF-8 text: what [`b.to_text()`](../bytes/#text) gives when they
 aren't. It implements `Error`.
 
+## `Set`
+
+```duckstruct nocheck
+struct Set<T> { ... }
+```
+
+Values each held once: see [Sets](../sets/). `xs.to_set()` makes one from an array.
+
 ## Methods
 
 Strings, bytes, arrays and maps have methods without a `use`: see [Strings](../strings/),
-[Bytes](../bytes/), [Arrays](../arrays/) and [Maps](../maps/). Numbers have `to_fixed` and
+[Bytes](../bytes/), [Arrays](../arrays/), [Maps](../maps/) and [Sets](../sets/). Numbers have `to_fixed` and
 `to_hex`: see [Numbers as text](../strings/#numbers-as-text).
 
 ## Using your own

@@ -1,0 +1,55 @@
+building
+Set {3, 1, 2}
+Set {}
+3
+0
+[3, 1, 2]
+Set {"fig", "Fig", "é"}
+has, add and remove
+true
+false
+false
+Set {3, 1, 2, 9}
+Set {3, 1, 2}
+Set {3, 2}
+Set {3, 1, 2}
+Set {1, 2, 3}
+Set {5}
+Set {3, 1, 2}
+algebra
+Set {3, 1, 2, 4}
+Set {2, 4, 3, 1}
+Set {3, 2}
+Set {1}
+Set {4}
+Set {3, 1, 2}
+Set {}
+Set {}
+false
+true
+true
+true
+equality
+true
+true
+false
+false
+true
+true
+true
+true
+true
+structs and tuples
+Set {Point { x: 1, y: 2 }, Point { x: 2, y: 1 }}
+2
+true
+Set {(3, 2), (1, 4), (2, 3)}
+true
+as JSON
+[3,1,2]
+[]
+[[3,1,2],[2,4,3]]
+Tagged { name: "duck", tags: Set {"b", "a"} }
+{"name":"duck","tags":["b","a"]}
+Result::Err { error: JsonError { reason: "expected a string", at: -1, path: "tags[0]" } }
+Result::Err { error: JsonError { reason: "expected an array", at: -1, path: "tags" } }

@@ -161,6 +161,12 @@ impl Lowerer<'_, '_> {
       let close = Self::word(b, "]");
       return Ok(b.emit(Kind::Str, Op::Concat(text, close)));
     }
+    // The prelude's `Set`: an array of its elements.
+    if self.is_set(id) {
+      return self.set_elements(b, v, ("[", ",", "]"), |lowerer, b, x| {
+        lowerer.json_written(b, x)
+      });
+    }
     let mut fields: Vec<String> = shape.fields.iter().map(|(name, _)| name.clone()).collect();
     let full = shape.name.clone();
     if let Some(name) = &full {

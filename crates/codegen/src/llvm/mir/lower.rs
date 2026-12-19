@@ -3098,6 +3098,27 @@ impl Lowerer<'_, '_> {
         };
         Ok(b.emit(kind, Op::ArrayJoin(l, r)))
       }
+      // `xs == []`: an array whose elements' kind isn't known has none, so it's equal to
+      // another exactly when that one is empty too.
+      (Kind::Array(x), Kind::Array(y))
+        if x != y
+          && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne))
+          && (self.generator.array_elem(x).is_none() || self.generator.array_elem(y).is_none()) =>
+      {
+        let other = if self.generator.array_elem(x).is_none() {
+          r
+        } else {
+          l
+        };
+        let len = b.emit(Kind::Int, Op::ArrayLen(other));
+        let zero = b.emit(Kind::Int, Op::Int(0));
+        let empty = b.emit(Kind::Bool, Op::IntEq(len, zero));
+        Ok(if matches!(cmp, Some(CmpOp::Ne)) {
+          b.emit(Kind::Bool, Op::Not(empty))
+        } else {
+          empty
+        })
+      }
       // `==` on arrays or objects whose numbers are of different types (`[f64]` and
       // `[i32]`): both as the kind they meet in.
       (lk @ (Kind::Array(_) | Kind::Object(_)), rk)
@@ -3112,6 +3133,49 @@ impl Lowerer<'_, '_> {
           b.emit(Kind::Bool, Op::Not(eq))
         } else {
           eq
+        })
+      }
+      // Two structs of one name and fields whose kinds don't meet (a `Set` made from `[]`,
+      // whose map's kinds aren't known, and another): field by field, each as `==` takes
+      // it, stopping at the first that differs.
+      (Kind::Object(x), Kind::Object(y))
+        if x != y && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) && {
+          let (sx, sy) = (self.generator.shape(x), self.generator.shape(y));
+          sx.name.is_some()
+            && sx.name == sy.name
+            && sx.fields.len() == sy.fields.len()
+            && sx
+              .fields
+              .iter()
+              .zip(&sy.fields)
+              .all(|((n, _), (m, _))| n == m)
+        } =>
+      {
+        let names: Vec<String> = self
+          .generator
+          .shape(x)
+          .fields
+          .iter()
+          .map(|(n, _)| n.clone())
+          .collect();
+        let exit = b.block();
+        let equal = b.block_param(exit, Kind::Bool, None);
+        for name in names {
+          let lf = self.read_field(b, l, &name)?;
+          let rf = self.read_field(b, r, &name)?;
+          let same = self.binary_vars(b, &BinaryOp::Eq, lf, rf)?;
+          let next = b.block();
+          let differs = b.emit(Kind::Bool, Op::Bool(false));
+          b.branch(same, (next, vec![]), (exit, vec![differs]));
+          b.switch_to(next);
+        }
+        let all = b.emit(Kind::Bool, Op::Bool(true));
+        b.jump(exit, vec![all]);
+        b.switch_to(exit);
+        Ok(if matches!(cmp, Some(CmpOp::Ne)) {
+          b.emit(Kind::Bool, Op::Not(equal))
+        } else {
+          equal
         })
       }
       // Two maps, as maps of both's keys and values (`[:]` and any other).

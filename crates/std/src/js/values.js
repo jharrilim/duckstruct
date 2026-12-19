@@ -297,11 +297,24 @@ Duckstruct.Lib.Values =
       var name = v[Symbol.for("duckstruct.struct")];
       var keys = (name !== undefined && declared[name]) || Object.keys(v).sort();
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
+      // The prelude's `Set`: its elements alone.
+      if (isSet(v, own)) {
+        return "Set {" + v.__elements[MAP].entries(v.__elements).map(function (e) {
+          return text(e.key);
+        }).join(", ") + "}";
+      }
       if (!keys.length) return own.indexOf("::") >= 0 ? own : own ? own + " {}" : "{}";
       var fields = keys.map(function (k) {
         return k + ": " + text(v[k]);
       });
       return (own ? own + " " : "") + "{ " + fields.join(", ") + " }";
+    }
+
+    // Whether `v`, a struct whose own name is `own`, is the prelude's `Set`, which keeps
+    // its elements as the keys of the map in its one field, `__elements`.
+    function isSet(v, own) {
+      var held = v.__elements;
+      return own === "Set" && held != null && held[MAP] !== undefined;
     }
 
     // `v` as JSON text, as `T::encode` writes it (see the json module): a struct's fields in
@@ -323,6 +336,12 @@ Duckstruct.Lib.Values =
       var name = v[Symbol.for("duckstruct.struct")];
       var own = name === undefined ? "" : name.slice(name.lastIndexOf("/") + 1);
       if (own === "Option::None") return "null";
+      // The prelude's `Set`: an array of its elements.
+      if (isSet(v, own)) {
+        return "[" + v.__elements[MAP].entries(v.__elements).map(function (e) {
+          return json(e.key);
+        }).join(",") + "]";
+      }
       if (own === "Option::Some") return json(v.value);
       // A `Json` value is the JSON it holds.
       if (name !== undefined && name.indexOf("json/Json::") === 0) {

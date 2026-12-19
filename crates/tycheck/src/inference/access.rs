@@ -447,16 +447,31 @@ impl TyCheck {
 
   /// Help listing a struct's fields, for "no such field" errors.
   fn fields_help(name: &str, declared: &[(String, Ty)]) -> String {
-    match declared.len() {
-      0 => format!("`{}` has no fields", name),
-      _ => format!(
-        "`{}` has {}",
+    Self::members_help(name, declared, &[])
+  }
+
+  /// What a struct has: its fields, and the `methods` it implements. Neither those whose
+  /// names start with `__`, which are the prelude's own (the `__elements` of a `Set`).
+  fn members_help(name: &str, declared: &[(String, Ty)], methods: &[String]) -> String {
+    let fields: Vec<String> = declared
+      .iter()
+      .filter(|(n, _)| !n.starts_with("__"))
+      .map(|(n, t)| format!("`{}: {}`", n, t.written()))
+      .collect();
+    let methods: Vec<String> = methods
+      .iter()
+      .filter(|m| !m.starts_with("__"))
+      .map(|m| format!("`{}`", m))
+      .collect();
+    match (fields.is_empty(), methods.is_empty()) {
+      (true, true) => format!("`{}` has no fields", name),
+      (false, true) => format!("`{}` has {}", name, fields.join(", ")),
+      (true, false) => format!("`{}` has the methods {}", name, methods.join(", ")),
+      (false, false) => format!(
+        "`{}` has {}, and the methods {}",
         name,
-        declared
-          .iter()
-          .map(|(n, t)| format!("`{}: {}`", n, t.written()))
-          .collect::<Vec<_>>()
-          .join(", ")
+        fields.join(", "),
+        methods.join(", ")
       ),
     }
   }
@@ -642,6 +657,14 @@ impl TyCheck {
         None if self.struct_has_trait_method(&name, field) => Ty::Generic,
         None => {
           let declared = self.struct_fields_of(&name, module_map).unwrap_or_default();
+          let mut methods: Vec<String> = self
+            .trait_impl_methods
+            .keys()
+            .filter(|(_, for_type, _)| for_type == &name)
+            .map(|(_, _, method)| method.clone())
+            .collect();
+          methods.sort();
+          methods.dedup();
           self.diagnostics.push(
             Diagnostic::error(
               "type::unknown_field",
@@ -649,7 +672,7 @@ impl TyCheck {
               span,
             )
             .with_primary_label("unknown field".to_string())
-            .with_help(Self::fields_help(&name, &declared)),
+            .with_help(Self::members_help(&name, &declared, &methods)),
           );
           Ty::Error
         }

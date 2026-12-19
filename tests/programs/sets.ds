@@ -1,0 +1,83 @@
+// The prelude's `Set`, on values known only at run time: building one, its methods, `==`,
+// and how it's printed and read and written as JSON.
+use json
+
+struct Point { x: i32, y: i32 }
+struct Input { a: [i32], b: [i32], none: [i32], words: [string], points: [Point] }
+struct Tagged { name: string, tags: Set<string> }
+
+let input = match Input::decode("{\"a\": [3, 1, 2, 1, 3], \"b\": [2, 4, 3], \"none\": [], \"words\": [\"fig\", \"Fig\", \"fig\", \"é\"], \"points\": [{\"x\": 1, \"y\": 2}, {\"x\": 1, \"y\": 2}, {\"x\": 2, \"y\": 1}]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { a: [], b: [], none: [], words: [], points: [] },
+}
+let s = input.a.to_set()
+let t = input.b.to_set()
+let empty = input.none.to_set()
+
+print("building")
+print(s)
+print(empty)
+print(s.length())
+print(empty.length())
+print(s.to_array())
+print(input.words.to_set())
+
+print("has, add and remove")
+print(s.has(2))
+print(s.has(9))
+print(empty.has(0))
+print(s.add(9))
+print(s.add(1))
+print(s.remove(1))
+print(s.remove(9))
+print(s.remove(3).add(3))
+print(empty.add(5))
+print(s)
+
+print("algebra")
+print(s.union(t))
+print(t.union(s))
+print(s.intersect(t))
+print(s.difference(t))
+print(t.difference(s))
+print(s.union(empty))
+print(s.intersect(empty))
+print(empty.difference(s))
+print(s.is_subset(t))
+print(s.intersect(t).is_subset(t))
+print(empty.is_subset(s))
+print(s.is_subset(s))
+
+print("equality")
+print(s == [1, 2, 3].to_set())
+print(s == input.a.reverse().to_set())
+print(s == t)
+print(s == s.add(4))
+print(empty == [].to_set())
+print(s.union(t) == t.union(s))
+print(empty != input.a.to_set())
+// (An empty array and `[]`, whose elements' kind isn't known.)
+print(input.none == [])
+print(input.a != [])
+
+print("structs and tuples")
+let points = input.points.to_set()
+print(points)
+print(points.length())
+print(points.has(Point { x: 2, y: 1 }))
+let pairs = input.a.zip(input.b).to_set()
+print(pairs)
+print(pairs.has((1, 4)))
+
+print("as JSON")
+print(json::encode(s))
+print(json::encode(empty))
+print(json::encode([s, t]))
+let tagged = match Tagged::decode("{\"name\": \"duck\", \"tags\": [\"b\", \"a\", \"b\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Tagged { name: error.message(), tags: input.words.to_set() },
+}
+print(tagged)
+print(Tagged::encode(tagged))
+print(Tagged::decode("{\"name\": \"duck\", \"tags\": [1]}"))
+print(Tagged::decode("{\"name\": \"duck\", \"tags\": {}}"))

@@ -134,6 +134,11 @@ impl Lowerer<'_, '_> {
     if shape.name.as_deref() == Some(crate::llvm::kinds::TUPLE) {
       return self.write_tuple(b, v, shape.fields.len());
     }
+    if self.is_set(id) {
+      return self.set_elements(b, v, ("Set {", ", ", "}"), |lowerer, b, x| {
+        lowerer.written(b, x)
+      });
+    }
     let mut fields: Vec<String> = shape.fields.iter().map(|(name, _)| name.clone()).collect();
     if let Some(name) = &shape.name {
       fields = self.generator.tycheck().fields_as_declared(name, fields);
@@ -157,6 +162,50 @@ impl Lowerer<'_, '_> {
       text = b.emit(Kind::Str, Op::Concat(text, value));
     }
     let end = Self::word(b, " }");
+    Ok(b.emit(Kind::Str, Op::Concat(text, end)))
+  }
+
+  /// Whether the struct of shape `id` is the prelude's `Set`, which keeps its elements as
+  /// the keys of the map in its one field, `__elements`.
+  pub(super) fn is_set(&self, id: usize) -> bool {
+    let shape = self.generator.shape(id);
+    shape.name.as_deref().map(tycheck::own_name) == Some("Set")
+      && matches!(shape.fields.as_slice(), [(field, _)] if field == "__elements")
+  }
+
+  /// The elements of `set`, the prelude's `Set`, each written by `write`, between `open`
+  /// and `close` (as `parts` are) with `between` between each two.
+  pub(super) fn set_elements(
+    &mut self,
+    b: &mut FunctionBuilder,
+    set: Var,
+    (open, between, close): (&str, &str, &str),
+    write: impl Fn(&mut Self, &mut FunctionBuilder, Var) -> Result<Var, String>,
+  ) -> Result<Var, String> {
+    let map = self.read_field(b, set, "__elements")?;
+    let none = format!("{}{}", open, close);
+    if self.generator.map_parts(b.kind(map)).is_none() {
+      return Ok(Self::word(b, &none));
+    }
+    let entries = self.map_entries(b, map);
+    let Kind::Array(arr) = b.kind(entries) else {
+      return Err("LLVM backend: a map's entries aren't an array".to_string());
+    };
+    let Some(elem) = self.generator.array_elem(arr) else {
+      return Ok(Self::word(b, &none));
+    };
+    let start = Self::word(b, open);
+    let text = Self::each(b, entries, start, |b, i, text| {
+      let zero = b.emit(Kind::Int, Op::Int(0));
+      let first = b.emit(Kind::Bool, Op::IntEq(i, zero));
+      let comma = Self::either(b, first, |b| Self::word(b, ""), |b| Self::word(b, between));
+      let text = b.emit(Kind::Str, Op::Concat(text, comma));
+      let entry = b.emit(elem, Op::ArrayGet(entries, i));
+      let key = self.read_field(b, entry, "key")?;
+      let written = write(self, b, key)?;
+      Ok(b.emit(Kind::Str, Op::Concat(text, written)))
+    })?;
+    let end = Self::word(b, close);
     Ok(b.emit(Kind::Str, Op::Concat(text, end)))
   }
 
