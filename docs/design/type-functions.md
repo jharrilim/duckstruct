@@ -1,6 +1,6 @@
 # Type functions: `impl Type { f name(...) }`, called as `Type::name(...)`
 
-Status: step 1 built; steps 2 to 4 planned. Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
+Status: steps 1 and 2 built; steps 3 and 4 planned. Asked for by [#21](https://github.com/jharrilim/duckstruct/issues/21)'s
 `f64::from_bits(b)`; also what `Set::of(xs)` ([sequence-helpers.md](sequence-helpers.md)) was
 waiting for.
 
@@ -66,7 +66,8 @@ version of this feature for its own modules (`__Regex__compile`, reached as `Reg
    on both backends, a module's type functions, parser and error-message tests; docs in
    Functions and traits and the Sets page. (Built.)
 2. **The standard library:** its `__Type__name` functions as `impl` blocks, and the linking
-   rule that found them deleted.
+   rule that found them deleted (`Renamer::associated`, its pruning counterpart, and the
+   checker's naming of `__Type__name` as `Type::name`). (Built.)
 3. **Float bits (#21):** `x.to_bits()` on `f64` and `f32`, `f64::from_bits(b)` and
    `f32::from_bits(b)`, over hidden built-ins on each backend.
 4. **Bytes as numbers (#21):** `x.to_le_bytes()` and `x.to_be_bytes()` on every number type, and

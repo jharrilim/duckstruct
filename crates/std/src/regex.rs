@@ -17,8 +17,8 @@
 //! Positions count characters (code points), as the string methods' do. Two leaves:
 //! `__code_of(text)` and `__from_code(n)`, as the `json` module has them.
 //!
-//! `Regex::compile` is `__Regex__compile`: a path `Type::name` to a standard library type
-//! names the module's item `__Type__name` (see `link.rs`). A `re"..."` literal calls
+//! `Regex::compile` is a function of the type, in `impl Regex { f compile(..) }` (see
+//! docs/design/type-functions.md). A `re"..."` literal calls
 //! `__literal`, the pattern having been checked as the program was compiled (by
 //! `hir::regex`, which reports the same errors at the same places as this parser).
 

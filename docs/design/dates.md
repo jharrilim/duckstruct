@@ -60,7 +60,8 @@ monotonic(): f64
   what it's for, and whole milliseconds would hide them.
 - **Errors name `DateTime::parse`, not `__DateTime__parse`.** The checker's "this argument
   doesn't fit" message now writes a standard library type's function as it's called, which
-  fixes `Regex::compile`'s too.
+  fixes `Regex::compile`'s too. (Since type functions, `DateTime::parse` is the function's own
+  name, `time/DateTime::parse`, and the message leaves out the module.)
 
 ## Later
 

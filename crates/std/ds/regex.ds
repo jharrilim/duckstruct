@@ -370,7 +370,9 @@ f __compile(pattern: string): Result<Regex, RegexError> = {
   }
 }
 
-pub f __Regex__compile(pattern: string): Result<Regex, RegexError> = __compile(pattern)
+impl Regex {
+  f compile(pattern: string): Result<Regex, RegexError> = __compile(pattern)
+}
 
 // A `re"..."` literal's pattern, already checked.
 pub f __literal(pattern: string): Regex = match __compile(pattern) {

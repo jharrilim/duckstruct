@@ -20,8 +20,10 @@ pub struct Logger {
   handler: Option<f(Record)> = Option::None,
 }
 
-// A logger named `name`, at `Info` unless `LOG` says otherwise.
-pub f __Logger__named(name: string): Logger = Logger { name }
+impl Logger {
+  // A logger named `name`, at `Info` unless `LOG` says otherwise.
+  f named(name: string): Logger = Logger { name }
+}
 
 f __rank(level: Level): i32 = match level {
   Level::Trace => 0,
