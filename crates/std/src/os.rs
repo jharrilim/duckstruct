@@ -10,11 +10,12 @@
 //! - `__os_chdir(path)`: moves the program to `path`; 0, or `errno` if it can't. With `file`'s
 //!   `__file_error`, which brings `FileError` (`file`'s part of the prelude) with it.
 //! - `__os_exit(status)`: ends the program. `exit` has checked that it's a status.
-//! - `__os_spawn(program, args, count, env, count, cwd, in, out, err)`: starts a program, and
+//! - `__os_spawn(program, args, count, env, count, cwd, in, out, err, cpu, memory)`: starts a program, and
 //!   gives a handle, or 0, and then `__os_problem()` says why. `args` and `env` hold each
 //!   argument or `name=value` followed by a NUL, and how many there should be: one that has a
 //!   NUL of its own makes more. The last three say what its streams are: 0 for a pipe, 1 for
-//!   the program's own, and 2 for nothing.
+//!   the program's own, and 2 for nothing. Then its limits on CPU seconds and bytes of
+//!   memory, or -1 for none.
 //! - `__os_stream(handle, i)`: the handle of its stdin, stdout or stderr, if it's a pipe, which
 //!   `net`'s leaves then read and write.
 //! - `__os_ended(handle)`: a task that gives how it ended: `n`, its status, or `text`, the
@@ -380,6 +381,13 @@ f __count(ok: boolean, n: number, code: string, program: string): Result<number,
   if ok { Result::Ok { value: n } }
   else { Result::Err { error: __process_error(code, program, "", 0) } }
 
+// How much a program `run` or `spawn` starts can use; 0 is no limit. `cpu` is seconds of CPU
+// time (a part of one is a whole one): past it, the program is sent SIGXCPU, which ends it
+// unless it's caught, and SIGKILL a second later. `memory` is bytes it can map, its code and
+// libraries included: past it, allocating fails, as the program then handles that. macOS
+// doesn't hold programs to `memory`.
+pub struct Limit { cpu: number = 0, memory: number = 0 }
+
 // Starts `program`, as `run` does, without waiting for it: what it gives is to read from,
 // write to, wait for and stop. Unless it's told otherwise, its stdout is to read, its stderr
 // is our own, and there's nothing in its stdin.
@@ -391,7 +399,9 @@ pub f spawn(
   stdin: Stdio = Stdio::Null,
   stdout: Stdio = Stdio::Pipe,
   stderr: Stdio = Stdio::Inherit,
-): Result<Child, ProcessError> = __start(program, args, cwd, env, __stdio(stdin), __stdio(stdout), __stdio(stderr))
+  limit: Limit = Limit {},
+): Result<Child, ProcessError> = __start(program, args, cwd, env, __stdio(stdin), __stdio(stdout), __stdio(stderr), limit)
+
 
 f __stdio(s: Stdio): number = match s {
   Stdio::Pipe => 0,
@@ -408,8 +418,9 @@ pub f run(
   cwd: string = "",
   env: Map<string, string> = [:],
   input: bytes = b"",
+  limit: Limit = Limit {},
 ): Task<Result<Output, ProcessError>> =
-  with let child = __start(program, args, cwd, env, 0, 0, 0)? {
+  with let child = __start(program, args, cwd, env, 0, 0, 0, limit)? {
     // All at once: a child waiting for us to read one stream never ends the other. These are
     // the leaves themselves, which give tasks even in a `sync` call, where a function that
     // waits would run to its end first.
@@ -541,13 +552,17 @@ f __start(
   stdin: number,
   stdout: number,
   stderr: number,
+  limit: Limit,
 ): Result<Child, ProcessError> = {
   let nul = [0].to_bytes().to_text_lossy()
   let given = for a in args |""| |acc| acc + a + nul
   let set = for { key, value } in env |""| |acc| acc + key + "=" + value + nul
   let named = !env.keys().any(f(name) = name == "" || name.contains("="))
+    && limit.cpu >= 0 && limit.memory >= 0
+  let cpu = if limit.cpu > 0 { limit.cpu } else { 0 - 1 }
+  let memory = if limit.memory > 0 { limit.memory } else { 0 - 1 }
   let handle = if named {
-    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, stdin, stdout, stderr)
+    __os_spawn(program, given.to_bytes(), args.length(), set.to_bytes(), env.length(), cwd, stdin, stdout, stderr, cpu, memory)
   } else { 0 }
   if handle > 0 {
     Result::Ok { value: Child {
@@ -649,6 +664,8 @@ fn spawn_ty() -> Ty {
       bytes,
       number.clone(),
       text,
+      number.clone(),
+      number.clone(),
       number.clone(),
       number.clone(),
       number.clone(),

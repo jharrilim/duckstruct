@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -271,9 +272,82 @@ static char *from_here(const char *program, const char *cwd) {
   return path;
 }
 
+extern char **environ;
+
+/* Sets the child's limit on `what` to `n` (`hard` above it), unless `n` is below 0. */
+static int limit(int what, double n, double hard) {
+  if (n < 0) return 0;
+  /* A part of a second is a whole one. */
+  rlim_t soft = (rlim_t)n, most = (rlim_t)hard;
+  if ((double)soft < n) soft++, most++;
+  struct rlimit l = {soft, most};
+  return setrlimit(what, &l);
+}
+
+/* Starts it as `start` does, by hand, so that before it runs its CPU time (in seconds: past
+ * it, it's sent SIGXCPU, and SIGKILL a second later) and the memory it can map (in bytes) can
+ * be limited, which `posix_spawn` can't do; those below 0 aren't. Only what's safe between
+ * `fork` and `exec` is done in the child, which says why it couldn't run through a pipe that
+ * `exec` closes. */
+static int start_limited(pid_t *pid, const char *program, char **argv, char **env,
+                         const char *cwd, const int how[3], const int theirs[3], double cpu,
+                         double memory, const sigset_t *reset) {
+  int told[2];
+  if (new_pipe(told) < 0) return errno;
+  pid_t child = fork();
+  if (child < 0) {
+    int err = errno;
+    close(told[0]);
+    close(told[1]);
+    return err;
+  }
+  if (child == 0) {
+    int err = 0;
+    for (int i = 0; i < 3 && !err; i++) {
+      if (how[i] == PIPE && dup2(theirs[i], i) < 0) err = errno;
+      if (how[i] == NONE) {
+        int fd = open("/dev/null", i ? O_WRONLY : O_RDONLY);
+        if (fd < 0 || dup2(fd, i) < 0) err = errno;
+        if (fd > 2) close(fd);
+      }
+    }
+    if (!err && *cwd && chdir(cwd) < 0) err = errno;
+    for (int signal = 1; signal < NSIG && !err; signal++)
+      if (sigismember(reset, signal) == 1) {
+        struct sigaction as_default;
+        memset(&as_default, 0, sizeof as_default);
+        as_default.sa_handler = SIG_DFL;
+        sigaction(signal, &as_default, NULL);
+      }
+    if (!err && limit(RLIMIT_CPU, cpu, cpu + 1) < 0) err = errno;
+    if (!err && limit(RLIMIT_AS, memory, memory) < 0) err = errno;
+    if (!err) {
+      environ = env;
+      execvp(program, argv);
+      err = errno;
+    }
+    ssize_t sent = write(told[1], &err, sizeof err);
+    (void)sent;
+    _exit(127);
+  }
+  close(told[1]);
+  int err = 0;
+  ssize_t got;
+  do got = read(told[0], &err, sizeof err);
+  while (got < 0 && errno == EINTR);
+  close(told[0]);
+  if (got == (ssize_t)sizeof err && err) {
+    while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {
+    }
+    return err;
+  }
+  *pid = child;
+  return 0;
+}
+
 /* Starts it: 0, or an errno. `theirs` are its ends of the pipes, or -1. */
 static int start(pid_t *pid, const char *program, char **argv, char **env, const char *cwd,
-                 const int how[3], const int theirs[3]) {
+                 const int how[3], const int theirs[3], double cpu, double memory) {
   posix_spawn_file_actions_t files;
   posix_spawnattr_t attributes;
   int err = posix_spawn_file_actions_init(&files);
@@ -304,6 +378,11 @@ static int start(pid_t *pid, const char *program, char **argv, char **env, const
 #ifdef DS_SIGNALS
   ds_signals_ignored(&reset);
 #endif
+  if (!err && (cpu >= 0 || memory >= 0)) {
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&files);
+    return start_limited(pid, program, argv, env, cwd, how, theirs, cpu, memory, &reset);
+  }
   if (!err) err = posix_spawnattr_setsigdefault(&attributes, &reset);
   if (!err) err = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
   if (!err) err = posix_spawnp(pid, program, &files, &attributes, argv, env);
@@ -316,9 +395,10 @@ static int start(pid_t *pid, const char *program, char **argv, char **env, const
  * environment, each entry followed by a NUL, with how many there are; `cwd` the folder it runs
  * in, or "" for ours; and `in`, `out` and `err` one of `PIPE`, `INHERIT` or `NONE`. Gives the
  * child's handle, or 0, and then `ds_net_problem` says why: an errno's name, or `FOLDER` for a
- * `cwd` that isn't one. */
+ * `cwd` that isn't one. `cpu` and `memory` limit it as `start_limited` says, unless below 0. */
 double ds_net_spawn(const void *program, const void *args, double arg_count, const void *env,
-                    double env_count, const void *cwd, double in, double out, double err) {
+                    double env_count, const void *cwd, double in, double out, double err,
+                    double cpu, double memory) {
   const int how[3] = {(int)in, (int)out, (int)err};
   int theirs[3] = {-1, -1, -1};
   double ours[3] = {0, 0, 0};
@@ -367,7 +447,7 @@ double ds_net_spawn(const void *program, const void *args, double arg_count, con
   }
   if (!failed) {
     path = from_here(program, cwd);
-    failed = start(&pid, path ? path : program, argv, all_env, cwd, how, theirs);
+    failed = start(&pid, path ? path : program, argv, all_env, cwd, how, theirs, cpu, memory);
   }
   for (int i = 0; i < 3; i++)
     if (theirs[i] >= 0) close(theirs[i]);
