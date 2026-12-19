@@ -1,7 +1,6 @@
 # Sequence helpers: tuples, `Set`, and the rest of the query operators
 
-Status: steps 1 (tuples, [tuples.md](tuples.md)), 2 (the core operators), 3 (`Set`) and 4
-(`chunks` and `windows`) built; steps 5 and 6 planned.
+Status: steps 1 (tuples, [tuples.md](tuples.md)) to 5 (multi-key sorting) built; step 6 planned.
 
 Asked for in [jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66), with
 C#'s LINQ as the yardstick. Loops already cover much of it: `for x in xs where p { f(x) }` is
@@ -104,6 +103,12 @@ A prelude type, over a `Map<T, boolean>`:
   that runs out first being less (as strings are). Each part is a number or a string, and parts at
   the same place must be the same kind. `descending` turns the whole order round. One direction
   per part is left for later: `(d.age, d.name)` with `age` descending is two stable sorts, as now.
+  `nan` goes after any number at its place, either way, as it does alone. The checker orders known
+  keys this way (`array_order_evaluate`), JavaScript compares them part by part (`compareKeys`),
+  and LLVM sorts by each part in turn, the last first, with `sort.c`'s stable sort of numbers or
+  strings, which needed no change. An array key's places past its end sort by a stand-in, then
+  by whether the key reaches that place. Its errors say which rule a key breaks: parts that
+  don't line up, or tuples of different lengths.
 - **Eager, as loops are.** `xs.zip(ys).enumerate()` makes each array in turn; LINQ is lazy, and an
   iterator type would be another design. The docs say so: in a hot path, write the pipeline as one
   `for ... where ... |init| |acc|` loop, which makes no array between steps.
@@ -124,6 +129,6 @@ A prelude type, over a `Map<T, boolean>`:
    `min_by`, `max_by`, `distinct`, `count`, `first`, `last`, `take_while`, `skip_while`.
 3. **`Set`** and `to_set`, with its reference page (built).
 4. **`chunks` and `windows`** (built).
-5. **Multi-key sorting:** `__order` with tuple and array keys, in `sort.c`, the JavaScript
+5. **Multi-key sorting** (built): `__order` with tuple and array keys, in `sort.c`, the JavaScript
    runtime and the checker.
 6. **Docs:** the arrays page, a sets section, and a line on loops for hot paths.

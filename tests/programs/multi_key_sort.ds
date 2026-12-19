@@ -1,0 +1,55 @@
+// Sorting by keys of more than one part, a tuple's or an array's, on keys made as the program
+// runs. A sort by `(a, b)` must give what sorting by `b` and then, stably, by `a` gives.
+struct Row { a: i32, b: string, c: f64 }
+struct Input { seed: i32, count: i32, words: [string] }
+let input = match Input::decode("{\"seed\": 7, \"count\": 60, \"words\": [\"ant\", \"bee\", \"an\", \"\", \"b\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { seed: 0, count: 0, words: [] },
+}
+
+// A small linear congruential generator: the same rows on each backend.
+f next(x: i32): i32 = (x * 1103 + 12345) % 30011
+let made = for i in 0..input.count |([], input.seed)| |acc| {
+  let x = next(acc.1)
+  let y = next(x)
+  let z = next(y)
+  let c = if z % 7 == 0 { 0.0 / 0.0 } else { (z % 5) as f64 / 2.0 }
+  (acc.0.push(Row { a: x % 4, b: input.words[y % 5], c: c }), z)
+}
+let rows = made.0
+f at(rs: [Row]) = (for r in rs { "${r.a}${r.b}${r.c}" }).join(" ")
+
+print("tuples against two stable sorts")
+print(at(rows.sort_by(f(r) = (r.a, r.b))) == at(rows.sort_by(f(r) = r.b).sort_by(f(r) = r.a)))
+print(at(rows.sort_by(f(r) = (r.b, r.c, r.a))) == at(rows.sort_by(f(r) = r.a).sort_by(f(r) = r.c).sort_by(f(r) = r.b)))
+print(at(rows.sort_by(f(r) = (r.c, r.a), descending=true)) == at(rows.sort_by(f(r) = r.a, descending=true).sort_by(f(r) = r.c, descending=true)))
+print(at(rows.sort_by(f(r) = (r.a,))) == at(rows.sort_by(f(r) = r.a)))
+
+print("arrays of one length against two stable sorts")
+print(at(rows.sort_by(f(r) = [r.a as f64, r.c])) == at(rows.sort_by(f(r) = r.c).sort_by(f(r) = r.a)))
+print(at(rows.sort_by(f(r) = [r.b, "${r.a}"], descending=true)) == at(rows.sort_by(f(r) = "${r.a}", descending=true).sort_by(f(r) = r.b, descending=true)))
+
+print("a few by hand")
+let some = rows.slice(0, 6)
+for r in some.sort_by(f(r) = (r.a, r.c)) { print("${r.a} ${r.c} ${r.b}") }
+
+print("arrays of other lengths: one that runs out first is less")
+let words = input.words
+print(words.sort_by(f(w) = w.split("")))
+print(words.sort_by(f(w) = w.split(""), descending=true))
+let lists = [[2, 1], [2], [], [1, 5, 0], [2, 1, 0], [1, 5]]
+let lists = for l in lists { for x in l { x + input.seed - 7 } }
+print(lists.sort_by(f(l) = l))
+print(lists.sort_by(f(l) = l, descending=true))
+print(lists.sort())
+
+print("nan goes last at its place, either way")
+let nan = 0.0 / 0.0
+let pairs = [(1.0, 2.0), (nan, 1.0), (1.0, nan), (0.0, 3.0), (1.0, 1.0)]
+let pairs = for p in pairs { (p.0 + input.seed as f64 - 7.0, p.1) }
+print(pairs.sort_by(f(p) = p))
+print(pairs.sort_by(f(p) = p, descending=true))
+
+print("min_by and max_by")
+print(rows.min_by(f(r) = (r.b, r.a)))
+print(rows.max_by(f(r) = [r.a, r.a]))

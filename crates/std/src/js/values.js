@@ -261,11 +261,25 @@ Duckstruct.Lib.Values =
           return i;
         })
         .sort(function (i, j) {
-          var by = compare(xs[i], xs[j]);
-          if (by !== by) by = (xs[i] !== xs[i]) - (xs[j] !== xs[j]);
-          else by *= way;
-          return by || i - j;
+          return compareKeys(xs[i], xs[j], way) || i - j;
         });
+    }
+
+    // How key `a` goes with `b`, `way` being 1, or -1 for the other way round: a tuple's or
+    // an array's part by part, the first that differs deciding, and one that runs out first
+    // being less. NaN goes after any number either way.
+    function compareKeys(a, b, way) {
+      if (Array.isArray(a)) {
+        var n = Math.min(a.length, b.length);
+        for (var i = 0; i < n; i++) {
+          var part = compareKeys(a[i], b[i], way);
+          if (part) return part;
+        }
+        return (a.length - b.length) * way;
+      }
+      var by = compare(a, b);
+      if (by !== by) return (a !== a) - (b !== b);
+      return by * way;
     }
 
     // Each struct's fields, in the order it declares them, for those with more than one.

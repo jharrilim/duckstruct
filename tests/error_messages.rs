@@ -143,6 +143,14 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\nprint(ducks.sort_by(f(d) = d.name == \"Dot\").length())",
   ),
   (
+    "sorting by tuples whose parts don't line up",
+    "print([(1, \"a\"), (\"b\", 2)].sort().length())",
+  ),
+  (
+    "sorting by tuples of different lengths",
+    "print([(1, 2), (1, 2, 3)].sort().length())",
+  ),
+  (
     "a prelude method given a function that can't take an element",
     "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\n\nprint(ducks.any(f(d) = d.age > 1))",
   ),

@@ -656,9 +656,9 @@ error[type::not_sortable]: cannot sort by `boolean`
  --> main.ds:1:7
   |
 1 | print([true, false].sort().length())
-  |       ^^^^^^^^^^^^^^^^^^^^ only numbers, or strings, have an order
+  |       ^^^^^^^^^^^^^^^^^^^^ only numbers and strings, and tuples or arrays of them, have an order
   |
-  = help: give a number or a string to sort each by: `.sort_by(f(x) = ...)`
+  = help: give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`
 
 error: could not compile `main.ds` due to 1 error
 
@@ -678,9 +678,31 @@ error[type::not_sortable]: cannot sort by `boolean`
  --> main.ds:3:7
   |
 3 | print(ducks.sort_by(f(d) = d.name == "Dot").length())
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only numbers, or strings, have an order
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only numbers and strings, and tuples or arrays of them, have an order
   |
-  = help: give a number or a string to sort each by: `.sort_by(f(x) = ...)`
+  = help: give a key to sort each by: `.sort_by(f(x) = (x.a, x.b))`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sorting by tuples whose parts don't line up
+error[type::not_sortable]: cannot sort by `(i32, string) | (string, i32)`
+ --> main.ds:1:7
+  |
+1 | print([(1, "a"), ("b", 2)].sort().length())
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ numbers and strings have no order together
+  |
+  = help: the parts at each place must be all numbers or all strings
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== sorting by tuples of different lengths
+error[type::not_sortable]: cannot sort by `(i32, i32) | (i32, i32, i32)`
+ --> main.ds:1:7
+  |
+1 | print([(1, 2), (1, 2, 3)].sort().length())
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^ tuples of different lengths have no order together
 
 error: could not compile `main.ds` due to 1 error
 
