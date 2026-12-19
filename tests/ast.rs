@@ -215,3 +215,34 @@ mod type_annotations {
     assert!(f.return_type().is_none());
   }
 }
+
+fn impl_def(code: &str) -> ast::stmt::ImplDef {
+  match ast(code).stmts().next() {
+    Some(ast::Stmt::ImplDef(def)) => def,
+    other => panic!("not an impl: {:?}", other),
+  }
+}
+
+#[test]
+fn ast_an_impl_for_a_trait_names_both() {
+  let def = impl_def("impl Area for Square { f area(s) = 1 }");
+  assert_eq!(
+    def.trait_name().map(|t| t.text().to_string()).as_deref(),
+    Some("Area")
+  );
+  assert_eq!(
+    def.target_type().map(|t| t.text().to_string()).as_deref(),
+    Some("Square")
+  );
+}
+
+#[test]
+fn ast_a_types_own_functions_have_no_trait() {
+  let def = impl_def("impl Point { f origin() = 1 }");
+  assert!(def.trait_name().is_none());
+  assert_eq!(
+    def.target_type().map(|t| t.text().to_string()).as_deref(),
+    Some("Point")
+  );
+  assert_eq!(def.methods().count(), 1);
+}

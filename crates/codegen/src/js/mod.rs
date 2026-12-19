@@ -174,6 +174,7 @@ const RESERVED_NAMES: &[&str] = &[
 /// a program writes has a `$`, so these can't clash with another:
 ///
 /// - a linked module's item (`lib/shapes/square`) has `$` for `/` (`lib$shapes$square`);
+/// - a type's function (`Point::origin`) has `$$` for `::` (`Point$$origin`);
 /// - a name JavaScript reserves (`with`) starts with `$` (`$with`). Nothing else does: the
 ///   compiler's own names with a `$` in them (`__ds_default_arg$connect$port`) start with
 ///   `__ds_`, or with their module's name.
@@ -181,7 +182,7 @@ fn js_name(name: &str) -> String {
   if RESERVED_NAMES.contains(&name) {
     format!("${}", name)
   } else {
-    name.replace('/', "$")
+    name.replace("::", "$$").replace('/', "$")
   }
 }
 

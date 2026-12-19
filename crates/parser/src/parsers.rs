@@ -788,17 +788,19 @@ pub(super) fn trait_definition(p: &mut Parser) -> CompletedMarker {
   m.complete(p, SyntaxKind::TraitStatement)
 }
 
-/// `impl Trait for Type { f method(...) { ... } }`.
+/// `impl Trait for Type { f method(...) { ... } }`, or `impl Type { f name(...) { ... } }`:
+/// the type's own functions (docs/design/type-functions.md).
 pub(super) fn impl_definition(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
   p.expect(TokenKind::Impl);
   p.bump();
   p.expect(TokenKind::Identifier);
   p.bump();
-  p.expect(TokenKind::For);
-  p.bump();
-  p.expect(TokenKind::Identifier);
-  p.bump();
+  if p.peek() == Some(TokenKind::For) {
+    p.bump();
+    p.expect(TokenKind::Identifier);
+    p.bump();
+  }
   p.expect(TokenKind::LeftBrace);
   p.bump();
   loop {

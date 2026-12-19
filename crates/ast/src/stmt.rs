@@ -435,21 +435,44 @@ impl TraitDef {
 pub struct ImplDef(SyntaxNode);
 
 impl ImplDef {
-  pub fn trait_name(&self) -> Option<SyntaxToken> {
+  /// The names in its header: `Trait`, `Type` for `impl Trait for Type`, or just `Type`.
+  fn header_names(&self) -> Vec<SyntaxToken> {
     self
       .0
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
-      .find(|token| token.kind() == SyntaxKind::Identifier)
+      .take_while(|token| token.kind() != SyntaxKind::LeftBrace)
+      .filter(|token| token.kind() == SyntaxKind::Identifier)
+      .collect()
   }
 
-  pub fn target_type(&self) -> Option<SyntaxToken> {
+  /// Whether it's `impl Trait for Type`, rather than a type's own functions.
+  fn has_trait(&self) -> bool {
     self
       .0
       .children_with_tokens()
       .filter_map(SyntaxElement::into_token)
-      .filter(|token| token.kind() == SyntaxKind::Identifier)
-      .nth(1)
+      .take_while(|token| token.kind() != SyntaxKind::LeftBrace)
+      .any(|token| token.kind() == SyntaxKind::For)
+  }
+
+  /// `Trait` in `impl Trait for Type`; none for `impl Type`.
+  pub fn trait_name(&self) -> Option<SyntaxToken> {
+    if self.has_trait() {
+      self.header_names().into_iter().next()
+    } else {
+      None
+    }
+  }
+
+  /// `Type` in `impl Trait for Type` or `impl Type`.
+  pub fn target_type(&self) -> Option<SyntaxToken> {
+    let names = self.header_names();
+    if self.has_trait() {
+      names.into_iter().nth(1)
+    } else {
+      names.into_iter().next()
+    }
   }
 
   pub fn methods(&self) -> impl Iterator<Item = ImplMethod> {

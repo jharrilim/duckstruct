@@ -266,6 +266,52 @@ Traits can be shared between files with `pub trait` and imported like other
 items. A trait's methods can be called in a file that imports the trait (or defines
 it); see [Traits and their methods](../modules-and-imports/#traits-and-their-methods).
 
+## A type's functions
+
+`impl Type { ... }`, without a trait, holds functions that belong to a type but take no
+value of it: ways to make one, or to read one from something else. Each is called through
+the type, as `Type::name(...)`:
+
+```duckstruct
+struct Point { x: number, y: number }
+
+impl Point {
+  f origin() = Point { x: 0, y: 0 }
+  f on_x(x: number, y: number = 0) = Point { x, y }
+}
+
+enum Shape { Circle { r: number }, Square { side: number } }
+
+impl Shape {
+  f unit() = Shape::Circle { r: 1 }
+}
+
+impl string {
+  f joined(parts: [string]) = parts.join("-")
+}
+
+print(Point::origin())          // Point { x: 0, y: 0 }
+print(Point::on_x(3, y=4).y)    // 4
+print(Shape::unit())            // Shape::Circle { r: 1 }
+print(string::joined(["a", "b"]))   // a-b
+```
+
+- **The type** is a struct or an enum, or a built-in type: a number type such as `f64`,
+  `string`, `bytes` or `boolean`.
+- **They take no `self`.** A method, called as `value.name()`, belongs in a trait and its
+  `impl Trait for Type`.
+- **They're functions like any other:** with defaults, named arguments and type
+  annotations, calling each other, and usable as values (`let make = Point::on_x`).
+- **They go where the type goes.** A module's `pub struct Point` brings `Point::origin` to
+  a file that does `use shapes::{ Point }`, and `shapes::Point::origin` to one that does
+  `use shapes`. A type that isn't `pub` keeps its functions in its module.
+- **More than one `impl Type`** may add functions, as long as no two have one name.
+  `decode`, `encode`, `from_json`, `to_json` and `from_row` are every struct's and enum's
+  already (see [json](../reference/json/)), so a type's own function can't have one of
+  those names.
+
+The prelude has some: [`Set::of(xs)` and `Set::empty()`](../reference/sets/).
+
 ## Generic functions
 
 A function without annotations already works on any types, checked separately at each

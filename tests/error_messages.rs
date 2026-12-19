@@ -143,6 +143,22 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\nprint(ducks.sort_by(f(d) = d.name == \"Dot\").length())",
   ),
   (
+    "a type's function taking self",
+    "struct Point { x: number }\nimpl Point { f norm(self) = self.x }\nprint(Point { x: 1 }.x)",
+  ),
+  (
+    "a type's function named as a conversion",
+    "struct Point { x: number }\nimpl Point { f decode(t) = t }\nprint(Point { x: 1 }.x)",
+  ),
+  (
+    "a type's function declared twice",
+    "struct Point { x: number }\nimpl Point { f origin() = Point { x: 0 } }\nimpl Point { f origin() = Point { x: 1 } }\nprint(Point::origin().x)",
+  ),
+  (
+    "a type's function that isn't there",
+    "struct Point { x: number }\nimpl Point { f origin() = Point { x: 0 } }\nprint(Point::nope().x)",
+  ),
+  (
     "sorting by tuples whose parts don't line up",
     "print([(1, \"a\"), (\"b\", 2)].sort().length())",
   ),

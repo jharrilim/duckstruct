@@ -44,7 +44,8 @@ A prelude type, over a `Map<T, boolean>`:
 
 | | Gives |
 | --- | --- |
-| `xs.to_set()` | a set of the elements of `xs`; `[].to_set()` is an empty one |
+| `xs.to_set()`, `Set::of(xs)` | a set of the elements of `xs` |
+| `Set::empty()` | a set with nothing in it |
 | `s.has(x)` | whether `x` is in it |
 | `s.add(x)`, `s.remove(x)` | a set with `x` in it, or without it |
 | `s.length()` | how many it holds |
@@ -77,6 +78,8 @@ A prelude type, over a `Map<T, boolean>`:
 - **No `Set::of` or `Set::empty`.** The language has no functions on a type without a value
   (only the built-in `Type::decode`), so the prelude can't write them. `xs.to_set()` and
   `[].to_set()` do the same; `Set::of` can come with such functions, if they're added.
+  **Fixed after:** type functions ([type-functions.md](type-functions.md)) gave the prelude
+  `impl Set { f of(xs); f empty() }`.
 - **A `Set` prints and is JSON as its elements:** `Set {1, 2}`, and an array. Both backends know
   the prelude's set as a struct named `Set` whose one field is `__elements`, as they know
   `Option::None` by its name; a program's own `Set` has other fields, so it prints as a struct.

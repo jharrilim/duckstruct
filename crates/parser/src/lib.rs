@@ -933,6 +933,17 @@ let { kind: b"a" } = v"#;
     parse_snapshot!(code);
   }
 
+  /// A type's own functions: `impl Type` without a trait.
+  #[test]
+  fn parse_type_functions() {
+    let code = r#"
+      impl Point {
+        f origin() { Point { x: 0 } }
+      }
+    "#;
+    parse_snapshot!(code);
+  }
+
   #[test]
   fn parse_path_expression_two_segments() {
     let code = "foo::bar";

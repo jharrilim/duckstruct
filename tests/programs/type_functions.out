@@ -1,0 +1,15 @@
+Point { x: 0, y: 0 }
+Point { x: 6, y: 0 }
+Point { x: 1, y: 2 }
+[Point { x: 0, y: 0 }, Point { x: 1, y: 0 }, Point { x: 2, y: 0 }]
+Shape::Circle { r: 1 }
+Shape::Square { side: 1 }
+Pair { first: 2, second: "two" }
+Shape::Circle { r: 1 }
+3
+3
+a-b
+[1, 2, 6]
+Set {"a", "b"}
+Set {2}
+true

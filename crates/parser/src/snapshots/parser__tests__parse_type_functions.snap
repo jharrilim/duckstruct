@@ -1,0 +1,48 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "\n      impl Point {\n        f origin() { Point { x: 0 } }\n      }\n    "
+---
+Root@0..70
+  Whitespace@0..7 "\n      "
+  ImplStatement@7..70
+    Impl@7..11 "impl"
+    Whitespace@11..12 " "
+    Identifier@12..17 "Point"
+    Whitespace@17..18 " "
+    LeftBrace@18..19 "{"
+    Whitespace@19..28 "\n        "
+    ImplMethod@28..64
+      NamedFunction@28..64
+        Function@28..29 "f"
+        Whitespace@29..30 " "
+        Identifier@30..36 "origin"
+        ArgumentList@36..39
+          LeftParenthesis@36..37 "("
+          RightParenthesis@37..38 ")"
+          Whitespace@38..39 " "
+        BlockExpression@39..64
+          LeftBrace@39..40 "{"
+          Whitespace@40..41 " "
+          StructLiteralExpression@41..56
+            VariableReference@41..47
+              Identifier@41..46 "Point"
+              Whitespace@46..47 " "
+            LeftBrace@47..48 "{"
+            Whitespace@48..49 " "
+            ObjectField@49..54
+              ObjectFieldKey@49..50
+                Identifier@49..50 "x"
+              Colon@50..51 ":"
+              Whitespace@51..52 " "
+              ObjectFieldValue@52..54
+                Number@52..54
+                  Number@52..53 "0"
+                  Whitespace@53..54 " "
+            RightBrace@54..55 "}"
+            Whitespace@55..56 " "
+          RightBrace@56..57 "}"
+          Whitespace@57..64 "\n      "
+    RightBrace@64..65 "}"
+    Whitespace@65..70 "\n    "

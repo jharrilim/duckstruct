@@ -225,8 +225,12 @@ fn link_as(
         continue;
       };
       let q = qualified(&module.name, &name);
-      // An enum is its variants (`Shape::Circle`): the enum's own name too.
-      if let Some((enum_name, _)) = name.split_once("::") {
+      // An enum is its variants (`Shape::Circle`): the enum's own name too. (A type's
+      // function, `Shape::unit`, is a function: its type is an item of its own.)
+      if let Some((enum_name, _)) = name
+        .split_once("::")
+        .filter(|_| matches!(stmt, Stmt::StructDef { .. }))
+      {
         let qe = qualified(&module.name, enum_name);
         names.insert(enum_name.to_string(), qe.clone());
         given.items.insert(enum_name.to_string(), (qe, public));

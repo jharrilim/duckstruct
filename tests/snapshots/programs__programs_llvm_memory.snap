@@ -241,6 +241,7 @@ traits_with_await: live=0 allocations=15 bytes=582
 try_operator: live=0 allocations=23 bytes=815
 try_unreached: live=0 allocations=2 bytes=75
 tuples: live=0 allocations=1467 bytes=84854
+type_functions: live=0 allocations=191 bytes=10993
 type_parameters_in_unions: live=0 allocations=92 bytes=5208
 typed_traits: live=0 allocations=0 bytes=0
 union_types: live=0 allocations=1 bytes=96
