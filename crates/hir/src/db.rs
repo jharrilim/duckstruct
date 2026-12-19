@@ -99,6 +99,8 @@ pub struct Database {
   type_function_problems: data_structures::FxHashMap<DatabaseIdx, Vec<TypeFunctionProblem>>,
   /// The type functions lowered so far (`T::g`), to find one declared twice.
   type_functions: data_structures::FxHashSet<String>,
+  /// How many `impl T { .. }` blocks with methods each type has had so far.
+  own_traits: data_structures::FxHashMap<String, usize>,
   /// The name the function about to be lowered has, in place of its own: `T::g` for a
   /// type's function `g`.
   function_name: Option<String>,
@@ -159,8 +161,6 @@ pub enum DefaultProblem {
 /// A type's function (`impl T { f g(...) }`) that can't be, and where its name is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeFunctionProblem {
-  /// `f g(self)`: a method, which belongs in a trait's impl.
-  TakesSelf { span: TextRange, ty: String },
   /// `f decode(...)`: a name the built-in conversions have.
   Reserved {
     span: TextRange,
@@ -185,6 +185,9 @@ enum FunctionIs {
   Value,
   Definition,
   ImplMethod,
+  /// A method of a type's own (`impl T { f g(self) }`): its defaults are its hidden
+  /// trait's, so they're left out here, and right.
+  OwnMethod,
 }
 
 /// A `match` case's pattern, lowered (`Database::lower_case_pattern`).
@@ -212,6 +215,27 @@ fn default_function(struct_name: &str, field: &str) -> String {
 }
 
 /// The name a trait's method goes by in `parameter_default`.
+/// The hidden trait holding the methods of a type's `n`th `impl T { .. }` block with any:
+/// `T::self`, then `T::self2`.
+fn own_trait(ty: &str, n: usize) -> String {
+  if n == 1 {
+    format!("{}::{}", ty, OWN_TRAIT)
+  } else {
+    format!("{}::{}{}", ty, OWN_TRAIT, n)
+  }
+}
+
+/// What a hidden trait of a type's own methods is named after its type (see [`own_trait`]).
+const OWN_TRAIT: &str = "self";
+
+/// The type whose own methods `trait_name` holds (`shapes/Point` for `shapes/Point::self`),
+/// if it's such a trait.
+pub fn own_trait_type(trait_name: &str) -> Option<&str> {
+  let (ty, rest) = trait_name.rsplit_once("::")?;
+  let n = rest.strip_prefix(OWN_TRAIT)?;
+  (n.is_empty() || n.bytes().all(|b| b.is_ascii_digit())).then_some(ty)
+}
+
 fn method_function(trait_name: &str, method: &str) -> String {
   format!("{}${}", trait_name, method)
 }
@@ -827,14 +851,17 @@ impl Database {
     before
   }
 
-  /// `impl T { f g(..) }`, a type's own functions (docs/design/type-functions.md): each an
-  /// ordinary top-level function named `T::g`, after the functions giving its defaults.
+  /// `impl T { .. }`, without a trait (docs/design/type-functions.md):
+  /// each function taking no `self` an ordinary top-level function named `T::g`, after the
+  /// functions giving its defaults; the methods, which take `self`, a hidden trait of the
+  /// type's own ([`own_trait`]) and an impl of it.
   fn lower_type_functions(&mut self, def: &ast::stmt::ImplDef) -> Vec<Stmt> {
     let Some(ty) = def.target_type() else {
       return Vec::new();
     };
     let ty = ty.text().to_string();
     let mut stmts = Vec::new();
+    let mut methods = Vec::new();
     for method in def.methods() {
       let Some(function) = method.function_def() else {
         continue;
@@ -845,12 +872,6 @@ impl Database {
       let full = format!("{}::{}", ty, name.text());
       let span = name.text_range();
       let mut problems = Vec::new();
-      if function.params().next().is_some_and(|p| p.text() == "self") {
-        problems.push(TypeFunctionProblem::TakesSelf {
-          span,
-          ty: ty.clone(),
-        });
-      }
       if CONVERSIONS.contains(&name.text()) {
         problems.push(TypeFunctionProblem::Reserved {
           span,
@@ -858,12 +879,17 @@ impl Database {
           name: name.text().to_string(),
         });
       }
+      // A method and a function of a type share their names: `T::g` is one or the other.
       if !self.type_functions.insert(full.clone()) {
         problems.push(TypeFunctionProblem::Twice {
           span,
           ty: ty.clone(),
           name: name.text().to_string(),
         });
+      }
+      if function.params().next().is_some_and(|p| p.text() == "self") {
+        methods.push((function, problems));
+        continue;
       }
       let type_params = ast::expr::Function::from(function.clone()).type_params();
       stmts.extend(self.lower_parameter_defaults(
@@ -876,18 +902,73 @@ impl Database {
       self.function_is = FunctionIs::Definition;
       self.function_name = Some(full.clone());
       let value = self.lower_function(function.into());
-      if let Expr::Function { body, .. } = &self.exprs[value] {
-        if !problems.is_empty() {
-          self.type_function_problems.insert(*body, problems);
-        }
-      }
+      self.note_problems(value, problems);
       stmts.push(Stmt::FunctionDef {
         name: full,
         value,
         pub_vis: true,
       });
     }
+    if methods.is_empty() {
+      return stmts;
+    }
+    // Each block's methods are a trait of their own, so two blocks don't implement one
+    // trait twice.
+    let blocks = self.own_traits.entry(ty.clone()).or_default();
+    *blocks += 1;
+    let trait_name = own_trait(&ty, *blocks);
+    let mut sigs = Vec::new();
+    let mut impl_methods = Vec::new();
+    for (function, problems) in methods {
+      let name = function
+        .name()
+        .map(|n| n.text().to_string())
+        .unwrap_or_default();
+      let params: Vec<String> = function.params().map(|p| p.text().to_string()).collect();
+      let types = function.param_types();
+      let defaults = function.param_defaults();
+      stmts.extend(self.lower_parameter_defaults(
+        &method_function(&trait_name, &name),
+        &[],
+        params.clone(),
+        types.clone(),
+        defaults.clone(),
+      ));
+      sigs.push(TraitMethodSig {
+        name: name.clone(),
+        params,
+        param_types: types
+          .into_iter()
+          .map(|t| t.map(|t| TypeExpr::lower(Some(t))))
+          .collect(),
+        defaults: default_names(&method_function(&trait_name, &name), &defaults),
+        ret: function.return_type().map(|t| TypeExpr::lower(Some(t))),
+      });
+      self.function_is = FunctionIs::OwnMethod;
+      let value = self.lower_function(function.into());
+      self.note_problems(value, problems);
+      impl_methods.push(ImplMethod { name, value });
+    }
+    stmts.push(Stmt::TraitDef {
+      name: trait_name.clone(),
+      methods: sigs,
+      pub_vis: true,
+    });
+    stmts.push(Stmt::ImplDef {
+      trait_name,
+      for_type: ty,
+      methods: impl_methods,
+    });
     stmts
+  }
+
+  /// Keeps what's wrong with the function `value` for the checker to report.
+  fn note_problems(&mut self, value: DatabaseIdx, problems: Vec<TypeFunctionProblem>) {
+    if let Expr::Function { body, .. } = &self.exprs[value] {
+      if !problems.is_empty() {
+        self.type_function_problems.insert(*body, problems);
+      }
+    }
   }
 
   /// The functions that give a function's parameters' defaults.
@@ -2015,6 +2096,7 @@ impl Database {
         let span = default.span();
         problems.push(match function_is {
           FunctionIs::ImplMethod => DefaultProblem::InImpl { span },
+          FunctionIs::OwnMethod => continue,
           _ => DefaultProblem::OnValue { span },
         });
       }

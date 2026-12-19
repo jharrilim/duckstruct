@@ -161,7 +161,9 @@ A trait's methods can be called where the trait is in scope:
 - the traits the file imports.
 
 It doesn't matter which module the `impl` is in. A trait you import counts for its
-`impl`s anywhere in the program. Without the import, calling the method is an error,
+`impl`s anywhere in the program. A type's own methods, written in `impl Shape { ... }`
+without a trait (see [A type's own methods and functions](../functions-and-traits/#a-types-own-methods-and-functions)),
+need no import: they come with the type. Without the import, calling the method is an error,
 and the message says what to import:
 
 ```text

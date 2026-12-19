@@ -33,6 +33,7 @@ version of this feature for its own modules (`__Regex__compile`, reached as `Reg
 2. **Its functions take no `self`.** Methods stay in traits (`impl Trait for Type`), so `x.name()`
    still always means a trait's method. A function there with `self` is an error saying so.
    Methods without a trait can come later, in the same block.
+   **Changed after step 2:** they came. See [Methods of a type's own](#methods-of-a-types-own).
 3. **They go where the type goes.** A module's `pub struct T` with `impl T { ... }` gives
    `T::name` to a file that does `use m::{T}`, and `m::T::name` to one that uses `m`. A type that
    isn't `pub` keeps its functions to its module.
@@ -44,6 +45,39 @@ version of this feature for its own modules (`__Regex__compile`, reached as `Reg
    `$$`, as they change a module's `/` to `$`.)
 6. **The standard library's own version goes.** Its `__Type__name` functions become
    `impl Type { f name(...) }`, and the linking rule that found them is deleted.
+
+## Methods of a type's own
+
+Writing a method in a trait only to give one type a method is more than most code wants, and
+`impl Point { f m(self) }` is how most languages write it. So the same block holds methods:
+
+```duckstruct
+impl Point {
+  f origin() = Point { x: 0, y: 0 }
+  f shift(self, dx: number, dy: number = 0) = Point { x: self.x + dx, y: self.y + dy }
+}
+
+print(Point::origin().shift(1, dy=2))
+```
+
+- **A function whose first parameter is `self` is a method,** called as `value.m(...)`; any other
+  is a type function. A method and a function of one type can't share a name, since `T::m` would
+  be either, and the built-in conversions' names stay reserved.
+- **Underneath, a hidden trait.** Lowering makes a block's methods a trait named `T::self`
+  (`T::self2` for the type's second block with methods, and so on), with the methods'
+  signatures and defaults, and an `impl T::self for T`. The checker, dispatch on a value whose
+  type isn't known, and both backends then treat them as any trait's. `hir::own_trait_type`
+  tells such a trait from others.
+- **No import.** A trait's methods are called where the trait is in scope; a type's own trait
+  always is, so a module's type brings its methods to every file with a value of it.
+- **Its own method first.** When a trait in scope has a method of the same name for the type,
+  the type's own is the one called (as in Rust), rather than the two clashing.
+- **The types:** those a trait can be implemented for: structs, enums, `number`, `string`,
+  `bytes`, `boolean`, `array`. One number type can't have methods of its own, since a trait's
+  methods are every number's; the error says to write `impl number`. (Type functions can still be
+  one number type's: `f64::from_bits`.)
+- **Not yet:** a call on `self` inside a method can't take named arguments, as `self`'s type is
+  still being learned there. That's true of trait methods already.
 
 ## As built (step 1)
 

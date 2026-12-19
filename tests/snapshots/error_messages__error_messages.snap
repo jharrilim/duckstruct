@@ -685,14 +685,26 @@ error[type::not_sortable]: cannot sort by `boolean`
 error: could not compile `main.ds` due to 1 error
 
 
-==== a type's function taking self
-error[type::type_function]: a function of `Point` can't take `self`
- --> main.ds:2:16
+==== a number type's own method
+error[type::impl_target]: `f64` can't have methods of its own
+ --> main.ds:1:12
   |
-2 | impl Point { f norm(self) = self.x }
-  |                ^^^^ `impl` without a trait holds functions called as `Type::name(...)`
+1 | impl f64 { f half(self) = self / 2.0 }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^ a method is for every number type alike
   |
-  = help: put a method in a trait, and implement it with `impl Trait for Point`
+  = help: write them in `impl number { .. }`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type's method and function of one name
+error[type::type_function]: `Point` already has a method or function `norm`
+ --> main.ds:4:5
+  |
+4 |   f norm() = 0
+  |     ^^^^ declared again here
+  |
+  = help: give one of them another name
 
 error: could not compile `main.ds` due to 1 error
 
@@ -710,7 +722,7 @@ error: could not compile `main.ds` due to 1 error
 
 
 ==== a type's function declared twice
-error[type::type_function]: `Point` already has a function `origin`
+error[type::type_function]: `Point` already has a method or function `origin`
  --> main.ds:3:16
   |
 3 | impl Point { f origin() = Point { x: 1 } }

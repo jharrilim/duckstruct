@@ -172,6 +172,7 @@ os_write: live=0 allocations=40 bytes=1538
 own_error: live=0 allocations=75 bytes=5110
 own_error_trait: live=0 allocations=37 bytes=2203
 own_file_error: live=0 allocations=29 bytes=2536
+own_methods: live=0 allocations=120 bytes=7022
 own_module_names: live=0 allocations=9 bytes=313
 own_prelude_names: live=0 allocations=69 bytes=4574
 own_result: live=0 allocations=164 bytes=10577
