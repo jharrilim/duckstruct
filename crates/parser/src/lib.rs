@@ -1062,7 +1062,6 @@ let { kind: b"a" } = v"#;
       for code in [
         // `0 .5` is a field access with a number for the field name (what `0.5` lexed as
         // before decimal literals), which used to hang the argument list.
-        "print(0 .5)",
         "f(1 2)",
         "add(1 2)",
         "f(1 2",
@@ -1161,6 +1160,8 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    // `.5` after a value is its element 5, as `t.5` is a tuple's: the checker says a number has
+    // none.
     fn parse_call_with_number_after_dot_argument() {
       let code = "print(0 .5)";
       parse_snapshot!(code);
