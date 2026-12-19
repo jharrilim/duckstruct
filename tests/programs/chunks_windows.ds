@@ -1,0 +1,27 @@
+// `chunks` and `windows` on arrays known only at run time, with `n` of 0, 1, between, the
+// length and more, and `n` that isn't whole or isn't a number.
+struct Input { xs: [i32], none: [string], ns: [f64], words: [string] }
+let input = match Input::decode("{\"xs\": [1, 2, 3, 4, 5], \"none\": [], \"ns\": [0, 1, 2.9, 5, 6, -1, 1e300], \"words\": [\"a\", \"b\", \"c\"]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { xs: [], none: [], ns: [], words: [] },
+}
+
+for n in input.ns {
+  print("n = ${n}")
+  print(input.xs.chunks(n))
+  print(input.xs.windows(n))
+}
+
+print("empty")
+print(input.none.chunks(2))
+print(input.none.windows(1))
+
+print("not a number")
+print(input.xs.chunks(0.0 / 0.0))
+print(input.xs.windows(0.0 / 0.0))
+
+print("in use")
+for w in input.xs.windows(2) { print(w[1] - w[0]) }
+for c in input.words.chunks(2) { print(c.join("")) }
+print(input.xs.chunks(2).length())
+print(input.xs.windows(3).length())

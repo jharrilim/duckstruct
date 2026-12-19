@@ -646,7 +646,7 @@ error[type::unknown_method]: arrays have no field or method `nope`
 1 | print([1, 2].nope())
   |       ^^^^^^^^^^^ not part of arrays
   |
-  = help: arrays have the methods `length`, `push`, `join`, `to_bytes`, `all`, `any`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `take_while`, `to_set`, `zip`
+  = help: arrays have the methods `length`, `push`, `join`, `to_bytes`, `all`, `any`, `chunks`, `contains`, `count`, `distinct`, `enumerate`, `find`, `first`, `flat_map`, `flatten`, `get`, `group_by`, `join_by`, `last`, `max_by`, `min_by`, `position`, `reverse`, `skip_while`, `slice`, `sort`, `sort_by`, `take_while`, `to_set`, `windows`, `zip`
 
 error: could not compile `main.ds` due to 1 error
 

@@ -3593,11 +3593,11 @@ mod statement_order {
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits` for numbers, `Lookup` and `Update` for maps, then `Pairs`, `Flatten`,
-    // `Grouping`, `Extremes`, `Edges` and `Runs` for arrays, `ToSet` for arrays and `Members` for
+    // `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks` and `ToSet` for arrays, and `Members` for
     // `Set`) come first, before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 25], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 26], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }
@@ -5681,6 +5681,21 @@ mod sequence_operators {
     assert_eq!(display(&t, "big"), "Option::Some<i32>");
     assert_eq!(display(&t, "pairs"), "[(0, 3), (1, 12), (2, 40)]");
     assert_eq!(display(&t, "flat"), "[1, 2, 3]");
+  }
+
+  #[test]
+  fn chunks_and_windows() {
+    let t = check(
+      "let c = [1, 2, 3].chunks(2)\n\
+       let w = [1, 2, 3].windows(2)\n\
+       let none = [1, 2].windows(3)\n\
+       f runs(xs: [string], n: i32) = xs.chunks(n)",
+    );
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "c"), "[[1, 2], [3]]");
+    assert_eq!(display(&t, "w"), "[[1, 2], [2, 3]]");
+    assert_eq!(display(&t, "none"), "[]");
+    assert_eq!(display(&t, "runs"), "([string], i32) => [[string]]");
   }
 
   #[test]
