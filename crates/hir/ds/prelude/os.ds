@@ -1,0 +1,19 @@
+
+enum ProcessError {
+  NotFound { program: string },
+  Denied { program: string },
+  NoFolder { path: string },
+  NotText { program: string, at: number },
+  Closed { program: string },
+  Failed { program: string, code: string },
+}
+impl Error for ProcessError {
+  f message(self) = match self {
+    ProcessError::NotFound { program } => "no such program: " + program,
+    ProcessError::Denied { program } => "not allowed to run " + program,
+    ProcessError::NoFolder { path } => "not a folder to run in: " + path,
+    ProcessError::NotText { program, at } => "not UTF-8 text from " + program + ", from byte " + at,
+    ProcessError::Closed { program } => "can't use " + program + ": it's closed, or that isn't a pipe",
+    ProcessError::Failed { program, code } => "couldn't run " + program + ": " + code,
+  }
+}

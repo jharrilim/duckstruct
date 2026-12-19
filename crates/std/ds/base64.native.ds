@@ -1,0 +1,9 @@
+
+// The text for `data`'s bytes (a string's are its UTF-8), in the standard alphabet or,
+// with `url`, the URL-safe one, with `=` to fill the last group of four when `padding`.
+pub f encode(data: string | bytes, url: boolean = false, padding: boolean = true): string =
+  __encode(data, url, padding)
+
+// The bytes `text` encodes, as a string or as bytes (which can only be ASCII).
+pub f decode(text: string | bytes, url: boolean = false): Result<bytes, Base64Error> =
+  __decode(text, url)

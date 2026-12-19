@@ -20,9 +20,9 @@ Never implement anything on Node.
 | Kind | Where | When |
 |---|---|---|
 | **Built-in method** | `crates/std/src/primitive_methods/` (signature and compile-time result), then each backend | It needs speed, or something the language can't write (`join` measures and copies once; `split` needs `strstr`). |
-| **Prelude method** | `crates/hir/src/prelude.rs`, as a trait and an `impl ... for string` (or `array`, `bytes`) | It can be written in duckstruct from existing methods (`replace` is `split` then `join`; `get`, `find`). Both backends then agree for free. |
+| **Prelude method** | `crates/hir/ds/prelude/core.ds`, as a trait and an `impl ... for string` (or `array`, `bytes`) | It can be written in duckstruct from existing methods (`replace` is `split` then `join`; `get`, `find`). Both backends then agree for free. |
 | **Hidden helper** | A built-in method whose name starts with `__` (`__is_decimal`, `__text_error_at`), called by a prelude method | A prelude method needs one small piece the language lacks. `__` names stay out of the "has the methods" help. |
-| **Module** | `crates/std/src/<name>.rs`: a `ModuleDescriptor` with its `backends`, its duckstruct `SOURCE` and its `externals` (leaves), registered in `register_stdlib!` in `crates/std/src/lib.rs` | It needs a `use` (`file`, `json`, `http`). A module's leaves are visible only inside its own source. |
+| **Module** | `crates/std/src/<name>.rs`: a `ModuleDescriptor` with its `backends`, its duckstruct `SOURCE` (`include_str!` of `crates/std/ds/<name>.ds`) and its `externals` (leaves), registered in `register_stdlib!` in `crates/std/src/lib.rs` | It needs a `use` (`file`, `json`, `http`). A module's leaves are visible only inside its own source. |
 
 Prefer the prelude, with a hidden helper if needed, over a big built-in. Every prelude method
 is code neither backend can get wrong.
@@ -79,7 +79,8 @@ program that defines its own `Option` doesn't get it.
 
 ## 3. Wire up a prelude method
 
-Add the trait and impl to `PRELUDE` in `crates/hir/src/prelude.rs`. Pitfalls:
+Add the trait and impl to `crates/hir/ds/prelude/core.ds`, which `PRELUDE` in
+`crates/hir/src/prelude.rs` includes, and the trait's name to `ITEMS` there. Pitfalls:
 
 - **The checker checks the prelude with every program, sometimes without the method table**
   (`tests/tycheck.rs`'s `tycheck()` helper). There, `self.split(...)` makes `self` look like an
@@ -110,8 +111,8 @@ Add the trait and impl to `PRELUDE` in `crates/hir/src/prelude.rs`. Pitfalls:
 - **LLVM:** reuse a `StrMethod` through `StrMethod::leaf` (json), an intrinsic
   (`math_intrinsic`), or a `NetOp` with its C runtime (`net.c`, which is linked only into
   programs that use `net`).
-- **Errors a module returns** belong in a prelude for that module (`FILE_PRELUDE`,
-  `NET_PRELUDE`) that implements `Error`.
+- **Errors a module returns** belong in a prelude for that module (`crates/hir/ds/prelude/file.ds`,
+  `net.ds`, loaded as `FILE_PRELUDE` and `NET_PRELUDE`) that implements `Error`.
 
 ## 5. Tests
 

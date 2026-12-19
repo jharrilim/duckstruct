@@ -1,0 +1,19 @@
+
+enum WebSocketError {
+  InvalidUrl { url: string },
+  Refused { url: string, problem: string },
+  Network { error: NetError },
+  BadMessage { url: string, problem: string },
+  Dropped { url: string },
+  Finished { url: string },
+}
+impl Error for WebSocketError {
+  f message(self) = match self {
+    WebSocketError::InvalidUrl { url } => "not a ws:// or wss:// URL: " + url,
+    WebSocketError::Refused { url, problem } => "no WebSocket at " + url + ": " + problem,
+    WebSocketError::Network { error } => error.message(),
+    WebSocketError::BadMessage { url, problem } => "bad message from " + url + ": " + problem,
+    WebSocketError::Dropped { url } => "the connection to " + url + " ended without being closed",
+    WebSocketError::Finished { url } => "the WebSocket to " + url + " is closed",
+  }
+}

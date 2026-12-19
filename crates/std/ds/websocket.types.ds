@@ -1,0 +1,18 @@
+
+// What `receive` gives. After a `Closed` there's nothing more.
+pub enum Message {
+  Text { text: string },
+  Binary { data: bytes },
+  Closed { code: number, reason: string },
+}
+
+pub opaque struct WebSocket { handle: number, url: string, protocol: string, max_message: number }
+
+trait Messages {
+  f receive(self): Task<Result<Message, WebSocketError>>;
+  f send(self, text: string): Task<Result<number, WebSocketError>>;
+  f send_bytes(self, data: bytes): Task<Result<number, WebSocketError>>;
+  f finish(self, code: number = 1000, reason: string = ""): Task<boolean>;
+  f protocol(self): string;
+  f close(self): boolean;
+}

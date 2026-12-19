@@ -8,16 +8,7 @@ use tycheck::typed_hir::Ty;
 
 use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
-const SOURCE: &str = r#"
-// Waits for whichever of `tasks` ends first, and gives what it gives. The others are
-// cancelled, and those they started with them (docs/design/cancelling.md). There must be at
-// least one.
-pub f race<T>(tasks: [Task<T>]): Task<T> = {
-  if tasks.length() == 0 { __stop("race needs at least one task") }
-  let winner = await __task_race(tasks)
-  tasks[winner.n].await
-}
-"#;
+const SOURCE: &str = include_str!("../ds/task.ds");
 
 /// `__task_race(tasks)`: a task that ends when the first of `tasks` does, its index as `n`,
 /// with the others cancelled.

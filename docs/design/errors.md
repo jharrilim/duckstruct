@@ -77,7 +77,7 @@ their results directly now needs `?` or a `match`.
 
 ## As built (step 3)
 
-- **The prelude** (`crates/hir/src/prelude.rs`): `Result`, `Option` and `Error` are
+- **The prelude** (`crates/hir/ds/prelude/core.ds`, loaded by `crates/hir/src/prelude.rs`): `Result`, `Option` and `Error` are
   written in duckstruct and added to every program that doesn't define the name itself.
   Unused, they cost nothing in the output. A program's own item of one of
   these names used to take the prelude's place for the prelude's and the modules' code

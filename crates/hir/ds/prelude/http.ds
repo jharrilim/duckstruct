@@ -1,0 +1,21 @@
+
+enum HttpError {
+  Network { error: NetError },
+  InvalidUrl { url: string },
+  InvalidRequest { problem: string },
+  BadResponse { url: string, problem: string },
+  TooLarge { url: string },
+  TooManyRedirects { url: string },
+  File { error: FileError },
+}
+impl Error for HttpError {
+  f message(self) = match self {
+    HttpError::Network { error } => error.message(),
+    HttpError::InvalidUrl { url } => "not an http:// or https:// URL: " + url,
+    HttpError::InvalidRequest { problem } => problem,
+    HttpError::BadResponse { url, problem } => "bad response from " + url + ": " + problem,
+    HttpError::TooLarge { url } => "the response is too large: " + url,
+    HttpError::TooManyRedirects { url } => "too many redirects, the last from " + url,
+    HttpError::File { error } => error.message(),
+  }
+}
