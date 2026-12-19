@@ -326,7 +326,7 @@ In place of a name, a loop can take each element apart with the same patterns as
 let points = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: -1, y: 9 }]
 let total = for { x, y } in points where x > 0 |0| |acc| acc + x * y
 
-for [name, count] in [["apples", 3], ["pears", 5]] {
+for (name, count) in [("apples", 3), ("pears", 5)] {
   print(name + ": " + count)
 }
 
@@ -450,8 +450,8 @@ anything.
 
 ## Destructuring
 
-A `let` can take an object or array apart. `name: alias` binds a field to a
-different name, `_` skips an array element, and patterns nest. In an array pattern,
+A `let` can take an object, an array or a [tuple](../core-types/#tuples) apart.
+`name: alias` binds a field to a different name, `_` skips an element, and patterns nest. In an array pattern,
 `...name` binds the elements between the ones named before and after it, as an array;
 a bare `...` skips them:
 
@@ -461,11 +461,15 @@ let [first, _, third] = ["a", "b", "c"]
 let { size: [w, h] } = { size: [640, 480] }
 let [head, ...tail] = [1, 2, 3]   // tail is [2, 3]
 let [start, ..., end] = [1, 2, 3]  // 1 and 3
+let (count, (label, _)) = (2, ("ducks", true))
 
 print(x + height)
 print(first + third)
 print(w * h)
+print(label + ": " + count)   // ducks: 2
 ```
+
+A tuple pattern names each element, so it has as many parts as the tuple has elements.
 
 ## Guards
 

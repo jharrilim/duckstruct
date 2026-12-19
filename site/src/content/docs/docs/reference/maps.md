@@ -122,8 +122,9 @@ print(mixed.set("b", "two")["b"])     // two
 
 ## What can be a key
 
-A key is a number, a string, a boolean or bytes, or an enum or struct whose fields are all
-of these. Two enum or struct values are the same key when they're `==`:
+A key is a number, a string, a boolean or bytes, or an enum, struct or
+[tuple](../../core-types/#tuples) whose parts are all of these. Two enum, struct or tuple
+values are the same key when they're `==`:
 
 ```duckstruct
 enum Suit { Clubs, Hearts }
@@ -131,9 +132,11 @@ struct Point { x: number, y: number }
 
 let points = [Suit::Clubs: 3, Suit::Hearts: 10]
 let grid = [Point { x: 0, y: 1 }: "wall"]
+let cells = [(0, 1): "wall", (2, 3): "door"]
 
 print(points[Suit::Hearts])           // 10
 print(grid[Point { x: 0, y: 1 }])     // wall
+print(cells[(2, 3)])                  // door
 ```
 
 A map's keys can be of several types, as in `Map<string | number, boolean>`. `1` and `"1"`

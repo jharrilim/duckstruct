@@ -1,6 +1,6 @@
 # Tuples
 
-Status: planned. Step 1 of [sequence-helpers.md](sequence-helpers.md)
+Status: built, all five steps, on both backends. Step 1 of [sequence-helpers.md](sequence-helpers.md)
 ([jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66)).
 
 A tuple is a fixed number of values, each of its own type, with no names: what `enumerate` and
@@ -44,6 +44,9 @@ match divide(7, 2) {
   elements do when two tuples meet, as in the two arms of an `if`.
 - **`==` and map keys compare element by element,** as for structs. A tuple of key types is a
   key type, so `Map<(i32, i32), string>` works for a grid.
+- **`t.0` on a value of unknown type doesn't teach it an object with a field `0`,** as
+  `p.x` teaches a parameter it's an object with an `x`. A lambda like `f(p) = p.0` is
+  checked at each call with what it's given.
 - **Printed as written:** `(3, "three")`, strings quoted as inside an array, and `(1,)`.
 - **JSON is an array:** `encode` writes `[3, "three"]`, and `decode` into a `(i32, string)` wants
   an array of exactly that many elements, each of its type.

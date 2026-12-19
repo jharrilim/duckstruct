@@ -1,6 +1,6 @@
 # Sequence helpers: tuples, `Set`, and the rest of the query operators
 
-Status: planned. Step 1, tuples, has a design of its own: [tuples.md](tuples.md).
+Status: step 1, tuples, built ([tuples.md](tuples.md)); steps 2 to 6 planned.
 
 Asked for in [jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66), with
 C#'s LINQ as the yardstick. Loops already cover much of it: `for x in xs where p { f(x) }` is
