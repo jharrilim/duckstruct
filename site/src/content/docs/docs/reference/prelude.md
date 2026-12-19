@@ -67,7 +67,8 @@ aren't. It implements `Error`.
 struct Set<T> { ... }
 ```
 
-Values each held once: see [Sets](../sets/). `xs.to_set()` makes one from an array.
+Values each held once: see [Sets](../sets/). `xs.to_set()` or `Set::of(xs)` makes one from
+an array, and `Set::empty()` an empty one.
 
 ## Methods
 

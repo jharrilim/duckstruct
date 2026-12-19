@@ -1,0 +1,60 @@
+// A type's own functions, `impl Type { f name(...) }`, called as `Type::name(...)`: on
+// structs, enums, generic structs and built-in types, with defaults and named arguments,
+// calling each other, and as values.
+struct Point { x: f64, y: f64 }
+
+impl Point {
+  f origin() = Point { x: 0.0, y: 0.0 }
+  f on_x(x: f64, y: f64 = 0.0) = Point { x, y }
+  // One calls another, and itself.
+  f along(n: i32): [Point] = if n == 0 { [Point::origin()] } else { Point::along(n - 1).push(Point::on_x(n as f64)) }
+}
+
+enum Shape { Circle { r: f64 }, Square { side: f64 } }
+impl Shape {
+  f unit() = Shape::Circle { r: 1.0 }
+  f square(side: f64) = Shape::Square { side }
+}
+
+struct Pair<A, B> { first: A, second: B }
+impl Pair {
+  f of(a, b) = Pair { first: a, second: b }
+}
+
+// Built-in types too, in more than one block.
+impl f64 {
+  f half(x: f64): f64 = x / 2.0
+}
+impl f64 {
+  f mean(xs: [f64]): f64 = (for x in xs |0.0| |sum| sum + x) / xs.length() as f64
+}
+impl string {
+  f joined(parts: [string]) = parts.join("-")
+}
+
+struct Input { xs: [f64], words: [string], n: i32 }
+let input = match Input::decode("{\"xs\": [1, 2, 6], \"words\": [\"a\", \"b\"], \"n\": 2}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { xs: [], words: [], n: 0 },
+}
+
+print(Point::origin())
+print(Point::on_x(input.xs[2]))
+print(Point::on_x(1.0, y=input.xs[1]))
+print(Point::along(input.n))
+print(Shape::unit())
+print(Shape::square(input.xs[0]))
+print(Pair::of(input.n, "two"))
+print(Pair::of(input.words, Shape::unit()).second)
+print(f64::half(input.xs[2]))
+print(f64::mean(input.xs))
+print(string::joined(input.words))
+
+// A type's function is a value, as any function is.
+let make = Point::on_x
+print(for x in input.xs { make(x, 0.0).x })
+
+// The prelude's: `Set::of` and `Set::empty`.
+print(Set::of(input.words.push("a")))
+print(Set::empty().add(input.n))
+print(Set::of(input.xs) == input.xs.reverse().to_set())

@@ -130,6 +130,20 @@ impl Redefined {
       for variant in theirs.iter().filter_map(struct_name) {
         redefined.hide(variant);
       }
+      // Its own functions (`impl Set { f of(..) }`), which are named `Set::of`.
+      for stmt in prelude.stmts() {
+        let ast::Stmt::ImplDef(def) = stmt else {
+          continue;
+        };
+        if def.trait_name().is_some() || def.target_type().is_none_or(|t| t.text() != name) {
+          continue;
+        }
+        for method in def.methods() {
+          if let Some(f) = method.function_def().and_then(|f| f.name()) {
+            redefined.hide(&format!("{}::{}", name, f.text()));
+          }
+        }
+      }
     }
     redefined
   }

@@ -685,6 +685,54 @@ error[type::not_sortable]: cannot sort by `boolean`
 error: could not compile `main.ds` due to 1 error
 
 
+==== a type's function taking self
+error[type::type_function]: a function of `Point` can't take `self`
+ --> main.ds:2:16
+  |
+2 | impl Point { f norm(self) = self.x }
+  |                ^^^^ `impl` without a trait holds functions called as `Type::name(...)`
+  |
+  = help: put a method in a trait, and implement it with `impl Trait for Point`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type's function named as a conversion
+error[type::type_function]: `Point::decode` is built in
+ --> main.ds:2:16
+  |
+2 | impl Point { f decode(t) = t }
+  |                ^^^^^^ every struct and enum has this conversion already
+  |
+  = help: give the function another name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type's function declared twice
+error[type::type_function]: `Point` already has a function `origin`
+ --> main.ds:3:16
+  |
+3 | impl Point { f origin() = Point { x: 1 } }
+  |                ^^^^^^ declared again here
+  |
+  = help: give one of them another name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a type's function that isn't there
+error[type::undefined]: cannot find function `Point::nope` in this scope
+ --> main.ds:3:7
+  |
+3 | print(Point::nope().x)
+  |       ^^^^^^^^^^^^^ not found in this scope
+  |
+  = help: `Point` has the functions `origin`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== sorting by tuples whose parts don't line up
 error[type::not_sortable]: cannot sort by `(i32, string) | (string, i32)`
  --> main.ds:1:7

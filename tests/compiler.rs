@@ -445,3 +445,37 @@ fn compile_reports_a_type_json_cant_hold_when_writing() {
     assert!(err.contains(reason), "{}", err);
   }
 }
+
+/// A module's type functions (`impl Point { .. }`) go with its type: `Point::origin()` after
+/// `use shapes::{ Point }`, `shapes::Point::diagonal(2)` after `use shapes`, and a private
+/// type's only inside its module.
+#[test]
+fn compile_calls_a_modules_type_functions() {
+  let dir = tempfile::tempdir().expect("temp dir");
+  fs::write(
+    dir.path().join("shapes.ds"),
+    "pub struct Point { x: number, y: number }\nimpl Point {\n  f origin() = Point { x: 0, y: 0 }\n  f diagonal(n: number) = Point { x: n, y: n }\n}\nstruct Hidden { n: number }\nimpl Hidden { f make() = Hidden { n: 7 } }\npub f made() = Hidden::make().n",
+  )
+  .expect("write module");
+  let entry = dir.path().join("main.ds");
+  fs::write(
+    &entry,
+    "use shapes::{ Point, made }\nuse shapes\nprint(Point::origin().x)\nprint(shapes::Point::diagonal(2).y)\nprint(made())",
+  )
+  .expect("write source");
+  let result = Compiler::new().compile_file(entry, None, TargetLang::Javascript);
+  assert!(result.is_ok(), "{:?}", result.err());
+  let output = std::process::Command::new("node")
+    .arg(dir.path().join("main.js"))
+    .output()
+    .expect("run node");
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "0\n2\n7\n");
+
+  let private = dir.path().join("private.ds");
+  fs::write(&private, "use shapes\nprint(shapes::Hidden::make().n)").expect("write source");
+  let result = Compiler::new().compile_file(private, None, TargetLang::Javascript);
+  assert!(
+    result.is_err(),
+    "a private type's functions stay in its module"
+  );
+}

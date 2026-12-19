@@ -344,6 +344,12 @@ trait ToSet { f to_set(self); }
 impl ToSet for array {
   f to_set(self) = Set { __elements: for x in self |[:]| |m| m.set(x, true) }
 }
+impl Set {
+  // Its own loop rather than `xs.to_set()`: a trait call on a value of no known type would
+  // bring JavaScript's trait runtime into every program.
+  f of(xs) = Set { __elements: for x in xs |[:]| |m| m.set(x, true) }
+  f empty() = Set { __elements: [:] }
+}
 trait Members {
   f has(self, x);
   f add(self, x);

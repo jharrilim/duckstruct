@@ -1382,6 +1382,29 @@ impl TyCheck {
   }
 
   /// Callee text for user-facing call errors, e.g. `foo` or `a::b`.
+  /// For `Point::nope(...)`, what `Point`'s own functions are (`impl Point { .. }`), if it
+  /// has any.
+  fn type_functions_help(&self, called: &str) -> Option<String> {
+    let (ty, _) = called.rsplit_once("::")?;
+    let ty = ty.rsplit("::").next().unwrap_or(ty);
+    let prefix = format!("{}::", ty);
+    let mut functions: Vec<&str> = self
+      .hir_db
+      .defs_iter()
+      .into_iter()
+      .filter(|(_, stmt)| matches!(stmt, hir::Stmt::FunctionDef { .. }))
+      .filter_map(|(name, _)| hir::own_name(name).strip_prefix(prefix.as_str()))
+      .filter(|f| !f.starts_with("__") && !f.contains('$'))
+      .collect();
+    if functions.is_empty() {
+      return None;
+    }
+    functions.sort();
+    functions.dedup();
+    let listed: Vec<String> = functions.iter().map(|f| format!("`{}`", f)).collect();
+    Some(format!("`{}` has the functions {}", ty, listed.join(", ")))
+  }
+
   fn function_call_callee_display_name(ast: &ast::expr::FunctionCall) -> Option<String> {
     let f = ast.func()?;
     match f {
@@ -2571,6 +2594,8 @@ impl TyCheck {
           if let Some(suggested) = Self::suggest_module_path_for_function(module_map, base) {
             d = d.with_help(format!("did you mean `{}`?", suggested));
           } else if let Some(help) = self.stdlib_use_help(&name) {
+            d = d.with_help(help);
+          } else if let Some(help) = self.type_functions_help(&name) {
             d = d.with_help(help);
           }
           self.diagnostics.push(d);

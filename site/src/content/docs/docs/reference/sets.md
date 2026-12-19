@@ -17,13 +17,15 @@ print(tags.add("bread"))      // Set {"duck", "pond", "bread"}
 print(tags.remove("duck"))    // Set {"pond"}
 ```
 
-`xs.to_set()` makes a set of an array's elements, and `[].to_set()` an empty one. A set
+`xs.to_set()` or `Set::of(xs)` makes a set of an array's elements, and `Set::empty()` an
+empty one. A set
 keeps its elements in the order they were first added, as a map keeps its keys, and gives
 them back with `to_array()`.
 
 | Expression | Gives |
 | --- | --- |
-| `xs.to_set()` | a set of the elements of the array `xs` |
+| `xs.to_set()`, `Set::of(xs)` | a set of the elements of the array `xs` |
+| `Set::empty()` | a set with nothing in it |
 | `s.has(x)` | `true` if `x` is in the set |
 | `s.add(x)` | a set with `x` in it; one that has it already is unchanged |
 | `s.remove(x)` | a set without `x` |
@@ -87,5 +89,5 @@ match Post::decode("{\"title\": \"Ducks\", \"tags\": [\"duck\", \"pond\", \"duck
 ## Where it comes from
 
 `Set` and its methods are written in Duckstruct, in the [prelude](../prelude/): a struct
-holding a map from each element to `true`, the trait `ToSet` for arrays, and `Members` for
-sets. So a set's `has` and `add` take as long as a map's `has` and `set`.
+holding a map from each element to `true`, the trait `ToSet` for arrays, `Members` for
+sets, and `impl Set` for `Set::of` and `Set::empty`. So a set's `has` and `add` take as long as a map's `has` and `set`.

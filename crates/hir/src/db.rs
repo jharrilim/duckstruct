@@ -94,6 +94,14 @@ pub struct Database {
   /// The parameter defaults that can't be, by the body of the function that gives the
   /// default or (on one that may not have them) of the function itself.
   default_problems: data_structures::FxHashMap<DatabaseIdx, Vec<DefaultProblem>>,
+  /// What's wrong with a type's functions (`impl T { f g(...) }`), by the body of the one
+  /// it's about.
+  type_function_problems: data_structures::FxHashMap<DatabaseIdx, Vec<TypeFunctionProblem>>,
+  /// The type functions lowered so far (`T::g`), to find one declared twice.
+  type_functions: data_structures::FxHashSet<String>,
+  /// The name the function about to be lowered has, in place of its own: `T::g` for a
+  /// type's function `g`.
+  function_name: Option<String>,
   /// For each call that may be of the built-in `assert`, what it then does (`crate::asserts`).
   pub(crate) asserts: data_structures::FxHashMap<DatabaseIdx, DatabaseIdx>,
   /// What becomes of the program's tests.
@@ -147,6 +155,29 @@ pub enum DefaultProblem {
   /// On an impl's method: the trait's has them.
   InImpl { span: TextRange },
 }
+
+/// A type's function (`impl T { f g(...) }`) that can't be, and where its name is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeFunctionProblem {
+  /// `f g(self)`: a method, which belongs in a trait's impl.
+  TakesSelf { span: TextRange, ty: String },
+  /// `f decode(...)`: a name the built-in conversions have.
+  Reserved {
+    span: TextRange,
+    ty: String,
+    name: String,
+  },
+  /// A second `T::g`.
+  Twice {
+    span: TextRange,
+    ty: String,
+    name: String,
+  },
+}
+
+/// The names of the built-in conversions every struct and enum has, which a type's own
+/// function can't have (`Point::decode(text)`).
+pub const CONVERSIONS: [&str; 5] = ["decode", "encode", "from_json", "to_json", "from_row"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum FunctionIs {
@@ -223,6 +254,9 @@ impl Database {
   /// them adds its part (`MODULE_PRELUDES`).
   pub(crate) fn lower_prelude(&mut self, modules: &[String]) {
     self.prelude_start = Some(self.next_expr());
+    // (The prelude's type functions aren't the program's: one of the program's own `Set`
+    // hides the prelude's `Set` and its functions.)
+    let program_type_functions = std::mem::take(&mut self.type_functions);
     let refs = self.ref_expr_hir_idx_by_span.clone();
     let mut source = crate::PRELUDE.to_string();
     for (module, part) in crate::MODULE_PRELUDES {
@@ -310,6 +344,35 @@ impl Database {
         self.define(name, stmt);
       }
     }
+    self.type_functions = program_type_functions;
+    self.resolve_type_functions();
+  }
+
+  /// Each path `T::g` that names a type's function (`impl T { f g(..) }`, lowered as a
+  /// function named `T::g`) made a reference to it: `Set::of`, `m::Set::of` (linked as
+  /// `m/Set` and `of`) or the prelude's `f64::from_bits`.
+  fn resolve_type_functions(&mut self) {
+    let is_function = |db: &Self, name: &str| {
+      db.defs
+        .get(name)
+        .is_some_and(|&at| matches!(db.stmts.get(at), Some((_, Stmt::FunctionDef { .. }))))
+    };
+    let found: Vec<(DatabaseIdx, String)> = self
+      .exprs
+      .iter()
+      .filter_map(|(idx, expr)| match expr {
+        Expr::PathRef { path, .. } if path.len() > 1 => {
+          let joined = path.join("::");
+          is_function(self, &joined).then_some((idx, joined))
+        }
+        _ => None,
+      })
+      .collect();
+    for (idx, name) in found {
+      if let Expr::PathRef { path, .. } = &mut self.exprs[idx] {
+        *path = vec![name];
+      }
+    }
   }
 
   /// The module `idx` was lowered from, if it's from one linked into the program rather
@@ -363,6 +426,14 @@ impl Database {
   /// default it gives.
   pub fn default_problems(&self, body: &DatabaseIdx) -> &[DefaultProblem] {
     self.default_problems.get(body).map_or(&[], Vec::as_slice)
+  }
+
+  /// What's wrong with the type function whose body is `body`.
+  pub fn type_function_problems(&self, body: &DatabaseIdx) -> &[TypeFunctionProblem] {
+    self
+      .type_function_problems
+      .get(body)
+      .map_or(&[], Vec::as_slice)
   }
 
   /// What's wrong in the program's byte literals.
@@ -665,6 +736,12 @@ impl Database {
         }
       }
     }
+    // `impl T { f g(..) }`: a top-level function named `T::g` for each.
+    if let ast::Stmt::ImplDef(def) = &ast {
+      if def.trait_name().is_none() {
+        return self.lower_type_functions(def);
+      }
+    }
     // `enum E { A { .. }, B }`: a struct per variant, named `E::A` and `E::B`. The type
     // checker groups them back into `E`, the union of its variants.
     if let ast::Stmt::EnumDef(def) = &ast {
@@ -748,6 +825,69 @@ impl Database {
     before.extend(self.lower_stmt(ast));
     before.extend(defaults);
     before
+  }
+
+  /// `impl T { f g(..) }`, a type's own functions (docs/design/type-functions.md): each an
+  /// ordinary top-level function named `T::g`, after the functions giving its defaults.
+  fn lower_type_functions(&mut self, def: &ast::stmt::ImplDef) -> Vec<Stmt> {
+    let Some(ty) = def.target_type() else {
+      return Vec::new();
+    };
+    let ty = ty.text().to_string();
+    let mut stmts = Vec::new();
+    for method in def.methods() {
+      let Some(function) = method.function_def() else {
+        continue;
+      };
+      let Some(name) = function.name() else {
+        continue;
+      };
+      let full = format!("{}::{}", ty, name.text());
+      let span = name.text_range();
+      let mut problems = Vec::new();
+      if function.params().next().is_some_and(|p| p.text() == "self") {
+        problems.push(TypeFunctionProblem::TakesSelf {
+          span,
+          ty: ty.clone(),
+        });
+      }
+      if CONVERSIONS.contains(&name.text()) {
+        problems.push(TypeFunctionProblem::Reserved {
+          span,
+          ty: ty.clone(),
+          name: name.text().to_string(),
+        });
+      }
+      if !self.type_functions.insert(full.clone()) {
+        problems.push(TypeFunctionProblem::Twice {
+          span,
+          ty: ty.clone(),
+          name: name.text().to_string(),
+        });
+      }
+      let type_params = ast::expr::Function::from(function.clone()).type_params();
+      stmts.extend(self.lower_parameter_defaults(
+        &full,
+        &type_params,
+        function.params().map(|p| p.text().to_string()).collect(),
+        function.param_types(),
+        function.param_defaults(),
+      ));
+      self.function_is = FunctionIs::Definition;
+      self.function_name = Some(full.clone());
+      let value = self.lower_function(function.into());
+      if let Expr::Function { body, .. } = &self.exprs[value] {
+        if !problems.is_empty() {
+          self.type_function_problems.insert(*body, problems);
+        }
+      }
+      stmts.push(Stmt::FunctionDef {
+        name: full,
+        value,
+        pub_vis: true,
+      });
+    }
+    stmts
   }
 
   /// The functions that give a function's parameters' defaults.
@@ -1863,7 +2003,10 @@ impl Database {
   }
 
   fn lower_function(&mut self, ast: ast::expr::Function) -> DatabaseIdx {
-    let name = ast.name().map(|name| name.text().to_string());
+    let name = self
+      .function_name
+      .take()
+      .or_else(|| ast.name().map(|name| name.text().to_string()));
     let mut defaults = ast.param_defaults();
     let function_is = std::mem::take(&mut self.function_is);
     let mut problems = Vec::new();
