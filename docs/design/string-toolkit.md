@@ -1,6 +1,7 @@
 # The rest of the string toolkit
 
-Status: planned.
+Status: built, all four steps. Users' docs: the reference pages (`site/.../reference/strings.md`,
+`prelude.md`).
 
 Asked for in [jharrilim/duckstruct#65](https://github.com/jharrilim/duckstruct/issues/65): the
 string verbs programs write by hand after the core ones, code points, and numbers written to a
@@ -37,9 +38,11 @@ All methods, with no `use`:
 
 - **In the prelude where it can be.** Most are a few lines over `split`, `index_of`, `slice` and
   `length` (`split_once`, `count`, `replace_first`, `pad_start`, `lines`), so both backends agree
-  without code of their own. Built in: `trim_start` and `trim_end` (beside `trim`), `index_of`'s
-  `from`, `code`, `from_code` and `to_fixed`, which need what the language can't write or would
-  be slow written in it.
+  without code of their own. Built in: `trim_start` and `trim_end` (beside `trim`) and `index_of`'s
+  `from`. `code`, `from_code` and `to_fixed` are prelude code over leaves both backends implement
+  (`__code_of` and `__from_code`, which `json` has too, and `__fixed`), as they need what the
+  language can't write. The three methods that give an `Option` (`split_once`, `strip_prefix`,
+  `strip_suffix`) are a trait of their own, so a program's own `Option` hides only them.
 - **Positions and widths count characters** (code points), as every string method does.
 - **No tuples, so `split_once` gives an object**: `Option<{ before, after }>`, `None` without the
   separator, read with a `match` as `strip_prefix`'s `Option` is.
@@ -82,4 +85,4 @@ All methods, with no `use`:
 1. The prelude methods.
 2. The built-ins: `trim_start`, `trim_end`, `index_of`'s `from`, `code`, `from_code`.
 3. Numbers: `to_fixed`, `to_hex`.
-4. Docs: the strings page, a numbers section on the prelude page.
+4. Docs: the strings page (numbers as text included) and the prelude page.
