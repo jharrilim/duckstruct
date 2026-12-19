@@ -1,0 +1,30 @@
+-- folders
+home /h/me, config /h/me/.config, cache /h/me/.cache, data /h/me/.local/share, temp /tmp
+home /h/me/, config /x/conf, cache /h/me/.cache, data /x/data, temp /t/x
+true
+-- who and where
+linux
+true
+true
+true
+true
+-- which
+true
+none
+/bin/sh
+none
+none
+none
+-- absolute
+/tmp/b
+/x/y
+/tmp
+-- shell_quote
+plain-word_1.txt -> true
+'' -> true
+'two words' -> true
+'it'"'"'s' -> true
+'"$HOME" `x` \ ; | & * ?' -> true
+'é' -> true
+'a
+b' -> true

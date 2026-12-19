@@ -104,11 +104,20 @@ pub(crate) enum StrMethod {
   /// The `json` module's `__json_quote(text)`: the text as a JSON string, in quotes, with `"`,
   /// `\` and control characters escaped as `json`'s writer escapes them.
   JsonQuote,
+  /// The `os` module's `__os_info(what)`: a text about the system or the user, from `system.c`
+  /// (`ds_system_info`); `__os_can_run(path)`, 1 when the program may execute `path`, a file;
+  /// and `__os_pid()`, its process ID (`getpid`).
+  SysInfo,
+  CanRun,
+  Pid,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
   /// `arc4random` does, so most draws are a load.
   RandomU32,
 }
+
+/// The functions of `system.c`, which a program that calls one is linked with.
+pub(crate) const SYSTEM_FUNCTIONS: [&str; 2] = ["ds_system_info", "ds_system_can_run"];
 
 /// The bytes `__fixed` writes into: the most `%.*f` writes for an `f64` with 100 places, and
 /// its NUL.
@@ -178,6 +187,9 @@ impl StrMethod {
       StrMethod::Cwd => "__os_cwd",
       StrMethod::Chdir => "__os_chdir",
       StrMethod::JsonQuote => "__json_quote",
+      StrMethod::SysInfo => "__os_info",
+      StrMethod::CanRun => "__os_can_run",
+      StrMethod::Pid => "__os_pid",
     }
   }
 
@@ -198,6 +210,8 @@ impl StrMethod {
       StrMethod::LocalOffset,
       StrMethod::Chdir,
       StrMethod::JsonQuote,
+      StrMethod::SysInfo,
+      StrMethod::CanRun,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -218,6 +232,7 @@ impl StrMethod {
         | StrMethod::RandomBytes
         | StrMethod::LocalOffset
         | StrMethod::Fixed
+        | StrMethod::SysInfo
     )
   }
 
@@ -1022,6 +1037,28 @@ impl<'ctx> Rc<'_, 'ctx> {
         e(b.build_return(Some(&minutes))).map(|_| ())
       }),
       // `getcwd(NULL, 0)` allocates what it needs, on Linux and macOS alike: copied, then freed.
+      StrMethod::SysInfo => self.str_fn(&name, ptr.into(), &[f64_t.into()], |rc, b, f| {
+        let i64_t = rc.context.i64_type();
+        let info = rc.libc(SYSTEM_FUNCTIONS[0], ptr.fn_type(&[f64_t.into()], false));
+        let what = f.get_nth_param(0).unwrap();
+        let v = returned(e(b.build_call(info, &[what.into()], "v"))?)?.into_pointer_value();
+        let strlen = rc.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
+        let len = returned(e(b.build_call(strlen, &[v.into()], "len"))?)?.into_int_value();
+        let r = rc.call_ptr(b, rc.str_from()?, &[v.into(), len.into()])?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::CanRun => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
+        let can = rc.libc(SYSTEM_FUNCTIONS[1], f64_t.fn_type(&[ptr.into()], false));
+        let r = returned(e(b.build_call(can, &[param_ptr(f, 0).into()], "r"))?)?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::Pid => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {
+        let i32_t = rc.context.i32_type();
+        let getpid = rc.libc("getpid", i32_t.fn_type(&[], false));
+        let pid = returned(e(b.build_call(getpid, &[], "pid"))?)?.into_int_value();
+        let r = e(b.build_signed_int_to_float(pid, f64_t, "pid"))?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
       StrMethod::Cwd => self.str_fn(&name, ptr.into(), &[], |rc, b, f| {
         let i64_t = rc.context.i64_type();
         let getcwd = rc.libc("getcwd", ptr.fn_type(&[ptr.into(), i64_t.into()], false));

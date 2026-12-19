@@ -44,6 +44,10 @@ pub const PROCESS_C: &str = include_str!("process.c");
 /// one, whose `net.c`, `cancel.c` and `process.c` are compiled with `DS_SIGNALS`.
 pub const SIGNALS_C: &str = include_str!("signals.c");
 
+/// The `os` module's questions about the system and the user (`__os_info`, `__os_can_run`):
+/// linked too into a program that asks one.
+pub const SYSTEM_C: &str = include_str!("system.c");
+
 /// The `file` module's folders and paths: linked too into a program that uses them, whose
 /// `net.c` is compiled with `DS_FILES`.
 pub const FILES_C: &str = include_str!("files.c");
