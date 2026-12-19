@@ -493,18 +493,6 @@ impl TyCheck {
     let hir_db = Rc::clone(&self.hir_db);
     for problem in hir_db.type_function_problems(body) {
       self.diagnostics.push(match problem {
-        hir::TypeFunctionProblem::TakesSelf { span, ty } => Diagnostic::error(
-          "type::type_function",
-          format!("a function of `{}` can't take `self`", ty),
-          *span,
-        )
-        .with_primary_label(
-          "`impl` without a trait holds functions called as `Type::name(...)`".to_string(),
-        )
-        .with_help(format!(
-          "put a method in a trait, and implement it with `impl Trait for {}`",
-          ty
-        )),
         hir::TypeFunctionProblem::Reserved { span, ty, name } => Diagnostic::error(
           "type::type_function",
           format!("`{}::{}` is built in", ty, name),
@@ -514,7 +502,7 @@ impl TyCheck {
         .with_help("give the function another name".to_string()),
         hir::TypeFunctionProblem::Twice { span, ty, name } => Diagnostic::error(
           "type::type_function",
-          format!("`{}` already has a function `{}`", ty, name),
+          format!("`{}` already has a method or function `{}`", ty, name),
           *span,
         )
         .with_primary_label("declared again here".to_string())

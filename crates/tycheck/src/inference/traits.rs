@@ -95,6 +95,29 @@ impl TyCheck {
     }
 
     if !self.is_allowed_trait_impl_target(scope, for_type) {
+      // `impl T { f g(self) }`: methods of the type's own.
+      if hir::own_trait_type(trait_name).is_some() {
+        let number = crate::typed_hir::NumTy::from_name(for_type).is_some();
+        self.diagnostics.push(
+          Diagnostic::error(
+            "type::impl_target",
+            format!("`{shown_type}` can't have methods of its own"),
+            fallback_span,
+          )
+          .with_primary_label(if number {
+            "a method is for every number type alike".to_string()
+          } else {
+            format!("`{shown_type}` is not a struct, an enum or a built-in type")
+          })
+          .with_help(if number {
+            "write them in `impl number { .. }`".to_string()
+          } else {
+            "give methods to structs, enums, `number`, `string`, `bytes`, `boolean` or `array`"
+              .to_string()
+          }),
+        );
+        return Vec::new();
+      }
       self.diagnostics.push(
         Diagnostic::error(
           "type::impl_target",
@@ -292,11 +315,20 @@ impl TyCheck {
       }
       if self.hir_db.in_scope(self.origin.as_deref(), trait_name)
         || self.comes_with_type(trait_name, &for_type)
+        || hir::own_trait_type(trait_name).is_some()
       {
         in_scope.push((trait_name, *fn_idx, include_receiver));
       } else {
         elsewhere.get_or_insert(trait_name);
       }
+    }
+    // A type's own method comes before a trait's of the same name.
+    if let Some(at) = in_scope
+      .iter()
+      .position(|(t, ..)| hir::own_trait_type(t).is_some())
+    {
+      in_scope.swap(0, at);
+      in_scope.truncate(1);
     }
     match (in_scope.as_slice(), elsewhere) {
       ([(t, idx, include_receiver)], _) => {

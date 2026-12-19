@@ -1,0 +1,66 @@
+// A type's own methods: `impl T { f m(self) }`, called as `value.m()`.
+
+struct Point { x: number, y: number }
+
+impl Point {
+  f origin() = Point { x: 0, y: 0 }
+  f shift(self, dx: number, dy: number = 0) = Point { x: self.x + dx, y: self.y + dy }
+  f sum(self) = self.x + self.y
+}
+
+// A second block, whose methods call the first's.
+impl Point {
+  f doubled(self) = self.shift(self.x, self.y)
+}
+
+enum Shape { Circle { r: number }, Square { side: number } }
+
+impl Shape {
+  f unit() = Shape::Square { side: 1 }
+  f area(self) = match self { Shape::Circle { r } => r * r * 3, Shape::Square { side } => side * side }
+}
+
+struct Pair<A, B> { first: A, second: B }
+
+impl Pair {
+  f swap(self) = Pair { first: self.second, second: self.first }
+}
+
+impl string { f shout(self) = self.to_uppercase() + "!" }
+impl number { f half(self) = self / 2 }
+impl array { f total(self) = for x in self |0| |t| t + x }
+impl boolean { f yes(self) = if self { "yes" } else { "no" } }
+impl bytes { f first(self) = self[0] }
+
+// A type's own method comes before a trait's of the same name.
+trait Named { f name(self): string; }
+struct Dog { n: string }
+impl Named for Dog { f name(self) = "trait " + self.n }
+impl Dog { f name(self) = "own " + self.n }
+
+// Called on values whose types aren't known here.
+f areas(xs) = for s in xs { s.area() }
+f sums(ps) = for p in ps { p.sum() }
+
+struct Input { text: string, xs: [number], b: boolean }
+let input = match Input::decode("{\"text\": \"hey\", \"xs\": [1, 2, 3], \"b\": true}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { text: "", xs: [], b: false },
+}
+
+let p = Point::origin().shift(input.xs[0], dy = input.xs[1])
+print(p)
+print(p.sum())
+print(p.doubled())
+print(p.shift(5))
+print(Shape::Circle { r: input.xs[1] }.area())
+print(Shape::unit().area())
+print(areas([Shape::Circle { r: 1 }, Shape::Square { side: input.xs[2] }]))
+print(sums([p, p.doubled()]))
+print(Pair { first: input.xs[0], second: input.text }.swap())
+print(input.text.shout())
+print(input.xs[2].half())
+print(input.xs.total())
+print(input.b.yes())
+print(input.text.to_bytes().first())
+print(Dog { n: input.text }.name())

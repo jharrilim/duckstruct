@@ -143,8 +143,12 @@ const MISTAKES: &[(&str, &str)] = &[
     "struct Duck { name: string }\nlet ducks = [Duck { name: \"Dot\" }]\nprint(ducks.sort_by(f(d) = d.name == \"Dot\").length())",
   ),
   (
-    "a type's function taking self",
-    "struct Point { x: number }\nimpl Point { f norm(self) = self.x }\nprint(Point { x: 1 }.x)",
+    "a number type's own method",
+    "impl f64 { f half(self) = self / 2.0 }\nprint(1)",
+  ),
+  (
+    "a type's method and function of one name",
+    "struct Point { x: number }\nimpl Point {\n  f norm(self) = self.x\n  f norm() = 0\n}\nprint(Point { x: 1 }.norm())",
   ),
   (
     "a type's function named as a conversion",
