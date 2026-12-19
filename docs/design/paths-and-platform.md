@@ -68,7 +68,9 @@ in it.
 - **A path's parts, as Rust names them:** a trailing `/` doesn't make another part
   (`filename("a/b/")` is `"b"`); a name that starts with `.` and has no other `.` has no
   extension (`stem(".bashrc")` is `".bashrc"`); a name that ends with `.` has the extension `""`.
-  `parent` of a lone name is `""`, and of `"/"` is `"/"`.
+  `parent` of a lone name is `""`, and of `"/"` is `"/"`. Like Python's `dirname`, `parent`
+  takes off the last part as written: `parent("./a/./b")` is `"./a/."`, and `normalize` first
+  gives `"a"`.
 - **`normalize` works on the text, not the disk:** `a/../b` is `b` even if `a` is a link.
   `..` at the start of a relative path stays (`../a`), and `/..` is `/`. An empty path is `.`.
 - **Wildcards:** `*` is any run of characters but `/`, `**` as a whole part is any number of parts

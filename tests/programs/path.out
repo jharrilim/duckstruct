@@ -1,0 +1,51 @@
+"": parent "", filename "", stem "", extension "", absolute false, normalized "."
+"/": parent "/", filename "", stem "", extension "", absolute true, normalized "/"
+"//": parent "/", filename "", stem "", extension "", absolute true, normalized "/"
+"a": parent "", filename "a", stem "a", extension "", absolute false, normalized "a"
+"/a": parent "/", filename "a", stem "a", extension "", absolute true, normalized "/a"
+"a/b/c": parent "a/b", filename "c", stem "c", extension "", absolute false, normalized "a/b/c"
+"a/b/": parent "a", filename "b", stem "b", extension "", absolute false, normalized "a/b"
+"/a//b///": parent "/a", filename "b", stem "b", extension "", absolute true, normalized "/a/b"
+"./a/./b": parent "./a/.", filename "b", stem "b", extension "", absolute false, normalized "a/b"
+"a/../../b": parent "a/../..", filename "b", stem "b", extension "", absolute false, normalized "../b"
+"/../a": parent "/..", filename "a", stem "a", extension "", absolute true, normalized "/a"
+"../x/..": parent "../x", filename "..", stem "..", extension "", absolute false, normalized ".."
+"dir/.bashrc": parent "dir", filename ".bashrc", stem ".bashrc", extension "", absolute false, normalized "dir/.bashrc"
+"a.tar.gz": parent "", filename "a.tar.gz", stem "a.tar", extension "gz", absolute false, normalized "a.tar.gz"
+"a.": parent "", filename "a.", stem "a", extension "", absolute false, normalized "a."
+"..": parent "", filename "..", stem "..", extension "", absolute false, normalized ".."
+"dü/ñame.tëxt": parent "dü", filename "ñame.tëxt", stem "ñame", extension "tëxt", absolute false, normalized "dü/ñame.tëxt"
+"a/b/..": parent "a/b", filename "..", stem "..", extension "", absolute false, normalized "a"
+-- join
+"a" + "b" = "a/b"
+"a/" + "b" = "a/b"
+"a" + "/etc" = "/etc"
+"" + "b" = "b"
+"a" + "" = "a"
+"/" + "x" = "/x"
+-- matches
+"main.ds" ~ "*.ds": true
+"src/main.ds" ~ "*.ds": false
+"src/main.ds" ~ "src/*.ds": true
+"src/a/b/c.ds" ~ "src/**/*.ds": true
+"src/c.ds" ~ "src/**/*.ds": true
+"src/.hidden/c.ds" ~ "src/**/*.ds": false
+".env" ~ "*": false
+".env" ~ ".*": true
+"a1" ~ "a?": true
+"a" ~ "a?": false
+"b" ~ "[abc]": true
+"d" ~ "[a-c]": false
+"d" ~ "[!a-c]": true
+"]" ~ "[]]": true
+"a*" ~ "a\*": true
+"ab" ~ "a\*": false
+"[" ~ "[": true
+"ü.txt" ~ "?.txt": true
+"aXbXc" ~ "a*b*c": true
+"/abs/x" ~ "/abs/*": true
+-- known
+src/main.ds
+a/c
+txt
+true
