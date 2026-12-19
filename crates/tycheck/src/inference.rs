@@ -103,6 +103,8 @@ pub struct TyCheck {
   names: names::Names,
   /// Built-in methods on primitives (e.g. array `length`), from `duckstruct-std` when compiling.
   pub(crate) primitive_methods: Option<&'static [PrimitiveMethodDescriptor]>,
+  /// Whether the expression being checked is the prelude's code.
+  prelude_code: bool,
   trait_requirements: FxIndexMap<String, FxIndexMap<String, usize>>,
   impl_registry: FxHashSet<(String, String)>,
   pub(crate) trait_impl_methods: FxHashMap<(String, String, String), TypedDatabaseIdx>,
@@ -242,6 +244,12 @@ const RED_ZONE: usize = 256 * 1024;
 const STACK_SEGMENT: usize = 4 * 1024 * 1024;
 
 impl TyCheck {
+  /// Whether this is the prelude's code, checked without knowing of any built-in method
+  /// (as the checker's own tests check): its calls of them are taken on trust.
+  pub(crate) fn trusts_builtins(&self) -> bool {
+    self.primitive_methods.is_none() && self.prelude_code
+  }
+
   pub fn new(hir_db: hir::Database) -> Self {
     let struct_names = hir_db
       .defs_iter()
@@ -337,6 +345,7 @@ impl TyCheck {
       diagnostics,
       names: names::Names::default(),
       primitive_methods: None,
+      prelude_code: false,
       trait_requirements,
       impl_registry: FxHashSet::default(),
       trait_impl_methods: FxHashMap::default(),
@@ -897,9 +906,11 @@ impl TyCheck {
     let module = hir_db.module_of(*expr_idx);
     let outer = (self.code_module.as_deref() != module)
       .then(|| std::mem::replace(&mut self.code_module, module.map(Rc::from)));
+    let prelude_code = std::mem::replace(&mut self.prelude_code, hir_db.is_from_prelude(*expr_idx));
     let typed = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
+    self.prelude_code = prelude_code;
     if let Some(outer) = outer {
       self.code_module = outer;
     }
@@ -2281,12 +2292,17 @@ impl TyCheck {
             Some(n) => format!("`{}`'s `{}` parameter", n, param_name),
             None => format!("this function's `{}` parameter", param_name),
           };
-          if let Some((title, label)) = Ty::parameter_argument_constraint_message(
-            &actual,
-            &required,
-            &object_label,
-            Some(&param),
-          ) {
+          // A number, string or boolean is told as what it is, not as the object of its trait
+          // methods it meets a shape as.
+          let own = self.ty_db.expr(arg_idx).ty();
+          let shown = if matches!(own, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_)) {
+            &own
+          } else {
+            &actual
+          };
+          if let Some((title, label)) =
+            Ty::parameter_argument_constraint_message(shown, &required, &object_label, Some(&param))
+          {
             misfit = true;
             let mut d =
               Diagnostic::error("type::argument", title, arg_ast.span()).with_primary_label(label);
@@ -2520,6 +2536,19 @@ impl TyCheck {
       }
       // Callee inferred to Error (e.g. undefined identifier): message names the callee from AST.
       TypedExpr::Error => {
+        // The prelude's use of a built-in function, checked without knowing of any (the
+        // built-ins it calls are its own, and the externals a program is checked with have
+        // them).
+        if let Some(name) = Self::function_call_callee_display_name(ast)
+          .filter(|n| self.prelude_code && n.starts_with("__"))
+        {
+          // Called by its name, as the externals are.
+          let callee = self.ty_db.alloc(TypedExpr::VariableRef {
+            var: name,
+            ty: Ty::Generic,
+          });
+          return self.opaque_call(&callee, args);
+        }
         // A name that isn't defined; anything else in error was reported already.
         if let Some(name) =
           Self::function_call_callee_display_name(ast).filter(|name| scope.is_too_early(name))

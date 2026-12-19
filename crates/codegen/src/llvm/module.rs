@@ -184,10 +184,19 @@ pub(crate) fn declare_runtime<'ctx>(
   external_names.sort();
   for (name, param_count) in external_names {
     // `assert`, what it's written with, and the leaves lowered inline (`json`'s writer, `log`'s
-    // stderr and environment) are generated where they're called.
+    // stderr and environment, code points, `to_fixed`) are generated where they're called.
     if matches!(
       name.as_str(),
-      "assert" | WRITTEN | STOP | HERE | "__json_text" | "__log_write" | "__log_env"
+      "assert"
+        | WRITTEN
+        | STOP
+        | HERE
+        | "__json_text"
+        | "__log_write"
+        | "__log_env"
+        | "__code_of"
+        | "__from_code"
+        | "__fixed"
     ) {
       continue;
     }

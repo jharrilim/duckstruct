@@ -30,12 +30,21 @@ Duckstruct.Lib.Primitive.Str =
         var b = end === undefined ? chars.length : position(end, chars.length);
         return b > a ? chars.slice(a, b).join("") : "";
       },
-      index_of: function (s, t) {
-        var at = s.indexOf(t);
-        return at < 0 ? -1 : Array.from(s.slice(0, at)).length;
+      // Searched from character `from` (0 by default), which is a UTF-16 unit index there.
+      index_of: function (s, t, from) {
+        var chars = Array.from(s);
+        var skip = from === undefined ? 0 : position(from, chars.length);
+        var start = chars.slice(0, skip).join("").length;
+        var at = s.indexOf(t, start);
+        return at < 0 ? -1 : skip + Array.from(s.slice(start, at)).length;
       },
-      split: function (s, sep) {
-        return sep === "" ? Array.from(s) : s.split(sep);
+      // With `times`, cut at most that many times: the pieces after them are joined back.
+      split: function (s, sep, times) {
+        var pieces = sep === "" ? Array.from(s) : s.split(sep);
+        if (times === undefined) return pieces;
+        var cuts = position(times, pieces.length);
+        if (pieces.length <= cuts + 1) return pieces;
+        return pieces.slice(0, cuts).concat([pieces.slice(cuts).join(sep)]);
       },
       chars: function (s) {
         return Array.from(s);
@@ -46,6 +55,42 @@ Duckstruct.Lib.Primitive.Str =
         while (a < b && isTrimmed(s[a])) a++;
         while (b > a && isTrimmed(s[b - 1])) b--;
         return s.slice(a, b);
+      },
+      // The prelude's `to_fixed` of a finite `x`: its exact value, from the double's bits,
+      // rounded half to even as C's `printf("%.*f")` rounds (JavaScript's `toFixed` rounds a
+      // tie up, and writes an exponent from 1e21).
+      __fixed: function (x, places) {
+        var p = position(places, 100);
+        var neg = x < 0;
+        var view = new DataView(new ArrayBuffer(8));
+        view.setFloat64(0, neg ? -x : x);
+        var hi = view.getUint32(0);
+        var bits = (hi >>> 20) & 0x7ff;
+        var m = (BigInt(hi & 0xfffff) << 32n) | BigInt(view.getUint32(4));
+        var e = bits === 0 ? -1074 : bits - 1075;
+        if (bits !== 0) m |= 1n << 52n;
+        // x * 10^p = num / den, exactly.
+        var num = m * 10n ** BigInt(p);
+        var den = 1n;
+        if (e >= 0) num <<= BigInt(e);
+        else den <<= BigInt(-e);
+        var q = num / den;
+        var twice = (num % den) * 2n;
+        if (twice > den || (twice === den && (q & 1n) === 1n)) q += 1n;
+        var digits = q.toString().padStart(p + 1, "0");
+        var whole = digits.slice(0, digits.length - p);
+        var text = p > 0 ? whole + "." + digits.slice(digits.length - p) : whole;
+        return neg ? "-" + text : text;
+      },
+      trim_start: function (s) {
+        var a = 0;
+        while (a < s.length && isTrimmed(s[a])) a++;
+        return s.slice(a);
+      },
+      trim_end: function (s) {
+        var b = s.length;
+        while (b > 0 && isTrimmed(s[b - 1])) b--;
+        return s.slice(0, b);
       },
       // One character at a time, so `Σ` at a word's end is `σ` as on LLVM (JavaScript's
       // own whole-string conversion would make it `ς`).

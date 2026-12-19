@@ -227,6 +227,33 @@ fn stop_ty() -> Ty {
   }
 }
 
+/// `__code_of(text)`: the code point of its first character, `-1` for `""` (the prelude's
+/// `code`, and `json`'s).
+fn code_of_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::i32())),
+  }
+}
+
+/// `__from_code(n)`: the character with code point `n`, which the prelude's `from_code` checks
+/// is one.
+fn from_code_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number()],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
+/// `__fixed(x, places)`: `x` with `places` digits after the point (the prelude's `to_fixed`, which
+/// writes `nan` and the infinities itself).
+fn fixed_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::number(), Ty::number()],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}
+
 /// `__here()`: where it's called, which the checker works out.
 fn here_ty() -> Ty {
   Ty::Function {
@@ -245,6 +272,9 @@ register_stdlib! {
       __written = written_ty, backends = ALL;
       __stop = stop_ty, backends = ALL;
       __here = here_ty, backends = ALL;
+      __code_of = code_of_ty, backends = ALL;
+      __from_code = from_code_ty, backends = ALL;
+      __fixed = fixed_ty, backends = ALL;
     }
   }
   modules {

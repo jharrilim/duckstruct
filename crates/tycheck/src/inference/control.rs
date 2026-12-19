@@ -682,6 +682,9 @@ impl TyCheck {
             init_ty.deconst()
           } else if init_ty.has_open_map() && Self::stays(&known_acc_ty, &body_ty) {
             known_acc_ty.clone()
+          } else if self.trusts_builtins() && body_ty.has_unknown() {
+            // What the prelude's built-in method calls give isn't known here.
+            init_ty.deconst()
           } else if !init_ty.type_eq(&body_ty) {
             let (message, label) = if from_first {
               (

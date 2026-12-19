@@ -9,16 +9,28 @@ positions count characters, not bytes, so text beyond ASCII works as you'd expec
 | Method | Gives |
 |---|---|
 | `s.length()` | how many characters |
+| `s.is_empty()` | whether it's `""` |
 | `s.slice(start, end)` | the characters from `start` up to `end`; `end` can be left out |
-| `s.index_of(t)` | where `t` first starts, or `-1` |
+| `s.truncate(width)` | the first `width` characters |
+| `s.index_of(t, from)` | where the first `t` at or after character `from` starts, or `-1`; `from` can be left out |
+| `s.last_index_of(t)` | where the last `t` starts, or `-1` |
+| `s.count(t)` | how many times `t` is in it, not overlapping |
 | `s.contains(t)`, `s.starts_with(t)`, `s.ends_with(t)` | whether it does |
-| `s.split(sep)` | the pieces between each `sep` (the characters, when `sep` is `""`) |
+| `s.starts_with_ignoring_case(t)`, `s.ends_with_ignoring_case(t)`, `s.equals_ignoring_case(t)` | the same, with case ignored |
+| `s.split(sep, times)` | the pieces between each `sep` (the characters, when `sep` is `""`); with `times`, split at most that many times, the rest in the last piece |
+| `s.words()` | the pieces between runs of whitespace, none of them empty |
+| `s.lines()` | the lines, split at `\n` or `\r\n` |
 | `s.chars()` | the characters, as an array |
-| `s.trim()` | the string without spaces, tabs or newlines at either end |
+| `s.trim()`, `s.trim_start()`, `s.trim_end()` | the string without whitespace at both ends, the start, or the end |
+| `s.trim_matches(chars)` | the string without any of the characters of `chars` at either end |
+| `s.strip_prefix(t)`, `s.strip_suffix(t)` | `Option::Some { value }` with the string without `t` at the start or end, or `Option::None` when it isn't there |
+| `s.pad_start(width, fill)`, `s.pad_end(width, fill)` | the string filled to `width` characters with `fill` (a space if left out) at the start or end |
 | `s.repeat(n)` | `n` copies joined together |
 | `s.replace(from, to)` | the string with every `from` swapped for `to` |
+| `s.replace_first(from, to)` | the string with the first `from` swapped for `to` |
 | `s.to_number()` | `Option::Some { value }` with the number `s` writes, or `Option::None` |
 | `s.to_uppercase()`, `s.to_lowercase()` | the string in upper or lower case |
+| `s.code()` | the first character's code point, or `-1` for `""` |
 
 ```duckstruct
 let word = "héllo🦆"
@@ -27,12 +39,18 @@ print(word.length())            // 6
 print(word.slice(1, 4))         // éll
 print(word.slice(5))            // 🦆
 print(word.index_of("l"))       // 2
+print(word.index_of("l", 3))    // 3
+print(word.last_index_of("l"))  // 3
+print(word.count("l"))          // 2
 print(word.contains("llo"))     // true
 print("a,b,c".split(",").length())   // 3
 print("  hi \n".trim())         // hi
 print("ab".repeat(3))           // ababab
 print("a-b-c".replace("-", "+")) // a+b+c
+print("a-b-c".replace_first("-", "+")) // a+b-c
 print(word.to_uppercase())      // HÉLLO🦆
+print("7".pad_start(3, "0"))    // 007
+print("Duck".equals_ignoring_case("DUCK"))  // true
 for c in "duck".chars() print(c)
 ```
 
@@ -42,6 +60,73 @@ When the string is known as the program is compiled, so are these methods' resul
 
 Positions are rounded down and kept within the string, so `slice` never fails:
 `"abc".slice(1, 100)` is `"bc"`, and a negative position means the start.
+
+## Splitting
+
+`split` splits at every `sep`. Given `times` as well, it splits at most that many times, from
+the start, and leaves the rest whole in the last piece:
+
+```duckstruct
+f setting(line: string) = match line.split("=", 1) {
+  [name, value] => name.trim() + " is " + value.trim(),
+  _ => line + " sets nothing",
+}
+
+print(setting("name = duck"))      // name is duck
+print(setting("a=b=c"))            // a is b=c
+print(setting("quack"))            // quack sets nothing
+print("a:b:c:d".split(":", 2))     // ["a", "b", "c:d"]
+print("  one\ttwo \n three ".words())  // ["one", "two", "three"]
+print("a\r\nb\n\nc\n".lines())       // ["a", "b", "", "c"]
+```
+
+`times` is rounded down, and a `times` of 0 or less gives the whole string, as one piece.
+With a `sep` of `""`, the first `times` characters are pieces of their own:
+`"duck".split("", 2)` is `["d", "u", "ck"]`. `lines` has no empty last line after a final line break, and a `\r` on its own doesn't end
+one. The lines of `""` are `[]`.
+
+## Trimming and padding
+
+Whitespace, to `trim`, `trim_start`, `trim_end` and `words`, is a space, a tab, `\n`, `\r`,
+and the vertical tab and form feed. `trim_matches` takes off the characters you give it
+instead, and `strip_prefix` and `strip_suffix` take off a whole string once:
+
+```duckstruct
+print("--==duck==--".trim_matches("-="))   // duck
+print("  hi  ".trim_start() + "|")         // hi  |
+
+f unquoted(s: string) = match s.strip_prefix("'") {
+  Option::Some { value } => value,
+  Option::None => s,
+}
+
+print(unquoted("'quack"))                  // quack
+print("7".pad_start(4, "ab"))              // aba7
+print("duck".pad_end(6) + "|")             // duck  |
+print("duckling".truncate(4))              // duck
+```
+
+A `fill` of several characters is repeated and cut to fit. A `width` no more than the
+string's length, or a `fill` of `""`, gives the string as it is.
+
+## Ignoring case
+
+The `_ignoring_case` methods compare the strings as `to_lowercase` makes them, one
+character at a time: `"Straße".equals_ignoring_case("STRASSE")` is `false`, as `ß`
+lowercases to itself.
+
+## Code points
+
+`s.code()` is the code point of the first character: `"é".code()` is `233`. `from_code(n)`
+is a function, not a method, and gives the character with code point `n`. A number that
+isn't a code point (below 0, above `0x10FFFF`, a surrogate, or not whole) gives U+FFFD, the
+replacement character `�`:
+
+```duckstruct
+print("🦆".code())             // 129414
+print(from_code(129414))       // 🦆
+print(from_code(-1).code())    // 65533
+```
 
 ## Replacing
 
@@ -68,7 +153,27 @@ print(add_one("-1e3"))     // -999
 print(add_one("ten"))      // ten isn't a number
 ```
 
-To turn a number into text, add it to a string: `"" + 42` is `"42"`.
+## Numbers as text
+
+To turn a number into text, add it to a string: `"" + 42` is `"42"`. Two methods of
+numbers write it in other ways:
+
+| Method | Gives |
+|---|---|
+| `x.to_fixed(places)` | the number with `places` digits after the point (0 to 100) |
+| `x.to_hex()` | the number rounded toward zero, in lowercase hex, with `-` before a negative one |
+
+```duckstruct
+print(3.14159.to_fixed(2))        // 3.14
+print((2).to_fixed(1))            // 2.0
+print((255).to_hex())             // ff
+print((255).to_hex().pad_start(4, "0"))  // 00ff
+```
+
+`to_fixed` rounds the number's exact value, and a tie to the even digit, as C's `printf`
+does: `0.125.to_fixed(2)` is `"0.12"` and `2.5.to_fixed(0)` is `"2"`. As `0.1` is a little
+more than a tenth, `0.1.to_fixed(20)` is `"0.10000000000000000555"`. It never writes an
+exponent. Both methods write `NaN` and the infinities as `print` writes them.
 
 ## Case
 
@@ -79,8 +184,10 @@ of a word lowercases to `σ`, not the final form `ς`.
 
 ## Where they come from
 
-`replace` and `to_number` are written in Duckstruct, in the [prelude](../prelude/), with
-`split` and [`join`](../arrays/). The others are built into the compiler.
+`length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`,
+`trim`, `trim_start`, `trim_end`, `repeat`, the case conversions and `to_bytes` are built
+into the compiler. The rest are written in Duckstruct, in the [prelude](../prelude/), with
+them and [`join`](../arrays/).
 
 ## See also
 
