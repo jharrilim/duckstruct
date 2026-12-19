@@ -165,13 +165,36 @@ impl Digits for number {
     if self - self != 0 { "${self}" } else if self == 0 { __fixed(0, places) } else { __fixed(self, places) }
   // Rounded toward zero, in lowercase hex, with `-` before a negative one.
   f to_hex(self): string =
-    if self - self != 0 { "${self}" } else if self <= 0 - 1 { "-" + __hex_of(0 - self) } else { __hex_of(self) }
+    if self - self != 0 { "${self}" } else if (self as f64) <= -1.0 { "-" + __hex_of(0 - self) } else { __hex_of(self) }
+}
+// A float's bits: an `f32`'s 32 as a `u32`, and any other number's as the `f64` it is, 64 as
+// a `u64`. Every NaN is the one with only its quiet bit set: other bits of a NaN aren't the
+// same on every machine.
+trait Bits { f to_bits(self); }
+impl Bits for number {
+  // `is f64` first: a call on an `f64` runs this body as written, where JavaScript can only
+  // tell that `self` is a number. Every other number type has a version of it, where each
+  // `is` is known.
+  f to_bits(self) =
+    if self is f64 { __f64_bits(self as f64) }
+    else if self is f32 { __f32_bits(self as f32) }
+    else { __f64_bits(self as f64) }
+}
+impl f64 {
+  // The `f64` whose bits are `b`.
+  f from_bits(b: u64): f64 = __f64_of_bits(b)
+}
+impl f32 {
+  // The `f32` whose bits are `b`.
+  f from_bits(b: u32): f32 = __f32_of_bits(b)
 }
 // `n`, not below 0, rounded down, in hex.
 f __hex_of(n: number): string = {
   let whole = n - n % 1
   let d = whole % 16
-  let digit = "0123456789abcdef".slice(d, d + 1)
+  // (An `i64`'s or `u64`'s digit is one too, for `slice`.)
+  let at = d as i32
+  let digit = "0123456789abcdef".slice(at, at + 1)
   if whole < 16 { digit } else { __hex_of((whole - d) / 16) + digit }
 }
 

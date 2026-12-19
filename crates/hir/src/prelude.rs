@@ -43,6 +43,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "CodePoint",
   "from_code",
   "Digits",
+  "Bits",
   "__hex_of",
   "Get",
   "Sequence",

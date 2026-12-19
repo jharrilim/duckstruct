@@ -4154,6 +4154,20 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
+        // The prelude's `to_bits` and `from_bits`.
+        (leaf @ ("__f64_bits" | "__f32_bits" | "__f64_of_bits" | "__f32_of_bits"), [x])
+          if is_external =>
+        {
+          use tycheck::typed_hir::NumTy;
+          let (from, to) = match leaf {
+            "__f64_bits" => (NumTy::F64, NumTy::U64),
+            "__f32_bits" => (NumTy::F32, NumTy::U32),
+            "__f64_of_bits" => (NumTy::U64, NumTy::F64),
+            _ => (NumTy::U32, NumTy::F32),
+          };
+          let x = self.expect_kind(b, x, scope, Kind::number(from))?;
+          return Ok(b.emit(Kind::number(to), Op::BitCast(x)));
+        }
         // The prelude's `to_fixed`, written with `printf`.
         ("__fixed", [x, places]) if is_external => {
           let x = self.expect_kind(b, x, scope, Kind::Number)?;

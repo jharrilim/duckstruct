@@ -1632,6 +1632,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if let Some(js) = float_bits(callee, &args_str) {
+          js
         } else if callee == "__fixed" {
           self
             .used_runtime_ids
@@ -2418,4 +2420,22 @@ fn math_leaf(name: &str) -> Option<&'static str> {
     "__atan2" => "atan2",
     _ => return None,
   })
+}
+
+/// The prelude's float bits leaves, through a `DataView`: `__f64_bits(x)` (a `u64`, a
+/// `BigInt`), `__f32_bits(x)`, `__f64_of_bits(b)` and `__f32_of_bits(b)`. `None` for any other
+/// callee.
+fn float_bits(callee: &str, arg: &str) -> Option<String> {
+  let view = "const d = new DataView(new ArrayBuffer(8));";
+  let body = match callee {
+    // Each NaN is the one native code gives too.
+    "__f64_bits" => {
+      "if (Number.isNaN(x)) return 0x7ff8000000000000n; d.setFloat64(0, x); return d.getBigUint64(0);"
+    }
+    "__f32_bits" => "if (Number.isNaN(x)) return 0x7fc00000; d.setFloat32(0, x); return d.getUint32(0);",
+    "__f64_of_bits" => "d.setBigUint64(0, BigInt.asUintN(64, BigInt(x))); return d.getFloat64(0);",
+    "__f32_of_bits" => "d.setUint32(0, Number(x)); return d.getFloat32(0);",
+    _ => return None,
+  };
+  Some(format!("((x) => {{ {} {} }})({})", view, body, arg))
 }

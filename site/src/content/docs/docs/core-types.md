@@ -64,6 +64,23 @@ Integer `/` rounds toward zero (`7 / 2` is `3`), and `%` takes the sign of its l
 An integer result that doesn't fit its type, or an integer divided by zero, stops the
 program; when the values are known while compiling, it's a compile error instead.
 
+A float's bits, as IEEE 754 lays them out, are an unsigned integer: `x.to_bits()` gives an
+`f64`'s 64 as a `u64`, and an `f32`'s 32 as a `u32`. `f64::from_bits(b)` and
+`f32::from_bits(b)` turn them back. That's how a binary format writes a float:
+
+```duckstruct
+let bits = 0.5.to_bits()
+print(bits.to_hex())                                   // 3fe0000000000000
+print(f64::from_bits(bits))                            // 0.5
+print(1.5f32.to_bits().to_hex())                       // 3fc00000
+print(f32::from_bits(0x40490fdbu32))                   // 3.1415927410125732
+print(f64::from_bits(0x7ff0000000000000u64))           // Infinity
+```
+
+An integer's `to_bits` are those of the `f64` it is. Every NaN's are the one NaN with only
+its quiet bit set (`0x7ff8000000000000`, or `0x7fc00000` for an `f32`), as its other bits
+aren't the same on every machine. `to_bits` comes from the prelude.
+
 ### Values in strings
 
 `${...}` in a string puts a value in its place. The value can be any expression that

@@ -197,6 +197,10 @@ pub(crate) fn declare_runtime<'ctx>(
         | "__code_of"
         | "__from_code"
         | "__fixed"
+        | "__f64_bits"
+        | "__f32_bits"
+        | "__f64_of_bits"
+        | "__f32_of_bits"
     ) {
       continue;
     }

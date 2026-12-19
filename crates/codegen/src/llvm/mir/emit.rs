@@ -754,6 +754,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
   }
 
   /// `v`, a number of kind `from`, as one of kind `to`, as `as` makes it.
+  /// [`Op::BitCast`]: `v`'s bits as the kind `to`, a float's NaN as the quiet one.
+  fn bit_cast(&self, v: BasicValueEnum<'ctx>, to: Kind) -> Result<BasicValueEnum<'ctx>, String> {
+    let builder = self.builder;
+    let to_type = self.generator.kind_type(to, self.context);
+    let cast = e(builder.build_bit_cast(v, to_type, ""))?;
+    if !v.is_float_value() {
+      return Ok(cast);
+    }
+    let x = v.into_float_value();
+    let is_nan = e(builder.build_float_compare(FloatPredicate::UNO, x, x, ""))?;
+    let it = to_type.into_int_type();
+    let quiet = if it.get_bit_width() == 32 {
+      it.const_int(0x7fc0_0000, false)
+    } else {
+      it.const_int(0x7ff8_0000_0000_0000, false)
+    };
+    e(builder.build_select(is_nan, quiet, cast.into_int_value(), ""))
+  }
+
   fn convert(
     &self,
     v: BasicValueEnum<'ctx>,
@@ -946,6 +965,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .into(),
       ),
       Op::Convert(v) => Some(self.convert(values[v], func.kind(*v), dest_kind()?)?),
+      Op::BitCast(v) => Some(self.bit_cast(values[v], dest_kind()?)?),
       Op::Neg(v) => Some(match func.kind(*v) {
         Kind::Num(t) if t.is_int() => {
           let x = values[v].into_int_value();

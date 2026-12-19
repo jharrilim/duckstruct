@@ -461,6 +461,14 @@ fn check_kinds(
         }
       }
     }
+    Op::BitCast(v) => {
+      expect(*v, "a number", Kind::is_number);
+      if let Some(d) = dest.and_then(kind) {
+        if !d.is_number() {
+          errors.push(format!("`{}` makes {}, not a number", op, d));
+        }
+      }
+    }
     Op::NumConst(_) => {
       if let Some(d) = dest.and_then(kind) {
         if !d.is_number() {
