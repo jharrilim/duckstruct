@@ -246,6 +246,87 @@ impl Update for __ds_map {
       self.__emptied(key).set(key, change(value))
     } else { self.set(key, change(start)) }
 }
+
+// Each element with what goes with it: its index, or the element of another array at it.
+trait Pairs {
+  f enumerate(self);
+  f zip(self, other);
+}
+impl Pairs for array {
+  f enumerate(self) = for i in 0..self.length() { (i, self[i]) }
+  f zip(self, other) = {
+    let n = if self.length() < other.length() { self.length() } else { other.length() }
+    for i in 0..n { (self[i], other[i]) }
+  }
+}
+
+trait Flatten {
+  f flatten(self);
+  f flat_map(self, each: f(_));
+}
+impl Flatten for array {
+  f flatten(self) = for xs in self |[]| |acc| for x in xs |acc| |all| all.push(x)
+  f flat_map(self, each: f(_)) = for x in self |[]| |acc| for y in each(x) |acc| |all| all.push(y)
+}
+
+// Elements gathered by a key: into groups, matched with another array's, or kept once. The
+// keys are a map's, so they're those a map can have.
+trait Grouping {
+  f group_by(self, key: f(_));
+  f join_by(self, other, key: f(_), other_key: f(_), combine: f(_, _));
+  f distinct(self);
+}
+impl Grouping for array {
+  f group_by(self, key: f(_)) = for x in self |[:]| |m| m.update(key(x), [], f(xs) = xs.push(x))
+  // A hash join: `other` by its keys once, then each element looks its key up.
+  f join_by(self, other, key: f(_), other_key: f(_), combine: f(_, _)) = {
+    let index = for y in other |[:]| |m| m.update(other_key(y), [], f(ys) = ys.push(y))
+    for x in self |[]| |out| for y in index.get_or(key(x), []) |out| |all| all.push(combine(x, y))
+  }
+  f distinct(self) = {
+    let kept = for x in self |([:], [])| |acc| if acc.0.has(x) { acc } else { (acc.0.set(x, true), acc.1.push(x)) }
+    kept.1
+  }
+}
+
+// The element with the least or greatest key, ordered as `sort_by` orders them: the first of
+// equal ones, and NaN after every number.
+trait Extremes {
+  f min_by(self, key: f(_));
+  f max_by(self, key: f(_));
+}
+impl Extremes for array {
+  f min_by(self, key: f(_)) =
+    if self.length() == 0 { Option::None }
+    else { Option::Some { value: self[(for x in self { key(x) }).__order(false)[0]] } }
+  f max_by(self, key: f(_)) =
+    if self.length() == 0 { Option::None }
+    else { Option::Some { value: self[(for x in self { key(x) }).__order(true)[0]] } }
+}
+
+trait Edges {
+  f first(self);
+  f last(self);
+}
+impl Edges for array {
+  f first(self) = if self.length() == 0 { Option::None } else { Option::Some { value: self[0] } }
+  f last(self) = if self.length() == 0 { Option::None } else { Option::Some { value: self[self.length() - 1] } }
+}
+
+// How many elements pass a test, and the run of them at the start, or what's after it.
+trait Runs {
+  f count(self, test: f(_): boolean);
+  f take_while(self, test: f(_): boolean);
+  f skip_while(self, test: f(_): boolean);
+}
+impl Runs for array {
+  f count(self, test: f(_): boolean) = for x in self |0| |n| if test(x) { n + 1 } else { n }
+  f take_while(self, test: f(_): boolean) = for x in self |[]| |acc| if test(x) { acc.push(x) } else { break acc }
+  f skip_while(self, test: f(_): boolean) = {
+    let at = for x in self |self.length()| |acc, i| if test(x) { acc } else { break i }
+    self.slice(at)
+  }
+}
 "#;
 
 /// The prelude's traits whose methods give others of its items: a program that hides one
@@ -257,6 +338,8 @@ const USES: &[(&str, &[&str])] = &[
   ("ToNumber", &["Option"]),
   ("ToText", &["Result"]),
   ("Strip", &["Option"]),
+  ("Extremes", &["Option"]),
+  ("Edges", &["Option"]),
 ];
 
 /// The names of the prelude's items, its modules' parts included.
@@ -283,6 +366,12 @@ pub(crate) const ITEMS: &[&str] = &[
   "Sort",
   "Lookup",
   "Update",
+  "Pairs",
+  "Flatten",
+  "Grouping",
+  "Extremes",
+  "Edges",
+  "Runs",
   "FileError",
   "NetError",
   "HttpError",
