@@ -55,6 +55,13 @@ enum {
   MODE = 7,
   WRITE = 8,
   OPEN = 9,
+  /* A new file or folder of its own in the folder the path names, its last six characters
+   * (`XXXXXX`) made unique: `mkostemp` and `mkdtemp`. A file is open, as `OPEN`'s is. The
+   * path made is the data given back. */
+  TEMP_FILE = 10,
+  TEMP_FOLDER = 11,
+  /* `INFO`, of a link itself rather than what it links to (`lstat`): a link is "other". */
+  LINK_INFO = 12,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -226,7 +233,7 @@ static void list(job *j) {
  * its permission bits as octal digits. */
 static void info(job *j) {
   struct stat st;
-  if (stat(j->path, &st) < 0) {
+  if ((j->what == LINK_INFO ? lstat(j->path, &st) : stat(j->path, &st)) < 0) {
     failed(j, errno);
     return;
   }
@@ -392,6 +399,35 @@ static void open_file(job *j) {
   j->h = must(calloc(1, sizeof *j->h));
   j->h->fd = fd;
   j->h->append = (flags & O_APPEND) != 0;
+  j->ok = 1;
+}
+
+/* The path the job made, given back as its data. */
+static void give_path(job *j) {
+  size_t n = strlen(j->path);
+  j->out = must(malloc(n > 0 ? n : 1));
+  memcpy(j->out, j->path, n);
+  j->out_len = (int64_t)n;
+}
+
+static void temp_file(job *j) {
+  int fd = mkostemp(j->path, O_CLOEXEC);
+  if (fd < 0) {
+    failed(j, errno);
+    return;
+  }
+  j->h = must(calloc(1, sizeof *j->h));
+  j->h->fd = fd;
+  give_path(j);
+  j->ok = 1;
+}
+
+static void temp_folder(job *j) {
+  if (!mkdtemp(j->path)) {
+    failed(j, errno);
+    return;
+  }
+  give_path(j);
   j->ok = 1;
 }
 
@@ -585,7 +621,8 @@ static void run(job *j) {
   j->code = "";
   switch (j->what) {
   case LIST: list(j); break;
-  case INFO: info(j); break;
+  case INFO:
+  case LINK_INFO: info(j); break;
   case MAKE: make(j, 0); break;
   case MAKE_ALL: make(j, 1); break;
   case REMOVE:
@@ -606,6 +643,8 @@ static void run(job *j) {
   }
   case WRITE: write_with_mode(j); break;
   case OPEN: open_file(j); break;
+  case TEMP_FILE: temp_file(j); break;
+  case TEMP_FOLDER: temp_folder(j); break;
   default:
     if (j->what >= H_READ && j->h) handle_job(j);
     else failed(j, EINVAL);
@@ -750,14 +789,16 @@ void ds_files_done(void) {
   while (j) {
     job *next = j->next;
     outstanding--;
-    if (j->what == OPEN && j->ok) {
-      /* Given up on: nobody has its number to close it. */
+    if ((j->what == OPEN || j->what == TEMP_FILE) && j->ok) {
+      /* Given up on: nobody has its number to close it, or the temporary file's to remove it. */
       if (j->task) opened(j);
       else {
         close(j->h->fd);
         free(j->h);
+        if (j->what == TEMP_FILE) unlink(j->path);
       }
     }
+    if (j->what == TEMP_FOLDER && j->ok && !j->task) rmdir(j->path);
     if (j->task) {
       const char *text = j->ok ? "" : j->code;
       ds_net_end_with_data(j->task, j->ok, j->n, j->out, j->out_len, text);

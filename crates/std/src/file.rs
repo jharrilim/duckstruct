@@ -24,6 +24,7 @@ use crate::registry::{BackendSet, ExternalDescriptor, ModuleDescriptor};
 
 const SOURCE: &str = r#"
 use time::{ sleep }
+use path::{ join, normalize, matches }
 
 pub f read(path: string): Task<Result<string, FileError>> = {
   let r = await __io_read(path)
@@ -127,6 +128,59 @@ pub f set_mode(path: string, mode: string): Task<Result<boolean, FileError>> = {
   let r = await __fs(7, path, mode, b"")
   __done(r.ok, r.text, path)
 }
+
+// The paths that fit the wildcard `pattern`, as `path::matches` has wildcards, sorted: written
+// as the pattern writes them, so relative ones are from the current folder. Folders are
+// looked in only as far as the pattern needs, and `**` goes into neither hidden folders nor
+// links to folders. One that can't be read is passed over, as shells do.
+pub f glob(pattern: string): Task<[string]> = {
+  let parts = pattern.split("/")
+  let fixed = for part in parts |0| |n| if __wild(part) { break n } else { n + 1 }
+  if fixed == parts.length() { if await exists(pattern) { [pattern] } else { [] } }
+  else {
+    let start = parts.slice(0, fixed).join("/")
+    let written = if fixed == 0 { "" } else { start + "/" }
+    let dir = if fixed == 0 { "." } else if start.length() == 0 { "/" } else { start }
+    (await __glob_in(dir, written, parts.slice(fixed))).sort()
+  }
+}
+
+f __wild(part: string): boolean =
+  part.contains("*") || part.contains("?") || part.contains("[") || part.contains("\\")
+
+// What fits the pattern's parts `rest` in the folder `dir`, which the results are written in as
+// `written`.
+f __glob_in(dir: string, written: string, rest: [string]): Task<[string]> = {
+  let part = rest[0]
+  let more = rest.slice(1)
+  let r = await __fs(0, dir, "", b"")
+  let names = if !r.ok || r.n == 0 { [] } else { r.data.to_text_lossy().split("/") }
+  // `**` as no parts at all.
+  let here = if part == "**" && more.length() > 0 { await __glob_in(dir, written, more) } else { [] }
+  for name in names |here| |found| {
+    let at = join(dir, name)
+    let shown = written + name
+    if part == "**" {
+      if name.starts_with(".") { found }
+      else {
+        let with_it = if more.length() == 0 { found.push(shown) } else { found }
+        if await __is_folder(12, at) { __both(with_it, await __glob_in(at, shown + "/", rest)) } else { with_it }
+      }
+    }
+    else if !matches(name, part) { found }
+    else if more.length() == 0 { found.push(shown) }
+    else if await __is_folder(1, at) { __both(found, await __glob_in(at, shown + "/", more)) }
+    else { found }
+  }
+}
+
+// Whether `at` is a folder: following links (`info`'s job, 1), or not (12).
+f __is_folder(job: number, at: string): Task<boolean> = {
+  let r = await __fs(job, at, "", b"")
+  r.ok && r.data.to_text_lossy().starts_with("folder ")
+}
+
+f __both(xs: [string], ys: [string]): [string] = for y in ys |xs| |all| all.push(y)
 
 f __number(text: string): number = match text.to_number() {
   Option::Some { value } => value,
@@ -279,6 +333,68 @@ impl OpenFile for File {
   f close(self): boolean = __fh_close(self.handle) > 0
 }
 
+// A file made for the program alone, empty and open to read and write as `file`. Closing it,
+// which a `with let` does, closes the file and removes it.
+pub struct TempFile { path: string, file: File }
+
+// A folder made for the program alone, empty. Closing it, which a `with let` does, removes it
+// and all that's in it.
+pub struct TempFolder { path: string }
+
+// Where temporary files go: `$TMPDIR`, or `/tmp`, as `os::temp_dir()` has it.
+f __temp_dir(): string = {
+  let set = __env_get("TMPDIR")
+  if set.length() > 0 { normalize(set) } else { "/tmp" }
+}
+
+// A new file in the temporary folder, named `prefix` and six characters no other file there
+// has. Only its owner can read and write it.
+pub f temp_file(prefix: string = ""): Task<Result<TempFile, FileError>> = {
+  let template = join(__temp_dir(), prefix + "XXXXXX")
+  if prefix.contains("/") { Result::Err { error: __file_error("EINVAL", template) } }
+  else {
+    let r = await __fs(10, template, "", b"")
+    if !r.ok { Result::Err { error: __file_error(r.text, template) } }
+    else {
+      let made = r.data.to_text_lossy()
+      Result::Ok { value: TempFile { path: made, file: File { handle: r.n, path: made } } }
+    }
+  }
+}
+
+// A new folder in the temporary folder, named as `temp_file`'s files are. Only its owner can
+// use it.
+pub f temp_folder(prefix: string = ""): Task<Result<TempFolder, FileError>> = {
+  let template = join(__temp_dir(), prefix + "XXXXXX")
+  if prefix.contains("/") { Result::Err { error: __file_error("EINVAL", template) } }
+  else {
+    let r = await __fs(11, template, "", b"")
+    if r.ok { Result::Ok { value: TempFolder { path: r.data.to_text_lossy() } } }
+    else { Result::Err { error: __file_error(r.text, template) } }
+  }
+}
+
+trait Temporary { f close(self); }
+
+impl Temporary for TempFile {
+  // Closes the file, and removes it after what was asked of it before. Closing it again does
+  // nothing.
+  f close(self): boolean = {
+    let closed = self.file.close()
+    let _ = __fs(4, self.path, "", b"")
+    closed
+  }
+}
+
+impl Temporary for TempFolder {
+  // Removes it, and all that's in it, after what was asked before.
+  f close(self): boolean = {
+    let _ = __fs(5, self.path, "", b"")
+    true
+  }
+}
+
+
 f __number_of(ok: boolean, n: number, code: string, path: string): Result<number, FileError> =
   if ok { Result::Ok { value: n } } else { Result::Err { error: __file_error(code, path) } }
 
@@ -382,5 +498,18 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       backends: BackendSet::ALL,
       signature: fh_close_ty,
     },
+    ExternalDescriptor {
+      name: "__env_get",
+      backends: BackendSet::ALL,
+      signature: env_get_ty,
+    },
   ],
 };
+
+/// `__env_get(name)`: the environment variable's value, or "" (as `os` has it), for `$TMPDIR`.
+fn env_get_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::String(None)],
+    ret: Some(Box::new(Ty::String(None))),
+  }
+}

@@ -1,0 +1,76 @@
+// skip-js: `file` needs a native build
+// Wildcards over folders with `glob`, and temporary files and folders that go when closed.
+use file::{ glob, make_folder, write, read, exists, set_mode, temp_file, temp_folder }
+use os::{ run, cwd }
+
+f show(paths: [string]): string = if paths.length() == 0 { "(none)" } else { paths.join(" ") }
+
+f main() = {
+  make_folder("g/src/deep/er").await?
+  make_folder("g/.hidden").await?
+  make_folder("g/docs").await?
+  for name in ["g/a.txt", "g/b.txt", "g/c.md", "g/.dot.txt", "g/src/x.ds", "g/src/y.ds",
+               "g/src/deep/z.ds", "g/src/deep/er/w.ds", "g/.hidden/h.ds", "g/docs/[a].txt"] |0| |n| {
+    write(name, name).await?
+    n + 1
+  }
+  run("ln", ["-s", "../src", "g/docs/link"]).await?
+
+  print(show(glob("g/*.txt").await))
+  print(show(glob("g/?.*").await))
+  print(show(glob("g/[ab].txt").await))
+  print(show(glob("g/[!a]*").await))
+  print(show(glob("g/.*").await))
+  print(show(glob("g/*/*.ds").await))
+  print(show(glob("g/**/*.ds").await))
+  print(show(glob("g/src/**").await))
+  print(show(glob("g/docs/\\[a].txt").await))
+  print(show(glob("g/docs/link/*.ds").await))
+  print(show(glob("g/*.nothing").await))
+  print(show(glob("g/c.md").await))
+  print(show(glob("g/missing").await))
+  print(show(glob("nowhere/*").await))
+  // From an absolute folder, written as given.
+  let here = cwd()?
+  print(glob(here + "/g/*.md").await[0] == here + "/g/c.md")
+
+  // A temporary file: open to write and read, private, and gone once closed.
+  let kept = with let t = temp_file("ds-test-").await? {
+    print(t.path.starts_with("/") && t.path.contains("/ds-test-"))
+    print(t.path.length() - t.path.index_of("ds-test-") == 14)
+    t.file.write_text("scratch").await?
+    print(read(t.path).await?)
+    print(run("stat", ["-c", "%a", t.path]).await?.stdout.to_text_lossy().trim())
+    t.path
+  }
+  print(exists(kept).await)
+
+  // A temporary folder, gone with what's in it once closed.
+  let gone = with let d = temp_folder().await? {
+    write(d.path + "/inside.txt", "x").await?
+    make_folder(d.path + "/sub").await?
+    print(run("stat", ["-c", "%a", d.path]).await?.stdout.to_text_lossy().trim())
+    d.path
+  }
+  print(exists(gone).await)
+
+  // Two are never the same.
+  let one = temp_folder("same").await?
+  let two = temp_folder("same").await?
+  print(one.path != two.path)
+  one.close()
+  two.close()
+
+  // A prefix can't be a path.
+  let prefix = if here.length() > 0 { "a/b" } else { "ab" }
+  print(match temp_file(prefix).await {
+    Result::Ok { value } => false,
+    Result::Err { error } => error.message().ends_with("/a/bXXXXXX (EINVAL)"),
+  })
+  "done"
+}
+
+print(match main().await {
+  Result::Ok { value } => value,
+  Result::Err { error } => "error: " + error.message(),
+})

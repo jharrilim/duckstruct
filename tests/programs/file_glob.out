@@ -1,0 +1,25 @@
+g/a.txt g/b.txt
+g/a.txt g/b.txt g/c.md
+g/a.txt g/b.txt
+g/b.txt g/c.md g/docs g/src
+g/.dot.txt g/.hidden
+g/src/x.ds g/src/y.ds
+g/src/deep/er/w.ds g/src/deep/z.ds g/src/x.ds g/src/y.ds
+g/src/deep g/src/deep/er g/src/deep/er/w.ds g/src/deep/z.ds g/src/x.ds g/src/y.ds
+g/docs/[a].txt
+g/docs/link/x.ds g/docs/link/y.ds
+(none)
+g/c.md
+(none)
+(none)
+true
+true
+true
+scratch
+600
+false
+700
+false
+true
+true
+done
