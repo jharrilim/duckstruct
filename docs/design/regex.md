@@ -69,6 +69,10 @@ linker reads a path `Type::name`, where `Type` is a module's type and the module
 `__Type__name`, as that function (`Renamer::associated` in `crates/hir/src/link.rs`; pruning
 keeps it in `crates/hir/src/prune.rs`). Only the standard library writes such names.
 
+**Fixed after:** type functions ([type-functions.md](type-functions.md)) let any program declare
+them; the module writes `impl Regex { f compile(pattern: string) ... }`, and the linking rule
+is gone.
+
 ## `re"..."` literals
 
 - **Lexing:** `re"` is a token (as `b"` is), read to the closing quote with `\"` not ending

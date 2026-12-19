@@ -826,26 +826,6 @@ impl Renamer<'_> {
     }
   }
 
-  /// The function `Type::name` calls, for `ty` (`Type` as linked) a type of a module that
-  /// has a public `__Type__name` (as `regex` has `__Regex__compile` for `Regex::compile`):
-  /// that function, as linked. Only the standard library writes such names, as user code
-  /// can't declare functions of a type.
-  fn associated(&self, ty: &str, name: &str) -> Option<String> {
-    let (module, own) = ty.rsplit_once('/')?;
-    let item = format!("__{}__{}", own, name);
-    let q = format!("{}/{}", module, item);
-    if self.names.get(&item) == Some(&q) {
-      return Some(q);
-    }
-    self
-      .exports
-      .values()
-      .find_map(|e| match e.items.get(&item) {
-        Some((found, true)) if *found == q => Some(q.clone()),
-        _ => None,
-      })
-  }
-
   /// A path (`Shape::Circle`, `math::pi`, `root::lib::shapes::ring`): its first segment if
   /// that's a linked item, else the item a module path names.
   fn path(&mut self, path: &mut Vec<String>, span: TextRange) {
@@ -853,12 +833,6 @@ impl Renamer<'_> {
       return;
     };
     if let Some(q) = self.lookup(first) {
-      if let [_, name] = path.as_slice() {
-        if let Some(f) = self.associated(&q, name) {
-          *path = vec![f];
-          return;
-        }
-      }
       path[0] = q;
       return;
     }

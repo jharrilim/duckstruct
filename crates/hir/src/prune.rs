@@ -300,21 +300,14 @@ fn resolve<'f>(
   out: &mut Vec<(&'f str, String)>,
 ) {
   let first = &path[0];
-  // `Type::name` may call the module's `__Type__name` (see `Renamer::associated`).
-  let associated = |item: &str| match path {
-    [_, name] => Some(format!("__{}__{}", item, name)),
-    _ => None,
-  };
   if let Some(module) = at {
     if f.defines.contains_key(first) {
       out.push((module, first.clone()));
-      out.extend(associated(first).map(|a| (module, a)));
     }
   }
   if let Some((module, item)) = f.imported.get(first) {
     if let Some((name, _)) = files.get_key_value(module.as_str()) {
       out.push((name, item.clone()));
-      out.extend(associated(item).map(|a| (*name, a)));
     }
   }
   for k in 1..path.len() {
