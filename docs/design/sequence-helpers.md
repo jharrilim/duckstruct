@@ -1,6 +1,7 @@
 # Sequence helpers: tuples, `Set`, and the rest of the query operators
 
-Status: step 1, tuples, built ([tuples.md](tuples.md)); steps 2 to 6 planned.
+Status: steps 1 (tuples, [tuples.md](tuples.md)) and 2 (the core operators) built; steps 3 to 6
+planned.
 
 Asked for in [jharrilim/duckstruct#66](https://github.com/jharrilim/duckstruct/issues/66), with
 C#'s LINQ as the yardstick. Loops already cover much of it: `for x in xs where p { f(x) }` is
@@ -71,11 +72,18 @@ A prelude type, over a `Map<T, boolean>`:
   and tuples of those. `distinct` keeps the first of equal elements.
 - **`min_by` and `max_by` take keys as `sort_by` does** (numbers, strings, and now tuples and
   arrays of those), and give the first of equal elements, as a stable sort's first would. They
-  look at each element once rather than sorting.
+  are built on `sort_by`'s `__order`, the indexes of the keys in order, so they agree with it
+  everywhere: `nan` last both ways, and multi-key keys once step 5 is in. That sorts where a
+  single pass would do; a pass that compares keys would need a third copy of the ordering rules,
+  and can come later if it shows up in a profile.
 - **`count(test)` takes a test,** as `any` does; `xs.length()` is the count of all. A string's
   `count(t)` is another trait's, on another type, as `get` is on arrays and maps.
 - **`chunks(n)` and `windows(n)`** round `n` down. Below 1 there are none (`[]`), as `slice` never
   fails. `windows(n)` of fewer than `n` elements is `[]`.
+- **`join_by` is a hash join:** `ys` goes into a `Map` from key to its elements once, and each
+  element of `xs` looks its key up, with `get_or(k, [])` so an element with no partner adds
+  nothing. (Indexing the map after `has` lowered badly on LLVM when `ys` was a literal `[]`,
+  whose map has no known element kind.)
 - **`take_while` and `skip_while`** are named for what `break` and `where` already do, as the
   issue asks: `take_while` stops at the first element refused, where `where` would go on.
 - **Multi-key sorting** compares keys part by part, the first that differs deciding, and a key
@@ -98,7 +106,7 @@ A prelude type, over a `Map<T, boolean>`:
 ## Steps
 
 1. **Tuples** ([tuples.md](tuples.md)).
-2. **The core operators:** `enumerate`, `zip`, `flatten`, `flat_map`, `group_by`, `join_by`,
+2. **The core operators** (built): `enumerate`, `zip`, `flatten`, `flat_map`, `group_by`, `join_by`,
    `min_by`, `max_by`, `distinct`, `count`, `first`, `last`, `take_while`, `skip_while`.
 3. **`Set`** and `to_set`.
 4. **`chunks` and `windows`.**

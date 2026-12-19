@@ -202,6 +202,7 @@ results_in_arrays: live=0 allocations=99 bytes=5410
 results_in_arrays_async: live=0 allocations=404 bytes=19001
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
+sequence_operators: live=0 allocations=1522 bytes=68369
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
 sleep: live=0 allocations=120 bytes=4950

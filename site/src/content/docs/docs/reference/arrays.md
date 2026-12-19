@@ -21,6 +21,18 @@ arrays are immutable, so `push` gives a new one.
 | `xs.reverse()` | a new array of the elements, last first |
 | `xs.sort()` | a new array of the elements, all numbers or all strings, smallest first |
 | `xs.sort_by(key)` | a new array of the elements in the order of `key(x)`, a number or a string |
+| `xs.first()`, `xs.last()` | `Option::Some { value }` with the first or last element, or `Option::None` |
+| `xs.min_by(key)`, `xs.max_by(key)` | `Option::Some { value }` with the element whose `key(x)` is smallest or largest, or `Option::None` |
+| `xs.count(test)` | how many elements `test` accepts |
+| `xs.take_while(test)` | a new array of the elements up to the first one `test` doesn't accept |
+| `xs.skip_while(test)` | a new array of the elements from the first one `test` doesn't accept |
+| `xs.enumerate()` | a new array of `(i, x)` tuples: each element with its index |
+| `xs.zip(ys)` | a new array of `(x, y)` tuples: each element with the one at its index in `ys` |
+| `xs.flatten()` | an array of arrays' elements in one array |
+| `xs.flat_map(each)` | the arrays `each(x)` gives, in one array |
+| `xs.distinct()` | a new array of the elements, each once, where it first appears |
+| `xs.group_by(key)` | a map from each `key(x)` to the elements with that key |
+| `xs.join_by(ys, key, ys_key, combine)` | `combine(x, y)` for each `x` and `y` whose keys are equal |
 
 To change every element, or keep some, use a [loop](../../syntax/#loops): `for x in xs { x * 2 }`
 and `for x in xs where x > 1 { x }`.
@@ -115,11 +127,95 @@ print(xs.all(big))         // false
 print(xs.contains(12))     // true
 ```
 
+## Ends and runs
+
+```duckstruct
+f show(o: Option<number>) = match o {
+  Option::Some { value } => "" + value,
+  Option::None => "none",
+}
+let xs = [4, 8, 15, 16, 23, 42]
+
+print(show(xs.first()))                                // 4
+print(show(xs.last()))                                 // 42
+print(show([].first()))                                // none
+print(xs.count(f(x) = x % 2 == 0))                     // 4
+print(xs.take_while(f(x) = x < 16))                    // [4, 8, 15]
+print(xs.skip_while(f(x) = x < 16))                    // [16, 23, 42]
+```
+
+`take_while` and `skip_while` stop at the first element `test` doesn't accept, and split
+the array there: together they give back every element, in order.
+
+## Smallest and largest
+
+```duckstruct
+struct Duck { name: string, quacks: number }
+
+f name_of(o: Option<Duck>) = match o {
+  Option::Some { value } => value.name,
+  Option::None => "no ducks",
+}
+let ducks = [Duck { name: "Dot", quacks: 3 }, Duck { name: "Bo", quacks: 9 }, Duck { name: "Al", quacks: 3 }]
+
+print(name_of(ducks.max_by(f(d) = d.quacks)))   // Bo
+print(name_of(ducks.min_by(f(d) = d.quacks)))   // Dot
+print(name_of([].min_by(f(d) = d.quacks)))      // no ducks
+```
+
+`min_by` and `max_by` compare keys as `sort_by` does: numbers or strings, and `nan` is never
+the smallest or largest unless every key is `nan`. Of elements with equal keys, the first is
+the one given, so Dot rather than Al above.
+
+## Pairing and flattening
+
+```duckstruct
+let names = ["Ada", "Bo", "Cy"]
+
+for (i, name) in names.enumerate() { print("${i + 1}. ${name}") }   // 1. Ada, 2. Bo, 3. Cy
+print(names.zip([36, 29]))                                         // [("Ada", 36), ("Bo", 29)]
+print([[1, 2], [], [3]].flatten())                                  // [1, 2, 3]
+print(names.flat_map(f(n) = n.split("")))                           // ["A", "d", "a", "B", "o", "C", "y"]
+print(["b", "a", "b", "c", "a"].distinct())                         // ["b", "a", "c"]
+```
+
+`zip` stops at the end of the shorter array. Its pairs, and `enumerate`'s, are
+[tuples](../../core-types/#tuples), so a `for` loop can take them apart.
+
+`distinct` keeps the first of the elements that are `==`, which works for structs and tuples
+as well as numbers and strings, in the order they first appear.
+
+## Grouping and joining
+
+```duckstruct
+struct Person { name: string, team: string }
+struct Team { name: string, colour: string }
+
+let people = [Person { name: "Ada", team: "red" }, Person { name: "Bo", team: "blue" }, Person { name: "Cy", team: "red" }]
+let teams = [Team { name: "red", colour: "#f00" }, Team { name: "blue", colour: "#00f" }]
+
+let by_team = people.group_by(f(p) = p.team)
+print(by_team["red"].length())   // 2
+
+let labels = people.join_by(teams, f(p) = p.team, f(t) = t.name, f(p, t) = p.name + " " + t.colour)
+print(labels)                    // ["Ada #f00", "Bo #00f", "Cy #f00"]
+```
+
+`group_by` gives a [map](../maps/) whose keys are in the order they first appear, and whose
+arrays keep the elements' order. A key can be anything a map's can.
+
+`join_by` pairs each element of `xs` with each element of `ys` that has an equal key, and
+gives what `combine` makes of each pair, in the order of `xs` and then of `ys`. An element
+with no partner is left out; one with several gives a result for each. It looks at each
+array once, rather than comparing every pair.
+
 ## Where they come from
 
 `length`, `push` and `join` are built into the compiler. The others are written in Duckstruct,
 in the [prelude](../prelude/), in its traits `Get`, `Search`, `Sequence` (`slice`, `reverse` and
-`contains`) and `Sort`: `find` is in `impl Search for array`, using
-[`break`](../../syntax/#leaving-a-loop-early). A program can give arrays methods
+`contains`), `Sort`, `Edges` (`first` and `last`), `Extremes` (`min_by` and `max_by`), `Runs`
+(`count`, `take_while` and `skip_while`), `Pairs` (`enumerate` and `zip`), `Flatten`
+(`flatten` and `flat_map`) and `Grouping` (`group_by`, `join_by` and `distinct`): `find` is in
+`impl Search for array`, using [`break`](../../syntax/#leaving-a-loop-early). A program can give arrays methods
 the same way, with its own trait and `impl ... for array`. One with the name of a method
 here is an error where it's called, as it isn't clear which is meant.

@@ -3592,11 +3592,11 @@ mod statement_order {
       .collect();
     // The prelude's impls (`Search`, `Get`, `Sequence` and `Sort` for arrays, `Error` for `TextError`, `ToText`
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
-    // for strings, `Digits` for numbers, `Lookup` and `Update` for maps) come first, before the
-    // program's own.
+    // for strings, `Digits` for numbers, `Lookup` and `Update` for maps, then `Pairs`, `Flatten`,
+    // `Grouping`, `Extremes`, `Edges` and `Runs` for arrays) come first, before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 17], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 23], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }
@@ -5629,6 +5629,72 @@ mod bitwise {
     assert_eq!(
       errors("let a = 0x100u8"),
       vec!["this number doesn't fit in a `u8`"]
+    );
+  }
+}
+
+/// The prelude's sequence operators on arrays whose elements are known: the checker works
+/// their results out, as it does `find`'s and `sort_by`'s.
+mod sequence_operators {
+  use super::*;
+
+  fn check(code: &str) -> TyCheck {
+    let root = Root::cast(parse(code).syntax()).unwrap();
+    let mut tycheck = TyCheck::new(hir::lower(root));
+    tycheck.infer_with_modules(None, None, None, Some(duckstruct_std::PRIMITIVE_METHODS));
+    tycheck
+  }
+
+  fn display(tycheck: &TyCheck, name: &str) -> String {
+    tycheck
+      .ty_db
+      .definition_expr(name)
+      .map(|e| e.ty().to_string())
+      .unwrap_or_default()
+  }
+
+  fn messages(tycheck: &TyCheck) -> Vec<String> {
+    tycheck
+      .diagnostics
+      .items()
+      .iter()
+      .map(|d| d.message.clone())
+      .collect()
+  }
+
+  #[test]
+  fn known_results() {
+    let t = check(
+      "let xs = [3, 12, 40]\n\
+       let n = xs.count(f(x) = x > 10)\n\
+       let head = xs.first()\n\
+       let none = [].last()\n\
+       let big = xs.max_by(f(x) = x)\n\
+       let pairs = xs.enumerate()\n\
+       let flat = [[1], [2, 3]].flatten()",
+    );
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "n"), "2");
+    assert_eq!(display(&t, "head"), "Option::Some<i32>");
+    assert_eq!(display(&t, "none"), "Option::None");
+    assert_eq!(display(&t, "big"), "Option::Some<i32>");
+    assert_eq!(display(&t, "pairs"), "[(0, 3), (1, 12), (2, 40)]");
+    assert_eq!(display(&t, "flat"), "[1, 2, 3]");
+  }
+
+  #[test]
+  fn element_types_of_unknown_arrays() {
+    let t = check(
+      "f pairs(xs: [string], ns: [f64]) = xs.zip(ns)\n\
+       f groups(xs: [string]) = xs.group_by(f(x) = x.length())\n\
+       f ends(xs: [string]) = xs.first()",
+    );
+    assert!(messages(&t).is_empty(), "{:?}", messages(&t));
+    assert_eq!(display(&t, "pairs"), "([string], [f64]) => [(string, f64)]");
+    assert_eq!(display(&t, "groups"), "([string]) => Map<i32, [string]>");
+    assert_eq!(
+      display(&t, "ends"),
+      "([string]) => Option::None | Option::Some<string>"
     );
   }
 }

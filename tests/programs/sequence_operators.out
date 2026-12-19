@@ -1,0 +1,51 @@
+enumerate
+[(0, "pear"), (1, "fig"), (2, "apple"), (3, "kiwi"), (4, "fig")]
+[]
+0: pear
+1: fig
+2: apple
+3: kiwi
+4: fig
+zip
+[("pear", 3.5), ("fig", -1), ("apple", 7), ("kiwi", -1), ("fig", 7)]
+[(3.5, "x")]
+[]
+flatten and flat_map
+["pear", "fig", "apple", "kiwi", "fig", "z"]
+[]
+["pear", "pear", "apple", "apple", "kiwi", "kiwi"]
+group_by
+[4: ["pear", "kiwi"], 3: ["fig", "fig"], 5: ["apple"]]
+[:]
+red: 2
+blue: 1
+join_by
+["Ada thirties", "Ada middle", "Bo twenties", "Cy thirties", "Cy middle"]
+[]
+distinct
+["pear", "fig", "apple", "kiwi"]
+[3.5, -1, 7]
+[]
+[(1, "a"), (2, "b")]
+3
+min_by and max_by
+Option::Some { value: "fig" }
+Option::Some { value: "apple" }
+Option::Some { value: Person { name: "Ada", team: "red", age: 36 } }
+Option::Some { value: Person { name: "Bo", team: "blue", age: 29 } }
+Option::None
+Option::Some { value: -1 }
+Option::Some { value: -1 }
+first and last
+Option::Some { value: "pear" }
+Option::Some { value: "fig" }
+Option::None
+Option::None
+count, take_while and skip_while
+2
+0
+[3.5]
+[-1, 7, -1, 7]
+["pear", "fig", "apple", "kiwi", "fig"]
+[]
+[]

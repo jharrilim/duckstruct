@@ -1,0 +1,66 @@
+// Sequence operators from the prelude, on values known only at run time.
+struct Person { name: string, team: string, age: i32 }
+struct Input { words: [string], nums: [f64], empty: [string], people: [Person] }
+let input = match Input::decode("{\"words\": [\"pear\", \"fig\", \"apple\", \"kiwi\", \"fig\"], \"nums\": [3.5, -1, 7, -1, 7], \"empty\": [], \"people\": [{\"name\": \"Ada\", \"team\": \"red\", \"age\": 36}, {\"name\": \"Bo\", \"team\": \"blue\", \"age\": 29}, {\"name\": \"Cy\", \"team\": \"red\", \"age\": 36}]}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { words: [], nums: [], empty: [], people: [] },
+}
+let words = input.words
+let empty = input.empty
+
+print("enumerate")
+print(words.enumerate())
+print(empty.enumerate())
+for (i, w) in words.enumerate() { print("${i}: ${w}") }
+
+print("zip")
+print(words.zip(input.nums))
+print(input.nums.zip(["x"]))
+print(words.zip(empty))
+
+print("flatten and flat_map")
+print([words, empty, ["z"]].flatten())
+print([empty].flatten())
+print(words.flat_map(f(w) = if w.length() > 3 { [w, w] } else { [] }))
+
+print("group_by")
+print(words.group_by(f(w) = w.length()))
+print(empty.group_by(f(w) = w))
+let teams = input.people.group_by(f(p) = p.team)
+for e in teams.entries() { print("${e.key}: ${e.value.length()}") }
+
+print("join_by")
+let ages = [(36, "thirties"), (29, "twenties"), (36, "middle")]
+print(input.people.join_by(ages, f(p) = p.age, f(a) = a.0, f(p, a) = p.name + " " + a.1))
+print(input.people.join_by([], f(p) = p.age, f(a) = a, f(p, a) = p.name))
+
+print("distinct")
+print(words.distinct())
+print(input.nums.distinct())
+print(empty.distinct())
+print([(1, "a"), (2, "b"), (1, "a")].distinct())
+print(input.people.distinct().length())
+
+print("min_by and max_by")
+print(words.min_by(f(w) = w.length()))
+print(words.max_by(f(w) = w.length()))
+print(input.people.max_by(f(p) = p.age))
+print(input.people.min_by(f(p) = p.age))
+print(empty.min_by(f(w) = w.length()))
+print(input.nums.min_by(f(n) = n))
+print(input.nums.max_by(f(n) = 0.0 - n))
+
+print("first and last")
+print(words.first())
+print(words.last())
+print(empty.first())
+print(empty.last())
+
+print("count, take_while and skip_while")
+print(words.count(f(w) = w == "fig"))
+print(empty.count(f(w) = true))
+print(input.nums.take_while(f(n) = n > 0.0))
+print(input.nums.skip_while(f(n) = n > 0.0))
+print(words.take_while(f(w) = true))
+print(words.skip_while(f(w) = true))
+print(empty.take_while(f(w) = true))
