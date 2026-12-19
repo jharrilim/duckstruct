@@ -459,7 +459,11 @@ impl TyCheck {
     for (trait_name, signature) in signatures {
       let count = signature.params.len();
       let target = self.resolve_method(scope, object, method, count, module_map);
-      if self.trait_called(&target) == Some(&trait_name) {
+      // A trait method the call can't use (its trait is hidden, say): the call, with its
+      // defaults filled in, says why, as it does without leaving any out.
+      if self.trait_called(&target) == Some(&trait_name)
+        || matches!(target, MethodTarget::Refused(_))
+      {
         possible.push(signature);
       }
     }

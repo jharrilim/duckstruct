@@ -327,6 +327,10 @@ const MISTAKES: &[(&str, &str)] = &[
     "trait Search { f find(self); }\nimpl Search for array { f find(self) = 7 }\nprint([1].any(f(x) = true))",
   ),
   (
+    "a prelude method that leaves out a defaulted argument, its trait hidden",
+    "struct Sort { n: number }\nprint([2, 1].sort())",
+  ),
+  (
     "`?` at the top level with an `Error` of the program's own",
     "trait Error { f message(self): string; f code(self): number; }\nstruct Oops { why: string }\nimpl Error for Oops { f message(self) = self.why f code(self) = 1 }\nf r(n: number): Result<number, Oops> = Result::Ok { value: n }\nprint(r(1)?)",
   ),

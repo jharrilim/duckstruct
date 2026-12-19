@@ -1351,6 +1351,18 @@ error[type::trait_not_in_scope]: `any` comes from the prelude's trait `Search`, 
 error: could not compile `main.ds` due to 1 error
 
 
+==== a prelude method that leaves out a defaulted argument, its trait hidden
+error[type::trait_not_in_scope]: `sort` comes from the prelude's trait `Sort`, which isn't in scope
+ --> main.ds:2:7
+  |
+2 | print([2, 1].sort())
+  |       ^^^^^^^^^^^^^ this file's own `Sort` hides that trait
+  |
+  = help: to use it, give this file's `Sort` another name
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== `?` at the top level with an `Error` of the program's own
 error[type::try]: `?` at the top level can't report `Oops`: it doesn't implement the prelude's `Error`
  --> main.ds:5:11
