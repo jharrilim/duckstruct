@@ -401,18 +401,18 @@ impl Grouping for array {
   // Each group is built whole, not by a push onto a group in the map, which would copy it
   // on JavaScript, where a map's older versions may still hold it. The elements are put in
   // order of where their key first appears (`__order` keeps equal ones in theirs), and each
-  // run of one key goes into the map once it ends.
+  // run of one key goes into the map as a slice.
   f group_by(self, key: f(_)) = {
     let keys = for x in self { key(x) }
     let firsts = for k in keys |[:]| |m, i| if m.has(k) { m } else { m.set(k, i) }
     let groups = for k in keys { firsts[k] }
-    let runs = for at in groups.__order(false) |([:], [], -1)| |acc| {
-      let g = groups[at]
-      if g == acc.2 { (acc.0, acc.1.push(self[at]), g) }
-      else if acc.2 < 0 { (acc.0, [self[at]], g) }
-      else { (acc.0.set(keys[acc.2], acc.1), [self[at]], g) }
+    let order = groups.__order(false)
+    let sorted = for at in order { self[at] }
+    let starts = for j in 0..order.length() where j == 0 || groups[order[j]] != groups[order[j - 1]] { j }
+    for r in 0..starts.length() |[:]| |m| {
+      let end = if r + 1 < starts.length() { starts[r + 1] } else { order.length() }
+      m.set(keys[order[starts[r]]], sorted.slice(starts[r], end))
     }
-    if runs.2 < 0 { runs.0 } else { runs.0.set(keys[runs.2], runs.1) }
   }
   // A hash join: `other` by its keys once, then each element looks its key up.
   f join_by(self, other, key: f(_), other_key: f(_), combine: f(_, _)) = {
