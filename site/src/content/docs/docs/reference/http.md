@@ -761,7 +761,7 @@ listener.close()
 
 - **Where to:** a `location` can be a whole `http://` or `https://` URL, one without a
   scheme (`//host/path`), a path, a query (`?page=2`), or a path from where the last
-  request's ended (`next`, `../up`), resolved as [`url::join`](../url/#joining) does. Any
+  request's ended (`next`, `../up`), resolved as [`url::join`](../url/#join) does. Any
   other scheme is `HttpError::InvalidUrl`.
 - **What's sent:** a 303 is followed with a `GET` (a `HEAD` stays one), and so is a 301 or
   302 to a `POST`. Those leave out the body and its `content-` headers. A 307 or 308 is the

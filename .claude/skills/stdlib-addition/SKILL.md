@@ -145,10 +145,11 @@ Add the trait and impl to `crates/hir/ds/prelude/core.ds`, which `PRELUDE` in
 ## 6. Docs
 
 - **Reference pages** are `site/src/content/docs/docs/reference/{strings,arrays,bytes,prelude}.md`,
-  or the module's own page (listed in `site/astro.config.mjs`). Add a table row, an example
-  with `// result` comments, a section for exact rules (grammar, edge cases), and say where it
-  comes from: built in or from the prelude. Update the prelude page's list of what a program
-  loses by defining its own `Option`.
+  or the module's own page (listed in `site/astro.config.mjs`). Follow the
+  `stdlib-reference-docs` skill: an index row and an entry of its own, in alphabetical order,
+  with its signature, its exact rules (grammar, edge cases), when it fails, and an example with
+  `// result` comments. Say where it comes from (built in or from the prelude) in the page's
+  notes. Update the prelude page's list of what a program loses by defining its own `Option`.
 - **`tests/docs_examples.rs`** compiles and runs every `duckstruct` code block, but doesn't
   check the `// result` comments. Run each example and compare its output by hand.
 - **`docs/design/*.md`:** if the addition closes a note there, mark it "Fixed after:" with a
