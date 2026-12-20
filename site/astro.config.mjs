@@ -104,6 +104,7 @@ export default defineConfig({
 						'docs/reference/bytes',
 						'docs/reference/arrays',
 						'docs/reference/base64',
+						'docs/reference/compress',
 						'docs/reference/crypto',
 						'docs/reference/maps',
 						'docs/reference/sets',

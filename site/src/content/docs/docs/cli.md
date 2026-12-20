@@ -145,9 +145,10 @@ The two backends are for two places a program runs:
   `backend = "llvm"` (and `link = true` for an executable).
 - **JavaScript** (the default) is for the browser. Node runs it too.
 
-Modules that need the system a program runs on, [`file`](../reference/file/),
-[`net`](../reference/net/), [`http`](../reference/http/), [`os`](../reference/os/) and
-[`sqlite`](../reference/sqlite/), need a native build. Compiling a program that uses one
+Modules that need the system a program runs on, or a C library it's built with,
+[`file`](../reference/file/), [`net`](../reference/net/), [`http`](../reference/http/),
+[`os`](../reference/os/), [`sqlite`](../reference/sqlite/) and
+[`compress`](../reference/compress/), need a native build. Compiling a program that uses one
 to JavaScript is an error:
 
 ```duckstruct fails

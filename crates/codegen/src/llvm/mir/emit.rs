@@ -1332,6 +1332,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
         };
         Some(crate::llvm::crypto::emit(&c, builder, *op, &args)?)
       }
+      Op::Compress(op, args) => {
+        let args: Vec<BasicValueEnum<'ctx>> = args.iter().map(&value).collect();
+        let c = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        Some(crate::llvm::compress::emit(&c, builder, *op, &args)?)
+      }
       Op::WriteFileAsync(p, c) => Some(
         crate::llvm::io::submit_job(
           self.generator,

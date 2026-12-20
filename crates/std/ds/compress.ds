@@ -1,0 +1,67 @@
+// Why `decompress` couldn't decompress what it was given: it isn't in that format, it's
+// corrupt, or it ends too soon.
+pub struct CompressError { reason: string }
+
+impl Error for CompressError {
+  f message(self) = self.reason
+}
+
+// `data` compressed at `level` into `format` (0 raw, 1 zlib, 2 gzip).
+f __encoded(name: string, data: bytes, level: i32, format: i32): bytes = {
+  if level < 0 || level > 9 { __stop("compress::" + name + "::compress takes a level from 0 to 9, not " + level) }
+  __compress_deflate(data, level, format)
+}
+
+// `data` decompressed from `format`, or why it couldn't be: one reason is that it gives
+// more than `limit` bytes, unless that's below 0.
+f __decoded(name: string, data: bytes, format: i32, limit: i64): Result<bytes, CompressError> = {
+  let out = __compress_inflate(data, format, limit)
+  let why = __compress_failure()
+  if why.length() == 0 { Result::Ok { value: out } }
+  else { Result::Err { error: CompressError { reason: name + ": " + why } } }
+}
+
+// Raw DEFLATE (RFC 1951), with no header or check of its own: what zip files and some
+// other formats hold, inside their own framing.
+pub struct Deflate {}
+
+impl Deflate {
+  // `data` compressed, at `level` from 0 (stored, not compressed) to 9 (smallest, slowest).
+  f compress(data: bytes, level: i32 = 6): bytes = __encoded("Deflate", data, level, 0)
+
+  // The bytes `data` was compressed from: at most `limit` of them, unless it's below 0.
+  f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Deflate", data, 0, limit)
+}
+
+// The zlib format (RFC 1950): DEFLATE with a 2-byte header and an Adler-32 check, as PNG
+// and HTTP's `deflate` encoding hold it.
+pub struct Zlib {}
+
+impl Zlib {
+  // `data` compressed, at `level` from 0 (stored, not compressed) to 9 (smallest, slowest).
+  f compress(data: bytes, level: i32 = 6): bytes = __encoded("Zlib", data, level, 1)
+
+  // The bytes `data` was compressed from, once its check matches them: at most `limit` of
+  // them, unless it's below 0.
+  f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Zlib", data, 1, limit)
+}
+
+// The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 check, as `.gz`
+// files and HTTP's `gzip` encoding hold it.
+pub struct Gzip {}
+
+impl Gzip {
+  // `data` compressed, at `level` from 0 (stored, not compressed) to 9 (smallest, slowest).
+  f compress(data: bytes, level: i32 = 6): bytes = __encoded("Gzip", data, level, 2)
+
+  // The bytes `data` was compressed from, once its check matches them: at most `limit` of
+  // them, unless it's below 0. Members one after
+  // another, as `cat a.gz b.gz` makes, give their bytes one after another, as `gzip -d` does.
+  f decompress(data: bytes, limit: i64 = -1): Result<bytes, CompressError> = __decoded("Gzip", data, 2, limit)
+}
+
+// The CRC-32 of `data`, as gzip, zip and PNG check theirs: from 0 to 2^32 - 1.
+pub f crc32(data: bytes): number = __compress_crc32(data)
+
+// The Adler-32 of `data`, as zlib checks its: from 0 to 2^32 - 1.
+pub f adler32(data: bytes): number = __compress_adler32(data)

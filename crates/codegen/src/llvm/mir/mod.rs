@@ -550,6 +550,65 @@ impl SqliteOp {
   }
 }
 
+/// The `compress` module's leaves (`__compress_deflate`, ...), which a C runtime over zlib
+/// implements (`llvm::compress`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompressOp {
+  Deflate,
+  Inflate,
+  Failure,
+  Crc32,
+  Adler32,
+}
+
+impl CompressOp {
+  const ALL: [CompressOp; 5] = [
+    CompressOp::Deflate,
+    CompressOp::Inflate,
+    CompressOp::Failure,
+    CompressOp::Crc32,
+    CompressOp::Adler32,
+  ];
+
+  /// The leaf `name` is (`__compress_inflate` is `Inflate`).
+  pub(crate) fn leaf(name: &str) -> Option<CompressOp> {
+    let name = name.strip_prefix("__compress_")?;
+    CompressOp::ALL.into_iter().find(|op| op.name() == name)
+  }
+
+  /// Its name: the leaf's without `__compress_`, and the C function's without
+  /// `ds_compress_`.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      CompressOp::Deflate => "deflate",
+      CompressOp::Inflate => "inflate",
+      CompressOp::Failure => "failure",
+      CompressOp::Crc32 => "crc32",
+      CompressOp::Adler32 => "adler32",
+    }
+  }
+
+  /// What it takes: the data, then for `deflate` the level and format, and for `inflate`
+  /// the format and the most bytes it may give (none when below 0).
+  pub(crate) fn params(self) -> &'static [Kind] {
+    match self {
+      CompressOp::Deflate => &[Kind::Bytes, Kind::Number, Kind::Number],
+      CompressOp::Inflate => &[Kind::Bytes, Kind::Number, Kind::Number],
+      CompressOp::Failure => &[],
+      CompressOp::Crc32 | CompressOp::Adler32 => &[Kind::Bytes],
+    }
+  }
+
+  /// What it gives.
+  pub(crate) fn gives(self) -> Kind {
+    match self {
+      CompressOp::Deflate | CompressOp::Inflate => Kind::Bytes,
+      CompressOp::Failure => Kind::Str,
+      CompressOp::Crc32 | CompressOp::Adler32 => Kind::Number,
+    }
+  }
+}
+
 /// The `crypto` module's leaves (`__crypto_sha256`, ...), which a C runtime over Mbed TLS
 /// implements (`llvm::crypto`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -813,6 +872,7 @@ pub(crate) enum Op {
   Sqlite(SqliteOp, Vec<Var>),
   /// A `crypto` module leaf (`llvm::crypto`).
   Crypto(CryptoOp, Vec<Var>),
+  Compress(CompressOp, Vec<Var>),
 
   // Objects and function values (by-value structs; `shape` indexes the generator's
   // object or function-shape registry).
@@ -1002,7 +1062,8 @@ impl Op {
       | Op::Net(_, args)
       | Op::Map(_, args)
       | Op::Sqlite(_, args)
-      | Op::Crypto(_, args) => args.clone(),
+      | Op::Crypto(_, args)
+      | Op::Compress(_, args) => args.clone(),
       Op::MakeObject { fields: vs, .. }
       | Op::MakeFunc { captures: vs, .. }
       | Op::MakeArray { elems: vs, .. } => vs.clone(),

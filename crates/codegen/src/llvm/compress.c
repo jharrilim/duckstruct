@@ -1,0 +1,195 @@
+/* The `compress` module's leaves for programs compiled through LLVM (see
+ * docs/design/compress.md, and crates/codegen/src/llvm/compress.rs, the program's side).
+ * Linked into a program that uses `compress`, with zlib.
+ *
+ * - Bytes from the program are counted blocks: a pointer to the payload, with the length 16
+ *   bytes before it. They're only read, during the call.
+ * - What a leaf gives is made a new block with `ds_compress_block`, which belongs to the
+ *   program.
+ * - A format is 0 for raw DEFLATE (RFC 1951), 1 for zlib (RFC 1950), 2 for gzip (RFC 1952).
+ * - `inflate` can fail on what it's given. Then it gives empty bytes, and `failure` says why
+ *   until the next `inflate`; after one that worked, it's "". */
+
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "zlib.h"
+
+/* The program's side (compress.rs): a new counted block holding a copy of `data`. */
+extern void *ds_compress_block(const char *data, int64_t length);
+
+static char failed[160];
+
+static int64_t length_of(const char *block) { return *(const int64_t *)(block - 16); }
+
+static void *must(void *p) {
+  if (!p) {
+    fputs("duckstruct: out of memory in the compress runtime\n", stderr);
+    abort();
+  }
+  return p;
+}
+
+static int window_bits(double format) {
+  switch ((int)format) {
+  case 0: return -15;
+  case 1: return 15;
+  default: return 16 + 15;
+  }
+}
+
+/* A growing buffer of output. */
+typedef struct {
+  unsigned char *data;
+  int64_t length, capacity;
+} buffer;
+
+/* Points `s` at the free part of `out`, after what it has written, with more room when
+ * it's full. */
+static void room(buffer *out, z_stream *s) {
+  out->length = (int64_t)(s->next_out - out->data);
+  if (out->length == out->capacity) {
+    int64_t capacity = out->capacity < 4096 ? 4096 : out->capacity * 2;
+    out->data = must(realloc(out->data, (size_t)capacity));
+    out->capacity = capacity;
+  }
+  int64_t left = out->capacity - out->length;
+  s->next_out = out->data + out->length;
+  s->avail_out = left > UINT_MAX ? UINT_MAX : (uInt)left;
+}
+
+/* A buffer of `capacity` bytes, which `s` writes to. */
+static buffer start(z_stream *s, int64_t capacity) {
+  buffer out = {must(malloc((size_t)capacity)), 0, capacity};
+  s->next_out = out.data;
+  room(&out, s);
+  return out;
+}
+
+static void *give(buffer *out, z_stream *s) {
+  void *block = ds_compress_block((const char *)out->data, (int64_t)(s->next_out - out->data));
+  free(out->data);
+  return block;
+}
+
+/* Hands `s` the next part of the input, which starts at `*at`: zlib counts in 32 bits. */
+static void feed(z_stream *s, const unsigned char *data, int64_t length, int64_t *at) {
+  if (s->avail_in == 0 && *at < length) {
+    int64_t left = length - *at;
+    s->next_in = (unsigned char *)data + *at;
+    s->avail_in = left > UINT_MAX ? UINT_MAX : (uInt)left;
+    *at += s->avail_in;
+  }
+}
+
+/* `data` compressed at `level`, 0 (stored) to 9 (smallest), in `format`. */
+void *ds_compress_deflate(const char *data, double level, double format) {
+  const unsigned char *in = (const unsigned char *)data;
+  int64_t length = length_of(data), at = 0;
+  z_stream s;
+  memset(&s, 0, sizeof s);
+  if (deflateInit2(&s, (int)level, Z_DEFLATED, window_bits(format), 8, Z_DEFAULT_STRATEGY) != Z_OK)
+    must(NULL);
+  buffer out = start(&s, length < (int64_t)UINT_MAX ? (int64_t)deflateBound(&s, (uLong)length) : 4096);
+  for (;;) {
+    feed(&s, in, length, &at);
+    int rc = deflate(&s, at == length ? Z_FINISH : Z_NO_FLUSH);
+    if (rc == Z_STREAM_END) break;
+    if (rc != Z_OK && rc != Z_BUF_ERROR) must(NULL);
+    room(&out, &s);
+  }
+  void *block = give(&out, &s);
+  deflateEnd(&s);
+  return block;
+}
+
+static void *failing(buffer *out, z_stream *s, const char *why) {
+  snprintf(failed, sizeof failed, "%s", why);
+  inflateEnd(s);
+  free(out->data);
+  return ds_compress_block("", 0);
+}
+
+/* `data` decompressed from `format`, failing past `limit` bytes when it's 0 or more. A gzip file may hold more than one member, one after
+ * another: they're decompressed one after another too, as `gzip -d` does. */
+void *ds_compress_inflate(const char *data, double format, double limit) {
+  const unsigned char *in = (const unsigned char *)data;
+  int64_t length = length_of(data), at = 0;
+  int gzip = (int)format == 2;
+  z_stream s;
+  memset(&s, 0, sizeof s);
+  failed[0] = 0;
+  if (inflateInit2(&s, window_bits(format)) != Z_OK) must(NULL);
+  int64_t first = length < 1024 ? 4096 : length * 4;
+  if (limit >= 0 && first > (int64_t)limit + 1) first = (int64_t)limit + 1;
+  buffer out = start(&s, first);
+  for (;;) {
+    feed(&s, in, length, &at);
+    int rc = inflate(&s, Z_NO_FLUSH);
+    if (rc == Z_STREAM_END) {
+      int64_t after = (length - at) + s.avail_in;
+      if (after == 0) break;
+      if (!gzip) {
+        char why[80];
+        snprintf(why, sizeof why, "%lld bytes come after the end of the compressed data",
+                 (long long)after);
+        return failing(&out, &s, why);
+      }
+      inflateReset(&s);
+    } else if (rc == Z_NEED_DICT) {
+      return failing(&out, &s, "the data needs a preset dictionary");
+    } else if (rc == Z_DATA_ERROR) {
+      return failing(&out, &s, s.msg ? s.msg : "the data is corrupt");
+    } else if (rc == Z_MEM_ERROR) {
+      must(NULL);
+    } else if (rc == Z_BUF_ERROR && s.avail_in == 0 && at == length && s.avail_out > 0) {
+      return failing(&out, &s, "the data ends before the compressed stream does");
+    }
+    if (limit >= 0 && (double)(s.next_out - out.data) > limit) {
+      char why[80];
+      snprintf(why, sizeof why, "it decompresses to more than %.0f bytes", limit);
+      return failing(&out, &s, why);
+    }
+    room(&out, &s);
+  }
+  if (limit >= 0 && (double)(s.next_out - out.data) > limit) {
+    char why[80];
+    snprintf(why, sizeof why, "it decompresses to more than %.0f bytes", limit);
+    return failing(&out, &s, why);
+  }
+  void *block = give(&out, &s);
+  inflateEnd(&s);
+  return block;
+}
+
+/* Why the last `inflate` failed, or "" when it didn't. */
+void *ds_compress_failure(void) { return ds_compress_block(failed, (int64_t)strlen(failed)); }
+
+/* The CRC-32 of `data`, as gzip and zip check it. */
+double ds_compress_crc32(const char *data) {
+  const unsigned char *in = (const unsigned char *)data;
+  int64_t length = length_of(data), at = 0;
+  uLong crc = crc32(0L, Z_NULL, 0);
+  while (at < length) {
+    int64_t n = length - at > UINT_MAX ? UINT_MAX : length - at;
+    crc = crc32(crc, in + at, (uInt)n);
+    at += n;
+  }
+  return (double)crc;
+}
+
+/* The Adler-32 of `data`, as zlib checks it. */
+double ds_compress_adler32(const char *data) {
+  const unsigned char *in = (const unsigned char *)data;
+  int64_t length = length_of(data), at = 0;
+  uLong adler = adler32(0L, Z_NULL, 0);
+  while (at < length) {
+    int64_t n = length - at > UINT_MAX ? UINT_MAX : length - at;
+    adler = adler32(adler, in + at, (uInt)n);
+    at += n;
+  }
+  return (double)adler;
+}

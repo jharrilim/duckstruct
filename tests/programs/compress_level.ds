@@ -1,0 +1,7 @@
+// skip-js: `compress` needs a native build
+// A level past 9 is a bug in the program: it stops.
+use compress::{ Gzip }
+struct In { level: i32 }
+let i = match In::decode("{\"level\": 10}") { Result::Ok { value } => value, Result::Err { error } => In { level: 1 } }
+print(Gzip::compress("abc".to_bytes(), level = 9).length())
+print(Gzip::compress("abc".to_bytes(), level = i.level).length())

@@ -1,0 +1,77 @@
+# The `compress` module: DEFLATE, zlib and gzip
+
+Status: step 1 is built: `Deflate`, `Zlib` and `Gzip` with `compress` and `decompress`,
+`CompressError`, `crc32` and `adler32` (`crates/std/src/compress.rs`, `crates/std/ds/compress.ds`,
+`crates/codegen/src/llvm/compress.c`, and the reference page). Zip and tar archives are next
+(see Steps). Issue #34.
+
+## Goal
+
+Native programs can compress bytes and get them back in the three formats everything else
+uses: raw DEFLATE (RFC 1951, inside zip), zlib (RFC 1950, inside PNG and HTTP's `deflate`)
+and gzip (RFC 1952, `.gz` files and HTTP's `gzip`). Then they can read and write zip and tar
+archives over them.
+
+Not goals, for now: the browser (see Decisions), streaming (see Later), and formats other
+than DEFLATE's (brotli, zstd, xz).
+
+```duckstruct nocheck
+use compress::{ Gzip, CompressError }
+
+f main(): Result<number, CompressError> {
+  let packed = Gzip::compress(body.to_bytes(), level = 9)
+  let back = Gzip::decompress(packed, limit = 1048576)?
+  0
+}
+```
+
+## Decisions
+
+1. **Native only, over zlib.** A DEFLATE written in Duckstruct would run on both backends,
+   but measured it's too slow in JavaScript: a bit reader over 1 MB took ~0.9 s there and
+   ~35 ms natively. JavaScript output is for the browser (`targets.md`), and browsers have
+   their own `CompressionStream`, which the module can wrap later as a browser shim. Natively,
+   zlib is the reference implementation, small, and fast, so the module calls it rather than
+   reimplementing it.
+2. **zlib is bundled**, like SQLite and Mbed TLS: `crates/codegen/vendor/zlib` holds the
+   library's own files from the 1.4 release, unchanged (no `gz*.c` file API, which the
+   module doesn't use). `link.rs` compiles them the first time a program uses `compress`,
+   into the library cache, and links them only into programs that use it.
+3. **Types as namespaces.** Module namespaces are flat, so three formats with the same two
+   functions are three empty structs with associated functions: `Gzip::compress`. They're
+   named `compress` and `decompress`, not `encode` and `decode`: every struct already has
+   `encode` and `decode` for JSON.
+4. **Five leaves.** `__compress_deflate(data, level, format)`,
+   `__compress_inflate(data, format, limit)`, `__compress_failure()`, `__compress_crc32` and
+   `__compress_adler32`. A format is 0, 1 or 2. `inflate` returns empty bytes when it fails,
+   and `failure` then returns why (else ""): a `Result` is built in Duckstruct from the two,
+   so the C side never makes a Duckstruct value other than bytes and a string.
+5. **Levels 0 to 9**, default 6 as zlib's. Another level is a bug in the program, so it stops.
+   The gzip header written has no name and a time of 0, so output depends only on the input,
+   the level and zlib's version.
+6. **Decompressing is strict.** Bytes after a zlib or raw stream are an error, as is a stream
+   cut short (zlib alone would only say "needs more input"). Gzip members one after another
+   are decompressed one after another, as `gzip -d` does; anything else after the last is an
+   error, where `gzip -d` warns about "trailing garbage".
+7. **`limit`** on `decompress`: a few kilobytes can decompress to gigabytes, and a server
+   decompressing a request body must be able to refuse that. Over the limit is a
+   `CompressError`; the output buffer starts at most one byte over it, so little more is
+   allocated. The default, -1, is no limit.
+
+## Steps
+
+1. Done: DEFLATE, zlib and gzip, CRC-32 and Adler-32 (`tests/programs/compress_formats.ds`,
+   `compress_level.ds`).
+2. Zip: reading the central directory, entries' names, sizes and times, stored and deflated
+   methods, checking CRC-32; writing an archive. Written in Duckstruct over `Deflate` and
+   `crc32`.
+3. Tar: the ustar format, reading and writing, in Duckstruct, the same shape as zip.
+
+## Later
+
+- **Streaming**: a decompressor that keeps its state between calls, for the Discord
+  gateway's `zlib-stream` frames, or bodies too large to hold. A handle into a table of
+  `z_stream`s, as `sqlite` keeps databases.
+- **HTTP**: `Accept-Encoding: gzip` in the client, and gzipping responses in the server.
+- **The browser**, through `CompressionStream` and `DecompressionStream`, which are async.
+- Preset dictionaries for zlib.

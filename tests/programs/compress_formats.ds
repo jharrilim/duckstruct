@@ -1,0 +1,73 @@
+// skip-js: `compress` needs a native build
+// DEFLATE, zlib and gzip: what's compressed comes back, what other tools made reads, and
+// what's broken says why.
+use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32 }
+use base64::{ decode as from_base64 }
+
+struct In { text: string, empty: string, gz: string, zl: string, raw: string, bad_check: string }
+let input = match In::decode("{\"text\": \"Duckstruct, ünïcode ✓ — compress me! \", \"empty\": \"\", \"gz\": \"H4sICAAAAAAC/25vdGVzLnR4dABzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAALZL5wysAAAA=\", \"zl\": \"eNpzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAApzASeQ==\", \"raw\": \"cylNzi4uKSpNLtFROLwn7/D65PyUVIVHcyYrPGqYopCcn1tQlFpcrJCbqqgAAA==\", \"bad_check\": \"H4sICAAAAAAC/25vdGVzLnR4dABzKU3OLi4pKk0u0VE4vCfv8Prk/JRUhUdzJis8apiikJyfW1CUWlyskJuqqAAALZL5wisAAAA=\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => In { text: "", empty: "", gz: "", zl: "", raw: "", bad_check: "" },
+}
+
+f bytes_of(text: string): bytes = match from_base64(text) {
+  Result::Ok { value } => value,
+  Result::Err { error } => "".to_bytes(),
+}
+
+f shown(r: Result<bytes, CompressError>): string = match r {
+  Result::Ok { value } => "ok " + value.length() + ": " + value.to_text_lossy(),
+  Result::Err { error } => "error: " + error.message(),
+}
+
+let data = input.text.to_bytes()
+let long = input.text.repeat(2000).to_bytes()
+let nothing = input.empty.to_bytes()
+
+print("-- round trips")
+for level in [0, 1, 6, 9] {
+  let d = Deflate::compress(long, level = level)
+  let z = Zlib::compress(long, level = level)
+  let g = Gzip::compress(long, level = level)
+  let back = [Deflate::decompress(d), Zlib::decompress(z), Gzip::decompress(g)]
+  let same = for r in back |true| |ok| match r {
+    Result::Ok { value } => ok && value == long,
+    Result::Err { error } => false,
+  }
+  print(["level " + level, if same { "same" } else { "different" }, "gzip " + g.length() + " of " + long.length()])
+}
+print(shown(Gzip::decompress(Gzip::compress(data))))
+print(shown(Zlib::decompress(Zlib::compress(nothing))))
+print(shown(Deflate::decompress(Deflate::compress(nothing))))
+print(Gzip::compress(nothing).length())
+print(Zlib::compress(data, level = 9).to_array())
+
+print("-- made by other tools")
+print(shown(Gzip::decompress(bytes_of(input.gz))))
+print(shown(Zlib::decompress(bytes_of(input.zl))))
+print(shown(Deflate::decompress(bytes_of(input.raw))))
+print(shown(Gzip::decompress(bytes_of(input.gz) + bytes_of(input.gz))))
+
+print("-- broken")
+print(shown(Gzip::decompress(bytes_of(input.zl))))
+print(shown(Zlib::decompress(bytes_of(input.gz))))
+print(shown(Gzip::decompress(bytes_of(input.bad_check))))
+print(shown(Zlib::decompress(bytes_of(input.zl).slice(0, 10))))
+print(shown(Zlib::decompress(bytes_of(input.zl) + data)))
+print(shown(Gzip::decompress(nothing)))
+print(shown(Deflate::decompress(data)))
+print(shown(Zlib::decompress(bytes_of(input.zl))))
+
+print("-- limits")
+print(shown(Gzip::decompress(Gzip::compress(data), limit = 43)))
+print(shown(Gzip::decompress(Gzip::compress(data), limit = 42)))
+print(shown(Zlib::decompress(Zlib::compress(long), limit = 1000)))
+print(shown(Deflate::decompress(Deflate::compress(nothing), limit = 0)))
+
+print("-- checks")
+print(crc32(data))
+print(adler32(data))
+print(crc32("123456789".to_bytes()))
+print(adler32("123456789".to_bytes()))
+print(crc32(nothing))
+print(adler32(nothing))
