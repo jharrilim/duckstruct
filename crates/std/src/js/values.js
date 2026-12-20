@@ -17,7 +17,8 @@ Duckstruct.Lib.Values =
 
     // The array `xs`, as a tuple.
     function tuple(xs) {
-      Object.defineProperty(xs, TUPLE, { value: true });
+      // (Assigned, as a struct's type is: see `traits.js`.)
+      xs[TUPLE] = true;
       return xs;
     }
 

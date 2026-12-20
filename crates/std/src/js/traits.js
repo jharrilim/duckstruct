@@ -38,7 +38,9 @@ Duckstruct.Lib.Traits =
     return {
       // Marks `value` as an instance of struct `name`.
       tag: function (value, name) {
-        Object.defineProperty(value, structType, { value: name });
+        // An assignment, not `defineProperty`, which is several times slower: a symbol key
+        // is left out of `Object.keys`, `for..in` and JSON either way.
+        value[structType] = name;
         return value;
       },
       // Registers `fn` as `method` for values of `type` (a struct name, "number", ...).
