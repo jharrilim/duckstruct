@@ -398,10 +398,25 @@ trait Grouping {
   f distinct(self);
 }
 impl Grouping for array {
-  f group_by(self, key: f(_)) = for x in self |[:]| |m| m.update(key(x), [], f(xs) = xs.push(x))
+  // Each group is built whole, not by a push onto a group in the map, which would copy it
+  // on JavaScript, where a map's older versions may still hold it. The elements are put in
+  // order of where their key first appears (`__order` keeps equal ones in theirs), and each
+  // run of one key goes into the map once it ends.
+  f group_by(self, key: f(_)) = {
+    let keys = for x in self { key(x) }
+    let firsts = for k in keys |[:]| |m, i| if m.has(k) { m } else { m.set(k, i) }
+    let groups = for k in keys { firsts[k] }
+    let runs = for at in groups.__order(false) |([:], [], -1)| |acc| {
+      let g = groups[at]
+      if g == acc.2 { (acc.0, acc.1.push(self[at]), g) }
+      else if acc.2 < 0 { (acc.0, [self[at]], g) }
+      else { (acc.0.set(keys[acc.2], acc.1), [self[at]], g) }
+    }
+    if runs.2 < 0 { runs.0 } else { runs.0.set(keys[runs.2], runs.1) }
+  }
   // A hash join: `other` by its keys once, then each element looks its key up.
   f join_by(self, other, key: f(_), other_key: f(_), combine: f(_, _)) = {
-    let index = for y in other |[:]| |m| m.update(other_key(y), [], f(ys) = ys.push(y))
+    let index = other.group_by(other_key)
     for x in self |[]| |out| for y in index.get_or(key(x), []) |out| |all| all.push(combine(x, y))
   }
   f distinct(self) = {
