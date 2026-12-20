@@ -106,3 +106,12 @@ print(show(lengths_too.1))
 let twins = for x in z..z + 3 |([], [])| |t, i| (t.0.push(x), t.0)
 print(show(twins.0))
 print(show(twins.1))
+
+// A number in the tuple read many times: the list still appends in place, and is right.
+let counted = for x in z..z + 6 |([], 0)| |t, i| if t.1 > 2 && t.1 % 2 == 1 { (t.0, t.1 + 1) } else { (t.0.push(x + t.1), t.1 + 1) }
+print(show(counted.0))
+
+// One step puts one array in both positions: a later push onto one mustn't change the other.
+let shared_parts = for x in z..z + 4 |([1], [2])| |t, i| if x == z + 1 { (t.1, t.1) } else { (t.0.push(x), t.1) }
+print(show(shared_parts.0))
+print(show(shared_parts.1))
