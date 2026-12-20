@@ -24,7 +24,7 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
    - first the row's *layers*: each op touching the row, with the pixels it covers;
    - then each pixel through those layers, bottom first.
 
-   A 640 by 400 image with 200 circles and 50 curves, then a PNG, takes about 1.5s on
+   A 640 by 400 image with 200 circles and 50 curves, then a PNG, takes about 1s on
    JavaScript (Node) and 0.13s native.
 3. **Coverage is exact area.** A shape's coverage of a pixel is the area of the pixel inside
    it, built up from the signed area each edge sweeps in each pixel (as font-rs does):
@@ -68,5 +68,5 @@ The user docs are `site/src/content/docs/docs/reference/gfx.md`.
 - Images scaled and turned by the transform, with filtering.
 - Gradients, dashed lines, and miter or square joins and caps.
 - Compressed PNG, once there's a `deflate`.
-- Faster pixels on JavaScript: about a third of the time is the `Option` each map lookup
-  makes in `__coverage`, and building each pixel's colour.
+- Faster pixels on JavaScript: the time is now spread over building each pixel's colour,
+  the cells' map lookups and sorting, with no one part standing out.
