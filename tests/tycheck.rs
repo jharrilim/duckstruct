@@ -1691,6 +1691,14 @@ mod param_annotations {
   }
 
   #[test]
+  fn a_tuple_parameter_has_its_positions() {
+    assert_ok("f sum(p: (f64, f64)): f64 = p.0 + p.1\nlet s = sum((1.0, 2.0))");
+    let tycheck = tycheck("f second(p: (i32, string)) = p.1\nlet s = second((1, \"a\"))");
+    expect_type_for_definition(&tycheck, "s", Ty::String(Some("a".into())));
+    assert_error("f third(p: (i32, f64)) = p.2", "has no element `2`");
+  }
+
+  #[test]
   fn annotated_functions_still_fold() {
     let tycheck = tycheck("f double(x: number): number { x * 2 }\nlet a = double(3)");
     expect_type_for_definition(&tycheck, "a", Ty::number_value(6.0));
