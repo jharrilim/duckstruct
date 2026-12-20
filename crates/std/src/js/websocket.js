@@ -104,6 +104,7 @@ Duckstruct.Lib.WebSocket =
         function give_up() {
           clearTimeout(timer);
           socket.onopen = socket.onclose = null;
+          socket.onerror = nothing;
           socket.close();
         }
         return task(function (done) {
@@ -116,14 +117,17 @@ Duckstruct.Lib.WebSocket =
               Math.min(timeout, 2147483647),
             );
           }
-          socket.onerror = nothing;
-          // (The browser tells the console why, but not the page.)
-          socket.onclose = function () {
-            clearTimeout(timer);
+          // (The browser tells the console why, but not the page.) A browser follows the error
+          // with a close, but Node's `WebSocket` may stop at the error, still connecting, when
+          // the server turns the handshake down: either one is the end of trying.
+          function failed() {
+            give_up();
             done(bad(0, "the browser couldn't connect"));
-          };
+          }
+          socket.onerror = socket.onclose = failed;
           socket.onopen = function () {
             clearTimeout(timer);
+            socket.onerror = nothing;
             open.set(handle, { socket: socket, arrived: [], waiting: [], ended: false, max: max });
             socket.onmessage = function (e) {
               message(handle, e.data);
