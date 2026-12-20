@@ -1,0 +1,85 @@
+// Drawing into pixels: both backends must give the same bytes, and the coverage of each
+// pixel must be the area of it inside the shape.
+use gfx::{ Surface, Path, Color, Transform, Image }
+use math::{ pi, Math }
+struct In { o: f64 }
+// 0, known only at run time, so the drawing happens then rather than while checking.
+let i = match In::decode("{\"o\": 0}") { Result::Ok { value } => value, Result::Err { error } => In { o: 1.0 } }
+let o = i.o
+
+// Each pixel's alpha, a row to a line.
+f alphas(s: Surface) = {
+  let px = s.pixels()
+  for y in 0..s.height {
+    print((for x in 0..s.width { "${px[(y * s.width + x) * 4 + 3]}" }).join(" "))
+  }
+}
+
+// Each pixel's red, green, blue and alpha.
+f colours(s: Surface) = {
+  let px = s.pixels()
+  print((for p in 0..s.width * s.height { "${px[p * 4]},${px[p * 4 + 1]},${px[p * 4 + 2]},${px[p * 4 + 3]}" }).join(" "))
+}
+
+// How many pixels are covered, adding up partial ones.
+f area(s: Surface): f64 = {
+  let px = s.pixels()
+  (for p in 0..s.width * s.height |0.0| |sum| sum + (px[p * 4 + 3] as f64) / 255.0)
+}
+
+let red = Color::rgb(255, 0, 0)
+
+print("-- edges: a pixel half inside is half covered")
+alphas(Surface::of(4, 1).fill_rect(o + 0.5, 0, 2, 1, red))
+print("-- a triangle over 2 by 2")
+alphas(Surface::of(2, 2).fill_path(Path::start(o, 0).line_to(2, 0).line_to(0, 2).close(), red))
+print("-- a square in a square, nonzero then even-odd")
+let squares = Path::rect(o, 0, 4, 4).append(Path::rect(o + 1, 1, 2, 2))
+alphas(Surface::of(4, 4).fill_path(squares, red))
+alphas(Surface::of(4, 4).fill_path(squares, red, even_odd=true))
+print("-- an open path is filled as if closed")
+alphas(Surface::of(2, 2).fill_path(Path::start(o, 0).line_to(2, 0).line_to(2, 2), red))
+print("-- curves: areas near pi r^2 and pi a b")
+print((area(Surface::of(24, 24).fill_circle(o + 12, 12, 10, red)) * 10.0).round() / 10.0)
+print((area(Surface::of(30, 20).fill_path(Path::ellipse(o + 15, 10, 12, 6), red)) * 10.0).round() / 10.0)
+print((area(Surface::of(20, 20).fill_rounded_rect(o + 2, 2, 16, 16, 4, red)) * 10.0).round() / 10.0)
+let bump = Path::start(o, 10).quad_to(10, -10, 20, 10).close()
+print((area(Surface::of(20, 10).fill_path(bump, red)) * 10.0).round() / 10.0)
+
+print("-- colours blend over what's below")
+colours(Surface::of(1, 1, background=Color::white()).fill_rect(o, 0, 1, 1, Color::rgba(255, 0, 0, 0.5)))
+colours(Surface::of(1, 1).fill_rect(o, 0, 1, 1, Color::rgba(0, 0, 255, 0.5)).fill_rect(o, 0, 1, 1, Color::rgba(255, 0, 0, 0.5)))
+colours(Surface::of(3, 1).fill_rect(o, 0, 1, 1, Color::hex("#f80")).fill_rect(o + 1, 0, 1, 1, Color::hex("ff880080")).fill_rect(o + 2, 0, 1, 1, Color::black()))
+
+print("-- clips")
+alphas(Surface::of(4, 2).push_clip(o + 1, 0, 2, 1).fill_rect(o, 0, 4, 2, red))
+alphas(Surface::of(4, 2).push_clip(o + 1, 0, 3, 2).push_clip(o, 1, 3, 1).fill_rect(o, 0, 4, 2, red).pop_clip().fill_rect(o + 3, 0, 1, 1, red))
+
+print("-- transforms")
+alphas(Surface::of(3, 3).transform(Transform::translate(o + 1, 1)).fill_rect(0, 0, 1, 1, red))
+alphas(Surface::of(3, 3).transform(Transform::scale(o + 2, 2)).fill_rect(0, 0, 1, 1, red))
+// A quarter turn, then moved right: a 1 by 2 rectangle lies down.
+alphas(Surface::of(3, 2).transform(Transform::rotate(o + pi / 2.0).then(Transform::translate(2, 0))).fill_rect(0, 0, 1, 2, red))
+// Transforms compose: what's given to `transform` happens before the one so far.
+alphas(Surface::of(4, 2).transform(Transform::translate(o + 2, 0)).transform(Transform::scale(2, 1)).fill_rect(0, 0, 1, 1, red))
+alphas(Surface::of(4, 2).transform(Transform::scale(o + 2, 1)).set_transform(Transform::identity()).fill_rect(0, 0, 1, 1, red))
+
+print("-- strokes")
+alphas(Surface::of(7, 4).stroke_path(Path::start(o + 1.5, 2).line_to(5.5, 2), 2, red))
+alphas(Surface::of(5, 5).stroke_path(Path::rect(o + 1, 1, 3, 3), 1, red))
+print((area(Surface::of(40, 40).stroke_path(Path::circle(o + 20, 20, 12), 2, red)) * 10.0).round() / 10.0)
+
+print("-- images")
+let dot = Image { width: 2, height: 1, rgba: [255, 0, 0, 255, 0, 0, 255, 128].to_bytes() }
+colours(Surface::of(4, 1, background=Color::white()).blit(dot, 1, 0))
+colours(Surface::of(4, 1, background=Color::white()).blit(dot, 1, 0, alpha=0.5))
+colours(Surface::of(4, 1).transform(Transform::translate(o + 2, 0)).blit(dot, 0, 0))
+colours(Surface::of(4, 1).push_clip(o, 0, 2, 1).blit(dot, 1, 0))
+let drawn = Surface::of(2, 1).fill_rect(o, 0, 1, 1, red).to_image()
+print("${drawn.width} by ${drawn.height}")
+colours(Surface::of(3, 1).blit(drawn, 1, 0))
+
+print("-- PNG")
+let png = Surface::of(2, 1).fill_rect(o, 0, 1, 1, Color::rgba(255, 0, 0, 0.5)).to_png()
+print(png.length())
+print(png.to_hex())

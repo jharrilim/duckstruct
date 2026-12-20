@@ -57,3 +57,30 @@ print(show(nested))
 let steps = for x in z..z + 3 |S { items: [], n: 0 }| |s, i| S { items: s.items.push(x), n: s.n + s.items.length() }
 print(show(steps.items))
 print(steps.n)
+
+// An inner loop handed the outer accumulator builds it under the outer loop's token
+// (`flatten`). A starting array from outside is still copied, not changed.
+let shared = [5]
+let handed = for x in z..z + 3 |shared| |acc, i| for y in z..x + 1 |acc| |inner, j| inner.push(x * 10 + y)
+print(show(shared))
+print(show(handed))
+
+// Three deep.
+let deep = for x in z..z + 2 |[]| |acc, i| for y in z..z + 2 |acc| |mid, j| for w in z..z + 2 |mid| |inner, k| inner.push(x * 100 + y * 10 + w)
+print(show(deep))
+
+// The inner loop's result pushed onto, rather than given as it is.
+let then_pushed = for x in z..z + 3 |[]| |acc, i| { let built = for y in z..x |acc| |inner, j| inner.push(y); built.push(99) }
+print(show(then_pushed))
+
+// The accumulator used again after the inner loop starts from it.
+let reused = for x in z..z + 3 |[]| |acc, i| { let built = for y in z..x |acc| |inner, j| inner.push(y); if acc.length() > 1 { built } else { built.push(7) } }
+print(show(reused))
+
+// `flatten` and `flat_map` don't change what they're given.
+let rows = [[1, 2], [3], [], [4, 5, 6]]
+let flat = rows.flatten()
+print(show(flat))
+print(show(rows[0]))
+print(show(rows.flat_map(f(r) = r.push(0))))
+print(show(rows[3]))

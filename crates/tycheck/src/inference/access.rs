@@ -954,6 +954,8 @@ impl TyCheck {
     };
     let declares = match ty {
       Ty::Object(Some(fields)) => fields.contains_key(field),
+      // A tuple's positions, `.0` and on.
+      Ty::Tuple(elements) => field.parse::<usize>().is_ok_and(|i| i < elements.len()),
       // A trait's methods (called; the call is checked against the trait).
       Ty::Trait(trait_name) => self
         .trait_requirements

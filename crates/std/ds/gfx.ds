@@ -1,0 +1,666 @@
+use math::{ Math }
+
+// Drawing into pixels: paths filled and stroked with anti-aliased edges, through a transform
+// and inside clips, blended over what's below, and written out as RGBA bytes or a PNG.
+//
+// A `Surface` keeps what's drawn on it as a list, each method giving a new surface; the
+// pixels are worked out once, row by row, when they're asked for (`pixels`, `to_image`,
+// `to_png`). A shape's coverage of each pixel is the area of the pixel inside it, from the
+// signed areas its edges sweep: exact for straight edges, with curves cut into lines a
+// fiftieth of a pixel from the true curve.
+
+// A colour, each channel from 0 to 1, not premultiplied.
+pub struct Color { r: f64, g: f64, b: f64, a: f64 }
+
+f __gfx_stop(what: string) = __stop("gfx: " + what)
+
+f __imax(a: i32, b: i32): i32 = if a > b { a } else { b }
+f __imin(a: i32, b: i32): i32 = if a < b { a } else { b }
+
+f __channel(name: string, v: f64, top: f64): f64 = {
+  if !(v >= 0.0 && v <= top) { __gfx_stop("a colour's " + name + " is from 0 to " + top + ", not " + v) }
+  v / top
+}
+
+f __hex_digit(c: string): i32 = {
+  let at = "0123456789abcdef".index_of(c.to_lowercase())
+  if at < 0 || c.length() != 1 { __gfx_stop("`" + c + "` isn't a hex digit") }
+  at
+}
+
+impl Color {
+  // Red, green and blue from 0 to 255, opaque.
+  f rgb(r: number, g: number, b: number): Color =
+    Color { r: __channel("red", r as f64, 255.0), g: __channel("green", g as f64, 255.0), b: __channel("blue", b as f64, 255.0), a: 1.0 }
+
+  // Red, green and blue from 0 to 255, and alpha from 0 (clear) to 1 (opaque).
+  f rgba(r: number, g: number, b: number, a: number): Color =
+    Color { r: __channel("red", r as f64, 255.0), g: __channel("green", g as f64, 255.0), b: __channel("blue", b as f64, 255.0), a: __channel("alpha", a as f64, 1.0) }
+
+  // `#rgb`, `#rrggbb` or `#rrggbbaa`, as CSS writes them.
+  f hex(text: string): Color = {
+    let cs = (if text.starts_with("#") { text.slice(1) } else { text }).split("")
+    let digits = for c in cs { __hex_digit(c) }
+    let n = digits.length()
+    if n == 3 {
+      Color { r: ((digits[0] * 17) as f64) / 255.0, g: ((digits[1] * 17) as f64) / 255.0, b: ((digits[2] * 17) as f64) / 255.0, a: 1.0 }
+    } else if n == 6 || n == 8 {
+      let byte = f(i) = ((digits[i * 2] * 16 + digits[i * 2 + 1]) as f64) / 255.0
+      Color { r: byte(0), g: byte(1), b: byte(2), a: if n == 8 { byte(3) } else { 1.0 } }
+    } else {
+      __gfx_stop("a hex colour has 3, 6 or 8 digits, not `" + text + "`")
+      Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    }
+  }
+
+  f transparent(): Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+  f black(): Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+  f white(): Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+}
+
+// Paths.
+
+pub enum Segment {
+  Move { x: f64, y: f64 },
+  Line { x: f64, y: f64 },
+  Quad { cx: f64, cy: f64, x: f64, y: f64 },
+  Cubic { c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64 },
+  Close,
+}
+
+// Lines and curves, in one or more parts, each from a `move_to` (or `start`).
+pub struct Path { segments: [Segment] }
+
+// How far a control point of a circle's quarter is along its tangent: 4/3 (√2 - 1).
+f __kappa(): f64 = 0.5522847498307936
+
+impl Path {
+  // A path that starts at (x, y).
+  f start(x: number, y: number): Path = Path { segments: [Segment::Move { x: x as f64, y: y as f64 }] }
+
+  // An empty path.
+  f empty(): Path = Path { segments: [] }
+
+  // A rectangle, from its top left corner.
+  f rect(x: number, y: number, w: number, h: number): Path = {
+    let x0 = x as f64
+    let y0 = y as f64
+    let x1 = x0 + (w as f64)
+    let y1 = y0 + (h as f64)
+    Path { segments: [Segment::Move { x: x0, y: y0 }, Segment::Line { x: x1, y: y0 }, Segment::Line { x: x1, y: y1 }, Segment::Line { x: x0, y: y1 }, Segment::Close] }
+  }
+
+  // A rectangle with its corners rounded to `radius`, at most half its shorter side.
+  f rounded_rect(x: number, y: number, w: number, h: number, radius: number): Path = {
+    let x0 = x as f64
+    let y0 = y as f64
+    let x1 = x0 + (w as f64)
+    let y1 = y0 + (h as f64)
+    let r = (radius as f64).max(0.0).min(((w as f64) / 2.0).abs()).min(((h as f64) / 2.0).abs())
+    let k = r * (1.0 - __kappa())
+    Path { segments: [
+      Segment::Move { x: x0 + r, y: y0 },
+      Segment::Line { x: x1 - r, y: y0 },
+      Segment::Cubic { c1x: x1 - k, c1y: y0, c2x: x1, c2y: y0 + k, x: x1, y: y0 + r },
+      Segment::Line { x: x1, y: y1 - r },
+      Segment::Cubic { c1x: x1, c1y: y1 - k, c2x: x1 - k, c2y: y1, x: x1 - r, y: y1 },
+      Segment::Line { x: x0 + r, y: y1 },
+      Segment::Cubic { c1x: x0 + k, c1y: y1, c2x: x0, c2y: y1 - k, x: x0, y: y1 - r },
+      Segment::Line { x: x0, y: y0 + r },
+      Segment::Cubic { c1x: x0, c1y: y0 + k, c2x: x0 + k, c2y: y0, x: x0 + r, y: y0 },
+      Segment::Close,
+    ] }
+  }
+
+  // A circle, from its centre.
+  f circle(cx: number, cy: number, r: number): Path = Path::ellipse(cx, cy, r, r)
+
+  // An ellipse, from its centre and its two radii.
+  f ellipse(cx: number, cy: number, rx: number, ry: number): Path = {
+    let x = cx as f64
+    let y = cy as f64
+    let a = rx as f64
+    let b = ry as f64
+    let ka = a * __kappa()
+    let kb = b * __kappa()
+    Path { segments: [
+      Segment::Move { x: x + a, y },
+      Segment::Cubic { c1x: x + a, c1y: y + kb, c2x: x + ka, c2y: y + b, x, y: y + b },
+      Segment::Cubic { c1x: x - ka, c1y: y + b, c2x: x - a, c2y: y + kb, x: x - a, y },
+      Segment::Cubic { c1x: x - a, c1y: y - kb, c2x: x - ka, c2y: y - b, x, y: y - b },
+      Segment::Cubic { c1x: x + ka, c1y: y - b, c2x: x + a, c2y: y - kb, x: x + a, y },
+      Segment::Close,
+    ] }
+  }
+}
+
+impl Path {
+  // A new part, from (x, y).
+  f move_to(self, x: number, y: number): Path = Path { segments: self.segments.push(Segment::Move { x: x as f64, y: y as f64 }) }
+  // A straight line to (x, y).
+  f line_to(self, x: number, y: number): Path = Path { segments: self.segments.push(Segment::Line { x: x as f64, y: y as f64 }) }
+  // A quadratic curve to (x, y), pulled toward (cx, cy).
+  f quad_to(self, cx: number, cy: number, x: number, y: number): Path =
+    Path { segments: self.segments.push(Segment::Quad { cx: cx as f64, cy: cy as f64, x: x as f64, y: y as f64 }) }
+  // A cubic curve to (x, y), leaving toward (c1x, c1y) and arriving from (c2x, c2y).
+  f cubic_to(self, c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number): Path =
+    Path { segments: self.segments.push(Segment::Cubic { c1x: c1x as f64, c1y: c1y as f64, c2x: c2x as f64, c2y: c2y as f64, x: x as f64, y: y as f64 }) }
+  // A line back to where this part started.
+  f close(self): Path = Path { segments: self.segments.push(Segment::Close) }
+  // This path's parts, then `other`'s.
+  f append(self, other: Path): Path = Path { segments: for s in other.segments |self.segments| |acc| acc.push(s) }
+}
+
+// Transforms.
+
+// An affine transform: (x, y) goes to (a x + c y + tx, b x + d y + ty).
+pub struct Transform { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
+
+impl Transform {
+  f identity(): Transform = Transform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }
+  f translate(x: number, y: number): Transform = Transform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: x as f64, ty: y as f64 }
+  f scale(sx: number, sy: number): Transform = Transform { a: sx as f64, b: 0.0, c: 0.0, d: sy as f64, tx: 0.0, ty: 0.0 }
+  // A turn by `radians`, clockwise on the screen (y goes down).
+  f rotate(radians: number): Transform = {
+    let s = (radians as f64).sin()
+    let co = (radians as f64).cos()
+    Transform { a: co, b: s, c: 0.0 - s, d: co, tx: 0.0, ty: 0.0 }
+  }
+}
+
+impl Transform {
+  // This transform, then `next`.
+  f then(self, next: Transform): Transform = Transform {
+    a: next.a * self.a + next.c * self.b,
+    b: next.b * self.a + next.d * self.b,
+    c: next.a * self.c + next.c * self.d,
+    d: next.b * self.c + next.d * self.d,
+    tx: next.a * self.tx + next.c * self.ty + next.tx,
+    ty: next.b * self.tx + next.d * self.ty + next.ty,
+  }
+}
+
+f __apply(t: Transform, x: f64, y: f64): (f64, f64) = (t.a * x + t.c * y + t.tx, t.b * x + t.d * y + t.ty)
+
+// Turning paths into polygons.
+
+// How far a line may stray from the curve it stands for, in pixels. Lines inside a curve
+// lose area along all of it, so this is well under what an eye would see.
+f __tolerance(): f64 = 0.02
+
+// How many lines a curve needs, from how sharply it bends (its control points' second
+// differences): the error of n lines is at most 3/4 of that over n squared, for a cubic.
+f __pieces(bend: f64, scale: f64): i32 = __imin(__imax((0.75 * bend * scale / __tolerance()).sqrt().ceil() as i32, 1), 200)
+
+f __length(x: f64, y: f64): f64 = (x * x + y * y).sqrt()
+
+// The path's parts as polygons (lists of points), curves cut into lines, in its own
+// coordinates. `scale` is how much bigger it will be drawn, so curves are cut finely enough.
+// Where cutting a path into polygons has got to: the polygons done, the one being drawn,
+// and where it started.
+struct Flattening { done: [[(f64, f64)]], current: [(f64, f64)], start: (f64, f64) }
+
+f __going(state: Flattening, at: (f64, f64)): [(f64, f64)] = if state.current.length() == 0 { [at] } else { state.current }
+
+f __finished(state: Flattening): [[(f64, f64)]] =
+  if state.current.length() > 1 { state.done.push(state.current) } else { state.done }
+
+f __polygons(p: Path, scale: f64): [[(f64, f64)]] = {
+  let none: [[(f64, f64)]] = []
+  let empty: [(f64, f64)] = []
+  let state = for s in p.segments |Flattening { done: none, current: empty, start: (0.0, 0.0) }| |acc| {
+    let at = if acc.current.length() == 0 { acc.start } else { acc.current[acc.current.length() - 1] }
+    match s {
+      Segment::Move { x, y } => Flattening { done: __finished(acc), current: [(x, y)], start: (x, y) },
+      Segment::Line { x, y } => Flattening { done: acc.done, current: __going(acc, at).push((x, y)), start: acc.start },
+      Segment::Quad { cx, cy, x, y } => {
+        let n = __pieces(__length(at.0 - 2.0 * cx + x, at.1 - 2.0 * cy + y) * 2.0 / 3.0, scale)
+        let points = for i in 1..n + 1 {
+          let t = (i as f64) / (n as f64)
+          let u = 1.0 - t
+          (u * u * at.0 + 2.0 * u * t * cx + t * t * x, u * u * at.1 + 2.0 * u * t * cy + t * t * y)
+        }
+        Flattening { done: acc.done, current: for q in points |__going(acc, at)| |c| c.push(q), start: acc.start }
+      },
+      Segment::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+        let bend = __length(at.0 - 2.0 * c1x + c2x, at.1 - 2.0 * c1y + c2y).max(__length(c1x - 2.0 * c2x + x, c1y - 2.0 * c2y + y))
+        let n = __pieces(bend, scale)
+        let points = for i in 1..n + 1 {
+          let t = (i as f64) / (n as f64)
+          let u = 1.0 - t
+          (u * u * u * at.0 + 3.0 * u * u * t * c1x + 3.0 * u * t * t * c2x + t * t * t * x,
+           u * u * u * at.1 + 3.0 * u * u * t * c1y + 3.0 * u * t * t * c2y + t * t * t * y)
+        }
+        Flattening { done: acc.done, current: for q in points |__going(acc, at)| |c| c.push(q), start: acc.start }
+      },
+      Segment::Close => {
+        let closed = if acc.current.length() > 1 { acc.current.push(acc.current[0]) } else { acc.current }
+        let start = if acc.current.length() > 0 { acc.current[0] } else { acc.start }
+        Flattening { done: if closed.length() > 1 { acc.done.push(closed) } else { acc.done }, current: empty, start }
+      },
+    }
+  }
+  __finished(state)
+}
+
+// Strokes, as outlines: each side of the line moved out by half the width, round where it
+// turns outward, through the line's own point where it turns inward, and round at the ends.
+// One outline has no partly covered pixel covered twice, as overlapping pieces would.
+
+f __sub(p: (f64, f64), q: (f64, f64)): (f64, f64) = (p.0 - q.0, p.1 - q.1)
+f __add(p: (f64, f64), q: (f64, f64)): (f64, f64) = (p.0 + q.0, p.1 + q.1)
+f __dot(p: (f64, f64), q: (f64, f64)): f64 = p.0 * q.0 + p.1 * q.1
+
+// The points without any that repeat the one before.
+f __distinct(points: [(f64, f64)]): [(f64, f64)] =
+  for p in points |[points[0]]| |acc| if p.0 == acc[acc.length() - 1].0 && p.1 == acc[acc.length() - 1].1 { acc } else { acc.push(p) }
+
+// The direction from p to q, `h` long: and turned a quarter, the way the stroke's side is.
+f __along(p: (f64, f64), q: (f64, f64), h: f64): (f64, f64) = {
+  let l = __length(q.0 - p.0, q.1 - p.1)
+  ((q.0 - p.0) / l * h, (q.1 - p.1) / l * h)
+}
+f __side(d: (f64, f64)): (f64, f64) = (0.0 - d.1, d.0)
+
+// Points on the circle of radius `h` around c, from angle `from` turning by `sweep`, at most
+// `step` apart.
+f __arc(c: (f64, f64), h: f64, from: f64, sweep: f64, step: f64): [(f64, f64)] = {
+  let n = __imax((sweep.abs() / step).ceil() as i32, 1)
+  for k in 0..n + 1 {
+    let t = from + sweep * (k as f64) / (n as f64)
+    (c.0 + h * t.cos(), c.1 + h * t.sin())
+  }
+}
+
+// Round from c + a to c + b, the outside way: the shorter way round, or for a turn right
+// back, around the front, `ahead`.
+f __round(c: (f64, f64), a: (f64, f64), b: (f64, f64), ahead: (f64, f64), h: f64, step: f64): [(f64, f64)] = {
+  let cross = a.0 * b.1 - a.1 * b.0
+  let dot = __dot(a, b)
+  let back = cross.abs() <= 0.000000001 * h * h && dot < 0.0
+  let sweep = if back { if __dot((0.0 - a.1, a.0), ahead) > 0.0 { 3.141592653589793 } else { 0.0 - 3.141592653589793 } } else { cross.atan2(dot) }
+  __arc(c, h, a.1.atan2(a.0), sweep, step)
+}
+
+// The side's points at point p, between a line along `before` and one along `after` (each
+// `h` long, the lines `before_length` and `after_length` long), offset by the side's quarter
+// turns of them.
+f __join(p: (f64, f64), before: (f64, f64), after: (f64, f64), before_length: f64, after_length: f64, h: f64, step: f64): [(f64, f64)] = {
+  let a = __side(before)
+  let b = __side(after)
+  if __dot(a, after) > 0.000000001 * h * h {
+    // Turning toward this side: where its two edges meet. Running them on past each other
+    // would cover the corner twice, which a partly covered pixel there would count twice.
+    // Lines too short to reach that point turn through p itself.
+    let k = h * h / (h * h + __dot(a, b))
+    let miter = (p.0 + (a.0 + b.0) * k, p.1 + (a.1 + b.1) * k)
+    let back = __length(miter.0 - p.0 - a.0, miter.1 - p.1 - a.1)
+    if back <= before_length && back <= after_length { [miter] } else { [__add(p, a), p, __add(p, b)] }
+  } else { __round(p, a, b, before, h, step) }
+}
+
+// One side of the line through `points`, in order.
+f __offsets(points: [(f64, f64)], closed: boolean, h: f64, step: f64): [(f64, f64)] = {
+  let m = points.length()
+  let pieces = if closed { m } else { m - 1 }
+  let dirs = for i in 0..pieces { __along(points[i], points[(i + 1) % m], h) }
+  let lengths = for i in 0..pieces { __length(points[(i + 1) % m].0 - points[i].0, points[(i + 1) % m].1 - points[i].1) }
+  if closed {
+    (for i in 0..m {
+      let j = (i + pieces - 1) % pieces
+      __join(points[i], dirs[j], dirs[i], lengths[j], lengths[i], h, step)
+    }).flatten()
+  } else {
+    let middle = (for i in 1..m - 1 { __join(points[i], dirs[i - 1], dirs[i], lengths[i - 1], lengths[i], h, step) }).flatten()
+    [[__add(points[0], __side(dirs[0]))], middle, [__add(points[m - 1], __side(dirs[pieces - 1]))]].flatten()
+  }
+}
+
+// A stroke `width` wide along these polygons, as outlines to fill. `scale` is how much
+// bigger it will be drawn, so round parts are cut finely enough.
+f __stroke(polygons: [[(f64, f64)]], width: f64, scale: f64): [[(f64, f64)]] = {
+  let h = width / 2.0
+  // Points on a round part no further apart than keeps it within the tolerance.
+  let r = h * scale
+  let step = if r <= __tolerance() { 1.5707963267948966 } else { (2.0 * (1.0 - __tolerance() / r).acos()).min(0.7853981633974483) }
+  if h <= 0.0 { [] } else {
+    polygons.flat_map(f(given) = {
+      let all = __distinct(given)
+      let closed = all.length() > 3 && all[0].0 == all[all.length() - 1].0 && all[0].1 == all[all.length() - 1].1
+      let points = if closed { all.slice(0, all.length() - 1) } else { all }
+      let m = points.length()
+      if m == 1 { [__arc(points[0], h, 0.0, 6.283185307179586, step)] }
+      else if closed { [__offsets(points, true, h, step), __offsets(points.reverse(), true, h, step)] }
+      else {
+        let first = __along(points[0], points[1], h)
+        let last = __along(points[m - 2], points[m - 1], h)
+        let end = __round(points[m - 1], __side(last), __sub((0.0, 0.0), __side(last)), last, h, step)
+        let start = __round(points[0], __sub((0.0, 0.0), __side(first)), __side(first), __sub((0.0, 0.0), first), h, step)
+        [[__offsets(points, false, h, step), end, __offsets(points.reverse(), false, h, step), start].flatten()]
+      }
+    })
+  }
+}
+
+// Coverage.
+
+// Each pixel row's cells for these polygons' edges: (row, column, signed area). A row's
+// cells, added up from the left, give how much of each pixel is inside. Each polygon is
+// closed, last point back to the first, so that its edges' areas cancel to the right of it.
+f __cells(polygons: [[(f64, f64)]], height: i32): [(i32, i32, f64)] =
+  polygons.flat_map(f(points) = (for i in 0..points.length() {
+    let q = points[(i + 1) % points.length()]
+    __edge(points[i].0, points[i].1, q.0, q.1, height)
+  }).flatten())
+
+// The cells of the edge from (x0, y0) to (x1, y1): for each row it crosses, the area it
+// sweeps in each pixel, signed by whether it goes down or up.
+f __edge(x0: f64, y0: f64, x1: f64, y1: f64, height: i32): [(i32, i32, f64)] =
+  if y0 == y1 { [] } else {
+    let down = y0 < y1
+    let dir = if down { 1.0 } else { -1.0 }
+    let top = if down { (x0, y0) } else { (x1, y1) }
+    let bottom = if down { (x1, y1) } else { (x0, y0) }
+    let dxdy = (bottom.0 - top.0) / (bottom.1 - top.1)
+    let first = top.1.floor().max(0.0) as i32
+    let last = (bottom.1.ceil().min(height as f64) as i32) - 1
+    if last < first { [] } else {
+      (for row in first..last + 1 {
+        let ya = (row as f64).max(top.1)
+        let yb = ((row + 1) as f64).min(bottom.1)
+        let xa = top.0 + (ya - top.1) * dxdy
+        let xb = top.0 + (yb - top.1) * dxdy
+        __row_cells(row, xa, xb, (yb - ya) * dir)
+      }).flatten()
+    }
+  }
+
+// One row's cells for a piece of edge from x = xa to x = xb that sweeps `d` of the row's
+// height: the area of each pixel to the right of the piece, `d` in all.
+f __row_cells(row: i32, xa: f64, xb: f64, d: f64): [(i32, i32, f64)] = {
+  let lo = xa.min(xb)
+  let hi = xa.max(xb)
+  let lo_floor = lo.floor()
+  let i0 = lo_floor as i32
+  let i1 = hi.ceil() as i32
+  if i1 <= i0 + 1 {
+    // Within one pixel: the part right of the piece's middle is this pixel's, the rest the next's.
+    let mid = 0.5 * (xa + xb) - lo_floor
+    [(row, i0, d - d * mid), (row, i0 + 1, d * mid)]
+  } else {
+    let s = 1.0 / (hi - lo)
+    let f0 = lo - lo_floor
+    let a0 = 0.5 * s * (1.0 - f0) * (1.0 - f0)
+    let f1 = hi - (i1 as f64) + 1.0
+    let am = 0.5 * s * f1 * f1
+    let middle = if i1 == i0 + 2 { [(row, i0 + 1, d * (1.0 - a0 - am))] } else {
+      let a1 = s * (1.5 - f0)
+      let inner = for xi in i0 + 2..i1 - 1 { (row, xi, d * s) }
+      let a2 = a1 + ((i1 - i0 - 3) as f64) * s
+      [[(row, i0 + 1, d * (a1 - a0))], inner, [(row, i1 - 1, d * (1.0 - a2 - am))]].flatten()
+    }
+    [[(row, i0, d * a0)], middle, [(row, i1, d * am)]].flatten()
+  }
+}
+
+// Surfaces.
+
+// A box in whole pixels: columns x0 up to x1 and rows y0 up to y1.
+struct Box { x0: i32, y0: i32, x1: i32, y1: i32 }
+
+f __meet(a: Box, b: Box): Box = Box { x0: __imax(a.x0, b.x0), y0: __imax(a.y0, b.y0), x1: __imin(a.x1, b.x1), y1: __imin(a.y1, b.y1) }
+
+// An image: `width` by `height` pixels, each 4 bytes, red, green, blue and alpha, not
+// premultiplied, row by row from the top.
+pub struct Image { width: i32, height: i32, rgba: bytes }
+
+enum Op {
+  // Cells grouped by row, the colour premultiplied, and where it may draw.
+  Fill { rows: Map<i32, [(i32, i32, f64)]>, color: Rgba, even_odd: boolean, clip: Box },
+  Blit { image: Image, x: i32, y: i32, alpha: f64, clip: Box },
+}
+
+// What's drawn so far, and how what's drawn next is placed: its transform and clips.
+pub struct Surface {
+  width: i32,
+  height: i32,
+  background: Color,
+  ops: [Op],
+  transform: Transform,
+  clips: [Box],
+}
+
+f __surface(s: Surface, ops: [Op], transform: Transform, clips: [Box]): Surface =
+  Surface { width: s.width, height: s.height, background: s.background, ops, transform, clips }
+
+f __clip(s: Surface): Box =
+  for c in s.clips |Box { x0: 0, y0: 0, x1: s.width, y1: s.height }| |b| __meet(b, c)
+
+// How much bigger the transform draws things: the square root of how it scales areas.
+f __scale_of(t: Transform): f64 = (t.a * t.d - t.b * t.c).abs().sqrt().max(0.000001)
+
+// A colour with its red, green and blue already multiplied by its alpha, as drawing works
+// with them. Not `Color`, which is for colours as given.
+struct Rgba { r: f64, g: f64, b: f64, a: f64 }
+
+f __premultiplied(c: Color): Rgba = Rgba { r: c.r * c.a, g: c.g * c.a, b: c.b * c.a, a: c.a }
+
+f __fill(s: Surface, polygons: [[(f64, f64)]], color: Color, even_odd: boolean): Surface = {
+  let placed = for points in polygons { for p in points { __apply(s.transform, p.0, p.1) } }
+  let rows = __cells(placed, s.height).group_by(f(c) = c.0)
+  let op = Op::Fill { rows, color: __premultiplied(color), even_odd, clip: __clip(s) }
+  __surface(s, s.ops.push(op), s.transform, s.clips)
+}
+
+impl Surface {
+  // A surface `width` by `height` pixels, all `background` (clear by default).
+  f of(width: i32, height: i32, background: Color = Color::transparent()): Surface = {
+    if width < 1 || height < 1 { __gfx_stop("a surface is at least 1 by 1 pixel, not " + width + " by " + height) }
+    Surface { width, height, background, ops: [], transform: Transform::identity(), clips: [] }
+  }
+}
+
+impl Surface {
+  // The path filled: inside is where its edges wind around a point (nonzero), or where an
+  // odd number of them do, with `even_odd`.
+  f fill_path(self, path: Path, color: Color, even_odd: boolean = false): Surface =
+    __fill(self, __polygons(path, __scale_of(self.transform)), color, even_odd)
+
+  // The path's lines drawn `width` wide, with round joins and ends.
+  f stroke_path(self, path: Path, width: number, color: Color): Surface =
+    __fill(self, __stroke(__polygons(path, __scale_of(self.transform)), width as f64, __scale_of(self.transform)), color, false)
+
+  f fill_rect(self, x: number, y: number, w: number, h: number, color: Color): Surface =
+    self.fill_path(Path::rect(x, y, w, h), color)
+
+  f fill_rounded_rect(self, x: number, y: number, w: number, h: number, radius: number, color: Color): Surface =
+    self.fill_path(Path::rounded_rect(x, y, w, h, radius), color)
+
+  f fill_circle(self, cx: number, cy: number, r: number, color: Color): Surface =
+    self.fill_path(Path::circle(cx, cy, r), color)
+
+  // What's drawn next, moved by `t` after the transform so far.
+  f transform(self, t: Transform): Surface = __surface(self, self.ops, t.then(self.transform), self.clips)
+
+  // What's drawn next, placed by `t` alone.
+  f set_transform(self, t: Transform): Surface = __surface(self, self.ops, t, self.clips)
+
+  // What's drawn next, kept inside this rectangle as well: the box of its corners through
+  // the transform, out to whole pixels.
+  f push_clip(self, x: number, y: number, w: number, h: number): Surface = {
+    let corners = [(x as f64, y as f64), ((x as f64) + (w as f64), y as f64), (x as f64, (y as f64) + (h as f64)), ((x as f64) + (w as f64), (y as f64) + (h as f64))]
+    let placed = for p in corners { __apply(self.transform, p.0, p.1) }
+    let xs = for p in placed { p.0 }
+    let ys = for p in placed { p.1 }
+    let b = Box {
+      x0: (for v in xs |xs[0]| |m| m.min(v)).floor() as i32,
+      y0: (for v in ys |ys[0]| |m| m.min(v)).floor() as i32,
+      x1: (for v in xs |xs[0]| |m| m.max(v)).ceil() as i32,
+      y1: (for v in ys |ys[0]| |m| m.max(v)).ceil() as i32,
+    }
+    __surface(self, self.ops, self.transform, self.clips.push(b))
+  }
+
+  // The last clip pushed, taken off.
+  f pop_clip(self): Surface = {
+    if self.clips.length() == 0 { __gfx_stop("pop_clip with no clip pushed") }
+    __surface(self, self.ops, self.transform, self.clips.slice(0, self.clips.length() - 1))
+  }
+
+  // An image drawn with its top left corner at pixel (x, y), moved by the transform's
+  // translation (images aren't scaled or turned), its alpha times `alpha`.
+  f blit(self, image: Image, x: i32, y: i32, alpha: number = 1.0): Surface = {
+    if image.rgba.length() != image.width * image.height * 4 {
+      __gfx_stop("an image " + image.width + " by " + image.height + " has " + image.width * image.height * 4 + " bytes, not " + image.rgba.length())
+    }
+    let at = __apply(self.transform, x as f64, y as f64)
+    let op = Op::Blit { image, x: at.0.round() as i32, y: at.1.round() as i32, alpha: (alpha as f64).max(0.0).min(1.0), clip: __clip(self) }
+    __surface(self, self.ops.push(op), self.transform, self.clips)
+  }
+
+  // The pixels: 4 bytes each, red, green, blue and alpha, not premultiplied, row by row.
+  f pixels(self): bytes = __render(self)
+
+  f to_image(self): Image = Image { width: self.width, height: self.height, rgba: __render(self) }
+
+  // The pixels as a PNG file.
+  f to_png(self): bytes = __png(self.width, self.height, __render(self))
+}
+
+// Rendering.
+
+// A running total and the totals so far.
+struct Sums { total: f64, all: [f64] }
+
+// One row's coverage from `x0` up to `x1`: the cells added up from the left.
+f __coverage(cells: [(i32, i32, f64)], x0: i32, x1: i32, even_odd: boolean): [f64] = {
+  let before = for c in cells where c.1 < x0 |0.0| |s| s + c.2
+  let at = (for c in cells where c.1 >= x0 && c.1 < x1 { c }).group_by(f(c) = c.1)
+  let none: [f64] = []
+  let sums = for x in x0..x1 |Sums { total: before, all: none }| |acc| {
+    let total = acc.total + (for c in at.get_or(x, []) |0.0| |s| s + c.2)
+    Sums { total, all: acc.all.push(total) }
+  }
+  for a in sums.all {
+    if even_odd { (a - 2.0 * (a / 2.0).round()).abs() } else { a.abs().min(1.0) }
+  }
+}
+
+// What one op draws on one row: over the pixels from `x0` up to `x1`, a colour with how
+// much of each pixel it covers, or a row of an image.
+enum Layer {
+  Paint { x0: i32, x1: i32, cover: [f64], color: Rgba },
+  Picture { x0: i32, x1: i32, image: Image, base: i32, alpha: f64 },
+}
+
+// A fill's layer on a row. A shape's cells in a row add up to nothing, its edges going
+// down as much as up, so only the pixels from its first cell up to its last are covered.
+f __fill_layer(cells: [(i32, i32, f64)], color: Rgba, even_odd: boolean, clip: Box): [Layer] = {
+  let first = for c in cells |cells[0].1| |m| __imin(m, c.1)
+  let last = for c in cells |cells[0].1| |m| __imax(m, c.1)
+  let x0 = __imax(clip.x0, first)
+  let x1 = __imin(clip.x1, last + 1)
+  if x1 <= x0 { [] } else { [Layer::Paint { x0, x1, cover: __coverage(cells, x0, x1, even_odd), color }] }
+}
+
+// The layers the ops draw on row `y`, bottom first.
+f __layers(ops: [Op], y: i32): [Layer] =
+  ops.flat_map(f(op) = match op {
+    Op::Fill { rows, color, even_odd, clip } =>
+      if y < clip.y0 || y >= clip.y1 { [] } else {
+        match rows.get(y) {
+          Option::Some { value } => __fill_layer(value, color, even_odd, clip),
+          Option::None => [],
+        }
+      },
+    Op::Blit { image, x, y: at_y, alpha, clip } => {
+      let x0 = __imax(x, clip.x0)
+      let x1 = __imin(x + image.width, clip.x1)
+      if y < clip.y0 || y >= clip.y1 || y < at_y || y >= at_y + image.height || x1 <= x0 { [] }
+      // `base`: where pixel x's colour starts in the image's bytes, less x * 4.
+      else { [Layer::Picture { x0, x1, image, base: ((y - at_y) * image.width - x) * 4, alpha }] }
+    },
+  })
+
+// A premultiplied colour `top` drawn over `under`.
+f __over(top: Rgba, under: Rgba): Rgba = {
+  let k = 1.0 - top.a
+  Rgba { r: top.r + under.r * k, g: top.g + under.g * k, b: top.b + under.b * k, a: top.a + under.a * k }
+}
+
+// Pixel x's colour, premultiplied: the background with each layer over it in turn.
+f __pixel(layers: [Layer], x: i32, background: Rgba): Rgba =
+  for layer in layers |background| |under| match layer {
+    Layer::Paint { x0, x1, cover, color } =>
+      if x < x0 || x >= x1 { under } else {
+        let k = cover[x - x0]
+        if k == 0.0 { under } else { __over(Rgba { r: color.r * k, g: color.g * k, b: color.b * k, a: color.a * k }, under) }
+      },
+    Layer::Picture { x0, x1, image, base, alpha } =>
+      if x < x0 || x >= x1 { under } else {
+        let at = base + x * 4
+        let a = (image.rgba[at + 3] as f64) / 255.0 * alpha
+        let top = Rgba { r: (image.rgba[at] as f64) / 255.0 * a, g: (image.rgba[at + 1] as f64) / 255.0 * a, b: (image.rgba[at + 2] as f64) / 255.0 * a, a }
+        __over(top, under)
+      },
+  }
+
+f __byte(v: f64): u8 = ((v * 255.0).round().max(0.0).min(255.0)) as u8
+
+// Each row in turn: its layers, then each pixel through them, back from premultiplied to
+// straight 8-bit RGBA.
+f __render(s: Surface): bytes = {
+  let bg = __premultiplied(s.background)
+  let clear = [0 as u8, 0 as u8, 0 as u8, 0 as u8]
+  let rows = for y in 0..s.height {
+    let layers = __layers(s.ops, y)
+    (for x in 0..s.width {
+      let p = __pixel(layers, x, bg)
+      if p.a <= 0.0 { clear } else { [__byte(p.r / p.a), __byte(p.g / p.a), __byte(p.b / p.a), __byte(p.a)] }
+    }).flatten()
+  }
+  rows.flatten().to_bytes()
+}
+
+// PNG: the pixels as 8-bit RGBA, each row unfiltered, in zlib's stored (uncompressed) blocks.
+
+let __crc_table = for n in 0..256 {
+  for k in 0..8 |n as u32| |c| if (c & (1 as u32)) != (0 as u32) { (3988292384 as u32) ^ (c >> (1 as u32)) } else { c >> (1 as u32) }
+}
+
+f __crc(data: bytes): u32 = {
+  let c = for b in data |4294967295 as u32| |c| __crc_table[((c ^ (b as u32)) & (255 as u32)) as i32] ^ (c >> (8 as u32))
+  c ^ (4294967295 as u32)
+}
+
+// Adler-32's two running sums.
+struct Adler { a: i32, b: i32 }
+
+f __adler(data: bytes): u32 = {
+  let sums = for byte in data |Adler { a: 1, b: 0 }| |s| {
+    let a = (s.a + (byte as i32)) % 65521
+    Adler { a, b: (s.b + a) % 65521 }
+  }
+  ((sums.b as u32) << (16 as u32)) | (sums.a as u32)
+}
+
+f __chunk(kind: string, data: bytes): bytes = {
+  let body = kind.to_bytes() + data
+  (data.length() as u32).to_be_bytes() + body + __crc(body).to_be_bytes()
+}
+
+f __png(width: i32, height: i32, rgba: bytes): bytes = {
+  let stride = width * 4
+  let raw = (for y in 0..height { [[0 as u8], rgba.slice(y * stride, (y + 1) * stride).to_array()].flatten() }).flatten().to_bytes()
+  let blocks = __imax((raw.length() + 65534) / 65535, 1)
+  let stored = (for k in 0..blocks {
+    let piece = raw.slice(k * 65535, (k + 1) * 65535)
+    let n = piece.length()
+    let last = if k == blocks - 1 { 1 } else { 0 }
+    [[last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8], piece.to_array()].flatten()
+  }).flatten().to_bytes()
+  let zlib = [120 as u8, 1 as u8].to_bytes() + stored + __adler(raw).to_be_bytes()
+  let header = (width as u32).to_be_bytes() + (height as u32).to_be_bytes() + [8 as u8, 6 as u8, 0 as u8, 0 as u8, 0 as u8].to_bytes()
+  [137 as u8, 80 as u8, 78 as u8, 71 as u8, 13 as u8, 10 as u8, 26 as u8, 10 as u8].to_bytes()
+    + __chunk("IHDR", header) + __chunk("IDAT", zlib) + __chunk("IEND", b"")
+}

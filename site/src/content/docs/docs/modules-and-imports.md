@@ -236,7 +236,8 @@ See the Reference section for what each builtin module has:
 [`websocket`](../reference/websocket/) for connections that stay open,
 [`testing`](../testing/#testing-libraries) for making tests,
 [`stats`](../reference/stats/) for means, medians, quantiles, spreads, correlations and histograms,
-[`plot`](../reference/plot/) for charts as SVG, and
+[`plot`](../reference/plot/) for charts as SVG,
+[`gfx`](../reference/gfx/) for drawing shapes and images into pixels and PNGs, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 

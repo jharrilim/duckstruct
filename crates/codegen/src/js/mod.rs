@@ -1574,8 +1574,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
         }
 
+        // The name of a built-in or a module's leaf, which have no definition: a function
+        // defined in duckstruct is called as itself, whatever it's named (a module's own
+        // `__round` isn't `math`'s).
         let callee = match self.tycheck.ty_db.expr(def) {
-          TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.as_deref().unwrap_or(""),
+          TypedExpr::FunctionDef(_) => "",
           TypedExpr::VariableRef { var, .. } => var.as_str(),
           TypedExpr::StructConstructor { name } => name.as_str(),
           _ => "",
@@ -2095,8 +2098,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
           let acc_ty = self.tycheck.ty_db.expr(init).ty();
           let pushes = owned::owned_pushes(&self.tycheck.ty_db, body, acc, &acc_ty);
           if !pushes.is_empty() {
-            let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
-            own_setup = format!("const {} = {{}};\n        ", token);
+            // A fold the enclosing loop hands its array to builds it under that loop's
+            // token (see `owned::owned_pushes`).
+            let handed = self.owned_pushes.borrow().get(expr_idx).cloned();
+            let token = handed.unwrap_or_else(|| {
+              let token = format!("__ds_own{}", self.owned_pushes.borrow().len());
+              own_setup = format!("const {} = {{}};\n        ", token);
+              token
+            });
             let mut owned = self.owned_pushes.borrow_mut();
             for p in pushes {
               owned.insert(p, token.clone());

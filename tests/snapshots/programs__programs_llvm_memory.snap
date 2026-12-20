@@ -71,6 +71,7 @@ function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
+gfx: live=0 allocations=9250 bytes=1078975
 grouping_in_expressions: live=0 allocations=168 bytes=10788
 guards: live=0 allocations=100 bytes=5332
 half_floats: live=0 allocations=199 bytes=11178
@@ -185,7 +186,7 @@ pattern_literals: live=0 allocations=19 bytes=742
 plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
-push_in_place: live=0 allocations=114 bytes=4132
+push_in_place: live=0 allocations=198 bytes=7696
 push_in_place_recursive: live=0 allocations=94 bytes=3061
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
