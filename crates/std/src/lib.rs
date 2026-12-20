@@ -361,6 +361,7 @@ register_stdlib! {
     url => url::DESCRIPTOR;
     path => path::DESCRIPTOR;
     stats => stats::DESCRIPTOR;
+    plot => plot::DESCRIPTOR;
   }
 }
 

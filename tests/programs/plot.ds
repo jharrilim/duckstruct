@@ -1,0 +1,18 @@
+// Charts as SVG: both backends must write the same text.
+use plot::{ Chart }
+struct In { xs: [f64], ys: [f64], big: [f64], small: [f64], labels: [string] }
+let i = match In::decode("{\"xs\": [0, 1, 2, 3, 4], \"ys\": [3, 4.5, 2, 6, 5.5], \"big\": [1200000, 3400000, 2500000], \"small\": [0.0012, 0.0031, 0.0027], \"labels\": [\"north & south\", \"east <west>\", \"\\\"quoted\\\"\"]}") { Result::Ok { value } => value, Result::Err { error } => In { xs: [], ys: [], big: [], small: [], labels: [] } }
+
+// A line with a gap, and dots, with a title, axis labels and a legend.
+let gappy = i.ys.slice(0, 2).push(0.0 / 0.0).push(i.ys[3]).push(i.ys[4])
+print(Chart::of(320, 200).title("Load").x_label("minute").y_label("%").line("load", i.xs, gappy).scatter("reads", [0.5, 2.5], [2, 5]).to_svg())
+
+// Bars: grouped, with labels that need escaping, and compact ticks in millions.
+print(Chart::of(320, 200).bar("a", i.labels, i.big).bar("b", i.labels, [900000, 0.0 / 0.0, 2600000]).to_svg())
+
+// A histogram of values with small decimal ticks; one series, so no legend.
+print(Chart::of(320, 200).histogram("", i.small.push(0.0019).push(0.0022), bins=4).to_svg())
+
+// Negative bars, and an empty chart.
+print(Chart::of(200, 120).bar("", ["a", "b"], [-3, 5]).to_svg())
+print(Chart::of().to_svg().length() > 0)
