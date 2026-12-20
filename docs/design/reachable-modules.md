@@ -130,6 +130,14 @@ it can't tell about:
 - What a module runs when it starts is kept, as is an `impl` for a type that isn't the
   module's own, and an item named like one of the prelude's (it takes the prelude's
   place).
+- But an `impl` of the module's own trait for a type that isn't its own (`math`'s
+  `impl Math for number`) is kept only once a kept item names the trait, or calls a method
+  of one of the trait's names after a `.` (`x.sqrt()`). The walk doesn't know which impl a
+  method call reaches, so any call of that name keeps it. Before, `use math::{ pi }`
+  compiled to 30 KB of JavaScript, all of the `Math` methods, and `random`, once it used
+  `math` for `normal`, cost every program that used `random` or `crypto` the same. Now
+  they're 190 bytes and what `random` uses. A program that calls one `Math` method still
+  keeps the whole impl: methods aren't kept one by one.
 - `json` and `sqlite` are kept whole once a kept statement names a method the linker
   writes functions for (`Shape::from_json`, `Row::from_row`): those functions use the
   modules' items by name.

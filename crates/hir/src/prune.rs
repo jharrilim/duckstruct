@@ -14,7 +14,10 @@
 //!   `use root::lib::shapes`) is a module's item.
 //! - What a module runs when it starts is kept: a `let` of anything but a function, and
 //!   any other statement that isn't an item.
-//! - An `impl` is kept with its type, or always, for a type that isn't the module's own.
+//! - An `impl` is kept with its type or its trait. One for a type that isn't the module's
+//!   own is kept always, unless its trait is the module's own (`math`'s `impl Math for
+//!   number`): then it's kept once something kept names the trait, or calls a method of that
+//!   name (`x.sqrt()`), since a method call doesn't say which impl it reaches.
 //! - An item named like one of the prelude's is kept: it takes the prelude's place.
 //! - `json` and `sqlite` are kept whole once something kept names a method the linker
 //!   writes functions for (`Shape::from_json`, `Row::from_row`): those functions use their
@@ -31,8 +34,12 @@ struct File<'a> {
   stmts: Vec<SyntaxNode>,
   /// Each item's statements, by its name.
   defines: FxHashMap<String, Vec<usize>>,
-  /// Each type's impls, by the type's name as written.
+  /// Each type's impls by its name as written, and the impls in `by_method` by their
+  /// trait's.
   impls: FxHashMap<String, Vec<usize>>,
+  /// The impls of the module's own traits for types that aren't its own, by each method
+  /// name they have: kept once something kept calls a method of that name.
+  by_method: FxHashMap<String, Vec<usize>>,
   /// What each name the file's `use`s import stands for: a module and its item.
   imported: FxHashMap<String, (String, String)>,
   /// Modules a `use` imports everything of.
@@ -73,6 +80,7 @@ pub(crate) fn reached(
     }
   }
   let mut reached_names: FxHashSet<(&str, String)> = FxHashSet::default();
+  let mut called: FxHashSet<String> = FxHashSet::default();
   let mut writes_functions = false;
   while let Some((at, i)) = work.pop() {
     let f = match at {
@@ -81,7 +89,22 @@ pub(crate) fn reached(
     };
     let mut targets: Vec<(&str, String)> = Vec::new();
     let mut globs: Vec<&str> = f.globs.iter().map(String::as_str).collect();
-    for path in paths(&f.stmts[i]) {
+    let (written, methods) = paths(&f.stmts[i]);
+    for method in methods {
+      if !called.insert(method.clone()) {
+        continue;
+      }
+      for (&module, target) in &files {
+        for &j in target.by_method.get(&method).into_iter().flatten() {
+          let k = keep.get_mut(module).expect("each file");
+          if !k[j] {
+            k[j] = true;
+            work.push((Some(module), j));
+          }
+        }
+      }
+    }
+    for path in written {
       if !writes_functions && path.len() > 1 && writes_for(&path[path.len() - 1]) {
         writes_functions = true;
         globs.extend(["json", "sqlite"]);
@@ -131,6 +154,7 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
     stmts: Vec::new(),
     defines: FxHashMap::default(),
     impls: FxHashMap::default(),
+    by_method: FxHashMap::default(),
     imported: FxHashMap::default(),
     globs: Vec::new(),
     imports,
@@ -179,7 +203,51 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
     }
     f.stmts.push(node);
   }
+  // Each impl of the module's own trait for a type that isn't its own, by the methods its
+  // trait declares and it defines (the same names, once the impl is checked).
+  let mut by_method: Vec<(String, usize)> = Vec::new();
+  for (i, node) in f.stmts.iter().enumerate() {
+    let Some(ast::Stmt::ImplDef(d)) = ast::Stmt::cast(node.clone()) else {
+      continue;
+    };
+    let (Some(trait_name), Some(ty)) = (d.trait_name(), d.target_type()) else {
+      continue;
+    };
+    if f.defines.contains_key(ty.text()) {
+      continue;
+    }
+    let Some(trait_def) = own_trait(&f, trait_name.text()) else {
+      continue;
+    };
+    let names = trait_def
+      .methods()
+      .filter_map(|m| m.name())
+      .chain(d.methods().filter_map(|m| m.function_def()?.name()))
+      .map(|t| t.text().to_string());
+    by_method.extend(names.map(|name| (name, i)));
+    by_method.push((format!("trait {}", trait_name.text()), i));
+  }
+  for (name, i) in by_method {
+    if let Some(trait_name) = name.strip_prefix("trait ") {
+      f.impls.entry(trait_name.to_string()).or_default().push(i);
+      continue;
+    }
+    let at = f.by_method.entry(name).or_default();
+    if !at.contains(&i) {
+      at.push(i);
+    }
+  }
   f
+}
+
+/// The trait `name` the file itself defines, if it does.
+fn own_trait(f: &File, name: &str) -> Option<ast::stmt::TraitDef> {
+  f.defines.get(name)?.iter().find_map(|&j| {
+    match ast::Stmt::cast(f.stmts[j].clone()) {
+      Some(ast::Stmt::TraitDef(t)) => Some(t),
+      _ => None,
+    }
+  })
 }
 
 /// The linked module a module path written in a file names, if it's one.
@@ -211,7 +279,10 @@ fn runs_or_stays(f: &File, stmt: &SyntaxNode) -> bool {
       d.name().is_none() || !matches!(d.value(), Some(ast::Expr::Function(_)))
     }
     Some(ast::Stmt::ImplDef(d)) => match d.target_type() {
-      Some(ty) => !f.defines.contains_key(ty.text()),
+      Some(ty) => {
+        !f.defines.contains_key(ty.text())
+          && !d.trait_name().is_some_and(|t| own_trait(f, t.text()).is_some())
+      }
       None => true,
     },
     _ => true,
@@ -219,20 +290,22 @@ fn runs_or_stays(f: &File, stmt: &SyntaxNode) -> bool {
 }
 
 /// Every name and path written in `node`, but a field's or a method's after a `.`: each
-/// path's segments, in order.
-fn paths(node: &SyntaxNode) -> Vec<Vec<String>> {
+/// path's segments, in order. And the names after a `.`: the fields and methods.
+fn paths(node: &SyntaxNode) -> (Vec<Vec<String>>, Vec<String>) {
   let mut paths = Paths::default();
   // The tree's own data, read in place: cheaper than a cursor for each node.
   paths.node(&node.green());
   if !paths.current.is_empty() {
     paths.out.push(paths.current);
   }
-  paths.out
+  (paths.out, paths.after_periods)
 }
 
 #[derive(Default)]
 struct Paths {
   out: Vec<Vec<String>>,
+  /// The names after a `.`.
+  after_periods: Vec<String>,
   current: Vec<String>,
   /// Whether the last token was `::` (the path goes on), or `.` (a field's name follows).
   after_colons: bool,
@@ -261,7 +334,9 @@ impl Paths {
           if !self.current.is_empty() {
             self.out.push(std::mem::take(&mut self.current));
           }
-          if !self.after_period {
+          if self.after_period {
+            self.after_periods.push(text.to_string());
+          } else {
             self.current.push(text.to_string());
           }
         }
@@ -439,6 +514,29 @@ impl Area for number { f area(self) = self }
       assert!(lowered.iter().any(|l| l == name), "{name} in {lowered:?}");
     }
     assert!(!lowered.iter().any(|l| l.contains("Point")), "{lowered:?}");
+  }
+
+  /// `math`'s `impl Math for number`: an impl of the module's own trait for a type that
+  /// isn't its own goes with the trait, or with a call of one of its methods.
+  #[test]
+  fn an_impl_of_the_modules_own_trait_goes_with_a_call_or_the_trait() {
+    let module = "
+pub let pi = 3
+pub trait Twice { f twice(self): number; }
+impl Twice for number { f twice(self) = helper(self) }
+f helper(x) = x * 2
+";
+    let has_impl = |program: &str| {
+      let (db, problems) = linked(program, &[("nums", module)]);
+      assert_eq!(problems, vec![]);
+      lowered(&db).iter().any(|l| l == "impl for number")
+    };
+    assert!(!has_impl("use nums::{ pi }\nprint(pi)"));
+    assert!(!has_impl("use nums::{ Twice }\nprint(1)"));
+    assert!(has_impl("use nums::{ Twice }\nprint((2).twice())"));
+    assert!(has_impl("use nums::{ Twice }\nf g(x: Twice) = 1\nprint(1)"));
+    let (db, _) = linked("use nums::{ Twice }\nprint((2).twice())", &[("nums", module)]);
+    assert!(lowered(&db).iter().any(|l| l == "nums/helper"));
   }
 
   /// The functions written for `from_json` use the module's items by name.
