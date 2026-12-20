@@ -1,6 +1,6 @@
 # The `stats` module
 
-Status: step 1 built (descriptive statistics and histograms). Asked for in
+Status: steps 1 (descriptive statistics and histograms) and 2 (distributions) built. Asked for in
 [#70](https://github.com/jharrilim/duckstruct/issues/70).
 
 ## Decisions
@@ -30,11 +30,28 @@ Status: step 1 built (descriptive statistics and histograms). Asked for in
    - a histogram leaves out values it can't place, as NumPy's does.
 8. **Moving averages need no function:** `for w in xs.windows(n) { stats::mean(w) }`.
 
+## Distributions (step 2)
+
+- **`erf` and `erfc` are `Math` methods,** where [#64](https://github.com/jharrilim/duckstruct/issues/64)
+  asks for them. JavaScript has neither, so they're fdlibm's rational approximations (Go's
+  `math.Erf`) written in Duckstruct.
+  - Measured against mpmath over 3000 values: within 0.76 ulp for `erf` and 2.9 for
+    `erfc`. The worst `erfc` is near 0.84, where fdlibm's own `1 - (0.5 + ...)` cancels.
+  - Below 1.25 they're arithmetic only, the same on each backend.
+  - Above, they call `exp` twice, and 91 of the 3000 differed in the last digit between
+    JavaScript's `exp` and the C library's.
+- **`stats::normal_pdf`, `normal_cdf` and `normal_quantile`:**
+  - `mean` and `sd` are optional parameters.
+  - `normal_cdf` is `0.5 * erfc(-z / √2)`, accurate far into the lower tail. Rounding `z / √2` costs
+    about 1e-14 relative at ten standard deviations, as SciPy's does.
+  - `normal_quantile` is AS 241 in Go's `Erfinv` scaling, applied to `p` itself rather than
+    `2p - 1` so small `p` keep their digits. It's within 2.5 ulps, and needs no `exp`, so
+    it's the same on both backends from 0.075 to 0.925.
+- **`random::normal` and `random::exponential`:** Box-Muller and the inverse CDF, over
+  `float()`, as #64 asked. They have no seed, as the rest of `random`.
+
 ## Later steps
 
-- **Distributions:**
-  - `erf`, `normal_pdf`, `normal_cdf`, and the normal quantile (its inverse);
-  - samplers with `random`, beside [#64](https://github.com/jharrilim/duckstruct/issues/64).
 - **Time series** on `time`'s `DateTime`:
   - bucketing timestamps by hour, day, week or month, and resampling with a function;
   - rolling windows over time rather than count;

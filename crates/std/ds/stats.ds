@@ -256,3 +256,51 @@ f __count(xs: [f64], edges: [f64]): Histogram = {
   }
   Histogram { edges, counts }
 }
+
+// Wichura's AS 241 (PPND16), in the scaling Go's `math.Erfinv` uses: the standard normal
+// quantile to about 1e-16, with `p` used as given so the tails keep their precision.
+f __normal_quantile(p: f64): f64 = {
+  let q = p - 0.5
+  if __abs(q) <= 0.425 {
+    let r = 0.180625 - q * q
+    let x = q + q
+    1.4142135623730951 * (x * (1.1975323115670913 + r * (47.07268811238398 + r * (697.062665343896 + r * (4854.886889384388 + r * (16235.862515167575 + r * (23782.041382114385 + r * (11819.493347062295 + r * (887.0940696254552)))))))) / (1.0 + r * (42.31333070160091 + r * (687.1870074920579 + r * (5394.196021424751 + r * (21213.794301586597 + r * (39307.89580009271 + r * (28729.085735721943 + r * (5226.495278852854)))))))))
+  } else {
+    let m = if q < 0.0 { p } else { 1.0 - p }
+    let r = (0.0 - m.ln()).sqrt()
+    let z = if r <= 5.0 {
+      let t = r - 1.6
+      (1.4234371107496835 + t * (4.630337846156546 + t * (5.769497221460691 + t * (3.6478483247632045 + t * (1.2704582524523684 + t * (0.2417807251774506 + t * (0.022723844989269184 + t * (0.0007745450142783414)))))))) / (1.4142135623730951 + t * (2.9036514445419948 + t * (2.3707661626024534 + t * (0.9754783200178743 + t * (0.2094506521051275 + t * (0.021494160384252878 + t * (0.0007744145906515771 + t * (0.0000000014859850019840355))))))))
+    } else {
+      let t = r - 5.0
+      (6.657904643501103 + t * (5.463784911164114 + t * (1.7848265399172913 + t * (0.29656057182850487 + t * (0.026532189526576124 + t * (0.0012426609473880784 + t * (0.000027115555687434876 + t * (0.00000020103343992922881)))))))) / (1.4142135623730951 + t * (0.8482908416595164 + t * (0.19364809469506591 + t * (0.02103693768272069 + t * (0.0011128009970788597 + t * (0.000026110884050805935 + t * (0.0000002010321207683943 + t * (0.0000000000000028910246058729655))))))))
+    }
+    let a = 1.4142135623730951 * z
+    if q < 0.0 { 0.0 - a } else { a }
+  }
+}
+
+f __check_sd(name: string, sd: f64) =
+  if !(sd > 0.0) { __stats_stop(name, "needs a standard deviation above 0, not " + sd) }
+
+// The normal distribution's density at `x`: how likely values near `x` are.
+pub f normal_pdf(x: number, mean: f64 = 0.0, sd: f64 = 1.0): f64 = {
+  __check_sd("normal_pdf", sd)
+  let z = ((x as f64) - mean) / sd
+  (0.0 - z * z / 2.0).exp() / (sd * 2.5066282746310002)
+}
+
+// The chance that a value drawn from the normal distribution is at most `x`. Worked out
+// from `erfc`, so it keeps its precision far into the lower tail.
+pub f normal_cdf(x: number, mean: f64 = 0.0, sd: f64 = 1.0): f64 = {
+  __check_sd("normal_cdf", sd)
+  0.5 * ((mean - (x as f64)) / (sd * 1.4142135623730951)).erfc()
+}
+
+// The `x` with `normal_cdf(x) == p`: the inverse of `normal_cdf`, for `p` from 0 to 1.
+// 0 gives `-infinity` and 1 `infinity`.
+pub f normal_quantile(p: f64, mean: f64 = 0.0, sd: f64 = 1.0): f64 = {
+  if !(p >= 0.0 && p <= 1.0) { __stats_stop("normal_quantile", "needs p from 0 to 1, not " + p) }
+  __check_sd("normal_quantile", sd)
+  if p == 0.0 { 0.0 - 1.0 / 0.0 } else if p == 1.0 { 1.0 / 0.0 } else { mean + sd * __normal_quantile(p) }
+}

@@ -1,3 +1,4 @@
+use math::{ Math }
 
 // `n` bytes from the system's secure random source.
 pub f bytes(n: i32): bytes = {
@@ -65,4 +66,21 @@ pub f shuffle<T>(xs: [T]): [T] = {
     m.set(i, at_j).set(j, at_i)
   }
   for i in 0..n { xs[moved.get_or(i, i)] }
+}
+
+// A random number from the normal distribution with this `mean` and standard deviation
+// `sd`: the Box-Muller transform of two `float`s. `1 - float()` is above 0, so its
+// logarithm is finite.
+pub f normal(mean: f64 = 0.0, sd: f64 = 1.0): f64 = {
+  if !(sd >= 0.0) { __stop("random::normal needs a standard deviation of 0 or more, not " + sd) }
+  let u = 1.0 - float()
+  let v = float()
+  mean + sd * (-2.0 * u.ln()).sqrt() * (6.283185307179586 * v).cos()
+}
+
+// A random number from the exponential distribution with this `rate`: the time until the
+// next event, when events come `rate` times per unit of time on average.
+pub f exponential(rate: f64 = 1.0): f64 = {
+  if !(rate > 0.0) { __stop("random::exponential needs a rate above 0, not " + rate) }
+  0.0 - (1.0 - float()).ln() / rate
 }

@@ -59,6 +59,8 @@ Importing the `Math` trait gives numbers these methods (see
 | `x.asin()`, `x.acos()`, `x.atan()` | The angle, in radians, whose sine, cosine or tangent is `x`: `(1).atan()` is `0.7853981633974483` (π / 4), and `(2).asin()` is `nan` |
 | `y.atan2(x)` | The angle, in radians, from the positive x axis to the point (x, y), between -π and π: `(1).atan2(-1)` is `2.356194490192345` (3π / 4) |
 | `x.ln()` | The natural logarithm of `x` (the power `e` is raised to, to give `x`): `(1).ln()` is `0`, `(0).ln()` is `-infinity`, and `(-1).ln()` is `nan` |
+| `x.erf()` | The error function, from -1 to 1: `(1).erf()` is `0.8427007929497149`. The chance that a normal value lies within `x` standard deviations of its mean is `(x / (2).sqrt()).erf()`; [`stats::normal_cdf`](../stats/#distributions) is built on it |
+| `x.erfc()` | `1 - x.erf()`, without the cancellation for large `x`: `(10).erfc()` is about `2.09e-45`, where `1 - (10).erf()` is `0` |
 
 ```duckstruct
 use math::{ Math }
@@ -92,8 +94,8 @@ every `x`, `nan` included; `(1).pow(nan)` and `(1).pow(infinity)` are `nan`; and
 negative power is an infinity, negative for `-0` and an odd power (`(-0).pow(-3)` is
 `-infinity`). An infinity stays one: `infinity.floor()` is `infinity`.
 
-Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10`, `pow` and the
-trigonometric ones)
+Like the constants, the exact methods (all but `exp`, `ln`, `log2`, `log10`, `pow`, `erf`,
+`erfc` and the trigonometric ones)
 called on numbers known when compiling are worked out then: `(2).sqrt()` compiles to
 `1.4142135623730951`.
 
@@ -122,3 +124,8 @@ print(near((10).ln().exp(), 10))   // true
 
 `log2` of a power of two and `log10` of a power of ten are whole numbers exactly, and so is
 `pow` of whole numbers when the result fits: `(2).pow(10)` is `1024` everywhere.
+
+`erf` and `erfc` are written in Duckstruct, as fdlibm's (and Go's) rational approximations,
+since JavaScript has no `erf`. They're within an ulp for `erf` and three for `erfc`. Below
+1.25 they're only arithmetic, so the same on every platform; above, they use `exp`, and
+take its last digit from the platform as it does.
