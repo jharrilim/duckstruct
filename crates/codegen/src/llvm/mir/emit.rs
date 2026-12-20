@@ -688,7 +688,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .const_int(i as u64, false)
           .into()
       }
-      (Kind::Num(_), n) => self.context.f32_type().const_float(n.as_f64()).into(),
+      (Kind::Num(t), n) => self
+        .generator
+        .kind_type(Kind::Num(t), self.context)
+        .into_float_type()
+        .const_float(n.as_f64())
+        .into(),
       (_, n) => self.context.f64_type().const_float(n.as_f64()).into(),
     }
   }
@@ -765,10 +770,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
     let x = v.into_float_value();
     let is_nan = e(builder.build_float_compare(FloatPredicate::UNO, x, x, ""))?;
     let it = to_type.into_int_type();
-    let quiet = if it.get_bit_width() == 32 {
-      it.const_int(0x7fc0_0000, false)
-    } else {
-      it.const_int(0x7ff8_0000_0000_0000, false)
+    let quiet = match it.get_bit_width() {
+      16 if x.get_type() == self.context.bf16_type() => it.const_int(0x7fc0, false),
+      16 => it.const_int(0x7e00, false),
+      32 => it.const_int(0x7fc0_0000, false),
+      _ => it.const_int(0x7ff8_0000_0000_0000, false),
     };
     e(builder.build_select(is_nan, quiet, cast.into_int_value(), ""))
   }
@@ -797,6 +803,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
     }
     let to_type = self.generator.kind_type(to, context);
     Ok(match (f.is_int(), t.is_int()) {
+      // `f16` and `bf16`, alike in width: through an `f32`, which holds either exactly.
+      (false, false) if t.bits() == f.bits() => {
+        let wide = e(builder.build_float_ext(v.into_float_value(), context.f32_type(), ""))?;
+        e(builder.build_float_trunc(wide, to_type.into_float_type(), ""))?.into()
+      }
       (false, false) => {
         let ft = to_type.into_float_type();
         if t.bits() > f.bits() {

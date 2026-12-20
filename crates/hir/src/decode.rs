@@ -424,12 +424,12 @@ impl Gen<'_> {
     match ty {
       TypeExpr::Named { path, args, .. } => match (path.as_slice(), args.as_slice()) {
         ([p], []) if p == "number" || p == "f64" => kind(self.fresh(), "Number", "a number"),
-        // Another number type: a JSON number it holds (an integer type, a whole one in its
-        // range), converted.
-        ([p], []) if p == "f32" => {
+        // Another float type: a JSON number, rounded to it. Another number type: a JSON
+        // number it holds (an integer type, a whole one in its range), converted.
+        ([p], []) if p == "f32" || p == "f16" || p == "bf16" => {
           let k = self.fresh();
           format!(
-            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} as f32 }}, _ => __ds_json_fail(\"expected a number\", {at}) }}"
+            "match {v} {{ Json::Number {{ value: __ds_n{k} }} => Result::Ok {{ value: __ds_n{k} as {p} }}, _ => __ds_json_fail(\"expected a number\", {at}) }}"
           )
         }
         ([p], []) if is_number(p) => {

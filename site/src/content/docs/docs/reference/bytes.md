@@ -71,11 +71,12 @@ Binary formats write numbers as the bytes of their type, the least significant b
 
 | Method | Gives |
 |---|---|
-| `x.to_le_bytes()`, `x.to_be_bytes()` | the bytes of `x`'s type: 1 for an `i8` or `u8`, 2 for an `i16` or `u16`, 4 for an `i32`, `u32` or `f32`, 8 for an `i64`, `u64`, `f64` or `number` |
+| `x.to_le_bytes()`, `x.to_be_bytes()` | the bytes of `x`'s type: 1 for an `i8` or `u8`, 2 for an `i16`, `u16`, `f16` or `bf16`, 4 for an `i32`, `u32` or `f32`, 8 for an `i64`, `u64`, `f64` or `number` |
 | `b.read_u8(at)`, `b.read_i8(at)` | the byte at `at`, as a `u8` or an `i8` |
 | `b.read_u16_le(at)`, `b.read_u16_be(at)`, `b.read_i16_le(at)`, `b.read_i16_be(at)` | the 2 bytes from `at`, as a `u16` or an `i16` |
 | `b.read_u32_le(at)`, `b.read_u32_be(at)`, `b.read_i32_le(at)`, `b.read_i32_be(at)` | the 4 bytes from `at`, as a `u32` or an `i32` |
 | `b.read_u64_le(at)`, `b.read_u64_be(at)`, `b.read_i64_le(at)`, `b.read_i64_be(at)` | the 8 bytes from `at`, as a `u64` or an `i64` |
+| `b.read_f16_le(at)`, `b.read_f16_be(at)`, `b.read_bf16_le(at)`, `b.read_bf16_be(at)` | the 2 bytes from `at`, as an `f16` or a `bf16` |
 | `b.read_f32_le(at)`, `b.read_f32_be(at)` | the 4 bytes from `at`, as an `f32` |
 | `b.read_f64_le(at)`, `b.read_f64_be(at)` | the 8 bytes from `at`, as an `f64` |
 

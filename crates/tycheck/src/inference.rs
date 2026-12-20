@@ -482,8 +482,15 @@ impl TyCheck {
         NumProblem::UnknownSuffix(suffix) => (
           format!("`{}` isn't a number type", suffix),
           "unknown suffix".to_string(),
-          "the number types are `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32` and `f64`"
-            .to_string(),
+          format!(
+            "the number types are {}",
+            crate::english::and_list(
+              &ast::num::NUM_TYS
+                .iter()
+                .map(|t| format!("`{}`", t))
+                .collect::<Vec<_>>()
+            )
+          ),
         ),
         NumProblem::IntSuffixOnDecimal(t) => (
           format!("{} is a whole number", crate::english::a(t.name())),

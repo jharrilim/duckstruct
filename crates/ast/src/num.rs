@@ -19,6 +19,10 @@ pub enum NumTy {
   U16,
   U32,
   U64,
+  /// IEEE 754 half precision: 5 bits of exponent, 10 of fraction.
+  F16,
+  /// bfloat16: an `f32`'s 8 bits of exponent, and 7 of fraction.
+  BF16,
   F32,
   F64,
   /// A literal integer without a suffix (`5`): it becomes the number type of what it
@@ -32,7 +36,7 @@ pub enum NumTy {
 }
 
 /// The concrete number types, in the order they're listed to people.
-pub const NUM_TYS: [NumTy; 10] = [
+pub const NUM_TYS: [NumTy; 12] = [
   NumTy::I8,
   NumTy::I16,
   NumTy::I32,
@@ -41,6 +45,8 @@ pub const NUM_TYS: [NumTy; 10] = [
   NumTy::U16,
   NumTy::U32,
   NumTy::U64,
+  NumTy::F16,
+  NumTy::BF16,
   NumTy::F32,
   NumTy::F64,
 ];
@@ -65,6 +71,8 @@ impl NumTy {
       NumTy::U16 => "u16",
       NumTy::U32 => "u32",
       NumTy::U64 => "u64",
+      NumTy::F16 => "f16",
+      NumTy::BF16 => "bf16",
       NumTy::F32 => "f32",
       NumTy::F64 => "f64",
       NumTy::Int | NumTy::Float | NumTy::Any => "number",
@@ -87,11 +95,17 @@ impl NumTy {
 
   /// Whether it holds whole numbers: an integer type, or a flexible integer.
   pub fn is_int(self) -> bool {
-    !matches!(self, NumTy::F32 | NumTy::F64 | NumTy::Float | NumTy::Any)
+    !matches!(
+      self,
+      NumTy::F16 | NumTy::BF16 | NumTy::F32 | NumTy::F64 | NumTy::Float | NumTy::Any
+    )
   }
 
   pub fn is_float(self) -> bool {
-    matches!(self, NumTy::F32 | NumTy::F64 | NumTy::Float)
+    matches!(
+      self,
+      NumTy::F16 | NumTy::BF16 | NumTy::F32 | NumTy::F64 | NumTy::Float
+    )
   }
 
   pub fn is_signed(self) -> bool {
@@ -102,7 +116,7 @@ impl NumTy {
   pub fn bits(self) -> u32 {
     match self.concrete() {
       NumTy::I8 | NumTy::U8 => 8,
-      NumTy::I16 | NumTy::U16 => 16,
+      NumTy::I16 | NumTy::U16 | NumTy::F16 | NumTy::BF16 => 16,
       NumTy::I32 | NumTy::U32 | NumTy::F32 => 32,
       _ => 64,
     }
@@ -166,6 +180,43 @@ pub fn settle(t: NumTy, v: Option<Num>) -> NumTy {
     (NumTy::Int | NumTy::Float, _) => t.concrete(),
     (t, _) => t,
   }
+}
+
+/// `x` rounded to a float with `precision` bits of significand (its leading 1 included)
+/// and exponents from `min_exp` to `max_exp`, to the nearest, ties to even, as IEEE 754
+/// rounds: below the smallest normal number it's to a multiple of the smallest subnormal
+/// one, and from halfway past the largest finite number up it's an infinity. One rounding
+/// from the `f64`, never two (through an `f32`, say), which can differ at a tie. The
+/// JavaScript runtime's `roundFloat` is the same.
+pub fn round_float(x: f64, precision: i32, min_exp: i32, max_exp: i32) -> f64 {
+  if !x.is_finite() || x == 0.0 {
+    return x;
+  }
+  let a = x.abs();
+  let mut e = a.log2().floor() as i32;
+  if 2f64.powi(e) > a {
+    e -= 1;
+  } else if 2f64.powi(e + 1) <= a {
+    e += 1;
+  }
+  let e = e.max(min_exp);
+  // The distance between neighbouring values at that exponent; `a / q` is exact.
+  let q = 2f64.powi(e - precision + 1);
+  let r = a / q;
+  let whole = r.floor();
+  let n = match (r - whole).partial_cmp(&0.5) {
+    Some(std::cmp::Ordering::Less) => whole,
+    Some(std::cmp::Ordering::Greater) => whole + 1.0,
+    _ if whole % 2.0 == 0.0 => whole,
+    _ => whole + 1.0,
+  };
+  let y = n * q;
+  let y = if y >= 2f64.powi(max_exp + 1) {
+    f64::INFINITY
+  } else {
+    y
+  };
+  y.copysign(x)
 }
 
 /// A number's value: whole for the integer types, a float for the others (an `f32`'s
@@ -270,10 +321,11 @@ impl Num {
   }
 
   fn rounded(f: f64, ty: NumTy) -> f64 {
-    if ty == NumTy::F32 {
-      f as f32 as f64
-    } else {
-      f
+    match ty {
+      NumTy::F32 => f as f32 as f64,
+      NumTy::F16 => round_float(f, 11, -14, 15),
+      NumTy::BF16 => round_float(f, 8, -126, 127),
+      _ => f,
     }
   }
 
@@ -520,6 +572,38 @@ pub fn parse_literal(text: &str) -> Result<(Num, NumTy), NumProblem> {
 
 #[cfg(test)]
 mod tests {
+
+  #[test]
+  fn half_floats_round_once_to_the_nearest_even() {
+    let f16 = |x: f64| round_float(x, 11, -14, 15);
+    let bf16 = |x: f64| round_float(x, 8, -126, 127);
+    assert_eq!(f16(0.1), 0.0999755859375);
+    assert_eq!(bf16(0.1), 0.10009765625);
+    // Just past halfway: up, where rounding through an `f32` first would make it a tie.
+    assert_eq!(
+      f16(1.0 + 2f64.powi(-11) + 2f64.powi(-40)),
+      1.0 + 2f64.powi(-10)
+    );
+    assert_eq!(f16(1.0 + 2f64.powi(-11)), 1.0);
+    assert_eq!(f16(1.0 + 3.0 * 2f64.powi(-11)), 1.0 + 2f64.powi(-9));
+    // The largest finite `f16`, and halfway past it.
+    assert_eq!(f16(65519.0), 65504.0);
+    assert_eq!(f16(65520.0), f64::INFINITY);
+    assert_eq!(f16(-1e9), f64::NEG_INFINITY);
+    // Subnormals: multiples of 2^-24.
+    assert_eq!(f16(2f64.powi(-25)), 0.0);
+    assert_eq!(f16(3.0 * 2f64.powi(-26)), 2f64.powi(-24));
+    assert_eq!(f16(5e-324), 0.0);
+    assert!(f16(-1e-30).is_sign_negative());
+    assert_eq!(bf16(3.4e38), f64::INFINITY);
+    assert_eq!(bf16(3.38e38), 3.3762391092936863e38);
+    assert!(f16(f64::NAN).is_nan());
+    assert_eq!(Num::Float(0.1).cast(NumTy::F16).as_f64(), 0.0999755859375);
+    assert_eq!(
+      parse_literal("0.1bf16"),
+      Ok((Num::Float(0.10009765625), NumTy::BF16))
+    );
+  }
   use super::*;
 
   #[test]

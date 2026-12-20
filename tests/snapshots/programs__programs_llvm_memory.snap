@@ -73,6 +73,7 @@ generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
 grouping_in_expressions: live=0 allocations=168 bytes=10788
 guards: live=0 allocations=100 bytes=5332
+half_floats: live=0 allocations=199 bytes=11178
 http_after: live=0 allocations=777 bytes=50578
 http_bad_headers: live=0 allocations=1820 bytes=103459
 http_basic: live=0 allocations=363 bytes=25063

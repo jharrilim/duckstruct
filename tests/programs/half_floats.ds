@@ -1,0 +1,71 @@
+// `f16` and `bf16`: literals, `as`, arithmetic rounded to the type, printing, bits and bytes.
+// Inputs are read at runtime; known values beside them are what the checker works out.
+
+struct Input { x: f64, zero: f64, big: f64, n: i32, bits: u16 }
+let i = match Input::decode("{\"x\": 0.1, \"zero\": -0.0, \"big\": 100000.0, \"n\": 3, \"bits\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { x: 0.0, zero: 0.0, big: 0.0, n: 0, bits: 0u16 },
+}
+
+let h = i.x as f16
+let w = i.x as bf16
+// Known while compiling, and not.
+print(0.1f16)
+print(h)
+print(0.1bf16)
+print(w)
+
+// Arithmetic: the exact result, rounded once to the type.
+print(h * 3.0)
+print(0.1f16 * 3.0)
+print(h + h)
+print(h / 3.0)
+print(w * 3.0)
+print(w + 1.0)
+print(-h)
+print(h * h < h)
+print("h is ${h}")
+
+// Conversions.
+print(h as f32)
+print(w as f64)
+print(h as bf16)
+print(w as f16)
+print(i.n as f16)
+print((i.x * 25.0) as f16 as i32)
+print(i.big as f16)
+print(i.big as bf16)
+print(i.zero as f16)
+print((i.zero / i.zero) as bf16)
+
+// Arrays of them, and a sum that rounds at each step.
+let hs: [f16] = [h, h * 2.0, 1.5]
+print(hs)
+print(for v in hs |0.0f16| |sum| sum + v)
+print(for k in 0..i.n * 1000 |0.0f16| |sum| sum + 1.0)
+
+// Bits.
+print(h.to_bits().to_hex())
+print(w.to_bits().to_hex())
+print(f16::from_bits(i.bits))
+print(f16::from_bits(i.bits + 0x7bfeu16))
+print(bf16::from_bits(i.bits + 0x7f7eu16))
+print(((i.zero / i.zero) as f16).to_bits().to_hex())
+print(((i.zero / i.zero) as bf16).to_bits().to_hex())
+
+// Bytes.
+print(h.to_le_bytes().to_hex())
+print(w.to_be_bytes().to_hex())
+print(h.to_be_bytes().read_f16_be(0))
+print(w.to_le_bytes().read_bf16_le(0))
+
+// From JSON.
+struct Weights { a: f16, b: bf16 }
+match Weights::decode("{\"a\": 0.1, \"b\": 0.1}") {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+
+// The smallest `f16`, written as JavaScript writes the double it is.
+print(f16::from_bits(i.bits).to_bits())
+print(f16::from_bits(i.bits) as f64)
