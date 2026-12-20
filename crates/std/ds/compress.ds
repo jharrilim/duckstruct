@@ -1,3 +1,5 @@
+use time::{ DateTime }
+
 // Why `decompress` couldn't decompress what it was given: it isn't in that format, it's
 // corrupt, or it ends too soon.
 pub struct CompressError { reason: string }
@@ -65,3 +67,302 @@ pub f crc32(data: bytes): number = __compress_crc32(data)
 
 // The Adler-32 of `data`, as zlib checks its: from 0 to 2^32 - 1.
 pub f adler32(data: bytes): number = __compress_adler32(data)
+
+// ---- zip archives (PKWARE's APPNOTE.TXT) ----
+
+// Why a zip archive couldn't be read, or one of its files.
+pub struct ZipError { reason: string }
+
+impl Error for ZipError {
+  f message(self) = self.reason
+}
+
+// A file or folder in a zip archive, as its central directory lists it.
+pub struct ZipEntry {
+  // Its path in the archive, with `/` between folders. A folder's ends with `/`.
+  name: string,
+  // How many bytes it holds.
+  size: i64,
+  // How many bytes it takes in the archive.
+  compressed_size: i64,
+  // 0 when it's stored as it is, 8 when it's deflated.
+  method: i32,
+  // The CRC-32 of what it holds, which `read` checks.
+  crc32: number,
+  // When it was last changed, in UTC.
+  modified: DateTime,
+  // Whether it's a folder.
+  is_dir: boolean,
+  // Its comment, usually "".
+  comment: string,
+  // Where its local header starts in the archive.
+  offset: i64,
+  // Whether it's encrypted, which `read` can't undo.
+  encrypted: boolean,
+}
+
+// A zip archive that has been read: its bytes and what its central directory lists.
+pub opaque struct Zip { data: bytes, list: [ZipEntry] }
+
+// A file or folder to put in a zip archive. A folder's `name` ends with `/`, and its `data`
+// is empty.
+pub struct ZipFile {
+  name: string,
+  data: bytes,
+  // When it was last changed: zip keeps this to 2 seconds, from 1980 to 2107.
+  modified: DateTime = DateTime::utc(315532800000),
+  // How hard to compress it, from 0 (stored) to 9. It's stored anyway when deflating
+  // wouldn't make it smaller.
+  level: i32 = 6,
+}
+
+// Whether `data` has `n` bytes from `at`.
+f __has(data: bytes, at: i64, n: i64): boolean = at >= 0 && n >= 0 && at + n <= (data.length() as i64)
+
+f __u16_at(data: bytes, at: i64): i64 = data.read_u16_le(at as i32) as i64
+f __u32_at(data: bytes, at: i64): i64 = data.read_u32_le(at as i32) as i64
+f __u64_at(data: bytes, at: i64): i64 = data.read_u64_le(at as i32) as i64
+
+// Where the end of central directory record starts, or -1: it's the last 22 bytes, unless a
+// comment of up to 65535 bytes follows it.
+f __eocd(data: bytes): i64 = {
+  let last = (data.length() as i64) - 22
+  let first = if last - 65535 > 0 { last - 65535 } else { 0 }
+  if last < 0 { -1 }
+  else {
+    for k in 0..((last - first + 1) as i32) |-1i64| |found| {
+      let at = last - (k as i64)
+      if __u32_at(data, at) == 101010256 && at + 22 + __u16_at(data, at + 20) <= (data.length() as i64) { break at } else { found }
+    }
+  }
+}
+
+// Where the central directory is and how many entries it has: from the zip64 record when
+// the classic one says to look there.
+struct __Directory { count: i64, size: i64, offset: i64 }
+
+f __directory(data: bytes, eocd: i64): Result<__Directory, ZipError> = {
+  guard __u16_at(data, eocd + 4) == 0 && __u16_at(data, eocd + 6) == 0 else {
+    Result::Err { error: ZipError { reason: "zip: archives on more than one disk aren't supported" } }
+  }
+  let classic = __Directory { count: __u16_at(data, eocd + 10), size: __u32_at(data, eocd + 12), offset: __u32_at(data, eocd + 16) }
+  let wide = classic.count == 65535 || classic.size == 4294967295 || classic.offset == 4294967295
+  let locator = eocd - 20
+  if !wide || !__has(data, locator, 20) || __u32_at(data, locator) != 117853008 { Result::Ok { value: classic } }
+  else {
+    let at = __u64_at(data, locator + 8)
+    if !__has(data, at, 56) || __u32_at(data, at) != 101075792 { Result::Err { error: ZipError { reason: "zip: its zip64 end of central directory is missing" } } }
+    else { Result::Ok { value: __Directory { count: __u64_at(data, at + 32), size: __u64_at(data, at + 40), offset: __u64_at(data, at + 48) } } }
+  }
+}
+
+// What an entry's extra fields say: its zip64 sizes and offset, which replace those its
+// header gives as 0xFFFFFFFF, and its time from an extended timestamp field (or -1).
+struct __Extra { size: i64, compressed_size: i64, offset: i64, unix: i64 }
+
+f __extra(data: bytes, at: i64, to: i64, e: __Extra): __Extra = {
+  guard at + 4 <= to else { e }
+  let id = __u16_at(data, at)
+  let n = __u16_at(data, at + 2)
+  let body = at + 4
+  guard body + n <= to else { e }
+  let next = if id == 1 {
+    // Each is there only when the header's is 0xFFFFFFFF, in this order.
+    let a = if e.size == 4294967295 && n >= 8 { __u64_at(data, body) } else { e.size }
+    let at_b = body + (if e.size == 4294967295 { 8i64 } else { 0i64 })
+    let b = if e.compressed_size == 4294967295 && at_b + 8 <= body + n { __u64_at(data, at_b) } else { e.compressed_size }
+    let at_c = at_b + (if e.compressed_size == 4294967295 { 8i64 } else { 0i64 })
+    let c = if e.offset == 4294967295 && at_c + 8 <= body + n { __u64_at(data, at_c) } else { e.offset }
+    __Extra { size: a, compressed_size: b, offset: c, unix: e.unix }
+  } else if id == 21589 && n >= 5 && (data[body as i32] % 2) == 1 {
+    __Extra { size: e.size, compressed_size: e.compressed_size, offset: e.offset, unix: __u32_at(data, body + 1) }
+  } else { e }
+  __extra(data, body + n, to, next)
+}
+
+// A DOS date and time, as zip keeps them, in UTC; 1980-01-01 when they aren't a date.
+f __dos_time(date: i64, time: i64): DateTime = {
+  let d = date as i32
+  let t = time as i32
+  match DateTime::of_utc(1980 + d / 512, (d / 32) % 16, d % 32, t / 2048, (t / 32) % 64, (t % 32) * 2) {
+    Result::Ok { value } => value,
+    Result::Err { error } => DateTime::utc(315532800000),
+  }
+}
+
+// The entry whose central directory header starts at `at`, and where the next one starts.
+struct __Listed { entry: ZipEntry, next: i64 }
+
+f __entry(data: bytes, at: i64, end: i64): Result<__Listed, ZipError> = {
+  guard __has(data, at, 46) && at + 46 <= end && __u32_at(data, at) == 33639248 else {
+    Result::Err { error: ZipError { reason: "zip: its central directory is broken" } }
+  }
+  let flags = __u16_at(data, at + 8)
+  let name_length = __u16_at(data, at + 28)
+  let extra_length = __u16_at(data, at + 30)
+  let comment_length = __u16_at(data, at + 32)
+  let name_at = at + 46
+  let next = name_at + name_length + extra_length + comment_length
+  guard next <= end else { Result::Err { error: ZipError { reason: "zip: its central directory is broken" } } }
+  let extra = __extra(data, name_at + name_length, name_at + name_length + extra_length,
+    __Extra { size: __u32_at(data, at + 24), compressed_size: __u32_at(data, at + 20), offset: __u32_at(data, at + 42), unix: -1 })
+  let name = data.slice(name_at as i32, (name_at + name_length) as i32).to_text_lossy()
+  let modified = if extra.unix >= 0 { DateTime::utc((extra.unix as f64) * 1000.0) } else { __dos_time(__u16_at(data, at + 14), __u16_at(data, at + 12)) }
+  Result::Ok { value: __Listed {
+    entry: ZipEntry {
+      name,
+      size: extra.size,
+      compressed_size: extra.compressed_size,
+      method: __u16_at(data, at + 10) as i32,
+      crc32: __u32_at(data, at + 16) as f64,
+      modified,
+      is_dir: name.ends_with("/"),
+      comment: data.slice((name_at + name_length + extra_length) as i32, next as i32).to_text_lossy(),
+      offset: extra.offset,
+      encrypted: flags % 2 == 1,
+    },
+    next,
+  } }
+}
+
+impl Zip {
+  // The archive in `data`, with the list of what it holds read from its central directory.
+  f open(data: bytes): Result<Zip, ZipError> = {
+    let eocd = __eocd(data)
+    guard eocd >= 0 else { Result::Err { error: ZipError { reason: "zip: it isn't a zip archive: there's no end of central directory" } }? }
+    let dir = __directory(data, eocd)?
+    guard __has(data, dir.offset, dir.size) else { Result::Err { error: ZipError { reason: "zip: its central directory is past the end of the data" } }? }
+    let end = dir.offset + dir.size
+    let listed = for k in 0..(dir.count as i32) |Result::Ok { value: { at: dir.offset, list: [] } }| |r| match r {
+      Result::Ok { value } => match __entry(data, value.at, end) {
+        Result::Ok { value: one } => Result::Ok { value: { at: one.next, list: value.list.push(one.entry) } },
+        Result::Err { error } => break Result::Err { error },
+      },
+      Result::Err { error } => break Result::Err { error },
+    }
+    Zip { data, list: listed?.list }
+  }
+
+  // A zip archive holding `files`, in that order.
+  f create(files: [ZipFile]): bytes = __create(files)
+}
+
+impl Zip {
+  // The files and folders the archive holds, in the order its central directory lists them.
+  f entries(self): [ZipEntry] = self.list
+
+  // What the first entry named `name` holds: at most `limit` bytes, unless it's below 0.
+  f read(self, name: string, limit: i64 = -1): Result<bytes, ZipError> = {
+    let found = for e in self.list |Option::None| |found| if e.name == name { break Option::Some { value: e } } else { found }
+    match found {
+      Option::Some { value } => __read(self.data, value, limit),
+      Option::None => Result::Err { error: ZipError { reason: "zip: it has no entry named " + name } },
+    }
+  }
+
+  // What `entry` holds, as `entries` lists it: at most `limit` bytes, unless it's below 0.
+  f read_entry(self, entry: ZipEntry, limit: i64 = -1): Result<bytes, ZipError> = __read(self.data, entry, limit)
+}
+
+f __read(data: bytes, e: ZipEntry, limit: i64): Result<bytes, ZipError> = {
+  let at = e.offset
+  guard __has(data, at, 30) && __u32_at(data, at) == 67324752 else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its local header is missing" } } }
+  guard !e.encrypted else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it's encrypted, which isn't supported" } } }
+  let start = at + 30 + __u16_at(data, at + 26) + __u16_at(data, at + 28)
+  guard __has(data, start, e.compressed_size) else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its data is past the end of the archive" } } }
+  guard limit < 0 || e.size <= limit else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it holds " + e.size + " bytes, more than " + limit } } }
+  let stored = data.slice(start as i32, (start + e.compressed_size) as i32)
+  let out = if e.method == 0 { Result::Ok { value: stored } }
+    else if e.method == 8 {
+      match Deflate::decompress(stored, limit = e.size) {
+        Result::Ok { value } => Result::Ok { value },
+        Result::Err { error } => Result::Err { error: ZipError { reason: "zip: " + e.name + ": " + error.reason } },
+      }
+    }
+    else { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its compression method, " + e.method + ", isn't supported" } } }
+  match out {
+    Result::Ok { value } =>
+      if (value.length() as i64) != e.size { Result::Err { error: ZipError { reason: "zip: " + e.name + ": it holds " + value.length() + " bytes, not the " + e.size + " its header says" } } }
+      else if crc32(value) != e.crc32 { Result::Err { error: ZipError { reason: "zip: " + e.name + ": its CRC-32 doesn't match" } } }
+      else { Result::Ok { value } },
+    Result::Err { error } => Result::Err { error },
+  }
+}
+
+// Writing.
+
+f __le16(x: i64): bytes = (x as u16).to_le_bytes()
+f __le32(x: i64): bytes = (x as u32).to_le_bytes()
+
+// `parts` one after another, copying each byte about log2(parts) times.
+f __join(parts: [bytes]): bytes = {
+  let n = parts.length()
+  if n == 0 { "".to_bytes() }
+  else if n == 1 { parts[0] }
+  else { __join(parts.slice(0, n / 2)) + __join(parts.slice(n / 2)) }
+}
+
+f __zip_stop(why: string) = __stop("compress::Zip::create: " + why)
+
+// A file ready to write: its headers' fields, and its data as stored.
+struct __Packed { name: bytes, method: i32, crc: number, size: i64, body: bytes, time: i64, date: i64, unix: i64, dir: boolean }
+
+f __pack(file: ZipFile): __Packed = {
+  if file.level < 0 || file.level > 9 { __zip_stop(file.name + " has a level from 0 to 9, not " + file.level) }
+  if file.name == "" { __zip_stop("a file's name can't be empty") }
+  let dir = file.name.ends_with("/")
+  if dir && file.data.length() > 0 { __zip_stop(file.name + " is a folder, so it can't hold data") }
+  let deflated = if file.level == 0 || dir { file.data } else { Deflate::compress(file.data, level = file.level) }
+  let deflating = file.level > 0 && !dir && deflated.length() < file.data.length()
+  let t = file.modified.to_utc()
+  let year = if t.year < 1980 { 1980 } else if t.year > 2107 { 2107 } else { t.year }
+  let early = t.year < 1980
+  let seconds = t.ms / 1000.0
+  let unix = if seconds < 0.0 { 0.0 } else if seconds > 4294967295.0 { 4294967295.0 } else { seconds }
+  __Packed {
+    name: file.name.to_bytes(),
+    method: if deflating { 8 } else { 0 },
+    crc: crc32(file.data),
+    size: file.data.length() as i64,
+    body: if deflating { deflated } else { file.data },
+    date: (if early { 33 } else { ((year - 1980) * 512 + t.month * 32 + t.day) as i64 }),
+    time: (if early { 0 } else { (t.hour * 2048 + t.minute * 32 + t.second / 2) as i64 }),
+    unix: unix as i64,
+    dir,
+  }
+}
+
+// The fields a local and a central header share, from "version needed" to the name's length.
+f __shared(p: __Packed): bytes = __join([
+  __le16(20), __le16(2048), __le16(p.method as i64), __le16(p.time), __le16(p.date),
+  __le32(p.crc as i64), __le32(p.body.length() as i64), __le32(p.size), __le16(p.name.length() as i64),
+])
+
+// An extended timestamp field: its time of change, in seconds since 1970.
+f __timestamp(p: __Packed): bytes = __join([__le16(21589), __le16(5), [1 as u8].to_bytes(), __le32(p.unix)])
+
+f __local(p: __Packed): bytes =
+  __join([__le32(67324752), __shared(p), __le16(9), p.name, __timestamp(p), p.body])
+
+f __central(p: __Packed, offset: i64): bytes = __join([
+  // Made by Unix, so that unzip gives it these permissions: 644 for a file, 755 for a folder.
+  __le32(33639248), __le16(788), __shared(p), __le16(9), __le16(0), __le16(0), __le16(0),
+  __le32(if p.dir { 1106051088i64 } else { 2175008768i64 }), __le32(offset), p.name, __timestamp(p),
+])
+
+f __create(files: [ZipFile]): bytes = {
+  if files.length() > 65535 { __zip_stop("an archive holds at most 65535 files, not " + files.length()) }
+  let packed = for file in files { __pack(file) }
+  let locals = for p in packed { __local(p) }
+  let offsets = for l in locals |[0i64]| |at| at.push(at[at.length() - 1] + (l.length() as i64))
+  let start = offsets[offsets.length() - 1]
+  let centrals = for i in 0..packed.length() { __central(packed[i], offsets[i]) }
+  let directory = __join(centrals)
+  if start + (directory.length() as i64) > 4294967295 { __zip_stop("an archive is at most 4 GiB") }
+  let n = packed.length() as i64
+  let end = __join([
+    __le32(101010256), __le16(0), __le16(0), __le16(n), __le16(n),
+    __le32(directory.length() as i64), __le32(start), __le16(0),
+  ])
+  __join([__join(locals), directory, end])
+}

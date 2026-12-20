@@ -1,0 +1,7 @@
+// skip-js: `compress` needs a native build
+// A folder can't hold data: putting some in one is a bug in the program, so it stops.
+use compress::{ Zip, ZipFile }
+struct In { text: string }
+let i = match In::decode("{\"text\": \"oops\"}") { Result::Ok { value } => value, Result::Err { error } => In { text: "" } }
+print(Zip::create([ZipFile { name: "docs/", data: "".to_bytes() }]).length())
+print(Zip::create([ZipFile { name: "docs/", data: i.text.to_bytes() }]).length())

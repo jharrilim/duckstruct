@@ -1,15 +1,17 @@
 ---
 title: compress
-description: DEFLATE, and the zlib and gzip formats around it, with CRC-32 and Adler-32 checksums.
+description: DEFLATE, the zlib and gzip formats around it, zip archives, and CRC-32 and Adler-32 checksums.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
 Compressing bytes and getting them back, in raw DEFLATE (RFC 1951) and the zlib (RFC 1950)
-and gzip (RFC 1952) formats built on it, plus the CRC-32 and Adler-32 checksums those use.
+and gzip (RFC 1952) formats built on it; reading and writing zip archives; and the CRC-32
+and Adler-32 checksums those use.
 
 ```duckstruct nocheck
-use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32 }
+use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32,
+  Zip, ZipEntry, ZipFile, ZipError }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `compress` is a builtin module:
@@ -33,6 +35,21 @@ print(packed.length())                                       // 49
 print(Gzip::decompress(packed)? == text)                     // true
 ```
 
+A zip archive is read with [`Zip::open`](#zipopen) and written with
+[`Zip::create`](#zipcreate):
+
+```duckstruct
+use compress::{ Zip, ZipFile }
+
+let archive = Zip::create([
+  ZipFile { name: "ducks/daisy.txt", data: "quack".to_bytes() },
+  ZipFile { name: "ducks/donald.txt", data: "QUACK".to_bytes() },
+])
+let zip = Zip::open(archive)?
+for e in zip.entries() { print(e.name + " " + e.size) }      // ducks/daisy.txt 5, then ducks/donald.txt 5
+print(zip.read("ducks/daisy.txt")?.to_text_lossy())         // quack
+```
+
 ## Index
 
 ### Functions
@@ -49,6 +66,10 @@ print(Gzip::decompress(packed)? == text)                     // true
 | [`CompressError`](#compresserror) | Why `decompress` couldn't decompress what it was given. |
 | [`Deflate`](#deflate) | Raw DEFLATE (RFC 1951), with no header or checksum of its own. |
 | [`Gzip`](#gzip) | The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 checksum. |
+| [`Zip`](#zip) | A zip archive that has been read: its bytes, and the list of what it holds. |
+| [`ZipEntry`](#zipentry) | A file or folder in a zip archive, as its central directory lists it. |
+| [`ZipError`](#ziperror) | Why a zip archive, or a file in one, couldn't be read. |
+| [`ZipFile`](#zipfile) | A file or folder to put in a zip archive. |
 | [`Zlib`](#zlib) | The zlib format (RFC 1950): DEFLATE with a 2-byte header and an Adler-32 checksum. |
 
 ## Functions
@@ -203,6 +224,174 @@ let both = Gzip::compress("duck".to_bytes()) + Gzip::compress("goose".to_bytes()
 print(Gzip::decompress(both)?.to_text_lossy())   // duckgoose
 ```
 
+### `Zip`
+
+```duckstruct nocheck
+pub opaque struct Zip
+```
+
+A zip archive that has been read: its bytes, and the list of what it holds.
+
+[`Zip::open`](#zipopen) makes one, reading only the archive's central directory: each file
+is decompressed when it's read. Zip archives are PKWARE's format (APPNOTE.TXT), as `zip`,
+Windows, macOS and Python's `zipfile` write them. Files are stored or deflated (methods 0 and
+8); zip64 archives, data descriptors and comments are read. Encrypted files, other
+compression methods (bzip2, LZMA, zstd) and archives split over several disks aren't.
+
+#### `Zip::create`
+
+```duckstruct nocheck
+f create(files: [ZipFile]): bytes
+```
+
+Returns a zip archive holding `files`, in that order.
+
+Each is deflated at its `level`, or stored when that wouldn't make it smaller. Names are
+written as UTF-8, and marked so. Each has its time to the second, in an extended timestamp
+field, besides zip's own 2-second DOS time. Files get permissions 644 and folders 755 where
+`unzip` sets them. Nothing about the archive depends on when or where it's made, so the same
+files always give the same bytes.
+
+**Stops the program** when a name is empty, a folder (a name ending in `/`) has data, a level
+is below 0 or above 9, there are more than 65535 files, or the archive would be over 4 GiB:
+zip64 isn't written.
+
+```duckstruct
+use compress::{ Zip, ZipFile }
+
+print(Zip::create([]).length())                                          // 22
+print(Zip::create([ZipFile { name: "a", data: "x".to_bytes() }]).length())   // 119
+```
+
+#### `Zip.entries`
+
+```duckstruct nocheck
+f entries(self): [ZipEntry]
+```
+
+Returns the archive's files and folders, in the order its central directory lists them.
+
+#### `Zip::open`
+
+```duckstruct nocheck
+f open(data: bytes): Result<Zip, ZipError>
+```
+
+Returns the archive in `data`, with the list of what it holds.
+
+It reads the end of central directory record, at the end of `data` (before a comment of up
+to 64 KiB), then the central directory it points to. Files aren't read until
+[`read`](#zipread) or [`read_entry`](#zipread_entry).
+
+**Errors:** a [`ZipError`](#ziperror) when `data` isn't a zip archive or is cut short, its
+central directory is broken, or it's on more than one disk.
+
+```duckstruct
+use compress::{ Zip }
+
+match Zip::open("not a zip".to_bytes()) {
+  Result::Ok { value } => print(value.entries().length()),
+  Result::Err { error } => print(error.message()),   // zip: it isn't a zip archive: there's no end of central directory
+}
+```
+
+#### `Zip.read`
+
+```duckstruct nocheck
+f read(self, name: string, limit: i64 = -1): Result<bytes, ZipError>
+```
+
+Returns what the first entry named `name` holds, decompressed and checked.
+
+Names are compared exactly: `docs/a.txt`, with `/` between folders. It stops at `limit`
+bytes, unless `limit` is below 0: see [Memory](#memory).
+
+**Errors:** a [`ZipError`](#ziperror) when there's no such entry, or as
+[`Zip.read_entry`](#zipread_entry) says.
+
+#### `Zip.read_entry`
+
+```duckstruct nocheck
+f read_entry(self, entry: ZipEntry, limit: i64 = -1): Result<bytes, ZipError>
+```
+
+Returns what `entry` holds, decompressed and checked: one of those [`entries`](#zipentries)
+returns.
+
+It's checked against the size and CRC-32 the archive lists for it. It stops at `limit`
+bytes, unless `limit` is below 0: an entry that lists more is an error before anything is
+decompressed.
+
+**Errors:** a [`ZipError`](#ziperror) when the entry is encrypted, uses a compression method
+other than stored or deflated, is past the end of the archive, is corrupt, holds more than
+`limit` bytes, or doesn't match its size or CRC-32.
+
+```duckstruct
+use compress::{ Zip, ZipFile }
+
+let zip = Zip::open(Zip::create([ZipFile { name: "a.txt", data: "duck".repeat(100).to_bytes() }]))?
+for e in zip.entries() {
+  match zip.read_entry(e, limit = 100) {
+    Result::Ok { value } => print(value.length()),
+    Result::Err { error } => print(error.message()),   // zip: a.txt: it holds 400 bytes, more than 100
+  }
+}
+```
+
+### `ZipEntry`
+
+```duckstruct nocheck
+pub struct ZipEntry {
+  name: string,            // its path, with `/` between folders; a folder's ends with `/`
+  size: i64,               // how many bytes it holds
+  compressed_size: i64,    // how many bytes it takes in the archive
+  method: i32,             // 0 when stored as it is, 8 when deflated
+  crc32: number,           // the CRC-32 of what it holds
+  modified: DateTime,      // when it was last changed, in UTC
+  is_dir: boolean,         // whether it's a folder
+  comment: string,         // usually ""
+  offset: i64,             // where its local header starts in the archive
+  encrypted: boolean,      // whether it's encrypted, which `read` can't undo
+}
+```
+
+A file or folder in a zip archive, as its central directory lists it.
+
+`name` is as the archive has it: it may hold `..` or start with `/`, so check it before
+using it as a path on disk. Names that aren't UTF-8 (older archives' code page 437) are read
+as UTF-8 with [`to_text_lossy`](../bytes/#to_text_lossy). `modified` is from an extended
+timestamp field when there's one; otherwise it's zip's DOS time, which has no time zone, read
+as UTC.
+
+### `ZipError`
+
+```duckstruct nocheck
+pub struct ZipError { reason: string }
+```
+
+Why a zip archive, or a file in one, couldn't be read.
+
+It implements `Error`: `message()` returns `reason`, which starts with `zip: `, then the
+entry's name when it's about one.
+
+### `ZipFile`
+
+```duckstruct nocheck
+pub struct ZipFile {
+  name: string,
+  data: bytes,
+  modified: DateTime = DateTime::utc(315532800000),   // 1980-01-01, the earliest zip has
+  level: i32 = 6,
+}
+```
+
+A file or folder to put in a zip archive.
+
+A folder's `name` ends with `/` and its `data` is empty; an archive doesn't need one for each
+folder its files are in. Zip keeps `modified` to the second, from 1980 to 2106: earlier or
+later times are written as the nearest it has. `level` is as for
+[`Deflate::compress`](#deflatecompress): 0 stores the file without compressing it.
+
 ### `Zlib`
 
 ```duckstruct nocheck
@@ -259,7 +448,8 @@ though always to something every version decompresses.
 ### Memory
 
 Each call takes all of its data and returns all of its result at once: there's no stream to
-feed in parts.
+feed in parts. A [`Zip`](#zip) keeps its archive's bytes, and decompresses a file each time
+it's read.
 
 A few kilobytes can decompress to gigabytes. When the data comes from someone you don't
 trust, such as a request's body, pass `decompress` a `limit`: it stops there, having

@@ -1,0 +1,77 @@
+// skip-js: `compress` needs a native build
+// Zip archives: what `Zip::create` writes reads back the same, archives other tools made
+// read (comments, data descriptors, zip64), and what's broken or unsupported says why.
+use compress::{ Zip, ZipFile, ZipEntry, ZipError }
+use base64::{ decode as from_base64 }
+use time::{ DateTime }
+
+struct In { text: string, plain: string, streamed: string, badcrc: string, bzip: string, cut: string, notzip: string, zip64: string }
+let input = match In::decode("{\"plain\": \"UEsDBBQAAAAIAH2/n1eS6qb+DwAAAJABAAAPAAAAbm90ZXMvcmVhZG1lLm1kU1ZwKU3OLuZSHqUHBQ0AUEsDBBQAAAAAAIMYIlYAAAAAAAAAAAAAAAAGAAAAbm90ZXMvUEsDBBQAAAAAAABgXVBG12xFCgAAAAoAAAAHAAAAcmF3LmJpbgABAgMEBQYHCAlQSwECFAMUAAAACAB9v59Xkuqm/g8AAACQAQAADwAAAAoAAAAAAAAAgAEAAAAAbm90ZXMvcmVhZG1lLm1kdGhlIHJlYWRtZVBLAQIUAxQAAAAAAIMYIlYAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAACAATwAAABub3Rlcy9QSwECFAMUAAAAAAAAYF1QRtdsRQoAAAAKAAAABwAAAAAAAAAAAAAAgAFgAAAAcmF3LmJpblBLBQYAAAAAAwADALAAAACPAAAADwBhcmNoaXZlIGNvbW1lbnQ=\", \"streamed\": \"UEsDBC0ACAAIAAAAIQAAAAAA//////////8MABQAc3RyZWFtZWQudHh0AQAQAAAAAAAAAAAAAAAAAAAAAAArLilKTcxNTVEoHmWkKAAAUEsHCIWDn/kQAAAAAAAAAA4BAAAAAAAAUEsDBBQACAAIAAAAIQAAAAAAAAAAAAAAAAAKAAAAc2Vjb25kLnR4dCspzwcAUEsHCGaKyhEFAAAAAwAAAFBLAQItAy0ACAAIAAAAIQCFg5/5EAAAAA4BAAAMAAAAAAAAAAAAAACAAQAAAABzdHJlYW1lZC50eHRQSwECFAMUAAgACAAAACEAZorKEQUAAAADAAAACgAAAAAAAAAAAAAAgAFmAAAAc2Vjb25kLnR4dFBLBQYAAAAAAgACAHIAAACjAAAAAAA=\", \"badcrc\": \"UEsDBBQAAAAIAH2/n1eS6qb+DwAAAJABAAAPAAAAbm90ZXMvcmVhZG1lLm1kU1ZwKU3OLuZSHqUHBQ0AUEsDBBQAAAAAAIMYIlYAAAAAAAAAAAAAAAAGAAAAbm90ZXMvUEsDBBQAAAAAAABgXVBG12xFCgAAAAoAAAAHAAAAcmF3LmJpbgABAvwEBQYHCAlQSwECFAMUAAAACAB9v59Xkuqm/g8AAACQAQAADwAAAAoAAAAAAAAAgAEAAAAAbm90ZXMvcmVhZG1lLm1kdGhlIHJlYWRtZVBLAQIUAxQAAAAAAIMYIlYAAAAAAAAAAAAAAAAGAAAAAAAAAAAAAACAATwAAABub3Rlcy9QSwECFAMUAAAAAAAAYF1QRtdsRQoAAAAKAAAABwAAAAAAAAAAAAAAgAFgAAAAcmF3LmJpblBLBQYAAAAAAwADALAAAACPAAAADwBhcmNoaXZlIGNvbW1lbnQ=\", \"bzip\": \"UEsDBC4AAAAMAPO8lF1o3ycBLgAAAAcAAAAFAAAAeC50eHRCWmg5MUFZJlNZYC+RHQAAAJGAQAASIkAQIAAiDTNCGAnwYUXckU4UJBgL5EdAUEsBAi4DLgAAAAwA87yUXWjfJwEuAAAABwAAAAUAAAAAAAAAAAAAAIABAAAAAHgudHh0UEsFBgAAAAABAAEAMwAAAFEAAAAAAA==\", \"cut\": \"UEsDBBQAAAAIAH2/n1eS6qb+DwAAAJABAAAPAAAAbm90ZXMvcmVhZG1lLm1kU1ZwKU3OLuZSHqUHBQ0AUEsDBBQAAAAAAIMYIlYAAAAAAAAAAAAAAAAGAAAAbm90ZXMvUEsDBBQAAAAAAABgXVBG12xFCgAAAAoAAAAHAAAAcmF3LmJpbgABAgMEBQYHCAlQSwECFAMUAAAACAB9v59Xkuqm/g8AAACQAQAADwAAAAoAAA==\", \"notzip\": \"aGVsbG8sIG5vdCBhIHppcCBhdCBhbGwsIGp1c3Qgc29tZSBieXRlcyBoZXJl\", \"zip64\": \"UEsDBC0AAAAAAAAAIQDvh7u+//////////8HABQAYmlnLnR4dAEAEAAQAAAAAAAAABAAAAAAAAAAemlwNjQgZW50cnkgZGF0YVBLAQItAC0AAAAAAAAAIQDvh7u+//////////8HABwAAAAAAAAAAAAAAP////9iaWcudHh0AQAYABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAFBLBgYsAAAAAAAAAC0ALQAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAABRAAAAAAAAAEkAAAAAAAAAUEsGBwAAAACaAAAAAAAAAAEAAABQSwUGAAAAAP///////////////wAA\", \"text\": \"hello zip \\u00fcn\\u00ef\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => In { text: "", plain: "", streamed: "", badcrc: "", bzip: "", cut: "", notzip: "", zip64: "" },
+}
+
+f bytes_of(text: string): bytes = match from_base64(text) {
+  Result::Ok { value } => value,
+  Result::Err { error } => "".to_bytes(),
+}
+
+f listed(e: ZipEntry): string =
+  e.name + " size=" + e.size + " packed=" + e.compressed_size + " method=" + e.method + (if e.is_dir { " dir" } else { "" }) + " " + e.modified.to_iso() + (if e.comment == "" { "" } else { " comment=" + e.comment })
+
+f show_read(r: Result<bytes, ZipError>): string = match r {
+  Result::Ok { value } => {
+    let start = value.slice(0, 20)
+    let binary = for b in start |false| |found| if b < 32 && b != 10 { break true } else { found }
+    "ok " + value.length() + ": " + (if binary { start.to_hex() } else { start.to_text_lossy() })
+  },
+  Result::Err { error } => "error: " + error.message(),
+}
+
+f show(name: string, data: bytes) = match Zip::open(data) {
+  Result::Ok { value } => {
+    print(name + ": " + value.entries().length() + " entries")
+    for e in value.entries() {
+      print("  " + listed(e))
+      print("    " + show_read(value.read_entry(e)))
+    }
+  },
+  Result::Err { error } => print(name + ": error: " + error.message()),
+}
+
+print("-- written, then read")
+let when = match DateTime::of_utc(2024, 5, 17, 13, 45, 31) { Result::Ok { value } => value, Result::Err { error } => DateTime::utc(0) }
+let archive = Zip::create([
+  ZipFile { name: "a.txt", data: input.text.to_bytes(), modified: when },
+  ZipFile { name: "dïr/", data: "".to_bytes(), modified: when },
+  ZipFile { name: "dïr/b.bin", data: input.text.repeat(1000).to_bytes(), level: 9 },
+  ZipFile { name: "stored.txt", data: input.text.repeat(10).to_bytes(), level: 0 },
+  ZipFile { name: "empty", data: "".to_bytes() },
+])
+print(archive.length())
+show("ours", archive)
+print(Zip::create([]).length())
+show("empty archive", Zip::create([]))
+
+print("-- read by name")
+match Zip::open(archive) {
+  Result::Ok { value } => {
+    print(show_read(value.read("dïr/b.bin")))
+    print(show_read(value.read("dïr/b.bin", limit = 100)))
+    print(show_read(value.read("a.txt", limit = 16)))
+    print(show_read(value.read("missing.txt")))
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+print("-- made by other tools")
+show("python", bytes_of(input.plain))
+show("streamed", bytes_of(input.streamed))
+show("zip64", bytes_of(input.zip64))
+
+print("-- broken")
+show("bad crc", bytes_of(input.badcrc))
+show("bzip2", bytes_of(input.bzip))
+show("cut short", bytes_of(input.cut))
+show("not a zip", bytes_of(input.notzip))
+show("nothing", "".to_bytes())
