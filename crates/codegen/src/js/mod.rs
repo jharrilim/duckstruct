@@ -398,6 +398,92 @@ impl<'tycheck> JsGenerator<'tycheck> {
 
   /// `((params) => body)(args)`, the immediately-called function expressions use to
   /// evaluate statements inside an expression; async and awaited when `body` pauses.
+  /// Whether every `break` in `e`, a loop's body, is where it gives its value: reached
+  /// only through `if`s and the last expressions of blocks, with none in a condition, a
+  /// statement or a `break`'s own value. Such a body is written as statements by
+  /// [`Self::tail_statements`].
+  fn breaks_at_tails(&self, e: &TypedDatabaseIdx) -> bool {
+    let db = &self.tycheck.ty_db;
+    match db.expr(e) {
+      TypedExpr::Break { value, .. } => value.as_ref().is_none_or(|v| !db.contains_break(v)),
+      TypedExpr::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => {
+        !db.contains_break(condition)
+          && self.breaks_at_tails(then_branch)
+          && self.breaks_at_tails(else_branch)
+      }
+      TypedExpr::Block { stmts, .. } => match stmts.split_last() {
+        Some((TypedStmt::Expr(last), rest)) => {
+          rest.iter().all(|s| !self.stmt_breaks(s)) && self.breaks_at_tails(last)
+        }
+        _ => !db.contains_break(e),
+      },
+      _ => !db.contains_break(e),
+    }
+  }
+
+  /// Whether the statement `s` has a `break` in it.
+  fn stmt_breaks(&self, s: &TypedStmt) -> bool {
+    match s {
+      TypedStmt::Expr(v) | TypedStmt::VariableDef { value: v, .. } => {
+        self.tycheck.ty_db.contains_break(v)
+      }
+      _ => false,
+    }
+  }
+
+  /// `e`, a loop's body whose `break`s are all where it gives its value
+  /// ([`Self::breaks_at_tails`]), as statements: `if`s and blocks as JavaScript's, a
+  /// `break` as `breaking` of its value, and any other value given to `step`.
+  fn tail_statements(
+    &self,
+    e: &TypedDatabaseIdx,
+    step: &dyn Fn(&str) -> String,
+    breaking: &dyn Fn(Option<&str>) -> String,
+  ) -> String {
+    let db = &self.tycheck.ty_db;
+    if !db.contains_break(e) {
+      return step(&self.generate_expr(e));
+    }
+    match db.expr(e) {
+      TypedExpr::Break { value, .. } => {
+        let value = value.as_ref().map(|v| self.generate_expr(v));
+        breaking(value.as_deref())
+      }
+      TypedExpr::Conditional {
+        condition,
+        then_branch,
+        else_branch,
+        ..
+      } => format!(
+        "if ({}) {{ {} }} else {{ {} }}",
+        self.generate_expr(condition),
+        self.tail_statements(then_branch, step, breaking),
+        self.tail_statements(else_branch, step, breaking)
+      ),
+      TypedExpr::Block { stmts, .. } => {
+        let mut parts = Vec::with_capacity(stmts.len());
+        for (i, stmt) in stmts.iter().enumerate() {
+          match stmt {
+            TypedStmt::Expr(last) if i + 1 == stmts.len() => {
+              parts.push(self.tail_statements(last, step, breaking))
+            }
+            TypedStmt::VariableDef { name, .. } | TypedStmt::FunctionDef { name, .. } => {
+              parts.push(self.generate_stmt(name, stmt))
+            }
+            _ => parts.push(self.generate_stmt("", stmt)),
+          }
+        }
+        format!("{{ {} }}", parts.join(" "))
+      }
+      _ => step(&self.generate_expr(e)),
+    }
+  }
+
   fn iife(&self, awaits: bool, params: &str, body: &str, args: &str) -> String {
     if awaits {
       self.going_on(format!("(async ({}) => {{ {} }})({})", params, body, args))
@@ -2072,10 +2158,37 @@ impl<'tycheck> JsGenerator<'tycheck> {
         body,
         ..
       } => {
-        let iter_e = self.generate_expr(iterable);
+        // Over a range written there (`0..n`), the loop counts from one end to the other,
+        // rather than going through an array of every number in it: `__ds_iter` is the two
+        // ends, and the element `__ds_x` counts as the range would (`++`, so an `i64`'s
+        // `BigInt`s count too).
+        let range = match self.tycheck.ty_db.expr(iterable) {
+          TypedExpr::Range {
+            start,
+            end,
+            inclusive,
+            ..
+          } => Some((*start, *end, *inclusive)),
+          _ => None,
+        };
+        let iter_e = match range {
+          Some((start, end, _)) => format!(
+            "[{}, {}]",
+            self.generate_expr(&start),
+            self.generate_expr(&end)
+          ),
+          None => self.generate_expr(iterable),
+        };
+        let element = if range.is_some() {
+          "__ds_x"
+        } else {
+          "__ds_iter[__ds_k]"
+        };
         // One whose type isn't known may be a map, whose entries it goes through.
         let is_map = |t: &Ty| matches!(t, Ty::Map(..));
-        let iter_e = if self.has_maps && may_be(&self.tycheck.ty_db.expr(iterable).ty(), is_map) {
+        let iter_e = if range.is_some() {
+          iter_e
+        } else if self.has_maps && may_be(&self.tycheck.ty_db.expr(iterable).ty(), is_map) {
           self
             .used_runtime_ids
             .borrow_mut()
@@ -2112,7 +2225,14 @@ impl<'tycheck> JsGenerator<'tycheck> {
             }
           }
         }
-        let body_e = self.generate_expr(body);
+        // A body whose `break`s are all where it gives its value is written as statements,
+        // each `break` a `return` of the loop's value (see `breaks_at_tails`); others throw.
+        let tail_breaks = self.tycheck.ty_db.contains_break(body) && self.breaks_at_tails(body);
+        let body_e = if tail_breaks {
+          String::new()
+        } else {
+          self.generate_expr(body)
+        };
         // A plain loop builds an array of its body's values, unless nothing uses it or the
         // body gives nothing.
         let maps = fold_acc.is_none()
@@ -2150,10 +2270,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           later.iter().any(|l| l.map(String::as_str) == Some(name))
         };
         if !shadowed(binding, &[fold_acc.as_ref(), fold_index.as_ref()]) {
-          names += &format!(
-            "const {} = __ds_iter[__ds_k];\n          ",
-            js_name(binding)
-          );
+          names += &format!("const {} = {};\n          ", js_name(binding), element);
         }
         if let Some(acc_n) = fold_acc
           .as_ref()
@@ -2166,21 +2283,29 @@ impl<'tycheck> JsGenerator<'tycheck> {
         }
         // With no starting value, the first element kept starts the accumulator.
         let start_here = if from_first.is_some() {
-          "if (!__ds_has) { __ds_acc = __ds_iter[__ds_k]; __ds_has = true; continue; }\n          "
+          format!(
+            "if (!__ds_has) {{ __ds_acc = {}; __ds_has = true; continue; }}\n          ",
+            element
+          )
         } else {
-          ""
+          String::new()
         };
-        let step = if fold_acc.is_some() {
-          format!("{} = {};", ret_name, body_e)
-        } else if maps {
-          format!("{}.push({});", ret_name, body_e)
-        } else {
-          format!("{};", body_e)
+        let step_with = |v: &str| {
+          if fold_acc.is_some() {
+            format!("{} = {};", ret_name, v)
+          } else if maps {
+            format!("{}.push({});", ret_name, v)
+          } else {
+            format!("{};", v)
+          }
         };
-        let for_loop = format!(
-          "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++) {{\n          {}{}{}{}\n        }}",
-          names, where_guard, start_here, step,
-        );
+        let header = match range {
+          Some((_, _, inclusive)) => format!(
+            "for (let __ds_k = 0, __ds_x = __ds_iter[0]; __ds_x {} __ds_iter[1]; __ds_k++, __ds_x++)",
+            if inclusive { "<=" } else { "<" }
+          ),
+          None => "for (let __ds_k = 0; __ds_k < __ds_iter.length; __ds_k++)".to_string(),
+        };
         // What the loop gives: with no starting value, `Option::Some` of it, or
         // `Option::None` when no element started it.
         let (some, none) = if let Some(option) = from_first {
@@ -2203,10 +2328,21 @@ impl<'tycheck> JsGenerator<'tycheck> {
         } else {
           ret_name.clone()
         };
-        // A `break` in the body is thrown (it may be inside the functions blocks and
-        // `match`es are generated as) and caught here: the innermost loop catches first,
-        // and it's the one a `break` ends. A bare one keeps the value so far.
-        let for_loop = if self.tycheck.ty_db.contains_break(body) {
+        let step = if tail_breaks {
+          self.tail_statements(body, &step_with, &|v: Option<&str>| {
+            format!("return {};", gives(v.unwrap_or(&ret_name)))
+          })
+        } else {
+          step_with(&body_e)
+        };
+        let for_loop = format!(
+          "{} {{\n          {}{}{}{}\n        }}",
+          header, names, where_guard, start_here, step,
+        );
+        // Otherwise a `break` in the body is thrown (it may be inside the functions blocks
+        // and `match`es are generated as) and caught here: the innermost loop catches
+        // first, and it's the one a `break` ends. A bare one keeps the value so far.
+        let for_loop = if !tail_breaks && self.tycheck.ty_db.contains_break(body) {
           format!(
             "try {{ {} }} catch (__ds_e) {{ if (__ds_e && __ds_e.__ds_break) return {}; throw __ds_e; }}",
             for_loop,

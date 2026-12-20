@@ -524,7 +524,7 @@ impl Surface {
   f to_image(self): Image = Image { width: self.width, height: self.height, rgba: __render(self) }
 
   // The pixels as a PNG file.
-  f to_png(self): bytes = __png(self.width, self.height, __render(self))
+  f to_png(self): bytes = __png(self.width, self.height, __rows(self))
 }
 
 // Rendering.
@@ -608,8 +608,8 @@ f __pixel(layers: [Layer], x: i32, background: Rgba): Rgba =
 f __byte(v: f64): u8 = ((v * 255.0).round().max(0.0).min(255.0)) as u8
 
 // Each row in turn: its layers, then each pixel through them, back from premultiplied to
-// straight 8-bit RGBA.
-f __render(s: Surface): bytes = {
+// straight 8-bit RGBA, 4 values a pixel.
+f __rows(s: Surface): [[u8]] = {
   let bg = __premultiplied(s.background)
   let clear = [0 as u8, 0 as u8, 0 as u8, 0 as u8]
   let rows = for y in 0..s.height {
@@ -619,8 +619,10 @@ f __render(s: Surface): bytes = {
       if p.a <= 0.0 { clear } else { [__byte(p.r / p.a), __byte(p.g / p.a), __byte(p.b / p.a), __byte(p.a)] }
     }).flatten()
   }
-  rows.flatten().to_bytes()
+  rows
 }
+
+f __render(s: Surface): bytes = __rows(s).flatten().to_bytes()
 
 // PNG: the pixels as 8-bit RGBA, each row unfiltered, in zlib's stored (uncompressed) blocks.
 
@@ -636,7 +638,7 @@ f __crc(data: bytes): u32 = {
 // Adler-32's two running sums.
 struct Adler { a: i32, b: i32 }
 
-f __adler(data: bytes): u32 = {
+f __adler(data: [u8]): u32 = {
   let sums = for byte in data |Adler { a: 1, b: 0 }| |s| {
     let a = (s.a + (byte as i32)) % 65521
     Adler { a, b: (s.b + a) % 65521 }
@@ -649,17 +651,17 @@ f __chunk(kind: string, data: bytes): bytes = {
   (data.length() as u32).to_be_bytes() + body + __crc(body).to_be_bytes()
 }
 
-f __png(width: i32, height: i32, rgba: bytes): bytes = {
-  let stride = width * 4
-  let raw = (for y in 0..height { [[0 as u8], rgba.slice(y * stride, (y + 1) * stride).to_array()].flatten() }).flatten().to_bytes()
+f __png(width: i32, height: i32, rows: [[u8]]): bytes = {
+  // Built as one array of bytes, made `bytes` once.
+  let raw = (for row in rows { [[0 as u8], row].flatten() }).flatten()
   let blocks = __imax((raw.length() + 65534) / 65535, 1)
   let stored = (for k in 0..blocks {
     let piece = raw.slice(k * 65535, (k + 1) * 65535)
     let n = piece.length()
     let last = if k == blocks - 1 { 1 } else { 0 }
-    [[last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8], piece.to_array()].flatten()
-  }).flatten().to_bytes()
-  let zlib = [120 as u8, 1 as u8].to_bytes() + stored + __adler(raw).to_be_bytes()
+    [[last as u8, (n % 256) as u8, (n / 256) as u8, ((65535 - n) % 256) as u8, ((65535 - n) / 256) as u8], piece].flatten()
+  }).flatten()
+  let zlib = [[120 as u8, 1 as u8], stored].flatten().to_bytes() + __adler(raw).to_be_bytes()
   let header = (width as u32).to_be_bytes() + (height as u32).to_be_bytes() + [8 as u8, 6 as u8, 0 as u8, 0 as u8, 0 as u8].to_bytes()
   [137 as u8, 80 as u8, 78 as u8, 71 as u8, 13 as u8, 10 as u8, 26 as u8, 10 as u8].to_bytes()
     + __chunk("IHDR", header) + __chunk("IDAT", zlib) + __chunk("IEND", b"")

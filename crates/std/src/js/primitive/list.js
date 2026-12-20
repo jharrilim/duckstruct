@@ -20,7 +20,7 @@ Duckstruct.Lib.Primitive.List = Duckstruct.Lib.Primitive.List || {
       return arr;
     }
     var copy = arr.concat([x]);
-    Object.defineProperty(copy, Duckstruct.Lib.Primitive.List.owner, { value: token });
+    copy[Duckstruct.Lib.Primitive.List.owner] = token;
     return copy;
   },
   // Which run of a loop made an array, out of sight of anything else.

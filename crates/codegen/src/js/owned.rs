@@ -320,7 +320,10 @@ impl Counter<'_> {
       {
         Uses::from([(None, 1)])
       }
-      TypedExpr::ObjectFieldAccess { object, field, .. } if self.fields => match db.expr(object) {
+      TypedExpr::ObjectFieldAccess { object, field, ty } if self.fields => match db.expr(object) {
+        // A number, string or boolean can't be an array the body pushes onto, nor share
+        // one: reading it doesn't count.
+        TypedExpr::VariableRef { var, .. } if var == self.acc && scalar(ty) => Uses::new(),
         TypedExpr::VariableRef { var, .. } if var == self.acc => {
           Uses::from([(Some(field.clone()), 1)])
         }
@@ -460,6 +463,11 @@ impl Counter<'_> {
     }
     used
   }
+}
+
+/// Whether a value of type `ty` holds no array: a number, string or boolean.
+fn scalar(ty: &Ty) -> bool {
+  matches!(ty, Ty::Number(..) | Ty::String(_) | Ty::Boolean(_))
 }
 
 fn sum(mut a: Uses, b: Uses) -> Uses {
