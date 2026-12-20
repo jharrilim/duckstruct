@@ -633,6 +633,8 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     match kind {
       Kind::Number => context.f64_type().into(),
       Kind::Num(NumTy::F32) => context.f32_type().into(),
+      Kind::Num(NumTy::F16) => context.f16_type().into(),
+      Kind::Num(NumTy::BF16) => context.bf16_type().into(),
       Kind::Num(t) => int_type(context, t.bits()).into(),
       Kind::Bool => context.bool_type().into(),
       Kind::Str | Kind::Bytes => context.ptr_type(AddressSpace::default()).into(),

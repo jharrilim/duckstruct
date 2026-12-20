@@ -56,8 +56,9 @@ that, and the native backend couldn't use integer instructions.
    arrays and bytes are `i32`, and an index may be any integer type. A byte is a `u8`.
    `math` takes and gives `f64`. Ports, file descriptors and counts in `net`, `os`,
    `time` and `sqlite` are integers where they're whole.
-9. **JavaScript keeps `i8` to `u32`, `f32` and `f64` in JS numbers**, checking integer
-   results fit their type (`Math.trunc` for division, `Math.fround` for `f32`). **`i64`
+9. **JavaScript keeps `i8` to `u32`, `f16`, `bf16`, `f32` and `f64` in JS numbers**, checking integer
+   results fit their type (`Math.trunc` for division, `Math.fround` for `f32`, and the runtime's `f16round` and
+   `bf16round` for the 16-bit floats: see [half-floats.md](half-floats.md)). **`i64`
    and `u64` are `BigInt`s.** Printing is the same in both backends: integers as
    integers, floats as JavaScript prints them.
 10. **In the native backend each type is its LLVM type** (`i32`, `double`, ...), with

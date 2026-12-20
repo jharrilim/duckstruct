@@ -206,9 +206,14 @@ Duckstruct.Lib.Values =
     // A `from` of `null` is a number whose type isn't known when compiling: a `BigInt` is
     // an `i64` or a `u64`, and another is taken as a float.
     function cast(v, from, to) {
-      var float = from === null ? typeof v !== "bigint" : from === "f32" || from === "f64";
+      var float =
+        from === null
+          ? typeof v !== "bigint"
+          : from === "f16" || from === "bf16" || from === "f32" || from === "f64";
       if (to === "f64") return Number(v);
       if (to === "f32") return Math.fround(Number(v));
+      if (to === "f16") return f16round(Number(v));
+      if (to === "bf16") return bf16round(Number(v));
       var l = LIMITS[to];
       var big = to === "i64" || to === "u64";
       if (float) {
@@ -222,6 +227,65 @@ Duckstruct.Lib.Values =
       var bits = BigInt(BITS[to]);
       var w = to[0] === "i" ? BigInt.asIntN(Number(bits), b) : BigInt.asUintN(Number(bits), b);
       return big ? w : Number(w);
+    }
+
+    // `x` rounded to a float with `precision` bits of significand and exponents from
+    // `minExp` to `maxExp`: to the nearest, ties to even, once (see `round_float` in
+    // `crates/ast/src/num.rs`, which the checker uses).
+    function roundFloat(x, precision, minExp, maxExp) {
+      if (x !== x || x === 0 || x === Infinity || x === -Infinity) return x;
+      var a = Math.abs(x);
+      var e = Math.floor(Math.log2(a));
+      if (Math.pow(2, e) > a) e--;
+      else if (Math.pow(2, e + 1) <= a) e++;
+      if (e < minExp) e = minExp;
+      var q = Math.pow(2, e - precision + 1);
+      var r = a / q;
+      var whole = Math.floor(r);
+      var d = r - whole;
+      var n = d < 0.5 ? whole : d > 0.5 ? whole + 1 : whole % 2 === 0 ? whole : whole + 1;
+      var y = n * q;
+      if (y >= Math.pow(2, maxExp + 1)) y = Infinity;
+      return x < 0 ? -y : y;
+    }
+    function f16round(x) {
+      return roundFloat(x, 11, -14, 15);
+    }
+    function bf16round(x) {
+      return roundFloat(x, 8, -126, 127);
+    }
+
+    // An `f16`'s 16 bits, and the `f16` with these bits (every NaN's are `0x7e00`).
+    function f16bits(x) {
+      if (x !== x) return 0x7e00;
+      var sign = x < 0 || (x === 0 && 1 / x < 0) ? 0x8000 : 0;
+      var a = Math.abs(x);
+      if (a === Infinity) return sign | 0x7c00;
+      // Below the smallest normal one, a multiple of 2^-24.
+      if (a < Math.pow(2, -14)) return sign | (a * Math.pow(2, 24));
+      var e = Math.floor(Math.log2(a));
+      if (Math.pow(2, e) > a) e--;
+      else if (Math.pow(2, e + 1) <= a) e++;
+      return sign | ((e + 15) << 10) | ((a / Math.pow(2, e) - 1) * 1024);
+    }
+    function f16ofBits(b) {
+      var sign = b & 0x8000 ? -1 : 1;
+      var e = (b >> 10) & 0x1f;
+      var m = b & 0x3ff;
+      if (e === 0) return sign * m * Math.pow(2, -24);
+      if (e === 31) return m ? NaN : sign * Infinity;
+      return sign * (1 + m / 1024) * Math.pow(2, e - 15);
+    }
+    // A `bf16`'s 16 bits, the top half of an `f32`'s (every NaN's are `0x7fc0`), and back.
+    var view = new DataView(new ArrayBuffer(4));
+    function bf16bits(x) {
+      if (x !== x) return 0x7fc0;
+      view.setFloat32(0, x);
+      return view.getUint32(0) >>> 16;
+    }
+    function bf16ofBits(b) {
+      view.setUint32(0, (b << 16) >>> 0);
+      return view.getFloat32(0);
     }
 
     // `a..b` (`a..=b` when `inclusive`): the numbers from `a`, counting up by 1.
@@ -428,5 +492,11 @@ Duckstruct.Lib.Values =
       shl: shl,
       shr: shr,
       cast: cast,
+      f16round: f16round,
+      bf16round: bf16round,
+      f16bits: f16bits,
+      f16ofBits: f16ofBits,
+      bf16bits: bf16bits,
+      bf16ofBits: bf16ofBits,
     };
   })();

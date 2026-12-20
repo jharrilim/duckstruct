@@ -228,8 +228,9 @@ fn js_cast(code: &str, from: NumTy, to: NumTy) -> Option<String> {
     || (to == NumTy::F32
       && matches!(
         from,
-        NumTy::I8 | NumTy::I16 | NumTy::U8 | NumTy::U16 | NumTy::F32
+        NumTy::I8 | NumTy::I16 | NumTy::U8 | NumTy::U16 | NumTy::F16 | NumTy::BF16 | NumTy::F32
       ))
+    || (matches!(to, NumTy::F16 | NumTy::BF16) && matches!(from, NumTy::I8 | NumTy::U8))
     || (from.is_int() && to.is_int() && !is_big(from) && !is_big(to) && {
       let (a, b) = (from.int_range(), to.int_range());
       b.0 <= a.0 && a.1 <= b.1
@@ -1632,6 +1633,15 @@ impl<'tycheck> JsGenerator<'tycheck> {
           format!("(({}).codePointAt(0) ?? -1)", args_str)
         } else if callee == "__from_code" {
           format!("String.fromCodePoint({})", args_str)
+        } else if let Some(f) = match callee {
+          "__f16_bits" => Some("f16bits"),
+          "__bf16_bits" => Some("bf16bits"),
+          "__f16_of_bits" => Some("f16ofBits"),
+          "__bf16_of_bits" => Some("bf16ofBits"),
+          _ => None,
+        } {
+          self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+          format!("{}.{}({})", VALUES, f, args_str)
         } else if let Some(js) = float_bits(callee, &args_str) {
           js
         } else if callee == "__fixed" {
@@ -1899,6 +1909,10 @@ impl<'tycheck> JsGenerator<'tycheck> {
             }
           }
           Some(NumTy::F32) => format!("Math.fround({} {} {})", lhs, op, rhs),
+          Some(t @ (NumTy::F16 | NumTy::BF16)) => {
+            self.used_runtime_ids.borrow_mut().insert(VALUES_RUNTIME_ID);
+            format!("{}.{}round({} {} {})", VALUES, t, lhs, op, rhs)
+          }
           _ => format!("{} {} {}", lhs, op, rhs),
         }
       }

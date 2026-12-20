@@ -3903,8 +3903,8 @@ impl Lowerer<'_, '_> {
         b.emit_void(op(v));
         Ok(b.emit(Kind::Number, Op::Number(0.0)))
       }
-      // An `f32` as an `f64` holds it; an integer, written in full.
-      Kind::Num(tycheck::typed_hir::NumTy::F32) => {
+      // A smaller float as an `f64` holds it; an integer, written in full.
+      Kind::Num(t) if t.is_float() => {
         let n = self.convert_number(b, v, Kind::Number)?;
         self.print_to(b, n, to)
       }
@@ -4180,15 +4180,21 @@ impl Lowerer<'_, '_> {
           ));
         }
         // The prelude's `to_bits` and `from_bits`.
-        (leaf @ ("__f64_bits" | "__f32_bits" | "__f64_of_bits" | "__f32_of_bits"), [x])
-          if is_external =>
-        {
+        (
+          leaf @ ("__f64_bits" | "__f32_bits" | "__f64_of_bits" | "__f32_of_bits" | "__f16_bits"
+          | "__bf16_bits" | "__f16_of_bits" | "__bf16_of_bits"),
+          [x],
+        ) if is_external => {
           use tycheck::typed_hir::NumTy;
           let (from, to) = match leaf {
             "__f64_bits" => (NumTy::F64, NumTy::U64),
             "__f32_bits" => (NumTy::F32, NumTy::U32),
             "__f64_of_bits" => (NumTy::U64, NumTy::F64),
-            _ => (NumTy::U32, NumTy::F32),
+            "__f32_of_bits" => (NumTy::U32, NumTy::F32),
+            "__f16_bits" => (NumTy::F16, NumTy::U16),
+            "__bf16_bits" => (NumTy::BF16, NumTy::U16),
+            "__f16_of_bits" => (NumTy::U16, NumTy::F16),
+            _ => (NumTy::U16, NumTy::BF16),
           };
           let x = self.expect_kind(b, x, scope, Kind::number(from))?;
           return Ok(b.emit(Kind::number(to), Op::BitCast(x)));

@@ -196,7 +196,14 @@ fn add_format_number<'ctx>(
   ))?;
   print_str(buf)?;
 
-  // shortest: try 1..=17 significant digits until the text parses back to x.
+  // shortest: try 1..=17 significant digits until the text parses back to x. At each,
+  // `%.*g` of x rounds to the nearest n-digit decimal, a tie to even, and that may not read
+  // back as x where the n-digit decimal on x's other side would: 2^-24 is
+  // 5.9604644775390625e-8, whose 16 digits by `%g` are 5.960464477539062e-8, which reads
+  // back below it, but 5.960464477539063e-8 reads back as it, and is what JavaScript
+  // writes. No double formats as that one (x is the nearest to it), so x is formatted again
+  // rounding toward it: `printf` rounds in the current rounding mode. (A C library that
+  // didn't would only write the 17 digits it did before.)
   builder.position_at_end(shortest_bb);
   e(builder.build_unconditional_branch(loop_bb))?;
   builder.position_at_end(loop_bb);
@@ -204,27 +211,60 @@ fn add_format_number<'ctx>(
   digits.add_incoming(&[(&i32_t.const_int(1, false), shortest_bb)]);
   let digits_v = digits.as_basic_value().into_int_value();
   let g_fmt = crate::llvm::strings::c_string(module, "print_g_fmt", "%.*g")?;
-  e(builder.build_call(
-    snprintf_fn,
-    &[
-      buf.into(),
-      i64_t.const_int(32, false).into(),
-      g_fmt.as_pointer_value().into(),
-      digits_v.into(),
-      x.into(),
-    ],
-    "snprintf",
-  ))?;
-  let parsed = e(builder.build_call(
-    strtod_fn,
-    &[buf.into(), ptr_t.const_null().into()],
-    "strtod",
-  ))?;
-  let parsed = match parsed.try_as_basic_value() {
-    ValueKind::Basic(bv) => bv.into_float_value(),
-    _ => return Err("strtod returned no value".to_string()),
+  let fesetround_fn = libc("fesetround", i32_t.fn_type(&[i32_t.into()], false));
+  // `<fenv.h>`'s rounding modes, which differ by machine.
+  let (to_nearest, upward, downward): (u64, u64, u64) = if cfg!(target_arch = "aarch64") {
+    (0, 0x40_0000, 0x80_0000)
+  } else {
+    (0, 0x800, 0x400)
   };
-  let exact = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, parsed, x, "exact"))?;
+  // x written with `digits_v` digits into `buf`, rounding `mode`: what that reads back as.
+  let written = |mode: Option<inkwell::values::IntValue<'ctx>>| -> Result<_, String> {
+    if let Some(mode) = mode {
+      e(builder.build_call(fesetround_fn, &[mode.into()], "round"))?;
+    }
+    e(builder.build_call(
+      snprintf_fn,
+      &[
+        buf.into(),
+        i64_t.const_int(32, false).into(),
+        g_fmt.as_pointer_value().into(),
+        digits_v.into(),
+        x.into(),
+      ],
+      "snprintf",
+    ))?;
+    if mode.is_some() {
+      let nearest = i32_t.const_int(to_nearest, false);
+      e(builder.build_call(fesetround_fn, &[nearest.into()], "round"))?;
+    }
+    match e(builder.build_call(
+      strtod_fn,
+      &[buf.into(), ptr_t.const_null().into()],
+      "strtod",
+    ))?
+    .try_as_basic_value()
+    {
+      ValueKind::Basic(bv) => Ok(bv.into_float_value()),
+      _ => Err("strtod returned no value".to_string()),
+    }
+  };
+  let other_bb = context.append_basic_block(print_fn, "try_other_side");
+  let nearest = written(None)?;
+  let exact = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, nearest, x, "exact"))?;
+  e(builder.build_conditional_branch(exact, found_bb, other_bb))?;
+  builder.position_at_end(other_bb);
+  // Away from where the nearest one fell, which is toward zero for a negative x's below.
+  let below = e(builder.build_float_compare(inkwell::FloatPredicate::OLT, nearest, x, "below"))?;
+  let mode = e(builder.build_select(
+    below,
+    i32_t.const_int(upward, false),
+    i32_t.const_int(downward, false),
+    "mode",
+  ))?
+  .into_int_value();
+  let back = written(Some(mode))?;
+  let exact = e(builder.build_float_compare(inkwell::FloatPredicate::OEQ, back, x, "exact"))?;
   let at_max = e(builder.build_int_compare(
     IntPredicate::UGE,
     digits_v,
@@ -233,7 +273,7 @@ fn add_format_number<'ctx>(
   ))?;
   let stop = e(builder.build_or(exact, at_max, "stop"))?;
   let next = e(builder.build_int_add(digits_v, i32_t.const_int(1, false), "next_digits"))?;
-  digits.add_incoming(&[(&next, loop_bb)]);
+  digits.add_incoming(&[(&next, other_bb)]);
   e(builder.build_conditional_branch(stop, found_bb, loop_bb))?;
 
   // found: `buf` holds the fewest digits that read back as x, in %g's form. JavaScript

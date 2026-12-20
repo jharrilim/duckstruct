@@ -31,8 +31,8 @@ Numbers print the way JavaScript prints them (`3.5`, `120`,
 ### Number types
 
 The number types are `i8`, `i16`, `i32` and `i64` (signed integers), `u8`, `u16`, `u32`
-and `u64` (unsigned integers), and `f32` and `f64` (floating point). `number` stands for
-any of them. A suffix names a literal's type, and `_` can separate digits:
+and `u64` (unsigned integers), and `f16`, `bf16`, `f32` and `f64` (floating point).
+`number` stands for any of them. A suffix names a literal's type, and `_` can separate digits:
 
 ```duckstruct
 let small = 255u8
@@ -64,9 +64,25 @@ Integer `/` rounds toward zero (`7 / 2` is `3`), and `%` takes the sign of its l
 An integer result that doesn't fit its type, or an integer divided by zero, stops the
 program; when the values are known while compiling, it's a compile error instead.
 
+`f16` and `bf16` are 16-bit floats, for storing many numbers compactly (a model's weights,
+say) rather than for working with: `f16` is IEEE 754's half precision (about 3 digits, up
+to 65504), and `bf16` keeps an `f32`'s range with fewer digits (about 2, up to about
+3.4e38). Arithmetic on them gives the exact result rounded to the type, as for the others:
+
+```duckstruct
+let h = 0.1f16
+let w = 0.1bf16
+print(h)              // 0.0999755859375
+print(w)              // 0.10009765625
+print(h * 3.0)        // 0.2998046875
+print(w as f32)       // 0.10009765625
+print(70000 as f16)   // Infinity
+```
+
 A float's bits, as IEEE 754 lays them out, are an unsigned integer: `x.to_bits()` gives an
-`f64`'s 64 as a `u64`, and an `f32`'s 32 as a `u32`. `f64::from_bits(b)` and
-`f32::from_bits(b)` turn them back. That's how a binary format writes a float:
+`f64`'s 64 as a `u64`, an `f32`'s 32 as a `u32`, and an `f16`'s or `bf16`'s 16 as a `u16`.
+`f64::from_bits(b)`, `f32::from_bits(b)`, `f16::from_bits(b)` and `bf16::from_bits(b)` turn
+them back. That's how a binary format writes a float:
 
 ```duckstruct
 let bits = 0.5.to_bits()
@@ -78,7 +94,8 @@ print(f64::from_bits(0x7ff0000000000000u64))           // Infinity
 ```
 
 An integer's `to_bits` are those of the `f64` it is. Every NaN's are the one NaN with only
-its quiet bit set (`0x7ff8000000000000`, or `0x7fc00000` for an `f32`), as its other bits
+its quiet bit set (`0x7ff8000000000000`, or `0x7fc00000` for an `f32`, `0x7e00` for an
+`f16` and `0x7fc0` for a `bf16`), as its other bits
 aren't the same on every machine. `to_bits` comes from the prelude.
 
 ### Values in strings

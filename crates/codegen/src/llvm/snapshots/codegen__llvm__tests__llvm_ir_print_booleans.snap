@@ -1,6 +1,5 @@
 ---
 source: crates/codegen/src/llvm/tests.rs
-assertion_line: 356
 expression: normalize_llvm_ir(&ir)
 ---
 ; ModuleID = 'main'
@@ -234,17 +233,14 @@ whole:                                            ; preds = %small, %int_check
 shortest:                                         ; preds = %whole, %small
   br label %try_digits
 
-try_digits:                                       ; preds = %try_digits, %shortest
-  %digits = phi i32 [ 1, %shortest ], [ %next_digits, %try_digits ]
+try_digits:                                       ; preds = %try_other_side, %shortest
+  %digits = phi i32 [ 1, %shortest ], [ %next_digits, %try_other_side ]
   %snprintf = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
   %strtod = call double @strtod(ptr %1, ptr null)
   %exact = fcmp oeq double %strtod, %0
-  %at_max = icmp uge i32 %digits, 17
-  %stop = or i1 %exact, %at_max
-  %next_digits = add i32 %digits, 1
-  br i1 %stop, label %found, label %try_digits
+  br i1 %exact, label %found, label %try_other_side
 
-found:                                            ; preds = %try_digits
+found:                                            ; preds = %try_other_side, %try_digits
   %at_least_1e_6 = fcmp oge double %abs_x, 0x3EB0C6F7A0B5ED8D
   %below_1e_4 = fcmp olt double %abs_x, 1.000000e-04
   %fixed_range = and i1 %at_least_1e_6, %below_1e_4
@@ -254,6 +250,19 @@ whole_print:                                      ; preds = %whole
   %no_neg_zero = fadd double %0, 0.000000e+00
   %snprintf_whole = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_whole_fmt, double %no_neg_zero)
   ret ptr %1
+
+try_other_side:                                   ; preds = %try_digits
+  %below = fcmp olt double %strtod, %0
+  %mode = select i1 %below, i32 2048, i32 1024
+  %round = call i32 @fesetround(i32 %mode)
+  %snprintf1 = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %1, i64 32, ptr @print_g_fmt, i32 %digits, double %0)
+  %round2 = call i32 @fesetround(i32 0)
+  %strtod3 = call double @strtod(ptr %1, ptr null)
+  %exact4 = fcmp oeq double %strtod3, %0
+  %at_max = icmp uge i32 %digits, 17
+  %stop = or i1 %exact4, %at_max
+  %next_digits = add i32 %digits, 1
+  br i1 %stop, label %found, label %try_digits
 
 fixed:                                            ; preds = %found
   %below_1e_5 = fcmp olt double %abs_x, 1.000000e-05
@@ -281,7 +290,7 @@ exponent:                                         ; preds = %large_check
 
 undot:                                            ; preds = %expand
   %after_e = getelementptr i8, ptr %e_at, i64 1
-  %exponent1 = call i32 @atoi(ptr %after_e)
+  %exponent5 = call i32 @atoi(ptr %after_e)
   %dot_at = call ptr @strchr(ptr %1, i32 46)
   %has_dot = icmp ne ptr %dot_at, null
   br i1 %has_dot, label %remove_dot, label %pad
@@ -293,12 +302,12 @@ remove_dot:                                       ; preds = %undot
   %after_dot = getelementptr i8, ptr %dot_at, i64 1
   %tail_len = call i64 @strlen(ptr %after_dot)
   %tail_moved = add i64 %tail_len, 1
-  %remove_dot2 = call ptr @memmove(ptr %dot_at, ptr %after_dot, i64 %tail_moved)
+  %remove_dot6 = call ptr @memmove(ptr %dot_at, ptr %after_dot, i64 %tail_moved)
   br label %pad
 
 pad:                                              ; preds = %remove_dot, %undot
   %digits_end = call ptr @strchr(ptr %1, i32 101)
-  %zeros_minus_one = sub i32 %exponent1, %digits
+  %zeros_minus_one = sub i32 %exponent5, %digits
   %zeros = add i32 %zeros_minus_one, 1
   %zeros_wide = zext i32 %zeros to i64
   %pad_zeros = call ptr @memset(ptr %digits_end, i32 48, i64 %zeros_wide)
@@ -311,7 +320,7 @@ unpad:                                            ; preds = %exponent
   %rest = getelementptr i8, ptr %at, i64 3
   %rest_len = call i64 @strlen(ptr %rest)
   %moved = add i64 %rest_len, 1
-  %unpad3 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
+  %unpad7 = call ptr @memmove(ptr %zero_at, ptr %rest, i64 %moved)
   br label %formatted
 
 formatted:                                        ; preds = %unpad, %exponent
@@ -321,6 +330,8 @@ formatted:                                        ; preds = %unpad, %exponent
 declare i32 @snprintf(ptr, i64, ptr, ...)
 
 declare double @strtod(ptr, ptr)
+
+declare i32 @fesetround(i32)
 
 declare ptr @strstr(ptr, ptr)
 

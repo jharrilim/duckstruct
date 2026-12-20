@@ -287,6 +287,28 @@ fn f32_of_bits_ty() -> Ty {
   number_to(NumTy::U32, NumTy::F32)
 }
 
+/// `__f16_bits(x)` and `__bf16_bits(x)`: the 16 bits of `x`, each NaN as the one with only
+/// its quiet bit set; `__f16_of_bits(b)` and `__bf16_of_bits(b)`, the float with these bits.
+fn f16_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::F16, NumTy::U16)
+}
+
+fn bf16_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::BF16, NumTy::U16)
+}
+
+fn f16_of_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::U16, NumTy::F16)
+}
+
+fn bf16_of_bits_ty() -> Ty {
+  use tycheck::typed_hir::NumTy;
+  number_to(NumTy::U16, NumTy::BF16)
+}
+
 /// `__here()`: where it's called, which the checker works out.
 fn here_ty() -> Ty {
   Ty::Function {
@@ -312,6 +334,10 @@ register_stdlib! {
       __f32_bits = f32_bits_ty, backends = ALL;
       __f64_of_bits = f64_of_bits_ty, backends = ALL;
       __f32_of_bits = f32_of_bits_ty, backends = ALL;
+      __f16_bits = f16_bits_ty, backends = ALL;
+      __bf16_bits = bf16_bits_ty, backends = ALL;
+      __f16_of_bits = f16_of_bits_ty, backends = ALL;
+      __bf16_of_bits = bf16_of_bits_ty, backends = ALL;
     }
   }
   modules {
