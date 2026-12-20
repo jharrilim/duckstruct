@@ -1574,8 +1574,11 @@ impl<'tycheck> JsGenerator<'tycheck> {
           };
         }
 
+        // The name of a built-in or a module's leaf, which have no definition: a function
+        // defined in duckstruct is called as itself, whatever it's named (a module's own
+        // `__round` isn't `math`'s).
         let callee = match self.tycheck.ty_db.expr(def) {
-          TypedExpr::FunctionDef(FunctionDef { name, .. }) => name.as_deref().unwrap_or(""),
+          TypedExpr::FunctionDef(_) => "",
           TypedExpr::VariableRef { var, .. } => var.as_str(),
           TypedExpr::StructConstructor { name } => name.as_str(),
           _ => "",
