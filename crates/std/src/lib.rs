@@ -342,6 +342,7 @@ register_stdlib! {
   }
   modules {
     base64 => base64::DESCRIPTOR;
+    compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
     file => file::DESCRIPTOR;
     http => http::DESCRIPTOR;
@@ -367,8 +368,8 @@ register_stdlib! {
 }
 
 /// Whether standard library module `name` can be compiled for `backend`: `None` if
-/// there's no such module. `file`, `net`, `http`, `os` and
-/// `sqlite` need a native build.
+/// there's no such module. `file`, `net`, `http`, `os`,
+/// `sqlite` and `compress` need a native build.
 pub fn module_supports(name: &str, backend: Backend) -> Option<bool> {
   MODULES
     .iter()

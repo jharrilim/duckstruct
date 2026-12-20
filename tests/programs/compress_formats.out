@@ -1,0 +1,36 @@
+-- round trips
+["level 0", "same", "gzip 86028 of 86000"]
+["level 1", "same", "gzip 460 of 86000"]
+["level 6", "same", "gzip 335 of 86000"]
+["level 9", "same", "gzip 335 of 86000"]
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+ok 0: 
+ok 0: 
+20
+[120, 218, 115, 41, 77, 206, 46, 46, 41, 42, 77, 46, 209, 81, 56, 188, 39, 239, 240, 250, 228, 252, 148, 84, 133, 71, 115, 38, 43, 60, 106, 152, 162, 144, 156, 159, 91, 80, 148, 90, 92, 172, 144, 155, 170, 168, 0, 0, 167, 48, 18, 121]
+-- made by other tools
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+ok 86: Duckstruct, ünïcode ✓ — compress me! Duckstruct, ünïcode ✓ — compress me! 
+-- broken
+error: Gzip: incorrect header check
+error: Zlib: incorrect header check
+error: Gzip: incorrect data check
+error: Zlib: the data ends before the compressed stream does
+error: Zlib: 43 bytes come after the end of the compressed data
+error: Gzip: the data ends before the compressed stream does
+error: Deflate: invalid code lengths set
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+-- limits
+ok 43: Duckstruct, ünïcode ✓ — compress me! 
+error: Gzip: it decompresses to more than 42 bytes
+error: Zlib: it decompresses to more than 1000 bytes
+ok 0: 
+-- checks
+3287913005
+2804945529
+3421780262
+152961502
+0
+1

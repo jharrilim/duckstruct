@@ -17,8 +17,8 @@ use tycheck::{
 };
 
 use super::{
-  ArithOp, BlockId, CmpOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit, Kind, NetOp,
-  Op, Program, SqliteOp, Var,
+  ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
+  Kind, NetOp, Op, Program, SqliteOp, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -4288,6 +4288,18 @@ impl Lowerer<'_, '_> {
             xs.push(self.expect_kind(b, a, scope, *k)?);
           }
           return Ok(b.emit(op.gives(), Op::Sqlite(op, xs)));
+        }
+        // The `compress` module's leaves: calls of its C runtime (`llvm::compress`).
+        (leaf, args)
+          if is_external
+            && CompressOp::leaf(leaf).is_some_and(|op| op.params().len() == args.len()) =>
+        {
+          let op = CompressOp::leaf(leaf).unwrap_or(CompressOp::Failure);
+          let mut xs = Vec::with_capacity(args.len());
+          for (a, k) in args.iter().zip(op.params()) {
+            xs.push(self.expect_kind(b, a, scope, *k)?);
+          }
+          return Ok(b.emit(op.gives(), Op::Compress(op, xs)));
         }
         // The `crypto` module's leaves: calls of its C runtime (`llvm::crypto`).
         (leaf, args)

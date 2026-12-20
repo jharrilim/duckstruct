@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{backtrace, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs};
+use codegen::llvm::{backtrace, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -33,6 +33,16 @@ fn sqlite_library() -> Library {
     ],
     includes: &[""],
     flags: vec!["-O2", "-w", "-pthread", "-DSQLITE_OMIT_LOAD_EXTENSION"],
+  }
+}
+
+/// zlib, as it comes, for the `compress` module.
+fn zlib_library() -> Library {
+  Library {
+    name: "zlib",
+    files: compress::ZLIB.to_vec(),
+    includes: &[""],
+    flags: vec!["-O2", "-w"],
   }
 }
 
@@ -132,7 +142,7 @@ pub(crate) fn link_executable(
     .collect();
   modules.sort_unstable();
   modules.dedup();
-  let mut sqlite = false;
+  let (mut sqlite, mut zlib) = (false, false);
   for module in modules {
     match module {
       "net" if needs.net => {
@@ -142,6 +152,10 @@ pub(crate) fn link_executable(
       "sqlite" => {
         runtime("sqlite", sqlite::RUNTIME_C);
         sqlite = true;
+      }
+      "compress" => {
+        runtime("compress", compress::RUNTIME_C);
+        zlib = true;
       }
       _ => {}
     }
@@ -189,6 +203,11 @@ pub(crate) fn link_executable(
     parts.includes.push(built.dir);
     parts.objects.extend(built.objects);
     parts.threads = true;
+  }
+  if zlib {
+    let built = compiled(&zlib_library(), &compiler, &cache)?;
+    parts.includes.push(built.dir);
+    parts.objects.extend(built.objects);
   }
   if needs.tls || needs.crypto {
     let built = compiled(&mbedtls_library(), &compiler, &cache)?;

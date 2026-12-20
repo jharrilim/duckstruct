@@ -21,6 +21,7 @@ mod array;
 pub mod backtrace;
 pub mod builtins;
 mod bytes_methods;
+pub mod compress;
 pub mod crypto;
 mod functions;
 mod io;
