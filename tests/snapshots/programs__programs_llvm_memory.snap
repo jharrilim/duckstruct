@@ -182,6 +182,7 @@ own_result: live=0 allocations=164 bytes=10577
 param_named_like_a_global: live=0 allocations=4 bytes=114
 path: live=0 allocations=2252 bytes=112863
 pattern_literals: live=0 allocations=19 bytes=742
+plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
 push_in_place: live=0 allocations=114 bytes=4132

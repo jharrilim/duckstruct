@@ -1,0 +1,414 @@
+use math::{ Math }
+use stats
+
+// Charts as SVG text: a `Chart` built up with chained methods, each giving a new chart, and
+// `to_svg()` at the end. Everything is worked out here, in arithmetic only, so both backends
+// write the same text.
+
+// One series of a chart: what's drawn, its name for the legend, and its data.
+pub enum Series {
+  Line { name: string, xs: [f64], ys: [f64] },
+  Scatter { name: string, xs: [f64], ys: [f64] },
+  Bar { name: string, labels: [string], values: [f64] },
+  Histogram { name: string, edges: [f64], counts: [i32] },
+}
+
+pub struct Chart {
+  width: f64,
+  height: f64,
+  title: string,
+  x_label: string,
+  y_label: string,
+  series: [Series],
+}
+
+f __stop_plot(what: string) = __stop("plot: " + what)
+
+f __chart(c: Chart, title: string, x_label: string, y_label: string, series: [Series]): Chart =
+  Chart { width: c.width, height: c.height, title, x_label, y_label, series }
+
+f __add(c: Chart, s: Series): Chart = {
+  if c.series.length() == 8 {
+    __stop_plot("a chart has at most 8 series, each in its own colour; put the rest in an \"Other\" series, or make more charts")
+  }
+  let categories = s is Series::Bar
+  if c.series.any(f(t) = (t is Series::Bar) != categories) {
+    __stop_plot("bars have labels along the x axis, and lines, points and histograms numbers: they can't share a chart")
+  }
+  __chart(c, c.title, c.x_label, c.y_label, c.series.push(s))
+}
+
+f __floats(xs: [number]): [f64] = for x in xs { x as f64 }
+
+f __same_length(what: string, a: i32, b: i32) =
+  if a != b { __stop_plot(what + " needs as many of each, not " + a + " and " + b) }
+
+impl Chart {
+  // An empty chart of this size, in pixels.
+  f of(width: number = 640, height: number = 400): Chart = {
+    if !((width as f64) >= 120.0 && (height as f64) >= 100.0) {
+      __stop_plot("a chart is at least 120 by 100 pixels, not " + width + " by " + height)
+    }
+    Chart { width: width as f64, height: height as f64, title: "", x_label: "", y_label: "", series: [] }
+  }
+}
+
+impl Chart {
+  // The chart's title, written above it.
+  f title(self, text: string): Chart = __chart(self, text, self.x_label, self.y_label, self.series)
+
+  // What the x axis measures, written under it.
+  f x_label(self, text: string): Chart = __chart(self, self.title, text, self.y_label, self.series)
+
+  // What the y axis measures, written beside it.
+  f y_label(self, text: string): Chart = __chart(self, self.title, self.x_label, text, self.series)
+
+  // A line through the points (`xs[i]`, `ys[i]`), in order. A `nan` leaves a gap.
+  f line(self, name: string, xs: [number], ys: [number]): Chart = {
+    __same_length("line `" + name + "`", xs.length(), ys.length())
+    __add(self, Series::Line { name, xs: __floats(xs), ys: __floats(ys) })
+  }
+
+  // A dot at each point (`xs[i]`, `ys[i]`). One with a `nan` isn't drawn.
+  f scatter(self, name: string, xs: [number], ys: [number]): Chart = {
+    __same_length("scatter `" + name + "`", xs.length(), ys.length())
+    __add(self, Series::Scatter { name, xs: __floats(xs), ys: __floats(ys) })
+  }
+
+  // A bar for each label, as tall as its value. Bar series side by side share the labels of
+  // the first.
+  f bar(self, name: string, labels: [string], values: [number]): Chart = {
+    __same_length("bar `" + name + "`", labels.length(), values.length())
+    __add(self, Series::Bar { name, labels, values: __floats(values) })
+  }
+
+  // The values counted into `bins` bins of equal width, as `stats::histogram` counts them.
+  f histogram(self, name: string, values: [number], bins: i32 = 20): Chart = {
+    let h = stats::histogram(values, bins)
+    __add(self, Series::Histogram { name, edges: h.edges, counts: h.counts })
+  }
+
+  // The chart as an SVG document.
+  f to_svg(self): string = __svg(self)
+}
+
+// Writing numbers.
+
+// 10 to the power `e`, exactly where it can be (up to 10^22), in arithmetic only.
+f __pow10(e: i32): f64 =
+  if e >= 0 { for k in 0..e |1.0| |p| p * 10.0 } else { 1.0 / __pow10(0 - e) }
+
+// `n * 10^e` for a whole number `n`: the nearest number to the exact decimal, so it's written
+// as that decimal (`3 * 10^-1` is `0.3`, not `0.30000000000000004`).
+f __decimal(n: f64, e: i32): f64 = if e >= 0 { n * __pow10(e) } else { n / __pow10(0 - e) }
+
+// A coordinate, to a hundredth of a pixel.
+f __px(x: f64): string = "" + ((x * 100.0).round() / 100.0 + 0.0)
+
+// Digits in threes: `12345.5` as `12,345.5`.
+f __grouped(text: string): string = {
+  let negative = text.starts_with("-")
+  let unsigned = if negative { text.slice(1) } else { text }
+  let parts = unsigned.split(".")
+  let whole = parts[0]
+  let n = whole.length()
+  let grouped = for i in 0..n |""| |out| {
+    let gap = if i > 0 && (n - i) % 3 == 0 { "," } else { "" }
+    out + gap + whole.slice(i, i + 1)
+  }
+  let fraction = if parts.length() > 1 { "." + parts[1] } else { "" }
+  (if negative { "-" } else { "" }) + grouped + fraction
+}
+
+f __escape(text: string): string =
+  text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+// Ticks.
+
+// Round steps for an axis from `low` to `high`, about `count` of them: 1, 2 or 5 times a
+// power of ten. Each tick is `ks[i] * unit * 10^exponent`, kept as whole numbers.
+struct Ticks { ks: [f64], unit: f64, exponent: i32 }
+
+f __exponent(raw: f64): i32 = {
+  let up = while __pow10(e + 1) <= raw |0| |e| e + 1
+  while __pow10(e) > raw |up| |e| e - 1
+}
+
+f __ticks(low: f64, high: f64, count: i32): Ticks = {
+  let raw = (high - low) / (count as f64)
+  let e = __exponent(raw)
+  let mantissa = raw / __pow10(e)
+  let unit = if mantissa < 1.5 { 1.0 } else if mantissa < 3.0 { 2.0 } else if mantissa < 7.0 { 5.0 } else { 10.0 }
+  let step = __decimal(unit, e)
+  let first = (low / step).ceil()
+  let last = (high / step).floor()
+  let n = (last - first) as i32
+  Ticks { ks: for k in 0..n + 1 { first + (k as f64) }, unit, exponent: e }
+}
+
+f __tick(t: Ticks, k: f64): f64 = __decimal(k * t.unit, t.exponent)
+
+// Ticks widened to whole steps past `low` and `high`: what a value axis shows, from its
+// first tick to its last.
+f __nice(low: f64, high: f64, count: i32): Ticks = {
+  let t = __ticks(low, high, count)
+  let step = __decimal(t.unit, t.exponent)
+  let first = (low / step).floor()
+  let last = (high / step).ceil()
+  Ticks { ks: for k in 0..((last - first) as i32) + 1 { first + (k as f64) }, unit: t.unit, exponent: t.exponent }
+}
+
+// Each tick's label, in one style for the axis: in full (with commas past 999) while the
+// largest is under `compact_from`, and in thousands (K), millions (M), billions (B) or
+// trillions (T) from there.
+f __labels(t: Ticks, compact_from: f64): [string] = {
+  let largest = for k in t.ks |0.0| |m| m.max(__tick(t, k).abs())
+  let power = if largest < compact_from { 0 }
+    else if largest < 1000000.0 { 3 }
+    else if largest < 1000000000.0 { 6 }
+    else if largest < 1000000000000.0 { 9 }
+    else { 12 }
+  let suffix = if power == 0 { "" } else if power == 3 { "K" } else if power == 6 { "M" } else if power == 9 { "B" } else { "T" }
+  for k in t.ks {
+    let v = __decimal(k * t.unit, t.exponent - power) + 0.0
+    if v == 0.0 { "0" } else { __grouped("" + v) + suffix }
+  }
+}
+
+// Laying out.
+
+f __text_width(text: string, size: f64): f64 = (text.length() as f64) * size * 0.6
+
+f __colour(i: i32): string = "var(--ds-s" + (i + 1) + ")"
+
+f __name(s: Series): string = match s {
+  Series::Line { name, xs, ys } => name,
+  Series::Scatter { name, xs, ys } => name,
+  Series::Bar { name, labels, values } => name,
+  Series::Histogram { name, edges, counts } => name,
+}
+
+// The numbers each series puts on the x axis, and on the y axis.
+f __xs(s: Series): [f64] = match s {
+  Series::Line { name, xs, ys } => xs,
+  Series::Scatter { name, xs, ys } => xs,
+  Series::Bar { name, labels, values } => [],
+  Series::Histogram { name, edges, counts } => edges,
+}
+
+f __ys(s: Series): [f64] = match s {
+  Series::Line { name, xs, ys } => ys,
+  Series::Scatter { name, xs, ys } => ys,
+  Series::Bar { name, labels, values } => values.push(0.0),
+  Series::Histogram { name, edges, counts } => (for c in counts { c as f64 }).push(0.0),
+}
+
+f __finite(xs: [f64]): [f64] = for x in xs where x - x == 0.0 { x }
+
+// The smallest and largest of `xs`, or `fallback` when there are none.
+f __extent(xs: [f64], fallback: (f64, f64)): (f64, f64) = {
+  let fs = __finite(xs)
+  if fs.length() == 0 { fallback } else {
+    let lo = for x in fs |fs[0]| |m| m.min(x)
+    let hi = for x in fs |fs[0]| |m| m.max(x)
+    if lo == hi { (lo - 1.0, hi + 1.0) } else { (lo, hi) }
+  }
+}
+
+// A value's position along `from` to `to` pixels, for the range `low` to `high`.
+f __scale(v: f64, low: f64, high: f64, from: f64, to: f64): f64 = from + (v - low) / (high - low) * (to - from)
+
+// The legend's rows: each entry's x, and its row, wrapped to the width.
+f __legend(c: Chart, left: f64, right: f64): [(f64, i32)] =
+  if c.series.length() < 2 { [] } else {
+    let placed = for s in c.series |([], left, 0)| |acc| {
+      let w = 18.0 + __text_width(__name(s), 12.0) + 16.0
+      let wrap = acc.1 + w > right && acc.1 > left
+      let x = if wrap { left } else { acc.1 }
+      let row = if wrap { acc.2 + 1 } else { acc.2 }
+      (acc.0.push((x, row)), x + w, row)
+    }
+    placed.0
+  }
+
+// The SVG.
+
+f __style(): string =
+  "<style>" +
+  ".ds-chart{--ds-surface:#ffffff;--ds-ink:#191919;--ds-ink2:#666666;--ds-grid:#e7e7e7;--ds-axis:#c2c2c2;" +
+  "--ds-s1:#257de0;--ds-s2:#f47230;--ds-s3:#00b894;--ds-s4:#f2a600;--ds-s5:#ee7fac;--ds-s6:#008a17;--ds-s7:#6a4ce2;--ds-s8:#ec4647;" +
+  "font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif}" +
+  "@media (prefers-color-scheme:dark){.ds-chart{--ds-surface:#191919;--ds-ink:#efefef;--ds-ink2:#9c9c9c;--ds-grid:#303030;--ds-axis:#474747;" +
+  "--ds-s1:#338ced;--ds-s2:#e76624;--ds-s3:#00a888;--ds-s4:#d28e05;--ds-s5:#e24d8b;--ds-s6:#0aac23;--ds-s7:#9887ef;--ds-s8:#eb6263}}" +
+  ".ds-chart text{fill:var(--ds-ink2);font-size:12px}.ds-chart .ds-title{fill:var(--ds-ink);font-size:16px;font-weight:600}" +
+  ".ds-chart .ds-tick{font-variant-numeric:tabular-nums}" +
+  "</style>"
+
+f __text(x: f64, y: f64, anchor: string, text: string, extra: string = ""): string =
+  "<text x=\"" + __px(x) + "\" y=\"" + __px(y) + "\" text-anchor=\"" + anchor + "\"" + extra + ">" + __escape(text) + "</text>"
+
+f __hline(x1: f64, x2: f64, y: f64, colour: string): string =
+  "<line x1=\"" + __px(x1) + "\" x2=\"" + __px(x2) + "\" y1=\"" + __px(y) + "\" y2=\"" + __px(y) + "\" style=\"stroke:" + colour + "\" stroke-width=\"1\" shape-rendering=\"crispEdges\"/>"
+
+// A bar from the baseline `base` to `end`, with its far end rounded.
+f __bar(x: f64, w: f64, base: f64, end: f64, colour: string, tip: string): string = {
+  let h = (end - base).abs()
+  let r = (4.0).min(w / 2.0).min(h)
+  let up = end < base
+  let d = if h == 0.0 { "" }
+    else if up {
+      "M" + __px(x) + "," + __px(base) + "V" + __px(end + r) + "Q" + __px(x) + "," + __px(end) + " " + __px(x + r) + "," + __px(end) +
+      "H" + __px(x + w - r) + "Q" + __px(x + w) + "," + __px(end) + " " + __px(x + w) + "," + __px(end + r) + "V" + __px(base) + "Z"
+    } else {
+      "M" + __px(x) + "," + __px(base) + "V" + __px(end - r) + "Q" + __px(x) + "," + __px(end) + " " + __px(x + r) + "," + __px(end) +
+      "H" + __px(x + w - r) + "Q" + __px(x + w) + "," + __px(end) + " " + __px(x + w) + "," + __px(end - r) + "V" + __px(base) + "Z"
+    }
+  if d == "" { "" } else { "<path d=\"" + d + "\" style=\"fill:" + colour + "\"><title>" + __escape(tip) + "</title></path>" }
+}
+
+f __dot(x: f64, y: f64, colour: string, tip: string): string =
+  "<circle cx=\"" + __px(x) + "\" cy=\"" + __px(y) + "\" r=\"4\" style=\"fill:" + colour + ";stroke:var(--ds-surface)\" stroke-width=\"2\"><title>" + __escape(tip) + "</title></circle>"
+
+// A point for a tooltip: `name: x, y`.
+f __tip(name: string, x: f64, y: f64): string = (if name == "" { "" } else { name + ": " }) + x + ", " + y
+
+f __svg(c: Chart): string = {
+  let w = c.width
+  let h = c.height
+  let categories = c.series.any(f(s) = s is Series::Bar)
+  // The y axis: every series' values, with 0 where there are bars.
+  let y_values = c.series.flat_map(f(s) = __ys(s))
+  let y_range = __extent(y_values, (0.0, 1.0))
+  let plot_top0 = if c.title == "" { 16.0 } else { 40.0 }
+  let legend_rows0 = __legend(c, 16.0, w - 16.0)
+  let rows = for e in legend_rows0 |0| |m| if e.1 + 1 > m { e.1 + 1 } else { m }
+  let top = plot_top0 + (rows as f64) * 20.0 + 10.0
+  let bottom = h - 28.0 - (if c.x_label == "" { 0.0 } else { 20.0 })
+  let y_count = ((bottom - top) / 50.0).floor().max(2.0) as i32
+  let y_ticks = __nice(y_range.0, y_range.1, y_count)
+  let y_low = __tick(y_ticks, y_ticks.ks[0])
+  let y_high = __tick(y_ticks, y_ticks.ks[y_ticks.ks.length() - 1])
+  let y_labels = __labels(y_ticks, 10000.0)
+  let label_width = for l in y_labels |0.0| |m| m.max(__text_width(l, 12.0))
+  let left = 16.0 + label_width + 8.0 + (if c.y_label == "" { 0.0 } else { 20.0 })
+  let right = w - 16.0
+  let y_at = f(v) = __scale(v, y_low, y_high, bottom, top)
+  let baseline = y_at((0.0).max(y_low).min(y_high))
+
+  let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ds-chart\" width=\"" + __px(w) + "\" height=\"" + __px(h) +
+    "\" viewBox=\"0 0 " + __px(w) + " " + __px(h) + "\" role=\"img\"" +
+    (if c.title == "" { "" } else { " aria-label=\"" + __escape(c.title) + "\"" }) + ">" + __style() +
+    "<rect width=\"100%\" height=\"100%\" style=\"fill:var(--ds-surface)\"/>"
+  let title = if c.title == "" { "" } else { __text(16.0, 26.0, "start", c.title, " class=\"ds-title\"") }
+
+  let legend = for e in legend_rows0.zip(c.series).enumerate() |""| |out| {
+    let i = e.0
+    let x = e.1.0.0
+    let y = plot_top0 + (e.1.0.1 as f64) * 20.0 + 6.0
+    let colour = __colour(i)
+    let key = match e.1.1 {
+      Series::Line { name, xs, ys } => "<line x1=\"" + __px(x) + "\" x2=\"" + __px(x + 12.0) + "\" y1=\"" + __px(y) + "\" y2=\"" + __px(y) + "\" style=\"stroke:" + colour + "\" stroke-width=\"2\" stroke-linecap=\"round\"/>",
+      Series::Scatter { name, xs, ys } => "<circle cx=\"" + __px(x + 6.0) + "\" cy=\"" + __px(y) + "\" r=\"4\" style=\"fill:" + colour + "\"/>",
+      _ => "<rect x=\"" + __px(x) + "\" y=\"" + __px(y - 6.0) + "\" width=\"12\" height=\"12\" rx=\"2\" style=\"fill:" + colour + "\"/>",
+    }
+    out + key + __text(x + 18.0, y + 4.0, "start", __name(e.1.1))
+  }
+
+  let grid = for k in y_ticks.ks.enumerate() |""| |out| {
+    let y = y_at(__tick(y_ticks, k.1))
+    out + __hline(left, right, y, "var(--ds-grid)") + __text(left - 8.0, y + 4.0, "end", y_labels[k.0], " class=\"ds-tick\"")
+  }
+  let axis = __hline(left, right, baseline, "var(--ds-axis)")
+
+  // The x axis: bands for labels, or numbers.
+  let bands = if categories {
+    match c.series.find(f(s) = s is Series::Bar) {
+      Option::Some { value } => match value { Series::Bar { name, labels, values } => labels, _ => [] },
+      Option::None => [],
+    }
+  } else { [] }
+  let x_values = c.series.flat_map(f(s) = __xs(s))
+  let x_range = __extent(x_values, (0.0, 1.0))
+  let x_count = ((right - left) / 80.0).floor().max(2.0) as i32
+  let x_ticks = __ticks(x_range.0, x_range.1, x_count)
+  let x_at = f(v) = __scale(v, x_range.0, x_range.1, left, right)
+  let band = if bands.length() == 0 { 0.0 } else { (right - left) / (bands.length() as f64) }
+  let x_axis = if categories {
+    // A label wider than its band is cut short with `…` (the bar's tooltip has it whole);
+    // where not even 4 characters fit, only every so many bands are labelled.
+    let fits = ((band - 8.0) / 7.2).floor() as i32
+    let widest = for l in bands |0.0| |m| m.max(__text_width(l, 12.0))
+    let every = if fits >= 4 || band <= 0.0 { 1 } else { ((widest + 8.0) / band).ceil().max(1.0) as i32 }
+    for l in bands.enumerate() where l.0 % every == 0 |""| |out| {
+      let text = if every == 1 && l.1.length() > fits { l.1.slice(0, fits - 1) + "…" } else { l.1 }
+      out + __text(left + band * ((l.0 as f64) + 0.5), bottom + 18.0, "middle", text)
+    }
+  } else {
+    let x_labels = __labels(x_ticks, 1000000.0)
+    for k in x_ticks.ks.enumerate() |""| |out| {
+      out + __text(x_at(__tick(x_ticks, k.1)), bottom + 18.0, "middle", x_labels[k.0], " class=\"ds-tick\"")
+    }
+  }
+  let axis_labels =
+    (if c.x_label == "" { "" } else { __text((left + right) / 2.0, h - 10.0, "middle", c.x_label) }) +
+    (if c.y_label == "" { "" } else {
+      let cx = 22.0
+      let cy = (top + bottom) / 2.0
+      __text(cx, cy, "middle", c.y_label, " transform=\"rotate(-90 " + __px(cx) + " " + __px(cy) + ")\"")
+    })
+
+  // The marks: bars and histograms first, then lines, then dots on top.
+  let bar_series = for s in c.series where s is Series::Bar { s }
+  let bar_count = bar_series.length() as f64
+  let bar_width = if bar_count == 0.0 { 0.0 } else { (24.0).min((band * 0.8 - 2.0 * (bar_count - 1.0)) / bar_count).max(1.0) }
+  let group_width = bar_width * bar_count + 2.0 * (bar_count - 1.0)
+  let fills = for s in c.series.enumerate() |""| |out| {
+    let colour = __colour(s.0)
+    out + match s.1 {
+      Series::Bar { name, labels, values } => {
+        let at = (for t in bar_series.enumerate() where __name(t.1) == name { t.0 }).first()
+        let slot = match at { Option::Some { value } => value, Option::None => 0 }
+        for v in values.enumerate() where v.1 == v.1 && v.0 < bands.length() |""| |acc| {
+          let x = left + band * (v.0 as f64) + (band - group_width) / 2.0 + (slot as f64) * (bar_width + 2.0)
+          acc + __bar(x, bar_width, baseline, y_at(v.1), colour, (if name == "" { "" } else { name + ", " }) + labels[v.0] + ": " + v.1)
+        }
+      },
+      Series::Histogram { name, edges, counts } => for k in counts.enumerate() |""| |acc| {
+        let x1 = x_at(edges[k.0])
+        let x2 = x_at(edges[k.0 + 1])
+        acc + __bar(x1 + 1.0, (x2 - x1 - 2.0).max(1.0), baseline, y_at(k.1 as f64), colour,
+          (if name == "" { "" } else { name + ", " }) + edges[k.0] + " to " + edges[k.0 + 1] + ": " + k.1)
+      },
+      _ => "",
+    }
+  }
+  let lines = for s in c.series.enumerate() |""| |out| {
+    let colour = __colour(s.0)
+    out + match s.1 {
+      Series::Line { name, xs, ys } => {
+        let d = for p in xs.zip(ys) |("", false)| |acc| {
+          if p.0 - p.0 != 0.0 || p.1 - p.1 != 0.0 { (acc.0, false) }
+          else { (acc.0 + (if acc.1 { "L" } else { "M" }) + __px(x_at(p.0)) + "," + __px(y_at(p.1)), true) }
+        }
+        let path = "<path d=\"" + d.0 + "\" fill=\"none\" style=\"stroke:" + colour + "\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+        let hits = if xs.length() > 200 { "" } else {
+          for p in xs.zip(ys) where p.0 - p.0 == 0.0 && p.1 - p.1 == 0.0 |""| |acc| {
+            acc + "<circle cx=\"" + __px(x_at(p.0)) + "\" cy=\"" + __px(y_at(p.1)) + "\" r=\"6\" fill=\"transparent\"><title>" + __escape(__tip(name, p.0, p.1)) + "</title></circle>"
+          }
+        }
+        path + hits
+      },
+      _ => "",
+    }
+  }
+  let dots = for s in c.series.enumerate() |""| |out| {
+    let colour = __colour(s.0)
+    out + match s.1 {
+      Series::Scatter { name, xs, ys } => for p in xs.zip(ys) where p.0 - p.0 == 0.0 && p.1 - p.1 == 0.0 |""| |acc| {
+        acc + __dot(x_at(p.0), y_at(p.1), colour, __tip(name, p.0, p.1))
+      },
+      _ => "",
+    }
+  }
+  head + title + legend + grid + x_axis + axis_labels + fills + axis + lines + dots + "</svg>"
+}

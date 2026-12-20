@@ -1,0 +1,5 @@
+// Bars have labels along the x axis, lines numbers: one chart can't have both.
+use plot::{ Chart }
+let c = Chart::of().bar("count", ["a", "b"], [1, 2])
+print("bars")
+print(c.line("trend", [0, 1], [1, 2]).to_svg())
