@@ -408,13 +408,14 @@ impl TyCheck {
     if let Some(start) = fold_params
       .and(init_ty.as_ref())
       .map(|t| self.fold_start(t))
-      .filter(|s| Some(s) != init_ty.as_ref() || s.has_open_map())
+      .filter(|s| Some(s) != init_ty.as_ref() || s.has_open_map() || Self::holds_empty_array(s))
     {
       // Checked with what's known so far until that settles: a step may give a type
       // argument the start didn't have (`Result::Ok` of a `Dog`, starting from one of a
       // `Cat`), which the next check must see, or a `match` on the accumulator would
       // leave out its case for it.
-      acc_ty = start.deconst();
+      // A `[]` in it stays one, which a branch joins to what the other gives.
+      acc_ty = Self::keeping_empty(&start.deconst(), &start);
       for _ in 0..4 {
         let reported = self.diagnostics.bundle.items.len();
         let shadows = self.local_shadows;
@@ -443,12 +444,15 @@ impl TyCheck {
           acc_ty
             .join(&self.ty_db.expr(&first).ty())
             .unwrap_or_else(|| acc_ty.clone())
+        } else if Self::holds_empty_array(&start) {
+          Self::learned(&acc_ty, &self.ty_db.expr(&first).ty())
         } else {
           acc_ty.clone()
         }
         .deconst();
         // (What's in a `[:]` is decided once its whole type is, wherever it is in this one.)
-        let is_settled = if start.has_open_map() {
+        // (Nor is a `[]` kept in it the same as what it becomes.)
+        let is_settled = if start.has_open_map() || Self::holds_empty_array(&start) {
           next == acc_ty
         } else {
           next.type_eq(&acc_ty)
@@ -1087,6 +1091,74 @@ impl TyCheck {
       }
     }
     ty.clone()
+  }
+
+  /// Whether `ty` holds a `[]` in a part of it (a tuple's position, an object's field): an
+  /// array whose elements a fold's body tells. (A whole `[]` is learned where the loop's
+  /// type is settled.)
+  fn holds_empty_array(ty: &Ty) -> bool {
+    fn part(t: &Ty) -> bool {
+      t.is_empty_array() || TyCheck::holds_empty_array(t)
+    }
+    match ty {
+      Ty::Tuple(es) => es.iter().any(part),
+      Ty::Object(Some(fields)) => fields.values().any(part),
+      _ => false,
+    }
+  }
+
+  /// `ty` (`start` without its values) with each `[]` that's a part of `start` left as one.
+  fn keeping_empty(ty: &Ty, start: &Ty) -> Ty {
+    match (ty, start) {
+      (_, s) if s.is_empty_array() => s.clone(),
+      (Ty::Tuple(es), Ty::Tuple(ss)) if es.len() == ss.len() => Ty::Tuple(
+        es.iter()
+          .zip(ss)
+          .map(|(e, s)| Self::keeping_empty(e, s))
+          .collect(),
+      ),
+      (Ty::Object(Some(fields)), Ty::Object(Some(ss))) => Ty::Object(Some(
+        fields
+          .iter()
+          .map(|(k, t)| {
+            (
+              k.clone(),
+              ss.get(k)
+                .map_or_else(|| t.clone(), |s| Self::keeping_empty(t, s)),
+            )
+          })
+          .collect(),
+      )),
+      _ => ty.clone(),
+    }
+  }
+
+  /// The accumulator's type `acc` with what a step gave (`given`) filled in where `acc`
+  /// doesn't know it: the elements of an array that started as `[]`.
+  fn learned(acc: &Ty, given: &Ty) -> Ty {
+    match (acc, given) {
+      (Ty::Array(a), Ty::Array(g)) if matches!(a.element(), Ty::Generic | Ty::Never) => {
+        Ty::array_of(g.element().deconst())
+      }
+      (Ty::Tuple(es), Ty::Tuple(gs)) if es.len() == gs.len() => Ty::Tuple(
+        es.iter()
+          .zip(gs)
+          .map(|(e, g)| Self::learned(e, g))
+          .collect(),
+      ),
+      (Ty::Object(Some(fields)), Ty::Object(Some(gs))) => Ty::Object(Some(
+        fields
+          .iter()
+          .map(|(k, t)| {
+            (
+              k.clone(),
+              gs.get(k).map_or_else(|| t.clone(), |g| Self::learned(t, g)),
+            )
+          })
+          .collect(),
+      )),
+      _ => acc.clone(),
+    }
   }
 
   /// Whether a loop's state of type `state` is one still, given what its body gives: it's a

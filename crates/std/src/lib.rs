@@ -416,6 +416,22 @@ pub fn load_stdlib_module(name: &str, backend: Backend) -> Result<StdlibModule, 
   })
 }
 
+/// The standard library module `name` checked on its own, with its source, when it has
+/// mistakes: a program using it isn't told of them (it's the same in every program), so a
+/// compiler that finds one reached code generation asks here which module it was in. `None`
+/// when it has none (or isn't one).
+pub fn stdlib_module_mistakes(
+  name: &str,
+  backend: Backend,
+) -> Option<(&'static str, tycheck::TyCheck)> {
+  let descriptor = stdlib_module(name).ok()?;
+  let tycheck = registry::checked_module(descriptor, backend, MODULES).ok()?;
+  tycheck
+    .diagnostics
+    .has_errors()
+    .then(|| (descriptor.source_for(backend), tycheck))
+}
+
 /// A standard library module type-checked on its own, linked with the modules it uses.
 /// Fails if it has mistakes.
 pub fn check_stdlib_module(name: &str, backend: Backend) -> Result<tycheck::TyCheck, String> {
@@ -568,6 +584,23 @@ mod tests {
         }
       }
     }
+  }
+
+  /// What a compiler asks when a mistake in a module reached code generation: nothing,
+  /// for modules without any.
+  #[test]
+  fn no_module_has_mistakes_to_show() {
+    for m in MODULES {
+      for backend in [Backend::Js, Backend::Llvm] {
+        assert!(
+          stdlib_module_mistakes(m.name, backend).is_none(),
+          "{} for {:?}",
+          m.name,
+          backend
+        );
+      }
+    }
+    assert!(stdlib_module_mistakes("not_a_module", Backend::Js).is_none());
   }
 
   #[test]

@@ -230,10 +230,10 @@ pub(crate) fn build_module_hir(
   })
 }
 
-/// [`build_module_hir`] + typecheck. The module may also reach the externals of the
-/// modules it uses through them. Shared by every module so per-module files only carry
-/// data, not boilerplate.
-pub(crate) fn build_module_tycheck(
+/// [`build_module_hir`] + typecheck, mistakes and all. The module may also reach the
+/// externals of the modules it uses through them. Shared by every module so per-module
+/// files only carry data, not boilerplate.
+pub(crate) fn checked_module(
   descriptor: &ModuleDescriptor,
   backend: Backend,
   modules: &'static [&'static ModuleDescriptor],
@@ -256,6 +256,17 @@ pub(crate) fn build_module_tycheck(
       .map(|e| (e.name.to_string(), (e.signature)())),
   );
   tycheck.infer_with_modules(None, None, Some(&externals), Some(crate::PRIMITIVE_METHODS));
+  Ok(tycheck)
+}
+
+/// [`checked_module`], failing if it has mistakes.
+pub(crate) fn build_module_tycheck(
+  descriptor: &ModuleDescriptor,
+  backend: Backend,
+  modules: &'static [&'static ModuleDescriptor],
+) -> Result<TyCheck, String> {
+  let name = descriptor.name;
+  let tycheck = checked_module(descriptor, backend, modules)?;
   if tycheck.diagnostics.has_errors() {
     return Err(format!(
       "stdlib module `{}` has type errors: {:?}",

@@ -3,7 +3,7 @@
 //! `push` gives a new array, which on JavaScript means copying the old one, so a fold
 //! building an array one element at a time takes quadratic time. A fold's accumulator is
 //! dead once its body has run, though, so a push onto it (or onto one of its fields, when
-//! it's a struct) can append in place when nothing else can see the array: the body uses
+//! it's a struct, or of its positions, when it's a tuple) can append in place when nothing else can see the array: the body uses
 //! that array only there, on any path through it, and the push's result goes straight into
 //! the body's result, so it isn't kept anywhere else either.
 //!
@@ -42,14 +42,24 @@ pub fn owned_pushes(
 ) -> HashSet<TypedDatabaseIdx> {
   let fields = match acc_ty {
     Ty::Array(_) => false,
-    Ty::Instance(..) | Ty::Object(Some(_)) => true,
+    // A struct's fields, or a tuple's positions (read as fields `0`, `1`, ...).
+    Ty::Instance(..) | Ty::Object(Some(_)) | Ty::Tuple(_) => true,
     _ => return HashSet::new(),
   };
+  let mut kept = HashSet::new();
+  if fields {
+    tails(db, body, &mut |tail| {
+      if matches!(db.expr(tail), TypedExpr::VariableRef { var, .. } if var == acc) {
+        kept.insert(*tail);
+      }
+    });
+  }
   let mut counter = Counter {
     db,
     acc,
     fields,
     rebound: false,
+    kept,
   };
   let uses = counter.uses(body);
   if counter.rebound {
@@ -65,14 +75,20 @@ pub fn owned_pushes(
   if fits {
     tails(db, body, &mut |tail| {
       if fields {
-        // A struct (or object) built as the result: its fields' pushes onto the same
-        // field of the accumulator.
-        if let TypedExpr::StructInstance { fields, .. } | TypedExpr::Object { fields, .. } =
-          db.expr(tail)
-        {
-          for value in fields.values() {
-            mark(db, value, acc, true, &mut out);
+        // A struct, object or tuple built as the result: its parts' pushes onto a part
+        // of the accumulator.
+        match db.expr(tail) {
+          TypedExpr::StructInstance { fields, .. } | TypedExpr::Object { fields, .. } => {
+            for value in fields.values() {
+              mark(db, value, acc, true, &mut out);
+            }
           }
+          TypedExpr::Tuple { vals, .. } => {
+            for value in vals {
+              mark(db, value, acc, true, &mut out);
+            }
+          }
+          _ => {}
         }
       } else if !mark(db, tail, acc, false, &mut out) && starts_from(db, tail, acc) {
         // A fold that starts from the accumulator and gives the body's result goes on
@@ -117,6 +133,7 @@ pub fn owned_param_pushes(
     acc: name,
     fields: false,
     rebound: false,
+    kept: HashSet::new(),
   };
   names.uses(body);
   if calls.is_empty() || names.rebound {
@@ -131,6 +148,7 @@ pub fn owned_param_pushes(
       acc: param,
       fields: false,
       rebound: false,
+      kept: HashSet::new(),
     };
     let uses = counter.uses(body);
     if counter.rebound || uses.get(&None).copied().unwrap_or(0) > 1 {
@@ -284,11 +302,18 @@ struct Counter<'a> {
   fields: bool,
   /// Set when the body binds a name `acc` too.
   rebound: bool,
+  /// Uses not counted: the accumulator given back as it is, as the body's result. It goes
+  /// on to the next step and nowhere else, so a push onto one of its parts on another path
+  /// may still append in place.
+  kept: HashSet<TypedDatabaseIdx>,
 }
 
 impl Counter<'_> {
   fn uses(&mut self, e: &TypedDatabaseIdx) -> Uses {
     let db = self.db;
+    if self.kept.contains(e) {
+      return Uses::new();
+    }
     match db.expr(e) {
       TypedExpr::VariableRef { var, .. } | TypedExpr::FunctionParameter { name: var, .. }
         if var == self.acc =>

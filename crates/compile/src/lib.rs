@@ -86,6 +86,34 @@ fn format_tycheck_errors_with(
   )
 }
 
+/// A standard library module's own mistakes, rendered, when the program checked without
+/// errors but has a part whose type is an error in it: a mistake in a module the program
+/// uses, which the program isn't told of (each module is the same in every program, so
+/// its tests check it). Shown in place of a code generator's failure, for whoever is
+/// changing the module. `None` when there's none.
+fn stdlib_mistakes(
+  tycheck: &TyCheck,
+  deps: &[modules::LoadedModule],
+  backend: duckstruct_std::Backend,
+) -> Option<String> {
+  if !tycheck
+    .ty_db
+    .exprs()
+    .any(|e| matches!(e, tycheck::typed_hir::TypedExpr::Error))
+  {
+    return None;
+  }
+  deps.iter().filter(|m| m.tycheck.is_none()).find_map(|m| {
+    let name = m.file.path.strip_prefix("std::")?;
+    let (source, checked) = duckstruct_std::stdlib_module_mistakes(name, backend)?;
+    Some(emit_human_string(
+      source,
+      &checked.diagnostics.bundle,
+      &HumanEmitConfig::from_env(&m.file.path),
+    ))
+  })
+}
+
 /// Prepend the JS runtime block before the generated body. Empty runtime returns the body
 /// unchanged so projects that never touch a routed primitive method don't ship dead code.
 fn prepend_runtime(runtime: &str, body: &str) -> String {
@@ -384,6 +412,9 @@ impl Compiler {
         config,
       ));
     }
+    if let Some(mistakes) = stdlib_mistakes(&tycheck, &deps, backend) {
+      return Err(mistakes);
+    }
     let warnings = tycheck
       .diagnostics
       .bundle
@@ -671,6 +702,9 @@ impl Compiler {
         &tycheck,
         modules::source_files(&deps),
       ));
+    }
+    if let Some(mistakes) = stdlib_mistakes(&tycheck, &deps, std_backend) {
+      return Err(mistakes);
     }
     let mut warnings: String = deps.iter().map(|m| m.warnings.as_str()).collect();
     warnings.push_str(&print_warnings_with(

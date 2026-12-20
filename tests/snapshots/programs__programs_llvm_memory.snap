@@ -55,6 +55,7 @@ float_bits: live=0 allocations=364 bytes=14569
 fold_from_empty_array: live=0 allocations=36 bytes=2086
 fold_from_empty_array_indexed: live=0 allocations=76 bytes=3457
 fold_from_variant: live=0 allocations=31 bytes=1255
+fold_tuple_from_empty_array: live=0 allocations=45 bytes=2345
 fold_unchanged_branch: live=0 allocations=2 bytes=144
 folding: live=0 allocations=4 bytes=164
 folding_keeps_effects: live=0 allocations=10 bytes=311
@@ -186,7 +187,7 @@ pattern_literals: live=0 allocations=19 bytes=742
 plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
-push_in_place: live=0 allocations=198 bytes=7696
+push_in_place: live=0 allocations=243 bytes=9213
 push_in_place_recursive: live=0 allocations=94 bytes=3061
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
