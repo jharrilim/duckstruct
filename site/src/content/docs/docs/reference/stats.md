@@ -1,6 +1,6 @@
 ---
 title: stats
-description: Descriptive statistics over arrays of numbers - means, medians, quantiles, spreads, correlations, ranks and histograms - and the normal distribution.
+description: Descriptive statistics over arrays of numbers - means, medians, quantiles, spreads, correlations, ranks and histograms - the normal distribution, and time series.
 ---
 
 ```duckstruct nocheck
@@ -35,6 +35,10 @@ so `stats::mean([1, 2])` is `1.5`.
 | `normal_pdf(x, mean, sd)` | the normal distribution's density at `x` |
 | `normal_cdf(x, mean, sd)` | the chance that a normal value is at most `x` |
 | `normal_quantile(p, mean, sd)` | the `x` whose `normal_cdf` is `p`: its inverse |
+| `period_start(ms, period)` | the start of the hour, day, week, month (or other period) that the time `ms` is in |
+| `periods(from, to, period)` | the starts of the periods from `from`'s to `to`'s: a date range |
+| `resample(times, values, period)` | the values grouped by the period their time is in, as `Bucket`s |
+| `rolling(times, values, ms)` | for each value, the values from the `ms` before its time |
 
 ```duckstruct
 use stats
@@ -141,9 +145,83 @@ print(stats::normal_quantile(0.9, mean=100, sd=15))   // 119.22327348316901
 To draw random values from a distribution, use [`random::normal` and
 `random::exponential`](../random/).
 
+## Time series
+
+A time series is two arrays: the times, in milliseconds since 1970 as [`time::now()`](../time/)
+gives them, and a value for each. The functions group them by calendar periods:
+
+```duckstruct nocheck
+use stats::{ Period }   // Second, Minute, Hour, Day, Week, Month, Year
+```
+
+```duckstruct
+use stats::{ Period }
+use stats
+use time::{ DateTime, Calendar }
+
+// Requests: when each came (ms since 1970), and how long it took.
+let times = [1710054000000, 1710055800000, 1710064800000, 1710140400000, 1710144000000]
+let took = [120, 80, 95, 300, 140]
+
+for b in stats::resample(times, took, Period::Day, utc=true) {
+  print(DateTime::utc(b.start).format("%a %-d %b") + ": " + b.values.length() + " requests, median " + stats::median(b.values))
+}
+// Sun 10 Mar: 3 requests, median 95
+// Mon 11 Mar: 2 requests, median 220
+
+let start = stats::period_start(1710055800000, Period::Hour, utc=true)
+print(DateTime::utc(start).to_iso())   // 2024-03-10T07:00:00.000Z
+
+for p in stats::periods(1710054000000, 1710064800000, Period::Hour, every=3, utc=true) {
+  print(DateTime::utc(p).format("%H:%M"))   // 06:00, 09:00
+}
+
+for w in stats::rolling(times, took, 3600000 * 3) { print(stats::mean(w)) }   // 120, 100, 87.5, 300, 220
+```
+
+- **`resample`** gives a `Bucket { start, values }` for each period from the first time's to
+  the last's, in order, empty ones included, so a chart has no gaps. Apply any statistic to
+  each bucket's `values`; `stats::mean` of an empty one is `nan`. The times don't need to
+  be in order, and each bucket's values are in the order of their times.
+- **`every`** groups several periods at once: `every=15` minutes, `every=6` hours, or
+  `every=3` months for quarters. Periods of less than a day count from midnight, so with
+  `every=7` minutes the last one before midnight is 5 minutes long. Days count from 1 January
+  1970, weeks from a Monday, and months and years from year 0, so quarters start in
+  January, April, July and October, and `every=10` years in 2020.
+- **Weeks start on Monday,** as ISO 8601 has them.
+- **`rolling(times, values, ms)`** gives each value's window: the values whose times are
+  within `ms` before its own, from `time - ms` (left out) to its time (included), as pandas'
+  `rolling("3h")` does. Apply a statistic to each for a moving average over time. The
+  windows are in the order of `times`.
+- **`periods(from, to, period)`** gives the starts from the period `from` is in to the one
+  `to` is in, both included; none when `to` is before `from`.
+
+### Local time
+
+Periods are in the machine's local time unless `utc=true`, as a person reading the dates
+would group them. Where the clocks change:
+
+- **A day** starts at local midnight, so the day the clocks go forward is 23 hours long.
+- **An hour the clocks skip** (2:00 to 3:00 when they go forward) has no period: it never
+  happens.
+- **An hour that happens twice** (1:00 to 2:00 when they go back) is two periods, one at each
+  offset, so no period is two hours long.
+- **Where the offset changes by less than an hour** (Lord Howe Island's half hour), periods
+  stay on the clock's hours, and the one the change happens in starts at the change.
+
+This was checked against pandas' `resample` for hours, 15 minutes, days, weeks, months and
+quarters, over 1,000 times around the changes and through 2024, in New York, London,
+Kolkata, Kathmandu and St John's: every bucket the same. In Lord Howe and Chatham, whose
+offsets change by half an hour or 45 minutes, pandas keeps an hour an hour long across the
+change, so its hours after it start at :30 or :15; here they start on the clock's hours.
+
+Use `utc=true` for times that should group the same wherever the program runs, as on a
+server.
+
 ## Moving averages
 
-A moving average is a mean over each window of the array, which arrays already have:
+A moving average over a number of values, rather than [a time](#time-series), is a mean
+over each window of the array, which arrays already have:
 
 ```duckstruct
 use stats

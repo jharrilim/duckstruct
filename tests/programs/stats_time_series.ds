@@ -1,0 +1,46 @@
+// Time series: periods, date ranges, resampling and rolling windows. UTC for exact output
+// (the machine's zone isn't fixed); local time is checked for what holds in every zone.
+use stats::{ Period }
+use stats
+use time::{ DateTime, Calendar }
+struct In { ts: [f64], vs: [f64], old: f64 }
+let i = match In::decode("{\"ts\": [1710027000000, 1710023400000, 1710030600000, 1710109800000, 1710120600000, 1709251200000], \"vs\": [2, 1, 3, 4, 5, 6], \"old\": -2208988800001}") { Result::Ok { value } => value, Result::Err { error } => In { ts: [], vs: [], old: 0 } }
+f show(ms: f64) = DateTime::utc(ms).to_iso()
+f starts(ms: f64) = [
+  stats::period_start(ms, Period::Second, utc=true),
+  stats::period_start(ms, Period::Minute, every=15, utc=true),
+  stats::period_start(ms, Period::Hour, every=6, utc=true),
+  stats::period_start(ms, Period::Day, utc=true),
+  stats::period_start(ms, Period::Week, utc=true),
+  stats::period_start(ms, Period::Month, every=3, utc=true),
+  stats::period_start(ms, Period::Year, every=10, utc=true),
+]
+
+print("period starts")
+for s in starts(i.ts[1] + 754321.0) { print(show(s)) }
+// Before 1970: the last millisecond of 1899.
+for s in starts(i.old) { print(show(s)) }
+
+print("resample by day")
+for b in stats::resample(i.ts, i.vs, Period::Day, utc=true) {
+  print((show(b.start), b.values, stats::mean(b.values)))
+}
+print(stats::resample([], [], Period::Day))
+
+print("date ranges")
+for p in stats::periods(i.ts[1], i.ts[3], Period::Hour, every=6, utc=true) { print(show(p)) }
+// 7 minutes don't divide a day: the last period before midnight is shorter.
+for p in stats::periods(i.ts[2] - 2400000.0, i.ts[2] - 1500000.0, Period::Minute, every=7, utc=true) { print(show(p)) }
+for p in stats::periods(i.ts[5], i.ts[0], Period::Week, utc=true) { print(show(p)) }
+print(stats::periods(i.ts[3], i.ts[0], Period::Day))
+
+print("rolling, 2 hours")
+print(stats::rolling(i.ts, i.vs, 7200000))
+for w in stats::rolling(i.ts, i.vs, 7200000) { print(stats::mean(w)) }
+
+print("local time")
+let local = for t in i.ts { stats::period_start(t, Period::Hour) }
+print(local.zip(i.ts).all(f(p) = p.0 <= p.1 && p.1 - p.0 < 3600000))
+let days = stats::resample(i.ts, i.vs, Period::Day)
+print(days.all(f(b) = DateTime::local(b.start).hour == 0 && DateTime::local(b.start).minute == 0))
+print(stats::sum(for b in days { stats::sum(b.values) }))
