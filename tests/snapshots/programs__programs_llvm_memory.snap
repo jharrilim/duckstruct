@@ -34,7 +34,7 @@ crypto_digests: live=0 allocations=260 bytes=1016821
 crypto_kdfs: live=0 allocations=230 bytes=12559
 crypto_off_thread: live=0 allocations=19 bytes=804
 crypto_passwords: live=0 allocations=3191 bytes=140121
-crypto_tokens: live=0 allocations=1840 bytes=80196
+crypto_tokens: live=0 allocations=1843 bytes=80684
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1816
@@ -72,7 +72,7 @@ function_values_by_argument: live=0 allocations=3 bytes=94
 function_values_from_expressions: live=0 allocations=6 bytes=187
 generic_functions: live=0 allocations=1 bytes=27
 generics: live=0 allocations=6 bytes=169
-gfx: live=0 allocations=9250 bytes=1078975
+gfx: live=0 allocations=10470 bytes=1273069
 grouping_in_expressions: live=0 allocations=168 bytes=10788
 guards: live=0 allocations=100 bytes=5332
 half_floats: live=0 allocations=199 bytes=11178
@@ -120,7 +120,7 @@ local_function_calls: live=0 allocations=10 bytes=298
 local_functions: live=0 allocations=2 bytes=65
 log: live=0 allocations=499 bytes=30211
 logic_parentheses: live=0 allocations=60 bytes=3853
-loop_break: live=0 allocations=103 bytes=5433
+loop_break: live=0 allocations=107 bytes=5561
 loop_over_union_of_arrays: live=0 allocations=8 bytes=440
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=397 bytes=18501
@@ -187,7 +187,7 @@ pattern_literals: live=0 allocations=19 bytes=742
 plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
-push_in_place: live=0 allocations=243 bytes=9213
+push_in_place: live=0 allocations=270 bytes=10213
 push_in_place_recursive: live=0 allocations=94 bytes=3061
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
@@ -211,7 +211,7 @@ results_in_arrays: live=0 allocations=99 bytes=5410
 results_in_arrays_async: live=0 allocations=404 bytes=19001
 returned_closures: live=0 allocations=1 bytes=27
 runtime_function_choice: live=0 allocations=0 bytes=0
-sequence_operators: live=0 allocations=1522 bytes=68369
+sequence_operators: live=0 allocations=1548 bytes=70097
 sets: live=0 allocations=823 bytes=50353
 shadowed_functions: live=0 allocations=0 bytes=0
 side_effects: live=0 allocations=0 bytes=0
@@ -223,7 +223,7 @@ sqlite_from_row: live=0 allocations=197 bytes=14248
 sqlite_values: live=0 allocations=304 bytes=16982
 stats: live=0 allocations=383 bytes=23959
 stats_distributions: live=0 allocations=336 bytes=1139586
-stats_time_series: live=0 allocations=2600 bytes=98953
+stats_time_series: live=0 allocations=2616 bytes=100217
 string_basics: live=0 allocations=142 bytes=5687
 string_builtins: live=0 allocations=1103 bytes=41258
 string_escapes: live=0 allocations=57 bytes=3353
