@@ -1,4 +1,5 @@
 use math::{ Math }
+use time::{ DateTime }
 
 // Statistics over arrays of numbers. Every function takes an array of any number type and
 // works in `f64`s. The rules, the same for each function:
@@ -303,4 +304,188 @@ pub f normal_quantile(p: f64, mean: f64 = 0.0, sd: f64 = 1.0): f64 = {
   if !(p >= 0.0 && p <= 1.0) { __stats_stop("normal_quantile", "needs p from 0 to 1, not " + p) }
   __check_sd("normal_quantile", sd)
   if p == 0.0 { 0.0 - 1.0 / 0.0 } else if p == 1.0 { 1.0 / 0.0 } else { mean + sd * __normal_quantile(p) }
+}
+
+// Time series. A time is milliseconds since 1970, as `time::now()` gives; a period is a
+// calendar one, in local time unless `utc` is `true`.
+
+// A length of calendar time to group by. `every` takes several at once (15 minutes, a
+// quarter as 3 months); a week starts on Monday.
+pub enum Period { Second, Minute, Hour, Day, Week, Month, Year }
+
+// The values in one period, from `start`, in the order of their times.
+pub struct Bucket { start: f64, values: [f64] }
+
+// Floor division: toward minus infinity, as calendar arithmetic needs before 1970.
+f __div(a: i64, b: i64): i64 = {
+  let q = a / b
+  if a % b != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
+}
+
+f __parts(ms: f64, utc: boolean): DateTime = if utc { DateTime::utc(ms) } else { DateTime::local(ms) }
+
+// Days since 1970-01-01 of a calendar date.
+f __day_number(y: i32, m: i32, d: i32): i64 = match DateTime::of_utc(y, m, d) {
+  Result::Ok { value } => (value.ms / 86400000.0) as i64,
+  Result::Err { error } => { __stop("stats: " + error.reason); 0 },
+}
+
+f __civil(day: i64): DateTime = DateTime::utc((day as f64) * 86400000.0)
+
+// The instant of a wall-clock time: local, with `time`'s rules where clocks change, or UTC.
+f __wall_ms(y: i32, m: i32, d: i32, h: i32, mi: i32, s: i32, utc: boolean): f64 = {
+  let made = if utc { DateTime::of_utc(y, m, d, h, mi, s) } else { DateTime::of(y, m, d, h, mi, s) }
+  match made {
+    Result::Ok { value } => value.ms,
+    Result::Err { error } => { __stop("stats: " + error.reason); 0.0 },
+  }
+}
+
+f __unit_seconds(period: Period): i64 = match period {
+  Period::Second => 1 as i64,
+  Period::Minute => 60 as i64,
+  _ => 3600 as i64,
+}
+
+// How many periods of less than a day there are in a day: the last may be short, as 7
+// minutes don't divide one.
+f __per_day(period: Period, every: i64): i64 = __div((86400 as i64) / __unit_seconds(period) + every - 1, every)
+
+// Which period of a day or longer `ms` is in, counted from a fixed start: days from
+// 1970, weeks from Monday 5 January 1970, months and years from year 0.
+f __index(ms: f64, period: Period, every: i64, utc: boolean): i64 = {
+  let d = __parts(ms, utc)
+  match period {
+    Period::Year => __div(d.year as i64, every),
+    Period::Month => __div((d.year as i64) * 12 + ((d.month - 1) as i64), every),
+    Period::Week => __div(__div(__day_number(d.year, d.month, d.day) - 4, 7), every),
+    _ => __div(__day_number(d.year, d.month, d.day), every),
+  }
+}
+
+// When period `index` starts: its first day's midnight, local or UTC.
+f __start(index: i64, period: Period, every: i64, utc: boolean): f64 = match period {
+  Period::Year => __wall_ms((index * every) as i32, 1, 1, 0, 0, 0, utc),
+  Period::Month => {
+    let m = index * every
+    let y = __div(m, 12)
+    __wall_ms(y as i32, (m - y * 12 + 1) as i32, 1, 0, 0, 0, utc)
+  },
+  Period::Week => {
+    let c = __civil(index * every * 7 + 4)
+    __wall_ms(c.year, c.month, c.day, 0, 0, 0, utc)
+  },
+  _ => {
+    let c = __civil(index * every)
+    __wall_ms(c.year, c.month, c.day, 0, 0, 0, utc)
+  },
+}
+
+f __within_a_day(period: Period): boolean = match period {
+  Period::Second => true,
+  Period::Minute => true,
+  Period::Hour => true,
+  _ => false,
+}
+
+// The start of the period of less than a day that `ms` is in: its clock time cut down to a
+// multiple of `every` units from midnight, at its own offset. So where clocks go back, each
+// of the two 1 o'clocks is an hour of its own.
+f __cut(ms: f64, period: Period, every: i64, utc: boolean): f64 = {
+  let d = __parts(ms, utc)
+  let unit = __unit_seconds(period)
+  let seconds = (d.hour * 3600 + d.minute * 60 + d.second) as i64
+  let kept = __div(__div(seconds, unit), every) * every * unit
+  let cut = d.ms - ((seconds - kept) as f64) * 1000.0 - (d.millisecond as f64)
+  // Where the offset changed since the cut start (Lord Howe goes back half an hour, from
+  // 2:00 to 1:30), the period starts when the change did: the first instant at `ms`'s offset.
+  if utc || DateTime::local(cut).offset == d.offset { cut } else { __changed(cut, d.ms, d.offset) }
+}
+
+// The first whole minute after `before`, up to `at`, whose local offset is `offset`. Offsets
+// change on whole minutes.
+f __changed(before: f64, at: f64, offset: i32): f64 = {
+  let steps = ((at - before) / 60000.0).ceil()
+  let found = while range.1 - range.0 > 1.0 |(0.0, steps)| |range| {
+    let lo = range.0
+    let hi = range.1
+    let mid = ((lo + hi) / 2.0).floor()
+    if DateTime::local(before + mid * 60000.0).offset == offset { (lo, mid) } else { (mid, hi) }
+  }
+  let t = before + found.1 * 60000.0
+  if t > at { at } else { t }
+}
+
+f __period_start(ms: f64, period: Period, every: i64, utc: boolean): f64 =
+  if __within_a_day(period) { __cut(ms, period, every, utc) }
+  else { __start(__index(ms, period, every, utc), period, every, utc) }
+
+// The starts of the periods from the one `from` is in to the one `to` is in. Periods of
+// less than a day step on by their length, cut again (`every` 7 minutes starts again at
+// midnight); longer ones count on in the calendar, leaving out one that starts when the
+// next does (a midnight that clocks skip).
+f __sequence(from: f64, to: f64, period: Period, every: i64, utc: boolean): [f64] =
+  if __within_a_day(period) {
+    let first = __cut(from, period, every, utc)
+    let last = __cut(to, period, every, utc)
+    let step = ((every * __unit_seconds(period)) as f64) * 1000.0
+    if first > last { [] }
+    else { while xs[xs.length() - 1] < last |[first]| |xs| xs.push(__cut(xs[xs.length() - 1] + step, period, every, utc)) }
+  } else {
+    let first = __index(from, period, every, utc)
+    let last = __index(to, period, every, utc)
+    let starts = for k in 0..((last - first + 1) as i32) { __start(first + (k as i64), period, every, utc) }
+    for s in starts.enumerate() where s.0 + 1 == starts.length() || starts[s.0 + 1] != s.1 { s.1 }
+  }
+
+f __check_every(name: string, every: i32) =
+  if every < 1 { __stats_stop(name, "needs every to be 1 or more, not " + every) }
+
+// The start of the period that `ms` is in.
+pub f period_start(ms: number, period: Period, every: i32 = 1, utc: boolean = false): f64 = {
+  __check_every("period_start", every)
+  __period_start(ms as f64, period, every as i64, utc)
+}
+
+// The starts of the periods from the one `from` is in to the one `to` is in, both
+// included: a date range.
+pub f periods(from: number, to: number, period: Period, every: i32 = 1, utc: boolean = false): [f64] = {
+  __check_every("periods", every)
+  __sequence(from as f64, to as f64, period, every as i64, utc)
+}
+
+// The values grouped into the periods their times are in, one `Bucket` for each period
+// from the first time's to the last's, empty ones included, so a chart has no gaps. Apply
+// a statistic to each: `for b in stats::resample(...) { (b.start, stats::mean(b.values)) }`.
+pub f resample(times: [number], values: [number], period: Period, every: i32 = 1, utc: boolean = false): [Bucket] = {
+  __check_every("resample", every)
+  if times.length() != values.length() {
+    __stats_stop("resample", "needs as many times as values, not " + times.length() + " and " + values.length())
+  }
+  if times.length() == 0 { [] } else {
+    let e = every as i64
+    let pairs = __floats(times).zip(__floats(values)).sort_by(f(p) = p.0)
+    let groups = (for p in pairs { (__period_start(p.0, period, e, utc), p.1) }).group_by(f(p) = p.0)
+    let starts = __sequence(pairs[0].0, pairs[pairs.length() - 1].0, period, e, utc)
+    for s in starts { Bucket { start: s, values: for p in groups.get_or(s, []) { p.1 } } }
+  }
+}
+
+// For each value, the values whose times are within `ms` before its own: from `time - ms`
+// (left out) up to its time (included), in time order. A moving average over time is
+// `for w in stats::rolling(times, values, 3600000) { stats::mean(w) }`.
+pub f rolling(times: [number], values: [number], ms: number): [[f64]] = {
+  if !((ms as f64) > 0.0) { __stats_stop("rolling", "needs a window above 0 ms, not " + ms) }
+  if times.length() != values.length() {
+    __stats_stop("rolling", "needs as many times as values, not " + times.length() + " and " + values.length())
+  }
+  let ts = __floats(times)
+  let pairs = ts.zip(__floats(values)).sort_by(f(p) = p.0)
+  let sorted = for p in pairs { p.0 }
+  let width = ms as f64
+  for t in ts {
+    let from = __above(sorted, t - width)
+    let to = __above(sorted, t)
+    for p in pairs.slice(from, to) { p.1 }
+  }
 }

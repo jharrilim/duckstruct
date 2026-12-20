@@ -1,6 +1,6 @@
 # The `stats` module
 
-Status: steps 1 (descriptive statistics and histograms) and 2 (distributions) built. Asked for in
+Status: built: descriptive statistics and histograms, distributions, and time series. Asked for in
 [#70](https://github.com/jharrilim/duckstruct/issues/70).
 
 ## Decisions
@@ -50,11 +50,35 @@ Status: steps 1 (descriptive statistics and histograms) and 2 (distributions) bu
 - **`random::normal` and `random::exponential`:** Box-Muller and the inverse CDF, over
   `float()`, as #64 asked. They have no seed, as the rest of `random`.
 
+## Time series (step 3)
+
+- **The series is two arrays,** times (ms since 1970) and values, as a program usually has
+  them, rather than a new type. A DataFrame (#69) can give its columns.
+- **`resample` gives buckets, not a statistic:** `Bucket { start, values }`, every period
+  from the first to the last, empty ones included, and a program applies whatever it wants.
+  That's one function in place of a `resample_mean`, `resample_sum`, ..., and it needs no
+  function-typed parameter.
+- **`rolling` gives each value's window** (time - ms, time], pandas' default, for the same
+  reason.
+- **A `Period` enum and `every`,** not a pandas-style `"15min"` string: a typo is a compile
+  error. Days, weeks, months and years count in the calendar from fixed starts (1970-01-01,
+  the Monday after, year 0), so `every=3` months gives quarters. Periods within a day count
+  from midnight.
+- **Local time by default, `utc=true` to opt out,** with `time`'s rules where clocks change:
+  - Periods of a day or more are the calendar's, through `DateTime::of`, so a midnight the
+    clocks skip is left out (two would start together).
+  - Shorter ones cut the clock time within the instant's own offset and step on by their
+    length. So the repeated hour when clocks go back is two periods, and a skipped one
+    none.
+  - Where the offset changes by less than the period (Lord Howe's half hour), the period
+    the change falls in starts at the change, found by a binary search over minutes.
+- **Checked against pandas** on 1,000 times through 2024 and around the changes. The two
+  backends' output was the same in 7 zones, and pandas' was the same in 5. The other two
+  are Lord Howe and Chatham, whose offsets change by 30 and 45 minutes. There pandas keeps
+  hourly bins an hour long across the change, so they start at :30 and :15 after it; ours
+  stay on the clock's hours.
+
 ## Later steps
 
-- **Time series** on `time`'s `DateTime`:
-  - bucketing timestamps by hour, day, week or month, and resampling with a function;
-  - rolling windows over time rather than count;
-  - date ranges from one time to another by a step.
 - **DataFrame columns** ([#69](https://github.com/jharrilim/duckstruct/issues/69)):
   `describe` is these functions applied per column.
