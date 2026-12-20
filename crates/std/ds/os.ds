@@ -458,7 +458,7 @@ pub f until_signal<T>(signals: [Signal], task: Task<T>): Task<Result<T, Signal>>
 // Only for signals that end a program: Hup, Int, Quit, Kill, Usr1, Usr2 and Term.
 pub f exit_by(signal: Signal) = {
   let code = __signal_code(signal)
-  if code == 8 || code > 9 { __stop(__signal_name(signal) + " doesn't end a program") }
+  if code >= 8 { __stop(__signal_name(signal) + " doesn't end a program") }
   let _ = __os_exit_by(code)
   __os_exit(1)
 }

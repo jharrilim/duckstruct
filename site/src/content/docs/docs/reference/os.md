@@ -347,8 +347,8 @@ service manager that started the program sees that it was stopped, not that it f
 the signals that end a program can be given: `Hup`, `Int`, `Quit`, `Kill`, `Usr1`, `Usr2` and
 `Term`.
 
-**Stops the program** with an error when `signal` is one that doesn't end a program, such as
-`Stop` or `Winch`.
+**Stops the program** with an error when `signal` is one that doesn't end a program: `Stop`,
+`Cont` or `Winch` (`SIGCONT doesn't end a program`).
 
 See the [`until_signal`](#until_signal) example, and the guide
 [Finishing work on a signal](../../../guide/graceful-shutdown/).

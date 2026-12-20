@@ -1,0 +1,7 @@
+// skip-js: `os` needs a native build
+// SIGCONT doesn't end a program, so exiting by it stops the program.
+use os::{ exit_by, Signal }
+
+print("before")
+exit_by(Signal::Cont)
+print("not here")
