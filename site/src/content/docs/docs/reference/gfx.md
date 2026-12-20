@@ -1,18 +1,20 @@
 ---
 title: gfx
 description: Drawing into pixels - filled and stroked paths with smooth edges, transforms, clips, images, and PNG.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
+
+Drawing shapes into pixels, with smooth (anti-aliased) edges, through transforms and inside
+clips, and writing them out as RGBA bytes or a PNG file.
 
 ```duckstruct nocheck
 use gfx::{ Surface, Path, Color, Transform, Image }
 ```
 
-`gfx` is a builtin module, on both backends: `use gfx::...` means this one, not a `gfx.ds`
-of your own. It draws shapes into pixels, with smooth (anti-aliased) edges, and gives
-them as RGBA bytes or a PNG file. Both backends draw the same pixels.
-
-A `Surface` is built up with methods, each giving a new surface, and the pixels are worked
-out when they're asked for:
+**Backends:** both, and both draw the same pixels. `gfx` is a builtin module: `use gfx::...`
+means this one, not a `gfx.ds` of your own. A [`Surface`](#surface) is built up with methods,
+each returning a new surface, and the pixels are worked out when they're asked for.
 
 ```duckstruct
 use gfx::{ Surface, Path, Color, Transform }
@@ -35,64 +37,128 @@ print(png.length())   // 256283
 ![A white card with rounded corners, a blue half circle cut off by its bottom edge, a green wave across it, and an orange star turned a little, partly over the wave](/duckstruct/gfx/card.png)
 
 In a native program, write the PNG with [`file::write_bytes`](../file/). In a page,
-`pixels()` are what a canvas's `ImageData` holds.
+[`pixels()`](#surfacepixels) are what a canvas's `ImageData` holds.
 
-## Surfaces
+## Index
 
-| Method | Gives |
+### Types
+
+| Name | Description |
 | --- | --- |
-| `Surface::of(width, height, background=...)` | a surface `width` by `height` pixels, all `background` (clear by default) |
-| `s.fill_path(path, color, even_odd=false)` | the surface with the path filled |
-| `s.stroke_path(path, width, color)` | the surface with the path's lines drawn `width` wide, with round joins and ends |
-| `s.fill_rect(x, y, w, h, color)` | the surface with a rectangle filled, from its top left corner |
-| `s.fill_rounded_rect(x, y, w, h, radius, color)` | the same with its corners rounded |
-| `s.fill_circle(cx, cy, r, color)` | the surface with a circle filled, from its centre |
-| `s.blit(image, x, y, alpha=1.0)` | the surface with an `Image` drawn with its top left corner at (x, y), its alpha times `alpha` |
-| `s.transform(t)`, `s.set_transform(t)` | the surface placing what's drawn next by `t` (see [Transforms](#transforms)) |
-| `s.push_clip(x, y, w, h)`, `s.pop_clip()` | the surface drawing only inside a rectangle too, or no longer inside the last one pushed |
-| `s.pixels()` | the pixels, as `bytes` |
-| `s.to_image()` | the pixels as an `Image`, to draw on another surface |
-| `s.to_png()` | the pixels as a PNG file, as `bytes` |
+| [`Color`](#color) | A colour, each channel from 0 to 1, not premultiplied by its alpha. |
+| [`Image`](#image) | An image: `width` by `height` pixels, and their bytes. |
+| [`Path`](#path) | Lines and curves, in one or more parts. |
+| [`Segment`](#segment) | One step of a path. |
+| [`Surface`](#surface) | What's drawn so far, and how what's drawn next is placed. |
+| [`Transform`](#transform) | A move, scale and turn, applied to what's drawn after it's set. |
 
-- **Positions are in pixels,** x to the right and y down, from the top left corner. They
-  can be fractions: a pixel's corners are whole numbers, so a line along `x = 2` covers
-  half of the pixels on each side, and `fill_rect(0.5, 0, 2, 1, ...)` covers two pixels
-  half and one whole.
-- **Each pixel is covered by the area of it inside the shape.** That makes edges smooth: a
-  pixel half inside is drawn at half strength.
-- **Inside a path** is where its lines wind around a point: a hole is a part drawn the
-  other way round. With `even_odd=true`, inside is where an odd number of its lines are
-  crossed on the way out, so any part inside another is a hole.
-- **Pixels are 4 bytes each,** red, green, blue and alpha (0 to 255), row by row from the
-  top. Colours aren't premultiplied by their alpha.
-- **Shapes are drawn over what's below,** in order: a colour with alpha 0.5 lets half of
-  what's below through.
+## Types
 
-```duckstruct
-use gfx::{ Surface, Color }
+### `Color`
 
-let s = Surface::of(4, 1).fill_rect(0.5, 0, 2, 1, Color::rgb(255, 0, 0))
-print(s.pixels().to_array())   // [255, 0, 0, 128, 255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0]
+```duckstruct nocheck
+pub struct Color { r: f64, g: f64, b: f64, a: f64 }
 ```
 
-## Paths
+A colour, each channel from 0 to 1, not premultiplied by its alpha. Make one with the
+functions below rather than by hand.
 
-| Method | Gives |
-| --- | --- |
-| `Path::start(x, y)` | a path starting at (x, y) |
-| `Path::empty()` | a path with nothing in it |
-| `Path::rect(x, y, w, h)`, `Path::rounded_rect(x, y, w, h, radius)` | a rectangle, from its top left corner |
-| `Path::circle(cx, cy, r)`, `Path::ellipse(cx, cy, rx, ry)` | a circle or ellipse, from its centre |
-| `p.line_to(x, y)` | the path with a straight line to (x, y) |
-| `p.quad_to(cx, cy, x, y)` | the path with a curve to (x, y), pulled toward (cx, cy) |
-| `p.cubic_to(c1x, c1y, c2x, c2y, x, y)` | the path with a curve to (x, y), leaving toward the first point and arriving from the second |
-| `p.close()` | the path with a line back to where this part started |
-| `p.move_to(x, y)` | the path with a new part, starting at (x, y) |
-| `p.append(other)` | this path's parts, then `other`'s |
+#### `Color::black`
 
-A fill closes each part with a straight line, whether or not it was closed. A stroke only
-draws what's there, with round ends on a part that isn't closed. A rounded rectangle's
-radius is at most half its shorter side.
+```duckstruct nocheck
+f black(): Color
+```
+
+Returns opaque black.
+
+#### `Color::hex`
+
+```duckstruct nocheck
+f hex(text: string): Color
+```
+
+Reads a colour as CSS writes it: `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional.
+
+**Stops the program** when `text` isn't one of those.
+
+```duckstruct
+use gfx::{ Color }
+
+print(Color::hex("#ff000080").a)   // 0.5019607843137255
+```
+
+#### `Color::rgb`
+
+```duckstruct nocheck
+f rgb(r: number, g: number, b: number): Color
+```
+
+Returns an opaque colour, each channel from 0 to 255.
+
+**Stops the program** when a channel is out of range.
+
+#### `Color::rgba`
+
+```duckstruct nocheck
+f rgba(r: number, g: number, b: number, a: number): Color
+```
+
+Returns a colour with red, green and blue from 0 to 255, and alpha from 0 (clear) to 1
+(opaque).
+
+**Stops the program** when a channel is out of range.
+
+#### `Color::transparent`
+
+```duckstruct nocheck
+f transparent(): Color
+```
+
+Returns a colour that's completely clear.
+
+#### `Color::white`
+
+```duckstruct nocheck
+f white(): Color
+```
+
+Returns opaque white.
+
+### `Image`
+
+```duckstruct nocheck
+pub struct Image { width: i32, height: i32, rgba: bytes }
+```
+
+An image: `width` by `height` pixels, and their bytes. `rgba` is in the same layout as
+[`Surface.pixels`](#surfacepixels): 4 bytes a pixel, row by row from the top. It must be
+`width * height * 4` bytes long, or [`Surface.blit`](#surfaceblit) stops the program.
+[`Surface.to_image`](#surfaceto_image) makes one from a surface.
+
+```duckstruct
+use gfx::{ Surface, Image, Color }
+
+let dot = Image { width: 2, height: 1, rgba: [255, 0, 0, 255, 0, 0, 255, 128].to_bytes() }
+let s = Surface::of(4, 1, background=Color::white()).blit(dot, 1, 0, alpha=0.5)
+print(s.pixels().slice(4, 8).to_array())   // [255, 128, 128, 255]
+```
+
+### `Path`
+
+```duckstruct nocheck
+pub struct Path { segments: [Segment] }
+```
+
+Lines and curves, in one or more parts. Each part starts with a [`Path::start`](#pathstart)
+or a [`move_to`](#pathmove_to). See [Inside a path](#inside-a-path) for what a fill covers.
+
+#### `Path.append`
+
+```duckstruct nocheck
+f append(self, other: Path): Path
+```
+
+Returns this path's parts, then `other`'s.
 
 ```duckstruct
 use gfx::{ Surface, Path, Color }
@@ -104,35 +170,264 @@ print(s.pixels()[(1 * 4 + 1) * 4 + 3])   // 0: the middle is a hole
 print(s.pixels()[3])                     // 255
 ```
 
-Curves are drawn as many short lines, at most a fiftieth of a pixel from the true curve,
-with more lines for a curve that bends more sharply or is drawn bigger.
+#### `Path::circle`
 
-## Colours
+```duckstruct nocheck
+f circle(cx: number, cy: number, r: number): Path
+```
 
-| Function | Gives |
-| --- | --- |
-| `Color::rgb(r, g, b)` | an opaque colour, each channel from 0 to 255 |
-| `Color::rgba(r, g, b, a)` | the same with alpha from 0 (clear) to 1 (opaque) |
-| `Color::hex(text)` | a colour as CSS writes it: `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional |
-| `Color::black()`, `Color::white()`, `Color::transparent()` | those |
+Returns a circle, from its centre.
 
-A `Color` holds each channel from 0 to 1 (`r`, `g`, `b`, `a`). A channel out of range, or
-a hex colour that isn't one, stops the program.
+#### `Path.close`
 
-## Transforms
+```duckstruct nocheck
+f close(self): Path
+```
 
-A `Transform` moves, scales and turns what's drawn after it is set:
+Returns the path with a line back to where this part started.
 
-| Function | Gives |
-| --- | --- |
-| `Transform::identity()` | one that leaves things where they are |
-| `Transform::translate(x, y)` | one that moves things by (x, y) |
-| `Transform::scale(sx, sy)` | one that makes things `sx` times as wide and `sy` times as tall, from (0, 0) |
-| `Transform::rotate(radians)` | one that turns things around (0, 0), clockwise on the screen |
-| `t.then(next)` | `t`, then `next` |
+#### `Path.cubic_to`
 
-`s.transform(t)` puts `t` before the surface's transform so far, so the shape is placed by
-`t` and then by what was set before. That builds a scene from the outside in:
+```duckstruct nocheck
+f cubic_to(self, c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number): Path
+```
+
+Returns the path with a curve to (x, y), leaving toward (c1x, c1y) and arriving from
+(c2x, c2y). See [Curves](#curves).
+
+#### `Path::ellipse`
+
+```duckstruct nocheck
+f ellipse(cx: number, cy: number, rx: number, ry: number): Path
+```
+
+Returns an ellipse, from its centre, `rx` across and `ry` down.
+
+#### `Path::empty`
+
+```duckstruct nocheck
+f empty(): Path
+```
+
+Returns a path with nothing in it.
+
+#### `Path.line_to`
+
+```duckstruct nocheck
+f line_to(self, x: number, y: number): Path
+```
+
+Returns the path with a straight line to (x, y).
+
+#### `Path.move_to`
+
+```duckstruct nocheck
+f move_to(self, x: number, y: number): Path
+```
+
+Returns the path with a new part, starting at (x, y).
+
+#### `Path.quad_to`
+
+```duckstruct nocheck
+f quad_to(self, cx: number, cy: number, x: number, y: number): Path
+```
+
+Returns the path with a curve to (x, y), pulled toward (cx, cy). See [Curves](#curves).
+
+#### `Path::rect`
+
+```duckstruct nocheck
+f rect(x: number, y: number, w: number, h: number): Path
+```
+
+Returns a rectangle, from its top left corner.
+
+#### `Path::rounded_rect`
+
+```duckstruct nocheck
+f rounded_rect(x: number, y: number, w: number, h: number, radius: number): Path
+```
+
+Returns a rectangle with its corners rounded, from its top left corner. The radius is at
+most half the shorter side.
+
+#### `Path::start`
+
+```duckstruct nocheck
+f start(x: number, y: number): Path
+```
+
+Returns a path starting at (x, y).
+
+### `Segment`
+
+```duckstruct nocheck
+pub enum Segment {
+  Move { x: f64, y: f64 },
+  Line { x: f64, y: f64 },
+  Quad { cx: f64, cy: f64, x: f64, y: f64 },
+  Cubic { c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64 },
+  Close,
+}
+```
+
+One step of a path. [`Path`](#path)'s methods add them; a program rarely needs to write one.
+
+### `Surface`
+
+```duckstruct nocheck
+pub struct Surface {
+  width: i32,
+  height: i32,
+  background: Color,
+  // and what's drawn so far, the transform and the clips, which a program doesn't read
+}
+```
+
+What's drawn so far, and how what's drawn next is placed: its transform and clips. Each
+method returns a new surface. See [Pixels](#pixels) for positions, coverage and blending.
+
+#### `Surface.blit`
+
+```duckstruct nocheck
+f blit(self, image: Image, x: i32, y: i32, alpha: number = 1.0): Surface
+```
+
+Returns the surface with `image` drawn with its top left corner at pixel (x, y), its alpha
+times `alpha`.
+
+The image is moved by the transform, not scaled or turned. `alpha` is kept from 0 to 1.
+
+**Stops the program** when the image's `rgba` isn't `width * height * 4` bytes long.
+
+#### `Surface.fill_circle`
+
+```duckstruct nocheck
+f fill_circle(self, cx: number, cy: number, r: number, color: Color): Surface
+```
+
+Returns the surface with a circle filled, from its centre.
+
+#### `Surface.fill_path`
+
+```duckstruct nocheck
+f fill_path(self, path: Path, color: Color, even_odd: boolean = false): Surface
+```
+
+Returns the surface with `path` filled.
+
+A fill closes each part with a straight line, whether or not it was closed. With
+`even_odd=true`, inside is where an odd number of the path's lines are crossed on the way
+out; see [Inside a path](#inside-a-path).
+
+#### `Surface.fill_rect`
+
+```duckstruct nocheck
+f fill_rect(self, x: number, y: number, w: number, h: number, color: Color): Surface
+```
+
+Returns the surface with a rectangle filled, from its top left corner.
+
+```duckstruct
+use gfx::{ Surface, Color }
+
+let s = Surface::of(4, 1).fill_rect(0.5, 0, 2, 1, Color::rgb(255, 0, 0))
+print(s.pixels().to_array())   // [255, 0, 0, 128, 255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0]
+```
+
+#### `Surface.fill_rounded_rect`
+
+```duckstruct nocheck
+f fill_rounded_rect(self, x: number, y: number, w: number, h: number, radius: number, color: Color): Surface
+```
+
+Returns the surface with a rectangle filled, its corners rounded, from its top left corner.
+
+#### `Surface::of`
+
+```duckstruct nocheck
+f of(width: i32, height: i32, background: Color = Color::transparent()): Surface
+```
+
+Returns a surface `width` by `height` pixels, all `background`.
+
+#### `Surface.pixels`
+
+```duckstruct nocheck
+f pixels(self): bytes
+```
+
+Returns the pixels: 4 bytes each, red, green, blue and alpha (0 to 255), row by row from the
+top, not premultiplied by their alpha.
+
+#### `Surface.pop_clip`
+
+```duckstruct nocheck
+f pop_clip(self): Surface
+```
+
+Returns the surface with the last clip pushed taken off.
+
+**Stops the program** when no clip is pushed.
+
+#### `Surface.push_clip`
+
+```duckstruct nocheck
+f push_clip(self, x: number, y: number, w: number, h: number): Surface
+```
+
+Returns the surface keeping what's drawn next inside this rectangle too.
+
+What's drawn stays inside every clip pushed before it as well. The clip is the box around
+the rectangle's corners through the transform, out to whole pixels.
+
+#### `Surface.set_transform`
+
+```duckstruct nocheck
+f set_transform(self, t: Transform): Surface
+```
+
+Returns the surface with its transform replaced by `t`.
+
+#### `Surface.stroke_path`
+
+```duckstruct nocheck
+f stroke_path(self, path: Path, width: number, color: Color): Surface
+```
+
+Returns the surface with the path's lines drawn `width` wide, with round joins and ends.
+
+A stroke only draws what's there: a part that isn't closed gets round ends, not a line back.
+
+#### `Surface.to_image`
+
+```duckstruct nocheck
+f to_image(self): Image
+```
+
+Returns the pixels as an [`Image`](#image), to draw on another surface.
+
+#### `Surface.to_png`
+
+```duckstruct nocheck
+f to_png(self): bytes
+```
+
+Returns the pixels as a PNG file.
+
+It's an 8-bit RGBA PNG, uncompressed: about 4 bytes a pixel. Image tools and browsers open
+it as it is; any PNG optimiser makes it smaller.
+
+#### `Surface.transform`
+
+```duckstruct nocheck
+f transform(self, t: Transform): Surface
+```
+
+Returns the surface placing what's drawn next by `t`, then by the transform set before.
+
+`t` goes before the surface's transform so far, which builds a scene from the outside in:
 
 ```duckstruct
 use gfx::{ Surface, Transform, Color }
@@ -146,40 +441,93 @@ print(s.pixels()[3])    // 0
 print(s.pixels()[11])   // 255
 ```
 
-`s.set_transform(t)` replaces the transform. A clip is the box around its corners through
-the transform, out to whole pixels. An image is moved by the transform, not scaled or
-turned.
+### `Transform`
 
-## Clips
-
-`push_clip(x, y, w, h)` keeps what's drawn next inside that rectangle, and inside every
-clip pushed before it. `pop_clip()` takes off the last one; with none pushed, it stops the
-program.
-
-## Images
-
-An `Image` is a width, a height and its pixels, as `bytes` in the same layout as `pixels()`:
-
-```duckstruct
-use gfx::{ Surface, Image, Color }
-
-let dot = Image { width: 2, height: 1, rgba: [255, 0, 0, 255, 0, 0, 255, 128].to_bytes() }
-let s = Surface::of(4, 1, background=Color::white()).blit(dot, 1, 0, alpha=0.5)
-print(s.pixels().slice(4, 8).to_array())   // [255, 128, 128, 255]
+```duckstruct nocheck
+pub struct Transform { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
 ```
 
-`to_image()` makes one from a surface. Its `rgba` must be `width * height * 4` bytes long,
-or `blit` stops the program.
+A move, scale and turn, applied to what's drawn after it's set. Set it with
+[`Surface.transform`](#surfacetransform) or [`Surface.set_transform`](#surfaceset_transform).
+It maps (x, y) to (a·x + c·y + tx, b·x + d·y + ty).
 
-## PNG
+#### `Transform::identity`
 
-`to_png()` writes an 8-bit RGBA PNG, uncompressed: about 4 bytes a pixel. Image tools and
-browsers open it as it is; any PNG optimiser makes it smaller.
+```duckstruct nocheck
+f identity(): Transform
+```
 
-## What it doesn't do yet
+Returns a transform that leaves things where they are.
+
+#### `Transform::rotate`
+
+```duckstruct nocheck
+f rotate(radians: number): Transform
+```
+
+Returns a transform that turns things around (0, 0), clockwise on the screen.
+
+#### `Transform::scale`
+
+```duckstruct nocheck
+f scale(sx: number, sy: number): Transform
+```
+
+Returns a transform that makes things `sx` times as wide and `sy` times as tall, from
+(0, 0).
+
+#### `Transform.then`
+
+```duckstruct nocheck
+f then(self, next: Transform): Transform
+```
+
+Returns `self`, then `next`.
+
+#### `Transform::translate`
+
+```duckstruct nocheck
+f translate(x: number, y: number): Transform
+```
+
+Returns a transform that moves things by (x, y).
+
+## Notes
+
+### Pixels
+
+- **Positions are in pixels,** x to the right and y down, from the top left corner. They
+  can be fractions: a pixel's corners are whole numbers, so a line along `x = 2` covers
+  half of the pixels on each side, and `fill_rect(0.5, 0, 2, 1, ...)` covers two pixels
+  half and one whole.
+- **Each pixel is covered by the area of it inside the shape.** That makes edges smooth: a
+  pixel half inside is drawn at half strength.
+- **Pixels are 4 bytes each,** red, green, blue and alpha (0 to 255), row by row from the
+  top. Colours aren't premultiplied by their alpha.
+- **Shapes are drawn over what's below,** in order: a colour with alpha 0.5 lets half of
+  what's below through.
+
+### Inside a path
+
+Inside a path is where its lines wind around a point: a hole is a part drawn the other way
+round. With `even_odd=true`, inside is where an odd number of its lines are crossed on the
+way out, so any part inside another is a hole.
+
+### Curves
+
+Curves are drawn as many short lines, at most a fiftieth of a pixel from the true curve,
+with more lines for a curve that bends more sharply or is drawn bigger.
+
+### What it doesn't do yet
 
 - Gradients, dashed lines, and joins and ends other than round.
 - Images scaled or turned by the transform.
 - Text: see [#41](https://github.com/jharrilim/duckstruct/issues/41).
 - Where two parts of one path overlap, the edges where they cross are drawn a little
   darker. Fill overlapping shapes separately instead.
+
+## See also
+
+- [`file`](../file/): `write_bytes`, to save a PNG.
+- [`plot`](../plot/): charts as SVG.
+- [`math`](../math/): `pi`, for `Transform::rotate`.
