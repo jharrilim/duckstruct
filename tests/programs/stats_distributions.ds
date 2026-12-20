@@ -1,0 +1,41 @@
+// erf and erfc, the normal distribution, and the random samplers. Values that go through
+// `exp` or `ln` can differ in the last digit between platforms, so those are checked
+// against known values with a tolerance; the rest are printed.
+use math::{ Math }
+use stats
+use random
+struct In { small: [f64], xs: [f64], ps: [f64] }
+let i = match In::decode("{\"small\": [0, 0.000000001, 0.1, -0.5, 0.84375, 1, -1.2], \"xs\": [1.25, 2, -3, 5.9, 6, 10, 28, -30], \"ps\": [0.1, 0.3, 0.5, 0.7, 0.9]}") { Result::Ok { value } => value, Result::Err { error } => In { small: [], xs: [], ps: [] } }
+
+f near(a: f64, b: f64) = a == b || (a - b).abs() <= 0.000000000001 * b.abs()
+
+// Below 1.25 erf and erfc are arithmetic only: the same digits everywhere.
+for x in i.small { print("" + x + " " + x.erf() + " " + x.erfc()) }
+
+// Above, they use `exp`. The expected values are the exact ones, rounded.
+let erfs = [0.9229001282564582, 0.9953222650189527, -0.9999779095030014, 0.9999999999999999, 1, 1, 1, -1]
+let erfcs = [0.07709987174354177, 0.004677734981047266, 1.9999779095030015, 0.00000000000000007190409783550478, 0.000000000000000021519736712498916, 0.000000000000000000000000000000000000000000002088487583762545, 0, 2]
+for x in i.xs |0| |k| {
+  print((x, near(x.erf(), erfs[k]), near(x.erfc(), erfcs[k])))
+  k + 1
+}
+
+// The quantile's middle (p from 0.075 to 0.925) is arithmetic only too.
+for p in i.ps { print(stats::normal_quantile(p)) }
+print(stats::normal_quantile(0))
+print(stats::normal_quantile(1))
+print(near(stats::normal_quantile(0.001), -3.0902323061678136))
+print(near(stats::normal_quantile(0.000000001), -5.9978070150076865))
+print(near(stats::normal_cdf(1.96), 0.9750021048517795))
+print(near(stats::normal_cdf(130, mean=100, sd=15), 0.9772498680518208))
+print(near(stats::normal_pdf(0), 0.3989422804014327))
+print(near(stats::normal_pdf(1, sd=2), 0.17603266338214973))
+print(near(stats::normal_quantile(stats::normal_cdf(-2.5)), -2.5))
+
+// The samplers: 20000 draws land near what they're drawn from.
+let xs = for k in 0..20000 { random::normal(mean=10.0, sd=2.0) }
+let ys = for k in 0..20000 { random::exponential(rate=4.0) }
+print((stats::mean(xs) - 10).abs() < 0.1)
+print((stats::sample_stddev(xs) - 2).abs() < 0.1)
+print((stats::mean(ys) - 0.25).abs() < 0.02)
+print(ys.all(f(y) = y >= 0))

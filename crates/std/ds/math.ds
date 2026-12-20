@@ -30,6 +30,8 @@ pub trait Math {
   f acos(self): f64;
   f atan(self): f64;
   f atan2(self, x: f64): f64;
+  f erf(self): f64;
+  f erfc(self): f64;
 }
 
 impl Math for number {
@@ -57,6 +59,8 @@ impl Math for number {
   f acos(self) = acos_of(self as f64)
   f atan(self) = atan_of(self as f64)
   f atan2(self, x) = atan2_of(self as f64, x)
+  f erf(self) = erf_of(self as f64)
+  f erfc(self) = erfc_of(self as f64)
 }
 
 f nan_of(x: number) = x != x
@@ -98,3 +102,53 @@ f atan2_of(y: f64, x: f64) = __atan2(y, x)
 f pow_of(x: f64, y: f64) =
   if nan_of(y) || ((x == 1 || x == -1) && (y == infinity || y == -infinity)) { nan }
   else { __pow(x, y) }
+
+// The error function and its complement: fdlibm's (Sun's) rational approximations, as Go's
+// `math.Erf` and `math.Erfc` have them, within an ulp. Below 1.25 they're only arithmetic, so
+// the same on every platform; above, they use `exp`, whose last digit is the platform's.
+f __erf_small(z: f64): f64 = (0.12837916709551256 + z * (-0.3250421072470015 + z * (-0.02848174957559851 + z * (-0.005770270296489442 + z * (-0.000023763016656650163))))) / (1.0 + z * (0.39791722395915535 + z * (0.0650222499887673 + z * (0.005081306281875766 + z * (0.00013249473800432164 + z * (-0.000003960228278775368))))))
+f __erf_mid(s: f64): f64 = (-0.0023621185607526594 + s * (0.41485611868374833 + s * (-0.3722078760357013 + s * (0.31834661990116175 + s * (-0.11089469428239668 + s * (0.035478304325618236 + s * (-0.002166375594868791))))))) / (1.0 + s * (0.10642088040084423 + s * (0.540397917702171 + s * (0.07182865441419627 + s * (0.12617121980876164 + s * (0.01363708391202905 + s * (0.011984499846799107)))))))
+// erfc(x) * x for x from 1.25 up to 28: exp(-x * x - 0.5625 + R / S), with x * x split so that
+// the part given to the first `exp` is exact (`z` is `x` with its low 32 bits cleared).
+f __erfc_tail(x: f64): f64 = {
+  let s = 1.0 / (x * x)
+  let rs = if x < 1.0 / 0.35 {
+    (-0.009864944034847148 + s * (-0.6938585727071818 + s * (-10.558626225323291 + s * (-62.375332450326006 + s * (-162.39666946257347 + s * (-184.60509290671104 + s * (-81.2874355063066 + s * (-9.814329344169145)))))))) / (1.0 + s * (19.651271667439257 + s * (137.65775414351904 + s * (434.56587747522923 + s * (645.3872717332679 + s * (429.00814002756783 + s * (108.63500554177944 + s * (6.570249770319282 + s * (-0.0604244152148581)))))))))
+  } else {
+    (-0.0098649429247001 + s * (-0.799283237680523 + s * (-17.757954917754752 + s * (-160.63638485582192 + s * (-637.5664433683896 + s * (-1025.0951316110772 + s * (-483.5191916086514))))))) / (1.0 + s * (30.33806074348246 + s * (325.7925129965739 + s * (1536.729586084437 + s * (3199.8582195085955 + s * (2553.0504064331644 + s * (474.52854120695537 + s * (-22.44095244658582))))))))
+  }
+  let z = f64::from_bits((x.to_bits() >> 32) << 32)
+  exp_of(0.0 - z * z - 0.5625) * exp_of((z - x) * (z + x) + rs)
+}
+f erf_of(v: f64): f64 = {
+  let x = abs_of(v)
+  let y = if nan_of(v) { v }
+    // Below 2^-28: x + x * 0.128..., written so that it doesn't underflow.
+    else if x < 0.0000000037252902984619140625 { 0.125 * (8.0 * x + 1.0270333367641007 * x) }
+    else if x < 0.84375 { x + x * __erf_small(x * x) }
+    else if x < 1.25 { 0.8450629115104675 + __erf_mid(x - 1.0) }
+    else if x >= 6.0 { 1.0 }
+    else { 1.0 - __erfc_tail(x) / x }
+  if v < 0.0 { 0.0 - y } else { y }
+}
+f erfc_of(v: f64): f64 = {
+  let x = abs_of(v)
+  let negative = v < 0.0
+  if nan_of(v) { v }
+  else if x < 0.84375 {
+    let t = if x < 0.00000000000000001387778780781445675529539585113525390625 { x }
+      else if x < 0.25 { x + x * __erf_small(x * x) }
+      else { 0.5 + (x * __erf_small(x * x) + (x - 0.5)) }
+    if negative { 1.0 + t } else { 1.0 - t }
+  }
+  else if x < 1.25 {
+    let pq = __erf_mid(x - 1.0)
+    if negative { 1.0 + 0.8450629115104675 + pq } else { 1.0 - 0.8450629115104675 - pq }
+  }
+  else if negative && x > 6.0 { 2.0 }
+  else if x < 28.0 {
+    let r = __erfc_tail(x) / x
+    if negative { 2.0 - r } else { r }
+  }
+  else if negative { 2.0 } else { 0.0 }
+}

@@ -1,10 +1,10 @@
 ---
 title: random
-description: Random bytes, UUIDs, numbers, choices and shuffles, from the system's secure random source.
+description: Random bytes, UUIDs, numbers, choices and shuffles, and draws from the normal and exponential distributions, from the system's secure random source.
 ---
 
 ```duckstruct nocheck
-use random::{ bytes, uuid, int, float, choice, shuffle }
+use random::{ bytes, uuid, int, float, choice, shuffle, normal, exponential }
 ```
 
 `random` is a builtin module, on both backends: `use random::...` means this one, not a
@@ -18,6 +18,8 @@ use random::{ bytes, uuid, int, float, choice, shuffle }
 | `float()` | a random `f64` from 0 up to, not including, 1 |
 | `choice(xs)` | an `Option`: a random element of the array `xs`, or `None` when it's empty |
 | `shuffle(xs)` | a new array of `xs`'s elements in a random order |
+| `normal(mean, sd)` | a random `f64` from the normal distribution; `mean` and `sd` are optional, 0 and 1 by default |
+| `exponential(rate)` | a random `f64` from the exponential distribution: the wait for the next event when `rate` come per unit of time on average; `rate` is optional, 1 by default |
 
 ```duckstruct
 use random::{ bytes, uuid, int, float, choice, shuffle }
@@ -29,6 +31,13 @@ print(int(1, 7))                       // a die: e.g. 4
 print(float() < 0.1)                   // true one time in ten
 print(choice(["red", "green"]))        // e.g. Option::Some { value: "green" }
 print(shuffle([1, 2, 3, 4]))           // e.g. [3, 1, 4, 2]
+```
+
+```duckstruct
+use random::{ normal, exponential }
+
+print(normal(mean=170.0, sd=8.0))      // a height: e.g. 176.4
+print(exponential(rate=2.0))           // a wait, when 2 come a minute: e.g. 0.31
 ```
 
 ## Where it comes from
@@ -59,6 +68,13 @@ Nothing here is worked out when compiling: `int(1, 7)` is drawn each time it run
 - **`choice(xs)`** is `None` for `[]`, since an empty array is often what a program has.
 - **`shuffle(xs)`** is the Fisher-Yates shuffle: each order is as likely. It gives a new
   array, and `xs` stays as it was.
+- **`normal(mean, sd)`** is the Box-Muller transform of two `float()`s, using `ln`, `sqrt`
+  and `cos`. A standard deviation below 0 stops the program; 0 gives `mean`. To work with
+  the distribution itself (its density, cumulative chance or quantiles), see
+  [`stats`](../stats/#distributions).
+- **`exponential(rate)`** is `-ln(1 - float()) / rate`: never negative, and never infinite,
+  since `1 - float()` is above 0. The mean is `1 / rate`. A `rate` that isn't above 0 stops
+  the program.
 
 If the system can't give random bytes at all, which doesn't happen on any system duckstruct
 builds for, the program stops and says so, rather than give values that aren't random.

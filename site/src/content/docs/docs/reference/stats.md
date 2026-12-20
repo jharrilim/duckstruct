@@ -1,6 +1,6 @@
 ---
 title: stats
-description: Descriptive statistics over arrays of numbers - means, medians, quantiles, spreads, correlations, ranks and histograms.
+description: Descriptive statistics over arrays of numbers - means, medians, quantiles, spreads, correlations, ranks and histograms - and the normal distribution.
 ---
 
 ```duckstruct nocheck
@@ -32,6 +32,9 @@ so `stats::mean([1, 2])` is `1.5`.
 | `cumulative_sum(xs)` | the running sum: element `i` is the sum up to and including `xs[i]` |
 | `histogram(xs, bins)` | a `Histogram` of `bins` bins of equal width over the values' range |
 | `histogram_with(xs, edges)` | a `Histogram` over the bins between the given `edges` |
+| `normal_pdf(x, mean, sd)` | the normal distribution's density at `x` |
+| `normal_cdf(x, mean, sd)` | the chance that a normal value is at most `x` |
+| `normal_quantile(p, mean, sd)` | the `x` whose `normal_cdf` is `p`: its inverse |
 
 ```duckstruct
 use stats
@@ -106,6 +109,37 @@ counted. With no values the range is 0 to 1, and when every value is the same `v
 
 `histogram_with(xs, edges)` takes the edges, which must go up; values outside them, and
 `nan`s, aren't counted.
+
+## Distributions
+
+`normal_pdf`, `normal_cdf` and `normal_quantile` are the normal (Gaussian) distribution's
+density, cumulative distribution and its inverse. `mean` and `sd` (the standard deviation)
+are optional, 0 and 1 by default: the standard normal distribution.
+
+```duckstruct
+use stats
+
+print(stats::normal_cdf(1.96))                        // 0.9750021048517795
+print(stats::normal_quantile(0.975))                  // 1.9599639845400534
+print(stats::normal_pdf(0))                           // 0.3989422804014327
+print(stats::normal_cdf(130, mean=100, sd=15))        // 0.9772498680518208: an IQ of 130 is in the top 2.3%
+print(stats::normal_quantile(0.9, mean=100, sd=15))   // 119.22327348316901
+```
+
+- **`normal_cdf`** is `0.5 * erfc(-z / √2)`, with [`erfc`](../math/#methods) from `math`,
+  so its lower tail keeps its precision: `normal_cdf(-10)` is about `7.6e-24`, not `0`.
+  Far out, the rounding of `z / √2` grows: at ten standard deviations it's about `1e-14`
+  of the answer.
+- **`normal_quantile`** is Wichura's AS 241 algorithm, what R's `qnorm` uses, to within a
+  couple of ulps. `p` of 0 gives `-infinity` and 1 `infinity`; a `p` outside 0 to 1 stops
+  the program.
+- **A standard deviation** must be above 0, or the program stops.
+- **Precision:** `normal_pdf`, and `normal_cdf` away from 0, use `exp`, so their last
+  digit can differ between backends as `exp`'s does. `normal_quantile` is arithmetic only for
+  `p` from 0.075 to 0.925, so the same on every platform there; outside, it uses `ln`.
+
+To draw random values from a distribution, use [`random::normal` and
+`random::exponential`](../random/).
 
 ## Moving averages
 

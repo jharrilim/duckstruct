@@ -5,7 +5,7 @@
 //! JavaScript compiles to `Math.floor`, `Math.exp`, ..., and LLVM to its intrinsics
 //! (`llvm.floor.f64`, `llvm.exp.f64`, ...). The exact ones (`floor`, `ceil`, `trunc`,
 //! `round`, `abs`, `sqrt`) give the same number everywhere, and the checker works them out
-//! for known numbers. `exp`, `ln`, `log2`, `log10`, `pow` and the trigonometric methods
+//! for known numbers. `exp`, `ln`, `log2`, `log10`, `pow`, `erf`, `erfc` and the trigonometric methods
 //! can differ between platforms in the last digit, so they're only worked out when the
 //! program runs: a program never mixes a value worked out when compiling with one from its
 //! platform.
@@ -17,7 +17,8 @@
 //!
 //! `abs`, `sign`, `min`, `max` and `clamp` give a number of the type they're called on
 //! (an `i32`'s is an `i32`); the others work in `f64`s, converting the number they're
-//! called on.
+//! called on. `erf` and `erfc` are written in Duckstruct (fdlibm's approximations, as Go has
+//! them), since JavaScript has neither: arithmetic below 1.25, and `exp` above.
 
 use tycheck::typed_hir::Ty;
 
