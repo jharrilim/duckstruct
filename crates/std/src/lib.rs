@@ -362,6 +362,7 @@ register_stdlib! {
     path => path::DESCRIPTOR;
     stats => stats::DESCRIPTOR;
     plot => plot::DESCRIPTOR;
+    gfx => gfx::DESCRIPTOR;
   }
 }
 

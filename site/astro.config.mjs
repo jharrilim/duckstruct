@@ -102,6 +102,7 @@ export default defineConfig({
 						'docs/reference/random',
 						'docs/reference/stats',
 						'docs/reference/plot',
+						'docs/reference/gfx',
 						'docs/reference/regex',
 						'docs/reference/task',
 						'docs/reference/time',

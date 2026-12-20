@@ -1,0 +1,7 @@
+// Taking off a clip that was never pushed is a bug in the program: it stops.
+use gfx::{ Surface, Color }
+struct In { w: i32 }
+let i = match In::decode("{\"w\": 2}") { Result::Ok { value } => value, Result::Err { error } => In { w: 1 } }
+let s = Surface::of(i.w, 2).push_clip(0, 0, 1, 1).fill_rect(0, 0, 2, 2, Color::black()).pop_clip()
+print(s.pixels().length())
+print(s.pop_clip().pixels().length())
