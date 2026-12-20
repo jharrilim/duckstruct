@@ -1,0 +1,6 @@
+// A quantile outside 0 to 1 is a bug in the program, not in its data: it stops.
+use stats
+struct In { q: f64 }
+let i = match In::decode("{\"q\": 1.5}") { Result::Ok { value } => value, Result::Err { error } => In { q: 0.0 } }
+print(stats::median([1, 2, 3]))
+print(stats::quantile([1, 2, 3], i.q))

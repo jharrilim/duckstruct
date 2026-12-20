@@ -100,6 +100,7 @@ export default defineConfig({
 						'docs/reference/math',
 						'docs/reference/mime',
 						'docs/reference/random',
+						'docs/reference/stats',
 						'docs/reference/regex',
 						'docs/reference/task',
 						'docs/reference/time',

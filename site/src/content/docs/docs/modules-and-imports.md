@@ -234,7 +234,8 @@ See the Reference section for what each builtin module has:
 [`time`](../reference/time/) for what time it is, dates and times, waiting, or giving up on waiting,
 [`task`](../reference/task/) for waiting for whichever of several tasks finishes first,
 [`websocket`](../reference/websocket/) for connections that stay open,
-[`testing`](../testing/#testing-libraries) for making tests, and
+[`testing`](../testing/#testing-libraries) for making tests,
+[`stats`](../reference/stats/) for means, medians, quantiles, spreads, correlations and histograms, and
 [`math`](../reference/math/) for mathematical constants, and the `Math` trait's
 number methods (`floor`, `round`, `clamp` and others).
 
