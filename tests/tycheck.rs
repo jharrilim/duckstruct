@@ -2287,6 +2287,22 @@ mod fold_types {
   }
 
   #[test]
+  fn a_fold_learns_what_an_empty_array_in_its_start_holds() {
+    // Not known while checking (`ns` is a parameter), and a branch gives the accumulator
+    // back as it is: the array is of what the other branch pushes.
+    let tycheck = check(
+      "f evens(ns: [i32]) = for n in ns |(0, [])| |acc| if n % 2 == 0 { (acc.0 + n, acc.1.push(n)) } else { acc }\n\
+       let found = evens([1, 2])",
+    );
+    assert_eq!(messages(&tycheck), Vec::<String>::new());
+    let evens = tycheck
+      .ty_db
+      .definition_expr("evens")
+      .map(|e| e.ty().written().to_string());
+    assert_eq!(evens.as_deref(), Some("f([i32]): (i32, [i32])"));
+  }
+
+  #[test]
   fn a_mistake_in_a_fold_body_is_reported_once() {
     // The body's own error, not a second one saying the fold's types differ.
     let tycheck = check("f go(xs: [number]) = for x in xs |0| |acc| acc + missing");

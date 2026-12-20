@@ -1,0 +1,25 @@
+// A fold whose starting tuple has a `[]` in it: what the array holds is learned from the
+// body, on both backends, even when a branch gives the accumulator back unchanged.
+struct In { n: i32 }
+let i = match In::decode("{\"n\": 6}") { Result::Ok { value } => value, Result::Err { error } => In { n: 0 } }
+
+// A sum and the even numbers.
+let evens = for x in 0..i.n |(0, [])| |a| if x % 2 == 0 { (a.0 + x, a.1.push(x)) } else { a }
+print(evens.0)
+print(evens.1.length())
+print(evens.1[2])
+
+// Two lists of different types, split by a test, and a string.
+let split = for x in 0..i.n |([], [], "")| |a| if x < 2 { (a.0.push(x), a.1, a.2 + "<") } else { (a.0, a.1.push("n${x}"), a.2 + ">") }
+print(split.0.length())
+print(split.1.join(","))
+print(split.2)
+
+// Arrays of arrays.
+let groups = for x in 0..i.n |(0, [])| |a| if x % 3 == 0 { (a.0 + 1, a.1.push([x, x + 1])) } else { a }
+print(groups.0)
+print(groups.1[1][1])
+
+// Nothing to run: the array stays empty.
+let none = for x in 0..i.n - 6 |(0, [])| |a| (a.0 + x, a.1.push(x))
+print(none.1.length())
