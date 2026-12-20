@@ -84,3 +84,25 @@ print(show(flat))
 print(show(rows[0]))
 print(show(rows.flat_map(f(r) = r.push(0))))
 print(show(rows[3]))
+
+// A tuple: a push onto one of its positions, as a struct's field. Given back unchanged on
+// another path, it's still only the next step's.
+let tupled = for x in z..z + 5 |(0, [])| |t, i| if x % 2 == 0 { (t.0 + x, t.1.push(x)) } else { t }
+print(tupled.0)
+print(show(tupled.1))
+
+// A tuple from outside the loop isn't changed.
+let given = (0, [7])
+let from_given = for x in z..z + 2 |given| |t, i| (t.0 + 1, t.1.push(x))
+print(show(given.1))
+print(show(from_given.1))
+
+// A position read again beside the push: each step's array as it was is kept.
+let lengths_too = for x in z..z + 3 |([], [])| |t, i| (t.0.push(x), t.1.push(t.0.length()))
+print(show(lengths_too.0))
+print(show(lengths_too.1))
+
+// A position given twice: the two must stay apart.
+let twins = for x in z..z + 3 |([], [])| |t, i| (t.0.push(x), t.0)
+print(show(twins.0))
+print(show(twins.1))
