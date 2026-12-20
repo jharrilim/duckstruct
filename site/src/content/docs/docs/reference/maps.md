@@ -1,11 +1,20 @@
 ---
 title: Maps
 description: Looking values up by key, and the methods every map has.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
 
 A map holds values by key: how often each word comes up, or a user by their name. Its type
-is `Map<K, V>`, of keys `K` and values `V`. Maps are immutable, like arrays: a method that
-changes one gives a new map and leaves the old one alone.
+is `Map<K, V>`, of keys `K` and values `V`. Its methods are built in, so they need no `use`.
+Maps are immutable, like arrays: a method that changes one returns a new map and leaves the
+old one alone.
+
+**Backends:** both.
+
+`[key: value]` writes a map, and `[:]` one with nothing in it. A key is an expression, so
+`[name: 1]` has the value of the variable `name` as its key. `m[k]` is the value at `k`, and
+stops the program when there's none: see [Keys that may not be there](#keys-that-may-not-be-there).
 
 ```duckstruct
 let ages = ["ana": 31, "bo": 27]
@@ -16,35 +25,41 @@ print(older["ana"])     // 32
 print(older.length())   // 2
 ```
 
-`[key: value]` writes a map, and `[:]` one with nothing in it. A key is an expression, so
-`[name: 1]` has the value of the variable `name` as its key.
+## Index
 
-| Expression | Gives |
+### Methods
+
+| Name | Description |
 | --- | --- |
-| `m[k]` | the value at `k`; with no such key, the program stops |
-| `m.get(k)` | `Option::Some { value }` with the value at `k`, or `Option::None` |
-| `m.get_or(k, other)` | the value at `k`, or `other` |
-| `m.has(k)` | `true` if there's a value at `k` |
-| `m.set(k, v)` | a map with `v` at `k`, in place of any value there |
-| `m.remove(k)` | a map without `k` |
-| `m.update(k, start, change)` | a map with `change(value)` at `k`, or `change(start)` with no value there |
-| `m.length()` | how many keys |
-| `m.keys()`, `m.values()` | an array of them |
-| `m.entries()` | an array of `{ key, value }` objects |
-| `m == n` | whether they have the same keys with equal values, in any order |
+| [`entries`](#entries) | Returns the keys and values, as an array of `{ key, value }` objects. |
+| [`get`](#get) | Returns the value at `key`, if there's one. |
+| [`get_or`](#get_or) | Returns the value at `key`, or `other` when there's none. |
+| [`has`](#has) | Returns whether there's a value at `key`. |
+| [`keys`](#keys) | Returns the keys, as an array. |
+| [`length`](#length) | Returns how many keys the map has. |
+| [`remove`](#remove) | Returns a map without `key`. |
+| [`set`](#set) | Returns a map with `value` at `key`, in place of any value there. |
+| [`update`](#update) | Returns a map with the value at `key` changed by `change`. |
+| [`values`](#values) | Returns the values, as an array. |
 
-## Counting and grouping
+## Methods
 
-A loop that starts from `[:]` builds a map. `get_or` gives what to start each key from:
+In the signatures, `K` is the type of the map's keys and `V` that of its values, so `self` is a
+`Map<K, V>`.
 
-```duckstruct
-let words = "the cat the dog".split(" ")
-let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1)
+### `entries`
 
-print(counts["the"])   // 2
+```duckstruct nocheck
+f entries(self): [{ key: K, value: V }]
 ```
 
-For the words there are most of, [sort](../arrays/#sorting) its entries:
+Returns the keys and values, as an array of `{ key, value }` objects.
+
+They're in [order](#order).
+
+A `for` loop over the map itself goes through the same entries: see
+[Going through one](#going-through-one). As an array, they can be sorted, as here for the words
+there are most of:
 
 ```duckstruct
 let words = "the cat the dog the cat".split(" ")
@@ -56,8 +71,133 @@ for { key, value } in top { print("${key}: ${value}") }
 // cat: 2
 ```
 
-To collect values in arrays, use `update`, which takes the array out of the map, changes it
-and puts it back:
+### `get`
+
+```duckstruct nocheck
+f get(self, key: K): Option<V>
+```
+
+Returns the value at `key`, if there's one.
+
+That's `Option::Some { value }` with it, or `Option::None`.
+
+It's for a key that may not be there; `m[k]` is for one that should be. See
+[Keys that may not be there](#keys-that-may-not-be-there).
+
+```duckstruct
+f age_of(ages: Map<string, number>, name) = match ages.get(name) {
+  Option::Some { value } => "${name} is ${value}",
+  Option::None => "no one called ${name}",
+}
+
+print(age_of(["ana": 31], "ana"))   // ana is 31
+print(age_of(["ana": 31], "cy"))    // no one called cy
+```
+
+### `get_or`
+
+```duckstruct nocheck
+f get_or(self, key: K, other: V): V
+```
+
+Returns the value at `key`, or `other` when there's none.
+
+It's what to start each key from in a loop that builds a map from `[:]`, as here, counting
+words:
+
+```duckstruct
+let words = "the cat the dog".split(" ")
+let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1)
+
+print(counts["the"])            // 2
+print(counts.get_or("duck", 0)) // 0
+```
+
+### `has`
+
+```duckstruct nocheck
+f has(self, key: K): boolean
+```
+
+Returns whether there's a value at `key`.
+
+```duckstruct
+let ages = ["ana": 31]
+
+print(ages.has("ana"))   // true
+print(ages.has("cy"))    // false
+```
+
+### `keys`
+
+```duckstruct nocheck
+f keys(self): [K]
+```
+
+Returns the keys, as an array.
+
+They're in [order](#order).
+
+```duckstruct
+print(["tea": 2, "coffee": 3].keys())   // ["tea", "coffee"]
+```
+
+### `length`
+
+```duckstruct nocheck
+f length(self): i32
+```
+
+Returns how many keys the map has.
+
+```duckstruct
+print(["tea": 2, "coffee": 3].length())   // 2
+```
+
+### `remove`
+
+```duckstruct nocheck
+f remove(self, key: K): Map<K, V>
+```
+
+Returns a map without `key`. A map without it already is returned as it is.
+
+```duckstruct
+print(["tea": 2, "coffee": 3].remove("tea"))   // ["coffee": 3]
+```
+
+### `set`
+
+```duckstruct nocheck
+f set(self, key: K, value: V): Map<K, V>
+```
+
+Returns a map with `value` at `key`, in place of any value there.
+
+A key that's there keeps its place in the [order](#order); a new one goes last. The first
+`set` on `[:]` decides its [types](#types), unless it's declared with them.
+
+```duckstruct
+let ages = ["ana": 31, "bo": 27]
+
+print(ages.set("ana", 32))   // ["ana": 32, "bo": 27]
+print(ages.set("cy", 40))    // ["ana": 31, "bo": 27, "cy": 40]
+```
+
+### `update`
+
+```duckstruct nocheck
+f update(self, key: K, start: V, change: f(V): V): Map<K, V>
+```
+
+Returns a map with the value at `key` changed by `change`.
+
+The new value is `change(value)`, or `change(start)` when there's no value at `key`.
+
+It takes the value out of the map, changes it and puts it back, which suits collecting values
+in arrays. In a native program, that adds to the array in place, however long it is. In
+JavaScript it copies the array each time, which is only slow when one key has tens of
+thousands of values.
 
 ```duckstruct
 let words = "cat dog horse bird".split(" ")
@@ -66,10 +206,35 @@ let by_length = for w in words |[:]| |acc| acc.update(w.length(), [], f(ws) = ws
 print(by_length[3].join(", "))   // cat, dog
 ```
 
-In a native program, that adds to the array in place, however long it is. In JavaScript it
-copies the array each time, which is only slow when one key has tens of thousands of values.
+### `values`
 
-## Going through one
+```duckstruct nocheck
+f values(self): [V]
+```
+
+Returns the values, as an array.
+
+They're in the [order](#order) of their keys.
+
+```duckstruct
+print(["tea": 2, "coffee": 3].values())   // [2, 3]
+```
+
+## Notes
+
+### Keys that may not be there
+
+`m[k]` is for a key that should be there, where a missing one is a bug. It stops the
+program, as an index out of range does:
+
+```text
+the map has no key cy
+```
+
+For one that may not be, [`get`](#get) returns an `Option`, [`get_or`](#get_or) a value to
+use instead, and [`has`](#has) whether it's there.
+
+### Going through one
 
 A loop over a map goes through its entries, each `{ key, value }`:
 
@@ -83,34 +248,15 @@ let total = for { value } in prices |0| |acc| acc + value
 print(total)   // 5
 ```
 
-Entries, `keys()` and `values()` come in the order their keys were added. Setting a key
-that's there keeps its place; one that's removed and set again goes last.
+### Order
 
-## Keys that may not be there
+Entries, [`keys`](#keys) and [`values`](#values) come in the order their keys were added.
+Setting a key that's there keeps its place; one that's removed and set again goes last.
 
-`m[k]` is for a key that should be there, where a missing one is a bug. It stops the
-program, as an index out of range does:
+### Types
 
-```text
-the map has no key cy
-```
-
-For one that may not be, `m.get(k)` gives an `Option`:
-
-```duckstruct
-f age_of(ages: Map<string, number>, name) = match ages.get(name) {
-  Option::Some { value } => "${name} is ${value}",
-  Option::None => "no one called ${name}",
-}
-
-print(age_of(["ana": 31], "ana"))   // ana is 31
-print(age_of(["ana": 31], "cy"))    // no one called cy
-```
-
-## Types
-
-All of a map's keys have one type, and so do all of its values. The first `set` decides an
-empty map's types, unless it's declared with them:
+All of a map's keys have one type, and so do all of its values. The first [`set`](#set)
+decides an empty map's types, unless it's declared with them:
 
 ```duckstruct
 let seen: Map<string, boolean> = [:]
@@ -120,7 +266,9 @@ print(seen.set("a", true).length())   // 1
 print(mixed.set("b", "two")["b"])     // two
 ```
 
-## What can be a key
+In a `match` or after `is`, `Map` is any map.
+
+### What can be a key
 
 A key is a number, a string, a boolean or bytes, or an enum, struct or
 [tuple](../../core-types/#tuples) whose parts are all of these. Two enum, struct or tuple
@@ -143,19 +291,23 @@ A map's keys can be of several types, as in `Map<string | number, boolean>`. `1`
 are different keys; `0` and `-0` are the same one, and NaN is the same key as NaN. Arrays,
 objects and other maps can't be keys.
 
-## Other uses of the type
+### Equality
 
-In a `match` or after `is`, `Map` is any map. `print` writes one as it's written in
-a program, `["ana": 3]`, but `${m}` doesn't put one in a string: go through the entries.
+`m == n` is whether two maps have the same keys with equal values, in any order.
+
+### Printing and JSON
+
+`print` writes a map as it's written in a program, `["ana": 3]`, but `${m}` doesn't put one in
+a string: go through the entries.
 
 A struct with a `Map<string, T>` field reads it from a JSON object with any keys, and writes
 it as one: see [JSON](../json/#reading-into-your-own-types).
 
-## Where they come from
+### Where they come from
 
-`get` and `update` are written in Duckstruct, in the [prelude](../prelude/). The other
-methods are built into the compiler. A program can give every map a method with its own
-trait and `impl ... for Map`:
+[`get`](#get) and [`update`](#update) are written in duckstruct, in the
+[prelude](../prelude/). The other methods are built into the compiler. A program can give
+every map a method with its own trait and `impl ... for Map`:
 
 ```duckstruct
 trait Total { f total(self): number; }
@@ -165,3 +317,12 @@ impl Total for Map {
 
 print(["a": 1, "b": 2].total())   // 3
 ```
+
+## See also
+
+- [Maps](../../core-types/#maps): writing maps.
+- [Arrays](../arrays/): `group_by`, which makes a map of arrays, and
+  [sorting](../arrays/#sort_by) a map's entries.
+- [Sets](../sets/): keys without values.
+- [Chaining array methods](../../../guide/array-pipelines/): grouping, then summing and sorting
+  what's grouped.

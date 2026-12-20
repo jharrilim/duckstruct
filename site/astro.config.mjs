@@ -84,6 +84,19 @@ export default defineConfig({
 				},
 				{ label: 'Core Concepts', items: ['docs/concepts/memory-management'] },
 				{
+					label: 'Guides',
+					items: [
+						'guide/array-pipelines',
+						'guide/running-programs',
+						'guide/graceful-shutdown',
+						'guide/tcp-server',
+						'guide/http-middleware',
+						'guide/http-login-cookie',
+						'guide/http-streaming',
+						'guide/websocket-client',
+					],
+				},
+				{
 					label: 'Reference',
 					items: [
 						'docs/reference/prelude',

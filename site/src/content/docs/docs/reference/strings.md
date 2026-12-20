@@ -29,36 +29,36 @@ for c in "duck".chars() print(c)
 
 | Name | Description |
 | --- | --- |
-| [`chars`](#chars) | Returns the characters, as an array. |
-| [`code`](#code) | Returns the first character's code point. |
+| [`chars`](#chars) | Returns the characters, as an array of one-character strings. |
+| [`code`](#code) | Returns the code point of the first character, or `-1` for `""`. |
 | [`contains`](#contains) | Returns whether `t` is in the string. |
 | [`count`](#count) | Returns how many times `t` is in the string, not overlapping. |
 | [`ends_with`](#ends_with) | Returns whether the string ends with `t`. |
-| [`ends_with_ignoring_case`](#ends_with_ignoring_case) | Returns whether the string ends with `t`, ignoring case. |
-| [`equals_ignoring_case`](#equals_ignoring_case) | Returns whether the strings are equal, ignoring case. |
-| [`index_of`](#index_of) | Returns where the first `t` starts, or `-1`. |
+| [`ends_with_ignoring_case`](#ends_with_ignoring_case) | Returns whether the string ends with `t`, with case ignored as `equals_ignoring_case` ignores it. |
+| [`equals_ignoring_case`](#equals_ignoring_case) | Returns whether the strings are equal, with case ignored. |
+| [`index_of`](#index_of) | Returns where the first `t` at or after character `from` starts, or `-1` when there's none. |
 | [`is_empty`](#is_empty) | Returns whether the string is `""`. |
-| [`last_index_of`](#last_index_of) | Returns where the last `t` starts, or `-1`. |
+| [`last_index_of`](#last_index_of) | Returns where the last `t` starts, or `-1` when there's none. |
 | [`length`](#length) | Returns how many characters the string has. |
 | [`lines`](#lines) | Returns the lines, split at `\n` or `\r\n`. |
-| [`pad_end`](#pad_end) | Fills the string to a width at the end. |
-| [`pad_start`](#pad_start) | Fills the string to a width at the start. |
-| [`repeat`](#repeat) | Returns `n` copies joined together. |
-| [`replace`](#replace) | Swaps every `from` for `to`. |
-| [`replace_first`](#replace_first) | Swaps the first `from` for `to`. |
-| [`slice`](#slice) | Returns the characters from `start` up to `end`. |
+| [`pad_end`](#pad_end) | Returns the string filled to `width` characters with `fill` at the end. |
+| [`pad_start`](#pad_start) | Returns the string filled to `width` characters with `fill` at the start, by the same rules as `pad_end`. |
+| [`repeat`](#repeat) | Returns `n` copies of the string joined together. |
+| [`replace`](#replace) | Returns the string with every `from` swapped for `to`. |
+| [`replace_first`](#replace_first) | Returns the string with the first `from` swapped for `to`. |
+| [`slice`](#slice) | Returns the characters from `start` up to, not including, `end`, or to the end of the string when `end` is left out. |
 | [`split`](#split) | Returns the pieces between each `sep`. |
 | [`starts_with`](#starts_with) | Returns whether the string starts with `t`. |
-| [`starts_with_ignoring_case`](#starts_with_ignoring_case) | Returns whether the string starts with `t`, ignoring case. |
-| [`strip_prefix`](#strip_prefix) | Returns the string without `t` at the start, if it's there. |
-| [`strip_suffix`](#strip_suffix) | Returns the string without `t` at the end, if it's there. |
+| [`starts_with_ignoring_case`](#starts_with_ignoring_case) | Returns whether the string starts with `t`, with case ignored as `equals_ignoring_case` ignores it. |
+| [`strip_prefix`](#strip_prefix) | Returns `Option::Some` with the string without `t` at the start, or `Option::None` when it doesn't start with `t`. |
+| [`strip_suffix`](#strip_suffix) | Returns `Option::Some` with the string without `t` at the end, or `Option::None` when it doesn't end with `t`. |
 | [`to_bytes`](#to_bytes) | Returns the string's UTF-8 bytes. |
 | [`to_lowercase`](#to_lowercase) | Returns the string in lower case. |
-| [`to_number`](#to_number) | Reads the number the string writes in decimal. |
+| [`to_number`](#to_number) | Returns `Option::Some` with the number the string writes in decimal, or `Option::None`. |
 | [`to_uppercase`](#to_uppercase) | Returns the string in upper case. |
 | [`trim`](#trim) | Returns the string without whitespace at either end. |
 | [`trim_end`](#trim_end) | Returns the string without whitespace at the end. |
-| [`trim_matches`](#trim_matches) | Returns the string without any of the given characters at either end. |
+| [`trim_matches`](#trim_matches) | Returns the string without any of the characters of `chars` at either end. |
 | [`trim_start`](#trim_start) | Returns the string without whitespace at the start. |
 | [`truncate`](#truncate) | Returns the first `width` characters. |
 | [`words`](#words) | Returns the pieces between runs of whitespace. |
@@ -67,14 +67,14 @@ for c in "duck".chars() print(c)
 
 | Name | Description |
 | --- | --- |
-| [`from_code`](#from_code) | Returns the character with a code point. |
+| [`from_code`](#from_code) | Returns the character with code point `n`. |
 
 ### Methods on numbers
 
 | Name | Description |
 | --- | --- |
-| [`number.to_fixed`](#numberto_fixed) | Writes the number with a fixed count of digits after the point. |
-| [`number.to_hex`](#numberto_hex) | Writes the number in hex. |
+| [`number.to_fixed`](#numberto_fixed) | Returns the number with `places` digits after the point, from 0 to 100. |
+| [`number.to_hex`](#numberto_hex) | Returns the number rounded toward zero, in lowercase hex, with `-` before a negative one. |
 
 ## Methods
 

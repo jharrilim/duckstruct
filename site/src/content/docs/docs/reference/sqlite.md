@@ -1,19 +1,26 @@
 ---
 title: sqlite
 description: Keeping data in a SQLite database, and reading its rows into your own structs.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
+
+Keeping data in a [SQLite](https://sqlite.org) database, which is a single file, and reading
+its rows into your own structs.
 
 ```duckstruct nocheck
 use sqlite::{ open, Db, Changed, Row, Value }
 ```
 
-`sqlite` is a builtin module: `use sqlite::...` means this one, not a `sqlite.ds` of your
-own. It keeps data in a [SQLite](https://sqlite.org) database, which is a single file.
-It needs a native build: see [Targets](../../cli/#targets).
+**Backends:** native only. See [Targets](../../cli/#targets). `sqlite` is a builtin module:
+`use sqlite::...` means this one, not a `sqlite.ds` of your own.
 
 SQLite itself is built into your program, so there's nothing to install where it runs.
 The first build of a program that uses `sqlite` compiles it, which takes some seconds;
 later builds reuse that.
+
+Every call here is an ordinary one: it returns when it's done, with no `await`. What can
+fail returns a `Result`, which `?` takes apart (see [Errors](../../errors/)).
 
 ```duckstruct
 use sqlite::{ open }
@@ -35,71 +42,59 @@ for row in db.query("select * from ducks where quacks > ?", [5])? {
 db.close()
 ```
 
-Every call here is an ordinary one: it returns when it's done, with no `await`. What can
-fail gives a `Result`, which `?` takes apart (see [Errors](../../errors/)).
+## Index
 
-## Opening a database
+### Functions
 
-| Function or method | Gives |
-|---|---|
-| `open(path: string)` | a `Result<Db, SqliteError>`: the database in the file at `path`, made if there's none |
-| `db.close()` | closes it: a `boolean`, `false` if it was already closed |
+| Name | Description |
+| --- | --- |
+| [`open`](#open) | Opens the database in the file at `path`, making it if there's none. |
 
-A [`with let`](../../syntax/#closing-what-you-open-with-let) closes one for you:
-`with let db = open("ducks.db")? { ... }`.
+### Functions on your own types
+
+| Name | Description |
+| --- | --- |
+| [`Type::from_row`](#typefrom_row) | Reads a row into a struct, each field from the column of the same name. |
+
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`Changed`](#changed) | What `run` did: how many rows it changed, and the id of the row inserted last. |
+| [`Db`](#db) | An open database. |
+| [`Row`](#row) | A row a query returned: its columns' names, and their values. |
+| [`SqliteError`](#sqliteerror) | What went wrong with a database. |
+| [`Value`](#value) | What a column of a row holds. |
+
+## Functions
+
+### `open`
+
+```duckstruct nocheck
+f open(path: string): Result<Db, SqliteError>
+```
+
+Opens the database in the file at `path`, making it if there's none.
 
 The path `":memory:"` is a database kept in memory, gone once it's closed. That's handy
 for tests.
 
-A `Db` can be passed around and copied like any value; every copy is the same database.
-Only `sqlite` makes one, and its fields can't be read. Databases still open when the
-program ends are closed.
+A [`with let`](../../syntax/#closing-what-you-open-with-let) closes one for you:
+`with let db = open("ducks.db")? { ... }`. Databases still open when the program ends are
+closed.
 
-## Running SQL
+**Errors:** [`SqliteError::Failed`](#sqliteerror), when the file can't be opened or made.
 
-| Method | Gives |
-|---|---|
-| `db.run(sql, params)` | a `Result<Changed, SqliteError>`: runs one statement, such as an `insert`, `update` or `delete` |
-| `db.query(sql, params)` | a `Result<[Row], SqliteError>`: one statement's rows, all of them |
-| `db.query_one(sql, params)` | a `Result<Option<Row>, SqliteError>`: its first row, or `Option::None` if it has none |
-| `db.exec(sql)` | a `Result<number, SqliteError>`: runs any number of statements separated by `;`, with no parameters, and gives how many rows the last to change any changed |
+## Functions on your own types
 
-A `Changed` is `{ changes: number, last_id: number }`: how many rows the statement changed,
-and the id of the last row inserted through this `Db` (`0` before any).
+### `Type::from_row`
 
-`run`, `query` and `query_one` take exactly one statement. A second one in the text is an
-error, where SQLite would leave it out.
-
-### Parameters
-
-Each `?` in a statement stands for a value, given in order in an array. `[]` is for a
-statement with none. Always pass values this way: text put into the SQL itself can be read
-as SQL.
-
-| Value | Stored as |
-|---|---|
-| a `number` | an integer if it's whole (up to 2^53 either way), else a real. `nan` is stored as `NULL` |
-| a `string` | text |
-| a `boolean` | `1` or `0` |
-| `bytes` | a blob |
-| an `Option` of one of these | its value, or `NULL` for `Option::None` |
-
-```duckstruct
-use sqlite::{ open }
-
-let db = open(":memory:")?
-db.exec("create table ducks (name text, weight real, lost integer)")?
-db.run("insert into ducks values (?, ?, ?)", ["Daisy", Option::None, true])?
-let found = db.run("update ducks set lost = ? where name = ?", [false, "Daisy"])?
-print(found.changes)   // 1
+```duckstruct nocheck
+f from_row(row: Row): Result<Type, SqliteError>
 ```
 
-A statement given more or fewer values than it has `?`s is an error.
-
-## Reading rows into structs
-
-`Duck::from_row(row)` gives a `Result<Duck, SqliteError>`, for any struct `Duck` whose
-fields are of these types. Each field is read from the column of the same name:
+Reads a row into a struct, each field from the column of the same name. Any struct `Type` has
+it whose fields are of these types:
 
 | Field's type | The column holds |
 |---|---|
@@ -108,6 +103,23 @@ fields are of these types. Each field is read from the column of the same name:
 | `boolean` | a number: `0` is `false`, any other is `true` |
 | `bytes` | a blob |
 | `Option<T>`, of one of these | a `T`, or `NULL` for `Option::None` |
+
+Columns that aren't fields are ignored. If two columns have a field's name, the first is
+read. Name a computed column with `as`: `select count(*) as total` fills a field `total`.
+
+A struct with a field of another type (an array, another struct, an enum, a union) has no
+`from_row`, and neither does an enum. Writing it is an error when the program is checked:
+
+```duckstruct fails
+struct Flock { name: string, ducks: [string] }
+
+let read = Flock::from_row   // error: field `ducks` of `Flock` isn't a type a column holds
+```
+
+**Errors:** [`SqliteError::Mismatch`](#sqliteerror) when a column doesn't fit its field, with
+a message such as `column quacks: expected a number, found NULL`. A missing column is one too
+(`found no such column`), except for an `Option` field, where it's `Option::None`: so
+check the spelling if an `Option` is always empty.
 
 ```duckstruct
 use sqlite::{ open }
@@ -129,39 +141,120 @@ match db.query_one("select name, lost, nick from ducks", [])? {
 }
 ```
 
-Columns that aren't fields are ignored. If two columns have a field's name, the first is
-read. Name a computed column with `as`: `select count(*) as total` fills a field `total`.
+## Types
 
-When a column doesn't fit its field, the error is `SqliteError::Mismatch`, with a message
-such as `column quacks: expected a number, found NULL`. A missing column is one too
-(`found no such column`), except for an `Option` field, where it's `Option::None`: so
-check the spelling if an `Option` is always empty.
-
-A struct with a field of another type (an array, another struct, an enum, a union) has no
-`from_row`, and neither does an enum. Writing it is an error when the program is checked:
-
-```duckstruct fails
-struct Flock { name: string, ducks: [string] }
-
-let read = Flock::from_row   // error: field `ducks` of `Flock` isn't a type a column holds
-```
-
-## Reading a row's values
-
-A row can be read without a struct too, when the columns aren't known ahead:
+### `Changed`
 
 ```duckstruct nocheck
-struct Row { columns: [string], values: [Value] }
-enum Value {
-  Null,
-  Number { value: number },
-  Text { value: string },
-  Bytes { value: bytes },
+pub struct Changed {
+  changes: number,   // how many rows the statement changed
+  last_id: number,   // the id of the last row inserted through this Db, 0 before any
 }
 ```
 
-`row.get(column)` gives an `Option<Value>`: the value in the column of that name, or
-`Option::None` if there's no such column.
+What [`run`](#dbrun) did: how many rows it changed, and the id of the row inserted last.
+
+### `Db`
+
+```duckstruct nocheck
+pub opaque struct Db
+```
+
+An open database, as [`open`](#open) returns it.
+
+A `Db` can be passed around and copied like any value; every copy is the same database.
+Only `sqlite` makes one, and its fields can't be read.
+
+[`run`](#dbrun), [`query`](#dbquery) and [`query_one`](#dbquery_one) take exactly one
+statement, and its [parameters](#parameters). A second statement in the text is an error,
+where SQLite would leave it out.
+
+#### `Db.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the database. Returns `false` if it was already closed.
+
+#### `Db.exec`
+
+```duckstruct nocheck
+f exec(self, sql: string): Result<number, SqliteError>
+```
+
+Runs any number of statements separated by `;`, with no parameters, and returns how many
+rows the last to change any changed.
+
+It's for making tables, and for [transactions](#transactions): `db.exec("begin")?`.
+
+**Errors:** a [`SqliteError`](#sqliteerror) when a statement fails.
+
+#### `Db.query`
+
+```duckstruct nocheck
+f query(
+  self,
+  sql: string,
+  params: [number | string | boolean | bytes | Option<number | string | boolean | bytes>],
+): Result<[Row], SqliteError>
+```
+
+Runs one statement and returns its rows, all of them.
+
+All of a query's rows are read at once, so use `limit` when there may be many. Read each
+with [`Type::from_row`](#typefrom_row), or by column with [`Row.get`](#rowget).
+
+**Errors:** a [`SqliteError`](#sqliteerror) when the statement fails, there's more than one,
+or it's given more or fewer values than it has `?`s.
+
+#### `Db.query_one`
+
+```duckstruct nocheck
+f query_one(
+  self,
+  sql: string,
+  params: [number | string | boolean | bytes | Option<number | string | boolean | bytes>],
+): Result<Option<Row>, SqliteError>
+```
+
+Runs one statement and returns its first row, or `Option::None` if it has none.
+
+**Errors:** as [`query`](#dbquery).
+
+#### `Db.run`
+
+```duckstruct nocheck
+f run(
+  self,
+  sql: string,
+  params: [number | string | boolean | bytes | Option<number | string | boolean | bytes>],
+): Result<Changed, SqliteError>
+```
+
+Runs one statement, such as an `insert`, `update` or `delete`, and returns what it
+[`Changed`](#changed).
+
+**Errors:** as [`query`](#dbquery).
+
+```duckstruct
+use sqlite::{ open }
+
+let db = open(":memory:")?
+db.exec("create table ducks (name text, weight real, lost integer)")?
+db.run("insert into ducks values (?, ?, ?)", ["Daisy", Option::None, true])?
+let found = db.run("update ducks set lost = ? where name = ?", [false, "Daisy"])?
+print(found.changes)   // 1
+```
+
+### `Row`
+
+```duckstruct nocheck
+pub struct Row { columns: [string], values: [Value] }
+```
+
+A row a query returned: its columns' names, and their values, in the same order. It can be
+read without a struct, when the columns aren't known ahead.
 
 ```duckstruct
 use sqlite::{ open, Value }
@@ -185,17 +278,85 @@ for row in db.query("select 'Daisy' as name, 2.5 as weight, null as nick", [])? 
 }
 ```
 
+#### `Row.get`
+
+```duckstruct nocheck
+f get(self, column: string): Option<Value>
+```
+
+Returns the value in the column of that name, or `Option::None` if there's no such column.
+If the query returns several columns of that name, it's the first.
+
+### `SqliteError`
+
+```duckstruct nocheck
+enum SqliteError {
+  Failed { code: number, message: string },  // SQLite's own error
+  TooLarge { column: string },               // an integer past 2^53, in this column
+  Mismatch { column: string, expected: string, found: string },  // `from_row`: a column that doesn't fit
+  Closed,                                    // the database was closed
+}
+```
+
+What went wrong with a database. When something goes wrong, the `Result` is an `Err` holding
+one.
+
+`code` is one of SQLite's [result codes](https://sqlite.org/rescode.html), such as `19`
+when a constraint fails. Too many or too few parameters is code `25`.
+
+A program that uses `sqlite` has `SqliteError` without importing it. It implements
+[`Error`](../prelude/#error), so `?` at the top level stops the program with a message
+such as `no such table: geese`. Its `message()` is:
+
+- `Failed`: SQLite's `message`;
+- `TooLarge`: `column weight: an integer too large for a number`;
+- `Mismatch`: `column quacks: expected a number, found NULL`;
+- `Closed`: `the database is closed`.
+
+### `Value`
+
+```duckstruct nocheck
+pub enum Value {
+  Null,
+  Number { value: number },
+  Text { value: string },
+  Bytes { value: bytes },
+}
+```
+
+What a column of a row holds.
+
 SQLite doesn't check that text is UTF-8, as a `string` always is. Text that isn't reads as
 `Value::Bytes`.
 
 A `number` holds whole numbers exactly up to 2^53, and SQLite's integers go further.
-Reading a larger one is the error `SqliteError::TooLarge`, rather than a number that's
-slightly off. Store such values as text.
+Reading a larger one is the error [`SqliteError::TooLarge`](#sqliteerror), rather than a
+number that's slightly off. Store such values as text.
 
-## Transactions
+## Notes
 
-Run `begin` and `commit` with `exec`, or `rollback` to undo what was done since `begin`.
-Many inserts into a file are also much faster in one transaction:
+### Parameters
+
+Each `?` in a statement stands for a value, given in order in an array, to
+[`run`](#dbrun), [`query`](#dbquery) and [`query_one`](#dbquery_one). `[]` is for a
+statement with none. Always pass values this way: text put into the SQL itself can be read
+as SQL.
+
+| Value | Stored as |
+|---|---|
+| a `number` | an integer if it's whole (up to 2^53 either way), else a real. `nan` is stored as `NULL` |
+| a `string` | text |
+| a `boolean` | `1` or `0` |
+| `bytes` | a blob |
+| an `Option` of one of these | its value, or `NULL` for `Option::None` |
+
+A statement given more or fewer values than it has `?`s is an error: `SqliteError::Failed`
+with code `25`.
+
+### Transactions
+
+Run `begin` and `commit` with [`exec`](#dbexec), or `rollback` to undo what was done since
+`begin`. Many inserts into a file are also much faster in one transaction:
 
 ```duckstruct
 use sqlite::{ open }
@@ -216,27 +377,7 @@ db.exec(if added { "commit" } else { "rollback" })?
 print(db.query("select * from ponds", [])?.length())   // 0
 ```
 
-## `SqliteError`
-
-When something goes wrong, the `Result` is an `Err` holding a `SqliteError`:
-
-```duckstruct nocheck
-enum SqliteError {
-  Failed { code: number, message: string },  // SQLite's own error
-  TooLarge { column: string },               // an integer past 2^53, in this column
-  Mismatch { column: string, expected: string, found: string },  // `from_row`: a column that doesn't fit
-  Closed,                                    // the database was closed
-}
-```
-
-`code` is one of SQLite's [result codes](https://sqlite.org/rescode.html), such as `19`
-when a constraint fails. Too many or too few parameters is code `25`.
-
-A program that uses `sqlite` has `SqliteError` without importing it. It implements
-[`Error`](../prelude/#error), so `?` at the top level stops the program with a message
-such as `no such table: geese`.
-
-## Good to know
+### Good to know
 
 - **Other tasks wait.** A query runs to its end before anything else does, so a slow one
   in an [`http`](../http/) server holds up its other connections.
@@ -245,3 +386,10 @@ such as `no such table: geese`.
   seconds, then fails with `database is locked`.
 - **Foreign keys aren't enforced** unless you ask, which is SQLite's own default:
   `db.exec("pragma foreign_keys = on")?` after opening.
+
+## See also
+
+- [Errors](../../errors/): `Result`, `?` and the `Error` trait.
+- [`with let`](../../syntax/#closing-what-you-open-with-let): closing a database when you're
+  done with it.
+- [`json`](../json/): `Type::decode` and `Type::encode`, the same for JSON.

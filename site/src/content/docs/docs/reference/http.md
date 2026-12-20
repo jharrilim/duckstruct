@@ -1,20 +1,25 @@
 ---
 title: http
 description: HTTP/1.1 servers, with routes, path parameters, middleware, and responses as values; and a client.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
+
+HTTP/1.1 servers, built from routes, each a method, a path and a handler, with middleware
+around them; and a [`Client`](#client) that sends requests and gets the same
+[`Response`](#response) back.
 
 ```duckstruct nocheck
 use http::{ Server, Timeouts, serve, serve_on, text, html, json, send, redirect, Request, Response, Pair }
-use http::{ Part, FormError, Client, Cookie }
+use http::{ Part, FormError, Client, Cookie, ResponseStream, stream, events, Sender, Event }
 ```
 
-`http` is a builtin module: `use http::...` means this one, not an `http.ds` of your own.
-It's written in Duckstruct over [`net`](../net/), and like it needs a native build:
-see [Targets](../../cli/#targets).
+**Backends:** native only. See [Targets](../../cli/#targets). `http` is a builtin module:
+`use http::...` means this one, not an `http.ds` of your own. It's written in Duckstruct over
+[`net`](../net/), and like it needs a native build.
 
-A `Server` is built from routes, each a method, a path and a handler. A handler is an
-ordinary function: it gets a `Request` and gives back a `Response`. A
-[`Client`](#client) sends requests, and gets the same `Response` back.
+A handler is an ordinary function: it gets a [`Request`](#request) and returns a
+[`Response`](#response) (see [Handlers](#handlers) for what else it can return).
 
 ```duckstruct
 use http::{ Server, Client, text, Request }
@@ -40,35 +45,1219 @@ A real program serves on a fixed address until it's stopped:
 server.listen("127.0.0.1:8080").await?
 ```
 
-## Building a server
+## Index
 
-`Server {}` is a server with nothing set: each of its fields has a
-[default](../../core-types/#default-values). Each method gives a new `Server`, so one is
-built by chaining, and building one never changes another.
+### Functions
 
-| Expression | Gives |
-|---|---|
-| `Server {}` | a server with no routes and no middleware: every request is a 404 |
-| `s.get(path, handler)`, `.post`, `.put`, `.patch`, `.delete` | `s` with a route for that method |
-| `s.route(method, path, handler)` | the same, for any method |
-| `s.middleware(m)` | `s` with `m` run on every request, after the middleware added before it |
-| `s.after(m)` | `s` with `m` run on every response [on its way out](#middleware-after-the-handler), before the ones added before it |
-| `s.handler()` | the server as one handler, giving a `Task<Result<Response, Error>>`: to test it without a socket, or to pass to `serve` |
-| `s.timeouts(limits)` | `s` with [limits](#timeouts) on how long it waits for a client |
-| `Server { max_body: n }` | a server that takes request bodies of up to `n` bytes (1 MiB if it isn't given), answering a larger one with `413`; `0` is no limit |
-| `s.listen(address)` | a `Task<Result<..., NetError>>` that serves requests until listening fails |
-| `s.listen_on(listener)` | the same, on a [`Listener`](../net/#listener) already made: listen on port `0`, then read the port it got from `address()` |
+| Name | Description |
+| --- | --- |
+| [`events`](#events) | Returns a response whose body is a stream of server-sent events, which `write` sends. |
+| [`html`](#html) | Returns a response with `body` as `text/html; charset=utf-8`. |
+| [`json`](#json) | Returns a response with `value` written as JSON, as `application/json`. |
+| [`redirect`](#redirect) | Returns an empty response sending the client to `location`. |
+| [`send`](#send) | Returns a response with any bytes as its body, and that content type. |
+| [`serve`](#serve) | Listens on `address` and serves every request with one handler, until listening fails. |
+| [`serve_on`](#serve_on) | Serves every request on a listener already made with one handler, until accepting fails. |
+| [`stream`](#stream) | Returns a response whose body `write` sends a piece at a time. |
+| [`text`](#text) | Returns a response with `body` as `text/plain; charset=utf-8`. |
 
-## Handlers
+### Types
 
-A handler is a function of a `Request` that gives any of:
+| Name | Description |
+| --- | --- |
+| [`Client`](#client) | What sends requests to servers. |
+| [`Cookie`](#cookie) | A cookie to set, for `with_cookie`. |
+| [`Event`](#event) | A server-sent event. |
+| [`FormError`](#formerror) | Why a request's body couldn't be read as a form. |
+| [`HttpError`](#httperror) | Why a client's request failed. |
+| [`Pair`](#pair) | A header's name and value, or a query parameter's. |
+| [`Part`](#part) | A part of a `multipart/form-data` body. |
+| [`Request`](#request) | A request a server got. |
+| [`Response`](#response) | A response: what a handler returns, and what a client gets back. |
+| [`ResponseStream`](#responsestream) | A response whose body is read as it arrives. |
+| [`Sender`](#sender) | What a streamed body is sent through, a piece at a time. |
+| [`Server`](#server) | A server: its routes, its middleware and its limits. |
+| [`Timeouts`](#timeouts) | How long a server waits for a client, and for its own handlers, in milliseconds. |
+
+## Functions
+
+### `events`
+
+```duckstruct nocheck
+f events<T>(write: f(Sender): Task<T>): Response
+```
+
+Returns a response whose body is a stream of server-sent events, which `write` sends. A
+browser's `EventSource` reads
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
+
+It's [`stream`](#stream) with status 200 and content type `text/event-stream`, and a
+`cache-control: no-cache` header. `write` sends each [`Event`](#event) with
+[`Sender.event`](#senderevent). See [Streaming a response](#streaming-a-response) for when
+`write` runs and what ends it, and [`ResponseStream.next_event`](#responsestreamnext_event)
+for reading the events in a client.
+
+```duckstruct
+use http::{ Server, Sender, Event, Request, events }
+use net::{ listen }
+use time::{ sleep }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/ticks", f(req: Request) = events(f(out: Sender) =
+    for n in 1..4 |0| |sent| {
+      out.event(Event { data: "tick ${n}", event: "tick", id: "${n}" }).await?
+      sleep(1000).await
+      sent + 1
+    }))
+  .listen_on(listener)
+listener.close()
+```
+
+### `html`
+
+```duckstruct nocheck
+f html(status: number, body: string): Response
+```
+
+Returns a response with `body` as `text/html; charset=utf-8`.
+
+### `json`
+
+```duckstruct nocheck
+f json(status: number, value: Json): Response
+```
+
+Returns a response with `value` written as JSON, as `application/json`. It's written with
+[`json::stringify`](../json/#writing).
+
+```duckstruct
+use http::{ json }
+
+// A type of your own, written as JSON with its `to_json`.
+struct Note { id: string, title: string }
+
+let res = json(200, Note::to_json(Note { id: "1", title: "eggs" }))
+print(res.body.to_text_lossy())   // {"id":"1","title":"eggs"}
+```
+
+A plain object needs no type of its own: [`json::to_json`](../json/#writing-any-value)
+writes any value, so `json(200, to_json({ ok: true, count: 3 }))` sends `{"count":3,"ok":true}`.
+
+### `redirect`
+
+```duckstruct nocheck
+f redirect(status: number, location: string): Response
+```
+
+Returns an empty response sending the client to `location`. `status` is 301, 302, 303, 307
+or 308, and `location` is sent as the `location` header.
+
+```duckstruct
+use http::{ redirect }
+
+let moved = redirect(301, "/notes").with_header("cache-control", "no-store")
+print(moved.headers.length())     // 2
+```
+
+### `send`
+
+```duckstruct nocheck
+f send(status: number, body: bytes, content_type: string): Response
+```
+
+Returns a response with any bytes as its body, and that content type.
+
+### `serve`
+
+```duckstruct nocheck
+f serve(
+  address: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Task<Result<number, NetError>>
+```
+
+Listens on `address` and serves every request with one handler, until listening fails. It's
+for a program that routes by itself: [`Server.listen`](#serverlisten) is
+`serve(address, s.handler())`, with the server's own limits.
+
+`serve` uses the default [`Timeouts`](#timeouts) and `max_body`.
+
+### `serve_on`
+
+```duckstruct nocheck
+f serve_on(
+  listener: Listener,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Task<Result<number, NetError>>
+```
+
+Serves every request on a listener already made with one handler, until accepting fails. Each
+connection is served in a task of its own, and it ends when the
+[`Listener`](../net/#listener) is closed.
+
+`serve_on` uses the default [`Timeouts`](#timeouts) and `max_body`.
+
+### `stream`
+
+```duckstruct nocheck
+f stream<T>(status: number, content_type: string, write: f(Sender): Task<T>): Response
+```
+
+Returns a response whose body `write` sends a piece at a time. Each piece goes to the client
+as soon as it's sent: a long job's progress, a model's answer as it's generated, or a feed of
+events that stays open.
+
+`write` is given a [`Sender`](#sender), whose [`send`](#sendersend) sends a piece at once. It
+starts at once, when `stream` is called; see [Streaming a response](#streaming-a-response)
+for the rest. It has to return a value, as below: one that ends in `print(...)` doesn't.
+
+```duckstruct
+use http::{ Server, Sender, Request, stream }
+use net::{ listen }
+use time::{ sleep }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/progress", f(req: Request) = stream(200, "text/plain", f(out: Sender) =
+    for step in 1..4 |0| |sent| {
+      out.send("step ${step} of 3\n").await?
+      sleep(100).await
+      sent + 1
+    }))
+  .listen_on(listener)
+listener.close()
+```
+
+### `text`
+
+```duckstruct nocheck
+f text(status: number, body: string): Response
+```
+
+Returns a response with `body` as `text/plain; charset=utf-8`.
+
+## Types
+
+### `Client`
+
+```duckstruct nocheck
+pub struct Client {
+  base: string = "",              // what a URL starting with `/` is added to, such as "http://127.0.0.1:8080"
+  headers: [Pair] = [],           // sent with every request
+  timeout: number = 30000,        // how long a request may take, in milliseconds; 0 is no limit
+  max_body: number = 16777216,    // the most bytes a response's body may have; 0 is no limit
+  follow_redirects: number = 0,   // how many redirects one request follows; 0 follows none
+}
+```
+
+What sends requests to servers. `Client {}` is one with nothing set, and each field can be
+given when it's built.
+
+- `timeout` runs from looking up the host to the end of the response (of the last request,
+  when [redirects](#redirects) are followed).
+- `max_body` doesn't limit a [`download`](#clientdownload), which writes its body to a file
+  instead, nor an [`open`](#clientopen) response.
+
+Each request returns a `Task<Result<Response, HttpError>>`. **Any response is an `Ok`**,
+whatever its status: a 404 is an answer, so check `res.status`. A redirect isn't followed
+unless the client's `follow_redirects` says so: it's a response with a `location` header. See
+[Sending requests](#sending-requests) for URLs, HTTPS, and connections being used again.
+
+```duckstruct
+use http::{ Server, Client, json, Request, Response }
+use net::{ listen }
+
+struct Duck { name: string, quacks: number }
+
+// Answers with the JSON it was sent.
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .post("/ducks", f(req: Request) = Response { status: 201, headers: [], body: req.body })
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address(), timeout: 5000 }
+  .with_header("authorization", "duck")
+let res = client.post("/ducks", Duck::to_json(Duck { name: "Dot", quacks: 3 })).await?
+
+print(res.status)                         // 201
+print(Duck::decode(res.text()?)?.name)    // Dot
+listener.close()
+```
+
+#### `Client.delete`
+
+```duckstruct nocheck
+f delete(self, url: string): Task<Result<Response, HttpError>>
+f delete(self, url: string, body: Json): Task<Result<Response, HttpError>>
+```
+
+Sends a `DELETE` request, with no body, or with a `Json` value for servers that read one.
+
+#### `Client.download`
+
+```duckstruct nocheck
+f download(self, url: string, path: string): Task<Result<Response, HttpError>>
+```
+
+Sends a `GET`, and writes the body to the file at `path` as it comes, following redirects as
+the client does.
+
+If the response's status is a 2xx, its body is written to the file. The body is never held
+whole, so it can be as large as the disk allows, and `max_body` doesn't apply. The file is
+written as `path` + `.part` and moved to `path` once all of it has come, so `path` never holds
+part of a body. If the download fails part of the way, the `.part` file is removed.
+
+The response is returned without its body. A response with any other status is returned as
+[`get`](#clientget) returns it, its body held, and no file is written.
+
+`timeout` covers the whole download, so give a large file a large one, or `0`.
+
+**Errors:** as [`get`](#clientget), and `HttpError::File` for a file that can't be written,
+such as one in a folder that isn't there.
+
+```duckstruct
+use http::{ Server, Client, send, text, Request }
+use net::{ listen }
+use file::{ read }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/duck.txt", f(req: Request) = send(200, "quack".repeat(1000).to_bytes(), "text/plain"))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address(), timeout: 0, follow_redirects: 5 }
+let res = client.download("/duck.txt", "duck.txt").await?
+print(res.status)                               // 200
+print(read("duck.txt").await?.length())         // 5000
+print(client.download("/goose.txt", "goose.txt").await?.status)   // 404
+listener.close()
+```
+
+#### `Client.get`
+
+```duckstruct nocheck
+f get(self, url: string): Task<Result<Response, HttpError>>
+f get(self, url: string, body: Json): Task<Result<Response, HttpError>>
+```
+
+Sends a `GET` request, with no body, or with a `Json` value for servers that read one.
+
+**Errors:** an [`HttpError`](#httperror): the URL isn't one the client can send to, the
+connection failed or took longer than `timeout`, what came back isn't HTTP/1.1, the body is
+larger than `max_body`, or there were more redirects than `follow_redirects`.
+
+#### `Client.open`
+
+```duckstruct nocheck
+f open(self, method: string, url: string, body: bytes = b"", content_type: string = ""): Task<Result<ResponseStream, HttpError>>
+```
+
+Sends a request, as [`request`](#clientrequest) does, and returns the response as soon as its
+status and headers have come: a [`ResponseStream`](#responsestream), whose body is read as it
+arrives.
+
+Use it for a body that's sent over time, such as a model's answer, or one too large to hold.
+
+- **`timeout` is for getting the status and headers.** The body's reads have no limit, so a
+  long answer can take as long as it takes; to give up on one, put the reading in a
+  [`time::within`](../time/#within).
+- **`max_body` doesn't apply**, as none of the body is held but what you read.
+- **Redirects aren't followed**: a redirect is returned as it is.
+- **The connection is the response's own.** Close it when you're done (`with let` does, as
+  below); one left open stays open. It's never kept for another request.
+
+```duckstruct
+use http::{ Server, Client, Sender, Event, Request, events }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/words", f(req: Request) = events(f(out: Sender) =
+    for word in ["streamed", "a", "word", "at", "a", "time"] |0| |sent| {
+      out.event(Event { data: word }).await?
+      sent + 1
+    }))
+  .listen_on(listener)
+
+let client = Client { base: "http://" + listener.address() }
+let said = with let res = (client.open("GET", "/words").await?) {
+  print(res.status)   // 200
+  while true |""| |text| {
+    match res.next_event().await? {
+      Option::Some { value } => if text == "" { value.data } else { text + " " + value.data },
+      Option::None => break text,
+    }
+  }
+}
+print(said)   // streamed a word at a time
+listener.close()
+```
+
+#### `Client.patch`
+
+```duckstruct nocheck
+f patch(self, url: string, body: Json): Task<Result<Response, HttpError>>
+```
+
+Sends a `PATCH` request with a `Json` value, with `content-type: application/json`.
+
+#### `Client.post`
+
+```duckstruct nocheck
+f post(self, url: string, body: Json): Task<Result<Response, HttpError>>
+```
+
+Sends a `POST` request with a `Json` value, with `content-type: application/json`.
+
+#### `Client.put`
+
+```duckstruct nocheck
+f put(self, url: string, body: Json): Task<Result<Response, HttpError>>
+```
+
+Sends a `PUT` request with a `Json` value, with `content-type: application/json`.
+
+#### `Client.request`
+
+```duckstruct nocheck
+f request(self, method: string, url: string, body: bytes = b"", content_type: string = ""): Task<Result<Response, HttpError>>
+```
+
+Sends a request with any method and any bytes. `body` can be left out, and so can
+`content_type`, which sends no `content-type` header.
+
+#### `Client.set_header`
+
+```duckstruct nocheck
+f set_header(self, name: string, value: string): Client
+```
+
+Returns a new `Client` that sends this header in place of any of that name.
+
+#### `Client.with_header`
+
+```duckstruct nocheck
+f with_header(self, name: string, value: string): Client
+```
+
+Returns a new `Client` that sends one more header.
+
+### `Cookie`
+
+```duckstruct nocheck
+pub struct Cookie {
+  name: string,
+  value: string,
+  path: string = "/",        // sent with requests under this path ("" for the browser's default)
+  domain: string = "",       // and to this domain's subdomains; "" for this host only
+  max_age: number = -1,      // seconds to keep it; below 0, until the browser closes
+  http_only: boolean = true, // hidden from scripts in the page
+  secure: boolean = false,   // sent only over HTTPS
+  same_site: string = "Lax", // "Lax", "Strict" or "None"
+}
+```
+
+A cookie to set, for `with_cookie`. A browser keeps a cookie a response sets, and sends it
+back with each request to the site. [`Request.cookie`](#requestcookie) reads one;
+[`Response.with_cookie`](#responsewith_cookie) sets one, and
+[`Response.clear_cookie`](#responseclear_cookie) tells the browser to drop it.
+
+- A value can be any text: it's percent-encoded in the header and decoded when read, so a
+  `;`, a space or a line break in it can't end it or start another header. Quotes around a
+  value sent are taken off.
+- `same_site` decides whether the browser sends the cookie with requests another site
+  starts: with `"Lax"` only when following a link here, with `"Strict"` never, with
+  `"None"` always, which browsers allow only with `secure`. `"Lax"` keeps another site's
+  forms from posting as your logged-in user.
+- Turn `secure` on for a site served over HTTPS. It's off by default so that a server on
+  `http://localhost` works.
+
+A cookie comes back as the browser has it, and anyone can change what their browser has. To
+know who's logged in, sign what's in it: see the guide
+[Logging in with a signed cookie](../../../guide/http-login-cookie/).
+
+**Stops the program**, with a message, when a cookie is set with a name that isn't an HTTP
+token (letters, digits and ``!#$%&'*+-.^_`|~``), a `;` or a control character in its path or
+domain, a `same_site` other than those three, or `"None"` without `secure`: they're written in
+the code, not sent.
+
+### `Event`
+
+```duckstruct nocheck
+pub struct Event {
+  data: string,          // a line break in it is sent as another `data:` line
+  event: string = "",    // the event's type
+  id: string = "",
+  retry: number = 0,     // how long a browser should wait before connecting again, in milliseconds
+}
+```
+
+A server-sent event. [`Sender.event`](#senderevent) sends one, as the format says: `event`,
+`id` and `retry` are sent only if they're set. One [read](#responsestreamnext_event) has `""`
+and 0 for those that weren't sent.
+
+### `FormError`
+
+```duckstruct nocheck
+pub struct FormError { reason: string }
+```
+
+Why a request's body couldn't be read as a form. [`Request.form`](#requestform) and
+[`Request.multipart`](#requestmultipart) return it. It implements [`Error`](../prelude/#error), and its
+`message()` is `reason`, which says which of these it was:
+
+- `the body isn't application/x-www-form-urlencoded: ` (or `multipart/form-data: `), then
+  `it has no content-type`, `its content-type is ...`, or why the content type doesn't parse;
+- `the form: ` and why it isn't UTF-8;
+- `the multipart body's content-type has no boundary`;
+- ``the multipart body has no `--boundary` line``, or ``doesn't end with `--boundary--` ``;
+- a part that has no `content-disposition`, isn't `form-data`, has no `name`, has headers that
+  don't end or a header with no name, or a delimiter with more on its line.
+
+### `HttpError`
+
+```duckstruct nocheck
+enum HttpError {
+  Network { error: NetError },                   // couldn't connect or trust it, timed out
+  InvalidUrl { url: string },
+  InvalidRequest { problem: string },            // a line break in a header, say
+  BadResponse { url: string, problem: string },  // what came back isn't HTTP/1.1
+  TooLarge { url: string },                      // more than `max_body`
+  TooManyRedirects { url: string },              // more than `follow_redirects`, the last from `url`
+  File { error: FileError },                     // a download couldn't write its file
+}
+```
+
+Why a client's request failed. A program that uses `http` has `HttpError` without importing
+it, and [`NetError`](../net/#neterror) and [`FileError`](../file/#fileerror) with it. Like
+them, `HttpError` implements [`Error`](../prelude/#error). Its `message()` is:
+
+| Variant | `message()` |
+| --- | --- |
+| `Network`, `File` | the error's own message |
+| `InvalidUrl` | `not an http:// or https:// URL: ` and the URL |
+| `InvalidRequest` | the problem |
+| `BadResponse` | `bad response from `, the URL, `: ` and the problem |
+| `TooLarge` | `the response is too large: ` and the URL |
+| `TooManyRedirects` | `too many redirects, the last from ` and the URL |
+
+A request that took longer than `timeout` is a `NetError::TimedOut`:
+
+```duckstruct
+use http::{ Client }
+use net::{ listen }
+
+// It takes connections, but never answers them.
+let silent = listen("127.0.0.1:0").await?
+
+let hasty = Client { timeout: 100 }
+match hasty.get("http://" + silent.address()).await {
+  Result::Ok { value } => print(value.status),
+  Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => print("too slow"),
+  Result::Err { error } => print(error.message()),
+}   // too slow
+silent.close()
+```
+
+### `Pair`
+
+```duckstruct nocheck
+pub struct Pair { name: string, value: string }
+```
+
+A header's name and value, or a query parameter's. It's the [`url`](../url/#pair) module's
+`Pair`, and comes with `http`, so a program that uses it can write `Pair` without importing
+it.
+
+### `Part`
+
+```duckstruct nocheck
+pub struct Part {
+  name: string,                // the field's name
+  filename: Option<string>,    // the file's name, if it's a file; `Some("")` when none was chosen
+  content_type: string,        // the part's media type: `text/plain` if it says none
+  headers: [Pair],             // the part's own headers, as sent
+  body: bytes,                 // as sent: a file's bytes, or a field's value
+}
+```
+
+A part of a `multipart/form-data` body. [`Request.multipart`](#requestmultipart) returns one
+for each field of a form, a file or not.
+
+#### `Part.text`
+
+```duckstruct nocheck
+f text(self): Result<string, TextError>
+```
+
+Returns the part's body as text.
+
+**Errors:** a [`TextError`](../prelude/#texterror) when the body isn't UTF-8.
+
+### `Request`
+
+```duckstruct nocheck
+pub struct Request {
+  method: string,   // "GET", in capitals
+  target: string,   // the path and query as sent, not decoded
+  path: string,     // the path, decoded
+  query: [Pair],    // the query's names and values, decoded, in order
+  headers: [Pair],  // as sent, in order
+  body: bytes,
+  params: [Pair],   // the route's parameters, filled in by the router
+  remote: string,   // the client's address
+  received: f64 = 0.0,  // when the server started reading it, as `time::monotonic()` returns
+}
+```
+
+A request a server got. A handler and a middleware are given one; a test can make one by
+hand, and pass it to [`Server.handler`](#serverhandler).
+
+`received` is when the server started reading the request, as
+[`time::monotonic()`](../time/#monotonic) returns, so an access log can say how long each
+took: `monotonic() - req.received`. It's `0` in a `Request` made by hand.
+
+#### `Request.cookie`
+
+```duckstruct nocheck
+f cookie(self, name: string): Option<string>
+```
+
+Returns the value of the cookie of that name the browser sent, decoded (see
+[`Cookie`](#cookie)).
+
+```duckstruct
+use http::{ Request, Pair }
+
+let req = Request {
+  method: "GET", target: "/", path: "/", query: [], body: b"", params: [], remote: "",
+  headers: [Pair { name: "cookie", value: "theme=dark; lang=en" }],
+}
+print(req.cookie("lang"))            // Option::Some { value: "en" }
+print(req.cookies().length())        // 2
+```
+
+#### `Request.cookies`
+
+```duckstruct nocheck
+f cookies(self): [Pair]
+```
+
+Returns every cookie the browser sent, in order.
+
+#### `Request.form`
+
+```duckstruct nocheck
+f form(self): Result<[Pair], FormError>
+```
+
+Returns the names and values of the fields an HTML form sent in the body, decoded, in order.
+
+The body is `application/x-www-form-urlencoded`, as a form without a file sends it, read as
+[`url::parse_query`](../url/#parse_query) reads a query (`+` is a space). A name sent without
+`=` has the value `""`. See [Forms](#forms) for an example.
+
+**Errors:** a [`FormError`](#formerror) when the `content-type` is another (or there's none),
+or the body isn't UTF-8.
+
+#### `Request.header`
+
+```duckstruct nocheck
+f header(self, name: string): Option<string>
+```
+
+Returns the header's value, the first if it's repeated. Names are matched without regard to
+case.
+
+#### `Request.header_values`
+
+```duckstruct nocheck
+f header_values(self, name: string): [string]
+```
+
+Returns the value of every header of that name, in the order sent.
+
+#### `Request.multipart`
+
+```duckstruct nocheck
+f multipart(self): Result<[Part], FormError>
+```
+
+Returns the parts of a `multipart/form-data` body, in order: what a form with a file
+(`enctype="multipart/form-data"`) sends, one [`Part`](#part) per field. See [Forms](#forms) for
+an example.
+
+**Errors:** a [`FormError`](#formerror) when the `content-type` is another (or there's none),
+or the body doesn't parse: no `boundary`, no closing `--boundary--`, or a part without a
+`form-data` disposition and a `name`.
+
+#### `Request.param`
+
+```duckstruct nocheck
+f param(self, name: string): string
+```
+
+Returns a route parameter, or `""` if the route has none of that name. `:name` in a route's
+path is read with `req.param("name")`, and a `*` at its end with `req.param("*")`: see
+[Routes](#routes).
+
+#### `Request.query_value`
+
+```duckstruct nocheck
+f query_value(self, name: string): Option<string>
+```
+
+Returns a query parameter's value, the first if it's repeated.
+
+#### `Request.text`
+
+```duckstruct nocheck
+f text(self): Result<string, TextError>
+```
+
+Returns the body as text.
+
+**Errors:** a [`TextError`](../prelude/#texterror) when the body isn't UTF-8.
+
+### `Response`
+
+```duckstruct nocheck
+pub struct Response {
+  status: number,
+  headers: [Pair],
+  body: bytes,
+  streams: [Streamed] = [],   // for a body sent over time, by `stream`: leave it out
+}
+```
+
+A response: what a handler returns, and what a client gets back. [`text`](#text),
+[`html`](#html), [`json`](#json), [`send`](#send) and [`redirect`](#redirect) make one, and its
+methods return a copy with a header or a cookie more.
+
+The server adds `content-length`, and `connection: close` when the connection is closing. It
+leaves out any `content-length`, `transfer-encoding` or `connection` a response already has,
+so a handler can return a [`Client`](#client)'s response as its own. Only an answer to `HEAD`
+with no body keeps its `content-length`.
+
+A response with a line break in a header's value, or a name that can't be a header's, isn't
+sent: the client gets `500 Internal Server Error`, and stderr says which header it was.
+Otherwise text from a request, such as where to redirect to, could add headers of its own.
+
+#### `Response.clear_cookie`
+
+```duckstruct nocheck
+f clear_cookie(self, name: string, path: string = "/", domain: string = ""): Response
+```
+
+Returns the response with a `set-cookie` header telling the browser to drop the cookie of that
+name. It has to be given the path and domain the cookie was set with. See
+[`with_cookie`](#responsewith_cookie) for an example.
+
+#### `Response.header`
+
+```duckstruct nocheck
+f header(self, name: string): Option<string>
+```
+
+Returns the header's value, the first if it's repeated. Names are matched without regard to
+case.
+
+#### `Response.header_values`
+
+```duckstruct nocheck
+f header_values(self, name: string): [string]
+```
+
+Returns the value of every header of that name, in order.
+
+#### `Response.set_header`
+
+```duckstruct nocheck
+f set_header(self, name: string, value: string): Response
+```
+
+Returns the response with this header in place of any of that name. Use it for a header there
+should be only one of, such as a `content-type` other than the one `text` sets; see
+[`with_header`](#responsewith_header).
+
+#### `Response.text`
+
+```duckstruct nocheck
+f text(self): Result<string, TextError>
+```
+
+Returns the body as text.
+
+**Errors:** a [`TextError`](../prelude/#texterror) when the body isn't UTF-8.
+
+#### `Response.with_cookie`
+
+```duckstruct nocheck
+f with_cookie(self, c: Cookie): Response
+```
+
+Returns the response with a `set-cookie` header for `c`, beside any others.
+
+**Stops the program** for a cookie that can't be set: see [`Cookie`](#cookie).
+
+```duckstruct
+use http::{ text, Cookie }
+
+let res = text(200, "saved")
+  .with_cookie(Cookie { name: "theme", value: "dark", max_age: 31536000 })
+  .clear_cookie("old")
+for v in res.header_values("set-cookie") print(v)
+// theme=dark; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax
+// old=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax
+```
+
+#### `Response.with_header`
+
+```duckstruct nocheck
+f with_header(self, name: string, value: string): Response
+```
+
+Returns the response with one more header, even if it already has some of that name.
+
+A header's name can be sent more than once, as `set-cookie` is for each cookie
+([`with_cookie`](#responsewith_cookie) adds those). Add those with `with_header`, and use
+[`set_header`](#responseset_header) for one there should be only one of:
+
+```duckstruct
+use http::{ text, Response }
+
+let res = text(200, "body { color: teal }")
+  .set_header("content-type", "text/css")
+  .with_header("set-cookie", "theme=dark")
+  .with_header("set-cookie", "lang=en")
+
+print(res.header_values("content-type").join(", "))   // text/css
+print(res.header_values("Set-Cookie").join(", "))     // theme=dark, lang=en
+print(res.header_values("location").length())         // 0
+```
+
+### `ResponseStream`
+
+```duckstruct nocheck
+pub struct ResponseStream { status: number, headers: [Pair], url: string, conn: Connection }
+```
+
+A response whose body is read as it arrives. [`Client.open`](#clientopen) returns one. Its
+`status` and `headers` are a [`Response`](#response)'s.
+
+Each read returns a task of a `Result` with an [`HttpError`](#httperror). The reads take the
+body alone, however it's sent: by its `content-length`, in chunks, which they put back
+together, or up to the end of the connection.
+
+**Errors:** `HttpError::BadResponse` for a body that ends before its length says, or chunks
+that don't parse.
+
+#### `ResponseStream.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the connection. `with let` does it when its block ends.
+
+#### `ResponseStream.header`
+
+```duckstruct nocheck
+f header(self, name: string): Option<string>
+```
+
+Returns the header's value, as [`Response.header`](#responseheader) does.
+
+#### `ResponseStream.header_values`
+
+```duckstruct nocheck
+f header_values(self, name: string): [string]
+```
+
+Returns the value of every header of that name, as
+[`Response.header_values`](#responseheader_values) does.
+
+#### `ResponseStream.next_event`
+
+```duckstruct nocheck
+f next_event(self): Task<Result<Option<Event>, HttpError>>
+```
+
+Returns the next server-sent [`Event`](#event), or `None` at the end of the body.
+
+It reads the
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
+format: an event's `data` lines are joined with line breaks, comments are passed over, and an
+event with no `data` isn't one. Its `event` and `id` are `""`, and its `retry` 0, when they
+weren't sent. See [`Client.open`](#clientopen) for an example.
+
+#### `ResponseStream.read`
+
+```duckstruct nocheck
+f read(self): Task<Result<Option<bytes>, HttpError>>
+```
+
+Returns what has arrived of the body, or `None` at its end.
+
+#### `ResponseStream.read_all`
+
+```duckstruct nocheck
+f read_all(self): Task<Result<bytes, HttpError>>
+```
+
+Returns the rest of the body.
+
+#### `ResponseStream.read_line`
+
+```duckstruct nocheck
+f read_line(self): Task<Result<Option<string>, HttpError>>
+```
+
+Returns the next line without its line break (`\n` or `\r\n`), or `None` at the end.
+
+### `Sender`
+
+```duckstruct nocheck
+pub struct Sender { conn: Connection }
+```
+
+What a streamed body is sent through, a piece at a time. [`stream`](#stream) and
+[`events`](#events) give one to their `write`.
+
+#### `Sender.event`
+
+```duckstruct nocheck
+f event(self, e: Event): Task<Result<number, NetError>>
+```
+
+Sends a server-sent [`Event`](#event) at once.
+
+It's written as the format says: a line break in `data` is another `data:` line, and `event`,
+`id` and `retry` are sent only if they're set. A comment, which a browser passes over, is
+`out.send(": ping\n\n")`: one now and then keeps a connection that's otherwise quiet from being
+closed by something in between.
+
+#### `Sender.send`
+
+```duckstruct nocheck
+f send(self, text: string): Task<Result<number, NetError>>
+```
+
+Sends `text` at once, and returns how many bytes it was.
+
+**Errors:** a [`NetError`](../net/#neterror) once the client has gone.
+
+#### `Sender.send_bytes`
+
+```duckstruct nocheck
+f send_bytes(self, data: bytes): Task<Result<number, NetError>>
+```
+
+Sends `data` at once, as [`send`](#sendersend) does text.
+
+### `Server`
+
+```duckstruct nocheck
+pub struct Server {
+  routes: [Route] = [],          // added with `route`, `get`, `post`, ...
+  stages: [f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>] = [],   // added with `middleware`
+  limits: Timeouts = Timeouts {},   // set with `timeouts`
+  finishers: [f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>] = [],   // added with `after`
+  max_body: number = 1048576,    // the most bytes a request's body may have; 0 is no limit
+}
+```
+
+A server: its routes, its middleware and its limits. `Server {}` is a server with nothing set:
+each of its fields has a [default](../../core-types/#default-values), so it has no routes and
+no middleware, and every request is a 404.
+
+Each method returns a new `Server`, so one is built by chaining, and building one never
+changes another. Of the fields, only `max_body` is given when it's built: `Server { max_body: n }`
+takes request bodies of up to `n` bytes (1 MiB if it isn't given), answering a larger one,
+however it's sent, with `413`.
+
+#### `Server.after`
+
+```duckstruct nocheck
+f after(self, finish: f(Request, Response): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>): Server
+```
+
+Returns the server with `finish` run on every response on its way out, before the ones added
+before it.
+
+It's for adding headers to every answer, logging each request, or changing the server's own
+pages. `finish` is given the `Request` and the `Response`, and returns the response to send,
+changed or not. Like a handler, it can wait and can fail.
+
+- **Every answer goes through it:** a route's, the router's 404 and 405, a middleware's own
+  (such as one answering a CORS preflight `OPTIONS`), and the 500 for an `Err`, whose message
+  is on stderr before the middleware after sees the 500.
+- **The last added runs first,** as if each wrapped the ones added after it. So a logger added
+  first sees the final response.
+- **An `Err` from one is a 500** too, and the ones added before it still get it.
+- **It gets the request as it arrived,** not as middleware before the handler changed it.
+- **The server's own answers to a broken or slow request don't go through it:** a 400, 408 or
+  431 for a request it couldn't read, and the 503 when `handler` [time](#timeouts) runs out.
+  It counts toward that time.
+- **A [streamed](#streaming-a-response) response** reaches it before any of the body is sent.
+
+With middleware after, [`handler`](#serverhandler) is always `Ok`: an `Err` has already become
+a 500. The guide [Middleware in an HTTP server](../../../guide/http-middleware/) uses it for
+CORS headers and an access log.
+
+```duckstruct
+use http::{ Server, text, Request, Response }
+
+// CORS and security headers on every answer.
+f headers(req: Request, res: Response): Response =
+  res.set_header("access-control-allow-origin", "*").set_header("x-content-type-options", "nosniff")
+
+let server = Server {}
+  .get("/", f(req: Request) = text(200, "quack"))
+  .after(headers)
+
+f ask(path: string) {
+  let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
+  match server.handler()(req).await {
+    Result::Ok { value } => print(value.header("access-control-allow-origin")),
+    Result::Err { error } => print(error.message()),
+  }
+}
+ask("/").await         // Option::Some { value: "*" }
+ask("/nowhere").await  // Option::Some { value: "*" }
+```
+
+#### `Server.delete`
+
+```duckstruct nocheck
+f delete(
+  self,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for `DELETE` requests to `path`. It's
+`s.route("DELETE", path, handle)`.
+
+#### `Server.get`
+
+```duckstruct nocheck
+f get(
+  self,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for `GET` requests to `path`. It's
+`s.route("GET", path, handle)`, and answers `HEAD` too: see [Routes](#routes).
+
+#### `Server.handler`
+
+```duckstruct nocheck
+f handler(self): f(Request): Task<Result<Response, Error>>
+```
+
+Returns the server as one handler: its middleware, then its routing, then its middleware after.
+
+Call it with a request to test a server without a socket, or pass it to [`serve`](#serve). It
+has no [limits](#timeouts). See [Handlers](#handlers) for an example.
+
+#### `Server.listen`
+
+```duckstruct nocheck
+f listen(self, address: string): Task<Result<number, NetError>>
+```
+
+Listens on `address` and serves requests until listening fails.
+
+**Errors:** a [`NetError`](../net/#neterror) when it can't listen on `address`, or accepting
+fails.
+
+#### `Server.listen_on`
+
+```duckstruct nocheck
+f listen_on(self, listener: Listener): Task<Result<number, NetError>>
+```
+
+Serves requests on a [`Listener`](../net/#listener) already made, until accepting fails. Listen
+on port `0`, then read the port it got from `address()`, as the example at the
+[top of the page](#index) does.
+
+#### `Server.middleware`
+
+```duckstruct nocheck
+f middleware(self, stage: f(Request): Request | Response | Task<Request | Response> | Result<Request | Response, Error> | Task<Result<Request | Response, Error>>): Server
+```
+
+Returns the server with `stage` run on every request before the routes, after the middleware
+added before it.
+
+`stage` returns either the request to pass on, changed or not, or a `Response`, which answers
+the request: the middleware after it and the routes don't run. Like a handler, it can wait and
+can fail, and an `Err` from it is a 500. Its error must implement `Error`, as a handler's must.
+The middleware runs in the order added, each given the request the one before passed on.
+
+A middleware doesn't see the response. For that, use [`after`](#serverafter). The guide
+[Middleware in an HTTP server](../../../guide/http-middleware/) puts several together.
+
+```duckstruct
+use http::{ Server, text, Request, Pair }
+
+// Answers `/admin` itself unless the request says who's asking.
+f signed_in(req: Request) =
+  if !req.path.starts_with("/admin") { req }
+  else match req.header("authorization") {
+    Option::Some { value } => req,
+    Option::None => text(401, "sign in"),
+  }
+
+let server = Server {}
+  .middleware(signed_in)
+  .get("/admin", f(req: Request) = text(200, "welcome"))
+
+f status(headers: [Pair]) {
+  let req = Request { method: "GET", target: "/admin", path: "/admin", query: [], headers, body: b"", params: [], remote: "test" }
+  match server.handler()(req).await {
+    Result::Ok { value } => print(value.status),
+    Result::Err { error } => print(error.message()),
+  }
+}
+status([]).await                                                // 401
+status([Pair { name: "Authorization", value: "duck" }]).await   // 200
+```
+
+#### `Server.patch`
+
+```duckstruct nocheck
+f patch(
+  self,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for `PATCH` requests to `path`. It's
+`s.route("PATCH", path, handle)`.
+
+#### `Server.post`
+
+```duckstruct nocheck
+f post(
+  self,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for `POST` requests to `path`. It's
+`s.route("POST", path, handle)`.
+
+#### `Server.put`
+
+```duckstruct nocheck
+f put(
+  self,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for `PUT` requests to `path`. It's
+`s.route("PUT", path, handle)`.
+
+#### `Server.route`
+
+```duckstruct nocheck
+f route(
+  self,
+  method: string,
+  path: string,
+  handle: f(Request): Response | Task<Response> | Result<Response, Error> | Task<Result<Response, Error>>,
+): Server
+```
+
+Returns the server with a route for any method. `method` is matched in capitals, and `handle`
+is a [handler](#handlers). See [Routes](#routes) for how paths are matched.
+
+#### `Server.timeouts`
+
+```duckstruct nocheck
+f timeouts(self, limits: Timeouts): Server
+```
+
+Returns the server with [limits](#timeouts) of your own on how long it waits for a client, and
+for its handlers. A limit left out of `Timeouts { ... }` keeps its default.
+
+```duckstruct
+use http::{ Server, text, Request, Timeouts }
+
+let server = Server {}
+  .timeouts(Timeouts { idle: 5000 })
+  .get("/", f(req: Request) = text(200, "quack"))
+```
+
+### `Timeouts`
+
+```duckstruct nocheck
+pub struct Timeouts {
+  idle: number = 60000,       // for a connection's next request: its first line
+  request: number = 30000,    // for the rest of the request, however steadily it's arriving
+  response: number = 30000,   // for the client to take more of a response
+  handler: number = 0,        // for the program's own answer, middleware included
+}
+```
+
+How long a server waits for a client, and for its own handlers, in milliseconds. The server
+doesn't wait for a client for ever, nor for your own code if you say so. `0` is no limit.
+[`Server.timeouts`](#servertimeouts) sets them; [`serve`](#serve) and [`serve_on`](#serve_on)
+use the defaults.
+
+| Limit | Default | How long the server waits | What happens then |
+|---|---|---|---|
+| `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
+| `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
+| `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
+| `handler` | `0`: no limit | for your own answer: the middleware, the handler and the middleware after together, and a [streamed body](#streaming-a-response) | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed (a streamed body is cut short) |
+
+A handler that runs out of time is [cancelled](../time/#what-cancelling-does): it stops at
+an `await`, what it opened with `with let` is closed, and the tasks it started stop too,
+except those it let go. The request's method and path are written to stderr. There's no limit
+unless you set one, because stopping a handler halfway can leave something half done:
+
+```duckstruct
+use http::{ Server, text, Request, Timeouts }
+use time::{ sleep }
+
+f slow(req: Request) = {
+  sleep(60000).await
+  text(200, "at last")
+}
+
+// After ten seconds: 503, and on stderr
+// http: GET /slow: took longer than 10000 ms
+let server = Server {}
+  .timeouts(Timeouts { handler: 10000 })
+  .get("/slow", slow)
+```
+
+A handler that never waits can't be stopped, as nothing else runs until it's done.
+[`Server.handler`](#serverhandler), the server as a function, has no limits.
+
+## Notes
+
+### Handlers
+
+A handler is a function of a `Request` that returns any of:
 
 - `Response`
 - `Task<Response>`, when it awaits something
 - `Result<Response, E>`, when it uses `?`
 - `Task<Result<Response, E>>`, both
 
-`E` is whatever the handler's `?`s give, and it must implement
+`E` is whatever the handler's `?`s return, and it must implement
 [`Error`](../prelude/#error), as `FileError`, `JsonError` and `NetError` do: the server
 writes its message. A handler that fails with a plain string is an error where it's
 added to the server.
@@ -76,7 +1265,7 @@ added to the server.
 So a handler can read a file, or fail, like any other function. An `Err` that comes out
 of a handler is answered with `500 Internal Server Error`, and its message is written to
 stderr with the request's method and path; the client gets no detail. `Err` is for what
-the handler didn't plan for: one that means to answer 404 gives `text(404, ...)`.
+the handler didn't plan for: one that means to answer 404 returns `text(404, ...)`.
 
 ```duckstruct
 use http::{ Server, text, Request }
@@ -96,7 +1285,10 @@ match server.handler()(req).await {
 }
 ```
 
-## Routes
+### Routes
+
+How [`Server.route`](#serverroute), [`get`](#serverget), [`post`](#serverpost),
+[`put`](#serverput), [`patch`](#serverpatch) and [`delete`](#serverdelete) match a request:
 
 - A path is matched a segment at a time. `:name` matches any one segment, read with
   `req.param("name")`. A `*` as the last segment matches the rest of the path, none of it
@@ -130,167 +1322,16 @@ status("DELETE", "/users").await       // DELETE /users: 405 Method Not Allowed
 status("GET", "/nowhere").await        // GET /nowhere: 404 Not Found
 ```
 
-## Middleware
-
-A middleware runs on every request before the routes. It's a function of the `Request`
-that gives either the request to pass on, changed or not, or a `Response`, which answers
-the request: the middleware after it and the routes don't run. Like a handler, it can
-wait and can fail, and an `Err` from it is a 500. Its error must implement `Error`, as a
-handler's must.
-
-The middleware runs in the order added, each given the request the one before passed on.
-
-```duckstruct
-use http::{ Server, text, Request, Pair }
-
-// Passes every request on as it is.
-f logged(req: Request) {
-  print(req.method + " " + req.path)
-  req
-}
-
-// Answers `/admin` itself unless the request says who's asking.
-f signed_in(req: Request) =
-  if !req.path.starts_with("/admin") { req }
-  else match req.header("authorization") {
-    Option::Some { value } => req,
-    Option::None => text(401, "sign in"),
-  }
-
-let server = Server {}
-  .middleware(logged)
-  .middleware(signed_in)
-  .get("/admin", f(req: Request) = text(200, "welcome"))
-
-f status(headers: [Pair]) {
-  let req = Request { method: "GET", target: "/admin", path: "/admin", query: [], headers, body: b"", params: [], remote: "test" }
-  match server.handler()(req).await {
-    Result::Ok { value } => print(value.status),
-    Result::Err { error } => print(error.message()),
-  }
-}
-status([]).await                                              // GET /admin, then 401
-status([Pair { name: "Authorization", value: "duck" }]).await   // GET /admin, then 200
-```
-
-A middleware doesn't see the response. For that, add middleware after the handler.
-
-## Middleware after the handler
-
-`s.after(m)` runs `m` on every response on its way out: to add headers to every answer, log
-each request, or change the server's own pages. It's a function of the `Request` and the
-`Response`, and gives the response to send, changed or not. Like a handler, it can wait and
-can fail.
-
-```duckstruct
-use http::{ Server, text, Request, Response }
-
-// CORS and security headers on every answer.
-f headers(req: Request, res: Response): Response =
-  res.set_header("access-control-allow-origin", "*").set_header("x-content-type-options", "nosniff")
-
-// An access log line.
-f logged(req: Request, res: Response): Response = {
-  print(req.method + " " + req.path + " " + res.status)
-  res
-}
-
-let server = Server {}
-  .get("/", f(req: Request) = text(200, "quack"))
-  .after(logged)
-  .after(headers)
-
-f ask(path: string) {
-  let req = Request { method: "GET", target: path, path, query: [], headers: [], body: b"", params: [], remote: "test" }
-  match server.handler()(req).await {
-    Result::Ok { value } => print(value.header("access-control-allow-origin")),
-    Result::Err { error } => print(error.message()),
-  }
-}
-ask("/").await         // GET / 200, then Option::Some { value: "*" }
-ask("/nowhere").await  // GET /nowhere 404, then Option::Some { value: "*" }
-```
-
-- **Every answer goes through it:** a route's, the router's 404 and 405, a middleware's own
-  (such as one answering a CORS preflight `OPTIONS`), and the 500 for an `Err`, whose message
-  is on stderr before the middleware after sees the 500.
-- **The last added runs first,** as if each wrapped the ones added after it. Here `headers`
-  runs, then `logged`, which sees the final response. Add a logger first.
-- **An `Err` from one is a 500** too, and the ones added before it still get it.
-- **It gets the request as it arrived,** not as middleware before the handler changed it.
-- **The server's own answers to a broken or slow request don't go through it:** a 400, 408 or
-  431 for a request it couldn't read, and the 503 when `handler` [time](#timeouts) runs out.
-  It counts toward that time.
-
-With middleware after, `s.handler()` is always `Ok`: an `Err` has already become a 500.
-
-`req.received` is when the server started reading the request, as
-[`time::monotonic()`](../time/) gives, so an access log can say how long each took. It's `0`
-in a `Request` made by hand.
-
-```duckstruct nocheck
-f logged(req: Request, res: Response): Response = {
-  let ms = monotonic() - req.received
-  print(req.method + " " + req.path + " " + res.status + " " + ms + " ms")
-  res
-}
-```
-
-## `Request`
-
-```duckstruct nocheck
-pub struct Request {
-  method: string,   // "GET", in capitals
-  target: string,   // the path and query as sent, not decoded
-  path: string,     // the path, decoded
-  query: [Pair],    // the query's names and values, decoded, in order
-  headers: [Pair],  // as sent, in order
-  body: bytes,
-  params: [Pair],   // the route's parameters, filled in by the router
-  remote: string,   // the client's address
-  received: f64 = 0.0,  // when the server started reading it, as `time::monotonic()` gives
-}
-pub struct Pair { name: string, value: string }   // the url module's
-```
-
-| Method | Gives |
-|---|---|
-| `req.header(name)` | the header's value, an `Option<string>` (the first, if it's repeated); names are matched without regard to case |
-| `req.header_values(name)` | the value of every header of that name, a `[string]` in the order sent |
-| `req.query_value(name)` | a query parameter's value, an `Option<string>` (the first, if it's repeated) |
-| `req.param(name)` | a route parameter, a `string`; `""` if the route has none of that name |
-| `req.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
-| `req.form()` | the body as an HTML form sends it, a `Result<[Pair], FormError>` (see [Forms](#forms)) |
-| `req.multipart()` | the parts of a `multipart/form-data` body, a `Result<[Part], FormError>` (see [Forms](#forms)) |
-| `req.cookie(name)` | the value of the cookie of that name the browser sent, an `Option<string>` (see [Cookies](#cookies)) |
-| `req.cookies()` | every cookie it sent, a `[Pair]` in order |
-
 ### Forms
 
 An HTML form sends its fields in the body. Without a file, they're
-`application/x-www-form-urlencoded`: `req.form()` gives their names and values, decoded, in
-order, as [`url::parse_query`](../url/) reads a query (`+` is a space). A name sent without
-`=` has the value `""`.
+`application/x-www-form-urlencoded`, which [`Request.form`](#requestform) reads. A form with a
+file (`enctype="multipart/form-data"`) sends each field as a part, which
+[`Request.multipart`](#requestmultipart) reads. Each returns a [`FormError`](#formerror) if the
+body isn't what it reads.
 
-A form with a file (`enctype="multipart/form-data"`) sends each field as a part, and
-`req.multipart()` gives them in order:
-
-```duckstruct nocheck
-pub struct Part {
-  name: string,                // the field's name
-  filename: Option<string>,    // the file's name, if it's a file; `Some("")` when none was chosen
-  content_type: string,        // the part's media type: `text/plain` if it says none
-  headers: [Pair],             // the part's own headers, as sent
-  body: bytes,                 // as sent: a file's bytes, or a field's value
-}
-```
-
-`p.text()` gives a part's body as text, a `Result<string, TextError>`.
-
-Each gives a `FormError` if the body isn't what it reads: its `content-type` is another
-(or there's none), a form isn't UTF-8, or a multipart body doesn't parse (no `boundary`, no
-closing `--boundary--`, or a part without a `form-data` disposition and a `name`). Its
-`message()` says which.
+A form's whole body is read before the handler runs, so the server's `max_body` must allow
+for the files it takes.
 
 ```duckstruct
 use http::{ Server, Client, text, Request, Response }
@@ -325,236 +1366,37 @@ print(client.request("POST", "/login", form.to_bytes(), "text/plain").await?.sta
 listener.close()
 ```
 
-A form's whole body is read before the handler runs, so `max_body` must allow for the files
-it takes.
+### Streaming a response
 
-## Responses
-
-```duckstruct nocheck
-pub struct Response { status: number, headers: [Pair], body: bytes, streams: [Streamed] = [] }
-```
-
-(`streams` is for a [body sent over time](#streaming-a-response): leave it out.)
-
-| Function or method | Gives |
-|---|---|
-| `text(status, body: string)` | a response with `content-type: text/plain; charset=utf-8` |
-| `html(status, body: string)` | `text/html; charset=utf-8` |
-| `json(status, value: Json)` | `application/json`, written with [`json::stringify`](../json/#writing) |
-| `send(status, body: bytes, content_type: string)` | any bytes, with that content type |
-| `redirect(status, location: string)` | an empty body, with a `location` header |
-| `res.with_header(name, value)` | `res` with one more header, even if it already has that name |
-| `res.set_header(name, value)` | `res` with this header in place of any of that name |
-| `res.header(name)` | the header's value, an `Option<string>` (the first, if it's repeated); names are matched without regard to case |
-| `res.header_values(name)` | the value of every header of that name, a `[string]` in order |
-| `res.text()` | the body as text, a `Result<string, TextError>`: `Err` if it isn't UTF-8 |
-
-The server adds `content-length`, and `connection: close` when the connection is closing. It
-leaves out any `content-length`, `transfer-encoding` or `connection` a response already has,
-so a handler can give a [`Client`](#client)'s response as its own. Only an answer to `HEAD` with no body
-keeps its `content-length`.
-
-```duckstruct
-use http::{ json, redirect, Request, Response }
-
-// A type of your own, written as JSON with its `to_json`.
-struct Note { id: string, title: string }
-
-let res = json(200, Note::to_json(Note { id: "1", title: "eggs" }))
-print(res.body.to_text_lossy())   // {"id":"1","title":"eggs"}
-let moved = redirect(301, "/notes").with_header("cache-control", "no-store")
-print(moved.headers.length())     // 2
-```
-
-A plain object needs no type of its own: [`json::to_json`](../json/#writing-any-value)
-writes any value, so `json(200, to_json({ ok: true, count: 3 }))` sends `{"count":3,"ok":true}`.
-
-A header's name can be sent more than once, as `set-cookie` is for each cookie ([Cookies](#cookies)
-has `with_cookie` for those). Add those with `with_header`, and use `set_header` for one there should be only one of, such as a
-`content-type` other than the one `text` gives:
-
-```duckstruct
-use http::{ text, Response }
-
-let res = text(200, "body { color: teal }")
-  .set_header("content-type", "text/css")
-  .with_header("set-cookie", "theme=dark")
-  .with_header("set-cookie", "lang=en")
-
-print(res.header_values("content-type").join(", "))   // text/css
-print(res.header_values("Set-Cookie").join(", "))     // theme=dark, lang=en
-print(res.header_values("location").length())         // 0
-```
-
-A response with a line break in a header's value, or a name that can't be a header's, isn't
-sent: the client gets `500 Internal Server Error`, and stderr says which header it was.
-Otherwise text from a request, such as where to redirect to, could add headers of its own.
-
-## Cookies
-
-A browser keeps a cookie a response sets, and sends it back with each request to the site.
-`req.cookie(name)` reads one; `res.with_cookie(c)` sets one, and `res.clear_cookie(name)`
-tells the browser to drop it:
-
-```duckstruct nocheck
-pub struct Cookie {
-  name: string,
-  value: string,
-  path: string = "/",        // sent with requests under this path ("" for the browser's default)
-  domain: string = "",       // and to this domain's subdomains; "" for this host only
-  max_age: number = -1,      // seconds to keep it; below 0, until the browser closes
-  http_only: boolean = true, // hidden from scripts in the page
-  secure: boolean = false,   // sent only over HTTPS
-  same_site: string = "Lax", // "Lax", "Strict" or "None"
-}
-```
-
-```duckstruct
-use http::{ text, Request, Pair, Cookie }
-
-let res = text(200, "saved")
-  .with_cookie(Cookie { name: "theme", value: "dark", max_age: 31536000 })
-  .clear_cookie("old")
-for v in res.header_values("set-cookie") print(v)
-// theme=dark; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax
-// old=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax
-
-let req = Request {
-  method: "GET", target: "/", path: "/", query: [], body: b"", params: [], remote: "",
-  headers: [Pair { name: "cookie", value: "theme=dark; lang=en" }],
-}
-print(req.cookie("lang"))            // Option::Some { value: "en" }
-print(req.cookies().length())        // 2
-```
-
-- A value can be any text: it's percent-encoded in the header and decoded when read, so a
-  `;`, a space or a line break in it can't end it or start another header. Quotes around a
-  value sent are taken off.
-- `same_site` decides whether the browser sends the cookie with requests another site
-  starts: with `"Lax"` only when following a link here, with `"Strict"` never, with
-  `"None"` always, which browsers allow only with `secure`. `"Lax"` keeps another site's
-  forms from posting as your logged-in user.
-- `clear_cookie(name, path = "/", domain = "")` has to be given the path and domain the
-  cookie was set with.
-- A name that isn't an HTTP token (letters, digits and ``!#$%&'*+-.^_`|~``), a `;` or a control
-  character in a path or domain, a `same_site` other than those three, or `"None"` without
-  `secure`, stops the program with a message: they're written in the code, not sent.
-- Turn `secure` on for a site served over HTTPS. It's off by default so that a server on
-  `http://localhost` works.
-
-### A login in a signed cookie
-
-A cookie comes back as the browser has it, and anyone can change what their browser has.
-To know who's logged in, keep the user in a token [`crypto`](../crypto/#signed-tokens)'s
-`sign_token` signs, which `verify_token` takes back only unchanged and only from the same
-secret:
-
-```duckstruct nocheck
-use http::{ Server, text, redirect, Request, Cookie }
-use crypto::{ sign_token, verify_token }
-use os::{ env, eprint, exit }
-
-let secret = match env("SESSION_SECRET") {   // a long random string, kept out of the source
-  Option::Some { value } => value.to_bytes(),
-  Option::None => { eprint("SESSION_SECRET isn't set"); exit(1); b"" },
-}
-let week = 604800
-
-f user(req: Request): Option<string> = match req.cookie("session") {
-  Option::Some { value } => match verify_token(value, secret, max_age = week, purpose = "session") {
-    Result::Ok { value } => Option::Some { value },
-    Result::Err { error } => Option::None,
-  },
-  Option::None => Option::None,
-}
-
-let server = Server {}
-  .post("/login", f(req: Request) = {
-    // ... check the password with `crypto::verify_password` ...
-    redirect(303, "/").with_cookie(Cookie {
-      name: "session", value: sign_token("daisy", secret, purpose = "session"), max_age: week,
-    })
-  })
-  .post("/logout", f(req: Request) = redirect(303, "/").clear_cookie("session"))
-  .get("/", f(req: Request) = match user(req) {
-    Option::Some { value } => text(200, "hello, " + value),
-    Option::None => redirect(303, "/login"),
-  })
-```
-
-The payload is signed, not hidden: anyone with the cookie can read it. Put an id in it, not
-a secret. To log everyone out at once, change the secret.
-
-## Streaming a response
-
-A response's body can be sent a piece at a time, each piece going to the client as soon as
-it's sent: a long job's progress, a model's answer as it's generated, or a feed of events
-that stays open.
-
-`stream(status, content_type, write)` gives a response whose body `write` sends. It's given a
-`Sender`, whose `send(text)` sends a piece at once. `events(write)` is a stream of
-[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html), which a
-browser's `EventSource` reads, sent with `event`:
-
-```duckstruct
-use http::{ Server, Sender, Event, Request, stream, events }
-use net::{ listen }
-use time::{ sleep }
-
-let listener = listen("127.0.0.1:0").await?
-let serving = Server {}
-  .get("/progress", f(req: Request) = stream(200, "text/plain", f(out: Sender) =
-    for step in 1..4 |0| |sent| {
-      out.send("step ${step} of 3\n").await?
-      sleep(100).await
-      sent + 1
-    }))
-  .get("/ticks", f(req: Request) = events(f(out: Sender) =
-    for n in 1..4 |0| |sent| {
-      out.event(Event { data: "tick ${n}", event: "tick", id: "${n}" }).await?
-      sleep(1000).await
-      sent + 1
-    }))
-  .listen_on(listener)
-listener.close()
-```
-
-| `Sender` method | What it does |
-|---|---|
-| `out.send(text)` | sends `text` at once: a `Task<Result<number, NetError>>`, how many bytes |
-| `out.send_bytes(data)` | the same, for bytes |
-| `out.event(e)` | sends a server-sent `Event` at once |
-
-`Event { data, event: "", id: "", retry: 0 }` is written as the format says: a line break in
-`data` is another `data:` line, and `event`, `id` and `retry` (in milliseconds) are sent only if
-they're set. A comment, which a browser passes over, is `out.send(": ping\n\n")`: one now and
-then keeps a connection that's otherwise quiet from being closed by something in between.
+A body made by [`stream`](#stream) or [`events`](#events):
 
 - **It's sent chunked** (`transfer-encoding: chunked`), with no `content-length`, and the
-  connection is closed after it. `events` adds `cache-control: no-cache`, and its status is
-  200.
+  connection is closed after it.
 - **`write` starts at once**, when `stream` is called, and what it sends waits to go until the
-  status and headers have. So it can't change them. An `Err` it gives is written to stderr,
-  and the body ends there. It has to give a value, as above: one that ends in `print(...)`
-  doesn't.
+  status and headers have. So it can't change them. An `Err` it returns is written to stderr,
+  and the body ends there.
 - **When the client goes**, such as a browser leaving the page, `write` is cancelled, as
   [`time::within`](../time/#what-cancelling-does) cancels a task: it stops at its next `await`,
   what it opened with `with let` is closed, and the tasks it started stop too. So work done only
   for that client stops with it. A `send` after the client has gone fails.
-- **The `handler` timeout** (see [Timeouts](#timeouts)) is for all of it, the handler and the
+- **The `handler` timeout** (see [`Timeouts`](#timeouts)) is for all of it, the handler and the
   body together, counted from when the request was read. A stream that should stay open
   for long needs a server whose `handler` is 0, as it is unless you set it. Once the time is
   up, `write` is cancelled and the connection closed, so the client sees a body that ends in
   the middle. The `response` timeout is for each piece, as for any response.
 - **A `HEAD`** gets the status and headers, and `write` is cancelled.
-- Middleware after the handler gets the response before any of the body is sent, and can add
-  headers with `with_header` and `set_header`. If it gives another response in its place, or
-  the response can't be sent (a 500 for a header with a line break), `write` is cancelled.
-  A stream a handler makes and doesn't give back, as when a `?` after `stream` fails, isn't
+- **Middleware after the handler** gets the response before any of the body is sent, and can
+  add headers with `with_header` and `set_header`. If it returns another response in its
+  place, or the response can't be sent (a 500 for a header with a line break), `write` is
+  cancelled.
+- **A stream a handler makes and doesn't return**, as when a `?` after `stream` fails, isn't
   the server's to know of: its `write` waits once it has sent as much as can wait to go (64 KiB
   on Linux), so call `stream` last.
 
-## The protocol
+The guide [Streaming over HTTP](../../../guide/http-streaming/) sends progress and events from
+a server and reads them in a client.
+
+### The protocol
 
 `http` speaks HTTP/1.1, the part a server behind a proxy or for local tools needs:
 
@@ -576,114 +1418,14 @@ connection. A connection that fails is closed, and the server goes on.
 With more connections at once than the system gives a program file handles, the server says
 so on stderr and leaves new ones waiting until others close.
 
-## Timeouts
+### Sending requests
 
-The server doesn't wait for a client for ever, nor for your own code if you say so. It has
-four limits, in milliseconds:
+How a [`Client`](#client) sends each request:
 
-| Limit | Default | How long the server waits | What happens then |
-|---|---|---|---|
-| `idle` | `60000` | for a connection's next request: its whole first line | the connection is closed |
-| `request` | `30000` | for the rest of the request, in all: sending it slowly doesn't extend it | `408 Request Timeout`, and the connection is closed |
-| `response` | `30000` | for the client to take more of the response: a long download is fine while it keeps moving | the connection is closed |
-| `handler` | `0`: no limit | for your own answer: the middleware, the handler and the middleware after together, and a [streamed body](#streaming-a-response) | they're cancelled, and it's `503 Service Unavailable`, and the connection is closed (a streamed body is cut short) |
-
-`s.timeouts(limits)` gives the server with limits of your own. A limit left out of
-`Timeouts { ... }` keeps its default, and `0` is no limit.
-
-```duckstruct
-use http::{ Server, text, Request, Timeouts }
-
-let server = Server {}
-  .timeouts(Timeouts { idle: 5000 })
-  .get("/", f(req: Request) = text(200, "quack"))
-```
-
-`serve` and `serve_on` use the defaults.
-
-A handler that runs out of time is [cancelled](../time/#what-cancelling-does): it stops at
-an `await`, what it opened with `with let` is closed, and the tasks it started stop too,
-except those it let go. The request's method and path are written to stderr. There's no limit
-unless you set one, because stopping a handler halfway can leave something half done:
-
-```duckstruct
-use http::{ Server, text, Request, Timeouts }
-use time::{ sleep }
-
-f slow(req: Request) = {
-  sleep(60000).await
-  text(200, "at last")
-}
-
-// After ten seconds: 503, and on stderr
-// http: GET /slow: took longer than 10000 ms
-let server = Server {}
-  .timeouts(Timeouts { handler: 10000 })
-  .get("/slow", slow)
-```
-
-A handler that never waits can't be stopped, as nothing else runs until it's done.
-`s.handler()`, the server as a function, has no limits.
-
-## Without routes
-
-`serve(address, handler)` serves every request with one handler, for a program that
-routes by itself; `serve_on(listener, handler)` does the same on a listener already made.
-`s.listen(address)` is `serve(address, s.handler())`.
-
-## `Client`
-
-A `Client` sends requests to servers. `Client {}` is one with nothing set, and each field
-can be given when it's built:
-
-| Field | Default | What it is |
-|---|---|---|
-| `base` | `""` | what a URL starting with `/` is added to, such as `"http://127.0.0.1:8080"` |
-| `headers` | `[]` | `Pair`s sent with every request |
-| `timeout` | `30000` | how long a request may take, in milliseconds, from looking up the host to the end of the response (of the last request, when redirects are followed); `0` is no limit |
-| `max_body` | `16777216` | the most bytes a response's body may have; `0` is no limit. A `download` writes its body to a file instead, so it isn't limited |
-| `follow_redirects` | `0` | how many redirects one request follows (see [Redirects](#redirects)); `0` follows none |
-
-| Method | What it does |
-|---|---|
-| `c.get(url)`, `c.delete(url)` | sends a request with no body |
-| `c.get(url, body)`, `c.delete(url, body)` | sends a `Json` value too, for servers that read one |
-| `c.post(url, body)`, `.put`, `.patch` | sends a `Json` value, with `content-type: application/json` |
-| `c.request(method, url, body, content_type)` | sends any method and any bytes; `body` can be left out, and so can `content_type`, which sends none |
-| `c.download(url, path)` | sends a `GET`, and writes the body to the file at `path` as it comes (see [Downloads](#downloads)) |
-| `c.with_header(name, value)` | gives a new `Client` that sends one more header |
-| `c.set_header(name, value)` | gives a new `Client` that sends this header in place of any of that name |
-
-All but the last two give a `Task<Result<Response, HttpError>>`.
-
-```duckstruct
-use http::{ Server, Client, json, Request, Response }
-use net::{ listen }
-
-struct Duck { name: string, quacks: number }
-
-// Answers with the JSON it was sent.
-let listener = listen("127.0.0.1:0").await?
-let serving = Server {}
-  .post("/ducks", f(req: Request) = Response { status: 201, headers: [], body: req.body })
-  .listen_on(listener)
-
-let client = Client { base: "http://" + listener.address(), timeout: 5000 }
-  .with_header("authorization", "duck")
-let res = client.post("/ducks", Duck::to_json(Duck { name: "Dot", quacks: 3 })).await?
-
-print(res.status)                         // 201
-print(Duck::decode(res.text()?)?.name)    // Dot
-listener.close()
-```
-
-**Any response is an `Ok`**, whatever its status: a 404 is an answer, so check
-`res.status`. A redirect isn't followed unless the client's `follow_redirects` says so: it's a
-response with a `location` header.
-
-**URLs** start with `https://` or `http://`, or with `/` when the client has a `base`. A URL is sent as written, and a space or
-a character outside ASCII in it is an error, so pass any text you put in one through
-the [`url`](../url/) module's `url::encode`, or build the query with `url::encode_query`:
+**URLs** start with `https://` or `http://`, or with `/` when the client has a `base`. A URL is
+sent as written, and a space or a character outside ASCII in it is an error, so pass any text
+you put in one through the [`url`](../url/) module's [`url::encode`](../url/#encode), or build
+the query with [`url::encode_query`](../url/#encode_query):
 
 ```duckstruct
 use url
@@ -691,6 +1433,10 @@ use url
 print("/search?q=" + url::encode("bread & butter"))   // /search?q=bread%20%26%20butter
 print("/search?" + url::encode_query([Pair { name: "q", value: "bread & butter" }]))   // /search?q=bread+%26+butter
 ```
+
+**Headers.** The client sends `host` and `content-length` itself. A `host` or `content-type`
+header of your own is sent instead of the client's, but ones that say how the message is sent
+(`content-length`, `transfer-encoding`, `connection`) are left out.
 
 **Over `https://`,** the connection uses TLS 1.2 or 1.3, and the server must prove it's the
 host in the URL with a certificate from an authority the system trusts. If it can't, the
@@ -725,23 +1471,20 @@ the request again on a new one, but only if its method is safe to repeat (`GET`,
 `PUT`, `DELETE`, `OPTIONS`, `TRACE`). For a `POST` or `PATCH` you get the error, since the
 server may already have acted on it.
 
-Requests can run at the same time, each on a connection of its own:
+**Requests can run at the same time**, each on a connection of its own:
 `[client.get("/a"), client.get("/b")].await`.
 
-The client sends `host` and `content-length` itself. A `host` or `content-type` header of your own
-is sent instead of the client's, but ones that say how the message is sent
-(`content-length`, `transfer-encoding`, `connection`) are left out.
-
-**Bodies** are read whole, whether the server gives their length, sends them in chunks, or
+**Bodies** are read whole, whether the server sends their length, sends them in chunks, or
 closes the connection at the end. Over `https://`, a server that says neither and then
-closes without ending TLS properly gives `BadResponse`, since part could be missing.
+closes without ending TLS properly is `HttpError::BadResponse`, since part could be missing.
 
 ### Redirects
 
-With `follow_redirects` above `0`, a 301, 302, 303, 307 or 308 response with a `location`
-header is followed: the client sends the next request there, and gives the response it ends
-at. One redirect more than `follow_redirects` allows is `HttpError::TooManyRedirects`. One
-without a `location` is given as it is.
+With a [`Client`](#client)'s `follow_redirects` above `0`, a 301, 302, 303, 307 or 308
+response with a `location` header is followed: the client sends the next request there, and
+returns the response it ends at. One redirect more than `follow_redirects` allows is
+`HttpError::TooManyRedirects`. One without a `location` is returned as it is.
+[`Client.open`](#clientopen) never follows them.
 
 ```duckstruct
 use http::{ Server, Client, text, redirect, Request }
@@ -770,131 +1513,17 @@ listener.close()
   that say who's asking: `authorization`, `cookie`, `proxy-authorization` and `host`.
 - **One `timeout`** covers all the requests together.
 
-### Downloads
+## See also
 
-`c.download(url, path)` sends a `GET`, following redirects as the client does. If the response's
-status is a 2xx, its body is written to the file at `path` as it comes. The body is never held
-whole, so it can be as large as the disk allows, and `max_body` doesn't apply. The file is
-written as `path` + `.part` and moved to `path` once all of it has come, so `path` never holds
-part of a body. If the download fails part of the way, the `.part` file is removed.
-
-The response is given without its body. A response with any other status is given as `get`
-gives it, its body held, and no file is written:
-
-```duckstruct
-use http::{ Server, Client, send, text, Request }
-use net::{ listen }
-use file::{ read }
-
-let listener = listen("127.0.0.1:0").await?
-let serving = Server {}
-  .get("/duck.txt", f(req: Request) = send(200, "quack".repeat(1000).to_bytes(), "text/plain"))
-  .listen_on(listener)
-
-let client = Client { base: "http://" + listener.address(), timeout: 0, follow_redirects: 5 }
-let res = client.download("/duck.txt", "duck.txt").await?
-print(res.status)                               // 200
-print(read("duck.txt").await?.length())         // 5000
-print(client.download("/goose.txt", "goose.txt").await?.status)   // 404
-listener.close()
-```
-
-`timeout` covers the whole download, so give a large file a large one, or `0`. A file that
-can't be written, such as one in a folder that isn't there, is `HttpError::File`.
-
-### Reading a body as it comes
-
-`c.open(method, url, body, content_type)` sends a request, as `request` does, and gives the
-response as soon as its status and headers have come: a `ResponseStream`, whose body is read
-as it arrives. Use it for a body that's sent over time, such as a model's answer, or one too
-large to hold. `body` and `content_type` can be left out.
-
-```duckstruct
-use http::{ Server, Client, Sender, Event, Request, events }
-use net::{ listen }
-
-let listener = listen("127.0.0.1:0").await?
-let serving = Server {}
-  .get("/words", f(req: Request) = events(f(out: Sender) =
-    for word in ["streamed", "a", "word", "at", "a", "time"] |0| |sent| {
-      out.event(Event { data: word }).await?
-      sent + 1
-    }))
-  .listen_on(listener)
-
-let client = Client { base: "http://" + listener.address() }
-let said = with let res = (client.open("GET", "/words").await?) {
-  print(res.status)   // 200
-  while true |""| |text| {
-    match res.next_event().await? {
-      Option::Some { value } => if text == "" { value.data } else { text + " " + value.data },
-      Option::None => break text,
-    }
-  }
-}
-print(said)   // streamed a word at a time
-listener.close()
-```
-
-| `ResponseStream` | Gives |
-|---|---|
-| `res.status`, `res.headers` | as a `Response`'s |
-| `res.header(name)`, `res.header_values(name)` | as a `Response`'s |
-| `res.read()` | what has arrived of the body, an `Option<bytes>`: `None` at its end |
-| `res.read_line()` | the next line without its line break (`\n` or `\r\n`), an `Option<string>`: `None` at the end |
-| `res.read_all()` | the rest of the body, as `bytes` |
-| `res.next_event()` | the next server-sent `Event`, an `Option<Event>`: `None` at the end |
-| `res.close()` | closes the connection |
-
-Each read is a task of a `Result` with an `HttpError`. The reads take the body alone, however
-it's sent: by its `content-length`, in chunks, which they put back together, or up to the end
-of the connection. A body that ends before its length says, or chunks that don't parse, are
-`HttpError::BadResponse`.
-
-`next_event` reads the [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
-format: an event's `data` lines are joined with line breaks, comments are passed over, and an
-event with no `data` isn't one. Its `event` and `id` are `""`, and its `retry` 0, when they
-weren't sent.
-
-- **`timeout` is for getting the status and headers.** The body's reads have no limit, so a
-  long answer can take as long as it takes; to give up on one, put the reading in a
-  [`time::within`](../time/#within).
-- **`max_body` doesn't apply**, as none of the body is held but what you read.
-- **Redirects aren't followed**: a redirect is given as it is.
-- **The connection is the response's own.** Close it when you're done (`with let` does, as
-  above); one left open stays open. It's never kept for another request.
-
-## `HttpError`
-
-```duckstruct nocheck
-enum HttpError {
-  Network { error: NetError },                   // couldn't connect or trust it, timed out
-  InvalidUrl { url: string },
-  InvalidRequest { problem: string },            // a line break in a header, say
-  BadResponse { url: string, problem: string },  // what came back isn't HTTP/1.1
-  TooLarge { url: string },                      // more than `max_body`
-  TooManyRedirects { url: string },              // more than `follow_redirects`, the last from `url`
-  File { error: FileError },                     // a download couldn't write its file
-}
-```
-
-A program that uses `http` has `HttpError` without importing it, and
-[`NetError`](../net/#neterror) and [`FileError`](../file/#fileerror) with it. Like it, `HttpError` implements
-[`Error`](../prelude/#error). A request that took longer than `timeout` is a
-`NetError::TimedOut`:
-
-```duckstruct
-use http::{ Client }
-use net::{ listen }
-
-// It takes connections, but never answers them.
-let silent = listen("127.0.0.1:0").await?
-
-let hasty = Client { timeout: 100 }
-match hasty.get("http://" + silent.address()).await {
-  Result::Ok { value } => print(value.status),
-  Result::Err { error: HttpError::Network { error: NetError::TimedOut { address } } } => print("too slow"),
-  Result::Err { error } => print(error.message()),
-}   // too slow
-silent.close()
-```
+- [Building a JSON API](../../../guide/json-api/): a small service built with `http`, step by
+  step.
+- [Middleware in an HTTP server](../../../guide/http-middleware/): logging, signing in, CORS
+  headers and an access log, before and after the handler.
+- [Logging in with a signed cookie](../../../guide/http-login-cookie/): keeping who's logged in
+  in a cookie a browser can't change.
+- [Streaming over HTTP](../../../guide/http-streaming/): sending a body over time, and reading
+  one as it comes.
+- [`net`](../net/): the TCP connections and listeners `http` is built on.
+- [`url`](../url/): taking URLs apart, and reading and writing query strings.
+- [`mime`](../mime/): content-type and accept headers.
+- [`crypto`](../crypto/#signed-tokens): signed tokens, for cookies.

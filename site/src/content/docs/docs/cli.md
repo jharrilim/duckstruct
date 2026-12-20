@@ -53,7 +53,7 @@ A project runs as what it's built for: the native program, or JavaScript, which
 [Node](https://nodejs.org) runs. A file on its own is built as a native program if this `ds`
 can. You see only what the program prints, and its exit status is the program's.
 What follows `--` is the program's own: a native one reads it with
-[`os::args`](../reference/os/#arguments).
+[`os::args`](../reference/os/#args).
 
 A native program is built with the [dev profile](#profiles), which compiles several times
 faster than `ds compile` does; `--release` builds it as `ds compile` does.

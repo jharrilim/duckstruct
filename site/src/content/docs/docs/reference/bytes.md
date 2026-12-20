@@ -1,49 +1,20 @@
 ---
 title: Bytes
 description: The methods bytes have, and how to make them.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
 
 `bytes` is raw data: numbers from 0 to 255, as files and binary formats hold them
-before anything says they're text. Bytes are immutable, like strings: every method
-gives new bytes and leaves the old ones alone.
+before anything says they're text. Its methods are built in, so they need no `use`. Bytes are
+immutable, like strings: every method returns new bytes and leaves the old ones alone.
+Positions and lengths count bytes.
 
-## Making bytes
+**Backends:** both. When the bytes are known as the program is compiled, so are these
+methods' results.
 
-| Expression | Gives |
-|---|---|
-| `b"..."` | the bytes written (see [byte literals](../../core-types/#bytes)) |
-| `s.to_bytes()` | a string's UTF-8 bytes |
-| `xs.to_bytes()` | an array of numbers as bytes |
-| `x.to_le_bytes()`, `x.to_be_bytes()` | a number as the bytes of its type (see [Numbers in bytes](#numbers-in-bytes)) |
-| `a + b` | the two joined |
-
-```duckstruct
-let greeting = "héllo".to_bytes()
-let magic = [202, 254].to_bytes()
-
-print(greeting.length())        // 6: é is two bytes
-print((magic + b"!").to_hex())  // cafe21
-```
-
-Each number in an array given to `to_bytes()` must be a whole number from 0 to 255.
-Any other stops the program, saying which, as an index out of range does: it's a
-mistake in the program rather than something to handle.
-
-## Methods
-
-| Method | Gives |
-|---|---|
-| `b.length()` | how many bytes, an `i32` |
-| `b[i]` | the byte at `i`, a `u8` |
-| `b.slice(start, end)` | the bytes from `start` up to `end`; `end` can be left out |
-| `b.index_of(x)` | where the bytes `x` first start, or `-1`: an `i32` |
-| `b.contains(x)`, `b.starts_with(x)`, `b.ends_with(x)` | whether it does |
-| `b.split(sep)` | the pieces between each `sep` (each byte on its own, when `sep` is `b""`) |
-| `b.to_text()` | a `Result<string, TextError>`: the bytes as UTF-8 text |
-| `b.to_text_lossy()` | the bytes as text, with `�` for each part that isn't UTF-8 |
-| `b.to_array()` | the bytes as an array of `u8`s |
-| `b.to_hex()` | the bytes in lowercase hex, two digits each |
-| `for x in b` | each byte, as a `u8` |
+`b"..."` writes bytes, and a string's [`to_bytes()`](../strings/#to_bytes) and an array's
+[`to_bytes()`](../arrays/#to_bytes) make them: see [Making bytes](#making-bytes).
 
 ```duckstruct
 let request = b"GET /index.html HTTP/1.0\r\n"
@@ -53,32 +24,546 @@ print(request.starts_with(b"GET "))         // true
 let line_end = request.index_of(b"\r\n")
 let parts = request.slice(0, line_end).split(b" ")
 print(parts[1].to_text_lossy())             // /index.html
-print(for x in b"abc" |0| |sum, i| sum + x as i32) // 294
 ```
 
-A byte is a `u8`, which holds 0 to 255, so a sum of bytes is made in a wider type
-with `as`, as above: adding `u8`s past 255 stops the program.
+## Index
 
-Positions are rounded down and kept within the bytes, as for strings, so `slice` never
-fails. Reading past the end with `b[i]` stops the program, as for arrays. When the bytes
-are known as the program is compiled, so are these methods' results.
+### Methods
 
-## Numbers in bytes
+| Name | Description |
+| --- | --- |
+| [`contains`](#contains) | Returns whether the bytes `x` are in the bytes. |
+| [`ends_with`](#ends_with) | Returns whether the bytes end with `x`. |
+| [`index_of`](#index_of) | Returns where the bytes `x` first start, or `-1`. |
+| [`length`](#length) | Returns how many bytes there are. |
+| [`read_bf16_be`](#read_bf16_be) | Reads the 2 bytes from `at` as a big-endian `bf16`. |
+| [`read_bf16_le`](#read_bf16_le) | Reads the 2 bytes from `at` as a little-endian `bf16`. |
+| [`read_f16_be`](#read_f16_be) | Reads the 2 bytes from `at` as an big-endian `f16`. |
+| [`read_f16_le`](#read_f16_le) | Reads the 2 bytes from `at` as an little-endian `f16`. |
+| [`read_f32_be`](#read_f32_be) | Reads the 4 bytes from `at` as an big-endian `f32`. |
+| [`read_f32_le`](#read_f32_le) | Reads the 4 bytes from `at` as an little-endian `f32`. |
+| [`read_f64_be`](#read_f64_be) | Reads the 8 bytes from `at` as an big-endian `f64`. |
+| [`read_f64_le`](#read_f64_le) | Reads the 8 bytes from `at` as an little-endian `f64`. |
+| [`read_i16_be`](#read_i16_be) | Reads the 2 bytes from `at` as an big-endian `i16`. |
+| [`read_i16_le`](#read_i16_le) | Reads the 2 bytes from `at` as an little-endian `i16`. |
+| [`read_i32_be`](#read_i32_be) | Reads the 4 bytes from `at` as an big-endian `i32`. |
+| [`read_i32_le`](#read_i32_le) | Reads the 4 bytes from `at` as an little-endian `i32`. |
+| [`read_i64_be`](#read_i64_be) | Reads the 8 bytes from `at` as an big-endian `i64`. |
+| [`read_i64_le`](#read_i64_le) | Reads the 8 bytes from `at` as an little-endian `i64`. |
+| [`read_i8`](#read_i8) | Reads the byte at `at` as an `i8`. |
+| [`read_u16_be`](#read_u16_be) | Reads the 2 bytes from `at` as a big-endian `u16`. |
+| [`read_u16_le`](#read_u16_le) | Reads the 2 bytes from `at` as a little-endian `u16`. |
+| [`read_u32_be`](#read_u32_be) | Reads the 4 bytes from `at` as a big-endian `u32`. |
+| [`read_u32_le`](#read_u32_le) | Reads the 4 bytes from `at` as a little-endian `u32`. |
+| [`read_u64_be`](#read_u64_be) | Reads the 8 bytes from `at` as a big-endian `u64`. |
+| [`read_u64_le`](#read_u64_le) | Reads the 8 bytes from `at` as a little-endian `u64`. |
+| [`read_u8`](#read_u8) | Reads the byte at `at` as a `u8`. |
+| [`slice`](#slice) | Returns the bytes from `start` up to `end`. |
+| [`split`](#split) | Returns the pieces between each `sep`. |
+| [`starts_with`](#starts_with) | Returns whether the bytes start with `x`. |
+| [`to_array`](#to_array) | Returns the bytes as an array of `u8`s. |
+| [`to_hex`](#to_hex) | Returns the bytes in lowercase hex, two digits each. |
+| [`to_text`](#to_text) | Returns the bytes as UTF-8 text, or where they stop being UTF-8. |
+| [`to_text_lossy`](#to_text_lossy) | Returns the bytes as text, with `�` for each part that isn't UTF-8. |
+
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`TextError`](#texterror) | Says where bytes stop being UTF-8 text. |
+
+### Methods on numbers
+
+| Name | Description |
+| --- | --- |
+| [`number.to_be_bytes`](#numberto_be_bytes) | Returns the number as the bytes of its type, the most significant first. |
+| [`number.to_le_bytes`](#numberto_le_bytes) | Returns the number as the bytes of its type, the least significant first. |
+
+## Methods
+
+### `contains`
+
+```duckstruct nocheck
+f contains(self, x: bytes): boolean
+```
+
+Returns whether the bytes `x` are in the bytes. Any bytes contain `b""`.
+
+```duckstruct
+print(b"duckling".contains(b"kli"))   // true
+```
+
+### `ends_with`
+
+```duckstruct nocheck
+f ends_with(self, x: bytes): boolean
+```
+
+Returns whether the bytes end with `x`.
+
+```duckstruct
+print(b"photo.png".ends_with(b".png"))   // true
+```
+
+### `index_of`
+
+```duckstruct nocheck
+f index_of(self, x: bytes): i32
+```
+
+Returns where the bytes `x` first start, or `-1`.
+
+It's `-1` when they're not there.
+
+```duckstruct
+print(b"GET / HTTP/1.0\r\n".index_of(b"\r\n"))   // 14
+print(b"abc".index_of(b"z"))                     // -1
+```
+
+### `length`
+
+```duckstruct nocheck
+f length(self): i32
+```
+
+Returns how many bytes there are.
+
+```duckstruct
+print("héllo".to_bytes().length())   // 6
+```
+
+### `read_bf16_be`
+
+```duckstruct nocheck
+f read_bf16_be(self, at: i32): bf16
+```
+
+Reads the 2 bytes from `at` as a big-endian `bf16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_bf16_le`
+
+```duckstruct nocheck
+f read_bf16_le(self, at: i32): bf16
+```
+
+Reads the 2 bytes from `at` as a little-endian `bf16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_f16_be`
+
+```duckstruct nocheck
+f read_f16_be(self, at: i32): f16
+```
+
+Reads the 2 bytes from `at` as an big-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_f16_le`
+
+```duckstruct nocheck
+f read_f16_le(self, at: i32): f16
+```
+
+Reads the 2 bytes from `at` as an little-endian `f16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_f32_be`
+
+```duckstruct nocheck
+f read_f32_be(self, at: i32): f32
+```
+
+Reads the 4 bytes from `at` as an big-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_f32_le`
+
+```duckstruct nocheck
+f read_f32_le(self, at: i32): f32
+```
+
+Reads the 4 bytes from `at` as an little-endian `f32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_f64_be`
+
+```duckstruct nocheck
+f read_f64_be(self, at: i32): f64
+```
+
+Reads the 8 bytes from `at` as an big-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_f64_le`
+
+```duckstruct nocheck
+f read_f64_le(self, at: i32): f64
+```
+
+Reads the 8 bytes from `at` as an little-endian `f64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_i16_be`
+
+```duckstruct nocheck
+f read_i16_be(self, at: i32): i16
+```
+
+Reads the 2 bytes from `at` as an big-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_i16_le`
+
+```duckstruct nocheck
+f read_i16_le(self, at: i32): i16
+```
+
+Reads the 2 bytes from `at` as an little-endian `i16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_i32_be`
+
+```duckstruct nocheck
+f read_i32_be(self, at: i32): i32
+```
+
+Reads the 4 bytes from `at` as an big-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_i32_le`
+
+```duckstruct nocheck
+f read_i32_le(self, at: i32): i32
+```
+
+Reads the 4 bytes from `at` as an little-endian `i32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_i64_be`
+
+```duckstruct nocheck
+f read_i64_be(self, at: i32): i64
+```
+
+Reads the 8 bytes from `at` as an big-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_i64_le`
+
+```duckstruct nocheck
+f read_i64_le(self, at: i32): i64
+```
+
+Reads the 8 bytes from `at` as an little-endian `i64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_i8`
+
+```duckstruct nocheck
+f read_i8(self, at: i32): i8
+```
+
+Reads the byte at `at` as an `i8`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when `at` isn't a position in the bytes.
+
+### `read_u16_be`
+
+```duckstruct nocheck
+f read_u16_be(self, at: i32): u16
+```
+
+Reads the 2 bytes from `at` as a big-endian `u16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_u16_le`
+
+```duckstruct nocheck
+f read_u16_le(self, at: i32): u16
+```
+
+Reads the 2 bytes from `at` as a little-endian `u16`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 2 bytes from `at`.
+
+### `read_u32_be`
+
+```duckstruct nocheck
+f read_u32_be(self, at: i32): u32
+```
+
+Reads the 4 bytes from `at` as a big-endian `u32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_u32_le`
+
+```duckstruct nocheck
+f read_u32_le(self, at: i32): u32
+```
+
+Reads the 4 bytes from `at` as a little-endian `u32`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 4 bytes from `at`.
+
+### `read_u64_be`
+
+```duckstruct nocheck
+f read_u64_be(self, at: i32): u64
+```
+
+Reads the 8 bytes from `at` as a big-endian `u64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_u64_le`
+
+```duckstruct nocheck
+f read_u64_le(self, at: i32): u64
+```
+
+Reads the 8 bytes from `at` as a little-endian `u64`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when there aren't 8 bytes from `at`.
+
+### `read_u8`
+
+```duckstruct nocheck
+f read_u8(self, at: i32): u8
+```
+
+Reads the byte at `at` as a `u8`. See [Numbers in bytes](#numbers-in-bytes).
+
+**Stops the program** when `at` isn't a position in the bytes.
+
+
+### `slice`
+
+```duckstruct nocheck
+f slice(self, start: number): bytes
+f slice(self, start: number, end: number): bytes
+```
+
+Returns the bytes from `start` up to `end`.
+
+It leaves out the byte at `end`, and goes to the end when `end` is left out. Both are [positions](#positions), so `slice` never fails.
+
+```duckstruct
+print(b"duckling".slice(0, 4).to_hex())    // 6475636b
+print(b"duckling".slice(4, 100).to_text_lossy())   // ling
+```
+
+### `split`
+
+```duckstruct nocheck
+f split(self, sep: bytes): [bytes]
+```
+
+Returns the pieces between each `sep`.
+
+When `sep` is `b""`, each byte is a piece on its own.
+
+```duckstruct
+for part in b"a,b,c".split(b",") { print(part.to_text_lossy()) }   // a, b, c
+print(b"ab".split(b"").length())                                   // 2
+```
+
+### `starts_with`
+
+```duckstruct nocheck
+f starts_with(self, x: bytes): boolean
+```
+
+Returns whether the bytes start with `x`.
+
+```duckstruct
+print(b"GET /".starts_with(b"GET "))   // true
+```
+
+### `to_array`
+
+```duckstruct nocheck
+f to_array(self): [u8]
+```
+
+Returns the bytes as an array of `u8`s. An array's [`to_bytes`](../arrays/#to_bytes) goes the
+other way.
+
+```duckstruct
+print(b"abc".to_array())   // [97, 98, 99]
+```
+
+### `to_hex`
+
+```duckstruct nocheck
+f to_hex(self): string
+```
+
+Returns the bytes in lowercase hex, two digits each.
+
+```duckstruct
+print(([202, 254].to_bytes() + b"!").to_hex())   // cafe21
+```
+
+### `to_text`
+
+```duckstruct nocheck
+f to_text(self): Result<string, TextError>
+```
+
+Returns the bytes as UTF-8 text, or where they stop being UTF-8.
+
+**Errors:** a [`TextError`](#texterror) when the bytes aren't UTF-8, with where they stop
+being and the byte there.
+
+```duckstruct
+match b"caf\xc3".to_text() {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+// not UTF-8: the character at byte 3 (195) isn't valid
+```
+
+### `to_text_lossy`
+
+```duckstruct nocheck
+f to_text_lossy(self): string
+```
+
+Returns the bytes as text, with `�` for each part that isn't UTF-8.
+
+`�` is U+FFFD, the replacement character, which web browsers put in the same places. It
+always returns text.
+
+A part that isn't UTF-8 is the longest start of a valid character there, or else one byte, as
+the Unicode and WHATWG encoding standards say.
+
+```duckstruct
+print(b"caf\xc3!".to_text_lossy())   // caf�!
+```
+
+## Types
+
+### `TextError`
+
+```duckstruct nocheck
+struct TextError { at: number, byte: number }  // where, and the byte there
+```
+
+Says where bytes stop being UTF-8 text.
+
+It's what [`to_text`](#to_text) returns when they aren't.
+It's in the [prelude](../prelude/#texterror), so every program has it without a `use`.
+
+It implements [`Error`](../prelude/#error), so `?` passes it on.
+
+#### `TextError.message`
+
+```duckstruct nocheck
+f message(self): string
+```
+
+Returns what went wrong, as a sentence: `not UTF-8: the character at byte 3 (195) isn't valid`.
+
+## Methods on numbers
+
+### `number.to_be_bytes`
+
+```duckstruct nocheck
+f to_be_bytes(self): bytes
+```
+
+Returns the number as the bytes of its type, the most significant first.
+
+That's big-endian. See
+[Numbers in bytes](#numbers-in-bytes).
+
+```duckstruct
+print((258u16).to_be_bytes().to_hex())    // 0102
+```
+
+### `number.to_le_bytes`
+
+```duckstruct nocheck
+f to_le_bytes(self): bytes
+```
+
+Returns the number as the bytes of its type, the least significant first.
+
+That's little-endian. See
+[Numbers in bytes](#numbers-in-bytes).
+
+```duckstruct
+print((258u16).to_le_bytes().to_hex())    // 0201
+```
+
+## Notes
+
+### Making bytes
+
+| Expression | Returns |
+|---|---|
+| `b"..."` | the bytes written (see [byte literals](../../core-types/#bytes)) |
+| [`s.to_bytes()`](../strings/#to_bytes) | a string's UTF-8 bytes |
+| [`xs.to_bytes()`](../arrays/#to_bytes) | an array of numbers as bytes |
+| [`x.to_le_bytes()`](#numberto_le_bytes), [`x.to_be_bytes()`](#numberto_be_bytes) | a number as the bytes of its type (see [Numbers in bytes](#numbers-in-bytes)) |
+| `a + b` | the two joined |
+
+```duckstruct
+let greeting = "héllo".to_bytes()
+let magic = [202, 254].to_bytes()
+
+print(greeting.length())        // 6
+print((magic + b"!").to_hex())  // cafe21
+```
+
+`é` is two bytes in UTF-8, so `greeting` has 6. Each number in an array given to
+`to_bytes()` must be a whole number from 0 to 255. Any other stops the program, saying which,
+as an index out of range does: it's a mistake in the program rather than something to handle.
+
+### Reading a byte
+
+`b[i]` is the byte at `i`, a `u8`, and `for x in b` goes through each byte, as a `u8`. Reading
+past the end with `b[i]` stops the program, as for arrays.
+
+A `u8` holds 0 to 255, so a sum of bytes is made in a wider type with `as`: adding `u8`s past
+255 stops the program.
+
+```duckstruct
+print(b"abc"[0])                                     // 97
+print(for x in b"abc" |0| |sum, i| sum + x as i32)   // 294
+```
+
+### Positions
+
+Positions are rounded down and kept within the bytes, as for strings, so
+[`slice`](#slice) never fails.
+
+### Numbers in bytes
 
 Binary formats write numbers as the bytes of their type, the least significant byte first
-(little-endian, `le`) or last (big-endian, `be`). A number's `to_le_bytes()` and
-`to_be_bytes()` give those bytes, and bytes' `read_` methods read one back from a position:
+(little-endian, `le`) or last (big-endian, `be`). A number's
+[`to_le_bytes()`](#numberto_le_bytes) and [`to_be_bytes()`](#numberto_be_bytes) return those
+bytes, and bytes' `read_` methods read one back from a position.
 
-| Method | Gives |
-|---|---|
-| `x.to_le_bytes()`, `x.to_be_bytes()` | the bytes of `x`'s type: 1 for an `i8` or `u8`, 2 for an `i16`, `u16`, `f16` or `bf16`, 4 for an `i32`, `u32` or `f32`, 8 for an `i64`, `u64`, `f64` or `number` |
-| `b.read_u8(at)`, `b.read_i8(at)` | the byte at `at`, as a `u8` or an `i8` |
-| `b.read_u16_le(at)`, `b.read_u16_be(at)`, `b.read_i16_le(at)`, `b.read_i16_be(at)` | the 2 bytes from `at`, as a `u16` or an `i16` |
-| `b.read_u32_le(at)`, `b.read_u32_be(at)`, `b.read_i32_le(at)`, `b.read_i32_be(at)` | the 4 bytes from `at`, as a `u32` or an `i32` |
-| `b.read_u64_le(at)`, `b.read_u64_be(at)`, `b.read_i64_le(at)`, `b.read_i64_be(at)` | the 8 bytes from `at`, as a `u64` or an `i64` |
-| `b.read_f16_le(at)`, `b.read_f16_be(at)`, `b.read_bf16_le(at)`, `b.read_bf16_be(at)` | the 2 bytes from `at`, as an `f16` or a `bf16` |
-| `b.read_f32_le(at)`, `b.read_f32_be(at)` | the 4 bytes from `at`, as an `f32` |
-| `b.read_f64_le(at)`, `b.read_f64_be(at)` | the 8 bytes from `at`, as an `f64` |
+A type's bytes are 1 for an `i8` or `u8`, 2 for an `i16`, `u16`, `f16` or `bf16`, 4 for an
+`i32`, `u32` or `f32`, and 8 for an `i64`, `u64`, `f64` or `number`.
 
 ```duckstruct
 let record = (2u32).to_le_bytes() + 0.5.to_le_bytes()
@@ -90,46 +575,31 @@ print(b"\xfe\xff".read_i16_le(0))         // -2
 ```
 
 A signed integer's bytes are its two's complement, and a float's are its IEEE 754 bits (as
-`to_bits` gives them, so every NaN is the same one). Reading bytes that aren't all there
+`to_bits` returns them, so every NaN is the same one). Reading bytes that aren't all there
 stops the program, as `b[i]` past the end does:
 
 ```text
 can't read 4 bytes at 3: the bytes' length is 6
 ```
 
-These come from the [prelude](../prelude/).
-
-## Text
-
-`b.to_text()` gives the bytes as text when they're UTF-8, or else where they stop
-being: a `TextError`, which every program has without a `use`.
-
-```duckstruct nocheck
-struct TextError { at: number, byte: number }  // where, and the byte there
-```
-
-It implements [`Error`](../prelude/#error), so `?` passes it on:
-
-```duckstruct
-match b"caf\xc3".to_text() {
-  Result::Ok { value } => print(value),
-  Result::Err { error } => print(error.message()),
-}
-// not UTF-8: the character at byte 3 (195) isn't valid
-```
-
-`b.to_text_lossy()` always gives text, putting `�` (U+FFFD) for each part that isn't
-UTF-8, as web browsers do.
-
-## Things bytes don't do
+### Things bytes don't do
 
 - `print(b)` and `"${b}"` are errors: write the bytes as text with
-  `b.to_text_lossy()`, or as hex with `b.to_hex()`, so the program says which.
+  [`b.to_text_lossy()`](#to_text_lossy), or as hex with [`b.to_hex()`](#to_hex), so the
+  program says which.
 - `<`, `>` and the rest compare numbers and strings, not bytes; `==` and `!=` compare
   bytes byte by byte.
 - JSON has no form for bytes, so a type with a `bytes` field can't be encoded or
   decoded with [`json`](../json/).
 
+### Where they come from
+
+[`to_text`](#to_text), the `read_` methods, `to_le_bytes` and `to_be_bytes` are written in
+duckstruct, in the [prelude](../prelude/). The other methods are built into the compiler.
+
 ## See also
 
+- [Bytes](../../core-types/#bytes): writing byte literals.
+- [Number types](../../core-types/#number-types): `to_bits` and `from_bits`.
 - [`file`](../file/): `read_bytes` and `write_bytes`.
+- [`base64`](../base64/): bytes as text that's safe to send.

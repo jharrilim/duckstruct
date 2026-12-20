@@ -108,7 +108,7 @@ names. `print` doesn't take [bytes](../reference/bytes/) themselves: say how to 
 with `.to_hex()` or `.to_text_lossy()`.
 
 A native program can write to stderr, or part of a line, with
-[`os`](../reference/os/#writing-to-stdout-and-stderr)'s `eprint`, `stdout()` and `stderr()`.
+[`os`](../reference/os/#writer)'s `eprint`, `stdout()` and `stderr()`.
 
 ## Operators
 

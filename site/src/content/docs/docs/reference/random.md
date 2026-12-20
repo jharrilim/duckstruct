@@ -34,12 +34,12 @@ print(shuffle([1, 2, 3, 4]))           // e.g. [3, 1, 4, 2]
 | Name | Description |
 | --- | --- |
 | [`bytes`](#bytes) | Returns `n` random bytes. |
-| [`choice`](#choice) | Returns a random element of an array, or `None` when it's empty. |
+| [`choice`](#choice) | Returns a random element of `xs`, or `Option::None` when `xs` is `[]`. |
 | [`exponential`](#exponential) | Draws from the exponential distribution. |
 | [`float`](#float) | Returns a random `f64` from 0 up to, not including, 1. |
 | [`int`](#int) | Returns a random `i32` from `low` up to, not including, `high`. |
-| [`normal`](#normal) | Draws from the normal distribution. |
-| [`shuffle`](#shuffle) | Returns a new array of the elements in a random order. |
+| [`normal`](#normal) | Draws from the normal distribution with the given mean and standard deviation. |
+| [`shuffle`](#shuffle) | Returns a new array of `xs`'s elements in a random order, each order as likely. |
 | [`uuid`](#uuid) | Returns a random version 4 UUID. |
 
 ## Functions
@@ -63,8 +63,10 @@ ids and tokens.
 f choice<T>(xs: [T]): Option<T>
 ```
 
-Returns a random element of `xs`, each as likely, or `Option::None` when `xs` is `[]`, since
-an empty array is often what a program has.
+Returns a random element of `xs`, or `Option::None` when `xs` is `[]`.
+
+Each element is as likely. An empty array returns `Option::None`, rather than stopping the
+program, since an empty array is often what a program has.
 
 ### `exponential`
 

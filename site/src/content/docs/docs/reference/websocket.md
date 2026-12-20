@@ -1,11 +1,21 @@
 ---
 title: websocket
 description: Connections that stay open, with messages both ways, to chat services, feeds and games.
+tableOfContents:
+  maxHeadingLevel: 4
 ---
 
-The `websocket` module connects to a WebSocket: one connection that stays open, on which
-either side sends a message whenever it has one. It works with both backends, in a native
-program and in a web page. It's for connecting to a server, and doesn't write one.
+Connecting to a WebSocket: one connection that stays open, on which either side sends a
+message whenever it has one. It's for connecting to a server, and doesn't write one.
+
+```duckstruct nocheck
+use websocket::{ connect, Message, WebSocket }
+```
+
+**Backends:** both: in a native program, and in a web page, where a page is told less and
+can do less (see [In a web page](#in-a-web-page)). Its functions are async: `await` them (see
+[Async](../../async/)). Their values are `Result`s, which `?` takes apart (see
+[Errors](../../errors/)).
 
 ```duckstruct nocheck
 use websocket::{ connect, Message }
@@ -22,11 +32,39 @@ with let ws = connect("wss://example.com/feed").await? {
 }
 ```
 
-## `connect`
+## Index
 
-`connect(url)` gives a `Task<Result<WebSocket, WebSocketError>>`. The URL starts with
-`ws://`, or `wss://` for a connection over TLS, which is checked as
-[`net`'s](../net/#connecting-over-tls) are. It also takes these, by name:
+### Functions
+
+| Name | Description |
+| --- | --- |
+| [`connect`](#connect) | Connects to the WebSocket at `url`. |
+
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`Message`](#message) | A message [`WebSocket.receive`](#websocketreceive) returns. |
+| [`WebSocket`](#websocket) | A connection to a WebSocket, open to send and receive messages. |
+| [`WebSocketError`](#websocketerror) | What went wrong with a WebSocket. |
+
+## Functions
+
+### `connect`
+
+```duckstruct nocheck
+f connect(
+  url: string,
+  protocols: [string] = [],
+  timeout: number = 30000,
+  max_message: number = 16777216,
+): Task<Result<WebSocket, WebSocketError>>
+```
+
+Connects to the WebSocket at `url`.
+
+The URL starts with `ws://`, or `wss://` for a connection over TLS, which is checked as
+[`net`'s](../net/#connect_tls) are. It also takes these, by name:
 
 | Parameter | Default | What it is |
 |---|---|---|
@@ -37,76 +75,112 @@ with let ws = connect("wss://example.com/feed").await? {
 Use [`with let`](../../syntax/#closing-what-you-open-with-let), so the connection is closed
 however the block ends.
 
-## `WebSocket`
+**Errors:** `WebSocketError::InvalidUrl` for a URL that isn't `ws://` or `wss://`,
+`WebSocketError::Network` when it couldn't connect or took too long, and
+`WebSocketError::Refused` when it answered, but not with a WebSocket.
 
-| Method | Gives |
-|---|---|
-| `receive()` | a `Task<Result<Message, WebSocketError>>`: the next message |
-| `send(text: string)` | a `Task<Result<number, WebSocketError>>`: sends a text message, and gives its length in bytes |
-| `send_bytes(data: bytes)` | the same, for a binary message |
-| `finish(code: number = 1000, reason: string = "")` | a `Task<boolean>`: closes it, and waits for the other side to |
-| `protocol()` | the subprotocol the server picked, or `""` |
-| `close()` | closes it, at once: a `boolean`, `false` if it was already closed |
+## Types
 
-### Receiving
+### `Message`
 
 ```duckstruct nocheck
-enum Message {
+pub enum Message {
   Text { text: string },
   Binary { data: bytes },
   Closed { code: number, reason: string },
 }
 ```
 
+A message [`WebSocket.receive`](#websocketreceive) returns.
+
+A message is always whole: one sent in pieces is put together first. `Closed` is the last
+one. Its code says why: 1000 is the usual, 1005 means none was given, and 4000 to 4999 are a
+service's own.
+
+### `WebSocket`
+
+```duckstruct nocheck
+pub opaque struct WebSocket
+```
+
+A connection to a WebSocket, open to send and receive messages. [`connect`](#connect) returns
+one.
+
+#### `WebSocket.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the connection, at once.
+
+It returns `false` if it was already closed. It doesn't wait, which is why `with let` can use
+it. It still tells the other side, if that can go out at once. See [Closing](#closing).
+
+#### `WebSocket.finish`
+
+```duckstruct nocheck
+f finish(self, code: number = 1000, reason: string = ""): Task<boolean>
+```
+
+Closes the connection politely, and waits for the other side to close it too.
+
+It tells the other side, waits up to five seconds for it to close too, and then closes the
+connection. It returns `true` if the other side did. Messages that arrive meanwhile are
+dropped, so receive those you want first. See [Closing](#closing).
+
+**Stops the program** when `code` isn't 1000 or a code from 3000 to 4999 (a native program
+may also use the others in the standard, 1001 to 1003 and 1007 to 1014), or when `reason` has
+more than 123 bytes.
+
+#### `WebSocket.protocol`
+
+```duckstruct nocheck
+f protocol(self): string
+```
+
+Returns the subprotocol the server picked, or `""`.
+
+#### `WebSocket.receive`
+
+```duckstruct nocheck
+f receive(self): Task<Result<Message, WebSocketError>>
+```
+
+Waits for the next message, and returns it.
+
 - **A message is always whole.** One sent in pieces is put together first.
-- **`Closed` is the last one.** The code says why: 1000 is the usual, 1005 means none was
-  given, and 4000 to 4999 are a service's own. Receiving after it is an error, `Finished`.
+- **`Closed` is the last one.** Receiving after it is an error, `Finished`.
 - **A connection that just stops** is an error, `Dropped`, as there may have been more.
 - **Pings are answered for you**, natively while the program is receiving. So a native
   program that only sends should have a task that receives too, or the server may take it
   for gone.
 
-### Doing something else meanwhile
-
 Giving up on `receive` with [`within`](../time/#within) loses nothing, even in the middle of
-a message. So one loop can wait for messages and also send something regularly:
+a message. So one loop can wait for messages and also send something regularly: see
+[A WebSocket client](../../../guide/websocket-client/#3-sending-while-waiting).
+
+**Errors:** `WebSocketError::Finished` after `Closed`, `WebSocketError::Dropped` when the
+connection just stops, and `WebSocketError::BadMessage` when the other side breaks the rules
+or sends a message over `max_message`.
+
+#### `WebSocket.send`
 
 ```duckstruct nocheck
-use time::{ now, within }
-
-let start = { over: false, beat_at: now() + 30000 }
-let end = while !s.over |start| |s| {
-  if now() >= s.beat_at {
-    ws.send("still here").await?
-    { over: false, beat_at: now() + 30000 }
-  } else {
-    match within(s.beat_at - now(), ws.receive()).await {
-      Result::Ok { value } => match value? {
-        Message::Text { text } => { print(text); s },
-        Message::Binary { data } => s,
-        Message::Closed { code, reason } => { over: true, beat_at: s.beat_at },
-      },
-      Result::Err { error } => s,
-    }
-  }
-}
+f send(self, text: string): Task<Result<number, WebSocketError>>
 ```
 
-### Closing
+Sends a text message, and returns its length in bytes.
 
-- **`finish`** is the polite way. It tells the other side, waits up to five seconds for it to
-  close too, and then closes the connection. It gives `true` if the other side did. Messages
-  that arrive meanwhile are dropped, so receive those you want first.
-- **`close`** doesn't wait, which is why `with let` can use it. It still tells the other side,
-  if that can go out at once.
-- **When the other side closes first**, it's answered for you, and `receive` gives `Closed`.
-- **`finish` takes** 1000 or a code from 3000 to 4999. A native program may also use the others
-  in the standard (1001 to 1003, 1007 to 1014). A reason has at most 123 bytes. Anything else
-  stops the program.
+#### `WebSocket.send_bytes`
 
-## `WebSocketError`
+```duckstruct nocheck
+f send_bytes(self, data: bytes): Task<Result<number, WebSocketError>>
+```
 
-It's in the prelude of programs that use the module, and implements `Error`.
+Sends a binary message, and returns its length in bytes.
+
+### `WebSocketError`
 
 ```duckstruct nocheck
 enum WebSocketError {
@@ -119,9 +193,38 @@ enum WebSocketError {
 }
 ```
 
-After any but `InvalidUrl` the connection is of no more use: connect again.
+What went wrong with a WebSocket. After any but `InvalidUrl` the connection is of no more
+use: connect again.
 
-## In a web page
+It's in the prelude of programs that use the module, and implements
+[`Error`](../prelude/#error). Its `message()`s are:
+
+| Variant | `message()` |
+| --- | --- |
+| `InvalidUrl` | `not a ws:// or wss:// URL: ` and the URL |
+| `Refused` | `no WebSocket at `, the URL, `: ` and the problem |
+| `Network` | the [`NetError`](../net/#neterror)'s message |
+| `BadMessage` | `bad message from `, the URL, `: ` and the problem |
+| `Dropped` | `the connection to `, the URL, and ` ended without being closed` |
+| `Finished` | `the WebSocket to `, the URL, and ` is closed` |
+
+## Notes
+
+### Closing
+
+- **[`finish`](#websocketfinish)** is the polite way. It tells the other side, waits up to
+  five seconds for it to close too, and then closes the connection. It returns `true` if the
+  other side did. Messages that arrive meanwhile are dropped, so receive those you want
+  first.
+- **[`close`](#websocketclose)** doesn't wait, which is why `with let` can use it. It still
+  tells the other side, if that can go out at once.
+- **When the other side closes first**, it's answered for you, and
+  [`receive`](#websocketreceive) returns `Closed`.
+- **`finish` takes** 1000 or a code from 3000 to 4999. A native program may also use the
+  others in the standard (1001 to 1003, 1007 to 1014). A reason has at most 123 bytes.
+  Anything else stops the program.
+
+### In a web page
 
 The same program works, over the browser's own `WebSocket`. A page is told less, and can do
 less:
@@ -138,10 +241,17 @@ less:
 In Node, a program goes on running for as long as it has one open, where a native program ends
 when its own code does. So close it there too.
 
-## What it doesn't do
+### What it doesn't do
 
 - **Extensions**, such as compression. Servers have to work without them.
 - **Headers of your own** on the request, which a page can't send either.
 - **Servers.**
 
 `net` has a `connect` too, so a file can't `use` both.
+
+## See also
+
+- [A WebSocket client](../../../guide/websocket-client/): receiving messages, sending one
+  regularly while waiting, and closing politely.
+- [`net`](../net/): TCP connections and TLS, which a native WebSocket runs over.
+- [`time::within`](../time/#within): giving up on waiting.

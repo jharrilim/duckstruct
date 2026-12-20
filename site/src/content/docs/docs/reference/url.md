@@ -44,8 +44,8 @@ match url::parse("https://example.com:8443/docs/guide?page=2#install") {
 | [`decode`](#decode) | Decodes each `%` and two hex digits in `text` to the byte they write. |
 | [`encode`](#encode) | Encodes `text` so it can be one part of a URL. |
 | [`encode_query`](#encode_query) | Writes names and values as a query string, as a browser's form does. |
-| [`join`](#join) | Resolves a link against a base URL, as a browser does. |
-| [`parse`](#parse) | Takes a URL apart. |
+| [`join`](#join) | Resolves `reference`, a link, against `base`, as a browser does. |
+| [`parse`](#parse) | Takes a URL apart into a `Url`. |
 | [`parse_query`](#parse_query) | Reads a query string's names and values, decoded, in order. |
 
 ### Types
@@ -118,8 +118,10 @@ print(url::encode_query([Pair { name: "q", value: "bread & jam" }, Pair { name: 
 f join(base: Url, reference: string): Result<Url, UrlError>
 ```
 
-Resolves `reference`, a link, against `base`, as a browser does with an `href` on a page or a
-redirect's `location`. `reference` can be:
+Resolves `reference`, a link, against `base`, as a browser does.
+
+That's what a browser does with an `href` on a page or a redirect's `location`. `reference`
+can be:
 
 | `reference` | From `https://example.com/a/b?q=1` |
 | --- | --- |
