@@ -74,8 +74,10 @@ pub fn owned_pushes(
             mark(db, value, acc, true, &mut out);
           }
         }
-      } else {
-        mark(db, tail, acc, false, &mut out);
+      } else if !mark(db, tail, acc, false, &mut out) && starts_from(db, tail, acc) {
+        // A fold that starts from the accumulator and gives the body's result goes on
+        // building the same array: its pushes keep this loop's token (`flatten`).
+        out.insert(*tail);
       }
     });
   }
@@ -198,6 +200,18 @@ fn self_calls(
   for child in db.expr(e).children() {
     self_calls(db, &child, name, arity, seen, out);
   }
+}
+
+/// Whether `e` is a fold whose starting value is the variable `acc`.
+fn starts_from(db: &TypedDatabase, e: &TypedDatabaseIdx, acc: &str) -> bool {
+  let TypedExpr::For {
+    acc_init: Some(init),
+    ..
+  } = db.expr(e)
+  else {
+    return false;
+  };
+  matches!(db.expr(init), TypedExpr::VariableRef { var, .. } if var == acc)
 }
 
 /// Marks `e` when it's a push onto the accumulator (`acc.push(x)`, or `acc.field.push(x)`
@@ -340,20 +354,33 @@ impl Counter<'_> {
       }
       TypedExpr::For {
         binding,
+        iterable,
+        where_clause,
+        acc_init,
         fold_acc,
         fold_index,
+        body,
         ..
       } => {
         let names = [Some(binding), fold_acc.as_ref(), fold_index.as_ref()];
         self.rebound |= names
           .iter()
           .any(|n| n.map(String::as_str) == Some(self.acc));
-        // The body runs any number of times.
-        let used = self.children(e);
-        used
+        // What it goes through and its starting value are worked out once; the `where`
+        // and the body run any number of times.
+        let mut once = self.uses(iterable);
+        if let Some(init) = acc_init {
+          once = sum(once, self.uses(init));
+        }
+        let mut repeated = self.uses(body);
+        if let Some(w) = where_clause {
+          repeated = sum(repeated, self.uses(w));
+        }
+        let repeated = repeated
           .into_iter()
           .map(|(k, n)| (k, if n > 0 { MANY } else { 0 }))
-          .collect()
+          .collect();
+        sum(once, repeated)
       }
       TypedExpr::While { state, .. } => {
         self.rebound |= state.as_deref() == Some(self.acc);
