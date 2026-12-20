@@ -242,12 +242,13 @@ fn file<'a>(root: &ast::Root, imports: &'a Imports, linked: &FxHashSet<&str>) ->
 
 /// The trait `name` the file itself defines, if it does.
 fn own_trait(f: &File, name: &str) -> Option<ast::stmt::TraitDef> {
-  f.defines.get(name)?.iter().find_map(|&j| {
-    match ast::Stmt::cast(f.stmts[j].clone()) {
+  f.defines
+    .get(name)?
+    .iter()
+    .find_map(|&j| match ast::Stmt::cast(f.stmts[j].clone()) {
       Some(ast::Stmt::TraitDef(t)) => Some(t),
       _ => None,
-    }
-  })
+    })
 }
 
 /// The linked module a module path written in a file names, if it's one.
@@ -281,7 +282,9 @@ fn runs_or_stays(f: &File, stmt: &SyntaxNode) -> bool {
     Some(ast::Stmt::ImplDef(d)) => match d.target_type() {
       Some(ty) => {
         !f.defines.contains_key(ty.text())
-          && !d.trait_name().is_some_and(|t| own_trait(f, t.text()).is_some())
+          && !d
+            .trait_name()
+            .is_some_and(|t| own_trait(f, t.text()).is_some())
       }
       None => true,
     },
@@ -535,7 +538,10 @@ f helper(x) = x * 2
     assert!(!has_impl("use nums::{ Twice }\nprint(1)"));
     assert!(has_impl("use nums::{ Twice }\nprint((2).twice())"));
     assert!(has_impl("use nums::{ Twice }\nf g(x: Twice) = 1\nprint(1)"));
-    let (db, _) = linked("use nums::{ Twice }\nprint((2).twice())", &[("nums", module)]);
+    let (db, _) = linked(
+      "use nums::{ Twice }\nprint((2).twice())",
+      &[("nums", module)],
+    );
     assert!(lowered(&db).iter().any(|l| l == "nums/helper"));
   }
 

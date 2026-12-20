@@ -219,6 +219,7 @@ sqlite_errors: live=0 allocations=68 bytes=4023
 sqlite_from_row: live=0 allocations=197 bytes=14248
 sqlite_values: live=0 allocations=304 bytes=16982
 stats: live=0 allocations=383 bytes=23959
+stats_distributions: live=0 allocations=336 bytes=1139586
 string_basics: live=0 allocations=142 bytes=5687
 string_builtins: live=0 allocations=1103 bytes=41258
 string_escapes: live=0 allocations=57 bytes=3353
