@@ -1,0 +1,258 @@
+use math::{ Math }
+
+// Statistics over arrays of numbers. Every function takes an array of any number type and
+// works in `f64`s. The rules, the same for each function:
+// - an empty array gives `nan` (or `[]`, for those that give an array);
+// - a `nan` in the array gives `nan` (or an array of `nan`s);
+// - a bad argument that isn't data (a quantile outside 0 to 1, arrays of different lengths,
+//   fewer than one bin) stops the program, as `random::int`'s do.
+
+// A histogram: `counts[k]` values fell from `edges[k]` up to `edges[k + 1]`, the last bin
+// including its top edge. There's one more edge than count.
+pub struct Histogram { edges: [f64], counts: [i32] }
+
+// The values as `f64`s, the type everything here works in.
+f __floats(xs: [number]): [f64] = for x in xs { x as f64 }
+
+f __has_nan(xs: [f64]): boolean = xs.any(f(x) = x != x)
+
+f __nan(): f64 = 0.0 / 0.0
+
+f __stats_stop(name: string, what: string) = __stop("stats::" + name + " " + what)
+
+// The sum, Neumaier's compensated way: `c` holds what each addition lost, so the sum is as
+// exact as adding in higher precision and rounding once. An infinity or `nan` makes the
+// compensation meaningless, so then the plain sum is the answer (`inf`, `-inf` or `nan`).
+f __sum(xs: [f64]): f64 = {
+  let t = for x in xs |(0.0, 0.0)| |acc| {
+    let s = acc.0
+    let n = s + x
+    let lost = if __abs(s) >= __abs(x) { (s - n) + x } else { (x - n) + s }
+    (n, acc.1 + lost)
+  }
+  if t.0 - t.0 == 0.0 { t.0 + t.1 } else { t.0 }
+}
+
+f __abs(x: f64): f64 = if x < 0.0 { 0.0 - x } else { x }
+
+f __mean(xs: [f64]): f64 = if xs.length() == 0 { __nan() } else { __sum(xs) / (xs.length() as f64) }
+
+// The sum of squared distances from the mean, with the two-pass correction: the distances'
+// own sum, which would be 0 if the mean were exact, takes out the mean's rounding error.
+f __squares(xs: [f64]): f64 = {
+  let m = __mean(xs)
+  let d = for x in xs { x - m }
+  let e = __sum(d)
+  __sum(for x in d { x * x }) - e * e / (d.length() as f64)
+}
+
+f __variance(xs: [f64], lost: i32): f64 =
+  if xs.length() <= lost || xs.length() == 0 { __nan() }
+  else { __squares(xs) / ((xs.length() - lost) as f64) }
+
+f __covariance(name: string, xs: [f64], ys: [f64], lost: i32): f64 = {
+  if xs.length() != ys.length() {
+    __stats_stop(name, "needs arrays of the same length, not " + xs.length() + " and " + ys.length())
+  }
+  if xs.length() <= lost || xs.length() == 0 { __nan() } else {
+    let mx = __mean(xs)
+    let my = __mean(ys)
+    __sum(for p in xs.zip(ys) { (p.0 - mx) * (p.1 - my) }) / ((xs.length() - lost) as f64)
+  }
+}
+
+// Pearson's correlation: the covariance over both standard deviations. The `n - 1`s cancel.
+f __correlation(name: string, xs: [f64], ys: [f64]): f64 = {
+  if xs.length() != ys.length() {
+    __stats_stop(name, "needs arrays of the same length, not " + xs.length() + " and " + ys.length())
+  }
+  if xs.length() == 0 { __nan() } else {
+    let mx = __mean(xs)
+    let my = __mean(ys)
+    let sxy = __sum(for p in xs.zip(ys) { (p.0 - mx) * (p.1 - my) })
+    sxy / __sqrt(__squares(xs) * __squares(ys))
+  }
+}
+
+f __sqrt(x: f64): f64 = x.sqrt()
+
+// The first index in the sorted `xs` whose value is at least `v` (`below` false), or
+// greater than `v` (`below` true), searching from `low` up to `high`.
+f __search(xs: [f64], v: f64, past: boolean, low: i32, high: i32): i32 =
+  if low >= high { low } else {
+    let mid = low + (high - low) / 2
+    if xs[mid] < v || (past && xs[mid] == v) { __search(xs, v, past, mid + 1, high) }
+    else { __search(xs, v, past, low, mid) }
+  }
+
+f __at_least(xs: [f64], v: f64): i32 = __search(xs, v, false, 0, xs.length())
+f __above(xs: [f64], v: f64): i32 = __search(xs, v, true, 0, xs.length())
+
+// From `a` toward `b` by `t`, exact at both ends and never past `b`: NumPy's interpolation.
+f __lerp(a: f64, b: f64, t: f64): f64 = if t >= 0.5 { b - (b - a) * (1.0 - t) } else { a + (b - a) * t }
+
+// The `q` quantile of the sorted `xs`, by linear interpolation between the two values on
+// either side of position `(n - 1) * q`: NumPy's default, R's type 7.
+f __quantile(sorted: [f64], q: f64): f64 = {
+  if !(q >= 0.0 && q <= 1.0) { __stats_stop("quantile", "needs q from 0 to 1, not " + q) }
+  let n = sorted.length()
+  if n == 0 { __nan() } else {
+    let h = ((n - 1) as f64) * q
+    let below = h.floor()
+    let i = below as i32
+    if i + 1 >= n { sorted[n - 1] } else { __lerp(sorted[i], sorted[i + 1], h - below) }
+  }
+}
+
+// The sum of the values.
+pub f sum(xs: [number]): f64 = __sum(__floats(xs))
+
+// The arithmetic mean.
+pub f mean(xs: [number]): f64 = __mean(__floats(xs))
+
+// The smallest value.
+pub f min(xs: [number]): f64 = {
+  let fs = __floats(xs)
+  if xs.length() == 0 || __has_nan(fs) { __nan() }
+  else { for x in fs |fs[0]| |m| if x < m { x } else { m } }
+}
+
+// The largest value.
+pub f max(xs: [number]): f64 = {
+  let fs = __floats(xs)
+  if xs.length() == 0 || __has_nan(fs) { __nan() }
+  else { for x in fs |fs[0]| |m| if x > m { x } else { m } }
+}
+
+// The middle value, or the mean of the two middle ones.
+pub f median(xs: [number]): f64 = quantile(xs, 0.5)
+
+// The value below which a fraction `q` of the values lie, `q` from 0 to 1, interpolating
+// linearly between neighbours (NumPy's default, R's type 7, Excel's PERCENTILE.INC).
+pub f quantile(xs: [number], q: f64): f64 = {
+  let fs = __floats(xs)
+  if __has_nan(fs) { __nan() } else { __quantile(fs.sort(), q) }
+}
+
+// `quantile` for each of `qs`, sorting once.
+pub f quantiles(xs: [number], qs: [number]): [f64] = {
+  let fs = __floats(xs)
+  if __has_nan(fs) { for q in qs { __nan() } } else {
+    let sorted = fs.sort()
+    for q in qs { __quantile(sorted, q as f64) }
+  }
+}
+
+// The most common value; of several as common, the smallest.
+pub f mode(xs: [number]): f64 = {
+  let fs = __floats(xs)
+  if xs.length() == 0 || __has_nan(fs) { __nan() } else {
+    let sorted = fs.sort()
+    let best = for x in sorted |(sorted[0], 0)| |b| {
+      let count = __above(sorted, x) - __at_least(sorted, x)
+      if count > b.1 { (x, count) } else { b }
+    }
+    best.0
+  }
+}
+
+// The variance of a sample, dividing by `n - 1` (Bessel's correction): an estimate of the
+// variance of what the values were drawn from. `nan` for fewer than two values.
+pub f sample_variance(xs: [number]): f64 = __variance(__floats(xs), 1)
+
+// The variance of the values themselves, dividing by `n`.
+pub f population_variance(xs: [number]): f64 = __variance(__floats(xs), 0)
+
+// The square root of `sample_variance`.
+pub f sample_stddev(xs: [number]): f64 = __sqrt(sample_variance(xs))
+
+// The square root of `population_variance`.
+pub f population_stddev(xs: [number]): f64 = __sqrt(population_variance(xs))
+
+// The covariance of a sample of pairs, dividing by `n - 1`.
+pub f sample_covariance(xs: [number], ys: [number]): f64 =
+  __covariance("sample_covariance", __floats(xs), __floats(ys), 1)
+
+// The covariance of the pairs themselves, dividing by `n`.
+pub f population_covariance(xs: [number], ys: [number]): f64 =
+  __covariance("population_covariance", __floats(xs), __floats(ys), 0)
+
+// Pearson's correlation coefficient, from -1 to 1. `nan` when either array's values are all
+// the same.
+pub f correlation(xs: [number], ys: [number]): f64 =
+  __correlation("correlation", __floats(xs), __floats(ys))
+
+// Spearman's rank correlation: Pearson's correlation of the values' ranks.
+pub f rank_correlation(xs: [number], ys: [number]): f64 =
+  __correlation("rank_correlation", rank(xs), rank(ys))
+
+// Each value's rank, 1 for the smallest; values that are equal share the mean of the ranks
+// they span (`[10, 20, 20, 30]` ranks `[1, 2.5, 2.5, 4]`).
+pub f rank(xs: [number]): [f64] = {
+  let fs = __floats(xs)
+  if __has_nan(fs) { for x in fs { __nan() } } else {
+    let sorted = fs.sort()
+    for x in fs { ((__at_least(sorted, x) + __above(sorted, x) + 1) as f64) / 2.0 }
+  }
+}
+
+// How many population standard deviations each value is from the mean (SciPy's `zscore`).
+pub f zscore(xs: [number]): [f64] = {
+  let fs = __floats(xs)
+  let m = __mean(fs)
+  let s = __sqrt(__variance(fs, 0))
+  for x in fs { (x - m) / s }
+}
+
+// The running sum: element `i` is the sum of the values up to and including `xs[i]`,
+// compensated as `sum` is.
+pub f cumulative_sum(xs: [number]): [f64] = {
+  let fs = __floats(xs)
+  let steps = for x in fs |[]| |acc| {
+    let last = if acc.length() == 0 { (0.0, 0.0) } else { acc[acc.length() - 1] }
+    let s = last.0
+    let n = s + x
+    let lost = if __abs(s) >= __abs(x) { (s - n) + x } else { (x - n) + s }
+    acc.push((n, last.1 + lost))
+  }
+  for t in steps { if t.0 - t.0 == 0.0 { t.0 + t.1 } else { t.0 } }
+}
+
+// `bins` bins of equal width from the smallest value to the largest. Values that aren't
+// finite (`nan`, the infinities) aren't counted. With no values the range is 0 to 1; with
+// one value `v` (or all the same), `v - 0.5` to `v + 0.5`, as NumPy has it.
+pub f histogram(xs: [number], bins: i32): Histogram = {
+  if bins < 1 { __stats_stop("histogram", "needs at least one bin, not " + bins) }
+  let fs = for x in __floats(xs) where x - x == 0.0 { x }
+  let lo0 = if fs.length() == 0 { 0.0 } else { for x in fs |fs[0]| |m| if x < m { x } else { m } }
+  let hi0 = if fs.length() == 0 { 1.0 } else { for x in fs |fs[0]| |m| if x > m { x } else { m } }
+  let lo = if lo0 == hi0 { lo0 - 0.5 } else { lo0 }
+  let hi = if lo0 == hi0 { hi0 + 0.5 } else { hi0 }
+  let step = (hi - lo) / (bins as f64)
+  let edges = for k in 0..bins + 1 { if k == bins { hi } else { lo + step * (k as f64) } }
+  __count(fs, edges)
+}
+
+// Counts in the bins between the given `edges`, which go up: bin `k` is from `edges[k]` up
+// to `edges[k + 1]`, the last bin including its top edge. Values outside the edges, and
+// `nan`s, aren't counted.
+pub f histogram_with(xs: [number], edges: [number]): Histogram = {
+  if edges.length() < 2 {
+    __stats_stop("histogram_with", "needs at least two edges, not " + edges.length())
+  }
+  let es = __floats(edges)
+  if es.windows(2).any(f(w) = !(w[0] < w[1])) {
+    __stats_stop("histogram_with", "needs edges that go up")
+  }
+  __count(for x in __floats(xs) where x == x { x }, es)
+}
+
+f __count(xs: [f64], edges: [f64]): Histogram = {
+  let sorted = xs.sort()
+  let last = edges.length() - 2
+  let counts = for k in 0..last + 1 {
+    let top = if k == last { __above(sorted, edges[k + 1]) } else { __at_least(sorted, edges[k + 1]) }
+    top - __at_least(sorted, edges[k])
+  }
+  Histogram { edges, counts }
+}

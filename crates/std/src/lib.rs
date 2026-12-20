@@ -360,6 +360,7 @@ register_stdlib! {
     testing => testing::DESCRIPTOR;
     url => url::DESCRIPTOR;
     path => path::DESCRIPTOR;
+    stats => stats::DESCRIPTOR;
   }
 }
 
