@@ -63,3 +63,8 @@ let files = [
   { path: "c.txt", json: "{\"text\": \"word again\"}" },
 ]
 print(first_with(files, "word").await?)
+
+// An `else if` chain, and a block with statements before its `break`.
+f grade(xs) = for x in xs |""| |acc, i| if x > 90 { let at = "at " + i; break acc + "A " + at } else if x > 50 { acc + "B" } else { acc + "C" }
+print(grade([40, 60, 95, 10]))
+print(grade([40, 60]))
