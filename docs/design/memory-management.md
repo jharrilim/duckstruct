@@ -173,7 +173,8 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
    report on (`LlvmGenerator::with_memory_report`, `Compiler::with_memory_report`), they
    count, and the program prints `ds-memory: live=... allocations=... bytes=...` to stderr
    at exit. The measuring sticks, as snapshots rather than tests expected to fail:
-   - `programs_llvm_memory` (`tests/programs.rs`) records every program's counts. Today
+   - `programs_llvm` (`tests/programs.rs`) records every program's counts, in the
+     `programs_llvm_memory` snapshot. Today
      nothing is freed, so `live` equals `allocations` everywhere; each later stage should
      lower `live` in this snapshot, until it's 0.
    - `llvm_push_loop_copies_the_whole_array_each_time` records the bytes a loop pushing n
@@ -257,7 +258,7 @@ Each stage ends with all host and Docker LLVM tests passing and adds its own tes
 
 ## Testing
 
-- **Leak checks:** the `programs_llvm_memory` snapshot tracks outstanding allocations
+- **Leak checks:** the `programs_llvm_memory` snapshot (of `programs_llvm`) tracks outstanding allocations
   per program. Once stages 3 and 4 bring them to zero, every `run_program` test also
   asserts zero outstanding allocations, so the whole existing suite checks memory.
 - **Use-after-free and double-free:** every program the LLVM backend tests run

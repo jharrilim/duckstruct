@@ -1,8 +1,7 @@
 // skip-js: `file` needs a native build
 // Open files: read and written a part at a time, at a cursor or at an offset, appended to,
-// cut short, made to reach the disk, and locked; and each way of opening one.
-use file::{ open, read, info, File, OpenMode, SeekFrom }
-use time::{ within, sleep }
+// cut short, and made to reach the disk; and each way of opening one. (Locks are file_lock.)
+use file::{ open, read, info, OpenMode, SeekFrom }
 
 f message(r) = match r {
   Result::Ok { value } => "ok",
@@ -103,26 +102,3 @@ print(gone.close())
 print(gone.close())
 print(message(gone.read().await))
 print(message(gone.lock().await))
-
-// Locks belong to a handle: another one, here or in another program, can't have it too,
-// and waits for it.
-with let one = open("store.lock", mode=OpenMode::Update).await? {
-  with let two = open("store.lock", mode=OpenMode::Update).await? {
-    print(one.try_lock().await?)
-    print(two.try_lock().await?)
-    print(two.try_lock(shared=true).await?)
-    print(message(within(30, two.lock()).await))
-    let later = f(held: File) = { await sleep(40); print("unlocking"); held.unlock().await }
-    let _ = later(one)
-    print(two.lock().await?)
-    print(one.try_lock().await?)
-    // Shared, with each other.
-    print(two.unlock().await?)
-    print(one.lock(shared=true).await?)
-    print(two.try_lock(shared=true).await?)
-  }
-}
-// Closing let go of them.
-with let three = open("store.lock", mode=OpenMode::Update).await? {
-  print(three.try_lock().await?)
-}

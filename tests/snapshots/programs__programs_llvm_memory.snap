@@ -1,6 +1,6 @@
 ---
 source: tests/programs.rs
-expression: "reports.into_inner().join(\"\\n\")"
+expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
@@ -52,7 +52,7 @@ equality: live=0 allocations=22 bytes=879
 field_named_as_method: live=0 allocations=10 bytes=323
 field_named_proto: live=0 allocations=57 bytes=3472
 file_errors: live=0 allocations=72 bytes=4059
-file_open: live=0 allocations=783 bytes=38517
+file_open: live=0 allocations=551 bytes=27745
 file_system: live=0 allocations=1325 bytes=59795
 float_bits: live=0 allocations=364 bytes=14569
 fold_from_empty_array: live=0 allocations=36 bytes=2086
