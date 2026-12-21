@@ -1,0 +1,14 @@
+// An empty array, `[]`, given to a parameter that says what its elements are (`[string]`):
+// the function is made for that kind, so reading an element is reading a string, natively as
+// in JavaScript, though the call's own array says nothing of its elements.
+struct In { at: i32 }
+
+// Read when it runs, so the checker can't work out which branch is taken.
+let at = match In::decode("{\"at\": 0}") { Result::Ok { value } => value.at, Result::Err { error } => 0 }
+
+f first(args: [string], at: i32): string =
+  if at < args.length() { if args[at].starts_with("-") { "a flag" } else { "an argument" } } else { "nothing" }
+
+print(first([], at))
+print(first(["-v"], at))
+print(first(["file"], at))

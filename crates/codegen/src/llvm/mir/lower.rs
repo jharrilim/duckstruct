@@ -626,6 +626,7 @@ impl Lowerer<'_, '_> {
       let TypedExpr::FunctionDef(fn_def) = tycheck.ty_db.expr(def) else {
         return Err(format!("LLVM backend: `{}` has no definition", method));
       };
+      let arg_vars = self.settle_empty_arrays(b, fn_def, arg_vars)?;
       let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
       let (func, ret, assumed) = self.version(method, fn_def, None, &kinds, ty)?;
       return Ok(self.emit_call(b, func, arg_vars, ret, assumed));
@@ -4504,9 +4505,41 @@ impl Lowerer<'_, '_> {
     if let Some(never) = arg_vars.iter().find(|v| self.nevers.contains(v)) {
       return Ok(*never);
     }
+    let arg_vars = self.settle_empty_arrays(b, fn_def, arg_vars)?;
     let kinds: Vec<Kind> = arg_vars.iter().map(|v| b.kind(*v)).collect();
     let (func, ret, assumed) = self.version(name, fn_def, None, &kinds, ty)?;
     Ok(self.emit_call(b, func, arg_vars, ret, assumed))
+  }
+
+  /// `arg_vars`, with each `[]` whose elements' kind isn't known given the array kind its
+  /// parameter declares (`args: [string]`): so the version made for it is the one for that
+  /// kind, whose body reads its elements as what they'd be.
+  fn settle_empty_arrays(
+    &mut self,
+    b: &mut FunctionBuilder,
+    def: &FunctionDef,
+    arg_vars: Vec<Var>,
+  ) -> Result<Vec<Var>, String> {
+    let tycheck = self.generator.tycheck();
+    let declared: Vec<Option<Kind>> = def
+      .params
+      .values()
+      .map(|p| {
+        self
+          .generator
+          .kind_from_ty(&tycheck.ty_db.expr(p).ty())
+          .filter(|k| matches!(k, Kind::Array(id) if self.generator.array_elem(*id).is_some()))
+      })
+      .collect();
+    let mut settled = Vec::with_capacity(arg_vars.len());
+    for (i, v) in arg_vars.into_iter().enumerate() {
+      let unknown = matches!(b.kind(v), Kind::Array(id) if self.generator.array_elem(id).is_none());
+      settled.push(match declared.get(i).copied().flatten() {
+        Some(want) if unknown => self.coerce(b, v, want)?,
+        _ => v,
+      });
+    }
+    Ok(settled)
   }
 
   /// The value of function `def`, called `name`, made here: a closure holding what it
