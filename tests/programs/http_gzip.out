@@ -1,0 +1,33 @@
+-- a client that decompresses
+200 encoding=- vary=accept-encoding length=- body=2800 bytes, starts quack quack,
+200 encoding=- vary=accept-encoding length=- body=1203 bytes, starts [1,1,1,1,1,1
+200 encoding=- vary= length=5 body=5 bytes, starts quack
+200 encoding=- vary= length=2800 body=2800 bytes, starts quack quack,
+200 encoding=- vary=cookie,accept-encoding length=- body=2800 bytes, starts quack quack,
+200 encoding=- vary= length=4 body=4 bytes, starts gzip
+true
+-- one that doesn't
+200 encoding=- vary=accept-encoding length=2800 body=2800 bytes, starts quack quack,
+200 encoding=- vary= length=7 body=7 bytes, starts nothing
+200 encoding=gzip vary=accept-encoding length=69 body=69 bytes, gzipped
+true
+200 encoding=gzip vary=accept-encoding length=69 body=69 bytes, gzipped
+200 encoding=- vary=accept-encoding length=2800 body=2800 bytes, starts quack quack,
+200 encoding=br vary= length=2800 body=2800 bytes, starts quack quack,
+-- what accept-encoding says
+'': -
+'gzip': gzip
+'GZIP': gzip
+'deflate, gzip;q=0.5': gzip
+'gzip;q=0': -
+'gzip; q=0.0': -
+'br': -
+'*': gzip
+'*;q=0': -
+'x-gzip': gzip
+'identity': -
+-- what a server sends back that's wrong
+error: bad response from http://HOST/: its gzipped body can't be read: Gzip: incorrect header check
+error: bad response from http://HOST/: its gzipped body can't be read: Gzip: the data ends before the compressed stream does
+error: the response is too large: http://HOST/
+200 encoding=- vary= length=- body=1000 bytes, starts 000000000000
