@@ -1,6 +1,6 @@
 ---
 source: tests/programs.rs
-expression: "reports.into_inner().join(\"\\n\")"
+expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
