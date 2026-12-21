@@ -1,4 +1,5 @@
 // skip-js: `thread` needs a native build
+// memory-varies: how far a thread has got when it's cancelled, and when the tasks run meanwhile, varies
 // Cancelling a thread's task (docs/design/threads.md): it's asked to stop, and whatever
 // cancelled it waits until its function has returned.
 use thread::{ thread, Stop }

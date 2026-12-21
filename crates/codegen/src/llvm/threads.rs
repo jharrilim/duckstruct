@@ -230,7 +230,10 @@ impl<'ctx> Rc<'_, 'ctx> {
         let data = e(b.build_extract_value(a, 0, "data"))?.into_pointer_value();
         let len = e(b.build_extract_value(a, 1, "len"))?.into_int_value();
         let Some(elem) = self.generator.array_elem(arr) else {
-          return Err("LLVM backend: an array with elements of no kind is counted".to_string());
+          // `[]`, with no elements to copy: no buffer, as `[]` has none.
+          let empty_a = e(b.build_insert_value(a, ptr_t.const_null(), 0, "empty"))?;
+          e(b.build_return(Some(&empty_a)))?;
+          return Ok(Some(f));
         };
         let elem_ty = self.generator.kind_type(elem, context);
         let (empty, copy) = (

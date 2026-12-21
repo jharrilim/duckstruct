@@ -248,7 +248,6 @@ task_cancel: live=0 allocations=109 bytes=4267
 task_group: live=0 allocations=1024 bytes=47314
 task_types: live=0 allocations=119 bytes=6799
 thread_basics: live=0 allocations=251 bytes=13167
-thread_cancel: live=0 allocations=210 bytes=9316
 time_dates: live=0 allocations=5443 bytes=199536
 top_level_redefinition: live=0 allocations=0 bytes=0
 trait_dispatch_result: live=0 allocations=2 bytes=128
