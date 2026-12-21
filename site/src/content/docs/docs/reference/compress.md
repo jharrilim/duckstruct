@@ -1,17 +1,17 @@
 ---
 title: compress
-description: DEFLATE, the zlib and gzip formats around it, zip archives, and CRC-32 and Adler-32 checksums.
+description: DEFLATE, the zlib and gzip formats around it, zip and tar archives, and CRC-32 and Adler-32 checksums.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
 Compressing bytes and getting them back, in raw DEFLATE (RFC 1951) and the zlib (RFC 1950)
-and gzip (RFC 1952) formats built on it; reading and writing zip archives; and the CRC-32
-and Adler-32 checksums those use.
+and gzip (RFC 1952) formats built on it; reading and writing zip and tar archives; and the
+CRC-32 and Adler-32 checksums those use.
 
 ```duckstruct nocheck
 use compress::{ Gzip, Zlib, Deflate, CompressError, crc32, adler32,
-  Zip, ZipEntry, ZipFile, ZipError }
+  Zip, ZipEntry, ZipFile, ZipError, Tar, TarEntry, TarFile, TarKind, TarError }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `compress` is a builtin module:
@@ -50,6 +50,17 @@ for e in zip.entries() { print(e.name + " " + e.size) }      // ducks/daisy.txt 
 print(zip.read("ducks/daisy.txt")?.to_text_lossy())         // quack
 ```
 
+A tar archive works the same way, with [`Tar::open`](#taropen) and
+[`Tar::create`](#tarcreate). A `.tar.gz` is a tar archive in gzip: decompress it first.
+
+```duckstruct
+use compress::{ Tar, TarFile, Gzip }
+
+let packed = Gzip::compress(Tar::create([TarFile { name: "notes.txt", data: "quack".to_bytes() }]))
+let tar = Tar::open(Gzip::decompress(packed)?)?
+print(tar.read("notes.txt")?.to_text_lossy())   // quack
+```
+
 ## Index
 
 ### Functions
@@ -66,6 +77,11 @@ print(zip.read("ducks/daisy.txt")?.to_text_lossy())         // quack
 | [`CompressError`](#compresserror) | Why `decompress` couldn't decompress what it was given. |
 | [`Deflate`](#deflate) | Raw DEFLATE (RFC 1951), with no header or checksum of its own. |
 | [`Gzip`](#gzip) | The gzip format (RFC 1952): DEFLATE with a 10-byte header and a CRC-32 checksum. |
+| [`Tar`](#tar) | A tar archive that has been read: its bytes, and the list of what it holds. |
+| [`TarEntry`](#tarentry) | A file, folder or link in a tar archive. |
+| [`TarError`](#tarerror) | Why a tar archive couldn't be read. |
+| [`TarFile`](#tarfile) | A file or folder to put in a tar archive. |
+| [`TarKind`](#tarkind) | What a tar entry is: a file, a folder, a link, or something else. |
 | [`Zip`](#zip) | A zip archive that has been read: its bytes, and the list of what it holds. |
 | [`ZipEntry`](#zipentry) | A file or folder in a zip archive, as its central directory lists it. |
 | [`ZipError`](#ziperror) | Why a zip archive, or a file in one, couldn't be read. |
@@ -223,6 +239,159 @@ use compress::{ Gzip }
 let both = Gzip::compress("duck".to_bytes()) + Gzip::compress("goose".to_bytes())
 print(Gzip::decompress(both)?.to_text_lossy())   // duckgoose
 ```
+
+### `Tar`
+
+```duckstruct nocheck
+pub opaque struct Tar
+```
+
+A tar archive that has been read: its bytes, and the list of what it holds.
+
+[`Tar::open`](#taropen) makes one. Tar archives are POSIX's ustar and pax formats and GNU's,
+as `tar`, Python's `tarfile` and most other tools write them. Long names, from pax headers,
+GNU's long name entries or ustar's prefix, are read whole, as are GNU's base-256 numbers. Tar
+doesn't compress: a `.tar.gz` is decompressed with [`Gzip::decompress`](#gzipdecompress)
+first.
+
+#### `Tar::create`
+
+```duckstruct nocheck
+f create(files: [TarFile]): bytes
+```
+
+Returns a tar archive holding `files`, in that order.
+
+It's POSIX ustar: a name over 100 bytes is split at a `/` into ustar's prefix and name, or
+written in a pax header when it can't be. Owners are 0, times are to the second, and the
+archive ends with two blocks of zeros. Nothing about it depends on when or where it's made,
+so the same files always give the same bytes.
+
+**Stops the program** when a name is empty, or a folder (a name ending in `/`) has data.
+
+```duckstruct
+use compress::{ Tar }
+
+print(Tar::create([]).length())   // 1024
+```
+
+#### `Tar.entries`
+
+```duckstruct nocheck
+f entries(self): [TarEntry]
+```
+
+Returns the archive's files, folders and links, in order.
+
+A name can be in the archive more than once: a later entry replaces an earlier one, as when
+`tar` extracts them.
+
+#### `Tar::open`
+
+```duckstruct nocheck
+f open(data: bytes): Result<Tar, TarError>
+```
+
+Returns the archive in `data`, with the list of what it holds.
+
+It reads each header and skips its data, up to two blocks of zeros or the end of `data`.
+Empty `data` is an empty archive.
+
+**Errors:** a [`TarError`](#tarerror) when a header doesn't match its checksum (it isn't a
+tar archive, or is corrupt), or `data` ends partway through a header or a file's data.
+
+```duckstruct
+use compress::{ Tar }
+
+match Tar::open("not a tar archive".repeat(40).to_bytes()) {
+  Result::Ok { value } => print(value.entries().length()),
+  Result::Err { error } => print(error.message()),   // tar: the header at byte 0 doesn't match its checksum
+}
+```
+
+#### `Tar.read`
+
+```duckstruct nocheck
+f read(self, name: string): Result<bytes, TarError>
+```
+
+Returns what the last entry named `name` holds.
+
+Names are compared exactly, as [`entries`](#tarentries) has them: an archive made with
+`tar -C dir .` has names starting `./`.
+
+**Errors:** a [`TarError`](#tarerror) when there's no such entry.
+
+#### `Tar.read_entry`
+
+```duckstruct nocheck
+f read_entry(self, entry: TarEntry): Result<bytes, TarError>
+```
+
+Returns what `entry` holds: one of those [`entries`](#tarentries) returns.
+
+A folder, link or other entry holds nothing, so it returns empty bytes.
+
+**Errors:** a [`TarError`](#tarerror) when the entry is past the end of the archive.
+
+### `TarEntry`
+
+```duckstruct nocheck
+pub struct TarEntry {
+  name: string,         // its path, with `/` between folders
+  kind: TarKind,
+  size: i64,            // how many bytes it holds: 0 for all but a file
+  mode: i32,            // its Unix permissions, such as 420 (0o644)
+  modified: DateTime,   // when it was last changed, in UTC
+  link: string,         // what a link points to; "" for the rest
+  offset: i64,          // where its data starts in the archive
+}
+```
+
+A file, folder or link in a tar archive.
+
+`name` is as the archive has it: it may hold `..` or start with `/`, so check it before using
+it as a path on disk. A folder's name usually ends with `/`.
+
+### `TarError`
+
+```duckstruct nocheck
+pub struct TarError { reason: string }
+```
+
+Why a tar archive couldn't be read.
+
+It implements `Error`: `message()` returns `reason`, which starts with `tar: `.
+
+### `TarFile`
+
+```duckstruct nocheck
+pub struct TarFile {
+  name: string,
+  data: bytes,
+  modified: DateTime = DateTime::utc(0),   // 1970-01-01
+  mode: i32 = -1,                          // -1: 0o644 for a file, 0o755 for a folder
+}
+```
+
+A file or folder to put in a tar archive.
+
+A folder's `name` ends with `/` and its `data` is empty. Tar keeps `modified` to the second;
+a time before 1970 is written as 1970. Only the permission bits of `mode` are kept.
+
+### `TarKind`
+
+```duckstruct nocheck
+pub enum TarKind {
+  File,
+  Dir,
+  Symlink,                  // a symbolic link, to the entry's `link`
+  HardLink,                 // the same file as the earlier entry named its `link`
+  Other { flag: string },   // a device, a FIFO, or a type flag this module doesn't know
+}
+```
+
+What a tar entry is: a file, a folder, a link, or something else.
 
 ### `Zip`
 

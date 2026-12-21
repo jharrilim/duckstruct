@@ -230,7 +230,7 @@ See the Reference section for what each builtin module has:
 [`base64`](../reference/base64/) for bytes as text and back,
 [`regex`](../reference/regex/) for finding, splitting and replacing text with patterns,
 [`random`](../reference/random/) for random bytes, UUIDs, numbers and shuffles,
-[`compress`](../reference/compress/) for gzip, zlib, DEFLATE and zip archives (native only),
+[`compress`](../reference/compress/) for gzip, zlib, DEFLATE, and zip and tar archives (native only),
 [`crypto`](../reference/crypto/) for SHA-256 and SHA-512, HMACs, and hashing and checking passwords,
 [`time`](../reference/time/) for what time it is, dates and times, waiting, or giving up on waiting,
 [`task`](../reference/task/) for waiting for whichever of several tasks finishes first,

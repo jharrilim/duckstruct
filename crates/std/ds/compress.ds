@@ -366,3 +366,310 @@ f __create(files: [ZipFile]): bytes = {
   ])
   __join([__join(locals), directory, end])
 }
+
+// ---- tar archives (POSIX ustar and pax, and GNU's long names) ----
+
+// Why a tar archive couldn't be read.
+pub struct TarError { reason: string }
+
+impl Error for TarError {
+  f message(self) = self.reason
+}
+
+// What a tar entry is.
+pub enum TarKind {
+  File,
+  Dir,
+  // A symbolic link, to the entry's `link`.
+  Symlink,
+  // A hard link: the same file as the entry named its `link`, earlier in the archive.
+  HardLink,
+  // A device, a FIFO, or a type this module doesn't know: its type flag.
+  Other { flag: string },
+}
+
+// A file, folder or link in a tar archive.
+pub struct TarEntry {
+  // Its path in the archive, with `/` between folders.
+  name: string,
+  kind: TarKind,
+  // How many bytes it holds: 0 for all but a file.
+  size: i64,
+  // Its Unix permissions, such as 420 (0o644).
+  mode: i32,
+  // When it was last changed, in UTC.
+  modified: DateTime,
+  // What a link points to; "" for the rest.
+  link: string,
+  // Where its data starts in the archive.
+  offset: i64,
+}
+
+// A tar archive that has been read: its bytes and its entries.
+pub opaque struct Tar { data: bytes, list: [TarEntry] }
+
+// A file or folder to put in a tar archive. A folder's `name` ends with `/`, and its `data`
+// is empty.
+pub struct TarFile {
+  name: string,
+  data: bytes,
+  // When it was last changed: tar keeps this to the second.
+  modified: DateTime = DateTime::utc(0),
+  // Its Unix permissions: -1 for 0o644 for a file and 0o755 for a folder.
+  mode: i32 = -1,
+}
+
+f __tar_error(reason: string): TarError = TarError { reason: "tar: " + reason }
+
+// The text of a header field: its bytes up to the first NUL.
+f __field(data: bytes, at: i64, n: i64): string = {
+  let raw = data.slice(at as i32, (at + n) as i32)
+  let end = raw.index_of("\0".to_bytes())
+  (if end < 0 { raw } else { raw.slice(0, end) }).to_text_lossy()
+}
+
+// A header's number: octal digits, after spaces and before a NUL or space; or, when its
+// first byte has its top bit set, GNU's base-256 of the rest. -1 when it's neither.
+f __number(data: bytes, at: i64, n: i64): i64 = {
+  let first = data[at as i32]
+  if first >= 128 {
+    for k in 1..(n as i32) |0i64| |x| x * 256 + (data[(at as i32) + k] as i64)
+  } else {
+    let digits = __field(data, at, n).trim()
+    if digits.length() == 0 { 0 }
+    else {
+      for c in digits.split("") |0i64| |x| {
+        let d = "01234567".index_of(c)
+        if d < 0 || x < 0 { break -1i64 } else { x * 8 + (d as i64) }
+      }
+    }
+  }
+}
+
+// Whether the header at `at` adds up: its bytes summed with its checksum field as spaces,
+// unsigned as POSIX says, or signed as some old tars did.
+f __checks(data: bytes, at: i64): boolean = {
+  let block = data.slice(at as i32, (at + 512) as i32)
+  let sums = for k in 0..512 |{ unsigned: 0i64, high: 0i64 }| |s| {
+    let b = if k >= 148 && k < 156 { 32i64 } else { block[k] as i64 }
+    { unsigned: s.unsigned + b, high: s.high + (if b >= 128 { 1i64 } else { 0i64 }) }
+  }
+  let want = __number(data, at + 148, 8)
+  want == sums.unsigned || want == sums.unsigned - 256 * sums.high
+}
+
+f __zero_block(data: bytes, at: i64): boolean =
+  for k in 0..512 |true| |zero| if data[(at as i32) + k] != 0 { break false } else { zero }
+
+// What a pax extended header says to use for the next entry: its `path`, `linkpath`, `size`
+// and `mtime`, "" for those it doesn't give.
+struct __Pax { path: string, link: string, size: string, mtime: string }
+
+f __no_pax(): __Pax = __Pax { path: "", link: "", size: "", mtime: "" }
+
+// The records of a pax header, `<length> <key>=<value>\n` each, over `p`.
+f __pax(text: bytes, p: __Pax): __Pax = {
+  guard text.length() > 0 else { p }
+  let space = text.index_of(" ".to_bytes())
+  let length = if space > 0 { __number_text(text.slice(0, space).to_text_lossy()) } else { -1 }
+  guard length > (space as i64) && length <= (text.length() as i64) else { p }
+  let record = text.slice(space + 1, (length - 1) as i32).to_text_lossy()
+  let eq = record.index_of("=")
+  let key = if eq < 0 { "" } else { record.slice(0, eq) }
+  let value = if eq < 0 { "" } else { record.slice(eq + 1) }
+  let next = if key == "path" { __Pax { path: value, link: p.link, size: p.size, mtime: p.mtime } }
+    else if key == "linkpath" { __Pax { path: p.path, link: value, size: p.size, mtime: p.mtime } }
+    else if key == "size" { __Pax { path: p.path, link: p.link, size: value, mtime: p.mtime } }
+    else if key == "mtime" { __Pax { path: p.path, link: p.link, size: p.size, mtime: value } }
+    else { p }
+  __pax(text.slice(length as i32), next)
+}
+
+// A whole number written in decimal, or -1. (A pax `mtime` may have a fraction: it's cut.)
+f __number_text(text: string): i64 = {
+  let dot = text.index_of(".")
+  let whole = if dot < 0 { text } else { text.slice(0, dot) }
+  if whole.length() == 0 || whole.length() > 18 { -1 }
+  else { for c in whole.split("") |0i64| |x| { let d = "0123456789".index_of(c); if d < 0 || x < 0 { break -1i64 } else { x * 10 + (d as i64) } } }
+}
+
+f __round_up(n: i64): i64 = (n + 511) / 512 * 512
+
+f __kind(flag: string): TarKind =
+  if flag == "0" || flag == "" || flag == "7" { TarKind::File }
+  else if flag == "5" { TarKind::Dir }
+  else if flag == "2" { TarKind::Symlink }
+  else if flag == "1" { TarKind::HardLink }
+  else { TarKind::Other { flag } }
+
+// What reading has found so far: the entries, and what a pax or GNU header said about the
+// next one.
+struct __Reading { at: i64, list: [TarEntry], pax: __Pax, long_name: string, long_link: string, done: boolean }
+
+// The header at `r.at` read, and its data skipped.
+f __tar_step(data: bytes, r: __Reading): Result<__Reading, TarError> = {
+  let total = data.length() as i64
+  guard r.at + 512 <= total else {
+    if r.at >= total { Result::Ok { value: __Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true } } }
+    else { Result::Err { error: __tar_error("it's cut short in a header") } }
+  }
+  guard !__zero_block(data, r.at) else { Result::Ok { value: __Reading { at: r.at, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: true } } }
+  guard __checks(data, r.at) else { Result::Err { error: __tar_error("the header at byte " + r.at + " doesn't match its checksum") } }
+  let flag = __field(data, r.at + 156, 1)
+  let header_size = __number(data, r.at + 124, 12)
+  let size = if r.pax.size != "" { __number_text(r.pax.size) } else { header_size }
+  guard size >= 0 else { Result::Err { error: __tar_error("the header at byte " + r.at + " has a size that isn't a number") } }
+  let start = r.at + 512
+  guard start + size <= total else { Result::Err { error: __tar_error("it's cut short in the data of " + __field(data, r.at, 100)) } }
+  let body = data.slice(start as i32, (start + size) as i32)
+  let next = start + __round_up(size)
+  if flag == "x" {
+    Result::Ok { value: __Reading { at: next, list: r.list, pax: __pax(body, r.pax), long_name: r.long_name, long_link: r.long_link, done: false } }
+  } else if flag == "g" {
+    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: r.long_link, done: false } }
+  } else if flag == "L" {
+    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: __field(body, 0, size), long_link: r.long_link, done: false } }
+  } else if flag == "K" {
+    Result::Ok { value: __Reading { at: next, list: r.list, pax: r.pax, long_name: r.long_name, long_link: __field(body, 0, size), done: false } }
+  } else {
+    let posix = __field(data, r.at + 257, 6) == "ustar"
+    let prefix = if posix && data[(r.at as i32) + 262] == 0 { __field(data, r.at + 345, 155) } else { "" }
+    let short = __field(data, r.at, 100)
+    let name = if r.pax.path != "" { r.pax.path }
+      else if r.long_name != "" { r.long_name }
+      else if prefix != "" { prefix + "/" + short }
+      else { short }
+    let link = if r.pax.link != "" { r.pax.link } else if r.long_link != "" { r.long_link } else { __field(data, r.at + 157, 100) }
+    let seconds = if r.pax.mtime != "" { __number_text(r.pax.mtime) } else { __number(data, r.at + 136, 12) }
+    let kind = __kind(if flag == "0" && name.ends_with("/") { "5" } else { flag })
+    let entry = TarEntry {
+      name,
+      kind,
+      size: match kind { TarKind::File => size, _ => 0 },
+      mode: (__number(data, r.at + 100, 8) % 4096) as i32,
+      modified: DateTime::utc((if seconds < 0 { 0.0 } else { seconds as f64 }) * 1000.0),
+      link,
+      offset: start,
+    }
+    Result::Ok { value: __Reading { at: next, list: r.list.push(entry), pax: __no_pax(), long_name: "", long_link: "", done: false } }
+  }
+}
+
+impl Tar {
+  // The archive in `data`, with its entries read from their headers.
+  f open(data: bytes): Result<Tar, TarError> = {
+    let blocks = (data.length() / 512) as i32 + 1
+    let start = __Reading { at: 0, list: [], pax: __no_pax(), long_name: "", long_link: "", done: false }
+    let read = for k in 0..blocks |Result::Ok { value: start }| |r| match r {
+      Result::Ok { value } => if value.done { break Result::Ok { value } } else { __tar_step(data, value) },
+      Result::Err { error } => break Result::Err { error },
+    }
+    match read {
+      Result::Ok { value } => Result::Ok { value: Tar { data, list: value.list } },
+      Result::Err { error } => Result::Err { error },
+    }
+  }
+
+  // A tar archive holding `files`, in that order.
+  f create(files: [TarFile]): bytes = __tar_create(files)
+}
+
+impl Tar {
+  // The files, folders and links the archive holds, in order.
+  f entries(self): [TarEntry] = self.list
+
+  // What the last file named `name` holds: a later entry with a name replaces an earlier
+  // one, as when tar extracts them.
+  f read(self, name: string): Result<bytes, TarError> = {
+    let last = for i in 0..self.list.length() |-1| |at| if self.list[i].name == name { i } else { at }
+    if last < 0 { Result::Err { error: __tar_error("it has no entry named " + name) } }
+    else { self.read_entry(self.list[last]) }
+  }
+
+  // What `entry` holds, as `entries` lists it: "" for all but a file.
+  f read_entry(self, entry: TarEntry): Result<bytes, TarError> = match entry.kind {
+    TarKind::File =>
+      if __has(self.data, entry.offset, entry.size) { Result::Ok { value: self.data.slice(entry.offset as i32, (entry.offset + entry.size) as i32) } }
+      else { Result::Err { error: __tar_error(entry.name + " is past the end of the archive") } },
+    _ => Result::Ok { value: "".to_bytes() },
+  }
+}
+
+// Writing.
+
+f __zeros(n: i64): bytes = (for k in 0..(n as i32) { 0 as u8 }).to_bytes()
+
+// `x` in octal, `width - 1` digits with zeros before, then a NUL.
+f __octal(x: i64, width: i32): bytes = {
+  let digits = for k in 0..(width - 1) |{ x, text: "" }| |s| { x: s.x / 8, text: "01234567".slice((s.x % 8) as i32, (s.x % 8) as i32 + 1) + s.text }
+  (digits.text + "\0").to_bytes()
+}
+
+// `text` in a field `n` bytes wide, with NULs after it.
+f __padded(text: bytes, n: i64): bytes = text + __zeros(n - (text.length() as i64))
+
+f __tar_stop(why: string) = __stop("compress::Tar::create: " + why)
+
+// A 512-byte header.
+f __header(name: bytes, prefix: bytes, mode: i64, size: i64, mtime: i64, flag: string): bytes = {
+  let before = __join([
+    __padded(name, 100), __octal(mode, 8), __octal(0, 8), __octal(0, 8), __octal(size, 12), __octal(mtime, 12),
+  ])
+  let after = __join([
+    flag.to_bytes(), __zeros(100), "ustar\0".to_bytes(), "00".to_bytes(), __zeros(64), __octal(0, 8), __octal(0, 8),
+    __padded(prefix, 155), __zeros(12),
+  ])
+  let sum = for b in before + "        ".to_bytes() + after |0i64| |s| s + (b as i64)
+  __join([before, __octal(sum, 7), " ".to_bytes(), after])
+}
+
+// `data`, then zeros to the end of its last block.
+f __blocks(data: bytes): bytes = data + __zeros(__round_up(data.length() as i64) - (data.length() as i64))
+
+// A pax record, `<length> <key>=<value>\n`, the length counting itself.
+f __pax_record(key: string, value: string): bytes = {
+  let rest = (" " + key + "=" + value + "\n").to_bytes()
+  let n = rest.length()
+  let digits = ("" + n).length()
+  let total = if ("" + (n + digits)).length() > digits { n + digits + 1 } else { n + digits }
+  ("" + total).to_bytes() + rest
+}
+
+// Where to split `name` into ustar's prefix (up to 155 bytes) and name (up to 100), at a
+// `/`: -1 when it fits in the name alone, or -2 when it fits neither way.
+f __split_at(name: bytes): i32 = {
+  let n = name.length()
+  if n <= 100 { -1 }
+  else {
+    for k in 0..n |-2| |found| if name[k] == 47 && k <= 155 && n - k - 1 <= 100 && n - k - 1 > 0 { break k } else { found }
+  }
+}
+
+f __tar_file(file: TarFile): bytes = {
+  if file.name == "" { __tar_stop("a file's name can't be empty") }
+  let dir = file.name.ends_with("/")
+  if dir && file.data.length() > 0 { __tar_stop(file.name + " is a folder, so it can't hold data") }
+  let mode = if file.mode >= 0 { (file.mode % 4096) as i64 } else if dir { 493i64 } else { 420i64 }
+  let seconds = file.modified.ms / 1000.0
+  let mtime = if seconds < 0.0 { 0i64 } else if seconds > 8589934591.0 { 8589934591i64 } else { seconds as i64 }
+  let name = file.name.to_bytes()
+  let at = __split_at(name)
+  let flag = if dir { "5" } else { "0" }
+  let size = file.data.length() as i64
+  if at == -2 {
+    let record = __pax_record("path", file.name)
+    let short = name.slice(0, 99)
+    __join([
+      __header(("PaxHeaders/" + file.name.slice(0, 80)).to_bytes(), "".to_bytes(), 420, record.length() as i64, mtime, "x"),
+      __blocks(record),
+      __header(short, "".to_bytes(), mode, size, mtime, flag),
+      __blocks(file.data),
+    ])
+  } else if at == -1 {
+    __header(name, "".to_bytes(), mode, size, mtime, flag) + __blocks(file.data)
+  } else {
+    __header(name.slice(at + 1), name.slice(0, at), mode, size, mtime, flag) + __blocks(file.data)
+  }
+}
+
+f __tar_create(files: [TarFile]): bytes = __join([__join(for file in files { __tar_file(file) }), __zeros(1024)])

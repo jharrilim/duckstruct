@@ -1,10 +1,10 @@
 # The `compress` module: DEFLATE, zlib and gzip
 
-Status: steps 1 and 2 are built: `Deflate`, `Zlib` and `Gzip` with `compress` and
+Status: built, all three steps: `Deflate`, `Zlib` and `Gzip` with `compress` and
 `decompress`, `CompressError`, `crc32` and `adler32` (`crates/std/src/compress.rs`,
 `crates/std/ds/compress.ds`, `crates/codegen/src/llvm/compress.c`, and the reference page);
-and zip archives, `Zip`, `ZipEntry`, `ZipFile` and `ZipError`, in Duckstruct. Tar is next
-(see Steps). Issue #34.
+zip archives, `Zip`, `ZipEntry`, `ZipFile` and `ZipError`; and tar archives, `Tar`,
+`TarEntry`, `TarFile`, `TarKind` and `TarError`, both in Duckstruct. Issue #34.
 
 ## Goal
 
@@ -77,6 +77,21 @@ f main(): Result<number, CompressError> {
      a 20 MB one are archived in ~130 ms and read back in ~40 ms.
    - **Methods** are on the opaque `Zip` (`zip.read(name)`), and the archive's bytes stay in
      it, so a file is decompressed only when it's read.
+9. **Tar is written in Duckstruct too**, with the same shape as zip: `Tar::open`,
+   `entries`, `read`, `read_entry`, and `Tar::create(files)`.
+   - **Reading:** there's no directory, so `open` reads every header, skipping data, until
+     two zero blocks or the end (which tools that don't write the zero blocks rely on). Each
+     header's checksum is checked, unsigned or signed, which is also how data that isn't tar
+     is told apart. Pax `x` headers (`path`, `linkpath`, `size`, `mtime`), GNU `L` and `K`
+     long names, ustar's prefix, and GNU base-256 numbers are read; pax `g` global headers
+     are skipped. The kind is an enum, `TarKind`, as tar has links and devices zip doesn't.
+     `read` finds the last entry with a name, as extracting does.
+   - **Writing:** ustar, splitting a long name at a `/` into prefix and name, or a pax `path`
+     record when it can't be split. Owners are 0 and names empty, so output is
+     deterministic.
+   - **Linking:** a program that uses only tar calls none of zlib, so `Needs::compress` is
+     set only when a `ds_compress_*` function is called, and `compress.c` and zlib are
+     linked only then (a program using `compress` without one failed to link before).
 
 ## Steps
 
@@ -84,7 +99,8 @@ f main(): Result<number, CompressError> {
    `compress_level.ds`).
 2. Done: zip archives, reading and writing (`tests/programs/compress_zip.ds`, with archives
    from Python's `zipfile`, a streamed one and a zip64 one; `compress_zip_folder.ds`).
-3. Tar: the ustar format, reading and writing, in Duckstruct, the same shape as zip.
+3. Done: tar archives, reading and writing (`tests/programs/compress_tar.ds`, with archives
+   from GNU tar in its GNU and POSIX formats, a `.tar.gz`, and Python's base-256 numbers).
 
 ## Later
 
