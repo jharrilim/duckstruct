@@ -188,7 +188,14 @@ runt docker test --llvm
 runt docker test --llvm -- sh -c "cargo clippy -q -p codegen --features llvm --tests"
 ```
 
-LLVM runs only in Docker (see `.claude/rules/llvm-codegen-docker-tests.md`). Accept a snapshot
+LLVM runs only in Docker (see `.claude/rules/llvm-codegen-docker-tests.md`). While working, run only the programs a change touches,
+by name or the start of one (the memory snapshot is then left unchecked, as it's of them all):
+
+```bash
+DS_PROGRAMS=net_,http_ cargo test -q --features llvm --test programs -- programs_llvm
+```
+
+Run them all once before committing. Accept a snapshot
 only after reading its diff:
 
 ```bash

@@ -8,11 +8,16 @@
 //!   on a project with `link = true`. Only with `--features llvm` (run it with
 //!   `runt docker test --llvm`).
 //!
-//! Each program runs in its own temporary directory, so it can write and read files.
+//! Each program runs in its own temporary directory, so it can write and read files. They run
+//! several at a time: as many as there are cores, or `DS_PROGRAM_JOBS`.
+//!
+//! `DS_PROGRAMS` picks some of them: names, or the start of names, separated by commas
+//! (`DS_PROGRAMS=net_,http_`). The memory snapshot is then left unchecked, as it's of them all;
+//! the rest is checked as always.
 //!
 //! A program can opt out of one backend for a known gap with a leading comment line:
 //! `// skip-llvm: reason` or `// skip-js: reason`. One whose allocations depend on the
-//! machine it runs on has a `// memory-varies: reason` line (see `programs_llvm_memory`).
+//! machine it runs on has a `// memory-varies: reason` line (see `programs_llvm`).
 //!
 //! Each program must print something worked out when it runs, or start with a
 //! `// folds: reason` line saying it's about what the checker decides (see
@@ -81,7 +86,31 @@ fn programs() -> Vec<Program> {
     .collect();
   programs.sort_by(|a, b| a.name.cmp(&b.name));
   assert!(!programs.is_empty(), "no programs in {}", dir.display());
+  if let Some(picked) = picked() {
+    programs.retain(|p| {
+      picked
+        .iter()
+        .any(|start| p.name.starts_with(start.as_str()))
+    });
+    assert!(
+      !programs.is_empty(),
+      "no programs start with any of {:?}",
+      picked
+    );
+  }
   programs
+}
+
+/// The starts of the names `DS_PROGRAMS` picks, if it's set.
+fn picked() -> Option<Vec<String>> {
+  let names = std::env::var("DS_PROGRAMS").ok()?;
+  Some(
+    names
+      .split(',')
+      .map(|n| n.trim().to_string())
+      .filter(|n| !n.is_empty())
+      .collect(),
+  )
 }
 
 /// The `.ds` files under `dir`, with their paths relative to `root`.
@@ -171,31 +200,57 @@ fn run_with_stderr(cmd: &mut Command) -> Result<(String, String), String> {
 }
 
 /// Run each program with `run_one` (which returns its output), comparing against the
-/// expected output, and fail with every mismatch at once.
-fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String>) {
-  let mut failures = Vec::new();
-  let mut checked = 0;
-  for program in programs() {
-    if let Some(reason) = skip_reason(&program, backend) {
-      eprintln!("skipping {} on {}: {}", program.name, backend, reason);
-      continue;
+/// expected output, and fail with every mismatch at once. Several run at a time.
+fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
+  let programs: Vec<Program> = programs()
+    .into_iter()
+    .filter(|program| match skip_reason(program, backend) {
+      Some(reason) => {
+        eprintln!("skipping {} on {}: {}", program.name, backend, reason);
+        false
+      }
+      None => true,
+    })
+    .collect();
+  let jobs = std::env::var("DS_PROGRAM_JOBS")
+    .ok()
+    .and_then(|n| n.parse().ok())
+    .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+    .clamp(1, programs.len());
+  let next = std::sync::atomic::AtomicUsize::new(0);
+  let results: Vec<std::sync::Mutex<Option<String>>> = programs
+    .iter()
+    .map(|_| std::sync::Mutex::new(None))
+    .collect();
+  std::thread::scope(|scope| {
+    for _ in 0..jobs {
+      scope.spawn(|| loop {
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let Some(program) = programs.get(i) else {
+          break;
+        };
+        let dir = tempfile::tempdir().expect("temp dir");
+        let failure = match run_one(program, dir.path()) {
+          Ok(actual) if actual == program.expected => None,
+          Ok(actual) => Some(format!(
+            "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
+            program.name, backend, program.expected, actual
+          )),
+          Err(e) => Some(format!("{} ({}): {}", program.name, backend, e)),
+        };
+        *results[i].lock().unwrap() = failure;
+      });
     }
-    let dir = tempfile::tempdir().expect("temp dir");
-    checked += 1;
-    match run_one(&program, dir.path()) {
-      Ok(actual) if actual == program.expected => {}
-      Ok(actual) => failures.push(format!(
-        "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
-        program.name, backend, program.expected, actual
-      )),
-      Err(e) => failures.push(format!("{} ({}): {}", program.name, backend, e)),
-    }
-  }
+  });
+  let failures: Vec<String> = results
+    .into_iter()
+    .filter_map(|r| r.into_inner().unwrap())
+    .collect();
   assert!(
     failures.is_empty(),
     "{} of {} programs failed on {}:\n\n{}",
     failures.len(),
-    checked,
+    programs.len(),
     backend,
     failures.join("\n\n")
   );
@@ -496,11 +551,15 @@ fn build_llvm(
   program: &Program,
   dir: &Path,
 ) -> Result<std::path::PathBuf, String> {
-  // SQLite, compiled for the programs that use it, is kept with the tests' own files.
-  std::env::set_var(
-    "DUCKSTRUCT_CACHE",
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
-  );
+  // SQLite, compiled for the programs that use it, is kept with the tests' own files. Set
+  // once, as programs are built on several threads.
+  static CACHE: std::sync::Once = std::sync::Once::new();
+  CACHE.call_once(|| {
+    std::env::set_var(
+      "DUCKSTRUCT_CACHE",
+      Path::new(env!("CARGO_TARGET_TMPDIR")).join("duckstruct-cache"),
+    )
+  });
   fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
   fs::write(dir.join("src/main.ds"), &program.source).map_err(|e| e.to_string())?;
   write_modules(program, &dir.join("src"))?;
@@ -517,21 +576,6 @@ fn build_llvm(
     )
     .map_err(|e| format!("compile error:\n{}", e))?;
   Ok(dir.join("output/llvm/main"))
-}
-
-#[cfg(feature = "llvm")]
-fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
-  run(
-    program,
-    Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir),
-    true,
-  )
-}
-
-#[cfg(feature = "llvm")]
-#[test]
-fn programs_llvm() {
-  check_all("llvm", run_llvm);
 }
 
 /// LLVM works on several numbers at once in a loop that gives a number for each one, only
@@ -1226,7 +1270,20 @@ print(run("true").await?.ok())
   assert_eq!(stdout, "1\ncouldn't run true: EMFILE\ntrue\ntrue\n");
 }
 
-/// How much each program allocates on LLVM, and that it frees all of it: every program
+/// A program built natively without the memory report, as `ds compile` builds it: for tests
+/// that compare it with something else (`tests/random`).
+#[cfg(feature = "llvm")]
+fn run_llvm(program: &Program, dir: &Path) -> Result<String, String> {
+  run(
+    program,
+    Command::new(build_llvm(Compiler::new(), program, dir)?).current_dir(dir),
+    true,
+  )
+}
+
+/// Every program, compiled natively: what it prints (and, for one that stops, what it writes
+/// to stderr), and how much it allocates and that it frees all of it. Each is built once,
+/// with the memory report on, and run once. Every program
 /// must end with nothing live (globals are released before the count). Each line of the
 /// snapshot is `name: live=... allocations=... bytes=...`; `allocations` and `bytes` are
 /// the measuring stick for reusing memory in place (docs/design/memory-management.md).
@@ -1235,8 +1292,8 @@ print(run("true").await?.ok())
 /// file, its network), so a count recorded on one would fail on another.
 #[cfg(feature = "llvm")]
 #[test]
-fn programs_llvm_memory() {
-  let reports = std::cell::RefCell::new(Vec::new());
+fn programs_llvm() {
+  let reports = std::sync::Mutex::new(Vec::new());
   check_all("llvm", |program, dir| {
     let exe = build_llvm(Compiler::new().with_memory_report(true), program, dir)?;
     // A program that stops partway doesn't count what it was still using.
@@ -1256,11 +1313,22 @@ fn programs_llvm_memory() {
       return Ok(stdout);
     }
     reports
-      .borrow_mut()
-      .push(format!("{}: {}", program.name, counts));
+      .lock()
+      .unwrap()
+      .push((program.name.clone(), counts.to_string()));
     Ok(stdout)
   });
-  insta::assert_snapshot!(reports.into_inner().join("\n"));
+  if picked().is_some() {
+    eprintln!("DS_PROGRAMS is set: the memory snapshot isn't checked");
+    return;
+  }
+  let mut reports = reports.into_inner().unwrap();
+  reports.sort();
+  let lines: Vec<String> = reports
+    .iter()
+    .map(|(name, counts)| format!("{name}: {counts}"))
+    .collect();
+  insta::assert_snapshot!("programs_llvm_memory", lines.join("\n"));
 }
 
 /// What arrives just as a `within` gives up isn't lost. The program is kept busy after each
