@@ -1,0 +1,712 @@
+// TOML 1.0, read into a `Json` and written from one (docs/design/data-formats.md). Both
+// backends.
+use json::{ Json, Field }
+
+// What's wrong, and where: the line and column of the text, counted from 1 (0 when writing).
+pub struct TomlError { reason: string, line: i32, column: i32 }
+
+impl Error for TomlError {
+  f message(self) =
+    if self.line > 0 { self.reason + " at line " + self.line + ", column " + self.column } else { self.reason }
+}
+
+// ---- Reading the text's bytes ----
+
+// A value read and where reading goes on, or what went wrong (`error`) and where (`err`).
+struct __Got { value: Json, at: i32, error: string, err: i32 }
+// A string read.
+struct __Str { text: string, at: i32, error: string, err: i32 }
+// A key read: its parts (`a.b."c"` is three).
+struct __Keys { keys: [string], at: i32, error: string, err: i32 }
+
+f __got_fail(error: string, err: i32): __Got = __Got { value: Json::Null, at: err, error, err }
+f __str_fail(error: string, err: i32): __Str = __Str { text: "", at: err, error, err }
+f __keys_fail(error: string, err: i32): __Keys = __Keys { keys: [], at: err, error, err }
+
+f __is_ws(b: i32): boolean = b == 32 || b == 9
+f __is_digit(b: i32): boolean = b >= 48 && b <= 57
+f __is_bare(b: i32): boolean =
+  (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || __is_digit(b) || b == 95 || b == 45
+
+f __byte(d: bytes, i: i32): i32 = if i < d.length() { d[i] as i32 } else { -1 }
+
+// Past spaces and tabs.
+f __ws(d: bytes, at: i32): i32 = while i < d.length() && __is_ws(d[i] as i32) |at| |i| i + 1
+
+// Past a comment, to its line break.
+f __comment(d: bytes, at: i32): i32 =
+  if __byte(d, at) == 35 { while i < d.length() && d[i] != 10 |at| |i| i + 1 } else { at }
+
+// Past a line break (`\n` or `\r\n`) at `at`, or -1 when there isn't one.
+f __newline(d: bytes, at: i32): i32 =
+  if __byte(d, at) == 10 { at + 1 }
+  else if __byte(d, at) == 13 && __byte(d, at + 1) == 10 { at + 2 }
+  else { -1 }
+
+// Past whitespace, line breaks and comments, as between an array's values.
+f __wsnl(d: bytes, at: i32): i32 = {
+  let next = f(i: i32): i32 = {
+    let j = __comment(d, __ws(d, i))
+    let k = __newline(d, j)
+    if k >= 0 { k } else { j }
+  }
+  while next(i) != i |at| |i| next(i)
+}
+
+// What a byte is called in an error.
+f __shown(d: bytes, at: i32): string = {
+  let b = __byte(d, at)
+  if b < 0 { "the end of the text" }
+  else if b == 10 || b == 13 { "a line break" }
+  else if b >= 33 && b < 127 { "`" + from_code(b as f64) + "`" }
+  else if b >= 128 { "`" + d.slice(at, d.length()).to_text_lossy().slice(0, 1) + "`" }
+  else { "character " + b }
+}
+
+// ---- Strings ----
+
+// Where reading a string is: the text so far, the next byte, where the next piece starts, and
+// whether it's done.
+struct __S { text: string, i: i32, from: i32, done: boolean, error: string, err: i32 }
+
+f __hex_value(b: i32): i32 =
+  if __is_digit(b) { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { -1 }
+
+// The character an escape at `at` (its `\`) stands for, as a string read: `at` past it.
+f __escape(d: bytes, at: i32): __Str = {
+  let c = __byte(d, at + 1)
+  let simple = if c == 98 { "\x08" } else if c == 116 { "\t" } else if c == 110 { "\n" } else if c == 102 { "\x0c" }
+    else if c == 114 { "\r" } else if c == 34 { "\"" } else if c == 92 { "\\" } else { "" }
+  if simple != "" { __Str { text: simple, at: at + 2, error: "", err: 0 } }
+  else if c == 117 || c == 85 {
+    let size = if c == 117 { 4 } else { 8 }
+    let code = for k in 0..size |0| |v| {
+      let h = __hex_value(__byte(d, at + 2 + k))
+      if v < 0 || h < 0 { -1 } else { v * 16 + h }
+    }
+    if code < 0 { __str_fail("`\\" + from_code(c as f64) + "` needs " + size + " hex digits", at) }
+    else if (code >= 55296 && code <= 57343) || code > 1114111 { __str_fail("`" + d.slice(at, at + 2 + size).to_text_lossy() + "` isn't a character's code", at) }
+    else { __Str { text: from_code(code as f64), at: at + 2 + size, error: "", err: 0 } }
+  }
+  else { __str_fail("unknown escape `\\" + (if c >= 33 && c < 127 { from_code(c as f64) } else { "" }) + "`", at) }
+}
+
+// Whether `b` can't be in a string: a control character other than a tab.
+f __control(b: i32): boolean = (b < 32 && b != 9) || b == 127
+
+// A string of one line, its opening quote (`"`, or `'` for a literal one) before `at`.
+f __line_string(d: bytes, at: i32, literal: boolean): __Str = {
+  let quote = if literal { 39 } else { 34 }
+  let start = __S { text: "", i: at, from: at, done: false, error: "", err: 0 }
+  let s = while !s.done && s.error == "" |start| |s| {
+    let b = __byte(d, s.i)
+    if b == quote { __S { text: s.text + d.slice(s.from, s.i).to_text_lossy(), i: s.i + 1, from: s.i + 1, done: true, error: "", err: 0 } }
+    else if b < 0 || b == 10 || b == 13 { __S { text: s.text, i: s.i, from: s.from, done: true, error: "a string that's never closed (a line break can't be in a string of one line)", err: at - 1 } }
+    else if b == 92 && !literal {
+      let e = __escape(d, s.i)
+      if e.error != "" { __S { text: s.text, i: s.i, from: s.from, done: true, error: e.error, err: e.err } }
+      else { __S { text: s.text + d.slice(s.from, s.i).to_text_lossy() + e.text, i: e.at, from: e.at, done: false, error: "", err: 0 } }
+    }
+    else if __control(b) { __S { text: s.text, i: s.i, from: s.from, done: true, error: "a control character in a string (write it as an escape)", err: s.i } }
+    else { __S { text: s.text, i: s.i + 1, from: s.from, done: false, error: "", err: 0 } }
+  }
+  __Str { text: s.text, at: s.i, error: s.error, err: s.err }
+}
+
+// A string of many lines, its three opening quotes before `at`. A line break right after
+// them isn't part of it; in a basic one, a `\` at the end of a line skips the line break and
+// the whitespace after it. One or two quotes can come before the closing three.
+f __long_string(d: bytes, at: i32, literal: boolean): __Str = {
+  let quote = if literal { 39 } else { 34 }
+  let first = __newline(d, at)
+  let from = if first >= 0 { first } else { at }
+  let start = __S { text: "", i: from, from, done: false, error: "", err: 0 }
+  let s = while !s.done && s.error == "" |start| |s| {
+    let b = __byte(d, s.i)
+    if b == quote && __byte(d, s.i + 1) == quote && __byte(d, s.i + 2) == quote {
+      // The quotes in a row: up to two more are part of the string.
+      let run = while __byte(d, s.i + r) == quote |3| |r| r + 1
+      if run > 5 { __S { text: s.text, i: s.i, from: s.from, done: true, error: "too many quotes in a row", err: s.i } }
+      else { __S { text: s.text + d.slice(s.from, s.i + run - 3).to_text_lossy(), i: s.i + run, from: s.i + run, done: true, error: "", err: 0 } }
+    }
+    else if b < 0 { __S { text: s.text, i: s.i, from: s.from, done: true, error: "a string that's never closed", err: at - 3 } }
+    else if b == 92 && !literal {
+      // A `\` with only whitespace after it on its line: the line break and the whitespace
+      // after it are skipped.
+      let past = __ws(d, s.i + 1)
+      let nl = __newline(d, past)
+      if nl >= 0 {
+        let next = while __is_ws(__byte(d, j)) || __newline(d, j) >= 0 |nl| |j| if __newline(d, j) >= 0 { __newline(d, j) } else { j + 1 }
+        __S { text: s.text + d.slice(s.from, s.i).to_text_lossy(), i: next, from: next, done: false, error: "", err: 0 }
+      } else {
+        let e = __escape(d, s.i)
+        if e.error != "" { __S { text: s.text, i: s.i, from: s.from, done: true, error: e.error, err: e.err } }
+        else { __S { text: s.text + d.slice(s.from, s.i).to_text_lossy() + e.text, i: e.at, from: e.at, done: false, error: "", err: 0 } }
+      }
+    }
+    else if b == 13 && __byte(d, s.i + 1) != 10 { __S { text: s.text, i: s.i, from: s.from, done: true, error: "a `\\r` that isn't before a `\\n`", err: s.i } }
+    else if __control(b) && b != 10 && b != 13 { __S { text: s.text, i: s.i, from: s.from, done: true, error: "a control character in a string (write it as an escape)", err: s.i } }
+    else { __S { text: s.text, i: s.i + 1, from: s.from, done: false, error: "", err: 0 } }
+  }
+  __Str { text: s.text, at: s.i, error: s.error, err: s.err }
+}
+
+// A string at `at`, its opening quote or quotes included; `lines` allows the kinds of many lines.
+f __string(d: bytes, at: i32, lines: boolean): __Str = {
+  let q = __byte(d, at)
+  let literal = q == 39
+  let triple = __byte(d, at + 1) == q && __byte(d, at + 2) == q
+  if triple && !lines { __str_fail("a key can't be a string of many lines", at) }
+  else if triple { __long_string(d, at + 3, literal) }
+  else { __line_string(d, at + 1, literal) }
+}
+
+// ---- Keys ----
+
+// A key at `at`: bare (`a-b_c`) or quoted parts, with `.` between them and whitespace around it.
+f __key(d: bytes, at: i32): __Keys = {
+  let start = __Keys { keys: [], at, error: "", err: 0 }
+  let more = f(k: __Keys): boolean = k.error == "" && (k.keys.length() == 0 || __byte(d, __ws(d, k.at)) == 46)
+  let read = while more(k) |start| |k| {
+    let from = if k.keys.length() == 0 { __ws(d, k.at) } else { __ws(d, __ws(d, k.at) + 1) }
+    let b = __byte(d, from)
+    if b == 34 || b == 39 {
+      let s = __string(d, from, false)
+      if s.error != "" { __keys_fail(s.error, s.err) } else { __Keys { keys: k.keys.push(s.text), at: s.at, error: "", err: 0 } }
+    }
+    else if __is_bare(b) {
+      let end = while __is_bare(__byte(d, i)) |from| |i| i + 1
+      __Keys { keys: k.keys.push(d.slice(from, end).to_text_lossy()), at: end, error: "", err: 0 }
+    }
+    else { __keys_fail("expected a key, found " + __shown(d, from), from) }
+  }
+  if read.error != "" { read } else { __Keys { keys: read.keys, at: __ws(d, read.at), error: "", err: 0 } }
+}
+
+// ---- Numbers, dates and times ----
+
+// Whether `s` is digits with single `_` between them.
+f __digits(s: string, hex: boolean): boolean = {
+  let cs = s.chars()
+  let ok = f(c: string): boolean = if hex { __hex_value(c.code()) >= 0 } else { __is_digit(c.code()) }
+  cs.length() > 0 && ok(cs[0]) && ok(cs[cs.length() - 1])
+    && cs.all(f(c) = c == "_" || ok(c)) && !s.contains("__")
+}
+
+// The value of `s`'s digits (underscores dropped) in `base`, or -1 when it's too big to hold
+// exactly.
+f __based(s: string, base: i32): f64 =
+  for c in s.chars() where c != "_" |0.0| |v| {
+    let next = v * (base as f64) + (__hex_value(c.code()) as f64)
+    if v < 0.0 || next >= 9007199254740992.0 { -1.0 } else { next }
+  }
+
+f __days_in(year: f64, month: f64): f64 =
+  if month == 2.0 { if (year % 4.0 == 0.0 && year % 100.0 != 0.0) || year % 400.0 == 0.0 { 29.0 } else { 28.0 } }
+  else if month == 4.0 || month == 6.0 || month == 9.0 || month == 11.0 { 30.0 }
+  else { 31.0 }
+
+// The number `s` from `a` to `b` is, if it's all digits.
+f __num(s: string, a: i32, b: i32): f64 = {
+  let part = s.slice(a, b)
+  if part.length() == b - a && part.chars().all(f(c) = __is_digit(c.code())) {
+    match part.to_number() { Option::Some { value } => value, Option::None => -1.0 }
+  } else { -1.0 }
+}
+
+// Whether `s` is a date, `YYYY-MM-DD`.
+f __is_date(s: string): boolean = {
+  let y = __num(s, 0, 4)
+  let m = __num(s, 5, 7)
+  let day = __num(s, 8, 10)
+  s.length() == 10 && s.slice(4, 5) == "-" && s.slice(7, 8) == "-" && y >= 0
+    && m >= 1 && m <= 12 && day >= 1 && day <= __days_in(y, m)
+}
+
+// Whether `s` is a time, `HH:MM:SS` and maybe a fraction of a second.
+f __is_time(s: string): boolean = {
+  let h = __num(s, 0, 2)
+  let m = __num(s, 3, 5)
+  let sec = __num(s, 6, 8)
+  let fraction = s.slice(8, s.length())
+  s.length() >= 8 && s.slice(2, 3) == ":" && s.slice(5, 6) == ":" && h >= 0 && h <= 23 && m >= 0 && m <= 59
+    && sec >= 0 && sec <= 60
+    && (fraction == "" || (fraction.starts_with(".") && fraction.length() > 1 && __num(fraction, 1, fraction.length()) >= 0))
+}
+
+// Whether `s` is an offset: `Z`, or `+HH:MM` or `-HH:MM`.
+f __is_offset(s: string): boolean =
+  s == "Z" || (s.length() == 6 && (s.starts_with("+") || s.starts_with("-")) && s.slice(3, 4) == ":"
+    && __num(s, 1, 3) >= 0 && __num(s, 1, 3) <= 23 && __num(s, 4, 6) >= 0 && __num(s, 4, 6) <= 59)
+
+// A date, a time, or a date and time (`T`, `t` or a space between, and maybe an offset),
+// as RFC 3339 writes it (`T` and `Z` in capitals), or "" when `raw` isn't one.
+f __datetime(raw: string): string = {
+  let s = raw.replace("t", "T").replace("z", "Z").replace(" ", "T")
+  if __is_date(s) || __is_time(s) { s }
+  else if s.length() > 11 && __is_date(s.slice(0, 10)) && s.slice(10, 11) == "T" {
+    let rest = s.slice(11, s.length())
+    let offset_at = if rest.ends_with("Z") { rest.length() - 1 } else if rest.length() >= 6 && (rest.slice(rest.length() - 6, rest.length() - 5) == "+" || rest.slice(rest.length() - 6, rest.length() - 5) == "-") { rest.length() - 6 } else { rest.length() }
+    let time = rest.slice(0, offset_at)
+    let offset = rest.slice(offset_at, rest.length())
+    if __is_time(time) && (offset == "" || __is_offset(offset)) { s } else { "" }
+  }
+  else { "" }
+}
+
+// What the number, boolean, date or time `t` (as written, from `at`) is.
+f __scalar_of(t: string, at: i32): __Got = {
+  let unsigned = if t.starts_with("+") || t.starts_with("-") { t.slice(1, t.length()) } else { t }
+  let negative = t.starts_with("-")
+  let sign = if negative { -1.0 } else { 1.0 }
+  let ok = f(v: Json): __Got = __Got { value: v, at, error: "", err: 0 }
+  if t == "true" { ok(Json::Bool { value: true }) }
+  else if t == "false" { ok(Json::Bool { value: false }) }
+  else if unsigned == "inf" { ok(Json::Number { value: sign * (1.0 / 0.0) }) }
+  else if unsigned == "nan" { ok(Json::Number { value: 0.0 / 0.0 }) }
+  else if t.starts_with("0x") || t.starts_with("0o") || t.starts_with("0b") {
+    let base = if t.starts_with("0x") { 16 } else if t.starts_with("0o") { 8 } else { 2 }
+    let digits = t.slice(2, t.length())
+    let fits = digits.chars().all(f(c) = c == "_" || (__hex_value(c.code()) >= 0 && __hex_value(c.code()) < base))
+    if !__digits(digits, true) || !fits { __got_fail("`" + t + "` isn't a number", at) }
+    else {
+      let v = __based(digits, base)
+      if v < 0.0 { __got_fail("`" + t + "` is too big to hold exactly", at) } else { ok(Json::Number { value: v }) }
+    }
+  }
+  else if __is_digit(__byte(t.to_bytes(), 0)) && t.length() >= 8 && (t.slice(4, 5) == "-" || t.slice(2, 3) == ":") {
+    let s = __datetime(t)
+    if s == "" { __got_fail("`" + t + "` isn't a date or time", at) } else { ok(Json::String { value: s }) }
+  }
+  else {
+    // A decimal integer or float: no leading zeros, `_` only between digits.
+    let lower = unsigned.replace("E", "e")
+    let parts = lower.split("e")
+    let mantissa = parts[0]
+    let exponent = if parts.length() == 2 { parts[1] } else { "" }
+    let halves = mantissa.split(".")
+    let whole = halves[0]
+    let fraction = if halves.length() == 2 { halves[1] } else { "" }
+    let exponent_digits = if exponent.starts_with("+") || exponent.starts_with("-") { exponent.slice(1, exponent.length()) } else { exponent }
+    let well = parts.length() <= 2 && halves.length() <= 2 && __digits(whole, false)
+      && (whole == "0" || whole.starts_with("0") == false)
+      && (halves.length() == 1 || __digits(fraction, false))
+      && (parts.length() == 1 || __digits(exponent_digits, false))
+    if !well { __got_fail("`" + t + "` isn't a value (a string needs quotes)", at) }
+    else {
+      let float = halves.length() == 2 || parts.length() == 2
+      match t.replace("_", "").to_number() {
+        Option::Some { value } =>
+          if !float && (value >= 9007199254740992 || value <= -9007199254740992) { __got_fail("`" + t + "` is too big to hold exactly", at) }
+          else { ok(Json::Number { value }) },
+        Option::None => __got_fail("`" + t + "` isn't a number", at),
+      }
+    }
+  }
+}
+
+// A number, boolean, date or time at `at`: its characters, and a time after a date and a space.
+f __scalar(d: bytes, at: i32): __Got = {
+  let word = f(i: i32): i32 = while j < d.length() && (__is_bare(d[j] as i32) || d[j] == 43 || d[j] == 46 || d[j] == 58) |i| |j| j + 1
+  let end = word(at)
+  let first = d.slice(at, end).to_text_lossy()
+  let spaced = __is_date(first) && __byte(d, end) == 32 && __is_digit(__byte(d, end + 1))
+  let last = if spaced { word(end + 1) } else { end }
+  if last == at { __got_fail("expected a value, found " + __shown(d, at), at) }
+  else {
+    let got = __scalar_of(d.slice(at, last).to_text_lossy(), at)
+    if got.error != "" { got } else { __Got { value: got.value, at: last, error: "", err: 0 } }
+  }
+}
+
+// ---- Tables, and what's defined ----
+
+// The document so far, by the names `__names` gives each table and value: what defined
+// each (`defs`): 1 a `[table]`, 2 a table made for one below it, 3 a table made by a dotted
+// key, 4 a value, 5 an array of tables; each table's keys, in order (`counts` of them, and
+// the `k`th of table `t` as `keys[t + "\x03" + k]`); each value (`values`); and how many
+// tables each array of tables has (`arrays`). It's all in maps, as they grow cheaply; the
+// `Json` is made at the end (`__built`).
+struct __Doc {
+  defs: Map<string, i32>,
+  counts: Map<string, i32>,
+  keys: Map<string, string>,
+  values: Map<string, Json>,
+  arrays: Map<string, i32>,
+}
+
+// The names `defs` knows each part of `path` by: the keys to it, joined by `\x01`. Below an
+// array of tables, a key's name says which of its tables it's in (the last, so far), after
+// `\x02`: `[[a]]` then `[a.b]` defines `b` in the array's last table, not in the array.
+f __names(doc: __Doc, path: [string]): [string] = {
+  let named = for key in path |[]| |names| {
+    let above = if names.length() > 0 { __inside(doc, names[names.length() - 1]) } else { "" }
+    names.push(above + "\x01" + key)
+  }
+  named
+}
+
+// The name of the table that what's in `name` is in: its last table, for an array of tables.
+f __inside(doc: __Doc, name: string): string = {
+  let count = doc.arrays.get_or(name, 0)
+  if count > 0 { name + "\x02" + count } else { name }
+}
+
+// Where `path` is written, for errors: `a.b."c d"`.
+f __written(path: [string]): string =
+  (for key in path { if key.length() > 0 && key.to_bytes().to_array().all(f(b) = __is_bare(b as i32)) { key } else { "\"" + key + "\"" } }).join(".")
+
+// `doc` with the `k`th part of `names` (for `path`) defined as `kind`: added to its table's
+// keys when it's new.
+f __mark(doc: __Doc, names: [string], path: [string], k: i32, kind: i32): __Doc = {
+  let name = names[k]
+  let table = if k == 0 { "" } else { __inside(doc, names[k - 1]) }
+  let { defs, counts, keys, values, arrays } = doc
+  if defs.get_or(name, 0) != 0 { __Doc { defs: defs.set(name, kind), counts, keys, values, arrays } }
+  else {
+    let n = counts.get_or(table, 0)
+    __Doc { defs: defs.set(name, kind), counts: counts.set(table, n + 1), keys: keys.set(table + "\x03" + n, path[k]), values, arrays }
+  }
+}
+
+// The `Json` of what's named `name` in `doc`.
+f __built(doc: __Doc, name: string): Json = {
+  let kind = doc.defs.get_or(name, 0)
+  if kind == 4 { match doc.values.get(name) { Option::Some { value } => value, Option::None => Json::Null } }
+  else if kind == 5 { Json::Array { items: for i in 1..(doc.arrays.get_or(name, 0) + 1) { __table_built(doc, name + "\x02" + i) } } }
+  else { __table_built(doc, name) }
+}
+
+// The object of the table named `table` in `doc`.
+f __table_built(doc: __Doc, table: string): Json = Json::Object {
+  fields: for k in 0..doc.counts.get_or(table, 0) {
+    let key = doc.keys.get_or(table + "\x03" + k, "")
+    Field { key, value: __built(doc, table + "\x01" + key) }
+  },
+}
+
+// What's wrong with defining a table at `path` (`array` for `[[path]]`), or "".
+f __table_problem(doc: __Doc, path: [string], array: boolean): string = {
+  let names = __names(doc, path)
+  let above = names.slice(0, names.length() - 1)
+  let blocked = above.position(f(name) = doc.defs.get_or(name, 0) == 4)
+  let kind = doc.defs.get_or(names[names.length() - 1], 0)
+  let whole = __written(path)
+  match blocked {
+    Option::Some { value } => "`" + __written(path.slice(0, value + 1)) + "` is a value, so it can't have a table in it",
+    Option::None =>
+      if array {
+        if kind == 0 || kind == 5 { "" } else { "`" + whole + "` is already defined, and isn't an array of tables" }
+      }
+      else if kind == 0 || kind == 2 { "" }
+      else if kind == 5 { "`" + whole + "` is an array of tables, not a table" }
+      else if kind == 3 { "`" + whole + "` was made by a dotted key, so it can't be defined with `[" + whole + "]`" }
+      else if kind == 4 { "`" + whole + "` is already a value" }
+      else { "the table `" + whole + "` is defined twice" },
+  }
+}
+
+// `doc` with the table at `path` defined: `[path]`, or `[[path]]` when `array`.
+f __table(doc: __Doc, path: [string], array: boolean): __Doc = {
+  let names = __names(doc, path)
+  let last = names.length() - 1
+  let made = for k in 0..last |doc| |d| if d.defs.get_or(names[k], 0) == 0 { __mark(d, names, path, k, 2) } else { d }
+  let defined = __mark(made, names, path, last, if array { 5 } else { 1 })
+  if array {
+    let { defs, counts, keys, values, arrays } = defined
+    __Doc { defs, counts, keys, values, arrays: arrays.set(names[last], arrays.get_or(names[last], 0) + 1) }
+  } else { defined }
+}
+
+// What's wrong with `keys = ...` in the table at `table`, or "".
+f __value_problem(doc: __Doc, table: [string], keys: [string]): string = {
+  let names = __names(doc, table + keys)
+  let own = names.slice(table.length(), names.length())
+  let blocked = own.slice(0, own.length() - 1).position(f(name) = doc.defs.get_or(name, 0) != 0 && doc.defs.get_or(name, 0) != 3)
+  match blocked {
+    Option::Some { value } => {
+      let what = __written(keys.slice(0, value + 1))
+      if doc.defs.get_or(own[value], 0) == 4 { "`" + what + "` is a value, so it can't have keys in it" }
+      else { "`" + what + "` is a table defined elsewhere, so a dotted key can't add to it" }
+    },
+    Option::None => if doc.defs.get_or(own[own.length() - 1], 0) != 0 { "`" + __written(keys) + "` is defined twice" } else { "" },
+  }
+}
+
+// `doc` with `keys = value` in the table at `table`.
+f __value(doc: __Doc, table: [string], keys: [string], value: Json): __Doc = {
+  let path = table + keys
+  let names = __names(doc, path)
+  let last = names.length() - 1
+  let made = for k in table.length()..last |doc| |d| if d.defs.get_or(names[k], 0) == 0 { __mark(d, names, path, k, 3) } else { d }
+  let { defs, counts, keys: order, values, arrays } = __mark(made, names, path, last, 4)
+  __Doc { defs, counts, keys: order, values: values.set(names[last], value), arrays }
+}
+
+f __empty_doc(): __Doc = __Doc { defs: [:], counts: [:], keys: [:], values: [:], arrays: [:] }
+
+// ---- Values ----
+
+// Where reading an array or inline table is.
+struct __Many { items: [Json], doc: __Doc, at: i32, done: boolean, error: string, err: i32 }
+
+// An array at `at`, its `[` included: values with `,` between them (and maybe after the
+// last), and whitespace, line breaks and comments anywhere between.
+f __array(d: bytes, at: i32, depth: i32): __Got = {
+  let start = __Many { items: [], doc: __empty_doc(), at: __wsnl(d, at + 1), done: false, error: "", err: 0 }
+  let read = while !m.done && m.error == "" |start| |m| {
+    if __byte(d, m.at) == 93 { __Many { items: m.items, doc: m.doc, at: m.at + 1, done: true, error: "", err: 0 } }
+    else {
+      let v = __value_at(d, m.at, depth + 1)
+      if v.error != "" { __Many { items: m.items, doc: m.doc, at: m.at, done: true, error: v.error, err: v.err } }
+      else {
+        let after = __wsnl(d, v.at)
+        let b = __byte(d, after)
+        let { items, doc } = m
+        if b == 44 { __Many { items: items.push(v.value), doc, at: __wsnl(d, after + 1), done: false, error: "", err: 0 } }
+        else if b == 93 { __Many { items: items.push(v.value), doc, at: after + 1, done: true, error: "", err: 0 } }
+        else { __Many { items, doc, at: after, done: true, error: "expected `,` or `]` in an array, found " + __shown(d, after), err: after } }
+      }
+    }
+  }
+  if read.error != "" { __got_fail(read.error, read.err) } else { __Got { value: Json::Array { items: read.items }, at: read.at, error: "", err: 0 } }
+}
+
+// An inline table at `at`, its `{` included: `key = value` with `,` between them, on one line.
+f __inline(d: bytes, at: i32, depth: i32): __Got = {
+  let open = __ws(d, at + 1)
+  let start = __Many { items: [], doc: __empty_doc(), at: open, done: __byte(d, open) == 125, error: "", err: 0 }
+  let read = while !m.done && m.error == "" |start| |m| {
+    let { doc, at: from } = m
+    let stop = f(doc: __Doc, at: i32, error: string): __Many = __Many { items: [], doc, at, done: true, error, err: at }
+    let k = __key(d, from)
+    if k.error != "" { __Many { items: [], doc, at: from, done: true, error: k.error, err: k.err } }
+    else if __byte(d, k.at) != 61 { stop(doc, k.at, "expected `=` after a key, found " + __shown(d, k.at)) }
+    else {
+      let v = __value_at(d, __ws(d, k.at + 1), depth + 1)
+      let problem = __value_problem(doc, [], k.keys)
+      if v.error != "" { __Many { items: [], doc, at: from, done: true, error: v.error, err: v.err } }
+      else if problem != "" { stop(doc, from, problem) }
+      else {
+        let added = __value(doc, [], k.keys, v.value)
+        let after = __ws(d, v.at)
+        let b = __byte(d, after)
+        if b == 44 {
+          let next = __ws(d, after + 1)
+          if __byte(d, next) == 125 { stop(added, after, "a `,` after an inline table's last key") }
+          else { __Many { items: [], doc: added, at: next, done: false, error: "", err: 0 } }
+        }
+        else if b == 125 { __Many { items: [], doc: added, at: after, done: true, error: "", err: 0 } }
+        else if b == 10 || b == 13 { stop(added, after, "an inline table must be on one line") }
+        else { stop(added, after, "expected `,` or `}` in an inline table, found " + __shown(d, after)) }
+      }
+    }
+  }
+  if read.error != "" { __got_fail(read.error, read.err) } else { __Got { value: __table_built(read.doc, ""), at: read.at + 1, error: "", err: 0 } }
+}
+
+// A value at `at`.
+f __value_at(d: bytes, at: i32, depth: i32): __Got = {
+  let b = __byte(d, at)
+  if depth > 128 { __got_fail("arrays and inline tables nested too deeply", at) }
+  else if b == 34 || b == 39 {
+    let s = __string(d, at, true)
+    if s.error != "" { __got_fail(s.error, s.err) } else { __Got { value: Json::String { value: s.text }, at: s.at, error: "", err: 0 } }
+  }
+  else if b == 91 { __array(d, at, depth) }
+  else if b == 123 { __inline(d, at, depth) }
+  else { __scalar(d, at) }
+}
+
+// ---- The document ----
+
+// Where reading the document is: the table that keys go into, and what's defined. (It's
+// taken apart before its document is changed, so that its maps aren't copied.)
+struct __Read { doc: __Doc, table: [string], at: i32, error: string, err: i32 }
+
+f __read_fail(doc: __Doc, table: [string], error: string, err: i32): __Read =
+  __Read { doc, table, at: err, error, err }
+
+// Past what can end a line (whitespace and a comment), and its line break, or an error.
+f __line_end(doc: __Doc, table: [string], d: bytes, at: i32): __Read = {
+  let end = __comment(d, __ws(d, at))
+  let past = __newline(d, end)
+  if end >= d.length() || past >= 0 { __Read { doc, table, at: if past >= 0 { past } else { end }, error: "", err: 0 } }
+  else if __byte(d, end) == 13 { __read_fail(doc, table, "a `\\r` that isn't before a `\\n`", end) }
+  else { __read_fail(doc, table, "expected the end of the line, found " + __shown(d, end), end) }
+}
+
+// The line at `r.at`.
+f __line(r: __Read, d: bytes): __Read = {
+  let { doc, table, at: from } = r
+  let at = __ws(d, from)
+  let b = __byte(d, at)
+  if b < 0 || b == 35 || b == 10 || b == 13 { __line_end(doc, table, d, at) }
+  else if b == 91 {
+    let array = __byte(d, at + 1) == 91
+    let k = __key(d, if array { at + 2 } else { at + 1 })
+    let close = if array { __byte(d, k.at) == 93 && __byte(d, k.at + 1) == 93 } else { __byte(d, k.at) == 93 }
+    if k.error != "" { __read_fail(doc, table, k.error, k.err) }
+    else if !close { __read_fail(doc, table, "expected " + (if array { "`]]`" } else { "`]`" }) + " after a table's name, found " + __shown(d, k.at), k.at) }
+    else {
+      let problem = __table_problem(doc, k.keys, array)
+      if problem != "" { __read_fail(doc, table, problem, at) }
+      else { __line_end(__table(doc, k.keys, array), k.keys, d, k.at + (if array { 2 } else { 1 })) }
+    }
+  }
+  else {
+    let k = __key(d, at)
+    if k.error != "" { __read_fail(doc, table, k.error, k.err) }
+    else if __byte(d, k.at) != 61 { __read_fail(doc, table, "expected `=` after a key, found " + __shown(d, k.at), k.at) }
+    else {
+      let v = __value_at(d, __ws(d, k.at + 1), 0)
+      let problem = __value_problem(doc, table, k.keys)
+      if v.error != "" { __read_fail(doc, table, v.error, v.err) }
+      else if problem != "" { __read_fail(doc, table, problem, at) }
+      else { __line_end(__value(doc, table, k.keys, v.value), table, d, v.at) }
+    }
+  }
+}
+
+// The line and column of byte `at` of `d`, counted from 1.
+struct __Place { line: i32, column: i32 }
+f __place(d: bytes, at: i32): __Place =
+  for i in 0..at |__Place { line: 1, column: 1 }| |p| {
+    let b = d[i] as i32
+    if b == 10 { __Place { line: p.line + 1, column: 1 } }
+    else if b < 128 || b >= 192 { __Place { line: p.line, column: p.column + 1 } }
+    else { p }
+  }
+
+// The value TOML `text` holds: an object, its tables objects, its arrays of tables arrays
+// of objects. Dates and times are strings, as RFC 3339 writes them.
+pub f parse(text: string): Result<Json, TomlError> = {
+  let all = text.to_bytes()
+  // A byte order mark first isn't part of the text.
+  let d = if all.length() >= 3 && all[0] == 239 && all[1] == 187 && all[2] == 191 { all.slice(3, all.length()) } else { all }
+  let start = __Read { doc: __empty_doc(), table: [], at: 0, error: "", err: 0 }
+  let read = while r.error == "" && r.at < d.length() |start| |r| __line(r, d)
+  if read.error != "" {
+    let p = __place(d, read.err)
+    Result::Err { error: TomlError { reason: read.error, line: p.line, column: p.column } }
+  }
+  else { Result::Ok { value: __table_built(read.doc, "") } }
+}
+
+// ---- Writing ----
+
+// A key as TOML writes it: bare when it can be, quoted otherwise.
+f __key_text(key: string): string =
+  if key.length() > 0 && key.to_bytes().to_array().all(f(b) = __is_bare(b as i32)) { key } else { __quote(key) }
+
+// `s` in quotes, with what has to be escaped escaped.
+f __quote(s: string): string = {
+  let escaped = for c in s.chars() {
+    let code = c.code()
+    if c == "\"" { "\\\"" } else if c == "\\" { "\\\\" } else if c == "\n" { "\\n" } else if c == "\t" { "\\t" }
+    else if c == "\r" { "\\r" } else if __control(code) { "\\u00" + [code].to_bytes().to_hex().to_uppercase() }
+    else { c }
+  }
+  "\"" + escaped.join("") + "\""
+}
+
+// A number as TOML writes it: an integer when it's a whole one it can hold exactly.
+f __number(n: number): string =
+  if n != n { "nan" }
+  else if n == 1.0 / 0.0 { "inf" }
+  else if n == -1.0 / 0.0 { "-inf" }
+  else if n % 1 == 0 && n < 9007199254740992 && n > -9007199254740992 { "" + n }
+  else {
+    let t = "" + n
+    if t.contains(".") || t.contains("e") { t } else { t + ".0" }
+  }
+
+// What's written for a value, or what's wrong with it (`error`).
+struct __Out { text: string, error: string }
+
+// `value`, at `path`, written on one line.
+f __inline_value(value: Json, path: [string]): __Out = match value {
+  Json::Null => __Out { text: "", error: "TOML has no null, at `" + __written(path) + "` (leave the key out instead)" },
+  Json::Bool { value } => __Out { text: if value { "true" } else { "false" }, error: "" },
+  Json::Number { value } => __Out { text: __number(value), error: "" },
+  Json::String { value } => __Out { text: __quote(value), error: "" },
+  Json::Array { items } => {
+    let parts = for k in 0..items.length() { __inline_value(items[k], path.push("" + k)) }
+    match parts.find(f(p) = p.error != "") {
+      Option::Some { value } => value,
+      Option::None => __Out { text: "[" + (for p in parts { p.text }).join(", ") + "]", error: "" },
+    }
+  },
+  Json::Object { fields } => {
+    let kept = for field in fields where !(field.value is Json::Null) { field }
+    let parts = for field in kept { __inline_value(field.value, path.push(field.key)) }
+    match parts.find(f(p) = p.error != "") {
+      Option::Some { value } => value,
+      Option::None => __Out {
+        text: if kept.length() == 0 { "{}" } else { "{ " + (for k in 0..kept.length() { __key_text(kept[k].key) + " = " + parts[k].text }).join(", ") + " }" },
+        error: "",
+      },
+    }
+  },
+}
+
+// Whether `value` is written as `[[name]]` tables: an array of objects, not empty.
+f __is_tables(value: Json): boolean = match value {
+  Json::Array { items } => items.length() > 0 && items.all(f(item) = item is Json::Object),
+  _ => false,
+}
+
+// What's written for a table: its pieces, each a header with the lines after it.
+struct __Blocks { blocks: [string], error: string }
+
+// The pieces of the table `fields` at `path`, its `header` first (or none, for the top level,
+// or a table with only tables in it). Its values come first, then its tables.
+f __table_blocks(fields: [Field], path: [string], header: string): __Blocks = {
+  let kept = for field in fields where !(field.value is Json::Null) { field }
+  let simple = for field in kept where !(field.value is Json::Object) && !__is_tables(field.value) { field }
+  let lines = for field in simple { __inline_value(field.value, path.push(field.key)) }
+  let names = (for p in path { __key_text(p) }).join(".")
+  match lines.find(f(l) = l.error != "") {
+    Option::Some { value } => __Blocks { blocks: [], error: value.error },
+    Option::None => {
+      let body = for k in 0..simple.length() { __key_text(simple[k].key) + " = " + lines[k].text }
+      let shown = header != "" && (simple.length() > 0 || kept.length() == 0 || header.starts_with("[["))
+      let own = if shown { [([header] + body).join("\n")] } else if body.length() > 0 { [body.join("\n")] } else { [] }
+      for field in kept where field.value is Json::Object || __is_tables(field.value) |__Blocks { blocks: own, error: "" }| |b| {
+        if b.error != "" { b }
+        else {
+          let below = path.push(field.key)
+          let name = (for p in below { __key_text(p) }).join(".")
+          let more = match field.value {
+            Json::Object { fields } => __table_blocks(fields, below, "[" + name + "]"),
+            Json::Array { items } => for item in items |__Blocks { blocks: [], error: "" }| |t| {
+              match item {
+                Json::Object { fields } =>
+                  if t.error != "" { t }
+                  else {
+                    let one = __table_blocks(fields, below, "[[" + name + "]]")
+                    __Blocks { blocks: t.blocks + one.blocks, error: one.error }
+                  },
+                _ => t,
+              }
+            },
+            _ => __Blocks { blocks: [], error: "" },
+          }
+          __Blocks { blocks: b.blocks + more.blocks, error: more.error }
+        }
+      }
+    },
+  }
+}
+
+// `value` as TOML text: it must be an object. Its objects are written as `[tables]`, its
+// arrays of objects as `[[arrays of tables]]`, and other values on one line each. A null
+// field is left out, as TOML has no null; a null in an array is an error.
+pub f stringify(value: Json): Result<string, TomlError> = match value {
+  Json::Object { fields } => {
+    let b = __table_blocks(fields, [], "")
+    if b.error != "" { Result::Err { error: TomlError { reason: b.error, line: 0, column: 0 } } }
+    else { Result::Ok { value: if b.blocks.length() == 0 { "" } else { b.blocks.join("\n\n") + "\n" } } }
+  },
+  _ => Result::Err { error: TomlError { reason: "TOML's top level is a table, so it must be an object", line: 0, column: 0 } },
+}

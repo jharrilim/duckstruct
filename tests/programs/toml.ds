@@ -1,0 +1,143 @@
+// The `toml` module (docs/design/data-formats.md), on both backends: documents read into a
+// `Json`, written back and read again, each error with its place, and `Json` written as TOML.
+use toml
+use json::{ Json, stringify }
+
+struct Input { none: string }
+
+// Read when it runs, so the checker can't work out what the texts are.
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let none = input.none
+
+// Documents, from TOML 1.0's own examples: each read, written, and read back the same.
+let good = for text in [
+  "# This is a TOML document\ntitle = \"TOML Example\"\n\n[owner]\nname = \"Tom Preston-Werner\"\ndob = 1979-05-27T07:32:00-08:00\n\n[database]\nenabled = true\nports = [ 8000, 8001, 8002 ]\ndata = [ [\"delta\", \"phi\"], [3.14] ]\ntemp_targets = { cpu = 79.5, case = 72.0 }\n\n[servers]\n\n[servers.alpha]\nip = \"10.0.0.1\"\nrole = \"frontend\"\n\n[servers.beta]\nip = \"10.0.0.2\"\nrole = \"backend\"\n",
+  "basic = \"I'm a string. \\\"You can quote me\\\". Name\\tJos\\u00E9\\nLocation\\tSF.\"\nduck = \"\\U0001F986\"\nliteral = 'C:\\Users\\nodejs\\templates'\nregex = '<\\i\\c*\\s*>'\nlines = \"\"\"\nRoses are red\nViolets are blue\"\"\"\nfolded = \"\"\"\\\n       The quick brown \\\n       fox jumps over \\\n       the lazy dog.\\\n       \"\"\"\nquotes = \"\"\"Here are two quotation marks: \"\". Simple enough.\"\"\"\nfive = \"\"\"Here are fifteen quotation marks: \\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\".\"\"\"\nedge = \"\"\"\"This,\" she said, \"is just a pointless statement.\"\"\"\"\nraw = '''\nThe first newline is\ntrimmed in raw strings.\n   All other whitespace\n   is preserved.\n'''\napos = ''''That,' she said, 'is still pointless.''''\nfifteen = \"Here are fifteen apostrophes: '''''''''''''''\"\n",
+  "bare_key-1 = 1\n\"127.0.0.1\" = \"quoted dots\"\n\"ʎǝʞ\" = \"non-ASCII\"\n'' = \"empty\"\nfruit.name = \"banana\"\nfruit. color = \"yellow\"\nfruit . flavor = \"banana\"\nsite.\"google.com\" = true\n3.14159 = \"pi\"\n",
+  "int = [+99, 42, 0, -17, -0, +0, 1_000, 5_349_221, 53_49_221, 1_2_3_4_5]\nbased = [0xDEADBEEF, 0xdeadbeef, 0xdead_beef, 0o01234567, 0o755, 0b11010110, 0x0]\nfloat = [+1.0, 3.1415, -0.01, 5e+22, 1e06, -2E-2, 6.626e-34, 224_617.445_991_228, 0.0, -0.0]\nspecial = [inf, +inf, -inf, nan, +nan, -nan]\nlargest = 9_007_199_254_740_991\nsmallest = -9007199254740991\n",
+  "odt1 = 1979-05-27T07:32:00Z\nodt2 = 1979-05-27T00:32:00-07:00\nodt3 = 1979-05-27T00:32:00.999999-07:00\nodt4 = 1979-05-27 07:32:00Z\nodt5 = 1979-05-27t07:32:00z\nldt1 = 1979-05-27T07:32:00\nldt2 = 1979-05-27T00:32:00.999999\nld1 = 1979-05-27\nleap = 2000-02-29\nlt1 = 07:32:00\nlt2 = 00:32:00.999999\nlist = [1979-05-27, 07:32:00]\n",
+  "nested_mixed = [ [ 1, 2 ], [\"a\", \"b\", \"c\"], [], {} ]\nstring_array = [ \"all\", 'strings', \"\"\"are the same\"\"\", '''type''' ]\nnumbers = [ 0.1, 0.2, 0.5, 1, 2, 5 ]\ncontributors = [\n  \"Foo Bar <foo@example.com>\", # a comment\n  { name = \"Baz Qux\", email = \"bazqux@example.com\", url = \"https://example.com/bazqux\" },\n]\npoints = [ { x = 1, y = 2, z = 3 },\n           { x = 7, y = 8, z = 9 },\n           { x = 2, y = 4, z = 8 } ]\nname = { first = \"Tom\", last = \"Preston-Werner\" }\npoint = {x=1,y=2}\nanimal = { type.name = \"pug\" }\nempty = {}\n",
+  "# [x] [x.y] [x.y.z] [x.y.z.w] need not be written to write [x.y.z.w]\n[x.y.z.w]\na = 1\n[x]\nb = 2\n\n[fruit]\napple.color = \"red\"\napple.taste.sweet = true\n\n[fruit.apple.texture]\nsmooth = true\n\n[ j . \"ʞ\" . 'l' ]\nkey = \"spaced\"\n",
+  "[[products]]\nname = \"Hammer\"\nsku = 738594937\n\n[[products]]  # an empty table in the array\n\n[[products]]\nname = \"Nail\"\nsku = 284758393\ncolor = \"gray\"\n\n[[fruits]]\nname = \"apple\"\n\n[fruits.physical]\ncolor = \"red\"\nshape = \"round\"\n\n[[fruits.varieties]]\nname = \"red delicious\"\n\n[[fruits.varieties]]\nname = \"granny smith\"\n\n[[fruits]]\nname = \"banana\"\n\n[[fruits.varieties]]\nname = \"plantain\"\n",
+  "",
+  "# only a comment\n\n   \t\n# another\n",
+  "\u{FEFF}a = 1\r\nb = \"two\" # comment\r\n[c]\r\nd = [\r\n  1,\r\n]\r\n",
+] { text + none }
+for text in good {
+  match toml::parse(text) {
+    Result::Ok { value } => {
+      print(stringify(value))
+      match toml::stringify(value) {
+        Result::Ok { value: written } => match toml::parse(written) {
+          Result::Ok { value: again } => print(if stringify(again) == stringify(value) { "read back the same" } else { "read back as " + stringify(again) + " from:\n" + written }),
+          Result::Err { error } => print("can't read back: " + error.message() + "\n" + written),
+        },
+        Result::Err { error } => print(error.message()),
+      }
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// What isn't TOML, and where.
+let bad = for text in [
+  "a = 1\na = 2",
+  "[a]\nb = 1\n\n[a]",
+  "a = 1\n[a]",
+  "[a]\nb = 1\n[a.b]",
+  "a = { x = 1 }\n[a]",
+  "a = { x = 1 }\na.y = 2",
+  "[[a]]\n[a]",
+  "a = [1]\n[[a]]",
+  "[a.b]\nc = 1\n[a]\nb.d = 1",
+  "[fruit]\napple.color = \"red\"\n[fruit.apple]",
+  "a.b = 1\na = 2",
+  "x = { a.b = 1, a = 2 }",
+  "big = 9007199254740992",
+  "big = -9_007_199_254_740_992",
+  "big = 0x20000000000000",
+  "n = 01",
+  "n = 1__0",
+  "n = _1",
+  "n = 1_",
+  "n = 0x",
+  "n = 0b102",
+  "n = +0x1",
+  "n = 1.",
+  "n = .5",
+  "n = 1e",
+  "n = 1.e5",
+  "n = infinity",
+  "s = \"\\q\"",
+  "s = \"\\uD800\"",
+  "s = \"\\u12\"",
+  "s = \"abc",
+  "s = \"abc\ndef\"",
+  "s = \"\"\"abc",
+  "s = 'abc",
+  "s = \"\"\"a\"\"\"\"\"\"",
+  "s = \"a\x01b\"",
+  "d = 1979-02-29",
+  "d = 1979-13-01",
+  "t = 24:00:00",
+  "t = 07:60:00",
+  "dt = 1979-05-27T07:32:00+25:00",
+  "v = b",
+  "v =",
+  "a = 1 b = 2",
+  "= 1",
+  "a 1",
+  "\"é\" ü = 1",
+  "a = [1 2]",
+  "a = [1,,2]",
+  "a = { x = 1, }",
+  "a = { x = 1\n}",
+  "[a",
+  "[[a]",
+  "[a]]",
+  "a = 1\r",
+  "a = \"\"\"x\ry\"\"\"",
+  "k = \"x\"\n\n  \"é\" = \"\\x\"",
+  "a.\"b c\".d = 1\na.\"b c\".d = 2",
+] { text + none }
+for text in bad {
+  match toml::parse(text) {
+    Result::Ok { value } => print("read: " + stringify(value)),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// `Json` written as TOML: tables, arrays of tables, keys that need quotes, escapes, and
+// numbers. A null field is left out; a null in an array, or a top level that isn't an
+// object, is an error.
+let outs = for text in [
+  "{\"name\":\"duck\",\"port\":8080,\"tags\":[\"a\",\"b\"],\"owner\":{\"name\":\"Tom\",\"since\":2020},\"empty\":{},\"gone\":null}",
+  "{\"title\":\"x\",\"servers\":[{\"name\":\"a\",\"ip\":\"10.0.0.1\",\"disk\":{\"size\":1.5}},{\"name\":\"b\",\"ip\":\"10.0.0.2\"}],\"meta\":{\"deep\":{\"deeper\":{\"k\":true}}}}",
+  "{\"odd keys\":{\"a.b\":1,\"\":2,\"é\":3},\"text\":\"line\\nbreak \\\"quoted\\\" \\\\ tab\\t bell\\u0007\",\"mixed\":[1,{\"a\":1,\"b\":[{\"c\":null}]},[]],\"numbers\":[1,-1,0.5,1e300,9007199254740992,-0.0]}",
+  "{\"list\":[1,null]}",
+  "{\"a\":{\"b\":[{\"c\":[1,null]}]}}",
+  "[1,2]",
+  "\"text\"",
+  "{}",
+] { text + none }
+for text in outs {
+  match json::parse(text) {
+    Result::Ok { value } => match toml::stringify(value) {
+      Result::Ok { value } => print(value + "--"),
+      Result::Err { error } => print(error.message()),
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// A struct read from TOML through its `Json`.
+struct Owner { name: string, since: i32 }
+struct Config { name: string, port: i32, debug: Option<boolean>, tags: [string], owner: Owner }
+let config = "name = \"duck\"\nport = 8080\ntags = [\"a\", \"b\"]\n\n[owner]\nname = \"Tom\"\nsince = 2020\n" + none
+match toml::parse(config) {
+  Result::Ok { value } => match Config::from_json(value) {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  },
+  Result::Err { error } => print(error.message()),
+}

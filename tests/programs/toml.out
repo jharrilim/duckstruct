@@ -1,0 +1,139 @@
+{"title":"TOML Example","owner":{"name":"Tom Preston-Werner","dob":"1979-05-27T07:32:00-08:00"},"database":{"enabled":true,"ports":[8000,8001,8002],"data":[["delta","phi"],[3.14]],"temp_targets":{"cpu":79.5,"case":72}},"servers":{"alpha":{"ip":"10.0.0.1","role":"frontend"},"beta":{"ip":"10.0.0.2","role":"backend"}}}
+read back the same
+{"basic":"I'm a string. \"You can quote me\". Name\tJosé\nLocation\tSF.","duck":"🦆","literal":"C:\\Users\\nodejs\\templates","regex":"<\\i\\c*\\s*>","lines":"Roses are red\nViolets are blue","folded":"The quick brown fox jumps over the lazy dog.","quotes":"Here are two quotation marks: \"\". Simple enough.","five":"Here are fifteen quotation marks: \"\"\"\"\"\"\"\"\"\"\"\"\"\"\".","edge":"\"This,\" she said, \"is just a pointless statement.\"","raw":"The first newline is\ntrimmed in raw strings.\n   All other whitespace\n   is preserved.\n","apos":"'That,' she said, 'is still pointless.'","fifteen":"Here are fifteen apostrophes: '''''''''''''''"}
+read back the same
+{"bare_key-1":1,"127.0.0.1":"quoted dots","ʎǝʞ":"non-ASCII","":"empty","fruit":{"name":"banana","color":"yellow","flavor":"banana"},"site":{"google.com":true},"3":{"14159":"pi"}}
+read back the same
+{"int":[99,42,0,-17,0,0,1000,5349221,5349221,12345],"based":[3735928559,3735928559,3735928559,342391,493,214,0],"float":[1,3.1415,-0.01,5e+22,1000000,-0.02,6.626e-34,224617.445991228,0,0],"special":[null,null,null,null,null,null],"largest":9007199254740991,"smallest":-9007199254740991}
+read back the same
+{"odt1":"1979-05-27T07:32:00Z","odt2":"1979-05-27T00:32:00-07:00","odt3":"1979-05-27T00:32:00.999999-07:00","odt4":"1979-05-27T07:32:00Z","odt5":"1979-05-27T07:32:00Z","ldt1":"1979-05-27T07:32:00","ldt2":"1979-05-27T00:32:00.999999","ld1":"1979-05-27","leap":"2000-02-29","lt1":"07:32:00","lt2":"00:32:00.999999","list":["1979-05-27","07:32:00"]}
+read back the same
+{"nested_mixed":[[1,2],["a","b","c"],[],{}],"string_array":["all","strings","are the same","type"],"numbers":[0.1,0.2,0.5,1,2,5],"contributors":["Foo Bar <foo@example.com>",{"name":"Baz Qux","email":"bazqux@example.com","url":"https://example.com/bazqux"}],"points":[{"x":1,"y":2,"z":3},{"x":7,"y":8,"z":9},{"x":2,"y":4,"z":8}],"name":{"first":"Tom","last":"Preston-Werner"},"point":{"x":1,"y":2},"animal":{"type":{"name":"pug"}},"empty":{}}
+read back the same
+{"x":{"y":{"z":{"w":{"a":1}}},"b":2},"fruit":{"apple":{"color":"red","taste":{"sweet":true},"texture":{"smooth":true}}},"j":{"ʞ":{"l":{"key":"spaced"}}}}
+read back as {"x":{"b":2,"y":{"z":{"w":{"a":1}}}},"fruit":{"apple":{"color":"red","taste":{"sweet":true},"texture":{"smooth":true}}},"j":{"ʞ":{"l":{"key":"spaced"}}}} from:
+[x]
+b = 2
+
+[x.y.z.w]
+a = 1
+
+[fruit.apple]
+color = "red"
+
+[fruit.apple.taste]
+sweet = true
+
+[fruit.apple.texture]
+smooth = true
+
+[j."ʞ".l]
+key = "spaced"
+
+{"products":[{"name":"Hammer","sku":738594937},{},{"name":"Nail","sku":284758393,"color":"gray"}],"fruits":[{"name":"apple","physical":{"color":"red","shape":"round"},"varieties":[{"name":"red delicious"},{"name":"granny smith"}]},{"name":"banana","varieties":[{"name":"plantain"}]}]}
+read back the same
+{}
+read back the same
+{}
+read back the same
+{"a":1,"b":"two","c":{"d":[1]}}
+read back the same
+`a` is defined twice at line 2, column 1
+the table `a` is defined twice at line 4, column 1
+`a` is already a value at line 2, column 1
+`a.b` is already a value at line 3, column 1
+`a` is already a value at line 2, column 1
+`a` is a value, so it can't have keys in it at line 2, column 1
+`a` is an array of tables, not a table at line 2, column 1
+`a` is already defined, and isn't an array of tables at line 2, column 1
+`b` is a table defined elsewhere, so a dotted key can't add to it at line 4, column 1
+`fruit.apple` was made by a dotted key, so it can't be defined with `[fruit.apple]` at line 3, column 1
+`a` is defined twice at line 2, column 1
+`a` is defined twice at line 1, column 16
+`9007199254740992` is too big to hold exactly at line 1, column 7
+`-9_007_199_254_740_992` is too big to hold exactly at line 1, column 7
+`0x20000000000000` is too big to hold exactly at line 1, column 7
+`01` isn't a value (a string needs quotes) at line 1, column 5
+`1__0` isn't a value (a string needs quotes) at line 1, column 5
+`_1` isn't a value (a string needs quotes) at line 1, column 5
+`1_` isn't a value (a string needs quotes) at line 1, column 5
+`0x` isn't a number at line 1, column 5
+`0b102` isn't a number at line 1, column 5
+`+0x1` isn't a value (a string needs quotes) at line 1, column 5
+`1.` isn't a value (a string needs quotes) at line 1, column 5
+`.5` isn't a value (a string needs quotes) at line 1, column 5
+`1e` isn't a value (a string needs quotes) at line 1, column 5
+`1.e5` isn't a value (a string needs quotes) at line 1, column 5
+`infinity` isn't a value (a string needs quotes) at line 1, column 5
+unknown escape `\q` at line 1, column 6
+`\uD800` isn't a character's code at line 1, column 6
+`\u` needs 4 hex digits at line 1, column 6
+a string that's never closed (a line break can't be in a string of one line) at line 1, column 5
+a string that's never closed (a line break can't be in a string of one line) at line 1, column 5
+a string that's never closed at line 1, column 5
+a string that's never closed (a line break can't be in a string of one line) at line 1, column 5
+too many quotes in a row at line 1, column 9
+a control character in a string (write it as an escape) at line 1, column 7
+`1979-02-29` isn't a date or time at line 1, column 5
+`1979-13-01` isn't a date or time at line 1, column 5
+`24:00:00` isn't a date or time at line 1, column 5
+`07:60:00` isn't a date or time at line 1, column 5
+`1979-05-27T07:32:00+25:00` isn't a date or time at line 1, column 6
+`b` isn't a value (a string needs quotes) at line 1, column 5
+expected a value, found the end of the text at line 1, column 4
+expected the end of the line, found `b` at line 1, column 7
+expected a key, found `=` at line 1, column 1
+expected `=` after a key, found `1` at line 1, column 3
+expected `=` after a key, found `ü` at line 1, column 5
+expected `,` or `]` in an array, found `2` at line 1, column 8
+expected a value, found `,` at line 1, column 8
+a `,` after an inline table's last key at line 1, column 12
+an inline table must be on one line at line 1, column 12
+expected `]` after a table's name, found the end of the text at line 1, column 3
+expected `]]` after a table's name, found `]` at line 1, column 4
+expected the end of the line, found `]` at line 1, column 4
+a `\r` that isn't before a `\n` at line 1, column 6
+a `\r` that isn't before a `\n` at line 1, column 9
+unknown escape `\x` at line 3, column 10
+`a."b c".d` is defined twice at line 2, column 1
+name = "duck"
+port = 8080
+tags = ["a", "b"]
+
+[owner]
+name = "Tom"
+since = 2020
+
+[empty]
+--
+title = "x"
+
+[[servers]]
+name = "a"
+ip = "10.0.0.1"
+
+[servers.disk]
+size = 1.5
+
+[[servers]]
+name = "b"
+ip = "10.0.0.2"
+
+[meta.deep.deeper]
+k = true
+--
+text = "line\nbreak \"quoted\" \\ tab\t bell\u0007"
+mixed = [1, { a = 1, b = [{}] }, []]
+numbers = [1, -1, 0.5, 1e+300, 9007199254740992.0, 0]
+
+["odd keys"]
+"a.b" = 1
+"" = 2
+"é" = 3
+--
+TOML has no null, at `list.1` (leave the key out instead)
+TOML has no null, at `a.b.c.1` (leave the key out instead)
+TOML's top level is a table, so it must be an object
+TOML's top level is a table, so it must be an object
+--
+Config { name: "duck", port: 8080, debug: Option::None, tags: ["a", "b"], owner: Owner { name: "Tom", since: 2020 } }
