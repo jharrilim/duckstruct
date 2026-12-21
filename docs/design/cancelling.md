@@ -234,7 +234,8 @@ Each is a branch with its tests and docs, and is useful without the next.
 ## Later
 
 - **`first([...])`**: the first to finish, with the rest cancelled.
-- **`cancel(task)`**, if something needs to stop work for another reason than time.
+- **`cancel(task)`**, if something needs to stop work for another reason than time. Done
+  after: `task::cancel`, in [channels.md](channels.md).
 - **Scopes that wait for the tasks started in them**, and fail if one does. Which tasks are
   whose is the part they'd need, and this builds it.
 
