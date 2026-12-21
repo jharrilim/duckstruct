@@ -153,7 +153,7 @@ pub(crate) fn link_executable(
         runtime("sqlite", sqlite::RUNTIME_C);
         sqlite = true;
       }
-      "compress" => {
+      "compress" if needs.compress => {
         runtime("compress", compress::RUNTIME_C);
         zlib = true;
       }

@@ -43,6 +43,13 @@ pub const ZLIB: [(&str, &str); 19] = [
 
 pub(super) const BLOCK: &str = "ds_compress_block";
 
+/// The C functions of the leaves: a program that calls one needs the runtime and zlib.
+pub fn functions() -> impl Iterator<Item = String> {
+  CompressOp::ALL
+    .into_iter()
+    .map(|op| format!("ds_compress_{}", op.name()))
+}
+
 /// A leaf's call, with its arguments' values. `c` is the program's side of C calls.
 pub(crate) fn emit<'ctx>(
   c: &Net<'_, 'ctx>,

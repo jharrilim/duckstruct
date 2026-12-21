@@ -562,7 +562,7 @@ pub(crate) enum CompressOp {
 }
 
 impl CompressOp {
-  const ALL: [CompressOp; 5] = [
+  pub(crate) const ALL: [CompressOp; 5] = [
     CompressOp::Deflate,
     CompressOp::Inflate,
     CompressOp::Failure,
