@@ -104,7 +104,7 @@ impl TyCheck {
     match tys.len() {
       0 => None,
       1 => tys.pop(),
-      _ => Some(Ty::Union(tys)),
+      _ => Some(Ty::Union(tys.into())),
     }
   }
 

@@ -615,7 +615,7 @@ impl TyCheck {
       match v.len() {
         0 => None,
         1 => v.pop(),
-        _ => Some(Ty::Union(v)),
+        _ => Some(Ty::Union(v.into())),
       }
     };
     (keep(pass), keep(fail))

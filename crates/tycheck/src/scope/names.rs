@@ -46,12 +46,17 @@ impl<T: Clone + fmt::Debug> fmt::Debug for Names<T> {
 }
 
 impl<T: Clone> Names<T> {
+  // Most tables a frame has are empty, and are asked about every name looked up through
+  // it: an empty one answers without working out where the name would be.
   pub fn get(&self, name: &str) -> Option<&T> {
+    if self.map.is_empty() {
+      return None;
+    }
     self.map.get(name).map(|(_, value)| value)
   }
 
   pub fn contains_key(&self, name: &str) -> bool {
-    self.map.contains_key(name)
+    !self.map.is_empty() && self.map.contains_key(name)
   }
 
   /// Has `name` stand for `value`. A name it has already keeps its place in the order.
@@ -65,6 +70,11 @@ impl<T: Clone> Names<T> {
   }
 
   pub fn remove(&mut self, name: &str) -> Option<T> {
+    // Looked for first: removing copies the part of a shared table the name would be in,
+    // whether or not it's there.
+    if !self.contains_key(name) {
+      return None;
+    }
     self.map.remove(name).map(|(_, value)| value)
   }
 

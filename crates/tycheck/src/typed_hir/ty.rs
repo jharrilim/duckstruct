@@ -74,8 +74,10 @@ pub enum Ty {
   /// it is the checker's to say (`TyCheck::fits`); here, any value is assignable to one.
   Trait(Name),
   /// A value of any of these types (`number | string`): two or more members, none of them
-  /// a union, none joining with another, without values. Build with `Ty::union`.
-  Union(Vec<Ty>),
+  /// a union, none joining with another, without values. Build with `Ty::union`. Shared by
+  /// the copies of the type: a union can have many members, and is copied wherever a value
+  /// of it is used.
+  Union(Rc<[Ty]>),
   /// A running piece of work that will produce this value: what calling an async
   /// function (one whose body contains `await`) gives. Written `Task<string>`.
   Task(Box<Ty>),
@@ -206,6 +208,14 @@ impl Ty {
   /// elements). One member left is that type, not a union.
   pub fn union(members: impl IntoIterator<Item = Ty>) -> Ty {
     let members: Vec<Ty> = members.into_iter().collect();
+    match Ty::union_of_atoms(&members) {
+      Some(union) => union,
+      None => Ty::union_by_joining(members),
+    }
+  }
+
+  /// [`Ty::union`], by joining each member with those before it.
+  fn union_by_joining(members: Vec<Ty>) -> Ty {
     // Whichever it is, it has no elements.
     if !members.is_empty() && members.iter().all(Ty::is_empty_array) {
       return Ty::array_elements(Vec::new());
@@ -231,7 +241,7 @@ impl Ty {
     };
     for m in members {
       match m {
-        Ty::Union(inner) => inner.into_iter().for_each(&mut add),
+        Ty::Union(inner) => inner.iter().cloned().for_each(&mut add),
         other => add(other),
       }
     }
@@ -257,7 +267,52 @@ impl Ty {
     match out.len() {
       0 => Ty::Generic,
       1 => out.pop().expect("one member"),
-      _ => Ty::Union(out),
+      _ => Ty::Union(out.into()),
+    }
+  }
+
+  /// Whether it's a type that joins with no other type, and with itself to itself: one
+  /// without a value, type arguments or parts.
+  fn is_atom(&self) -> bool {
+    match self {
+      Ty::String(None) | Ty::Bytes(None) | Ty::Boolean(None) | Ty::Void => true,
+      Ty::Trait(_) | Ty::Param(_) => true,
+      Ty::Instance(_, args, None) => args.is_empty(),
+      _ => false,
+    }
+  }
+
+  /// Whether `members` are atoms ([`Ty::is_atom`]), each once: a union of them is them.
+  fn are_distinct_atoms(members: &[Ty]) -> bool {
+    members
+      .iter()
+      .enumerate()
+      .all(|(at, m)| m.is_atom() && !members[..at].contains(m))
+  }
+
+  /// [`Ty::union`] of members that are all atoms ([`Ty::is_atom`]), or unions of them:
+  /// each once, in the order they come. This is what joining every pair comes to for
+  /// them, without doing it: unions of many structs (an enum's cases, the errors a
+  /// function fails with) are made again wherever their values go.
+  fn union_of_atoms(members: &[Ty]) -> Option<Ty> {
+    if let [Ty::Union(inner)] = members {
+      if Ty::are_distinct_atoms(inner) && inner.len() > 1 {
+        return Some(members[0].clone());
+      }
+    }
+    let mut out: Vec<&Ty> = Vec::new();
+    for m in members.iter().flat_map(Ty::each) {
+      if !m.is_atom() {
+        return None;
+      }
+      if !out.contains(&m) {
+        out.push(m);
+      }
+    }
+    match out.len() {
+      0 => None,
+      1 => Some(out[0].clone()),
+      _ => Some(Ty::Union(out.into_iter().cloned().collect())),
     }
   }
 
@@ -558,6 +613,7 @@ impl Ty {
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
       Ty::Channel(t) => Ty::Channel(Box::new(t.deconst())),
       Ty::Map(k, v) => Ty::map_of(k, v),
+      Ty::Union(ms) if ms.len() > 1 && Ty::are_distinct_atoms(ms) => self.clone(),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
       Ty::Never => Ty::Never,
@@ -993,7 +1049,8 @@ impl Ty {
       Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) | Ty::Channel(t) => t.has_unknown(),
       Ty::Map(k, v) => k.has_unknown() || v.has_unknown(),
       Ty::Array(ArrayTy::Elements(ts)) => ts.iter().any(Ty::has_unknown),
-      Ty::Union(ts) | Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_unknown),
+      Ty::Union(ts) => ts.iter().any(Ty::has_unknown),
+      Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_unknown),
       Ty::Object(Some(fields)) => fields.values().any(Ty::has_unknown),
       Ty::Tuple(es) => es.iter().any(Ty::has_unknown),
       Ty::Function { params, ret } => {
@@ -1234,4 +1291,91 @@ pub fn bytes_text(bytes: &[u8]) -> String {
   }
   out.push('"');
   out
+}
+
+#[cfg(test)]
+mod union_tests {
+  use super::*;
+
+  fn atoms() -> Vec<Ty> {
+    let instance = |name: &str| Ty::Instance(Name::new(name), Vec::new(), None);
+    vec![
+      Ty::String(None),
+      Ty::Bytes(None),
+      Ty::Boolean(None),
+      Ty::Void,
+      Ty::Trait(Name::new("Area")),
+      Ty::Param(Name::new("T")),
+      Ty::Param(Name::new("Area")),
+      instance("Area"),
+      instance("Circle"),
+      instance("Square"),
+    ]
+  }
+
+  /// Every list of up to `len` of `of`.
+  fn lists(of: &[Ty], len: usize) -> Vec<Vec<Ty>> {
+    let mut all = vec![Vec::new()];
+    let mut last = all.clone();
+    for _ in 0..len {
+      let mut longer = Vec::new();
+      for list in &last {
+        longer.extend(
+          of.iter()
+            .map(|t| [&list[..], std::slice::from_ref(t)].concat()),
+        );
+      }
+      last = longer;
+      all.extend(last.iter().cloned());
+    }
+    all
+  }
+
+  /// The union of types that only join with themselves is what joining them one by one
+  /// gives, in the same order, also when some come in a union.
+  #[test]
+  fn a_union_of_atoms_is_what_joining_them_gives() {
+    let atoms = atoms();
+    for members in lists(&atoms, 3) {
+      let joined = Ty::union_by_joining(members.clone());
+      assert_eq!(Ty::union(members.clone()), joined, "{:?}", members);
+      assert_eq!(joined.deconst(), Ty::union_by_joining(joined.members()));
+      // The same members with the first two in a union of their own, and all in one.
+      if members.len() == 3 {
+        let pair = Ty::union_by_joining(members[..2].to_vec());
+        let nested = vec![pair, members[2].clone()];
+        assert_eq!(Ty::union(nested.clone()), Ty::union_by_joining(nested));
+        assert_eq!(
+          Ty::union([joined.clone()]),
+          Ty::union_by_joining(vec![joined])
+        );
+      }
+    }
+  }
+
+  /// Types that aren't atoms are joined as they were: beside an atom, and by themselves.
+  #[test]
+  fn other_unions_are_joined() {
+    let others = [
+      Ty::int(1),
+      Ty::i32(),
+      Ty::String(Some("a".into())),
+      Ty::Boolean(Some(true)),
+      Ty::Generic,
+      Ty::Never,
+      Ty::array_elements(Vec::new()),
+      Ty::array_of(Ty::String(None)),
+      Ty::Instance(Name::new("Box"), vec![Ty::i32()], None),
+      Ty::Instance(Name::new("Box"), vec![Ty::Generic], None),
+      Ty::Instance(Name::new("Circle"), Vec::new(), None),
+      Ty::String(None),
+    ];
+    for members in lists(&others, 3) {
+      let joined = Ty::union_by_joining(members.clone());
+      assert_eq!(Ty::union(members.clone()), joined, "{:?}", members);
+      if let Ty::Union(ms) = &joined {
+        assert_eq!(joined.deconst(), Ty::union_by_joining(ms.to_vec()));
+      }
+    }
+  }
 }

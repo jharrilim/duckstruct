@@ -2078,7 +2078,7 @@ mod array_element_types {
     let mixed = ArrayTy::Elements(vec![Ty::int(1), Ty::String(None), Ty::number()].into());
     assert_eq!(
       mixed.element(),
-      Ty::Union(vec![Ty::String(None), Ty::number()])
+      Ty::Union(vec![Ty::String(None), Ty::number()].into())
     );
     // An element not known yet makes the element type unknown.
     let unknown = ArrayTy::Elements(vec![Ty::Generic, Ty::String(None)].into());
@@ -2123,7 +2123,7 @@ mod union_types {
     assert_eq!(errors(&tycheck), Vec::<String>::new());
     assert_eq!(
       ret_of(&tycheck, "pick"),
-      Ty::Union(vec![Ty::i32(), Ty::String(None)])
+      Ty::Union(vec![Ty::i32(), Ty::String(None)].into())
     );
     assert_eq!(number_or_string().to_string(), "number | string");
   }
@@ -2174,7 +2174,7 @@ mod union_types {
     assert_eq!(Ty::union([Ty::int(1), Ty::int(2)]), Ty::i32());
     assert_eq!(
       Ty::union([number_or_string(), Ty::String(None), Ty::Boolean(None)]),
-      Ty::Union(vec![Ty::number(), Ty::String(None), Ty::Boolean(None)])
+      Ty::Union(vec![Ty::number(), Ty::String(None), Ty::Boolean(None)].into())
     );
   }
 }
