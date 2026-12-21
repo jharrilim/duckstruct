@@ -42,6 +42,27 @@ pub f __connect_tls_within(address: string, ms: number): Task<Result<Connection,
   }
 }
 
+// Connects to the Unix domain socket at `path`: a file's path, or on Linux `@` and an
+// abstract name. The connection is as one over TCP.
+pub f connect_unix(path: string): Task<Result<Connection, NetError>> = {
+  let r = await __net_connect_unix(path, 0)
+  if r.ok { Result::Ok { value: Connection { handle: r.n, label: path } } }
+  else { Result::Err { error: __unix_error(r.text, path) } }
+}
+
+// Listens on a Unix domain socket at `path`, making the file there; a socket file left by a
+// program that's gone is replaced. Closing the listener removes it.
+pub f listen_unix(path: string): Task<Result<Listener, NetError>> = {
+  let r = await __net_listen_unix(path)
+  if r.ok { Result::Ok { value: Listener { handle: r.n, label: path } } }
+  else { Result::Err { error: __unix_error(r.text, path) } }
+}
+
+f __unix_error(code: string, path: string): NetError =
+  if code == "ENOENT" { NetError::NotFound { host: path } }
+  else if code == "EADDRESS" { NetError::InvalidAddress { address: path } }
+  else { __net_error(code, path, path) }
+
 // `connect`, over TLS: the server must prove it's the host in `address`. What's sent and read
 // after that is as for any connection.
 pub f connect_tls(address: string): Task<Result<Connection, NetError>> =
@@ -169,7 +190,11 @@ trait Server {
 impl Server for Listener {
   f accept(self): Task<Result<Connection, NetError>> = {
     let r = await __net_accept(self.handle)
-    if r.ok { Result::Ok { value: Connection { handle: r.n, label: __net_address(r.n, 1) } } }
+    if r.ok {
+      // A Unix socket's client usually has no address: its errors name the listener's.
+      let peer = __net_address(r.n, 1)
+      Result::Ok { value: Connection { handle: r.n, label: if peer == "" { self.label } else { peer } } }
+    }
     else { Result::Err { error: __net_error(r.text, self.label, "") } }
   }
   f address(self): string = __net_address(self.handle, 0)

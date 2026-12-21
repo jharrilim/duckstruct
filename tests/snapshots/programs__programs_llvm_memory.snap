@@ -159,6 +159,7 @@ net_echo: live=0 allocations=223 bytes=13032
 net_errors: live=0 allocations=224 bytes=12358
 net_many: live=0 allocations=2462 bytes=166324
 net_sync: live=0 allocations=31 bytes=1151
+net_unix: live=0 allocations=531 bytes=30222
 number_text: live=0 allocations=699 bytes=29950
 number_trait_arguments: live=0 allocations=0 bytes=0
 numbers: live=0 allocations=118 bytes=7401

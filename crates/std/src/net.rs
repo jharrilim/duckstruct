@@ -53,6 +53,12 @@ fn listen_ty() -> Ty {
   leaf(vec![Ty::String(None), Ty::String(None)], outcome())
 }
 
+/// `__net_connect_unix(path, ms)`: connects to the Unix socket at `path` (or `@` and an
+/// abstract name, on Linux), its reads and writes failing `ms` milliseconds from now.
+fn connect_unix_ty() -> Ty {
+  leaf(vec![Ty::String(None), Ty::number()], outcome())
+}
+
 fn lookup_ty() -> Ty {
   leaf(vec![Ty::String(None)], outcome())
 }
@@ -157,6 +163,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_connect", connect_ty),
     external("__net_connect_tls", connect_ty),
     external("__net_lookup", lookup_ty),
+    external("__net_connect_unix", connect_unix_ty),
+    external("__net_listen_unix", lookup_ty),
     external("__net_listen", listen_ty),
     external("__net_accept", handle_ty),
     external("__net_read", read_ty),

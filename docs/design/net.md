@@ -312,7 +312,13 @@ Each step is a commit (or a few) with its tests and docs.
 - **`http`**, a module on `net` and `bytes`: a client first, then a server.
 - **`tls`**: Node's `tls` on JavaScript; on LLVM it needs a TLS library (OpenSSL, or
   rustls through a C interface), a new dependency to decide on then.
-- **Unix domain sockets**: `connect("unix:/path")`, if wanted.
+- **Unix domain sockets**. Built since, for
+  [jharrilim/duckstruct#38](https://github.com/jharrilim/duckstruct/issues/38): `connect_unix(path)`
+  and `listen_unix(path)`, functions of their own rather than a `unix:` prefix on `connect`'s
+  address, since a path isn't a `host:port` and their errors differ. A listener replaces a
+  socket file nothing listens on (as one left by a program that crashed), and removes its
+  file when it's closed, if it's still the one it made. `@name` is Linux's abstract
+  namespace. Passing file descriptors (`SCM_RIGHTS`), which Wayland needs, is still to come.
 - **Socket options** (`TCP_NODELAY`, keep-alive) as methods when a program needs them.
 
 ## Decisions

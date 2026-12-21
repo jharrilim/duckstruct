@@ -1,0 +1,87 @@
+// skip-js: `net` needs a native build
+// Unix domain sockets: a server and clients in one program, `http` over one, a socket file
+// left by a program that's gone, a file that isn't a socket, and the errors.
+use net::{ connect_unix, listen_unix, Listener, Connection }
+use http::{ Server, Request, text }
+use file::{ exists, write, remove }
+use os::{ temp_dir, pid, run }
+
+f echo(conn: Connection): Task<Result<number, NetError>> = {
+  let line = conn.read_line().await?
+  let said = match line { Option::Some { value } => value, Option::None => "" }
+  conn.write_text("you said ${said}\n").await?
+  conn.close()
+  1
+}
+
+f serve(listener: Listener, n: number): Task<Result<number, NetError>> = {
+  for i in 0..n { echo(listener.accept().await?).await? }
+  n
+}
+
+f shown(r: Result<Listener, NetError>): string = match r {
+  Result::Ok { value } => { value.close(); "listening" },
+  Result::Err { error } => error.message(),
+}
+
+let dir = temp_dir() + "/ds-net-unix-${pid()}"
+let _ = run("mkdir", ["-p", dir]).await
+let path = dir + "/echo.sock"
+
+// Lines both ways, with the listener's path as each client's peer.
+let listener = listen_unix(path).await?
+print(listener.address() == path)
+let serving = serve(listener, 2)
+for word in ["quack", "honk"] {
+  let conn = connect_unix(path).await?
+  conn.write_text(word + "\n").await?
+  print(conn.read_line().await?)
+  print("${conn.peer() == path} '${conn.local()}'")
+  conn.close()
+}
+print(serving.await?)
+
+// One path, one listener.
+print(shown(listen_unix(path).await).replace(path, "PATH"))
+// Closing it removes the file, after which there's nothing to connect to.
+listener.close()
+print(exists(path).await)
+print(match connect_unix(path).await {
+  Result::Ok { value } => "connected",
+  Result::Err { error } => error.message().replace(path, "PATH"),
+})
+
+// `http`, over a Unix socket.
+let web = dir + "/web.sock"
+let server_listener = listen_unix(web).await?
+let server = Server {}.get("/ducks", f (req: Request) = text(200, "quack"))
+let serving_http = server.listen_on(server_listener)
+let conn = connect_unix(web).await?
+conn.write_text("GET /ducks HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await?
+let response = conn.read_to_end().await?.to_text_lossy()
+print("${response.split("\r\n")[0]} ${response.ends_with("\r\n\r\nquack")}")
+conn.close()
+server_listener.close()
+
+// A socket file left by a program that's gone is replaced; a file that isn't one isn't.
+let left = dir + "/left.sock"
+let made = run("python3", ["-c", "import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])", left]).await
+print(exists(left).await)
+print(shown(listen_unix(left).await))
+print(exists(left).await)
+let plain = dir + "/plain.txt"
+let _ = write(plain, "not a socket").await
+print(shown(listen_unix(plain).await).replace(plain, "PATH"))
+print(exists(plain).await)
+
+// Paths that can't be one, and nothing there at all.
+print(shown(listen_unix("").await))
+print(shown(listen_unix("x".repeat(200)).await) == "not an address: " + "x".repeat(200))
+print(shown(listen_unix(dir + "/no/such/folder.sock").await).replace(dir, "DIR"))
+print(match connect_unix(dir + "/nothing.sock").await {
+  Result::Ok { value } => "connected",
+  Result::Err { error } => error.message().replace(dir, "DIR"),
+})
+let _ = remove(plain).await
+let _ = run("rmdir", [dir]).await
+print(exists(dir).await)

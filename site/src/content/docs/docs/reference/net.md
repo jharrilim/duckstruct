@@ -1,14 +1,15 @@
 ---
 title: net
-description: TCP connections, TLS, servers, and UDP sockets.
+description: TCP connections, TLS, Unix domain sockets, servers, and UDP sockets.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-TCP connections, over TLS too, servers that listen for them, and UDP sockets.
+TCP connections, over TLS too, Unix domain sockets, servers that listen for them, and UDP
+sockets.
 
 ```duckstruct nocheck
-use net::{ connect, connect_tls, listen, listen_tls, bind, lookup, Connection, Listener, Socket, Datagram }
+use net::{ connect, connect_tls, connect_unix, listen, listen_tls, listen_unix, bind, lookup, Connection, Listener, Socket, Datagram }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `net` is a builtin module:
@@ -41,8 +42,10 @@ other, see the guide [A TCP server and client](../../../guide/tcp-server/).
 | [`bind`](#bind) | Makes a UDP socket on `address`. |
 | [`connect`](#connect) | Connects to `address` over TCP. |
 | [`connect_tls`](#connect_tls) | Connects to `address` over TLS, as `connect` does over TCP. |
+| [`connect_unix`](#connect_unix) | Connects to the Unix domain socket at `path`. |
 | [`listen`](#listen) | Listens for TCP connections on `address`. |
 | [`listen_tls`](#listen_tls) | Listens on `address` as `listen` does, with TLS on each connection. |
+| [`listen_unix`](#listen_unix) | Listens on a Unix domain socket at `path`. |
 | [`lookup`](#lookup) | Returns the addresses a name stands for. |
 
 ### Types
@@ -129,6 +132,38 @@ match first_line("example.com").await {
 }
 ```
 
+### `connect_unix`
+
+```duckstruct nocheck
+f connect_unix(path: string): Task<Result<Connection, NetError>>
+```
+
+Connects to the Unix domain socket at `path`.
+
+`path` is the socket's file, such as `/run/app.sock` or `$XDG_RUNTIME_DIR/wayland-0`. On
+Linux it can also be `@` and a name, for a socket in the abstract namespace, which has no
+file. The [`Connection`](#connection) is the same as one over TCP. Its
+[`peer`](#connectionpeer) is the path, and its [`local`](#connectionlocal) is `""`, as a
+client's end has no name.
+
+It's for talking to a program on the same machine: a local daemon or database, D-Bus,
+Wayland. Only programs that can open the file can connect, so the file's permissions decide
+who can.
+
+**Errors:** `NetError::NotFound` when there's no socket at `path`, `NetError::Refused` when
+there's a socket file that nothing listens on, `NetError::Denied` when its permissions don't
+allow it, and `NetError::InvalidAddress` for a path that's empty or too long for a socket
+(over 107 bytes on Linux and 103 on macOS).
+
+```duckstruct
+use net::{ connect_unix }
+
+match connect_unix("/tmp/no-such.sock").await {
+  Result::Ok { value } => value.close(),
+  Result::Err { error } => print(error.message()),   // no such host: /tmp/no-such.sock
+}
+```
+
 ### `listen`
 
 ```duckstruct nocheck
@@ -182,6 +217,47 @@ let listener = listen_tls("0.0.0.0:8443", read_bytes("cert.pem").await?, read_by
 with let conn = listener.accept().await? {
   conn.write_text("hello over TLS\n").await?
 }
+```
+
+### `listen_unix`
+
+```duckstruct nocheck
+f listen_unix(path: string): Task<Result<Listener, NetError>>
+```
+
+Listens on a Unix domain socket at `path`.
+
+It makes the socket's file at `path`. [`Listener.accept`](#listeneraccept) returns each
+connection, and [`Listener.address`](#listeneraddress) returns the path. On Linux, `@` and a
+name listens in the abstract namespace instead, with no file.
+
+- **Closing it removes the file**, if it's still the one it made.
+- **A file left behind** by a program that ended without closing its listener is replaced:
+  when there's a socket file at `path` that nothing listens on, it's removed first. A file
+  that isn't a socket, or a socket something listens on, is `NetError::InUse`.
+- **Who can connect** is up to the file's permissions, which come from the program's umask.
+  Put it in a folder only the right users can open to keep others out.
+
+A [`Server`](../http/#server) serves over one with
+[`listen_on`](../http/#serverlisten_on): `Server {}.get(...).listen_on(listen_unix(path).await?)`.
+
+**Errors:** `NetError::InUse` when something is already there, `NetError::NotFound` when its
+folder doesn't exist, `NetError::Denied` when the folder can't be written to, and
+`NetError::InvalidAddress` as for [`connect_unix`](#connect_unix).
+
+```duckstruct
+use net::{ connect_unix, listen_unix }
+use os::{ temp_dir, pid }
+
+let path = temp_dir() + "/duckstruct-doc-${pid()}.sock"
+let listener = listen_unix(path).await?
+let client = connect_unix(path).await?
+with let conn = listener.accept().await? {
+  client.write_text("quack\n").await?
+  print(conn.read_line().await?)   // Option::Some { value: "quack" }
+}
+client.close()
+listener.close()
 ```
 
 ### `lookup`
@@ -468,6 +544,9 @@ An address is a string: `"127.0.0.1:8080"`, `"[::1]:8080"` (IPv6, in brackets), 
 `"example.com:80"`, whose name is looked up when connecting. The port is a whole number from
 0 to 65535. Port `0` in [`listen`](#listen) or [`bind`](#bind) asks for any free port, and
 `address()` says which one it got.
+
+A Unix domain socket's address is its path, given to [`connect_unix`](#connect_unix) and
+[`listen_unix`](#listen_unix), or `@` and a name for one in Linux's abstract namespace.
 
 ### Reading and writing
 
