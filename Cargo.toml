@@ -43,3 +43,42 @@ opt-level = 3
 
 [profile.dev.package.similar]
 opt-level = 3
+
+# The compiler itself, lightly optimized in dev and test builds: the program tests
+# (`tests/programs.rs`) compile hundreds of programs with it, several times faster than
+# unoptimized. Debug assertions and overflow checks stay as they are in dev.
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.dev.package.ast]
+opt-level = 1
+
+[profile.dev.package.codegen]
+opt-level = 1
+
+[profile.dev.package.compile]
+opt-level = 1
+
+[profile.dev.package.data-structures]
+opt-level = 1
+
+[profile.dev.package.diagnostics]
+opt-level = 1
+
+[profile.dev.package.duckstruct-std]
+opt-level = 1
+
+[profile.dev.package.hir]
+opt-level = 1
+
+[profile.dev.package.lexer]
+opt-level = 1
+
+[profile.dev.package.parser]
+opt-level = 1
+
+[profile.dev.package.syntax]
+opt-level = 1
+
+[profile.dev.package.tycheck]
+opt-level = 1

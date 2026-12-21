@@ -9,7 +9,8 @@
 //!   `runt docker test --llvm`).
 //!
 //! Each program runs in its own temporary directory, so it can write and read files. They run
-//! several at a time: as many as there are cores, or `DS_PROGRAM_JOBS`.
+//! several at a time: as many as there are cores, or `DS_PROGRAM_JOBS`, over all the tests
+//! here that are running (see `in_parallel`).
 //!
 //! `DS_PROGRAMS` picks some of them: names, or the start of names, separated by commas
 //! (`DS_PROGRAMS=net_,http_`). The memory snapshot is then left unchecked, as it's of them all;
@@ -199,6 +200,67 @@ fn run_with_stderr(cmd: &mut Command) -> Result<(String, String), String> {
   Ok((text(out.stdout)?, text(out.stderr)?))
 }
 
+/// How many programs are compiled and run at a time, over every test of this file that's
+/// running: as many as there are cores, or `DS_PROGRAM_JOBS`.
+fn jobs() -> usize {
+  std::env::var("DS_PROGRAM_JOBS")
+    .ok()
+    .and_then(|n| n.parse().ok())
+    .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+    .max(1)
+}
+
+/// `work(i)` for each `i` below `count`, in that order, with several worked on at a time.
+/// The tests that call this run at the same time as each other, so they share the places
+/// there are (`jobs`): together they're no busier than one of them is alone.
+fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+  use std::sync::{Condvar, Mutex};
+  static FREE: Mutex<Option<usize>> = Mutex::new(None);
+  static FREED: Condvar = Condvar::new();
+  /// A place taken, given back when dropped (also when `work` panics).
+  struct Place;
+  impl Place {
+    fn take() -> Place {
+      let mut free = FREE.lock().unwrap_or_else(|e| e.into_inner());
+      loop {
+        let left = free.get_or_insert_with(jobs);
+        if *left > 0 {
+          *left -= 1;
+          return Place;
+        }
+        free = FREED.wait(free).unwrap_or_else(|e| e.into_inner());
+      }
+    }
+  }
+  impl Drop for Place {
+    fn drop(&mut self) {
+      *FREE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert(0) += 1;
+      FREED.notify_one();
+    }
+  }
+  let next = std::sync::atomic::AtomicUsize::new(0);
+  let results: Vec<Mutex<Option<T>>> = (0..count).map(|_| Mutex::new(None)).collect();
+  std::thread::scope(|scope| {
+    for _ in 0..jobs().min(count) {
+      scope.spawn(|| loop {
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if i >= count {
+          break;
+        }
+        let _place = Place::take();
+        *results[i].lock().unwrap() = Some(work(i));
+      });
+    }
+  });
+  results
+    .into_iter()
+    .map(|r| r.into_inner().unwrap().expect("worked on"))
+    .collect()
+}
+
 /// Run each program with `run_one` (which returns its output), comparing against the
 /// expected output, and fail with every mismatch at once. Several run at a time.
 fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
@@ -212,40 +274,19 @@ fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, 
       None => true,
     })
     .collect();
-  let jobs = std::env::var("DS_PROGRAM_JOBS")
-    .ok()
-    .and_then(|n| n.parse().ok())
-    .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
-    .clamp(1, programs.len().max(1));
-  let next = std::sync::atomic::AtomicUsize::new(0);
-  let results: Vec<std::sync::Mutex<Option<String>>> = programs
-    .iter()
-    .map(|_| std::sync::Mutex::new(None))
-    .collect();
-  std::thread::scope(|scope| {
-    for _ in 0..jobs {
-      scope.spawn(|| loop {
-        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let Some(program) = programs.get(i) else {
-          break;
-        };
-        let dir = tempfile::tempdir().expect("temp dir");
-        let failure = match run_one(program, dir.path()) {
-          Ok(actual) if actual == program.expected => None,
-          Ok(actual) => Some(format!(
-            "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
-            program.name, backend, program.expected, actual
-          )),
-          Err(e) => Some(format!("{} ({}): {}", program.name, backend, e)),
-        };
-        *results[i].lock().unwrap() = failure;
-      });
+  let failures = in_parallel(programs.len(), |i| {
+    let program = &programs[i];
+    let dir = tempfile::tempdir().expect("temp dir");
+    match run_one(program, dir.path()) {
+      Ok(actual) if actual == program.expected => None,
+      Ok(actual) => Some(format!(
+        "{} ({}): output differs\n--- expected\n{}--- actual\n{}",
+        program.name, backend, program.expected, actual
+      )),
+      Err(e) => Some(format!("{} ({}): {}", program.name, backend, e)),
     }
   });
-  let failures: Vec<String> = results
-    .into_iter()
-    .filter_map(|r| r.into_inner().unwrap())
-    .collect();
+  let failures: Vec<String> = failures.into_iter().flatten().collect();
   assert!(
     failures.is_empty(),
     "{} of {} programs failed on {}:\n\n{}",
@@ -433,30 +474,28 @@ fn base64_on_each_javascript_path() {
 /// failing when it runs, so it counts.
 #[test]
 fn programs_print_what_they_work_out_when_they_run() {
-  let mut constant = Vec::new();
-  for program in programs() {
-    if program.failure.is_some()
-      || skip_reason(&program, "js").is_some()
-      || leading_comment(&program, "// folds:").is_some()
-    {
-      continue;
-    }
+  let programs: Vec<Program> = programs()
+    .into_iter()
+    .filter(|program| {
+      program.failure.is_none()
+        && skip_reason(program, "js").is_none()
+        && leading_comment(program, "// folds:").is_none()
+    })
+    .collect();
+  let constant = in_parallel(programs.len(), |i| {
+    let program = &programs[i];
     let dir = tempfile::tempdir().expect("temp dir");
     let entry = dir.path().join("main.ds");
     fs::write(&entry, &program.source).expect("write program");
-    write_modules(&program, dir.path()).expect("write modules");
+    write_modules(program, dir.path()).expect("write modules");
     // A program that doesn't compile fails `programs_javascript`, which says why.
-    if Compiler::new()
+    Compiler::new()
       .compile_file(entry, None, TargetLang::Javascript)
-      .is_err()
-    {
-      continue;
-    }
+      .ok()?;
     let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
-    if prints_only_constants(&js) {
-      constant.push(program.name);
-    }
-  }
+    prints_only_constants(&js).then(|| program.name.clone())
+  });
+  let constant: Vec<String> = constant.into_iter().flatten().collect();
   assert!(
     constant.is_empty(),
     "these programs compile to nothing but constant prints, so no backend runs what they \
