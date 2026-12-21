@@ -1571,29 +1571,48 @@ match raw() {
     master: std::fs::File,
     slave: OwnedFd,
   }
+  // Opened by hand rather than with `openpty`, which leaves both ends to any program started
+  // meanwhile: tests on other threads start theirs all the time, and one that has them open
+  // keeps the terminal from ending when this program does (`os_run_alone` sees them too).
   let open = || {
-    let (mut master, mut slave) = (0, 0);
+    let cloexec = |path: &std::ffi::CStr| {
+      let fd = unsafe {
+        libc::open(
+          path.as_ptr(),
+          libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+        )
+      };
+      assert!(
+        fd >= 0,
+        "open {:?}: {}",
+        path,
+        std::io::Error::last_os_error()
+      );
+      unsafe { OwnedFd::from_raw_fd(fd) }
+    };
+    use std::os::fd::AsRawFd;
+    let master = cloexec(std::ffi::CStr::from_bytes_with_nul(b"/dev/ptmx\0").unwrap());
+    let fd = master.as_raw_fd();
+    assert_eq!(unsafe { libc::grantpt(fd) }, 0, "grantpt");
+    assert_eq!(unsafe { libc::unlockpt(fd) }, 0, "unlockpt");
+    // Nothing else in the tests asks for a terminal's name, so `ptsname`'s buffer is ours.
+    let name = unsafe { libc::ptsname(fd) };
+    assert!(!name.is_null(), "ptsname");
+    let slave = cloexec(unsafe { std::ffi::CStr::from_ptr(name) });
     let size = libc::winsize {
       ws_row: 24,
       ws_col: 80,
       ws_xpixel: 0,
       ws_ypixel: 0,
     };
-    let made = unsafe {
-      libc::openpty(
-        &mut master,
-        &mut slave,
-        std::ptr::null_mut(),
-        std::ptr::null_mut(),
-        &size,
-      )
-    };
-    assert_eq!(made, 0, "openpty");
-    unsafe {
-      Terminal {
-        master: std::fs::File::from_raw_fd(master),
-        slave: OwnedFd::from_raw_fd(slave),
-      }
+    assert_eq!(
+      unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) },
+      0,
+      "size"
+    );
+    Terminal {
+      master: std::fs::File::from(master),
+      slave,
     }
   };
   let echoes = |t: &Terminal| {
