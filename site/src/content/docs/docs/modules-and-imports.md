@@ -133,7 +133,7 @@ entrypoint = "src/main.ds"
 
 [dependencies]
 shapes = { path = "../shapes" }
-text = { git = "https://github.com/someone/text.git", tag = "v1.2.0" }
+text = { git = "https://github.com/someone/text.git", version = "1.2" }
 ```
 
 ```duckstruct nocheck
@@ -153,9 +153,18 @@ use text::{ wrap }
   (`json`, `http`, ...) or `root`. In a file, a dependency's name means the dependency, even
   if there's a file of that name beside it.
 - **A path** is relative to the folder of the `duckstruct.toml` that names it.
-- **A git dependency** gives `git` (a URL, or a path to a repository), and at most one of
-  `tag`, `branch` or `rev` (a commit, all of its hash or the start of it). With none, it's the
-  repository's default branch. The repository must have a `duckstruct.toml` at its top.
+- **A git dependency** gives `git` (a URL, or a path to a repository), and at most one of:
+  - `version`, such as `"1.2"`: a version tag (`v1.2.0`, or `1.2.0`) from that version up,
+    below the next major version (`v2`). It's the lowest that fits, until `ds update` moves it
+    to the highest. `"1"` is from `v1.0.0`, and `"1.2.3"` from `v1.2.3`.
+  - `tag`: that tag.
+  - `branch`: that branch, as it was when first fetched, until `ds update`.
+  - `rev`: a commit, all of its hash or the start of it.
+
+  With none, it's the repository's default branch. The repository must have a
+  `duckstruct.toml` at its top.
+
+A release is a version tag in the repository: there's no registry to publish to.
 
 `ds add` writes one in and fetches it:
 
@@ -164,7 +173,7 @@ ds add shapes --path ../shapes
 ```
 
 ```bash
-ds add text --git https://github.com/someone/text.git --tag v1.2.0
+ds add text --git https://github.com/someone/text.git --version 1.2
 ```
 
 ### Fetching and `duckstruct.lock`
@@ -175,22 +184,31 @@ Each commit is kept once, under the cache folder (`~/.cache/duckstruct/git` on L
 `~/Library/Caches/duckstruct/git` on macOS, or `$DUCKSTRUCT_CACHE/git`).
 
 Building writes `duckstruct.lock` beside `duckstruct.toml`: the commit each git dependency's
-tag, branch or `rev` came to. Keep it with the project, as builds then use the same commits
-everywhere, also after a branch or a tag moves. To move on:
+`version`, tag, branch or `rev` came to (and for a `version`, the tag). Keep it with the
+project, as builds then use the same commits everywhere, also after a new release, or after a
+branch or a tag moves. To move on:
 
-- `ds update` asks each repository again, and `ds update text` only for `text`.
+- `ds update` asks each repository again: a `version` goes to the newest release of its
+  major version, a branch to where it is now. `ds update text` does it only for `text`.
 - `ds fetch` fetches what the lockfile names without building, such as before working
   offline. `ds check` and editors never fetch: they say to run `ds fetch`.
+
+For CI, and anywhere a build mustn't change what it uses:
+
+- `--locked` fails rather than change `duckstruct.lock`: a manifest changed without running
+  `ds fetch` (or a build) and keeping the lockfile it wrote.
+- `--offline` fetches nothing: what isn't in the cache already is an error.
 
 Path dependencies aren't locked: they're whatever is in their folder.
 
 ### Two packages, one repository
 
 When the project and a dependency (or two dependencies) use the same repository, they must
-agree on its commit: a build has one copy of each repository. Version tags are the exception.
-Asked for `v1.2.0` by one and `v1.4.1` by another, both get `v1.4.1`, the highest that
-anyone asked for, if the major version is the same (`v1` here). Tags of different major
-versions, or a tag and a branch, are an error that names both.
+agree on its commit: a build has one copy of each repository. Versions are the exception.
+Asked for `version = "1.2"` by one and `"1.4"` (or `tag = "v1.4.1"`) by another, both get
+the higher, if the major version is the same (`1` here). Different major versions, or a
+version and a branch, are an error that names both. This is Go's minimal version selection:
+a build uses the lowest versions that satisfy everyone, and nothing newer until you ask.
 
 ## Traits and their methods
 

@@ -1,8 +1,8 @@
 # Dependencies
 
-Status: path and git dependencies built
-([jharrilim/duckstruct#52](https://github.com/jharrilim/duckstruct/issues/52)). A registry
-and publishing come later. The Modules and Imports page describes it for users.
+Status: built, with path and git dependencies, versions, and `--locked` and `--offline`
+([jharrilim/duckstruct#52](https://github.com/jharrilim/duckstruct/issues/52)). No registry:
+see "No registry". The Modules and Imports page describes it for users.
 
 ## Goal
 
@@ -24,7 +24,7 @@ No change to the language: only the loader knows where `text` is.
 
 | | Chosen | Instead of |
 |---|---|---|
-| **First sources** | a folder (`path`), a git repository (`git`, with `tag`, `branch` or `rev`) | a registry first |
+| **Sources** | a folder (`path`), a git repository (`git`, with `version`, `tag`, `branch` or `rev`) | a registry |
 | **Fetching** | the `git` command | a git library in `ds` (gix, git2) |
 | **Versions** | Go's minimal version selection, for version tags | Cargo's semver resolver |
 | **Lockfile** | `duckstruct.lock`, commits of git dependencies | none; or path dependencies too |
@@ -32,16 +32,17 @@ No change to the language: only the loader knows where `text` is.
 | **A name beside a file** | the dependency | the file; an error |
 | **When to fetch** | `ds run`, `ds test`, `ds compile`, `ds fetch`, `ds update`, `ds add` | also `ds check` |
 
-- **Git before a registry.** A git repository is something every library already has, and
-  tags are versions. A registry needs hosting, names that someone owns, and `ds publish`:
-  it can be a git repository of tarballs and an index later, and resolve to the same thing
-  (a folder with a `duckstruct.toml`) for the loader.
+- **Git, not a registry.** See "No registry" below.
 - **The `git` command** uses the user's own credentials, SSH keys and proxies, so private
   repositories work with nothing new. A library would make those `ds`'s problem, and is a
   large dependency. The cost: `git` must be installed to fetch (not to build what's fetched).
+- **Versions are version tags.** `version = "1.2"` is the lowest tag from `v1.2.0` below
+  `v2.0.0` when it's first fetched, and `ds update` moves it to the highest. The lowest, not
+  the newest: a build doesn't change because someone released something. The lockfile keeps
+  the tag it came to.
 - **Minimal version selection.** When two packages ask for one repository, they get one
-  commit: the same reference, or for version tags (`v1.2.3`) of one major version, the
-  highest asked for. It's simple and predictable: the same with or without a lockfile, no
+  commit: the same reference, or for versions and version tags (`v1.2.3`) of one major
+  version, the highest asked for. It's simple and predictable: the same with or without a lockfile, no
   solver, nothing newer than someone asked for. Different major versions, or a tag and a
   branch, are an error that names both packages. (Cargo allows several majors at once; that
   can come if it's needed, as each package's names are already its own.)
@@ -78,13 +79,30 @@ No change to the language: only the loader knows where `text` is.
 - A reused build ([run-and-test.md](run-and-test.md)) also checks every package's
   `duckstruct.toml` and the lockfile, as they decide which files its modules are.
 
+- **`--locked`** fails a build that would change `duckstruct.lock`, for CI. **`--offline`**
+  fetches nothing. Both are global flags, for the commands that build and `ds fetch`.
+
+## No registry
+
+Decided after building git dependencies: git hosting is the registry, as it is for Go. A
+repository's URL is a name nobody else can have, its tags are its versions, the lockfile pins
+commits by hash, and the user's own `git` reaches private repositories. With minimal version
+selection, a build never needs to ask what the newest version is, which is what registries
+make quick.
+
+What a registry would add, and what to do instead if it's ever needed:
+
+| A registry gives | Instead |
+|---|---|
+| Copies that stay when a repository is deleted, renamed, or a tag is moved | A caching proxy that `ds` fetches through, as Go's module proxy, if it becomes a problem |
+| Short names (`text = "1.2"`) | Names are the project's own keys already. Owning global names means disputes, squatting and moderation: the costliest part of running one |
+| Searching for packages | A site that indexes repositories with a `duckstruct.toml`, as pkg.go.dev does, without hosting them |
+| Quicker downloads | Not needed at this size: one `ls-remote` and a shallow fetch per commit, once |
+
 ## Later
 
-- **A registry** and `ds publish`: names owned once, versions as tarballs, `text = "1.2"` in
-  `[dependencies]`. Minimal version selection carries over.
+- **A caching proxy**, if dependencies disappearing becomes a problem.
 - **Several major versions** of one package in a build, if it's needed.
-- **`ds add` for a registry**, and `ds remove`.
-- **Offline builds** that refuse to fetch (`--offline`), and a check that the lockfile is
-  current (`--locked`) for CI.
+- **`ds remove`.**
 - **Subfolders** of a repository as a dependency (`dir = "..."`), for repositories with
   several packages.

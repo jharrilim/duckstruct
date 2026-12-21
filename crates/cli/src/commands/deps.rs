@@ -54,6 +54,7 @@ pub struct Add {
   pub name: String,
   pub path: Option<String>,
   pub git: Option<String>,
+  pub version: Option<String>,
   pub tag: Option<String>,
   pub branch: Option<String>,
   pub rev: Option<String>,
@@ -69,7 +70,7 @@ pub fn run_add(add: Add) -> i32 {
     let after = with_dependency(&before, &add)?;
     std::fs::write(&path, &after)
       .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
-    if let Err(e) = fetch(&root, &Unlock::Names(vec![add.name.clone()])) {
+    if let Err(e) = fetch(&root, &Unlock::None) {
       let _ = std::fs::write(&path, &before);
       return Err(e);
     }
@@ -91,6 +92,7 @@ fn with_dependency(manifest: &str, add: &Add) -> Result<String, String> {
     (None, Some(git)) => {
       spec.insert("git", git.as_str().into());
       for (key, value) in [
+        ("version", &add.version),
         ("tag", &add.tag),
         ("branch", &add.branch),
         ("rev", &add.rev),
@@ -125,6 +127,7 @@ mod tests {
       name: name.to_string(),
       path: None,
       git: None,
+      version: None,
       tag: None,
       branch: None,
       rev: None,

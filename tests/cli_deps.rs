@@ -381,3 +381,152 @@ fn ds_add_leaves_the_manifest_when_it_fails() {
     said
   );
 }
+
+#[test]
+fn versions_take_the_lowest_tag_until_updated() {
+  if target().is_none() {
+    return;
+  }
+  let tmp = tempfile::tempdir().unwrap();
+  let (root, cache) = (tmp.path(), tmp.path().join("cache"));
+  let repo = repository(
+    &root.join("greet"),
+    &["v1.0.0", "v1.1.0", "v1.2.0", "v2.0.0"],
+  );
+  let url = repo.to_string_lossy().into_owned();
+  let project = root.join("app");
+  app(
+    &project,
+    "",
+    "use greet::{ hello }\nprint(hello(\"duck\"))\n",
+  );
+  let out = ds(
+    &project,
+    &cache,
+    &["add", "greet", "--git", &url, "--version", "1.1"],
+  );
+  assert!(out.status.success(), "{}", text(&out.stderr));
+  // The lowest that fits: what was asked for, not what's newest.
+  assert_eq!(runs(&project, &cache), "v1.1.0: duck\n");
+  let lock = std::fs::read_to_string(project.join("duckstruct.lock")).unwrap();
+  assert!(lock.contains("tag = \"v1.1.0\""), "{}", lock);
+
+  // Another package asking for more raises it.
+  write(
+    root,
+    &[
+      (
+        "polite/duckstruct.toml",
+        &format!("entrypoint = \"lib.ds\"\n\n[dependencies]\ngreet = {{ git = \"{url}\", version = \"1.2\" }}\n"),
+      ),
+      ("polite/lib.ds", "use greet::{ hello }\npub f kindly(name: string): string = hello(name) + \", please\"\n"),
+    ],
+  );
+  app(
+    &project,
+    &format!("greet = {{ git = \"{url}\", version = \"1.1\" }}\npolite = {{ path = \"../polite\" }}\n"),
+    "use greet::{ hello }\nuse polite::{ kindly }\nprint(hello(\"duck\"))\nprint(kindly(\"goose\"))\n",
+  );
+  assert_eq!(
+    runs(&project, &cache),
+    "v1.2.0: duck\nv1.2.0: goose, please\n"
+  );
+
+  // A new release isn't taken until `ds update`, which takes the newest of major version 1.
+  write(
+    &repo,
+    &[(
+      "src/lib.ds",
+      "pub f hello(name: string): string = \"v1.3.0: \" + name\n",
+    )],
+  );
+  git(&repo, &["commit", "-qam", "v1.3.0"]);
+  git(&repo, &["tag", "v1.3.0"]);
+  assert_eq!(
+    runs(&project, &cache),
+    "v1.2.0: duck\nv1.2.0: goose, please\n"
+  );
+  let out = ds(&project, &cache, &["update"]);
+  assert!(out.status.success(), "{}", text(&out.stderr));
+  assert_eq!(
+    runs(&project, &cache),
+    "v1.3.0: duck\nv1.3.0: goose, please\n"
+  );
+  let lock = std::fs::read_to_string(project.join("duckstruct.lock")).unwrap();
+  assert!(lock.contains("tag = \"v1.3.0\""), "{}", lock);
+  assert!(!lock.contains("version = \""), "{}", lock);
+
+  // A version with no tag to fit it.
+  app(
+    &project,
+    &format!("greet = {{ git = \"{url}\", version = \"3\" }}\n"),
+    "use greet::{ hello }\nprint(hello(\"duck\"))\n",
+  );
+  let said = fails(&project, &cache, &["run"]);
+  assert!(
+    said.contains(&format!("{url} has no version tag from 3.0.0 below 4.0.0")),
+    "{}",
+    said
+  );
+}
+
+#[test]
+fn locked_and_offline() {
+  if target().is_none() {
+    return;
+  }
+  let tmp = tempfile::tempdir().unwrap();
+  let (root, cache) = (tmp.path(), tmp.path().join("cache"));
+  let repo = repository(&root.join("greet"), &["v1.0.0", "v1.1.0"]);
+  let url = repo.to_string_lossy().into_owned();
+  let project = root.join("app");
+  app(
+    &project,
+    &format!("greet = {{ git = \"{url}\", tag = \"v1.0.0\" }}\n"),
+    "use greet::{ hello }\nprint(hello(\"duck\"))\n",
+  );
+
+  // Nothing fetched: --offline won't, and says what to do.
+  let said = fails(&project, &cache, &["run", "--offline"]);
+  assert!(
+    said.contains("isn't in duckstruct.lock: run `ds fetch`"),
+    "{}",
+    said
+  );
+  let said = fails(&project, &cache, &["fetch", "--offline"]);
+  assert!(said.contains("Fetching can't be --offline"), "{}", said);
+  // Nor will --locked, with no lockfile to say what to use.
+  let said = fails(&project, &cache, &["run", "--locked"]);
+  assert!(
+    said.contains("duckstruct.lock isn't up to date with the dependencies (--locked)"),
+    "{}",
+    said
+  );
+  assert!(!project.join("duckstruct.lock").exists());
+
+  let out = ds(&project, &cache, &["fetch"]);
+  assert!(out.status.success(), "{}", text(&out.stderr));
+  let target = target().unwrap();
+  for flags in [["--offline", "--locked"], ["--locked", "--offline"]] {
+    let out = ds(
+      &project,
+      &cache,
+      &["run", "--target", target, flags[0], flags[1]],
+    );
+    assert_eq!(text(&out.stdout), "v1.0.0: duck\n", "{}", text(&out.stderr));
+  }
+
+  // The manifest changed, the lockfile didn't.
+  app(
+    &project,
+    &format!("greet = {{ git = \"{url}\", tag = \"v1.1.0\" }}\n"),
+    "use greet::{ hello }\nprint(hello(\"duck\"))\n",
+  );
+  let said = fails(&project, &cache, &["run", "--locked"]);
+  assert!(said.contains("isn't up to date"), "{}", said);
+  let said = fails(&project, &cache, &["update", "--locked"]);
+  assert!(said.contains("can't be --locked"), "{}", said);
+  assert_eq!(runs(&project, &cache), "v1.1.0: duck\n");
+  let out = ds(&project, &cache, &["run", "--target", target, "--locked"]);
+  assert_eq!(text(&out.stdout), "v1.1.0: duck\n", "{}", text(&out.stderr));
+}

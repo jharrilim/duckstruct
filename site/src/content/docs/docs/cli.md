@@ -99,7 +99,7 @@ settings.
 ### `ds add <name>`
 
 Adds a dependency to the project's `duckstruct.toml` and fetches it: `--path <folder>`, or
-`--git <url>` with `--tag`, `--branch` or `--rev`. If it can't be fetched, the manifest is
+`--git <url>` with `--version`, `--tag`, `--branch` or `--rev`. If it can't be fetched, the manifest is
 left as it was. See [Dependencies](../modules-and-imports/#dependencies).
 
 ### `ds fetch`
@@ -109,8 +109,15 @@ does this too; `ds fetch` is for before working offline, or after checking a pro
 
 ### `ds update [names]`
 
-Moves git dependencies on to what their tags and branches name now, and writes the new
-commits to `duckstruct.lock`: all of them, or only those named.
+Moves git dependencies on, and writes the new commits to `duckstruct.lock`: a `version` to
+the newest release of its major version, a branch to where it is now. All of them, or only
+those named.
+
+### `--locked` and `--offline`
+
+For `ds run`, `ds test`, `ds compile` and `ds fetch`. `--locked` fails rather than change
+`duckstruct.lock`, as a CI build should when the lockfile wasn't kept with a change to the
+dependencies. `--offline` fetches nothing: a dependency that isn't in the cache is an error.
 
 ### `ds check`
 
@@ -210,5 +217,5 @@ optimize = "full"
 # Other projects this one uses (see Modules and Imports)
 [dependencies]
 shapes = { path = "../shapes" }
-text = { git = "https://github.com/someone/text.git", tag = "v1.2.0" }
+text = { git = "https://github.com/someone/text.git", version = "1.2" }
 ```

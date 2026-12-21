@@ -18,6 +18,14 @@ struct Args {
 
   #[arg(short, long)]
   eval: Option<String>,
+
+  /// Fetch no dependencies: what isn't here already is an error
+  #[arg(long, global = true)]
+  offline: bool,
+
+  /// Fail rather than change duckstruct.lock: it must already say what's used (for CI)
+  #[arg(long, global = true)]
+  locked: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -84,6 +92,10 @@ enum Command {
     /// A git repository's URL
     #[arg(long)]
     git: Option<String>,
+    /// With --git: the lowest version tag from this version up, within its major version
+    /// (`1.2`: v1.2.0 or higher, below v2), which `ds update` moves on to the highest
+    #[arg(long, requires = "git", conflicts_with_all = ["tag", "branch", "rev"])]
+    version: Option<String>,
     /// With --git: a tag
     #[arg(long, requires = "git", conflicts_with_all = ["branch", "rev"])]
     tag: Option<String>,
@@ -213,6 +225,12 @@ pub fn run() -> Result<()> {
   ) {
     compile::deps::allow_fetching();
   }
+  if args.offline {
+    compile::deps::set_offline();
+  }
+  if args.locked {
+    compile::deps::set_locked();
+  }
 
   match args.command {
     Some(Command::Fetch) => std::process::exit(commands::deps::run_fetch()),
@@ -221,6 +239,7 @@ pub fn run() -> Result<()> {
       name,
       path,
       git,
+      version,
       tag,
       branch,
       rev,
@@ -228,6 +247,7 @@ pub fn run() -> Result<()> {
       name,
       path,
       git,
+      version,
       tag,
       branch,
       rev,
