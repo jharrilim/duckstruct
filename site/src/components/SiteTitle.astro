@@ -3,18 +3,23 @@
 // with the site's top-level pages, the guide's and the docs' listed under them; the name
 // beside it is still a link home. The side nav opens below the navbar, which stays usable,
 // with every section expanded; each can still be collapsed.
+//
+// On a guide, docs or blog page on a wider screen the side nav is docked: open from the
+// start, beside the page rather than over it, until the duck closes it (which is
+// remembered). Elsewhere, and on narrow screens, it opens over a dimmed page.
 import { Icon } from '@astrojs/starlight/components';
 import logo from '../assets/logo.svg';
-import { home, playground, sectionGroups, sections } from './siteLinks';
+import { home, playground, sectionGroups, sectionOf, sections } from './siteLinks';
 
 const { siteTitle, siteTitleHref, sidebar } = Astro.locals.starlightRoute;
 const label = 'Site menu';
 const pathname = Astro.url.pathname;
+const docked = sectionOf(pathname) !== undefined;
 const current = (link: { current: (p: string) => boolean }) =>
 	link.current(pathname) ? 'page' : undefined;
 ---
 
-<ds-site-nav class="site-title sl-flex">
+<ds-site-nav class="site-title sl-flex" data-docked={docked ? '' : undefined}>
 	<button
 		type="button"
 		class="duck"
@@ -22,6 +27,7 @@ const current = (link: { current: (p: string) => boolean }) =>
 		title={label}
 		popovertarget="ds-site-nav"
 		aria-expanded="false"
+		aria-controls="ds-site-nav"
 	>
 		<img src={logo.src} width={logo.width} height={logo.height} alt="" />
 	</button>
@@ -63,6 +69,27 @@ const current = (link: { current: (p: string) => boolean }) =>
 				<li><a href={playground.href} aria-current={current(playground)}>{playground.label}</a></li>
 			</ul>
 	</nav>
+	{
+		docked && (
+			// Before the page paints: keep the docked side nav closed if it was left closed, and
+			// scrolled to where it was, with the current page's link in view.
+			<script is:inline>
+(() => {
+	const nav = document.getElementById('ds-site-nav');
+	try {
+		if (localStorage.getItem('ds-nav') === 'closed') document.documentElement.dataset.dsNav = 'closed';
+		nav.scrollTop = Number(sessionStorage.getItem('ds-nav-scroll')) || 0;
+	} catch {}
+	const here = nav.querySelector('[aria-current="page"]');
+	if (!here || !nav.offsetHeight) return;
+	const box = nav.getBoundingClientRect();
+	const link = here.getBoundingClientRect();
+	if (link.top < box.top || link.bottom > box.bottom)
+		nav.scrollTop += link.top - box.top - (box.height - link.height) / 2;
+})();
+			</script>
+		)
+	}
 </ds-site-nav>
 
 <style>
@@ -144,6 +171,22 @@ const current = (link: { current: (p: string) => boolean }) =>
 	@media (prefers-reduced-motion: reduce) {
 		.drawer {
 			transition: none;
+		}
+	}
+	/* Docked: shown without being opened as a popover, so nothing is dimmed and the page
+	   stays usable; the page's content starts after it, as it would after a sidebar. */
+	@media screen and (min-width: 50rem) {
+		[data-docked] .drawer {
+			width: var(--sl-sidebar-width);
+			box-shadow: none;
+			transition: none;
+		}
+		:global(:root:not([data-ds-nav='closed'])) [data-docked] .drawer {
+			display: block;
+			translate: 0 0;
+		}
+		:global(:root:not([data-ds-nav='closed']):has(ds-site-nav[data-docked])) {
+			--sl-content-inline-start: var(--sl-sidebar-width);
 		}
 	}
 	ul {
@@ -233,6 +276,8 @@ const current = (link: { current: (p: string) => boolean }) =>
 			// help. On opening, focus goes to the current page's link, or the first.
 			const duck = this.querySelector('.duck')!;
 			const nav = this.querySelector<HTMLElement>('[popover]')!;
+			const root = document.documentElement;
+			let sync = () => {};
 			// Just below the navbar as laid out, rather than trusting --sl-nav-height to match.
 			const header = this.closest('header');
 			const place = () => {
@@ -248,9 +293,41 @@ const current = (link: { current: (p: string) => boolean }) =>
 			nav.addEventListener('toggle', (e) => {
 				const open = (e as ToggleEvent).newState === 'open';
 				duck.setAttribute('aria-expanded', String(open));
-				if (!open) return;
+				// Closed as a popover, it may still be showing docked.
+				if (!open) return sync();
 				const here = nav.querySelector<HTMLElement>('[aria-current="page"]');
 				(here ?? nav.querySelector<HTMLElement>('a'))?.focus({ preventScroll: true });
+			});
+
+			// Docked (the same condition as the styles'), the duck shows and hides the side
+			// nav in place instead of opening it as a popover.
+			if (!this.hasAttribute('data-docked')) return;
+			const wide = matchMedia('screen and (min-width: 50rem)');
+			const shown = () => root.dataset.dsNav !== 'closed';
+			sync = () => {
+				if (!wide.matches) return duck.setAttribute('aria-expanded', 'false');
+				if (nav.matches(':popover-open')) nav.hidePopover();
+				place();
+				duck.setAttribute('aria-expanded', String(shown()));
+			};
+			sync();
+			wide.addEventListener('change', sync);
+			duck.addEventListener('click', (e) => {
+				if (!wide.matches) return;
+				// Cancelled, the click doesn't open the popover.
+				e.preventDefault();
+				if (shown()) root.dataset.dsNav = 'closed';
+				else delete root.dataset.dsNav;
+				try {
+					if (shown()) localStorage.removeItem('ds-nav');
+					else localStorage.setItem('ds-nav', 'closed');
+				} catch {}
+				sync();
+			});
+			addEventListener('pagehide', () => {
+				try {
+					sessionStorage.setItem('ds-nav-scroll', String(nav.scrollTop));
+				} catch {}
 			});
 		}
 	}
