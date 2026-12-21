@@ -398,14 +398,15 @@ fn generate(seed: u64) -> (Program, Vec<String>) {
   (program, functions)
 }
 
-/// Runs the programs with `run_one`, and fails with each function whose two answers
-/// differ, and each program that doesn't compile or stops.
-fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, String>) {
+/// Runs the programs with `run_one`, several at a time, and fails with each function whose
+/// two answers differ, and each program that doesn't compile or stops.
+fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, String> + Sync) {
   let setting = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
   let from = setting("DS_RANDOM_FROM").unwrap_or(1);
   let count = setting("DS_RANDOM_COUNT").unwrap_or(count);
-  let mut problems = Vec::new();
-  for seed in from..from + count {
+  let problems = in_parallel(count as usize, |i| {
+    let seed = from + i as u64;
+    let mut problems = Vec::new();
     let (program, functions) = generate(seed);
     let dir = tempfile::tempdir().expect("temp dir");
     let output = match run_one(&program, dir.path()) {
@@ -417,12 +418,12 @@ fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, Strin
         let e = e.split_at(e.find("error[").unwrap_or(0)).1;
         let e: String = e.chars().take(600).collect();
         problems.push(format!("program {seed} ({}): {e}", saved.display()));
-        continue;
+        return problems;
       }
     };
     let Some((known, unknown)) = output.split_once("--\n") else {
       problems.push(format!("program {seed} printed:\n{output}"));
-      continue;
+      return problems;
     };
     let (known, unknown): (Vec<_>, Vec<_>) = (known.lines().collect(), unknown.lines().collect());
     for (i, function) in functions.iter().enumerate() {
@@ -438,7 +439,9 @@ fn compare(count: u64, run_one: impl Fn(&Program, &Path) -> Result<String, Strin
         ));
       }
     }
-  }
+    problems
+  });
+  let problems: Vec<String> = problems.into_iter().flatten().collect();
   assert!(
     problems.is_empty(),
     "{} problems in {count} random programs from {from}; the first:\n\n{}",
