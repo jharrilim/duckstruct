@@ -389,10 +389,31 @@ fn native_only_uses(
     .iter()
     .find(|(n, _)| !duckstruct_std::is_stdlib_module(n));
   if let Some((own, span)) = through {
-    for m in modules {
-      if unsupported(&m.name) && !direct.contains(m.name.as_str()) {
-        out.push(refuse(&m.name, *span, Some(own)));
-      }
+    // Those the program's own modules name: `file` rather than the `net` that `file`
+    // uses itself, which would make no sense to whoever wrote `use file`.
+    let named: HashSet<String> = modules
+      .iter()
+      .filter(|m| !duckstruct_std::is_stdlib_module(&m.name))
+      .flat_map(|m| {
+        m.syntax.stmts().filter_map(|stmt| match stmt {
+          ast::Stmt::Use(u) => u.path()?.segments().first().cloned(),
+          _ => None,
+        })
+      })
+      .collect();
+    let reached = |m: &&LoadedModule| unsupported(&m.name) && !direct.contains(m.name.as_str());
+    let named_ones: Vec<&LoadedModule> = modules
+      .iter()
+      .filter(reached)
+      .filter(|m| named.contains(&m.name))
+      .collect();
+    let shown = if named_ones.is_empty() {
+      modules.iter().filter(reached).collect()
+    } else {
+      named_ones
+    };
+    for m in shown {
+      out.push(refuse(&m.name, *span, Some(own)));
     }
   }
   out
@@ -1002,11 +1023,11 @@ read(0)
       result.err()
     );
     let (_entry_hir, deps) = result.unwrap();
-    // `file`, and those `file` uses: `time` (`File::lock` waits with `sleep`) and `path`
-    // (`glob` and the temporary files).
+    // `file`, and those `file` uses: `time` (`File::lock` waits with `sleep`), `path`
+    // (`glob` and the temporary files) and `net` (`Fd`, for `File.fd` and `File::from_fd`).
     let mut names: Vec<&str> = deps.iter().map(|d| d.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["file", "path", "time"]);
+    assert_eq!(names, ["file", "net", "path", "time"]);
     let file = deps.iter().find(|d| d.name == "file").expect("file");
     assert_eq!(file.file.path, "std::file");
     // Nothing of its own to report: it's only checked as part of a program.
