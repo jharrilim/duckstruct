@@ -61,18 +61,77 @@ pub enum Key {
   Delete,
   // A function key, F1 to F12.
   F { n: number },
+  // A key above (not a character) with Shift, Ctrl or Alt held: Ctrl-Up is
+  // `Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }`. `plain()` gives `key`.
+  Mod { key: Key, shift: boolean, ctrl: boolean, alt: boolean },
+  // The mouse, once `enable_mouse()` is written.
+  Mouse { mouse: Mouse },
+  // Text pasted, all at once, once `enable_paste()` is written.
+  Paste { text: string },
   // Bytes that aren't a key this knows.
   Unknown { bytes: bytes },
 }
 
+impl Key {
+  // The key without the modifiers held with it: `key` of a `Key::Mod`, and any other as it is.
+  f plain(self): Key = match self {
+    Key::Mod { key } => key,
+    _ => self,
+  }
+}
+
+// What the mouse did, in a `Key::Mouse`.
+pub enum MouseAction { Press, Release, Drag, ScrollUp, ScrollDown }
+
+// What the mouse did, where (counted from 0 at the top left, as `move_to`), and with which
+// button: 0 left, 1 middle, 2 right (0 when scrolling). And whether Shift, Ctrl or Alt was held.
+pub struct Mouse {
+  action: MouseAction,
+  button: number,
+  row: number,
+  col: number,
+  shift: boolean,
+  ctrl: boolean,
+  alt: boolean,
+}
+
 // The keys pressed since the last call, once there's at least one, or `Option::None` once
 // stdin has ended. In raw mode a key comes as soon as it's pressed; otherwise, a line at a time.
-pub f keys(): Task<Option<[Key]>> = match stdin().read().await {
-  Result::Ok { value } => match value {
-    Option::Some { value } => Option::Some { value: decode(value) },
-    Option::None => Option::None,
-  },
-  Result::Err { error } => Option::None,
+// A paste, or what a key sends, that's cut short is waited for, so it comes whole.
+pub f keys(): Task<Option<[Key]>> = match __gather(b"").await {
+  Option::Some { value } => Option::Some { value: decode(value) },
+  Option::None => Option::None,
+}
+
+// `had`, and what stdin has next, until it doesn't end partway through a key or a paste.
+f __gather(had: bytes): Task<Option<bytes>> = {
+  let ended = if had.length() > 0 { Option::Some { value: had } } else { Option::None }
+  match stdin().read().await {
+    Result::Ok { value } => match value {
+      Option::Some { value } => {
+        let all = had + value
+        if __unfinished(all) { __gather(all).await } else { Option::Some { value: all } }
+      },
+      Option::None => ended,
+    },
+    Result::Err { error } => ended,
+  }
+}
+
+// Whether `data` ends partway through a paste, or partway through a control sequence (an
+// `Esc [` and its parameters, without the byte that ends it).
+f __unfinished(data: bytes): boolean = {
+  let n = data.length()
+  let start = data.index_of(b"\x1b[200~")
+  if start >= 0 {
+    let rest = data.slice(start + 6, n)
+    let end = rest.index_of(b"\x1b[201~")
+    end < 0 || __unfinished(rest.slice(end + 6, rest.length()))
+  } else {
+    // Back over the parameters at the end.
+    let i = while j > 0 && data[j - 1] >= 48 && data[j - 1] <= 63 |n| |j| j - 1
+    i < n && i >= 2 && data[i - 1] == 91 && data[i - 2] == 27
+  }
 }
 
 struct __Decoded { at: number, keys: [Key] }
@@ -135,10 +194,22 @@ f __sequence(data: bytes, at: number, n: number): __Read = {
   if last >= n { __Read { key: Key::Unknown { bytes: data.slice(at, n) }, size: n - at } }
   else {
     let size = last + 1 - at
-    // The first parameter: what's before a `;`, which says which modifiers were held.
+    // The first parameter: what's before a `;`. The second says which modifiers were held.
     let params = data.slice(at + 2, last).to_text_lossy()
-    let first = match params.split(";").first() { Option::Some { value } => value, Option::None => "" }
-    let key = match data[last] {
+    let parts = params.split(";")
+    let first = match parts.first() { Option::Some { value } => value, Option::None => "" }
+    let held = match parts.get(1) { Option::Some { value } => value, Option::None => "" }
+    let all = data.slice(at, last + 1)
+    if data[at + 1] == 91 && params.starts_with("<") && (data[last] == 77 || data[last] == 109) {
+      __Read { key: __mouse(params.slice(1).split(";"), data[last] == 109, all), size }
+    }
+    else if data[last] == 126 && first == "200" { __paste(data, last + 1, n, at) }
+    else { __Read { key: __modified(__plain_key(data[last], first, all), held), size } }
+  }
+}
+
+// The key a control sequence ending in `last` is, without modifiers.
+f __plain_key(last: u8, first: string, all: bytes): Key = match last {
       65 => Key::Up,
       66 => Key::Down,
       67 => Key::Right,
@@ -150,11 +221,67 @@ f __sequence(data: bytes, at: number, n: number): __Read = {
       82 => Key::F { n: 3 },
       83 => Key::F { n: 4 },
       90 => Key::BackTab,
-      126 => __tilde(first, data.slice(at, last + 1)),
-      _ => Key::Unknown { bytes: data.slice(at, last + 1) },
+      126 => __tilde(first, all),
+      _ => Key::Unknown { bytes: all },
     }
-    __Read { key, size }
+
+// `key` with the modifiers `held` says (`2` Shift, `3` Alt, `5` Ctrl, or one more than the
+// sum of Shift 1, Alt 2 and Ctrl 4): `key` alone when there are none.
+f __modified(key: Key, held: string): Key = match key {
+  Key::Unknown { bytes } => key,
+  _ => match held.to_number() {
+    Option::Some { value } =>
+      if value <= 1 { key }
+      else {
+        let m = value - 1
+        Key::Mod { key, shift: m % 2 == 1, ctrl: m % 8 >= 4, alt: m % 4 >= 2 }
+      },
+    Option::None => key,
+  },
+}
+
+// A mouse report, `Esc [ < b ; col ; row` then `M`, or `m` for a button let go (`released`).
+// `b` says the button (its two lowest bits), Shift 4, Alt 8, Ctrl 16, a drag 32 and the wheel 64.
+f __mouse(params: [string], released: boolean, all: bytes): Key = {
+  let numbers = for p in params { p.to_number() }
+  match numbers {
+    [Option::Some { value: b }, Option::Some { value: x }, Option::Some { value: y }] =>
+      match __mouse_action(b, released) {
+        Option::Some { value } => Key::Mouse {
+          mouse: Mouse {
+            action: value,
+            button: if b % 128 >= 64 { 0 } else { b % 4 },
+            row: y - 1,
+            col: x - 1,
+            shift: b % 8 >= 4,
+            ctrl: b % 32 >= 16,
+            alt: b % 16 >= 8,
+          },
+        },
+        Option::None => Key::Unknown { bytes: all },
+      },
+    _ => Key::Unknown { bytes: all },
   }
+}
+
+// What a mouse report's `b` says the mouse did: none for the wheel tipped sideways.
+f __mouse_action(b: number, released: boolean): Option<MouseAction> =
+  if b % 128 >= 64 {
+    if b % 4 == 0 { Option::Some { value: MouseAction::ScrollUp } }
+    else if b % 4 == 1 { Option::Some { value: MouseAction::ScrollDown } }
+    else { Option::None }
+  }
+  else if b % 64 >= 32 { Option::Some { value: MouseAction::Drag } }
+  else if released { Option::Some { value: MouseAction::Release } }
+  else { Option::Some { value: MouseAction::Press } }
+
+// A paste, whose text starts at `from` and ends at `Esc [ 201 ~` (or at the end of `data`), and
+// which started at `at`.
+f __paste(data: bytes, from: number, n: number, at: number): __Read = {
+  let rest = data.slice(from, n)
+  let end = rest.index_of(b"\x1b[201~")
+  if end < 0 { __Read { key: Key::Paste { text: rest.to_text_lossy() }, size: n - at } }
+  else { __Read { key: Key::Paste { text: rest.slice(0, end).to_text_lossy() }, size: from + end + 6 - at } }
 }
 
 // What `Esc [ n ~` is.
@@ -204,6 +331,9 @@ pub enum Color {
   Default,
   // Red, green and blue, each from 0 to 255, on a terminal that shows them.
   Rgb { r: number, g: number, b: number },
+  // One of a terminal's 256 colours, from 0 to 255: the eight above (0 to 7), bright ones
+  // (8 to 15), a 6 by 6 by 6 cube (16 to 231), and greys (232 to 255).
+  Indexed { n: number },
 }
 
 f __color(color: Color, base: number): string = match color {
@@ -217,14 +347,31 @@ f __color(color: Color, base: number): string = match color {
   Color::White => "" + (base + 7),
   Color::Default => "" + (base + 9),
   Color::Rgb { r, g, b } => "" + (base + 8) + ";2;" + r + ";" + g + ";" + b,
+  Color::Indexed { n } => "" + (base + 8) + ";5;" + n,
 }
 
 // Sets the colour of the text written after it, or of its background.
 pub f fg(color: Color): string = "\x1b[" + __color(color, 30) + "m"
 pub f bg(color: Color): string = "\x1b[" + __color(color, 40) + "m"
 
-// Makes the text written after it bold.
+// Makes the text written after it bold, dim, italic, underlined, in reverse (its colour and
+// background swapped), or struck through.
 pub f bold(): string = "\x1b[1m"
+pub f dim(): string = "\x1b[2m"
+pub f italic(): string = "\x1b[3m"
+pub f underline(): string = "\x1b[4m"
+pub f reverse(): string = "\x1b[7m"
+pub f strike(): string = "\x1b[9m"
 
-// Puts colours and boldness back as they were.
+// Puts colours and styles back as they were.
 pub f reset(): string = "\x1b[0m"
+
+// Has the terminal report the mouse, as `Key::Mouse`: buttons pressed and let go, drags, and
+// the wheel. Until `disable_mouse()`, or the end of the program in raw mode.
+pub f enable_mouse(): string = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+pub f disable_mouse(): string = "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+
+// Has the terminal mark what's pasted, so it comes as one `Key::Paste` rather than as keys.
+// Until `disable_paste()`, or the end of the program in raw mode.
+pub f enable_paste(): string = "\x1b[?2004h"
+pub f disable_paste(): string = "\x1b[?2004l"

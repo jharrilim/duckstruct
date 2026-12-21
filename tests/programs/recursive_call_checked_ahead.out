@@ -1,0 +1,4 @@
+Option::Some { value: 40 }
+Option::None
+Option::Some { value: 40 }
+Option::None

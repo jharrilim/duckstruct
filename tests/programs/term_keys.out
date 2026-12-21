@@ -3,9 +3,16 @@
 [Key::Esc]
 [Key::Esc, Key::Enter]
 [Key::Alt { c: "x" }, Key::Alt { c: "X" }]
-[Key::Up, Key::Down, Key::Right, Key::Left, Key::Up, Key::Right]
+[Key::Up, Key::Down, Key::Right, Key::Left, Key::Up, Key::Mod { key: Key::Right, shift: false, ctrl: true, alt: false }]
 [Key::Home, Key::End, Key::Home, Key::End, Key::Home, Key::End, Key::Insert, Key::Delete, Key::PageUp, Key::PageDown]
 [Key::F { n: 1 }, Key::F { n: 2 }, Key::F { n: 3 }, Key::F { n: 4 }, Key::F { n: 5 }, Key::F { n: 6 }, Key::F { n: 12 }, Key::BackTab]
+[Key::Mod { key: Key::Up, shift: true, ctrl: false, alt: false }, Key::Mod { key: Key::Down, shift: false, ctrl: false, alt: true }, Key::Mod { key: Key::Right, shift: false, ctrl: true, alt: false }, Key::Mod { key: Key::Left, shift: true, ctrl: true, alt: true }, Key::Mod { key: Key::Delete, shift: false, ctrl: true, alt: false }, Key::Mod { key: Key::F { n: 1 }, shift: true, ctrl: false, alt: false }, Key::Home]
+[Key::Up, Key::Down, Key::Right, Key::Left, Key::Delete, Key::F { n: 1 }, Key::Home]
+Shift-Up
+[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 0, col: 0, shift: false, ctrl: false, alt: false } }, Key::Mouse { mouse: Mouse { action: MouseAction::Release, button: 2, row: 4, col: 9, shift: false, ctrl: false, alt: false } }, Key::Mouse { mouse: Mouse { action: MouseAction::Drag, button: 0, row: 3, col: 2, shift: false, ctrl: false, alt: false } }, Key::Mouse { mouse: Mouse { action: MouseAction::ScrollUp, button: 0, row: 7, col: 6, shift: false, ctrl: false, alt: false } }, Key::Mouse { mouse: Mouse { action: MouseAction::ScrollDown, button: 0, row: 7, col: 6, shift: false, ctrl: false, alt: false } }, Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 1, row: 1, col: 1, shift: false, ctrl: true, alt: false } }]
+[Key::Unknown { bytes: b"\x1b[<66;1;1M" }, Key::Unknown { bytes: b"\x1b[<0;1M" }]
+[Key::Char { c: "a" }, Key::Paste { text: "hi [A\r\nthere" }, Key::Char { c: "b" }]
+[Key::Paste { text: "cut" }]
 [Key::Unknown { bytes: b"\x1b[99q" }, Key::Unknown { bytes: b"\x1b[31" }]
 [Key::Unknown { bytes: b"\xff" }, Key::Unknown { bytes: b"\xc3" }]
 []
@@ -13,5 +20,7 @@ ESC[31mESC[44mESC[1mhiESC[0m
 ESC[39mESC[48;2;255;128;0m
 ESC[1;1HESC[10;40HESC[2JESC[2K
 ESC[?1049hESC[?1049lESC[?25lESC[?25h
+ESC[2mESC[3mESC[4mESC[7mESC[9mESC[38;5;208mESC[48;5;0m
+ESC[?1000hESC[?1002hESC[?1006hESC[?1006lESC[?1002lESC[?1000lESC[?2004hESC[?2004l
 Option::None
 stdin isn't a terminal

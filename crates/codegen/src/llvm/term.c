@@ -8,7 +8,9 @@
  *   arrive as keys rather than stopping the program. Output is left as it was, so a `print`'s
  *   newline still starts the next line at its left. 1, or 0 if stdin isn't a terminal. Once
  *   it's raw, it's put back as it was when the program ends, by `exit`, by returning from
- *   `main`, or by a signal that would end it, unless the program handles that signal itself.
+ *   `main`, or by a signal that would end it, unless the program handles that signal itself;
+ *   and then the mouse and marked pastes (`term`'s `enable_mouse` and `enable_paste`) are
+ *   turned off too, on stdout if it's a terminal, so the shell isn't sent the mouse's reports.
  * - 1: puts it back as it was before raw mode: 1, or 0 if it wasn't raw.
  * - 2 and 3: how many rows and columns the terminal has (stdout's, or else stdin's), or 0 if
  *   neither is a terminal.
@@ -32,10 +34,22 @@ static void restore(void) {
   raw_on = 0;
 }
 
+/* The program is ending in raw mode: the mouse and marked pastes are turned off, and the
+ * terminal put back. Only what's safe in a signal handler. */
+static void restore_at_end(void) {
+  if (!raw_on) return;
+  static const char off[] = "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l";
+  if (isatty(1)) {
+    ssize_t written = write(1, off, sizeof off - 1);
+    (void)written;
+  }
+  restore();
+}
+
 /* A signal that would end the program: the terminal is put back first, and then the signal
  * does what it would have. */
 static void on_signal(int sig) {
-  restore();
+  restore_at_end();
   signal(sig, SIG_DFL);
   raise(sig);
 }
@@ -45,7 +59,7 @@ static void on_signal(int sig) {
 static void hook(void) {
   if (hooked) return;
   hooked = 1;
-  atexit(restore);
+  atexit(restore_at_end);
   int signals[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGABRT, SIGSEGV, SIGBUS, SIGFPE};
   for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
     struct sigaction old;
