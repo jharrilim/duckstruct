@@ -442,6 +442,33 @@ Closes the file, after what was asked of it before, and lets go of its [lock](#l
 
 It returns `false` if it was closed already.
 
+#### `File.fd`
+
+```duckstruct nocheck
+f fd(self): Task<Result<Fd, FileError>>
+```
+
+Returns a copy of the file's descriptor, at its cursor, to send to another program over a
+Unix socket with [`Connection.write_with_fds`](../net/#connectionwrite_with_fds).
+
+The copy is an [`Fd`](../net/#fd), the program's to close; the file stays open. The two share
+the cursor, as does the other program's when it's sent.
+
+#### `File::from_fd`
+
+```duckstruct nocheck
+f from_fd(fd: Fd, path: string = ""): Task<Result<File, FileError>>
+```
+
+Returns the open file of `fd`, which it takes over: one received with
+[`Connection.take_fds`](../net/#connectiontake_fds), say.
+
+It can be read or written as the other program opened it. `path` is only what its errors
+name; without it they name `fd` and the descriptor's number.
+
+**Errors:** `FileError::Failed` with `EBADF` when `fd` isn't open, and `FileError::IsFolder`
+for a folder.
+
 #### `File.lock`
 
 ```duckstruct nocheck

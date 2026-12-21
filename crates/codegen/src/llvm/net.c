@@ -159,6 +159,10 @@ typedef struct op {
   int64_t n;   /* an exact read's count, or the longest line or message taken (0: any) */
   char *data;  /* a write's bytes */
   int64_t len, off;
+  /* File descriptors a write sends with its bytes, over a Unix socket (`SCM_RIGHTS`): the
+   * system gives the other side copies of them. The program's own stay its own. */
+  int *fds;
+  int nfds;
   struct sockaddr_storage to; /* where a send goes */
   socklen_t to_len;
 } op;
@@ -201,6 +205,11 @@ typedef struct {
    * there is still the one it made (`made`). */
   char *path;
   struct stat made;
+  /* Whether it's a Unix socket, which can carry file descriptors; and those that have
+   * arrived and the program hasn't taken (closed with it, if they're never taken). */
+  int is_unix;
+  int *fds;
+  int nfds, fds_room;
   short read_wants, write_wants;
   /* Whether it's one end of a child's pipe. Its `fd` is -1 once its writes have ended. */
   int pipe;
@@ -383,6 +392,8 @@ static const char *errno_name(int err) {
   case EAGAIN: return "EAGAIN";
   case ELOOP: return "ELOOP";
   case ENAMETOOLONG: return "ENAMETOOLONG";
+  case EMSGSIZE: return "EMSGSIZE";
+  case EBADF: return "EBADF";
   default: return "EIO";
   }
 }
@@ -445,6 +456,7 @@ static op *new_op(void *task, int what) {
 
 static void free_op(op *o) {
   free(o->data);
+  free(o->fds);
   free(o);
 }
 
@@ -501,6 +513,8 @@ static int64_t new_slot(int kind, int fd) {
 static void free_slot(sock *s) {
   if (s->tls) ds_tls_free(s->tls);
   if (s->tls_server) ds_tls_server_free(s->tls_server);
+  for (int f = 0; f < s->nfds; f++) close(s->fds[f]);
+  free(s->fds);
   if (s->path) {
     struct stat now;
     if (lstat(s->path, &now) == 0 && now.st_dev == s->made.st_dev && now.st_ino == s->made.st_ino)
@@ -811,6 +825,47 @@ static void receive_tls(sock *s) {
   } while (taken < CHUNK || ds_tls_pending(s->tls));
 }
 
+/* The most file descriptors one read of a Unix socket takes. More, sent with one write, are
+ * closed by the system, and the read fails. */
+#define MAX_FDS 64
+
+/* `recv` on a Unix socket, keeping the file descriptors that came with the bytes. */
+static ssize_t receive_with_fds(sock *s) {
+  union {
+    char room[CMSG_SPACE(MAX_FDS * sizeof(int))];
+    struct cmsghdr align;
+  } control;
+  struct iovec iov = {s->buf + s->len, CHUNK};
+  struct msghdr msg;
+  memset(&msg, 0, sizeof msg);
+  msg.msg_iov = &iov;
+  msg.msg_iovlen = 1;
+  msg.msg_control = control.room;
+  msg.msg_controllen = sizeof control.room;
+  int flags = 0;
+#ifdef MSG_CMSG_CLOEXEC
+  flags |= MSG_CMSG_CLOEXEC;
+#endif
+  ssize_t got = recvmsg(s->fd, &msg, flags);
+  if (got < 0) return got;
+  for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+    if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+    int n = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+    if (s->nfds + n > s->fds_room) {
+      s->fds_room = (s->nfds + n) * 2;
+      s->fds = must(realloc(s->fds, (size_t)s->fds_room * sizeof(int)));
+    }
+    memcpy(s->fds + s->nfds, CMSG_DATA(c), (size_t)n * sizeof(int));
+    for (int f = 0; f < n; f++) to_ourselves(s->fds[s->nfds + f]);
+    s->nfds += n;
+  }
+  if (msg.msg_flags & MSG_CTRUNC) {
+    errno = EMSGSIZE;
+    return -1;
+  }
+  return got;
+}
+
 /* Reads what has arrived into the buffer. */
 static void receive(sock *s) {
   if (s->tls) {
@@ -818,13 +873,43 @@ static void receive(sock *s) {
     return;
   }
   make_room(s);
-  ssize_t got = s->pipe ? read(s->fd, s->buf + s->len, CHUNK)
-                        : recv(s->fd, s->buf + s->len, CHUNK, 0);
+  ssize_t got = s->pipe      ? read(s->fd, s->buf + s->len, CHUNK)
+                : s->is_unix ? receive_with_fds(s)
+                             : recv(s->fd, s->buf + s->len, CHUNK, 0);
   if (got > 0) {
     s->answered = 1;
     s->len += got;
   } else if (got == 0) s->eof = 1;
   else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) s->error = errno_name(errno);
+}
+
+/* `send` of what's left of `w` with its file descriptors, which go with the first of its
+ * bytes that's sent: then they're sent, and the rest goes as any write. */
+static ssize_t send_with_fds(sock *s, op *w) {
+  union {
+    char room[CMSG_SPACE(MAX_FDS * sizeof(int))];
+    struct cmsghdr align;
+  } control;
+  memset(&control, 0, sizeof control);
+  struct iovec iov = {w->data + w->off, (size_t)(w->len - w->off)};
+  struct msghdr msg;
+  memset(&msg, 0, sizeof msg);
+  msg.msg_iov = &iov;
+  msg.msg_iovlen = 1;
+  msg.msg_control = control.room;
+  msg.msg_controllen = CMSG_SPACE((size_t)w->nfds * sizeof(int));
+  struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+  c->cmsg_level = SOL_SOCKET;
+  c->cmsg_type = SCM_RIGHTS;
+  c->cmsg_len = CMSG_LEN((size_t)w->nfds * sizeof(int));
+  memcpy(CMSG_DATA(c), w->fds, (size_t)w->nfds * sizeof(int));
+  ssize_t sent = sendmsg(s->fd, &msg, MSG_NOSIGNAL);
+  if (sent > 0) {
+    free(w->fds);
+    w->fds = NULL;
+    w->nfds = 0;
+  }
+  return sent;
 }
 
 /* Writes what it can of the queued writes, in order. */
@@ -869,8 +954,9 @@ static void send_writes(sock *s) {
       if (w->off < w->len) continue;
     } else if (w->off < w->len) {
       size_t left = (size_t)(w->len - w->off);
-      ssize_t sent = s->pipe ? write(s->fd, w->data + w->off, left)
-                             : send(s->fd, w->data + w->off, left, MSG_NOSIGNAL);
+      ssize_t sent = s->pipe  ? write(s->fd, w->data + w->off, left)
+                     : w->fds ? send_with_fds(s, w)
+                              : send(s->fd, w->data + w->off, left, MSG_NOSIGNAL);
       if (sent < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
         fail_all(&s->writes, errno_name(errno));
@@ -1353,6 +1439,7 @@ void ds_net_connect_unix(void *task, const void *path, double ms) {
   }
   slots[i].task = task;
   slots[i].connect_by = deadline(wait_of(ms));
+  slots[i].is_unix = 1;
   opened(i);
 }
 
@@ -1403,6 +1490,7 @@ void ds_net_listen_unix(void *task, const void *path) {
     fail(task, "EMFILE");
     return;
   }
+  slots[i].is_unix = 1;
   if (p[0] != '@' && lstat(p, &slots[i].made) == 0) slots[i].path = p;
   else free(p);
   succeed(task, handle_of(i));
@@ -1524,6 +1612,93 @@ void ds_net_write(void *task, double handle, const void *data) {
   /* The wait starts with the first write queued. */
   if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
   push(&s->writes, w);
+}
+
+/* `ds_net_write`, with the file descriptors `fds` ("3,7": numbers, between commas) going with
+ * the first of the bytes, on a Unix socket. There must be bytes for them to go with. */
+void ds_net_write_fds(void *task, double handle, const void *data, const void *fds) {
+  pending++;
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != CONNECTION || s->fd < 0) {
+    fail(task, "CLOSED");
+    return;
+  }
+  if (!s->is_unix) {
+    fail(task, "ENOTUNIX");
+    return;
+  }
+  char *list = copy_block(fds);
+  int count = 0, room = 0;
+  int *got = NULL;
+  for (char *at = list; *at;) {
+    char *end;
+    long fd = strtol(at, &end, 10);
+    if (end == at || fd < 0 || fcntl((int)fd, F_GETFD) < 0) {
+      free(list);
+      free(got);
+      fail(task, "EBADF");
+      return;
+    }
+    if (count == room) {
+      room = room ? room * 2 : 4;
+      got = must(realloc(got, (size_t)room * sizeof(int)));
+    }
+    got[count++] = (int)fd;
+    at = *end == ',' ? end + 1 : end;
+  }
+  free(list);
+  if (count > MAX_FDS || (count > 0 && block_length(data) == 0)) {
+    free(got);
+    fail(task, count > MAX_FDS ? "ETOOMANYREFS" : "EINVAL");
+    return;
+  }
+  op *w = new_op(task, WRITE);
+  w->len = block_length(data);
+  w->data = copy(data, w->len);
+  w->fds = got;
+  w->nfds = count;
+  if (s->write_within && !s->writes.head) s->write_by = now_ms() + s->write_within;
+  push(&s->writes, w);
+}
+
+/* File descriptors, for `net`'s `Fd`: `what` 0 takes the next one that's arrived on the
+ * connection `a` (-1: none); 1 counts them (-1: closed). 2 gives a copy of the connection's
+ * own (-1: closed, -2: no file handles left). 3 makes a connection of the socket `a`, giving
+ * its handle (-1: not a socket, -2: no room, -3: not a stream). 4 closes `a`: 1, or 0 if it
+ * wasn't open. */
+double ds_net_fd(double what, double a) {
+  setup();
+  if (what == 0 || what == 1 || what == 2) {
+    sock *s = lookup_handle(a);
+    if (!s || s->kind != CONNECTION || s->fd < 0) return -1;
+    if (what == 1) return s->nfds;
+    if (what == 2) {
+      int fd = fcntl(s->fd, F_DUPFD_CLOEXEC, 0);
+      return fd < 0 ? -2 : fd;
+    }
+    if (s->nfds == 0) return -1;
+    int fd = s->fds[0];
+    memmove(s->fds, s->fds + 1, (size_t)(s->nfds - 1) * sizeof(int));
+    s->nfds--;
+    return fd;
+  }
+  int fd = (int)a;
+  if (what == 4) return a >= 0 && close(fd) == 0 ? 1 : 0;
+  int type;
+  socklen_t size = sizeof type;
+  if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) < 0) return -1;
+  if (type != SOCK_STREAM) return -3;
+  struct sockaddr_storage at;
+  socklen_t at_size = sizeof at;
+  memset(&at, 0, sizeof at);
+  int is_unix = getsockname(fd, (struct sockaddr *)&at, &at_size) == 0 && at.ss_family == AF_UNIX;
+  nonblocking(fd);
+  int64_t i = new_slot(CONNECTION, fd);
+  if (i < 0) return -2;
+  slots[i].is_unix = is_unix;
+  slots[i].read_wants = POLLIN;
+  slots[i].write_wants = POLLOUT;
+  return handle_of(i);
 }
 
 void ds_net_close_write(void *task, double handle) {
@@ -1877,6 +2052,7 @@ static void accept_one(sock *s) {
     return;
   }
   op *a = pop(&s->accepts);
+  if (i >= 0) slots[i].is_unix = s->is_unix;
   if (i >= 0 && s->tls_server) {
     const char *code;
     sock *c = &slots[i];

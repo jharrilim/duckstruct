@@ -1,0 +1,89 @@
+// skip-js: `net` needs a native build
+// memory-varies: its paths hold the process id, which has more digits on some runs than others
+// File descriptors over a Unix socket, both ways, with another process (Python's): a file of
+// ours it writes to, and a pipe of its own it sends back; a connection passed within the
+// program; and what can't be sent.
+use net::{ connect_unix, listen_unix, Connection, Fd }
+use file::{ open, read, remove, File, OpenMode }
+use os::{ temp_dir, pid, spawn, run }
+
+let dir = temp_dir() + "/ds-fds-${pid()}"
+let _ = run("mkdir", ["-p", dir]).await
+let path = dir + "/fds.sock"
+let notes = dir + "/notes.txt"
+let listener = listen_unix(path).await?
+
+// The other process: takes a file descriptor, writes to it, and sends back the read end of a
+// pipe it has written to.
+let script = "import os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+msg, fds, _, _ = socket.recv_fds(s, 100, 4)
+os.write(fds[0], b'python was given ' + msg + b'\\n')
+r, w = os.pipe()
+os.write(w, b'from a pipe of python\\'s')
+os.close(w)
+socket.send_fds(s, [b'pipe'], [r])
+s.recv(1)
+"
+let child = spawn("python3", ["-c", script, path])?
+let conn = listener.accept().await?
+with let out = open(notes, mode=OpenMode::Write).await? {
+  out.write_text("ours, then ").await?
+  let fd = out.fd().await?
+  print(conn.write_with_fds("a file".to_bytes(), [fd]).await?)
+  // What was sent is a copy: ours is still ours to close.
+  print(fd.close())
+  print(fd.close())
+}
+print(conn.read_exact(4).await?.to_text_lossy())
+let fds = conn.take_fds()
+print(fds.length())
+with let pipe = File::from_fd(fds[0]).await? {
+  print(pipe.read_to_end().await?.to_text_lossy())
+}
+conn.write_text(".").await?
+let _ = child.wait().await
+print(read(notes).await?)
+
+// A connection passed within the program, used where it arrives.
+let a = connect_unix(path).await?
+let a_server = listener.accept().await?
+let b = connect_unix(path).await?
+let b_server = listener.accept().await?
+let mine = b.fd()?
+print(a.write_with_fds("take this".to_bytes(), [mine]).await?)
+mine.close()
+print(a_server.read_exact(9).await?.to_text_lossy())
+let passed = Connection::from_fd(a_server.take_fds()[0])?
+passed.write_text("hello through it\n").await?
+print(b_server.read_line().await?)
+// Taken once.
+print(a_server.take_fds().length())
+
+// What can't be sent: no bytes for them to go with, a closed one, and over TCP.
+f why(r: Result<number, NetError>): string = match r {
+  Result::Ok { value } => "sent ${value}",
+  Result::Err { error } => error.message().replace(path, "PATH"),
+}
+let spare = a.fd()?
+print(why(a.write_with_fds(b"", [spare]).await))
+spare.close()
+print(why(a.write_with_fds(b"x", [spare]).await))
+print(why(a.write_with_fds(b"x", []).await))
+let tcp = net::listen("127.0.0.1:0").await?
+let tcp_client = net::connect(tcp.address()).await?
+let tcp_fd = tcp_client.fd()?
+print(why(tcp_client.write_with_fds(b"x", [tcp_fd]).await).replace(tcp.address(), "ADDRESS"))
+tcp_fd.close()
+// And what isn't a socket, or isn't open, as a connection or a file.
+let file_fd = (open(notes).await?).fd().await?
+print(match Connection::from_fd(file_fd) { Result::Ok { value } => "a connection", Result::Err { error } => error.message() }.replace("${file_fd.number()}", "N"))
+file_fd.close()
+print(match File::from_fd(file_fd).await { Result::Ok { value } => "a file", Result::Err { error } => error.message() }.replace("${file_fd.number()}", "N"))
+
+for c in [a, b, a_server, b_server, passed, tcp_client] { c.close() }
+tcp.close()
+listener.close()
+let _ = remove(notes).await
+let _ = run("rmdir", [dir]).await

@@ -59,6 +59,20 @@ fn connect_unix_ty() -> Ty {
   leaf(vec![Ty::String(None), Ty::number()], outcome())
 }
 
+/// `__net_write_fds(handle, data, fds)`: `__net_write`, with the file descriptors `fds`
+/// ("3,7") going with the bytes, over a Unix socket.
+fn write_fds_ty() -> Ty {
+  leaf(
+    vec![Ty::number(), Ty::Bytes(None), Ty::String(None)],
+    outcome(),
+  )
+}
+
+/// `__net_fd(what, a)`: what's done with file descriptors, for `Fd` (see `net.c`).
+fn fd_ty() -> Ty {
+  leaf(vec![Ty::number(), Ty::number()], Ty::number())
+}
+
 fn lookup_ty() -> Ty {
   leaf(vec![Ty::String(None)], outcome())
 }
@@ -165,6 +179,8 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_lookup", lookup_ty),
     external("__net_connect_unix", connect_unix_ty),
     external("__net_listen_unix", lookup_ty),
+    external("__net_write_fds", write_fds_ty),
+    external("__net_fd", fd_ty),
     external("__net_listen", listen_ty),
     external("__net_accept", handle_ty),
     external("__net_read", read_ty),

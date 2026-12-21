@@ -5,6 +5,11 @@ pub opaque struct Connection { handle: number, label: string }
 pub opaque struct Listener { handle: number, label: string }
 pub opaque struct Socket { handle: number, label: string }
 
+// A file descriptor of the program's own, to send over a Unix socket, or one received. It's
+// the program's to close, or to give to `Connection::from_fd` or `File::from_fd`, which take
+// it over.
+pub opaque struct Fd { n: number }
+
 // A datagram received: its bytes, and the address of the socket that sent it.
 pub struct Datagram { data: bytes, from: string }
 
@@ -200,6 +205,46 @@ impl Server for Listener {
   f address(self): string = __net_address(self.handle, 0)
   f close(self): boolean = __net_close(self.handle) > 0
 }
+
+impl Fd {
+  // Closes it: true, or false if it was closed already.
+  f close(self): boolean = __net_fd(4, self.n) > 0
+  // Its number in this process.
+  f number(self): number = self.n
+}
+
+impl Connection {
+  // Writes `data` with copies of `fds` going with it, over a Unix socket: the other side
+  // takes them with `take_fds`. `fds` stay the program's own, to close.
+  f write_with_fds(self, data: bytes, fds: [Fd]): Task<Result<number, NetError>> = {
+    let r = await __net_write_fds(self.handle, data, (for fd in fds { "${fd.n}" }).join(","))
+    if r.ok { Result::Ok { value: r.n } }
+    else { Result::Err { error: __net_error(r.text, self.label, "") } }
+  }
+  // The file descriptors that have come with what's been read, over a Unix socket, in the
+  // order they came; each only once. Those never taken are closed with the connection.
+  f take_fds(self): [Fd] = for i in 0..__net_fd(1, self.handle) { Fd { n: __net_fd(0, self.handle) } }
+  // A copy of the connection's own file descriptor, to send.
+  f fd(self): Result<Fd, NetError> = {
+    let n = __net_fd(2, self.handle)
+    if n >= 0 { Result::Ok { value: Fd { n } } }
+    else if n == -1 { Result::Err { error: NetError::Closed } }
+    else { Result::Err { error: NetError::Failed { address: self.label, code: "EMFILE" } } }
+  }
+  // A connection of the socket `fd`, which it takes over: one received with `take_fds`, say.
+  f from_fd(fd: Fd): Result<Connection, NetError> = {
+    let handle = __net_fd(3, fd.n)
+    if handle > 0 { Result::Ok { value: Connection { handle, label: "fd ${fd.n}" } } }
+    else {
+      let code = if handle == -1 { "ENOTSOCK" } else if handle == -2 { "EMFILE" } else { "ENOTSTREAM" }
+      Result::Err { error: NetError::Failed { address: "fd ${fd.n}", code } }
+    }
+  }
+}
+
+// For `file`: the number of `fd`, and an `Fd` of a number.
+pub f __fd_number(fd: Fd): number = fd.n
+pub f __fd(n: number): Fd = Fd { n }
 
 pub f bind(address: string): Task<Result<Socket, NetError>> = {
   let a = __address(address)

@@ -1,6 +1,7 @@
 
 use time::{ sleep }
 use path::{ join, normalize, matches }
+use net::{ Fd, __fd_number, __fd }
 
 pub f read(path: string): Task<Result<string, FileError>> = {
   let r = await __io_read(path)
@@ -194,6 +195,23 @@ pub f open(path: string, mode: OpenMode = OpenMode::Read, permissions: string = 
   let r = await __fs(9, path, letter, permissions.to_bytes())
   if r.ok { Result::Ok { value: File { handle: r.n, path } } }
   else { Result::Err { error: __file_error(r.text, path) } }
+}
+
+impl File {
+  // A copy of the file's descriptor, at its cursor, to send over a Unix socket with
+  // `Connection.write_with_fds`. The copy is the program's to close; the file stays open.
+  f fd(self): Task<Result<Fd, FileError>> = {
+    let r = await __fh(113, self.handle, 0, 0, b"")
+    if r.ok { Result::Ok { value: __fd(r.n) } } else { Result::Err { error: __file_error(r.text, self.path) } }
+  }
+  // The open file of `fd`, which it takes over: one received with `Connection.take_fds`, say.
+  // `path` is only what its errors name.
+  f from_fd(fd: Fd, path: string = ""): Task<Result<File, FileError>> = {
+    let named = if path == "" { "fd ${__fd_number(fd)}" } else { path }
+    let r = await __fs(13, "${__fd_number(fd)}", "", b"")
+    if r.ok { Result::Ok { value: File { handle: r.n, path: named } } }
+    else { Result::Err { error: __file_error(r.text, named) } }
+  }
 }
 
 trait OpenFile {

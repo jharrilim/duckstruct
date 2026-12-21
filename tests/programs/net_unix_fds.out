@@ -1,0 +1,18 @@
+6
+true
+false
+pipe
+1
+from a pipe of python's
+ours, then python was given a file
+
+9
+take this
+Option::Some { value: "hello through it" }
+0
+network error EINVAL with PATH
+network error EBADF with PATH
+sent 1
+network error ENOTUNIX with ADDRESS
+network error ENOTSOCK with fd N
+couldn't use file: fd N (EBADF)
