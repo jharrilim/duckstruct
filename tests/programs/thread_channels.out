@@ -1,0 +1,12 @@
+alphabeta
+Option::Some { value: Done { name: "alpha!", total: 3 } }
+Option::Some { value: Done { name: "beta!", total: 13 } }
+Option::Some { value: Done { name: "gamma!", total: 0 } }
+Option::Some { value: Done { name: "alphabeta!", total: 7 } }
+4
+Option::None
+none: closed
+none: stopped
+true
+1400
+300

@@ -615,8 +615,8 @@ for y in go(input.xs, input.k) print(y)
 }
 
 /// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
-/// the program's top-level values, waiting, and what's the tasks' (channels, timers), in it
-/// or in what it calls.
+/// the program's top-level values, and what's the tasks' (timers, tasks), in it or in what it
+/// calls. (It can wait for a channel, which blocks the thread: `thread_channels`.)
 #[cfg(feature = "llvm")]
 #[test]
 fn threads_refuse_what_the_tasks_share() {
@@ -631,15 +631,11 @@ fn threads_refuse_what_the_tasks_share() {
     ),
     (
       "use time::{ sleep }\nprint(thread(f(stop) = { sleep(1).await; 1 }).await)",
-      "a thread's function can't wait",
+      "can't use the system's sockets, timers, processes or files waited for (in `time/sleep`, which it calls)",
     ),
     (
-      "use task::{ channel }\nf send(n: number) = { let c: Channel<number> = channel(); c.send(n) }\nprint(thread(f(stop) = send(1)).await)",
-      "can't use a channel (in `send`, which it calls)",
-    ),
-    (
-      "use task::{ channel }\nf pass(c: Channel<number>) = thread(f(stop) = 1)\nf hold(c: Channel<number>) = thread(f(stop) = c)\nlet c: Channel<number> = channel()\nprint(hold(c).await)",
-      "can't capture a channel",
+      "use task::{ channel }\nf hold(c: Channel<Task<number>>) = thread(f(stop) = c.length())\nlet c: Channel<Task<number>> = channel()\nprint(hold(c).await)",
+      "can't capture a task",
     ),
   ];
   // Read when it runs, so the checker can't work it out.

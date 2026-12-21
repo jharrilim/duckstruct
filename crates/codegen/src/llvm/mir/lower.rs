@@ -92,6 +92,9 @@ struct Lowerer<'g, 't> {
   /// Lowering a blocking version (for `sync`): calls to async functions call their
   /// blocking versions, which give values rather than tasks.
   blocking: bool,
+  /// Lowering a thread's function (`thread::thread`, see `lower::threads`), and so a blocking
+  /// version run on a thread: waiting for a channel blocks the thread.
+  on_thread: bool,
   /// Whether the program has any maps.
   has_maps: bool,
   /// For each function version being lowered (innermost last), the blocks where a `?`
@@ -259,6 +262,7 @@ fn lower_with<'g>(
     unmade: HashMap::new(),
     groups: HashMap::new(),
     blocking: false,
+    on_thread: false,
     has_maps: tycheck
       .ty_db
       .exprs()
@@ -546,6 +550,7 @@ impl Lowerer<'_, '_> {
     let file_coroutines = self.file_coroutines.clone();
     let block_methods = self.block_methods.clone();
     let blocking = self.blocking;
+    let on_thread = self.on_thread;
     let result = self.probe_kind(stmt.value());
     if result.is_err() {
       self.functions.truncate(lowered);
@@ -562,6 +567,7 @@ impl Lowerer<'_, '_> {
       self.file_coroutines = file_coroutines;
       self.block_methods = block_methods;
       self.blocking = blocking;
+      self.on_thread = on_thread;
     }
     result.map(|_| ())
   }
@@ -701,7 +707,12 @@ impl Lowerer<'_, '_> {
     let blocking = is_async && self.blocking;
     let coroutine = is_async && !self.blocking;
     if blocking {
-      llvm_name.push_str("__sync");
+      // On a thread, one that blocks the thread where the other runs the scheduler.
+      llvm_name.push_str(if self.on_thread {
+        "__onthread"
+      } else {
+        "__sync"
+      });
     }
     if !self.source_names.contains_key(&llvm_name) {
       // A function value's own name, if it has one: `lambda` stands in for none. A test's

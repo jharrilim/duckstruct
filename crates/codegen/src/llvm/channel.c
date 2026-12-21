@@ -1,29 +1,47 @@
 /* Channels, `Channel<T>` (see docs/design/channels.md), for programs compiled through LLVM
- * (`channels.rs` is the program's side). Linked into a program that makes one. All on the
- * program's main thread.
+ * (`channels.rs` is the program's side). Linked into a program that makes one.
  *
  * - A channel is a counted block (the program's `ds_alloc_rc`) holding a `chan`: what's
  *   been sent and not yet taken, in a ring, and the tasks waiting for a value. It doesn't
  *   know what it carries: each `send` gives the `Types` of what it puts in, its size and
- *   how to drop one, and the channel keeps the last for those left when it goes.
+ *   how to drop and copy one, and the channel keeps the last for those left when it goes.
  * - A value sent is moved in (its bytes copied, the program giving up its reference), and
  *   one taken is moved out. One sent to a closed channel is dropped at once.
  * - A task waiting (`ds_chan_wait`, for the prelude's `recv`) is a `net` leaf, ended when a
  *   value is sent (the first that waited, one for each value) or the channel is closed (all
  *   of them). It doesn't keep the program running: one that waits for a channel nothing will
  *   send to is waiting for something that won't come, as JavaScript's would be. Cancelling it
- *   (`ds_net_drop`, from `cancel.c`) takes it off the list. */
+ *   (`ds_net_drop`, from `cancel.c`) takes it off the list.
+ *
+ * With threads (`thread.c`, in a program compiled with `DS_THREADS`, see
+ * docs/design/threads.md), a channel a thread's function captures is shared (`ds_chan_share`):
+ *
+ * - Every channel is then changed under one lock, which a program that shares none never
+ *   takes. Its count is changed atomically (the program's side does that for every channel).
+ * - A value sent on a shared channel is copied first, by the sender (`Types.copy`), so whoever
+ *   takes it holds the only references to it. Those in the channel as it's shared are copied
+ *   then.
+ * - A thread waits for a value by blocking (`ds_chan_block`) until one is sent, the channel
+ *   is closed, or its task is cancelled. A task waits as before; a thread that sends to it
+ *   can't end its leaf, which is the main thread's, so it hands the leaf over, through the
+ *   thread runtime's pipe (`ds_chan_deliver`). */
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef DS_THREADS
+#include <pthread.h>
+#endif
 
 typedef struct {
   int64_t size;
   /* Null where there's nothing to count. */
   void (*drop)(const void *value);
+  /* Replaces the value at an address with a copy sharing nothing counted with anything else,
+   * dropping the original. Null where there's nothing to copy, or no thread to copy for. */
+  void (*copy)(void *value);
 } Types;
 
 typedef struct waiter {
@@ -37,8 +55,11 @@ typedef struct chan {
   const Types *types;
   char *items;
   int64_t head, count, room;
+  /* Of `count`, those claimed for a `take` (`ds_chan_claim`). */
+  int64_t claimed;
   int64_t closed;
   waiter *first, *last;
+  int64_t shared;
 } chan;
 
 /* The `net` runtime's, which a program that waits for a channel is linked with. Weak, as one
@@ -47,6 +68,41 @@ void ds_net_hold(void) __attribute__((weak));
 void ds_net_done(void *task, int ok) __attribute__((weak));
 
 static waiter *all;
+
+#ifdef DS_THREADS
+/* `thread.c`'s: whether this is one of its threads, waking the main thread, and whether the
+ * running thread's task has been cancelled. */
+int ds_thread_on_worker(void);
+void ds_thread_poke(void);
+int64_t ds_thread_stopping(double id);
+
+/* Set, on the main thread, once a channel is first shared: every channel is locked from then.
+ * No thread can be using a channel before that. */
+static int threaded;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+/* Broadcast when a value is sent, a channel closed, or a thread's task cancelled. */
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+
+/* Tasks a thread has woken, for the main thread to end. */
+typedef struct woken {
+  void *task;
+  int ok;
+  struct woken *next;
+} woken;
+static woken *woken_head, *woken_tail;
+
+static int lock_all(void) {
+  if (!threaded) return 0;
+  pthread_mutex_lock(&lock);
+  return 1;
+}
+static void unlock_all(int locked) {
+  if (locked) pthread_mutex_unlock(&lock);
+}
+#else
+static int lock_all(void) { return 0; }
+static void unlock_all(int locked) { (void)locked; }
+#endif
 
 static void *must(void *p) {
   if (!p) {
@@ -67,17 +123,38 @@ static void unlink_waiter(waiter *w) {
   if (w->next_all) w->next_all->previous_all = w->previous_all;
 }
 
-/* The first waiting goes on, or all of them. */
+/* The first task waiting goes on, or all of them; and the threads waiting look again. With
+ * the lock, if there is one. */
 static void wake(chan *c, int every, int ok) {
+#ifdef DS_THREADS
+  if (threaded) pthread_cond_broadcast(&changed);
+  int handed = 0;
+#endif
   while (c->first) {
     waiter *w = c->first;
     void *task = w->task;
     unlink_waiter(w);
     free(w);
+#ifdef DS_THREADS
+    if (threaded && ds_thread_on_worker()) {
+      woken *k = must(calloc(1, sizeof *k));
+      k->task = task;
+      k->ok = ok;
+      if (woken_tail) woken_tail->next = k;
+      else woken_head = k;
+      woken_tail = k;
+      handed = 1;
+      if (!every) break;
+      continue;
+    }
+#endif
     ds_net_hold();
     ds_net_done(task, ok);
     if (!every) return;
   }
+#ifdef DS_THREADS
+  if (handed) ds_thread_poke();
+#endif
 }
 
 /* A new channel, from `alloc` (the program's `ds_alloc_rc`). */
@@ -87,14 +164,27 @@ void *ds_chan_new(char *(*alloc)(int64_t, int64_t, int64_t)) {
   return c;
 }
 
-int64_t ds_chan_length(chan *c) { return c->count; }
+int64_t ds_chan_length(chan *c) {
+  int locked = lock_all();
+  int64_t n = c->count;
+  unlock_all(locked);
+  return n;
+}
 
-int64_t ds_chan_closed(chan *c) { return c->closed; }
+int64_t ds_chan_closed(chan *c) {
+  int locked = lock_all();
+  int64_t closed = c->closed;
+  unlock_all(locked);
+  return closed;
+}
 
 /* Moves the value at `value` in, at the back: 1, or 0 if the channel is closed, when it's
- * dropped. */
-int64_t ds_chan_send(chan *c, const Types *types, const void *value) {
+ * dropped. On a shared channel it's copied first. */
+int64_t ds_chan_send(chan *c, const Types *types, void *value) {
+  if (c->shared && types->copy) types->copy(value);
+  int locked = lock_all();
   if (c->closed) {
+    unlock_all(locked);
     if (types->drop) types->drop(value);
     return 0;
   }
@@ -114,12 +204,25 @@ int64_t ds_chan_send(chan *c, const Types *types, const void *value) {
   memcpy(c->items + ((c->head + c->count) % c->room) * types->size, value, (size_t)types->size);
   c->count++;
   wake(c, 0, 1);
+  unlock_all(locked);
   return 1;
 }
 
-/* Moves the value at the front out, to `out`. There must be one. */
+/* Claims the value at the front for the `ds_chan_take` after it: 1, or 0 if there's none
+ * that isn't claimed already. Between threads, another could take a value between a
+ * `ds_chan_length` and a `ds_chan_take`; not one claimed. */
+int64_t ds_chan_claim(chan *c) {
+  int locked = lock_all();
+  int64_t got = c->count > c->claimed;
+  if (got) c->claimed++;
+  unlock_all(locked);
+  return got;
+}
+
+/* Moves the value at the front out, to `out`. There must be one, claimed. */
 void ds_chan_take(chan *c, void *out) {
-  if (c->count == 0) {
+  int locked = lock_all();
+  if (c->count == 0 || c->claimed == 0) {
     fflush(NULL);
     fputs("took a value from an empty channel\n", stderr);
     _exit(1);
@@ -127,19 +230,28 @@ void ds_chan_take(chan *c, void *out) {
   memcpy(out, c->items + c->head * c->types->size, (size_t)c->types->size);
   c->head = (c->head + 1) % c->room;
   c->count--;
+  c->claimed--;
+  unlock_all(locked);
 }
 
 /* Closes it: 1, or 0 if it was already. Those waiting go on, to find it closed. */
 int64_t ds_chan_close(chan *c) {
-  if (c->closed) return 0;
-  c->closed = 1;
-  wake(c, 1, 1);
-  return 1;
+  int locked = lock_all();
+  int64_t was = c->closed;
+  if (!was) {
+    c->closed = 1;
+    wake(c, 1, 1);
+  }
+  unlock_all(locked);
+  return !was;
 }
 
-/* `task` ends when a value is sent or the channel is closed: at once if either is so. */
+/* `task` ends when a value is sent or the channel is closed: at once if either is so. On the
+ * main thread. */
 void ds_chan_wait(chan *c, void *task) {
-  if (c->count > 0 || c->closed) {
+  int locked = lock_all();
+  if (c->count > c->claimed || c->closed) {
+    unlock_all(locked);
     ds_net_hold();
     ds_net_done(task, 1);
     return;
@@ -154,26 +266,103 @@ void ds_chan_wait(chan *c, void *task) {
   w->next_all = all;
   if (all) all->previous_all = w;
   all = w;
+  unlock_all(locked);
 }
 
 /* For `net.c`'s `ds_net_drop`: if `task` is waiting for a channel, it no longer is, and 1. */
 int ds_chan_drop(void *task) {
+  int locked = lock_all();
   for (waiter *w = all; w; w = w->next_all) {
     if (w->task != task) continue;
     unlink_waiter(w);
     free(w);
+    unlock_all(locked);
     return 1;
   }
+#ifdef DS_THREADS
+  /* Or woken by a thread, and not yet ended. */
+  for (woken *before = NULL, *k = woken_head; k; before = k, k = k->next) {
+    if (k->task != task) continue;
+    if (before) before->next = k->next;
+    else woken_head = k->next;
+    if (woken_tail == k) woken_tail = before;
+    free(k);
+    unlock_all(locked);
+    return 1;
+  }
+#endif
+  unlock_all(locked);
   return 0;
 }
 
 /* The channel's last reference is going: what's in it goes too. (Nothing can be waiting,
  * as a task waiting holds it; any that is ends without a value.) */
 void ds_chan_clear(chan *c) {
+  int locked = lock_all();
   for (int64_t i = 0; i < c->count && c->types->drop; i++)
     c->types->drop(c->items + ((c->head + i) % c->room) * c->types->size);
   free(c->items);
   c->items = NULL;
   c->count = 0;
   wake(c, 1, 0);
+  unlock_all(locked);
 }
+
+/* A thread's function captures `c`, which carries values of `types`: from now on threads
+ * share it. On the main thread, before the thread starts: the values already in it are
+ * copied, as those sent later will be. (Defined in a program without threads too, where a
+ * channel's copy, for one carrying channels, names it and nothing calls it.) */
+void ds_chan_share(chan *c, const Types *types) {
+#ifdef DS_THREADS
+  threaded = 1;
+#endif
+  int locked = lock_all();
+  if (!c->shared) {
+    c->shared = 1;
+    for (int64_t i = 0; i < c->count && types->copy; i++)
+      types->copy(c->items + ((c->head + i) % c->room) * types->size);
+  }
+  unlock_all(locked);
+}
+
+#ifdef DS_THREADS
+
+/* On a thread: waits until there's a value in `c` or it's closed (`1`), or the thread's task
+ * has been cancelled (`0`). */
+int64_t ds_chan_block(chan *c) {
+  pthread_mutex_lock(&lock);
+  while (c->count <= c->claimed && !c->closed && !ds_thread_stopping(0))
+    pthread_cond_wait(&changed, &lock);
+  int64_t ok = c->count > c->claimed || c->closed;
+  pthread_mutex_unlock(&lock);
+  return ok;
+}
+
+/* `thread.c`'s, once a thread's task has been asked to stop: the threads waiting look again. */
+void ds_chan_stir(void) {
+  if (!threaded) return;
+  pthread_mutex_lock(&lock);
+  pthread_cond_broadcast(&changed);
+  pthread_mutex_unlock(&lock);
+}
+
+/* `thread.c`'s, on the main thread once it's been poked: ends the tasks threads have woken.
+ * Gives whether there were any. */
+int ds_chan_deliver(void) {
+  if (!threaded) return 0;
+  pthread_mutex_lock(&lock);
+  woken *k = woken_head;
+  woken_head = woken_tail = NULL;
+  pthread_mutex_unlock(&lock);
+  int any = 0;
+  while (k) {
+    woken *next = k->next;
+    ds_net_hold();
+    ds_net_done(k->task, k->ok);
+    free(k);
+    k = next;
+    any = 1;
+  }
+  return any;
+}
+#endif

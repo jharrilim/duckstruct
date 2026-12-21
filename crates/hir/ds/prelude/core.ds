@@ -523,7 +523,8 @@ impl Members for Set {
 
 // A channel's (docs/design/channels.md): `send` puts a value at the back, and gives `false`
 // if the channel's closed (the value is dropped then); `recv` waits for the value at the
-// front, and gives `Option::None` once it's closed and empty; `close` ends its sending.
+// front, and gives `Option::None` once it's closed and empty (or, on a thread, once the
+// thread's task is cancelled); `close` ends its sending.
 trait ChannelMethods {
   f send(self, value);
   f recv(self);
@@ -532,11 +533,9 @@ trait ChannelMethods {
 impl ChannelMethods for __ds_channel {
   f send(self, value) = self.__send(value)
   f recv(self) =
-    if self.length() > 0 { Option::Some { value: self.__take() } }
+    if self.__claim() { Option::Some { value: self.__take() } }
     else if self.__closed() { Option::None }
-    else {
-      let _ = self.__wait().await
-      self.recv().await
-    }
+    else if self.__wait().await.ok { self.recv().await }
+    else { Option::None }
   f close(self) = self.__close()
 }

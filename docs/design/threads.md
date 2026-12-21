@@ -1,6 +1,7 @@
 # Threads: work that keeps the processor busy
 
-Status: built, natively (issue #32). Not in JavaScript.
+Status: built, natively (issue #32), with channels between threads and tasks. Not in
+JavaScript.
 
 ## Goal
 
@@ -21,6 +22,7 @@ f digest(data: bytes) = thread(f(stop) = sha256(data))
 |---|---|
 | `thread(f(stop) { ... })` | runs the function on a thread, and returns a `Task<T>` for what it returns |
 | `stop.requested()` | whether the thread's task has been cancelled, so the function should return |
+| `ch.recv().await` | on a thread, blocks it until a value is sent, the channel's closed, or the task's cancelled |
 
 A `thread`'s task is a task like any other: awaited, raced, given a `within`, or put in a
 `group` (`g.start(thread(...))`), which waits for it.
@@ -31,7 +33,7 @@ A `thread`'s task is a task like any other: awaited, raced, given a `within`, or
 
 Counts aren't atomic ([memory-management.md](memory-management.md)), so a value can't be
 held by two threads. Rather than make every count atomic, which every program would pay for,
-a thread never shares one:
+a thread never shares one (a channel aside: decision 6):
 
 - **What the function captures is copied** on the main thread before the thread is started:
   every string, bytes, array, map and box in it, anew. The thread holds the only references
@@ -42,19 +44,21 @@ a thread never shares one:
 A block freed on another thread than the one that made it joins that thread's lists, so
 memory moves between threads without a lock.
 
-### 2. A thread can't wait, nor reach what's the tasks'
+### 2. A thread waits only for a channel or a file, and can't reach what's the tasks'
 
-The scheduler, and the runtimes that wait for the system, are the main thread's. So the
-compiler refuses a thread's function, or any function it calls, that:
+The scheduler, and the runtimes that wait for the system, are the main thread's. So a
+thread's function is lowered as a blocking version, as `sync`'s are, made for threads
+(`__onthread`): a channel's `recv` blocks the thread (decision 6), and `file`'s reads and
+writes are plain calls that block it. The compiler refuses a thread's function, or any
+function it calls, that:
 
-- awaits, or calls an async function;
-- uses a channel, a task, `within` or `race`, sockets, timers, other programs, files, or a
-  database;
+- waits for anything else: a task, a timer, a socket, another program;
+- uses a task, `within` or `race`, sockets, timers, other programs, or a database;
 - starts another thread;
 - reads or writes a value of the program's top level other than a number, a boolean or a
   function: the tasks share it.
 
-A thread can't be given or return a task or a channel either.
+A thread can't be given or return a task either, nor a channel carrying one.
 
 The top level was the hard choice: freezing its values in a program with threads (counts
 never changed, never freed) would let threads read them, but every program would lose
@@ -74,17 +78,44 @@ cancelled it waits that long:
 So "the others are cancelled before the error is returned" stays true with threads in a group.
 A thread cancelled before it starts never runs its function.
 
-### 4. A pool, one thread per processor
+### 4. A pool, one thread per processor, and at least 4
 
-Threads are started as they're needed, up to one for each processor; the jobs beyond that wait
-their turn, in order. A burst of `thread` calls can't start thousands of threads. The cost: a
-function that never returns holds its thread for good, and enough of them hold up the rest.
+Threads are started as they're needed, up to one for each processor and at least 4; the jobs
+beyond that wait their turn, in order. A burst of `thread` calls can't start thousands of
+threads. The cost: a function that never returns, or waits for a channel nothing sends to,
+holds its thread for good, and enough of them hold up the rest. The 4 is for a machine with
+one or two processors, where a worker waiting for a channel would otherwise leave nothing for
+the rest.
 
 ### 5. Native only
 
 JavaScript output runs in the browser, whose threads are Web Workers: each a script of its
 own, with values passed as messages. The program's code would have to be split to run there.
 `use thread` in a JavaScript build is the `module::native_only` error.
+
+### 6. Channels are shared, and what's sent on them copied
+
+The same `Channel<T>` works between tasks and threads, so a worker is a thread looping on
+`recv`, and its results come back on another channel. A thread's function that captures a
+channel shares it rather than copying it:
+
+- **Its count is atomic**, for every channel: one is changed far less often than a string's,
+  so every program can pay for it.
+- **Its state is locked**, by one lock for every channel, but only once a thread has first
+  captured one (a flag the main thread sets before the thread starts). A program of tasks
+  alone never takes it.
+- **What's sent on a shared channel is copied by the sender**, as a thread's captures are, so
+  who takes it holds the only references to it. Those in the channel when it's first shared
+  are copied then. Moving instead (when the sender's reference is the only one) could come
+  later.
+- **A value is claimed before it's taken** (`__claim`, which `recv` calls in place of
+  `length() > 0`): between threads, another could take the value between the look and the
+  take.
+- **A thread waiting blocks** on a condition variable, broadcast when a value is sent, a
+  channel closed, or a thread's task cancelled. It wakes with `Option::None` once the channel
+  is closed and empty, or its task has been cancelled (`Stop.requested()` is then true).
+- **A thread that sends wakes the tasks waiting** through the pool's pipe: the tasks' leaves
+  are the main thread's, so it hands them over, and the main thread ends them.
 
 ## How it works
 
@@ -103,6 +134,13 @@ own, with values passed as messages. The program's code would have to be split t
 - **Cancelling** (`cancel.c`, with `DS_THREADS`): a thread's task is asked to stop
   (`ds_threads_drop`), and collected while a `within` or a race cancels; their end is put off
   until every one collected has ended.
+- **Channels** (`channel.c`, with `DS_THREADS`): `ds_chan_share`, from a channel's copy,
+  marks it shared and turns the lock on; each `Types` (`channels.rs`) has a `copy` that
+  replaces a value with its copy and drops the original. `ds_chan_block` waits on the
+  condition variable; `ds_chan_stir` broadcasts once a task is asked to stop; and the tasks a
+  thread wakes wait on a list for `ds_chan_deliver`, which `ds_threads_done` calls. Lowering
+  makes a channel's `__wait` on a thread `ChannelOp::Block`, giving the outcome itself, whose
+  `ok` the prelude's `recv` reads.
 - **Shared runtime state** made safe: `map.c`'s hash seed and `crypto.c`'s PSA start are made
   once, whichever thread is first; `random`'s buffer of draws is each thread's own.
 
@@ -112,12 +150,18 @@ own, with values passed as messages. The program's code would have to be split t
   struct that holds itself; several threads at once; one that captures nothing.
 - `tests/programs/thread_cancel.ds`: `cancel`, `within`, a group waiting for its threads, a
   failing group whose thread has stopped before its `Err`, and a thread nobody waits for.
+- `tests/programs/thread_channels.ds`: a worker taking jobs and sending results back, with a
+  value in the channel before it's shared and the sender keeping its own; a task waiting for
+  a thread; a thread waiting woken by closing, and by cancelling; and three threads taking
+  from one channel, each value going to one of them (`__claim`).
 - `threads_refuse_what_the_tasks_share` (`tests/programs.rs`): the compile errors of decision 2.
 
 All of them leave nothing allocated at exit.
 
 ## Later
 
-- Channels between threads and tasks, with values moved through them rather than copied.
+- Values moved through a shared channel rather than copied, when the sender's is the only
+  reference.
+- Bounded channels, whose `send` waits for room.
 - Web Workers in JavaScript.
 - A pool size a program can set.

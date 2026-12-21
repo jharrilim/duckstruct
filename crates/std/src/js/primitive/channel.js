@@ -45,6 +45,10 @@ Duckstruct.Lib.Primitive.Channel =
         }
         return value;
       },
+      // With one thread, a value there is the next `__take`'s.
+      __claim: function (channel) {
+        return channel.items.length > channel.head;
+      },
       __closed: function (channel) {
         return channel.closed;
       },
