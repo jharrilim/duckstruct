@@ -1,0 +1,53 @@
+// Bytes as hex text and back (docs/design/data-formats.md). Both backends.
+
+// What's wrong with the text, and at which character (counted from 0; for bytes, which byte).
+pub struct HexError { reason: string, at: i32 }
+
+impl Error for HexError {
+  f message(self) = self.reason + " at character " + self.at
+}
+
+// Each character's code (a code point; for bytes, each byte).
+f __codes(text: string | bytes): [i32] =
+  if text is string { for c in text.chars() c.code() } else { for b in text b as i32 }
+
+// A digit's value, 0 to 15; -2 for whitespace, -1 for anything else.
+f __digit(c: i32): i32 =
+  if c >= 48 && c <= 57 { c - 48 }
+  else if c >= 97 && c <= 102 { c - 87 }
+  else if c >= 65 && c <= 70 { c - 55 }
+  else if c == 32 || c == 9 || c == 10 || c == 13 { -2 }
+  else { -1 }
+
+// `c` as an error shows it: the character, unless it's a space or a control character.
+f __shown(text: string | bytes, c: i32): string =
+  if (c >= 33 && c < 127) || (text is string && c >= 160) { "`" + from_code(c as f64) + "`" }
+  else if text is string { "character " + c }
+  else { "byte " + c }
+
+// Where decoding is: the digits so far (`high` the first of a pair, or -1), the bytes made,
+// and what went wrong, where (`at`), and the last digit's place.
+struct __Dec { out: [i32], high: i32, last: i32, error: string, at: i32 }
+
+// The text for `data`'s bytes (a string's are its UTF-8): two lowercase digits for each.
+pub f encode(data: string | bytes): string = (if data is string { data.to_bytes() } else { data }).to_hex()
+
+// The bytes hex `text` holds: two digits for each, in either case. Spaces, tabs and line
+// breaks between them are skipped, as in `de ad be ef`.
+pub f decode(text: string | bytes): Result<bytes, HexError> = {
+  let codes = __codes(text)
+  let start = __Dec { out: [], high: -1, last: 0, error: "", at: 0 }
+  let d = for c in codes |start| |d, i| {
+    let v = __digit(c)
+    if d.error != "" || v == -2 { d }
+    else if v == -1 { __Dec { out: d.out, high: d.high, last: d.last, error: "unexpected " + __shown(text, c), at: i } }
+    else if d.high < 0 { __Dec { out: d.out, high: v, last: i, error: "", at: 0 } }
+    else {
+      let { out, high } = d
+      __Dec { out: out.push(high * 16 + v), high: -1, last: i, error: "", at: 0 }
+    }
+  }
+  if d.error != "" { Result::Err { error: HexError { reason: d.error, at: d.at } } }
+  else if d.high >= 0 { Result::Err { error: HexError { reason: "a lone digit at the end can't be a byte", at: d.last } } }
+  else { Result::Ok { value: d.out.to_bytes() } }
+}

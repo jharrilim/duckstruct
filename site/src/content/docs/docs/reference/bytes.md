@@ -421,6 +421,8 @@ Returns the bytes in lowercase hex, two digits each.
 print(([202, 254].to_bytes() + b"!").to_hex())   // cafe21
 ```
 
+[`hex::decode`](../hex/#decode) reads hex text back into bytes.
+
 ### `to_text`
 
 ```duckstruct nocheck

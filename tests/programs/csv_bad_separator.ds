@@ -1,0 +1,12 @@
+// A separator CSV can't use (a quote, a line break, or more than one character) is a mistake
+// in the program, which stops it.
+use csv
+
+struct Input { sep: string }
+
+// Read when it runs, so the checker can't work it out.
+let input = match Input::decode("{\"sep\": \"\\\"\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { sep: "," },
+}
+print(csv::parse("a,b", separator = input.sep))
