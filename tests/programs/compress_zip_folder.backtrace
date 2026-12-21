@@ -1,0 +1,3 @@
+backtrace:
+  in compress/Zip::create
+  in the top level

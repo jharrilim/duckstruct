@@ -1,0 +1,54 @@
+-- written, then read
+794
+ours: 5 entries
+  a.txt size=15 packed=15 method=0 2024-05-17T13:45:31.000Z
+    ok 15: hello zip ünï
+  dïr/ size=0 packed=0 method=0 dir 2024-05-17T13:45:31.000Z
+    ok 0: 
+  dïr/b.bin size=15000 packed=67 method=8 1980-01-01T00:00:00.000Z
+    ok 15000: hello zip ünïhello
+  stored.txt size=150 packed=150 method=0 1980-01-01T00:00:00.000Z
+    ok 150: hello zip ünïhello
+  empty size=0 packed=0 method=0 1980-01-01T00:00:00.000Z
+    ok 0: 
+22
+empty archive: 0 entries
+-- read by name
+ok 15000: hello zip ünïhello
+error: zip: dïr/b.bin: it holds 15000 bytes, more than 100
+ok 15: hello zip ünï
+error: zip: it has no entry named missing.txt
+-- made by other tools
+python: 3 entries
+  notes/readme.md size=400 packed=15 method=8 2023-12-31T23:59:58.000Z comment=the readme
+    ok 400: # Ducks
+# Ducks
+# Du
+  notes/ size=0 packed=0 method=0 dir 2023-01-02T03:04:06.000Z
+    ok 0: 
+  raw.bin size=10 packed=10 method=0 2020-02-29T12:00:00.000Z
+    ok 10: 00010203040506070809
+streamed: 2 entries
+  streamed.txt size=270 packed=16 method=8 1980-01-01T00:00:00.000Z
+    ok 270: streamed streamed st
+  second.txt size=3 packed=5 method=8 1980-01-01T00:00:00.000Z
+    ok 3: two
+zip64: 1 entries
+  big.txt size=16 packed=16 method=0 1980-01-01T00:00:00.000Z
+    ok 16: zip64 entry data
+-- broken
+bad crc: 3 entries
+  notes/readme.md size=400 packed=15 method=8 2023-12-31T23:59:58.000Z comment=the readme
+    ok 400: # Ducks
+# Ducks
+# Du
+  notes/ size=0 packed=0 method=0 dir 2023-01-02T03:04:06.000Z
+    ok 0: 
+  raw.bin size=10 packed=10 method=0 2020-02-29T12:00:00.000Z
+    error: zip: raw.bin: its CRC-32 doesn't match
+bzip2: 1 entries
+  x.txt size=7 packed=46 method=12 2026-12-20T23:39:38.000Z
+    error: zip: x.txt: its compression method, 12, isn't supported
+cut short: error: zip: it isn't a zip archive: there's no end of central directory
+not a zip: error: zip: it isn't a zip archive: there's no end of central directory
+nothing: error: zip: it isn't a zip archive: there's no end of central directory

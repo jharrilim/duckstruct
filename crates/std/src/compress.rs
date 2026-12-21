@@ -1,5 +1,6 @@
 //! Standard library `compress` module (`use compress::{ Gzip, Zlib, Deflate, CompressError,
-//! crc32, adler32 }`): DEFLATE, and the zlib and gzip formats around it (see
+//! crc32, adler32, Zip, ZipEntry, ZipFile, ZipError }`): DEFLATE, the zlib and gzip formats
+//! around it, and zip archives, written in Duckstruct over those (see
 //! docs/design/compress.md).
 //!
 //! Native only (docs/design/targets.md): the LLVM backend implements the leaves by name in

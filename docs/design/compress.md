@@ -1,8 +1,9 @@
 # The `compress` module: DEFLATE, zlib and gzip
 
-Status: step 1 is built: `Deflate`, `Zlib` and `Gzip` with `compress` and `decompress`,
-`CompressError`, `crc32` and `adler32` (`crates/std/src/compress.rs`, `crates/std/ds/compress.ds`,
-`crates/codegen/src/llvm/compress.c`, and the reference page). Zip and tar archives are next
+Status: steps 1 and 2 are built: `Deflate`, `Zlib` and `Gzip` with `compress` and
+`decompress`, `CompressError`, `crc32` and `adler32` (`crates/std/src/compress.rs`,
+`crates/std/ds/compress.ds`, `crates/codegen/src/llvm/compress.c`, and the reference page);
+and zip archives, `Zip`, `ZipEntry`, `ZipFile` and `ZipError`, in Duckstruct. Tar is next
 (see Steps). Issue #34.
 
 ## Goal
@@ -57,14 +58,32 @@ f main(): Result<number, CompressError> {
    decompressing a request body must be able to refuse that. Over the limit is a
    `CompressError`; the output buffer starts at most one byte over it, so little more is
    allocated. The default, -1, is no limit.
+8. **Zip is written in Duckstruct**, over `Deflate` and `crc32`: the format is headers to
+   read and write, which `read_u16_le` and `to_le_bytes` do, and the compressing is zlib's.
+   - **Reading:** `Zip::open` finds the end of central directory record (scanning back over
+     a comment of up to 64 KiB) and reads the central directory into `ZipEntry`s, with
+     zip64's record and extra field when the classic fields say `0xFFFF...`, and an extended
+     timestamp field's time over the DOS time. The local header is only read for where the
+     data starts, so data descriptors don't matter: the central directory has the sizes. A
+     file's bytes are checked against its listed size and CRC-32. Stored and deflated only;
+     encrypted entries and multi-disk archives are errors.
+   - **Writing:** `Zip::create(files)` takes every file at once, rather than a builder
+     (`new` is a keyword, and values can't change). Names are UTF-8 (flag bit 11). Each file
+     carries an extended timestamp field besides its DOS time, and Unix permissions (644,
+     755). It's deterministic: the default time is 1980-01-01. No zip64 is written, so it
+     stops past 65535 files or 4 GiB.
+   - **Joining:** bytes have `+` but no join, so `__join` halves its list and adds the
+     halves: each byte is copied about log2(parts) times, not once per part. 2000 files and
+     a 20 MB one are archived in ~130 ms and read back in ~40 ms.
+   - **Methods** are on the opaque `Zip` (`zip.read(name)`), and the archive's bytes stay in
+     it, so a file is decompressed only when it's read.
 
 ## Steps
 
 1. Done: DEFLATE, zlib and gzip, CRC-32 and Adler-32 (`tests/programs/compress_formats.ds`,
    `compress_level.ds`).
-2. Zip: reading the central directory, entries' names, sizes and times, stored and deflated
-   methods, checking CRC-32; writing an archive. Written in Duckstruct over `Deflate` and
-   `crc32`.
+2. Done: zip archives, reading and writing (`tests/programs/compress_zip.ds`, with archives
+   from Python's `zipfile`, a streamed one and a zip64 one; `compress_zip_folder.ds`).
 3. Tar: the ustar format, reading and writing, in Duckstruct, the same shape as zip.
 
 ## Later
@@ -75,3 +94,5 @@ f main(): Result<number, CompressError> {
 - **HTTP**: `Accept-Encoding: gzip` in the client, and gzipping responses in the server.
 - **The browser**, through `CompressionStream` and `DecompressionStream`, which are async.
 - Preset dictionaries for zlib.
+- Writing zip64, for archives over 4 GiB or 65535 files; reading zip files a part at a time
+  from a file, rather than whole.
