@@ -1662,12 +1662,12 @@ impl<'ctx> Rc<'_, 'ctx> {
         .collect();
       i32_t.const_array(&vals).into()
     };
-    let keys = global("keys", i32s(&table.keys));
-    let offsets = global("offsets", i32s(&table.offsets));
-    let lens = global("lens", self.context.const_string(&table.lens, false).into());
+    let keys = global("keys", i32s(table.keys));
+    let offsets = global("offsets", i32s(table.offsets));
+    let lens = global("lens", self.context.const_string(table.lens, false).into());
     let bytes = global(
       "bytes",
-      self.context.const_string(&table.bytes, false).into(),
+      self.context.const_string(table.bytes, false).into(),
     );
     let count = i64_t.const_int(table.keys.len() as u64, false);
 
@@ -2119,48 +2119,17 @@ impl<'ctx> Rc<'_, 'ctx> {
 /// [`char::to_uppercase`] and [`char::to_lowercase`] give it: their code points in order,
 /// and for each, where its mapping's UTF-8 bytes start in `bytes` and how many there are.
 pub(crate) struct CaseTable {
-  pub(crate) keys: Vec<u32>,
-  pub(crate) offsets: Vec<u32>,
-  pub(crate) lens: Vec<u8>,
-  pub(crate) bytes: Vec<u8>,
+  pub(crate) keys: &'static [u32],
+  pub(crate) offsets: &'static [u32],
+  pub(crate) lens: &'static [u8],
+  pub(crate) bytes: &'static [u8],
 }
 
-/// The table for upper case, or lower: made once, as it's the same for every program.
+/// The table for upper case, or lower: the same for every program, so worked out when `ds`
+/// is built (`build.rs`), from every character there is.
 pub(crate) fn case_table(upper: bool) -> &'static CaseTable {
-  static TABLES: [std::sync::OnceLock<CaseTable>; 2] =
-    [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-  TABLES[usize::from(upper)].get_or_init(|| {
-    let mut table = CaseTable {
-      keys: Vec::new(),
-      offsets: Vec::new(),
-      lens: Vec::new(),
-      bytes: Vec::new(),
-    };
-    let mut add = |c: char, mapped: &mut dyn Iterator<Item = char>| {
-      table.keys.push(c as u32);
-      table.offsets.push(table.bytes.len() as u32);
-      let start = table.bytes.len();
-      for m in mapped {
-        table.bytes.extend(m.encode_utf8(&mut [0; 4]).bytes());
-      }
-      table.lens.push((table.bytes.len() - start) as u8);
-    };
-    // Nearly every character is its own upper and lower case: nothing is made for those.
-    for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
-      if upper {
-        let mapped = c.to_uppercase();
-        if mapped.clone().ne(std::iter::once(c)) {
-          add(c, &mut { mapped });
-        }
-      } else {
-        let mapped = c.to_lowercase();
-        if mapped.clone().ne(std::iter::once(c)) {
-          add(c, &mut { mapped });
-        }
-      }
-    }
-    table
-  })
+  static TABLES: [CaseTable; 2] = include!(concat!(env!("OUT_DIR"), "/case_tables.rs"));
+  &TABLES[usize::from(upper)]
 }
 
 pub(super) fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {

@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use codegen::llvm::{
   backtrace, channels, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, threads, Needs,
@@ -77,15 +77,34 @@ pub(crate) struct CCompiler {
 
 /// The first of [`COMPILERS`] that runs, not only starts: under emulation (an x86-64
 /// container on an ARM machine), starting a program that isn't there can look like it
-/// worked.
-pub(crate) fn c_compiler() -> Option<CCompiler> {
-  COMPILERS.into_iter().find_map(|name| {
-    let output = Command::new(name).arg("--version").output().ok()?;
-    output.status.success().then_some(CCompiler {
-      name,
-      version: output.stdout,
+/// worked. Found once: a build asks more than once, and each time runs the compiler.
+pub(crate) fn c_compiler() -> Option<&'static CCompiler> {
+  static FOUND: OnceLock<Option<CCompiler>> = OnceLock::new();
+  let found = FOUND.get_or_init(|| {
+    COMPILERS.into_iter().find_map(|name| {
+      let output = Command::new(name).arg("--version").output().ok()?;
+      output.status.success().then_some(CCompiler {
+        name,
+        version: output.stdout,
+      })
     })
-  })
+  });
+  found.as_ref()
+}
+
+/// The option that has `compiler` link with LLD, where that's there to use: it links a
+/// program's many objects (one for each function of an unoptimized build, see
+/// `docs/design/function-cache.md`) in less time than the linker `compiler` uses otherwise.
+fn quicker_linker(compiler: &CCompiler) -> Option<&'static str> {
+  static THERE: OnceLock<bool> = OnceLock::new();
+  if !cfg!(target_os = "linux") || compiler.name != "clang" {
+    return None;
+  }
+  let there = THERE.get_or_init(|| {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| dir.join("ld.lld").is_file())
+  });
+  there.then_some("-fuse-ld=lld")
 }
 
 /// A C runtime of the standard library, compiled on its own and linked with the program.
@@ -212,18 +231,18 @@ pub(crate) fn link_executable(
 
   parts.runtimes = runtimes;
   if sqlite {
-    let built = compiled(&sqlite_library(), &compiler, &cache)?;
+    let built = compiled(&sqlite_library(), compiler, &cache)?;
     parts.includes.push(built.dir);
     parts.objects.extend(built.objects);
     parts.threads = true;
   }
   if zlib {
-    let built = compiled(&zlib_library(), &compiler, &cache)?;
+    let built = compiled(&zlib_library(), compiler, &cache)?;
     parts.includes.push(built.dir);
     parts.objects.extend(built.objects);
   }
   if needs.tls || needs.crypto {
-    let built = compiled(&mbedtls_library(), &compiler, &cache)?;
+    let built = compiled(&mbedtls_library(), compiler, &cache)?;
     parts
       .includes
       .extend(mbedtls::INCLUDES.iter().map(|dir| built.dir.join(dir)));
@@ -271,26 +290,38 @@ pub(crate) fn link_executable(
     flags.push("-I".to_string());
     flags.push(dir.to_string_lossy().into_owned());
   }
-  let runtimes = runtime_objects(&parts.runtimes, &flags, &compiler, &cache)?;
+  let runtimes = runtime_objects(&parts.runtimes, &flags, compiler, &cache)?;
 
-  let mut command = Command::new(compiler.name);
-  command
-    // The program's functions in the order of its module, its own object last: where its
-    // code ends is in that (`ds_frames_end`).
-    .args(&needs.objects)
-    .arg(obj_path)
-    .args(&runtimes)
-    .args(&parts.link_flags)
-    .args(&parts.objects);
-  if parts.threads {
-    command.arg("-pthread");
+  let link = || {
+    let mut command = Command::new(compiler.name);
+    command
+      // The program's functions in the order of its module, its own object last: where its
+      // code ends is in that (`ds_frames_end`).
+      .args(&needs.objects)
+      .arg(obj_path)
+      .args(&runtimes)
+      .args(&parts.link_flags)
+      .args(&parts.objects);
+    if parts.threads {
+      command.arg("-pthread");
+    }
+    command
+      .arg("-o")
+      .arg(exe_path)
+      .arg("-lc")
+      // `%` on numbers is C's `fmod`, in the math library.
+      .arg("-lm");
+    command
+  };
+  // With the quicker linker first, saying nothing of how that goes: what it can't link
+  // (or an LLD the compiler can't use) is left to the usual one, which says what's wrong.
+  if let Some(quicker) = quicker_linker(compiler) {
+    let linked = link().arg(quicker).output();
+    if linked.is_ok_and(|output| output.status.success()) {
+      return Ok(());
+    }
   }
-  let status = command
-    .arg("-o")
-    .arg(exe_path)
-    .arg("-lc")
-    // `%` on numbers is C's `fmod`, in the math library.
-    .arg("-lm")
+  let status = link()
     .status()
     .map_err(|e| format!("couldn't run {}: {}", compiler.name, e))?;
   if status.success() {
@@ -542,7 +573,7 @@ fn libraries_dir(obj_path: &Path) -> PathBuf {
 mod tests {
   use super::*;
 
-  fn compiler() -> CCompiler {
+  fn compiler() -> &'static CCompiler {
     c_compiler().expect("a C compiler")
   }
 
@@ -576,7 +607,7 @@ mod tests {
   fn a_library_is_compiled_once() {
     let cache = tempfile::tempdir().unwrap();
     let library = small("int two(void) { return 2; }");
-    let first = compiled(&library, &compiler(), cache.path()).unwrap();
+    let first = compiled(&library, compiler(), cache.path()).unwrap();
     assert!(first.objects.iter().all(|o| o.is_file()));
     assert!(first.dir.join("headers/one.h").is_file());
     assert!(!first.dir.join("src/one.c").exists());
@@ -586,13 +617,13 @@ mod tests {
         .modified()
         .unwrap()
     };
-    let again = compiled(&library, &compiler(), cache.path()).unwrap();
+    let again = compiled(&library, compiler(), cache.path()).unwrap();
     assert_eq!(made(&first), made(&again));
     assert_eq!(entries(cache.path()).len(), 1);
     // Other source is another library.
     compiled(
       &small("int two(void) { return 3; }"),
-      &compiler(),
+      compiler(),
       cache.path(),
     )
     .unwrap();
@@ -607,7 +638,7 @@ mod tests {
         .map(|_| {
           scope.spawn(|| {
             let library = small("int two(void) { return 2; }");
-            let built = compiled(&library, &compiler(), cache.path()).unwrap();
+            let built = compiled(&library, compiler(), cache.path()).unwrap();
             assert!(built.objects.iter().all(|o| o.is_file()));
           })
         })
@@ -620,7 +651,7 @@ mod tests {
   #[test]
   fn one_that_cant_be_compiled_says_so_and_leaves_nothing() {
     let cache = tempfile::tempdir().unwrap();
-    let Err(e) = compiled(&small("int two(void) { return"), &compiler(), cache.path()) else {
+    let Err(e) = compiled(&small("int two(void) { return"), compiler(), cache.path()) else {
       panic!("it compiled");
     };
     assert!(e.starts_with("couldn't compile Small Thing with"), "{e}");
@@ -642,16 +673,16 @@ mod tests {
       },
     ];
     let flags = |f: &[&str]| f.iter().map(|f| f.to_string()).collect::<Vec<_>>();
-    let first = runtime_objects(&runtimes, &flags(&["-O2"]), &compiler(), cache.path()).unwrap();
+    let first = runtime_objects(&runtimes, &flags(&["-O2"]), compiler(), cache.path()).unwrap();
     assert!(first.iter().all(|o| o.is_file()));
     let made = |o: &PathBuf| std::fs::metadata(o).unwrap().modified().unwrap();
-    let again = runtime_objects(&runtimes, &flags(&["-O2"]), &compiler(), cache.path()).unwrap();
+    let again = runtime_objects(&runtimes, &flags(&["-O2"]), compiler(), cache.path()).unwrap();
     assert_eq!(first, again);
     assert_eq!(made(&first[0]), made(&again[0]));
     assert_eq!(entries(&cache.path().join("runtime")).len(), 2);
     // Other options are other objects.
     let other = flags(&["-O2", "-DTWO=2"]);
-    let defined = runtime_objects(&runtimes, &other, &compiler(), cache.path()).unwrap();
+    let defined = runtime_objects(&runtimes, &other, compiler(), cache.path()).unwrap();
     assert_ne!(first, defined);
     assert_eq!(entries(&cache.path().join("runtime")).len(), 4);
   }
@@ -664,7 +695,7 @@ mod tests {
       text: "int broken(void) { return",
     }];
     let flags = ["-O2".to_string()];
-    let Err(e) = runtime_objects(&broken, &flags, &compiler(), cache.path()) else {
+    let Err(e) = runtime_objects(&broken, &flags, compiler(), cache.path()) else {
       panic!("it compiled");
     };
     assert!(
@@ -678,7 +709,7 @@ mod tests {
   #[test]
   fn mbedtls_compiles_and_runs() {
     let cache = tempfile::tempdir().unwrap();
-    let built = compiled(&mbedtls_library(), &compiler(), cache.path()).unwrap();
+    let built = compiled(&mbedtls_library(), compiler(), cache.path()).unwrap();
     let (source, program) = (cache.path().join("try.c"), cache.path().join("try"));
     write(
       &source,
