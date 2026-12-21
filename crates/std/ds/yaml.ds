@@ -1,0 +1,916 @@
+// YAML 1.2, read into a `Json` and written from one (docs/design/data-formats.md). Both
+// backends.
+use json::{ Json, Field }
+
+// What's wrong with the text, and where: its line and column, counted from 1.
+pub struct YamlError { reason: string, line: i32, column: i32 }
+
+impl Error for YamlError {
+  f message(self) = self.reason + " at line " + self.line + ", column " + self.column
+}
+
+// ---- Reading the text's bytes ----
+
+// A node read, and where reading goes on; or what went wrong (`error`) and where (`err`).
+// `text` is a scalar's text as written (unquoted), for a key; `scalar` says it is one.
+// `anchors` are the nodes named so far with `&name`.
+struct __Got {
+  value: Json,
+  at: i32,
+  text: string,
+  scalar: boolean,
+  anchors: Map<string, Json>,
+  error: string,
+  err: i32,
+}
+
+// A scalar's text read, and where reading goes on.
+struct __Text { text: string, at: i32, error: string, err: i32 }
+
+f __ok(value: Json, at: i32, anchors: Map<string, Json>): __Got =
+  __Got { value, at, text: "", scalar: false, anchors, error: "", err: 0 }
+f __fail(error: string, err: i32, anchors: Map<string, Json>): __Got =
+  __Got { value: Json::Null, at: err, text: "", scalar: false, anchors, error, err }
+f __text_fail(error: string, err: i32): __Text = __Text { text: "", at: err, error, err }
+
+f __byte(d: bytes, i: i32): i32 = if i >= 0 && i < d.length() { d[i] as i32 } else { -1 }
+f __blank(b: i32): boolean = b == 32 || b == 9
+f __break(b: i32): boolean = b == 10 || b == 13
+// What can follow an indicator (`-`, `:`, `?`) for it to be one: whitespace or the end.
+f __space_after(b: i32): boolean = b < 0 || __blank(b) || __break(b)
+f __flow_char(b: i32): boolean = b == 44 || b == 91 || b == 93 || b == 123 || b == 125
+f __is_digit(b: i32): boolean = b >= 48 && b <= 57
+
+// Past spaces and tabs.
+f __ws(d: bytes, at: i32): i32 = while __blank(__byte(d, i)) |at| |i| i + 1
+// The line break (or the end) the line at `at` ends with.
+f __line_end(d: bytes, at: i32): i32 = while i < d.length() && !__break(d[i] as i32) |at| |i| i + 1
+// Past the line break at `at`, if there is one.
+f __past_break(d: bytes, at: i32): i32 =
+  if __byte(d, at) == 13 && __byte(d, at + 1) == 10 { at + 2 } else if __break(__byte(d, at)) { at + 1 } else { at }
+// Where the line `at` is on starts.
+f __line_start(d: bytes, at: i32): i32 = while i > 0 && !__break(d[i - 1] as i32) |at| |i| i - 1
+
+// Whether a `#` at `at` starts a comment: at a line's start, or after whitespace.
+f __comment_at(d: bytes, at: i32): boolean =
+  __byte(d, at) == 35 && (at == 0 || __blank(__byte(d, at - 1)) || __break(__byte(d, at - 1)))
+
+// Past whitespace and a comment, to the line's break, or to what's next on the line.
+f __rest(d: bytes, at: i32): i32 = {
+  let p = __ws(d, at)
+  if __comment_at(d, p) { __line_end(d, p) } else { p }
+}
+
+// Past whitespace, comments and line breaks: where the next content is, or the end.
+f __skip(d: bytes, at: i32): i32 = {
+  let step = f(i: i32): i32 = {
+    let j = __rest(d, i)
+    if __break(__byte(d, j)) { __past_break(d, j) } else { j }
+  }
+  while step(i) != i |at| |i| step(i)
+}
+
+// Past lines with nothing but whitespace on them, from a line break at `at` (or before it).
+f __blank_lines(d: bytes, at: i32): i32 = {
+  let step = f(i: i32): i32 = {
+    let j = __ws(d, i)
+    if __break(__byte(d, j)) { __past_break(d, j) } else { i }
+  }
+  let past = while step(i) != i |at| |i| step(i)
+  __ws(d, past)
+}
+
+// Whether `---` or `...` at `at` starts a line and marks a document's start or end.
+f __marker(d: bytes, at: i32): boolean = {
+  let b = __byte(d, at)
+  (b == 45 || b == 46) && __line_start(d, at) == at && __byte(d, at + 1) == b && __byte(d, at + 2) == b
+    && __space_after(__byte(d, at + 3))
+}
+
+// How far the content at `at` is indented: -1 at the end, or at a document's marker,
+// which ends every block.
+f __indent(d: bytes, at: i32): i32 =
+  if at >= d.length() || __marker(d, at) { -1 } else { at - __line_start(d, at) }
+
+// Whether only spaces come before `at` on its line: indentation can't hold a tab.
+f __spaces_before(d: bytes, at: i32): boolean = {
+  let start = __line_start(d, at)
+  for i in start..at |true| |ok| ok && d[i] == 32
+}
+
+// Whether a `- ` sequence item starts at `at`.
+f __dash(d: bytes, at: i32): boolean = __byte(d, at) == 45 && __space_after(__byte(d, at + 1))
+
+// What a byte is called in an error.
+f __shown(d: bytes, at: i32): string = {
+  let b = __byte(d, at)
+  if b < 0 { "the end of the text" }
+  else if __break(b) { "a line break" }
+  else if b >= 33 && b < 127 { "`" + from_code(b as f64) + "`" }
+  else if b >= 128 { "`" + d.slice(at, __line_end(d, at)).to_text_lossy().slice(0, 1) + "`" }
+  else { "character " + b }
+}
+
+// ---- What plain scalars are ----
+
+// What resolving a plain scalar gives: its value, or what's wrong with it.
+struct __Val { value: Json, error: string }
+
+f __hex_value(b: i32): i32 =
+  if __is_digit(b) { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { -1 }
+
+// Whether `s` is one or more digits.
+f __digits(s: string): boolean = s.length() > 0 && s.to_bytes().to_array().all(f(b) = __is_digit(b as i32))
+
+// The value of `s`'s digits in `base`, or -1 when it isn't that, or is too big to hold
+// exactly.
+f __based(s: string, base: i32): f64 =
+  if s.length() == 0 { -1.0 }
+  else {
+    for b in s.to_bytes().to_array() |0.0| |v| {
+      let h = __hex_value(b as i32)
+      let next = v * (base as f64) + (h as f64)
+      if v < 0.0 || h < 0 || h >= base || next >= 9007199254740992.0 { -1.0 } else { next }
+    }
+  }
+
+// Whether `s` is a float as the core schema writes one: digits, maybe a `.` and more (with
+// digits on one side of it at least), maybe an exponent.
+f __is_float(s: string): boolean = {
+  let parts = s.replace("E", "e").split("e")
+  let mantissa = parts[0]
+  let halves = mantissa.split(".")
+  let whole = halves[0]
+  let fraction = if halves.length() == 2 { halves[1] } else { "" }
+  let exponent = if parts.length() == 2 { parts[1] } else { "" }
+  let exponent_digits = if exponent.starts_with("+") || exponent.starts_with("-") { exponent.slice(1, exponent.length()) } else { exponent }
+  parts.length() <= 2 && halves.length() <= 2
+    && (whole == "" || __digits(whole)) && (fraction == "" || __digits(fraction))
+    && (whole != "" || fraction != "")
+    && (parts.length() == 1 || __digits(exponent_digits))
+}
+
+// What the plain scalar `s` is, by YAML 1.2's core schema: null, a boolean, a number, or a
+// string. `yes`, `no`, `on` and `off` are strings (they were booleans in YAML 1.1), as is a
+// decimal integer with a leading zero (`010`, octal in 1.1). An integer too big to hold
+// exactly is an error.
+f __resolve(s: string): __Val = {
+  let ok = f(v: Json): __Val = __Val { value: v, error: "" }
+  let signed = s.starts_with("-") || s.starts_with("+")
+  let unsigned = if signed { s.slice(1, s.length()) } else { s }
+  let sign = if s.starts_with("-") { -1.0 } else { 1.0 }
+  let too_big = __Val { value: Json::Null, error: "`" + s + "` is too big to hold exactly" }
+  if s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL" { ok(Json::Null) }
+  else if s == "true" || s == "True" || s == "TRUE" { ok(Json::Bool { value: true }) }
+  else if s == "false" || s == "False" || s == "FALSE" { ok(Json::Bool { value: false }) }
+  else if unsigned == ".inf" || unsigned == ".Inf" || unsigned == ".INF" { ok(Json::Number { value: sign * (1.0 / 0.0) }) }
+  else if s == ".nan" || s == ".NaN" || s == ".NAN" { ok(Json::Number { value: 0.0 / 0.0 }) }
+  else if s.starts_with("0o") || s.starts_with("0x") {
+    let v = __based(s.slice(2, s.length()), if s.starts_with("0o") { 8 } else { 16 })
+    let fits = s.slice(2, s.length()).to_bytes().to_array().all(f(b) = __hex_value(b as i32) >= 0 && (s.starts_with("0x") || (b >= 48 && b <= 55)))
+    if !fits || s.length() == 2 { ok(Json::String { value: s }) }
+    else if v < 0.0 { too_big }
+    else { ok(Json::Number { value: v }) }
+  }
+  else if __digits(unsigned) {
+    if unsigned.length() > 1 && unsigned.starts_with("0") { ok(Json::String { value: s }) }
+    else {
+      let v = __based(unsigned, 10)
+      if v < 0.0 { too_big } else { ok(Json::Number { value: sign * v }) }
+    }
+  }
+  else if __is_float(unsigned) {
+    // `.5`, `1.` and `1.e3` as `to_number` reads them.
+    let filled = unsigned.replace(".e", ".0e").replace(".E", ".0E")
+    let both = (if filled.starts_with(".") { "0" + filled } else { filled })
+    let whole = if both.ends_with(".") { both + "0" } else { both }
+    match whole.to_number() {
+      Option::Some { value } => ok(Json::Number { value: sign * value }),
+      Option::None => ok(Json::String { value: s }),
+    }
+  }
+  else { ok(Json::String { value: s }) }
+}
+
+// ---- Scalars ----
+
+// Where reading a quoted scalar is: the text so far, the next byte, where the next piece
+// starts, and whether it's done.
+struct __Q { text: string, i: i32, from: i32, done: boolean, error: string, err: i32 }
+
+// The character a double-quoted scalar's escape at `at` (its `\`) stands for, and where
+// reading goes on.
+f __escape(d: bytes, at: i32): __Text = {
+  let c = __byte(d, at + 1)
+  let one = f(code: i32): __Text = __Text { text: from_code(code as f64), at: at + 2, error: "", err: 0 }
+  let simple = if c == 48 { 0 } else if c == 97 { 7 } else if c == 98 { 8 } else if c == 116 || c == 9 { 9 }
+    else if c == 110 { 10 } else if c == 118 { 11 } else if c == 102 { 12 } else if c == 114 { 13 }
+    else if c == 101 { 27 } else if c == 32 { 32 } else if c == 34 { 34 } else if c == 47 { 47 }
+    else if c == 92 { 92 } else if c == 78 { 133 } else if c == 95 { 160 } else if c == 76 { 8232 }
+    else if c == 80 { 8233 } else { -1 }
+  if simple >= 0 { one(simple) }
+  else if c == 120 || c == 117 || c == 85 {
+    let size = if c == 120 { 2 } else if c == 117 { 4 } else { 8 }
+    let code = for k in 0..size |0| |v| {
+      let h = __hex_value(__byte(d, at + 2 + k))
+      if v < 0 || h < 0 { -1 } else { v * 16 + h }
+    }
+    let written = "`\\" + from_code(c as f64) + "`"
+    if code < 0 { __text_fail(written + " needs " + size + " hex digits", at) }
+    else if (code >= 55296 && code <= 57343) || code > 1114111 { __text_fail("`" + d.slice(at, at + 2 + size).to_text_lossy() + "` isn't a character's code", at) }
+    else { __Text { text: from_code(code as f64), at: at + 2 + size, error: "", err: 0 } }
+  }
+  else { __text_fail("unknown escape `\\" + (if c >= 33 && c < 127 { from_code(c as f64) } else { "" }) + "`", at) }
+}
+
+// Past the line break at `at` inside a quoted scalar, and the lines with nothing on them
+// after it: what they fold to (a space for none, a line break for each otherwise, or
+// nothing after an escaped line break), and where the next line's text starts.
+f __folded(d: bytes, at: i32, escaped: boolean): __Text = {
+  let start = __Text { text: "", at: __ws(d, __past_break(d, at)), error: "", err: 0 }
+  let empties = while __break(__byte(d, e.at)) |start| |e| __Text { text: e.text + "\n", at: __ws(d, __past_break(d, e.at)), error: "", err: 0 }
+  __Text { text: if empties.text == "" && !escaped { " " } else { empties.text }, at: empties.at, error: "", err: 0 }
+}
+
+// A quoted scalar at `at` (its quote): single-quoted, where `''` is a quote, or double-quoted,
+// with escapes. Either can go on over lines, which fold as a plain scalar's do.
+f __quoted(d: bytes, at: i32): __Text = {
+  let q = __byte(d, at)
+  let single = q == 39
+  let start = __Q { text: "", i: at + 1, from: at + 1, done: false, error: "", err: 0 }
+  let piece = f(s: __Q, end: i32): string = d.slice(s.from, end).to_text_lossy()
+  let r = while !s.done |start| |s| {
+    let b = __byte(d, s.i)
+    if b < 0 { __Q { text: s.text, i: s.i, from: s.from, done: true, error: "a quoted scalar that's never closed", err: at } }
+    else if single && b == 39 && __byte(d, s.i + 1) == 39 { __Q { text: s.text + piece(s, s.i) + "'", i: s.i + 2, from: s.i + 2, done: false, error: "", err: 0 } }
+    else if b == q { __Q { text: s.text + piece(s, s.i), i: s.i + 1, from: s.i + 1, done: true, error: "", err: 0 } }
+    else if !single && b == 92 && __break(__byte(d, s.i + 1)) {
+      let fold = __folded(d, s.i + 1, true)
+      __Q { text: s.text + piece(s, s.i) + fold.text, i: fold.at, from: fold.at, done: false, error: "", err: 0 }
+    }
+    else if !single && b == 92 {
+      let e = __escape(d, s.i)
+      if e.error != "" { __Q { text: s.text, i: s.i, from: s.from, done: true, error: e.error, err: e.err } }
+      else { __Q { text: s.text + piece(s, s.i) + e.text, i: e.at, from: e.at, done: false, error: "", err: 0 } }
+    }
+    else if __break(b) {
+      // Whitespace before a line break isn't part of the text.
+      let kept = piece(s, s.i).trim_end()
+      let fold = __folded(d, s.i, false)
+      if __marker(d, fold.at) { __Q { text: s.text, i: s.i, from: s.from, done: true, error: "a quoted scalar that's never closed", err: at } }
+      else { __Q { text: s.text + kept + fold.text, i: fold.at, from: fold.at, done: false, error: "", err: 0 } }
+    }
+    else { __Q { text: s.text, i: s.i + 1, from: s.from, done: false, error: "", err: 0 } }
+  }
+  if r.error != "" { __text_fail(r.error, r.err) } else { __Text { text: r.text, at: r.i, error: "", err: 0 } }
+}
+
+// Where a plain scalar's text on the line at `at` ends: at the line's end, at `: ` (`:` and
+// whitespace), at ` #`, or in a flow collection at `,`, `[`, `]`, `{`, `}` or `:` before one.
+// Whitespace before where it ends isn't part of it.
+f __plain_end(d: bytes, at: i32, flow: boolean): i32 = {
+  let stops = f(i: i32): boolean = {
+    let b = __byte(d, i)
+    b < 0 || __break(b)
+      || (b == 58 && (__space_after(__byte(d, i + 1)) || (flow && __flow_char(__byte(d, i + 1)))))
+      || __comment_at(d, i)
+      || (flow && __flow_char(b))
+  }
+  let end = while !stops(i) |at| |i| i + 1
+  while e > at && __blank(__byte(d, e - 1)) |end| |e| e - 1
+}
+
+// A plain scalar at `at`, in a node whose parent is indented `n`: its text on this line,
+// and on the lines after that are indented more than `n` (any lines, in a flow
+// collection), each joined by a space, or by a line break for each line with nothing on it
+// between them. A comment ends it.
+f __plain(d: bytes, at: i32, n: i32, flow: boolean): __Text = {
+  let first = __plain_end(d, at, flow)
+  let start = __Text { text: d.slice(at, first).to_text_lossy(), at: first, error: "", err: 0 }
+  // Whether the text goes on to the next line: only spaces are left on this one.
+  let more = f(t: __Text): boolean = {
+    let r = __ws(d, t.at)
+    if !__break(__byte(d, r)) { false }
+    else {
+      let next = __blank_lines(d, r)
+      let m = __indent(d, next)
+      next < d.length() && m >= 0 && (flow || m > n) && !__comment_at(d, next)
+        && __plain_end(d, next, flow) > next
+    }
+  }
+  while more(t) |start| |t| {
+    let next = __blank_lines(d, __ws(d, t.at))
+    // (Lines with nothing on them were skipped: count the breaks.)
+    let breaks = for b in d.slice(t.at, next).to_array() where b == 10 |0| |c| c + 1
+    let joint = if breaks <= 1 { " " } else { "\n".repeat(breaks - 1) }
+    let end = __plain_end(d, next, flow)
+    __Text { text: t.text + joint + d.slice(next, end).to_text_lossy(), at: end, error: "", err: 0 }
+  }
+}
+
+// ---- Block scalars ----
+
+// Where reading a block scalar's lines is: its text so far, how many lines with nothing on
+// them are waiting, whether the last line with text was more indented (`more`), whether there
+// was one (`texts`), where its content is indented (`ci`, -1 until the first line with text
+// says), the line being read, and where the last line read ended.
+struct __B { text: string, empty: i32, more: boolean, texts: boolean, ci: i32, line: i32, end: i32, done: boolean }
+
+// A block scalar at `at` (its `|` or `>`), in a node whose parent is indented `n`. `|` keeps
+// line breaks; `>` folds a line break between two lines of text to a space. A digit says
+// how much more than `n` its content is indented (otherwise its first line with text does);
+// `-` drops the line breaks at its end, `+` keeps them all, and neither keeps one.
+f __block_scalar(d: bytes, at: i32, n: i32): __Text = {
+  let literal = __byte(d, at) == 124
+  let a = __byte(d, at + 1)
+  let b = __byte(d, at + 2)
+  let chomp_of = f(c: i32): i32 = if c == 45 { 1 } else if c == 43 { 2 } else { 0 }
+  let digit_of = f(c: i32): i32 = if c >= 49 && c <= 57 { c - 48 } else { 0 }
+  let chomp = if chomp_of(a) > 0 { chomp_of(a) } else { chomp_of(b) }
+  let digit = if digit_of(a) > 0 { digit_of(a) } else { digit_of(b) }
+  let header = 1 + (if chomp_of(a) > 0 || digit_of(a) > 0 { 1 } else { 0 }) + (if chomp_of(b) > 0 || digit_of(b) > 0 { 1 } else { 0 })
+  let after = __rest(d, at + header)
+  if !__space_after(__byte(d, at + header)) || !(__break(__byte(d, after)) || after >= d.length()) {
+    __text_fail("expected the end of the line after a block scalar's `" + (if literal { "|" } else { ">" }) + "`", at + header)
+  } else {
+    let explicit = if digit > 0 { (if n < 0 { 0 } else { n }) + digit } else { -1 }
+    let start = __B { text: "", empty: 0, more: false, texts: false, ci: explicit, line: __past_break(d, after), end: after, done: after >= d.length() }
+    let r = while !s.done |start| |s| {
+      let spaces = while __byte(d, i) == 32 |s.line| |i| i + 1
+      let count = spaces - s.line
+      let eol = __line_end(d, spaces)
+      let only_spaces = eol == spaces
+      let ci = if s.ci < 0 && !only_spaces { count } else { s.ci }
+      let next = __past_break(d, eol)
+      let last = next == eol
+      let { text, empty, more, texts, line, end } = s
+      if s.line >= d.length() { __B { text, empty, more, texts, ci: s.ci, line, end, done: true } }
+      else if only_spaces && (ci < 0 || count <= ci) {
+        // A line with nothing on it.
+        __B { text, empty: empty + 1, more, texts, ci: s.ci, line: next, end: eol, done: last }
+      }
+      else if count < ci || ci <= n || (ci == 0 && __marker(d, spaces)) { __B { text, empty, more, texts, ci, line, end, done: true } }
+      else {
+        let content = d.slice(s.line + ci, eol).to_text_lossy()
+        let indented = __blank(__byte(d, s.line + ci))
+        let joint = if !texts { "\n".repeat(empty) }
+          else if !literal && !more && !indented { if empty == 0 { " " } else { "\n".repeat(empty) } }
+          else { "\n".repeat(empty + 1) }
+        __B { text: text + joint + content, empty: 0, more: indented, texts: true, ci, line: next, end: eol, done: last }
+      }
+    }
+    // The line break after the last line with text, and those of the lines with nothing on
+    // them after it.
+    let broke = r.texts && r.end < d.length()
+    let tail = if chomp == 1 || !r.texts { "" } else if chomp == 0 { if broke { "\n" } else { "" } }
+      else { (if broke { "\n" } else { "" }) + "\n".repeat(if r.end < d.length() { r.empty } else { if r.empty > 0 { r.empty - 1 } else { 0 } }) }
+    let kept_empty = if chomp == 2 && !r.texts { "\n".repeat(r.empty) } else { "" }
+    __Text { text: r.text + tail + kept_empty, at: r.end, error: "", err: 0 }
+  }
+}
+
+// ---- Properties: anchors and tags ----
+
+// A node's anchor (`&name`) and tag (`!!int`), as far as `at`; the tag is its name in
+// YAML's own tags (`int`), or `!` for the tag that makes a scalar a string.
+struct __Props { anchor: string, tag: string, at: i32, error: string, err: i32 }
+
+// Where a name after `&`, `*` or `!` ends.
+f __name_end(d: bytes, at: i32): i32 =
+  while i < d.length() && !__space_after(d[i] as i32) && !__flow_char(d[i] as i32) |at| |i| i + 1
+
+// The properties at `at`, and past them and the whitespace after.
+f __props(d: bytes, at: i32): __Props = {
+  let start = __Props { anchor: "", tag: "", at: __ws(d, at), error: "", err: 0 }
+  let more = f(p: __Props): boolean = p.error == "" && (__byte(d, p.at) == 38 || __byte(d, p.at) == 33)
+  while more(p) |start| |p| {
+    let end = __name_end(d, p.at + 1)
+    let name = d.slice(p.at + 1, end).to_text_lossy()
+    let next = __ws(d, end)
+    if __byte(d, p.at) == 38 {
+      if name == "" { __Props { anchor: "", tag: "", at: p.at, error: "an anchor needs a name after `&`", err: p.at } }
+      else if p.anchor != "" { __Props { anchor: "", tag: "", at: p.at, error: "a node with two anchors", err: p.at } }
+      else { __Props { anchor: name, tag: p.tag, at: next, error: "", err: 0 } }
+    } else {
+      let core = if name == "" { "!" }
+        else if name.starts_with("!") { name.slice(1, name.length()) }
+        else if name.starts_with("<tag:yaml.org,2002:") && name.ends_with(">") { name.slice(19, name.length() - 1) }
+        else { "" }
+      let known = ["str", "int", "float", "bool", "null", "map", "seq", "!"]
+      if p.tag != "" { __Props { anchor: "", tag: "", at: p.at, error: "a node with two tags", err: p.at } }
+      else if core == "" { __Props { anchor: "", tag: "", at: p.at, error: "the tag `!" + name + "` isn't supported (only YAML's own, like `!!str`)", err: p.at } }
+      else if !known.contains(core) { __Props { anchor: "", tag: "", at: p.at, error: "the tag `!" + name + "` isn't supported", err: p.at } }
+      else { __Props { anchor: p.anchor, tag: core, at: next, error: "", err: 0 } }
+    }
+  }
+}
+
+// The value of a scalar `text` with `tag` ("" for none): a plain scalar's by the core schema,
+// a quoted one's a string, and a tagged one's what its tag says (or an error).
+f __scalar(text: string, plain: boolean, tag: string, at: i32, end: i32, anchors: Map<string, Json>): __Got = {
+  let resolved = if plain && tag != "str" && tag != "!" { __resolve(text) } else { __Val { value: Json::String { value: text }, error: "" } }
+  let typed = if tag == "int" || tag == "float" || tag == "bool" || tag == "null" { __resolve(text) } else { resolved }
+  let fits = match typed.value {
+    Json::Number { value } => tag == "float" || (tag == "int" && (value == value) && value % 1.0 == 0.0 && !text.contains(".")),
+    Json::Bool { value } => tag == "bool",
+    Json::Null => tag == "null",
+    _ => false,
+  }
+  let word = if tag == "int" { "an integer" } else if tag == "float" { "a number" } else if tag == "bool" { "a boolean" } else { "null" }
+  if typed.error != "" { __fail(typed.error, at, anchors) }
+  else if tag == "map" || tag == "seq" { __fail("a scalar can't be tagged `!!" + tag + "`", at, anchors) }
+  else if (tag == "int" || tag == "float" || tag == "bool" || tag == "null") && !fits { __fail("`" + text + "` isn't " + word + ", as its tag `!!" + tag + "` says", at, anchors) }
+  else { __Got { value: typed.value, at: end, text, scalar: true, anchors, error: "", err: 0 } }
+}
+
+// `got` with its properties: its tag checked against a mapping or sequence, and the node
+// named by its anchor.
+f __with_props(got: __Got, props: __Props, at: i32): __Got =
+  if got.error != "" { got }
+  else {
+    let wrong = match got.value {
+      Json::Object { fields } => props.tag != "" && props.tag != "map",
+      Json::Array { items } => props.tag != "" && props.tag != "seq",
+      _ => false,
+    }
+    let { value, at: end, text, scalar, anchors } = got
+    if wrong && !scalar { __fail("a " + (if props.tag == "seq" { "mapping" } else { "sequence" }) + " can't be tagged `!!" + props.tag + "`", at, anchors) }
+    else if props.anchor == "" { __Got { value, at: end, text, scalar, anchors, error: "", err: 0 } }
+    else { __Got { value, at: end, text, scalar, anchors: anchors.set(props.anchor, value), error: "", err: 0 } }
+  }
+
+// The node an alias at `at` (its `*`) names.
+f __alias(d: bytes, at: i32, anchors: Map<string, Json>): __Got = {
+  let end = __name_end(d, at + 1)
+  let name = d.slice(at + 1, end).to_text_lossy()
+  match anchors.get(name) {
+    Option::Some { value } => __ok(value, end, anchors),
+    Option::None => __fail(if name == "" { "an alias needs a name after `*`" } else { "`*" + name + "` names no anchor before it" }, at, anchors),
+  }
+}
+
+// ---- Block nodes ----
+
+// Where an implicit key on the line at `at` ends (its `:`), or -1 when the line doesn't
+// start with one: a plain or quoted scalar on the line, then `:` and whitespace.
+f __key_end(d: bytes, at: i32): i32 = {
+  let b = __byte(d, at)
+  if b == 34 || b == 39 {
+    let q = __quoted(d, at)
+    let colon = __ws(d, q.at)
+    if q.error == "" && __line_end(d, at) > colon && __byte(d, colon) == 58 && __space_after(__byte(d, colon + 1)) { colon } else { -1 }
+  }
+  else if b < 0 || __flow_char(b) || b == 35 || b == 38 || b == 33 || b == 42 || b == 124 || b == 62 || (b == 45 && __space_after(__byte(d, at + 1))) { -1 }
+  else {
+    let end = __plain_end(d, at, false)
+    let colon = __ws(d, end)
+    if __byte(d, colon) == 58 && __space_after(__byte(d, colon + 1)) { colon } else { -1 }
+  }
+}
+
+// A node after `at` (past an indicator: `key:`, `- `, `---`), in a block whose parent is
+// indented `n`: on this line, or on the lines after it indented more than `n`, or nothing
+// (null). `compact`: a mapping or sequence can start on this line (after `- ` or `---`).
+// `seq_ok`: a sequence indented as much as its parent is this node (a mapping's value).
+f __node(d: bytes, at: i32, n: i32, anchors: Map<string, Json>, compact: boolean, seq_ok: boolean, depth: i32): __Got = {
+  let props = __props(d, at)
+  let p = props.at
+  let b = __byte(d, p)
+  let named = props.anchor != "" || props.tag != ""
+  if depth > 256 { __fail("nodes nested too deeply", at, anchors) }
+  else if props.error != "" { __fail(props.error, props.err, anchors) }
+  else if b < 0 || __break(b) || __comment_at(d, p) {
+    // Nothing more on this line: the node is on the lines after it, or is nothing.
+    let q = __skip(d, p)
+    let m = __indent(d, q)
+    if m >= 0 && !__spaces_before(d, q) { __fail("a tab in indentation (indent with spaces)", __line_start(d, q), anchors) }
+    else if m > n { __with_props(__node(d, q, n, anchors, true, false, depth + 1), props, p) }
+    else if m == n && seq_ok && __dash(d, q) { __with_props(__sequence(d, q, n, anchors, depth + 1), props, p) }
+    else { __with_props(__scalar("", true, props.tag, p, __rest(d, p), anchors), props, p) }
+  }
+  else if b == 124 || b == 62 {
+    let t = __block_scalar(d, p, n)
+    if t.error != "" { __fail(t.error, t.err, anchors) }
+    else { __with_props(__scalar(t.text, false, props.tag, p, t.at, anchors), props, p) }
+  }
+  else if compact && __dash(d, p) && !named { __sequence(d, p, p - __line_start(d, p), anchors, depth + 1) }
+  else if compact && __key_end(d, p) >= 0 { __with_props(__mapping(d, p, p - __line_start(d, p), anchors, depth + 1), props, p) }
+  else {
+    let got = if b == 42 {
+      if named { __fail("an alias can't have an anchor or a tag", p, anchors) } else { __alias(d, p, anchors) }
+    }
+    else { __with_props(__inline(d, p, n, props.tag, anchors, depth), props, p) }
+    let end = __rest(d, got.at)
+    let c = __byte(d, end)
+    if got.error != "" { got }
+    else if c < 0 || __break(c) { got }
+    else if c == 58 { __fail("a mapping can't start on the line of a key or of another node (put it on the next line, indented)", end, got.anchors) }
+    else if c == 45 && __dash(d, end) { __fail("a sequence can't start on the line of a key or of another node (put it on the next line, indented)", end, got.anchors) }
+    else { __fail("expected the end of the line, found " + __shown(d, end), end, got.anchors) }
+  }
+}
+
+// A scalar or flow collection on the line at `at`, in a node whose parent is indented `n`.
+f __inline(d: bytes, at: i32, n: i32, tag: string, anchors: Map<string, Json>, depth: i32): __Got = {
+  let b = __byte(d, at)
+  if b == 91 || b == 123 { __flow(d, at, anchors, depth + 1) }
+  else if b == 34 || b == 39 {
+    let t = __quoted(d, at)
+    if t.error != "" { __fail(t.error, t.err, anchors) } else { __scalar(t.text, false, tag, at, t.at, anchors) }
+  }
+  else if b == 64 || b == 96 { __fail(__shown(d, at) + " can't start a plain scalar (put it in quotes)", at, anchors) }
+  else if b == 93 || b == 125 || b == 44 { __fail("unexpected " + __shown(d, at) + " outside a flow collection", at, anchors) }
+  else if b == 63 && __space_after(__byte(d, at + 1)) { __fail("a complex key (`? `) isn't supported: keys are strings", at, anchors) }
+  else if b == 58 && __space_after(__byte(d, at + 1)) { __fail("expected a key before `:`", at, anchors) }
+  else if b == 37 && at == __line_start(d, at) { __fail("a directive (`%`) can only come before a document's `---`", at, anchors) }
+  else {
+    let t = __plain(d, at, n, false)
+    __scalar(t.text, true, tag, at, t.at, anchors)
+  }
+}
+
+// Where reading a block mapping or sequence is: its entries so far, the keys seen, the
+// merges (`<<`) and where the first one goes, and the next entry's place.
+struct __Coll {
+  fields: [Field],
+  items: [Json],
+  seen: Map<string, boolean>,
+  merges: [Json],
+  merge_at: i32,
+  anchors: Map<string, Json>,
+  at: i32,
+  done: boolean,
+  error: string,
+  err: i32,
+}
+
+f __coll_fail(error: string, err: i32, anchors: Map<string, Json>): __Coll =
+  __Coll { fields: [], items: [], seen: [:], merges: [], merge_at: 0, anchors, at: err, done: true, error, err }
+
+// Where the next entry of a block collection indented `n` is, after one that ended at
+// `at`: `at` and `done` when the collection has ended, or an error for a line indented more.
+struct __Next { at: i32, done: boolean, error: string, err: i32 }
+f __next_entry(d: bytes, at: i32, n: i32, what: string): __Next = {
+  let q = __skip(d, at)
+  let m = __indent(d, q)
+  if m >= 0 && !__spaces_before(d, q) { __Next { at: q, done: true, error: "a tab in indentation (indent with spaces)", err: __line_start(d, q) } }
+  else if m > n { __Next { at: q, done: true, error: "this line is indented more than the " + what + " it's in", err: q } }
+  else if m == n { __Next { at: q, done: false, error: "", err: 0 } }
+  else { __Next { at, done: true, error: "", err: 0 } }
+}
+
+// The key at `at`, in a block mapping, and past its `:`.
+f __block_key(d: bytes, at: i32, anchors: Map<string, Json>): __Got = {
+  let b = __byte(d, at)
+  let colon = __key_end(d, at)
+  if b == 63 && __space_after(__byte(d, at + 1)) { __fail("a complex key (`? `) isn't supported: keys are strings", at, anchors) }
+  else if b == 91 || b == 123 { __fail("a flow collection as a key isn't supported: keys are strings", at, anchors) }
+  else if b == 42 { __fail("an alias as a key isn't supported", at, anchors) }
+  else if __dash(d, at) { __fail("a sequence item where the mapping's next key was expected", at, anchors) }
+  else if colon < 0 { __fail("expected a key and `:`, found " + __shown(d, at), at, anchors) }
+  else if b == 34 || b == 39 {
+    let t = __quoted(d, at)
+    __Got { value: Json::String { value: t.text }, at: colon + 1, text: t.text, scalar: true, anchors, error: "", err: 0 }
+  }
+  else {
+    let text = d.slice(at, __plain_end(d, at, false)).to_text_lossy()
+    // A plain `<<` is a merge key; marked by not being a scalar.
+    __Got { value: Json::Null, at: colon + 1, text, scalar: text != "<<", anchors, error: "", err: 0 }
+  }
+}
+
+// The mappings a merge key's value gives, earlier ones first, or an error.
+f __merge_sources(value: Json): [Json] = match value {
+  Json::Object { fields } => [value],
+  Json::Array { items } => if items.all(f(item) = item is Json::Object) { items } else { [] },
+  _ => [],
+}
+
+// A block mapping at `at` (its first key), indented `n`.
+f __mapping(d: bytes, at: i32, n: i32, anchors: Map<string, Json>, depth: i32): __Got = {
+  let start = __Coll { fields: [], items: [], seen: [:], merges: [], merge_at: -1, anchors, at, done: false, error: "", err: 0 }
+  let r = while !c.done |start| |c| {
+    let { fields, seen, merges, merge_at, anchors, at: here } = c
+    let key = __block_key(d, here, anchors)
+    if key.error != "" { __coll_fail(key.error, key.err, key.anchors) }
+    else if seen.get_or(key.text, false) { __coll_fail("`" + key.text + "` is defined twice", here, key.anchors) }
+    else {
+      let value = __node(d, key.at, n, key.anchors, false, true, depth + 1)
+      let next = __next_entry(d, value.at, n, "mapping")
+      let sources = __merge_sources(value.value)
+      if value.error != "" { __coll_fail(value.error, value.err, value.anchors) }
+      else if next.error != "" { __coll_fail(next.error, next.err, value.anchors) }
+      else if !key.scalar && sources.length() == 0 { __coll_fail("a merge key's (`<<`) value must be a mapping, or a sequence of them", key.at, value.anchors) }
+      else if !key.scalar {
+        __Coll { fields, items: [], seen: seen.set(key.text, true), merges: sources, merge_at: fields.length(), anchors: value.anchors, at: next.at, done: next.done, error: "", err: 0 }
+      }
+      else {
+        __Coll { fields: fields.push(Field { key: key.text, value: value.value }), items: [], seen: seen.set(key.text, true), merges, merge_at, anchors: value.anchors, at: next.at, done: next.done, error: "", err: 0 }
+      }
+    }
+  }
+  if r.error != "" { __fail(r.error, r.err, r.anchors) }
+  else { __ok(Json::Object { fields: __merged(r.fields, r.seen, r.merges, r.merge_at) }, r.at, r.anchors) }
+}
+
+// `fields` with what `merges` give that they don't have, where the merge key was (the
+// first of `merges` wins over those after it).
+f __merged(fields: [Field], seen: Map<string, boolean>, merges: [Json], merge_at: i32): [Field] =
+  if merges.length() == 0 { fields }
+  else {
+    let start: Map<string, boolean> = [:]
+    let added = for source in merges |[]| |acc| match source {
+      Json::Object { fields: theirs } => for field in theirs where !seen.get_or(field.key, false) && !acc.any(f(a) = a.key == field.key) |acc| |got| got.push(field),
+      _ => acc,
+    }
+    fields.slice(0, merge_at) + added + fields.slice(merge_at, fields.length())
+  }
+
+// A block sequence at `at` (its first `-`), indented `n`.
+f __sequence(d: bytes, at: i32, n: i32, anchors: Map<string, Json>, depth: i32): __Got = {
+  let start = __Coll { fields: [], items: [], seen: [:], merges: [], merge_at: -1, anchors, at, done: false, error: "", err: 0 }
+  let r = while !c.done |start| |c| {
+    let { items, anchors, at: here } = c
+    if !__dash(d, here) { __coll_fail("expected a sequence item (`- `), found " + __shown(d, here), here, anchors) }
+    else {
+      let item = __node(d, here + 1, n, anchors, true, false, depth + 1)
+      let next = __next_entry(d, item.at, n, "sequence")
+      if item.error != "" { __coll_fail(item.error, item.err, item.anchors) }
+      else if next.error != "" { __coll_fail(next.error, next.err, item.anchors) }
+      else {
+        // A line indented as much that isn't an item ends it (a mapping's next key).
+        let done = next.done || !__dash(d, next.at)
+        __Coll { fields: [], items: items.push(item.value), seen: [:], merges: [], merge_at: -1, anchors: item.anchors, at: if done && !next.done { item.at } else { next.at }, done, error: "", err: 0 }
+      }
+    }
+  }
+  if r.error != "" { __fail(r.error, r.err, r.anchors) } else { __ok(Json::Array { items: r.items }, r.at, r.anchors) }
+}
+
+// ---- Flow collections ----
+
+// A node in a flow collection at `at` (past whitespace, line breaks and comments): nothing
+// (null) before `,`, `]`, `}` or `:`.
+f __flow_node(d: bytes, at: i32, anchors: Map<string, Json>, depth: i32): __Got = {
+  let props = __props(d, __skip(d, at))
+  let p = __skip(d, props.at)
+  let b = __byte(d, p)
+  let named = props.anchor != "" || props.tag != ""
+  if props.error != "" { __fail(props.error, props.err, anchors) }
+  else if b == 42 { if named { __fail("an alias can't have an anchor or a tag", p, anchors) } else { __alias(d, p, anchors) } }
+  else if b == 91 || b == 123 { __with_props(__flow(d, p, anchors, depth + 1), props, p) }
+  else if b == 34 || b == 39 {
+    let t = __quoted(d, p)
+    if t.error != "" { __fail(t.error, t.err, anchors) } else { __with_props(__scalar(t.text, false, props.tag, p, t.at, anchors), props, p) }
+  }
+  else if b < 0 || b == 44 || b == 93 || b == 125 || (b == 58 && (__space_after(__byte(d, p + 1)) || __flow_char(__byte(d, p + 1)))) {
+    __with_props(__scalar("", true, props.tag, p, p, anchors), props, p)
+  }
+  else if b == 63 && __space_after(__byte(d, p + 1)) { __fail("a complex key (`? `) isn't supported: keys are strings", p, anchors) }
+  else {
+    let t = __plain(d, p, -1, true)
+    __with_props(__scalar(t.text, true, props.tag, p, t.at, anchors), props, p)
+  }
+}
+
+// A flow collection at `at` (its `[` or `{`): entries with `,` between them (and maybe after
+// the last), over any number of lines. A `key: value` in a sequence is a mapping of one key;
+// a key with no `:` in a mapping is null.
+f __flow(d: bytes, at: i32, anchors: Map<string, Json>, depth: i32): __Got = {
+  let mapping = __byte(d, at) == 123
+  let close = if mapping { 125 } else { 93 }
+  let what = if mapping { "a flow mapping" } else { "a flow sequence" }
+  let start = __Coll { fields: [], items: [], seen: [:], merges: [], merge_at: -1, anchors, at: __skip(d, at + 1), done: false, error: "", err: 0 }
+  let r = if depth > 256 { __coll_fail("nodes nested too deeply", at, anchors) } else {
+    while !c.done |start| |c| {
+      let { fields, items, seen, anchors, at: here } = c
+      if __byte(d, here) == close { __Coll { fields, items, seen, merges: [], merge_at: -1, anchors, at: here + 1, done: true, error: "", err: 0 } }
+      else if here >= d.length() { __coll_fail(what + " that's never closed", at, anchors) }
+      else {
+        let first = __flow_node(d, here, anchors, depth + 1)
+        let colon = __skip(d, first.at)
+        // `:` after a key: with whitespace or a flow indicator after it, or right after a quoted key.
+        let quoted = __byte(d, here) == 34 || __byte(d, here) == 39
+        let paired = __byte(d, colon) == 58 && (__space_after(__byte(d, colon + 1)) || __flow_char(__byte(d, colon + 1)) || quoted)
+        let second = if paired { __flow_node(d, colon + 1, first.anchors, depth + 1) } else { first }
+        let after = __skip(d, second.at)
+        let b = __byte(d, after)
+        if first.error != "" { __coll_fail(first.error, first.err, first.anchors) }
+        else if second.error != "" { __coll_fail(second.error, second.err, second.anchors) }
+        else if (paired || mapping) && !first.scalar { __coll_fail("a key that isn't a scalar isn't supported: keys are strings", here, second.anchors) }
+        else if b != 44 && b != close { __coll_fail("expected `,` or `" + from_code(close as f64) + "` in " + what + ", found " + __shown(d, after), after, second.anchors) }
+        else {
+          let next = if b == 44 { __skip(d, after + 1) } else { after }
+          let value = if paired { second.value } else { Json::Null }
+          if mapping && seen.get_or(first.text, false) { __coll_fail("`" + first.text + "` is defined twice", here, second.anchors) }
+          else if mapping { __Coll { fields: fields.push(Field { key: first.text, value }), items, seen: seen.set(first.text, true), merges: [], merge_at: -1, anchors: second.anchors, at: next, done: false, error: "", err: 0 } }
+          else if paired { __Coll { fields, items: items.push(Json::Object { fields: [Field { key: first.text, value }] }), seen, merges: [], merge_at: -1, anchors: second.anchors, at: next, done: false, error: "", err: 0 } }
+          else { __Coll { fields, items: items.push(first.value), seen, merges: [], merge_at: -1, anchors: second.anchors, at: next, done: false, error: "", err: 0 } }
+        }
+      }
+    }
+  }
+  if r.error != "" { __fail(r.error, r.err, r.anchors) }
+  else if mapping { __ok(Json::Object { fields: r.fields }, r.at, r.anchors) }
+  else { __ok(Json::Array { items: r.items }, r.at, r.anchors) }
+}
+
+// ---- Documents ----
+
+// Where reading the documents is: those read, where each starts, and the next one's place.
+struct __Docs { docs: [Json], starts: [i32], at: i32, done: boolean, error: string, err: i32 }
+
+f __docs_fail(error: string, err: i32): __Docs = __Docs { docs: [], starts: [], at: err, done: true, error, err }
+
+// The line and column of byte `at` of `d`, counted from 1.
+struct __Place { line: i32, column: i32 }
+f __place(d: bytes, at: i32): __Place =
+  for i in 0..at |__Place { line: 1, column: 1 }| |p| {
+    let b = d[i] as i32
+    if b == 10 { __Place { line: p.line + 1, column: 1 } }
+    else if b < 128 || b >= 192 { __Place { line: p.line, column: p.column + 1 } }
+    else { p }
+  }
+
+// Past what can end a document marker's line (`...`), or an error.
+f __after_marker(d: bytes, at: i32): i32 = __rest(d, at)
+
+// The documents in `d`.
+f __read(d: bytes): __Docs = {
+  let start = __Docs { docs: [], starts: [], at: 0, done: false, error: "", err: 0 }
+  while !s.done |start| |s| {
+    let { docs, starts } = s
+    let q = __skip(d, s.at)
+    let directive = __byte(d, q) == 37 && __line_start(d, q) == q
+    if q >= d.length() { __Docs { docs, starts, at: q, done: true, error: "", err: 0 } }
+    else if directive && d.slice(q, __line_end(d, q)).to_text_lossy().starts_with("%TAG") { __docs_fail("a `%TAG` directive isn't supported", q) }
+    else if directive { __Docs { docs, starts, at: __line_end(d, q), done: false, error: "", err: 0 } }
+    else if __marker(d, q) && __byte(d, q) == 46 {
+      let end = __after_marker(d, q + 3)
+      if __break(__byte(d, end)) || end >= d.length() { __Docs { docs, starts, at: end, done: false, error: "", err: 0 } }
+      else { __docs_fail("expected the end of the line after `...`, found " + __shown(d, end), end) }
+    }
+    else {
+      let explicit = __marker(d, q)
+      let doc = __node(d, if explicit { q + 3 } else { q }, -1, [:], !explicit, false, 0)
+      let end = __skip(d, doc.at)
+      if doc.error != "" { __docs_fail(doc.error, doc.err) }
+      else if end < d.length() && !__marker(d, end) && __key_end(d, end) >= 0 && (doc.value is Json::Array) { __docs_fail("a mapping's key where the sequence's next item (`- `) was expected", end) }
+      else if end < d.length() && !__marker(d, end) { __docs_fail("expected a new document (`---`) or the end, found " + __shown(d, end), end) }
+      else { __Docs { docs: docs.push(doc.value), starts: starts.push(q), at: end, done: false, error: "", err: 0 } }
+    }
+  }
+}
+
+// The text's bytes, without a byte order mark at the start.
+f __bytes(text: string): bytes = {
+  let all = text.to_bytes()
+  if all.length() >= 3 && all[0] == 239 && all[1] == 187 && all[2] == 191 { all.slice(3, all.length()) } else { all }
+}
+
+f __error(d: bytes, reason: string, at: i32): YamlError = {
+  let p = __place(d, at)
+  YamlError { reason, line: p.line, column: p.column }
+}
+
+// The values of each document in YAML `text`, as `---` separates them. A document with
+// nothing in it is null; text with no documents gives none.
+pub f parse_all(text: string): Result<[Json], YamlError> = {
+  let d = __bytes(text)
+  let r = __read(d)
+  if r.error != "" { Result::Err { error: __error(d, r.error, r.err) } } else { Result::Ok { value: r.docs } }
+}
+
+// The value YAML `text` holds: its mappings objects, its sequences arrays, and its scalars
+// what YAML 1.2's core schema makes them. Text of more than one document is an error (read
+// it with `parse_all`); text with none is null.
+pub f parse(text: string): Result<Json, YamlError> = {
+  let d = __bytes(text)
+  let r = __read(d)
+  if r.error != "" { Result::Err { error: __error(d, r.error, r.err) } }
+  else if r.docs.length() > 1 { Result::Err { error: __error(d, "more than one document (read them with `parse_all`)", r.starts[1]) } }
+  else if r.docs.length() == 0 { Result::Ok { value: Json::Null } }
+  else { Result::Ok { value: r.docs[0] } }
+}
+
+// ---- Writing ----
+
+// Whether `s` can be written without quotes and read back as the same string: by YAML 1.2,
+// and by YAML 1.1 readers too (`yes`, `on`, numbers with a leading zero or `_`, dates).
+f __plain_ok(s: string): boolean = {
+  let cs = s.to_bytes().to_array()
+  let first = if cs.length() > 0 { cs[0] as i32 } else { -1 }
+  let last = if cs.length() > 0 { cs[cs.length() - 1] as i32 } else { -1 }
+  let lower = s.to_lowercase()
+  let words = ["yes", "no", "on", "off", "y", "n", "true", "false", "null", "~"]
+  let indicator = "-?:,[]{}#&*!|>'\"%@` \t".to_bytes().to_array().any(f(b) = b as i32 == first)
+  let numeric = __is_digit(first) || ((first == 43 || first == 45 || first == 46) && cs.length() > 1 && __is_digit(cs[1] as i32))
+  s != "" && !indicator && !numeric && !words.contains(lower) && !lower.starts_with(".inf") && !lower.starts_with(".nan")
+    && last != 32 && last != 9 && last != 58
+    && !s.contains(": ") && !s.contains(" #") && !s.contains("\t") && !s.starts_with("...")
+    && cs.all(f(b) = b as i32 >= 32 && b as i32 != 127)
+    && !s.contains("\u{85}") && !s.contains("\u{2028}") && !s.contains("\u{2029}") && !s.contains("\u{FEFF}")
+    && (match __resolve(s) { __Val { value: Json::String { value }, error } => error == "", _ => false })
+}
+
+// `s` in double quotes, with what has to be escaped escaped.
+f __quote(s: string): string = {
+  let escaped = for c in s.chars() {
+    let code = c.code()
+    if c == "\"" { "\\\"" } else if c == "\\" { "\\\\" } else if c == "\n" { "\\n" } else if c == "\t" { "\\t" }
+    else if c == "\r" { "\\r" } else if code == 133 { "\\N" } else if code == 8232 { "\\L" } else if code == 8233 { "\\P" }
+    else if code == 65279 { "\\uFEFF" }
+    else if code < 32 || code == 127 { "\\x" + [code].to_bytes().to_hex().to_uppercase() }
+    else { c }
+  }
+  "\"" + escaped.join("") + "\""
+}
+
+// A string as a scalar on one line: plain when it can be, quoted otherwise.
+f __string(s: string): string = if __plain_ok(s) { s } else { __quote(s) }
+
+// A number as YAML writes it: an integer when it's a whole one it can hold exactly.
+f __number(n: number): string =
+  if n != n { ".nan" }
+  else if n == 1.0 / 0.0 { ".inf" }
+  else if n == -1.0 / 0.0 { "-.inf" }
+  else if n % 1 == 0 && n < 9007199254740992 && n > -9007199254740992 { "" + n }
+  else {
+    let t = "" + n
+    if t.contains(".") || t.contains("e") { t } else { t + ".0" }
+  }
+
+// Whether `s` is written as a literal block scalar (`|`): it has a line break, nothing
+// that has to be escaped, and its first line with text doesn't start with whitespace.
+f __literal_ok(s: string): boolean = {
+  let lines = s.split("\n")
+  let texts = for line in lines where line != "" { line }
+  s.contains("\n") && texts.length() > 0 && !texts[0].starts_with(" ") && !texts[0].starts_with("\t")
+    && s.chars().all(f(c) = c == "\n" || c == "\t" || (c.code() >= 32 && c.code() != 127 && c.code() != 133 && c.code() != 8232 && c.code() != 8233 && c.code() != 65279))
+}
+
+// `s` as a literal block scalar: its header (`|`, `|-` for no line break at the end, `|+`
+// for more than one), then its lines.
+f __literal(s: string): [string] = {
+  let ends = while e < s.length() && s.slice(s.length() - e - 1, s.length() - e) == "\n" |0| |e| e + 1
+  let header = if ends == 0 { "|-" } else if ends == 1 { "|" } else { "|+" }
+  let body = s.slice(0, s.length() - (if ends > 0 { 1 } else { 0 }))
+  [header] + body.split("\n")
+}
+
+// What's written for a value that's one line: a scalar, or an empty collection.
+f __inline_text(value: Json): string = match value {
+  Json::Null => "null",
+  Json::Bool { value } => if value { "true" } else { "false" },
+  Json::Number { value } => __number(value),
+  Json::String { value } => __string(value),
+  Json::Array { items } => "[]",
+  Json::Object { fields } => "{}",
+}
+
+// Whether `value` takes lines of its own: a mapping or sequence with something in it, or a
+// string written as a literal block scalar.
+f __is_block(value: Json): boolean = match value {
+  Json::Array { items } => items.length() > 0,
+  Json::Object { fields } => fields.length() > 0,
+  Json::String { value } => __literal_ok(value),
+  _ => false,
+}
+
+f __indented(lines: [string]): [string] = for line in lines { if line == "" { "" } else { "  " + line } }
+
+// `out` with `lines` after it, grown in place (`+` would copy it).
+f __append(out: [string], lines: [string]): [string] = for line in lines |out| |o| o.push(line)
+
+// The lines of a value that takes lines of its own (see `__is_block`), not indented.
+f __lines(value: Json): [string] = match value {
+  Json::String { value } => {
+    let [header, ...rest] = __literal(value)
+    __append([header], __indented(rest))
+  },
+  Json::Object { fields } => for field in fields |[]| |out| {
+    let key = __string(field.key)
+    if !__is_block(field.value) { out.push(key + ": " + __inline_text(field.value)) }
+    else {
+      let [first, ...rest] = __lines(field.value)
+      match field.value {
+        Json::String { value } => __append(out.push(key + ": " + first), rest),
+        _ => __append(out.push(key + ":").push("  " + first), __indented(rest)),
+      }
+    }
+  },
+  Json::Array { items } => for item in items |[]| |out| {
+    if !__is_block(item) { out.push("- " + __inline_text(item)) }
+    else {
+      let [first, ...rest] = __lines(item)
+      __append(out.push("- " + first), match item { Json::String { value } => rest, _ => __indented(rest) })
+    }
+  },
+  _ => [__inline_text(value)],
+}
+
+// `value` as a YAML document: mappings and sequences in block style, nested by indentation,
+// strings plain when they'd be read back as the same string and in quotes otherwise, and
+// strings of more than one line as literal block scalars (`|`).
+pub f stringify(value: Json): string =
+  (if __is_block(value) { __lines(value) } else { [__inline_text(value)] }).join("\n") + "\n"

@@ -1,0 +1,152 @@
+// The `yaml` module (docs/design/data-formats.md), on both backends: documents (most from
+// YAML 1.2's own examples) read into a `Json`, written back and read again, streams of
+// documents, each error with its place, and `Json` written as YAML.
+use yaml
+use json::{ Json, stringify }
+
+struct Input { none: string }
+
+// Read when it runs, so the checker can't work out what the texts are.
+let input = match Input::decode("{\"none\": \"\"}") { Result::Ok { value } => value, Result::Err { error } => Input { none: "" } }
+let none = input.none
+
+// Each document read, written, and read back the same.
+let good = for text in [
+  "- Mark McGwire\n- Sammy Sosa\n- Ken Griffey\n",
+  "hr:  65    # Home runs\navg: 0.278 # Batting average\nrbi: 147   # Runs Batted In\n",
+  "american:\n- Boston Red Sox\n- Detroit Tigers\nnational:\n- New York Mets\n- Chicago Cubs\n",
+  "-\n  name: Mark McGwire\n  hr:   65\n-\n  name: Sammy Sosa\n  hr:   63\n",
+  "- [name        , hr, avg  ]\n- [Mark McGwire, 65, 0.278]\n",
+  "Mark McGwire: {hr: 65, avg: 0.278}\nSammy Sosa: {\n    hr: 63,\n    avg: 0.288,\n  }\n",
+  "hr:\n- Mark McGwire\n# Following node labeled SS\n- &SS Sammy Sosa\nrbi:\n- *SS # Subsequent occurrence\n- Ken Griffey\n",
+  "---\n# Products purchased\n- item    : Super Hoop\n  quantity: 1\n- item    : Basketball\n  quantity: 4\n",
+  "# ASCII Art\n--- |\n  \\//||\\/||\n  // ||  ||__\n",
+  ">\n  Mark McGwire's\n  year was crippled\n  by a knee injury.\n",
+  ">\n Sammy Sosa completed another\n fine season with great stats.\n\n   63 Home Runs\n   0.288 Batting Average\n\n What a year!\n",
+  "name: Mark McGwire\naccomplishment: >\n  Mark set a major league\n  home run record in 1998.\nstats: |\n  65 Home Runs\n  0.278 Batting Average\n",
+  "unicode: \"Sosa did fine.\\u263A\"\ncontrol: \"\\b1998\\t1999\\t2000\\n\"\nhex esc: \"\\x0d\\x0a is \\r\\n\"\n\nsingle: '\"Howdy!\" he cried.'\nquoted: ' # Not a ''comment''.'\ntie-fighter: '|\\-*-/|'\n",
+  "plain:\n  This unquoted scalar\n  spans many lines.\n\nquoted: \"So does this\n  quoted scalar.\\n\"\n",
+  "canonical: 12345\ndecimal: +12345\noctal: 0o14\nhexadecimal: 0xC\n",
+  "canonical: 1.23015e+3\nexponential: 12.3015e+02\nfixed: 1230.15\nnegative infinity: -.inf\nnot a number: .nan\n",
+  "null:\nbooleans: [ true, false ]\nstring: '012345'\n",
+  "canonical: 2001-12-15T02:59:43.1Z\niso8601: 2001-12-14t21:59:43.10-05:00\ndate: 2002-12-14\n",
+  "not-date: !!str 2002-04-28\nnumber: !!int \"42\"\nfloat: !!float 1\nflag: !!bool \"true\"\nnothing: !!null ''\nnon-specific: ! 12\n",
+  "---\ninvoice: 34843\ndate   : 2001-01-23\nbill-to: &id001\n  given  : Chris\n  family : Dumars\n  address:\n    lines: |\n      458 Walkman Dr.\n      Suite #292\n    city    : Royal Oak\n    state   : MI\n    postal  : 48046\nship-to: *id001\nproduct:\n- sku         : BL394D\n  quantity    : 4\n  description : Basketball\n  price       : 450.00\ntax  : 251.42\ncomments:\n  Late afternoon is best.\n  Backup contact is Nancy\n  Billsmer @ 338-4338.\n",
+  "norway: NO\nyes: yes\non: off\noctal: 010\nunderscore: 1_000\ntime: 1:30\nversion: 1.10\nempty quoted: ''\ntilde: ~\nupper: [TRUE, False, NULL, .INF, -.Inf]\n",
+  "base: &base\n  image: alpine\n  restart: always\n  ports: [80]\nweb:\n  <<: *base\n  ports: [8080]\nworker:\n  name: w\n  <<: [*base, {extra: 1, image: busybox}]\n",
+  "strip: |-\n  text\nclip: |\n  text\n\nkeep: |+\n  text\n\nindented: |2\n    two more\n  here\nfolded keep: >+\n  a\n  b\n\nlast: x\n",
+  "flow: [a, [b, c], {d: e, f: [g]}, {}, [], \"x, y\", k: v]\nmap: {a: 1, b, 'c': [1, 2,\n  3], # comment\n  \"d\":4}\n",
+  "\u{FEFF}# leading comment\r\nkey: value # trailing\r\nother: 'x' \r\n...\r\n",
+  "a:\n- 1\n- 2\nb: 3\n\"quoted key\": 1\n'single': 2\n1: one\ntrue: yes\n",
+  "url: http://example.com:8080/path?q=1#frag\nkey:with:colons: x\ndash-start: -1x\nhash#inside: a#b\nemoji: 🦆 duck\n",
+  "just a string\n",
+  "",
+  "# nothing but a comment\n",
+  "--- 42\n",
+] { text + none }
+for text in good {
+  match yaml::parse(text) {
+    Result::Ok { value } => {
+      print(stringify(value))
+      let written = yaml::stringify(value)
+      match yaml::parse(written) {
+        Result::Ok { value: again } => print(if stringify(again) == stringify(value) { "read back the same" } else { "read back as " + stringify(again) + " from:\n" + written }),
+        Result::Err { error } => print("can't read back: " + error.message() + "\n" + written),
+      }
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// Streams of documents.
+let alls = for text in [
+  "---\na: 1\n---\nb: 2\n...\n--- text\n",
+  "%YAML 1.2\n---\nfirst\n...\n---\n...\n",
+  "",
+  "- just one\n",
+] { text + none }
+for text in alls {
+  match yaml::parse_all(text) {
+    Result::Ok { value } => print(stringify(Json::Array { items: value })),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// What isn't YAML (or isn't supported), and where.
+let bad = for text in [
+  "a: 1\na: 2\n",
+  "{a: 1, a: 2}\n",
+  "a: b: c\n",
+  "a:\n  b: 1\n   c: 2\n",
+  "a:\n\tb: 1\n",
+  "- a\nb: 1\n",
+  "a: 1\n- b\n",
+  "? complex\n: key\n",
+  "[a, b]: c\n",
+  "a: !Ref value\n",
+  "a: !!binary aGVsbG8=\n",
+  "a: *missing\n",
+  "a: &x [1, *x]\n",
+  "a: \"unclosed\n",
+  "a: 'unclosed\n",
+  "a: \"bad \\q escape\"\n",
+  "a: \"\\uD800\"\n",
+  "a: [1, 2\n",
+  "a: {b: 1\n",
+  "a: [1 2]\n",
+  "a: 9007199254740992\n",
+  "a: !!int 1.5\n",
+  "a: !!bool yes\n",
+  "a: !!map x\n",
+  "a: !!str [1]\n",
+  "a: @handle\n",
+  "a: |x\n  text\n",
+  "<<: 1\n",
+  "- a\n---\n- b\n",
+  "%TAG ! tag:example.com,2000:\n---\na: 1\n",
+  "key: value\n  more: x\n",
+  "a: 1\n\"é\": [x\n",
+] { text + none }
+for text in bad {
+  match yaml::parse(text) {
+    Result::Ok { value } => print("read: " + stringify(value)),
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// `Json` written as YAML, and read back.
+let outs = for text in [
+  "{\"name\":\"duck\",\"port\":8080,\"ratio\":0.5,\"debug\":false,\"none\":null,\"tags\":[\"a\",\"b\"],\"owner\":{\"name\":\"Tom\",\"since\":2020},\"empty\":{},\"list\":[]}",
+  "{\"strings\":[\"yes\",\"no\",\"true\",\"null\",\"~\",\"\",\"010\",\"1.5\",\"2024-01-01\",\" lead\",\"trail \",\"a: b\",\"a #b\",\"#x\",\"-x\",\"- x\",\"[x]\",\"é\",\"line\\nbreak\",\"tab\\there\",\"bell\\u0007\",\"...x\",\"@x\",\"x:\"]}",
+  "{\"text\":\"one\\ntwo\\n\",\"none\":\"one\\ntwo\",\"many\":\"one\\n\\n\",\"leading\":\"\\nafter\",\"indented\":\"  starts with spaces\\nx\\n\",\"items\":[\"a\\nb\\n\",{\"k\":\"v\\nw\"}]}",
+  "{\"numbers\":[1,-1,0.5,1e300,9007199254740992,-0.0,1e-7],\"nested\":[[1,[2,[]]],{\"a\":{\"b\":{}}}],\"keys\":{\"a b\":1,\"\":2,\"1\":3,\"true\":4,\"a:b\":5}}",
+  "\"just text\"",
+  "[1,{\"a\":[{\"b\":null}]}]",
+  "null",
+  "{}",
+] { text + none }
+for text in outs {
+  match json::parse(text) {
+    Result::Ok { value } => {
+      let written = yaml::stringify(value)
+      print(written + "--")
+      match yaml::parse(written) {
+        Result::Ok { value: again } => if stringify(again) != stringify(value) { print("read back as " + stringify(again)) },
+        Result::Err { error } => print("can't read back: " + error.message()),
+      }
+    },
+    Result::Err { error } => print(error.message()),
+  }
+}
+
+// A struct read from YAML through its `Json`.
+struct Owner { name: string, since: i32 }
+struct Config { name: string, port: i32, debug: Option<boolean>, tags: [string], owner: Owner }
+let config = "name: duck\nport: 8080\ntags: [a, b]\nowner:\n  name: Tom\n  since: 2020\n" + none
+match yaml::parse(config) {
+  Result::Ok { value } => match Config::from_json(value) {
+    Result::Ok { value } => print(value),
+    Result::Err { error } => print(error.message()),
+  },
+  Result::Err { error } => print(error.message()),
+}
