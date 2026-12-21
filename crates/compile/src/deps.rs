@@ -1,0 +1,768 @@
+//! Dependencies: the `[dependencies]` of a project's `duckstruct.toml`, each another project
+//! that `use name::{ ... }` reaches, on this machine (`path`) or in a git repository (`git`).
+//!
+//! The [`Graph`] says, for each package (the project, and each dependency, transitively),
+//! where the packages it names are. A git dependency is checked out once per commit, in the
+//! cache; `duckstruct.lock`, beside the project's `duckstruct.toml`, pins each to its commit,
+//! so a build is the same until `ds update`. Fetching runs the `git` command, so the user's
+//! own credentials and keys reach private repositories. Only the commands that build fetch
+//! ([`allow_fetching`]); the others (`ds check`, the language server) use what's there.
+//!
+//! Two packages asking for one repository must agree on its commit, but for version tags
+//! (`v1.2.0`): then the highest of those asked for is taken, as Go's minimal version selection
+//! does, if they have the same major version.
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::manifest::{self, Manifest};
+
+/// The file beside `duckstruct.toml` that pins git dependencies.
+pub const LOCK_FILENAME: &str = "duckstruct.lock";
+
+static FETCHING: AtomicBool = AtomicBool::new(false);
+
+/// Lets building fetch what's missing: git dependencies not checked out yet, or not in the
+/// lockfile, which is then written. Without it, they're an error that says to `ds fetch`.
+pub fn allow_fetching() {
+  FETCHING.store(true, Ordering::Relaxed);
+}
+
+/// Which commit of a git repository a dependency wants.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Reference {
+  /// The repository's default branch, as it is when first fetched.
+  Default,
+  Tag(String),
+  Branch(String),
+  /// A commit: all of its hash, or the start of it.
+  Rev(String),
+}
+
+impl std::fmt::Display for Reference {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Reference::Default => f.write_str("its default branch"),
+      Reference::Tag(t) => write!(f, "tag `{t}`"),
+      Reference::Branch(b) => write!(f, "branch `{b}`"),
+      Reference::Rev(r) => write!(f, "commit `{r}`"),
+    }
+  }
+}
+
+/// Where a dependency is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+  /// A folder on this machine, as written (relative to the package that names it).
+  Path(PathBuf),
+  Git {
+    url: String,
+    reference: Reference,
+  },
+}
+
+/// One entry of `[dependencies]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dependency {
+  /// What the package's `use` calls it.
+  pub name: String,
+  pub source: Source,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Spec {
+  path: Option<String>,
+  git: Option<String>,
+  tag: Option<String>,
+  branch: Option<String>,
+  rev: Option<String>,
+}
+
+/// Whether `name` can name a dependency: what a `use` path's first part can be, and not the
+/// standard library's or `root`.
+fn check_name(name: &str) -> Result<(), String> {
+  let mut chars = name.chars();
+  let starts = chars
+    .next()
+    .is_some_and(|c| c.is_ascii_lowercase() || c == '_');
+  if !starts || !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+    return Err(format!(
+      "`{name}` can't name a dependency: use lowercase letters, digits and `_`, starting with a letter"
+    ));
+  }
+  if name == "root" || duckstruct_std::is_stdlib_module(name) {
+    return Err(format!(
+      "`{name}` can't name a dependency: it's the standard library's `{name}`"
+    ));
+  }
+  Ok(())
+}
+
+/// The `[dependencies]` of `manifest`, in the order of their names.
+pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
+  let Some(section) = &manifest.dependencies else {
+    return Ok(Vec::new());
+  };
+  let table = section
+    .as_table()
+    .ok_or("Invalid [dependencies] section: it should be a table")?;
+  let mut out = Vec::new();
+  for (name, value) in table {
+    check_name(name).map_err(|e| format!("Invalid [dependencies] section: {e}"))?;
+    let invalid = |why: &str| format!("Invalid dependency `{name}`: {why}");
+    let spec: Spec = value.clone().try_into().map_err(|e: toml::de::Error| {
+      invalid(&format!(
+        "{} (give `path = \"...\"`, or `git = \"...\"` with `tag`, `branch` or `rev`)",
+        e.message()
+      ))
+    })?;
+    let source = match (spec.path, spec.git) {
+      (Some(path), None) => {
+        if spec.tag.is_some() || spec.branch.is_some() || spec.rev.is_some() {
+          return Err(invalid(
+            "`tag`, `branch` and `rev` are for a `git` dependency",
+          ));
+        }
+        Source::Path(PathBuf::from(path))
+      }
+      (None, Some(url)) => {
+        let reference = match (spec.tag, spec.branch, spec.rev) {
+          (None, None, None) => Reference::Default,
+          (Some(t), None, None) => Reference::Tag(t),
+          (None, Some(b), None) => Reference::Branch(b),
+          (None, None, Some(r)) => Reference::Rev(r),
+          _ => return Err(invalid("give one of `tag`, `branch` and `rev`")),
+        };
+        Source::Git { url, reference }
+      }
+      (Some(_), Some(_)) => return Err(invalid("give `path` or `git`, not both")),
+      (None, None) => return Err(invalid("give `path = \"...\"` or `git = \"...\"`")),
+    };
+    out.push(Dependency {
+      name: name.clone(),
+      source,
+    });
+  }
+  Ok(out)
+}
+
+/// A git dependency pinned to a commit: an entry of `duckstruct.lock`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+struct Locked {
+  git: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  tag: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  branch: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  rev: Option<String>,
+  commit: String,
+}
+
+impl Locked {
+  fn reference(&self) -> Reference {
+    match (&self.tag, &self.branch, &self.rev) {
+      (Some(t), _, _) => Reference::Tag(t.clone()),
+      (_, Some(b), _) => Reference::Branch(b.clone()),
+      (_, _, Some(r)) => Reference::Rev(r.clone()),
+      _ => Reference::Default,
+    }
+  }
+
+  fn new(url: &str, reference: &Reference, commit: &str) -> Self {
+    let (mut tag, mut branch, mut rev) = (None, None, None);
+    match reference {
+      Reference::Default => {}
+      Reference::Tag(t) => tag = Some(t.clone()),
+      Reference::Branch(b) => branch = Some(b.clone()),
+      Reference::Rev(r) => rev = Some(r.clone()),
+    }
+    Locked {
+      git: url.to_string(),
+      tag,
+      branch,
+      rev,
+      commit: commit.to_string(),
+    }
+  }
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct LockFile {
+  version: u32,
+  #[serde(default, rename = "package")]
+  packages: Vec<Locked>,
+}
+
+const LOCK_HEADER: &str = "# Written by `ds`: the commit of each git dependency, so that every build uses the\n# same ones. Keep it with the project. `ds update` moves them on.\n\n";
+
+fn read_lock(root: &Path) -> Result<Vec<Locked>, String> {
+  let path = root.join(LOCK_FILENAME);
+  let Ok(text) = std::fs::read_to_string(&path) else {
+    return Ok(Vec::new());
+  };
+  let lock: LockFile =
+    toml::from_str(&text).map_err(|e| format!("Invalid {}: {}", path.display(), e.message()))?;
+  Ok(lock.packages)
+}
+
+fn write_lock(root: &Path, mut packages: Vec<Locked>) -> Result<(), String> {
+  let path = root.join(LOCK_FILENAME);
+  packages.sort();
+  packages.dedup();
+  if packages.is_empty() {
+    if path.exists() {
+      std::fs::remove_file(&path)
+        .map_err(|e| format!("Failed to remove {}: {}", path.display(), e))?;
+    }
+    return Ok(());
+  }
+  let lock = LockFile {
+    version: 1,
+    packages,
+  };
+  let text = format!(
+    "{LOCK_HEADER}{}",
+    toml::to_string(&lock).map_err(|e| e.to_string())?
+  );
+  if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+    return Ok(());
+  }
+  std::fs::write(&path, text).map_err(|e| format!("Failed to write {}: {}", path.display(), e))
+}
+
+/// Which locked commits to set aside, to ask the repository again: `ds update`.
+#[derive(Debug, Clone, Default)]
+pub enum Unlock {
+  #[default]
+  None,
+  All,
+  /// Those of the dependencies of these names, wherever they're named.
+  Names(Vec<String>),
+}
+
+/// A package: the project, or a dependency's.
+#[derive(Debug, Clone)]
+struct Package {
+  /// Its entry file, from its `duckstruct.toml`.
+  entry: PathBuf,
+  /// Where the packages it names are, by name.
+  dependencies: HashMap<String, PathBuf>,
+}
+
+/// Every package a project reaches, by the folder its `duckstruct.toml` is in.
+#[derive(Debug, Clone, Default)]
+pub struct Graph {
+  packages: HashMap<PathBuf, Package>,
+}
+
+impl Graph {
+  /// The package the file at `file` is part of: the deepest whose folder holds it.
+  pub fn package_of(&self, file: &Path) -> Option<&Path> {
+    let file = absolute(file);
+    self
+      .packages
+      .keys()
+      .filter(|root| file.starts_with(root))
+      .max_by_key(|root| root.components().count())
+      .map(PathBuf::as_path)
+  }
+
+  /// The folders of the project and of every package it depends on.
+  pub fn package_roots(&self) -> impl Iterator<Item = &Path> {
+    self.packages.keys().map(PathBuf::as_path)
+  }
+
+  /// How many packages the project depends on, directly or not.
+  pub fn dependency_count(&self) -> usize {
+    self.packages.len().saturating_sub(1)
+  }
+
+  /// The folder of the package that `package` calls `name`, if it names one.
+  pub fn dependency(&self, package: &Path, name: &str) -> Option<&Path> {
+    self
+      .packages
+      .get(package)?
+      .dependencies
+      .get(name)
+      .map(PathBuf::as_path)
+  }
+
+  /// The file of the module `rest` (`a::b`) in the package at `root`, which is its entry when
+  /// `rest` is empty: modules are found beside the entry, as `use` finds them beside a file.
+  pub fn module_path(&self, root: &Path, rest: &[&str]) -> PathBuf {
+    let entry = &self.packages[root].entry;
+    if rest.is_empty() {
+      return entry.clone();
+    }
+    let mut path = entry.parent().unwrap_or(root).to_path_buf();
+    for (i, part) in rest.iter().enumerate() {
+      if i + 1 == rest.len() {
+        path.push(format!("{part}.ds"));
+      } else {
+        path.push(part);
+      }
+    }
+    path
+  }
+}
+
+/// `path`, made absolute and with links followed, as packages are keyed.
+fn absolute(path: &Path) -> PathBuf {
+  path
+    .canonicalize()
+    .or_else(|_| std::path::absolute(path))
+    .unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The packages the project at `project_root` reaches. Builds ([`allow_fetching`]) fetch
+/// what's missing, and write `duckstruct.lock`.
+pub fn graph(project_root: &Path) -> Result<Graph, String> {
+  resolve(
+    project_root,
+    FETCHING.load(Ordering::Relaxed),
+    &Unlock::None,
+  )
+}
+
+/// `graph`, fetching what's missing: `ds fetch`, and `ds update` with what to `unlock`.
+pub fn fetch(project_root: &Path, unlock: &Unlock) -> Result<Graph, String> {
+  resolve(project_root, true, unlock)
+}
+
+/// A version tag's numbers: `v1.2.3` or `1.2.3`.
+fn version(tag: &str) -> Option<(u64, u64, u64)> {
+  let mut parts = tag.strip_prefix('v').unwrap_or(tag).split('.');
+  let mut next = || parts.next()?.parse::<u64>().ok();
+  let v = (next()?, next()?, next()?);
+  parts.next().is_none().then_some(v)
+}
+
+/// What a dependency on a git repository resolved to.
+#[derive(Debug, Clone)]
+struct Chosen {
+  reference: Reference,
+  commit: String,
+  /// The package that first asked for it, and what it asked for, for a conflict's message.
+  by: String,
+  asked: Reference,
+}
+
+fn resolve(project_root: &Path, fetching: bool, unlock: &Unlock) -> Result<Graph, String> {
+  let root = absolute(project_root);
+  let locked = read_lock(&root)?;
+  // A version tag asked for by one package can be raised by another's: then it all starts
+  // again with the higher one. Each round raises one, so this ends.
+  let mut raised: HashMap<String, Reference> = HashMap::new();
+  for _ in 0..64 {
+    match walk(&root, fetching, unlock, &locked, &raised)? {
+      Walked::Done(graph, used) => {
+        if fetching {
+          write_lock(&root, used)?;
+        }
+        return Ok(graph);
+      }
+      Walked::Raise(url, reference) => {
+        raised.insert(url, reference);
+      }
+    }
+  }
+  Err("Dependencies' versions didn't settle".to_string())
+}
+
+enum Walked {
+  Done(Graph, Vec<Locked>),
+  /// Start again, with this repository at this version tag.
+  Raise(String, Reference),
+}
+
+fn walk(
+  root: &Path,
+  fetching: bool,
+  unlock: &Unlock,
+  locked: &[Locked],
+  raised: &HashMap<String, Reference>,
+) -> Result<Walked, String> {
+  let mut graph = Graph::default();
+  let mut chosen: BTreeMap<String, Chosen> = BTreeMap::new();
+  let mut queue = VecDeque::from([(root.to_path_buf(), "the project".to_string())]);
+  let mut seen = HashSet::new();
+  while let Some((package_root, label)) = queue.pop_front() {
+    if !seen.insert(package_root.clone()) {
+      continue;
+    }
+    let manifest = manifest::load_manifest(&package_root).map_err(|e| format!("{label}: {e}"))?;
+    let deps = dependencies(&manifest).map_err(|e| format!("{label}: {e}"))?;
+    let mut named = HashMap::new();
+    for dep in deps {
+      let dep_root = match &dep.source {
+        Source::Path(path) => {
+          let at = package_root.join(path);
+          let found = at.canonicalize().map_err(|_| {
+            format!(
+              "{label}: dependency `{}` is at {}, which doesn't exist",
+              dep.name,
+              at.display()
+            )
+          })?;
+          if !found.join(manifest::MANIFEST_FILENAME).is_file() {
+            return Err(format!(
+              "{label}: dependency `{}` at {} has no {}",
+              dep.name,
+              found.display(),
+              manifest::MANIFEST_FILENAME
+            ));
+          }
+          found
+        }
+        Source::Git { url, reference } => {
+          let asked = reference;
+          let mut reference = raised.get(url).unwrap_or(reference).clone();
+          let commit = match chosen.get(url) {
+            Some(c) if c.reference == reference => c.commit.clone(),
+            Some(c) => match (version_of(&c.reference), version_of(&reference)) {
+              (Some(a), Some(b)) if a.0 == b.0 => {
+                let higher = if b > a { &reference } else { &c.reference };
+                return Ok(Walked::Raise(url.clone(), higher.clone()));
+              }
+              _ => {
+                return Err(format!(
+                  "{} and {label} both depend on {url}, but on different commits: {} for one, {} for the other. They must ask for the same one, or for version tags of one major version",
+                  c.by, c.asked, asked
+                ))
+              }
+            },
+            None => {
+              let unlocked = match unlock {
+                Unlock::None => false,
+                Unlock::All => true,
+                Unlock::Names(names) => names.contains(&dep.name),
+              };
+              // What's locked for this reference; or for a version tag, a higher one of
+              // the same major version, which another package raised it to.
+              let pinned = locked.iter().find(|l| {
+                !unlocked
+                  && &l.git == url
+                  && (l.reference() == reference
+                    || matches!(
+                      (version_of(&l.reference()), version_of(&reference)),
+                      (Some(have), Some(want)) if have.0 == want.0 && have >= want
+                    ))
+              });
+              match pinned {
+                Some(l) => {
+                  reference = l.reference();
+                  l.commit.clone()
+                }
+                None if is_commit(&reference) => match &reference {
+                  Reference::Rev(r) => r.to_lowercase(),
+                  _ => unreachable!(),
+                },
+                None if fetching => git_resolve(url, &reference)
+                  .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?,
+                None => {
+                  return Err(format!(
+                    "{label}: dependency `{}` ({url}, {reference}) isn't in {LOCK_FILENAME}: run `ds fetch`",
+                    dep.name
+                  ))
+                }
+              }
+            }
+          };
+          chosen.entry(url.clone()).or_insert_with(|| Chosen {
+            reference,
+            commit: commit.clone(),
+            by: label.clone(),
+            asked: asked.clone(),
+          });
+          let dir = checkout_dir(url, &commit)?;
+          if !dir.is_dir() {
+            if !fetching {
+              return Err(format!(
+                "{label}: dependency `{}` ({url}) isn't fetched: run `ds fetch`",
+                dep.name
+              ));
+            }
+            git_checkout(url, &commit, &dir)
+              .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?;
+          }
+          if !dir.join(manifest::MANIFEST_FILENAME).is_file() {
+            return Err(format!(
+              "{label}: dependency `{}` ({url}) has no {} at the top of its repository",
+              dep.name,
+              manifest::MANIFEST_FILENAME
+            ));
+          }
+          absolute(&dir)
+        }
+      };
+      queue.push_back((dep_root.clone(), format!("dependency `{}`", dep.name)));
+      named.insert(dep.name, dep_root);
+    }
+    let entry = package_root.join(&manifest.entrypoint);
+    graph.packages.insert(
+      package_root,
+      Package {
+        entry,
+        dependencies: named,
+      },
+    );
+  }
+  let used = chosen
+    .into_iter()
+    .map(|(url, c)| Locked::new(&url, &c.reference, &c.commit))
+    .collect();
+  Ok(Walked::Done(graph, used))
+}
+
+fn version_of(reference: &Reference) -> Option<(u64, u64, u64)> {
+  match reference {
+    Reference::Tag(t) => version(t),
+    _ => None,
+  }
+}
+
+/// Whether `reference` is a whole commit hash, which needs no asking.
+fn is_commit(reference: &Reference) -> bool {
+  matches!(reference, Reference::Rev(r) if r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Where the repository at `url` is checked out at `commit`.
+fn checkout_dir(url: &str, commit: &str) -> Result<PathBuf, String> {
+  let cache = crate::cache::cache_dir()
+    .ok_or("Set HOME, or DUCKSTRUCT_CACHE to a directory to keep dependencies in")?;
+  let tail: String = url
+    .trim_end_matches('/')
+    .trim_end_matches(".git")
+    .rsplit(['/', ':', '\\'])
+    .next()
+    .unwrap_or("repo")
+    .chars()
+    .map(|c| {
+      if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+        c
+      } else {
+        '_'
+      }
+    })
+    .collect();
+  Ok(
+    cache
+      .join("git")
+      .join(format!("{tail}-{:016x}", fnv(url)))
+      .join(commit),
+  )
+}
+
+/// A hash of `text` that's the same in every build of `ds` (the cache outlives them).
+fn fnv(text: &str) -> u64 {
+  text.bytes().fold(0xcbf29ce484222325, |h, b| {
+    (h ^ b as u64).wrapping_mul(0x100000001b3)
+  })
+}
+
+/// Runs `git` with `args` (in `dir`), giving its stdout, or why it failed.
+fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
+  let mut cmd = Command::new("git");
+  cmd.args(args).env("GIT_TERMINAL_PROMPT", "0");
+  if let Some(dir) = dir {
+    cmd.current_dir(dir);
+  }
+  let out = cmd.output().map_err(|e| match e.kind() {
+    std::io::ErrorKind::NotFound => {
+      "it's fetched with git, which isn't installed (or isn't on PATH)".to_string()
+    }
+    _ => format!("couldn't run git: {e}"),
+  })?;
+  if !out.status.success() {
+    let said = String::from_utf8_lossy(&out.stderr);
+    return Err(format!("`git {}` failed: {}", args.join(" "), said.trim()));
+  }
+  Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The commit `reference` names in the repository at `url`.
+fn git_resolve(url: &str, reference: &Reference) -> Result<String, String> {
+  let refs: Vec<String> = match reference {
+    Reference::Default => vec!["HEAD".to_string()],
+    Reference::Tag(t) => vec![format!("refs/tags/{t}"), format!("refs/tags/{t}^{{}}")],
+    Reference::Branch(b) => vec![format!("refs/heads/{b}")],
+    Reference::Rev(r) => return git_find_commit(url, r),
+  };
+  let mut args = vec!["ls-remote", url];
+  args.extend(refs.iter().map(String::as_str));
+  let listed = git(&args, None)?;
+  let lines: Vec<(&str, &str)> = listed.lines().filter_map(|l| l.split_once('\t')).collect();
+  // An annotated tag's own object comes with the commit it's on, as `^{}`.
+  lines
+    .iter()
+    .find(|(_, name)| name.ends_with("^{}"))
+    .or(lines.first())
+    .map(|(commit, _)| commit.to_string())
+    .ok_or_else(|| format!("{url} has no {reference}"))
+}
+
+/// The whole hash of the commit whose hash starts with `rev`, cloning the repository to
+/// look.
+fn git_find_commit(url: &str, rev: &str) -> Result<String, String> {
+  let tmp = tempdir()?;
+  let clone = tmp.join("repo");
+  git(
+    &["clone", "-q", "--bare", url, &clone.to_string_lossy()],
+    None,
+  )?;
+  let found = git(
+    &["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
+    Some(&clone),
+  )
+  .map_err(|_| format!("{url} has no commit `{rev}`"));
+  let _ = std::fs::remove_dir_all(&tmp);
+  Ok(found?.trim().to_string())
+}
+
+/// A new empty folder in the cache, for this process's own use.
+fn tempdir() -> Result<PathBuf, String> {
+  let cache = crate::cache::cache_dir()
+    .ok_or("Set HOME, or DUCKSTRUCT_CACHE to a directory to keep dependencies in")?;
+  let dir = cache.join("git").join(format!(
+    "tmp-{}-{}",
+    std::process::id(),
+    std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map_or(0, |d| d.as_nanos())
+  ));
+  std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to make {}: {}", dir.display(), e))?;
+  Ok(dir)
+}
+
+/// Checks the repository at `url` out at `commit` into `dest`: in a folder beside it, then
+/// renamed, so that another `ds` at the same time never sees half of one.
+fn git_checkout(url: &str, commit: &str, dest: &Path) -> Result<(), String> {
+  let tmp = tempdir()?;
+  let work = tmp.join("checkout");
+  let result = (|| {
+    git(&["init", "-q", &work.to_string_lossy()], None)?;
+    // Just that commit, if the server lets a commit be asked for by its hash; else all.
+    if git(&["fetch", "-q", "--depth", "1", url, commit], Some(&work)).is_err() {
+      git(
+        &[
+          "fetch",
+          "-q",
+          url,
+          "+refs/heads/*:refs/remotes/origin/*",
+          "+refs/tags/*:refs/tags/*",
+        ],
+        Some(&work),
+      )?;
+    }
+    git(
+      &["-c", "advice.detachedHead=false", "checkout", "-q", commit],
+      Some(&work),
+    )
+    .map_err(|_| format!("{url} has no commit `{commit}`"))?;
+    std::fs::remove_dir_all(work.join(".git")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+    match std::fs::rename(&work, dest) {
+      Ok(()) => Ok(()),
+      // Another `ds` got there first: the same commit, so the same files.
+      Err(_) if dest.is_dir() => Ok(()),
+      Err(e) => Err(format!(
+        "Failed to move the checkout to {}: {}",
+        dest.display(),
+        e
+      )),
+    }
+  })();
+  let _ = std::fs::remove_dir_all(&tmp);
+  result
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn manifest(text: &str) -> Manifest {
+    toml::from_str(&format!("entrypoint = \"main.ds\"\n{text}")).unwrap()
+  }
+
+  #[test]
+  fn dependencies_are_read_from_the_manifest() {
+    let m = manifest(
+      r#"
+[dependencies]
+shapes = { path = "../shapes" }
+text = { git = "https://example.com/text.git", tag = "v1.2.0" }
+edge = { git = "https://example.com/edge.git", branch = "main" }
+pinned = { git = "https://example.com/p.git", rev = "abc123" }
+latest = { git = "https://example.com/l.git" }
+"#,
+    );
+    let deps = dependencies(&m).unwrap();
+    let find = |n: &str| deps.iter().find(|d| d.name == n).unwrap().source.clone();
+    assert_eq!(find("shapes"), Source::Path(PathBuf::from("../shapes")));
+    assert_eq!(
+      find("text"),
+      Source::Git {
+        url: "https://example.com/text.git".into(),
+        reference: Reference::Tag("v1.2.0".into())
+      }
+    );
+    assert!(matches!(
+      find("edge"),
+      Source::Git {
+        reference: Reference::Branch(_),
+        ..
+      }
+    ));
+    assert!(matches!(
+      find("pinned"),
+      Source::Git {
+        reference: Reference::Rev(_),
+        ..
+      }
+    ));
+    assert!(matches!(
+      find("latest"),
+      Source::Git {
+        reference: Reference::Default,
+        ..
+      }
+    ));
+  }
+
+  #[test]
+  fn mistaken_dependencies_say_what_to_write() {
+    let err = |text: &str| dependencies(&manifest(text)).unwrap_err();
+    assert_eq!(
+      err("[dependencies]\nhttp = { path = \"x\" }"),
+      "Invalid [dependencies] section: `http` can't name a dependency: it's the standard library's `http`"
+    );
+    assert!(err("[dependencies]\nShapes = { path = \"x\" }").contains("lowercase"));
+    assert!(err("[dependencies]\nroot = { path = \"x\" }").contains("`root`"));
+    assert_eq!(
+      err("[dependencies]\na = { path = \"x\", git = \"y\" }"),
+      "Invalid dependency `a`: give `path` or `git`, not both"
+    );
+    assert_eq!(
+      err("[dependencies]\na = { git = \"y\", tag = \"v1\", branch = \"main\" }"),
+      "Invalid dependency `a`: give one of `tag`, `branch` and `rev`"
+    );
+    assert_eq!(
+      err("[dependencies]\na = { path = \"x\", tag = \"v1\" }"),
+      "Invalid dependency `a`: `tag`, `branch` and `rev` are for a `git` dependency"
+    );
+    assert!(err("[dependencies]\na = { url = \"y\" }").contains("unknown field `url`"));
+  }
+
+  #[test]
+  fn version_tags_are_read() {
+    assert_eq!(version("v1.2.3"), Some((1, 2, 3)));
+    assert_eq!(version("0.10.0"), Some((0, 10, 0)));
+    assert_eq!(version("v1.2"), None);
+    assert_eq!(version("v1.2.3-beta"), None);
+    assert_eq!(version("main"), None);
+  }
+}

@@ -65,6 +65,36 @@ enum Command {
     timeout: u64,
   },
 
+  /// Fetch the project's git dependencies that aren't here yet, and write duckstruct.lock
+  Fetch,
+
+  /// Move the project's git dependencies on to what their tags or branches name now
+  Update {
+    /// The dependencies to update (default: all of them)
+    names: Vec<String>,
+  },
+
+  /// Add a dependency to the project's duckstruct.toml, and fetch it
+  Add {
+    /// What the project's `use` calls it
+    name: String,
+    /// A folder on this machine with a duckstruct.toml
+    #[arg(long, conflicts_with = "git")]
+    path: Option<String>,
+    /// A git repository's URL
+    #[arg(long)]
+    git: Option<String>,
+    /// With --git: a tag
+    #[arg(long, requires = "git", conflicts_with_all = ["branch", "rev"])]
+    tag: Option<String>,
+    /// With --git: a branch
+    #[arg(long, requires = "git", conflicts_with = "rev")]
+    branch: Option<String>,
+    /// With --git: a commit
+    #[arg(long, requires = "git")]
+    rev: Option<String>,
+  },
+
   /// Create a new Duckstruct project in the given directory
   Init {
     /// Directory in which to create the project (default: current directory)
@@ -174,6 +204,35 @@ pub fn run() -> Result<()> {
   if let Some(Command::Init { path }) = args.command {
     commands::init::run(path);
     return Ok(());
+  }
+
+  // Building fetches dependencies that aren't here yet; checking (for editors) doesn't.
+  if matches!(
+    args.command,
+    Some(Command::Run { .. } | Command::Test { .. } | Command::Compile { .. })
+  ) {
+    compile::deps::allow_fetching();
+  }
+
+  match args.command {
+    Some(Command::Fetch) => std::process::exit(commands::deps::run_fetch()),
+    Some(Command::Update { names }) => std::process::exit(commands::deps::run_update(names)),
+    Some(Command::Add {
+      name,
+      path,
+      git,
+      tag,
+      branch,
+      rev,
+    }) => std::process::exit(commands::deps::run_add(commands::deps::Add {
+      name,
+      path,
+      git,
+      tag,
+      branch,
+      rev,
+    })),
+    _ => {}
   }
 
   if let Some(Command::Run {

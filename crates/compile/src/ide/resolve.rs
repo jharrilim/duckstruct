@@ -11,8 +11,6 @@ use ast::{Expr, Pat, Root, Stmt};
 use parser::parse;
 use syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 
-use crate::modules::resolve_module_path;
-
 /// A file names are declared in.
 #[derive(Debug)]
 pub(super) struct Source {
@@ -257,7 +255,11 @@ impl Resolver<'_> {
         root: module.syntax,
       }));
     }
-    let path = resolve_module_path(self.path, &name, self.project_root).ok()?;
+    let graph = self
+      .project_root
+      .and_then(|root| crate::deps::graph(root).ok());
+    let path =
+      crate::modules::resolve_use(self.path, &name, self.project_root, graph.as_ref()).ok()?;
     let text = std::fs::read_to_string(&path).ok()?;
     Source::new(Origin::File(path), text)
   }

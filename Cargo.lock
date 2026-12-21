@@ -165,6 +165,8 @@ dependencies = [
  "rustyline-derive",
  "serde",
  "serde_json",
+ "toml",
+ "toml_edit",
  "tycheck",
 ]
 

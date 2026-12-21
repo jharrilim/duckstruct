@@ -1,4 +1,5 @@
 mod cache;
+pub mod deps;
 mod fingerprint;
 #[cfg(feature = "llvm")]
 mod link;
@@ -613,7 +614,25 @@ impl Compiler {
       (path, text)
     });
     let entry = entry_path.clone();
+    let root = project_root.clone();
     let build = self.build_to(entry_path, project_root, target, output, opt_level)?;
+    // Which files the dependencies' modules are depends on their manifests and the lockfile.
+    let mut package_files: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
+    if let Some(root) = &root {
+      let Ok(graph) = deps::graph(root) else {
+        return Ok(build.built);
+      };
+      let lock = root.join(deps::LOCK_FILENAME);
+      let packages = graph
+        .package_roots()
+        .map(|p| p.join(manifest::MANIFEST_FILENAME));
+      for path in packages.chain(lock.exists().then_some(lock)) {
+        match std::fs::read(&path) {
+          Ok(text) => package_files.push((path, text)),
+          Err(_) => return Ok(build.built),
+        }
+      }
+    }
     let mut read: Vec<(&Path, &[u8])> = vec![(&entry, build.source.as_bytes())];
     match &manifest {
       Some((path, Ok(text))) => read.push((path, text)),
@@ -621,6 +640,11 @@ impl Compiler {
       Some((_, Err(_))) => return Ok(build.built),
       None => {}
     }
+    read.extend(
+      package_files
+        .iter()
+        .map(|(p, t)| (p.as_path(), t.as_slice())),
+    );
     read.extend(
       build
         .modules

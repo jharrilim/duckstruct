@@ -125,6 +125,9 @@ pub struct Manifest {
   /// [`Manifest::opt_level`]: a mistake in them stops a build, not `ds fmt`.
   #[serde(default)]
   profile: Option<toml::Value>,
+  /// Optional `[dependencies]`, read by [`crate::deps::dependencies`].
+  #[serde(default)]
+  pub dependencies: Option<toml::Value>,
 }
 
 impl Manifest {
