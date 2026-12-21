@@ -42,6 +42,13 @@ Project commands live in the root **`Runtfile`** and run with **`runt`** (`runt 
 - **`runt docker test --llvm`** runs the LLVM codegen tests (`--features llvm`). These run only in Docker, never on the host; see the LLVM codegen tests rule.
 - **`runt lint`** checks formatting and runs clippy; **`runt fmt`** formats the workspace.
 
+**Tip: test with an optimized compiler.** Most of a test run is the compiler itself compiling
+test programs, so `--release` makes it noticeably faster, with the same results (the compiled
+programs, and so the memory snapshot, don't depend on how the compiler was built). For
+example, `cargo test --release --features llvm --test programs` took about 150 s, against
+about 205 s with the debug build; the release build itself took under a minute. Pass
+`--release` to every command of one run, so each build is made once.
+
 ## Targets
 
 LLVM builds native programs; JavaScript output is for the **browser only**. Nothing is built
