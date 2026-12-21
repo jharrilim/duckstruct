@@ -26,6 +26,7 @@ mod channels;
 mod json;
 mod maps;
 mod text;
+mod threads;
 
 use maps::MAP_IMPLS;
 
@@ -423,6 +424,7 @@ fn lower_with<'g>(
     });
   }
 
+  threads::check_threads(generator, &lowerer.functions, &lowerer.source_names)?;
   Ok(Program {
     globals,
     functions: lowerer.functions,
@@ -4259,6 +4261,15 @@ impl Lowerer<'_, '_> {
         ("__task_errors", [body]) if is_external => {
           let body = self.expr(b, body, scope)?;
           return self.make_errors_channel(b, body);
+        }
+        // `thread`'s: a function run on a thread, and whether its task's been cancelled.
+        ("__thread_run", [work]) if is_external => {
+          let work = self.expr(b, work, scope)?;
+          return self.start_thread(b, work);
+        }
+        ("__thread_stop_requested", [id]) if is_external => {
+          let id = self.expect_kind(b, id, scope, Kind::Number)?;
+          return Ok(b.emit(Kind::Bool, Op::Thread(super::ThreadOp::Stopping, vec![id])));
         }
         // `task`'s `race`, on an array of tasks. (In a blocking version they're values
         // already: the first wins.)

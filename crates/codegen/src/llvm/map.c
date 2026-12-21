@@ -15,6 +15,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -64,15 +65,26 @@ static uint32_t *slots_of(char *m, const Types *t) {
 
 static uint64_t seed[2];
 
+// Made once, by whichever thread hashes first (the `thread` module's can); any other waits
+// for it.
+static atomic_int seed_state; // 0 not made, 1 being made, 2 made
+
 static void make_seed(void) {
-  static int made;
-  if (made) return;
-  made = 1;
+  if (atomic_load_explicit(&seed_state, memory_order_acquire) == 2) return;
+  int expected = 0;
+  if (!atomic_compare_exchange_strong(&seed_state, &expected, 1)) {
+    while (atomic_load_explicit(&seed_state, memory_order_acquire) != 2) {
+    }
+    return;
+  }
 #if defined(__APPLE__) || defined(__linux__)
-  if (getentropy(seed, sizeof seed) == 0) return;
+  if (getentropy(seed, sizeof seed) != 0)
 #endif
-  seed[0] = (uint64_t)time(NULL) * 0x9e3779b97f4a7c15u ^ (uint64_t)getpid();
-  seed[1] = (uint64_t)(uintptr_t)&made * 0xc2b2ae3d27d4eb4fu;
+  {
+    seed[0] = (uint64_t)time(NULL) * 0x9e3779b97f4a7c15u ^ (uint64_t)getpid();
+    seed[1] = (uint64_t)(uintptr_t)&seed_state * 0xc2b2ae3d27d4eb4fu;
+  }
+  atomic_store_explicit(&seed_state, 2, memory_order_release);
 }
 
 #define ROTL(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
@@ -282,6 +294,24 @@ char *ds_map_list(char *m, const Types *t, int64_t what) {
     at += size;
   }
   return out;
+}
+
+// A copy of `m` that shares nothing counted with it, for a thread (`threads.rs`): its block
+// copied, then each pair's key and value replaced in place by `copy_key` and `copy_value`
+// (null where nothing is counted). `m` isn't given up.
+char *ds_map_copy(char *m, const Types *t, void (*copy_key)(void *), void (*copy_value)(void *)) {
+  if (m == NULL) return NULL;
+  int64_t capacity = header(m)[2];
+  int64_t bytes = (int64_t)sizeof(Table) + capacity * entry_size(t) + ((Table *)m)->slots * 4;
+  char *to = t->alloc(bytes, header(m)[1], capacity);
+  memcpy(to, m, (size_t)bytes);
+  for (int64_t i = 0; i < header(to)[1]; i++) {
+    char *e = entry(to, t, i);
+    if (*word(e) == GAP) continue;
+    if (copy_key != NULL) copy_key(key_of(e));
+    if (copy_value != NULL) copy_value(value_of(e, t));
+  }
+  return to;
 }
 
 // Whether `a` and `b` have the same keys, with values that are `equal`.

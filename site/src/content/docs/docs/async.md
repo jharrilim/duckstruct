@@ -228,3 +228,20 @@ print(double(job).await)      // fine
 Tasks run one at a time on a single thread, taking turns while they wait, so they never
 run in parallel and can't interfere with each other. (On the LLVM backend, the reading
 and writing itself happens on a helper thread, so other tasks run meanwhile.)
+
+So a task that computes for a long time without waiting holds up every other. In a native
+build, [`thread`](../reference/thread/) runs a function on another thread instead, beside
+the tasks, and returns a task for what it returns:
+
+```duckstruct
+use thread::{ thread }
+
+f fib(n: number): number = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+f fib_on_a_thread(n: number) = thread(f(stop) = fib(n))
+
+print(fib_on_a_thread(25).await)   // 75025
+```
+
+What the function captures is copied for it, and it can't wait or use what's the tasks'
+(channels, sockets, the program's top-level values): see
+[What a thread can use](../reference/thread/#what-a-thread-can-use).

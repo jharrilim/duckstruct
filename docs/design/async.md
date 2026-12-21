@@ -57,7 +57,9 @@ let big = await job
   runs. Eager tasks make fire-and-forget natural and match JavaScript.
 - **One thread.** Reference counts stay plain integers (see
   [memory-management.md](memory-management.md)), and there are no data races to reason
-  about. With immutable values, tasks share almost nothing anyway.
+  about. With immutable values, tasks share almost nothing anyway. Work that keeps the processor busy
+  goes to the `thread` module instead, natively, which copies what it's given
+  ([threads.md](threads.md)).
 
 ## Types
 

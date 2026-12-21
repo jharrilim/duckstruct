@@ -1,0 +1,213 @@
+//! Lowering `thread::thread` (docs/design/threads.md): its function run on a thread.
+//!
+//! At the call, what the function captured is copied (`ThreadOp::Copy`) and given to the
+//! thread with the function's entry (`ThreadOp::Start`), which gives the task. The entry is a
+//! function of its own, run on the thread: it takes the copy, makes the `Stop`, calls the
+//! function's version, and puts what it returns in the task (`ThreadOp::Done`). It skips the
+//! call if the task's been cancelled before it starts.
+
+use tycheck::typed_hir::{Ty, TypedExpr};
+
+use super::super::{FunctionBuilder, Kind, Op, ThreadOp, Var};
+use super::Lowerer;
+use crate::llvm::Shape;
+
+impl Lowerer<'_, '_> {
+  /// `__thread_run(work)`: a task for what `work` returns, run on a thread.
+  pub(super) fn start_thread(&mut self, b: &mut FunctionBuilder, work: Var) -> Result<Var, String> {
+    let work_kind = b.kind(work);
+    let Kind::Func(shape_id) = work_kind else {
+      return Err(
+        "LLVM backend: a thread runs one function: `thread(f(stop) = ...)`, not a choice of them"
+          .to_string(),
+      );
+    };
+    if let Some(why) = crate::llvm::threads::uncopyable(self.generator, work_kind) {
+      return Err(format!(
+        "LLVM backend: a thread's function can't capture {}, which is only for the tasks: \
+         pass what it needs from it instead",
+        why
+      ));
+    }
+    let shape = self.generator.func_shape(shape_id);
+    let tycheck = self.generator.tycheck();
+    let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(&shape.def) else {
+      return Err("LLVM backend: function value without a definition".to_string());
+    };
+    if tycheck.ty_db.contains_await(&def.body) {
+      return Err(
+        "LLVM backend: a thread's function can't wait: it runs beside the tasks, not as one. \
+         `await` before `thread`, and pass it what it waits for"
+          .to_string(),
+      );
+    }
+    let stop = def
+      .params
+      .values()
+      .next()
+      .and_then(|p| self.generator.kind_from_ty(&tycheck.ty_db.expr(p).ty()))
+      .filter(|k| matches!(k, Kind::Object(_)))
+      .unwrap_or_else(|| {
+        Kind::Object(self.generator.intern_shape(Shape {
+          name: Some("Stop".to_string()),
+          fields: vec![("id".to_string(), Kind::Number)],
+        }))
+      });
+    let Kind::Object(stop_shape) = stop else {
+      return Err("LLVM backend: a thread's `Stop` isn't a struct".to_string());
+    };
+    let name = shape.name.as_deref().unwrap_or("lambda");
+    let (version, ret, assumed) = self.version(name, def, Some(shape_id), &[stop], &Ty::Generic)?;
+    if assumed {
+      return Err("LLVM backend: a thread's function can't start its own thread".to_string());
+    }
+    if let Some(why) = crate::llvm::threads::uncopyable(self.generator, ret) {
+      return Err(format!(
+        "LLVM backend: a thread's function can't return {}, which is only for the tasks",
+        why
+      ));
+    }
+    let entry = format!("{}__thread", version);
+    if !self.functions.iter().any(|f| f.name == entry) {
+      let mut e = FunctionBuilder::new(entry.clone(), Kind::Number);
+      let boxed = e.param(Kind::Int, Some("work"));
+      let id = e.param(Kind::Number, Some("id"));
+      let job = e.param(Kind::Int, Some("job"));
+      let taken = e.emit(work_kind, Op::Thread(ThreadOp::Take, vec![boxed]));
+      let stopping = e.emit(Kind::Bool, Op::Thread(ThreadOp::Stopping, vec![id]));
+      let (skip, run) = (e.block(), e.block());
+      e.branch(stopping, (skip, vec![]), (run, vec![]));
+      e.switch_to(skip);
+      let zero = e.emit(Kind::Number, Op::Number(0.0));
+      e.ret(zero);
+      e.switch_to(run);
+      let stop_value = e.emit(
+        stop,
+        Op::MakeObject {
+          shape: stop_shape,
+          fields: vec![id],
+        },
+      );
+      let mut args = vec![stop_value];
+      if !self.generator.func_shape(shape_id).captures.is_empty() {
+        args.insert(0, taken);
+      }
+      let value = e.emit(
+        ret,
+        Op::Call {
+          func: version,
+          args,
+        },
+      );
+      e.emit_void(Op::Thread(ThreadOp::Done, vec![job, value]));
+      let zero = e.emit(Kind::Number, Op::Number(0.0));
+      e.ret(zero);
+      self
+        .source_names
+        .insert(entry.clone(), "a thread".to_string());
+      self.functions.push(e.finish());
+    }
+    let copy = b.emit(work_kind, Op::Thread(ThreadOp::Copy, vec![work]));
+    let task = Kind::Task(self.generator.intern_task(ret));
+    Ok(b.emit(task, Op::Thread(ThreadOp::Start(entry), vec![copy])))
+  }
+}
+
+/// What a thread's function can't use, and why: what it can reach (its own code, and every
+/// function it calls) is checked once the program is lowered. Counts aren't atomic, so it
+/// can't touch what the tasks hold; and the scheduler and the runtimes waiting for the system
+/// are the main thread's.
+pub(super) fn check_threads(
+  generator: &crate::llvm::LlvmGenerator<'_>,
+  functions: &[super::super::Function],
+  source_names: &std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+  use std::collections::{HashMap, HashSet};
+  let by_name: HashMap<&str, &super::super::Function> =
+    functions.iter().map(|f| (f.name.as_str(), f)).collect();
+  let source = |name: &str| {
+    source_names
+      .get(name)
+      .cloned()
+      .unwrap_or_else(|| name.to_string())
+  };
+  for entry in functions.iter().filter(|f| f.name.ends_with("__thread")) {
+    let mut seen: HashSet<&str> = HashSet::new();
+    // From the thread's function, which the entry calls.
+    let mut todo: Vec<(&str, Option<&str>)> = entry
+      .blocks
+      .iter()
+      .flat_map(|b| &b.insts)
+      .filter_map(|i| match &i.op {
+        Op::Call { func, .. } => Some((func.as_str(), None)),
+        _ => None,
+      })
+      .collect();
+    while let Some((name, from)) = todo.pop() {
+      if !seen.insert(name) {
+        continue;
+      }
+      let Some(f) = by_name.get(name) else {
+        continue;
+      };
+      // Where it's used, for the message: the thread's function itself, or one it calls.
+      let place = match from {
+        Some(_) => format!(" (in `{}`, which it calls)", source(name)),
+        None => String::new(),
+      };
+      if f.coroutine {
+        return Err(format!(
+          "LLVM backend: a thread's function can't wait{}: it runs beside the tasks, not as \
+           one. `await` before `thread`, and give it what was waited for",
+          place
+        ));
+      }
+      for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        let refused = match &inst.op {
+          Op::LoadGlobal(global) | Op::StoreGlobal(global, _) | Op::ReplaceGlobal(global, _) => {
+            let kind = match &inst.op {
+              Op::LoadGlobal(_) => inst.dest.map(|d| f.kind(d)),
+              Op::StoreGlobal(_, v) | Op::ReplaceGlobal(_, v) => Some(f.kind(*v)),
+              _ => None,
+            };
+            if kind.is_some_and(|k| generator.is_counted(k)) {
+              return Err(format!(
+                "LLVM backend: a thread's function can't use `{}`{}, a value of the program's \
+                 top level, which the tasks share. Start the thread in a function that's given \
+                 it, so the thread's function captures it and is given a copy: \
+                 `f work({}) = thread(f(stop) = ...)`",
+                global, place, global
+              ));
+            }
+            None
+          }
+          Op::Net(..) | Op::ReadFileAsync(_) | Op::WriteFileAsync(..) => {
+            Some("the system's sockets, timers, processes or files waited for")
+          }
+          Op::Within { .. } | Op::Race | Op::RaceAdd { .. } => Some("`within` or `race`"),
+          Op::Await(_)
+          | Op::Suspend(_)
+          | Op::Stopped(_)
+          | Op::AwaitBlocking(_)
+          | Op::LetGo(_)
+          | Op::Adopt(_) => Some("tasks"),
+          Op::Channel(..) => Some("a channel"),
+          Op::Sqlite(..) => Some("a database"),
+          Op::Thread(ThreadOp::Start(_), _) => Some("another thread"),
+          _ => None,
+        };
+        if let Some(what) = refused {
+          return Err(format!(
+            "LLVM backend: a thread's function can't use {}{}: they're the tasks', on the \
+             program's main thread",
+            what, place
+          ));
+        }
+        if let Op::Call { func, .. } = &inst.op {
+          todo.push((func.as_str(), Some(name)));
+        }
+      }
+    }
+  }
+  Ok(())
+}

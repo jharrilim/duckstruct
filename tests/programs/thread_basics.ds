@@ -1,0 +1,45 @@
+// skip-js: `thread` needs a native build
+// `thread::thread` (docs/design/threads.md): a function run on a thread, given copies of
+// what it captures, handing back what it returns.
+use thread::{ thread, Stop }
+
+struct Input { words: [string], counts: Map<string, number>, n: number }
+struct Report { joined: string, sizes: [number], b: Option<number> }
+
+f report(input: Input): Task<Report> = thread(f(stop) = Report {
+  joined: input.words.join("+"),
+  sizes: for w in input.words { w.length() },
+  b: input.counts.get("b"),
+})
+
+// Counts down, unless asked to stop first.
+f spin(from: number, stop: Stop): number = while n > 0 && !stop.requested() |from| |n| n - 1
+f count_down(n: number) = thread(f(stop) = spin(n, stop))
+
+enum List { Cons { head: string, tail: List }, Nil }
+f size(list: List): number = match list {
+  List::Cons { head, tail } => head.length() + size(tail),
+  List::Nil => 0,
+}
+f measure(list: List) = thread(f(stop) = size(list))
+
+f main() = {
+  let input = match Input::decode("{\"words\": [\"alpha\", \"beta\", \"gamma\"], \"counts\": {\"a\": 1, \"b\": 2}, \"n\": 100000}") {
+    Result::Ok { value } => value,
+    Result::Err { error } => Input { words: [], counts: [:], n: 0 },
+  }
+  // What it captured is the thread's own copy: the original is still here, as it was.
+  print(report(input).await)
+  print(input.words)
+  // Several at once.
+  let a = count_down(input.n)
+  let b = count_down(input.n * 2)
+  print([a.await, b.await])
+  // A struct that holds itself, copied.
+  let list = List::Cons { head: input.words[0], tail: List::Cons { head: "!", tail: List::Nil } }
+  print(measure(list).await)
+  // Nothing captured: no copy to make.
+  print(thread(f(stop) = 6 * 7).await)
+}
+
+main().await

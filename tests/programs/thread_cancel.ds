@@ -1,0 +1,61 @@
+// skip-js: `thread` needs a native build
+// Cancelling a thread's task (docs/design/threads.md): it's asked to stop, and whatever
+// cancelled it waits until its function has returned.
+use thread::{ thread, Stop }
+use task::{ cancel, group, Group }
+use time::{ sleep, within }
+
+struct Problem { why: string }
+
+// Goes on until asked to stop, then says so.
+f until_stopped(stop: Stop, name: string): number = {
+  let checks = while !stop.requested() |0| |n| n + 1
+  print(name + " stopped")
+  checks
+}
+f endless(name: string): Task<number> = thread(f(stop) = until_stopped(stop, name))
+f endless_ok(name: string): Task<Result<number, Problem>> = thread(f(stop) = Result::Ok { value: until_stopped(stop, name) })
+// Fails a little later: the threads beside it have started by then.
+f broken_later(): Task<Result<string, Problem>> = {
+  sleep(20).await
+  Result::Err { error: Problem { why: "broken failed" } }
+}
+f quick(name: string, fails: boolean): Task<Result<string, Problem>> = thread(f(stop) = if fails {
+  Result::Err { error: Problem { why: name + " failed" } }
+} else {
+  Result::Ok { value: name }
+})
+
+f main() = {
+  // `cancel` returns once it has stopped.
+  let long = endless("cancelled")
+  sleep(20).await
+  print(cancel(long).await)
+  print("after cancel")
+
+  // So does a `within` that runs out.
+  match within(20, endless("timed")).await {
+    Result::Ok { value } => print("too fast"),
+    Result::Err { error } => print(error.message()),
+  }
+
+  // A group waits for its threads.
+  print(group(f(g: Group<Problem>) {
+    let x = g.spawn(quick("x", false))
+    g.start(quick("y", false))
+    "got " + x.await
+  }).await)
+
+  // One fails: the others are asked to stop, and have, before the group's `Err`.
+  print(group(f(g: Group<Problem>) {
+    g.start(endless_ok("in the group"))
+    g.start(broken_later())
+    "never"
+  }).await)
+
+  // Nobody waits for it: the program does, until it's done.
+  let _ = quick("unwaited", false)
+}
+
+let _ = main().await
+print("end")

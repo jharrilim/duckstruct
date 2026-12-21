@@ -7,6 +7,7 @@
  * - A digest or HMAC is made a new block with `ds_crypto_block`, which belongs to the
  *   program. Mbed TLS can't fail on these inputs; if it did, the bytes would be empty. */
 
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -20,13 +21,20 @@ extern void *ds_crypto_block(const char *data, int64_t length);
 
 static int64_t length_of(const char *block) { return *(const int64_t *)(block - 16); }
 
-/* Mbed TLS's hashes may go through PSA, which must be started once. */
+/* Mbed TLS's hashes may go through PSA, which must be started once: by whichever thread
+ * hashes first (the `thread` module's can), any other waiting for it. */
+static atomic_int psa_state; /* 0 not started, 1 starting, 2 started */
+
 static void ready(void) {
-  static int started;
-  if (!started) {
-    psa_crypto_init();
-    started = 1;
+  if (atomic_load_explicit(&psa_state, memory_order_acquire) == 2) return;
+  int expected = 0;
+  if (!atomic_compare_exchange_strong(&psa_state, &expected, 1)) {
+    while (atomic_load_explicit(&psa_state, memory_order_acquire) != 2) {
+    }
+    return;
   }
+  psa_crypto_init();
+  atomic_store_explicit(&psa_state, 2, memory_order_release);
 }
 
 static void *digest(mbedtls_md_type_t type, const char *data) {

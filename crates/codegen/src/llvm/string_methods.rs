@@ -112,7 +112,7 @@ pub(crate) enum StrMethod {
   Pid,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
-  /// `arc4random` does, so most draws are a load.
+  /// `arc4random` does, so most draws are a load. Each thread has its own.
   RandomU32,
 }
 
@@ -1163,10 +1163,13 @@ impl<'ctx> Rc<'_, 'ctx> {
         let (i32_t, i64_t) = (rc.context.i32_type(), rc.context.i64_type());
         let pool_t = i32_t.array_type(64);
         let global = |name: &str, ty: BasicTypeEnum<'ctx>, init: BasicValueEnum<'ctx>| {
+          // Each thread's own (the `thread` module's draw too): this function never waits,
+          // so it never holds one thread's address past a wait.
           let g = rc.module.get_global(name).unwrap_or_else(|| {
             let g = rc.module.add_global(ty, None, name);
             g.set_linkage(Linkage::Private);
             g.set_initializer(&init);
+            g.set_thread_local_mode(Some(inkwell::ThreadLocalMode::LocalExecTLSModel));
             g
           });
           g.as_pointer_value()

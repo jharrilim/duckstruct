@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use codegen::llvm::{
-  backtrace, channels, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs,
+  backtrace, channels, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, threads, Needs,
 };
 
 /// The C compilers to try, which link too.
@@ -133,12 +133,12 @@ pub(crate) fn link_executable(
   let mut parts = Parts::default();
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
-  // `time`, `task`, `testing`, `os`, `file` (for folders and paths) and `crypto` (for
-  // password hashing) wait with the `net` runtime.
+  // `time`, `task`, `testing`, `os`, `file` (for folders and paths), `crypto` (for
+  // password hashing) and `thread` wait with the `net` runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "task" | "testing" | "os" | "file" | "crypto" => "net",
+      "time" | "task" | "testing" | "os" | "file" | "crypto" | "thread" => "net",
       other => other,
     })
     .collect();
@@ -201,6 +201,10 @@ pub(crate) fn link_executable(
   if needs.cancel {
     runtime("cancel", tasks::CANCEL_C);
   }
+  if needs.threads {
+    runtime("thread", threads::RUNTIME_C);
+    parts.threads = true;
+  }
 
   parts.runtimes = runtimes;
   if sqlite {
@@ -249,6 +253,9 @@ pub(crate) fn link_executable(
   }
   if needs.crypto_jobs {
     parts.defines.push("-DDS_CRYPTO");
+  }
+  if needs.threads {
+    parts.defines.push("-DDS_THREADS");
   }
 
   let mut flags = vec!["-O2".to_string()];

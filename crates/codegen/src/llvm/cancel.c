@@ -13,7 +13,11 @@
  * - The tasks a runtime makes for what the system does (a read, a timer) have records like
  *   any other, but no code of their own: cancelling one takes it out of whatever it's in.
  * - A `race` (`task`'s) is one of those: it ends when the first of its tasks does, and
- *   cancels the rest. Cancelling it cancels them all. */
+ *   cancels the rest. Cancelling it cancels them all.
+ * - A thread's task (`thread.c`, in a program compiled with `DS_THREADS`) can't be stopped
+ *   from here: it's asked to, and ends once its function has returned. A `within` whose time
+ *   is up, or a race that's decided, waits for the threads its cancelling asked (`later`), so
+ *   what's cancelled has stopped by the time it ends, as for the rest. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -81,6 +85,96 @@ void ds_signals_unwatch(void *watch);
 #endif
 
 static record *current;
+
+#ifdef DS_THREADS
+/* `thread.c`'s: asks `task`'s thread to stop, if it's a thread's: `1` then. */
+int ds_threads_drop(void *task);
+
+/* A `within`'s or a race's end, put off until the threads' tasks a cancelling asked to stop
+ * have ended. */
+typedef struct later {
+  struct later *next;
+  void **tasks;
+  int64_t count, left;
+  void *leaf;
+  int ok, with_n;
+  double n;
+} later;
+static later *laters;
+/* While cancelling: where the threads' tasks it asks to stop go. */
+static later *sweep;
+
+static void ask_later(void *t) {
+  later *l = sweep;
+  if (!l) return;
+  void **grown = realloc(l->tasks, (size_t)(l->count + 1) * sizeof *grown);
+  if (!grown) abort();
+  l->tasks = grown;
+  l->tasks[l->count++] = t;
+  l->left++;
+}
+#endif
+
+/* Ends `leaf`: `ok`, and with `n` if `with_n`. */
+static void end_leaf(void *leaf, int ok, double n, int with_n) {
+  if (with_n) ds_net_end_with(leaf, ok, n, "");
+  else ds_net_done(leaf, ok);
+}
+
+#ifdef DS_THREADS
+/* Starts collecting what a cancelling asks threads to: gives where it was collected before. */
+static later *collect(void) {
+  later *outer = sweep;
+  sweep = calloc(1, sizeof *sweep);
+  if (!sweep) abort();
+  return outer;
+}
+
+/* Ends `leaf` now, or once the threads collected since `collect` have stopped. */
+static void end_after(later *outer, void *leaf, int ok, double n, int with_n) {
+  later *l = sweep;
+  sweep = outer;
+  if (l->left == 0) {
+    free(l->tasks);
+    free(l);
+    end_leaf(leaf, ok, n, with_n);
+    return;
+  }
+  l->leaf = leaf;
+  l->ok = ok;
+  l->n = n;
+  l->with_n = with_n;
+  l->next = laters;
+  laters = l;
+}
+
+/* `t` has ended: what waited for it and others may end too. */
+static void ended_for_laters(void *t) {
+  for (later **at = &laters; *at;) {
+    later *l = *at;
+    for (int64_t i = 0; i < l->count; i++) {
+      if (l->tasks[i] != t) continue;
+      l->tasks[i] = NULL;
+      l->left--;
+    }
+    if (l->left > 0) {
+      at = &l->next;
+      continue;
+    }
+    *at = l->next;
+    end_leaf(l->leaf, l->ok, l->n, l->with_n);
+    free(l->tasks);
+    free(l);
+  }
+}
+#else
+typedef int later;
+static later *collect(void) { return NULL; }
+static void end_after(later *outer, void *leaf, int ok, double n, int with_n) {
+  (void)outer;
+  end_leaf(leaf, ok, n, with_n);
+}
+#endif
 
 static record **record_of(void *t) { return (record **)t - 1; }
 
@@ -172,6 +266,9 @@ static void end_race(record *race, record *winner) {
 
 /* `t` is ending, with a value or not. */
 void ds_task_ended(void *t) {
+#ifdef DS_THREADS
+  ended_for_laters(t);
+#endif
   record *r = *record_of(t);
   if (!r) return;
   /* It wins the races it's in. Those cancelled go on before whoever waits for the race, as
@@ -180,8 +277,9 @@ void ds_task_ended(void *t) {
     racer *x = r->racers;
     record *race = x->race;
     double index = x->index;
+    later *outer = collect();
     end_race(race, r);
-    ds_net_end_with(race->task, 1, index, "");
+    end_after(outer, race->task, 1, index, 1);
   }
   while (r->first) {
     record *child = r->first;
@@ -238,6 +336,13 @@ static void cancel(record *r) {
     }
     r->waits_for = NULL;
   } else {
+#ifdef DS_THREADS
+    /* A thread's: asked to stop, it ends once it has. */
+    if (ds_threads_drop(r->task)) {
+      ask_later(r->task);
+      return;
+    }
+#endif
     /* Something the system does, if it's that. */
     ds_net_drop(r->task);
   }
@@ -306,15 +411,15 @@ void ds_out_of_time(void *of) {
   double n = w->n;
   forget(w);
   free(w);
+  later *outer = collect();
   cancel(on);
 #ifdef DS_SIGNALS
   if (n != 0) {
-    ds_net_end_with(leaf, 0, n, "");
+    end_after(outer, leaf, 0, n, 1);
     return;
   }
 #endif
-  (void)n;
-  ds_net_done(leaf, 0);
+  end_after(outer, leaf, 0, 0, 0);
 }
 
 /* `leaf` is a race (`task`'s `race`), which `ds_task_race_add` puts tasks in. */

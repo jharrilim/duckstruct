@@ -119,6 +119,7 @@ export default defineConfig({
 						'docs/reference/gfx',
 						'docs/reference/regex',
 						'docs/reference/task',
+						'docs/reference/thread',
 						'docs/reference/time',
 						'docs/reference/url',
 						'docs/reference/path',

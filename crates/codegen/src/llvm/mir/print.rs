@@ -16,7 +16,9 @@
 
 use std::fmt::{self, Display, Formatter, Write};
 
-use super::{ArithOp, CmpOp, Function, GlobalInit, Kind, Op, Program, Target, Terminator, Var};
+use super::{
+  ArithOp, CmpOp, Function, GlobalInit, Kind, Op, Program, Target, Terminator, ThreadOp, Var,
+};
 
 impl Display for Var {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
@@ -190,6 +192,13 @@ impl Display for Op {
       Op::Channel(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "channel.{} {}", op.name(), args.join(" "))
+      }
+      Op::Thread(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        match op {
+          ThreadOp::Start(entry) => write!(f, "thread.start {} {}", entry, args.join(" ")),
+          op => write!(f, "thread.{} {}", op.name(), args.join(" ")),
+        }
       }
       Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),
       Op::LoadGlobal(name) => write!(f, "load_global {}", name),

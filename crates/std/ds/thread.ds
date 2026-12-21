@@ -1,0 +1,14 @@
+// Asked of a function running on a thread (docs/design/threads.md): whether its task has been
+// cancelled, so it should stop and return.
+pub opaque struct Stop { id: number }
+
+impl Stop {
+  // Whether the thread's task has been cancelled: the function should return soon, as
+  // whatever cancelled it waits until it has. What it returns then is dropped.
+  f requested(self): boolean = __thread_stop_requested(self.id)
+}
+
+// Runs `work` on one of the program's threads, beside the tasks, and returns a task for
+// what it returns. What `work` captures is copied for it, and what it returns is handed
+// back: it can't wait, nor read the top level's values.
+pub f thread<T>(work: f(Stop): T): Task<T> = __thread_run(work)

@@ -49,7 +49,8 @@
  * - The `file` module's folders and paths (`files.c`, in a program compiled with `DS_FILES`)
  *   are jobs for a helper thread of their own, which tells of each one done through a pipe
  *   `ds_net_wait` watches too. So is the `crypto` module's password hashing (`crypto.c`, with
- *   `DS_CRYPTO`), on a thread of its own.
+ *   `DS_CRYPTO`), on a thread of its own, and the `thread` module's pool (`thread.c`, with
+ *   `DS_THREADS`), which ends its tasks itself, through the program.
  *
  * - A connection can become a WebSocket (`ds_net_ws_open`, with `websocket.c`, in a program
  *   compiled with `DS_WEBSOCKET`). A `MESSAGE` read then gives a whole message, or a ping, a
@@ -283,6 +284,12 @@ void ds_files_drop(void *task);
 int ds_crypto_fd(void);
 void ds_crypto_done(void);
 void ds_crypto_drop(void *task);
+#endif
+
+#ifdef DS_THREADS
+/* Threads (`thread.c`): what to watch to hear of a job's end, or -1; and what to do then. */
+int ds_threads_fd(void);
+int ds_threads_done(void);
 #endif
 
 #ifdef DS_CHANNELS
@@ -2165,15 +2172,20 @@ static void expire(void) {
 }
 
 #if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES) || \
-    defined(DS_SIGNALS) || defined(DS_CRYPTO) || defined(DS_CHANNELS)
-/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c`, `crypto.c` and `channel.c`,
- * about tasks of their own: one they will end, and its end. */
+    defined(DS_SIGNALS) || defined(DS_CRYPTO) || defined(DS_CHANNELS) || defined(DS_THREADS)
+/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c`, `crypto.c`, `channel.c` and
+ * `thread.c`, about tasks of their own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
 }
 
 void ds_net_done(void *task, int ok) { ready(task, ok, 0, NULL, 0, ""); }
+#endif
+
+#ifdef DS_THREADS
+/* For `thread.c`, which ends a task itself, through the program: one it held is over. */
+void ds_net_release(void) { pending--; }
 #endif
 
 #if defined(DS_FILES) || defined(DS_CRYPTO)
@@ -2406,7 +2418,7 @@ int ds_net_wait(int fd) {
   int64_t watched = 0;
   for (int64_t i = 0; i < slot_count; i++)
     if (interest(i)) watched++;
-  int ended = -1, files = -1, signalled = -1, hashed = -1;
+  int ended = -1, files = -1, signalled = -1, hashed = -1, threaded = -1, finished = 0;
 #ifdef DS_PROCESS
   ended = ds_process_fd();
 #endif
@@ -2419,8 +2431,11 @@ int ds_net_wait(int fd) {
 #ifdef DS_CRYPTO
   hashed = ds_crypto_fd();
 #endif
+#ifdef DS_THREADS
+  threaded = ds_threads_fd();
+#endif
   int extra = (fd >= 0) + (resolving > 0) + (ended >= 0) + (files >= 0) + (signalled >= 0) +
-              (hashed >= 0);
+              (hashed >= 0) + (threaded >= 0);
   struct pollfd *fds = must(malloc((size_t)(watched + extra + 1) * sizeof *fds));
   int64_t *which = must(malloc((size_t)(watched + 1) * sizeof *which));
   nfds_t n = 0;
@@ -2430,6 +2445,7 @@ int ds_net_wait(int fd) {
   if (files >= 0) fds[n++] = (struct pollfd){.fd = files, .events = POLLIN};
   if (signalled >= 0) fds[n++] = (struct pollfd){.fd = signalled, .events = POLLIN};
   if (hashed >= 0) fds[n++] = (struct pollfd){.fd = hashed, .events = POLLIN};
+  if (threaded >= 0) fds[n++] = (struct pollfd){.fd = threaded, .events = POLLIN};
   nfds_t first_socket = n;
   for (int64_t i = 0; i < slot_count; i++) {
     short events = interest(i);
@@ -2451,6 +2467,7 @@ int ds_net_wait(int fd) {
     int files_done = files >= 0 && fds[k++].revents;
     int signals_came = signalled >= 0 && fds[k++].revents;
     int hashes_done = hashed >= 0 && fds[k++].revents;
+    int jobs_done = threaded >= 0 && fds[k++].revents;
 #ifdef DS_PROCESS
     if (children_ended) ds_process_ended();
 #endif
@@ -2463,6 +2480,10 @@ int ds_net_wait(int fd) {
 #ifdef DS_CRYPTO
     if (hashes_done) ds_crypto_done();
 #endif
+#ifdef DS_THREADS
+    if (jobs_done) finished = ds_threads_done();
+#endif
+    (void)jobs_done;
     (void)children_ended;
     (void)files_done;
     (void)signals_came;
@@ -2502,5 +2523,5 @@ int ds_net_wait(int fd) {
   expire();
   free(fds);
   free(which);
-  return deliver() | (readable ? 2 : 0);
+  return deliver() | (finished ? 1 : 0) | (readable ? 2 : 0);
 }
