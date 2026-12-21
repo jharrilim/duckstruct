@@ -565,7 +565,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
             out.push(n.to_string());
             stack.extend(args);
           }
-          Ty::Union(ms) => stack.extend(ms),
+          Ty::Union(ms) => stack.extend(ms.iter().cloned()),
           Ty::Array(ArrayTy::Of(e)) => stack.push(*e),
           Ty::Array(ArrayTy::Elements(es)) => stack.extend(es.iter().cloned()),
           Ty::Map(_, value) => stack.push(*value),

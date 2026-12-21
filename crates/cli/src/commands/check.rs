@@ -92,6 +92,9 @@ pub fn run(path: Option<PathBuf>, json: bool) {
         Ok((tycheck, modules)) => {
           bundle.extend_bundle(tycheck.diagnostics.bundle.clone());
           files = modules;
+          // Left as it is, not taken apart piece by piece: the command ends once it has
+          // printed what was found, and an editor waits for that after each change.
+          std::mem::forget(tycheck);
         }
         Err(e) => bundle.push(load_error_diagnostic(&root, &e)),
       }

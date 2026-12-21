@@ -148,8 +148,8 @@ impl TyCheck {
   fn unary_ty(&mut self, op: &hir::UnaryOp, expr_ty: Ty, ast: &ast::expr::UnaryExpr) -> Ty {
     if let Ty::Union(members) = expr_ty {
       let results: Vec<Ty> = members
-        .into_iter()
-        .map(|m| self.unary_ty(op, m, ast))
+        .iter()
+        .map(|m| self.unary_ty(op, m.clone(), ast))
         .collect();
       if results.iter().any(|t| matches!(t, Ty::Generic)) {
         return Ty::Generic;
