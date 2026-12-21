@@ -2005,6 +2005,25 @@ let r = until_signal([2], 3)
     assert!(out.contains("Channel<number>"), "{}", out);
   }
 
+  /// A group's block has to say what its group's errors are: one whose parameter is learned
+  /// from its uses gets help writing it.
+  #[test]
+  fn a_group_block_says_its_parameter() {
+    let main = "use task::{ group, Group }\nuse time::{ sleep }\n\
+      struct Problem { why: string }\n\
+      f work(): Task<Result<string, Problem>> = { sleep(1).await; Result::Ok { value: \"w\" } }\n\
+      let unsaid = group(f(g) { g.start(work()); 1 })\n\
+      let said = group(f(g: Group<Problem>) { g.start(work()); 1 })\n";
+    let (_, out) = check(main, &[]);
+    assert!(out.contains("error[type::argument]"), "{}", out);
+    assert!(
+      out.contains("help: say what `g` is, as its uses don't: `f(g: Group<...>) ...`"),
+      "{}",
+      out
+    );
+    assert_eq!(out.matches("error[").count(), 1, "{}", out);
+  }
+
   /// JavaScript runs in the browser: a module that needs the system is an error there,
   /// where the program uses it, or at its `use` of the module of its own that does.
   #[test]

@@ -1,15 +1,16 @@
 ---
 title: task
-description: Tasks working together, sending each other values through channels, waiting for whichever ends first, and cancelling one.
+description: Tasks working together, sending each other values through channels, waiting for a group of them, waiting for whichever ends first, and cancelling one.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Tasks working together: sending each other values through a channel, waiting for whichever
-of several ends first, and cancelling one on demand.
+Tasks working together: sending each other values through a channel, waiting for a group
+of them that fails as one, waiting for whichever of several ends first, and cancelling one
+on demand.
 
 ```duckstruct nocheck
-use task::{ cancel, channel, race }
+use task::{ cancel, channel, group, Group, race }
 ```
 
 **Backends:** both.
@@ -44,6 +45,7 @@ print(total(numbers, 0).await)   // 10
 | --- | --- |
 | [`cancel`](#cancel) | Cancels `task`, and returns once it has stopped. |
 | [`channel`](#channel) | Returns a new channel, empty and open. |
+| [`group`](#group) | Runs `body` with a group to start tasks in, and waits for every one of them. |
 | [`race`](#race) | Waits for whichever of `tasks` ends first, and returns what it returns. |
 
 ### Types
@@ -51,6 +53,7 @@ print(total(numbers, 0).await)   // 10
 | Name | Description |
 | --- | --- |
 | [`Channel`](#channel-1) | Where tasks send each other values of one type, in order. |
+| [`Group`](#group-1) | The tasks a [`group`](#group)'s block starts in it, whose errors are `E`. |
 
 ## Functions
 
@@ -116,6 +119,57 @@ A `let` without a type is an error, as nothing would say what the channel carrie
 ```duckstruct nocheck
 let replies = channel()   // error: `replies` doesn't say what its channel carries
 ```
+
+### `group`
+
+```duckstruct nocheck
+f group<E>(body: f(Group<E>): T): Task<Result<T, E>>
+```
+
+Runs `body` with a group to start tasks in, and waits for every one of them. It returns `Ok`
+with `body`'s value once they have all ended with `Ok`, or the first `Err` one of them ends
+with.
+
+- **When one fails, the rest are cancelled first**, as [`within`](../time/#what-cancelling-does)
+  cancels a task: each stops at an `await` and closes what it opened with `with let`.
+  Everything else `body` started is cancelled too, in the group or not.
+- **`body` says what the group's errors are**, in its parameter's type:
+  `f(g: Group<FetchError>) ...`. Every task in the group fails with that type.
+- **A task in the group can start more in it** when it's given `g`. The group waits for
+  those too.
+- **Cancelling the group cancels everything in it**: inside a `within` that runs out of time,
+  for one.
+- **`body` can be async or not.** It runs to its end before the group waits for the rest.
+
+```duckstruct
+use task::{ group, Group }
+use time::{ sleep }
+
+struct FetchError { url: string }
+
+f fetch(url: string, ms: number): Task<Result<string, FetchError>> = {
+  sleep(ms).await
+  if url.contains("bad") { Result::Err { error: FetchError { url } } } else {
+    Result::Ok { value: "page at " + url }
+  }
+}
+
+print(group(f(g: Group<FetchError>) {
+  g.start(fetch("a.example", 10))
+  g.start(fetch("b.example", 20))
+  "both fetched"
+}).await)
+// Result::Ok { value: "both fetched" }
+
+print(group(f(g: Group<FetchError>) {
+  g.start(fetch("slow.example", 1000))
+  g.start(fetch("bad.example", 10))
+  "never"
+}).await)
+// Result::Err { error: FetchError { url: "bad.example" } }
+```
+
+Without a type on `body`'s parameter, the call is an error, with help saying how to write it.
 
 ### `race`
 
@@ -240,6 +294,24 @@ f send(self, value: T): boolean
 
 Puts `value` at the back of the channel, and returns `true`. It returns `false` if the
 channel is closed, and the value is dropped.
+
+### `Group`
+
+```duckstruct nocheck
+Group<E>
+```
+
+The tasks a [`group`](#group)'s block starts in it, whose errors are `E`. A `group` makes
+one and passes it to its block.
+
+#### `Group.start`
+
+```duckstruct nocheck
+f start(self, task: Task<Result<V, E>>): boolean
+```
+
+Puts `task` in the group, which waits for it, and returns `true`. When the group has ended
+already (it was kept past its block), `task` is cancelled instead and `start` returns `false`.
 
 ## Notes
 

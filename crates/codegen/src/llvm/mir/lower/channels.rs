@@ -21,6 +21,40 @@ impl Lowerer<'_, '_> {
     Ok(b.emit(kind, Op::Channel(ChannelOp::New, Vec::new())))
   }
 
+  /// `__task_errors(body)`: a new channel of the first type argument of what `body`'s first
+  /// parameter is declared (`f(g: Group<FetchError>) ...`): a group's errors, which nothing
+  /// else in the group's own generic code says.
+  pub(super) fn make_errors_channel(
+    &mut self,
+    b: &mut FunctionBuilder,
+    body: Var,
+  ) -> Result<Var, String> {
+    let carries = match b.kind(body) {
+      Kind::Func(id) => {
+        let tycheck = self.generator.tycheck();
+        let def = self.generator.func_shape(id).def;
+        match tycheck.ty_db.expr(&def) {
+          tycheck::typed_hir::TypedExpr::FunctionDef(def) => def
+            .params
+            .values()
+            .next()
+            .and_then(|p| match tycheck.ty_db.expr(p).ty() {
+              Ty::Instance(_, args, _) => args.first().cloned(),
+              _ => None,
+            })
+            .and_then(|e| self.generator.kind_from_ty(&e)),
+          _ => None,
+        }
+      }
+      _ => None,
+    };
+    let carries = carries.ok_or(
+      "LLVM backend: a group's block has to say what its errors are: `f(g: Group<FetchError>) ...`",
+    )?;
+    let kind = self.generator.channel_kind(Some(carries));
+    Ok(b.emit(kind, Op::Channel(ChannelOp::New, Vec::new())))
+  }
+
   /// `v` as a channel carrying what type `ty` says, when `v`'s kind doesn't say.
   pub(super) fn channel_as(&mut self, b: &mut FunctionBuilder, v: Var, ty: &Ty) -> Var {
     let open =

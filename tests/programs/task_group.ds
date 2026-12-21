@@ -1,0 +1,89 @@
+// `task::group` (docs/design/task-groups.md): it waits for every task started in it, gives
+// `Ok` with its block's value, or the first `Err`, with the rest cancelled first.
+use task::{ group, Group }
+use time::{ sleep, within }
+
+struct Problem { why: string }
+struct Held { what: string }
+trait Closes { f close(self); }
+impl Closes for Held { f close(self) = print("closed " + self.what) }
+f hold(what: string) = Held { what }
+
+f work(name: string, ms: number, fails: boolean): Task<Result<string, Problem>> = with let h = hold(name) {
+  sleep(ms).await
+  if fails { Result::Err { error: Problem { why: name + " failed" } } } else {
+    print(name + " done")
+    Result::Ok { value: name }
+  }
+}
+
+// All of them end well: the block's value, once they have.
+print(group(f(g: Group<Problem>) {
+  g.start(work("a", 10, false))
+  g.start(work("b", 20, false))
+  "both"
+}).await)
+
+// One fails: the others are cancelled, and closed, before its `Err` is given.
+print(group(f(g: Group<Problem>) {
+  g.start(work("slow", 1000, false))
+  g.start(work("broken", 10, true))
+  g.start(work("slower", 2000, false))
+  "never"
+}).await)
+
+// Nothing started: `Ok` at once. A block that waits for nothing itself.
+print(group(f(g: Group<Problem>) = 42).await)
+
+// A task in the group that starts more in it: they're waited for too.
+f fan_out(g: Group<Problem>): Task<Result<string, Problem>> = {
+  sleep(5).await
+  g.start(work("later", 5, false))
+  Result::Ok { value: "fanned" }
+}
+print(group(f(g: Group<Problem>) {
+  g.start(fan_out(g))
+  "fanned out"
+}).await)
+
+// What a task in the group started itself is cancelled with it.
+f parent(name: string): Task<Result<string, Problem>> = {
+  let child = work(name + "'s child", 1000, false)
+  with let h = hold(name) {
+    child.await
+  }
+}
+print(group(f(g: Group<Problem>) {
+  g.start(parent("parent"))
+  g.start(work("trigger", 10, true))
+  "never"
+}).await)
+
+// Groups inside groups: an inner one's `Err` is its task's, which fails the outer one.
+f inner(): Task<Result<string, Problem>> = group(f(g: Group<Problem>) {
+  g.start(work("inner", 10, true))
+  "inner never"
+})
+print(group(f(g: Group<Problem>) {
+  g.start(inner())
+  g.start(work("outer", 1000, false))
+  "outer never"
+}).await)
+
+// A group cancelled from outside: everything in it is.
+let timed = within(20, group(f(g: Group<Problem>) {
+  g.start(work("x", 1000, false))
+  g.start(work("y", 1000, false))
+  "too slow"
+})).await
+match timed {
+  Result::Ok { value } => print(value),
+  Result::Err { error } => print(error.message()),
+}
+
+// The group, kept past its end: starting in it then cancels the task, and says so.
+let kept = group(f(g: Group<Problem>) = g).await
+match kept {
+  Result::Ok { value } => print(value.start(work("too late", 10, false))),
+  Result::Err { error } => print(error.why),
+}

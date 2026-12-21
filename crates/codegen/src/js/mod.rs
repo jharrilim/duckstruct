@@ -386,7 +386,8 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .ty_db
         .exprs()
         .any(|e| matches!(e, TypedExpr::Map { .. })),
-      has_channels: tycheck.hir_db.uses_item_of("task", "channel"),
+      has_channels: tycheck.hir_db.uses_item_of("task", "channel")
+        || tycheck.hir_db.uses_item_of("task", "group"),
       compared_structs: tycheck.compared_structs(),
       writes: Cell::new(false),
       method_types,
@@ -1127,6 +1128,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
     if self.tycheck.hir_db.uses_item_of("time", "within")
       || self.tycheck.hir_db.uses_item_of("task", "race")
       || self.tycheck.hir_db.uses_item_of("task", "cancel")
+      || self.tycheck.hir_db.uses_item_of("task", "group")
     {
       self.cancels.set(true);
       self.used_runtime_ids.borrow_mut().insert(TASKS_RUNTIME_ID);
@@ -1815,7 +1817,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           } else {
             format!("{}.within({})", TASKS, args_str)
           }
-        } else if callee == "__task_channel" {
+        } else if callee == "__task_channel" || callee == "__task_errors" {
           self
             .used_runtime_ids
             .borrow_mut()

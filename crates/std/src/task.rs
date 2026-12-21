@@ -27,6 +27,14 @@ fn channel_ty() -> Ty {
   }
 }
 
+/// `__task_errors(body)`: a new channel of what `body`'s first parameter's type is a group of.
+fn errors_ty() -> Ty {
+  Ty::Function {
+    params: vec![Ty::Generic],
+    ret: Some(Box::new(Ty::Channel(Box::new(Ty::Generic)))),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "task",
   backends: BackendSet::ALL,
@@ -44,6 +52,13 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
       name: "__task_stop",
       backends: BackendSet::ALL,
       signature: crate::time::within_ty,
+    },
+    // A channel of the first type argument of `body`'s first parameter's type: a group's
+    // errors, which `body` says (`f(g: Group<FetchError>) ...`).
+    ExternalDescriptor {
+      name: "__task_errors",
+      backends: BackendSet::ALL,
+      signature: errors_ty,
     },
     ExternalDescriptor {
       name: "__task_channel",
