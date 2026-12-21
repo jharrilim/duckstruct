@@ -12,6 +12,6 @@ usr1 ignored
 SIGUSR1
 usr1 handled again
 true
-SIGINT
+SIGTERM
 false
 the end

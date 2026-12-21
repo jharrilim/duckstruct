@@ -53,12 +53,14 @@ reset_signal(Signal::Usr1)
 on_signal(Signal::Usr1, f(s: Signal) = print("usr1 handled again"))
 await send("USR1")
 
-// A child sent a signal.
+// A child sent a signal. `Term`, not `Int`: a shell starts a job in the background (`&`)
+// ignoring `Int` and `Quit`, and a child keeps ignoring what its program was started ignoring,
+// as `nohup` needs, so a child sent `Int` would run to its end there.
 match spawn("sleep", ["5"]) {
   Result::Ok { value } => {
-    print(value.signal(Signal::Int))
+    print(value.signal(Signal::Term))
     print(how(await value.wait()))
-    print(value.signal(Signal::Int))
+    print(value.signal(Signal::Term))
     value.close()
   },
   Result::Err { error } => print(error.message()),
