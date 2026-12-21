@@ -84,6 +84,9 @@
 #include <sys/select.h>
 #endif
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <stddef.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -138,8 +141,9 @@ enum ws_kind { WS_MORE = 0, WS_CLOSE = 8, WS_PONG = 10 };
 /* How many connections are kept for another use, in all, and how long each. */
 #define MAX_IDLE 32
 #define IDLE_MS 30000
-/* Room for `"[v6 address]:port"` and its NUL. */
-#define ADDRESS_TEXT (INET6_ADDRSTRLEN + 16)
+/* Room for `"[v6 address]:port"`, or a Unix socket's path (or `@` and its abstract name), and
+ * its NUL. */
+#define ADDRESS_TEXT 128
 
 enum kind { CONNECTING, HANDSHAKE, CONNECTION, IDLE, LISTENER, DATAGRAMS };
 /* FILL: up to `n` bytes, waiting for all `n` unless the connection ends first, so how many
@@ -193,6 +197,10 @@ typedef struct {
   void *tls;
   /* For a listener given a certificate: what its connections' TLS is set up with. */
   void *tls_server;
+  /* For a listener on a Unix socket's path: the path, removed when it's closed if the file
+   * there is still the one it made (`made`). */
+  char *path;
+  struct stat made;
   short read_wants, write_wants;
   /* Whether it's one end of a child's pipe. Its `fd` is -1 once its writes have ended. */
   int pipe;
@@ -493,6 +501,12 @@ static int64_t new_slot(int kind, int fd) {
 static void free_slot(sock *s) {
   if (s->tls) ds_tls_free(s->tls);
   if (s->tls_server) ds_tls_server_free(s->tls_server);
+  if (s->path) {
+    struct stat now;
+    if (lstat(s->path, &now) == 0 && now.st_dev == s->made.st_dev && now.st_ino == s->made.st_ino)
+      unlink(s->path);
+    free(s->path);
+  }
   free(s->name);
   free(s->place);
   if (s->fd >= 0) close(s->fd);
@@ -1030,6 +1044,15 @@ static void start_bind(void *task, struct addrinfo *found) {
 /* `"a.b.c.d:port"` or `"[v6]:port"` into `text` (`ADDRESS_TEXT` long): its length. */
 static int show_address(const struct sockaddr_storage *at, char *text) {
   char host[INET6_ADDRSTRLEN];
+  if (at->ss_family == AF_UNIX) {
+    /* A path, `@` and an abstract name (Linux), or "" for a socket with neither: a client
+     * that connected without binding. (`at` was zeroed first, so the name ends in a NUL.) */
+    const struct sockaddr_un *a = (const struct sockaddr_un *)at;
+    if (a->sun_path[0]) return snprintf(text, ADDRESS_TEXT, "%.*s", (int)sizeof a->sun_path, a->sun_path);
+    if (a->sun_path[1]) return snprintf(text, ADDRESS_TEXT, "@%.*s", (int)sizeof a->sun_path - 1, a->sun_path + 1);
+    text[0] = 0;
+    return 0;
+  }
   if (at->ss_family == AF_INET6) {
     const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)at;
     inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
@@ -1265,6 +1288,125 @@ void *ds_net_secure(double handle, const void *cert, const void *key) {
   return ds_net_block("", 0);
 }
 #endif
+
+/* A Unix socket's address for `path`: a file's path, or on Linux `@` and an abstract name
+ * (one with no file). 0, or the code for why not: "EADDRESS" for one that's empty or too long. */
+static const char *unix_address(const char *path, struct sockaddr_un *a, socklen_t *len) {
+  memset(a, 0, sizeof *a);
+  a->sun_family = AF_UNIX;
+  size_t n = strlen(path);
+  if (n == 0 || n >= sizeof a->sun_path || (path[0] == '@' && n == 1)) return "EADDRESS";
+  memcpy(a->sun_path, path, n);
+  if (path[0] != '@') {
+    *len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + n + 1);
+    return 0;
+  }
+#ifdef __linux__
+  a->sun_path[0] = 0;
+  *len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + n);
+  return 0;
+#else
+  return "EAFNOSUPPORT";
+#endif
+}
+
+/* A new Unix stream socket, or -1 with `*code` saying why. */
+static int unix_socket(const char **code) {
+  int fd;
+  do fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  while (fd < 0 && freed_a_handle(errno));
+  if (fd < 0) *code = errno_name(errno);
+  else nonblocking(fd);
+  return fd;
+}
+
+/* Connects to the Unix socket at `path`. That's done at once or not at all: there's nothing
+ * to wait for, but for a listener whose queue is full (`EAGAIN`). The connection's reads and
+ * writes fail `ms` milliseconds from now (0: never), as `ds_net_connect`'s do. */
+void ds_net_connect_unix(void *task, const void *path, double ms) {
+  setup();
+  pending++;
+  char *p = copy_block(path);
+  struct sockaddr_un a;
+  socklen_t len;
+  const char *code = unix_address(p, &a, &len);
+  free(p);
+  if (code) {
+    fail(task, code);
+    return;
+  }
+  int fd = unix_socket(&code);
+  if (fd < 0) {
+    fail(task, code);
+    return;
+  }
+  if (connect(fd, (struct sockaddr *)&a, len) < 0) {
+    code = errno_name(errno);
+    close(fd);
+    fail(task, code);
+    return;
+  }
+  int64_t i = new_slot(CONNECTING, fd);
+  if (i < 0) {
+    fail(task, "EMFILE");
+    return;
+  }
+  slots[i].task = task;
+  slots[i].connect_by = deadline(wait_of(ms));
+  opened(i);
+}
+
+/* Whether the file at `path` is a Unix socket nothing listens on: one left by a program that
+ * ended without removing it. */
+static int stale(const char *path, const struct sockaddr_un *a, socklen_t len) {
+  struct stat st;
+  if (lstat(path, &st) < 0 || !S_ISSOCK(st.st_mode)) return 0;
+  const char *code;
+  int fd = unix_socket(&code);
+  if (fd < 0) return 0;
+  int refused = connect(fd, (const struct sockaddr *)a, len) < 0 && errno == ECONNREFUSED;
+  close(fd);
+  return refused;
+}
+
+/* Listens on the Unix socket at `path`, making the file there; one left by a program that's
+ * gone is replaced. Closing the listener removes the file. */
+void ds_net_listen_unix(void *task, const void *path) {
+  setup();
+  pending++;
+  char *p = copy_block(path);
+  struct sockaddr_un a;
+  socklen_t len;
+  const char *code = unix_address(p, &a, &len);
+  int fd = code ? -1 : unix_socket(&code);
+  if (fd >= 0) {
+    int bound = bind(fd, (struct sockaddr *)&a, len);
+    if (bound < 0 && errno == EADDRINUSE && p[0] != '@' && stale(p, &a, len)) {
+      unlink(p);
+      bound = bind(fd, (struct sockaddr *)&a, len);
+    }
+    if (bound < 0 || listen(fd, 128) < 0) {
+      code = errno_name(errno);
+      close(fd);
+      fd = -1;
+    }
+  }
+  if (fd < 0) {
+    free(p);
+    fail(task, code);
+    return;
+  }
+  int64_t i = new_slot(LISTENER, fd);
+  if (i < 0) {
+    if (p[0] != '@') unlink(p);
+    free(p);
+    fail(task, "EMFILE");
+    return;
+  }
+  if (p[0] != '@' && lstat(p, &slots[i].made) == 0) slots[i].path = p;
+  else free(p);
+  succeed(task, handle_of(i));
+}
 
 void ds_net_listen(void *task, const void *host, const void *port) {
   setup();
@@ -1679,6 +1821,7 @@ double ds_net_log(const void *text) {
 void *ds_net_address(double handle, double peer) {
   sock *s = lookup_handle(handle);
   struct sockaddr_storage at;
+  memset(&at, 0, sizeof at);
   socklen_t size = sizeof at;
   char text[ADDRESS_TEXT];
   int got = !s ? -1

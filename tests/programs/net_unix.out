@@ -1,0 +1,20 @@
+true
+Option::Some { value: "you said quack" }
+true ''
+Option::Some { value: "you said honk" }
+true ''
+2
+address already in use: PATH
+false
+no such host: PATH
+HTTP/1.1 200 OK true
+true
+listening
+false
+address already in use: PATH
+true
+not an address: 
+true
+no such host: DIR/no/such/folder.sock
+no such host: DIR/nothing.sock
+false

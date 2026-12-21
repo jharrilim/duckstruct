@@ -144,6 +144,9 @@ pub(crate) struct Block {
 pub(crate) enum NetOp {
   Connect,
   ConnectTls,
+  /// Connects to, or listens on, a Unix socket's path.
+  ConnectUnix,
+  ListenUnix,
   Lookup,
   Listen,
   Accept,
@@ -205,9 +208,11 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 43] = [
+  pub(crate) const ALL: [NetOp; 45] = [
     NetOp::Connect,
     NetOp::ConnectTls,
+    NetOp::ConnectUnix,
+    NetOp::ListenUnix,
     NetOp::Lookup,
     NetOp::Listen,
     NetOp::Accept,
@@ -285,6 +290,8 @@ impl NetOp {
     match self {
       NetOp::Connect => "connect",
       NetOp::ConnectTls => "connect_tls",
+      NetOp::ConnectUnix => "connect_unix",
+      NetOp::ListenUnix => "listen_unix",
       NetOp::Lookup => "lookup",
       NetOp::Listen => "listen",
       NetOp::Accept => "accept",
@@ -381,6 +388,8 @@ impl NetOp {
       NetOp::WsWrite => &[Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Address | NetOp::Stream | NetOp::WsOpen => &[Kind::Number, Kind::Number],
       NetOp::Keep => &[Kind::Number, Kind::Str],
+      NetOp::ConnectUnix => &[Kind::Str, Kind::Number],
+      NetOp::ListenUnix => &[Kind::Str],
       NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
       // What (PBKDF2 or scrypt), the password, the salt, three parameters, and the length.
       NetOp::Kdf => &[
