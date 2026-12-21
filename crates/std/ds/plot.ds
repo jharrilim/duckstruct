@@ -45,7 +45,7 @@ f __same_length(what: string, a: i32, b: i32) =
 
 impl Chart {
   // An empty chart of this size, in pixels.
-  f of(width: number = 640, height: number = 400): Chart = {
+  f new(width: number = 640, height: number = 400): Chart = {
     if !((width as f64) >= 120.0 && (height as f64) >= 100.0) {
       __stop_plot("a chart is at least 120 by 100 pixels, not " + width + " by " + height)
     }

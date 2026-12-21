@@ -23,7 +23,7 @@ backends, to the byte.
 use plot::{ Chart }
 
 let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-let svg = Chart::of(640, 320)
+let svg = Chart::new(640, 320)
   .title("Requests by day")
   .y_label("requests")
   .bar("last week", days, [12000, 15000, 14200, 16800, 18100, 9000, 7600])
@@ -58,7 +58,7 @@ pub struct Chart {
 }
 ```
 
-A chart: its size, title, axis labels and series. Make one with [`Chart::of`](#chartof), add
+A chart: its size, title, axis labels and series. Make one with [`Chart::new`](#chartnew), add
 to it with the methods below, each returning a new chart, and write it with
 [`to_svg`](#chartto_svg).
 
@@ -92,7 +92,7 @@ a bar from its lower edge to its upper one. A line over a histogram is fine.
 ```duckstruct
 use plot::{ Chart }
 
-let svg = Chart::of().title("Response times").x_label("ms")
+let svg = Chart::new().title("Response times").x_label("ms")
   .histogram("requests", [12, 15, 15, 18, 22, 25, 31, 40, 41, 90], bins = 8)
   .to_svg()
 print(svg.length() > 0)   // true
@@ -112,14 +112,14 @@ A `nan` in a line leaves a gap there, as a missing reading should. For a time se
 **Stops the program** when `xs` and `ys` aren't the same length, or as
 [Series and colours](#series-and-colours) says.
 
-#### `Chart.of`
+#### `Chart.new`
 
 ```duckstruct nocheck
-f of(width: number = 640, height: number = 400): Chart
+f new(width: number = 640, height: number = 400): Chart
 ```
 
 Returns an empty chart of this size, in pixels. It's a function of the type, called as
-`Chart::of(width, height)`.
+`Chart::new(width, height)`.
 
 **Stops the program** when the chart is smaller than 120 by 100 pixels.
 
@@ -211,7 +211,7 @@ let took = for k in 0..144 { 80 + (k % 24) * 3 + (if k > 60 && k < 90 { 60 } els
 
 let hourly = stats::resample(times, took, Period::Hour, utc=true)
 let hours = for b in hourly { (b.start - start) / 3600000.0 }
-let svg = Chart::of(640, 320)
+let svg = Chart::new(640, 320)
   .title("Response time")
   .x_label("hour (UTC)")
   .y_label("ms")

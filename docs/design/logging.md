@@ -11,7 +11,7 @@ choose what to see, apart from what it prints.
 ```duckstruct nocheck
 use log::{ Logger, Level }
 
-let log = Logger::named("pengy")
+let log = Logger::new("pengy")
 log.info("server listening", { port: 5020, addr: "0.0.0.0" })
 log.warn("slow query: " + ms + " ms")
 log.debug(f() = "state: " + expensive_dump())   // the closure runs only if debug is on
@@ -36,7 +36,7 @@ pub enum Level { Trace, Debug, Info, Warn, Error, Off }
 // What a handler gets.
 pub struct Record { time: number, level: Level, logger: string, message: string, fields: [Field] }
 
-Logger::named(name: string): Logger
+Logger::new(name: string): Logger
 log.level(l: Level): Logger       // the level when LOG doesn't say; Info if never set
 log.with(fields): Logger          // fields every line carries, after its parents'
 log.json(): Logger, log.text(): Logger
@@ -131,7 +131,7 @@ Step 1, its own piece of work:
    is the methods' default.)*
 2. The `log` module. *(Done: `tests/programs/log.ds`, through a handler, and
    `tests/log_lines.rs` for stderr, `LOG` and `LOG_FORMAT`, on both backends. `Logger::new`
-   is `Logger::named`, as `new` is a reserved word. Two leaves of its own, `__log_env` and
+   was first `Logger::named`, while `new` was a reserved word. Two leaves of its own, `__log_env` and
    `__log_write`, as `os` (whose are the same natively) is native only: `process.env` and
    `console.error` in JavaScript. A field that isn't an object is one field, `value`. The
    JSON line leaves `logger` out for the process's own, as the text line does.)*

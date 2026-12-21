@@ -19,7 +19,7 @@ of your own.
 ```duckstruct
 use log::{ Logger, Level }
 
-let log = Logger::named("pengy")
+let log = Logger::new("pengy")
 log.info("server listening", { port: 5020, addr: "0.0.0.0" })
 log.warn("slow query", { ms: 812 })
 log.debug(f() = "state: " + [1, 2, 3].length())   // made only if debug lines are shown
@@ -148,7 +148,7 @@ pub struct Logger {
 ```
 
 A logger: a name, a level, fields, a format and where its lines go. Make one with
-[`Logger::named`](#loggernamed), and set it up with [`level`](#loggerlevel),
+[`Logger::new`](#loggernew), and set it up with [`level`](#loggerlevel),
 [`with`](#loggerwith), [`json`](#loggerjson), [`text`](#loggertext) and [`to`](#loggerto).
 
 A logger is a value, like a [`Server`](../http/): `level`, `with`, `json`, `text` and `to`
@@ -176,7 +176,7 @@ for one message, pass a function (see [Messages and fields](#messages-and-fields
 ```duckstruct
 use log::{ Logger, Level }
 
-let log = Logger::named("pengy")
+let log = Logger::new("pengy")
 if log.enabled(Level::Debug) {
   for n in [1, 2, 3] log.debug("item", { n })
 }
@@ -219,14 +219,14 @@ f level(self, level: Level): Logger
 Returns the logger, writing lines from `level` up, unless [`LOG`](#log-and-log_format) says
 otherwise.
 
-#### `Logger.named`
+#### `Logger.new`
 
 ```duckstruct nocheck
-f named(name: string): Logger
+f new(name: string): Logger
 ```
 
 Returns a logger whose lines carry `name`, at `Info` unless [`LOG`](#log-and-log_format) says
-otherwise. It's a function of the type, called as `Logger::named(name)`.
+otherwise. It's a function of the type, called as `Logger::new(name)`.
 
 #### `Logger.text`
 
@@ -253,7 +253,7 @@ handler.
 ```duckstruct
 use log::{ Logger, Record }
 
-let seen = Logger::named("test").to(f(r: Record) = print("saw: " + r.message))
+let seen = Logger::new("test").to(f(r: Record) = print("saw: " + r.message))
 seen.info("hello")    // saw: hello
 seen.debug("hidden")
 ```
@@ -315,7 +315,7 @@ keeps the later value.
 ```duckstruct
 use log::{ Logger }
 
-let log = Logger::named("api")
+let log = Logger::new("api")
 let req = log.with({ request_id: "f3a9" })
 req.info("handled", { status: 200, ms: 4.5 })
 req.error("failed", { error: "no such user", user: { id: 7 } })
