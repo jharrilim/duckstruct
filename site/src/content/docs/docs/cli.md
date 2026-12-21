@@ -96,6 +96,22 @@ Editors can format text that isn't saved yet: `ds fmt -` reads stdin and writes
 stdout, and `--stdin-path <file>` says which file it is, to find its project's
 settings.
 
+### `ds add <name>`
+
+Adds a dependency to the project's `duckstruct.toml` and fetches it: `--path <folder>`, or
+`--git <url>` with `--tag`, `--branch` or `--rev`. If it can't be fetched, the manifest is
+left as it was. See [Dependencies](../modules-and-imports/#dependencies).
+
+### `ds fetch`
+
+Fetches the git dependencies that aren't here yet, and writes `duckstruct.lock`. Building
+does this too; `ds fetch` is for before working offline, or after checking a project out.
+
+### `ds update [names]`
+
+Moves git dependencies on to what their tags and branches name now, and writes the new
+commits to `duckstruct.lock`: all of them, or only those named.
+
 ### `ds check`
 
 This command is intended for editor integrations: it prints **LSP-style JSON**
@@ -190,4 +206,9 @@ optimize = "none"
 
 [profile.release]
 optimize = "full"
+
+# Other projects this one uses (see Modules and Imports)
+[dependencies]
+shapes = { path = "../shapes" }
+text = { git = "https://github.com/someone/text.git", tag = "v1.2.0" }
 ```

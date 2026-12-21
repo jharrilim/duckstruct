@@ -17,7 +17,7 @@ use tycheck::TyCheck;
 use resolve::{Origin, Site, Source};
 
 use crate::manifest::{self, Backend as ManifestBackend};
-use crate::modules::{self, resolve_module_path};
+use crate::modules;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LspPositionJson {
@@ -650,8 +650,7 @@ pub fn ide_symbols_project(project_root: &Path) -> Result<Vec<IdeSymbol>, String
     let Some(dep_tycheck) = &dep.tycheck else {
       continue;
     };
-    let dep_path =
-      resolve_module_path(&entry_path, &dep.name, Some(project_root)).map_err(|e| e.to_string())?;
+    let dep_path = std::path::PathBuf::from(&dep.file.path);
     let dep_src = std::fs::read_to_string(&dep_path)
       .map_err(|e| format!("Failed to read {}: {}", dep_path.display(), e))?;
     let dep_parse = parse(&dep_src);

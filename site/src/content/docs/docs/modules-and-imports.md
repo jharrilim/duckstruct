@@ -122,6 +122,76 @@ the `use` is in.
 `root::` requires a manifest; compiling a single file without a project cannot
 resolve `root::` imports.
 
+## Dependencies
+
+A project can use another project's modules: one in a folder on this machine, or in a git
+repository. Each is named in the `[dependencies]` of `duckstruct.toml`, and that name is
+what `use` starts with:
+
+```toml
+entrypoint = "src/main.ds"
+
+[dependencies]
+shapes = { path = "../shapes" }
+text = { git = "https://github.com/someone/text.git", tag = "v1.2.0" }
+```
+
+```duckstruct nocheck
+use shapes::{ Circle, ring }         // the entrypoint of ../shapes
+use shapes::geometry::area::{ ... }  // geometry/area.ds, beside that entrypoint
+use text::{ wrap }
+```
+
+- **A dependency is a project:** a folder with a `duckstruct.toml`. `use name::{ ... }` is
+  its entrypoint, and `use name::a::b::{ ... }` is `a/b.ds` beside the entrypoint, as a
+  `use` finds files beside its own file. Only what's `pub` can be imported, as with any
+  module.
+- **A dependency's own dependencies** are named in its own `duckstruct.toml`, and only its
+  files see them. In its files, `root::` is its own folder.
+- **The name is the project's to choose:** `geo = { path = "../shapes" }` makes it
+  `use geo::...`. It's lowercase letters, digits and `_`, and can't be a builtin module's name
+  (`json`, `http`, ...) or `root`. In a file, a dependency's name means the dependency, even
+  if there's a file of that name beside it.
+- **A path** is relative to the folder of the `duckstruct.toml` that names it.
+- **A git dependency** gives `git` (a URL, or a path to a repository), and at most one of
+  `tag`, `branch` or `rev` (a commit, all of its hash or the start of it). With none, it's the
+  repository's default branch. The repository must have a `duckstruct.toml` at its top.
+
+`ds add` writes one in and fetches it:
+
+```bash
+ds add shapes --path ../shapes
+```
+
+```bash
+ds add text --git https://github.com/someone/text.git --tag v1.2.0
+```
+
+### Fetching and `duckstruct.lock`
+
+`ds run`, `ds test` and `ds compile` fetch git dependencies that aren't here yet, with the
+`git` command, so they reach private repositories as `git` does (your keys and credentials).
+Each commit is kept once, under the cache folder (`~/.cache/duckstruct/git` on Linux,
+`~/Library/Caches/duckstruct/git` on macOS, or `$DUCKSTRUCT_CACHE/git`).
+
+Building writes `duckstruct.lock` beside `duckstruct.toml`: the commit each git dependency's
+tag, branch or `rev` came to. Keep it with the project, as builds then use the same commits
+everywhere, also after a branch or a tag moves. To move on:
+
+- `ds update` asks each repository again, and `ds update text` only for `text`.
+- `ds fetch` fetches what the lockfile names without building, such as before working
+  offline. `ds check` and editors never fetch: they say to run `ds fetch`.
+
+Path dependencies aren't locked: they're whatever is in their folder.
+
+### Two packages, one repository
+
+When the project and a dependency (or two dependencies) use the same repository, they must
+agree on its commit: a build has one copy of each repository. Version tags are the exception.
+Asked for `v1.2.0` by one and `v1.4.1` by another, both get `v1.4.1`, the highest that
+anyone asked for, if the major version is the same (`v1` here). Tags of different major
+versions, or a tag and a branch, are an error that names both.
+
 ## Traits and their methods
 
 A module's traits, and its `impl`s of them, work in the files that use it. To call a

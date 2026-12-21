@@ -52,6 +52,27 @@ pub fn resolve_module_path(
   }
 }
 
+/// The file of the module `module_name` that a `use` in the file at `current_file` names,
+/// with the project's dependencies (`graph`): in a dependency, when its first part names one
+/// of those of the file's package, else as [`resolve_module_path`] finds it, with `root::`
+/// the file's package's folder. A dependency's name means the dependency, even with a file of
+/// that name beside the file.
+pub fn resolve_use(
+  current_file: &Path,
+  module_name: &str,
+  project_root: Option<&Path>,
+  graph: Option<&crate::deps::Graph>,
+) -> Result<PathBuf, String> {
+  let package = graph.and_then(|g| g.package_of(current_file));
+  let parts: Vec<&str> = module_name.split("::").collect();
+  if let (Some(graph), Some(package)) = (graph, package) {
+    if let Some(dep_root) = graph.dependency(package, parts[0]) {
+      return Ok(graph.module_path(dep_root, &parts[1..]));
+    }
+  }
+  resolve_module_path(current_file, module_name, package.or(project_root))
+}
+
 /// Where `ast` first writes a path to one of `methods` on a type (`Shape::decode`).
 fn method_path(ast: &Root, methods: &[&str]) -> Option<syntax::TextRange> {
   ast.syntax().descendants().find_map(|node| {
@@ -506,9 +527,13 @@ pub fn load_modules(
   entry: &Root,
   backend: duckstruct_std::Backend,
 ) -> Result<(hir::Imports, Vec<LoadedModule>), LoadError> {
+  // The project's dependencies, as they are on this machine (fetched first, by a build). A
+  // problem with them is the problem of a `use` that isn't of a file.
+  let graph = project_root.map(crate::deps::graph);
   let mut loader = Loader {
     backend,
     project_root,
+    graph,
     base: project_root
       .map(Path::to_path_buf)
       .unwrap_or_else(|| entry_path.parent().unwrap_or(Path::new(".")).to_path_buf()),
@@ -555,6 +580,8 @@ struct Loader<'a> {
   /// What the program is compiled for, as a standard library module can be different for each.
   backend: duckstruct_std::Backend,
   project_root: Option<&'a Path>,
+  /// The project's dependencies, or what's wrong with them.
+  graph: Option<Result<crate::deps::Graph, String>>,
   /// What a module that needs a name of its own is named from: the project root, or the
   /// entry file's directory.
   base: PathBuf,
@@ -610,7 +637,18 @@ impl Loader<'_> {
       return Ok(stdlib_module.name);
     }
 
-    let dep_path = resolve_module_path(current_path, mod_name, self.project_root)?;
+    let graph = match &self.graph {
+      Some(Ok(graph)) => Some(graph),
+      Some(Err(problem)) => {
+        let beside = resolve_module_path(current_path, mod_name, self.project_root)?;
+        if !beside.is_file() {
+          return Err(problem.clone());
+        }
+        None
+      }
+      None => None,
+    };
+    let dep_path = resolve_use(current_path, mod_name, self.project_root, graph)?;
     let canonical = dep_path.canonicalize().unwrap_or_else(|_| dep_path.clone());
     if self.loading.contains(&canonical) {
       return Err(format!(
