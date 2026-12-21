@@ -18,3 +18,58 @@ pub f cancel<T>(task: Task<T>): Task<boolean> = {
 // A channel for tasks to send each other values of one type through, in order: say which
 // where it's kept (`let events: Channel<Event> = channel()`) (docs/design/channels.md).
 pub f channel() = __task_channel()
+
+// A group of tasks (docs/design/task-groups.md): what `group`'s block starts in it, whose
+// errors are `E`. The block says which: `group(f(g: Group<FetchError>) { ... })`.
+pub opaque struct Group<E> { started: Channel<boolean>, finished: Channel<boolean>, failed: Channel<E> }
+
+impl Group {
+  // Puts `task` in the group, which waits for it: `true`, or `false` once the group has
+  // ended, when `task` is cancelled instead.
+  f start(self, task: Task<Result<_, _>>): boolean = if self.started.send(true) {
+    let _ = __watch(self, task)
+    true
+  } else {
+    let _ = cancel(task)
+    false
+  }
+}
+
+// Runs `body` with a group to start tasks in, and waits for every one of them: `Ok` with
+// `body`'s value once they have all ended with `Ok`, or the first `Err` one ends with, with
+// the rest cancelled first, and everything else `body` started with them.
+pub f group<E>(body: f(Group<E>): _) = {
+  let g = Group { started: channel(), finished: channel(), failed: __task_errors(body) }
+  // What `body` starts is the run's, so cancelling it cancels all of that.
+  let run = __run_group(g, body)
+  race([run, __first_failure(g)]).await
+}
+
+// `task`'s end, told to its group.
+f __watch<V, E>(g: Group<E>, task: Task<Result<V, E>>) = match task.await {
+  Result::Ok { value } => g.finished.send(true),
+  Result::Err { error } => g.failed.send(error),
+}
+
+f __run_group(g, body) = {
+  let value = body(g).await
+  __settle(g, 0).await
+  Result::Ok { value }
+}
+
+// Waits for the tasks started in `g` to end, `left` of them already counted, then closes it
+// to more. One started meanwhile is counted when the one before it ends.
+f __settle(g, left: number) = {
+  let more = g.started.length()
+  if left + more == 0 { g.started.close() } else {
+    let _ = for i in 0..more { g.started.recv() }
+    let _ = g.finished.recv().await
+    __settle(g, left + more - 1).await
+  }
+}
+
+f __first_failure(g) = match g.failed.recv().await {
+  Option::Some { value } => Result::Err { error: value },
+  // (Never closed, so never reached: `race` cancels this once the run ends.)
+  Option::None => __first_failure(g).await,
+}

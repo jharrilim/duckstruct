@@ -1,0 +1,25 @@
+a done
+closed a
+b done
+closed b
+Result::Ok { value: "both" }
+closed broken
+closed slow
+closed slower
+Result::Err { error: Problem { why: "broken failed" } }
+Result::Ok { value: 42 }
+later done
+closed later
+Result::Ok { value: "fanned out" }
+closed trigger
+closed parent's child
+closed parent
+Result::Err { error: Problem { why: "trigger failed" } }
+closed inner
+closed outer
+Result::Err { error: Problem { why: "inner failed" } }
+closed x
+closed y
+took longer than 20 ms
+false
+closed too late

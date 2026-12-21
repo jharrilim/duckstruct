@@ -1636,8 +1636,10 @@ impl Lowerer<'_, '_> {
                 || self.generator.join_or_union(*want, *got) == *want
                 // A field whose own fields are narrower (`Option::Some` of one variant,
                 // for an `Option` of the enum), converted in turn.
-                || (matches!(got, Kind::Object(_) | Kind::Union(_) | Kind::Task(_) | Kind::Boxed(_))
-                  && self.can_coerce(*got, *want))
+                || (matches!(
+                  got,
+                  Kind::Object(_) | Kind::Union(_) | Kind::Task(_) | Kind::Boxed(_) | Kind::Channel(_)
+                ) && self.can_coerce(*got, *want))
                 || (matches!(got, Kind::Array(_)) && self.goes_in(*got, *want)))
           });
       fits.then_some((k, id))
@@ -4261,6 +4263,11 @@ impl Lowerer<'_, '_> {
         }
         // `task`'s `channel`: a new channel.
         ("__task_channel", []) if is_external => return self.make_channel(b, ty),
+        // A channel of a group's errors, of the type `body`'s first parameter says.
+        ("__task_errors", [body]) if is_external => {
+          let body = self.expr(b, body, scope)?;
+          return self.make_errors_channel(b, body);
+        }
         // `task`'s `race`, on an array of tasks. (In a blocking version they're values
         // already: the first wins.)
         ("__task_race", [tasks]) if is_external => {
@@ -5335,6 +5342,11 @@ impl Lowerer<'_, '_> {
         return Ok(b.emit(kind, Op::ArrayJoin(v, empty)));
       }
     }
+    if let (Kind::Channel(_), Kind::Channel(_)) = (from, kind) {
+      if from != kind && self.generator.channel_carries(from).is_none() {
+        return Ok(b.emit(kind, Op::Channel(super::ChannelOp::As, vec![v])));
+      }
+    }
     if let (Kind::Map(_), Kind::Map(_)) = (from, kind) {
       return if from == kind {
         Ok(v)
@@ -5517,6 +5529,8 @@ impl Lowerer<'_, '_> {
           (Some(_), None) => false,
         }
       }
+      // A channel that doesn't say what it carries (`channel()`'s), where one that does goes.
+      (Kind::Channel(_), Kind::Channel(_)) => self.generator.channel_carries(from).is_none(),
       (Kind::Object(_), Kind::Object(_)) => self.rebuilt_member(from, to).is_some(),
       (Kind::Union(_), Kind::Object(_)) => self
         .generator

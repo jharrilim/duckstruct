@@ -2,6 +2,53 @@ use super::*;
 use diagnostics::Diagnostic;
 
 impl TyCheck {
+  /// For a function given where one whose parameters are structs is wanted, but whose own
+  /// parameter is learned from its uses (`f(g) { g.start(x) }` for an `f(Group<E>): _`):
+  /// help writing the type in. `None` for any other misfit.
+  pub(super) fn annotate_parameter_help(
+    &self,
+    arg: &TypedDatabaseIdx,
+    actual: &Ty,
+    required: &Ty,
+  ) -> Option<String> {
+    let (Ty::Function { params: given, .. }, Ty::Function { params: wanted, .. }) =
+      (actual, required)
+    else {
+      return None;
+    };
+    let TypedExpr::FunctionDef(def) = self.ty_db.expr(arg) else {
+      return None;
+    };
+    let names: Vec<&String> = def.params.keys().collect();
+    given
+      .iter()
+      .zip(wanted)
+      .enumerate()
+      .find_map(|(i, (g, w))| match (g, w) {
+        (Ty::Object(_), Ty::Instance(name, args, _)) => {
+          let param = names.get(i)?;
+          let written = if args.is_empty() {
+            name.to_string()
+          } else {
+            let args: Vec<String> = args
+              .iter()
+              .map(|a| match a {
+                Ty::Param(p) => format!("{}", p),
+                Ty::Generic => "...".to_string(),
+                a => a.written().to_string(),
+              })
+              .collect();
+            format!("{}<{}>", hir::own_name(name), args.join(", "))
+          };
+          Some(format!(
+            "say what `{}` is, as its uses don't: `f({}: {}) ...`",
+            param, param, written
+          ))
+        }
+        _ => None,
+      })
+  }
+
   pub(super) fn infer_function_def(
     &mut self,
     scope: &mut Scope,

@@ -116,6 +116,30 @@ let job = work()
 print(cancel(job).await)   // true
 ```
 
+## Waiting for a group of tasks
+
+[`group`](../reference/task/#group) runs a block that starts tasks in a group, and waits for
+all of them. If one ends with an `Err`, the rest are cancelled and that `Err` is what the
+group returns. The block says what the group's errors are, in its parameter's type:
+
+```duckstruct
+use task::{ group, Group }
+use time::{ sleep }
+
+struct Failed { step: string }
+
+f step(name: string): Task<Result<string, Failed>> = {
+  sleep(10).await
+  Result::Ok { value: name }
+}
+
+print(group(f(g: Group<Failed>) {
+  g.start(step("download"))
+  g.start(step("resize"))
+  "all done"
+}).await)   // Result::Ok { value: "all done" }
+```
+
 ## Sending values between tasks
 
 A [channel](../reference/task/#channel-1) is where tasks send each other values: one task

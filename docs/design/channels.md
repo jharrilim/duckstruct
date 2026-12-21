@@ -149,4 +149,5 @@ changes. It's decided when the program runs. `print` writes `Channel`, and JSON 
 - **Bounded channels**, whose `send` waits while full.
 - **Waiting on several channels at once** (`select`): `race` over their `recv`s works, but
   loses a value a cancelled `recv` would have had only if both arrive together.
-- **Scopes that wait for the tasks started in them** (issue #63), built on `cancel`.
+- **Scopes that wait for the tasks started in them** (issue #63). Done after: `task::group`, in
+  [task-groups.md](task-groups.md), built on channels and `race`.

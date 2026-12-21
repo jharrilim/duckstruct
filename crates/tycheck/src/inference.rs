@@ -2401,6 +2401,11 @@ impl TyCheck {
             if matches!(actual, Ty::String(_)) && matches!(required, Ty::Bytes(_)) {
               d = d.with_help("`.to_bytes()` gives a string's UTF-8 bytes".to_string());
             }
+            // A function whose parameter's type was learned from its uses, where one of a
+            // struct is wanted (`group(f(g) { g.start(...) })`): say how to write it.
+            if let Some(help) = self.annotate_parameter_help(arg_idx, &actual, &required) {
+              d = d.with_help(help);
+            }
             self.diagnostics.push(d);
           } else if has_trait {
             // It fits but for a trait inside the parameter's type (a function's error
