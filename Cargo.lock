@@ -311,6 +311,7 @@ dependencies = [
  "hir",
  "insta",
  "lexer",
+ "libc",
  "parser",
  "serde",
  "serde_json",

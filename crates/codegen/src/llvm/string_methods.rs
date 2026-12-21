@@ -110,6 +110,9 @@ pub(crate) enum StrMethod {
   SysInfo,
   CanRun,
   Pid,
+  /// The `term` module's `__term(what)`: raw mode, putting it back, and the terminal's size,
+  /// from `term.c` (`ds_term`).
+  Term,
   /// And `__random_u32()`: 32 random bits as a whole number, or -1 if `getentropy` fails.
   /// From a buffer of 64 draws, filled by one `getentropy` call when it runs out, as
   /// `arc4random` does, so most draws are a load. Each thread has its own.
@@ -118,6 +121,9 @@ pub(crate) enum StrMethod {
 
 /// The functions of `system.c`, which a program that calls one is linked with.
 pub(crate) const SYSTEM_FUNCTIONS: [&str; 2] = ["ds_system_info", "ds_system_can_run"];
+
+/// The function of `term.c`, which a program that calls it is linked with.
+pub(crate) const TERM_FUNCTION: &str = "ds_term";
 
 /// The bytes `__fixed` writes into: the most `%.*f` writes for an `f64` with 100 places, and
 /// its NUL.
@@ -190,6 +196,7 @@ impl StrMethod {
       StrMethod::SysInfo => "__os_info",
       StrMethod::CanRun => "__os_can_run",
       StrMethod::Pid => "__os_pid",
+      StrMethod::Term => "__term",
     }
   }
 
@@ -212,6 +219,7 @@ impl StrMethod {
       StrMethod::JsonQuote,
       StrMethod::SysInfo,
       StrMethod::CanRun,
+      StrMethod::Term,
     ]
     .into_iter()
     .find(|m| m.name() == name)
@@ -233,6 +241,7 @@ impl StrMethod {
         | StrMethod::LocalOffset
         | StrMethod::Fixed
         | StrMethod::SysInfo
+        | StrMethod::Term
     )
   }
 
@@ -1035,6 +1044,12 @@ impl<'ctx> Rc<'_, 'ctx> {
       StrMethod::CanRun => self.str_fn(&name, f64_t.into(), &[ptr.into()], |rc, b, f| {
         let can = rc.libc(SYSTEM_FUNCTIONS[1], f64_t.fn_type(&[ptr.into()], false));
         let r = returned(e(b.build_call(can, &[param_ptr(f, 0).into()], "r"))?)?;
+        e(b.build_return(Some(&r))).map(|_| ())
+      }),
+      StrMethod::Term => self.str_fn(&name, f64_t.into(), &[f64_t.into()], |rc, b, f| {
+        let term = rc.libc(TERM_FUNCTION, f64_t.fn_type(&[f64_t.into()], false));
+        let what = f.get_nth_param(0).unwrap();
+        let r = returned(e(b.build_call(term, &[what.into()], "r"))?)?;
         e(b.build_return(Some(&r))).map(|_| ())
       }),
       StrMethod::Pid => self.str_fn(&name, f64_t.into(), &[], |rc, b, _| {

@@ -1,0 +1,46 @@
+// skip-js: `term` needs a native build
+// `term` (docs/design/terminal.md) without a terminal: decoding keys from the bytes a terminal
+// sends, what to write to draw, and raw mode and the size refused. (`term_drives_a_real_terminal`,
+// in `tests/programs.rs`, has a real one.)
+use term::{ decode, raw, size, fg, bg, bold, reset, move_to, clear, clear_line, enter_alternate, leave_alternate, hide_cursor, show_cursor, Color, Key }
+
+struct Input { typed: string }
+
+// Read when it runs, so the checker can't work it out.
+let typed = match Input::decode("{\"typed\": \"aZ é🦆\"}") {
+  Result::Ok { value } => value.typed,
+  Result::Err { error } => "",
+}
+
+// Characters, with and without Shift, of one byte or more.
+print(decode(typed.to_bytes()))
+// Enter (either newline), Tab, Backspace (either byte), Ctrl with a letter or a symbol.
+print(decode(b"\r\n\t\x7f\x08\x01\x03\x1a\x00\x1c\x1f"))
+// Esc alone; Esc before another key; and Alt with a character.
+print(decode(b"\x1b"))
+print(decode(b"\x1b\r"))
+print(decode(b"\x1bx\x1bX"))
+// Arrows, as sent in either cursor mode, and with a modifier held.
+print(decode(b"\x1b[A\x1b[B\x1b[C\x1b[D\x1bOA\x1b[1;5C"))
+// Home, End, Insert, Delete, Page Up and Down, in each way terminals send them.
+print(decode(b"\x1b[H\x1b[F\x1b[1~\x1b[4~\x1b[7~\x1b[8~\x1b[2~\x1b[3~\x1b[5~\x1b[6~"))
+// Function keys, and Shift-Tab.
+print(decode(b"\x1bOP\x1bOQ\x1bOR\x1bOS\x1b[15~\x1b[17~\x1b[24~\x1b[Z"))
+// What isn't a key it knows: an unknown sequence, one cut short, and bytes that aren't UTF-8.
+print(decode(b"\x1b[99q\x1b[31"))
+print(decode(b"\xff\xc3"))
+print(decode(b""))
+
+// What to draw with, escaped so it can be read.
+let shown = f(text: string) = text.replace("\x1b", "ESC")
+print(shown(fg(Color::Red) + bg(Color::Blue) + bold() + "hi" + reset()))
+print(shown(fg(Color::Default) + bg(Color::Rgb { r: 255, g: 128, b: 0 })))
+print(shown(move_to(0, 0) + move_to(9, 39) + clear() + clear_line()))
+print(shown(enter_alternate() + leave_alternate() + hide_cursor() + show_cursor()))
+
+// Run with no terminal: stdin and stdout aren't one.
+print(size())
+print(match raw() {
+  Result::Ok { value } => "raw",
+  Result::Err { error } => error.message(),
+})

@@ -48,6 +48,9 @@ pub const SIGNALS_C: &str = include_str!("signals.c");
 /// linked too into a program that asks one.
 pub const SYSTEM_C: &str = include_str!("system.c");
 
+/// The `term` module's terminal control: raw mode and the terminal's size.
+pub const TERM_C: &str = include_str!("term.c");
+
 /// The `file` module's folders and paths: linked too into a program that uses them, whose
 /// `net.c` is compiled with `DS_FILES`.
 pub const FILES_C: &str = include_str!("files.c");

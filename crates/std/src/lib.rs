@@ -358,6 +358,7 @@ register_stdlib! {
     random => random::DESCRIPTOR;
     regex => regex::DESCRIPTOR;
     task => task::DESCRIPTOR;
+    term => term::DESCRIPTOR;
     thread => thread::DESCRIPTOR;
     time => time::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;

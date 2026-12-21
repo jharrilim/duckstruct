@@ -1473,6 +1473,175 @@ print(got.late > 0)
   assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
 }
 
+/// `term` on a real terminal (docs/design/terminal.md), a pseudo-terminal of 24 rows and 80
+/// columns: its size; raw mode, in which each key comes as it's pressed, unshown, and Ctrl-C is
+/// a key; `restore()`; and the terminal put back when the program ends in raw mode, by `exit`
+/// and by a signal. (`tests/programs/term_keys.ds` has the rest, with no terminal.)
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn term_drives_a_real_terminal() {
+  use std::io::Read;
+  use std::os::fd::{FromRawFd, OwnedFd};
+  use std::process::Stdio;
+  use std::time::Duration;
+
+  let program = Program {
+    name: "term_on_a_terminal".to_string(),
+    modules: Vec::new(),
+    source: r#"use term::{ raw, keys, size, Key }
+use os::{ args, exit }
+use time::{ sleep }
+
+f echo_keys(): Task<number> = match keys().await {
+  Option::Some { value } => if value.contains(Key::Ctrl { c: "q" }) { 0 } else {
+    print(value)
+    echo_keys().await
+  },
+  Option::None => 1,
+}
+
+print(size())
+match raw() {
+  Result::Ok { value } => {
+    print("raw")
+    if args().length() == 0 {
+      let _ = echo_keys().await
+      print(value.restore())
+      print(value.restore())
+    } else if args()[0] == "exit" {
+      sleep(1000).await
+      exit(3)
+    } else {
+      sleep(60000).await
+    }
+  },
+  Result::Err { error } => print(error.message()),
+}
+"#
+    .to_string(),
+    expected: String::new(),
+    failure: None,
+    backtrace: None,
+  };
+  let dir = tempfile::tempdir().expect("temp dir");
+  let exe = build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+
+  // A pseudo-terminal: what the program writes, and whether the terminal echoes.
+  struct Terminal {
+    master: std::fs::File,
+    slave: OwnedFd,
+  }
+  let open = || {
+    let (mut master, mut slave) = (0, 0);
+    let size = libc::winsize {
+      ws_row: 24,
+      ws_col: 80,
+      ws_xpixel: 0,
+      ws_ypixel: 0,
+    };
+    let made = unsafe {
+      libc::openpty(
+        &mut master,
+        &mut slave,
+        std::ptr::null_mut(),
+        std::ptr::null_mut(),
+        &size,
+      )
+    };
+    assert_eq!(made, 0, "openpty");
+    unsafe {
+      Terminal {
+        master: std::fs::File::from_raw_fd(master),
+        slave: OwnedFd::from_raw_fd(slave),
+      }
+    }
+  };
+  let echoes = |t: &Terminal| {
+    use std::os::fd::AsRawFd;
+    let mut settings: libc::termios = unsafe { std::mem::zeroed() };
+    assert_eq!(
+      unsafe { libc::tcgetattr(t.master.as_raw_fd(), &mut settings) },
+      0
+    );
+    settings.c_lflag & libc::ECHO != 0
+  };
+  let start = |t: &Terminal, arg: Option<&str>| {
+    let mut command = Command::new(&exe);
+    command
+      .args(arg)
+      .stdin(Stdio::from(t.slave.try_clone().expect("slave")))
+      .stdout(Stdio::from(t.slave.try_clone().expect("slave")))
+      .stderr(Stdio::piped());
+    command.spawn().expect("starts")
+  };
+  // Everything the terminal shows until the program has ended.
+  let shown = |t: &Terminal| {
+    let mut master = t.master.try_clone().expect("master");
+    std::thread::spawn(move || {
+      let mut all = Vec::new();
+      let mut buf = [0u8; 4096];
+      // Ends with an error (EIO) once nothing has the terminal open.
+      while let Ok(n) = master.read(&mut buf) {
+        if n == 0 {
+          break;
+        }
+        all.extend_from_slice(&buf[..n]);
+      }
+      String::from_utf8_lossy(&all).replace('\r', "")
+    })
+  };
+
+  // Keys, one at a time.
+  let t = open();
+  let mut child = start(&t, None);
+  let output = shown(&t);
+  std::thread::sleep(Duration::from_millis(300));
+  assert!(!echoes(&t), "raw mode doesn't echo");
+  let mut master = t.master.try_clone().expect("master");
+  for key in [
+    &b"a"[..],
+    b"\x1b[A",
+    b"\x03",
+    b"\x1b",
+    "é".as_bytes(),
+    b"\x11",
+  ] {
+    std::io::Write::write_all(&mut master, key).expect("types");
+    std::thread::sleep(Duration::from_millis(100));
+  }
+  let status = child.wait().expect("ends");
+  assert!(echoes(&t), "restore() puts it back");
+  drop(t.slave);
+  assert!(status.success(), "{:?}", status);
+  assert_eq!(
+    output.join().expect("reads"),
+    "Option::Some { value: Size { rows: 24, cols: 80 } }\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\ntrue\nfalse\n"
+  );
+
+  // Put back when it exits in raw mode, and when a signal ends it.
+  for how in ["exit", "signal"] {
+    let t = open();
+    let mut child = start(&t, Some(how));
+    let output = shown(&t);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!echoes(&t), "{}: raw", how);
+    if how == "signal" {
+      unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    }
+    let status = child.wait().expect("ends");
+    assert!(echoes(&t), "{}: put back", how);
+    drop(t.slave);
+    let _ = output.join();
+    match how {
+      "exit" => assert_eq!(status.code(), Some(3)),
+      _ => {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(libc::SIGTERM))
+      }
+    }
+  }
+}
+
 /// `print` writes each line as it's printed, whatever stdout is, as `console.log` does: a
 /// long-running program (a server) that's piped or sent to a file shows its lines while it
 /// runs, and keeps them when it's stopped with a signal. This one prints, then waits for a

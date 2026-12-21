@@ -376,6 +376,7 @@ fn native_only_uses(
       .with_help(match name {
         // A browser has workers, but a program's code would have to be split for them.
         "thread" => "JavaScript output runs in the browser, and `thread` isn't built for it: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)",
+        "term" => "JavaScript output runs in the browser, which has no terminal: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)",
         _ => "JavaScript output runs in the browser, which has no files, sockets or environment: build with LLVM (`backend = \"llvm\"` under `[target]` in duckstruct.toml)",
       })
   };
