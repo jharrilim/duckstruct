@@ -1,0 +1,111 @@
+// Bytes as base32 text and back, by RFC 4648 (docs/design/data-formats.md). Both backends.
+
+// What's wrong with the text, and at which character (counted from 0; for bytes, which byte).
+pub struct Base32Error { reason: string, at: i32 }
+
+impl Error for Base32Error {
+  f message(self) = self.reason + " at character " + self.at
+}
+
+// 2 to the power of 0 to 12: what bits are shifted by.
+f __power(n: i32): i32 = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096][n]
+
+f __alphabet(): [string] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".chars()
+
+// Where encoding is: the characters so far, and the bits not yet written (`bits` of them,
+// in `acc`).
+struct __Enc { out: [string], acc: i32, bits: i32 }
+
+// `e` with `table`'s character for the top 5 of its bits.
+f __emit(e: __Enc, table: [string]): __Enc = {
+  let shift = __power(e.bits - 5)
+  let { out, acc, bits } = e
+  __Enc { out: out.push(table[acc / shift]), acc: acc % shift, bits: bits - 5 }
+}
+
+// The text for `data`'s bytes (a string's are its UTF-8): eight characters for each five
+// bytes, with `=` to fill the last eight when `padding`.
+pub f encode(data: string | bytes, padding: boolean = true): string = {
+  let b = if data is string { data.to_bytes() } else { data }
+  let table = __alphabet()
+  let read = for x in b |__Enc { out: [], acc: 0, bits: 0 }| |e| {
+    let { out, acc, bits } = e
+    let more = __Enc { out, acc: acc * 256 + (x as i32), bits: bits + 8 }
+    let once = __emit(more, table)
+    if once.bits >= 5 { __emit(once, table) } else { once }
+  }
+  let last = if read.bits > 0 { read.out.push(table[read.acc * __power(5 - read.bits)]) } else { read.out }
+  let fill = if padding && last.length() % 8 != 0 { "=".repeat(8 - last.length() % 8) } else { "" }
+  last.join("") + fill
+}
+
+// Each character's code (a code point; for bytes, each byte).
+f __codes(text: string | bytes): [i32] =
+  if text is string { for c in text.chars() c.code() } else { for b in text b as i32 }
+
+// A character's value, 0 to 31 (either case); -2 for whitespace, -3 for `=`, -1 otherwise.
+f __value(c: i32): i32 =
+  if c >= 65 && c <= 90 { c - 65 }
+  else if c >= 97 && c <= 122 { c - 97 }
+  else if c >= 50 && c <= 55 { c - 24 }
+  else if c == 32 || c == 9 || c == 10 || c == 13 { -2 }
+  else if c == 61 { -3 }
+  else { -1 }
+
+// `c` as an error shows it: the character, unless it's a space or a control character.
+f __shown(text: string | bytes, c: i32): string =
+  if (c >= 33 && c < 127) || (text is string && c >= 160) { "`" + from_code(c as f64) + "`" }
+  else if text is string { "character " + c }
+  else { "byte " + c }
+
+// Where decoding is: the bytes made, the bits not yet made into one (`bits` of them, in
+// `acc`), how many characters (`count`) and `=` (`pads`) were read, the last character's
+// place, and what went wrong, where.
+struct __Dec { out: [i32], acc: i32, bits: i32, count: i32, pads: i32, last: i32, error: string, at: i32 }
+
+f __fail(d: __Dec, error: string, at: i32): __Dec = {
+  let { out, acc, bits, count, pads, last } = d
+  __Dec { out, acc, bits, count, pads, last, error, at }
+}
+
+// `d` after the character `c`, whose value is `v`, at `i`.
+f __step(d: __Dec, text: string | bytes, c: i32, v: i32, i: i32): __Dec =
+  if d.error != "" || v == -2 { d }
+  else if v == -1 { __fail(d, "unexpected " + __shown(text, c), i) }
+  else if v == -3 {
+    let { out, acc, bits, count, pads, last } = d
+    __Dec { out, acc, bits, count, pads: pads + 1, last, error: "", at: 0 }
+  }
+  else if d.pads > 0 { __fail(d, "unexpected " + __shown(text, c) + " after the padding", i) }
+  else {
+    let { out, acc, bits, count } = d
+    let more = acc * 32 + v
+    if bits + 5 >= 8 {
+      let shift = __power(bits - 3)
+      __Dec { out: out.push(more / shift), acc: more % shift, bits: bits - 3, count: count + 1, pads: 0, last: i, error: "", at: 0 }
+    } else {
+      __Dec { out, acc: more, bits: bits + 5, count: count + 1, pads: 0, last: i, error: "", at: 0 }
+    }
+  }
+
+// The bytes base32 `text` holds, as a string or as bytes. Letters are read in either case,
+// and spaces, tabs and line breaks are skipped. The padding can be left out, but when it's
+// there it must be all of it.
+pub f decode(text: string | bytes): Result<bytes, Base32Error> = {
+  let codes = __codes(text)
+  let start = __Dec { out: [], acc: 0, bits: 0, count: 0, pads: 0, last: 0, error: "", at: 0 }
+  let d = for c in codes |start| |d, i| __step(d, text, c, __value(c), i)
+  // The characters of the last group of eight: 2, 4, 5 or 7 make 1 to 4 bytes.
+  let left = d.count % 8
+  let need = if left == 0 { 0 } else { 8 - left }
+  if d.error != "" { Result::Err { error: Base32Error { reason: d.error, at: d.at } } }
+  else if left == 1 || left == 3 || left == 6 {
+    Result::Err { error: Base32Error { reason: "a last group of " + left + (if left == 1 { " character" } else { " characters" }) + " can't be whole bytes", at: d.last } }
+  }
+  else if d.pads > 0 && need == 0 { Result::Err { error: Base32Error { reason: "padding after a whole group", at: d.last + 1 } } }
+  else if d.pads > 0 && d.pads != need {
+    Result::Err { error: Base32Error { reason: "the padding should be " + need + " `=`, not " + d.pads, at: codes.length() } }
+  }
+  else if d.acc != 0 { Result::Err { error: Base32Error { reason: "the last character has bits left over", at: d.last } } }
+  else { Result::Ok { value: d.out.to_bytes() } }
+}

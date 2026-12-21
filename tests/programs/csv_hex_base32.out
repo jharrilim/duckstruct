@@ -1,0 +1,41 @@
+666f6f626172 c3a9 
+Result::Ok { value: b"foobar" }
+Result::Ok { value: b"fo" }
+Result::Err { error: HexError { reason: "unexpected `g`", at: 1 } }
+Result::Err { error: HexError { reason: "unexpected `é`", at: 0 } }
+Result::Err { error: HexError { reason: "unexpected byte 0", at: 1 } }
+Result::Err { error: HexError { reason: "a lone digit at the end can't be a byte", at: 2 } }
+["", "MY======", "MZXQ====", "MZXW6===", "MZXW6YQ=", "MZXW6YTB", "MZXW6YTBOI======"]
+["", "MY", "MZXQ", "MZXW6", "MZXW6YQ", "MZXW6YTB", "MZXW6YTBOI"]
+[true, true, true, true, true, true, true]
+Result::Ok { value: b"foobar" }
+Result::Err { error: Base32Error { reason: "unexpected `0`", at: 8 } }
+Result::Err { error: Base32Error { reason: "the padding should be 4 `=`, not 3", at: 7 } }
+Result::Err { error: Base32Error { reason: "padding after a whole group", at: 8 } }
+Result::Err { error: Base32Error { reason: "the last character has bits left over", at: 3 } }
+Result::Err { error: Base32Error { reason: "a last group of 3 characters can't be whole bytes", at: 2 } }
+Result::Err { error: Base32Error { reason: "unexpected `A` after the padding", at: 8 } }
+Result::Ok { value: [["a", "b"], ["1", "x, y"]] }
+Result::Ok { value: [["he said \"hi\"", "two\nlines", ""], ["é", "🦆"]] }
+Result::Ok { value: [] }
+Result::Ok { value: [["a", "b"], ["1", "2;3"]] }
+Result::Ok { value: [["a", "b"]] }
+Result::Err { error: CsvError { reason: "text after the quote that ends a field (a quote in it is written `\"\"`)", line: 1, column: 6 } }
+Result::Err { error: CsvError { reason: "a quote in a field that doesn't start with one (put the field in quotes, and the quote as `\"\"`)", line: 1, column: 4 } }
+Result::Err { error: CsvError { reason: "a quote in a field that doesn't start with one (put the field in quotes, and the quote as `\"\"`)", line: 1, column: 2 } }
+Result::Err { error: CsvError { reason: "a quote that's never closed", line: 3, column: 1 } }
+[Json::Object { fields: [Field { key: "name", value: Json::String { value: "Ada" } }, Field { key: "age", value: Json::String { value: "36" } }] }]
+["Ada is 36"]
+Result::Err { error: CsvError { reason: "a row with 1 field, where the header has 2", line: 4, column: 1 } }
+Result::Ok { value: [] }
+a,"b,c"
+"say ""hi""",
+""
+"two
+lines",foobar
+
+
+Result::Ok { value: [["a", "b,c"], ["say \"hi\"", ""], [""], ["two\nlines", "foobar"]] }
+a;"b;c";d,e
+
+true

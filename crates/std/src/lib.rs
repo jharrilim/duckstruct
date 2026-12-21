@@ -346,11 +346,14 @@ register_stdlib! {
     }
   }
   modules {
+    base32 => base32::DESCRIPTOR;
     base64 => base64::DESCRIPTOR;
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
+    csv => csv::DESCRIPTOR;
     file => file::DESCRIPTOR;
     flags => flags::DESCRIPTOR;
+    hex => hex::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     log => log::DESCRIPTOR;

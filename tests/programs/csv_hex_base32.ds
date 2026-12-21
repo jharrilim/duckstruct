@@ -1,0 +1,72 @@
+// `csv`, `hex` and `base32` (docs/design/data-formats.md), on both backends.
+use csv
+use hex
+use base32
+
+struct Input { word: string, rows: string, people: string }
+
+// Read when it runs, so the checker can't work it out.
+let input = match Input::decode("{\"word\": \"foobar\", \"rows\": \"a,b\\r\\n1,\\\"x, y\\\"\\r\\n\", \"people\": \"name,age\\nAda,36\\n\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { word: "", rows: "", people: "" },
+}
+let w = input.word
+
+// hex: both cases, spaces between pairs, a string's UTF-8, and what isn't hex.
+print(hex::encode(w) + " " + hex::encode("é" + w.slice(0, 0)) + " " + hex::encode(w.to_bytes().slice(0, 0)))
+print(hex::decode("66 6F6f\n626172" + w.slice(0, 0)))
+print(hex::decode(b"666F" + w.to_bytes().slice(0, 0)))
+print(hex::decode("6g" + w.slice(0, 0)))
+print(hex::decode("é0" + w.slice(0, 0)))
+print(hex::decode(b"6\x00" + w.to_bytes().slice(0, 0)))
+print(hex::decode("666" + w.slice(0, 0)))
+
+// base32: the RFC 4648 test vectors, with and without padding, and back.
+let words = for n in 0..7 { w.slice(0, n) }
+print(for x in words { base32::encode(x) })
+print(for x in words { base32::encode(x, padding = false) })
+print(for x in words { match base32::decode(base32::encode(x)) { Result::Ok { value } => value.to_text_lossy() == x, Result::Err { error } => false } })
+// Lowercase, whitespace, and padding left out.
+print(base32::decode("mzxw 6ytb\noi" + w.slice(0, 0)))
+// A character not in the alphabet, wrong padding, bits left over, a group of a length that
+// can't be bytes, and something after the padding.
+print(base32::decode("MZXW6YTB0I" + w.slice(0, 0)))
+print(base32::decode("MZXQ===" + w.slice(0, 0)))
+print(base32::decode("MZXW6YTB========" + w.slice(0, 0)))
+print(base32::decode("MZXR" + w.slice(0, 0)))
+print(base32::decode("MZX" + w.slice(0, 0)))
+print(base32::decode("MZXQ====A" + w.slice(0, 0)))
+
+// csv: `\r\n`, quotes holding the separator, a line break and `""`, an empty last field, a
+// line with nothing on it, a byte order mark, and characters of more than one byte.
+print(csv::parse(input.rows))
+print(csv::parse("\u{FEFF}\"he said \"\"hi\"\"\",\"two\nlines\",\n\né,🦆\n" + w.slice(0, 0)))
+print(csv::parse("" + w.slice(0, 0)))
+print(csv::parse("a;b\n1;\"2;3\"" + w.slice(0, 0), separator = ";"))
+print(csv::parse("a\tb\n" + w.slice(0, 0), separator = "\t"))
+// What's wrong, and where: text after a closing quote, a quote in a field without them
+// (spaces before it are part of the field), and a quote that's never closed (where it opened).
+print(csv::parse("a,\"b\"x" + w.slice(0, 0)))
+print(csv::parse("é,b\"" + w.slice(0, 0)))
+print(csv::parse(" \"a\"" + w.slice(0, 0)))
+print(csv::parse("a\n\n\"open\nmore" + w.slice(0, 0)))
+
+// records: the header's names, and a row that doesn't fit it (on the line it starts).
+struct Person { name: string, age: string }
+match csv::records(input.people) {
+  Result::Ok { value } => {
+    print(value)
+    print(for r in value { match Person::from_json(r) { Result::Ok { value } => value.name + " is " + value.age, Result::Err { error } => error.message() } })
+  },
+  Result::Err { error } => print(error.message()),
+}
+print(csv::records("a,b\n\"x\ny\",1\n2\n" + w.slice(0, 0)))
+print(csv::records("" + w.slice(0, 0)))
+
+// write: quotes only where needed, a row of one empty field, and back again.
+let rows = [["a", "b,c"], ["say \"hi\"", ""], [""], ["two\nlines", w], []]
+let text = csv::write(rows)
+print(text)
+print(csv::parse(text))
+print(csv::write([["a", "b;c", "d,e"]], separator = ";"))
+print(csv::write([]) == "")
