@@ -110,16 +110,20 @@ changes. It's decided when the program runs. `print` writes `Channel`, and JSON 
 
 - **The checker.** `Ty::Channel(T)`, with `"Channel"` in annotations (or `__ds_channel`,
   where a program has a `Channel` of its own). Its built-in methods are hidden ones
-  (`length`, `__send`, `__take`, `__closed`, `__close`, `__wait`); `send`, `recv` and `close`
+  (`length`, `__send`, `__claim`, `__take`, `__closed`, `__close`, `__wait`); `send`, `recv` and `close`
   are the prelude's trait `ChannelMethods`, written with them. `recv` is:
   ```duckstruct nocheck
   f recv(self) =
-    if self.length() > 0 { Option::Some { value: self.__take() } }
+    if self.__claim() { Option::Some { value: self.__take() } }
     else if self.__closed() { Option::None }
-    else { let _ = self.__wait().await; self.recv().await }
+    else if self.__wait().await.ok { self.recv().await }
+    else { Option::None }
   ```
   `__wait` ends when something is sent or the channel is closed, and `recv` looks again, in
-  case another task took the value first. A channel's method never folds.
+  case another task took the value first. `__claim` reserves the value at the front for the
+  `__take` after it: between threads, another could take it between a `length` and a
+  `__take`. Its `ok` is false only on a thread whose task was
+  cancelled ([threads.md](threads.md), decision 6). A channel's method never folds.
   `settle_channel` gives `channel()`'s call the type it's converted to (`convert_to`: a
   `let`'s type, a field's, a parameter's).
 - **JavaScript** (`js/primitive/channel.js`): `{ items, head, closed, waiting }`, tagged with
@@ -147,6 +151,8 @@ changes. It's decided when the program runs. `print` writes `Channel`, and JSON 
 ## Later
 
 - **Bounded channels**, whose `send` waits while full.
+- **Between threads.** Done after: [threads.md](threads.md), decision 6. A thread shares a
+  channel it captures, `recv` blocks it, and what's sent is copied.
 - **Waiting on several channels at once** (`select`): `race` over their `recv`s works, but
   loses a value a cancelled `recv` would have had only if both arrive together.
 - **Scopes that wait for the tasks started in them** (issue #63). Done after: `task::group`, in

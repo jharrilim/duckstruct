@@ -94,12 +94,11 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str
-      | Kind::Bytes
-      | Kind::Map(_)
-      | Kind::Task(_)
-      | Kind::Boxed(_)
-      | Kind::Channel(_) => self.retain().map(Some),
+      Kind::Str | Kind::Bytes | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
+        self.retain().map(Some)
+      }
+      // A channel's count is changed by threads too (`thread`'s), so atomically.
+      Kind::Channel(_) => self.retain_atomic().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -138,7 +137,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         kind,
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
-          rc.release_then(b, f, p, |b, _| rc.clear_channel(b, p))
+          rc.release_atomic_then(b, f, p, |b, _| rc.clear_channel(b, p))
         },
       ),
       // A box: at its last reference, what it holds goes too.
@@ -383,6 +382,82 @@ impl<'ctx> Rc<'_, 'ctx> {
     })?;
     e(b.build_return(None))?;
     Ok(f)
+  }
+
+  /// `ds_retain_atomic(p)`: `retain`, atomically, for a block threads share (a channel's).
+  /// Never static.
+  pub(crate) fn retain_atomic(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_retain_atomic";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let ptr_t = self.context.ptr_type(AddressSpace::default());
+    let f = self.module.add_function(
+      name,
+      self.context.void_type().fn_type(&[ptr_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    b.position_at_end(self.context.append_basic_block(f, "entry"));
+    let p = f.get_nth_param(0).expect("ptr").into_pointer_value();
+    let (counted, done) = (
+      self.context.append_basic_block(f, "counted"),
+      self.context.append_basic_block(f, "done"),
+    );
+    let is_null = e(b.build_is_null(p, "is_null"))?;
+    e(b.build_conditional_branch(is_null, done, counted))?;
+    b.position_at_end(counted);
+    let count_ptr = self.header_ptr(&b, p, 0)?;
+    e(b.build_atomicrmw(
+      inkwell::AtomicRMWBinOp::Add,
+      count_ptr,
+      self.context.i64_type().const_int(1, false),
+      inkwell::AtomicOrdering::Monotonic,
+    ))?;
+    e(b.build_unconditional_branch(done))?;
+    b.position_at_end(done);
+    e(b.build_return(None))?;
+    Ok(f)
+  }
+
+  /// `release_then`, atomically, for a block threads share (a channel's). Never static.
+  fn release_atomic_then(
+    &self,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    p: PointerValue<'ctx>,
+    contents: impl FnOnce(&Builder<'ctx>, FunctionValue<'ctx>) -> Result<(), String>,
+  ) -> Result<(), String> {
+    let i64_t = self.context.i64_type();
+    let (counted, free_bb, done) = (
+      self.context.append_basic_block(f, "counted"),
+      self.context.append_basic_block(f, "free"),
+      self.context.append_basic_block(f, "done"),
+    );
+    let is_null = e(b.build_is_null(p, "is_null"))?;
+    e(b.build_conditional_branch(is_null, done, counted))?;
+    b.position_at_end(counted);
+    let count_ptr = self.header_ptr(b, p, 0)?;
+    let before = e(b.build_atomicrmw(
+      inkwell::AtomicRMWBinOp::Sub,
+      count_ptr,
+      i64_t.const_int(1, false),
+      inkwell::AtomicOrdering::AcquireRelease,
+    ))?;
+    let last = e(b.build_int_compare(IntPredicate::EQ, before, i64_t.const_int(1, false), "last"))?;
+    e(b.build_conditional_branch(last, free_bb, done))?;
+    b.position_at_end(free_bb);
+    contents(b, f)?;
+    let block = self.header_ptr(b, p, 0)?;
+    let free = self
+      .module
+      .get_function(FREE)
+      .ok_or_else(|| "LLVM module is missing the runtime's ds_free".to_string())?;
+    e(b.build_call(free, &[block.into()], ""))?;
+    e(b.build_unconditional_branch(done))?;
+    b.position_at_end(done);
+    Ok(())
   }
 
   /// Decrement the count of the block whose payload is `p` (unless null or static); when it

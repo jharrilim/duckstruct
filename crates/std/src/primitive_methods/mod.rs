@@ -301,6 +301,13 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   ),
   method(
     Channel,
+    "__claim",
+    0,
+    channel::claim_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
     "__closed",
     0,
     channel::closed_signature,

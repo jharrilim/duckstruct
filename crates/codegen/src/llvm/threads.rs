@@ -9,8 +9,10 @@
 //! - What the function returns is made on the thread, and only the thread holds it when it's
 //!   handed back: it's moved into the task, not copied. A block freed on another thread than
 //!   the one that made it joins that thread's lists (`runtime::define_pool`).
-//! - Tasks, channels and the things the system keeps (a socket's number is a value, but what
-//!   it's for isn't) can't be copied: a thread can't be given one.
+//! - A channel isn't copied but shared (`channel.c`'s `ds_chan_share`): its count is changed
+//!   atomically, and what's sent on it is copied as it's sent.
+//! - Tasks and the things the system keeps (a socket's number is a value, but what it's for
+//!   isn't) can't be copied: a thread can't be given one.
 
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
@@ -64,7 +66,10 @@ fn uncopyable_in(
   seen.push(kind);
   match kind {
     Kind::Task(_) => Some("a task".to_string()),
-    Kind::Channel(_) => Some("a channel".to_string()),
+    Kind::Channel(_) => match generator.channel_carries(kind) {
+      Some(carried) => uncopyable_in(generator, carried, seen),
+      None => Some("a channel whose values' kind isn't known".to_string()),
+    },
     Kind::Object(id) => generator
       .shape(id)
       .fields
@@ -285,6 +290,23 @@ impl<'ctx> Rc<'_, 'ctx> {
         let copied = e(b.build_insert_value(a, to, 0, "copied"))?;
         e(b.build_return(Some(&copied)))?;
       }
+      Kind::Channel(_) => {
+        // Shared, not copied: the same channel, from now on locked, and copying what's sent.
+        let carried = self
+          .generator
+          .channel_carries(kind)
+          .ok_or("LLVM backend: a channel whose values' kind isn't known")?;
+        let types = self.channel_types(carried)?;
+        let share = self.thread_runtime(
+          SHARE,
+          context
+            .void_type()
+            .fn_type(&[ptr_t.into(), ptr_t.into()], false),
+        );
+        e(b.build_call(share, &[v.into(), types.into()], ""))?;
+        e(b.build_call(self.retain_atomic()?, &[v.into()], ""))?;
+        e(b.build_return(Some(&v)))?;
+      }
       Kind::Map(_) => {
         let (key, value) = self
           .generator
@@ -464,3 +486,5 @@ impl<'ctx> Rc<'_, 'ctx> {
 const STORE: &str = "ds_thread_store";
 /// `ds_thread_task(i64 job) -> ptr`: the job's task.
 const TASK: &str = "ds_thread_task";
+/// `ds_chan_share(ptr channel, ptr types)`, of `channel.c`: threads share the channel.
+const SHARE: &str = "ds_chan_share";

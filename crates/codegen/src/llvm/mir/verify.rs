@@ -737,7 +737,10 @@ fn check_kinds(
     | Op::IntEq(..)
     | Op::IntWithin(..)
     | Op::Equal(..)
-    | Op::Channel(ChannelOp::Send | ChannelOp::Closed | ChannelOp::Close, _)
+    | Op::Channel(
+      ChannelOp::Send | ChannelOp::Claim | ChannelOp::Closed | ChannelOp::Close | ChannelOp::Block,
+      _,
+    )
     | Op::Thread(ThreadOp::Stopping, _)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),

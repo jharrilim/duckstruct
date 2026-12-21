@@ -101,7 +101,10 @@ pub fn call(
       ),
       Some(MAP_RUNTIME_ID),
     ),
-    (Channel, m @ ("length" | "__send" | "__take" | "__closed" | "__close" | "__wait")) => (
+    (
+      Channel,
+      m @ ("length" | "__send" | "__claim" | "__take" | "__closed" | "__close" | "__wait"),
+    ) => (
       format!(
         "Duckstruct.Lib.Primitive.Channel.{}({})",
         m,

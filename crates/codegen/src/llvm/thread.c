@@ -1,7 +1,8 @@
 /* Threads, for the `thread` module (see docs/design/threads.md). Linked, with `net.c` and
  * `cancel.c` compiled with `DS_THREADS`, into a program that starts one.
  *
- * - A pool of threads, one for each CPU, started as they're needed. Jobs wait in a list for
+ * - A pool of threads, one for each CPU and at least 4, started as they're needed. (At least
+ *   4, as a thread waiting for a channel holds its thread while it waits.) Jobs wait in a list for
  *   one to be free, in the order they were started.
  * - A job is a function of the program's (`entry`), given what the thread's function
  *   captured, copied for it on the main thread, and the task to put what it returns in. The
@@ -13,7 +14,9 @@
  * - Cancelling a job's task (`ds_threads_drop`, from `cancel.c`) asks it to stop: the thread's
  *   function sees that with `Stop.requested()`. Nothing can stop it from outside, so the task
  *   ends only once the function has returned. A job that hasn't started skips its function.
- * - Everything here but the jobs' running is on the main thread, which alone changes counts. */
+ * - A thread that sends to a channel a task is waiting for pokes the pipe too, so the main
+ *   thread ends the task (`channel.c`'s `ds_chan_deliver`).
+ * - Everything here but the jobs' running is on the main thread. */
 
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +29,9 @@
 
 void ds_net_hold(void);
 void ds_net_release(void);
+/* `channel.c`'s, in a program that makes a channel. */
+int ds_chan_deliver(void) __attribute__((weak));
+void ds_chan_stir(void) __attribute__((weak));
 
 typedef double (*entry_fn)(int64_t work, double id, int64_t task);
 typedef void (*finish_fn)(void *task, int64_t stored);
@@ -65,6 +71,12 @@ static void *must(void *p) {
   return p;
 }
 
+static void poke(void) {
+  char byte = 0;
+  while (write(done_pipe[1], &byte, 1) < 0 && errno == EINTR) {
+  }
+}
+
 static void *worker(void *slot) {
   int64_t at = (int64_t)(intptr_t)slot;
   for (;;) {
@@ -86,9 +98,7 @@ static void *worker(void *slot) {
     j->next = done_head;
     done_head = j;
     pthread_mutex_unlock(&mutex);
-    char byte = 0;
-    while (write(done_pipe[1], &byte, 1) < 0 && errno == EINTR) {
-    }
+    poke();
   }
   return NULL;
 }
@@ -96,7 +106,7 @@ static void *worker(void *slot) {
 static void setup(void) {
   if (running) return;
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
-  most = cpus > 0 ? cpus : 1;
+  most = cpus > 4 ? cpus : 4;
   running = must(calloc((size_t)most, sizeof *running));
   if (pipe(done_pipe) < 0) {
     perror("duckstruct: the thread runtime couldn't make a pipe");
@@ -148,6 +158,12 @@ int64_t ds_thread_stopping(double id) {
   return current != NULL && atomic_load(&current->stop);
 }
 
+/* Whether this is one of the pool's threads, running a job. */
+int ds_thread_on_worker(void) { return current != NULL; }
+
+/* From a job's thread: the main thread has something to do (`ds_threads_done`). */
+void ds_thread_poke(void) { poke(); }
+
 /* On a job's thread, from its entry: its task has been given its value, unless it's been
  * cancelled, when it gives `0` and the entry drops the value instead. Decided once: what's
  * stored is the task's, however late the cancelling comes. */
@@ -172,8 +188,8 @@ int ds_threads_done(void) {
   job *j = done_head;
   done_head = NULL;
   pthread_mutex_unlock(&mutex);
+  int any = ds_chan_deliver ? ds_chan_deliver() : 0;
   /* In the order they were started, which the list has backwards. */
-  int any = 0;
   job *in_order = NULL;
   while (j) {
     job *next = j->next;
@@ -206,5 +222,7 @@ int ds_threads_drop(void *task) {
   for (job *j = done_head; j && !found; j = j->next)
     if (j->task == task) found = 1;
   pthread_mutex_unlock(&mutex);
+  /* One blocked waiting for a channel looks again, to see it's been stopped. */
+  if (found && ds_chan_stir) ds_chan_stir();
   return found;
 }

@@ -242,6 +242,8 @@ f fib_on_a_thread(n: number) = thread(f(stop) = fib(n))
 print(fib_on_a_thread(25).await)   // 75025
 ```
 
-What the function captures is copied for it, and it can't wait or use what's the tasks'
-(channels, sockets, the program's top-level values): see
-[What a thread can use](../reference/thread/#what-a-thread-can-use).
+What the function captures is copied for it, and it can't use what's the tasks' (timers,
+sockets, the program's top-level values): see
+[What a thread can use](../reference/thread/#what-a-thread-can-use). It can wait for a
+channel, which blocks its thread, so threads and tasks can send each other values: see
+[`thread`'s Channels](../reference/thread/#channels).

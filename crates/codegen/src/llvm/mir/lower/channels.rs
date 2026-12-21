@@ -116,6 +116,7 @@ impl Lowerer<'_, '_> {
         let len = simple(ChannelOp::Len, Kind::Int, b);
         Self::int_as_i32(b, len)
       }
+      ("__claim", []) => simple(ChannelOp::Claim, Kind::Bool, b),
       ("__closed", []) => simple(ChannelOp::Closed, Kind::Bool, b),
       ("__close", []) => simple(ChannelOp::Close, Kind::Bool, b),
       ("__send", [value]) => {
@@ -138,7 +139,30 @@ impl Lowerer<'_, '_> {
         // A leaf's `{ ok, n, data, text }`, as the `net` runtime ends it.
         let kind = super::super::emit::outcome_task(self.generator);
         let _ = ty;
-        simple(ChannelOp::Wait, kind, b)
+        if self.blocking && self.on_thread {
+          // On a thread, the thread waits, and the outcome itself (which `await` gives as it
+          // is): `ok` false if the thread's task was cancelled.
+          let Kind::Task(id) = kind else {
+            return Err("LLVM backend: a leaf's outcome isn't a task".to_string());
+          };
+          let outcome = self.generator.task_result(id);
+          let Kind::Object(shape) = outcome else {
+            return Err("LLVM backend: a leaf's outcome isn't an object".to_string());
+          };
+          let ok = simple(ChannelOp::Block, Kind::Bool, b);
+          let data = b.emit(Kind::Bytes, Op::Zero);
+          let n = b.emit(Kind::Number, Op::Number(0.0));
+          let text = b.emit(Kind::Str, Op::Zero);
+          b.emit(
+            outcome,
+            Op::MakeObject {
+              shape,
+              fields: vec![data, n, ok, text],
+            },
+          )
+        } else {
+          simple(ChannelOp::Wait, kind, b)
+        }
       }
       _ => {
         return Err(format!(

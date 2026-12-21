@@ -276,6 +276,9 @@ waiting.
 
 Cancelling a `recv` takes nothing: a value sent afterwards is there for the next one.
 
+On a thread (native only), `recv` blocks the thread instead, and also returns `Option::None`
+once the thread's task has been cancelled: see [`thread`'s Channels](../thread/#channels).
+
 ```duckstruct
 use task::{ channel }
 

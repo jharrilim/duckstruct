@@ -18,9 +18,10 @@ use thread::{ thread, Stop }
 
 [Tasks](../../async/) take turns on one thread, so one that computes for a second holds up
 every other for that second. `thread` runs a function on one of a pool of threads instead,
-one for each processor, and returns a task for what it returns. What the function captures
-is copied for it, so the thread and the tasks never share a value. See
-[What a thread can use](#what-a-thread-can-use).
+and returns a task for what it returns. What the function captures is copied for it, so the
+thread and the tasks never share a value, except a channel, which they can send to each
+other on. See [What a thread can use](#what-a-thread-can-use) and
+[Channels](#channels).
 
 ```duckstruct
 use thread::{ thread }
@@ -62,11 +63,12 @@ Runs `work` on a thread, and returns a task for what it returns. `work` is given
 [`Stop`](#stop), to ask whether its task has been cancelled.
 
 - **It starts at once** if a thread of the pool is free, and otherwise when one is, in the
-  order they were started. The pool has one thread for each processor.
+  order they were started. The pool has one thread for each processor, and at least 4.
 - **What `work` captures is copied for it**, and what it returns is handed back: the copy is
   the thread's own, and the value it returns is the task's.
-- **`work` can't wait, nor reach what's the tasks'**: see
-  [What a thread can use](#what-a-thread-can-use). Using one is an error when compiling.
+- **`work` can't reach what's the tasks'**, and can wait only for a channel or a file: see
+  [What a thread can use](#what-a-thread-can-use). Using anything else is an error when
+  compiling.
 - **The program waits for every thread** before it ends, as it does for every task.
 
 ```duckstruct
@@ -132,16 +134,69 @@ thread, or any function it calls, that would reach what the tasks hold:
   f count(words: [string]) = thread(f(stop) = words.length())
   print(count(words).await)
   ```
-- **Waiting**: an `await`, or calling an async function. Await before starting the thread, and
-  give it what was waited for.
-- **What's the tasks'**: a channel, a task, `within` and `race`, sockets, timers, other
-  programs, files, and a database. A thread can't be given or
-  return a task or a channel either.
+- **Waiting for anything but a channel or a file**: a task, a timer, a socket, another
+  program. Await it before starting the thread, and give the thread what was waited for.
+- **What's the tasks'**: a task, `within` and `race`, sockets, timers, other programs, and a
+  database. A thread can't be given or return a task either.
 - **Another thread**: start it from the tasks.
 
-Computing, printing, hashing, and drawing random numbers are all fine on a thread. Reading
-a file isn't, as `file`'s functions are tasks: read it first, and pass the thread what was
-read.
+Computing, printing, hashing, and drawing random numbers are all fine on a thread. So are
+channels: see [Channels](#channels). Reading and writing a file waits too, but on a thread
+`file`'s functions block it instead, until the file's read or written:
+
+```duckstruct nocheck
+use thread::{ thread }
+use file::{ read }
+
+f size(path: string) = thread(f(stop) = match read(path).await {
+  Result::Ok { value } => value.length(),
+  Result::Err { error } => 0,
+})
+```
+
+### Channels
+
+A [channel](../task/#channel) works between threads as it does between tasks, and the same
+one can be shared by both: a thread's function captures it, and the thread and the tasks
+send on it and receive from it.
+
+- **`recv().await` on a thread blocks the thread** until a value is sent, the channel is
+  closed, or the thread's task is cancelled. It returns `Option::None` once the channel is
+  closed and empty, or once the task's been cancelled: [`Stop.requested`](#stoprequested)
+  then returns `true`.
+- **What's sent is copied as it's sent**, so who takes it holds the only references to it.
+  The values in a channel when a thread first captures it are copied then.
+- **A thread's function that waits for a channel is an async function**, as one that does
+  anywhere else is, declared `: Task<T>`. The thread's task holds what it returns either way.
+
+```duckstruct
+use thread::{ thread }
+use task::{ channel }
+
+// Squares numbers until the channel's closed, sending each back.
+f squares(jobs: Channel<number>, results: Channel<number>): Task<number> = match jobs.recv().await {
+  Option::Some { value } => {
+    results.send(value * value)
+    1 + squares(jobs, results).await
+  },
+  Option::None => 0,
+}
+
+f run() = {
+  let jobs: Channel<number> = channel()
+  let results: Channel<number> = channel()
+  let worker = thread(f(stop) = squares(jobs, results).await)
+  jobs.send(3)
+  jobs.send(4)
+  jobs.close()
+  [results.recv().await, results.recv().await, worker.await]
+}
+
+print(run().await)   // [Option::Some { value: 9 }, Option::Some { value: 16 }, 2]
+```
+
+A thread waiting for a channel holds its thread while it waits: close the channel when
+there's nothing more to send, or the thread waits for good, and the program with it.
 
 ### Cancelling
 
@@ -158,9 +213,10 @@ A thread cancelled before it starts doesn't run its function at all.
 
 ### How many at once
 
-The pool has a thread for each processor, so that many functions run at once, and the rest
-wait their turn. A function that never returns holds its thread for good: start no more of
-those than there are processors, and have each ask [`Stop.requested`](#stoprequested).
+The pool has a thread for each processor, and at least 4, so that many functions run at once,
+and the rest wait their turn. A function that never returns, or waits for a channel nothing
+sends to, holds its thread for good: start no more of those than the pool has threads, and
+have each ask [`Stop.requested`](#stoprequested) or close its channel.
 
 ## See also
 

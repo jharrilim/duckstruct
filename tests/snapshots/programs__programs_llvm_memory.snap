@@ -27,7 +27,7 @@ bytes_files: live=0 allocations=68 bytes=3614
 bytes_methods: live=0 allocations=35 bytes=1280
 cancel_converted_task: live=0 allocations=91 bytes=3674
 case_conversion: live=0 allocations=55 bytes=2081
-channel_messages: live=0 allocations=283 bytes=12030
+channel_messages: live=0 allocations=283 bytes=12174
 chunks_windows: live=0 allocations=328 bytes=18623
 clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=87 bytes=5686
@@ -244,8 +244,8 @@ struct_function_fields: live=0 allocations=27 bytes=1131
 structs: live=0 allocations=0 bytes=0
 sync_given_tasks: live=0 allocations=136 bytes=5592
 sync_running_task_native: live=0 allocations=12 bytes=500
-task_cancel: live=0 allocations=109 bytes=4267
-task_group: live=0 allocations=1024 bytes=47314
+task_cancel: live=0 allocations=109 bytes=4283
+task_group: live=0 allocations=1024 bytes=47954
 task_types: live=0 allocations=119 bytes=6799
 thread_basics: live=0 allocations=251 bytes=13167
 time_dates: live=0 allocations=5443 bytes=199536

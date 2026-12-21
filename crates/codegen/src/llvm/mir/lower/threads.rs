@@ -5,10 +5,13 @@
 //! function of its own, run on the thread: it takes the copy, makes the `Stop`, calls the
 //! function's version, and puts what it returns in the task (`ThreadOp::Done`). It skips the
 //! call if the task's been cancelled before it starts.
+//!
+//! The function is lowered as a blocking version (`Lowerer::on_thread`): one that waits, as
+//! `recv` does, blocks the thread instead.
 
 use tycheck::typed_hir::{Ty, TypedExpr};
 
-use super::super::{FunctionBuilder, Kind, Op, ThreadOp, Var};
+use super::super::{ChannelOp, FunctionBuilder, Kind, Op, ThreadOp, Var};
 use super::Lowerer;
 use crate::llvm::Shape;
 
@@ -34,13 +37,6 @@ impl Lowerer<'_, '_> {
     let TypedExpr::FunctionDef(def) = tycheck.ty_db.expr(&shape.def) else {
       return Err("LLVM backend: function value without a definition".to_string());
     };
-    if tycheck.ty_db.contains_await(&def.body) {
-      return Err(
-        "LLVM backend: a thread's function can't wait: it runs beside the tasks, not as one. \
-         `await` before `thread`, and pass it what it waits for"
-          .to_string(),
-      );
-    }
     let stop = def
       .params
       .values()
@@ -57,7 +53,13 @@ impl Lowerer<'_, '_> {
       return Err("LLVM backend: a thread's `Stop` isn't a struct".to_string());
     };
     let name = shape.name.as_deref().unwrap_or("lambda");
-    let (version, ret, assumed) = self.version(name, def, Some(shape_id), &[stop], &Ty::Generic)?;
+    let outer = (
+      std::mem::replace(&mut self.blocking, true),
+      std::mem::replace(&mut self.on_thread, true),
+    );
+    let made = self.version(name, def, Some(shape_id), &[stop], &Ty::Generic);
+    (self.blocking, self.on_thread) = outer;
+    let (version, ret, assumed) = made?;
     if assumed {
       return Err("LLVM backend: a thread's function can't start its own thread".to_string());
     }
@@ -185,13 +187,11 @@ pub(super) fn check_threads(
             Some("the system's sockets, timers, processes or files waited for")
           }
           Op::Within { .. } | Op::Race | Op::RaceAdd { .. } => Some("`within` or `race`"),
-          Op::Await(_)
-          | Op::Suspend(_)
-          | Op::Stopped(_)
-          | Op::AwaitBlocking(_)
-          | Op::LetGo(_)
-          | Op::Adopt(_) => Some("tasks"),
-          Op::Channel(..) => Some("a channel"),
+          Op::AwaitBlocking(_) => Some("tasks (only a channel's `recv` can wait on a thread)"),
+          Op::Await(_) | Op::Suspend(_) | Op::Stopped(_) | Op::LetGo(_) | Op::Adopt(_) => {
+            Some("tasks")
+          }
+          Op::Channel(ChannelOp::Wait, _) => Some("a channel's waiting for tasks"),
           Op::Sqlite(..) => Some("a database"),
           Op::Thread(ThreadOp::Start(_), _) => Some("another thread"),
           _ => None,

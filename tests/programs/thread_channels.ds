@@ -1,0 +1,102 @@
+// skip-js: `thread` needs a native build
+// memory-varies: whether a task finds a value already sent, or waits for it, depends on the threads' timing
+// Channels between threads and tasks (docs/design/threads.md): the same `Channel<T>`, with
+// `recv().await` blocking a thread until a value comes, the channel's closed, or the thread's
+// task is cancelled. What's sent is copied as it's sent.
+use thread::{ thread, Stop }
+use task::{ cancel, channel }
+use time::{ sleep }
+
+struct Job { name: string, sizes: [number], tags: Map<string, number> }
+struct Done { name: string, total: number }
+
+// Takes jobs until the channel's closed, sending a result back for each.
+f serve(jobs: Channel<Job>, results: Channel<Done>): Task<number> = match jobs.recv().await {
+  Option::Some { value } => {
+    let total = for n in value.sizes |0| |sum| sum + n
+    let extra = match value.tags.get("extra") { Option::Some { value } => value, Option::None => 0 }
+    results.send(Done { name: value.name + "!", total: total + extra })
+    1 + serve(jobs, results).await
+  },
+  Option::None => 0,
+}
+
+// Waits for a value that never comes, until it's cancelled.
+f wait_for(never: Channel<string>, stop: Stop): Task<string> = match never.recv().await {
+  Option::Some { value } => value,
+  Option::None => if stop.requested() { "none: stopped" } else { "none: closed" },
+}
+
+// Adds up `left` values from `results`.
+f collect(results: Channel<number>, left: number): Task<number> = if left == 0 { 0 } else {
+  match results.recv().await {
+    Option::Some { value } => value + collect(results, left - 1).await,
+    Option::None => -1,
+  }
+}
+f measure(jobs: Channel<string>, results: Channel<number>): Task<number> = match jobs.recv().await {
+  Option::Some { value } => { results.send(value.length()); 1 + measure(jobs, results).await },
+  Option::None => 0,
+}
+
+struct Input { words: [string] }
+
+f main() = {
+  let input = match Input::decode("{\"words\": [\"alpha\", \"beta\", \"gamma\"]}") {
+    Result::Ok { value } => value,
+    Result::Err { error } => Input { words: [] },
+  }
+  let jobs: Channel<Job> = channel()
+  let results: Channel<Done> = channel()
+  // One already in it as it's shared, copied then.
+  jobs.send(Job { name: input.words[0], sizes: [1, 2], tags: [:] })
+  let worker = thread(f(stop) = serve(jobs, results).await)
+  // The rest while it's waiting, or busy.
+  sleep(10).await
+  jobs.send(Job { name: input.words[1], sizes: [3], tags: ["extra": 10] })
+  jobs.send(Job { name: input.words[2], sizes: [], tags: [:] })
+  // The sender keeps its own: what was sent was a copy.
+  let mine = Job { name: input.words[0] + input.words[1], sizes: [7], tags: [:] }
+  jobs.send(mine)
+  print(mine.name)
+  jobs.close()
+  // A task waiting for what a thread sends.
+  print(results.recv().await)
+  print(results.recv().await)
+  print(results.recv().await)
+  print(results.recv().await)
+  print(worker.await)
+  // Closed and empty: none.
+  print(jobs.recv().await)
+
+  // Closing it wakes a thread waiting.
+  let closing: Channel<string> = channel()
+  let waiting = thread(f(stop) = wait_for(closing, stop).await)
+  sleep(10).await
+  closing.close()
+  print(waiting.await)
+
+  // So does cancelling its task.
+  let never: Channel<string> = channel()
+  let stuck = thread(f(stop) = {
+    let got = wait_for(never, stop).await
+    print(got)
+    got
+  })
+  sleep(10).await
+  print(cancel(stuck).await)
+  never.close()
+
+  // Several threads taking from one channel: each value goes to one of them.
+  let words: Channel<string> = channel()
+  let sizes: Channel<number> = channel()
+  let a = thread(f(stop) = measure(words, sizes).await)
+  let b = thread(f(stop) = measure(words, sizes).await)
+  let c = thread(f(stop) = measure(words, sizes).await)
+  let sent = while i < 300 |0| |i| { words.send(input.words[i % 3]); i + 1 }
+  words.close()
+  print(collect(sizes, sent).await)
+  print(a.await + b.await + c.await)
+}
+
+main().await

@@ -737,7 +737,10 @@ pub(crate) enum ChannelOp {
   /// Puts the value (the second operand, which it takes) at the back: a boolean, false if
   /// the channel is closed and the value dropped.
   Send,
-  /// Takes the value at the front, which must be there.
+  /// Claims the value at the front for the `Take` after it: a boolean, false if there's none
+  /// that isn't claimed already.
+  Claim,
+  /// Takes the value at the front, which must be there, claimed.
   Take,
   /// Whether it's closed, a boolean.
   Closed,
@@ -745,6 +748,9 @@ pub(crate) enum ChannelOp {
   Close,
   /// A task that ends when a value is sent or it's closed (at once if either is so).
   Wait,
+  /// On a thread, waits until a value is sent or it's closed (at once if either is so): a
+  /// boolean, false if the thread's task was cancelled first.
+  Block,
   /// The channel as one of another kind: one made without saying what it carries
   /// (`channel()`'s), where it's said. The same pointer; it takes the operand.
   As,
@@ -756,10 +762,12 @@ impl ChannelOp {
       ChannelOp::New => "new",
       ChannelOp::Len => "length",
       ChannelOp::Send => "send",
+      ChannelOp::Claim => "claim",
       ChannelOp::Take => "take",
       ChannelOp::Closed => "closed",
       ChannelOp::Close => "close",
       ChannelOp::Wait => "wait",
+      ChannelOp::Block => "block",
       ChannelOp::As => "as",
     }
   }

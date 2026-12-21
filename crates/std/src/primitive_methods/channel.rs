@@ -45,6 +45,14 @@ pub(super) fn closed_signature(recv: &Ty) -> Option<Ty> {
   function(vec![], Ty::Boolean(None))
 }
 
+/// Claims the value at the front, for the `__take` after it: `true`, or `false` if there's
+/// none left that isn't claimed already. (Between threads, a `length` and a `__take` after it
+/// could find another thread took the value between them.)
+pub(super) fn claim_signature(recv: &Ty) -> Option<Ty> {
+  carries(recv)?;
+  function(vec![], Ty::Boolean(None))
+}
+
 /// Closes it: `true`, or `false` if it was closed already.
 pub(super) fn close_signature(recv: &Ty) -> Option<Ty> {
   carries(recv)?;
