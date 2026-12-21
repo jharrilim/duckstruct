@@ -1,13 +1,13 @@
-# Data formats: CSV, hex, base32 and TOML
+# Data formats: CSV, hex, base32, TOML and YAML
 
-Status: `csv`, `hex`, `base32` and `toml` built, on both backends (issue #55). YAML and XML
-aren't planned yet.
+Status: `csv`, `hex`, `base32`, `toml` and `yaml` built, on both backends (issue #55). XML
+isn't planned yet.
 
 ## Goal
 
 `json` reads and writes JSON, into `Json` and into a program's own types. A program also
 meets spreadsheet exports (CSV), hashes and keys written in hex, one-time password secrets in
-base32, and configuration files in TOML, and had to read each by hand. Each is a small spec, and is in Go's standard
+base32, and configuration files in TOML and YAML, and had to read each by hand. Each is a small spec, and is in Go's standard
 library.
 
 ```duckstruct nocheck
@@ -15,6 +15,7 @@ use csv
 use hex
 use base32
 use toml
+use yaml
 ```
 
 ## What you'd write
@@ -28,6 +29,8 @@ use toml
 | `base32::encode(data, padding = true)`, `base32::decode(text)` | RFC 4648's base32, and back (`Base32Error`) |
 | `toml::parse(text)` | `Result<Json, TomlError>`: TOML 1.0, read into a `Json` object |
 | `toml::stringify(value)` | `Result<string, TomlError>`: a `Json` object written as TOML |
+| `yaml::parse(text)`, `yaml::parse_all(text)` | `Result<Json, YamlError>`, `Result<[Json], YamlError>`: a YAML 1.2 document, or each in a stream |
+| `yaml::stringify(value)` | a `Json` written as a YAML document |
 
 ## Decisions
 
@@ -129,6 +132,54 @@ object with only that field. It now gives the declared result: `Later` (the func
 checked) holds the resolved annotation while its body is checked
 (`tests/programs/recursive_call_checked_ahead.ds`).
 
+### 10. YAML: the core schema, and errors for what `Json` can't hold
+
+YAML is big, and much of it is policy. `yaml` reads YAML 1.2 into a `Json`, as `toml` does,
+and makes these choices:
+- **The core schema, not YAML 1.1's.** `yes`, `no`, `on` and `off` are strings, so
+  `country: NO` isn't `false`. A decimal integer with a leading zero (`010`, octal in 1.1)
+  and `1:30` (a number in 1.1) stay strings as written, rather than being read as something
+  a 1.1 reader would read differently. Dates are strings.
+- **Merge keys are read.** `<<` is YAML 1.1, but compose and CI files use it everywhere.
+  Keys the mapping gives itself win; of several merged mappings, the first one's win.
+- **What `Json` can't hold is an error, not dropped:**
+  - a complex key (`? `) or a collection as a key (`Json` keys are strings), though a scalar
+    key is its text (`1:` is `"1"`);
+  - a tag other than YAML's own (`!Ref`, `!!binary`), as the value would lose what it says;
+  - an integer too big to hold exactly.
+- **Strict where a guess would hide a bug:** a key given twice, a tab in indentation, and a
+  line indented more than its mapping's keys are errors.
+- **Anchors are copies.** An alias is the node its anchor named, copied; one that names
+  an anchor not yet defined (its own node included) is an error, so there are no cycles.
+- `parse` reads one document, and a second is an error that names `parse_all`.
+
+`stringify` writes block style:
+- A string is plain only when YAML 1.2 *and* 1.1 readers read it back as that string: so
+  `"yes"`, `"010"` and `"2024-01-01"` are quoted.
+- A string of more than one line is a literal block scalar, with `|-`, `|` or `|+` for its
+  line breaks at the end.
+- Null is `null`, as YAML has one (unlike TOML).
+
+Typed `Type::decode`-style codecs for YAML, `%TAG` directives, writing anchors, and keeping
+comments are left out.
+
+### 11. YAML is read by indentation, over bytes
+
+The reader is a recursive descent over the text's bytes, as TOML's is:
+- A block node knows the indentation of its parent. Its content is on the same line, or on
+  lines indented more, or is nothing (null). A mapping's value may also be a sequence
+  indented as much as the key (`key:\n- a`).
+- A mapping and a sequence read entries while lines are indented as theirs are. A line
+  indented more is an error.
+- Flow collections (`[...]`, `{...}`) ignore indentation, over any number of lines.
+- Plain and quoted scalars fold their lines as the spec says, and block scalars keep or fold
+  theirs, with their chomping and indentation indicators.
+
+Each part returns what it read, where reading goes on, and the anchors so far, or an error
+and the byte it's at. Writing appends each line to the array in place, as joining arrays
+with `+` copies them. 430 KB is read and written back in 0.13 s natively, and twice that
+in twice the time.
+
 ## Tests
 
 - `tests/programs/csv_hex_base32.ds`, on both backends:
@@ -146,8 +197,18 @@ checked) holds the resolved annotation while its body is checked
   - each error, with its line and column (including after characters of more than one byte);
   - `Json` written as TOML: keys that need quotes, escapes, numbers, mixed arrays, and nulls;
   - a struct read with `from_json`.
+- `tests/programs/yaml.ds`, on both backends:
+  - most of YAML 1.2's own examples (chapter 2), the YAML 1.1 words, merge keys, block
+    scalar indicators, flow collections over lines, `\r\n`, a byte order mark, and documents
+    with nothing in them, each read, written with `stringify`, and read back;
+  - streams of documents with `parse_all`;
+  - each error, with its line and column;
+  - `Json` written as YAML (strings that need quotes, block scalars, numbers, empty
+    collections, keys), and read back;
+  - a struct read with `from_json`.
 
 ## Later
 
 - Reading CSV fields by a struct's own types.
-- YAML and XML.
+- XML.
+- Typed YAML and TOML codecs (`Type::decode`-style), rather than through `from_json`.
