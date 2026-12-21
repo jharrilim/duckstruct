@@ -1,0 +1,44 @@
+// A function that calls itself, checked ahead of its definition for a caller above it: its
+// call to itself gives what it declares. It gave a type that wasn't known, which the `match`
+// around it left out, so the caller was fixed to the other case's type, `Option::None`
+// alone, and its `Option::Some` case never ran.
+use time::{ sleep }
+
+struct Input { start: number }
+
+// Read when it runs, so the checker can't work it out.
+let input = match Input::decode("{\"start\": 1}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { start: 0 },
+}
+
+// Defined after what calls it.
+f first_above(n: number): Option<number> = match count_up(n) {
+  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::None => Option::None,
+}
+
+f count_up(n: number): Option<number> = match n {
+  0 => Option::None,
+  _ => if n > 3 { Option::Some { value: n } } else { count_up(n + 1) },
+}
+
+print(first_above(input.start))
+print(first_above(input.start - 1))
+
+// As tasks.
+f waited(n: number): Task<Option<number>> = match waited_count(n).await {
+  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::None => Option::None,
+}
+
+f waited_count(n: number): Task<Option<number>> = {
+  sleep(1).await
+  match n {
+    0 => Option::None,
+    _ => if n > 3 { Option::Some { value: n } } else { waited_count(n + 1).await },
+  }
+}
+
+print(waited(input.start).await)
+print(waited(input.start - 1).await)

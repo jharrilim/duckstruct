@@ -1584,7 +1584,14 @@ impl TyCheck {
       return ty.clone();
     }
     if self.checking_ahead.contains(&value) {
-      return Ty::Generic;
+      // A call met while checking it ahead (it calls itself): what it declares, if it does.
+      // Unknown, a `match` around the call would take only its other cases' type, and the
+      // caller checked meanwhile would keep that.
+      return self
+        .ahead_defs
+        .get(&(value, depth))
+        .and_then(|def| self.declared_call_ty(def))
+        .unwrap_or(Ty::Generic);
     }
     self.checking_ahead.push(value);
     let reported = self.diagnostics.bundle.items.len();
@@ -1629,6 +1636,25 @@ impl TyCheck {
     self.ahead_calls.insert(call_key, ty.clone());
     self.note_ahead(&start);
     ty
+  }
+
+  /// What a call to the function `def` gives by what it declares, if it does (and not in
+  /// terms of its type parameters, which a call that isn't followed doesn't work out): a
+  /// `Task` of it for an async function.
+  fn declared_call_ty(&self, def: &TypedDatabaseIdx) -> Option<Ty> {
+    let declared = self.declared_ret_types.get(def)?;
+    if Self::mentions_param(declared) {
+      return None;
+    }
+    let is_async = match self.ty_db.expr(def) {
+      TypedExpr::FunctionDef(FunctionDef { body, .. }) => self.ty_db.contains_await(body),
+      _ => false,
+    };
+    Some(if is_async {
+      Ty::Task(Box::new(declared.clone()))
+    } else {
+      declared.clone()
+    })
   }
 
   /// Forgets what checking ahead found for functions of blocks `depth` frames deep or
@@ -2459,22 +2485,7 @@ impl TyCheck {
         self.note_followed(*lhs, !all_args_known, depth);
         if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
-          // Its result is what the function declares, if it does (and not in terms of its
-          // type parameters, which this call didn't work out).
-          let ty = match self.declared_ret_types.get(lhs) {
-            Some(declared) if !Self::mentions_param(declared) => {
-              let is_async = match self.ty_db.expr(lhs) {
-                TypedExpr::FunctionDef(FunctionDef { body, .. }) => self.ty_db.contains_await(body),
-                _ => false,
-              };
-              if is_async {
-                Ty::Task(Box::new(declared.clone()))
-              } else {
-                declared.clone()
-              }
-            }
-            _ => Ty::Generic,
-          };
+          let ty = self.declared_call_ty(lhs).unwrap_or(Ty::Generic);
           let is_task = matches!(ty, Ty::Task(_));
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),

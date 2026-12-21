@@ -95,6 +95,14 @@ pub struct Mouse {
   alt: boolean,
 }
 
+// The keys pressed since the last call, once there's at least one, or `Option::None` once
+// stdin has ended. In raw mode a key comes as soon as it's pressed; otherwise, a line at a time.
+// A paste, or what a key sends, that's cut short is waited for, so it comes whole.
+pub f keys(): Task<Option<[Key]>> = match __gather(b"").await {
+  Option::Some { value } => Option::Some { value: decode(value) },
+  Option::None => Option::None,
+}
+
 // `had`, and what stdin has next, until it doesn't end partway through a key or a paste.
 f __gather(had: bytes): Task<Option<bytes>> = {
   let ended = if had.length() > 0 { Option::Some { value: had } } else { Option::None }
@@ -124,15 +132,6 @@ f __unfinished(data: bytes): boolean = {
     let i = while j > 0 && data[j - 1] >= 48 && data[j - 1] <= 63 |n| |j| j - 1
     i < n && i >= 2 && data[i - 1] == 91 && data[i - 2] == 27
   }
-}
-
-// The keys pressed since the last call, once there's at least one, or `Option::None` once
-// stdin has ended. In raw mode a key comes as soon as it's pressed; otherwise, a line at a time.
-// A paste, or what a key sends, that's cut short is waited for, so it comes whole.
-// (After `__gather`: a call to a recursive task defined further down is checked wrongly.)
-pub f keys(): Task<Option<[Key]>> = match __gather(b"").await {
-  Option::Some { value } => Option::Some { value: decode(value) },
-  Option::None => Option::None,
 }
 
 struct __Decoded { at: number, keys: [Key] }
