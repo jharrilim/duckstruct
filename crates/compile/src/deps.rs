@@ -8,9 +8,12 @@
 //! own credentials and keys reach private repositories. Only the commands that build fetch
 //! ([`allow_fetching`]); the others (`ds check`, the language server) use what's there.
 //!
-//! Two packages asking for one repository must agree on its commit, but for version tags
-//! (`v1.2.0`): then the highest of those asked for is taken, as Go's minimal version selection
-//! does, if they have the same major version.
+//! A dependency can ask for a version rather than a tag: `version = "1.2"` is the lowest of
+//! the repository's version tags (`v1.2.0`, or `1.2.0`) from 1.2.0 up within major version 1,
+//! when it's first fetched, and `ds update` moves it to the highest. Two packages asking for one
+//! repository must agree on its commit, but for versions and version tags of one major
+//! version: then the highest of those asked for is taken, as Go's minimal version selection
+//! does.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -23,11 +26,24 @@ use crate::manifest::{self, Manifest};
 pub const LOCK_FILENAME: &str = "duckstruct.lock";
 
 static FETCHING: AtomicBool = AtomicBool::new(false);
+static OFFLINE: AtomicBool = AtomicBool::new(false);
+static LOCKED: AtomicBool = AtomicBool::new(false);
 
 /// Lets building fetch what's missing: git dependencies not checked out yet, or not in the
 /// lockfile, which is then written. Without it, they're an error that says to `ds fetch`.
 pub fn allow_fetching() {
   FETCHING.store(true, Ordering::Relaxed);
+}
+
+/// `--offline`: nothing is fetched, even by a build; what isn't here is an error.
+pub fn set_offline() {
+  OFFLINE.store(true, Ordering::Relaxed);
+}
+
+/// `--locked`: `duckstruct.lock` must already say what's used. A build that would change it
+/// fails instead, as a CI build should when the lockfile wasn't updated with the manifest.
+pub fn set_locked() {
+  LOCKED.store(true, Ordering::Relaxed);
 }
 
 /// Which commit of a git repository a dependency wants.
@@ -39,6 +55,8 @@ pub enum Reference {
   Branch(String),
   /// A commit: all of its hash, or the start of it.
   Rev(String),
+  /// A version tag from this one up, within its major version (`1.2`: from 1.2.0, below 2).
+  Version(String),
 }
 
 impl std::fmt::Display for Reference {
@@ -48,6 +66,7 @@ impl std::fmt::Display for Reference {
       Reference::Tag(t) => write!(f, "tag `{t}`"),
       Reference::Branch(b) => write!(f, "branch `{b}`"),
       Reference::Rev(r) => write!(f, "commit `{r}`"),
+      Reference::Version(v) => write!(f, "version `{v}`"),
     }
   }
 }
@@ -79,6 +98,7 @@ struct Spec {
   tag: Option<String>,
   branch: Option<String>,
   rev: Option<String>,
+  version: Option<String>,
 }
 
 /// Whether `name` can name a dependency: what a `use` path's first part can be, and not the
@@ -121,20 +141,32 @@ pub fn dependencies(manifest: &Manifest) -> Result<Vec<Dependency>, String> {
     })?;
     let source = match (spec.path, spec.git) {
       (Some(path), None) => {
-        if spec.tag.is_some() || spec.branch.is_some() || spec.rev.is_some() {
+        if spec.tag.is_some()
+          || spec.branch.is_some()
+          || spec.rev.is_some()
+          || spec.version.is_some()
+        {
           return Err(invalid(
-            "`tag`, `branch` and `rev` are for a `git` dependency",
+            "`version`, `tag`, `branch` and `rev` are for a `git` dependency",
           ));
         }
         Source::Path(PathBuf::from(path))
       }
       (None, Some(url)) => {
-        let reference = match (spec.tag, spec.branch, spec.rev) {
-          (None, None, None) => Reference::Default,
-          (Some(t), None, None) => Reference::Tag(t),
-          (None, Some(b), None) => Reference::Branch(b),
-          (None, None, Some(r)) => Reference::Rev(r),
-          _ => return Err(invalid("give one of `tag`, `branch` and `rev`")),
+        let reference = match (spec.version, spec.tag, spec.branch, spec.rev) {
+          (None, None, None, None) => Reference::Default,
+          (Some(v), None, None, None) => {
+            if minimum(&v).is_none() {
+              return Err(invalid(&format!(
+                "`version = \"{v}\"` isn't a version: write one such as \"1\", \"1.2\" or \"1.2.3\""
+              )));
+            }
+            Reference::Version(v)
+          }
+          (None, Some(t), None, None) => Reference::Tag(t),
+          (None, None, Some(b), None) => Reference::Branch(b),
+          (None, None, None, Some(r)) => Reference::Rev(r),
+          _ => return Err(invalid("give one of `version`, `tag`, `branch` and `rev`")),
         };
         Source::Git { url, reference }
       }
@@ -179,6 +211,8 @@ impl Locked {
       Reference::Tag(t) => tag = Some(t.clone()),
       Reference::Branch(b) => branch = Some(b.clone()),
       Reference::Rev(r) => rev = Some(r.clone()),
+      // A version is locked as the tag it came to.
+      Reference::Version(_) => unreachable!("a version is resolved to a tag"),
     }
     Locked {
       git: url.to_string(),
@@ -321,15 +355,18 @@ fn absolute(path: &Path) -> PathBuf {
 /// The packages the project at `project_root` reaches. Builds ([`allow_fetching`]) fetch
 /// what's missing, and write `duckstruct.lock`.
 pub fn graph(project_root: &Path) -> Result<Graph, String> {
-  resolve(
-    project_root,
-    FETCHING.load(Ordering::Relaxed),
-    &Unlock::None,
-  )
+  let fetching = FETCHING.load(Ordering::Relaxed) && !OFFLINE.load(Ordering::Relaxed);
+  resolve(project_root, fetching, &Unlock::None)
 }
 
 /// `graph`, fetching what's missing: `ds fetch`, and `ds update` with what to `unlock`.
 pub fn fetch(project_root: &Path, unlock: &Unlock) -> Result<Graph, String> {
+  if OFFLINE.load(Ordering::Relaxed) {
+    return Err("Fetching can't be --offline".to_string());
+  }
+  if LOCKED.load(Ordering::Relaxed) && !matches!(unlock, Unlock::None) {
+    return Err("`ds update` changes duckstruct.lock, so it can't be --locked".to_string());
+  }
   resolve(project_root, true, unlock)
 }
 
@@ -339,6 +376,19 @@ fn version(tag: &str) -> Option<(u64, u64, u64)> {
   let mut next = || parts.next()?.parse::<u64>().ok();
   let v = (next()?, next()?, next()?);
   parts.next().is_none().then_some(v)
+}
+
+/// The lowest version a `version = "..."` takes: `1` is 1.0.0, `1.2` is 1.2.0.
+fn minimum(req: &str) -> Option<(u64, u64, u64)> {
+  let parts: Vec<&str> = req.strip_prefix('v').unwrap_or(req).split('.').collect();
+  if parts.is_empty() || parts.len() > 3 {
+    return None;
+  }
+  let mut numbers = [0u64; 3];
+  for (i, part) in parts.iter().enumerate() {
+    numbers[i] = part.parse().ok()?;
+  }
+  Some((numbers[0], numbers[1], numbers[2]))
 }
 
 /// What a dependency on a git repository resolved to.
@@ -360,6 +410,11 @@ fn resolve(project_root: &Path, fetching: bool, unlock: &Unlock) -> Result<Graph
   for _ in 0..64 {
     match walk(&root, fetching, unlock, &locked, &raised)? {
       Walked::Done(graph, used) => {
+        if LOCKED.load(Ordering::Relaxed) && !same_packages(&locked, &used) {
+          return Err(format!(
+            "{LOCK_FILENAME} isn't up to date with the dependencies (--locked): run `ds fetch`, and keep the {LOCK_FILENAME} it writes"
+          ));
+        }
         if fetching {
           write_lock(&root, used)?;
         }
@@ -371,6 +426,17 @@ fn resolve(project_root: &Path, fetching: bool, unlock: &Unlock) -> Result<Graph
     }
   }
   Err("Dependencies' versions didn't settle".to_string())
+}
+
+/// Whether two lockfiles' packages are the same, in whatever order.
+fn same_packages(a: &[Locked], b: &[Locked]) -> bool {
+  let sorted = |l: &[Locked]| {
+    let mut l = l.to_vec();
+    l.sort();
+    l.dedup();
+    l
+  };
+  sorted(a) == sorted(b)
 }
 
 enum Walked {
@@ -424,13 +490,17 @@ fn walk(
           let commit = match chosen.get(url) {
             Some(c) if c.reference == reference => c.commit.clone(),
             Some(c) => match (version_of(&c.reference), version_of(&reference)) {
-              (Some(a), Some(b)) if a.0 == b.0 => {
-                let higher = if b > a { &reference } else { &c.reference };
-                return Ok(Walked::Raise(url.clone(), higher.clone()));
+              // What's chosen is as high as this asks for, or higher.
+              (Some(have), Some(want)) if have.0 == want.0 && have >= want => {
+                reference = c.reference.clone();
+                c.commit.clone()
+              }
+              (Some(have), Some(want)) if have.0 == want.0 => {
+                return Ok(Walked::Raise(url.clone(), reference.clone()));
               }
               _ => {
                 return Err(format!(
-                  "{} and {label} both depend on {url}, but on different commits: {} for one, {} for the other. They must ask for the same one, or for version tags of one major version",
+                  "{} and {label} both depend on {url}, but on different commits: {} for one, {} for the other. They must ask for the same one, or for versions of one major version",
                   c.by, c.asked, asked
                 ))
               }
@@ -461,8 +531,12 @@ fn walk(
                   Reference::Rev(r) => r.to_lowercase(),
                   _ => unreachable!(),
                 },
-                None if fetching => git_resolve(url, &reference)
-                  .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?,
+                None if fetching => {
+                  let (resolved, commit) = git_resolve(url, &reference, unlocked)
+                    .map_err(|e| format!("{label}: dependency `{}`: {e}", dep.name))?;
+                  reference = resolved;
+                  commit
+                }
                 None => {
                   return Err(format!(
                     "{label}: dependency `{}` ({url}, {reference}) isn't in {LOCK_FILENAME}: run `ds fetch`",
@@ -518,9 +592,11 @@ fn walk(
   Ok(Walked::Done(graph, used))
 }
 
+/// The lowest version `reference` takes, if it's a version or a version tag.
 fn version_of(reference: &Reference) -> Option<(u64, u64, u64)> {
   match reference {
     Reference::Tag(t) => version(t),
+    Reference::Version(v) => minimum(v),
     _ => None,
   }
 }
@@ -584,13 +660,43 @@ fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
   Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The commit `reference` names in the repository at `url`.
-fn git_resolve(url: &str, reference: &Reference) -> Result<String, String> {
+/// The commit `reference` names in the repository at `url`, and the reference to lock it
+/// as: for a version, the tag it came to, which is the lowest from its minimum within its
+/// major version, or with `newest` the highest.
+fn git_resolve(
+  url: &str,
+  reference: &Reference,
+  newest: bool,
+) -> Result<(Reference, String), String> {
   let refs: Vec<String> = match reference {
     Reference::Default => vec!["HEAD".to_string()],
     Reference::Tag(t) => vec![format!("refs/tags/{t}"), format!("refs/tags/{t}^{{}}")],
     Reference::Branch(b) => vec![format!("refs/heads/{b}")],
-    Reference::Rev(r) => return git_find_commit(url, r),
+    Reference::Rev(r) => return Ok((reference.clone(), git_find_commit(url, r)?)),
+    Reference::Version(v) => {
+      let min = minimum(v).ok_or_else(|| format!("`{v}` isn't a version"))?;
+      let tags = git_tags(url)?;
+      let fits = tags
+        .iter()
+        .filter_map(|(name, commit)| Some((version(name)?, name, commit)))
+        .filter(|(have, _, _)| have.0 == min.0 && *have >= min);
+      let found = if newest {
+        fits.max_by_key(|(have, _, _)| *have)
+      } else {
+        fits.min_by_key(|(have, _, _)| *have)
+      };
+      return found
+        .map(|(_, name, commit)| (Reference::Tag(name.clone()), commit.clone()))
+        .ok_or_else(|| {
+          format!(
+            "{url} has no version tag from {}.{}.{} below {}.0.0",
+            min.0,
+            min.1,
+            min.2,
+            min.0 + 1
+          )
+        });
+    }
   };
   let mut args = vec!["ls-remote", url];
   args.extend(refs.iter().map(String::as_str));
@@ -601,8 +707,31 @@ fn git_resolve(url: &str, reference: &Reference) -> Result<String, String> {
     .iter()
     .find(|(_, name)| name.ends_with("^{}"))
     .or(lines.first())
-    .map(|(commit, _)| commit.to_string())
+    .map(|(commit, _)| (reference.clone(), commit.to_string()))
     .ok_or_else(|| format!("{url} has no {reference}"))
+}
+
+/// The repository's tags, each with the commit it's on.
+fn git_tags(url: &str) -> Result<Vec<(String, String)>, String> {
+  let listed = git(&["ls-remote", "--tags", url], None)?;
+  let mut tags: BTreeMap<String, String> = BTreeMap::new();
+  for (commit, name) in listed.lines().filter_map(|l| l.split_once('\t')) {
+    let Some(name) = name.strip_prefix("refs/tags/") else {
+      continue;
+    };
+    match name.strip_suffix("^{}") {
+      // An annotated tag's commit, which takes the place of the tag's own object.
+      Some(tag) => {
+        tags.insert(tag.to_string(), commit.to_string());
+      }
+      None => {
+        tags
+          .entry(name.to_string())
+          .or_insert_with(|| commit.to_string());
+      }
+    }
+  }
+  Ok(tags.into_iter().collect())
 }
 
 /// The whole hash of the commit whose hash starts with `rev`, cloning the repository to
@@ -748,13 +877,34 @@ latest = { git = "https://example.com/l.git" }
     );
     assert_eq!(
       err("[dependencies]\na = { git = \"y\", tag = \"v1\", branch = \"main\" }"),
-      "Invalid dependency `a`: give one of `tag`, `branch` and `rev`"
+      "Invalid dependency `a`: give one of `version`, `tag`, `branch` and `rev`"
     );
     assert_eq!(
       err("[dependencies]\na = { path = \"x\", tag = \"v1\" }"),
-      "Invalid dependency `a`: `tag`, `branch` and `rev` are for a `git` dependency"
+      "Invalid dependency `a`: `version`, `tag`, `branch` and `rev` are for a `git` dependency"
     );
     assert!(err("[dependencies]\na = { url = \"y\" }").contains("unknown field `url`"));
+  }
+
+  #[test]
+  fn versions_are_read() {
+    let m = manifest("[dependencies]\na = { git = \"y\", version = \"1.2\" }");
+    assert_eq!(
+      dependencies(&m).unwrap()[0].source,
+      Source::Git {
+        url: "y".into(),
+        reference: Reference::Version("1.2".into())
+      }
+    );
+    assert_eq!(minimum("1"), Some((1, 0, 0)));
+    assert_eq!(minimum("1.2"), Some((1, 2, 0)));
+    assert_eq!(minimum("v0.3.1"), Some((0, 3, 1)));
+    assert_eq!(minimum("1.2.3.4"), None);
+    assert_eq!(minimum("one"), None);
+    assert_eq!(
+      dependencies(&manifest("[dependencies]\na = { git = \"y\", version = \"^1.2\" }")).unwrap_err(),
+      "Invalid dependency `a`: `version = \"^1.2\"` isn't a version: write one such as \"1\", \"1.2\" or \"1.2.3\""
+    );
   }
 
   #[test]
