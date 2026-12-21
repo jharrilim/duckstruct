@@ -62,6 +62,9 @@ enum {
   TEMP_FOLDER = 11,
   /* `INFO`, of a link itself rather than what it links to (`lstat`): a link is "other". */
   LINK_INFO = 12,
+  /* An open file of the file descriptor the path is the number of, which it takes over, as
+   * `OPEN` opens one: `File::from_fd`. */
+  ADOPT = 13,
   /* What's done with an open file: `__fh`'s first argument, from 100 here. */
   H_READ = 100,
   H_READ_LINE = 101,
@@ -76,6 +79,8 @@ enum {
   H_TRY_LOCK = 110,
   H_UNLOCK = 111,
   H_CLOSE = 112,
+  /* `n` a copy of the file's descriptor, at its cursor: `File.fd`. */
+  H_DUP = 113,
 };
 
 /* An open file, the helper thread's alone: its descriptor, whether it was opened to append,
@@ -410,6 +415,27 @@ static void give_path(job *j) {
   j->out_len = (int64_t)n;
 }
 
+/* `ADOPT`: the descriptor whose number is the path, if it's open and not a folder. */
+static void adopt(job *j) {
+  char *end;
+  long fd = strtol(j->path, &end, 10);
+  struct stat st;
+  if (*j->path == 0 || *end != 0 || fd < 0 || fstat((int)fd, &st) < 0) {
+    failed(j, EBADF);
+    return;
+  }
+  if (S_ISDIR(st.st_mode)) {
+    failed(j, EISDIR);
+    return;
+  }
+  fcntl((int)fd, F_SETFD, FD_CLOEXEC);
+  int flags = fcntl((int)fd, F_GETFL);
+  j->h = must(calloc(1, sizeof *j->h));
+  j->h->fd = (int)fd;
+  j->h->append = flags >= 0 && (flags & O_APPEND) != 0;
+  j->ok = 1;
+}
+
 static void temp_file(job *j) {
   int fd = mkostemp(j->path, O_CLOEXEC);
   if (fd < 0) {
@@ -602,6 +628,12 @@ static void handle_job(job *j) {
   case H_UNLOCK:
     if (flock(h->fd, LOCK_UN) < 0) err = errno;
     break;
+  case H_DUP: {
+    int fd = -1;
+    if (!(err = unbuffer(h)) && (fd = fcntl(h->fd, F_DUPFD_CLOEXEC, 0)) < 0) err = errno;
+    j->n = fd;
+    break;
+  }
   case H_CLOSE:
     close(h->fd);
     free(h->buf);
@@ -643,6 +675,7 @@ static void run(job *j) {
   }
   case WRITE: write_with_mode(j); break;
   case OPEN: open_file(j); break;
+  case ADOPT: adopt(j); break;
   case TEMP_FILE: temp_file(j); break;
   case TEMP_FOLDER: temp_folder(j); break;
   default:
@@ -789,7 +822,7 @@ void ds_files_done(void) {
   while (j) {
     job *next = j->next;
     outstanding--;
-    if ((j->what == OPEN || j->what == TEMP_FILE) && j->ok) {
+    if ((j->what == OPEN || j->what == TEMP_FILE || j->what == ADOPT) && j->ok) {
       /* Given up on: nobody has its number to close it, or the temporary file's to remove it. */
       if (j->task) opened(j);
       else {

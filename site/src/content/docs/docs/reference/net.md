@@ -9,7 +9,7 @@ TCP connections, over TLS too, Unix domain sockets, servers that listen for them
 sockets.
 
 ```duckstruct nocheck
-use net::{ connect, connect_tls, connect_unix, listen, listen_tls, listen_unix, bind, lookup, Connection, Listener, Socket, Datagram }
+use net::{ connect, connect_tls, connect_unix, listen, listen_tls, listen_unix, bind, lookup, Connection, Listener, Socket, Datagram, Fd }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `net` is a builtin module:
@@ -54,6 +54,7 @@ other, see the guide [A TCP server and client](../../../guide/tcp-server/).
 | --- | --- |
 | [`Connection`](#connection) | A TCP connection, to read and write bytes both ways. |
 | [`Datagram`](#datagram) | A datagram a [`Socket`](#socket) received, and where it came from. |
+| [`Fd`](#fd) | A file descriptor of the program's own, to send over a Unix socket, or one received. |
 | [`Listener`](#listener) | A server listening for TCP connections. |
 | [`NetError`](#neterror) | What went wrong with a connection, a server or a socket. |
 | [`Socket`](#socket) | A UDP socket, which sends and receives datagrams. |
@@ -306,6 +307,34 @@ f close_write(self): Task<Result<boolean, NetError>>
 
 Tells the other side nothing more is coming, while reading goes on.
 
+#### `Connection.fd`
+
+```duckstruct nocheck
+f fd(self): Result<Fd, NetError>
+```
+
+Returns a copy of the connection's own file descriptor, to send over a Unix socket with
+[`write_with_fds`](#connectionwrite_with_fds).
+
+The copy is the program's to [close](#fdclose); the connection stays open, and so does the
+socket until both are closed. See [Passing file descriptors](#passing-file-descriptors).
+
+**Errors:** `NetError::Closed` for a closed connection.
+
+#### `Connection::from_fd`
+
+```duckstruct nocheck
+f from_fd(fd: Fd): Result<Connection, NetError>
+```
+
+Returns a connection of the socket `fd`, which it takes over.
+
+It's for a socket received with [`take_fds`](#connectiontake_fds): another program's
+connection, handed over. Reading and writing it are as for any `Connection`.
+
+**Errors:** `NetError::Failed`, with `ENOTSOCK` when `fd` isn't a socket (or isn't open) and
+`ENOTSTREAM` when it's one for datagrams.
+
 #### `Connection.local`
 
 ```duckstruct nocheck
@@ -364,6 +393,22 @@ f read_to_end(self): Task<Result<bytes, NetError>>
 
 Reads everything until the other side finishes sending.
 
+#### `Connection.take_fds`
+
+```duckstruct nocheck
+f take_fds(self): [Fd]
+```
+
+Returns the file descriptors that have come over a Unix socket with what's been read, in the
+order they came.
+
+Each is returned once, and is then the program's: close it, or pass it to
+[`Connection::from_fd`](#connectionfrom_fd) or [`File::from_fd`](../file/#filefrom_fd). Those
+that are never taken are closed with the connection.
+
+They arrive with bytes, and reading those bytes is what brings them in: read what was sent
+with them, then take them.
+
 #### `Connection.write`
 
 ```duckstruct nocheck
@@ -380,6 +425,44 @@ f write_text(self, text: string): Task<Result<number, NetError>>
 
 Writes text as UTF-8, and returns how many bytes, once the system has all of them.
 
+#### `Connection.write_with_fds`
+
+```duckstruct nocheck
+f write_with_fds(self, data: bytes, fds: [Fd]): Task<Result<number, NetError>>
+```
+
+Writes `data` with copies of `fds`, over a Unix socket: the other side takes them with
+[`take_fds`](#connectiontake_fds) once it has read `data`, or the first byte of it.
+
+`fds` stay the program's own, to close once it's written. Up to 64 go with one write.
+
+**Errors:** `NetError::Failed` with `ENOTUNIX` on a connection that isn't over a Unix
+socket, `EINVAL` when there are file descriptors and `data` is empty (they need a byte to
+go with), `EBADF` for one that isn't open, and `ETOOMANYREFS` for more than 64.
+
+```duckstruct
+use net::{ connect_unix, listen_unix, Connection }
+use os::{ temp_dir, pid }
+
+let path = temp_dir() + "/duckstruct-doc-fds-${pid()}.sock"
+let listener = listen_unix(path).await?
+let client = connect_unix(path).await?
+let server = listener.accept().await?
+
+// Another connection, handed over through the first.
+let other = connect_unix(path).await?
+let other_server = listener.accept().await?
+let fd = other.fd()?
+client.write_with_fds("take this".to_bytes(), [fd]).await?
+fd.close()
+
+server.read_exact(9).await?
+let passed = Connection::from_fd(server.take_fds()[0])?
+passed.write_text("hello\n").await?
+print(other_server.read_line().await?)   // Option::Some { value: "hello" }
+listener.close()
+```
+
 ### `Datagram`
 
 ```duckstruct nocheck
@@ -390,6 +473,36 @@ pub struct Datagram {
 ```
 
 A datagram a [`Socket`](#socket) received, and where it came from.
+
+### `Fd`
+
+```duckstruct nocheck
+pub opaque struct Fd
+```
+
+A file descriptor of the program's own, to send over a Unix socket, or one received.
+
+[`Connection.fd`](#connectionfd) and [`File.fd`](../file/#filefd) make one, a copy of
+theirs, and [`Connection.take_fds`](#connectiontake_fds) returns those received. Each is the
+program's to [close](#fdclose), or to pass to [`Connection::from_fd`](#connectionfrom_fd) or
+[`File::from_fd`](../file/#filefrom_fd), which take it over. See
+[Passing file descriptors](#passing-file-descriptors).
+
+#### `Fd.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the file descriptor. It returns `false` if it wasn't open.
+
+#### `Fd.number`
+
+```duckstruct nocheck
+f number(self): number
+```
+
+Returns its number in this process, which is of use only to say which it is.
 
 ### `Listener`
 
@@ -547,6 +660,21 @@ An address is a string: `"127.0.0.1:8080"`, `"[::1]:8080"` (IPv6, in brackets), 
 
 A Unix domain socket's address is its path, given to [`connect_unix`](#connect_unix) and
 [`listen_unix`](#listen_unix), or `@` and a name for one in Linux's abstract namespace.
+
+### Passing file descriptors
+
+A Unix socket can carry open file descriptors from one program to another, as well as bytes:
+a file, a pipe, or a connection, which the other program then uses as its own. It's how a
+server hands a connection to a worker, or a program gives another a file it can't open itself.
+
+- The sender makes an [`Fd`](#fd) of what it has ([`Connection.fd`](#connectionfd),
+  [`File.fd`](../file/#filefd)) and sends it with bytes:
+  [`write_with_fds`](#connectionwrite_with_fds).
+- The receiver reads the bytes, then takes the descriptors that came with them,
+  [`take_fds`](#connectiontake_fds), and makes them a connection or a file again
+  ([`Connection::from_fd`](#connectionfrom_fd), [`File::from_fd`](../file/#filefrom_fd)).
+- What arrives is a new descriptor of the same open file or socket: both programs have one,
+  and a file's cursor is shared between them. Each closes its own.
 
 ### Reading and writing
 

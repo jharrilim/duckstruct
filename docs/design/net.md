@@ -318,7 +318,15 @@ Each step is a commit (or a few) with its tests and docs.
   address, since a path isn't a `host:port` and their errors differ. A listener replaces a
   socket file nothing listens on (as one left by a program that crashed), and removes its
   file when it's closed, if it's still the one it made. `@name` is Linux's abstract
-  namespace. Passing file descriptors (`SCM_RIGHTS`), which Wayland needs, is still to come.
+  namespace. Passing file descriptors (`SCM_RIGHTS`), which Wayland needs, came after:
+  `net::Fd`, an owned descriptor; `Connection.write_with_fds(data, fds)`, sending them with
+  the first of the bytes (`sendmsg`); and `Connection.take_fds()`, those that came with what's
+  been read, kept by every read of a Unix socket (`recvmsg`) until taken, and closed with the
+  connection if never taken. An `Fd` comes from `Connection.fd()` and `File.fd()`, copies
+  (`F_DUPFD_CLOEXEC`), so what's sent is always the program's own to close; and goes back
+  into use with `Connection::from_fd` and `File::from_fd`, which take it over. Descriptors are
+  passed as numbers between `net.ds` and `net.c`, never as handles, so a received one can be
+  a file, a pipe or a socket alike.
 - **Socket options** (`TCP_NODELAY`, keep-alive) as methods when a program needs them.
 
 ## Decisions

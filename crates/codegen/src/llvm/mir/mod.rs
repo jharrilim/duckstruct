@@ -147,6 +147,9 @@ pub(crate) enum NetOp {
   /// Connects to, or listens on, a Unix socket's path.
   ConnectUnix,
   ListenUnix,
+  /// A write with file descriptors, and what's done with file descriptors (`net::Fd`).
+  WriteFds,
+  Fd,
   Lookup,
   Listen,
   Accept,
@@ -208,11 +211,13 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 45] = [
+  pub(crate) const ALL: [NetOp; 47] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::ConnectUnix,
     NetOp::ListenUnix,
+    NetOp::WriteFds,
+    NetOp::Fd,
     NetOp::Lookup,
     NetOp::Listen,
     NetOp::Accept,
@@ -292,6 +297,8 @@ impl NetOp {
       NetOp::ConnectTls => "connect_tls",
       NetOp::ConnectUnix => "connect_unix",
       NetOp::ListenUnix => "listen_unix",
+      NetOp::WriteFds => "write_fds",
+      NetOp::Fd => "fd",
       NetOp::Lookup => "lookup",
       NetOp::Listen => "listen",
       NetOp::Accept => "accept",
@@ -390,6 +397,8 @@ impl NetOp {
       NetOp::Keep => &[Kind::Number, Kind::Str],
       NetOp::ConnectUnix => &[Kind::Str, Kind::Number],
       NetOp::ListenUnix => &[Kind::Str],
+      NetOp::WriteFds => &[Kind::Number, Kind::Bytes, Kind::Str],
+      NetOp::Fd => &[Kind::Number, Kind::Number],
       NetOp::Take => &[Kind::Str, Kind::Number, Kind::Number],
       // What (PBKDF2 or scrypt), the password, the salt, three parameters, and the length.
       NetOp::Kdf => &[
@@ -421,6 +430,7 @@ impl NetOp {
     matches!(
       self,
       NetOp::Close
+        | NetOp::Fd
         | NetOp::Log
         | NetOp::Limit
         | NetOp::Keep
