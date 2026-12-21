@@ -28,7 +28,7 @@ use crate::OptLevel;
 /// At `OptLevel::None` it selects instructions with LLVM's fast selector, which is what
 /// makes unoptimized IR quick to compile: the default one spends longer on it than on
 /// optimized IR, there being more of it.
-fn host_target_machine(level: OptLevel) -> Result<TargetMachine, String> {
+pub(crate) fn host_target_machine(level: OptLevel) -> Result<TargetMachine, String> {
   Target::initialize_native(&InitializationConfig::default())
     .map_err(|e| format!("Failed to initialize native target: {}", e))?;
 

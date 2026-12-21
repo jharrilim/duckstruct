@@ -158,6 +158,24 @@ fn run(program: &Program, cmd: &mut Command, native: bool) -> Result<String, Str
   let Some(failure) = &program.failure else {
     return run_with_stderr(cmd).map(|(stdout, _)| stdout);
   };
+  let (stdout, stderr, status) = run_to_a_failure(cmd)?;
+  let mut failure = failure.clone();
+  if let (true, Some(backtrace)) = (native, &program.backtrace) {
+    failure.push_str(backtrace);
+  }
+  if status.code() != Some(1) || stderr != failure {
+    return Err(format!(
+      "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",
+      failure, status, stdout, stderr
+    ));
+  }
+  Ok(stdout)
+}
+
+/// Run `cmd`, a program that fails on purpose: its stdout, its stderr and how it ended.
+fn run_to_a_failure(
+  cmd: &mut Command,
+) -> Result<(String, String, std::process::ExitStatus), String> {
   let out = cmd
     .output()
     .map_err(|e| format!("couldn't run {:?}: {}", cmd, e))?;
@@ -170,17 +188,7 @@ fn run(program: &Program, cmd: &mut Command, native: bool) -> Result<String, Str
       _ => format!("{}\n", l),
     })
     .collect();
-  let mut failure = failure.clone();
-  if let (true, Some(backtrace)) = (native, &program.backtrace) {
-    failure.push_str(backtrace);
-  }
-  if out.status.code() != Some(1) || stderr != failure {
-    return Err(format!(
-      "expected status 1 and stderr:\n{}but it exited with {}\nstdout:\n{}\nstderr:\n{}",
-      failure, out.status, stdout, stderr
-    ));
-  }
-  Ok(stdout)
+  Ok((stdout, stderr, out.status))
 }
 
 /// Run `cmd` and return its stdout and stderr, or a description of what went wrong.
@@ -1413,6 +1421,38 @@ fn programs_llvm() {
     .map(|(name, counts)| format!("{name}: {counts}"))
     .collect();
   insta::assert_snapshot!("programs_llvm_memory", lines.join("\n"));
+}
+
+/// Every program, built as `ds run` builds it: unoptimized, each function compiled on its
+/// own and kept in a cache the programs share (`codegen::llvm::pieces`), so most of what
+/// a program links was compiled for another. What it prints is what the optimized build
+/// prints. A program that fails on purpose writes the same too, before its backtrace, which
+/// has the functions an optimized build inlines.
+#[cfg(feature = "llvm")]
+#[test]
+fn programs_llvm_dev() {
+  let cache = tempfile::tempdir().expect("temp dir");
+  check_all("llvm", |program, dir| {
+    let compiler = Compiler::new()
+      .with_profile(compile::manifest::Profile::Dev)
+      .reusing_builds_in(Some(cache.path().to_path_buf()));
+    build_llvm(compiler, program, dir)?;
+    let mut cmd = Command::new(dir.join("output/llvm-dev/main"));
+    cmd.current_dir(dir).env("TZ", "UTC");
+    let Some(failure) = &program.failure else {
+      return run_with_stderr(&mut cmd).map(|(stdout, _)| stdout);
+    };
+    let (stdout, stderr, status) = run_to_a_failure(&mut cmd)?;
+    if status.code() != Some(1) || !stderr.starts_with(failure.as_str()) {
+      return Err(format!(
+        "expected status 1 and stderr starting:\n{}but it exited with {}\nstderr:\n{}",
+        failure, status, stderr
+      ));
+    }
+    Ok(stdout)
+  });
+  let kept = fs::read_dir(cache.path().join("functions")).map_or(0, |d| d.count());
+  assert!(kept > 0, "no function was kept in the cache");
 }
 
 /// What arrives just as a `within` gives up isn't lost. The program is kept busy after each

@@ -92,10 +92,16 @@ fn format_tycheck_errors_with(
 /// uses, which the program isn't told of (each module is the same in every program, so
 /// its tests check it). Shown in place of a code generator's failure, for whoever is
 /// changing the module. `None` when there's none.
+///
+/// A part can be an error with nothing wrong (one left by a check that was tried and
+/// given up), and then every module is checked to find nothing. Whether a module has
+/// mistakes is the same for every program this `ds` builds, so one found without is
+/// remembered (`CheckedModules`), in `cache` too when there is one.
 fn stdlib_mistakes(
   tycheck: &TyCheck,
   deps: &[modules::LoadedModule],
   backend: duckstruct_std::Backend,
+  cache: Option<&Path>,
 ) -> Option<String> {
   if !tycheck
     .ty_db
@@ -104,15 +110,87 @@ fn stdlib_mistakes(
   {
     return None;
   }
+  let checked = CheckedModules::new(backend, cache);
   deps.iter().filter(|m| m.tycheck.is_none()).find_map(|m| {
     let name = m.file.path.strip_prefix("std::")?;
-    let (source, checked) = duckstruct_std::stdlib_module_mistakes(name, backend)?;
+    if checked.without_mistakes(name) {
+      return None;
+    }
+    let Some((source, mistaken)) = duckstruct_std::stdlib_module_mistakes(name, backend) else {
+      checked.note_without_mistakes(name);
+      return None;
+    };
     Some(emit_human_string(
       source,
-      &checked.diagnostics.bundle,
+      &mistaken.diagnostics.bundle,
       &HumanEmitConfig::from_env(&m.file.path),
     ))
   })
+}
+
+/// The standard library modules this `ds` has checked on their own and found without
+/// mistakes, for one backend: in this process, and in a directory of the cache named for
+/// this `ds` (an empty file for each), which replaces those of any other `ds`.
+struct CheckedModules {
+  backend: &'static str,
+  dir: Option<std::path::PathBuf>,
+}
+
+impl CheckedModules {
+  fn new(backend: duckstruct_std::Backend, cache: Option<&Path>) -> Self {
+    let dir = cache.and_then(|cache| {
+      let key = fingerprint::key(&"std modules without mistakes")?;
+      Some(cache.join("std-checked").join(format!("{:016x}", key)))
+    });
+    Self {
+      backend: match backend {
+        duckstruct_std::Backend::Js => "js",
+        duckstruct_std::Backend::Llvm => "llvm",
+      },
+      dir,
+    }
+  }
+
+  fn in_this_process() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<String>> {
+    static CHECKED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+      std::sync::Mutex::new(std::collections::BTreeSet::new());
+    CHECKED.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
+  fn named(&self, module: &str) -> String {
+    format!("{}-{}", self.backend, module)
+  }
+
+  fn without_mistakes(&self, module: &str) -> bool {
+    let named = self.named(module);
+    if Self::in_this_process().contains(&named) {
+      return true;
+    }
+    let kept = self
+      .dir
+      .as_ref()
+      .is_some_and(|dir| dir.join(&named).is_file());
+    if kept {
+      Self::in_this_process().insert(named);
+    }
+    kept
+  }
+
+  fn note_without_mistakes(&self, module: &str) {
+    let named = self.named(module);
+    if let Some(dir) = &self.dir {
+      // The first this `ds` notes: what another `ds` noted is of no use to this one.
+      if !dir.is_dir() {
+        if let Some(all) = dir.parent() {
+          let _ = std::fs::remove_dir_all(all);
+        }
+      }
+      if std::fs::create_dir_all(dir).is_ok() {
+        let _ = std::fs::write(dir.join(&named), "");
+      }
+    }
+    Self::in_this_process().insert(named);
+  }
 }
 
 /// Prepend the JS runtime block before the generated body. Empty runtime returns the body
@@ -413,7 +491,7 @@ impl Compiler {
         config,
       ));
     }
-    if let Some(mistakes) = stdlib_mistakes(&tycheck, &deps, backend) {
+    if let Some(mistakes) = stdlib_mistakes(&tycheck, &deps, backend, None) {
       return Err(mistakes);
     }
     let warnings = tycheck
@@ -727,7 +805,9 @@ impl Compiler {
         modules::source_files(&deps),
       ));
     }
-    if let Some(mistakes) = stdlib_mistakes(&tycheck, &deps, std_backend) {
+    if let Some(mistakes) =
+      stdlib_mistakes(&tycheck, &deps, std_backend, self.build_cache.as_deref())
+    {
       return Err(mistakes);
     }
     let mut warnings: String = deps.iter().map(|m| m.warnings.as_str()).collect();
@@ -773,7 +853,15 @@ impl Compiler {
         let generator = LlvmGenerator::new(&tycheck)
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
-          .with_opt_level(opt_level.unwrap_or_default());
+          .with_opt_level(opt_level.unwrap_or_default())
+          // Only a program that's linked here can be in several objects.
+          .with_function_cache(
+            output
+              .executable
+              .as_ref()
+              .and(self.build_cache.as_ref())
+              .map(|cache| cache.join("functions")),
+          );
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
         wrote(&output_path);
@@ -822,6 +910,36 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// A standard library module found without mistakes is found so by another `Compiler`
+  /// using the same cache, which keeps nothing another `ds` left there.
+  #[test]
+  fn std_modules_without_mistakes_are_remembered_in_the_cache() {
+    let cache = tempfile::tempdir().expect("temp dir");
+    let other_ds = cache.path().join("std-checked").join("another-ds");
+    std::fs::create_dir_all(&other_ds).expect("made");
+    let backend = duckstruct_std::Backend::Llvm;
+    let checked = CheckedModules::new(backend, Some(cache.path()));
+    let dir = checked
+      .dir
+      .clone()
+      .expect("this ds can be told from another");
+    // A name no module has, so that nothing else in this process has noted it.
+    assert!(!checked.without_mistakes("remembered-test"));
+    checked.note_without_mistakes("remembered-test");
+    assert!(dir.join("llvm-remembered-test").is_file());
+    assert!(!other_ds.exists());
+    assert!(CheckedModules::new(backend, Some(cache.path())).without_mistakes("remembered-test"));
+    // For that backend only, and only what was noted.
+    let js = CheckedModules::new(duckstruct_std::Backend::Js, Some(cache.path()));
+    assert!(!js.without_mistakes("remembered-test"));
+    assert!(!checked.without_mistakes("remembered-test-2"));
+    // Without a cache, in this process.
+    let here = CheckedModules::new(backend, None);
+    assert!(!here.without_mistakes("remembered-test-3"));
+    here.note_without_mistakes("remembered-test-3");
+    assert!(CheckedModules::new(backend, None).without_mistakes("remembered-test-3"));
+  }
 
   /// Constant-fold path: receiver and arg are both compile-time known, so the call's `Ty`
   /// becomes an array type listing its elements, with full values and codegen emits a JS literal. The
