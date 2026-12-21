@@ -42,9 +42,6 @@ pub enum TokenKind {
   #[token("for")]
   For,
 
-  #[token("new")]
-  New,
-
   #[token("in")]
   In,
 
@@ -318,7 +315,6 @@ impl fmt::Display for TokenKind {
       Self::If => "`if`",
       Self::Else => "`else`",
       Self::For => "`for`",
-      Self::New => "`new`",
       Self::In => "`in`",
       Self::Where => "`where`",
       Self::Is => "`is`",

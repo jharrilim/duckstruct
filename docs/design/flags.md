@@ -14,7 +14,7 @@ each program gets the corners a little differently.
 use flags::{ Flags, FlagError }
 use os::{ args, eprint, exit }
 
-let cli = Flags::of("fetch", "Downloads a page.")
+let cli = Flags::new("fetch", "Downloads a page.")
   .switch("verbose", "v", "say more")
   .option("out", "o", "page.html", "where to save it")
   .number("retries", "r", 3, "how many times to try")
@@ -31,7 +31,7 @@ match cli.parse(args()) {
 
 | | What it does |
 |---|---|
-| `Flags::of(name, about)` | a program's flags, with none yet |
+| `Flags::new(name, about)` | a program's flags, with none yet |
 | `.switch`, `.option`, `.number`, `.many` | a flag: on or off (and how many times), text, a number, text given any number of times |
 | `.positional(name, help)` | allows arguments that aren't flags, and names them in the help |
 | `.command(name, flags)` | a command, with its own flags |
@@ -53,7 +53,9 @@ name, and the program's own struct decodes it (`Options::from_json(p.as_json())`
 struct doesn't have is ignored; a field with no flag is a decode error, found the first time
 the program runs.
 
-`new` is a reserved word, so the constructor is `Flags::of`, like `Chart::of`.
+The constructor is `Flags::new`. It was first `Flags::of`, as `new` was still a keyword,
+kept only to report the old `new P { ... }`; it's an ordinary name now, and that old form is
+recognised by the parser from the name instead.
 
 ### 2. Four kinds of flag
 

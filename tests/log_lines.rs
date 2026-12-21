@@ -6,8 +6,8 @@ use std::path::Path;
 use std::process::Command;
 
 const PROGRAM: &str = r#"use log::{ Logger, Level }
-let app = Logger::named("app")
-let db = Logger::named("db").level(Level::Debug)
+let app = Logger::new("app")
+let db = Logger::new("db").level(Level::Debug)
 app.debug("app debug")
 app.info("listening", { port: 5020, host: "0.0.0.0", note: "two words" })
 db.debug("db debug")

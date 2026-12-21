@@ -16,7 +16,7 @@ use flags::{ Flags, FlagError }
 **Backends:** both. It reads the arguments it's given, so on a native build that's
 `os::args()`.
 
-A program declares its flags with [`Flags::of`](#flagsof) and its methods, then
+A program declares its flags with [`Flags::new`](#flagsnew) and its methods, then
 [`parse`](#flagsparse)s its arguments into a [`Parsed`](#parsed), whose methods read each
 flag's value. What's wrong with the arguments is a [`FlagError`](#flagerror), and so is a
 request for the help, `-h` or `--help`.
@@ -24,7 +24,7 @@ request for the help, `-h` or `--help`.
 ```duckstruct
 use flags::{ Flags, FlagError }
 
-let cli = Flags::of("grab", "Fetches pages.")
+let cli = Flags::new("grab", "Fetches pages.")
   .switch("verbose", "v", "Say more")
   .option("model", "m", "small", "Which model")
   .number("retries", "r", 3, "How many tries")
@@ -99,7 +99,7 @@ pub opaque struct Flags
 ```
 
 What a program takes: its flags, what's left after them, and its commands. Made with
-[`Flags::of`](#flagsof), then a method for each flag, each returning the `Flags` with it
+[`Flags::new`](#flagsnew), then a method for each flag, each returning the `Flags` with it
 added.
 
 A flag has a long name, given with `--` (`--verbose`), and a short one of one character, given
@@ -117,15 +117,15 @@ Adds a command, with its own flags. The first argument that isn't a flag names t
 the arguments after it are its own, read by `flags`; the flags before it are the program's.
 Once a program has commands, one must be given ([`FlagError::NoCommand`](#flagerror)).
 
-Name the command's `Flags` as it's typed (`Flags::of("git clone", ...)`), as it's how its help
+Name the command's `Flags` as it's typed (`Flags::new("git clone", ...)`), as it's how its help
 starts.
 
 ```duckstruct
 use flags::{ Flags }
 
-let git = Flags::of("git", "A version control system.")
+let git = Flags::new("git", "A version control system.")
   .switch("quiet", "q", "Say less")
-  .command("clone", Flags::of("git clone", "Copies a repository.").positional("url", "Where from"))
+  .command("clone", Flags::new("git clone", "Copies a repository.").positional("url", "Where from"))
 
 match git.parse(["-q", "clone", "https://example.com/x"]) {
   Result::Ok { value } => match value.command() {
@@ -148,7 +148,7 @@ commands. [`FlagError::Help`](#flagerror) carries the same text.
 ```duckstruct
 use flags::{ Flags }
 
-print(Flags::of("tool", "Does a thing.").switch("all", "a", "Everything").help())
+print(Flags::new("tool", "Does a thing.").switch("all", "a", "Everything").help())
 // tool - Does a thing.
 //
 // Usage: tool [flags]
@@ -167,6 +167,15 @@ f many(self, name: string, short: string, help: string): Flags
 Adds a flag with a text that can be given any number of times. [`Parsed.all`](#parsedall)
 returns every value given, in order, or `[]` if none was.
 
+#### `Flags::new`
+
+```duckstruct nocheck
+f new(name: string, about: string): Flags
+```
+
+Returns a program's flags, with none yet. `name` and `about` start its help. `-h` and `--help`
+are there without being declared, unless a flag of the program's has the name.
+
 #### `Flags.number`
 
 ```duckstruct nocheck
@@ -176,15 +185,6 @@ f number(self, name: string, short: string, default: number, help: string): Flag
 Adds a flag with a number, `default` unless it's given. Given more than once, the last one
 counts. A value that isn't a number is [`FlagError::NotANumber`](#flagerror); the number is
 read as `string.to_number` reads one.
-
-#### `Flags::of`
-
-```duckstruct nocheck
-f of(name: string, about: string): Flags
-```
-
-Returns a program's flags, with none yet. `name` and `about` start its help. `-h` and `--help`
-are there without being declared, unless a flag of the program's has the name.
 
 #### `Flags.option`
 
@@ -265,7 +265,7 @@ use flags::{ Flags }
 
 struct Options { verbose: boolean, retries: number, files: [string] }
 
-let cli = Flags::of("tool", "")
+let cli = Flags::new("tool", "")
   .switch("verbose", "v", "Say more")
   .number("retries", "r", 3, "How many tries")
   .positional("files", "What to read")

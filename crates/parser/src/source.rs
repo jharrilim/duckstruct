@@ -64,6 +64,22 @@ impl<'l, 'input> Source<'l, 'input> {
       || called()
   }
 
+  /// Whether the old `new P { ... }` or `new { a: 1 }` starts here, written before `new`
+  /// was dropped: the name `new`, then on the same line a name, or an object (any `{` where
+  /// a struct literal may go, `literals`; one with fields where it can't).
+  pub(crate) fn at_old_new(&self, literals: bool) -> bool {
+    let object = || {
+      self.word_before_at(0, "new", TokenKind::LeftBrace)
+        && (literals
+          || (self.peek_nth_kind(2) == Some(TokenKind::Identifier)
+            && matches!(
+              self.peek_nth_kind(3),
+              Some(TokenKind::Colon | TokenKind::Comma)
+            )))
+    };
+    self.word_before_at(0, "new", TokenKind::Identifier) || object()
+  }
+
   /// Whether the `n`th token from here is the name `word`, with a `next` after it on the
   /// same line.
   fn word_before_at(&self, n: usize, named: &str, next: TokenKind) -> bool {

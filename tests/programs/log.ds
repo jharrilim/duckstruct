@@ -15,7 +15,7 @@ f shown(r: Record) = {
 }
 
 f main() = {
-  let log = Logger::named("app").to(shown)
+  let log = Logger::new("app").to(shown)
   log.trace("not at info")
   log.debug("not at info")
   log.info("listening", { port: 5020, host: "0.0.0.0" })

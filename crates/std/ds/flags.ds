@@ -84,7 +84,7 @@ f __add(flags: Flags, spec: __Spec): Flags = {
 
 impl Flags {
   // A program's flags, with none yet: its name and what it does, for its help.
-  f of(name: string, about: string): Flags =
+  f new(name: string, about: string): Flags =
     Flags { name, about, specs: [], rest: "", rest_help: "", commands: [] }
 }
 

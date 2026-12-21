@@ -13,9 +13,8 @@ The user docs are `site/src/content/docs/docs/reference/plot.md`.
    - coordinates are rounded to a hundredth of a pixel.
 
    `tests/programs/plot` prints whole SVGs and compares them on both backends.
-2. **`Chart::of(width, height)` and chained methods,** each giving a new `Chart`, as the
-   issue sketched. It's `of` rather than `new` because `new` is a keyword, and it matches
-   `DateTime::of` and `Set::of`. The language has no struct update syntax, so each method
+2. **`Chart::new(width, height)` and chained methods,** each giving a new `Chart`, as the
+   issue sketched. It was first `Chart::of`, while `new` was a keyword. The language has no struct update syntax, so each method
    rebuilds the chart through `__chart`.
 3. **Series are an enum** (`Line`, `Scatter`, `Bar`, `Histogram`) in a chart's `series`
    array, drawn in layers: fills first, then lines, then dots on top.

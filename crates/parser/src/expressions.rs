@@ -157,6 +157,12 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::LeftBrace) => parsers::block_expr(p),
     Some(TokenKind::LeftBracket) => parsers::array_literal(p),
     Some(TokenKind::Identifier) if p.source.at_with_let() => parsers::with_expr(p),
+    // The old `new P { ... }` and `new { ... }`, no longer written: reported, then read as
+    // before. Anywhere else `new` is a name.
+    Some(TokenKind::Identifier) if p.source.at_old_new(p.struct_literals_allowed()) => {
+      p.report(crate::parse_error::Expectations::NoNew);
+      parsers::new_expr(p)
+    }
     Some(TokenKind::Identifier) => {
       let name = parsers::path_or_variable_ref(p);
       parsers::maybe_struct_literal(p, name)
@@ -173,11 +179,6 @@ fn lhs(p: &mut Parser) -> Option<CompletedMarker> {
     Some(TokenKind::For) => parsers::for_expr(p),
     Some(TokenKind::While) => parsers::while_expr(p),
     Some(TokenKind::Break) => parsers::break_expr(p),
-    // No longer written: reported, then read as before.
-    Some(TokenKind::New) => {
-      p.report(crate::parse_error::Expectations::NoNew);
-      parsers::new_expr(p)
-    }
     None => return None,
     Some(TokenKind::Let) => return None, // handled in a parslet
     _ => {

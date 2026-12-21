@@ -10,7 +10,7 @@ pub enum Level { Trace, Debug, Info, Warn, Error, Off }
 // logger's fields then the line's.
 pub struct Record { time: number, level: Level, logger: string, message: string, fields: [Field] }
 
-// A logger: make one with `Logger::named(name)`, and set it up with `level`, `with`, `json`,
+// A logger: make one with `Logger::new(name)`, and set it up with `level`, `with`, `json`,
 // `text` and `to`, each giving a new one.
 pub struct Logger {
   name: string,
@@ -22,7 +22,7 @@ pub struct Logger {
 
 impl Logger {
   // A logger named `name`, at `Info` unless `LOG` says otherwise.
-  f named(name: string): Logger = Logger { name }
+  f new(name: string): Logger = Logger { name }
 }
 
 f __rank(level: Level): i32 = match level {
