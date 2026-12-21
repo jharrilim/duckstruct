@@ -52,7 +52,9 @@ Numbers and booleans are plain values.
   `{ i64 count, i64 length, i64 capacity }`; pointers in values point just past it, so
   strings stay valid C strings for `printf`/libc. (Decided in
   [mid-level-ir.md](mid-level-ir.md#decisions): the capacity enables in-place updates,
-  and the length saves scanning strings with `strlen`.)
+  and the length saves scanning strings with `strlen`.) A string can hold a NUL of its
+  own (`"\0"`), so the runtime reads strings by that length: comparing with `memcmp`,
+  searching with `memmem`, printing with `write` when there's a NUL inside.
   - Count `>= 1`: live, owned by that many references.
   - A reserved value (e.g. `i64::MIN`): **static**. `dup`/`drop` leave it alone. String
     literals become globals with a static header followed by the characters, and the

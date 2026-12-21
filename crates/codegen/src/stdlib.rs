@@ -882,8 +882,9 @@ pub fn add_file_read_implementation<'ctx>(
   Ok(())
 }
 
-/// `write_fn`: `(i8* path, i8* content) -> double`. Writes NUL-terminated `content`; returns
-/// the number of bytes written, or `-1.0` if the file couldn't be opened or written.
+/// `write_fn`: `(i8* path, i8* content) -> double`. Writes `content`, by the length in its
+/// header (it may hold a NUL); returns the number of bytes written, or `-1.0` if the file
+/// couldn't be opened or written.
 pub fn add_file_write_implementation<'ctx>(
   context: &'ctx Context,
   module: &Module<'ctx>,

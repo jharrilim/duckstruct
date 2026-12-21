@@ -377,7 +377,8 @@ impl<'ctx> Rc<'_, 'ctx> {
 
   /// Where the bytes `t` first start in the `n` bytes at `p`, or null (`memmem`; at `p`
   /// when `t` is empty, which is checked here: macOS's `memmem` gives null for an empty `t`).
-  fn find(
+  /// Strings search with it too (`str_find`): their header has their length as bytes' does.
+  pub(super) fn find(
     &self,
     b: &inkwell::builder::Builder<'ctx>,
     p: PointerValue<'ctx>,

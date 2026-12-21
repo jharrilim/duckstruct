@@ -19,6 +19,8 @@ source_filename = "main"
 @print_line_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
 @strlit_9c6001d328 = private constant { i64, i64, i64, [3 x i8] } { i64 -9223372036854775808, i64 2, i64 2, [3 x i8] c"ab\00" }
 @print_s_fmt = private unnamed_addr constant [4 x i8] c"%s\0A\00", align 1
+@write_s_fmt = private unnamed_addr constant [3 x i8] c"%s\00", align 1
+@newline = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 
 declare ptr @malloc(i64)
 
@@ -348,9 +350,51 @@ declare i32 @dprintf(i32, ptr, ...)
 
 define i32 @main() {
 bb0:
-  %0 = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @print_s_fmt, ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_9c6001d328, i32 0, i32 3, i32 0))
+  call void @ds_write_text(i32 1, ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_9c6001d328, i32 0, i32 3, i32 0), i1 true)
   call void @ds_drop_s(ptr getelementptr ({ i64, i64, i64, [3 x i8] }, ptr @strlit_9c6001d328, i32 0, i32 3, i32 0))
   ret i32 0
+}
+
+declare i64 @write(i32, ptr, i64)
+
+define private void @ds_write_text(i32 %0, ptr %1, i1 %2) {
+entry:
+  %field = getelementptr i8, ptr %1, i64 -16
+  %header = load i64, ptr %field, align 4
+  %upto = call i64 @strlen(ptr %1)
+  %whole = icmp eq i64 %upto, %header
+  br i1 %whole, label %plain, label %bytes
+
+plain:                                            ; preds = %entry
+  %fmt = select i1 %2, ptr @print_s_fmt, ptr @write_s_fmt
+  %3 = call i32 (i32, ptr, ...) @dprintf(i32 %0, ptr %fmt, ptr %1)
+  ret void
+
+bytes:                                            ; preds = %entry
+  br label %head
+
+head:                                             ; preds = %step, %bytes
+  %wrote = phi i64 [ 0, %bytes ], [ %next, %step ]
+  %more = icmp ult i64 %wrote, %header
+  br i1 %more, label %step, label %done
+
+step:                                             ; preds = %head
+  %at = getelementptr i8, ptr %1, i64 %wrote
+  %left = sub i64 %header, %wrote
+  %n = call i64 @write(i32 %0, ptr %at, i64 %left)
+  %failed = icmp sle i64 %n, 0
+  %next = add i64 %wrote, %n
+  br i1 %failed, label %done, label %head
+
+done:                                             ; preds = %step, %head
+  br i1 %2, label %newline, label %out
+
+newline:                                          ; preds = %done
+  %4 = call i64 @write(i32 %0, ptr @newline, i64 1)
+  br label %out
+
+out:                                              ; preds = %newline, %done
+  ret void
 }
 
 define private void @ds_drop_s(ptr %0) {

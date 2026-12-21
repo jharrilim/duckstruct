@@ -39,6 +39,15 @@ const MISTAKES: &[(&str, &str)] = &[
   ("byte literal with an unknown escape", "let a = b\"\\q\""),
   ("byte literal with a short hex escape", "let a = b\"\\x4\""),
   ("value in a byte literal", "let id = 1\nlet a = b\"id=${id}\""),
+  ("string with an unknown escape", "let a = \"C:\\data\""),
+  (
+    "unknown escape in a string with a value",
+    "let n = 1\nlet a = \"${n} \\q\"",
+  ),
+  ("string with a short hex escape", "let a = \"\\x4\""),
+  ("string with a hex escape past ASCII", "let a = \"caf\\xe9\""),
+  ("string with a bad unicode escape", "let a = \"\\u00e9\""),
+  ("string with a surrogate unicode escape", "let a = \"\\u{d800}\""),
   ("adding a boolean", "print(1 + true)"),
   (
     "subtracting a string from a parameter",

@@ -316,7 +316,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         &[ptr.into(), ptr.into()],
         |rc, b, f| {
           let (s, t) = (param_ptr(f, 0), param_ptr(f, 1));
-          let at = rc.call_ptr(b, rc.libc_strstr(), &[s.into(), t.into()])?;
+          let at = rc.str_find(b, s, s, t)?;
           let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(at, "found"))?)?;
           b.position_at_end(missing);
           e(b.build_return(Some(&f64_t.const_float(-1.0))))?;
@@ -343,7 +343,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           )?;
           let skip = rc.call_int(b, rc.offset()?, &[s.into(), len.into(), start.into()])?;
           let rest = rc.byte_ptr(b, s, skip)?;
-          let at = rc.call_ptr(b, rc.libc_strstr(), &[rest.into(), t.into()])?;
+          let at = rc.str_find(b, s, rest, t)?;
           let (found, missing) = rc.branch_on(b, f, e(b.build_is_not_null(at, "found"))?)?;
           b.position_at_end(missing);
           e(b.build_return(Some(&f64_t.const_float(-1.0))))?;
@@ -405,14 +405,7 @@ impl<'ctx> Rc<'_, 'ctx> {
         bool_t.into(),
         &[ptr.into(), ptr.into()],
         |rc, b, f| {
-          let at = rc.call_ptr(
-            b,
-            rc.libc_strstr(),
-            &[
-              f.get_nth_param(0).unwrap().into(),
-              f.get_nth_param(1).unwrap().into(),
-            ],
-          )?;
+          let at = rc.str_find(b, param_ptr(f, 0), param_ptr(f, 0), param_ptr(f, 1))?;
           let r = e(b.build_is_not_null(at, "found"))?;
           e(b.build_return(Some(&r))).map(|_| ())
         },
@@ -600,11 +593,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           let n = e(b.build_phi(i64_t, "n"))?;
           cur.add_incoming(&[(&s, entry)]);
           n.add_incoming(&[(&i64_t.const_int(1, false), entry)]);
-          let at = rc.call_ptr(
-            b,
-            rc.libc_strstr(),
-            &[cur.as_basic_value().into(), sep.into()],
-          )?;
+          let at = rc.str_find(b, s, cur.as_basic_value().into_pointer_value(), sep)?;
           let found = e(b.build_is_not_null(at, "found"))?;
           e(b.build_conditional_branch(found, step, done))?;
           b.position_at_end(step);
@@ -637,7 +626,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           cur.as_basic_value().into_pointer_value(),
           j.as_basic_value().into_int_value(),
         );
-        let at = rc.call_ptr(b, rc.libc_strstr(), &[curv.into(), sep.into()])?;
+        let at = rc.str_find(b, s, curv, sep)?;
         let found = e(b.build_is_not_null(at, "found"))?;
         e(b.build_conditional_branch(found, step, last))?;
         b.position_at_end(step);
@@ -735,11 +724,7 @@ impl<'ctx> Rc<'_, 'ctx> {
             let under = e(b.build_int_compare(IntPredicate::ULT, nv, most, "under"))?;
             e(b.build_conditional_branch(under, check, done))?;
             b.position_at_end(check);
-            let at = rc.call_ptr(
-              b,
-              rc.libc_strstr(),
-              &[cur.as_basic_value().into(), sep.into()],
-            )?;
+            let at = rc.str_find(b, s, cur.as_basic_value().into_pointer_value(), sep)?;
             let found = e(b.build_is_not_null(at, "found"))?;
             e(b.build_conditional_branch(found, step, done))?;
             b.position_at_end(step);
@@ -770,7 +755,7 @@ impl<'ctx> Rc<'_, 'ctx> {
           let more = e(b.build_int_compare(IntPredicate::ULT, jv, cut, "more"))?;
           e(b.build_conditional_branch(more, step, last))?;
           b.position_at_end(step);
-          let at = rc.call_ptr(b, rc.libc_strstr(), &[curv.into(), sep.into()])?;
+          let at = rc.str_find(b, s, curv, sep)?;
           let bytes = rc.distance(b, curv, at)?;
           let piece = rc.call_ptr(b, rc.str_from()?, &[curv.into(), bytes.into()])?;
           rc.store_string(b, data, jv, piece)?;
@@ -1992,9 +1977,111 @@ impl<'ctx> Rc<'_, 'ctx> {
     })
   }
 
-  fn libc_strstr(&self) -> FunctionValue<'ctx> {
-    let ptr = self.ptr_t();
-    self.libc("strstr", ptr.fn_type(&[ptr.into(), ptr.into()], false))
+  /// `ds_write_text(fd, s, line)`: string `s` written to file descriptor `fd`, then a
+  /// newline if `line`, as `print` and `os`'s writes do. Straight to it with `dprintf`, as
+  /// before, when the string holds no NUL; one that does (`"a\0b"`) has its bytes written
+  /// with `write`, by its header's length, as `%s` would stop at the NUL.
+  pub(crate) fn write_text(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_write_text";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let (ptr, i32_t, i64_t, bool_t) = (
+      self.ptr_t(),
+      self.context.i32_type(),
+      self.context.i64_type(),
+      self.context.bool_type(),
+    );
+    let dprintf = self.libc("dprintf", i32_t.fn_type(&[i32_t.into(), ptr.into()], true));
+    let strlen = self.libc("strlen", i64_t.fn_type(&[ptr.into()], false));
+    let write = self.libc(
+      "write",
+      i64_t.fn_type(&[i32_t.into(), ptr.into(), i64_t.into()], false),
+    );
+    let f = self.module.add_function(
+      name,
+      self
+        .context
+        .void_type()
+        .fn_type(&[i32_t.into(), ptr.into(), bool_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = self.context.create_builder();
+    let [entry, plain, bytes, head, step, done, newline, out] = self.blocks(
+      f,
+      [
+        "entry", "plain", "bytes", "head", "step", "done", "newline", "out",
+      ],
+    );
+    b.position_at_end(entry);
+    let fd = f.get_nth_param(0).unwrap().into_int_value();
+    let s = param_ptr(f, 1);
+    let line = f.get_nth_param(2).unwrap().into_int_value();
+    let len = self.byte_len(&b, s)?;
+    let upto = returned(e(b.build_call(strlen, &[s.into()], "upto"))?)?.into_int_value();
+    let whole = e(b.build_int_compare(IntPredicate::EQ, upto, len, "whole"))?;
+    e(b.build_conditional_branch(whole, plain, bytes))?;
+
+    b.position_at_end(plain);
+    let with_line =
+      super::strings::c_string(self.module, "print_s_fmt", "%s\n")?.as_pointer_value();
+    let alone = super::strings::c_string(self.module, "write_s_fmt", "%s")?.as_pointer_value();
+    let fmt = e(b.build_select(line, with_line, alone, "fmt"))?;
+    e(b.build_call(dprintf, &[fd.into(), fmt.into(), s.into()], ""))?;
+    e(b.build_return(None))?;
+
+    // What's left to write, until it's all written or `write` fails.
+    b.position_at_end(bytes);
+    e(b.build_unconditional_branch(head))?;
+    b.position_at_end(head);
+    let wrote = e(b.build_phi(i64_t, "wrote"))?;
+    wrote.add_incoming(&[(&i64_t.const_zero(), bytes)]);
+    let wrote_v = wrote.as_basic_value().into_int_value();
+    let more = e(b.build_int_compare(IntPredicate::ULT, wrote_v, len, "more"))?;
+    e(b.build_conditional_branch(more, step, done))?;
+    b.position_at_end(step);
+    let at = self.byte_ptr(&b, s, wrote_v)?;
+    let left = e(b.build_int_sub(len, wrote_v, "left"))?;
+    let n = returned(e(b.build_call(
+      write,
+      &[fd.into(), at.into(), left.into()],
+      "n",
+    ))?)?
+    .into_int_value();
+    let failed = e(b.build_int_compare(IntPredicate::SLE, n, i64_t.const_zero(), "failed"))?;
+    let next = e(b.build_int_add(wrote_v, n, "next"))?;
+    wrote.add_incoming(&[(&next, step)]);
+    e(b.build_conditional_branch(failed, done, head))?;
+    b.position_at_end(done);
+    e(b.build_conditional_branch(line, newline, out))?;
+    b.position_at_end(newline);
+    let nl = super::strings::c_string(self.module, "newline", "\n")?.as_pointer_value();
+    e(b.build_call(
+      write,
+      &[fd.into(), nl.into(), i64_t.const_int(1, false).into()],
+      "",
+    ))?;
+    e(b.build_unconditional_branch(out))?;
+    b.position_at_end(out);
+    e(b.build_return(None))?;
+    Ok(f)
+  }
+
+  /// Where string `t` first starts in string `s` at or after `from` (a pointer into
+  /// `s`), or null: by the strings' lengths (`memmem`), so a NUL in either is a character
+  /// to look for, not the end. At `from` when `t` is empty.
+  pub(super) fn str_find(
+    &self,
+    b: &Builder<'ctx>,
+    s: PointerValue<'ctx>,
+    from: PointerValue<'ctx>,
+    t: PointerValue<'ctx>,
+  ) -> Result<PointerValue<'ctx>, String> {
+    let len = self.byte_len(b, s)?;
+    let skipped = self.distance(b, s, from)?;
+    let left = e(b.build_int_sub(len, skipped, "left"))?;
+    self.find(b, from, left, t)
   }
 
   pub(super) fn libc_memcmp(&self) -> FunctionValue<'ctx> {

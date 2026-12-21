@@ -466,6 +466,45 @@ impl TyCheck {
           .with_help(help),
       );
     }
+    for problem in self.hir_db.string_problems().to_vec() {
+      use ast::expr::StrProblemKind;
+      let escapes = "the escapes are `\\n`, `\\t`, `\\r`, `\\0`, `\\\\`, `\\\"`, `\\$`, `\\xNN` (to `\\x7f`) and `\\u{N}`";
+      let (message, label, help) = match problem.reason {
+        StrProblemKind::BadHex => (
+          "`\\x` needs two hex digits".to_string(),
+          "not a character".to_string(),
+          "write an ASCII character from `\\x00` to `\\x7f`, or `\\u{N}` for any other".to_string(),
+        ),
+        StrProblemKind::HexNotAscii(b) => (
+          format!("`\\x{:02x}` isn't a character in a string", b),
+          "past `\\x7f`".to_string(),
+          format!(
+            "a string is UTF-8, where `\\x80` to `\\xff` aren't characters on their own: write `\\u{{{:x}}}` for U+{:04X}, or put the byte in a byte literal, `b\"\\x{:02x}\"`",
+            b, b, b
+          ),
+        ),
+        StrProblemKind::BadUnicode => (
+          "`\\u` needs one to six hex digits in braces".to_string(),
+          "not a character".to_string(),
+          "write a character as `\\u{N}`, like `\\u{e9}` for `é`".to_string(),
+        ),
+        StrProblemKind::NotAChar(n) => (
+          format!("`\\u{{{:x}}}` isn't a Unicode character", n),
+          "not a character".to_string(),
+          "a character is from `\\u{0}` to `\\u{10ffff}`, other than `\\u{d800}` to `\\u{dfff}`".to_string(),
+        ),
+        StrProblemKind::UnknownEscape(c) => (
+          format!("a string has no `\\{}` escape", c),
+          "unknown escape".to_string(),
+          format!("{}; write `\\\\{}` for a backslash and `{}`", escapes, c, c),
+        ),
+      };
+      self.diagnostics.push(
+        Diagnostic::error("parse::string_literal", message, problem.span)
+          .with_primary_label(label)
+          .with_help(help),
+      );
+    }
     for (span, problem) in self.hir_db.regex_problems().to_vec() {
       self.diagnostics.push(
         Diagnostic::error(

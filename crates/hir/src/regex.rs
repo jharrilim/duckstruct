@@ -374,7 +374,7 @@ mod tests {
       .lines()
       .filter_map(|l| l.strip_prefix("  \""))
       .filter_map(|l| l.strip_suffix("\","))
-      .map(ast::expr::unescape)
+      .map(|p| ast::expr::unescape(p).unwrap())
       .collect::<Vec<_>>();
     let got: Vec<String> = patterns
       .iter()

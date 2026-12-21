@@ -1,11 +1,11 @@
-// Escapes in strings: newline, tab, quote, backslash; others stand for themselves. Each is
+// Escapes in strings: newline, tab, quote, backslash, a hex code and a code point. Each is
 // printed as it is, which the checker works out, and joined onto a string decoded when the
 // program runs, which each backend's own string has to be right for.
 print("line one\nline two")
 print("a\tb")
 print("say \"hi\"")
 print("back\\slash")
-print("\q")
+print("\x71\u{2192}\u{71}")
 f show(s) { print(s + "\t|"); print(s == "say \"hi\"") }
 show("x\"y")
 
@@ -18,6 +18,6 @@ print(empty + "line one\nline two")
 print(empty + "a\tb")
 print(empty + "say \"hi\"")
 print(empty + "back\\slash")
-print(empty + "\q")
+print(empty + "\x71\u{2192}\u{71}")
 show(quoted)
 show(empty + "say \"hi\"")

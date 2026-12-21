@@ -371,6 +371,77 @@ impl<'ctx> Rc<'_, 'ctx> {
     Ok(f)
   }
 
+  /// `ds_str_cmp(a, b) -> i32`: below, at or above 0 as string `a` comes before, is or
+  /// comes after `b`. `memcmp` on the bytes both have (unsigned, as `strcmp`), then the
+  /// shorter first: by the header's lengths, so a NUL inside is a byte like any other.
+  pub(crate) fn str_cmp(&self) -> Result<FunctionValue<'ctx>, String> {
+    let name = "ds_str_cmp";
+    if let Some(f) = self.module.get_function(name) {
+      return Ok(f);
+    }
+    let context = self.context;
+    let (i64_t, i32_t) = (context.i64_type(), context.i32_type());
+    let ptr_t = context.ptr_type(AddressSpace::default());
+    let memcmp = self.module.get_function("memcmp").unwrap_or_else(|| {
+      let f = self.module.add_function(
+        "memcmp",
+        i32_t.fn_type(&[ptr_t.into(), ptr_t.into(), i64_t.into()], false),
+        None,
+      );
+      f.set_linkage(Linkage::External);
+      f
+    });
+    let str_len = self.str_len()?;
+    let f = self.module.add_function(
+      name,
+      i32_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
+      None,
+    );
+    f.set_linkage(Linkage::Private);
+    let b = context.create_builder();
+    let entry = context.append_basic_block(f, "entry");
+    let (bytes, differ, lengths) = (
+      context.append_basic_block(f, "bytes"),
+      context.append_basic_block(f, "differ"),
+      context.append_basic_block(f, "lengths"),
+    );
+    b.position_at_end(entry);
+    let (l, r) = (
+      f.get_nth_param(0).expect("left").into_pointer_value(),
+      f.get_nth_param(1).expect("right").into_pointer_value(),
+    );
+    let len_of = |p: PointerValue<'ctx>, label: &str| -> Result<IntValue<'ctx>, String> {
+      let site = e(b.build_call(str_len, &[p.into()], label))?;
+      match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Ok(v.into_int_value()),
+        _ => Err("ds_str_len returned no value".to_string()),
+      }
+    };
+    let (ll, rl) = (len_of(l, "left_len")?, len_of(r, "right_len")?);
+    let shorter = e(b.build_int_compare(IntPredicate::ULT, ll, rl, "shorter"))?;
+    let common = e(b.build_select(shorter, ll, rl, "common"))?.into_int_value();
+    // No bytes in common: the lengths say (and either pointer may be null).
+    let none = e(b.build_int_compare(IntPredicate::EQ, common, i64_t.const_zero(), "none"))?;
+    e(b.build_conditional_branch(none, lengths, bytes))?;
+    b.position_at_end(bytes);
+    let site = e(b.build_call(memcmp, &[l.into(), r.into(), common.into()], "order"))?;
+    let ValueKind::Basic(order) = site.try_as_basic_value() else {
+      return Err("memcmp returned no value".to_string());
+    };
+    let order = order.into_int_value();
+    let differs = e(b.build_int_compare(IntPredicate::NE, order, i32_t.const_zero(), "differs"))?;
+    e(b.build_conditional_branch(differs, differ, lengths))?;
+    b.position_at_end(differ);
+    e(b.build_return(Some(&order)))?;
+    b.position_at_end(lengths);
+    let longer = e(b.build_int_compare(IntPredicate::UGT, ll, rl, "longer"))?;
+    let longer = e(b.build_int_z_extend(longer, i32_t, "longer"))?;
+    let shorter = e(b.build_int_z_extend(shorter, i32_t, "shorter"))?;
+    let by_length = e(b.build_int_sub(longer, shorter, "by_length"))?;
+    e(b.build_return(Some(&by_length)))?;
+    Ok(f)
+  }
+
   /// `ds_str_len(string) -> i64`: the length in the header (0 for null).
   pub(crate) fn str_len(&self) -> Result<FunctionValue<'ctx>, String> {
     let name = "ds_str_len";
