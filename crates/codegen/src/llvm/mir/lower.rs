@@ -797,6 +797,15 @@ impl Lowerer<'_, '_> {
       self.in_progress.insert(llvm_name.clone());
     }
     let mut func = self.lower_body(&llvm_name, def, closure, arg_kinds, declared, coroutine);
+    // It gives a kind its declared one joins to, but isn't (a number where its type said an
+    // `i32`): its recursive calls took the declared kind, so it's lowered again with this one.
+    if let (Some(d), Ok(f)) = (declared, &func) {
+      if f.ret != d {
+        let ret = f.ret;
+        self.ret_kinds.insert(llvm_name.clone(), ret);
+        func = self.lower_body(&llvm_name, def, closure, arg_kinds, Some(ret), coroutine);
+      }
+    }
     if declared.is_none() {
       if let Some(assumed) = self.assumed.remove(&llvm_name) {
         func = self.settle_recursion(

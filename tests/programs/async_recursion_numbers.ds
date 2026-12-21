@@ -1,0 +1,25 @@
+// An async function that calls itself and gives a number: the checker can say what one call
+// gives (`5`), which its version is first lowered declaring, while its body gives any number.
+// Its recursive calls give what the body does.
+use time::{ sleep }
+
+f count(n) = if n == 0 { 0 } else { sleep(1).await; count(n - 1).await + 1 }
+print(count(5).await)
+
+// Summing a fraction, and a result the base case decides.
+f halves(n: number, sum: number) = if n == 0 { sum } else { sleep(0).await; halves(n - 1, sum + 0.5).await }
+print(halves(3, 0).await)
+
+f depth(xs: [number]) = if xs.length() == 0 { 0 } else {
+  sleep(0).await
+  depth(xs.slice(1)).await + xs[0]
+}
+print(depth([1, 2, 3, 4]).await)
+
+// Called with arguments whose result isn't known.
+f countdown(n: number) = if n <= 0 { 0 } else { sleep(0).await; countdown(n - 1).await + n }
+let args = "10".to_number()
+match args {
+  Option::Some { value } => print(countdown(value).await),
+  Option::None => print("no number"),
+}

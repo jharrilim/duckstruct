@@ -12,6 +12,7 @@ assert: live=0 allocations=58 bytes=3975
 async_files: live=0 allocations=217 bytes=13654
 async_files_many: live=0 allocations=1607 bytes=114798
 async_fire_and_forget: live=0 allocations=29 bytes=1709
+async_recursion_numbers: live=0 allocations=238 bytes=9756
 await_array_of_mixed_tasks: live=0 allocations=36 bytes=1597
 await_written_out: live=0 allocations=262 bytes=10139
 await_written_out_cancelled: live=0 allocations=165 bytes=6751
