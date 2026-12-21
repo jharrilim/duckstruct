@@ -42,3 +42,21 @@ f waited_count(n: number): Task<Option<number>> = {
 
 print(waited(input.start).await)
 print(waited(input.start - 1).await)
+
+// Two functions that call each other: the call back into the first, met while checking the
+// second ahead for it, gives what the first declares. It gave a type that wasn't known, so
+// reading `.error` of it made the result an object with only that field, not a `Got`.
+struct Got { value: number, error: string }
+
+f many(text: string, at: number): Got = {
+  let got = one(text, at + 1)
+  if got.error != "" { got } else { Got { value: got.value + 1, error: "" } }
+}
+
+f one(text: string, at: number): Got =
+  if at >= text.length() { Got { value: 0, error: "the end" } }
+  else if text.slice(at, at + 1) == "a" { many(text, at) }
+  else { Got { value: at, error: "" } }
+
+print(one("aab" + input.start, 0))
+print(one(("aa" + input.start).slice(0, 2), 0))

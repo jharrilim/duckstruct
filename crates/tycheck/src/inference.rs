@@ -2203,7 +2203,8 @@ impl TyCheck {
         if let Some(Unfinished { function, block }) = unfinished {
           let ty = match block {
             Some(depth) => self.call_ahead(scope, &function, depth, args, ast, module_map),
-            None => Ty::Generic,
+            // Its own body (or one it calls) calling it: what it declares, if it does.
+            None => function.declared().unwrap_or(Ty::Generic),
           };
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
             var: var.clone(),

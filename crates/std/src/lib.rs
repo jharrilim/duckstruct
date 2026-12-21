@@ -365,6 +365,7 @@ register_stdlib! {
     term => term::DESCRIPTOR;
     thread => thread::DESCRIPTOR;
     time => time::DESCRIPTOR;
+    toml => toml::DESCRIPTOR;
     websocket => websocket::DESCRIPTOR;
     net => net::DESCRIPTOR;
     os => os::DESCRIPTOR;

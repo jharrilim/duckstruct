@@ -4,6 +4,7 @@ use std::rc::Rc;
 use data_structures::FxIndexMap;
 
 use crate::typed_db::TypedDatabaseIdx;
+use crate::typed_hir::Ty;
 
 mod names;
 use names::Names;
@@ -32,6 +33,9 @@ pub struct Later {
   /// The hidden name its definition will go by (see [`Frame::renamed`]), if it's to.
   pub hidden: Option<Rc<str>>,
   def: Cell<Option<Reached>>,
+  /// What a call to it gives, from its declared result, while its body is being checked: a
+  /// call from inside (a recursive one, perhaps through others) gives that.
+  declared: RefCell<Option<Ty>>,
 }
 
 /// The definition a [`Later`] function has now.
@@ -50,7 +54,18 @@ impl Later {
       pending: None,
       hidden,
       def: Cell::new(None),
+      declared: RefCell::new(None),
     })
+  }
+
+  /// Says what a call to it gives while its body is being checked (see `declared`).
+  pub fn declare(&self, ty: Option<Ty>) {
+    *self.declared.borrow_mut() = ty;
+  }
+
+  /// What a call to it gives while its body is being checked, if it declares that.
+  pub fn declared(&self) -> Option<Ty> {
+    self.declared.borrow().clone()
   }
 
   /// Says what it's defined as, for one no block has further down: that one says itself.
@@ -449,6 +464,7 @@ impl Scope {
           pending: Some(def),
           hidden: hidden.map(Into::into),
           def: Cell::new(None),
+          declared: RefCell::new(None),
         });
         pending.insert(name, later);
       }

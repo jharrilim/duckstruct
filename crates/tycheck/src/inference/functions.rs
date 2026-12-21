@@ -299,6 +299,16 @@ impl TyCheck {
     }
     scope.define_args(&params);
     self.report_default_problems(body);
+    // What a call from inside gives, while the body is checked: what it declares (as written,
+    // which is a task for an async function), if that names no type parameter. What resolving
+    // it reports is reported again below.
+    if let (Some(own), Some(annotation)) = (&own, ret.as_ref()) {
+      let reported = self.diagnostics.bundle.items.len();
+      let written = self.resolve_type(annotation, module_map);
+      self.diagnostics.bundle.items.truncate(reported);
+      let known = !matches!(written, Ty::Error | Ty::Generic) && !Self::mentions_param(&written);
+      own.declare(known.then_some(written));
+    }
     let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
     // `f name(...): Type`: the body must produce that type. When the body's type isn't
     // known here, the function is taken to return the declared type.
