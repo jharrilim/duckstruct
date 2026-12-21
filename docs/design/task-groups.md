@@ -28,6 +28,7 @@ match group(f(g: Group<FetchError>) {
 |---|---|
 | `group(f(g: Group<E>) { ... })` | runs the block, then waits for every task started in `g` |
 | `g.start(task)` | puts a `Task<Result<_, E>>` in the group: `true`, or `false` once it has ended |
+| `g.spawn(task)` | puts it in the group, and returns a `Task<V>` for its `Ok` value, to await in the block |
 
 `group` returns a `Task<Result<T, E>>`: `Ok` with the block's value once every task has ended
 with `Ok`, or the first `Err` one ends with.
@@ -74,7 +75,15 @@ counts what's been started each time one ends, and ends when none is left.
 `g` can be kept past the group's end (returned from the block, say). `start` then returns
 `false` and cancels the task, as nothing would wait for it.
 
-### 7. Cancelling the group cancels everything in it
+### 7. A spawned task's handle gives its value, never its error
+
+`g.spawn(task)` returns a task for `task`'s `Ok` value. On `Err` that task never ends: the
+group is failing, and cancels the block that waits on it, as Kotlin's `async` does inside a
+`coroutineScope`. So the block only handles success; the group's `Err` is where the error goes.
+A handle that gave the task's `Result` would make the block match on an error the group
+already handles, and would be no more than `g.start(task)` then `task.await`.
+
+### 8. Cancelling the group cancels everything in it
 
 A `group` inside a `within` that runs out of time, inside a `race` that's lost, or given to
 `cancel` stops the block and every task it started.
@@ -87,6 +96,8 @@ A `group` inside a `within` that runs out of time, inside a `race` that's lost, 
   for the errors.
 - `start` counts the task and starts a watcher, which awaits it and sends to the `Ok` or the
   error channel.
+- `spawn` starts it the same way, and returns a second task awaiting it. On `Err` that one waits
+  on a channel nothing sends to, until it's cancelled with the block.
 - The block runs in a task of its own. When the block ends, that task waits until as many
   `Ok`s have come as tasks were started (`__settle`), then gives `Ok` with the block's value.
 - `group` races that task against one waiting for the first error. Whichever loses is
@@ -108,11 +119,13 @@ A `group` inside a `within` that runs out of time, inside a `race` that's lost, 
 - a task's own children cancelled with it;
 - nested groups;
 - the group cancelled by a `within`;
-- starting after the end.
+- starting after the end;
+- `spawn`: values of two types awaited, a failing one, one never awaited, and one after the end.
 
 A checker test covers the help for an unannotated block.
 
 ## Later
 
-- `g.spawn(task)`, returning a handle to await inside the block.
+- `g.spawn(task)`, returning a handle to await inside the block. Done after: `Group.spawn`,
+  returning a task for the value (decision 7).
 - Threads (#32) in a group, joined when it ends.
