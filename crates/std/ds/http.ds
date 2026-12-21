@@ -6,6 +6,7 @@ use task::{ race }
 use file::{ open, OpenMode, File, write_bytes, rename, remove, exists }
 use url::{ parse as parse_url, join as join_url, decode as url_decode, encode as url_encode, parse_query, Url }
 use mime::{ parse as parse_media, __token_params, MediaType }
+use compress::{ Gzip }
 
 // A header, or a query parameter: as sent, decoded. (The `url` module's, which the
 // prelude has: this is declared the same.)
@@ -383,6 +384,55 @@ pub f html(status: number, body: string): Response =
 // `value` written with `json::stringify`.
 pub f json(status: number, value: Json): Response =
   send(status, stringify(value).to_bytes(), "application/json")
+
+// `res`, gzipped if `req` accepts gzip and it's worth it, for `Server.after`: a body of 1 KiB
+// or more, of a type that compresses (text, JSON, JavaScript, XML, SVG, WebAssembly), not
+// streamed and not encoded already. Such a response also gets `vary: accept-encoding`, gzipped
+// or not, so that a cache keeps the two apart.
+pub f gzip(req: Request, res: Response): Response = {
+  let type = match res.header("content-type") { Option::Some { value } => value, Option::None => "" }
+  let worth = res.streams.length() == 0 && res.body.length() >= 1024 && res.status >= 200 && res.status != 204 && res.status != 304
+    && !__has(res.headers, "content-encoding") && __compresses(type)
+  if !worth { res }
+  else {
+    let varied = __vary(res)
+    if !__accepts_gzip(req.header_values("accept-encoding")) { varied }
+    else {
+      let headers = varied.headers.push(Pair { name: "content-encoding", value: "gzip" })
+      Response { status: res.status, headers, body: Gzip::compress(res.body), streams: res.streams }
+    }
+  }
+}
+
+// Whether a body of `content_type` is likely to get smaller gzipped: what's already
+// compressed (images, audio, video, archives) isn't.
+f __compresses(content_type: string): boolean = {
+  let t = content_type.split(";")[0].trim().to_lowercase()
+  t.starts_with("text/") || t == "application/json" || t == "application/javascript" || t == "application/xml"
+    || t == "application/wasm" || t == "image/svg+xml" || t == "application/x-ndjson"
+    || t.ends_with("+json") || t.ends_with("+xml")
+}
+
+// `res` with `accept-encoding` in its `vary`.
+f __vary(res: Response): Response = {
+  let named = for v in res.header_values("vary") |false| |found|
+    if v.split(",").any(f (x: string) = x.trim().to_lowercase() == "accept-encoding" || x.trim() == "*") { break true } else { found }
+  if named { res } else { res.with_header("vary", "accept-encoding") }
+}
+
+// Whether `accept-encoding` lets gzip be sent: `gzip`, `x-gzip` or `*`, without `q=0`.
+f __accepts_gzip(values: [string]): boolean = {
+  let items = (for v in values { v.split(",") }).flatten()
+  for item in items |false| |ok| {
+    let parts = item.split(";")
+    let name = parts[0].trim().to_lowercase()
+    let q = for p in parts.slice(1) |1.0| |q| {
+      let kv = p.trim().to_lowercase()
+      if kv.starts_with("q=") { match kv.slice(2).trim().to_number() { Option::Some { value } => value as f64, Option::None => 0.0 } } else { q }
+    }
+    if (name == "gzip" || name == "x-gzip" || name == "*") && q > 0.0 { break true } else { ok }
+  }
+}
 
 // An empty response sending the client to `location` (301, 302, 303, 307 or 308).
 pub f redirect(status: number, location: string): Response =
@@ -1042,6 +1092,11 @@ pub struct Client {
   // How many redirects (a 301, 302, 303, 307 or 308 with a `location`) one request follows:
   // one past that is `HttpError::TooManyRedirects`. 0 follows none, and gives the redirect.
   follow_redirects: number = 0,
+  // Whether to ask for a gzipped body (`accept-encoding: gzip`) and decompress one, as
+  // browsers and Go's client do. The response is then as if it came uncompressed, without
+  // its `content-encoding` and `content-length`. A request with its own `accept-encoding` is
+  // left as it is, and so are `download` and `open`, which take the body as it arrives.
+  decompress: boolean = true,
 }
 
 // A response whose body is read as it arrives (`Client.open`): through its methods, which
@@ -1247,12 +1302,45 @@ f __whole(base: string, url: string): string =
   else if base.ends_with("/") { base.slice(0, base.length() - 1) + url }
   else { base + url }
 
-// One request, on a kept connection if there's one, in `timeout` milliseconds (0: no limit).
+// One request, asking for gzip and decompressing it if the client does (`Client.decompress`).
 f __send(client: Client, hop: Hop, timeout: number, file: string): Task<Result<Response, HttpError>> = {
+  let asks = client.decompress && file == "" && !__has(hop.headers, "accept-encoding")
+  let headers = if asks { hop.headers.push(Pair { name: "accept-encoding", value: "gzip" }) } else { hop.headers }
+  let res = __send_as_is(client, hop, headers, timeout, file).await?
+  if asks { __gunzipped(res, hop.url, client.max_body)? } else { res }
+}
+
+// `res` with its body decompressed if it says it's gzipped, no larger than `limit` (0: no
+// limit). Any other encoding is left as it is.
+f __gunzipped(res: Response, url: string, limit: number): Result<Response, HttpError> = {
+  let gzipped = match res.header("content-encoding") {
+    Option::Some { value } => { let e = value.trim().to_lowercase(); e == "gzip" || e == "x-gzip" },
+    Option::None => false,
+  }
+  if !gzipped || res.body.length() == 0 { res }
+  else {
+    let most = if limit > 0 { limit as i64 } else { -1i64 }
+    match Gzip::decompress(res.body, limit = most) {
+      Result::Ok { value } => {
+        let headers = for h in res.headers |[]| |kept| {
+          let name = h.name.to_lowercase()
+          if name == "content-encoding" || name == "content-length" { kept } else { kept.push(h) }
+        }
+        Response { status: res.status, headers, body: value, streams: res.streams }
+      },
+      Result::Err { error } =>
+        if error.reason.contains("decompresses to more than") { Result::Err { error: HttpError::TooLarge { url } }? }
+        else { Result::Err { error: HttpError::BadResponse { url, problem: "its gzipped body can't be read: " + error.reason } }? },
+    }
+  }
+}
+
+// One request, on a kept connection if there's one, in `timeout` milliseconds (0: no limit).
+f __send_as_is(client: Client, hop: Hop, headers: [Pair], timeout: number, file: string): Task<Result<Response, HttpError>> = {
   let method = hop.method
   let whole = hop.url
   let to = __parse_url(whole)?
-  let sent = __request_bytes(hop.headers, method, to, hop.body, hop.content_type)?
+  let sent = __request_bytes(headers, method, to, hop.body, hop.content_type)?
   match __kept(to.address, to.secure, timeout) {
     Option::None => __on_new(client, method, whole, to, sent, timeout, file).await?,
     Option::Some { value } => {

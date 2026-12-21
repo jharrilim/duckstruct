@@ -1,0 +1,102 @@
+// skip-js: `net` and `http` need a native build
+// Gzip over HTTP: a server's `gzip` finisher compresses what's worth it for a client that
+// accepts gzip, and a `Client` asks for gzip and decompresses it, unless told not to.
+
+use net::{ listen, connect, Listener, Connection }
+use http::{ Server, Client, gzip, text, send, stream, Request, Response, Pair, Sender }
+use compress::{ Gzip }
+
+struct In { line: string }
+let input = match In::decode("{\"line\": \"quack quack, said the duck. \"}") { Result::Ok { value } => value, Result::Err { error } => In { line: "" } }
+let long = input.line.repeat(100)
+
+f header_of(res: Response, name: string): string = match res.header(name) { Option::Some { value } => value, Option::None => "-" }
+
+f shown(r: Result<Response, HttpError>): string = match r {
+  Result::Ok { value } =>
+    "${value.status} encoding=${header_of(value, "content-encoding")} vary=${value.header_values("vary").join(",")} length=${header_of(value, "content-length")} body=${value.body.length()} bytes, " + (if header_of(value, "content-encoding") == "gzip" { "gzipped" } else { "starts " + value.body.slice(0, 12).to_text_lossy() }),
+  Result::Err { error } => "error: ${error.message()}",
+}
+
+let listener = listen("127.0.0.1:0").await?
+let address = listener.address()
+let serving = Server {}
+  .get("/long", f (req: Request) = text(200, long))
+  .get("/short", f (req: Request) = text(200, "quack"))
+  .get("/json", f (req: Request) = send(200, ("[" + "1,".repeat(600) + "1]").to_bytes(), "application/json"))
+  .get("/png", f (req: Request) = send(200, long.to_bytes(), "image/png"))
+  .get("/encoded", f (req: Request) = text(200, long).with_header("content-encoding", "br"))
+  .get("/vary", f (req: Request) = text(200, long).with_header("vary", "cookie"))
+  .get("/accepts", f (req: Request) = text(200, match req.header("accept-encoding") { Option::Some { value } => value, Option::None => "nothing" }))
+  .after(gzip)
+  .listen_on(listener)
+
+let client = Client { base: "http://" + address }
+let raw = Client { base: "http://" + address, decompress: false }
+
+print("-- a client that decompresses")
+print(shown(client.get("/long").await))
+print(shown(client.get("/json").await))
+print(shown(client.get("/short").await))
+print(shown(client.get("/png").await))
+print(shown(client.get("/vary").await))
+print(shown(client.get("/accepts").await))
+match client.get("/long").await { Result::Ok { value } => print(value.body.to_text_lossy() == long), Result::Err { error } => print(error.message()) }
+
+print("-- one that doesn't")
+print(shown(raw.get("/long").await))
+print(shown(raw.get("/accepts").await))
+print(shown(raw.with_header("accept-encoding", "gzip").get("/long").await))
+match raw.with_header("accept-encoding", "gzip").get("/long").await {
+  Result::Ok { value } => print(match Gzip::decompress(value.body) { Result::Ok { value: plain } => plain.to_text_lossy() == long, Result::Err { error } => false }),
+  Result::Err { error } => print(error.message()),
+}
+// The client's own `accept-encoding` is sent as it is, and what comes back left alone.
+print(shown(client.with_header("accept-encoding", "gzip").get("/long").await))
+print(shown(client.with_header("accept-encoding", "identity").get("/long").await))
+print(shown(client.get("/encoded").await))
+
+print("-- what accept-encoding says")
+let handle = Server {}.get("/", f (req: Request) = text(200, long)).after(gzip).handler()
+f encoding_for(accept: string): Task<string> = {
+  let headers = if accept == "" { [] } else { [Pair { name: "accept-encoding", value: accept }] }
+  match handle(Request { method: "GET", target: "/", path: "/", query: [], headers, body: b"", params: [], remote: "test" }).await {
+    Result::Ok { value } => "'" + accept + "': " + header_of(value, "content-encoding"),
+    Result::Err { error } => error.message(),
+  }
+}
+for accept in ["", "gzip", "GZIP", "deflate, gzip;q=0.5", "gzip;q=0", "gzip; q=0.0", "br", "*", "*;q=0", "x-gzip", "identity"] {
+  print(encoding_for(accept).await)
+}
+
+print("-- what a server sends back that's wrong")
+// Gives one connection a gzip-encoded `body`, once it has sent a request, and closes it.
+f reply_once(listener: Listener, body: bytes) {
+  let conn = listener.accept().await?
+  let asked = while true |""| |line| {
+    match conn.read_line().await? {
+      Option::Some { value } => if value == "" { break line } else { value },
+      Option::None => break line,
+    }
+  }
+  conn.write(("HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: " + body.length() + "\r\n\r\n").to_bytes() + body).await?
+  conn.close()
+}
+
+f told(with: Client, body: bytes): Task<Result<string, NetError>> {
+  let raw = listen("127.0.0.1:0").await?
+  let replying = reply_once(raw, body)
+  let address = raw.address()
+  let got = with.get("http://${address}/").await
+  raw.close()
+  // The port is another each time.
+  shown(got).split(address).join("HOST")
+}
+
+let small = Client { max_body: 1000 }
+print(told(small, "not gzip at all".to_bytes()).await?)
+print(told(small, Gzip::compress(long.to_bytes()).slice(0, 40)).await?)
+// Small, but more than `max_body` decompressed.
+print(told(small, Gzip::compress("0".repeat(100000).to_bytes())).await?)
+print(told(small, Gzip::compress("0".repeat(1000).to_bytes())).await?)
+listener.close()

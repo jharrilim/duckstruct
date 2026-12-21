@@ -11,7 +11,7 @@ around them; and a [`Client`](#client) that sends requests and gets the same
 
 ```duckstruct nocheck
 use http::{ Server, Timeouts, serve, serve_on, text, html, json, send, redirect, Request, Response, Pair }
-use http::{ Part, FormError, Client, Cookie, ResponseStream, stream, events, Sender, Event }
+use http::{ Part, FormError, Client, Cookie, ResponseStream, stream, events, Sender, Event, gzip }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `http` is a builtin module:
@@ -52,6 +52,7 @@ server.listen("127.0.0.1:8080").await?
 | Name | Description |
 | --- | --- |
 | [`events`](#events) | Returns a response whose body is a stream of server-sent events, which `write` sends. |
+| [`gzip`](#gzip) | Returns `res` gzipped, when `req` accepts gzip and it's worth it: a finisher for `Server.after`. |
 | [`html`](#html) | Returns a response with `body` as `text/html; charset=utf-8`. |
 | [`json`](#json) | Returns a response with `value` written as JSON, as `application/json`. |
 | [`redirect`](#redirect) | Returns an empty response sending the client to `location`. |
@@ -111,6 +112,43 @@ let serving = Server {}
       sent + 1
     }))
   .listen_on(listener)
+listener.close()
+```
+
+### `gzip`
+
+```duckstruct nocheck
+f gzip(req: Request, res: Response): Response
+```
+
+Returns `res` gzipped, when `req` accepts gzip and it's worth it: a finisher for
+[`Server.after`](#serverafter).
+
+It's worth it for a body of 1 KiB or more, of a type that gets smaller: `text/*`, JSON
+(`application/json` and `+json` types), JavaScript, XML (`application/xml` and `+xml`), SVG,
+WebAssembly and NDJSON. A response that's streamed, that has a `content-encoding` already,
+or whose status is 1xx, 204 or 304, is left as it is. Images, audio, video and archives are
+compressed already, so they're left too.
+
+The request accepts gzip when its `accept-encoding` names `gzip`, `x-gzip` or `*` without
+`q=0`. A response worth gzipping gets `vary: accept-encoding` whether it's gzipped or not, so
+that a cache keeps the two apart. It calls [`compress`](../compress/)'s `Gzip::compress`, at
+level 6, so the program is linked with zlib.
+
+```duckstruct
+use http::{ Server, Client, gzip, text, Request }
+use net::{ listen }
+
+let listener = listen("127.0.0.1:0").await?
+let serving = Server {}
+  .get("/", f(req: Request) = text(200, "quack ".repeat(1000)))
+  .after(gzip)
+  .listen_on(listener)
+
+let raw = Client { base: "http://" + listener.address(), decompress: false }
+let res = raw.with_header("accept-encoding", "gzip").get("/").await?
+print(res.header("content-encoding"))   // Option::Some { value: "gzip" }
+print(res.body.length())                // 52
 listener.close()
 ```
 
@@ -248,6 +286,7 @@ pub struct Client {
   timeout: number = 30000,        // how long a request may take, in milliseconds; 0 is no limit
   max_body: number = 16777216,    // the most bytes a response's body may have; 0 is no limit
   follow_redirects: number = 0,   // how many redirects one request follows; 0 follows none
+  decompress: boolean = true,     // whether to ask for gzip, and decompress a gzipped body
 }
 ```
 
@@ -258,6 +297,13 @@ given when it's built.
   when [redirects](#redirects) are followed).
 - `max_body` doesn't limit a [`download`](#clientdownload), which writes its body to a file
   instead, nor an [`open`](#clientopen) response.
+- `decompress` sends `accept-encoding: gzip` and decompresses a response that comes gzipped,
+  as browsers do, so a program sees the body as it would uncompressed: without its
+  `content-encoding` and `content-length`. The body decompressed is what `max_body` limits,
+  and one that isn't gzip is an `HttpError::BadResponse`. A request with its own
+  `accept-encoding` is sent as it is and its response left alone, and so are `download` and
+  `open`, which take the body as it arrives. This links the program with zlib, from
+  [`compress`](../compress/).
 
 Each request returns a `Task<Result<Response, HttpError>>`. **Any response is an `Ok`**,
 whatever its status: a 404 is an answer, so check `res.status`. A redirect isn't followed

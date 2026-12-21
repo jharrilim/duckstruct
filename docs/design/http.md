@@ -626,6 +626,32 @@ over server-sent events, and a client reading a model's streamed answer.
 - **`open` doesn't follow redirects, and its connection is never kept.** It's for streams, not
   for every request; following them could come later with no change to what it gives.
 
+## Compression
+
+Gzip, over the `compress` module's `Gzip` (from [compress.md](compress.md)):
+
+- **The client asks for it by default**, as browsers and Go's client do: `Client.decompress`
+  (true) adds `accept-encoding: gzip` and decompresses a gzipped response, taking away its
+  `content-encoding` and `content-length`, so a program sees the body as it would uncompressed.
+  `max_body` limits the body decompressed (`limit` on `Gzip::decompress`), so a small response
+  can't become a large one. A body that isn't gzip is `HttpError::BadResponse`, and one too
+  large `TooLarge`. A request with its own `accept-encoding` is left alone, as is its
+  response, and so are `download` and `open`, which take the body as it comes: there's no
+  streaming decompressor yet.
+- **The server gzips when told to**, with a finisher: `.after(gzip)`. Not by default: what
+  a server sends is the program's to say, and gzipping costs time for every response. It
+  takes a body of 1 KiB or more, of a type on a list that gets smaller (text, JSON,
+  JavaScript, XML, SVG, WebAssembly, NDJSON); one that's streamed, encoded already, or a 204
+  or 304, is left. `accept-encoding` is read for `gzip`, `x-gzip` or `*` without `q=0`. Such a
+  response gets `vary: accept-encoding` either way.
+- **Only gzip**: it's what every client accepts. `deflate` is ambiguous in practice (zlib or
+  raw), and brotli and zstd would need libraries `ds` doesn't carry.
+- **zlib in every client program**: the client's decompressing is reached from every request,
+  so a program with a `Client` links `compress.c` and zlib (compiled once, and about 100 KB).
+  A server alone doesn't, unless it uses `gzip`.
+- **Not yet**: decompressing a request's body sent with `content-encoding: gzip`, and
+  gzipping a streamed response.
+
 ## Later
 
 - **More of the client** (see "The client"): `open` following redirects.

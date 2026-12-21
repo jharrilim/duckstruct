@@ -108,6 +108,8 @@ f main(): Result<number, CompressError> {
   gateway's `zlib-stream` frames, or bodies too large to hold. A handle into a table of
   `z_stream`s, as `sqlite` keeps databases.
 - **HTTP**: `Accept-Encoding: gzip` in the client, and gzipping responses in the server.
+  **Fixed after:** `Client.decompress` (on by default) and the `http::gzip` finisher for
+  `Server.after`: see "Compression" in [http.md](http.md).
 - **The browser**, through `CompressionStream` and `DecompressionStream`, which are async.
 - Preset dictionaries for zlib.
 - Writing zip64, for archives over 4 GiB or 65535 files; reading zip files a part at a time
