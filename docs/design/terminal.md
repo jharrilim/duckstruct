@@ -7,7 +7,8 @@ asks for, is separate: see `flags.md`.
 
 `os` gets a program that reads lines and prints lines. A terminal UI (a picker, a progress
 bar, an editor, a dashboard) owns the screen: it reads each key as it's pressed, knows how big
-the screen is, and moves the cursor and colours text to draw.
+the screen is, and moves the cursor and colours text to draw. Many also take the mouse, and
+pastes as text rather than as keys.
 
 ```duckstruct nocheck
 use term::{ raw, keys, size, move_to, fg, reset, Color, Key }
@@ -18,10 +19,12 @@ use term::{ raw, keys, size, move_to, fg, reset, Color, Key }
 | | What it does |
 |---|---|
 | `raw()` | raw mode: no echo, a key at a time, Ctrl-C a key; a `Raw` whose `restore()` puts it back |
-| `keys().await` | the keys pressed since the last call, as `Key`s |
+| `keys().await` | the keys pressed since the last call, as `Key`s: with modifiers (`Key::Mod`), the mouse (`Key::Mouse`) and pastes (`Key::Paste`) |
 | `decode(bytes)` | the keys in bytes a terminal sent |
 | `size()` | `Option<Size>`, its rows and columns |
-| `move_to`, `clear`, `fg`, `bg`, `bold`, `reset`, `enter_alternate`, `hide_cursor`, ... | text to write, that a terminal takes as an instruction |
+| `k.plain()` | the key without its modifiers |
+| `move_to`, `clear`, `fg`, `bg`, `bold`, `italic`, `underline`, `reset`, `enter_alternate`, `hide_cursor`, ... | text to write, that a terminal takes as an instruction |
+| `enable_mouse()`, `enable_paste()` | text that has the terminal report the mouse, and mark pastes |
 
 ## Decisions
 
@@ -60,16 +63,46 @@ key's sequence at once, so a read that ends with an Esc has the Esc key, and one
 after it has a sequence: no timer. Over a slow link a sequence can arrive split, and its start
 reads as Esc; the cost is small next to a delay on every Esc.
 
-An Esc before a character is Alt with it (`Key::Alt`), as terminals send Alt. Modifiers on
-arrows and the like (Ctrl-Up's `\x1b[1;5A`) are read and dropped for now: the key is `Up`.
+An Esc before a character is Alt with it (`Key::Alt`), as terminals send Alt.
 
-### 5. Drawing is text
+What `keys()` reads can still end partway through a sequence, after its parameters have started
+(`\x1b[<0;3`), or partway through a paste: then it reads again before decoding, so each comes
+whole. That's safe to wait for, as the rest is on its way; an Esc alone isn't (above).
+
+### 5. Modifiers wrap the key
+
+Ctrl-Up comes as `\x1b[1;5A`: the key, then what was held. It's
+`Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }`, a variant holding the key
+rather than three booleans on every variant, so `Key::Up` stays `Key::Up` and a pattern says
+only what it needs (`Key::Mod { key: Key::Up, shift: true }`). Characters keep `Key::Ctrl` and
+`Key::Alt`, as terminals send those differently (a control byte, an Esc before it). The cost:
+a program matching only `Key::Up` no longer gets Shift-Up as Up, as it did when modifiers were
+dropped; `k.plain()` gives that back.
+
+### 6. The mouse and pastes come as keys
+
+A terminal sends both on stdin, among the keys and in order with them, so they're `Key`
+variants (`Mouse`, `Paste`) from the same `keys()` rather than a second stream. The mouse uses
+the SGR reports (mode 1006: `\x1b[<b;col;row` then `M` or `m`), which have no limit on the
+size of the screen and say which button was let go; with mode 1002, a drag is reported, but not
+a mouse that moves with no button down. A paste is one `Key::Paste` with its text as sent, so
+an Esc or newline in it isn't taken as a key.
+
+Turning them on is text to write, like the rest of the drawing. If the program ends with them
+on, the shell would be sent mouse reports, so `term.c` writes what turns both off when it puts
+the terminal back at exit or on a signal, if stdout is a terminal. It does that only when the
+program ends in raw mode: one that called `restore()` has said it's done with the terminal.
+
+### 7. Drawing is text
 
 The drawing functions return strings rather than writing: the program puts a frame together and
 writes it once, with `os::stdout().write()` (no newline) or `print`. They don't keep the cursor
-or colour state; a program that wants a screen buffer builds it on top.
+or colour state; a program that wants a screen buffer builds it on top. Styles (bold, dim,
+italic, underline, reverse, strike) are one function each, and `reset()` turns them all off:
+there's no function to turn off one, as the codes for that are the ones terminals agree on
+least. `Color::Indexed` is the 256-colour palette, which terminals without 24-bit colour have.
 
-### 6. Native only
+### 8. Native only
 
 A browser has no terminal. `use term` in a JavaScript build is the `module::native_only`
 error, with its own help.
@@ -90,16 +123,17 @@ error, with its own help.
 - `tests/programs/term_keys.ds`, without a terminal: decoding characters of one to four bytes,
   Enter, Tab, Backspace, Ctrl and Alt keys, a lone Esc, arrows in either cursor mode and with
   modifiers, each form of Home, End, Insert, Delete and the page keys, F1 to F12, Shift-Tab,
-  unknown and cut-off sequences, and bytes that aren't UTF-8; the drawing functions' text;
-  and `size()` and `raw()` refused.
+  unknown and cut-off sequences, and bytes that aren't UTF-8; modifiers on arrows, `~` keys and
+  F1, and `plain()`; mouse presses, releases, drags, the wheel and Ctrl, and reports it doesn't
+  know; pastes, with keys around them and one cut short; the drawing functions' text; and
+  `size()` and `raw()` refused.
 - `term_drives_a_real_terminal` (`tests/programs.rs`), on a pseudo-terminal of 24 by 80: the
-  size, keys one at a time without echo, Ctrl-C as a key, `restore()`, and the terminal put
-  back when the program exits in raw mode and when `SIGTERM` ends it.
+  size, keys one at a time without echo, Ctrl-C as a key, a paste and a mouse report each split
+  over two reads and still read whole, Ctrl-Up, `restore()`, and the terminal put back (with
+  the mouse and pastes turned off) when the program exits in raw mode and when `SIGTERM` ends
+  it.
 
 ## Later
 
-- Modifiers on special keys (`Key::Up` with Ctrl or Shift).
-- Mouse events and bracketed paste.
-- 256-colour codes, italics and underline.
-- Flag parsing, the issue's other half.
+- The mouse moving with no button down (mode 1003), and the wheel tipped sideways.
 - Windows (`SetConsoleMode`), once there's a Windows build.

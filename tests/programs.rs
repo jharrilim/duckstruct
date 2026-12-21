@@ -1604,6 +1604,12 @@ match raw() {
     b"\x03",
     b"\x1b",
     "é".as_bytes(),
+    // A paste whose end comes in a later read, and a mouse report cut in two: each comes whole.
+    b"\x1b[200~pas",
+    b"te\x1b[201~",
+    b"\x1b[<0;3",
+    b";2M",
+    b"\x1b[1;5A",
     b"\x11",
   ] {
     std::io::Write::write_all(&mut master, key).expect("types");
@@ -1615,10 +1621,11 @@ match raw() {
   assert!(status.success(), "{:?}", status);
   assert_eq!(
     output.join().expect("reads"),
-    "Option::Some { value: Size { rows: 24, cols: 80 } }\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\ntrue\nfalse\n"
+    "Option::Some { value: Size { rows: 24, cols: 80 } }\nraw\n[Key::Char { c: \"a\" }]\n[Key::Up]\n[Key::Ctrl { c: \"c\" }]\n[Key::Esc]\n[Key::Char { c: \"é\" }]\n[Key::Paste { text: \"paste\" }]\n[Key::Mouse { mouse: Mouse { action: MouseAction::Press, button: 0, row: 1, col: 2, shift: false, ctrl: false, alt: false } }]\n[Key::Mod { key: Key::Up, shift: false, ctrl: true, alt: false }]\ntrue\nfalse\n"
   );
 
-  // Put back when it exits in raw mode, and when a signal ends it.
+  // Put back when it exits in raw mode, and when a signal ends it, with the mouse and marked
+  // pastes turned off.
   for how in ["exit", "signal"] {
     let t = open();
     let mut child = start(&t, Some(how));
@@ -1631,7 +1638,14 @@ match raw() {
     let status = child.wait().expect("ends");
     assert!(echoes(&t), "{}: put back", how);
     drop(t.slave);
-    let _ = output.join();
+    assert!(
+      output
+        .join()
+        .expect("reads")
+        .ends_with("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l"),
+      "{}: mouse and pastes off",
+      how
+    );
     match how {
       "exit" => assert_eq!(status.code(), Some(3)),
       _ => {

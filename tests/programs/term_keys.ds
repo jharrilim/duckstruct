@@ -2,7 +2,7 @@
 // `term` (docs/design/terminal.md) without a terminal: decoding keys from the bytes a terminal
 // sends, what to write to draw, and raw mode and the size refused. (`term_drives_a_real_terminal`,
 // in `tests/programs.rs`, has a real one.)
-use term::{ decode, raw, size, fg, bg, bold, reset, move_to, clear, clear_line, enter_alternate, leave_alternate, hide_cursor, show_cursor, Color, Key }
+use term::{ decode, raw, size, fg, bg, bold, dim, italic, underline, reverse, strike, reset, move_to, clear, clear_line, enter_alternate, leave_alternate, hide_cursor, show_cursor, enable_mouse, disable_mouse, enable_paste, disable_paste, Color, Key }
 
 struct Input { typed: string }
 
@@ -26,6 +26,23 @@ print(decode(b"\x1b[A\x1b[B\x1b[C\x1b[D\x1bOA\x1b[1;5C"))
 print(decode(b"\x1b[H\x1b[F\x1b[1~\x1b[4~\x1b[7~\x1b[8~\x1b[2~\x1b[3~\x1b[5~\x1b[6~"))
 // Function keys, and Shift-Tab.
 print(decode(b"\x1bOP\x1bOQ\x1bOR\x1bOS\x1b[15~\x1b[17~\x1b[24~\x1b[Z"))
+// Modifiers on keys that aren't characters: Shift, Alt, Ctrl, and all three; on `~` keys and
+// F1; and none (`1`). `plain()` drops them.
+let held = decode(b"\x1b[1;2A\x1b[1;3B\x1b[1;5C\x1b[1;8D\x1b[3;5~\x1b[1;2P\x1b[1;1H")
+print(held)
+let plain = for k in held { k.plain() }
+print(plain)
+print(match held[0] {
+  Key::Mod { key: Key::Up, shift: true } => "Shift-Up",
+  _ => "something else",
+})
+// The mouse: left pressed at the top left, right let go, a drag, the wheel both ways, Ctrl
+// with the middle button; and the wheel sideways and a report cut short, which aren't known.
+print(decode(b"\x1b[<0;1;1M\x1b[<2;10;5m\x1b[<32;3;4M\x1b[<64;7;8M\x1b[<65;7;8M\x1b[<17;2;2M"))
+print(decode(b"\x1b[<66;1;1M\x1b[<0;1M"))
+// A paste, as one: its text, keys around it, and one whose end hasn't come.
+print(decode(b"a\x1b[200~hi \x1b[A\r\nthere\x1b[201~b"))
+print(decode(b"\x1b[200~cut"))
 // What isn't a key it knows: an unknown sequence, one cut short, and bytes that aren't UTF-8.
 print(decode(b"\x1b[99q\x1b[31"))
 print(decode(b"\xff\xc3"))
@@ -37,6 +54,8 @@ print(shown(fg(Color::Red) + bg(Color::Blue) + bold() + "hi" + reset()))
 print(shown(fg(Color::Default) + bg(Color::Rgb { r: 255, g: 128, b: 0 })))
 print(shown(move_to(0, 0) + move_to(9, 39) + clear() + clear_line()))
 print(shown(enter_alternate() + leave_alternate() + hide_cursor() + show_cursor()))
+print(shown(dim() + italic() + underline() + reverse() + strike() + fg(Color::Indexed { n: 208 }) + bg(Color::Indexed { n: 0 })))
+print(shown(enable_mouse() + disable_mouse() + enable_paste() + disable_paste()))
 
 // Run with no terminal: stdin and stdout aren't one.
 print(size())
