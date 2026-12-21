@@ -87,3 +87,38 @@ match kept {
   Result::Ok { value } => print(value.start(work("too late", 10, false))),
   Result::Err { error } => print(error.why),
 }
+
+// `spawn` puts a task in the group and gives its `Ok` value to await in the block.
+f count(name: string, ms: number): Task<Result<number, Problem>> = {
+  sleep(ms).await
+  Result::Ok { value: name.length() }
+}
+print(group(f(g: Group<Problem>) {
+  let name = g.spawn(work("spawned", 10, false))
+  let size = g.spawn(count("four", 5))
+  name.await + " " + size.await
+}).await)
+
+// A spawned task that fails: awaiting it never gives a value, as the block is cancelled,
+// and what else is in the group with it.
+print(group(f(g: Group<Problem>) {
+  g.start(work("bystander", 1000, false))
+  let name = g.spawn(work("spawned broken", 10, true))
+  print("not printed " + name.await)
+  "never"
+}).await)
+
+// A spawned task that's never awaited is still waited for.
+print(group(f(g: Group<Problem>) {
+  let _ = g.spawn(work("unawaited", 10, false))
+  "spawned only"
+}).await)
+
+// Spawning after the end cancels the task too.
+match group(f(g: Group<Problem>) = g).await {
+  Result::Ok { value } => {
+    let _ = value.spawn(work("spawned too late", 10, false))
+    print("spawned too late, cancelled")
+  },
+  Result::Err { error } => print(error.why),
+}

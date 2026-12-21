@@ -33,6 +33,14 @@ impl Group {
     let _ = cancel(task)
     false
   }
+
+  // Puts `task` in the group, like `start`, and gives a task for its `Ok` value, to await in
+  // the block. If it ends with `Err` that never comes, as the group fails and the block is
+  // cancelled.
+  f spawn(self, task: Task<Result<_, _>>) = {
+    let _ = self.start(task)
+    __value_of(task)
+  }
 }
 
 // Runs `body` with a group to start tasks in, and waits for every one of them: `Ok` with
@@ -49,6 +57,17 @@ pub f group<E>(body: f(Group<E>): _) = {
 f __watch<V, E>(g: Group<E>, task: Task<Result<V, E>>) = match task.await {
   Result::Ok { value } => g.finished.send(true),
   Result::Err { error } => g.failed.send(error),
+}
+
+// `task`'s `Ok` value. On `Err` it waits for good, on a channel nothing sends to, until the
+// failing group cancels it.
+f __value_of<V, E>(task: Task<Result<V, E>>) = match task.await {
+  Result::Ok { value } => value,
+  Result::Err { error } => {
+    let nothing: Channel<boolean> = channel()
+    let _ = nothing.recv().await
+    __value_of(task).await
+  },
 }
 
 f __run_group(g, body) = {

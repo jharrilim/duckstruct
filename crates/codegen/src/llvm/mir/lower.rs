@@ -990,22 +990,14 @@ impl Lowerer<'_, '_> {
       return Ok(func);
     }
     let body_kind = b.kind(result);
-    let dbg_shape = |k: Kind| match k {
-      Kind::Object(id) => format!("{:?}", self.generator.shape(id).fields),
-      _ => String::new(),
-    };
-    let dbg = format!(
-      "{} vs {}",
-      dbg_shape(body_kind),
-      declared.map(dbg_shape).unwrap_or_default()
-    );
     let mismatch = || {
       format!(
-        "LLVM backend: body of `{}` gives {}, not its declared return type {} DBG {}",
+        "LLVM backend: body of `{}` gives {}, not its declared return type {}",
         llvm_name,
-        body_kind,
-        declared.map(|d| d.to_string()).unwrap_or_default(),
-        dbg
+        debug_kind(self.generator, body_kind, 0),
+        declared
+          .map(|d| debug_kind(self.generator, d, 0))
+          .unwrap_or_default(),
       )
     };
     let (result, ret) = match declared {

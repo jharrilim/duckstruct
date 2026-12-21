@@ -245,7 +245,7 @@ structs: live=0 allocations=0 bytes=0
 sync_given_tasks: live=0 allocations=136 bytes=5592
 sync_running_task_native: live=0 allocations=12 bytes=500
 task_cancel: live=0 allocations=109 bytes=4267
-task_group: live=0 allocations=699 bytes=32337
+task_group: live=0 allocations=1024 bytes=47314
 task_types: live=0 allocations=119 bytes=6799
 time_dates: live=0 allocations=5443 bytes=199536
 top_level_redefinition: live=0 allocations=0 bytes=0

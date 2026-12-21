@@ -23,3 +23,14 @@ closed y
 took longer than 20 ms
 false
 closed too late
+spawned done
+closed spawned
+Result::Ok { value: "spawned 4" }
+closed spawned broken
+closed bystander
+Result::Err { error: Problem { why: "spawned broken failed" } }
+unawaited done
+closed unawaited
+Result::Ok { value: "spawned only" }
+spawned too late, cancelled
+closed spawned too late

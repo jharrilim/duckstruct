@@ -140,6 +140,17 @@ print(group(f(g: Group<Failed>) {
 }).await)   // Result::Ok { value: "all done" }
 ```
 
+When the block needs a task's value, [`spawn`](../reference/task/#groupspawn) puts the task in
+the group and returns a task for its `Ok` value. If it fails, the group fails, so the block
+only handles success:
+
+```duckstruct nocheck
+print(group(f(g: Group<Failed>) {
+  let file = g.spawn(step("download"))
+  "resized " + file.await
+}).await)   // Result::Ok { value: "resized download" }
+```
+
 ## Sending values between tasks
 
 A [channel](../reference/task/#channel-1) is where tasks send each other values: one task

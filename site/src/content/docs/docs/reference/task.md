@@ -140,6 +140,8 @@ with.
 - **Cancelling the group cancels everything in it**: inside a `within` that runs out of time,
   for one.
 - **`body` can be async or not.** It runs to its end before the group waits for the rest.
+- **`body` can wait for a task's value** by putting it in the group with
+  [`spawn`](#groupspawn) rather than [`start`](#groupstart).
 
 ```duckstruct
 use task::{ group, Group }
@@ -303,6 +305,44 @@ Group<E>
 
 The tasks a [`group`](#group)'s block starts in it, whose errors are `E`. A `group` makes
 one and passes it to its block.
+
+#### `Group.spawn`
+
+```duckstruct nocheck
+f spawn(self, task: Task<Result<V, E>>): Task<V>
+```
+
+Puts `task` in the group, as [`start`](#groupstart) does, and returns a task for its `Ok`
+value, to await in the block.
+
+- **When `task` ends with `Err`, the returned task never ends.** The group is failing then,
+  and cancels the block that awaits it, so the block only has to handle success.
+- **The group waits for `task` either way**, whether the returned task is awaited or not.
+
+```duckstruct
+use task::{ group, Group }
+use time::{ sleep }
+
+struct FetchError { url: string }
+struct User { name: string }
+
+f fetch_user(id: number): Task<Result<User, FetchError>> = {
+  sleep(10).await
+  Result::Ok { value: User { name: "Ann" } }
+}
+
+f log_visit(id: number): Task<Result<boolean, FetchError>> = {
+  sleep(5).await
+  Result::Ok { value: true }
+}
+
+print(group(f(g: Group<FetchError>) {
+  let user = g.spawn(fetch_user(1))
+  g.start(log_visit(1))
+  "hello " + user.await.name
+}).await)
+// Result::Ok { value: "hello Ann" }
+```
 
 #### `Group.start`
 
