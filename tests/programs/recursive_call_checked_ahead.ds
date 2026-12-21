@@ -60,3 +60,39 @@ f one(text: string, at: number): Got =
 
 print(one("aab" + input.start, 0))
 print(one(("aa" + input.start).slice(0, 2), 0))
+
+// The same without declared results: what the call to itself gives is worked out where the
+// function is defined, by checking its body again until a guess for it is what it gives.
+// It gave a type that wasn't known, which a `match` around it left out, so `count_up` gave
+// only `Option::None`.
+f bare_first_above(n: number) = match bare_count_up(n) {
+  Option::Some { value } => Option::Some { value: value * 10 },
+  Option::None => Option::None,
+}
+
+f bare_count_up(n: number) = match n {
+  0 => Option::None,
+  _ => if n > 3 { Option::Some { value: n } } else { bare_count_up(n + 1) },
+}
+
+print(bare_first_above(input.start))
+print(bare_first_above(input.start - 1))
+
+f bare_waited(n: number) = {
+  sleep(1).await
+  match n {
+    0 => Option::None,
+    _ => if n > 3 { Option::Some { value: n } } else { bare_waited(n + 1).await },
+  }
+}
+
+print(bare_waited(input.start).await)
+
+// Two that call each other: each is checked inside a check of the other, which keeps its
+// guess. (Natively, the `Option::Some` `even` gives was taken for `odd`'s `Option::None`,
+// which stopped the program.)
+f even(n: number) = match n { 0 => Option::Some { value: true }, _ => odd(n - 1) }
+f odd(n: number) = match n { 0 => Option::None, _ => even(n - 1) }
+
+print(even(input.start + 3))
+print(even(input.start + 2))

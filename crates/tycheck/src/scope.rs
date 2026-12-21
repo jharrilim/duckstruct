@@ -36,6 +36,9 @@ pub struct Later {
   /// What a call to it gives, from its declared result, while its body is being checked: a
   /// call from inside (a recursive one, perhaps through others) gives that.
   declared: RefCell<Option<Ty>>,
+  /// Whether a call to it from inside its body was met while the body was checked (see
+  /// `TyCheck::infer_function`, which checks the body again with a guess for what it gives).
+  called_inside: Cell<bool>,
 }
 
 /// The definition a [`Later`] function has now.
@@ -55,6 +58,7 @@ impl Later {
       hidden,
       def: Cell::new(None),
       declared: RefCell::new(None),
+      called_inside: Cell::new(false),
     })
   }
 
@@ -63,9 +67,27 @@ impl Later {
     *self.declared.borrow_mut() = ty;
   }
 
-  /// What a call to it gives while its body is being checked, if it declares that.
+  /// What a call to it gives while its body is being checked, if it declares that (or, for
+  /// one that doesn't, the guess its body is being checked with).
   pub fn declared(&self) -> Option<Ty> {
     self.declared.borrow().clone()
+  }
+
+  /// A call to it from inside its body, while the body is being checked: what the call
+  /// gives, if that's known (see `declared`).
+  pub fn called_inside(&self) -> Option<Ty> {
+    self.called_inside.set(true);
+    self.declared()
+  }
+
+  /// Says whether a call to it from inside its body was met (see `take_called_inside`).
+  pub fn set_called_inside(&self, called: bool) {
+    self.called_inside.set(called);
+  }
+
+  /// Whether a call to it from inside its body was met since this was last asked.
+  pub fn take_called_inside(&self) -> bool {
+    self.called_inside.replace(false)
   }
 
   /// Says what it's defined as, for one no block has further down: that one says itself.
@@ -465,6 +487,7 @@ impl Scope {
           hidden: hidden.map(Into::into),
           def: Cell::new(None),
           declared: RefCell::new(None),
+          called_inside: Cell::new(false),
         });
         pending.insert(name, later);
       }

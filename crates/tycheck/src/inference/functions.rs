@@ -299,6 +299,12 @@ impl TyCheck {
     }
     scope.define_args(&params);
     self.report_default_problems(body);
+    // A check of this function inside a check of it (checked ahead for a function its body
+    // calls): what that one guesses its call to itself gives (see below), which this one
+    // starts from, and puts back when it's done.
+    let outer = own
+      .as_ref()
+      .map(|own| (own.declared(), own.take_called_inside()));
     // What a call from inside gives, while the body is checked: what it declares (as written,
     // which is a task for an async function), if that names no type parameter. What resolving
     // it reports is reported again below.
@@ -309,7 +315,66 @@ impl TyCheck {
       let known = !matches!(written, Ty::Error | Ty::Generic) && !Self::mentions_param(&written);
       own.declare(known.then_some(written));
     }
+    let reported = self.diagnostics.bundle.items.len();
+    let logged = self.ahead_log.len();
     let (mut body_idx, mut body_ty) = self.infer_function_body(scope, body, module_map);
+    // A function that calls itself and doesn't declare what it gives: the call inside gave
+    // a type that isn't known, which a `match` around it leaves out (`match n { 0 =>
+    // Option::None, _ => f(n - 1) }` would give only `Option::None`). So the body is checked
+    // again with what it gave as the call's guess, until the guess is what it gives. When
+    // that doesn't settle, or a guess makes errors the check without one didn't (it can be
+    // too narrow: a parameter's type learned from its uses, say), the body is checked as it
+    // was, with the call unknown.
+    let errors = |checker: &Self| {
+      checker.diagnostics.bundle.items[reported..]
+        .iter()
+        .filter(|d| d.is_error())
+        .count()
+    };
+    let unguessed_errors = errors(self);
+    let mut recursive_result = None;
+    let mut called_inside = false;
+    if let (Some(own), None) = (&own, ret.as_ref()) {
+      let call_ty = |checker: &Self, idx: &TypedDatabaseIdx, ty: &Ty| {
+        if checker.ty_db.contains_await(idx) {
+          Ty::Task(Box::new(ty.clone()))
+        } else {
+          ty.clone()
+        }
+      };
+      let mut tries = 0;
+      while own.take_called_inside() && !matches!(body_ty, Ty::Generic | Ty::Error) {
+        called_inside = true;
+        let gives = call_ty(self, &body_idx, &body_ty);
+        let guess = own.declared();
+        if guess.as_ref().is_some_and(|g| g.type_eq(&gives)) && errors(self) <= unguessed_errors {
+          recursive_result = Some(gives);
+          break;
+        }
+        if tries == MAX_RECURSIVE_GUESSES || errors(self) > unguessed_errors {
+          own.declare(None);
+          self.diagnostics.bundle.items.truncate(reported);
+          self.forget_ahead_since(logged);
+          (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+          break;
+        }
+        tries += 1;
+        // (Two tasks are joined as one of either value, as `union_of` doesn't join them.)
+        own.declare(Some(match (guess, gives) {
+          (Some(Ty::Task(g)), Ty::Task(t)) => Ty::Task(Box::new(g.union_of(&t))),
+          (Some(g), gives) => g.union_of(&gives),
+          (None, gives) => gives,
+        }));
+        self.diagnostics.bundle.items.truncate(reported);
+        self.forget_ahead_since(logged);
+        (body_idx, body_ty) = self.infer_function_body(scope, body, module_map);
+      }
+    }
+    if let (Some(own), Some((guess, outer_called))) = (&own, outer) {
+      called_inside |= own.take_called_inside();
+      own.declare(guess);
+      own.set_called_inside(outer_called || called_inside);
+    }
     // `f name(...): Type`: the body must produce that type. When the body's type isn't
     // known here, the function is taken to return the declared type.
     // A declared result written with type parameters, checked at each call against what
@@ -469,9 +534,16 @@ impl TyCheck {
     if let Some(ret) = declared_ret {
       self.declared_ret_types.insert(idx, ret);
     }
+    if let Some(ty) = recursive_result {
+      self.recursive_results.insert(idx, ty);
+    }
     idx
   }
 }
+
+/// How many times a function that calls itself is checked again with a better guess for
+/// what the call gives (see `infer_function`), before it's taken not to settle.
+const MAX_RECURSIVE_GUESSES: usize = 4;
 
 impl TyCheck {
   /// What each function with a declared result declares (its value, for an async one), by

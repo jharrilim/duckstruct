@@ -191,6 +191,11 @@ pub struct TyCheck {
   /// Functions defined further down being checked ahead of a call to them (see
   /// `call_ahead`), so two that call each other don't check each other forever.
   checking_ahead: Vec<DatabaseIdx>,
+  /// What a call gives to each function that calls itself and doesn't declare its result,
+  /// worked out where it's defined (see `infer_function`): a call that isn't followed (one
+  /// with an unknown argument, inside a call to it) gives that, rather than a type that
+  /// isn't known, which a `match` around the call would leave out.
+  recursive_results: FxHashMap<TypedDatabaseIdx, Ty>,
   /// What checking ahead found, so a later function is checked once however many calls
   /// to it there are (rather than once per call, which takes exponential time for
   /// functions that each call the next one twice): its definition, keyed by where its
@@ -199,6 +204,10 @@ pub struct TyCheck {
   /// a block checked again (in a call with other arguments) may give other types.
   ahead_defs: FxHashMap<(DatabaseIdx, usize), TypedDatabaseIdx>,
   ahead_calls: FxHashMap<(DatabaseIdx, usize, String), Ty>,
+  /// What was put in `ahead_defs` and `ahead_calls`, in order: a function whose body is
+  /// checked again (see `infer_function`) forgets what checking it before found ahead, as
+  /// that was found with an earlier guess for what its call to itself gives.
+  ahead_log: Vec<(DatabaseIdx, usize, Option<String>)>,
   /// Calls through a variable holding a computed function value (a call's result, a
   /// lambda, a block), keyed by the call, with the variable reference to call through.
   /// The call itself is typed by following the variable's definition, so its `def` is
@@ -360,6 +369,8 @@ impl TyCheck {
       try_scopes: vec![tries::TryScope::top_level()],
       loop_scopes: Vec::new(),
       declared_ret_types: FxHashMap::default(),
+      recursive_results: FxHashMap::default(),
+      ahead_log: Vec::new(),
       enum_variants,
       trait_names,
       struct_fields: FxIndexMap::default(),
@@ -1584,13 +1595,18 @@ impl TyCheck {
       return ty.clone();
     }
     if self.checking_ahead.contains(&value) {
-      // A call met while checking it ahead (it calls itself): what it declares, if it does.
+      // A call met while checking it ahead (it calls itself): what it declares, if it does,
+      // or what checking its definition found it gives.
       // Unknown, a `match` around the call would take only its other cases' type, and the
       // caller checked meanwhile would keep that.
       return self
         .ahead_defs
         .get(&(value, depth))
-        .and_then(|def| self.declared_call_ty(def))
+        .and_then(|def| {
+          self
+            .declared_call_ty(def)
+            .or_else(|| self.recursive_results.get(def).cloned())
+        })
         .unwrap_or(Ty::Generic);
     }
     self.checking_ahead.push(value);
@@ -1618,6 +1634,7 @@ impl TyCheck {
         let def = block.def(name);
         if let Some(def) = def {
           self.ahead_defs.insert((value, depth), def);
+          self.ahead_log.push((value, depth, None));
         }
         def
       }
@@ -1633,6 +1650,9 @@ impl TyCheck {
     self.diagnostics.bundle.items.truncate(reported);
     self.local_shadows = shadows;
     self.checking_ahead.pop();
+    self
+      .ahead_log
+      .push((call_key.0, call_key.1, Some(call_key.2.clone())));
     self.ahead_calls.insert(call_key, ty.clone());
     self.note_ahead(&start);
     ty
@@ -1662,6 +1682,21 @@ impl TyCheck {
   pub(super) fn forget_ahead(&mut self, depth: usize) {
     self.ahead_defs.retain(|(_, d), _| *d < depth);
     self.ahead_calls.retain(|(_, d, _), _| *d < depth);
+    self.ahead_log.retain(|(_, d, _)| *d < depth);
+  }
+
+  /// Forgets what checking ahead found since `ahead_log` was `logged` long.
+  pub(super) fn forget_ahead_since(&mut self, logged: usize) {
+    for (value, depth, args) in self.ahead_log.split_off(logged.min(self.ahead_log.len())) {
+      match args {
+        None => {
+          self.ahead_defs.remove(&(value, depth));
+        }
+        Some(args) => {
+          self.ahead_calls.remove(&(value, depth, args));
+        }
+      }
+    }
   }
 
   /// `name`, a function defined further down, used by code that runs before it.
@@ -2203,8 +2238,13 @@ impl TyCheck {
         if let Some(Unfinished { function, block }) = unfinished {
           let ty = match block {
             Some(depth) => self.call_ahead(scope, &function, depth, args, ast, module_map),
-            // Its own body (or one it calls) calling it: what it declares, if it does.
-            None => function.declared().unwrap_or(Ty::Generic),
+            // Its own body (or one it calls) calling it: what it declares, if it does, or
+            // the guess its body is being checked with (see `infer_function`). A check that
+            // took a guess can't stand for another call.
+            None => {
+              self.repeats.note_one_off();
+              function.called_inside().unwrap_or(Ty::Generic)
+            }
           };
           let ret_idx = self.ty_db.alloc(TypedExpr::VariableRef {
             var: var.clone(),
@@ -2486,7 +2526,10 @@ impl TyCheck {
         self.note_followed(*lhs, !all_args_known, depth);
         if over_budget || (depth > 0 && (!all_args_known || depth >= MAX_CONSTANT_INLINE_DEPTH)) {
           let ret_idx = self.ty_db.alloc(TypedExpr::Unresolved);
-          let ty = self.declared_call_ty(lhs).unwrap_or(Ty::Generic);
+          let ty = self
+            .declared_call_ty(lhs)
+            .or_else(|| self.recursive_results.get(lhs).cloned())
+            .unwrap_or(Ty::Generic);
           let is_task = matches!(ty, Ty::Task(_));
           let call = self.ty_db.alloc(TypedExpr::FunctionCall {
             args: args.clone(),
