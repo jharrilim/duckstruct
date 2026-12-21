@@ -282,6 +282,78 @@ error[parse::byte_literal]: a value can't go in a byte literal
 error: could not compile `main.ds` due to 1 error
 
 
+==== string with an unknown escape
+error[parse::string_literal]: a string has no `\d` escape
+ --> main.ds:1:12
+  |
+1 | let a = "C:\data"
+  |            ^^ unknown escape
+  |
+  = help: the escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\$`, `\xNN` (to `\x7f`) and `\u{N}`; write `\\d` for a backslash and `d`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== unknown escape in a string with a value
+error[parse::string_literal]: a string has no `\q` escape
+ --> main.ds:2:15
+  |
+2 | let a = "${n} \q"
+  |               ^^ unknown escape
+  |
+  = help: the escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"`, `\$`, `\xNN` (to `\x7f`) and `\u{N}`; write `\\q` for a backslash and `q`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== string with a short hex escape
+error[parse::string_literal]: `\x` needs two hex digits
+ --> main.ds:1:10
+  |
+1 | let a = "\x4"
+  |          ^^^ not a character
+  |
+  = help: write an ASCII character from `\x00` to `\x7f`, or `\u{N}` for any other
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== string with a hex escape past ASCII
+error[parse::string_literal]: `\xe9` isn't a character in a string
+ --> main.ds:1:13
+  |
+1 | let a = "caf\xe9"
+  |             ^^^^ past `\x7f`
+  |
+  = help: a string is UTF-8, where `\x80` to `\xff` aren't characters on their own: write `\u{e9}` for U+00E9, or put the byte in a byte literal, `b"\xe9"`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== string with a bad unicode escape
+error[parse::string_literal]: `\u` needs one to six hex digits in braces
+ --> main.ds:1:10
+  |
+1 | let a = "\u00e9"
+  |          ^^ not a character
+  |
+  = help: write a character as `\u{N}`, like `\u{e9}` for `é`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== string with a surrogate unicode escape
+error[parse::string_literal]: `\u{d800}` isn't a Unicode character
+ --> main.ds:1:10
+  |
+1 | let a = "\u{d800}"
+  |          ^^^^^^^^ not a character
+  |
+  = help: a character is from `\u{0}` to `\u{10ffff}`, other than `\u{d800}` to `\u{dfff}`
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== adding a boolean
 error[type::operand]: cannot add a `boolean` to a `number`
  --> main.ds:1:7

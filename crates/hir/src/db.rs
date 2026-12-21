@@ -69,6 +69,9 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong in byte literals (a bad escape, a `${`), which the checker reports.
   byte_problems: Vec<ast::expr::ByteProblem>,
+  /// What's wrong in strings' text (an escape a string doesn't have), which the checker
+  /// reports.
+  string_problems: Vec<ast::expr::StrProblem>,
   /// What's wrong in regex literals' patterns, each with the range of the character it's
   /// at, which the checker reports.
   regex_problems: Vec<(TextRange, crate::regex::RegexProblem)>,
@@ -463,6 +466,11 @@ impl Database {
   /// What's wrong in the program's byte literals.
   pub fn byte_problems(&self) -> &[ast::expr::ByteProblem] {
     &self.byte_problems
+  }
+
+  /// What's wrong in the program's strings: a bad escape in each, at most.
+  pub fn string_problems(&self) -> &[ast::expr::StrProblem] {
+    &self.string_problems
   }
 
   /// What's wrong in the program's regex literals.
@@ -1411,8 +1419,9 @@ impl Database {
           self.exprs.alloc(Expr::Number { n, ty, ast })
         }
         ast::Expr::Interpolated(ast) => {
-          let pieces = ast
-            .parts()
+          let (parts, problems) = ast.parts();
+          self.string_problems.extend(problems);
+          let pieces = parts
             .into_iter()
             .map(|part| match part {
               ast::expr::Part::Text(t) => Piece::Text(t),
@@ -1424,10 +1433,13 @@ impl Database {
             span: ast.span(),
           })
         }
-        ast::Expr::StringLit(ast) => self.exprs.alloc(Expr::String {
-          s: ast.parse(),
-          ast,
-        }),
+        ast::Expr::StringLit(ast) => {
+          let s = ast.parse().unwrap_or_else(|problem| {
+            self.string_problems.push(problem);
+            String::new()
+          });
+          self.exprs.alloc(Expr::String { s, ast })
+        }
         ast::Expr::BytesLit(ast) => {
           let bytes = ast.parse().unwrap_or_else(|problem| {
             self.byte_problems.push(problem);

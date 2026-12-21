@@ -64,8 +64,17 @@ static void *pairs(int64_t n, size_t size) {
 
 #define LESS(a, b) ((a) < (b))
 #define MORE(a, b) ((a) > (b))
-#define TEXT_LESS(a, b) (strcmp(a, b) < 0)
-#define TEXT_MORE(a, b) (strcmp(a, b) > 0)
+// Strings in order as `<` puts them: byte by byte, unsigned, by the length in each one's
+// header (the word before the characters), so a NUL inside one is a byte like any other.
+static int text_order(const char *a, const char *b) {
+  int64_t la = ((const int64_t *)a)[-2], lb = ((const int64_t *)b)[-2];
+  int64_t common = la < lb ? la : lb;
+  int c = common > 0 ? memcmp(a, b, (size_t)common) : 0;
+  return c != 0 ? c : (la > lb) - (la < lb);
+}
+
+#define TEXT_LESS(a, b) (text_order(a, b) < 0)
+#define TEXT_MORE(a, b) (text_order(a, b) > 0)
 
 MERGE_SORT(numbers_up, Number, LESS)
 MERGE_SORT(numbers_down, Number, MORE)

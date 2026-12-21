@@ -88,6 +88,7 @@ pub enum Expr {
     ty: ast::num::NumTy,
     ast: ast::expr::Number,
   },
+  /// `"..."`. One with a bad escape (`db.string_problems`) is empty.
   String {
     s: String,
     ast: ast::expr::Str,

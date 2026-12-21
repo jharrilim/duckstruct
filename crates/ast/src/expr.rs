@@ -581,20 +581,13 @@ impl ByteStr {
 #[derive(Debug, Clone)]
 pub struct Str(SyntaxNode);
 impl Str {
-  /// The string's value: the text between the quotes, with its escapes replaced. `\n`, `\t`
-  /// and `\r` are a newline, a tab and a carriage return; `\\` and `\"` are a backslash and
-  /// a quote; any other escaped character stands for itself (`\q` is `q`, as in
-  /// JavaScript). There's no `\0`: the LLVM backend's strings are C strings, which a NUL
-  /// would cut short.
-  pub fn parse(&self) -> String {
+  /// The string's value: the text between the quotes, with its escapes replaced (see
+  /// [`unescape`]), or the first escape that isn't one.
+  pub fn parse(&self) -> Result<String, StrProblem> {
     let token = self.0.first_token().unwrap();
-    let inner = token
-      .text()
-      .strip_prefix('"')
-      .unwrap()
-      .strip_suffix('"')
-      .unwrap();
-    unescape(inner)
+    let start = token.text_range().start() + syntax::TextSize::from(1);
+    let inner = token.text().strip_prefix('"').unwrap();
+    unescape_at(inner.strip_suffix('"').unwrap_or(inner), start)
   }
 
   pub fn span(&self) -> TextRange {
@@ -602,24 +595,130 @@ impl Str {
   }
 }
 
-/// A string's text with its escapes replaced (see [`Str::parse`]).
-pub fn unescape(inner: &str) -> String {
+/// What's wrong in a string's text, and where: the range of the escape, in the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrProblem {
+  pub span: TextRange,
+  pub reason: StrProblemKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StrProblemKind {
+  /// `\x` without two hex digits after it.
+  BadHex,
+  /// `\x80` to `\xff`: not a character on its own in UTF-8 (the byte it gives).
+  HexNotAscii(u8),
+  /// `\u` without `{`, one to six hex digits, and `}` after it.
+  BadUnicode,
+  /// `\u{d800}` or `\u{110000}`: a number that isn't a Unicode scalar value.
+  NotAChar(u32),
+  /// An escape a string doesn't have (`\q`).
+  UnknownEscape(char),
+}
+
+/// A string's text with its escapes replaced:
+///
+/// | escape | character |
+/// |---|---|
+/// | `\n`, `\t`, `\r` | newline, tab, carriage return |
+/// | `\0` | NUL (U+0000) |
+/// | `\\`, `\"`, `\$` | `\`, `"`, `$` (`\${` is text, not a value) |
+/// | `\xNN` | the character U+00NN, from `\x00` to `\x7f` (ASCII) |
+/// | `\u{N}` | the character U+N, one to six hex digits, any Unicode scalar value |
+///
+/// Any other escape is an error, the first one found: positions are byte offsets into
+/// `inner`. (A byte literal's escapes are the same but for `\u`, with `\xNN` up to `\xff`:
+/// see [`ByteStr::parse`].)
+pub fn unescape(inner: &str) -> Result<String, StrProblem> {
+  unescape_at(inner, syntax::TextSize::from(0))
+}
+
+/// [`unescape`] for text starting at `start` in the file, so a problem's span is the file's.
+pub fn unescape_at(inner: &str, start: syntax::TextSize) -> Result<String, StrProblem> {
+  let at = |from: usize, len: usize| {
+    let from = start + syntax::TextSize::try_from(from).unwrap();
+    TextRange::at(from, syntax::TextSize::try_from(len).unwrap())
+  };
+  let hex_digits = |from: usize, most: usize| -> &str {
+    let rest = &inner[from..];
+    let n = rest
+      .bytes()
+      .take(most)
+      .take_while(u8::is_ascii_hexdigit)
+      .count();
+    &rest[..n]
+  };
   let mut out = String::with_capacity(inner.len());
-  let mut chars = inner.chars();
-  while let Some(c) = chars.next() {
+  let mut chars = inner.char_indices();
+  while let Some((i, c)) = chars.next() {
     if c != '\\' {
       out.push(c);
       continue;
     }
-    match chars.next() {
-      Some('n') => out.push('\n'),
-      Some('t') => out.push('\t'),
-      Some('r') => out.push('\r'),
-      Some(other) => out.push(other),
-      None => {}
+    // A backslash at the very end can only be one the lexer read past (an unclosed
+    // string), which is reported as that.
+    let Some((_, e)) = chars.next() else {
+      break;
+    };
+    match e {
+      'n' => out.push('\n'),
+      't' => out.push('\t'),
+      'r' => out.push('\r'),
+      '0' => out.push('\0'),
+      '\\' | '"' | '$' => out.push(e),
+      'x' => {
+        let hex = hex_digits(i + 2, 2);
+        if hex.len() != 2 {
+          return Err(StrProblem {
+            span: at(i, 2 + hex.len()),
+            reason: StrProblemKind::BadHex,
+          });
+        }
+        let b = u8::from_str_radix(hex, 16).unwrap();
+        if b > 0x7f {
+          return Err(StrProblem {
+            span: at(i, 4),
+            reason: StrProblemKind::HexNotAscii(b),
+          });
+        }
+        out.push(b as char);
+        chars.next();
+        chars.next();
+      }
+      'u' => {
+        let bad = |len| StrProblem {
+          span: at(i, len),
+          reason: StrProblemKind::BadUnicode,
+        };
+        if !inner[i + 2..].starts_with('{') {
+          return Err(bad(2));
+        }
+        let hex = hex_digits(i + 3, 6);
+        if hex.is_empty() || !inner[i + 3 + hex.len()..].starts_with('}') {
+          return Err(bad(3 + hex.len()));
+        }
+        let n = u32::from_str_radix(hex, 16).unwrap();
+        let Some(ch) = char::from_u32(n) else {
+          return Err(StrProblem {
+            span: at(i, 4 + hex.len()),
+            reason: StrProblemKind::NotAChar(n),
+          });
+        };
+        out.push(ch);
+        // `{`, the digits and `}`: all ASCII, one char each.
+        for _ in 0..hex.len() + 2 {
+          chars.next();
+        }
+      }
+      other => {
+        return Err(StrProblem {
+          span: at(i, 1 + other.len_utf8()),
+          reason: StrProblemKind::UnknownEscape(other),
+        })
+      }
     }
   }
-  out
+  Ok(out)
 }
 
 /// `"text ${value} text"`: a string with values in it.
@@ -636,9 +735,11 @@ pub enum Part {
 }
 
 impl Interpolated {
-  /// The text and values in order. Empty text is left out.
-  pub fn parts(&self) -> Vec<Part> {
+  /// The text and values in order, and the first bad escape in each piece of text (a
+  /// piece with one is left out). Empty text is left out.
+  pub fn parts(&self) -> (Vec<Part>, Vec<StrProblem>) {
     let mut parts = Vec::new();
+    let mut problems = Vec::new();
     // Whether a `${` has been met that no value has filled yet.
     let mut awaiting = false;
     for child in self.0.children_with_tokens() {
@@ -655,9 +756,12 @@ impl Interpolated {
             parts.push(Part::Value(None));
           }
           awaiting = t.kind() != SyntaxKind::StringEnd;
-          let inner = unescape(inner.unwrap_or(""));
-          if !inner.is_empty() {
-            parts.push(Part::Text(inner));
+          // Each piece starts with one character before its text: `"` or `}`.
+          let start = t.text_range().start() + syntax::TextSize::from(1);
+          match unescape_at(inner.unwrap_or(""), start) {
+            Ok(inner) if !inner.is_empty() => parts.push(Part::Text(inner)),
+            Ok(_) => {}
+            Err(problem) => problems.push(problem),
           }
         }
         SyntaxElement::Node(n) => {
@@ -673,7 +777,7 @@ impl Interpolated {
     if awaiting {
       parts.push(Part::Value(None));
     }
-    parts
+    (parts, problems)
   }
 
   pub fn span(&self) -> TextRange {
@@ -1573,5 +1677,56 @@ fn item_label(item: &SyntaxNode) -> String {
       }
       _ => item.text().to_string(),
     },
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{unescape, StrProblemKind};
+  use syntax::{TextRange, TextSize};
+
+  fn problem(text: &str) -> (StrProblemKind, std::ops::Range<u32>) {
+    let p = unescape(text).unwrap_err();
+    let r: TextRange = p.span;
+    (p.reason, u32::from(r.start())..u32::from(r.end()))
+  }
+
+  #[test]
+  fn escapes_give_their_characters() {
+    assert_eq!(unescape(r#"a\nb\tc\rd"#).unwrap(), "a\nb\tc\rd");
+    assert_eq!(unescape(r#"\\ \" \$ \${x}"#).unwrap(), "\\ \" $ ${x}");
+    assert_eq!(unescape(r"ustar\0").unwrap(), "ustar\0");
+    assert_eq!(unescape(r"\x00\x41\x7f").unwrap(), "\0A\x7f");
+    assert_eq!(
+      unescape(r"\u{0}\u{e9}\u{1F986}\u{10ffff}").unwrap(),
+      "\0é🦆\u{10ffff}"
+    );
+    assert_eq!(unescape("é🦆").unwrap(), "é🦆");
+  }
+
+  #[test]
+  fn other_escapes_are_problems_where_they_are() {
+    assert_eq!(problem(r"ab\q"), (StrProblemKind::UnknownEscape('q'), 2..4));
+    assert_eq!(problem(r"\é"), (StrProblemKind::UnknownEscape('é'), 0..3));
+    assert_eq!(problem(r"\x4"), (StrProblemKind::BadHex, 0..3));
+    assert_eq!(problem(r"\xg0"), (StrProblemKind::BadHex, 0..2));
+    assert_eq!(problem(r"é\x80"), (StrProblemKind::HexNotAscii(0x80), 2..6));
+    assert_eq!(problem(r"\u00e9"), (StrProblemKind::BadUnicode, 0..2));
+    assert_eq!(problem(r"\u{}"), (StrProblemKind::BadUnicode, 0..3));
+    assert_eq!(problem(r"\u{1234567}"), (StrProblemKind::BadUnicode, 0..9));
+    assert_eq!(
+      problem(r"\u{d800}"),
+      (StrProblemKind::NotAChar(0xd800), 0..8)
+    );
+    assert_eq!(
+      problem(r"\u{110000}"),
+      (StrProblemKind::NotAChar(0x110000), 0..10)
+    );
+  }
+
+  #[test]
+  fn problems_are_placed_in_the_file() {
+    let p = super::unescape_at(r"x\q", TextSize::from(10)).unwrap_err();
+    assert_eq!(p.span, TextRange::at(TextSize::from(11), TextSize::from(2)));
   }
 }

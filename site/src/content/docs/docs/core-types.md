@@ -10,9 +10,8 @@ can write them when you want to; see [Type Annotations](../type-annotations/).)
 ## Numbers, strings and booleans
 
 A whole number written without a decimal point (`42`) is an `i32`, and one with a
-decimal point (`0.5`) is an `f64`. Strings are written in double quotes, with `\n`
-(newline), `\t` (tab), `\"` (a quote) and `\\` (a backslash) as escapes. Booleans are
-`true` and `false`.
+decimal point (`0.5`) is an `f64`. Strings are written in double quotes, with the
+escapes below. Booleans are `true` and `false`.
 
 ```duckstruct
 let half = 0.5
@@ -27,6 +26,30 @@ print(big)     // true
 
 Numbers print the way JavaScript prints them (`3.5`, `120`,
 `0.30000000000000004`), with either backend.
+
+### Escapes
+
+A backslash in a string starts an escape:
+
+| Escape | Character |
+| --- | --- |
+| `\n`, `\t`, `\r` | A newline, a tab, a carriage return |
+| `\0` | NUL, the character 0 |
+| `\\`, `\"`, `\$` | A backslash, a quote, a `$` that doesn't start a value |
+| `\xNN` | The ASCII character with the hex code `NN`, from `\x00` to `\x7f` |
+| `\u{N}` | The Unicode character `N`, one to six hex digits, from `\u{0}` to `\u{10ffff}` |
+
+Any other escape is a compile error, pointing at it: `"C:\data"` is a mistake, not a
+backslash and a `d`, so write `"C:\\data"`. A string is UTF-8, so `\x80` to `\xff` are
+errors too (alone they aren't characters): write `\u{e9}` for `é`, or use a
+[byte literal](#bytes) for raw bytes. A NUL is a character like any other, in both backends.
+
+```duckstruct
+print("say \"hi\"")                        // say "hi"
+print("\x41\u{e9}\u{1F986}")              // Aé🦆
+print("ustar\0".length())                 // 6
+print("\0".to_bytes().to_array())          // [0]
+```
 
 ### Number types
 
@@ -136,8 +159,8 @@ print(accented[0])        // 195
 print(request + empty == request)   // true
 ```
 
-A byte literal has a string's escapes, plus `\0` and `\xNN` for any byte, from `\x00`
-to `\xff`. Other characters give their UTF-8 bytes. Any other escape is an error, since
+A byte literal has a string's [escapes](#escapes), but `\xNN` is any byte, from `\x00`
+to `\xff`, and there's no `\u{N}`. Other characters give their UTF-8 bytes. Any other escape is an error, since
 a typo in binary data shouldn't quietly become a different byte, and so is `${...}`:
 join bytes with `+` instead. (`b "x"`, with a space, is a name `b` and then a string.)
 

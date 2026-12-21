@@ -42,7 +42,8 @@ need no type tags at run time.
 
 Every counted block holds its count. A string's or an array's block starts with a small
 header: its count, its length and its capacity. The value points just past the header,
-so a string is still a C string that `printf` can read.
+so a string still ends in a NUL for the C library. What reads a string goes by the length,
+though, since a string can hold a NUL of its own (`"a\0b"`).
 
 ## Where counts change
 

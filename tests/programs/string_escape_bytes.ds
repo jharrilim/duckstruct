@@ -1,0 +1,46 @@
+// Each escape a string has, by its length and its bytes: once as written, which the
+// checker works out, and once joined onto a string decoded when the program runs, which
+// each backend's own strings have to get right. A NUL is a character like any other: it
+// doesn't end a string, in comparing, searching, splitting, sorting or printing.
+struct Input { empty: string }
+let { empty } = match Input::decode("{\"empty\": \"\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { empty: "?" },
+}
+
+let escapes = [
+  "\n", "\t", "\r", "\0", "\\", "\"", "\$", "\${x}",
+  "\x00", "\x41", "\x7f", "\u{0}", "\u{41}", "\u{e9}", "\u{20ac}", "\u{1F986}", "\u{10ffff}",
+  "ustar\0", "a\0b\0",
+]
+for s in escapes {
+  print(s.length())
+  print(s.to_bytes().to_array())
+}
+for s in escapes {
+  let t = empty + s
+  print(t.length())
+  print(t.to_bytes().to_array())
+}
+
+// In a string with a value in it, the text has the same escapes.
+let n = escapes.length() - 18
+print("\0${n}\x41\u{e9}\0".to_bytes().to_array())
+print("\0${empty}\x41\u{e9}\0".to_bytes().to_array())
+
+// What reads a string goes by its length, not by where a NUL is.
+let s = empty + "a\0b"
+print(s == empty + "a\0c")
+print(s == "a\0b")
+print(s < empty + "a\0c")
+print(s > empty + "a")
+print(s.contains("\0b"))
+print(s.index_of("b"))
+print(s.starts_with("a\0") && s.ends_with("\0b"))
+print(s.split("\0"))
+print(s.replace("\0", "-"))
+print(s.slice(1, 3).to_bytes().to_array())
+print([empty + "b", s, empty + "a\0a", empty + "a"].sort().join("|").to_bytes().to_array())
+print(["a\0b", "a\0a"].contains(empty + "a\0a"))
+print([:].set(s, 1).set(empty + "a\0c", 2).length())
+print("[" + s + "]")

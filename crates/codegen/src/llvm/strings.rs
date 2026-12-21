@@ -1,23 +1,14 @@
 //! String operations for the LLVM backend. Strings are NUL-terminated byte pointers into
-//! counted blocks (see `rc`): comparisons via `strcmp`, and literals as static blocks,
-//! never freed. `+` is in `updates`.
+//! counted blocks (see `rc`), whose header has the length: a string can hold a NUL of its
+//! own (`"\0"`), so what reads one goes by that length, never by `strlen`. Comparisons
+//! are by `memcmp`, and literals are static blocks, never freed. `+` is in `updates`.
 
 use super::mir::CmpOp;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
-use inkwell::types::FunctionType;
 use inkwell::values::{FunctionValue, IntValue, PointerValue, ValueKind};
-use inkwell::{AddressSpace, IntPredicate};
-
-/// The libc function `name`, declaring it with `ty` if the module doesn't have it yet.
-fn libc_fn<'ctx>(module: &Module<'ctx>, name: &str, ty: FunctionType<'ctx>) -> FunctionValue<'ctx> {
-  module.get_function(name).unwrap_or_else(|| {
-    let f = module.add_function(name, ty, None);
-    f.set_linkage(Linkage::External);
-    f
-  })
-}
+use inkwell::IntPredicate;
 
 fn call_returning<'ctx>(
   builder: &Builder<'ctx>,
@@ -37,17 +28,17 @@ fn call_returning<'ctx>(
   }
 }
 
-/// Compare two strings byte by byte, like `strcmp`.
+/// Compare two strings byte by byte, as `strcmp` would if a string could hold a NUL: by
+/// their header's lengths (`Rc::str_cmp`), so a NUL inside one is a character like any
+/// other (`"a\0b"` and `"a\0c"` differ).
 pub(crate) fn compare<'ctx>(
-  context: &'ctx Context,
-  module: &Module<'ctx>,
+  rc: &super::rc::Rc<'_, 'ctx>,
   builder: &Builder<'ctx>,
   op: CmpOp,
   lhs: PointerValue<'ctx>,
   rhs: PointerValue<'ctx>,
 ) -> Result<IntValue<'ctx>, String> {
-  let ptr_t = context.ptr_type(AddressSpace::default());
-  let i32_t = context.i32_type();
+  let i32_t = rc.context.i32_type();
   let pred = match op {
     CmpOp::Eq => IntPredicate::EQ,
     CmpOp::Ne => IntPredicate::NE,
@@ -56,13 +47,13 @@ pub(crate) fn compare<'ctx>(
     CmpOp::Gt => IntPredicate::SGT,
     CmpOp::Ge => IntPredicate::SGE,
   };
-  let strcmp = libc_fn(
-    module,
-    "strcmp",
-    i32_t.fn_type(&[ptr_t.into(), ptr_t.into()], false),
-  );
-  let order =
-    call_returning(builder, strcmp, &[lhs.into(), rhs.into()], "strcmp")?.into_int_value();
+  let order = call_returning(
+    builder,
+    rc.str_cmp()?,
+    &[lhs.into(), rhs.into()],
+    "str_order",
+  )?
+  .into_int_value();
   builder
     .build_int_compare(pred, order, i32_t.const_zero(), "str_cmp")
     .map_err(|e| e.to_string())

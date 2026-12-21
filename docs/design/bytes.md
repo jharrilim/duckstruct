@@ -64,8 +64,9 @@ let accented = b"é"          // [195, 169]: a character gives its UTF-8 bytes
 let empty = b""
 ```
 
-- **Escapes** are a string's (`\n`, `\t`, `\r`, `\"`, `\\`) plus `\0` and `\xNN`, two
-  hex digits for any byte from `\x00` to `\xff`. A `\x` without two hex digits after it
+- **Escapes** are a string's (`\n`, `\t`, `\r`, `\0`, `\"`, `\\`, `\$`, `\xNN`), but
+  `\xNN` is any byte from `\x00` to `\xff` (a string's stops at `\x7f`, as it's UTF-8)
+  and there's no `\u{N}`. A `\x` without two hex digits after it
   is an error, as is any other escape: a byte literal is often binary data, so a typo
   shouldn't quietly become a different byte.
 - **Other characters** give their UTF-8 bytes, as `to_bytes()` does. Rust allows only

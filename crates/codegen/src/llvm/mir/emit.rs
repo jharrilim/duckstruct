@@ -410,19 +410,15 @@ impl<'ctx> Emitter<'_, 'ctx> {
             })
           };
           let fflush = declare("fflush", i32_t.fn_type(&[ptr_t.into()], false));
-          let dprintf = declare(
-            "dprintf",
-            i32_t.fn_type(&[i32_t.into(), ptr_t.into()], true),
-          );
           let exit = declare("_exit", context.void_type().fn_type(&[i32_t.into()], false));
           e(builder.build_call(fflush, &[ptr_t.const_null().into()], ""))?;
-          let fmt = crate::llvm::strings::c_string(self.module, "fail_fmt", "%s\n")?;
+          let write_text = self.rc().write_text()?;
           e(builder.build_call(
-            dprintf,
+            write_text,
             &[
               i32_t.const_int(2, false).into(),
-              fmt.as_pointer_value().into(),
               values[v].into(),
+              context.bool_type().const_all_ones().into(),
             ],
             "",
           ))?;
@@ -592,7 +588,14 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_call(print, &[value.into()], ""))?;
       }
       Kind::Str => {
-        print_line(value)?;
+        let write_text = self.rc().write_text()?;
+        let stdout_fd = self.context.i32_type().const_int(1, false);
+        let line = self.context.bool_type().const_all_ones();
+        e(builder.build_call(
+          write_text,
+          &[stdout_fd.into(), value.into(), line.into()],
+          "",
+        ))?;
       }
       // An integer, in full: `%lld` or `%llu` of it widened to 64 bits.
       Kind::Num(t) if t.is_int() => {
@@ -657,7 +660,11 @@ impl<'ctx> Emitter<'_, 'ctx> {
         e(builder.build_call(write, &[value.into(), fd.into(), fmt.into()], ""))?;
         return Ok(());
       }
-      Kind::Str => value,
+      Kind::Str => {
+        let write_text = self.rc().write_text()?;
+        e(builder.build_call(write_text, &[fd.into(), value.into(), line.into()], ""))?;
+        return Ok(());
+      }
       Kind::Bool => {
         let true_str = crate::llvm::strings::c_string(self.module, "bool_true", "true")?;
         let false_str = crate::llvm::strings::c_string(self.module, "bool_false", "false")?;
@@ -1039,7 +1046,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             values[l].into_pointer_value(),
             values[r].into_pointer_value(),
           );
-          Some(strings::compare(context, module, builder, *c, l, r)?.into())
+          Some(strings::compare(&self.rc(), builder, *c, l, r)?.into())
         }
         Kind::Bytes => {
           let site = e(builder.build_call(

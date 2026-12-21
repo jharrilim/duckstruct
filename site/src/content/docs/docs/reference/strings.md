@@ -577,6 +577,20 @@ for a particular locale. A character can become more than one: `"Straße"` in up
 `"STRASSE"`. Each character is converted on its own, so a Greek `Σ` at the end of a word
 lowercases to `σ`, not the final form `ς`.
 
+### Escapes
+
+A string literal's escapes are `\n`, `\t`, `\r`, `\0` (NUL), `\\`, `\"`, `\$`, `\xNN`
+(an ASCII character, `\x00` to `\x7f`) and `\u{N}` (any Unicode character, one to six hex
+digits); any other escape is a compile error. See
+[Escapes](../../core-types/#escapes). A string can hold a NUL: the methods treat it as a
+character like any other, in both backends.
+
+```duckstruct
+print("a\0b".length())                    // 3
+print("a\0b".split("\0"))                 // ["a", "b"]
+print("\u{e9}".to_bytes().to_array())      // [195, 169]
+```
+
 ### Where they come from
 
 `length`, `slice`, `index_of`, `contains`, `starts_with`, `ends_with`, `split`, `chars`,

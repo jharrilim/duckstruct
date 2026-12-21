@@ -99,8 +99,7 @@ impl<'ctx> Rc<'_, 'ctx> {
       }
       Kind::Str => {
         let r = super::strings::compare(
-          context,
-          self.module,
+          self,
           &b,
           CmpOp::Eq,
           a.into_pointer_value(),
