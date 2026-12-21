@@ -92,7 +92,6 @@ f main(): Result<number, CompressError> {
    - **Linking:** a program that uses only tar calls none of zlib, so `Needs::compress` is
      set only when a `ds_compress_*` function is called, and `compress.c` and zlib are
      linked only then (a program using `compress` without one failed to link before).
-   - **`\0`** in a string literal isn't a NUL, so NULs are written as bytes.
 
 ## Steps
 

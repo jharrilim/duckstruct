@@ -424,7 +424,7 @@ f __tar_error(reason: string): TarError = TarError { reason: "tar: " + reason }
 // The text of a header field: its bytes up to the first NUL.
 f __field(data: bytes, at: i64, n: i64): string = {
   let raw = data.slice(at as i32, (at + n) as i32)
-  let end = raw.index_of([0 as u8].to_bytes())
+  let end = raw.index_of("\0".to_bytes())
   (if end < 0 { raw } else { raw.slice(0, end) }).to_text_lossy()
 }
 
@@ -602,7 +602,7 @@ f __zeros(n: i64): bytes = (for k in 0..(n as i32) { 0 as u8 }).to_bytes()
 // `x` in octal, `width - 1` digits with zeros before, then a NUL.
 f __octal(x: i64, width: i32): bytes = {
   let digits = for k in 0..(width - 1) |{ x, text: "" }| |s| { x: s.x / 8, text: "01234567".slice((s.x % 8) as i32, (s.x % 8) as i32 + 1) + s.text }
-  digits.text.to_bytes() + __zeros(1)
+  (digits.text + "\0").to_bytes()
 }
 
 // `text` in a field `n` bytes wide, with NULs after it.
@@ -616,7 +616,7 @@ f __header(name: bytes, prefix: bytes, mode: i64, size: i64, mtime: i64, flag: s
     __padded(name, 100), __octal(mode, 8), __octal(0, 8), __octal(0, 8), __octal(size, 12), __octal(mtime, 12),
   ])
   let after = __join([
-    flag.to_bytes(), __zeros(100), "ustar".to_bytes(), __zeros(1), "00".to_bytes(), __zeros(64), __octal(0, 8), __octal(0, 8),
+    flag.to_bytes(), __zeros(100), "ustar\0".to_bytes(), "00".to_bytes(), __zeros(64), __octal(0, 8), __octal(0, 8),
     __padded(prefix, 155), __zeros(12),
   ])
   let sum = for b in before + "        ".to_bytes() + after |0i64| |s| s + (b as i64)
