@@ -1,0 +1,94 @@
+// Channels (docs/design/channels.md): values go through in the order they're sent, each to
+// one `recv`, in the order those started waiting, and `recv` gives `Option::None` once the
+// channel is closed and empty. What's left in one when it goes is let go of.
+use task::{ channel }
+use time::{ sleep }
+
+struct Event { name: string, tags: [string] }
+
+f produce(events: Channel<Event>, names: [string]) = {
+  for name in names {
+    sleep(5).await
+    events.send(Event { name, tags: [name + "!"] })
+  }
+  events.close()
+}
+
+f collect(events: Channel<Event>, seen: [string]) =
+  match events.recv().await {
+    Option::Some { value } => collect(events, seen.push(value.name + value.tags[0])).await,
+    Option::None => seen,
+  }
+
+// In order, then `None` once closed.
+let events: Channel<Event> = channel()
+let _ = produce(events, ["a", "b", "c"])
+print(collect(events, []).await)
+print(events.recv().await)
+
+// Sending to a closed channel gives `false`, and drops the value.
+print(events.send(Event { name: "late", tags: [] }))
+print(events.length())
+
+// Values sent before anyone waits are kept, and taken without waiting.
+let numbers: Channel<number> = channel()
+print(numbers.send(1))
+print(numbers.send(2))
+print(numbers.length())
+print(numbers.recv().await)
+print(numbers.length())
+
+// Several waiting: each value goes to one, the first to wait first.
+f wait_for(words: Channel<string>, who: string) = match words.recv().await {
+  Option::Some { value } => "${who} got ${value}",
+  Option::None => "${who} got nothing",
+}
+let words: Channel<string> = channel()
+let first = wait_for(words, "first")
+let second = wait_for(words, "second")
+let third = wait_for(words, "third")
+words.send("x")
+words.send("y")
+print(first.await)
+print(second.await)
+// Closing ends the wait of the rest.
+words.close()
+print(third.await)
+
+// Asking and answering: a request carries the channel to answer on.
+struct Ask { n: number, answer: Channel<number> }
+
+f doubler(asks: Channel<Ask>) = match asks.recv().await {
+  Option::Some { value } => {
+    value.answer.send(value.n * 2)
+    doubler(asks).await
+  },
+  Option::None => "doubler done",
+}
+
+let asks: Channel<Ask> = channel()
+let worker = doubler(asks)
+let replies: Channel<number> = channel()
+asks.send(Ask { n: 21, answer: replies })
+print(replies.recv().await)
+asks.close()
+print(worker.await)
+
+// A channel is itself: equal only to itself.
+let other: Channel<number> = channel()
+print(replies == replies)
+print(replies == other)
+
+// Values still in a channel when it goes: strings, arrays, structs.
+let left: Channel<Event> = channel()
+left.send(Event { name: "kept", tags: ["one", "two"] })
+left.send(Event { name: "also kept", tags: [] })
+print(left.length())
+
+// What a channel carries is said where it's kept: a struct's field, or a parameter.
+struct Job { updates: Channel<string> }
+let job = Job { updates: channel() }
+job.updates.send("in a field")
+print(job.updates.recv().await)
+f first_of(given: Channel<string>) = { given.send("as an argument"); given.recv() }
+print(first_of(channel()).await)

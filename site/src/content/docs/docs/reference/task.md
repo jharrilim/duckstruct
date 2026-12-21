@@ -1,28 +1,39 @@
 ---
 title: task
-description: Waiting for whichever of several tasks ends first, with the rest cancelled.
+description: Tasks working together, sending each other values through channels, waiting for whichever ends first, and cancelling one.
 tableOfContents:
   maxHeadingLevel: 4
 ---
 
-Waiting on several tasks together.
+Tasks working together: sending each other values through a channel, waiting for whichever
+of several ends first, and cancelling one on demand.
 
 ```duckstruct nocheck
-use task::{ race }
+use task::{ cancel, channel, race }
 ```
 
 **Backends:** both.
 
 ```duckstruct
-use task::{ race }
+use task::{ channel }
 use time::{ sleep }
 
-f mirror(name: string, ms: number) = {
-  sleep(ms).await
-  name
+f count_to(n: number, out: Channel<number>) = {
+  for i in 1..n + 1 {
+    sleep(10).await
+    out.send(i)
+  }
+  out.close()
 }
 
-print(race([mirror("far", 200), mirror("near", 10), mirror("farther", 300)]).await)   // near
+f total(numbers: Channel<number>, sum: number) = match numbers.recv().await {
+  Option::Some { value } => total(numbers, sum + value).await,
+  Option::None => sum,
+}
+
+let numbers: Channel<number> = channel()
+let _ = count_to(4, numbers)
+print(total(numbers, 0).await)   // 10
 ```
 
 ## Index
@@ -31,9 +42,80 @@ print(race([mirror("far", 200), mirror("near", 10), mirror("farther", 300)]).awa
 
 | Name | Description |
 | --- | --- |
+| [`cancel`](#cancel) | Cancels `task`, and returns once it has stopped. |
+| [`channel`](#channel) | Returns a new channel, empty and open. |
 | [`race`](#race) | Waits for whichever of `tasks` ends first, and returns what it returns. |
 
+### Types
+
+| Name | Description |
+| --- | --- |
+| [`Channel`](#channel-1) | Where tasks send each other values of one type, in order. |
+
 ## Functions
+
+### `cancel`
+
+```duckstruct nocheck
+f cancel<T>(task: Task<T>): Task<boolean>
+```
+
+Cancels `task`, and returns once it has stopped. It returns `true`, or `false` when `task`
+had ended already, with its value or cancelled before.
+
+- **It cancels as [`within`](../time/#what-cancelling-does) does:** `task` stops at the
+  `await` it's waiting at, or the next one it comes to, closes what it opened with
+  `with let`, and cancels the tasks it started. All of that is done before `cancel` returns.
+- **It never waits for `task`'s value**, so cancelling a task twice is fine: the second time
+  returns `false`.
+- **Awaiting `task` afterwards** is waiting for a task that was cancelled: the task that does
+  it is cancelled too, and at the top level the program stops.
+- **Work that never waits can't be stopped**, as there's one thread and it's busy.
+
+A `cancel` without `await` starts cancelling and goes on at once.
+
+```duckstruct
+use task::{ cancel }
+use time::{ sleep }
+
+struct Upload { name: string }
+trait Closes { f close(self); }
+impl Closes for Upload { f close(self) = print("stopped " + self.name) }
+
+f upload(name: string) = with let u = (Upload { name }) {
+  sleep(1000).await
+  "sent " + name
+}
+
+let job = upload("photo.png")
+print(cancel(job).await)
+// stopped photo.png
+// true
+```
+
+### `channel`
+
+```duckstruct nocheck
+f channel(): Channel<T>
+```
+
+Returns a new channel, empty and open. Say what it carries where it's kept: a `let`'s type, a
+struct's field or a parameter.
+
+```duckstruct
+use task::{ channel }
+
+struct Chat { events: Channel<string> }
+
+let replies: Channel<number> = channel()
+let chat = Chat { events: channel() }
+```
+
+A `let` without a type is an error, as nothing would say what the channel carries:
+
+```duckstruct nocheck
+let replies = channel()   // error: `replies` doesn't say what its channel carries
+```
 
 ### `race`
 
@@ -53,7 +135,7 @@ Waits for whichever of `tasks` ends first, and returns what it returns. The othe
 - **The tasks can return different kinds of values**: racing a `Task<number>` and a
   `Task<string>` returns a `number` or a `string`.
 - **A task that ends in failure still wins.** Its `Err` is the value: `race` doesn't wait for
-  the next one. To give up on a slow one, put it in a `within`.
+  the next one. To stop waiting for a slow one, put it in a `within`.
 
 Awaiting one of the losers afterwards is waiting for a task that was cancelled: the task that
 does it is cancelled too, and at the top level the program stops.
@@ -79,6 +161,119 @@ print(race([fetch("a", 100), fetch("b", 5), fetch("c", 100)]).await)
 // stopped c
 // from b
 ```
+
+## Types
+
+### `Channel`
+
+```duckstruct nocheck
+Channel<T>
+```
+
+Where tasks send each other values of one type, in order. It's built in, like `Map`: the
+type needs no `use`, only [`channel`](#channel) to make one.
+
+- **Values go through in the order they're sent**, each to one `recv`.
+- **`send` never waits.** A channel holds as many values as are sent and not yet received.
+- **Several tasks can wait on one channel.** Each value goes to the one that has waited
+  longest.
+- **A channel can be passed anywhere**: to a task as an argument, in a struct, in another
+  channel. Every copy is the same channel, which is the one value in Duckstruct that changes.
+- **Two channels are equal** (`==`) only when they're the same channel.
+- **A channel can't be written as text or JSON.** `print` writes `Channel`.
+
+A task waiting on a channel doesn't keep the program running. When every other task has
+ended, the program ends, as nothing will be sent to it.
+
+#### `Channel.close`
+
+```duckstruct nocheck
+f close(self): boolean
+```
+
+Closes the channel: nothing more can be sent. It returns `true`, or `false` if it was closed
+already.
+
+What was sent before is still received. Once that's all gone, `recv` returns `Option::None`,
+and the tasks waiting on the channel are woken to find that out.
+
+A channel has a `close`, so `with let ch: Channel<T> = channel() { ... }` closes it when the
+block ends.
+
+#### `Channel.length`
+
+```duckstruct nocheck
+f length(self): i32
+```
+
+Returns how many values are in the channel, sent and not yet received.
+
+#### `Channel.recv`
+
+```duckstruct nocheck
+f recv(self): Task<Option<T>>
+```
+
+Waits for the value at the front of the channel, and returns it, or `Option::None` once the
+channel is closed and nothing is left. A value that's already there is returned without
+waiting.
+
+Cancelling a `recv` takes nothing: a value sent afterwards is there for the next one.
+
+```duckstruct
+use task::{ channel }
+
+let words: Channel<string> = channel()
+words.send("first")
+words.send("second")
+words.close()
+print(words.recv().await)   // Option::Some { value: "first" }
+print(words.recv().await)   // Option::Some { value: "second" }
+print(words.recv().await)   // Option::None
+```
+
+#### `Channel.send`
+
+```duckstruct nocheck
+f send(self, value: T): boolean
+```
+
+Puts `value` at the back of the channel, and returns `true`. It returns `false` if the
+channel is closed, and the value is dropped.
+
+## Notes
+
+### Asking and answering
+
+A request can carry a channel to answer on, so a task can serve others one at a time:
+
+```duckstruct
+use task::{ channel }
+
+struct Ask { n: number, answer: Channel<number> }
+
+f doubler(asks: Channel<Ask>) = match asks.recv().await {
+  Option::Some { value } => {
+    value.answer.send(value.n * 2)
+    doubler(asks).await
+  },
+  Option::None => "done",
+}
+
+let asks: Channel<Ask> = channel()
+let worker = doubler(asks)
+let answers: Channel<number> = channel()
+asks.send(Ask { n: 21, answer: answers })
+print(answers.recv().await)   // Option::Some { value: 42 }
+asks.close()
+print(worker.await)           // done
+```
+
+### A channel that holds itself
+
+A channel's values are freed with it, when nothing holds it any more. A channel that holds
+itself, sent into itself or into one it holds, is never freed natively. Values that don't
+change can't do that, so channels are the only way to make such a loop.
 
 ## See also
 

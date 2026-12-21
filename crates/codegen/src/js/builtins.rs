@@ -13,6 +13,9 @@ pub const BYTES_RUNTIME_ID: &str = "primitive_bytes";
 /// `Duckstruct.Lib.Primitive.Map`: maps and their methods.
 pub const MAP_RUNTIME_ID: &str = "primitive_map";
 
+/// `Duckstruct.Lib.Primitive.Channel`: channels and their methods.
+pub const CHANNEL_RUNTIME_ID: &str = "primitive_channel";
+
 /// `Duckstruct.Lib.Primitive.Bytes.<name>(recv, args...)`.
 fn bytes_call(name: &str, recv: &str, args: &[String]) -> (String, Option<&'static str>) {
   (
@@ -97,6 +100,17 @@ pub fn call(
           .join(", ")
       ),
       Some(MAP_RUNTIME_ID),
+    ),
+    (Channel, m @ ("length" | "__send" | "__take" | "__closed" | "__close" | "__wait")) => (
+      format!(
+        "Duckstruct.Lib.Primitive.Channel.{}({})",
+        m,
+        std::iter::once(recv.to_string())
+          .chain(args.iter().cloned())
+          .collect::<Vec<_>>()
+          .join(", ")
+      ),
+      Some(CHANNEL_RUNTIME_ID),
     ),
     _ => return None,
   })

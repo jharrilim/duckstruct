@@ -22,6 +22,7 @@ use super::{
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
+mod channels;
 mod json;
 mod maps;
 mod text;
@@ -1931,6 +1932,11 @@ impl Lowerer<'_, '_> {
     // A version is shared by every call with its argument kinds, so it gives what any of
     // them may (a union); the checker may know which member this call gives (a loop over
     // constant elements that `break`s, say).
+    // A channel made where what it carries isn't said (`channel()`'s), where it is.
+    let v = match self.generator.tycheck().ty_db.expr(idx).ty_ref().as_ref() {
+      ty @ Ty::Channel(_) => self.channel_as(b, v, ty),
+      _ => v,
+    };
     match self.generator.tycheck().ty_db.expr(idx) {
       TypedExpr::FunctionCall { ty, .. } => self.narrow_to_ty(b, v, ty),
       _ => Ok(v),
@@ -3440,9 +3446,11 @@ impl Lowerer<'_, '_> {
         self.maps_compared(b, cmp.unwrap_or(CmpOp::Eq), l, r)
       }
       // `==` on arrays and objects compares what they hold.
-      (lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_)), rk)
-        if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) =>
-      {
+      // A channel is equal only to itself.
+      (
+        lk @ (Kind::Array(_) | Kind::Map(_) | Kind::Object(_) | Kind::Boxed(_) | Kind::Channel(_)),
+        rk,
+      ) if lk == rk && matches!(cmp, Some(CmpOp::Eq | CmpOp::Ne)) => {
         let eq = b.emit(Kind::Bool, Op::Equal(l, r));
         Ok(if matches!(cmp, Some(CmpOp::Ne)) {
           b.emit(Kind::Bool, Op::Not(eq))
@@ -3660,6 +3668,7 @@ impl Lowerer<'_, '_> {
       Kind::Bytes => (Some("bytes".to_string()), Vec::new()),
       Kind::Bool => (Some("boolean".to_string()), Vec::new()),
       Kind::Map(_) => (Some(MAP_IMPLS.to_string()), Vec::new()),
+      Kind::Channel(_) => (Some(hir::CHANNEL.to_string()), Vec::new()),
       Kind::Object(shape) => {
         let shape = self.generator.shape(shape);
         (
@@ -4228,7 +4237,7 @@ impl Lowerer<'_, '_> {
         // `time`'s `within`, on a task, and `os`'s `until_signal`, which is a `within` with no
         // time and minus the signals' mask in its place. (In a blocking version what it's given
         // is a value already: it ends at once.)
-        ("__time_within" | "__os_until_signal", [ms, task]) if is_external => {
+        ("__time_within" | "__task_stop" | "__os_until_signal", [ms, task]) if is_external => {
           let ms = self.expect_kind(b, ms, scope, Kind::Number)?;
           let task = self.expr(b, task, scope)?;
           let kind = match self.generator.kind_from_ty(ty) {
@@ -4241,6 +4250,8 @@ impl Lowerer<'_, '_> {
           let now = b.emit(Kind::Number, Op::Number(0.0));
           return Ok(b.emit(kind, Op::Net(NetOp::Sleep, vec![now])));
         }
+        // `task`'s `channel`: a new channel.
+        ("__task_channel", []) if is_external => return self.make_channel(b, ty),
         // `task`'s `race`, on an array of tasks. (In a blocking version they're values
         // already: the first wins.)
         ("__task_race", [tasks]) if is_external => {
@@ -4856,6 +4867,15 @@ impl Lowerer<'_, '_> {
           }),
       };
     }
+    if let Kind::Channel(_) = b.kind(recv) {
+      return match self.channel_method(b, recv, method, args, ty, scope)? {
+        Some(v) => Ok(v),
+        // One a trait impl for `Channel` gives (the prelude's `send`, `recv` and `close`).
+        None => self
+          .trait_method_call(b, recv, method, trait_name, args, ty, scope)?
+          .ok_or_else(|| format!("LLVM backend: channels have no method `{}`", method)),
+      };
+    }
     if let Kind::Map(_) = b.kind(recv) {
       return match self.map_method(b, recv, method, args, ty, scope)? {
         Some(v) => Ok(v),
@@ -5034,6 +5054,7 @@ impl Lowerer<'_, '_> {
       Kind::Bool => "boolean".to_string(),
       Kind::Array(_) => "array".to_string(),
       Kind::Map(_) => MAP_IMPLS.to_string(),
+      Kind::Channel(_) => hir::CHANNEL.to_string(),
       _ => return Ok(None),
     };
     let tycheck = self.generator.tycheck();

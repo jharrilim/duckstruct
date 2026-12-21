@@ -21,6 +21,7 @@ mod array;
 pub mod backtrace;
 pub mod builtins;
 mod bytes_methods;
+pub mod channels;
 pub mod compress;
 pub mod crypto;
 mod functions;
@@ -59,6 +60,8 @@ pub struct Needs {
   pub cancel: bool,
   /// It uses maps (`map.c`).
   pub maps: bool,
+  /// It makes channels (`channel.c`).
+  pub channels: bool,
   /// It sorts (`sort.c`).
   pub sort: bool,
   /// It runs tests (`testing.c`).
@@ -99,6 +102,8 @@ pub struct LlvmGenerator<'tycheck> {
   unions: RefCell<Vec<Vec<Kind>>>,
   /// Task result kinds seen so far; `Kind::Task(i)` gives a `tasks[i]`.
   tasks: RefCell<Vec<Kind>>,
+  /// What channels carry, seen so far; `Kind::Channel(i)` carries `channels[i]`.
+  channels: RefCell<Vec<Option<Kind>>>,
   /// The structs `kind_from_ty` is in the middle of, to stop at one that holds itself.
   resolving: RefCell<Vec<String>>,
   /// The structs whose boxes' values are being worked out, innermost last.
@@ -148,6 +153,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       maps: RefCell::new(Vec::new()),
       unions: RefCell::new(Vec::new()),
       tasks: RefCell::new(Vec::new()),
+      channels: RefCell::new(Vec::new()),
       resolving: RefCell::new(Vec::new()),
       boxing: RefCell::new(Vec::new()),
       boxes: RefCell::new(Vec::new()),
@@ -288,6 +294,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       crypto_jobs: module::uses(&module, crypto::JOBS),
       cancel: module::uses(&module, tasks::CANCELS),
       maps: maps::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
+      channels: channels::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       sort: sort::FUNCTIONS.iter().any(|f| module::uses(&module, f)),
       process: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Spawn.name())),
       signals: [

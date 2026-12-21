@@ -59,6 +59,11 @@ pub(crate) enum Kind {
   /// holding the struct's value. Index into the generator's box registry, which records
   /// that value's kind (an object).
   Boxed(usize),
+  /// A channel: a pointer to a counted block (see `channel.c`) holding what's been sent and
+  /// not yet taken. Index into the generator's channel registry, which records the kind of
+  /// what it carries, `None` for one made where that isn't said (`channel()`'s own), which
+  /// is the same pointer once it is.
+  Channel(usize),
 }
 
 /// LLVM's integer type of `bits` bits (8, 16, 32 or 64).
@@ -252,6 +257,27 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     id
   }
 
+  /// The kind of channels that carry `carries` (`None`: not said yet).
+  pub(crate) fn channel_kind(&self, carries: Option<Kind>) -> Kind {
+    let mut channels = self.channels.borrow_mut();
+    if let Some(i) = channels.iter().position(|k| *k == carries) {
+      return Kind::Channel(i);
+    }
+    channels.push(carries);
+    let kind = Kind::Channel(channels.len() - 1);
+    drop(channels);
+    self.name_kind(kind, &carries.map_or("?".to_string(), |k| self.code(k)));
+    kind
+  }
+
+  /// What channels of `kind` carry (`None` if that isn't known).
+  pub(crate) fn channel_carries(&self, kind: Kind) -> Option<Kind> {
+    match kind {
+      Kind::Channel(id) => self.channels.borrow()[id],
+      _ => None,
+    }
+  }
+
   pub(crate) fn task_result(&self, id: usize) -> Kind {
     self.tasks.borrow()[id]
   }
@@ -430,6 +456,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Ty::Task(t) => self
         .kind_from_ty(t)
         .map(|k| Kind::Task(self.intern_task(k))),
+      Ty::Channel(t) => Some(match **t {
+        Ty::Generic => self.channel_kind(None),
+        _ => self.channel_kind(Some(self.kind_from_ty(t)?)),
+      }),
       // A struct instance: its declared fields, sorted like an object literal's. A struct
       // that holds itself through an enum (`List::Cons { tail: List }`) has no fixed
       // layout, since its values nest to any depth: unknown here, so values' own kinds
@@ -649,7 +679,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
-      Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) => {
+      Kind::Task(_) | Kind::Boxed(_) | Kind::Map(_) | Kind::Channel(_) => {
         context.ptr_type(AddressSpace::default()).into()
       }
       Kind::Union(_) => {

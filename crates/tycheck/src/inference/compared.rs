@@ -132,6 +132,7 @@ impl TyCheck {
       | Ty::Task(_)
       | Ty::Void
       | Ty::Never => true,
+      Ty::Channel(t) => self.structs_in(t, names),
       Ty::Array(ArrayTy::Elements(elems)) => elems.iter().all(|e| self.structs_in(e, names)),
       Ty::Array(ArrayTy::Of(elem)) => self.structs_in(elem, names),
       Ty::Tuple(elems) => elems.iter().all(|e| self.structs_in(e, names)),

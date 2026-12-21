@@ -469,6 +469,8 @@ impl TyCheck {
           Ty::Boolean(Some(lhs == rhs))
         }
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        // Two channels are equal when they're the same one, which only running tells.
+        (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (Ty::Tuple(lhs), Ty::Tuple(rhs))
           if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
@@ -502,6 +504,8 @@ impl TyCheck {
           Ty::Boolean(Some(lhs != rhs))
         }
         (Ty::Array(_), Ty::Array(_)) | (Ty::Map(..), Ty::Map(..)) => Ty::Boolean(None),
+        // Two channels are equal when they're the same one, which only running tells.
+        (Ty::Channel(_), Ty::Channel(_)) => Ty::Boolean(None),
         // Tuples, element by element, likewise; ones of other lengths never are equal.
         (Ty::Tuple(lhs), Ty::Tuple(rhs))
           if lhs.len() == rhs.len() && lhs.iter().chain(rhs.iter()).all(Ty::has_value) =>
@@ -567,6 +571,7 @@ impl TyCheck {
       Ty::Object(_) | Ty::Instance(..) => "object",
       Ty::Function { .. } => "function",
       Ty::Task(_) => "task",
+      Ty::Channel(_) => "channel",
       Ty::Map(..) => "map",
       Ty::Void => "nothing",
       Ty::Never => return None,

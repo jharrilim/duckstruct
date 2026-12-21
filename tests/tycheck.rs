@@ -3618,10 +3618,11 @@ mod statement_order {
     // for bytes, `Replace`, `ToNumber`, `Parts`, `Strip`, `Find`, `IgnoringCase`, `Shape` and `CodePoint`
     // for strings, `Digits`, `Bits` and `ToBytes` for numbers, `ReadNumbers` for bytes, `Lookup` and
     // `Update` for maps, then `Pairs`, `Flatten`, `Grouping`, `Extremes`, `Edges`, `Runs`, `Chunks`
-    // and `ToSet` for arrays, and `Members` for `Set`) come first, before the program's own.
+    // and `ToSet` for arrays, `Members` for `Set`, and `ChannelMethods` for channels) come first,
+    // before the program's own.
     assert_eq!(
       kinds,
-      [vec!["impl"; 29], vec!["expr", "impl", "expr"]].concat()
+      [vec!["impl"; 30], vec!["expr", "impl", "expr"]].concat()
     );
   }
 }

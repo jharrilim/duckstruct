@@ -110,6 +110,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       Kind::Union(_) => "u",
       Kind::Task(_) => "t",
       Kind::Boxed(_) => "x",
+      Kind::Channel(_) => "h",
       _ => return,
     };
     let base = format!(

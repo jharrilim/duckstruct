@@ -31,6 +31,7 @@ Duckstruct.Lib.Traits =
           if (Array.isArray(value)) return "array";
           if (value instanceof Uint8Array) return "bytes";
           if (value != null && value[Symbol.for("duckstruct.map")]) return "__ds_map";
+          if (value != null && value[Symbol.for("duckstruct.channel")]) return "__ds_channel";
           return value == null ? undefined : value[structType];
       }
     }

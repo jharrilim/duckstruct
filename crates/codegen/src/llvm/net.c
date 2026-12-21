@@ -285,6 +285,11 @@ void ds_crypto_done(void);
 void ds_crypto_drop(void *task);
 #endif
 
+#ifdef DS_CHANNELS
+/* Channels (`channel.c`): whether a task was waiting for one, which it no longer is. */
+int ds_chan_drop(void *task);
+#endif
+
 #ifdef DS_CANCEL
 /* Cancelling (`cancel.c`): a `within`'s time is up. */
 void ds_out_of_time(void *watch);
@@ -2160,9 +2165,9 @@ static void expire(void) {
 }
 
 #if defined(DS_CANCEL) || defined(DS_TESTING) || defined(DS_PROCESS) || defined(DS_FILES) || \
-    defined(DS_SIGNALS) || defined(DS_CRYPTO)
-/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c` and `crypto.c`, about tasks of their
- * own: one they will end, and its end. */
+    defined(DS_SIGNALS) || defined(DS_CRYPTO) || defined(DS_CHANNELS)
+/* For `cancel.c`, `testing.c`, `process.c`, `files.c`, `signals.c`, `crypto.c` and `channel.c`,
+ * about tasks of their own: one they will end, and its end. */
 void ds_net_hold(void) {
   setup();
   pending++;
@@ -2306,6 +2311,13 @@ void ds_net_drop(void *task) {
 #endif
 #ifdef DS_CRYPTO
   ds_crypto_drop(task);
+#endif
+#ifdef DS_CHANNELS
+  /* A channel's waits aren't held until they end, so this one is now. */
+  if (ds_chan_drop(task)) {
+    pending++;
+    fail(task, "");
+  }
 #endif
 }
 #endif

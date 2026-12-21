@@ -140,6 +140,7 @@ pub(crate) fn build_module<'ctx>(
     .find_map(|(f, i)| match (&i.op, i.dest) {
       (Op::Net(op, _), Some(dest)) if op.is_async() => Some(f.kind(dest)),
       (Op::Within { .. } | Op::Race, Some(dest)) => Some(f.kind(dest)),
+      (Op::Channel(super::ChannelOp::Wait, _), Some(dest)) => Some(f.kind(dest)),
       _ => None,
     });
   // A program can start others (`os::spawn`), or take its stdin (`os::stdin`), without ever
@@ -207,7 +208,7 @@ pub(crate) fn build_module<'ctx>(
 }
 
 /// The kind of task the `net` runtime's leaves give: of `{ data, n, ok, text }`.
-fn outcome_task(generator: &LlvmGenerator<'_>) -> Kind {
+pub(super) fn outcome_task(generator: &LlvmGenerator<'_>) -> Kind {
   let fields = [
     ("data", Kind::Bytes),
     ("n", Kind::Number),
@@ -1588,6 +1589,28 @@ impl<'ctx> Emitter<'_, 'ctx> {
           (_, kind) => kind,
         };
         Some(self.rc().map_op(builder, *op, kind, map, &rest)?)
+      }
+      Op::Channel(op, args) => {
+        let channel = args.first().map(|c| values[c].into_pointer_value());
+        let carries = match args.first() {
+          Some(c) => self.generator.channel_carries(func.kind(*c)),
+          None => None,
+        };
+        let rest: Vec<_> = args.iter().skip(1).map(value).collect();
+        let task = match op {
+          crate::llvm::mir::ChannelOp::Wait => {
+            let net = crate::llvm::net::Net {
+              generator: self.generator,
+              context,
+              module,
+            };
+            Some(net.new_task(builder, dest_kind()?)?)
+          }
+          _ => None,
+        };
+        self
+          .rc()
+          .channel_op(builder, *op, carries, channel, &rest, task)?
       }
       Op::ArrayGet(xs, i) => {
         let elem_ty = elem_type(xs).ok_or_else(|| "MIR: element of an empty array".to_string())?;

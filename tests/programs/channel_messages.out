@@ -1,0 +1,19 @@
+["aa!", "bb!", "cc!"]
+Option::None
+false
+0
+true
+true
+2
+Option::Some { value: 1 }
+1
+first got x
+second got y
+third got nothing
+Option::Some { value: 42 }
+doubler done
+true
+false
+2
+Option::Some { value: "in a field" }
+Option::Some { value: "as an argument" }

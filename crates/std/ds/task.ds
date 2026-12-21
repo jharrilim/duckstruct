@@ -1,4 +1,3 @@
-
 // Waits for whichever of `tasks` ends first, and gives what it gives. The others are
 // cancelled, and those they started with them (docs/design/cancelling.md). There must be at
 // least one.
@@ -7,3 +6,15 @@ pub f race<T>(tasks: [Task<T>]): Task<T> = {
   let winner = await __task_race(tasks)
   tasks[winner.n].await
 }
+
+// Cancels `task`, and those it started, and ends once it has stopped and closed what its
+// `with let`s opened: `true` then, or `false` if it had ended already (docs/design/channels.md).
+// It never waits for `task`'s value, so it's fine to cancel one that was cancelled.
+pub f cancel<T>(task: Task<T>): Task<boolean> = {
+  let outcome = await __task_stop(0, task)
+  !outcome.ok
+}
+
+// A channel for tasks to send each other values of one type through, in order: say which
+// where it's kept (`let events: Channel<Event> = channel()`) (docs/design/channels.md).
+pub f channel() = __task_channel()

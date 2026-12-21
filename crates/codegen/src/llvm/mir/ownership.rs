@@ -30,7 +30,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Block, BlockId, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator, Var};
+use super::{
+  Block, BlockId, ChannelOp, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator, Var,
+};
 
 /// For each function (by LLVM name), which of its parameters are borrowed.
 pub(crate) type Borrowed = HashMap<String, Vec<bool>>;
@@ -243,6 +245,10 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     Op::Concat(left, right) => (vec![*left], vec![*right]),
     Op::Map(MapOp::Set, args) => (args.clone(), Vec::new()),
     Op::Map(MapOp::Remove | MapOp::Emptied, args) => (args[..1].to_vec(), args[1..].to_vec()),
+    // A value sent is the channel's: it's kept there, or dropped if the channel is closed.
+    Op::Channel(ChannelOp::Send, args) => (args[1..].to_vec(), args[..1].to_vec()),
+    // The same channel, as another kind.
+    Op::Channel(ChannelOp::As, args) => (args.clone(), Vec::new()),
     Op::StoreGlobal(_, v)
     | Op::ReplaceGlobal(_, v)
     | Op::MakeUnion { value: v, .. }

@@ -1,0 +1,11 @@
+closed outer inside
+closed outer
+true
+after cancel
+false
+false
+true
+1
+Option::Some { value: "kept" }
+closed other
+true

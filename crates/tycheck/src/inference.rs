@@ -738,6 +738,21 @@ impl TyCheck {
           // `let name: Type = value`: the value must fit the type. The binding keeps the
           // value's own (more precise) type, so known values still fold.
           let mut value = value;
+          // A channel has to say what it carries where it's made (docs/design/channels.md).
+          if ty.is_none() && Self::is_open_channel(&self.ty_db.expr(&value).ty()) {
+            self.diagnostics.push(
+              Diagnostic::error(
+                "type::channel",
+                format!("`{}` doesn't say what its channel carries", name),
+                value_span,
+              )
+              .with_primary_label("a `Channel` of what?".to_string())
+              .with_help(format!(
+                "say it where it's kept: `let {}: Channel<string> = channel()`",
+                name
+              )),
+            );
+          }
           if let Some(annotation) = ty {
             let declared = self.resolve_type(annotation, module_map);
             // `let x: f64 = 1`: the flexible number is the declared type.
@@ -909,8 +924,11 @@ impl TyCheck {
           let own =
             self.struct_names.contains(for_type) || self.enum_variants.contains_key(for_type);
           let built_in = maps::IMPL_KEY.to_string();
+          let channel = hir::CHANNEL.to_string();
           let for_type = if for_type == "Map" && !own {
             &built_in
+          } else if for_type == "Channel" && !own {
+            &channel
           } else {
             for_type
           };

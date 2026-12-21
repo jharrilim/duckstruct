@@ -36,7 +36,7 @@ fn now_ty() -> Ty {
 
 /// `__time_within(ms, task)`: a task that ends when `task` does (`ok`), or after `ms`
 /// milliseconds with `task` cancelled.
-fn within_ty() -> Ty {
+pub(crate) fn within_ty() -> Ty {
   Ty::Function {
     params: vec![Ty::number(), Ty::Generic],
     ret: Some(Box::new(crate::net::outcome())),

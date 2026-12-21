@@ -222,6 +222,8 @@ impl TyCheck {
     required: &Ty,
     span: TextRange,
   ) -> TypedDatabaseIdx {
+    // `channel()`'s, which carries what it's given to carry.
+    self.settle_channel(&expr, required);
     // An array literal (`[1, 2]`) given for an array of a number type: its elements.
     if let TypedExpr::Array {
       vals: Some(vals), ..

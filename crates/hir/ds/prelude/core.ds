@@ -520,3 +520,23 @@ impl Members for Set {
   f difference(self, other) = Set { __elements: for x in self.to_array() |[:]| |m| if other.has(x) { m } else { m.set(x, true) } }
   f is_subset(self, other) = self.to_array().all(f(x) = other.has(x))
 }
+
+// A channel's (docs/design/channels.md): `send` puts a value at the back, and gives `false`
+// if the channel's closed (the value is dropped then); `recv` waits for the value at the
+// front, and gives `Option::None` once it's closed and empty; `close` ends its sending.
+trait ChannelMethods {
+  f send(self, value);
+  f recv(self);
+  f close(self);
+}
+impl ChannelMethods for __ds_channel {
+  f send(self, value) = self.__send(value)
+  f recv(self) =
+    if self.length() > 0 { Option::Some { value: self.__take() } }
+    else if self.__closed() { Option::None }
+    else {
+      let _ = self.__wait().await
+      self.recv().await
+    }
+  f close(self) = self.__close()
+}

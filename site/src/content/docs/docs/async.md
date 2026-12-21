@@ -100,6 +100,48 @@ match within(2000, read("big.txt")).await {
 }
 ```
 
+To stop a task for another reason, a Stop button say, [`cancel`](../reference/task/#cancel)
+from `task` cancels it the same way, and returns once it has stopped:
+
+```duckstruct
+use task::{ cancel }
+use time::{ sleep }
+
+f work() = {
+  sleep(1000).await
+  print("never printed")
+}
+
+let job = work()
+print(cancel(job).await)   // true
+```
+
+## Sending values between tasks
+
+A [channel](../reference/task/#channel-1) is where tasks send each other values: one task
+`send`s, and another waits for them with `recv`, in the order they were sent. `recv` returns
+`Option::None` once the channel is closed and empty. Say what a channel carries where it's
+kept:
+
+```duckstruct
+use task::{ channel }
+use time::{ sleep }
+
+f ticks(out: Channel<string>) = {
+  for word in ["tick", "tock"] {
+    sleep(10).await
+    out.send(word)
+  }
+  out.close()
+}
+
+let clock: Channel<string> = channel()
+let _ = ticks(clock)
+print(clock.recv().await)   // Option::Some { value: "tick" }
+print(clock.recv().await)   // Option::Some { value: "tock" }
+print(clock.recv().await)   // Option::None
+```
+
 ## Fire and forget
 
 Leaving out `await` starts the work and carries on without waiting for it. The program

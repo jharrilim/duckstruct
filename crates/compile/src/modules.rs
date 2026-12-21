@@ -1977,6 +1977,34 @@ let r = until_signal([2], 3)
     );
   }
 
+  /// A channel says what it carries where it's kept (docs/design/channels.md): a `let`
+  /// without a type is an error, and one of another type is refused where it's passed.
+  #[test]
+  fn channels_say_what_they_carry() {
+    let (_, out) = check("use task::{ channel }\nlet ch = channel()\n", &[]);
+    assert!(
+      out.contains("error[type::channel]: `ch` doesn't say what its channel carries"),
+      "{}",
+      out
+    );
+    assert!(
+      out.contains("`let ch: Channel<string> = channel()`"),
+      "{}",
+      out
+    );
+    let fine = "use task::{ channel }\nstruct Job { events: Channel<string> }\n\
+      let ch: Channel<number> = channel()\nlet job = Job { events: channel() }\n\
+      f take(given: Channel<string>) = given.length()\nlet n = take(channel())\n\
+      let sent = ch.send(1)\n";
+    let (_, out) = check(fine, &[]);
+    assert!(!out.contains("error"), "{}", out);
+    let wrong = "use task::{ channel }\nf take(given: Channel<string>) = given.length()\n\
+      let ch: Channel<number> = channel()\nlet n = take(ch)\nlet sent = ch.send(\"a\")\n";
+    let (_, out) = check(wrong, &[]);
+    assert!(out.contains("error[type::argument]"), "{}", out);
+    assert!(out.contains("Channel<number>"), "{}", out);
+  }
+
   /// JavaScript runs in the browser: a module that needs the system is an error there,
   /// where the program uses it, or at its `use` of the module of its own that does.
   #[test]

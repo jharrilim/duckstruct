@@ -12,6 +12,7 @@ Duckstruct.Lib.Values =
   (function () {
     // Where a map keeps the functions on maps (see `primitive/map.js`).
     var MAP = Symbol.for("duckstruct.map");
+    var CHANNEL = Symbol.for("duckstruct.channel");
     // What marks an array as a tuple, `(a, b)`: it's written so, and is otherwise an array.
     var TUPLE = Symbol.for("duckstruct.tuple");
 
@@ -41,6 +42,8 @@ Duckstruct.Lib.Values =
         return true;
       }
       if (a[MAP] || b[MAP]) return !!(a[MAP] && b[MAP]) && a[MAP].equals(a, b, equals);
+      // A channel is itself: equal only to itself, which `===` said.
+      if (a[CHANNEL] || b[CHANNEL]) return false;
       if (Array.isArray(a) !== Array.isArray(b)) return false;
       if (Array.isArray(a)) {
         if (a.length !== b.length) return false;

@@ -97,6 +97,7 @@ impl TyCheck {
         }
       }
       Ty::Task(t) => Ty::Task(Box::new(sub(t))),
+      Ty::Channel(t) => Ty::Channel(Box::new(sub(t))),
       Ty::Map(k, v) => Ty::Map(Box::new(sub(k)), Box::new(sub(v))),
       other => other.clone(),
     }
@@ -228,6 +229,11 @@ impl TyCheck {
             return Ty::Error;
           }
           Ty::Map(Box::new(key), Box::new(value))
+        }
+        // `Channel<T>`, unless the program has a `Channel` of its own.
+        "Channel" | hir::CHANNEL => {
+          let args = self.checked_args("Channel", 1, args, span);
+          Ty::Channel(Box::new(args.into_iter().next().unwrap_or(Ty::Generic)))
         }
         _ => {
           self.diagnostics.push_labeled(
@@ -436,7 +442,7 @@ impl TyCheck {
           || ret.as_deref().is_some_and(Self::mentions_trait_anywhere)
       }
       Ty::Instance(_, args, _) => args.iter().any(Self::mentions_trait_anywhere),
-      Ty::Task(t) => Self::mentions_trait_anywhere(t),
+      Ty::Task(t) | Ty::Channel(t) => Self::mentions_trait_anywhere(t),
       Ty::Map(k, v) => Self::mentions_trait_anywhere(k) || Self::mentions_trait_anywhere(v),
       Ty::Object(Some(fields)) => fields.values().any(Self::mentions_trait_anywhere),
       _ => false,
@@ -592,9 +598,10 @@ impl TyCheck {
           .unwrap_or_default(),
       )),
       // An array's built-in methods, then those trait impls for `array` add. And a map's.
-      Ty::Array(_) | Ty::Map(..) => {
+      Ty::Array(_) | Ty::Map(..) | Ty::Channel(_) => {
         let (kind, key) = match ty {
           Ty::Map(..) => (PrimitiveReceiverKind::Map, super::maps::IMPL_KEY),
+          Ty::Channel(_) => (PrimitiveReceiverKind::Channel, hir::CHANNEL),
           _ => (PrimitiveReceiverKind::Array, "array"),
         };
         let mut methods: FxIndexMap<String, Ty> = self

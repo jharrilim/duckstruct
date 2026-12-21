@@ -1,0 +1,51 @@
+// `task::cancel`: it stops a task at its `await`, and those it started, closes what their
+// `with let`s opened, and ends after that: `true`, or `false` for a task that had ended.
+use task::{ cancel, channel }
+use time::{ sleep }
+
+struct Held { name: string }
+trait Closes { f close(self); }
+impl Closes for Held { f close(self) = print("closed ${self.name}") }
+f hold(name: string) = Held { name }
+
+f slow(name: string) = with let held = hold(name) {
+  sleep(1000).await
+  print("${name} finished")
+  name
+}
+
+// A sleeping task, and one it started: both stop, inside out, before `cancel` ends.
+f two(name: string) = {
+  let inner = slow(name + " inside")
+  with let held = hold(name) {
+    inner.await
+  }
+}
+
+let job = two("outer")
+print(cancel(job).await)
+print("after cancel")
+
+// One that's ended already, and one cancelled before.
+let quick = sleep(0)
+quick.await
+print(cancel(quick).await)
+print(cancel(job).await)
+
+// Waiting on a channel: cancelling the wait leaves the channel as it was, and a value sent
+// after is there for the next `recv`.
+let words: Channel<string> = channel()
+let waiting = words.recv()
+print(cancel(waiting).await)
+words.send("kept")
+print(words.length())
+print(words.recv().await)
+
+// A task cancelled where it's waited for by another: cancelling the first doesn't touch the
+// one waiting, which is told it was cancelled only by waiting for it.
+f stop_soon(t: Task<string>) = {
+  sleep(5).await
+  cancel(t).await
+}
+let other = slow("other")
+print(stop_soon(other).await)
