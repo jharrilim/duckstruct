@@ -1534,7 +1534,7 @@ pub(crate) fn maybe_struct_literal(p: &mut Parser, name: CompletedMarker) -> Com
 /// the old form, reported as a mistake (`new` isn't written any more) and read as before.
 pub(crate) fn new_expr(p: &mut Parser) -> CompletedMarker {
   let m = p.start();
-  p.expect(TokenKind::New);
+  p.expect(TokenKind::Identifier);
   p.bump();
   if p.peek() == Some(TokenKind::LeftBrace) {
     p.bump();

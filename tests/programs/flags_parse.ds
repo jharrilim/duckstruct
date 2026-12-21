@@ -1,7 +1,7 @@
 // `flags` (docs/design/flags.md): a program's flags read from its arguments, on both backends.
 use flags::{ Flags, FlagError }
 
-let cli = Flags::of("grab", "Fetches pages.")
+let cli = Flags::new("grab", "Fetches pages.")
   .switch("verbose", "v", "Say more")
   .switch("dry-run", "n", "Fetch nothing")
   .option("model", "m", "small", "Which model")
@@ -55,15 +55,15 @@ match cli.parse(["-v", "--retries", "7", "x", "y"]) {
 }
 
 // A program that takes nothing but flags.
-let plain = Flags::of("plain", "").switch("all", "a", "Everything")
+let plain = Flags::new("plain", "").switch("all", "a", "Everything")
 match plain.parse(["stray"]) { Result::Ok { value } => print("ok"), Result::Err { error } => print(error.message()) }
 print(plain.help())
 
 // Commands, each with its own flags; flags before the command are the program's.
-let git = Flags::of("git", "A version control system.")
+let git = Flags::new("git", "A version control system.")
   .switch("quiet", "q", "Say less")
-  .command("clone", Flags::of("clone", "Copies a repository.").number("depth", "", 0, "How much history").positional("url", "Where from"))
-  .command("status", Flags::of("status", "Shows what's changed.").switch("short", "s", "One line each"))
+  .command("clone", Flags::new("clone", "Copies a repository.").number("depth", "", 0, "How much history").positional("url", "Where from"))
+  .command("status", Flags::new("status", "Shows what's changed.").switch("short", "s", "One line each"))
 
 f run(args: [string]) = match git.parse(args) {
   Result::Ok { value } => match value.command() {

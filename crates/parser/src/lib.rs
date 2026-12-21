@@ -1129,6 +1129,22 @@ let { kind: b"a" } = v"#;
     }
 
     #[test]
+    fn new_is_a_name() {
+      // Only `new` before a name or an object is the old form: anywhere else it's a name.
+      for code in [
+        "let new = 1\nprint(new)",
+        "f new() = 1",
+        "struct P { x: number }\nimpl P { f new(x: number): P = P { x } }\nlet p = P::new(1)",
+        "let new = true\nif new { print(1) }",
+        "let new = [1]\nfor x in new {}",
+        "f g(new: number) = new + 1",
+      ] {
+        let parsed = parse(code);
+        assert_eq!(parsed.errors, vec![], "{}", code);
+      }
+    }
+
+    #[test]
     fn a_type_before_an_array_pattern_is_reported_and_read_as_before() {
       // An array pattern is written alone (`[a, b]`): `array [a, b]` is one error, at
       // the type, and the case, the `let` or the part still parses.

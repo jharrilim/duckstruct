@@ -134,7 +134,7 @@
         { "name": "keyword.control.duckstruct", "match": "^test(?= +(\"|[A-Za-z_][A-Za-z0-9_:]*\\())" },
         { "name": "keyword.control.duckstruct", "match": "\\b(if|else|for|in|while|where|break|match|guard|await|sync)\\b" },
         { "name": "keyword.control.import.duckstruct", "match": "\\b(use|as|mod|root)\\b" },
-        { "name": "keyword.operator.word.duckstruct", "match": "\\b(is|new)\\b" },
+        { "name": "keyword.operator.word.duckstruct", "match": "\\bis\\b" },
         { "name": "storage.modifier.duckstruct", "match": "\\bpub\\b" },
         { "name": "storage.type.duckstruct", "match": "\\b(f|let|struct|enum|trait|impl)\\b" },
         { "name": "variable.language.self.duckstruct", "match": "\\bself\\b" }

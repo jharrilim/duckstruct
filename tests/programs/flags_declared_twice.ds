@@ -2,5 +2,5 @@
 // what it was given.
 use flags::{ Flags }
 
-let cli = Flags::of("tool", "").switch("verbose", "v", "Say more").option("view", "v", "all", "What to show")
+let cli = Flags::new("tool", "").switch("verbose", "v", "Say more").option("view", "v", "all", "What to show")
 print(cli.help())
