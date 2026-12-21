@@ -247,6 +247,7 @@ sync_running_task_native: live=0 allocations=12 bytes=500
 task_cancel: live=0 allocations=109 bytes=4283
 task_group: live=0 allocations=1024 bytes=47954
 task_types: live=0 allocations=119 bytes=6799
+term_keys: live=0 allocations=469 bytes=19991
 thread_basics: live=0 allocations=251 bytes=13167
 time_dates: live=0 allocations=5443 bytes=199536
 top_level_redefinition: live=0 allocations=0 bytes=0

@@ -79,6 +79,8 @@ pub struct Needs {
   pub files: bool,
   /// It asks about the system or the user (`system.c`).
   pub system: bool,
+  /// It asks the terminal for raw mode or its size (`term.c`).
+  pub term: bool,
   /// It waits on sockets or timers: the `net` runtime (`net.c`), which calls back into the
   /// program, which then defines what it calls. A program can use a module that uses
   /// `net` (`http`'s `text`) without either.
@@ -314,6 +316,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       system: string_methods::SYSTEM_FUNCTIONS
         .iter()
         .any(|f| module::uses(&module, f)),
+      term: module::uses(&module, string_methods::TERM_FUNCTION),
       testing: module::uses(&module, &format!("ds_net_{}", mir::NetOp::Turn.name())),
       net: module.get_function(net::FINISH).is_some(),
       backtrace: module::uses(&module, backtrace::WALK),

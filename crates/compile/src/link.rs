@@ -134,11 +134,12 @@ pub(crate) fn link_executable(
   let mut runtimes = Vec::new();
   let mut runtime = |name, text| runtimes.push(Runtime { name, text });
   // `time`, `task`, `testing`, `os`, `file` (for folders and paths), `crypto` (for
-  // password hashing) and `thread` wait with the `net` runtime.
+  // password hashing), `thread` and `term` (for its keys, from stdin) wait with the `net`
+  // runtime.
   let mut modules: Vec<&str> = modules
     .iter()
     .map(|m| match *m {
-      "time" | "task" | "testing" | "os" | "file" | "crypto" | "thread" => "net",
+      "time" | "task" | "testing" | "os" | "file" | "crypto" | "thread" | "term" => "net",
       other => other,
     })
     .collect();
@@ -191,6 +192,9 @@ pub(crate) fn link_executable(
   }
   if needs.files {
     runtime("files", net::FILES_C);
+  }
+  if needs.term {
+    runtime("term", net::TERM_C);
   }
   if needs.system {
     runtime("system", net::SYSTEM_C);

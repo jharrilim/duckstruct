@@ -1,0 +1,230 @@
+use os::{ stdin }
+
+// The terminal: raw mode, keys, its size, and what to write to draw on it
+// (docs/design/terminal.md). Native only.
+
+// Why the terminal couldn't be put in raw mode: stdin isn't one.
+pub struct NotATerminal {}
+impl Error for NotATerminal { f message(self) = "stdin isn't a terminal" }
+
+// The terminal in raw mode, until `restore()`.
+pub opaque struct Raw { on: boolean }
+
+// Puts the terminal in raw mode: what's typed isn't shown, comes a key at a time rather than
+// a line at a time, and Ctrl-C, Ctrl-Z and Ctrl-S are keys rather than stopping the program.
+// The program's output is as it was: a `print` still ends its line. The terminal is put back
+// when the program ends, or with `restore()`.
+pub f raw(): Result<Raw, NotATerminal> =
+  if __term(0) == 1 { Result::Ok { value: Raw { on: true } } }
+  else { Result::Err { error: NotATerminal {} } }
+
+impl Raw {
+  // Puts the terminal back as it was before raw mode: whether it was raw.
+  f restore(self): boolean = __term(1) == 1
+}
+
+// How big the terminal is, in characters.
+pub struct Size { rows: number, cols: number }
+
+// How big the terminal is (stdout's, or else stdin's), if either is one.
+pub f size(): Option<Size> = {
+  let rows = __term(2)
+  let cols = __term(3)
+  if rows > 0 && cols > 0 { Option::Some { value: Size { rows, cols } } } else { Option::None }
+}
+
+// A key pressed, as `keys()` and `decode()` read it.
+pub enum Key {
+  // A character typed, with or without Shift: "a", "A", "é", " ".
+  Char { c: string },
+  // A letter, or one of `@ [ \ ] ^ _` and space, with Ctrl held: `c` is the letter, in
+  // lowercase. (Ctrl-I, Ctrl-M and Ctrl-H are `Tab`, `Enter` and `Backspace`, as a terminal
+  // sends the same for each.)
+  Ctrl { c: string },
+  // A character typed with Alt held.
+  Alt { c: string },
+  Enter,
+  Tab,
+  // Shift-Tab.
+  BackTab,
+  Backspace,
+  Esc,
+  Up,
+  Down,
+  Left,
+  Right,
+  Home,
+  End,
+  PageUp,
+  PageDown,
+  Insert,
+  Delete,
+  // A function key, F1 to F12.
+  F { n: number },
+  // Bytes that aren't a key this knows.
+  Unknown { bytes: bytes },
+}
+
+// The keys pressed since the last call, once there's at least one, or `Option::None` once
+// stdin has ended. In raw mode a key comes as soon as it's pressed; otherwise, a line at a time.
+pub f keys(): Task<Option<[Key]>> = match stdin().read().await {
+  Result::Ok { value } => match value {
+    Option::Some { value } => Option::Some { value: decode(value) },
+    Option::None => Option::None,
+  },
+  Result::Err { error } => Option::None,
+}
+
+struct __Decoded { at: number, keys: [Key] }
+struct __Read { key: Key, size: number }
+
+// The keys `data` holds, as a terminal sends them. An Esc alone in `data` is the Esc key; one
+// followed by more starts what another key sends (an arrow's `\x1b[A`), or is Alt with the
+// character after it.
+pub f decode(data: bytes): [Key] = {
+  let n = data.length()
+  let done = while d.at < n |__Decoded { at: 0, keys: [] }| |d| {
+    let read = __key(data, d.at, n)
+    __Decoded { at: d.at + read.size, keys: d.keys.push(read.key) }
+  }
+  done.keys
+}
+
+// The key at `at`, and how many bytes it is.
+f __key(data: bytes, at: number, n: number): __Read = {
+  let b = data[at] as f64
+  if b == 27 { __escaped(data, at, n) }
+  else if b == 13 || b == 10 { __Read { key: Key::Enter, size: 1 } }
+  else if b == 9 { __Read { key: Key::Tab, size: 1 } }
+  else if b == 127 || b == 8 { __Read { key: Key::Backspace, size: 1 } }
+  else if b == 0 { __Read { key: Key::Ctrl { c: " " }, size: 1 } }
+  else if b < 27 { __Read { key: Key::Ctrl { c: from_code(b + 96) }, size: 1 } }
+  else if b < 32 { __Read { key: Key::Ctrl { c: from_code(b + 64) }, size: 1 } }
+  else if b < 128 { __Read { key: Key::Char { c: from_code(b) }, size: 1 } }
+  else { __character(data, at, n) }
+}
+
+// A character of more than one byte, at `at`.
+f __character(data: bytes, at: number, n: number): __Read = {
+  let b = data[at] as f64
+  let size = if b >= 248 { 1 } else if b >= 240 { 4 } else if b >= 224 { 3 } else if b >= 192 { 2 } else { 1 }
+  let end = if at + size > n { n } else { at + size }
+  let piece = data.slice(at, end)
+  match piece.to_text() {
+    Result::Ok { value } => __Read { key: Key::Char { c: value }, size: end - at },
+    Result::Err { error } => __Read { key: Key::Unknown { bytes: piece }, size: end - at },
+  }
+}
+
+// What starts with Esc, at `at`.
+f __escaped(data: bytes, at: number, n: number): __Read =
+  if at + 1 >= n { __Read { key: Key::Esc, size: 1 } }
+  else if data[at + 1] == 91 || data[at + 1] == 79 { __sequence(data, at, n) }
+  else if data[at + 1] == 27 { __Read { key: Key::Esc, size: 1 } }
+  else {
+    let after = __key(data, at + 1, n)
+    match after.key {
+      Key::Char { c } => __Read { key: Key::Alt { c }, size: 1 + after.size },
+      _ => __Read { key: Key::Esc, size: 1 },
+    }
+  }
+
+// A control sequence, `Esc [` or `Esc O`, then parameters, then the byte that ends it.
+f __sequence(data: bytes, at: number, n: number): __Read = {
+  let last = while i < n && (data[i] < 64 || data[i] > 126) |at + 2| |i| i + 1
+  if last >= n { __Read { key: Key::Unknown { bytes: data.slice(at, n) }, size: n - at } }
+  else {
+    let size = last + 1 - at
+    // The first parameter: what's before a `;`, which says which modifiers were held.
+    let params = data.slice(at + 2, last).to_text_lossy()
+    let first = match params.split(";").first() { Option::Some { value } => value, Option::None => "" }
+    let key = match data[last] {
+      65 => Key::Up,
+      66 => Key::Down,
+      67 => Key::Right,
+      68 => Key::Left,
+      70 => Key::End,
+      72 => Key::Home,
+      80 => Key::F { n: 1 },
+      81 => Key::F { n: 2 },
+      82 => Key::F { n: 3 },
+      83 => Key::F { n: 4 },
+      90 => Key::BackTab,
+      126 => __tilde(first, data.slice(at, last + 1)),
+      _ => Key::Unknown { bytes: data.slice(at, last + 1) },
+    }
+    __Read { key, size }
+  }
+}
+
+// What `Esc [ n ~` is.
+f __tilde(n: string, all: bytes): Key = match n {
+  "1" => Key::Home,
+  "7" => Key::Home,
+  "2" => Key::Insert,
+  "3" => Key::Delete,
+  "4" => Key::End,
+  "8" => Key::End,
+  "5" => Key::PageUp,
+  "6" => Key::PageDown,
+  "15" => Key::F { n: 5 },
+  "17" => Key::F { n: 6 },
+  "18" => Key::F { n: 7 },
+  "19" => Key::F { n: 8 },
+  "20" => Key::F { n: 9 },
+  "21" => Key::F { n: 10 },
+  "23" => Key::F { n: 11 },
+  "24" => Key::F { n: 12 },
+  _ => Key::Unknown { bytes: all },
+}
+
+// What to write to draw: each is text to `print` or `os::stdout().write()`, which a terminal
+// takes as an instruction rather than showing it.
+
+// Switches to the alternate screen, a blank one of the program's own; `leave_alternate()`
+// goes back to what was on the screen before.
+pub f enter_alternate(): string = "\x1b[?1049h"
+pub f leave_alternate(): string = "\x1b[?1049l"
+
+// Clears the whole screen, or the line the cursor is on.
+pub f clear(): string = "\x1b[2J"
+pub f clear_line(): string = "\x1b[2K"
+
+// Moves the cursor to `row` and `col`, counted from 0 at the top left.
+pub f move_to(row: number, col: number): string = "\x1b[" + (row + 1) + ";" + (col + 1) + "H"
+
+// Hides or shows the cursor.
+pub f hide_cursor(): string = "\x1b[?25l"
+pub f show_cursor(): string = "\x1b[?25h"
+
+// A colour of text or of its background.
+pub enum Color {
+  Black, Red, Green, Yellow, Blue, Magenta, Cyan, White,
+  // The terminal's own colour, as before any was set.
+  Default,
+  // Red, green and blue, each from 0 to 255, on a terminal that shows them.
+  Rgb { r: number, g: number, b: number },
+}
+
+f __color(color: Color, base: number): string = match color {
+  Color::Black => "" + base,
+  Color::Red => "" + (base + 1),
+  Color::Green => "" + (base + 2),
+  Color::Yellow => "" + (base + 3),
+  Color::Blue => "" + (base + 4),
+  Color::Magenta => "" + (base + 5),
+  Color::Cyan => "" + (base + 6),
+  Color::White => "" + (base + 7),
+  Color::Default => "" + (base + 9),
+  Color::Rgb { r, g, b } => "" + (base + 8) + ";2;" + r + ";" + g + ";" + b,
+}
+
+// Sets the colour of the text written after it, or of its background.
+pub f fg(color: Color): string = "\x1b[" + __color(color, 30) + "m"
+pub f bg(color: Color): string = "\x1b[" + __color(color, 40) + "m"
+
+// Makes the text written after it bold.
+pub f bold(): string = "\x1b[1m"
+
+// Puts colours and boldness back as they were.
+pub f reset(): string = "\x1b[0m"

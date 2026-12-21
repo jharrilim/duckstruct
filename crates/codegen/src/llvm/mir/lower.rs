@@ -4180,7 +4180,7 @@ impl Lowerer<'_, '_> {
             },
           ));
         }
-        // The `json` and `os` modules' leaves: string helpers beside the string methods.
+        // The `json`, `os` and `term` modules' leaves: string helpers beside the string methods.
         (leaf, [x])
           if is_external && crate::llvm::string_methods::StrMethod::leaf(leaf).is_some() =>
         {
@@ -4192,7 +4192,7 @@ impl Lowerer<'_, '_> {
             EnvHas => (Kind::Str, Kind::Bool),
             EnvGet | JsonQuote => (Kind::Str, Kind::Str),
             RandomBytes => (Kind::Number, Kind::Bytes),
-            LocalOffset => (Kind::Number, Kind::Number),
+            LocalOffset | Term => (Kind::Number, Kind::Number),
             _ => (Kind::Str, Kind::Number),
           };
           let x = self.expect_kind(b, x, scope, takes)?;
@@ -5024,7 +5024,7 @@ impl Lowerer<'_, '_> {
         use crate::llvm::string_methods::StrMethod::*;
         let kind = match m {
           Length | IndexOf | IndexFrom | ParseNumber | CodeOf | ToNumber | ArgCount | Now
-          | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid => Kind::Number,
+          | RandomU32 | LocalOffset | Monotonic | Chdir | CanRun | Pid | Term => Kind::Number,
           Contains | StartsWith | EndsWith | IsDecimal | EnvHas | IsTty => Kind::Bool,
           Slice | Trim | TrimStart | TrimEnd | Fixed | SysInfo | Repeat | ToUppercase
           | ToLowercase | FromCode | Join | EnvGet | Arg | Cwd | JsonQuote => Kind::Str,

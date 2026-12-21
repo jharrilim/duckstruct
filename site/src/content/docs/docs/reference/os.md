@@ -394,7 +394,7 @@ f is_tty(): boolean
 Returns whether stdin is a terminal.
 
 It's `true` when stdin is a terminal, where someone is typing, and `false` when it's a pipe, a
-file or nothing. A tool can then choose how to behave:
+file or nothing. To read keys as they're pressed, see [`term`](../term/). A tool can then choose how to behave:
 
 ```duckstruct
 use os::{ stdin, is_tty }
@@ -1265,5 +1265,6 @@ terminal goes to every program it started, not only yours, so each gets its own 
   on Ctrl-C or `SIGTERM`.
 - [`file`](../file/): reading and writing files, and `FileError`.
 - [`path`](../path/): putting paths together and taking them apart.
+- [`term`](../term/): raw mode, keys as they're pressed, the terminal's size, and drawing on it.
 - [`time`](../time/): `within`, for programs that take too long.
 - [Targets](../../cli/#targets): building a native program.
