@@ -275,6 +275,9 @@ pub(crate) fn link_executable(
 
   let mut command = Command::new(compiler.name);
   command
+    // The program's functions in the order of its module, its own object last: where its
+    // code ends is in that (`ds_frames_end`).
+    .args(&needs.objects)
     .arg(obj_path)
     .args(&runtimes)
     .args(&parts.link_flags)

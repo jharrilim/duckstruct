@@ -773,7 +773,15 @@ impl Compiler {
         let generator = LlvmGenerator::new(&tycheck)
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
-          .with_opt_level(opt_level.unwrap_or_default());
+          .with_opt_level(opt_level.unwrap_or_default())
+          // Only a program that's linked here can be in several objects.
+          .with_function_cache(
+            output
+              .executable
+              .as_ref()
+              .and(self.build_cache.as_ref())
+              .map(|cache| cache.join("functions")),
+          );
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
         wrote(&output_path);

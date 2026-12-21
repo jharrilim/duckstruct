@@ -33,6 +33,7 @@ mod mir;
 mod module;
 mod names;
 pub mod net;
+mod pieces;
 mod rc;
 mod runtime;
 pub mod sort;
@@ -87,6 +88,9 @@ pub struct Needs {
   pub net: bool,
   /// It can fail at run time, and print a backtrace (`backtrace.c`).
   pub backtrace: bool,
+  /// The objects its functions are in, when they're kept apart from the program's own
+  /// object (see `pieces`): to link ahead of it, in this order.
+  pub objects: Vec<std::path::PathBuf>,
 }
 
 pub struct LlvmGenerator<'tycheck> {
@@ -134,6 +138,8 @@ pub struct LlvmGenerator<'tycheck> {
   address_sanitizer: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
   opt_level: crate::OptLevel,
+  /// Where compiled functions are kept (see `with_function_cache`).
+  function_cache: Option<std::path::PathBuf>,
 }
 
 impl<'tycheck> CodeGenerator for LlvmGenerator<'tycheck> {
@@ -170,6 +176,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       memory_report: false,
       address_sanitizer: false,
       opt_level: crate::OptLevel::Full,
+      function_cache: None,
     }
   }
 
@@ -180,6 +187,15 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// functions' frames differ.
   pub fn with_opt_level(mut self, opt_level: crate::OptLevel) -> Self {
     self.opt_level = opt_level;
+    self
+  }
+
+  /// Keep each function's compiled code in `dir`, and take from there those already
+  /// compiled, by this program or another (see `pieces`). Only an unoptimized build
+  /// (`OptLevel::None`) written with `compile_to_files` does, whose object file is then
+  /// to be linked after those of `Needs::objects`.
+  pub fn with_function_cache(mut self, dir: Option<std::path::PathBuf>) -> Self {
+    self.function_cache = dir;
     self
   }
 
@@ -279,6 +295,24 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     module::emit_object_file(&module, self.opt_level, path)
   }
 
+  /// The module whose text is `ir` compiled a function at a time, those not in the function
+  /// cache yet: the functions' objects, with the rest in `obj_path`. `None` without a
+  /// cache, for an optimized build, or when the module can't be cut: it's then compiled
+  /// whole.
+  fn pieces(&self, ir: &str, obj_path: &Path) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    let Some(cache) = self.function_cache.as_deref() else {
+      return Ok(None);
+    };
+    if self.opt_level != crate::OptLevel::None || self.address_sanitizer {
+      return Ok(None);
+    }
+    let Some(pieces) = pieces::cut(ir) else {
+      return Ok(None);
+    };
+    let machine = || module::host_target_machine(crate::OptLevel::None);
+    pieces::objects(&pieces, cache, obj_path, &machine).map(Some)
+  }
+
   /// Compile the program once, optimize it, and write both the optimized LLVM IR
   /// (`ir_path`) and the native object file compiled from it (`obj_path`). Gives what the
   /// object must be linked with, besides what the modules it uses need.
@@ -287,10 +321,17 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     let (module, source_names) = self.build_module(&context)?;
     module::optimize(&module, self.opt_level, self.address_sanitizer)?;
     backtrace::add_table(&module, &source_names);
-    std::fs::write(ir_path, module.print_to_string().to_string())
-      .map_err(|e| format!("Failed to write IR: {}", e))?;
-    module::emit_object_file(&module, self.opt_level, obj_path)?;
+    let ir = module.print_to_string().to_string();
+    std::fs::write(ir_path, &ir).map_err(|e| format!("Failed to write IR: {}", e))?;
+    let objects = match self.pieces(&ir, obj_path)? {
+      Some(objects) => objects,
+      None => {
+        module::emit_object_file(&module, self.opt_level, obj_path)?;
+        Vec::new()
+      }
+    };
     Ok(Needs {
+      objects,
       tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
         .iter()
         .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),

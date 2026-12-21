@@ -1219,3 +1219,52 @@ print(other({ id: 2, tag: "b" }))
     assert_eq!(after.get(name), Some(body), "`{}` changed", name);
   }
 }
+
+/// `source` compiled without optimizing, its functions through the cache `cache`: the
+/// objects of its functions.
+fn function_objects(source: &str, cache: &std::path::Path) -> Vec<std::path::PathBuf> {
+  let dir = tempfile::tempdir().expect("temp dir");
+  let needs = with_prelude_generator(source, |g| {
+    g.with_opt_level(crate::OptLevel::None)
+      .with_function_cache(Some(cache.to_path_buf()))
+      .compile_to_files(&dir.path().join("prog.ll"), &dir.path().join("prog.o"))
+      .expect("compile")
+  });
+  assert!(dir.path().join("prog.o").is_file());
+  needs.objects
+}
+
+#[test]
+fn llvm_functions_are_compiled_once() {
+  let program = |factor: u32| {
+    format!(
+      "f scale(n) {{ print(n * {factor}) }}\n\
+       f label(n) {{ print(\"n: \" + n) }}\n\
+       scale(21)\nlabel(4)\n"
+    )
+  };
+  let cache = tempfile::tempdir().expect("temp dir");
+  let first = function_objects(&program(2), cache.path());
+  assert!(first.len() > 2, "{:?}", first);
+  let written = |paths: &[std::path::PathBuf]| -> Vec<std::time::SystemTime> {
+    paths
+      .iter()
+      .map(|p| {
+        p.metadata()
+          .expect("an object")
+          .modified()
+          .expect("its time")
+      })
+      .collect()
+  };
+  let times = written(&first);
+  // The same program again: every function from the cache, none written again.
+  let again = function_objects(&program(2), cache.path());
+  assert_eq!(again, first);
+  assert_eq!(written(&again), times);
+  // With one function changed, the others are still from the cache.
+  let changed = function_objects(&program(3), cache.path());
+  assert_eq!(changed.len(), first.len());
+  let new: Vec<_> = changed.iter().filter(|p| !first.contains(p)).collect();
+  assert_eq!(new.len(), 1, "{:?}", new);
+}
