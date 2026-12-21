@@ -12,6 +12,7 @@ enum NetError {
   NotText { at: number },
   Untrusted { host: string, reason: string },
   Insecure { address: string, problem: string },
+  BadCertificate { address: string, problem: string },
   Failed { address: string, code: string },
 }
 impl Error for NetError {
@@ -28,6 +29,7 @@ impl Error for NetError {
     NetError::NotText { at } => "not UTF-8 text, from byte " + at,
     NetError::Untrusted { host, reason } => "can't trust " + host + ": " + reason,
     NetError::Insecure { address, problem } => "no secure connection to " + address + ": " + problem,
+    NetError::BadCertificate { address, problem } => "can't serve TLS on " + address + ": " + problem,
     NetError::Failed { address, code } => "network error " + code + " with " + address,
   }
 }

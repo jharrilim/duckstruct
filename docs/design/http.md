@@ -673,7 +673,8 @@ Gzip, over the `compress` module's `Gzip` (from [compress.md](compress.md)):
   `content-type`, and the `url` module parses and resolves URLs: both from
   [jharrilim/duckstruct#36](https://github.com/jharrilim/duckstruct/issues/36). The client's
   URLs and redirects go through `url` since.)
-- **TLS for servers** ([https.md](https.md)); and HTTP/2, which isn't planned.
+- **TLS for servers** ([https.md](https.md)). Done: `Server.listen_tls`. And HTTP/2, which
+  isn't planned.
 
 ## Decisions
 

@@ -8,7 +8,7 @@ tableOfContents:
 TCP connections, over TLS too, servers that listen for them, and UDP sockets.
 
 ```duckstruct nocheck
-use net::{ connect, connect_tls, listen, bind, lookup, Connection, Listener, Socket, Datagram }
+use net::{ connect, connect_tls, listen, listen_tls, bind, lookup, Connection, Listener, Socket, Datagram }
 ```
 
 **Backends:** native only. See [Targets](../../cli/#targets). `net` is a builtin module:
@@ -42,6 +42,7 @@ other, see the guide [A TCP server and client](../../../guide/tcp-server/).
 | [`connect`](#connect) | Connects to `address` over TCP. |
 | [`connect_tls`](#connect_tls) | Connects to `address` over TLS, as `connect` does over TCP. |
 | [`listen`](#listen) | Listens for TCP connections on `address`. |
+| [`listen_tls`](#listen_tls) | Listens on `address` as `listen` does, with TLS on each connection. |
 | [`lookup`](#lookup) | Returns the addresses a name stands for. |
 
 ### Types
@@ -109,7 +110,7 @@ It's for protocols other than HTTP. For an `https://` URL, use
 - A server that closes the connection without ending TLS returns `NetError::Insecure` when
   you read to the end, as part of what it sent may be missing.
 
-There's no `listen` over TLS.
+For a server over TLS, see [`listen_tls`](#listen_tls).
 
 **Errors:** those of [`connect`](#connect), and `NetError::Untrusted` when the server can't
 prove it's the host, or `NetError::Insecure` when TLS couldn't be set up.
@@ -142,6 +143,46 @@ got. [`Listener.accept`](#listeneraccept) waits for each connection.
 **Errors:** `NetError::InvalidAddress` for an address that isn't `host:port`,
 `NetError::InUse` when something already listens there, and `NetError::Denied` for a port it
 isn't allowed (below 1024, say).
+
+### `listen_tls`
+
+```duckstruct nocheck
+f listen_tls(address: string, cert: bytes, key: bytes): Task<Result<Listener, NetError>>
+```
+
+Listens on `address` as [`listen`](#listen) does, with TLS on each connection.
+
+`cert` is the server's certificate, PEM, followed by any intermediate certificates between it
+and the authority. `key` is its private key, PEM and not encrypted: RSA, or ECDSA on P-256,
+P-384 or P-521, as PKCS#8 (`BEGIN PRIVATE KEY`) or the older forms (`BEGIN RSA PRIVATE KEY`,
+`BEGIN EC PRIVATE KEY`). Both are checked before it listens, and that the key is the
+certificate's.
+
+[`Listener.accept`](#listeneraccept) returns a [`Connection`](#connection) as it does for
+[`listen`](#listen), and what's read and written on it is the same: TLS is underneath.
+
+- The version is TLS 1.2 or 1.3, whichever the client prefers. It offers `http/1.1` to
+  clients that ask (ALPN).
+- The handshake is done by the connection's first read or write, so `accept` doesn't wait for
+  it, and a client that never sends one holds up no other. The read's limit covers it: a
+  client that sends something other than TLS, or never finishes, fails that read.
+- No client certificates are asked for.
+
+For an HTTPS server, use [`Server.listen_tls`](../http/#serverlisten_tls), which is this
+with `http` on top.
+
+**Errors:** those of [`listen`](#listen), and `NetError::BadCertificate` when the certificate
+or key can't be used.
+
+```duckstruct nocheck
+use net::{ listen_tls }
+use file::{ read_bytes }
+
+let listener = listen_tls("0.0.0.0:8443", read_bytes("cert.pem").await?, read_bytes("key.pem").await?).await?
+with let conn = listener.accept().await? {
+  conn.write_text("hello over TLS\n").await?
+}
+```
 
 ### `lookup`
 
@@ -326,6 +367,7 @@ enum NetError {
   NotText { at: number },              // read_line on bytes that aren't UTF-8, from byte `at`
   Untrusted { host: string, reason: string },     // TLS: it couldn't prove it's that host
   Insecure { address: string, problem: string },  // TLS couldn't be set up, or went wrong
+  BadCertificate { address: string, problem: string },  // listen_tls can't use them
   Failed { address: string, code: string },  // anything else, with the system's name for it
 }
 ```
@@ -351,6 +393,7 @@ as `connection refused by 127.0.0.1:9`. Its `message()`s are:
 | `NotText` | `not UTF-8 text, from byte ` and `at` |
 | `Untrusted` | `can't trust `, the host, `: ` and the reason |
 | `Insecure` | `no secure connection to `, the address, `: ` and the problem |
+| `BadCertificate` | `can't serve TLS on `, the address, `: ` and the problem |
 | `Failed` | `network error `, the code, ` with ` and the address |
 
 ### `Socket`

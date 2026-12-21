@@ -84,6 +84,28 @@ pub f listen(address: string): Task<Result<Listener, NetError>> = {
   }
 }
 
+// Listens on `address` as `listen` does, with TLS on each connection accepted: `cert` is the
+// server's certificate chain, PEM (its own certificate first), and `key` its private key, PEM
+// (RSA or ECDSA, not encrypted). What the client sends and gets is then as on a plain
+// connection; the handshake is done by its first read or write.
+pub f listen_tls(address: string, cert: bytes, key: bytes): Task<Result<Listener, NetError>> = {
+  let made = await listen(address)
+  match made {
+    Result::Ok { value } => {
+      let problem = __net_secure(value.handle, cert, key)
+      if problem == "" { Result::Ok { value } }
+      else {
+        let _ = __net_close(value.handle)
+        Result::Err { error:
+          if problem.starts_with("TLS ") { NetError::BadCertificate { address, problem: problem.slice(4) } }
+          else { __net_error(problem, address, address) }
+        }
+      }
+    },
+    Result::Err { error } => Result::Err { error },
+  }
+}
+
 trait Stream {
   f read(self);
   f read_exact(self, n: number);

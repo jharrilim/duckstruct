@@ -5,7 +5,7 @@ tableOfContents:
   maxHeadingLevel: 4
 ---
 
-HTTP/1.1 servers, built from routes, each a method, a path and a handler, with middleware
+HTTP/1.1 servers, over HTTPS too, built from routes, each a method, a path and a handler, with middleware
 around them; and a [`Client`](#client) that sends requests and gets the same
 [`Response`](#response) back.
 
@@ -1131,6 +1131,40 @@ f listen_on(self, listener: Listener): Task<Result<number, NetError>>
 Serves requests on a [`Listener`](../net/#listener) already made, until accepting fails. Listen
 on port `0`, then read the port it got from `address()`, as the example at the
 [top of the page](#index) does.
+
+#### `Server.listen_tls`
+
+```duckstruct nocheck
+f listen_tls(self, address: string, cert: bytes, key: bytes): Task<Result<number, NetError>>
+```
+
+Listens on `address` and serves requests over HTTPS until listening fails.
+
+`cert` is the certificate, PEM, with any intermediate certificates after it, and `key` its
+private key, PEM and not encrypted: see [`net`'s `listen_tls`](../net/#listen_tls) for the
+kinds of key and how TLS is set up. Requests and responses are as over plain HTTP: keep-alive,
+streamed responses and the [timeouts](#timeouts) all work the same, and the `idle` timeout also
+covers a client's handshake. To listen first and serve after, pass a listener from `listen_tls`
+to [`listen_on`](#serverlisten_on).
+
+```duckstruct nocheck
+use http::{ Server, Request, text }
+use file::{ read_bytes }
+
+let cert = read_bytes("cert.pem").await?
+let key = read_bytes("key.pem").await?
+Server {}.get("/", f(req: Request) = text(200, "hi")).listen_tls("0.0.0.0:8443", cert, key).await?
+```
+
+For a certificate of your own while trying it out, `openssl` makes one, and
+[`Client`](#client) trusts it with `SSL_CERT_FILE`:
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem
+```
+
+**Errors:** a [`NetError`](../net/#neterror) when it can't listen on `address`,
+`NetError::BadCertificate` when the certificate or key can't be used, or when accepting fails.
 
 #### `Server.middleware`
 

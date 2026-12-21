@@ -125,6 +125,15 @@ fn ws_open_ty() -> Ty {
   leaf(vec![Ty::number(), Ty::number()], Ty::number())
 }
 
+/// `__net_secure(listener, cert, key)`: has the listener take TLS connections, with the PEM
+/// certificate chain `cert` and its PEM private key `key`. "", or why not.
+fn secure_ty() -> Ty {
+  leaf(
+    vec![Ty::number(), Ty::Bytes(None), Ty::Bytes(None)],
+    Ty::String(None),
+  )
+}
+
 fn address_ty() -> Ty {
   leaf(vec![Ty::number(), Ty::number()], Ty::String(None))
 }
@@ -155,6 +164,7 @@ pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     external("__net_close_write", handle_ty),
     external("__net_close", close_ty),
     external("__net_address", address_ty),
+    external("__net_secure", secure_ty),
     external("__net_bind", listen_ty),
     external("__net_send_to", send_to_ty),
     external("__net_receive", handle_ty),

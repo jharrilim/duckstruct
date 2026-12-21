@@ -280,10 +280,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       .map_err(|e| format!("Failed to write IR: {}", e))?;
     module::emit_object_file(&module, self.opt_level, obj_path)?;
     Ok(Needs {
-      tls: module::uses(
-        &module,
-        &format!("ds_net_{}", mir::NetOp::ConnectTls.name()),
-      ),
+      tls: [mir::NetOp::ConnectTls, mir::NetOp::Secure]
+        .iter()
+        .any(|op| module::uses(&module, &format!("ds_net_{}", op.name()))),
       crypto: crypto::functions().any(|f| module::uses(&module, &f)),
       compress: compress::functions().any(|f| module::uses(&module, &f)),
       crypto_jobs: module::uses(&module, crypto::JOBS),

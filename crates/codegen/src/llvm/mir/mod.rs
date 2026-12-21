@@ -152,6 +152,8 @@ pub(crate) enum NetOp {
   CloseWrite,
   Close,
   Address,
+  /// Has a listener take TLS connections, with a certificate chain and its key.
+  Secure,
   Bind,
   SendTo,
   Receive,
@@ -203,7 +205,7 @@ pub(crate) enum NetOp {
 }
 
 impl NetOp {
-  pub(crate) const ALL: [NetOp; 42] = [
+  pub(crate) const ALL: [NetOp; 43] = [
     NetOp::Connect,
     NetOp::ConnectTls,
     NetOp::Lookup,
@@ -214,6 +216,7 @@ impl NetOp {
     NetOp::CloseWrite,
     NetOp::Close,
     NetOp::Address,
+    NetOp::Secure,
     NetOp::Bind,
     NetOp::SendTo,
     NetOp::Receive,
@@ -290,6 +293,7 @@ impl NetOp {
       NetOp::CloseWrite => "close_write",
       NetOp::Close => "close",
       NetOp::Address => "address",
+      NetOp::Secure => "secure",
       NetOp::Bind => "bind",
       NetOp::SendTo => "send_to",
       NetOp::Receive => "receive",
@@ -373,6 +377,7 @@ impl NetOp {
       ],
       NetOp::Read | NetOp::Limit => &[Kind::Number, Kind::Number, Kind::Number],
       NetOp::Write | NetOp::WsEnd => &[Kind::Number, Kind::Bytes],
+      NetOp::Secure => &[Kind::Number, Kind::Bytes, Kind::Bytes],
       NetOp::WsWrite => &[Kind::Number, Kind::Number, Kind::Bytes],
       NetOp::Address | NetOp::Stream | NetOp::WsOpen => &[Kind::Number, Kind::Number],
       NetOp::Keep => &[Kind::Number, Kind::Str],
@@ -399,7 +404,7 @@ impl NetOp {
   pub(crate) fn gives_text(self) -> bool {
     matches!(
       self,
-      NetOp::Address | NetOp::Problem | NetOp::WsKey | NetOp::WsAnswer
+      NetOp::Address | NetOp::Secure | NetOp::Problem | NetOp::WsKey | NetOp::WsAnswer
     )
   }
 

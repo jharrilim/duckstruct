@@ -1,5 +1,6 @@
-/* TLS for the `net` module's connections, over Mbed TLS (see docs/design/https.md). Linked,
- * with it, into a program that can make a TLS connection, along with `net.c`, which calls
+/* TLS for the `net` module's connections, over Mbed TLS (see docs/design/https.md): those it
+ * makes, and those a listener with a certificate accepts. Linked, with it, into a program
+ * that can make or take a TLS connection, along with `net.c`, which calls
  * the functions here, all on the program's main thread, and does the waiting: none of them
  * waits. The socket is `net.c`'s, and non-blocking.
  *
@@ -16,6 +17,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include "mbedtls/ssl.h"
+#include "mbedtls/pk.h"
 #include "mbedtls/x509_crt.h"
 #include "psa/crypto.h"
 
@@ -69,8 +71,9 @@ static const char *load_roots(void) {
   return "TLS no trusted certificates found: install ca-certificates, or set SSL_CERT_FILE";
 }
 
+static const char *protocols[] = {"http/1.1", NULL};
+
 static const char *set_up(void) {
-  static const char *protocols[] = {"http/1.1", NULL};
   if (ready) return NULL;
   if (psa_crypto_init() != PSA_SUCCESS) return "TLS it has no random numbers to use";
   const char *problem = load_roots();
@@ -172,6 +175,94 @@ void *ds_tls_new(int fd, const char *name, const char **code) {
   mbedtls_ssl_init(&t->ssl);
   int err = mbedtls_ssl_setup(&t->ssl, &config);
   if (!err) err = mbedtls_ssl_set_hostname(&t->ssl, name);
+  if (err) {
+    *code = why(t, err);
+    ds_tls_free(t);
+    return NULL;
+  }
+  mbedtls_ssl_set_bio(&t->ssl, t, send_some, receive_some, NULL);
+  return t;
+}
+
+/* What a listener's connections are set up with: its certificate chain, and their key. */
+typedef struct {
+  mbedtls_ssl_config config;
+  mbedtls_x509_crt chain;
+  mbedtls_pk_context key;
+} server;
+
+void ds_tls_server_free(void *of) {
+  server *s = of;
+  if (!s) return;
+  mbedtls_ssl_config_free(&s->config);
+  mbedtls_x509_crt_free(&s->chain);
+  mbedtls_pk_free(&s->key);
+  free(s);
+}
+
+/* What's wrong with a private key `key`, from what parsing it gave. Mbed TLS reads no
+ * encrypted PKCS#8, so it's known by its PEM label ("ENCRYPTED PRIVATE KEY"), as an older
+ * encrypted key is by its header ("Proc-Type: 4,ENCRYPTED"). */
+static const char *bad_key(int err, const char *key) {
+  if (strstr(key, "ENCRYPTED")) err = MBEDTLS_ERR_PK_PASSWORD_REQUIRED;
+  switch (err) {
+  case MBEDTLS_ERR_PK_PASSWORD_REQUIRED:
+    return "TLS the private key is encrypted: give it decrypted (`openssl pkey -in key.pem`)";
+  case MBEDTLS_ERR_PK_UNKNOWN_PK_ALG:
+  case MBEDTLS_ERR_PK_FEATURE_UNAVAILABLE:
+    return "TLS the private key is of a kind that isn't supported: use RSA or ECDSA (P-256, P-384, P-521)";
+  }
+  return "TLS the private key can't be read: give it as PEM (PKCS#8, or SEC 1 or PKCS#1)";
+}
+
+/* A server's TLS, with the certificate chain `cert` (PEM: its own first, then those that
+ * signed it) and the private key `key` (PEM) for its own, each `len` bytes and a NUL. NULL,
+ * and why, if they can't be read or don't go together. */
+void *ds_tls_server(const char *cert, size_t cert_len, const char *key, size_t key_len,
+                    const char **code) {
+  if (psa_crypto_init() != PSA_SUCCESS) {
+    *code = "TLS it has no random numbers to use";
+    return NULL;
+  }
+  server *s = calloc(1, sizeof *s);
+  if (!s) {
+    *code = "ENOMEM";
+    return NULL;
+  }
+  mbedtls_ssl_config_init(&s->config);
+  mbedtls_x509_crt_init(&s->chain);
+  mbedtls_pk_init(&s->key);
+  int err = mbedtls_x509_crt_parse(&s->chain, (const unsigned char *)cert, cert_len);
+  if (err || !s->chain.raw.p) {
+    *code = "TLS the certificate can't be read: give it as PEM, its own first";
+  } else if ((err = mbedtls_pk_parse_key(&s->key, (const unsigned char *)key, key_len, NULL, 0))) {
+    *code = bad_key(err, key);
+  } else if (mbedtls_pk_check_pair(&s->chain.pk, &s->key) != 0) {
+    *code = "TLS the private key isn't the one for the certificate";
+  } else if (mbedtls_ssl_config_defaults(&s->config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT) != 0 ||
+             mbedtls_ssl_conf_alpn_protocols(&s->config, protocols) != 0 ||
+             mbedtls_ssl_conf_own_cert(&s->config, &s->chain, &s->key) != 0) {
+    *code = "TLS it couldn't be set up";
+  } else {
+    return s;
+  }
+  ds_tls_server_free(s);
+  return NULL;
+}
+
+/* TLS for the socket `fd`, accepted by a listener with `of`'s certificate. NULL, and why, if it
+ * can't be set up. */
+void *ds_tls_accept(int fd, void *of, const char **code) {
+  server *s = of;
+  tls *t = calloc(1, sizeof *t);
+  if (!t) {
+    *code = "ENOMEM";
+    return NULL;
+  }
+  t->fd = fd;
+  mbedtls_ssl_init(&t->ssl);
+  int err = mbedtls_ssl_setup(&t->ssl, &s->config);
   if (err) {
     *code = why(t, err);
     ds_tls_free(t);

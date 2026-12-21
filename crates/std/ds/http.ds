@@ -1,5 +1,5 @@
 
-use net::{ listen, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
+use net::{ listen, listen_tls, Listener, Connection, __limit_reads, __limit_writes, __frame_body, __pipe, __read_line_within, __read_up_to, __accept_patiently, __connect_within, __connect_tls_within, __keep, __kept, __time_left, __answered }
 use json::{ stringify, Json }
 use time::{ within, now, monotonic, sleep }
 use task::{ race }
@@ -551,6 +551,7 @@ trait Routing {
   f delete(self, path: string, handle);
   f handler(self);
   f listen(self, address: string);
+  f listen_tls(self, address: string, cert: bytes, key: bytes);
   f listen_on(self, listener: Listener);
 }
 
@@ -616,6 +617,12 @@ impl Routing for Server {
   // Listens on `address` and serves requests until listening fails.
   f listen(self, address: string) = {
     let listener = listen(address).await?
+    __serve_within(listener, self.handler(), self.limits, self.max_body).await?
+  }
+  // Listens on `address` and serves requests over TLS (HTTPS) until listening fails: `cert`
+  // is the certificate chain, PEM, and `key` its private key, PEM.
+  f listen_tls(self, address: string, cert: bytes, key: bytes) = {
+    let listener = listen_tls(address, cert, key).await?
     __serve_within(listener, self.handler(), self.limits, self.max_body).await?
   }
   // Serves requests on a listener already made, until accepting fails.

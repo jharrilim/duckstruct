@@ -26,6 +26,9 @@
  * - A connection can be over TLS (`ds_net_connect_tls`, with `tls.c`, in a program compiled
  *   with `DS_TLS`): once connected it's a `HANDSHAKE` until the two sides agree. From then
  *   on only `receive`, `send_writes` and closing differ: what's in the buffer is decrypted.
+ *   A listener given a certificate (`ds_net_secure`) has TLS on each connection it accepts,
+ *   at once: the handshake is done by the connection's first reads and writes, which Mbed
+ *   TLS goes on with as it reads and writes, so a slow client holds up no one else.
  * - Timers (`ds_net_sleep`, for the `time` module) are tasks in a heap, the first due on
  *   top. `poll()` waits no longer than for that one.
  * - A `within` (`cancel.c`) gives up only between two waits, with nothing on the ready list:
@@ -102,6 +105,10 @@ int ds_tls_pending(void *tls);
 int ds_tls_write(void *tls, const char *from, int64_t len, const char **code);
 int ds_tls_goodbye(void *tls, const char **code);
 void ds_tls_free(void *tls);
+void *ds_tls_server(const char *cert, size_t cert_len, const char *key, size_t key_len,
+                    const char **code);
+void *ds_tls_accept(int fd, void *server, const char **code);
+void ds_tls_server_free(void *server);
 #else
 /* Without it no connection has any, and none of these is called. */
 #define ds_tls_new(fd, name, code) (*(code) = "EIO", (void *)0)
@@ -111,6 +118,8 @@ void ds_tls_free(void *tls);
 #define ds_tls_write(tls, from, len, code) (*(code) = "EIO", TLS_FAILED)
 #define ds_tls_goodbye(tls, code) (*(code) = "EIO", TLS_FAILED)
 #define ds_tls_free(tls) ((void)(tls))
+#define ds_tls_accept(fd, server, code) (*(code) = "EIO", (void *)0)
+#define ds_tls_server_free(server) ((void)(server))
 #endif
 
 #ifdef DS_WEBSOCKET
@@ -182,6 +191,8 @@ typedef struct {
    * the waiting writes, as its last calls said. */
   char *name;
   void *tls;
+  /* For a listener given a certificate: what its connections' TLS is set up with. */
+  void *tls_server;
   short read_wants, write_wants;
   /* Whether it's one end of a child's pipe. Its `fd` is -1 once its writes have ended. */
   int pipe;
@@ -481,6 +492,7 @@ static int64_t new_slot(int kind, int fd) {
 
 static void free_slot(sock *s) {
   if (s->tls) ds_tls_free(s->tls);
+  if (s->tls_server) ds_tls_server_free(s->tls_server);
   free(s->name);
   free(s->place);
   if (s->fd >= 0) close(s->fd);
@@ -1235,6 +1247,25 @@ void ds_net_connect_tls(void *task, const void *host, const void *port, double m
 }
 #endif
 
+#ifdef DS_TLS
+/* Has the listener `handle` take TLS connections, with the certificate chain `cert` and its
+ * private key `key`, both PEM. "", or why not: a closed handle is `CLOSED`. */
+void *ds_net_secure(double handle, const void *cert, const void *key) {
+  sock *s = lookup_handle(handle);
+  if (!s || s->kind != LISTENER) return ds_net_block("CLOSED", 6);
+  /* Mbed TLS reads PEM up to a NUL, which it counts. */
+  char *c = copy_block(cert), *k = copy_block(key);
+  const char *code;
+  void *made = ds_tls_server(c, strlen(c) + 1, k, strlen(k) + 1, &code);
+  free(c);
+  free(k);
+  if (!made) return ds_net_block(code, (int64_t)strlen(code));
+  if (s->tls_server) ds_tls_server_free(s->tls_server);
+  s->tls_server = made;
+  return ds_net_block("", 0);
+}
+#endif
+
 void ds_net_listen(void *task, const void *host, const void *port) {
   setup();
   pending++;
@@ -1703,6 +1734,21 @@ static void accept_one(sock *s) {
     return;
   }
   op *a = pop(&s->accepts);
+  if (i >= 0 && s->tls_server) {
+    const char *code;
+    sock *c = &slots[i];
+    int on = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+    c->tls = ds_tls_accept(fd, s->tls_server, &code);
+    c->read_wants = POLLIN;
+    c->write_wants = POLLOUT;
+    if (!c->tls) {
+      free_slot(c);
+      fail(a->task, code);
+      free_op(a);
+      return;
+    }
+  }
   if (i < 0) fail(a->task, "EMFILE");
   else succeed(a->task, handle_of(i));
   free_op(a);
