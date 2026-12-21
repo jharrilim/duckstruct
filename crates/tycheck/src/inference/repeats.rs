@@ -808,6 +808,10 @@ fn write_ty(out: &mut Vec<u8>, ty: &Ty) {
       out.push(23);
       write_tys(out, elements);
     }
+    Ty::Channel(value) => {
+      out.push(24);
+      write_ty(out, value);
+    }
   }
 }
 

@@ -264,6 +264,7 @@ impl TyCheck {
       | Ty::Function { .. }
       | Ty::Task(_)
       | Ty::Map(..)
+      | Ty::Channel(_)
       | Ty::Void => self.lookup_primitive_descriptor(m, method).is_none(),
       Ty::Instance(name, args, _) => self
         .instance_fields(name, args, module_map)

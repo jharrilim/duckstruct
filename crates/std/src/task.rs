@@ -19,15 +19,36 @@ fn race_ty() -> Ty {
   }
 }
 
+/// `__task_channel()`: a new channel, of what's said where it's kept.
+fn channel_ty() -> Ty {
+  Ty::Function {
+    params: vec![],
+    ret: Some(Box::new(Ty::Channel(Box::new(Ty::Generic)))),
+  }
+}
+
 pub const DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
   name: "task",
   backends: BackendSet::ALL,
   source: SOURCE,
   js_source: None,
   globals: &[],
-  externals: &[ExternalDescriptor {
-    name: "__task_race",
-    backends: BackendSet::ALL,
-    signature: race_ty,
-  }],
+  externals: &[
+    ExternalDescriptor {
+      name: "__task_race",
+      backends: BackendSet::ALL,
+      signature: race_ty,
+    },
+    // `time`'s `__time_within`, for `cancel` (with no time).
+    ExternalDescriptor {
+      name: "__task_stop",
+      backends: BackendSet::ALL,
+      signature: crate::time::within_ty,
+    },
+    ExternalDescriptor {
+      name: "__task_channel",
+      backends: BackendSet::ALL,
+      signature: channel_ty,
+    },
+  ],
 };

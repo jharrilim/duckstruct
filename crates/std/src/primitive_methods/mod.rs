@@ -5,6 +5,7 @@
 
 mod array;
 pub mod bytes;
+mod channel;
 mod map;
 mod string;
 
@@ -26,7 +27,7 @@ const fn method(
   }
 }
 
-use PrimitiveReceiverKind::{Array, Bytes, Map, String as Str};
+use PrimitiveReceiverKind::{Array, Bytes, Channel, Map, String as Str};
 
 /// Table passed to `TyCheck::infer_with_modules(..., Some(PRIMITIVE_METHODS))`. `arity` is
 /// how many arguments are required; a signature's parameters after those are optional.
@@ -277,4 +278,46 @@ pub static PRIMITIVE_METHODS: &[PrimitiveMethodDescriptor] = &[
   method(Map, "values", 0, map::values_signature, map::unknown),
   method(Map, "entries", 0, map::entries_signature, map::unknown),
   method(Map, "__emptied", 1, map::emptied_signature, map::unknown),
+  method(
+    Channel,
+    "length",
+    0,
+    channel::length_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
+    "__send",
+    1,
+    channel::send_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
+    "__take",
+    0,
+    channel::take_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
+    "__closed",
+    0,
+    channel::closed_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
+    "__close",
+    0,
+    channel::close_signature,
+    channel::unknown,
+  ),
+  method(
+    Channel,
+    "__wait",
+    0,
+    channel::wait_signature,
+    channel::unknown,
+  ),
 ];

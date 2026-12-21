@@ -82,6 +82,9 @@ pub enum Ty {
   /// `Map<K, V>`: values by key. `[:]` is a map of `never` to `never`, which joins with any
   /// other. What's in one isn't worked out while checking.
   Map(Box<Ty>, Box<Ty>),
+  /// `Channel<T>`: where tasks send each other values of type `T`, one at a time and in
+  /// order (docs/design/channels.md). The one value that changes: what's in it.
+  Channel(Box<Ty>),
   /// No meaningful value (e.g. result of `print(...)`).
   Void,
   /// What an expression that never finishes has: a `break`, which leaves its loop
@@ -359,6 +362,9 @@ impl Ty {
       (Ty::Param(a), Ty::Param(b)) => a == b,
       (Ty::Trait(a), Ty::Trait(b)) => a == b,
       (Ty::Task(a), Ty::Task(b)) => a.type_eq(b),
+      (Ty::Channel(a), Ty::Channel(b)) => {
+        matches!(**a, Ty::Generic) || matches!(**b, Ty::Generic) || a.type_eq(b)
+      }
       (Ty::Map(a, x), Ty::Map(b, y)) => [(a, b), (x, y)]
         .iter()
         .all(|(p, q)| matches!(***p, Ty::Generic) || matches!(***q, Ty::Generic) || p.type_eq(q)),
@@ -454,6 +460,13 @@ impl Ty {
         };
         Some(Ty::map_of(&part(a, b), &part(x, y)))
       }
+      // Channels of one type, or one whose type isn't known yet with one whose is.
+      (Ty::Channel(a), Ty::Channel(b)) => match (&**a, &**b) {
+        (Ty::Generic, _) => Some(other.deconst()),
+        (_, Ty::Generic) => Some(self.deconst()),
+        _ if a.type_eq(b) => Some(self.deconst()),
+        _ => None,
+      },
       // Instances of one struct, of a `[:]` and of what it becomes: argument by argument.
       (Ty::Instance(a, x, _), Ty::Instance(b, y, _))
         if a == b && x.len() == y.len() && (self.has_open_map() || other.has_open_map()) =>
@@ -543,6 +556,7 @@ impl Ty {
       Ty::Param(name) => Ty::Param(*name),
       Ty::Trait(name) => Ty::Trait(*name),
       Ty::Task(t) => Ty::Task(Box::new(t.deconst())),
+      Ty::Channel(t) => Ty::Channel(Box::new(t.deconst())),
       Ty::Map(k, v) => Ty::map_of(k, v),
       Ty::Union(ms) => Ty::union(ms.iter().cloned()),
       Ty::Void => Ty::Void,
@@ -708,6 +722,13 @@ impl Ty {
       // A task fits where its result does (`Task<Result::Ok<..>>` for a
       // `Task<Result<..>>`).
       (Ty::Task(r), Ty::Task(a)) => Self::assignable_with(a, r, traits),
+      // A channel is both written and read, so what it carries has to be the same, unless
+      // one isn't known yet (`channel()`'s, before an annotation says).
+      (Ty::Channel(r), Ty::Channel(a)) => {
+        matches!(**r, Ty::Generic | Ty::Param(_))
+          || matches!(**a, Ty::Generic)
+          || (Self::assignable_with(a, r, traits) && Self::assignable_with(r, a, traits))
+      }
       // A map where one of its keys and values is wanted: they're all of one type each, so
       // each has to fit.
       (Ty::Map(rk, rv), Ty::Map(ak, av)) => {
@@ -969,7 +990,7 @@ impl Ty {
   pub fn has_unknown(&self) -> bool {
     match self {
       Ty::Generic => true,
-      Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) => t.has_unknown(),
+      Ty::Array(ArrayTy::Of(t)) | Ty::Task(t) | Ty::Channel(t) => t.has_unknown(),
       Ty::Map(k, v) => k.has_unknown() || v.has_unknown(),
       Ty::Array(ArrayTy::Elements(ts)) => ts.iter().any(Ty::has_unknown),
       Ty::Union(ts) | Ty::Instance(_, ts, _) => ts.iter().any(Ty::has_unknown),
@@ -1034,6 +1055,7 @@ impl Display for Written<'_> {
       Ty::Instance(name, args, _) => write_instance(f, name, args, |t| t.written().to_string()),
       Ty::Trait(name) | Ty::Param(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t.written()),
+      Ty::Channel(t) => write!(f, "Channel<{}>", t.written()),
       Ty::Map(k, v) => match (&**k, &**v) {
         (Ty::Never, Ty::Never) => write!(f, "[:]"),
         (Ty::Generic, Ty::Generic) => write!(f, "Map"),
@@ -1149,6 +1171,7 @@ impl Display for Ty {
       Ty::Param(name) => write!(f, "{}", name),
       Ty::Trait(name) => write!(f, "{}", name),
       Ty::Task(t) => write!(f, "Task<{}>", t),
+      Ty::Channel(t) => write!(f, "Channel<{}>", t),
       Ty::Map(..) => write!(f, "{}", self.written()),
       Ty::Union(ms) => {
         for (i, m) in ms.iter().enumerate() {

@@ -40,6 +40,7 @@ impl Display for Kind {
       Kind::Union(id) => write!(f, "union#{}", id),
       Kind::Task(id) => write!(f, "task#{}", id),
       Kind::Boxed(id) => write!(f, "box#{}", id),
+      Kind::Channel(id) => write!(f, "channel#{}", id),
     }
   }
 }
@@ -185,6 +186,10 @@ impl Display for Op {
       Op::Map(op, args) => {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         write!(f, "map.{} {}", op.name(), args.join(" "))
+      }
+      Op::Channel(op, args) => {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        write!(f, "channel.{} {}", op.name(), args.join(" "))
       }
       Op::ArrayGet(v, i) => write!(f, "get {}[{}]", v, i),
       Op::LoadGlobal(name) => write!(f, "load_global {}", name),

@@ -37,9 +37,13 @@ impl LlvmGenerator<'_> {
   /// function values holding one (directly or further in).
   pub(crate) fn is_counted(&self, kind: Kind) -> bool {
     match kind {
-      Kind::Str | Kind::Bytes | Kind::Array(_) | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
-        true
-      }
+      Kind::Str
+      | Kind::Bytes
+      | Kind::Array(_)
+      | Kind::Map(_)
+      | Kind::Task(_)
+      | Kind::Boxed(_)
+      | Kind::Channel(_) => true,
       Kind::Object(id) => self
         .shape(id)
         .fields
@@ -90,9 +94,12 @@ impl<'ctx> Rc<'_, 'ctx> {
       return Ok(None);
     }
     match kind {
-      Kind::Str | Kind::Bytes | Kind::Map(_) | Kind::Task(_) | Kind::Boxed(_) => {
-        self.retain().map(Some)
-      }
+      Kind::Str
+      | Kind::Bytes
+      | Kind::Map(_)
+      | Kind::Task(_)
+      | Kind::Boxed(_)
+      | Kind::Channel(_) => self.retain().map(Some),
       Kind::Array(_) => self.array_fn("ds_dup", kind, |rc, b, _, data, _| {
         e(b.build_call(rc.retain()?, &[data.into()], "")).map(|_| ())
       }),
@@ -123,6 +130,15 @@ impl<'ctx> Rc<'_, 'ctx> {
         |rc, b, f| {
           let p = f.get_nth_param(0).expect("value").into_pointer_value();
           rc.release_then(b, f, p, |b, _| rc.clear_map(b, p, kind))
+        },
+      ),
+      // So is a channel's, with what's in it.
+      Kind::Channel(_) => self.defined(
+        &format!("ds_drop_{}", self.generator.code(kind)),
+        kind,
+        |rc, b, f| {
+          let p = f.get_nth_param(0).expect("value").into_pointer_value();
+          rc.release_then(b, f, p, |b, _| rc.clear_channel(b, p))
         },
       ),
       // A box: at its last reference, what it holds goes too.

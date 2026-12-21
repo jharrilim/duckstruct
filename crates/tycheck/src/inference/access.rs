@@ -419,7 +419,9 @@ impl TyCheck {
           }
         }
       }
-      (Ty::Task(d), Ty::Task(x)) => Self::bind_params(d, x, bindings),
+      (Ty::Task(d), Ty::Task(x)) | (Ty::Channel(d), Ty::Channel(x)) => {
+        Self::bind_params(d, x, bindings)
+      }
       (Ty::Map(dk, dv), Ty::Map(xk, xv)) => {
         Self::bind_params(dk, xk, bindings);
         Self::bind_params(dv, xv, bindings);
@@ -773,6 +775,7 @@ impl TyCheck {
             | Ty::Bytes(_)
             | Ty::Boolean(_)
             | Ty::Map(..)
+            | Ty::Channel(_)
         ) {
           // A parameter declared `number`/`string`/`boolean` has no fields, only trait
           // methods implemented for that type.
@@ -782,6 +785,7 @@ impl TyCheck {
             Ty::Bytes(_) => Some("bytes"),
             Ty::Boolean(_) => Some("boolean"),
             Ty::Map(..) => Some("Map"),
+            Ty::Channel(_) => Some("Channel"),
             _ => None,
           };
           let mut access_ty = Ty::Generic;
@@ -971,7 +975,8 @@ impl TyCheck {
       | Ty::String(_)
       | Ty::Bytes(_)
       | Ty::Boolean(_)
-      | Ty::Map(..) => true,
+      | Ty::Map(..)
+      | Ty::Channel(_) => true,
       // An enum: each variant has it, as a field or from a trait impl (whose trait the
       // call checks is in scope).
       Ty::Union(members) => members.iter().all(|m| match m {

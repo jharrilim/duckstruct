@@ -47,6 +47,7 @@ impl Lowerer<'_, '_> {
       Kind::Str => Ok(self.write_string(b, v)),
       Kind::Bytes => Ok(self.write_bytes(b, v)),
       Kind::Task(_) => Ok(Self::word(b, "Task")),
+      Kind::Channel(_) => Ok(Self::word(b, "Channel")),
       Kind::Func(shape) => {
         let params = self.generator.func_shape(shape).def;
         let count = match self.generator.tycheck().ty_db.expr(&params) {

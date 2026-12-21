@@ -20,6 +20,11 @@ pub(crate) const MAP_METHODS: &[&str] = &[
   "__emptied",
 ];
 
+/// The built-in methods of channels.
+pub(crate) const CHANNEL_METHODS: &[&str] = &[
+  "length", "__send", "__take", "__closed", "__close", "__wait",
+];
+
 /// Whether the LLVM backend implements built-in `method` of `receiver`.
 pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
   match receiver {
@@ -27,6 +32,7 @@ pub fn implements(receiver: PrimitiveReceiverKind, method: &str) -> bool {
     PrimitiveReceiverKind::String => super::string_methods::StrMethod::from_name(method).is_some(),
     PrimitiveReceiverKind::Bytes => super::bytes_methods::BytesMethod::from_name(method).is_some(),
     PrimitiveReceiverKind::Map => MAP_METHODS.contains(&method),
+    PrimitiveReceiverKind::Channel => CHANNEL_METHODS.contains(&method),
   }
 }
 

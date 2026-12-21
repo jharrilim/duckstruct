@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::lower::debug_kind;
-use super::{BlockId, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, Var};
+use super::{BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, Var};
 use crate::llvm::LlvmGenerator;
 
 /// Two kinds a value can flow between: equal, or any two arrays (an empty array of
@@ -679,6 +679,18 @@ fn check_kinds(
         errors.push(format!("`{}` takes {} operands", op.name(), count));
       }
     }
+    Op::Channel(op, args) => {
+      let count = match op {
+        ChannelOp::New => 0,
+        ChannelOp::Send => 2,
+        _ => 1,
+      };
+      if args.len() != count {
+        errors.push(format!("`channel.{}` takes {} operands", op.name(), count));
+      } else if count > 0 {
+        expect(args[0], "a channel", |k| matches!(k, Kind::Channel(_)));
+      }
+    }
     Op::ArrayGet(a, i) | Op::ArrayInit(a, i, _) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
@@ -695,6 +707,7 @@ fn check_kinds(
     | Op::IntSub(..)
     | Op::ArrayLen(_)
     | Op::Map(MapOp::Len | MapOp::Find, _)
+    | Op::Channel(ChannelOp::Len, _)
     | Op::BytesLen(_)
     | Op::UnionTag(_)
     | Op::NumberToInt(_) => Some(Kind::Int),
@@ -706,6 +719,7 @@ fn check_kinds(
     | Op::IntEq(..)
     | Op::IntWithin(..)
     | Op::Equal(..)
+    | Op::Channel(ChannelOp::Send | ChannelOp::Closed | ChannelOp::Close, _)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),

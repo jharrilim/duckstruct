@@ -62,7 +62,7 @@ impl Lowerer<'_, '_> {
           args: vec![v],
         },
       )),
-      Kind::Bytes | Kind::Task(_) | Kind::Func(_) => Ok(Self::word(b, "null")),
+      Kind::Bytes | Kind::Task(_) | Kind::Func(_) | Kind::Channel(_) => Ok(Self::word(b, "null")),
       Kind::Boxed(id) => {
         let inner = b.emit(self.generator.box_inner(id), Op::Unbox(v));
         self.json_value(b, inner)

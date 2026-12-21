@@ -89,6 +89,9 @@ pub fn own_name(name: &str) -> &str {
 /// modules, and by impls for every map.
 pub const MAP: &str = "__ds_map";
 
+/// The same for the built-in `Channel` (docs/design/channels.md).
+pub const CHANNEL: &str = "__ds_channel";
+
 /// What a module gives: each of its items' qualified name and whether it's `pub`.
 #[derive(Default)]
 struct Exports {
@@ -198,6 +201,7 @@ fn link_as(
     let mut names = db.redefined.hidden.clone();
     // The program may have a `Map` of its own, which isn't what a module means by it.
     names.insert("Map".to_string(), MAP.to_string());
+    names.insert("Channel".to_string(), CHANNEL.to_string());
     let mut given = Exports::default();
     // An item declared as the prelude's is the prelude's, for what imports it too.
     let prelude_name = |name: &str| db.prelude_name(name).to_string();

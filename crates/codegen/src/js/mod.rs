@@ -313,6 +313,8 @@ pub struct JsGenerator<'tycheck> {
   shared_texts: RefCell<HashMap<TypedDatabaseIdx, String>>,
   /// Whether the program has any maps: a value whose type isn't known may be one.
   has_maps: bool,
+  /// Whether the program makes a channel: a method called by name may then be one of its.
+  has_channels: bool,
   /// The structs `==` may have to tell apart.
   compared_structs: ComparedStructs,
   /// Whether it writes a value that isn't a number, string or boolean.
@@ -384,6 +386,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
         .ty_db
         .exprs()
         .any(|e| matches!(e, TypedExpr::Map { .. })),
+      has_channels: tycheck.hir_db.uses_item_of("task", "channel"),
       compared_structs: tycheck.compared_structs(),
       writes: Cell::new(false),
       method_types,
@@ -1013,10 +1016,26 @@ impl<'tycheck> JsGenerator<'tycheck> {
       .has_maps
       .then(|| Ty::map_of(&Ty::Generic, &Ty::Generic))
       .and_then(|map| self.builtin(&map, method, r, &args_v));
-    if on_array.is_none() && on_string.is_none() && on_bytes.is_none() && on_map.is_none() {
+    let on_channel = self
+      .has_channels
+      .then(|| Ty::Channel(Box::new(Ty::Generic)))
+      .and_then(|channel| self.builtin(&channel, method, r, &args_v));
+    if on_array.is_none()
+      && on_string.is_none()
+      && on_bytes.is_none()
+      && on_map.is_none()
+      && on_channel.is_none()
+    {
       return None;
     }
     let own = self.own_method(r, method, &args_v, trait_name, blocking);
+    let own = match on_channel {
+      Some(js) => format!(
+        "{} != null && {}[Symbol.for(\"duckstruct.channel\")] ? {} : {}",
+        r, r, js, own
+      ),
+      None => own,
+    };
     let otherwise = match on_map {
       Some(js) => format!(
         "{} != null && {}[Symbol.for(\"duckstruct.map\")] ? {} : {}",
@@ -1049,6 +1068,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
       Ty::String(_) => PrimitiveReceiverKind::String,
       Ty::Bytes(_) => PrimitiveReceiverKind::Bytes,
       Ty::Map(..) => PrimitiveReceiverKind::Map,
+      Ty::Channel(_) => PrimitiveReceiverKind::Channel,
       _ => return None,
     };
     let (js, runtime) = builtins::call(receiver, method, recv, args)?;
@@ -1106,6 +1126,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
   pub fn generate_js(&self) -> String {
     if self.tycheck.hir_db.uses_item_of("time", "within")
       || self.tycheck.hir_db.uses_item_of("task", "race")
+      || self.tycheck.hir_db.uses_item_of("task", "cancel")
     {
       self.cancels.set(true);
       self.used_runtime_ids.borrow_mut().insert(TASKS_RUNTIME_ID);
@@ -1787,13 +1808,19 @@ impl<'tycheck> JsGenerator<'tycheck> {
             "(0 - Math.trunc(new Date({}).getTimezoneOffset()))",
             args_str
           )
-        } else if callee == "__time_within" {
+        } else if callee == "__time_within" || callee == "__task_stop" {
           // (In a blocking version, what it's given is a value already.)
           if self.sync_mode.get() {
             "({ ok: true })".to_string()
           } else {
             format!("{}.within({})", TASKS, args_str)
           }
+        } else if callee == "__task_channel" {
+          self
+            .used_runtime_ids
+            .borrow_mut()
+            .insert(builtins::CHANNEL_RUNTIME_ID);
+          "Duckstruct.Lib.Primitive.Channel.make()".to_string()
         } else if callee == "__task_race" {
           // (In a blocking version, what it's given are values already.)
           if self.sync_mode.get() {

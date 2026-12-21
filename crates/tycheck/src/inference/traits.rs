@@ -23,6 +23,7 @@ impl TyCheck {
       Ty::Boolean(_) => Some("boolean".to_string()),
       Ty::Array(_) => Some("array".to_string()),
       Ty::Map(..) => Some(super::maps::IMPL_KEY.to_string()),
+      Ty::Channel(_) => Some(hir::CHANNEL.to_string()),
       Ty::Object(_) => Some("object".to_string()),
       _ => None,
     }
@@ -36,6 +37,7 @@ impl TyCheck {
       "boolean",
       "array",
       super::maps::IMPL_KEY,
+      hir::CHANNEL,
       "object",
     ];
     if PRIMITIVES.contains(&for_type) {
@@ -62,6 +64,8 @@ impl TyCheck {
     // As it's written.
     let shown_type = if for_type == super::maps::IMPL_KEY {
       "Map"
+    } else if for_type == hir::CHANNEL {
+      "Channel"
     } else {
       for_type
     };

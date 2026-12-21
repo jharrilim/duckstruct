@@ -8,7 +8,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use codegen::llvm::{backtrace, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs};
+use codegen::llvm::{
+  backtrace, channels, compress, crypto, maps, mbedtls, net, sort, sqlite, tasks, Needs,
+};
 
 /// The C compilers to try, which link too.
 const COMPILERS: [&str; 2] = ["clang", "cc"];
@@ -169,6 +171,9 @@ pub(crate) fn link_executable(
   if needs.maps {
     runtime("map", maps::RUNTIME_C);
   }
+  if needs.channels {
+    runtime("channel", channels::RUNTIME_C);
+  }
   if needs.sort {
     runtime("sort", sort::RUNTIME_C);
   }
@@ -238,6 +243,9 @@ pub(crate) fn link_executable(
   }
   if needs.cancel {
     parts.defines.push("-DDS_CANCEL");
+  }
+  if needs.channels {
+    parts.defines.push("-DDS_CHANNELS");
   }
   if needs.crypto_jobs {
     parts.defines.push("-DDS_CRYPTO");

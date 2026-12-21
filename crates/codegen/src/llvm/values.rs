@@ -223,6 +223,16 @@ impl<'ctx> Rc<'_, 'ctx> {
         let r = self.maps_equal(&b, kind, a.into_pointer_value(), c.into_pointer_value())?;
         e(b.build_return(Some(&r)))?;
       }
+      // A channel is itself: two are equal when they're the same one.
+      Kind::Channel(_) => {
+        let r = e(b.build_int_compare(
+          IntPredicate::EQ,
+          e(b.build_ptr_to_int(a.into_pointer_value(), context.i64_type(), "a"))?,
+          e(b.build_ptr_to_int(c.into_pointer_value(), context.i64_type(), "b"))?,
+          "same",
+        ))?;
+        e(b.build_return(Some(&r)))?;
+      }
       Kind::Func(_) | Kind::Task(_) => unreachable!("rejected above"),
     }
     Ok(f)

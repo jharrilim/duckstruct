@@ -726,6 +726,45 @@ impl MapOp {
   }
 }
 
+/// What's done to a channel (`channels.rs`, and the C runtime `channel.c`). The channel is
+/// the first operand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChannelOp {
+  /// A new, empty channel. No operands.
+  New,
+  /// How many values are in it, an integer.
+  Len,
+  /// Puts the value (the second operand, which it takes) at the back: a boolean, false if
+  /// the channel is closed and the value dropped.
+  Send,
+  /// Takes the value at the front, which must be there.
+  Take,
+  /// Whether it's closed, a boolean.
+  Closed,
+  /// Closes it: a boolean, false if it was already.
+  Close,
+  /// A task that ends when a value is sent or it's closed (at once if either is so).
+  Wait,
+  /// The channel as one of another kind: one made without saying what it carries
+  /// (`channel()`'s), where it's said. The same pointer; it takes the operand.
+  As,
+}
+
+impl ChannelOp {
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      ChannelOp::New => "new",
+      ChannelOp::Len => "length",
+      ChannelOp::Send => "send",
+      ChannelOp::Take => "take",
+      ChannelOp::Closed => "closed",
+      ChannelOp::Close => "close",
+      ChannelOp::Wait => "wait",
+      ChannelOp::As => "as",
+    }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inst {
   pub(crate) dest: Option<Var>,
@@ -945,6 +984,8 @@ pub(crate) enum Op {
   ArrayInit(Var, Var, Var),
   /// The map first, then a key (or a place, for `ValueAt`) and a value.
   Map(MapOp, Vec<Var>),
+  /// The channel first (none for `New`), then the value for `Send`.
+  Channel(ChannelOp, Vec<Var>),
   /// The element at an integer index. Not checked: lowering branches to an `abort` block
   /// first where the index might be out of range.
   ArrayGet(Var, Var),
@@ -1085,6 +1126,7 @@ impl Op {
       | Op::NumberIntrinsic(_, args)
       | Op::Net(_, args)
       | Op::Map(_, args)
+      | Op::Channel(_, args)
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.clone(),

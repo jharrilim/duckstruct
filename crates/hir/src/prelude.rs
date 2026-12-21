@@ -23,6 +23,7 @@ const USES: &[(&str, &[&str])] = &[
   ("Strip", &["Option"]),
   ("Extremes", &["Option"]),
   ("Edges", &["Option"]),
+  ("ChannelMethods", &["Option"]),
 ];
 
 /// The names of the prelude's items, its modules' parts included.
@@ -66,6 +67,7 @@ pub(crate) const ITEMS: &[&str] = &[
   "Set",
   "ToSet",
   "Members",
+  "ChannelMethods",
   "FileError",
   "NetError",
   "HttpError",

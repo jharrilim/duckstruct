@@ -201,6 +201,20 @@ impl TyCheck {
     }
   }
 
+  /// `value` is declared to be `declared`: a channel that doesn't say what it carries
+  /// (`channel()`'s) carries what it's declared to (docs/design/channels.md).
+  pub(super) fn settle_channel(&mut self, value: &TypedDatabaseIdx, declared: &Ty) {
+    let open = matches!(self.ty_db.expr(value).ty_ref().as_ref(), Ty::Channel(t) if matches!(**t, Ty::Generic));
+    if open && matches!(declared, Ty::Channel(_)) && !declared.has_unknown() {
+      self.ty_db.edit_ty(value, |_| declared.clone());
+    }
+  }
+
+  /// Whether `ty` is a channel that doesn't say what it carries.
+  pub(super) fn is_open_channel(ty: &Ty) -> bool {
+    matches!(ty, Ty::Channel(t) if matches!(**t, Ty::Generic))
+  }
+
   /// What a loop over `iterable` goes through: a map's entries, or itself.
   pub(super) fn entries_of_map(&mut self, iterable: TypedDatabaseIdx) -> TypedDatabaseIdx {
     let Ty::Map(key, value) = self.ty_db.expr(&iterable).ty() else {

@@ -566,7 +566,7 @@ impl TyCheck {
       Ty::Function { params, ret } => {
         params.iter().any(Self::mentions_param) || ret.as_deref().is_some_and(Self::mentions_param)
       }
-      Ty::Task(t) => Self::mentions_param(t),
+      Ty::Task(t) | Ty::Channel(t) => Self::mentions_param(t),
       Ty::Map(k, v) => Self::mentions_param(k) || Self::mentions_param(v),
       _ => false,
     }
