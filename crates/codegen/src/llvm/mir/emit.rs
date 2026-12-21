@@ -648,11 +648,12 @@ impl<'ctx> Emitter<'_, 'ctx> {
           Some(v)
         }
       }
-      ThreadOp::Stopping => {
-        let stopping = libc(
-          crate::llvm::threads::STOPPING,
-          i64_t.fn_type(&[f64_t.into()], false),
-        );
+      ThreadOp::Stopping | ThreadOp::Sleep => {
+        let name = match op {
+          ThreadOp::Sleep => crate::llvm::threads::SLEEP,
+          _ => crate::llvm::threads::STOPPING,
+        };
+        let stopping = libc(name, i64_t.fn_type(&[f64_t.into()], false));
         let n = returned(e(builder.build_call(
           stopping,
           &[values[&args[0]].into()],

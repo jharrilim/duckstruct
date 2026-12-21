@@ -44,16 +44,17 @@ a thread never shares one (a channel aside: decision 6):
 A block freed on another thread than the one that made it joins that thread's lists, so
 memory moves between threads without a lock.
 
-### 2. A thread waits only for a channel or a file, and can't reach what's the tasks'
+### 2. A thread waits only for a channel, a file or a sleep, and can't reach what's the tasks'
 
 The scheduler, and the runtimes that wait for the system, are the main thread's. So a
 thread's function is lowered as a blocking version, as `sync`'s are, made for threads
-(`__onthread`): a channel's `recv` blocks the thread (decision 6), and `file`'s reads and
-writes are plain calls that block it. The compiler refuses a thread's function, or any
+(`__onthread`): a channel's `recv` blocks the thread (decision 6), `file`'s reads and
+writes are plain calls that block it, and `time::sleep` is a timed wait (`ds_thread_sleep`)
+that cancelling the thread's task wakes, as it does a `recv`. The compiler refuses a thread's function, or any
 function it calls, that:
 
-- waits for anything else: a task, a timer, a socket, another program;
-- uses a task, `within` or `race`, sockets, timers, other programs, or a database;
+- waits for anything else: a task, a socket, another program, stdin;
+- uses a task, `within` or `race`, sockets, other programs, or a database;
 - starts another thread;
 - reads or writes a value of the program's top level other than a number, a boolean or a
   function: the tasks share it.
@@ -154,6 +155,8 @@ channel shares it rather than copying it:
   value in the channel before it's shared and the sender keeping its own; a task waiting for
   a thread; a thread waiting woken by closing, and by cancelling; and three threads taking
   from one channel, each value going to one of them (`__claim`).
+- `tests/programs/thread_sleep.ds`: a sleep as long as asked, a worker ticking until it's
+  cancelled, a minute's sleep cancelled after 10 ms, and sleeps of 0 or less.
 - `threads_refuse_what_the_tasks_share` (`tests/programs.rs`): the compile errors of decision 2.
 
 All of them leave nothing allocated at exit.

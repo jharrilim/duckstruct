@@ -1,0 +1,53 @@
+// skip-js: `thread` needs a native build
+// memory-varies: whether a task finds a tick already sent, or waits for it, depends on the threads' timing
+// `time::sleep` on a thread (docs/design/threads.md): it blocks the thread, and cancelling the
+// thread's task wakes it at once.
+use thread::{ thread, Stop }
+use task::{ cancel, channel }
+use time::{ sleep, now }
+
+// Sends a tick every 20 ms until it's asked to stop, then gives how many it sent.
+f ticker(ticks: Channel<number>, stop: Stop, n: number): Task<number> = if stop.requested() { n } else {
+  sleep(20).await
+  if stop.requested() { n } else {
+    ticks.send(n)
+    ticker(ticks, stop, n + 1).await
+  }
+}
+
+f main() = {
+  // It sleeps as long as it's asked.
+  let start = now()
+  let slept = thread(f(stop) = {
+    sleep(50).await
+    now() - start
+  })
+  print(slept.await >= 50)
+
+  // A worker ticking until it's cancelled.
+  let ticks: Channel<number> = channel()
+  let ticking = thread(f(stop) = ticker(ticks, stop, 0).await)
+  print(ticks.recv().await)
+  print(ticks.recv().await)
+  print(cancel(ticking).await)
+
+  // Cancelled while asleep for a minute: it wakes at once, and sees why.
+  let before = now()
+  let long = thread(f(stop: Stop) {
+    sleep(60000).await
+    print("woke, stopped: " + if stop.requested() { "yes" } else { "no" })
+    1
+  })
+  sleep(10).await
+  print(cancel(long).await)
+  print(now() - before < 5000)
+
+  // Nothing to wait for: it goes on at once.
+  print(thread(f(stop) = {
+    sleep(0).await
+    sleep(-5).await
+    "no wait"
+  }).await)
+}
+
+main().await

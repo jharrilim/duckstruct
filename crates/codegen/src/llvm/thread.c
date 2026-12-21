@@ -14,6 +14,8 @@
  * - Cancelling a job's task (`ds_threads_drop`, from `cancel.c`) asks it to stop: the thread's
  *   function sees that with `Stop.requested()`. Nothing can stop it from outside, so the task
  *   ends only once the function has returned. A job that hasn't started skips its function.
+ * - `time::sleep` on a job's thread waits on a condition variable that's broadcast when a job
+ *   is asked to stop (`ds_thread_sleep`), so cancelling wakes it.
  * - A thread that sends to a channel a task is waiting for pokes the pipe too, so the main
  *   thread ends the task (`channel.c`'s `ds_chan_deliver`).
  * - Everything here but the jobs' running is on the main thread. */
@@ -25,6 +27,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 void ds_net_hold(void);
@@ -49,6 +52,9 @@ typedef struct job {
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER;
+/* Broadcast when a job is asked to stop, for those sleeping (`ds_thread_sleep`). Timed on the
+ * monotonic clock, set up with the pool. */
+static pthread_cond_t stopped;
 static job *work_head, *work_tail, *done_head;
 /* Jobs being run, for `ds_threads_drop`: at most one for each thread. */
 static job **running;
@@ -108,6 +114,11 @@ static void setup(void) {
   long cpus = sysconf(_SC_NPROCESSORS_ONLN);
   most = cpus > 4 ? cpus : 4;
   running = must(calloc((size_t)most, sizeof *running));
+  pthread_condattr_t attr;
+  pthread_condattr_init(&attr);
+  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+  pthread_cond_init(&stopped, &attr);
+  pthread_condattr_destroy(&attr);
   if (pipe(done_pipe) < 0) {
     perror("duckstruct: the thread runtime couldn't make a pipe");
     abort();
@@ -156,6 +167,27 @@ void ds_thread_start(void *task, entry_fn entry, finish_fn finish, void *work_gi
 int64_t ds_thread_stopping(double id) {
   (void)id;
   return current != NULL && atomic_load(&current->stop);
+}
+
+/* On a job's thread, `time::sleep`: waits `ms` milliseconds, unless its task is cancelled
+ * first, when it gives 0 at once. */
+int64_t ds_thread_sleep(double ms) {
+  if (current == NULL) return 1;
+  struct timespec until;
+  clock_gettime(CLOCK_MONOTONIC, &until);
+  if (ms > 0) {
+    double whole = ms / 1000.0;
+    until.tv_sec += (time_t)whole;
+    until.tv_nsec += (long)((whole - (double)(time_t)whole) * 1e9);
+    if (until.tv_nsec >= 1000000000L) until.tv_sec++, until.tv_nsec -= 1000000000L;
+  }
+  pthread_mutex_lock(&mutex);
+  int timed_out = 0;
+  while (!atomic_load(&current->stop) && !timed_out)
+    timed_out = pthread_cond_timedwait(&stopped, &mutex, &until) == ETIMEDOUT;
+  int64_t slept = !atomic_load(&current->stop);
+  pthread_mutex_unlock(&mutex);
+  return slept;
 }
 
 /* Whether this is one of the pool's threads, running a job. */
@@ -219,6 +251,7 @@ int ds_threads_drop(void *task) {
     if (j->task == task) found = 1, atomic_store(&j->stop, 1);
   for (int64_t i = 0; i < most && !found; i++)
     if (running[i] && running[i]->task == task) found = 1, atomic_store(&running[i]->stop, 1);
+  if (found) pthread_cond_broadcast(&stopped);
   for (job *j = done_head; j && !found; j = j->next)
     if (j->task == task) found = 1;
   pthread_mutex_unlock(&mutex);
