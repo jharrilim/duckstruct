@@ -646,7 +646,7 @@ impl Compiler {
       let linker = (matches!(target, TargetLang::Llvm) && output.executable.is_some())
         .then(link::c_compiler)
         .flatten()
-        .map(|c| (c.name, c.version));
+        .map(|c| (c.name, c.version.clone()));
       let how = (
         &entry_path,
         &project_root,

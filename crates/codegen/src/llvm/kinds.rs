@@ -675,7 +675,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .iter()
           .map(|(_, k)| self.kind_type(*k, context))
           .collect();
-        context.struct_type(&fields, false).into()
+        struct_type(context, &fields).into()
       }
       Kind::Array(_) => array::array_type(context).into(),
       Kind::Int => context.i64_type().into(),
@@ -691,7 +691,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
               .map(|k| self.kind_type(k, context)),
           )
           .collect();
-        context.struct_type(&parts, false).into()
+        struct_type(context, &parts).into()
       }
       Kind::Func(id) => {
         let fields: Vec<BasicTypeEnum> = self
@@ -700,8 +700,154 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
           .iter()
           .map(|(_, k)| self.kind_type(*k, context))
           .collect();
-        context.struct_type(&fields, false).into()
+        struct_type(context, &fields).into()
       }
     }
+  }
+}
+
+/// The struct with these fields that a kind is: an object's fields, a union's tag and
+/// members, a function's captures.
+///
+/// One of more than a couple of fields, or with a struct among them, has a name, so that
+/// a module's text says what it is once, not wherever a value of it is used: a union of
+/// many structs is written at every one of its loads, stores and calls otherwise, and most
+/// of the time printing a module went to that. The name is worked out from the fields, so
+/// the same struct has the same name in every module, and in every program (the cache of
+/// compiled functions, `docs/design/function-cache.md`, goes by a function's text).
+fn struct_type<'ctx>(
+  context: &'ctx Context,
+  fields: &[BasicTypeEnum<'ctx>],
+) -> inkwell::types::StructType<'ctx> {
+  let plain = |t: &BasicTypeEnum| !t.is_struct_type() && !t.is_array_type();
+  if fields.len() <= 2 && fields.iter().all(plain) {
+    return context.struct_type(fields, false);
+  }
+  let mut hash = Fnv::default();
+  fields
+    .iter()
+    .for_each(|t| type_hash(context, *t, &mut hash));
+  let mut name = format!("k{:016x}", hash.0);
+  loop {
+    match context.get_struct_type(&name) {
+      None => {
+        let named = context.opaque_struct_type(&name);
+        named.set_body(fields, false);
+        return named;
+      }
+      Some(named) if named.get_field_types() == fields => return named,
+      // Another struct whose fields come to the same name.
+      Some(_) => name.push('x'),
+    }
+  }
+}
+
+/// FNV-1a: the same on every machine and in every build, as what's named by it must be.
+struct Fnv(u64);
+
+impl Default for Fnv {
+  fn default() -> Self {
+    Fnv(0xcbf2_9ce4_8422_2325)
+  }
+}
+
+impl Fnv {
+  fn add(&mut self, bytes: &[u8]) {
+    for b in bytes {
+      self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+  }
+}
+
+/// Adds what `ty` is to `hash`: for a struct with a name, the name.
+fn type_hash<'ctx>(context: &'ctx Context, ty: BasicTypeEnum<'ctx>, hash: &mut Fnv) {
+  match ty {
+    BasicTypeEnum::IntType(t) => {
+      hash.add(b"i");
+      hash.add(&t.get_bit_width().to_le_bytes());
+    }
+    BasicTypeEnum::PointerType(_) => hash.add(b"p"),
+    BasicTypeEnum::FloatType(t) if t == context.f64_type() => hash.add(b"d"),
+    BasicTypeEnum::FloatType(t) if t == context.f32_type() => hash.add(b"f"),
+    BasicTypeEnum::ArrayType(t) => {
+      hash.add(b"[");
+      hash.add(&t.len().to_le_bytes());
+      type_hash(context, t.get_element_type(), hash);
+    }
+    BasicTypeEnum::StructType(t) => match t.get_name() {
+      Some(name) => {
+        hash.add(b"%");
+        hash.add(name.to_bytes());
+        hash.add(b";");
+      }
+      None => {
+        hash.add(b"{");
+        for field in t.get_field_types() {
+          type_hash(context, field, hash);
+        }
+        hash.add(b"}");
+      }
+    },
+    other => {
+      hash.add(b"?");
+      hash.add(other.print_to_string().to_bytes());
+      hash.add(b";");
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// A struct of a few plain fields is written out; a longer one, or one with a struct in
+  /// it, has a name that its fields alone decide, whichever context it's made in.
+  #[test]
+  fn a_struct_is_named_by_its_fields() {
+    let (one, other) = (Context::create(), Context::create());
+    fn fields(c: &Context) -> Vec<BasicTypeEnum<'_>> {
+      let ptr = c.ptr_type(AddressSpace::default());
+      vec![c.i64_type().into(), ptr.into(), c.f64_type().into()]
+    }
+    let ptr = one.ptr_type(AddressSpace::default());
+    let small = struct_type(&one, &[ptr.into(), one.i64_type().into()]);
+    assert_eq!(small.get_name(), None);
+
+    let named = struct_type(&one, &fields(&one));
+    let name = named.get_name().expect("a name").to_owned();
+    assert_eq!(struct_type(&one, &fields(&one)), named);
+    let elsewhere = struct_type(&other, &fields(&other));
+    assert_eq!(elsewhere.get_name(), Some(name.as_c_str()));
+
+    // Other fields, another name: also when only a field's own fields differ.
+    let reordered = [ptr.into(), one.i64_type().into(), one.f64_type().into()];
+    assert_ne!(struct_type(&one, &reordered), named);
+    fn around<'c>(c: &'c Context, inner: inkwell::types::StructType<'c>) -> BasicTypeEnum<'c> {
+      struct_type(c, &[inner.into()]).into()
+    }
+    let around = |inner| around(&one, inner).into_struct_type();
+    let (a, b) = (around(small), around(one.struct_type(&[ptr.into()], false)));
+    assert!(a.get_name().is_some() && b.get_name().is_some());
+    assert_ne!(a, b);
+    assert_ne!(around(named), around(struct_type(&one, &reordered)));
+  }
+
+  /// A name already taken by another struct (two whose fields come to the same) isn't
+  /// used for this one.
+  #[test]
+  fn a_name_taken_by_another_struct_is_left_to_it() {
+    let context = Context::create();
+    let ptr = context.ptr_type(AddressSpace::default());
+    let fields: [BasicTypeEnum; 3] = [ptr.into(), ptr.into(), ptr.into()];
+    let mut hash = Fnv::default();
+    fields
+      .iter()
+      .for_each(|t| type_hash(&context, *t, &mut hash));
+    let taken = context.opaque_struct_type(&format!("k{:016x}", hash.0));
+    taken.set_body(&[context.i64_type().into()], false);
+    let named = struct_type(&context, &fields);
+    assert_ne!(named, taken);
+    assert_eq!(named.get_field_types(), fields);
+    assert_eq!(struct_type(&context, &fields), named);
   }
 }
