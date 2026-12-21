@@ -2125,29 +2125,79 @@ pub(crate) struct CaseTable {
   pub(crate) bytes: Vec<u8>,
 }
 
-pub(crate) fn case_table(upper: bool) -> CaseTable {
-  let mut table = CaseTable {
-    keys: Vec::new(),
-    offsets: Vec::new(),
-    lens: Vec::new(),
-    bytes: Vec::new(),
-  };
-  for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
-    let mapped: String = if upper {
-      c.to_uppercase().collect()
-    } else {
-      c.to_lowercase().collect()
+/// The table for upper case, or lower: made once, as it's the same for every program.
+pub(crate) fn case_table(upper: bool) -> &'static CaseTable {
+  static TABLES: [std::sync::OnceLock<CaseTable>; 2] =
+    [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+  TABLES[usize::from(upper)].get_or_init(|| {
+    let mut table = CaseTable {
+      keys: Vec::new(),
+      offsets: Vec::new(),
+      lens: Vec::new(),
+      bytes: Vec::new(),
     };
-    if mapped.chars().ne(std::iter::once(c)) {
+    let mut add = |c: char, mapped: &mut dyn Iterator<Item = char>| {
       table.keys.push(c as u32);
       table.offsets.push(table.bytes.len() as u32);
-      table.lens.push(mapped.len() as u8);
-      table.bytes.extend(mapped.bytes());
+      let start = table.bytes.len();
+      for m in mapped {
+        table.bytes.extend(m.encode_utf8(&mut [0; 4]).bytes());
+      }
+      table.lens.push((table.bytes.len() - start) as u8);
+    };
+    // Nearly every character is its own upper and lower case: nothing is made for those.
+    for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
+      if upper {
+        let mapped = c.to_uppercase();
+        if mapped.clone().ne(std::iter::once(c)) {
+          add(c, &mut { mapped });
+        }
+      } else {
+        let mapped = c.to_lowercase();
+        if mapped.clone().ne(std::iter::once(c)) {
+          add(c, &mut { mapped });
+        }
+      }
     }
-  }
-  table
+    table
+  })
 }
 
 pub(super) fn param_ptr(f: FunctionValue<'_>, i: u32) -> PointerValue<'_> {
   f.get_nth_param(i).expect("parameter").into_pointer_value()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::case_table;
+
+  /// Each table against every character's mapping, worked out the plain way.
+  #[test]
+  fn case_tables_hold_every_character_that_changes() {
+    for upper in [true, false] {
+      let table = case_table(upper);
+      let mut at = 0;
+      for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
+        let mapped: String = if upper {
+          c.to_uppercase().collect()
+        } else {
+          c.to_lowercase().collect()
+        };
+        if mapped.chars().eq(std::iter::once(c)) {
+          continue;
+        }
+        assert_eq!(table.keys.get(at), Some(&(c as u32)), "{:?}", c);
+        let (start, len) = (table.offsets[at] as usize, table.lens[at] as usize);
+        assert_eq!(
+          &table.bytes[start..start + len],
+          mapped.as_bytes(),
+          "{:?}",
+          c
+        );
+        at += 1;
+      }
+      assert_eq!(table.keys.len(), at);
+      assert!(at > 1000);
+    }
+  }
 }
