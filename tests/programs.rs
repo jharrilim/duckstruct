@@ -216,7 +216,7 @@ fn check_all(backend: &str, run_one: impl Fn(&Program, &Path) -> Result<String, 
     .ok()
     .and_then(|n| n.parse().ok())
     .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
-    .clamp(1, programs.len());
+    .clamp(1, programs.len().max(1));
   let next = std::sync::atomic::AtomicUsize::new(0);
   let results: Vec<std::sync::Mutex<Option<String>>> = programs
     .iter()

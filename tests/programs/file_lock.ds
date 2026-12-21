@@ -1,0 +1,33 @@
+// skip-js: `file` needs a native build
+// memory-varies: a lock waited for is tried again until it's free, as many times as the machine's load allows
+// Locks on open files: exclusive and shared, tried and waited for, and let go of on closing.
+use file::{ open, File, OpenMode }
+use time::{ within, sleep }
+
+f message(r) = match r {
+  Result::Ok { value } => "ok",
+  Result::Err { error } => error.message(),
+}
+
+// Locks belong to a handle: another one, here or in another program, can't have it too,
+// and waits for it.
+with let one = open("store.lock", mode=OpenMode::Update).await? {
+  with let two = open("store.lock", mode=OpenMode::Update).await? {
+    print(one.try_lock().await?)
+    print(two.try_lock().await?)
+    print(two.try_lock(shared=true).await?)
+    print(message(within(30, two.lock()).await))
+    let later = f(held: File) = { await sleep(40); print("unlocking"); held.unlock().await }
+    let _ = later(one)
+    print(two.lock().await?)
+    print(one.try_lock().await?)
+    // Shared, with each other.
+    print(two.unlock().await?)
+    print(one.lock(shared=true).await?)
+    print(two.try_lock(shared=true).await?)
+  }
+}
+// Closing let go of them.
+with let three = open("store.lock", mode=OpenMode::Update).await? {
+  print(three.try_lock().await?)
+}
