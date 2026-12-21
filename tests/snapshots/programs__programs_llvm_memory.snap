@@ -31,6 +31,7 @@ clock: live=0 allocations=12 bytes=492
 closure_shadowing: live=0 allocations=87 bytes=5686
 closures: live=0 allocations=0 bytes=0
 compress_formats: live=0 allocations=1912 bytes=1472122
+compress_zip: live=0 allocations=6866 bytes=351440
 crypto_digests: live=0 allocations=260 bytes=1016821
 crypto_kdfs: live=0 allocations=230 bytes=12559
 crypto_off_thread: live=0 allocations=19 bytes=804
