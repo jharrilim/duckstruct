@@ -1,9 +1,10 @@
-/* What Mbed TLS is compiled with for `ds`: TLS 1.2 and 1.3, as a client (see
- * docs/design/https.md). The cryptography it uses is in `mbedtls_crypto_config.h`. */
+/* What Mbed TLS is compiled with for `ds`: TLS 1.2 and 1.3, as a client and as a server
+ * (see docs/design/https.md). The cryptography it uses is in `mbedtls_crypto_config.h`. */
 #define MBEDTLS_CONFIG_VERSION 0x04000000
 
 #define MBEDTLS_SSL_TLS_C
 #define MBEDTLS_SSL_CLI_C
+#define MBEDTLS_SSL_SRV_C
 #define MBEDTLS_SSL_PROTO_TLS1_2
 #define MBEDTLS_SSL_PROTO_TLS1_3
 /* As middleboxes expect: a 1.3 handshake looks like a 1.2 one. */

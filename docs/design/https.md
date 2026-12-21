@@ -1,6 +1,6 @@
-# HTTPS: `https://` in the `http` client
+# HTTPS: `https://` in the `http` client, and HTTPS servers
 
-Status: built, for the client.
+Status: built, for the client, and later for servers (see "Servers").
 
 ## Goal
 
@@ -16,8 +16,8 @@ This used to be `HttpError::Unsupported`, which ruled out most real APIs. Now an
 `https://` URL works as an `http://` one does: nothing to import, turn on or install.
 
 **In:** the client, TLS 1.2 and 1.3, checking the server's certificate and name.
-**Out, for now:** servers (usually behind a proxy that does TLS), client certificates,
-and HTTP/2. See "Later".
+**Out, for now:** servers (usually behind a proxy that does TLS; built later, see
+"Servers"), client certificates, and HTTP/2. See "Later".
 
 ## Decisions
 
@@ -140,9 +140,9 @@ name lookups did.
 
 ### Linking
 
-Every program that uses `http` gets `net`, and a server has no use for TLS. So TLS is
-linked, and compiled the first time, only when the program can reach
-`__net_connect_tls`. Without it `net.c` is compiled as now (`#ifdef DS_TLS`).
+Every program that uses `http` gets `net`, and a plain server has no use for TLS. So TLS
+is linked, and compiled the first time, only when the program can reach
+`__net_connect_tls` (or, since servers, `__net_secure`). Without it `net.c` is compiled as now (`#ifdef DS_TLS`).
 
 Whether it's called in the module isn't enough: today a program that uses `http` at all,
 even only `url_encode`, contains every one of its functions, client and server. So the
@@ -175,7 +175,7 @@ default rules still refuse SHA-1 anywhere else in a chain (tried, with
 
 ## Tests
 
-Nothing depends on the internet. `ds` has no TLS server, so a Rust test in
+Nothing depends on the internet. `ds` had no TLS server, so a Rust test in
 `tests/programs.rs` makes certificates with `openssl`, and runs servers written in Python
 (`tests/tls/server.py`), which can end a connection badly on purpose. The test image has both.
 `SSL_CERT_FILE` points the program at the test's own authority.
@@ -231,9 +231,55 @@ Each is a branch with its tests and docs, and leaves everything working.
    from a native program on Linux, and ten on a Mac with the C runtime alone.
 6. **Docs**: the `http` and `net` reference pages, with what a container image needs. Done.
 
+## Servers
+
+Built after the client, for [jharrilim/duckstruct#53](https://github.com/jharrilim/duckstruct/issues/53):
+a server binary with nothing in front of it (a webhook receiver, a service on a LAN, a dev
+server).
+
+```duckstruct nocheck
+use http::{ Server, Request, text }
+use file::{ read_bytes }
+
+let cert = read_bytes("cert.pem").await?
+let key = read_bytes("key.pem").await?
+Server {}.get("/", f(req: Request) = text(200, "hi")).listen_tls("0.0.0.0:8443", cert, key).await?
+```
+
+| | Chosen | Instead of |
+|---|---|---|
+| **Surface** | `net::listen_tls(address, cert, key)`, and `Server.listen_tls` over it | an option on `Server`; a `Listener.secure` |
+| **Certificate and key** | PEM `bytes`, the program reads them | paths |
+| **The handshake** | done by the connection's first reads and writes | done in `accept` |
+| **Errors** | `NetError::BadCertificate`, before listening | at the first connection |
+
+- **`bytes`, not paths**, so a program can take them from anywhere (a file, the environment,
+  a secret store) and `net` reads no files. Both are parsed, and the key checked against the
+  certificate, before `listen_tls` returns, so a wrong pair is an error at start-up and not a
+  failed handshake for every client.
+- **Keys:** what Mbed TLS reads: RSA and ECDSA, as PKCS#8 or the older PEM forms. It reads no
+  encrypted keys, and says so, with the `openssl` command that decrypts one.
+- **The handshake isn't `accept`'s.** An accepted connection has TLS from the start, and
+  Mbed TLS does the handshake inside the connection's first reads and writes, which go on
+  as it reads and writes (`net.c` already waited on whatever TLS wants, for the client). So a
+  client that connects and says nothing holds up no other, and the server's read timeouts
+  (`idle`, for `http`) cover it without anything new. A client that doesn't speak TLS fails
+  that read, and `http` closes the connection as for any read that fails.
+- **ALPN:** `http/1.1` is offered, as the client does, so clients that ask don't fall back
+  to guessing.
+- **Size:** `ssl_tls12_server.c` and `ssl_tls13_server.c` join the vendored source, with
+  `MBEDTLS_SSL_SRV_C`. A program that's only a client links them in but never reaches them.
+
+**Tests** (`tests/tls`): a server from `listen_tls`, with Python's TLS (OpenSSL's) as the
+client: TLS 1.2 and 1.3, two requests on one connection, a body of 500 kB each way, a client
+that never starts its handshake while the others are served, and one that sends plain HTTP.
+Each with an ECDSA key and an RSA one, as PKCS#8 and in the older forms. And the errors: a
+key that isn't the certificate's, an encrypted one, and text that isn't PEM.
+
 ## Later
 
-- **TLS for servers**, when someone needs it without a proxy in front.
+- **TLS for servers.** Done: see "Servers".
+- **Several certificates by name (SNI)** for one server, and reloading them without a restart.
 - **Starting TLS on an open connection**, for Postgres.
 - **Keeping connections open** between requests. Done: see [http.md](http.md).
 - **Client certificates.**

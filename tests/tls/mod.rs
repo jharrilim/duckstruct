@@ -487,3 +487,211 @@ AT ONCE 0 on new connections
   // The connections it still has don't keep it running.
   assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
+
+/// What `HTTPS_SERVER` is driven by: Python's TLS (OpenSSL's), as a client of each version, a
+/// client that never starts its handshake, and one that doesn't speak TLS at all.
+const HTTPS_CLIENTS: &str = r#"
+import socket, ssl, subprocess, sys, time
+
+exe, ca = sys.argv[1], sys.argv[2]
+server = subprocess.Popen([exe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+port = int(server.stdout.readline().strip().rsplit(":", 1)[1])
+
+def connect():
+    return socket.create_connection(("127.0.0.1", port), timeout=5)
+
+def secure(version=None):
+    context = ssl.create_default_context(cafile=ca)
+    # Our authority has no key usage, which Python's own strict checks want.
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    if version:
+        context.minimum_version = context.maximum_version = version
+    context.set_alpn_protocols(["http/1.1"])
+    return context.wrap_socket(connect(), server_hostname="localhost")
+
+def response(conn):
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += conn.recv(4096)
+    head, body = got.split(b"\r\n\r\n", 1)
+    length = int([l for l in head.split(b"\r\n") if l.lower().startswith(b"content-length:")][0].split(b":")[1])
+    while len(body) < length:
+        body += conn.recv(4096)
+    return head.split(b"\r\n")[0].decode() + " " + body.decode()
+
+# Holds up no one: it never says hello.
+silent = connect()
+started = time.time()
+
+plain = connect()
+plain.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+said = b""
+try:
+    while True:
+        part = plain.recv(4096)
+        if not part:
+            break
+        said += part
+except OSError:
+    pass
+print("plain HTTP gets", "an answer" if said.startswith(b"HTTP") else "no answer")
+
+for version in [ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3]:
+    conn = secure(version)
+    for n in [1, 2]:
+        conn.sendall(b"GET /?n=%d HTTP/1.1\r\nHost: localhost\r\n\r\n" % n)
+        print(conn.version(), conn.selected_alpn_protocol(), response(conn))
+    conn.close()
+
+# A big body, both ways.
+conn = secure()
+body = b"quack" * 100000
+conn.sendall(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+print("echoed", response(conn) == "HTTP/1.1 200 OK " + body.decode())
+conn.close()
+
+# The silent one was cut off when its time ran out, not before.
+silent.settimeout(5)
+print("silent cut off", silent.recv(10) == b"", time.time() - started >= 0.9)
+
+conn = secure()
+conn.sendall(b"GET /stop HTTP/1.1\r\nHost: localhost\r\n\r\n")
+print(response(conn))
+out, err = server.communicate(timeout=10)
+print(out.strip())
+sys.stderr.write(err)
+"#;
+
+/// An HTTPS server: `Server.listen_tls`, here through `net::listen_tls` and `listen_on`.
+const HTTPS_SERVER: &str = r#"
+use http::{ Server, Request, Timeouts, text }
+use net::{ listen_tls }
+use file::{ read_bytes }
+use os::{ env }
+
+f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+
+let listener = listen_tls("127.0.0.1:0", read_bytes(var("CERT")).await?, read_bytes(var("KEY")).await?).await?
+print(listener.address())
+let server = Server {}
+  .timeouts(Timeouts { idle: 1000, request: 1000 })
+  .get("/", f (req: Request) = text(200, "hello " + match req.query_value("n") { Option::Some { value } => value, Option::None => "" }))
+  .post("/echo", f (req: Request) = text(200, req.body.to_text_lossy()))
+  .get("/stop", f (req: Request) = { listener.close(); text(200, "bye") })
+let _ = server.listen_on(listener).await
+print("stopped")
+"#;
+
+#[test]
+fn https_server() {
+  let servers = Servers::start();
+  let (dir, exe) = build("https_server", HTTPS_SERVER);
+  let expected = |name: &str| {
+    format!(
+      "plain HTTP gets no answer\n\
+       TLSv1.2 http/1.1 HTTP/1.1 200 OK hello 1\n\
+       TLSv1.2 http/1.1 HTTP/1.1 200 OK hello 2\n\
+       TLSv1.3 http/1.1 HTTP/1.1 200 OK hello 1\n\
+       TLSv1.3 http/1.1 HTTP/1.1 200 OK hello 2\n\
+       echoed True\n\
+       silent cut off True True\n\
+       HTTP/1.1 200 OK bye\n\
+       stopped\n{name}"
+    )
+  };
+  // An ECDSA key and an RSA one, each as PKCS#8 and in the older form of its own.
+  let older = dir.path().join("older.key");
+  for (cert, traditional) in [("ec", false), ("ec", true), ("rsa", false), ("rsa", true)] {
+    let mut key = servers.path(&format!("{cert}.key"));
+    if traditional {
+      let status = Command::new("openssl")
+        .args(["pkey", "-traditional", "-in"])
+        .arg(&key)
+        .arg("-out")
+        .arg(&older)
+        .status()
+        .expect("openssl runs");
+      assert!(status.success());
+      key = older.clone();
+    }
+    let (stdout, stderr) = run_with_stderr(
+      Command::new("python3")
+        .arg("-c")
+        .arg(HTTPS_CLIENTS)
+        .arg(&exe)
+        .arg(servers.path("ca.pem"))
+        .env("CERT", servers.path(&format!("{cert}.pem")))
+        .env("KEY", &key),
+    )
+    .expect("runs");
+    assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+    assert_eq!(stdout, expected(""), "{cert} with {key:?}");
+  }
+}
+
+/// What `listen_tls` says of a certificate or key it can't use.
+#[test]
+fn https_server_refuses_bad_keys() {
+  let servers = Servers::start();
+  let source = r#"
+use http::{ Server }
+use net::{ listen_tls }
+use file::{ read_bytes }
+use os::{ env }
+
+f var(name: string): string = match env(name) { Option::Some { value } => value, Option::None => "" }
+f file(name: string): Task<bytes> = match read_bytes(var("DIR") + "/" + name).await {
+  Result::Ok { value } => value,
+  Result::Err { error } => "".to_bytes(),
+}
+
+f tried(cert: bytes, key: bytes): Task<string> = match listen_tls("127.0.0.1:0", cert, key).await {
+  Result::Ok { value } => { value.close(); "listening" },
+  Result::Err { error } => error.message(),
+}
+
+let ec = file("ec.pem").await
+let ec_key = file("ec.key").await
+print(tried(ec, ec_key).await)
+print(tried(ec, file("rsa.key").await).await)
+print(tried("not a certificate".to_bytes(), ec_key).await)
+print(tried(ec, "not a key".to_bytes()).await)
+print(tried(ec, file("locked.key").await).await)
+print(tried(ec_key, ec).await)
+print(match listen_tls("nowhere", ec, ec_key).await {
+  Result::Ok { value } => "listening",
+  Result::Err { error } => error.message(),
+})
+// The server's own way, which gives the same errors.
+print(match (Server {}).listen_tls("127.0.0.1:0", ec, file("rsa.key").await).await {
+  Result::Ok { value } => "served",
+  Result::Err { error } => error.message(),
+})
+"#;
+  let (_dir, exe) = build("https_server_refuses_bad_keys", source);
+  let status = Command::new("openssl")
+    .args(["pkey", "-aes256", "-passout", "pass:quack", "-in"])
+    .arg(servers.path("ec.key"))
+    .arg("-out")
+    .arg(servers.path("locked.key"))
+    .status()
+    .expect("openssl runs");
+  assert!(status.success());
+  let (stdout, stderr) =
+    run_with_stderr(Command::new(&exe).env("DIR", servers.path(""))).expect("runs");
+  assert!(stderr.contains("ds-memory: live=0 "), "{}", stderr);
+  let on = "can't serve TLS on 127.0.0.1:0: ";
+  assert_eq!(
+    stdout,
+    format!(
+      "listening\n\
+       {on}the private key isn't the one for the certificate\n\
+       {on}the certificate can't be read: give it as PEM, its own first\n\
+       {on}the private key can't be read: give it as PEM (PKCS#8, or SEC 1 or PKCS#1)\n\
+       {on}the private key is encrypted: give it decrypted (`openssl pkey -in key.pem`)\n\
+       {on}the certificate can't be read: give it as PEM, its own first\n\
+       not an address: nowhere\n\
+       {on}the private key isn't the one for the certificate\n"
+    )
+  );
+}
