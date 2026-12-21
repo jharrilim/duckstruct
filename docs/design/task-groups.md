@@ -128,4 +128,5 @@ A checker test covers the help for an unannotated block.
 
 - `g.spawn(task)`, returning a handle to await inside the block. Done after: `Group.spawn`,
   returning a task for the value (decision 7).
-- Threads (#32) in a group, joined when it ends.
+- Threads (#32) in a group, joined when it ends. Done after: `thread::thread`'s task is a task
+  like any other, and a failing group waits for its threads to stop ([threads.md](threads.md)).

@@ -21,7 +21,7 @@ use super::Kind;
 pub const RUNTIME_C: &str = include_str!("map.c");
 
 /// Its functions: a program that uses one needs it.
-pub(crate) const FUNCTIONS: [&str; 13] = [
+pub(crate) const FUNCTIONS: [&str; 14] = [
   "ds_map_length",
   "ds_map_find",
   "ds_map_value",
@@ -35,6 +35,7 @@ pub(crate) const FUNCTIONS: [&str; 13] = [
   "ds_map_hash_number",
   "ds_map_hash_both",
   "ds_map_same_number",
+  "ds_map_copy",
 ];
 
 fn e<T>(r: Result<T, inkwell::builder::BuilderError>) -> Result<T, String> {
@@ -212,7 +213,7 @@ impl<'ctx> Rc<'_, 'ctx> {
   }
 
   /// The `Types` of maps of kind `kind` (see `map.c`), a constant.
-  fn map_types(&self, kind: Kind) -> Result<PointerValue<'ctx>, String> {
+  pub(super) fn map_types(&self, kind: Kind) -> Result<PointerValue<'ctx>, String> {
     let name = format!("ds_map_types_{}", self.generator.code(kind));
     if let Some(g) = self.module.get_global(&name) {
       return Ok(g.as_pointer_value());

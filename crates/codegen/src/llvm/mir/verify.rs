@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::lower::debug_kind;
-use super::{BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, Var};
+use super::{
+  BlockId, ChannelOp, CmpOp, Function, Kind, MapOp, Op, Program, Terminator, ThreadOp, Var,
+};
 use crate::llvm::LlvmGenerator;
 
 /// Two kinds a value can flow between: equal, or any two arrays (an empty array of
@@ -691,6 +693,22 @@ fn check_kinds(
         expect(args[0], "a channel", |k| matches!(k, Kind::Channel(_)));
       }
     }
+    Op::Thread(op, args) => {
+      let count = match op {
+        ThreadOp::Done => 2,
+        _ => 1,
+      };
+      if args.len() != count {
+        errors.push(format!("`thread.{}` takes {} operands", op.name(), count));
+      } else {
+        match op {
+          ThreadOp::Start(_) => expect(args[0], "a function", |k| matches!(k, Kind::Func(_))),
+          ThreadOp::Take | ThreadOp::Done => expect(args[0], "an int", |k| k == Kind::Int),
+          ThreadOp::Stopping => expect(args[0], "a number", |k| k == Kind::Number),
+          ThreadOp::Copy => {}
+        }
+      }
+    }
     Op::ArrayGet(a, i) | Op::ArrayInit(a, i, _) => {
       expect(*a, "an array", |k| matches!(k, Kind::Array(_)));
       expect(*i, "an int index", |k| k == Kind::Int);
@@ -720,6 +738,7 @@ fn check_kinds(
     | Op::IntWithin(..)
     | Op::Equal(..)
     | Op::Channel(ChannelOp::Send | ChannelOp::Closed | ChannelOp::Close, _)
+    | Op::Thread(ThreadOp::Stopping, _)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),

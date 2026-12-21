@@ -614,6 +614,54 @@ for y in go(input.xs, input.k) print(y)
   }
 }
 
+/// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
+/// the program's top-level values, waiting, and what's the tasks' (channels, timers), in it
+/// or in what it calls.
+#[cfg(feature = "llvm")]
+#[test]
+fn threads_refuse_what_the_tasks_share() {
+  let cases = [
+    (
+      "WORDS\nprint(thread(f(stop) = words.length()).await)",
+      "can't use `words`, a value of the program's top level",
+    ),
+    (
+      "WORDS\nf count() = words.length()\nprint(thread(f(stop) = count()).await)",
+      "can't use `words` (in `count`, which it calls)",
+    ),
+    (
+      "use time::{ sleep }\nprint(thread(f(stop) = { sleep(1).await; 1 }).await)",
+      "a thread's function can't wait",
+    ),
+    (
+      "use task::{ channel }\nf send(n: number) = { let c: Channel<number> = channel(); c.send(n) }\nprint(thread(f(stop) = send(1)).await)",
+      "can't use a channel (in `send`, which it calls)",
+    ),
+    (
+      "use task::{ channel }\nf pass(c: Channel<number>) = thread(f(stop) = 1)\nf hold(c: Channel<number>) = thread(f(stop) = c)\nlet c: Channel<number> = channel()\nprint(hold(c).await)",
+      "can't capture a channel",
+    ),
+  ];
+  // Read when it runs, so the checker can't work it out.
+  let words = "struct In { w: [string] }\nlet words = match In::decode(\"{\\\"w\\\": [\\\"a\\\"]}\") { Result::Ok { value } => value.w, Result::Err { error } => [] }";
+  for (body, said) in cases {
+    let program = Program {
+      name: "threads_refuse_what_the_tasks_share".to_string(),
+      source: format!(
+        "use thread::{{ thread }}\n{}\n",
+        body.replace("WORDS", words)
+      ),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    let error = build_llvm(Compiler::new(), &program, dir.path()).expect_err(body);
+    assert!(error.contains(said), "{}\n\ngave:\n{}", body, error);
+  }
+}
+
 /// An `http` server that runs out of file handles goes on once connections close. The
 /// program opens connections to itself until one fails. Each takes two handles, so with one
 /// of two limits next to each other it's the server that runs out first.

@@ -1,0 +1,9 @@
+cancelled stopped
+true
+after cancel
+timed stopped
+took longer than 20 ms
+Result::Ok { value: "got x" }
+in the group stopped
+Result::Err { error: Problem { why: "broken failed" } }
+end

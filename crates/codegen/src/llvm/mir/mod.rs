@@ -765,6 +765,37 @@ impl ChannelOp {
   }
 }
 
+/// What's done for the `thread` module (`llvm::threads`, and the C runtime `thread.c`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ThreadOp {
+  /// A copy of the operand sharing nothing counted with it, which isn't consumed: what a
+  /// thread is given.
+  Copy,
+  /// Starts function version `entry` (a thread's entry: `lower::thread_entry`) on a thread,
+  /// with the function value, which it takes: a task for what the function returns.
+  Start(String),
+  /// In a thread's entry, the function value `Start` was given, from the integer address the
+  /// entry was given (which it frees).
+  Take,
+  /// In a thread's entry, whether its task has been cancelled (the id, a number): a boolean.
+  Stopping,
+  /// In a thread's entry, the value (the second operand, which it takes) put in the job's
+  /// task (the job's address, an integer), or dropped if the task's been cancelled.
+  Done,
+}
+
+impl ThreadOp {
+  pub(crate) fn name(&self) -> &'static str {
+    match self {
+      ThreadOp::Copy => "copy",
+      ThreadOp::Start(_) => "start",
+      ThreadOp::Take => "take",
+      ThreadOp::Stopping => "stopping",
+      ThreadOp::Done => "done",
+    }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inst {
   pub(crate) dest: Option<Var>,
@@ -986,6 +1017,8 @@ pub(crate) enum Op {
   Map(MapOp, Vec<Var>),
   /// The channel first (none for `New`), then the value for `Send`.
   Channel(ChannelOp, Vec<Var>),
+  /// See `ThreadOp`.
+  Thread(ThreadOp, Vec<Var>),
   /// The element at an integer index. Not checked: lowering branches to an `abort` block
   /// first where the index might be out of range.
   ArrayGet(Var, Var),
@@ -1127,6 +1160,7 @@ impl Op {
       | Op::Net(_, args)
       | Op::Map(_, args)
       | Op::Channel(_, args)
+      | Op::Thread(_, args)
       | Op::Sqlite(_, args)
       | Op::Crypto(_, args)
       | Op::Compress(_, args) => args.clone(),

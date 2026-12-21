@@ -14,7 +14,7 @@ use inkwell::values::{
   AggregateValueEnum, BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PhiValue,
   PointerValue, ValueKind,
 };
-use inkwell::{FloatPredicate, IntPredicate};
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
 use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
 use crate::llvm::array;
@@ -151,7 +151,13 @@ pub(crate) fn build_module<'ctx>(
     .chain([&program.main])
     .flat_map(|f| f.blocks.iter())
     .flat_map(|b| b.insts.iter())
-    .any(|i| matches!(i.op, Op::Net(super::NetOp::Spawn | super::NetOp::Stdin, _)));
+    .any(|i| {
+      matches!(
+        i.op,
+        Op::Net(super::NetOp::Spawn | super::NetOp::Stdin, _)
+          | Op::Thread(super::ThreadOp::Start(_), _)
+      )
+    });
   let net_task = net_task.or_else(|| starts_alone.then(|| outcome_task(generator)));
   if let Some(task) = net_task {
     crate::llvm::net::Net {
@@ -550,6 +556,128 @@ impl<'ctx> Emitter<'_, 'ctx> {
       context: self.context,
       module: self.module,
     }
+  }
+
+  /// A `thread` module operation (`llvm::threads`).
+  fn thread_op(
+    &self,
+    func: &Function,
+    op: &super::ThreadOp,
+    args: &[Var],
+    dest_kind: impl Fn() -> Result<Kind, String>,
+    values: &HashMap<Var, BasicValueEnum<'ctx>>,
+  ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+    use super::ThreadOp;
+    let (context, module, builder) = (self.context, self.module, self.builder);
+    let rc = self.rc();
+    let (i64_t, f64_t, ptr_t) = (
+      context.i64_type(),
+      context.f64_type(),
+      context.ptr_type(AddressSpace::default()),
+    );
+    let libc = |name: &str, ty: inkwell::types::FunctionType<'ctx>| rc.thread_runtime(name, ty);
+    let returned = |site: inkwell::values::CallSiteValue<'ctx>| match site.try_as_basic_value() {
+      ValueKind::Basic(v) => Ok(v),
+      _ => Err("LLVM backend: a thread runtime call gave no value".to_string()),
+    };
+    Ok(match op {
+      ThreadOp::Copy => {
+        let v = values[&args[0]];
+        Some(match rc.copy(func.kind(args[0]))? {
+          Some(copy) => returned(e(builder.build_call(copy, &[v.into()], "copy"))?)?,
+          None => v,
+        })
+      }
+      ThreadOp::Start(entry) => {
+        let task_kind = dest_kind()?;
+        let net = crate::llvm::net::Net {
+          generator: self.generator,
+          context,
+          module,
+        };
+        let task = net.new_task(builder, task_kind)?;
+        let work = values[&args[0]];
+        let work_ty = work.get_type();
+        // What the function captured, in a block of its own the thread takes (and frees).
+        let boxed = if work_ty.into_struct_type().count_fields() == 0 {
+          ptr_t.const_null()
+        } else {
+          let size = work_ty
+            .size_of()
+            .ok_or("LLVM backend: a function value has no size")?;
+          let malloc = libc("malloc", ptr_t.fn_type(&[i64_t.into()], false));
+          let p =
+            returned(e(builder.build_call(malloc, &[size.into()], "work"))?)?.into_pointer_value();
+          e(builder.build_store(p, work))?;
+          p
+        };
+        let entry = self
+          .functions
+          .get(entry)
+          .ok_or_else(|| format!("LLVM backend: a thread's entry `{}` isn't defined", entry))?;
+        let finish = rc.thread_finish(task_kind)?;
+        let start = libc(
+          crate::llvm::threads::START,
+          context.void_type().fn_type(
+            &[ptr_t.into(), ptr_t.into(), ptr_t.into(), ptr_t.into()],
+            false,
+          ),
+        );
+        e(builder.build_call(
+          start,
+          &[
+            task.into(),
+            entry.as_global_value().as_pointer_value().into(),
+            finish.as_global_value().as_pointer_value().into(),
+            boxed.into(),
+          ],
+          "",
+        ))?;
+        Some(task.into())
+      }
+      ThreadOp::Take => {
+        let kind = dest_kind()?;
+        let ty = self.generator.kind_type(kind, context);
+        if ty.into_struct_type().count_fields() == 0 {
+          Some(ty.into_struct_type().get_undef().into())
+        } else {
+          let p = e(builder.build_int_to_ptr(values[&args[0]].into_int_value(), ptr_t, "work"))?;
+          let v = e(builder.build_load(ty, p, "taken"))?;
+          let free = libc("free", context.void_type().fn_type(&[ptr_t.into()], false));
+          e(builder.build_call(free, &[p.into()], ""))?;
+          Some(v)
+        }
+      }
+      ThreadOp::Stopping => {
+        let stopping = libc(
+          crate::llvm::threads::STOPPING,
+          i64_t.fn_type(&[f64_t.into()], false),
+        );
+        let n = returned(e(builder.build_call(
+          stopping,
+          &[values[&args[0]].into()],
+          "stopping",
+        ))?)?;
+        Some(
+          e(builder.build_int_compare(
+            inkwell::IntPredicate::NE,
+            n.into_int_value(),
+            i64_t.const_zero(),
+            "stopping",
+          ))?
+          .into(),
+        )
+      }
+      ThreadOp::Done => {
+        let done = rc.thread_done(func.kind(args[1]))?;
+        e(builder.build_call(
+          done,
+          &[values[&args[0]].into(), values[&args[1]].into()],
+          "",
+        ))?;
+        None
+      }
+    })
   }
 
   /// The globals, in a stable order (by name).
@@ -1612,6 +1740,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
           .rc()
           .channel_op(builder, *op, carries, channel, &rest, task)?
       }
+      Op::Thread(op, args) => self.thread_op(func, op, args, dest_kind, values)?,
       Op::ArrayGet(xs, i) => {
         let elem_ty = elem_type(xs).ok_or_else(|| "MIR: element of an empty array".to_string())?;
         let (data, _) = array::array_parts(builder, values[xs].into_struct_value())?;

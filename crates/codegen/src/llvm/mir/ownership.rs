@@ -31,7 +31,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{
-  Block, BlockId, ChannelOp, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator, Var,
+  Block, BlockId, ChannelOp, Function, Inst, Kind, MapOp, Op, Program, Target, Terminator,
+  ThreadOp, Var,
 };
 
 /// For each function (by LLVM name), which of its parameters are borrowed.
@@ -249,6 +250,10 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     Op::Channel(ChannelOp::Send, args) => (args[1..].to_vec(), args[..1].to_vec()),
     // The same channel, as another kind.
     Op::Channel(ChannelOp::As, args) => (args.clone(), Vec::new()),
+    // What a thread's function captured, copied for it, goes to the thread.
+    Op::Thread(ThreadOp::Start(_), args) => (args.clone(), Vec::new()),
+    // What it returned goes in its task, or is dropped.
+    Op::Thread(ThreadOp::Done, args) => (args[1..].to_vec(), args[..1].to_vec()),
     Op::StoreGlobal(_, v)
     | Op::ReplaceGlobal(_, v)
     | Op::MakeUnion { value: v, .. }

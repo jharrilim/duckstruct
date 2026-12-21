@@ -1,0 +1,5 @@
+Report { joined: "alpha+beta+gamma", sizes: [5, 4, 5], b: Option::Some { value: 2 } }
+["alpha", "beta", "gamma"]
+[0, 0]
+6
+42
