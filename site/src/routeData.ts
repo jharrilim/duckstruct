@@ -1,6 +1,6 @@
 // The guide (/guide/) and the docs (/docs/) are separate sections, whose pages are listed
-// in the duck's side nav rather than a sidebar. Previous/next links
-// stay within a page's section.
+// in the duck's side nav (docked beside the page on wider screens) rather than Starlight's
+// sidebar. Previous/next links stay within a page's section.
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
 import { sectionOf, sectionPages } from './components/siteLinks';
 
