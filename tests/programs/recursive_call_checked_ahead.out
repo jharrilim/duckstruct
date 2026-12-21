@@ -4,3 +4,8 @@ Option::Some { value: 40 }
 Option::None
 Got { value: 4, error: "" }
 Got { value: 0, error: "the end" }
+Option::Some { value: 40 }
+Option::None
+Option::Some { value: 4 }
+Option::Some { value: true }
+Option::None
