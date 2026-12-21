@@ -1,0 +1,75 @@
+["verbose 0", "for real", "model small", "retries 3", "headers ", "urls "]
+["verbose 3", "for real", "model big", "retries 5", "headers x: 1|y: 2", "urls a,-b,--model"]
+["verbose 1", "dry run", "model big", "retries 3", "headers ", "urls c"]
+["verbose 0", "for real", "model -x", "retries -1", "headers ", "urls -"]
+["verbose 0", "for real", "model ", "retries 3", "headers ", "urls "]
+error: unknown flag `--nope`
+error: unknown flag `-q`
+error: `-r` needs a number, not `lots`
+error: `--verbose` doesn't take a value
+error: `--model` needs a value
+error: `-m` needs a value
+error: grab - Fetches pages.
+
+Usage: grab [flags] [urls...]
+
+Arguments:
+  urls  Pages to fetch
+
+Flags:
+  -v, --verbose           Say more
+  -n, --dry-run           Fetch nothing
+  -m, --model <text>      Which model (default: small)
+  -r, --retries <number>  How many tries (default: 3)
+  -H, --header <text>     A header to send (repeatable)
+  -h, --help              Show this help
+error: grab - Fetches pages.
+
+Usage: grab [flags] [urls...]
+
+Arguments:
+  urls  Pages to fetch
+
+Flags:
+  -v, --verbose           Say more
+  -n, --dry-run           Fetch nothing
+  -m, --model <text>      Which model (default: small)
+  -r, --retries <number>  How many tries (default: 3)
+  -H, --header <text>     A header to send (repeatable)
+  -h, --help              Show this help
+Options { verbose: true, model: "small", retries: 7, header: [], urls: ["x", "y"] }
+unexpected argument `stray`
+plain
+
+Usage: plain [flags]
+
+Flags:
+  -a, --all   Everything
+  -h, --help  Show this help
+["clone", "depth 1", "from https://example.com/x", "quietly"]
+["status", "short"]
+unknown flag `-q`
+a command is needed
+unexpected argument `push`
+clone - Copies a repository.
+
+Usage: clone [flags] [url...]
+
+Arguments:
+  url  Where from
+
+Flags:
+      --depth <number>  How much history (default: 0)
+  -h, --help            Show this help
+git - A version control system.
+
+Usage: git [flags] <command> [args]
+
+Flags:
+  -q, --quiet  Say less
+  -h, --help   Show this help
+
+Commands:
+  clone   Copies a repository.
+  status  Shows what's changed.
+-r x

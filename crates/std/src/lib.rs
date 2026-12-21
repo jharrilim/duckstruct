@@ -350,6 +350,7 @@ register_stdlib! {
     compress => compress::DESCRIPTOR;
     crypto => crypto::DESCRIPTOR;
     file => file::DESCRIPTOR;
+    flags => flags::DESCRIPTOR;
     http => http::DESCRIPTOR;
     json => json::DESCRIPTOR;
     log => log::DESCRIPTOR;

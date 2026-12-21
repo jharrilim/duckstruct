@@ -1,0 +1,96 @@
+// `flags` (docs/design/flags.md): a program's flags read from its arguments, on both backends.
+use flags::{ Flags, FlagError }
+
+let cli = Flags::of("grab", "Fetches pages.")
+  .switch("verbose", "v", "Say more")
+  .switch("dry-run", "n", "Fetch nothing")
+  .option("model", "m", "small", "Which model")
+  .number("retries", "r", 3, "How many tries")
+  .many("header", "H", "A header to send")
+  .positional("urls", "Pages to fetch")
+
+f show(args: [string]) = match cli.parse(args) {
+  Result::Ok { value } => print([
+    "verbose " + value.count("verbose"),
+    if value.on("dry-run") { "dry run" } else { "for real" },
+    "model " + value.get("model"),
+    "retries " + value.number("retries"),
+    "headers " + value.all("header").join("|"),
+    "urls " + value.rest().join(","),
+  ]),
+  Result::Err { error } => print("error: " + error.message()),
+}
+
+// Nothing given: every default.
+show([])
+// Long flags with a value after them or after `=`, short ones alone, together, and with their
+// value joined on; repeated switches and many-flags; what's left, before and after `--`.
+show(["-vv", "--model=big", "-r", "5", "-Hx: 1", "--header", "y: 2", "a", "--verbose", "--", "-b", "--model"])
+show(["-nvmbig", "c"])
+// A value that starts with `-` is still the value; a lone `-` is left over.
+show(["--retries", "-1", "-m", "-x", "-"])
+// The last of a repeated option counts; an empty value is a value.
+show(["-m", "a", "--model", "b", "--model="])
+
+// What's wrong, said.
+show(["--nope"])
+show(["-q"])
+show(["-r", "lots"])
+show(["--verbose=yes"])
+show(["--model"])
+show(["-vm"])
+
+// Asking for help.
+show(["-h"])
+show(["a", "--help", "b"])
+
+// Into a struct of your own.
+struct Options { verbose: boolean, model: string, retries: number, header: [string], urls: [string] }
+match cli.parse(["-v", "--retries", "7", "x", "y"]) {
+  Result::Ok { value } => match Options::from_json(value.as_json()) {
+    Result::Ok { value: options } => print(options),
+    Result::Err { error } => print(error.message()),
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+// A program that takes nothing but flags.
+let plain = Flags::of("plain", "").switch("all", "a", "Everything")
+match plain.parse(["stray"]) { Result::Ok { value } => print("ok"), Result::Err { error } => print(error.message()) }
+print(plain.help())
+
+// Commands, each with its own flags; flags before the command are the program's.
+let git = Flags::of("git", "A version control system.")
+  .switch("quiet", "q", "Say less")
+  .command("clone", Flags::of("clone", "Copies a repository.").number("depth", "", 0, "How much history").positional("url", "Where from"))
+  .command("status", Flags::of("status", "Shows what's changed.").switch("short", "s", "One line each"))
+
+f run(args: [string]) = match git.parse(args) {
+  Result::Ok { value } => match value.command() {
+    Option::Some { value: command } =>
+      if command.name == "clone" {
+        print(["clone", "depth " + command.flags.number("depth"), "from " + command.flags.rest().join(","), if value.on("quiet") { "quietly" } else { "" }])
+      } else {
+        print(["status", if command.flags.on("short") { "short" } else { "long" }])
+      },
+    Option::None => print("no command"),
+  },
+  Result::Err { error } => print(error.message()),
+}
+
+run(["-q", "clone", "--depth", "1", "https://example.com/x"])
+run(["status", "-s"])
+run(["status", "-q"])
+run([])
+run(["push"])
+run(["clone", "-h"])
+run(["--help"])
+
+// Through `match`, on what went wrong.
+match cli.parse(["-r", "x"]) {
+  Result::Err { error } => match error {
+    FlagError::NotANumber { flag, value } => print(flag + " " + value),
+    _ => print("other"),
+  },
+  Result::Ok { value } => print("ok"),
+}

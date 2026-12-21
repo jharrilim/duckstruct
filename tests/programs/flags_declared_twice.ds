@@ -1,0 +1,6 @@
+// `flags` stops the program when a flag is declared twice: a mistake in the program, not in
+// what it was given.
+use flags::{ Flags }
+
+let cli = Flags::of("tool", "").switch("verbose", "v", "Say more").option("view", "v", "all", "What to show")
+print(cli.help())

@@ -4,7 +4,7 @@ expression: "lines.join(\"\\n\")"
 ---
 annotations: live=0 allocations=0 bytes=0
 array_methods_on_parameters: live=0 allocations=61 bytes=6140
-array_parts: live=0 allocations=416 bytes=25788
+array_parts: live=0 allocations=417 bytes=25812
 array_search: live=0 allocations=18 bytes=627
 array_sort: live=0 allocations=1160 bytes=113138
 arrays: live=0 allocations=5 bytes=170
@@ -43,6 +43,7 @@ crypto_tokens: live=0 allocations=1843 bytes=80684
 declarations_before_called_functions: live=0 allocations=54 bytes=2173
 destructuring: live=0 allocations=2 bytes=88
 empty_argument_after_await: live=0 allocations=44 bytes=1816
+empty_array_argument: live=0 allocations=25 bytes=1663
 empty_array_of_structs: live=0 allocations=32 bytes=1381
 empty_array_pattern: live=0 allocations=7 bytes=232
 empty_object: live=0 allocations=1 bytes=32
@@ -56,6 +57,7 @@ field_named_proto: live=0 allocations=57 bytes=3472
 file_errors: live=0 allocations=72 bytes=4059
 file_open: live=0 allocations=551 bytes=27745
 file_system: live=0 allocations=1325 bytes=59795
+flags_parse: live=0 allocations=1384 bytes=93917
 float_bits: live=0 allocations=364 bytes=14569
 fold_from_empty_array: live=0 allocations=36 bytes=2086
 fold_from_empty_array_indexed: live=0 allocations=76 bytes=3457
@@ -86,7 +88,7 @@ http_bad_headers: live=0 allocations=1820 bytes=104595
 http_basic: live=0 allocations=363 bytes=25263
 http_body: live=0 allocations=549 bytes=33094
 http_client: live=0 allocations=12594 bytes=1018162
-http_cookies: live=0 allocations=1613 bytes=61209
+http_cookies: live=0 allocations=1611 bytes=61161
 http_download: live=0 allocations=4156 bytes=35062866
 http_errors: live=0 allocations=1358 bytes=209262
 http_forms: live=0 allocations=2485 bytes=125346
@@ -94,8 +96,8 @@ http_framing: live=0 allocations=2168 bytes=157934
 http_gzip: live=0 allocations=5993 bytes=540635
 http_handler_timeout: live=0 allocations=2331 bytes=161955
 http_keepalive: live=0 allocations=508 bytes=32260
-http_middleware: live=0 allocations=182 bytes=10331
-http_params: live=0 allocations=625 bytes=34929
+http_middleware: live=0 allocations=177 bytes=10355
+http_params: live=0 allocations=617 bytes=34737
 http_redirects: live=0 allocations=11788 bytes=867498
 http_repeated_headers: live=0 allocations=1432 bytes=95157
 http_request_bodies: live=0 allocations=3012 bytes=4989294
@@ -175,7 +177,7 @@ os_env: live=0 allocations=1 bytes=106
 os_limits: live=0 allocations=197 bytes=11510
 os_run: live=0 allocations=526 bytes=5274166
 os_run_alone: live=0 allocations=157 bytes=8600
-os_signals: live=0 allocations=430 bytes=20492
+os_signals: live=0 allocations=430 bytes=20500
 os_spawn: live=0 allocations=366 bytes=20555
 os_spawn_only: live=0 allocations=0 bytes=0
 os_stdin: live=0 allocations=33 bytes=1586
@@ -194,7 +196,7 @@ plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
 push_in_place: live=0 allocations=270 bytes=10213
-push_in_place_recursive: live=0 allocations=94 bytes=3061
+push_in_place_recursive: live=0 allocations=94 bytes=3077
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0
 pushing_different_functions: live=0 allocations=46 bytes=2179

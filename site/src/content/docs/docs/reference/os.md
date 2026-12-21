@@ -158,6 +158,8 @@ Run a program with `ds run`, and its arguments go after `--`:
 ds run hello.ds -- Daisy
 ```
 
+To read flags such as `-v` or `--out file.txt`, give `args()` to [`flags`](../flags/).
+
 ### `cache_dir`
 
 ```duckstruct nocheck

@@ -1,7 +1,7 @@
 # Terminal: raw mode, keys and drawing
 
 Status: built, natively (issue #57). Not in JavaScript. Flag parsing, which the issue also
-asks for, is separate and not done yet.
+asks for, is separate: see `flags.md`.
 
 ## Goal
 
