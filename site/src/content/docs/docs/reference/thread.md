@@ -66,7 +66,8 @@ Runs `work` on a thread, and returns a task for what it returns. `work` is given
   order they were started. The pool has one thread for each processor, and at least 4.
 - **What `work` captures is copied for it**, and what it returns is handed back: the copy is
   the thread's own, and the value it returns is the task's.
-- **`work` can't reach what's the tasks'**, and can wait only for a channel or a file: see
+- **`work` can't reach what's the tasks'**, and can wait only for a channel, a file or
+  `time::sleep`: see
   [What a thread can use](#what-a-thread-can-use). Using anything else is an error when
   compiling.
 - **The program waits for every thread** before it ends, as it does for every task.
@@ -134,15 +135,42 @@ thread, or any function it calls, that would reach what the tasks hold:
   f count(words: [string]) = thread(f(stop) = words.length())
   print(count(words).await)
   ```
-- **Waiting for anything but a channel or a file**: a task, a timer, a socket, another
-  program. Await it before starting the thread, and give the thread what was waited for.
-- **What's the tasks'**: a task, `within` and `race`, sockets, timers, other programs, and a
+- **Waiting for anything but a channel, a file or `sleep`**: a task, a socket, another
+  program, stdin. Await it before starting the thread, and give the thread what was waited
+  for.
+- **What's the tasks'**: a task, `within` and `race`, sockets, other programs, and a
   database. A thread can't be given or return a task either.
 - **Another thread**: start it from the tasks.
 
 Computing, printing, hashing, and drawing random numbers are all fine on a thread. So are
-channels: see [Channels](#channels). Reading and writing a file waits too, but on a thread
-`file`'s functions block it instead, until the file's read or written:
+channels: see [Channels](#channels).
+
+**`time::sleep` blocks the thread** for as long as it's asked, unless the thread's task is
+cancelled first: then it wakes at once, and [`Stop.requested`](#stoprequested) returns `true`.
+So a worker can tick, or wait before trying again, and still stop as soon as it's asked:
+
+```duckstruct
+use thread::{ thread, Stop }
+use task::{ cancel }
+use time::{ sleep }
+
+// Wakes every 10 ms until it's asked to stop, then gives how many times it woke.
+f wake_up(stop: Stop): Task<number> = while !stop.requested() |0| |n| {
+  sleep(10).await
+  n + 1
+}
+
+f run() = {
+  let waking = thread(f(stop) = wake_up(stop).await)
+  sleep(35).await
+  cancel(waking).await
+}
+
+print(run().await)   // true
+```
+
+Reading and writing a file waits too, but on a thread `file`'s functions block it instead,
+until the file's read or written:
 
 ```duckstruct nocheck
 use thread::{ thread }

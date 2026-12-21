@@ -4278,6 +4278,12 @@ impl Lowerer<'_, '_> {
           let work = self.expr(b, work, scope)?;
           return self.start_thread(b, work);
         }
+        // `time::sleep` on a thread: the thread waits, unless its task is cancelled first.
+        ("__time_sleep", [ms]) if is_external && self.blocking && self.on_thread => {
+          let ms = self.expect_kind(b, ms, scope, Kind::Number)?;
+          let ok = b.emit(Kind::Bool, Op::Thread(super::ThreadOp::Sleep, vec![ms]));
+          return self.leaf_outcome(b, ok);
+        }
         ("__thread_stop_requested", [id]) if is_external => {
           let id = self.expect_kind(b, id, scope, Kind::Number)?;
           return Ok(b.emit(Kind::Bool, Op::Thread(super::ThreadOp::Stopping, vec![id])));

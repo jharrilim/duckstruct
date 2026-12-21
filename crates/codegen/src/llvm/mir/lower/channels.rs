@@ -142,24 +142,8 @@ impl Lowerer<'_, '_> {
         if self.blocking && self.on_thread {
           // On a thread, the thread waits, and the outcome itself (which `await` gives as it
           // is): `ok` false if the thread's task was cancelled.
-          let Kind::Task(id) = kind else {
-            return Err("LLVM backend: a leaf's outcome isn't a task".to_string());
-          };
-          let outcome = self.generator.task_result(id);
-          let Kind::Object(shape) = outcome else {
-            return Err("LLVM backend: a leaf's outcome isn't an object".to_string());
-          };
           let ok = simple(ChannelOp::Block, Kind::Bool, b);
-          let data = b.emit(Kind::Bytes, Op::Zero);
-          let n = b.emit(Kind::Number, Op::Number(0.0));
-          let text = b.emit(Kind::Str, Op::Zero);
-          b.emit(
-            outcome,
-            Op::MakeObject {
-              shape,
-              fields: vec![data, n, ok, text],
-            },
-          )
+          self.leaf_outcome(b, ok)?
         } else {
           simple(ChannelOp::Wait, kind, b)
         }

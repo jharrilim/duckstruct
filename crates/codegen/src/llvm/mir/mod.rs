@@ -787,6 +787,9 @@ pub(crate) enum ThreadOp {
   Take,
   /// In a thread's entry, whether its task has been cancelled (the id, a number): a boolean.
   Stopping,
+  /// On a thread, waits the milliseconds (a number), unless its task is cancelled first: a
+  /// boolean, false then. `time::sleep` on a thread.
+  Sleep,
   /// In a thread's entry, the value (the second operand, which it takes) put in the job's
   /// task (the job's address, an integer), or dropped if the task's been cancelled.
   Done,
@@ -800,6 +803,7 @@ impl ThreadOp {
       ThreadOp::Take => "take",
       ThreadOp::Stopping => "stopping",
       ThreadOp::Done => "done",
+      ThreadOp::Sleep => "sleep",
     }
   }
 }

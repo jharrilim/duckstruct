@@ -615,8 +615,9 @@ for y in go(input.xs, input.k) print(y)
 }
 
 /// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
-/// the program's top-level values, and what's the tasks' (timers, tasks), in it or in what it
-/// calls. (It can wait for a channel, which blocks the thread: `thread_channels`.)
+/// the program's top-level values, and what's the tasks' (sockets, tasks), in it or in what it
+/// calls. (It can wait for a channel or a timer, which blocks the thread: `thread_channels`,
+/// `thread_sleep`.)
 #[cfg(feature = "llvm")]
 #[test]
 fn threads_refuse_what_the_tasks_share() {
@@ -630,8 +631,8 @@ fn threads_refuse_what_the_tasks_share() {
       "can't use `words` (in `count`, which it calls)",
     ),
     (
-      "use time::{ sleep }\nprint(thread(f(stop) = { sleep(1).await; 1 }).await)",
-      "can't use the system's sockets, timers, processes or files waited for (in `time/sleep`, which it calls)",
+      "use os::{ stdin }\nprint(thread(f(stop) = stdin().read_line().await).await)",
+      "can't use sockets, other programs or stdin, which it would wait for (in `read_line`, which it calls)",
     ),
     (
       "use task::{ channel }\nf hold(c: Channel<Task<number>>) = thread(f(stop) = c.length())\nlet c: Channel<Task<number>> = channel()\nprint(hold(c).await)",

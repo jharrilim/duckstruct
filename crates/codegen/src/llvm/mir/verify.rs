@@ -704,7 +704,9 @@ fn check_kinds(
         match op {
           ThreadOp::Start(_) => expect(args[0], "a function", |k| matches!(k, Kind::Func(_))),
           ThreadOp::Take | ThreadOp::Done => expect(args[0], "an int", |k| k == Kind::Int),
-          ThreadOp::Stopping => expect(args[0], "a number", |k| k == Kind::Number),
+          ThreadOp::Stopping | ThreadOp::Sleep => {
+            expect(args[0], "a number", |k| k == Kind::Number)
+          }
           ThreadOp::Copy => {}
         }
       }
@@ -741,7 +743,7 @@ fn check_kinds(
       ChannelOp::Send | ChannelOp::Claim | ChannelOp::Closed | ChannelOp::Close | ChannelOp::Block,
       _,
     )
-    | Op::Thread(ThreadOp::Stopping, _)
+    | Op::Thread(ThreadOp::Stopping | ThreadOp::Sleep, _)
     | Op::IsNull(_) => Some(Kind::Bool),
     Op::FileErrorKind { .. } => Some(Kind::Int),
     Op::MakeUnion { union, .. } => Some(Kind::Union(*union)),

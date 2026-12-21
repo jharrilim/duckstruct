@@ -7,7 +7,7 @@
 //! call if the task's been cancelled before it starts.
 //!
 //! The function is lowered as a blocking version (`Lowerer::on_thread`): one that waits, as
-//! `recv` does, blocks the thread instead.
+//! `recv` and `time::sleep` do, blocks the thread instead.
 
 use tycheck::typed_hir::{Ty, TypedExpr};
 
@@ -115,6 +115,31 @@ impl Lowerer<'_, '_> {
   }
 }
 
+impl Lowerer<'_, '_> {
+  /// On a thread, a leaf's outcome (`{ data, n, ok, text }`, as the `net` runtime ends a
+  /// leaf's task) with only `ok`: what a blocking wait gives in place of the task, which
+  /// `await` gives as it is.
+  pub(super) fn leaf_outcome(&self, b: &mut FunctionBuilder, ok: Var) -> Result<Var, String> {
+    let Kind::Task(id) = super::super::emit::outcome_task(self.generator) else {
+      return Err("LLVM backend: a leaf's outcome isn't a task".to_string());
+    };
+    let outcome = self.generator.task_result(id);
+    let Kind::Object(shape) = outcome else {
+      return Err("LLVM backend: a leaf's outcome isn't an object".to_string());
+    };
+    let data = b.emit(Kind::Bytes, Op::Zero);
+    let n = b.emit(Kind::Number, Op::Number(0.0));
+    let text = b.emit(Kind::Str, Op::Zero);
+    Ok(b.emit(
+      outcome,
+      Op::MakeObject {
+        shape,
+        fields: vec![data, n, ok, text],
+      },
+    ))
+  }
+}
+
 /// What a thread's function can't use, and why: what it can reach (its own code, and every
 /// function it calls) is checked once the program is lowered. Counts aren't atomic, so it
 /// can't touch what the tasks hold; and the scheduler and the runtimes waiting for the system
@@ -184,7 +209,7 @@ pub(super) fn check_threads(
             None
           }
           Op::Net(..) | Op::ReadFileAsync(_) | Op::WriteFileAsync(..) => {
-            Some("the system's sockets, timers, processes or files waited for")
+            Some("sockets, other programs or stdin, which it would wait for")
           }
           Op::Within { .. } | Op::Race | Op::RaceAdd { .. } => Some("`within` or `race`"),
           Op::AwaitBlocking(_) => Some("tasks (only a channel's `recv` can wait on a thread)"),

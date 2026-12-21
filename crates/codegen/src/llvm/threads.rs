@@ -33,6 +33,10 @@ pub(crate) const START: &str = "ds_thread_start";
 /// cancelled.
 pub(crate) const STOPPING: &str = "ds_thread_stopping";
 
+/// `ds_thread_sleep(double ms) -> i1`, on a thread: waits `ms` milliseconds, or until the
+/// thread's task is cancelled (false then).
+pub(crate) const SLEEP: &str = "ds_thread_sleep";
+
 /// `ds_map_copy(ptr map, ptr types, ptr copy_key, ptr copy_value) -> ptr`, of `map.c`.
 pub(crate) const MAP_COPY: &str = "ds_map_copy";
 
