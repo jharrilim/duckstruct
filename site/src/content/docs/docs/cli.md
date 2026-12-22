@@ -200,6 +200,10 @@ $1 = {h = 4, label = 0x55555557bb98 "box", w = 3}
   debugger to show when you step into `json::parse`.
 - **lldb, `perf` and `addr2line`** read the same info. The C runtime linked in is built with
   `-g` too.
+- **Backtraces say where each frame was**, and name the functions inlined into each, when a
+  program fails: it reads its own debug info then (on Linux; see
+  [Where a program stopped](../errors/#where-a-program-stopped)). Debug info doesn't change
+  what the program does until it fails.
 
 ### Variables
 

@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! index 3 is out of range for an array of 3
+//!   at src/main.ds:4:5
 //! backtrace:
 //!   in third
 //!   in total
@@ -20,6 +21,10 @@
 //! inlined into. The function that failed always shows, inlined or not: it gives its name to
 //! what stops the program (`failed_in`, `Rc::fail`). A call that ends a function can reuse that function's frame, which then
 //! doesn't show. A failure at the top level prints no backtrace: there's nothing to add.
+//!
+//! With debug info, each frame says where it was too, and the functions inlined into it get
+//! frames of their own: the program reads its own DWARF as it fails, with the help of two
+//! more tables (`add_debug_tables`). See docs/design/debug-info.md.
 //!
 //! A test (`ds test`) is called by the `testing` module's runner, whose functions are the top
 //! of the test as `main` is of a program: the walk stops at them, and doesn't name them. So
@@ -88,14 +93,23 @@ pub(crate) fn failed_in<'ctx>(
 /// Add the table `ds_backtrace` names frames from, if the optimized `module` still calls
 /// it. `source_names` are the source names of the functions, by LLVM name.
 ///
+/// With debug info, `files` gives what to call each file in the line tables, by its path
+/// there: `ds_backtrace` then reads the program's DWARF as it fails, for where each frame
+/// was and the functions inlined into it (see `backtrace.c`). It's empty without.
+///
 /// Every function the module defines is in it, in the order of the module, which is the
 /// order of their code: a function without a name in the source (one of the runtime's)
 /// marks where the one before ends. So does one added last, which marks the end of the
 /// program's code: what comes after it is the C runtimes' and the system's.
-pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>) {
+pub(crate) fn add_table(
+  module: &Module,
+  source_names: &HashMap<String, String>,
+  files: &[(String, String)],
+) {
   if !super::module::uses(module, WALK) {
     return;
   }
+  add_debug_tables(module, source_names, files);
   let context = module.get_context();
   let ptr_t = context.ptr_type(AddressSpace::default());
   let null = ptr_t.const_null();
@@ -159,4 +173,94 @@ pub(crate) fn add_table(module: &Module, source_names: &HashMap<String, String>)
       .as_basic_value_enum(),
   );
   len.set_constant(true);
+}
+
+/// A constant C string in `module`, private to it.
+fn c_text<'ctx>(module: &Module<'ctx>, text: &str) -> PointerValue<'ctx> {
+  let context = module.get_context();
+  let value = context.const_string(text.as_bytes(), true);
+  let global = module.add_global(value.get_type(), None, "ds_debug_text");
+  global.set_initializer(&value);
+  global.set_constant(true);
+  global.set_linkage(Linkage::Private);
+  global.as_pointer_value()
+}
+
+/// A constant table of `rows` named `name`, with its length as `<name>_len`.
+fn add_rows<'ctx>(
+  module: &Module<'ctx>,
+  name: &str,
+  row_t: inkwell::types::StructType<'ctx>,
+  rows: Vec<inkwell::values::StructValue<'ctx>>,
+) {
+  let context = module.get_context();
+  let table = row_t.const_array(&rows);
+  let global = module.add_global(table.get_type(), None, name);
+  global.set_initializer(&table);
+  global.set_constant(true);
+  let len_t = context.i64_type();
+  let len = module.add_global(len_t, None, &format!("{}_len", name));
+  len.set_initializer(
+    &len_t
+      .const_int(rows.len() as u64, false)
+      .as_basic_value_enum(),
+  );
+  len.set_constant(true);
+}
+
+/// The tables `backtrace.c` reads debug info with, empty without it (no `files`):
+/// - `ds_debug_files`: each source file's path as the line tables spell it, and what a
+///   backtrace calls it;
+/// - `ds_debug_names`: each function's name in the debug info, and its name in backtraces
+///   (null for none) and whether it's the top of what failed, as `ds_frames` has them. A
+///   function inlined into another is known in the debug info only by the first.
+fn add_debug_tables(
+  module: &Module,
+  source_names: &HashMap<String, String>,
+  files: &[(String, String)],
+) {
+  let context = module.get_context();
+  let ptr_t = context.ptr_type(AddressSpace::default());
+  let i64_t = context.i64_type();
+  let file_t = context.struct_type(&[ptr_t.into(), ptr_t.into()], false);
+  let name_t = context.struct_type(&[ptr_t.into(), ptr_t.into(), i64_t.into()], false);
+  let file_rows = files
+    .iter()
+    .map(|(path, label)| {
+      context.const_struct(
+        &[c_text(module, path).into(), c_text(module, label).into()],
+        false,
+      )
+    })
+    .collect();
+  let mut name_rows = Vec::new();
+  if !files.is_empty() {
+    let mut texts: HashMap<String, PointerValue> = HashMap::new();
+    let mut text = |t: &str| {
+      *texts
+        .entry(t.to_string())
+        .or_insert_with(|| c_text(module, t))
+    };
+    let mut sorted: Vec<_> = source_names.iter().collect();
+    sorted.sort();
+    let main = ("main".to_string(), TOP_LEVEL.to_string());
+    for (llvm_name, source) in sorted.into_iter().chain([(&main.0, &main.1)]) {
+      let is_main = llvm_name == "main";
+      let debug_name = super::debug::subprogram_name(llvm_name, Some(source), is_main);
+      let (name, top) = match source.starts_with(TEST_RUNNER) {
+        true => (ptr_t.const_null(), true),
+        false => (text(source), is_main),
+      };
+      name_rows.push(context.const_struct(
+        &[
+          text(&debug_name).into(),
+          name.into(),
+          i64_t.const_int(u64::from(top), false).into(),
+        ],
+        false,
+      ));
+    }
+  }
+  add_rows(module, "ds_debug_files", file_t, file_rows);
+  add_rows(module, "ds_debug_names", name_t, name_rows);
 }

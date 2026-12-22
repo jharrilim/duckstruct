@@ -95,14 +95,35 @@ impl Files {
       .known
       .iter()
       .map(|known| {
-        let path = if known.on_disk {
-          known.path.clone()
-        } else {
-          let path = sources.join(&known.path);
+        let path = Self::path_of(known, sources);
+        if !known.on_disk {
           write_source(&path, &known.text)?;
-          path
-        };
-        Ok(std::path::absolute(&path).unwrap_or(path))
+        }
+        Ok(path)
+      })
+      .collect()
+  }
+
+  /// Where `known` is: its own path, or under `sources`; absolute, as debug info has it.
+  fn path_of(known: &Known, sources: &Path) -> PathBuf {
+    let path = match known.on_disk {
+      true => known.path.clone(),
+      false => sources.join(&known.path),
+    };
+    std::path::absolute(&path).unwrap_or(path)
+  }
+
+  /// Each file's path as DWARF's line table spells it (its directory, `/`, its name), with
+  /// what a backtrace calls it: the program's own files as its messages do (`src/main.ds`),
+  /// and the standard library's by their place under `sources` (`std/json.ds`).
+  pub(crate) fn labels(&self, sources: &Path) -> Vec<(String, String)> {
+    self
+      .known
+      .iter()
+      .map(|known| {
+        let (name, directory) = split(&Self::path_of(known, sources));
+        let label = known.path.to_string_lossy().into_owned();
+        (format!("{}/{}", directory, name), label)
       })
       .collect()
   }
@@ -377,6 +398,17 @@ impl<'ctx> Emitting<'ctx> {
         }
       }
     }
+  }
+}
+
+/// The name a function is given in debug info, by its LLVM name and its source name: as it's
+/// written, `json::parse` for a module's (`json/parse` in backtraces). A name with a space,
+/// `a closure`, is no name a debugger can be given, so it's the LLVM name, as is the top
+/// level's (`main`).
+pub(crate) fn subprogram_name(llvm_name: &str, source: Option<&str>, is_main: bool) -> String {
+  match source {
+    Some(name) if !name.contains(' ') && !is_main => name.replace('/', "::"),
+    _ => llvm_name.to_string(),
   }
 }
 

@@ -148,4 +148,24 @@ failed is always the first. One further out that the compiler inlined into its c
 no frame of its own, so it shows as that caller. A program that stops at its top level has
 no backtrace, and neither does a [test](../testing/) that fails in its own body.
 
+A program built [with debug info](../cli/#debugging) on Linux says where each frame was,
+which is where it called the frame before it, and the functions inlined into a frame show
+as frames of their own:
+
+```text
+index 10 is out of range: the array's length is 4
+  at src/main.ds:16:37
+backtrace:
+  in item
+  in search at src/main.ds:20:19
+  in search at src/main.ds:20:42 (5 calls)
+  in a closure at src/main.ds:24:19
+  in the top level at src/main.ds:25:7
+```
+
+The first frame has no place of its own: it's the `at` line. A recursion takes one line for
+each place it calls from. A frame in the standard library says where in its source, written
+beside the program (`std/json.ds`, under `index-sources/`). A program that waited (`.await`)
+was resumed by the loop that runs its tasks, so its top level has no place.
+
 The JavaScript build prints only the message: the browser's developer tools show where.
