@@ -1,0 +1,1373 @@
+// XML 1.0 (fifth edition) with Namespaces in XML 1.0: read into a tree, and written from one
+// (docs/design/data-formats.md). Both backends. Nothing outside the text is ever read: an
+// external DTD or entity is never loaded, and a reference to an external entity is an error.
+
+// What's wrong with the text, and where: its line and column, counted from 1. An error from
+// `stringify` has line and column 0, and names the element instead.
+pub struct XmlError { reason: string, line: i32, column: i32 }
+
+impl Error for XmlError {
+  f message(self) = if self.line == 0 { self.reason } else { self.reason + " at line " + self.line + ", column " + self.column }
+}
+
+// An attribute: its name as written (`xml:lang`), that name's prefix and local part, the
+// namespace the prefix is bound to (`""` for none), and its value.
+pub struct Attribute { name: string, prefix: string, local: string, namespace: string, value: string }
+
+// An element: its name as written (`atom:link`), that name's prefix and local part, its
+// namespace (`""` for none), its attributes, and what's inside it.
+pub struct Element {
+  name: string,
+  prefix: string,
+  local: string,
+  namespace: string,
+  attributes: [Attribute],
+  children: [Node],
+}
+
+// What an element holds, and what comes before and after the root element.
+pub enum Node {
+  Element { element: Element },
+  Text { text: string },
+  Comment { text: string },
+  Instruction { target: string, data: string },
+}
+
+// A document: the comments and processing instructions before its root element, the root
+// element (`element`, which the spec calls the document element), and those after it.
+pub struct Document { prolog: [Node], element: Element, epilog: [Node] }
+
+impl Element {
+  // The value of the attribute named `name` (as written), if the element has one.
+  f attribute(self, name: string): Option<string> = match self.attributes.find(f(a) = a.name == name) {
+    Option::Some { value } => Option::Some { value: value.value },
+    Option::None => Option::None,
+  }
+
+  // The first element inside this one named `name` (as written), if there is one.
+  f child(self, name: string): Option<Element> = __first_named(self.children, name)
+
+  // The elements inside this one named `name` (as written), in order.
+  f children_named(self, name: string): [Element] = __named(self.children, name)
+
+  // All the text inside this element, in elements inside it too, joined.
+  f text(self): string = __all_text(self.children)
+}
+
+f __first_named(nodes: [Node], name: string): Option<Element> = {
+  let found = __named(nodes, name)
+  if found.length() > 0 { Option::Some { value: found[0] } } else { Option::None }
+}
+
+f __named(nodes: [Node], name: string): [Element] = {
+  let none: [Element] = []
+  for node in nodes |none| |acc| match node {
+    Node::Element { element } => if element.name == name { acc.push(element) } else { acc },
+    _ => acc,
+  }
+}
+
+f __all_text(nodes: [Node]): string = (for node in nodes {
+  match node {
+    Node::Text { text } => text,
+    Node::Element { element } => __all_text(element.children),
+    _ => "",
+  }
+}).join("")
+
+// An element named `name`, with its prefix and local part from the name, and no namespace.
+pub f element(name: string, attributes: [Attribute], children: [Node]): Element = {
+  let q = __qname(name)
+  Element { name, prefix: q.prefix, local: q.local, namespace: "", attributes, children }
+}
+
+// An attribute named `name`, with its prefix and local part from the name, and no namespace.
+pub f attribute(name: string, value: string): Attribute = {
+  let q = __qname(name)
+  Attribute { name, prefix: q.prefix, local: q.local, namespace: "", value }
+}
+
+f __xml_ns(): string = "http://www.w3.org/XML/1998/namespace"
+f __xmlns_ns(): string = "http://www.w3.org/2000/xmlns/"
+
+// ---- Characters and names ----
+
+f __byte(s: bytes, i: i32): i32 = if i >= 0 && i < s.length() { s[i] as i32 } else { -1 }
+f __space(b: i32): boolean = b == 32 || b == 10 || b == 9 || b == 13
+f __ws(s: bytes, at: i32): i32 = while __space(__byte(s, i)) |at| |i| i + 1
+f __text(s: bytes, from: i32, to: i32): string = s.slice(from, to).to_text_lossy()
+// Whether `s` has `word` (ASCII) at `at`.
+f __at(s: bytes, at: i32, word: string): boolean = __text(s, at, at + word.length()) == word
+
+// Where `word` (ASCII) is first found in `s` from `from` on, or -1.
+f __find(s: bytes, from: i32, word: string): i32 = {
+  let first = word.to_bytes()[0] as i32
+  let last = s.length() - word.length()
+  let at = while i <= last && !((s[i] as i32) == first && __at(s, i, word)) |from| |i| i + 1
+  if at <= last { at } else { -1 }
+}
+
+f __cont(s: bytes, i: i32): i32 = (s[i] as i32) - 128
+// The character at `i` in `s` (UTF-8, checked already).
+f __code(s: bytes, i: i32): i32 = {
+  let b = s[i] as i32
+  if b < 128 { b }
+  else if b < 224 { (b - 192) * 64 + __cont(s, i + 1) }
+  else if b < 240 { ((b - 224) * 64 + __cont(s, i + 1)) * 64 + __cont(s, i + 2) }
+  else { (((b - 240) * 64 + __cont(s, i + 1)) * 64 + __cont(s, i + 2)) * 64 + __cont(s, i + 3) }
+}
+// How many bytes a character takes, from its first byte.
+f __char_width(b: i32): i32 = if b < 128 { 1 } else if b < 224 { 2 } else if b < 240 { 3 } else { 4 }
+
+// The characters XML allows (`Char`).
+f __is_char(c: i32): boolean =
+  c == 9 || c == 10 || c == 13 || (c >= 32 && c <= 55295) || (c >= 57344 && c <= 65533) || (c >= 65536 && c <= 1114111)
+
+// `NameStartChar` and `NameChar`, as the fifth edition has them.
+f __name_start(c: i32): boolean =
+  (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 58 || (c >= 192 && c <= 214) ||
+  (c >= 216 && c <= 246) || (c >= 248 && c <= 767) || (c >= 880 && c <= 893) || (c >= 895 && c <= 8191) ||
+  (c >= 8204 && c <= 8205) || (c >= 8304 && c <= 8591) || (c >= 11264 && c <= 12271) ||
+  (c >= 12289 && c <= 55295) || (c >= 63744 && c <= 64975) || (c >= 65008 && c <= 65533) || (c >= 65536 && c <= 983039)
+f __name_char(c: i32): boolean =
+  __name_start(c) || c == 45 || c == 46 || (c >= 48 && c <= 57) || c == 183 || (c >= 768 && c <= 879) || c == 8255 || c == 8256
+
+// Where a name (`Name`) starting at `at` ends: `at` if there's none.
+f __name_end(s: bytes, at: i32): i32 = if at < s.length() && __name_start(__code(s, at)) { __token_end(s, at) } else { at }
+// Where name characters (`Nmtoken`) starting at `at` end.
+f __token_end(s: bytes, at: i32): i32 = while i < s.length() && __name_char(__code(s, i)) |at| |i| i + __char_width(s[i] as i32)
+f __is_name(name: string): boolean = {
+  let b = name.to_bytes()
+  b.length() > 0 && __name_end(b, 0) == b.length()
+}
+// Whether `s` has `word` at `at`, with no name character after it.
+f __keyword(s: bytes, at: i32, word: string): boolean = {
+  let after = at + word.length()
+  __at(s, at, word) && !(after < s.length() && __name_char(__code(s, after)))
+}
+
+// A name's prefix and local part, and whether it's a qualified name (`QName`): a name with
+// no `:`, or a prefix, `:` and a local part, neither with a `:`.
+struct __QName { prefix: string, local: string, ok: boolean }
+f __qname(name: string): __QName = {
+  let b = name.to_bytes()
+  let colon = while i < b.length() && (b[i] as i32) != 58 |0| |i| i + 1
+  if colon == b.length() { __QName { prefix: "", local: name, ok: true } }
+  else {
+    let local = __text(b, colon + 1, b.length())
+    let ok = colon > 0 && colon + 1 < b.length() && __name_start(__code(b, colon + 1)) && !local.contains(":")
+    __QName { prefix: __text(b, 0, colon), local, ok }
+  }
+}
+
+// The character at `at`, for a message.
+f __shown(s: bytes, at: i32): string =
+  if at >= s.length() { "the end" }
+  else {
+    let c = __code(s, at)
+    if c == 10 { "a line break" } else if c == 9 { "a tab" } else if c == 32 { "a space" } else if c == 96 { "a backtick" }
+    else { "`" + from_code(c as f64) + "`" }
+  }
+
+// `n` in hex, at least four digits: how a character's code is written (`U+000C`).
+f __hex(n: i32): string = {
+  let digit = f(d: i32): string = "0123456789ABCDEF".slice(d, d + 1)
+  let digits = f(n: i32): string = if n < 16 { digit(n) } else { digits(n / 16) + digit(n % 16) }
+  let all = digits(n)
+  "0000".slice(0, if all.length() < 4 { 4 - all.length() } else { 0 }) + all
+}
+
+// What was expected and what was found, for a message. A `%` there is a parameter entity
+// reference, which the internal subset allows only between declarations.
+f __expected(s: bytes, at: i32, what: string): string =
+  if __byte(s, at) == 37 { "a parameter entity reference (`%name;`) can't be used inside a declaration in the internal subset" }
+  else { "expected " + what + ", found " + __shown(s, at) }
+
+// ---- Reading: results ----
+
+// What's read builds up in lists that are maps from each item's place (0, 1, ...) to it,
+// turned into arrays (`.values()`) once they're done: setting a map's key changes it in
+// place on both backends, where pushing onto an array copies it on JavaScript (but for
+// one in a fold's own body).
+f __add(list: Map<i32, string>, s: string): Map<i32, string> = list.set(list.length(), s)
+f __joined(list: Map<i32, string>): string = list.values().join("")
+
+// Text read (a name, a literal, a value), where reading goes on, and how many bytes of
+// entity text have been expanded; or what went wrong (`error`) and where (`err`).
+struct __Txt { text: string, at: i32, spent: i32, error: string, err: i32 }
+f __got(text: string, at: i32, spent: i32): __Txt = __Txt { text, at, spent, error: "", err: 0 }
+f __no(error: string, err: i32): __Txt = __Txt { text: "", at: err, spent: 0, error, err }
+
+// A declared entity: its replacement text, or that it's external (never read) or unparsed.
+struct __Ent { text: bytes, external: boolean, unparsed: boolean }
+// The attributes `<!ATTLIST`s declare for an element, in order.
+struct __Atts { list: Map<i32, __Att> }
+
+// An attribute an `<!ATTLIST` declares: whether its value is tokens (any type but `CDATA`),
+// and its default, if it has one (`has`).
+struct __Att { name: string, tokens: boolean, value: string, has: boolean }
+// What the DTD declared, for reading the elements: its general entities and attribute
+// lists; the most entity text that may be expanded (`limit`); and whether it has an external
+// part, never read (`unread`).
+struct __R { general: Map<string, __Ent>, attlists: Map<string, __Atts>, limit: i32, unread: boolean }
+
+// The DOCTYPE read: what it declares, and where reading goes on.
+struct __Dt { r: __R, spent: i32, at: i32, error: string, err: i32 }
+// Comments, processing instructions and whitespace, from `at`, added to `nodes`.
+struct __M { nodes: Map<i32, Node>, at: i32, done: boolean, error: string, err: i32 }
+// A document read.
+struct __Doc { doc: Document, error: string, err: i32 }
+
+f __builtin(name: string): string =
+  if name == "lt" { "<" } else if name == "gt" { ">" } else if name == "amp" { "&" } else if name == "apos" { "'" } else if name == "quot" { "\"" } else { "" }
+
+f __amp_error(): string = "`&` starts a reference, `&name;` or `&#number;` (write `&amp;` for `&`)"
+
+// An error from inside entity `name`'s text, said from where it's referred to.
+f __inside(error: string, name: string): string =
+  if error.ends_with(")") && error.contains(" (in entity `") { error.slice(0, error.length() - 1) + ", in `" + name + "`)" }
+  else { error + " (in entity `" + name + "`)" }
+
+// An entity's text to expand, or why it can't be.
+struct __Use { text: bytes, error: string }
+
+// Whether entity `e`, named `name`, can be expanded where `open` (the entities being
+// expanded) are, with `spent` bytes of entity text expanded so far.
+f __check_use(e: __Ent, name: string, open: [string], spent: i32, limit: i32): __Use = {
+  let none = "".to_bytes()
+  if e.unparsed { __Use { text: none, error: "`" + name + "` is an unparsed entity, which can't be referred to (only named by an `ENTITY` attribute)" } }
+  else if e.external { __Use { text: none, error: "`" + name + "` is an external entity, which is never loaded" } }
+  else if open.contains(name) { __Use { text: none, error: "entity `" + name + "` refers to itself" } }
+  else if open.length() >= 16 { __Use { text: none, error: "entities nest more than 16 deep (a safety limit)" } }
+  else if spent + e.text.length() > limit { __Use { text: none, error: "expanding entities would make more than " + limit + " bytes of text (a safety limit)" } }
+  else { __Use { text: e.text, error: "" } }
+}
+
+// The general entity `name` refers to, to expand.
+f __use(r: __R, name: string, open: [string], spent: i32): __Use = match r.general.get(name) {
+  Option::Some { value } => __check_use(value, name, open, spent, r.limit),
+  Option::None => __Use {
+    text: "".to_bytes(),
+    error: "entity `&" + name + ";` isn't declared" + (if r.unread { " (the external DTD, which may declare it, is never read)" } else { "" }),
+  },
+}
+
+// The character reference at `at` (`&#...;`): the character it names, and past its `;`.
+f __char_ref(s: bytes, at: i32): __Txt = {
+  let hex = __byte(s, at + 2) == 120
+  let from = if hex { at + 3 } else { at + 2 }
+  let digit = f(b: i32): i32 =
+    if b >= 48 && b <= 57 { b - 48 } else if hex && b >= 97 && b <= 102 { b - 87 } else if hex && b >= 65 && b <= 70 { b - 55 } else { -1 }
+  let end = while digit(__byte(s, i)) >= 0 |from| |i| i + 1
+  // Past the last character the value stops growing, so it can't overflow.
+  let code = for b in s.slice(from, end).to_array() |0| |v| if v > 1114111 { v } else { v * (if hex { 16 } else { 10 }) + digit(b as i32) }
+  if end == from || __byte(s, end) != 59 { __no("a character reference is `&#` and a number, or `&#x` and a hex number, then `;`", at) }
+  else if !__is_char(code) { __no("`" + __text(s, at, end + 1) + "` refers to a character XML doesn't allow", at) }
+  else { __got(from_code(code as f64), end + 1, 0) }
+}
+
+// ---- Reading: attribute values ----
+
+// An attribute value read so far: its pieces, normalized (3.3.3).
+struct __V { pieces: Map<i32, string>, at: i32, spent: i32, done: boolean, error: string, err: i32 }
+f __vfail(error: string, err: i32): __V = __V { pieces: [:], at: err, spent: 0, done: true, error, err }
+
+// Whether the byte `b` is part of a run of plain characters in an attribute value.
+f __value_byte(b: i32, quote: i32): boolean = b >= 0 && b != quote && b != 60 && b != 38 && !__space(b)
+
+// An attribute value's characters from `at` up to `quote` (or for an entity's text, `quote`
+// -1, to its end), added to `pieces`: references replaced and whitespace made spaces.
+f __value(s: bytes, at: i32, quote: i32, r: __R, open: [string], spent: i32, pieces: Map<i32, string>): __V = {
+  let start = __V { pieces, at, spent, done: false, error: "", err: 0 }
+  while !v.done |start| |v| {
+    let { pieces, at, spent } = v
+    let b = __byte(s, at)
+    if b == quote { __V { pieces, at: at + 1, spent, done: true, error: "", err: 0 } }
+    else if b < 0 { __vfail("an attribute value isn't closed", at) }
+    else if b == 60 { __vfail("`<` isn't allowed in an attribute value (write `&lt;`)", at) }
+    else if b == 38 && __byte(s, at + 1) == 35 {
+      let c = __char_ref(s, at)
+      if c.error != "" { __vfail(c.error, c.err) } else { __V { pieces: __add(pieces, c.text), at: c.at, spent, done: false, error: "", err: 0 } }
+    }
+    else if b == 38 {
+      let end = __name_end(s, at + 1)
+      let name = __text(s, at + 1, end)
+      let builtin = __builtin(name)
+      if end == at + 1 || __byte(s, end) != 59 { __vfail(__amp_error(), at) }
+      else if builtin != "" { __V { pieces: __add(pieces, builtin), at: end + 1, spent, done: false, error: "", err: 0 } }
+      else {
+        let u = __use(r, name, open, spent)
+        if u.error != "" { __vfail(u.error, at) }
+        else {
+          let inner = __value(u.text, 0, -1, r, open + [name], spent + u.text.length(), pieces)
+          if inner.error != "" { __vfail(__inside(inner.error, name), at) }
+          else { __V { pieces: inner.pieces, at: end + 1, spent: inner.spent, done: false, error: "", err: 0 } }
+        }
+      }
+    }
+    else if __space(b) { __V { pieces: __add(pieces, " "), at: at + 1, spent, done: false, error: "", err: 0 } }
+    else {
+      let end = while __value_byte(__byte(s, i), quote) |at| |i| i + 1
+      __V { pieces: __add(pieces, __text(s, at, end)), at: end, spent, done: false, error: "", err: 0 }
+    }
+  }
+}
+
+// A value of tokens, normalized further: spaces at its ends dropped, and runs of them made one.
+f __collapse(value: string): string = (for p in value.split(" ") where p != "" { p }).join(" ")
+
+// ---- Reading: elements ----
+
+struct __Pair { name: string, value: string }
+
+// A start tag's attributes, from just past its name to past its `>` (or `/>`, `empty`).
+struct __Tag { atts: Map<i32, __Pair>, seen: Map<string, boolean>, at: i32, empty: boolean, done: boolean, spent: i32, error: string, err: i32 }
+f __tag_fail(error: string, err: i32): __Tag = __Tag { atts: [:], seen: [:], at: err, empty: false, done: true, spent: 0, error, err }
+
+f __tag(s: bytes, from: i32, r: __R, open: [string], spent: i32): __Tag = {
+  let start = __Tag { atts: [:], seen: [:], at: from, empty: false, done: false, spent, error: "", err: 0 }
+  while !t.done |start| |t| {
+    let { atts, seen, at, spent } = t
+    let p = __ws(s, at)
+    let b = __byte(s, p)
+    if b == 62 { __Tag { atts, seen, at: p + 1, empty: false, done: true, spent, error: "", err: 0 } }
+    else if b == 47 && __byte(s, p + 1) == 62 { __Tag { atts, seen, at: p + 2, empty: true, done: true, spent, error: "", err: 0 } }
+    else if b < 0 { __tag_fail("a start tag isn't closed (`>`)", p) }
+    else {
+      let end = __name_end(s, p)
+      let name = __text(s, p, end)
+      let eq = __ws(s, end)
+      let v = __ws(s, eq + 1)
+      let quote = __byte(s, v)
+      if end == p { __tag_fail("expected an attribute, `>` or `/>` in a start tag, found " + __shown(s, p), p) }
+      else if p == at { __tag_fail("an attribute needs whitespace before it", p) }
+      else if __byte(s, eq) != 61 { __tag_fail("attribute `" + name + "` needs `=` and a value", eq) }
+      else if quote != 34 && quote != 39 { __tag_fail("attribute `" + name + "`'s value is quoted with `\"` or `'`", v) }
+      else if seen.get_or(name, false) { __tag_fail("attribute `" + name + "` is given twice", p) }
+      else {
+        let value = __value(s, v + 1, quote, r, open, spent, [:])
+        if value.error != "" { __tag_fail(value.error, value.err) }
+        else {
+          let att = __Pair { name, value: __joined(value.pieces) }
+          __Tag { atts: atts.set(atts.length(), att), seen: seen.set(name, true), at: value.at, empty: false, done: false, spent: value.spent, error: "", err: 0 }
+        }
+      }
+    }
+  }
+}
+
+// The attributes given, those the DTD declares as tokens normalized further, and then the
+// defaults of those it declares that weren't given.
+f __defaults(r: __R, element: string, given: [__Pair]): [__Pair] = match r.attlists.get(element) {
+  Option::None => given,
+  Option::Some { value: declared } => {
+    let value = declared.list.values()
+    let no: Map<string, boolean> = [:]
+    let tokens = for d in value where d.tokens |no| |m| m.set(d.name, true)
+    let fixed = for a in given { if tokens.get_or(a.name, false) { __Pair { name: a.name, value: __collapse(a.value) } } else { a } }
+    for d in value where d.has && !given.any(f(a) = a.name == d.name) |fixed| |all| all.push(__Pair { name: d.name, value: d.value })
+  },
+}
+
+// The namespaces in force, with what attribute `a` declares, if it's `xmlns` or `xmlns:`.
+struct __Scope { scope: Map<string, string>, error: string }
+f __declare(scope: Map<string, string>, a: __Pair): __Scope = {
+  let v = a.value
+  let q = __qname(a.name)
+  let fail = f(error: string): __Scope = __Scope { scope, error }
+  if a.name == "xmlns" {
+    if v == __xml_ns() || v == __xmlns_ns() { fail("the default namespace can't be `" + v + "`") }
+    else { __Scope { scope: scope.set("", v), error: "" } }
+  }
+  else if q.prefix != "xmlns" { __Scope { scope, error: "" } }
+  else if !q.ok { fail("`" + a.name + "` isn't a namespace declaration: one is `xmlns:` and a prefix") }
+  else if q.local == "xmlns" { fail("the prefix `xmlns` can't be declared") }
+  else if q.local == "xml" && v != __xml_ns() { fail("the prefix `xml` can only be bound to `" + __xml_ns() + "`") }
+  else if q.local != "xml" && v == __xml_ns() { fail("only the prefix `xml` can be bound to `" + v + "`") }
+  else if v == __xmlns_ns() { fail("no prefix can be bound to `" + v + "`") }
+  else if v == "" { fail("a prefix can't be undeclared (`xmlns:" + q.local + "=\"\"`) in XML 1.0") }
+  else { __Scope { scope: scope.set(q.local, v), error: "" } }
+}
+
+// The namespace `prefix` is bound to, if it's bound.
+f __bound(scope: Map<string, string>, prefix: string): Option<string> =
+  if prefix == "xml" { Option::Some { value: __xml_ns() } } else if prefix == "xmlns" { Option::None } else { scope.get(prefix) }
+
+// An element named `name` with attributes `atts`, in `outer`'s namespaces: its names
+// resolved, and the namespaces in force inside it.
+struct __Ns { element: Element, scope: Map<string, string>, error: string }
+// The attributes resolved so far, keyed by namespace and local name.
+struct __As { list: Map<i32, Attribute>, seen: Map<string, string>, error: string }
+
+f __namespaces(name: string, atts: [__Pair], outer: Map<string, string>): __Ns = {
+  let fail = f(error: string): __Ns = __Ns { element: element("", [], []), scope: outer, error }
+  let declared = for a in atts |__Scope { scope: outer, error: "" }| |acc| if acc.error != "" { acc } else { __declare(acc.scope, a) }
+  let scope = declared.scope
+  let q = __qname(name)
+  let space = if q.prefix == "" { Option::Some { value: scope.get_or("", "") } } else { __bound(scope, q.prefix) }
+  let start = __As { list: [:], seen: [:], error: "" }
+  let resolved = for a in atts |start| |acc| if acc.error != "" { acc } else { __resolve(acc, a, scope) }
+  if declared.error != "" { fail(declared.error) }
+  else if !q.ok { fail("`" + name + "` isn't a qualified name: one is a name, or a prefix, `:` and a name") }
+  else if q.prefix == "xmlns" { fail("an element's prefix can't be `xmlns`") }
+  else if resolved.error != "" { fail(resolved.error) }
+  else {
+    match space {
+      Option::None => fail("the prefix `" + q.prefix + "` isn't declared (with `xmlns:" + q.prefix + "=\"...\"`)"),
+      Option::Some { value } => __Ns {
+        element: Element { name, prefix: q.prefix, local: q.local, namespace: value, attributes: resolved.list.values(), children: [] },
+        scope,
+        error: "",
+      },
+    }
+  }
+}
+
+f __resolve(acc: __As, a: __Pair, scope: Map<string, string>): __As = {
+  let { list, seen } = acc
+  let q = __qname(a.name)
+  let space = if a.name == "xmlns" || q.prefix == "xmlns" { Option::Some { value: __xmlns_ns() } }
+    else if q.prefix == "" { Option::Some { value: "" } }
+    else { __bound(scope, q.prefix) }
+  let fail = f(error: string): __As = __As { list: [:], seen: [:], error }
+  if a.name == "xmlns" { __As { list: list.set(list.length(), Attribute { name: a.name, prefix: "", local: "xmlns", namespace: __xmlns_ns(), value: a.value }), seen, error: "" } }
+  else if !q.ok { fail("`" + a.name + "` isn't a qualified name: one is a name, or a prefix, `:` and a name") }
+  else {
+    match space {
+      Option::None => fail("the prefix `" + q.prefix + "` isn't declared (with `xmlns:" + q.prefix + "=\"...\"`)"),
+      Option::Some { value } => {
+        let key = value + " " + q.local
+        let other = seen.get_or(key, "")
+        if value != "" && other != "" { fail("attributes `" + other + "` and `" + a.name + "` are the same attribute: both are `" + q.local + "` in namespace `" + value + "`") }
+        else {
+          let att = Attribute { name: a.name, prefix: q.prefix, local: q.local, namespace: value, value: a.value }
+          __As { list: list.set(list.length(), att), seen: seen.set(key, a.name), error: "" }
+        }
+      },
+    }
+  }
+}
+
+// Content read so far: its nodes, and the pieces of text not yet made a node.
+struct __C { nodes: Map<i32, Node>, pieces: Map<i32, string>, at: i32, spent: i32, error: string, err: i32 }
+f __cfail(error: string, err: i32): __C = __C { nodes: [:], pieces: [:], at: err, spent: 0, error, err }
+// `nodes` and then `node`, after a text node of `pieces` if they hold any text (an empty
+// CDATA section holds none).
+f __flush(nodes: Map<i32, Node>, pieces: Map<i32, string>): Map<i32, Node> = {
+  let text = if pieces.length() == 0 { "" } else { __joined(pieces) }
+  if text == "" { nodes } else { nodes.set(nodes.length(), Node::Text { text }) }
+}
+f __then(nodes: Map<i32, Node>, pieces: Map<i32, string>, node: Node): Map<i32, Node> = {
+  let flushed = __flush(nodes, pieces)
+  flushed.set(flushed.length(), node)
+}
+
+// An element read, and where reading goes on.
+struct __E { element: Element, at: i32, spent: i32, error: string, err: i32 }
+f __efail(error: string, err: i32): __E = __E { element: element("", [], []), at: err, spent: 0, error, err }
+
+// The element at `at` (its `<`), `depth` elements deep.
+f __element(s: bytes, at: i32, r: __R, scope: Map<string, string>, open: [string], depth: i32, spent: i32): __E = {
+  let end = __name_end(s, at + 1)
+  let name = __text(s, at + 1, end)
+  if end == at + 1 { __efail("`<` starts a tag, and a name follows it (write `&lt;` for `<`)", at) }
+  else if depth > 512 { __efail("elements nest more than 512 deep (a safety limit)", at) }
+  else {
+    let tag = __tag(s, end, r, open, spent)
+    let ns = __namespaces(name, __defaults(r, name, tag.atts.values()), scope)
+    if tag.error != "" { __efail(tag.error, tag.err) }
+    else if ns.error != "" { __efail(ns.error, at) }
+    else if tag.empty { __E { element: ns.element, at: tag.at, spent: tag.spent, error: "", err: 0 } }
+    else {
+      let c = __content(s, r, ns.scope, open, depth, __C { nodes: [:], pieces: [:], at: tag.at, spent: tag.spent, error: "", err: 0 })
+      let close = __name_end(s, c.at + 2)
+      let gt = __ws(s, close)
+      let e = ns.element
+      if c.error != "" { __efail(c.error, c.err) }
+      else if c.at >= s.length() { __efail("`<" + name + ">` isn't closed (`</" + name + ">`)", at) }
+      else if __text(s, c.at + 2, close) != name {
+        __efail("the end tag `</" + __text(s, c.at + 2, close) + ">` doesn't match the start tag `<" + name + ">`", c.at)
+      }
+      else if __byte(s, gt) != 62 { __efail(__expected(s, gt, "`>` to end the end tag"), gt) }
+      else {
+        let { nodes, pieces } = c
+        let children = __flush(nodes, pieces).values()
+        let done = Element { name: e.name, prefix: e.prefix, local: e.local, namespace: e.namespace, attributes: e.attributes, children }
+        __E { element: done, at: gt + 1, spent: c.spent, error: "", err: 0 }
+      }
+    }
+  }
+}
+
+// Content from `start.at`, added to `start`: up to an end tag (`</`, where it stops) or the
+// end of `s`.
+f __content(s: bytes, r: __R, scope: Map<string, string>, open: [string], depth: i32, start: __C): __C =
+  while c.error == "" && c.at < s.length() && !(__byte(s, c.at) == 60 && __byte(s, c.at + 1) == 47) |start| |c| __step(s, r, scope, open, depth, c)
+
+// Whether the byte at `i` is part of a run of text: not `<` or `&`, nor the start of `]]>`.
+f __text_byte(s: bytes, i: i32): boolean = {
+  let b = __byte(s, i)
+  b >= 0 && b != 60 && b != 38 && !(b == 93 && __byte(s, i + 1) == 93 && __byte(s, i + 2) == 62)
+}
+
+// One piece of content: text, a reference, a CDATA section, a comment, a processing
+// instruction or an element.
+f __step(s: bytes, r: __R, scope: Map<string, string>, open: [string], depth: i32, c: __C): __C = {
+  let { nodes, pieces, at, spent } = c
+  let b = s[at] as i32
+  let n = __byte(s, at + 1)
+  if b == 60 && n == 33 && __at(s, at, "<!--") {
+    let t = __comment(s, at)
+    if t.error != "" { __cfail(t.error, t.err) }
+    else { __C { nodes: __then(nodes, pieces, Node::Comment { text: t.text }), pieces: [:], at: t.at, spent, error: "", err: 0 } }
+  }
+  else if b == 60 && n == 33 && __at(s, at, "<![CDATA[") {
+    let end = __find(s, at + 9, "]]>")
+    if end < 0 { __cfail("a CDATA section isn't closed (`]]>`)", at) }
+    else { __C { nodes, pieces: __add(pieces, __text(s, at + 9, end)), at: end + 3, spent, error: "", err: 0 } }
+  }
+  else if b == 60 && n == 33 { __cfail("`<!` in an element starts a comment (`<!--`) or a CDATA section (`<![CDATA[`)", at) }
+  else if b == 60 && n == 63 {
+    let p = __pi(s, at)
+    if p.error != "" { __cfail(p.error, p.err) }
+    else { __C { nodes: __then(nodes, pieces, Node::Instruction { target: p.target, data: p.data }), pieces: [:], at: p.at, spent, error: "", err: 0 } }
+  }
+  else if b == 60 {
+    let e = __element(s, at, r, scope, open, depth + 1, spent)
+    if e.error != "" { __cfail(e.error, e.err) }
+    else { __C { nodes: __then(nodes, pieces, Node::Element { element: e.element }), pieces: [:], at: e.at, spent: e.spent, error: "", err: 0 } }
+  }
+  else if b == 38 && n == 35 {
+    let ch = __char_ref(s, at)
+    if ch.error != "" { __cfail(ch.error, ch.err) } else { __C { nodes, pieces: __add(pieces, ch.text), at: ch.at, spent, error: "", err: 0 } }
+  }
+  else if b == 38 {
+    let end = __name_end(s, at + 1)
+    let name = __text(s, at + 1, end)
+    let builtin = __builtin(name)
+    if end == at + 1 || __byte(s, end) != 59 { __cfail(__amp_error(), at) }
+    else if builtin != "" { __C { nodes, pieces: __add(pieces, builtin), at: end + 1, spent, error: "", err: 0 } }
+    else {
+      let u = __use(r, name, open, spent)
+      if u.error != "" { __cfail(u.error, at) }
+      else {
+        let inner = __content(u.text, r, scope, open + [name], depth, __C { nodes, pieces, at: 0, spent: spent + u.text.length(), error: "", err: 0 })
+        if inner.error != "" { __cfail(__inside(inner.error, name), at) }
+        else if inner.at < u.text.length() { __cfail("entity `" + name + "` has an end tag for an element it didn't start", at) }
+        else { __C { nodes: inner.nodes, pieces: inner.pieces, at: end + 1, spent: inner.spent, error: "", err: 0 } }
+      }
+    }
+  }
+  else {
+    let end = while __text_byte(s, i) |at| |i| i + 1
+    if __byte(s, end) == 93 { __cfail("`]]>` isn't allowed in text (write `]]&gt;`)", end) }
+    else { __C { nodes, pieces: __add(pieces, __text(s, at, end)), at: end, spent, error: "", err: 0 } }
+  }
+}
+
+// The comment at `at` (`<!--`): its text, and past its `-->`.
+f __comment(s: bytes, at: i32): __Txt = {
+  let end = __find(s, at + 4, "--")
+  if end < 0 { __no("a comment isn't closed (`-->`)", at) }
+  else if __byte(s, end + 2) != 62 { __no("`--` isn't allowed inside a comment", end) }
+  else { __got(__text(s, at + 4, end), end + 3, 0) }
+}
+
+// A processing instruction read, and where reading goes on.
+struct __Pi { target: string, data: string, at: i32, error: string, err: i32 }
+f __pi_fail(error: string, err: i32): __Pi = __Pi { target: "", data: "", at: err, error, err }
+
+// The processing instruction at `at` (`<?`).
+f __pi(s: bytes, at: i32): __Pi = {
+  let end = __name_end(s, at + 2)
+  let target = __text(s, at + 2, end)
+  let gap = __ws(s, end)
+  if end == at + 2 { __pi_fail(__expected(s, at + 2, "a processing instruction's target after `<?`"), at + 2) }
+  else if target == "xml" { __pi_fail("the XML declaration (`<?xml ... ?>`) can only come first, at the very start", at) }
+  else if target.to_lowercase() == "xml" { __pi_fail("a processing instruction's target can't be `xml`, in any case (`" + target + "`)", at) }
+  else if target.contains(":") { __pi_fail("a processing instruction's target can't have a `:` in it", at) }
+  else if __at(s, end, "?>") { __Pi { target, data: "", at: end + 2, error: "", err: 0 } }
+  else if gap == end { __pi_fail(__expected(s, end, "whitespace or `?>` after a processing instruction's target"), end) }
+  else {
+    let close = __find(s, gap, "?>")
+    if close < 0 { __pi_fail("a processing instruction isn't closed (`?>`)", at) }
+    else { __Pi { target, data: __text(s, gap, close), at: close + 2, error: "", err: 0 } }
+  }
+}
+
+// ---- Reading: the DTD's internal subset ----
+
+// What the DTD has declared so far, and where reading goes on.
+struct __D {
+  general: Map<string, __Ent>,
+  params: Map<string, __Ent>,
+  attlists: Map<string, __Atts>,
+  bound: Map<string, boolean>,
+  spent: i32,
+  at: i32,
+  done: boolean,
+  error: string,
+  err: i32,
+}
+f __dfail(error: string, err: i32): __D = __D { general: [:], params: [:], attlists: [:], bound: [:], spent: 0, at: err, done: true, error, err }
+
+// Declarations from `start.at`: up to `]` in the document (`in_doc`), or to the end of a
+// parameter entity's text.
+f __subset(s: bytes, in_doc: boolean, open: [string], limit: i32, start: __D): __D =
+  while !x.done |start| |x| __declaration_step(s, in_doc, open, limit, x)
+
+f __declaration_step(s: bytes, in_doc: boolean, open: [string], limit: i32, x: __D): __D = {
+  let { general, params, attlists, bound, spent, at } = x
+  let p = __ws(s, at)
+  let b = __byte(s, p)
+  let next = f(general: Map<string, __Ent>, params: Map<string, __Ent>, attlists: Map<string, __Atts>, bound: Map<string, boolean>, spent: i32, at: i32): __D =
+    __D { general, params, attlists, bound, spent, at, done: false, error: "", err: 0 }
+  if in_doc && b == 93 { __D { general, params, attlists, bound, spent, at: p, done: true, error: "", err: 0 } }
+  else if !in_doc && b < 0 { __D { general, params, attlists, bound, spent, at: p, done: true, error: "", err: 0 } }
+  else if b < 0 { __dfail("the DOCTYPE's internal subset isn't closed (`]>`)", p) }
+  else if b == 37 {
+    let end = __name_end(s, p + 1)
+    let name = __text(s, p + 1, end)
+    if end == p + 1 || __byte(s, end) != 59 { __dfail("`%` starts a parameter entity reference, `%name;`", p) }
+    else {
+      match params.get(name) {
+        Option::None => __dfail("parameter entity `%" + name + ";` isn't declared", p),
+        Option::Some { value } => {
+          let u = __check_use(value, "%" + name, open, spent, limit)
+          if u.error != "" { __dfail(u.error, p) }
+          else {
+            let inner = __subset(u.text, false, open + ["%" + name], limit, next(general, params, attlists, bound, spent + u.text.length(), 0))
+            if inner.error != "" { __dfail(__inside(inner.error, "%" + name), p) }
+            else { next(inner.general, inner.params, inner.attlists, inner.bound, inner.spent, end + 1) }
+          }
+        },
+      }
+    }
+  }
+  else if __at(s, p, "<!--") {
+    let t = __comment(s, p)
+    if t.error != "" { __dfail(t.error, t.err) } else { next(general, params, attlists, bound, spent, t.at) }
+  }
+  else if __at(s, p, "<?") {
+    let t = __pi(s, p)
+    if t.error != "" { __dfail(t.error, t.err) } else { next(general, params, attlists, bound, spent, t.at) }
+  }
+  else if __at(s, p, "<!ELEMENT") {
+    let t = __element_decl(s, p)
+    if t.error != "" { __dfail(t.error, t.err) } else { next(general, params, attlists, bound, spent, t.at) }
+  }
+  else if __at(s, p, "<!ATTLIST") {
+    let none: Map<string, __Atts> = [:]
+    let r = __R { general, attlists: none, limit, unread: false }
+    let a = __attlist(s, p, r, open, attlists, bound, spent)
+    if a.error != "" { __dfail(a.error, a.err) } else { next(general, params, a.attlists, a.bound, a.spent, a.at) }
+  }
+  else if __at(s, p, "<!ENTITY") {
+    let e = __entity_decl(s, p)
+    let fresh = if e.pe { params.get(e.name) is Option::None } else { general.get(e.name) is Option::None && __builtin(e.name) == "" }
+    if e.error != "" { __dfail(e.error, e.err) }
+    else if !fresh { next(general, params, attlists, bound, spent, e.at) }
+    else if e.pe { next(general, params.set(e.name, e.ent), attlists, bound, spent, e.at) }
+    else { next(general.set(e.name, e.ent), params, attlists, bound, spent, e.at) }
+  }
+  else if __at(s, p, "<!NOTATION") {
+    let t = __notation(s, p)
+    if t.error != "" { __dfail(t.error, t.err) } else { next(general, params, attlists, bound, spent, t.at) }
+  }
+  else if __at(s, p, "<![") { __dfail("conditional sections (`<![INCLUDE[`, `<![IGNORE[`) are only allowed in an external DTD", p) }
+  else { __dfail(__expected(s, p, "a declaration (`<!ELEMENT`, `<!ATTLIST`, `<!ENTITY`, `<!NOTATION`), a comment or a processing instruction"), p) }
+}
+
+// `<!ELEMENT` at `at`: past its `>`.
+f __element_decl(s: bytes, at: i32): __Txt = {
+  let p = __ws(s, at + 9)
+  let end = __name_end(s, p)
+  let q = __ws(s, end)
+  if p == at + 9 { __no(__expected(s, p, "whitespace and an element's name after `<!ELEMENT`"), p) }
+  else if end == p { __no(__expected(s, p, "an element's name after `<!ELEMENT`"), p) }
+  else if !__qname(__text(s, p, end)).ok { __no("`" + __text(s, p, end) + "` isn't a qualified name: one is a name, or a prefix, `:` and a name", p) }
+  else if q == end { __no(__expected(s, q, "whitespace after the element's name"), q) }
+  else {
+    let m = if __keyword(s, q, "EMPTY") { __got("", q + 5, 0) }
+      else if __keyword(s, q, "ANY") { __got("", q + 3, 0) }
+      else if __byte(s, q) == 40 { __model(s, q, 0) }
+      else { __no(__expected(s, q, "`EMPTY`, `ANY` or `(` for what the element holds"), q) }
+    let close = __ws(s, m.at)
+    if m.error != "" { m }
+    else if __byte(s, close) != 62 { __no(__expected(s, close, "`>` to end the `<!ELEMENT` declaration"), close) }
+    else { __got("", close + 1, 0) }
+  }
+}
+
+// A group in a content model, read so far: its separator (`|` or `,`, once known), whether
+// it's closed, and where reading goes on.
+struct __G { sep: i32, closed: boolean, at: i32, error: string, err: i32 }
+f __gfail(error: string, err: i32): __G = __G { sep: 0, closed: true, at: err, error, err }
+
+// `?`, `*` or `+` at `at`: past it, if it's there.
+f __occurrence(s: bytes, at: i32): i32 = {
+  let b = __byte(s, at)
+  if b == 63 || b == 42 || b == 43 { at + 1 } else { at }
+}
+
+// A content model at `at` (its `(`), `depth` groups deep: past it and its `?`, `*` or `+`.
+f __model(s: bytes, at: i32, depth: i32): __Txt = {
+  let p = __ws(s, at + 1)
+  if depth > 512 { __no("content models nest more than 512 deep (a safety limit)", at) }
+  else if depth == 0 && __at(s, p, "#PCDATA") { __mixed(s, p + 7) }
+  else {
+    let first = __particle(s, p, depth)
+    let start = __G { sep: 0, closed: false, at: first.at, error: "", err: 0 }
+    let g = while !g.closed |start| |g| {
+      let q = __ws(s, g.at)
+      let b = __byte(s, q)
+      if b == 41 { __G { sep: g.sep, closed: true, at: q + 1, error: "", err: 0 } }
+      else if (b == 124 || b == 44) && (g.sep == 0 || g.sep == b) {
+        let part = __particle(s, __ws(s, q + 1), depth)
+        if part.error != "" { __gfail(part.error, part.err) } else { __G { sep: b, closed: false, at: part.at, error: "", err: 0 } }
+      }
+      else if b == 124 || b == 44 { __gfail("a group's parts are separated by `|` or by `,`, not both", q) }
+      else { __gfail(__expected(s, q, "`|`, `,` or `)` in a content model"), q) }
+    }
+    if first.error != "" { first }
+    else if g.error != "" { __no(g.error, g.err) }
+    else { __got("", __occurrence(s, g.at), 0) }
+  }
+}
+
+// A content particle at `at`: an element's name or a group, and its `?`, `*` or `+`.
+f __particle(s: bytes, at: i32, depth: i32): __Txt =
+  if __byte(s, at) == 40 { __model(s, at, depth + 1) }
+  else {
+    let end = __name_end(s, at)
+    if end == at { __no(__expected(s, at, "an element's name or `(` in a content model"), at) }
+    else { __got("", __occurrence(s, end), 0) }
+  }
+
+// Mixed content, after `#PCDATA`: `)`, or `|` and names and then `)*`.
+f __mixed(s: bytes, at: i32): __Txt = {
+  let start = __G { sep: 0, closed: false, at, error: "", err: 0 }
+  let g = while !g.closed |start| |g| {
+    let q = __ws(s, g.at)
+    if __byte(s, q) != 124 { __G { sep: g.sep, closed: true, at: q, error: "", err: 0 } }
+    else {
+      let p = __ws(s, q + 1)
+      let end = __name_end(s, p)
+      if end == p { __gfail(__expected(s, p, "an element's name after `|`"), p) } else { __G { sep: 124, closed: false, at: end, error: "", err: 0 } }
+    }
+  }
+  if g.error != "" { __no(g.error, g.err) }
+  else if __byte(s, g.at) != 41 { __no(__expected(s, g.at, "`|` or `)` in mixed content"), g.at) }
+  else if __byte(s, g.at + 1) == 42 { __got("", g.at + 2, 0) }
+  else if g.sep != 0 { __no("mixed content with elements in it ends with `)*`", g.at) }
+  else { __got("", g.at + 1, 0) }
+}
+
+// `<!ATTLIST` read so far.
+struct __AL { attlists: Map<string, __Atts>, bound: Map<string, boolean>, spent: i32, at: i32, done: boolean, error: string, err: i32 }
+f __alfail(error: string, err: i32): __AL = __AL { attlists: [:], bound: [:], spent: 0, at: err, done: true, error, err }
+
+// `<!ATTLIST` at `at`, with the general entities `r` has, for defaults.
+f __attlist(s: bytes, at: i32, r: __R, open: [string], attlists: Map<string, __Atts>, bound: Map<string, boolean>, spent: i32): __AL = {
+  let p = __ws(s, at + 9)
+  let end = __name_end(s, p)
+  let element = __text(s, p, end)
+  if p == at + 9 { __alfail(__expected(s, p, "whitespace and an element's name after `<!ATTLIST`"), p) }
+  else if end == p { __alfail(__expected(s, p, "an element's name after `<!ATTLIST`"), p) }
+  else if !__qname(element).ok { __alfail("`" + element + "` isn't a qualified name: one is a name, or a prefix, `:` and a name", p) }
+  else {
+    let start = __AL { attlists, bound, spent, at: end, done: false, error: "", err: 0 }
+    while !x.done |start| |x| __att_def(s, element, r, open, x)
+  }
+}
+
+// One attribute's definition in `<!ATTLIST`, or its `>`.
+f __att_def(s: bytes, element: string, r: __R, open: [string], x: __AL): __AL = {
+  let { attlists, bound, spent, at } = x
+  let p = __ws(s, at)
+  let end = __name_end(s, p)
+  let name = __text(s, p, end)
+  let t = __ws(s, end)
+  let kind = __att_type(s, t)
+  let d = __ws(s, kind.at)
+  let fixed = __keyword(s, d, "#FIXED")
+  let v = if fixed { __ws(s, d + 6) } else { d }
+  let quote = __byte(s, v)
+  let keep = f(att: __Att, at: i32, spent: i32): __AL = {
+    let key = element + " " + name
+    if bound.get_or(key, false) { __AL { attlists, bound, spent, at, done: false, error: "", err: 0 } }
+    else {
+      // Taken out first, so it's the only reference to the list, and grows in place.
+      let none: Map<i32, __Att> = [:]
+      let { list } = attlists.get_or(element, __Atts { list: none })
+      let rest = attlists.remove(element)
+      __AL { attlists: rest.set(element, __Atts { list: list.set(list.length(), att) }), bound: bound.set(key, true), spent, at, done: false, error: "", err: 0 }
+    }
+  }
+  if __byte(s, p) == 62 { __AL { attlists, bound, spent, at: p + 1, done: true, error: "", err: 0 } }
+  else if p == at { __alfail(__expected(s, p, "whitespace or `>`"), p) }
+  else if end == p { __alfail(__expected(s, p, "an attribute's name or `>`"), p) }
+  else if !__qname(name).ok { __alfail("`" + name + "` isn't a qualified name: one is a name, or a prefix, `:` and a name", p) }
+  else if t == end { __alfail(__expected(s, t, "whitespace and the attribute's type"), t) }
+  else if kind.error != "" { __alfail(kind.error, kind.err) }
+  else if d == kind.at { __alfail(__expected(s, d, "whitespace and the attribute's default"), d) }
+  else if __keyword(s, d, "#REQUIRED") { keep(__Att { name, tokens: kind.text != "CDATA", value: "", has: false }, d + 9, spent) }
+  else if __keyword(s, d, "#IMPLIED") { keep(__Att { name, tokens: kind.text != "CDATA", value: "", has: false }, d + 8, spent) }
+  else if fixed && v == d + 6 { __alfail(__expected(s, v, "whitespace and a value after `#FIXED`"), v) }
+  else if quote != 34 && quote != 39 { __alfail(__expected(s, v, "`#REQUIRED`, `#IMPLIED`, `#FIXED` or a quoted default"), v) }
+  else {
+    let value = __value(s, v + 1, quote, r, open, spent, [:])
+    let text = __joined(value.pieces)
+    if value.error != "" { __alfail(value.error, value.err) }
+    else if kind.text != "CDATA" { keep(__Att { name, tokens: true, value: __collapse(text), has: true }, value.at, value.spent) }
+    else { keep(__Att { name, tokens: false, value: text, has: true }, value.at, value.spent) }
+  }
+}
+
+// An attribute's type at `at`: `CDATA`, or `tokens` for any other.
+f __att_type(s: bytes, at: i32): __Txt = {
+  let words = ["CDATA", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "NMTOKEN", "NMTOKENS"]
+  match words.find(f(w) = __keyword(s, at, w)) {
+    Option::Some { value } => __got(if value == "CDATA" { "CDATA" } else { "tokens" }, at + value.length(), 0),
+    Option::None => {
+      let p = __ws(s, at + 8)
+      if __keyword(s, at, "NOTATION") && p == at + 8 { __no(__expected(s, p, "whitespace and `(` after `NOTATION`"), p) }
+      else if __keyword(s, at, "NOTATION") { __enumeration(s, p, true) }
+      else if __byte(s, at) == 40 { __enumeration(s, at, false) }
+      else { __no(__expected(s, at, "an attribute's type (`CDATA`, `ID`, `NMTOKEN`, `(`...)"), at) }
+    },
+  }
+}
+
+// `(` at `at`, names (`names`) or name tokens separated by `|`, and `)`.
+f __enumeration(s: bytes, at: i32, names: boolean): __Txt = {
+  let start = __G { sep: 0, closed: false, at: at + 1, error: "", err: 0 }
+  let g = while !g.closed |start| |g| {
+    let p = __ws(s, g.at)
+    let end = if names { __name_end(s, p) } else { __token_end(s, p) }
+    let q = __ws(s, end)
+    let b = __byte(s, q)
+    if end == p { __gfail(__expected(s, p, if names { "a notation's name" } else { "a name token" }), p) }
+    else if b == 124 { __G { sep: 124, closed: false, at: q + 1, error: "", err: 0 } }
+    else if b == 41 { __G { sep: 124, closed: true, at: q + 1, error: "", err: 0 } }
+    else { __gfail(__expected(s, q, "`|` or `)`"), q) }
+  }
+  if __byte(s, at) != 40 { __no(__expected(s, at, "`(`"), at) }
+  else if g.error != "" { __no(g.error, g.err) }
+  else { __got("tokens", g.at, 0) }
+}
+
+// An entity declaration read.
+struct __ED { name: string, pe: boolean, ent: __Ent, at: i32, error: string, err: i32 }
+f __edfail(error: string, err: i32): __ED = __ED { name: "", pe: false, ent: __Ent { text: "".to_bytes(), external: false, unparsed: false }, at: err, error, err }
+
+// `<!ENTITY` at `at`.
+f __entity_decl(s: bytes, at: i32): __ED = {
+  let p = __ws(s, at + 8)
+  let pe = __byte(s, p) == 37
+  let n = if pe { __ws(s, p + 1) } else { p }
+  let end = __name_end(s, n)
+  let name = __text(s, n, end)
+  let v = __ws(s, end)
+  let quote = __byte(s, v)
+  if p == at + 8 { __edfail(__expected(s, p, "whitespace and an entity's name after `<!ENTITY`"), p) }
+  else if pe && n == p + 1 { __edfail(__expected(s, n, "whitespace after `%`"), n) }
+  else if end == n { __edfail(__expected(s, n, "an entity's name"), n) }
+  else if name.contains(":") { __edfail("an entity's name can't have a `:` in it", n) }
+  else if v == end { __edfail(__expected(s, v, "whitespace after the entity's name"), v) }
+  else if quote == 34 || quote == 39 {
+    let lit = __entity_value(s, v)
+    let close = __ws(s, lit.at)
+    if lit.error != "" { __edfail(lit.error, lit.err) }
+    else if __byte(s, close) != 62 { __edfail(__expected(s, close, "`>` to end the `<!ENTITY` declaration"), close) }
+    else { __ED { name, pe, ent: __Ent { text: lit.text.to_bytes(), external: false, unparsed: false }, at: close + 1, error: "", err: 0 } }
+  }
+  else {
+    let id = __external_id(s, v, false)
+    let q = __ws(s, id.at)
+    let ndata = q > id.at && __keyword(s, q, "NDATA")
+    let nq = __ws(s, q + 5)
+    let nend = __name_end(s, nq)
+    let close = if ndata { __ws(s, nend) } else { q }
+    if id.error != "" { __edfail(id.error, id.err) }
+    else if ndata && pe { __edfail("a parameter entity can't be unparsed (`NDATA`)", q) }
+    else if ndata && nq == q + 5 { __edfail(__expected(s, nq, "whitespace after `NDATA`"), nq) }
+    else if ndata && nend == nq { __edfail(__expected(s, nq, "a notation's name after `NDATA`"), nq) }
+    else if __byte(s, close) != 62 { __edfail(__expected(s, close, "`>` to end the `<!ENTITY` declaration"), close) }
+    else { __ED { name, pe, ent: __Ent { text: "".to_bytes(), external: true, unparsed: ndata }, at: close + 1, error: "", err: 0 } }
+  }
+}
+
+// Whether the byte `b` is part of a run of plain characters in an entity's value.
+f __literal_byte(b: i32, quote: i32): boolean = b >= 0 && b != quote && b != 37 && b != 38
+
+// An entity's quoted value at `at`: its replacement text, with character references
+// replaced and entity references kept as they are.
+f __entity_value(s: bytes, at: i32): __Txt = {
+  let quote = s[at] as i32
+  let start = __V { pieces: [:], at: at + 1, spent: 0, done: false, error: "", err: 0 }
+  let r = while !v.done |start| |v| {
+    let { pieces, at } = v
+    let b = __byte(s, at)
+    let end = __name_end(s, at + 1)
+    if b == quote { __V { pieces, at: at + 1, spent: 0, done: true, error: "", err: 0 } }
+    else if b < 0 { __vfail("an entity's value isn't closed", at) }
+    else if b == 37 { __vfail("a parameter entity reference (`%name;`) can't be used inside a declaration in the internal subset", at) }
+    else if b == 38 && __byte(s, at + 1) == 35 {
+      let c = __char_ref(s, at)
+      if c.error != "" { __vfail(c.error, c.err) } else { __V { pieces: __add(pieces, c.text), at: c.at, spent: 0, done: false, error: "", err: 0 } }
+    }
+    else if b == 38 && (end == at + 1 || __byte(s, end) != 59) { __vfail(__amp_error(), at) }
+    else if b == 38 { __V { pieces: __add(pieces, __text(s, at, end + 1)), at: end + 1, spent: 0, done: false, error: "", err: 0 } }
+    else {
+      let stop = while __literal_byte(__byte(s, i), quote) |at| |i| i + 1
+      __V { pieces: __add(pieces, __text(s, at, stop)), at: stop, spent: 0, done: false, error: "", err: 0 }
+    }
+  }
+  if r.error != "" { __no(r.error, r.err) } else { __got(__joined(r.pieces), r.at, 0) }
+}
+
+// `<!NOTATION` at `at`: past its `>`.
+f __notation(s: bytes, at: i32): __Txt = {
+  let p = __ws(s, at + 10)
+  let end = __name_end(s, p)
+  let q = __ws(s, end)
+  if p == at + 10 { __no(__expected(s, p, "whitespace and a notation's name after `<!NOTATION`"), p) }
+  else if end == p { __no(__expected(s, p, "a notation's name"), p) }
+  else if __text(s, p, end).contains(":") { __no("a notation's name can't have a `:` in it", p) }
+  else if q == end { __no(__expected(s, q, "whitespace after the notation's name"), q) }
+  else {
+    let id = __external_id(s, q, true)
+    let close = __ws(s, id.at)
+    if id.error != "" { id }
+    else if __byte(s, close) != 62 { __no(__expected(s, close, "`>` to end the `<!NOTATION` declaration"), close) }
+    else { __got("", close + 1, 0) }
+  }
+}
+
+// An external ID at `at` (`SYSTEM` or `PUBLIC`), never read: past it. A notation's
+// (`notation`) can be `PUBLIC` without a system literal.
+f __external_id(s: bytes, at: i32, notation: boolean): __Txt =
+  if __keyword(s, at, "SYSTEM") {
+    let p = __ws(s, at + 6)
+    if p == at + 6 { __no(__expected(s, p, "whitespace and a quoted system literal after `SYSTEM`"), p) } else { __literal(s, p, false) }
+  }
+  else if __keyword(s, at, "PUBLIC") {
+    let p = __ws(s, at + 6)
+    let id = __literal(s, p, true)
+    let q = __ws(s, id.at)
+    let quoted = __byte(s, q) == 34 || __byte(s, q) == 39
+    if p == at + 6 { __no(__expected(s, p, "whitespace and a quoted public ID after `PUBLIC`"), p) }
+    else if id.error != "" { id }
+    else if notation && (q == id.at || !quoted) { __got("", id.at, 0) }
+    else if q == id.at { __no(__expected(s, q, "whitespace and a quoted system literal after the public ID"), q) }
+    else { __literal(s, q, false) }
+  }
+  else { __no(__expected(s, at, if notation { "`SYSTEM` or `PUBLIC`" } else { "a quoted value, `SYSTEM` or `PUBLIC`" }), at) }
+
+// The characters a public ID can have.
+f __pubid_byte(b: i32): boolean =
+  b == 32 || b == 13 || b == 10 || (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) ||
+  (b >= 33 && b < 128 && "-'()+,./:=?;!*#@\$_%".contains(from_code(b as f64)))
+
+// A quoted literal at `at`: a system literal, or a public ID (`pubid`), whose characters
+// are checked. Past its closing quote.
+f __literal(s: bytes, at: i32, pubid: boolean): __Txt = {
+  let quote = __byte(s, at)
+  let close = if quote == 34 { __find(s, at + 1, "\"") } else if quote == 39 { __find(s, at + 1, "'") } else { -1 }
+  let bad = if pubid && close > 0 { while i < close && __pubid_byte(s[i] as i32) |at + 1| |i| i + 1 } else { close }
+  if quote != 34 && quote != 39 { __no(__expected(s, at, if pubid { "a quoted public ID" } else { "a quoted system literal" }), at) }
+  else if close < 0 { __no("a quoted literal isn't closed", at) }
+  else if bad < close { __no(__shown(s, bad) + " isn't allowed in a public ID", bad) }
+  else { __got(__text(s, at + 1, close), close + 1, 0) }
+}
+
+// ---- Reading: the document ----
+
+f __dtfail(error: string, err: i32, limit: i32): __Dt = __Dt { r: __R { general: [:], attlists: [:], limit, unread: false }, spent: 0, at: err, error, err }
+
+// `<!DOCTYPE` at `at`.
+f __doctype(d: bytes, at: i32, limit: i32): __Dt = {
+  let p = __ws(d, at + 9)
+  let end = __name_end(d, p)
+  let q = __ws(d, end)
+  let external = q > end && (__keyword(d, q, "SYSTEM") || __keyword(d, q, "PUBLIC"))
+  let id = if external { __external_id(d, q, false) } else { __got("", end, 0) }
+  let open_at = __ws(d, id.at)
+  let start = __D { general: [:], params: [:], attlists: [:], bound: [:], spent: 0, at: open_at + 1, done: false, error: "", err: 0 }
+  let subset = if __byte(d, open_at) == 91 { __subset(d, true, [], limit, start) } else { start }
+  let close = if __byte(d, open_at) == 91 { __ws(d, subset.at + 1) } else { open_at }
+  if p == at + 9 { __dtfail(__expected(d, p, "whitespace and the root element's name after `<!DOCTYPE`"), p, limit) }
+  else if end == p { __dtfail(__expected(d, p, "the root element's name after `<!DOCTYPE`"), p, limit) }
+  else if id.error != "" { __dtfail(id.error, id.err, limit) }
+  else if subset.error != "" { __dtfail(subset.error, subset.err, limit) }
+  else if __byte(d, close) != 62 { __dtfail(__expected(d, close, "`>` to end the DOCTYPE"), close, limit) }
+  else { __Dt { r: __R { general: subset.general, attlists: subset.attlists, limit, unread: external }, spent: subset.spent, at: close + 1, error: "", err: 0 } }
+}
+
+// Comments, processing instructions and whitespace, from `at`, added to `nodes`.
+f __misc(d: bytes, at: i32, nodes: Map<i32, Node>): __M = {
+  let start = __M { nodes, at, done: false, error: "", err: 0 }
+  while !m.done |start| |m| {
+    let { nodes, at } = m
+    let p = __ws(d, at)
+    let fail = f(error: string, err: i32): __M = __M { nodes: [:], at: err, done: true, error, err }
+    if __at(d, p, "<!--") {
+      let t = __comment(d, p)
+      if t.error != "" { fail(t.error, t.err) } else { __M { nodes: nodes.set(nodes.length(), Node::Comment { text: t.text }), at: t.at, done: false, error: "", err: 0 } }
+    }
+    else if __at(d, p, "<?") {
+      let t = __pi(d, p)
+      if t.error != "" { fail(t.error, t.err) } else { __M { nodes: nodes.set(nodes.length(), Node::Instruction { target: t.target, data: t.data }), at: t.at, done: false, error: "", err: 0 } }
+    }
+    else { __M { nodes, at: p, done: true, error: "", err: 0 } }
+  }
+}
+
+// A pseudo-attribute of the XML declaration, read: whether it's there, and its value.
+struct __Pseudo { found: boolean, value: string, at: i32, error: string, err: i32 }
+
+// Whitespace and the pseudo-attribute `name` at `at`, if it's there.
+f __pseudo(d: bytes, at: i32, name: string): __Pseudo = {
+  let p = __ws(d, at)
+  let eq = __ws(d, p + name.length())
+  let v = __ws(d, eq + 1)
+  let quote = __byte(d, v)
+  let close = if quote == 34 { __find(d, v + 1, "\"") } else if quote == 39 { __find(d, v + 1, "'") } else { -1 }
+  let fail = f(error: string, err: i32): __Pseudo = __Pseudo { found: false, value: "", at: err, error, err }
+  if p == at || !__at(d, p, name) { __Pseudo { found: false, value: "", at, error: "", err: 0 } }
+  else if __byte(d, eq) != 61 { fail("`" + name + "` in the XML declaration needs `=` and a value", eq) }
+  else if close < 0 { fail("`" + name + "`'s value in the XML declaration is quoted", v) }
+  else { __Pseudo { found: true, value: __text(d, v + 1, close), at: close + 1, error: "", err: 0 } }
+}
+
+// The XML declaration read: the encoding it names, and where reading goes on (0 if there's
+// no declaration).
+struct __Decl { encoding: string, at: i32, error: string, err: i32 }
+
+f __version_ok(v: string): boolean = v.starts_with("1.") && v.length() > 2 && v.slice(2, v.length()).to_bytes().to_array().all(f(b) = b >= 48 && b <= 57)
+f __encoding_ok(e: string): boolean = {
+  let b = e.to_bytes().to_array()
+  let letter = f(c: i32): boolean = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+  b.length() > 0 && letter(b[0] as i32) && b.all(f(c) = letter(c as i32) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45)
+}
+
+f __declaration(d: bytes): __Decl =
+  if !(__at(d, 0, "<?xml") && __space(__byte(d, 5))) { __Decl { encoding: "", at: 0, error: "", err: 0 } }
+  else {
+    let v = __pseudo(d, 5, "version")
+    let e = __pseudo(d, v.at, "encoding")
+    let sd = __pseudo(d, e.at, "standalone")
+    let end = __ws(d, sd.at)
+    let fail = f(error: string, err: i32): __Decl = __Decl { encoding: "", at: err, error, err }
+    if v.error != "" { fail(v.error, v.err) }
+    else if !v.found { fail(__expected(d, __ws(d, 5), "`version` first in the XML declaration"), __ws(d, 5)) }
+    else if !__version_ok(v.value) { fail("`" + v.value + "` isn't an XML version (`1.0`)", v.at - 1) }
+    else if e.error != "" { fail(e.error, e.err) }
+    else if e.found && !__encoding_ok(e.value) { fail("`" + e.value + "` isn't an encoding's name", e.at - 1) }
+    else if sd.error != "" { fail(sd.error, sd.err) }
+    else if sd.found && sd.value != "yes" && sd.value != "no" { fail("`standalone` is `yes` or `no`, not `" + sd.value + "`", sd.at - 1) }
+    else if !__at(d, end, "?>") {
+      fail(__expected(d, end, "`?>` to end the XML declaration (`version`, then `encoding` and `standalone`, in that order)"), end)
+    }
+    else { __Decl { encoding: e.value, at: end + 2, error: "", err: 0 } }
+  }
+
+f __docfail(error: string, err: i32): __Doc = __Doc { doc: Document { prolog: [], element: element("", [], []), epilog: [] }, error, err }
+
+// What's wrong at `at`, where only comments, processing instructions and whitespace may be.
+f __outside(d: bytes, at: i32, after: boolean): string =
+  if __at(d, at, "<!DOCTYPE") { if after { "a DOCTYPE comes before the root element" } else { "a document has one DOCTYPE" } }
+  else if __byte(d, at) == 60 && after && __name_end(d, at + 1) > at + 1 { "a document has one root element" }
+  else if __at(d, at, "<![CDATA[") { "a CDATA section can only be inside an element" }
+  else if __byte(d, at) == 60 && __byte(d, at + 1) == 33 { __expected(d, at, "a comment (`<!--`), a DOCTYPE or an element") }
+  else if __byte(d, at) == 60 { "`<` starts a tag, and a name follows it (write `&lt;` for `<`)" }
+  else if __byte(d, at) == 38 { "a reference isn't allowed outside the root element" }
+  else { "text isn't allowed " + (if after { "after" } else { "before" }) + " the root element" }
+
+f __read_document(d: bytes, limit: i32): __Doc = {
+  let no_nodes: Map<i32, Node> = [:]
+  let decl = __declaration(d)
+  let before = __misc(d, decl.at, no_nodes)
+  let has_doctype = __at(d, before.at, "<!DOCTYPE")
+  let dt = if has_doctype { __doctype(d, before.at, limit) } else { __Dt { r: __R { general: [:], attlists: [:], limit, unread: false }, spent: 0, at: before.at, error: "", err: 0 } }
+  let prolog = if has_doctype && dt.error == "" { __misc(d, dt.at, before.nodes) } else { before }
+  let at = prolog.at
+  if decl.error != "" { __docfail(decl.error, decl.err) }
+  else if before.error != "" { __docfail(before.error, before.err) }
+  else if dt.error != "" { __docfail(dt.error, dt.err) }
+  else if prolog.error != "" { __docfail(prolog.error, prolog.err) }
+  else if at >= d.length() { __docfail("the document has no root element", at) }
+  else if !(__byte(d, at) == 60 && __name_end(d, at + 1) > at + 1) { __docfail(__outside(d, at, false), at) }
+  else {
+    let none: Map<string, string> = [:]
+    let e = __element(d, at, dt.r, none, [], 1, dt.spent)
+    let after = if e.error == "" { __misc(d, e.at, no_nodes) } else { __M { nodes: no_nodes, at: 0, done: true, error: "", err: 0 } }
+    if e.error != "" { __docfail(e.error, e.err) }
+    else if after.error != "" { __docfail(after.error, after.err) }
+    else if after.at < d.length() { __docfail(__outside(d, after.at, true), after.at) }
+    else {
+      let first = prolog.nodes.values()
+      let last = after.nodes.values()
+      __Doc { doc: Document { prolog: first, element: e.element, epilog: last }, error: "", err: 0 }
+    }
+  }
+}
+
+// ---- Reading: bytes and encodings ----
+
+// The document as UTF-8, with its line breaks made `\n` (`d`); or what's wrong with it, at
+// `err` in the part of `d` read.
+struct __In { d: bytes, error: string, err: i32 }
+
+f __in_fail(error: string, before: bytes): __In = {
+  let c = __checked(before)
+  if c.error != "" { c } else { __In { d: c.d, error, err: c.d.length() } }
+}
+
+// Whether the character at `i` in `d` (UTF-8) is one XML allows.
+f __char_ok(d: bytes, i: i32): boolean = {
+  let b = d[i] as i32
+  if b >= 32 { !(b == 239 && __byte(d, i + 1) == 191 && (__byte(d, i + 2) == 190 || __byte(d, i + 2) == 191)) }
+  else { b == 9 || b == 10 || b == 13 }
+}
+
+// `d` (UTF-8) with its line breaks made `\n`, checked for characters XML doesn't allow.
+f __checked(d: bytes): __In = {
+  let n = if d.contains("\r".to_bytes()) { d.to_text_lossy().replace("\r\n", "\n").replace("\r", "\n").to_bytes() } else { d }
+  let bad = while i < n.length() && __char_ok(n, i) |0| |i| i + 1
+  if bad < n.length() { __In { d: n, error: "U+" + __hex(__code(n, bad)) + " isn't a character XML allows", err: bad } }
+  else { __In { d: n, error: "", err: 0 } }
+}
+
+f __strip_bom(d: bytes): bytes =
+  if __byte(d, 0) == 239 && __byte(d, 1) == 187 && __byte(d, 2) == 191 { d.slice(3, d.length()) } else { d }
+
+// What the encoding a declaration names is, in capitals, from text read so far.
+f __declared(d: bytes): string = {
+  let decl = __declaration(d)
+  if decl.error != "" { "" } else { decl.encoding.to_uppercase() }
+}
+
+f __latin1(e: string): boolean =
+  e == "ISO-8859-1" || e == "ISO_8859-1" || e == "LATIN1" || e == "L1" || e == "ISO-IR-100" || e == "CP819" || e == "IBM819" || e == "ISO_8859-1:1987"
+f __ascii(e: string): boolean = e == "US-ASCII" || e == "ASCII" || e == "ISO646-US" || e == "ANSI_X3.4-1968"
+f __utf16(e: string): boolean = e == "UTF-16" || e == "UTF-16BE" || e == "UTF-16LE" || e == "ISO-10646-UCS-2" || e == "UCS-2"
+
+// Bytes with no byte order mark, which must be in an encoding ASCII's characters have the
+// same bytes in.
+f __plain_bytes(b: bytes): __In = {
+  let e = __declared(b)
+  let bad = b.__text_error_at()
+  let high = while i < b.length() && (b[i] as i32) < 128 |0| |i| i + 1
+  if e == "" || e == "UTF-8" { if bad >= 0 { __in_fail("the bytes aren't valid UTF-8", b.slice(0, bad)) } else { __checked(b) } }
+  else if __latin1(e) { __checked((for c in b.to_array() { from_code(c as f64) }).join("").to_bytes()) }
+  else if __ascii(e) { if high < b.length() { __in_fail("a byte above 127 in text that says it's `US-ASCII`", b.slice(0, high)) } else { __checked(b) } }
+  else if __utf16(e) { __In { d: "".to_bytes(), error: "the text says it's in `" + e + "`, but it isn't: UTF-16 text starts with a byte order mark", err: 0 } }
+  else { __In { d: "".to_bytes(), error: "the encoding `" + e + "` isn't supported: XML is read from UTF-8, UTF-16, ISO-8859-1 or US-ASCII bytes", err: 0 } }
+}
+
+// UTF-16 bytes (big-endian, or little-endian), read so far.
+struct __U { pieces: Map<i32, string>, at: i32, error: string }
+
+f __utf16_text(b: bytes, big: boolean): __U = {
+  let unit = f(i: i32): i32 = if big { (b[i] as i32) * 256 + (b[i + 1] as i32) } else { (b[i + 1] as i32) * 256 + (b[i] as i32) }
+  let start = __U { pieces: [:], at: 0, error: "" }
+  while u.error == "" && u.at < b.length() |start| |u| {
+    let { pieces, at } = u
+    let c = if at + 1 < b.length() { unit(at) } else { -1 }
+    let low = if c >= 55296 && c <= 56319 && at + 3 < b.length() { unit(at + 2) } else { -1 }
+    if c < 0 { __U { pieces, at, error: "the UTF-16 text ends in the middle of a character" } }
+    else if c >= 55296 && c <= 56319 && low >= 56320 && low <= 57343 {
+      __U { pieces: __add(pieces, from_code(((c - 55296) * 1024 + (low - 56320) + 65536) as f64)), at: at + 4, error: "" }
+    }
+    else if c >= 55296 && c <= 57343 { __U { pieces, at, error: "the UTF-16 text has half of a character (a lone surrogate)" } }
+    else { __U { pieces: __add(pieces, from_code(c as f64)), at: at + 2, error: "" } }
+  }
+}
+
+f __utf16_bytes(b: bytes, big: boolean, bom: boolean): __In = {
+  let u = __utf16_text(b, big)
+  let d = __joined(u.pieces).to_bytes()
+  let e = __declared(d)
+  if u.error != "" { __in_fail(u.error, d) }
+  else if e != "" && !__utf16(e) { __In { d: "".to_bytes(), error: "the text is in UTF-16, but its declaration says `" + e + "`", err: 0 } }
+  else if !bom && (e == "" || e == "UTF-16") { __In { d: "".to_bytes(), error: "UTF-16 text starts with a byte order mark", err: 0 } }
+  else { __checked(d) }
+}
+
+f __decode(input: string | bytes): __In =
+  if input is string { __checked(__strip_bom(input.to_bytes())) }
+  else {
+    let b = input
+    let b0 = __byte(b, 0)
+    let b1 = __byte(b, 1)
+    let b2 = __byte(b, 2)
+    let b3 = __byte(b, 3)
+    if b0 == 239 && b1 == 187 && b2 == 191 {
+      let rest = b.slice(3, b.length())
+      let e = __declared(rest)
+      if e != "" && e != "UTF-8" { __In { d: "".to_bytes(), error: "the byte order mark says UTF-8, but the declaration says `" + e + "`", err: 0 } }
+      else { __plain_bytes(rest) }
+    }
+    else if b0 == 254 && b1 == 255 { __utf16_bytes(b.slice(2, b.length()), true, true) }
+    else if b0 == 255 && b1 == 254 { __utf16_bytes(b.slice(2, b.length()), false, true) }
+    else if b0 == 0 && b1 == 60 && b2 == 0 && b3 == 63 { __utf16_bytes(b, true, false) }
+    else if b0 == 60 && b1 == 0 && b2 == 63 && b3 == 0 { __utf16_bytes(b, false, false) }
+    else if (b0 == 0 && b1 == 0) || (b0 == 76 && b1 == 111 && b2 == 167 && b3 == 148) {
+      __In { d: "".to_bytes(), error: "the text is in UCS-4 or EBCDIC, which aren't supported", err: 0 }
+    }
+    else { __plain_bytes(b) }
+  }
+
+// Where `at` is in `d`: its line and column, counted from 1, the column in characters.
+struct __Place { line: i32, column: i32 }
+f __place(d: bytes, at: i32): __Place = {
+  let end = if at > d.length() { d.length() } else { at }
+  let line = for b in d.slice(0, end).to_array() |1| |n| if (b as i32) == 10 { n + 1 } else { n }
+  let start = while i > 0 && (d[i - 1] as i32) != 10 |end| |i| i - 1
+  let column = for b in d.slice(start, end).to_array() |1| |n| if (b as i32) >= 128 && (b as i32) < 192 { n } else { n + 1 }
+  __Place { line, column }
+}
+
+f __error(d: bytes, reason: string, at: i32): XmlError = {
+  let p = __place(d, at)
+  XmlError { reason, line: p.line, column: p.column }
+}
+
+// The document XML `input` holds. A string is text already; bytes are read as UTF-8,
+// UTF-16 (with a byte order mark), ISO-8859-1 or US-ASCII, as their start and declaration
+// say. Every well-formedness rule of XML 1.0 and of namespaces is checked, and the DTD's
+// internal subset is read for entities and attribute defaults; nothing outside the text is.
+pub f parse(input: string | bytes): Result<Document, XmlError> = {
+  let i = __decode(input)
+  let n = i.d.length()
+  let limit = if n > 200000000 { 2000000000 } else if n > 100000 { n * 10 } else { 1000000 }
+  let r = if i.error == "" { __read_document(i.d, limit) } else { __docfail(i.error, i.err) }
+  if r.error != "" { Result::Err { error: __error(i.d, r.error, r.err) } } else { Result::Ok { value: r.doc } }
+}
+
+// ---- Writing ----
+
+// Written text, or what's wrong with what was to be written.
+struct __W { text: string, error: string }
+f __wrote(text: string): __W = __W { text, error: "" }
+f __wfail(error: string): __W = __W { text: "", error }
+
+// What's wrong with `s`'s characters, as `what`'s: `""` when XML allows them all.
+f __chars_error(s: string, what: string): string = {
+  let b = s.to_bytes()
+  let at = while i < b.length() && __is_char(__code(b, i)) |0| |i| i + __char_width(b[i] as i32)
+  if at < b.length() { what + " has U+" + __hex(__code(b, at)) + ", which isn't a character XML allows" } else { "" }
+}
+
+// Text and attribute values escaped so that they read back the same: a line break or tab
+// in an attribute value would be read as a space, and a carriage return anywhere as a line
+// break, so those are written as references; `>` in text, so `]]>` can't appear.
+f __escape_text(s: string): string = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;")
+f __escape_value(s: string): string =
+  s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("\t", "&#9;").replace("\n", "&#10;").replace("\r", "&#13;")
+
+f __write_comment(text: string): __W = {
+  let bad = __chars_error(text, "the comment")
+  if bad != "" { __wfail(bad) }
+  else if text.contains("--") { __wfail("the comment has `--`, which a comment can't") }
+  else if text.ends_with("-") { __wfail("the comment ends with `-`, which a comment can't") }
+  else { __wrote("<!--" + text + "-->") }
+}
+
+f __write_pi(target: string, data: string): __W = {
+  let bad = __chars_error(data, "the processing instruction `" + target + "`")
+  if !__is_name(target) || target.contains(":") { __wfail("`" + target + "` isn't a name a processing instruction can have (one is a name with no `:`)") }
+  else if target.to_lowercase() == "xml" { __wfail("a processing instruction can't be named `" + target + "`: that's the XML declaration's name") }
+  else if bad != "" { __wfail(bad) }
+  else if data.contains("?>") { __wfail("the processing instruction `" + target + "` has `?>` in its data, which ends one") }
+  else if data == "" { __wrote("<?" + target + "?>") }
+  else { __wrote("<?" + target + " " + data + "?>") }
+}
+
+// The first of `ws` that's an error, or `""`.
+f __first_error(ws: [__W]): string = match ws.find(f(w) = w.error != "") {
+  Option::Some { value } => value.error,
+  Option::None => "",
+}
+
+// Attribute names seen so far, for finding one written twice.
+struct __Seen { seen: Map<string, boolean>, error: string }
+f __attributes_error(atts: [Attribute]): string = {
+  let none: Map<string, boolean> = [:]
+  let checked = for a in atts |__Seen { seen: none, error: "" }| |acc| {
+    let bad = __chars_error(a.value, "the value of attribute `" + a.name + "`")
+    if acc.error != "" { acc }
+    else if !__is_name(a.name) { __Seen { seen: none, error: "`" + a.name + "` isn't a name an attribute can have" } }
+    else if acc.seen.get_or(a.name, false) { __Seen { seen: none, error: "attribute `" + a.name + "` is given twice" } }
+    else if bad != "" { __Seen { seen: none, error: bad } }
+    else { __Seen { seen: acc.seen.set(a.name, true), error: "" } }
+  }
+  checked.error
+}
+
+// Element `e`, inside elements `path` (`/feed/entry`) with namespaces `outer` in force, and
+// `depth` deep.
+f __write_element(e: Element, outer: Map<string, string>, depth: i32, path: string): __W = {
+  let here = path + "/" + e.name
+  let fail = f(reason: string): __W = __wfail(reason + ", in `" + here + "`")
+  let atts = __attributes_error(e.attributes)
+  if depth > 512 { fail("elements are nested more than 512 deep") }
+  else if !__is_name(e.name) { fail("`" + e.name + "` isn't a name an element can have") }
+  else if atts != "" { fail(atts) }
+  else {
+    let ns = __namespaces(e.name, for a in e.attributes { __Pair { name: a.name, value: a.value } }, outer)
+    if ns.error != "" { fail(ns.error) }
+    else {
+      let inside = for node in e.children { __write_node(node, ns.scope, depth + 1, here) }
+      let error = __first_error(inside)
+      let attributes = (for a in e.attributes { " " + a.name + "=\"" + __escape_value(a.value) + "\"" }).join("")
+      if error != "" { __wfail(error) }
+      else if inside.length() == 0 { __wrote("<" + e.name + attributes + "/>") }
+      else { __wrote("<" + e.name + attributes + ">" + (for w in inside { w.text }).join("") + "</" + e.name + ">") }
+    }
+  }
+}
+
+f __write_node(node: Node, scope: Map<string, string>, depth: i32, path: string): __W = match node {
+  Node::Element { element } => __write_element(element, scope, depth, path),
+  Node::Text { text } => {
+    let bad = __chars_error(text, "text")
+    if bad != "" { __wfail(bad + ", in `" + path + "`") } else { __wrote(__escape_text(text)) }
+  },
+  Node::Comment { text } => {
+    let w = __write_comment(text)
+    if w.error != "" { __wfail(w.error + ", in `" + path + "`") } else { w }
+  },
+  Node::Instruction { target, data } => {
+    let w = __write_pi(target, data)
+    if w.error != "" { __wfail(w.error + ", in `" + path + "`") } else { w }
+  },
+}
+
+// A node before or after the root element: whitespace (spaces, tabs and line breaks) is left
+// out, since it reads back as nothing.
+f __write_outside(node: Node): __W = match node {
+  Node::Element { element } => __wfail("element `" + element.name + "` is before or after the root element, and a document has only one"),
+  Node::Text { text } => if text.to_bytes().to_array().all(f(b) = __space(b as i32)) { __wrote("") } else { __wfail("text can't be before or after the root element") },
+  Node::Comment { text } => __write_comment(text),
+  Node::Instruction { target, data } => __write_pi(target, data),
+}
+
+// `doc` as XML text: an XML declaration, then the prolog, the root element and the epilog,
+// each on its own line. It's written from each element's and attribute's `name` (their
+// `prefix`, `local` and `namespace` are ignored), and checked as `parse` would read it:
+// names, characters, comments and processing instructions, attributes written twice, and
+// namespaces declared with `xmlns` attributes for every prefix used. `parse` reads what this
+// writes back as `doc`, without whitespace before or after the root element.
+pub f stringify(doc: Document): Result<string, XmlError> = {
+  let none: Map<string, string> = [:]
+  let before = for node in doc.prolog { __write_outside(node) }
+  let top = __write_element(doc.element, none, 1, "")
+  let after = for node in doc.epilog { __write_outside(node) }
+  let error = if __first_error(before) != "" { __first_error(before) } else if top.error != "" { top.error } else { __first_error(after) }
+  let lines = (for w in before where w.text != "" { w.text + "\n" }).join("") + top.text + (for w in after where w.text != "" { "\n" + w.text }).join("")
+  if error != "" { Result::Err { error: XmlError { reason: error, line: 0, column: 0 } } }
+  else { Result::Ok { value: "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + lines + "\n" } }
+}

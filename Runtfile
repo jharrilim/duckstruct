@@ -35,6 +35,25 @@ Format the workspace.
 cargo fmt --all
 ```
 
+## Xml
+
+Run W3C's XML conformance suite against the `xml` module, on both backends. The first run downloads the suite (from www.w3.org) to `~/.cache/duckstruct/xmlts` and checks its SHA-256; none of it is kept in the repository. Every document read is also written with `stringify` and read back. Fails if any case that applies doesn't pass, if the backends differ, or if any outcome differs from `tests/xml_conformance/results.txt`. Extra arguments go to `tests/xml_conformance/run.py`, e.g. `runt xml -- --only 'ibm-not-wf' -v`.
+
+- `--update`: write `results.txt` from this run
+- `--js`: run only the JavaScript backend, so LLVM isn't needed
+
+```bash
+set -euo pipefail
+if [[ -n "${runt_js:-}" ]]; then
+  cargo build -q
+  target=js
+else
+  cargo build -q --features llvm
+  target=both
+fi
+python3 tests/xml_conformance/run.py --ds target/debug/ds --target "$target" ${runt_update:+--update} "$@"
+```
+
 ## Docker
 
 Run things inside the resource-limited docker/test image.
