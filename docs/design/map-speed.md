@@ -98,8 +98,8 @@ This stands alone and comes first.
 
 ### 2. One lookup
 
-A MIR pass (`mir/lookups.rs`), run before `insert_rc_program`, finds operations that look up a key already looked up
-in the same map, and gives them the answer. Three operations are added:
+A MIR pass (`mir/lookups.rs`), run before `insert_rc_program`, finds operations that look up a key
+already looked up in the same map, and gives them the answer. Three operations are added:
 
 | Operation | |
 |---|---|

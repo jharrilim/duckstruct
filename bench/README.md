@@ -98,7 +98,7 @@ What's behind the larger gaps:
 - **`spectral_norm`**: LLVM doesn't inline the small function `a`, as each of its checked
   operations brings the code that stops the program. With `a` written out in the loops by hand,
   the Duckstruct program takes under a quarter of the time, close to Rust's.
-- **`sort`**: numbers of any type are copied into pairs of an `f64` and a position, which are
+- **`sort`**: numbers are copied into pairs of a key, an `f64` or 64-bit integer, and a position, which are
   merge sorted, and the elements are then gathered in that order (`sort.c`). That's also where
   its memory goes.
 - **`map_counts` and `map_update`**: a key is found once however it's counted, but hashing and the
