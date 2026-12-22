@@ -1,0 +1,119 @@
+// The solar system for n steps: float arithmetic on an array of structs, a new array a step.
+use os::{ args }
+use math::{ Math }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Body { x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, mass: f64 }
+
+let pi = 3.141592653589793
+let solar_mass = 4.0 * pi * pi
+let year = 365.24
+
+f planet(x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, mass: f64) =
+  Body { x, y, z, vx: vx * year, vy: vy * year, vz: vz * year, mass: mass * solar_mass }
+
+f bodies(): [Body] = [
+  planet(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+  planet(
+    4.841431442464721,
+    -1.1603200440274284,
+    -0.10362204447112311,
+    0.001660076642744037,
+    0.007699011184197404,
+    -0.0000690460016972063,
+    0.0009547919384243266,
+  ),
+  planet(
+    8.34336671824458,
+    4.124798564124305,
+    -0.4035234171143214,
+    -0.002767425107268624,
+    0.004998528012349172,
+    0.00002304172975737639,
+    0.0002858859806661308,
+  ),
+  planet(
+    12.894369562139131,
+    -15.111151401698631,
+    -0.22330757889265573,
+    0.002964601375647616,
+    0.0023784717395948095,
+    -0.000029658956854023756,
+    0.00004366244043351563,
+  ),
+  planet(
+    15.379697114850917,
+    -25.919314609987964,
+    0.17925877295037118,
+    0.0026806777249038932,
+    0.001628241700382423,
+    -0.00009515922545197159,
+    0.00005151389020466115,
+  ),
+]
+
+// The sun's velocity cancels the planets' momentum.
+f at_rest(bodies: [Body]): [Body] {
+  let p = for b in bodies |(0.0, 0.0, 0.0)| |p|
+    (p.0 + b.vx * b.mass, p.1 + b.vy * b.mass, p.2 + b.vz * b.mass)
+  for (i, b) in bodies.enumerate() {
+    if i == 0 {
+      Body {
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        vx: -p.0 / solar_mass,
+        vy: -p.1 / solar_mass,
+        vz: -p.2 / solar_mass,
+        mass: b.mass,
+      }
+    } else {
+      b
+    }
+  }
+}
+
+f moved(b: Body, i: i32, bodies: [Body], dt: f64): Body {
+  let v = for j in 0..bodies.length() where j != i |(b.vx, b.vy, b.vz)| |v| {
+    let o = bodies[j]
+    let dx = b.x - o.x
+    let dy = b.y - o.y
+    let dz = b.z - o.z
+    let d2 = dx * dx + dy * dy + dz * dz
+    let mag = dt / (d2 * d2.sqrt())
+    (v.0 - dx * o.mass * mag, v.1 - dy * o.mass * mag, v.2 - dz * o.mass * mag)
+  }
+  Body {
+    x: b.x + dt * v.0,
+    y: b.y + dt * v.1,
+    z: b.z + dt * v.2,
+    vx: v.0,
+    vy: v.1,
+    vz: v.2,
+    mass: b.mass,
+  }
+}
+
+f step(bodies: [Body], dt: f64): [Body] =
+  for i in 0..bodies.length() moved(bodies[i], i, bodies, dt)
+
+f energy(bodies: [Body]): f64 = for i in 0..bodies.length() |0.0| |e| {
+  let b = bodies[i]
+  let own = e + 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+  for j in i + 1..bodies.length() |own| |e| {
+    let o = bodies[j]
+    let dx = b.x - o.x
+    let dy = b.y - o.y
+    let dz = b.z - o.z
+    e - b.mass * o.mass / (dx * dx + dy * dy + dz * dz).sqrt()
+  }
+}
+
+let start = at_rest(bodies())
+print(energy(start))
+print(energy(for _ in 0..size() |start| |bodies| step(bodies, 0.01)))

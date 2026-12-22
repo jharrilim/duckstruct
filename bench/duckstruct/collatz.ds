@@ -1,0 +1,24 @@
+// The start below n with the longest Collatz chain: 64-bit integers in a tight loop.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f steps(start: i64): i32 {
+  let end = while s.n != 1 |{ n: start, steps: 0 }| |s| {
+    { n: if s.n % 2 == 0 { s.n / 2 } else { 3 * s.n + 1 }, steps: s.steps + 1 }
+  }
+  end.steps
+}
+
+struct Best { start: i32, steps: i32 }
+
+let best = for i in 1..size() |Best { start: 0, steps: -1 }| |best| {
+  let n = steps(i as i64)
+  if n > best.steps { Best { start: i, steps: n } } else { best }
+}
+print(best.start)
+print(best.steps)

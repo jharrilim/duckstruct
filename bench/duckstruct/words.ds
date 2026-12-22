@@ -1,0 +1,22 @@
+// A text of n words, built, split and counted: strings, and a map with string keys.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Text { seed: i64, text: string }
+
+let made = for _ in 0..size() |Text { seed: 42, text: "" }| |t| {
+  let next = (t.seed * 1103515245 + 12345) % 2147483648
+  Text { seed: next, text: t.text + "word" + next / 65536 % 5000 + " " }
+}
+let words = made.text.trim().split(" ")
+let counts = for word in words |[:]| |acc| acc.set(word, acc.get_or(word, 0) + 1)
+
+print(made.text.length())
+print(counts.length())
+print(counts["word42"])
+print(for { key, value } in counts |0| |acc| acc + key.length() * (value % 10))
