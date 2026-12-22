@@ -228,15 +228,21 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self.debug_variables && self.debug_info.is_some()
   }
 
-  /// Where the expression `idx` is written, when debug info is being written and it's
-  /// written somewhere.
+  /// Where the expression `idx` is written, if it's written somewhere: for debug info, and
+  /// for where a failure is.
   pub(crate) fn place_of(&self, idx: &tycheck::typed_db::TypedDatabaseIdx) -> Option<mir::Place> {
-    self.debug_info.as_ref()?;
     let (file, span) = self.tycheck.written_at(idx)?;
     self
       .debug_files
       .borrow_mut()
       .place(self.tycheck, file, usize::from(span.start()))
+  }
+
+  /// Where `at` is, as the program's messages say it (`src/main.ds:3:5`), if it's in the
+  /// program's own code: its files, not the standard library's or the prelude.
+  pub(crate) fn own_place(&self, at: mir::Place) -> Option<String> {
+    let label = self.debug_files.borrow().own_label(at.file)?;
+    Some(format!("{}:{}:{}", label, at.line, at.column))
   }
 
   /// The paths of the source files places are in, by their number, writing out those that

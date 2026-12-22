@@ -510,7 +510,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
             blocks[&otherwise.block],
           ))?;
         }
-        Terminator::Fail(v) => {
+        Terminator::Fail(v, at) => {
           // Output written so far first, then the message; `_exit` skips the exit-time
           // work (and leak checks) of a program that's stopping partway.
           let i32_t = context.i32_type();
@@ -535,6 +535,20 @@ impl<'ctx> Emitter<'_, 'ctx> {
             ],
             "",
           ))?;
+          // Where, if it's in the program's own code: `  at src/main.ds:3:5`.
+          if let Some(place) = at.and_then(|at| self.generator.own_place(at)) {
+            let line =
+              strings::string_literal(context, self.module, builder, &format!("  at {place}"))?;
+            e(builder.build_call(
+              write_text,
+              &[
+                i32_t.const_int(2, false).into(),
+                line.into(),
+                context.bool_type().const_all_ones().into(),
+              ],
+              "",
+            ))?;
+          }
           let walk = crate::llvm::backtrace::walk(self.module);
           e(builder.build_call(walk, &[], ""))?;
           e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;

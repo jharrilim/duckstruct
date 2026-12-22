@@ -88,7 +88,7 @@ impl Lowerer<'_, '_> {
     let text = self.key_text(b, key, false)?;
     let why = self.fail_message(b, &[Piece::Text("the map has no key ")]);
     let message = b.emit(Kind::Str, Op::Concat(why, text));
-    b.terminate(Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(found);
     match self.generator.map_parts(b.kind(map)) {
       Some((_, value)) => {

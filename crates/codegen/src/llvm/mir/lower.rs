@@ -696,7 +696,7 @@ impl Lowerer<'_, '_> {
       method
     );
     let message = self.fail_message(b, &[Piece::Text(&message)]);
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(ready);
     let value = b.emit(kind, Op::LoadGlobal(name));
     self.call_with(b, value, arg_vars, ty)
@@ -1575,7 +1575,8 @@ impl Lowerer<'_, '_> {
         ));
       }
       self.close_down_to(b, 0)?;
-      b.terminate(super::Terminator::Fail(message));
+      // (A program's own `Err`, which says what went wrong: no place.)
+      b.terminate(super::Terminator::Fail(message, None));
       return Ok(());
     }
     self.close_down_to(b, 0)?;
@@ -1952,7 +1953,7 @@ impl Lowerer<'_, '_> {
         if b.is_top_level() {
           let message = "waited for a task that was cancelled".to_string();
           let message = b.emit(Kind::Str, Op::Str(message));
-          b.terminate(super::Terminator::Fail(message));
+          b.fail(message);
         } else {
           b.terminate(super::Terminator::Cancelled);
         }
@@ -2878,7 +2879,7 @@ impl Lowerer<'_, '_> {
               Piece::Number(len_n),
             ],
           );
-          b.terminate(super::Terminator::Fail(message));
+          b.fail(message);
           return Ok(self.never_value(b));
         };
         // A loop's counter, say: sure to be whole, so it's only checked against the length.
@@ -2896,7 +2897,7 @@ impl Lowerer<'_, '_> {
               Piece::Number(len_n),
             ],
           );
-          b.terminate(super::Terminator::Fail(message));
+          b.fail(message);
           b.switch_to(ok);
           let got = Self::element_at(b, xs, i, elem);
           return self.narrow_to_ty(b, got, ty);
@@ -2930,7 +2931,7 @@ impl Lowerer<'_, '_> {
             Piece::Number(len_n),
           ],
         );
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         // index 2.5 isn't a whole number
         b.switch_to(not_whole);
         let message = self.fail_message(
@@ -2941,7 +2942,7 @@ impl Lowerer<'_, '_> {
             Piece::Text(" isn't a whole number"),
           ],
         );
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         b.switch_to(ok);
         let got = Self::element_at(b, xs, i, elem);
         self.narrow_to_ty(b, got, ty)
@@ -3597,13 +3598,13 @@ impl Lowerer<'_, '_> {
         b.branch(by_zero, (zero_bb, vec![]), (over_bb, vec![]));
         b.switch_to(zero_bb);
         let message = b.emit(Kind::Str, Op::Str("division by zero".to_string()));
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         b.switch_to(over_bb);
         Self::overflow_message(b, kind)
       }
       _ => Self::overflow_message(b, kind),
     };
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(fine);
     Ok(b.emit(kind, Op::Arith(op, l, r)))
   }
@@ -3678,7 +3679,7 @@ impl Lowerer<'_, '_> {
         t.bits() - 1
       )),
     );
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(fine);
     let r = self.convert_number(b, r, kind)?;
     Ok(b.emit(kind, Op::Arith(op, l, r)))
@@ -4176,7 +4177,9 @@ impl Lowerer<'_, '_> {
         }
         (tycheck::asserts::STOP, [arg]) if is_external => {
           let message = self.expect_kind(b, arg, scope, Kind::Str)?;
-          b.terminate(super::Terminator::Fail(message));
+          // (Without a place: an `assert`'s message has its own, and the standard
+          // library's `__stop`s name the function the program called.)
+          b.terminate(super::Terminator::Fail(message, None));
           return Ok(self.never_value(b));
         }
         // `os`'s stdout and stderr: what `print` writes, to either, with a newline or without.
@@ -4895,7 +4898,7 @@ impl Lowerer<'_, '_> {
         Piece::Text(", which isn't a byte: a whole number from 0 to 255"),
       ],
     );
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(ok);
     Ok(b.emit(
       Kind::Bytes,
@@ -6188,7 +6191,7 @@ impl Lowerer<'_, '_> {
         )
       };
       let message = this.fail_message(&mut b, &[Piece::Text(&message)]);
-      b.terminate(super::Terminator::Fail(message));
+      b.fail(message);
       b.switch_to(fine);
       // The function: made again when it captures nothing, read out of its box when it does.
       let f = match sig.params.iter().position(|c| *c == CType::Context) {
@@ -6271,7 +6274,7 @@ impl Lowerer<'_, '_> {
         b.switch_to(none);
         let message = format!("C gave {} NULL for a struct", what);
         let message = self.fail_message(b, &[Piece::Text(&message)]);
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         b.switch_to(some);
         self.c_load(b, raw, 0, &field, kind, what)
       }
@@ -6629,7 +6632,7 @@ impl Lowerer<'_, '_> {
         symbol, param, handle.c_name
       );
       let message = self.fail_message(b, &[Piece::Text(&message)]);
-      b.terminate(super::Terminator::Fail(message));
+      b.fail(message);
       b.switch_to(some);
       return Ok(b.emit(kind, Op::CallbackContext(raw, boxed)));
     }
@@ -6706,7 +6709,7 @@ impl Lowerer<'_, '_> {
         symbol, param
       );
       let message = self.fail_message(b, &[Piece::Text(&message)]);
-      b.terminate(super::Terminator::Fail(message));
+      b.fail(message);
       b.switch_to(ok);
       return Ok(made(b));
     }
@@ -7223,7 +7226,7 @@ impl Lowerer<'_, '_> {
               what
             ))],
           );
-          b.terminate(super::Terminator::Fail(message));
+          b.fail(message);
           b.switch_to(present);
           let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(raw));
           self.make_pointer(b, address, kind)
@@ -7324,7 +7327,7 @@ impl Lowerer<'_, '_> {
             count, what, count
           ))],
         );
-        b.terminate(super::Terminator::Fail(message));
+        b.fail(message);
         b.switch_to(fits);
         b.emit_void(Op::CArrayIn(address, offset, *n, v));
       }
@@ -7476,7 +7479,7 @@ impl Lowerer<'_, '_> {
         ret: CType::MadeText,
       },
     );
-    b.terminate(super::Terminator::Fail(message));
+    b.fail(message);
     b.switch_to(ok);
     Ok(address)
   }
@@ -7495,7 +7498,7 @@ impl Lowerer<'_, '_> {
     use hir::CType;
     let stop = |this: &mut Self, b: &mut FunctionBuilder, message: &str| {
       let message = this.fail_message(b, &[Piece::Text(message)]);
-      b.terminate(super::Terminator::Fail(message));
+      b.fail(message);
     };
     match c {
       CType::Num(_) | CType::Bool | CType::MadeBytes => return Ok(raw),

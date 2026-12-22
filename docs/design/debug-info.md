@@ -1,6 +1,6 @@
 # Debug info
 
-Status: phases 1 (line tables) and 2 (variables) built. Issue #58.
+Status: phases 1 (line tables), 2 (variables) and 3a (where a failure is) built. Issue #58.
 
 ## Goal
 
@@ -16,10 +16,13 @@ lines: break at `src/shapes.ds:3`, step through it, and read `bt` as the source 
      formatters: arrays as `[1, 2, 3]`, only the member a union holds, a map's entries, a
      string with a NUL in it. That needs its own decision on how debuggers load the
      scripts, as gdb asks before it runs one it loads by itself.
-3. **Runtime errors that say where**: an index out of range at `src/main.ds:12:5`, as
-   `assert` already does. Duckstruct's own `backtrace:` stays a list of names until then:
-   giving it lines means reading the line tables while the program runs, or keeping a table
-   of its own.
+3. **Runtime errors that say where.**
+   - **3a** (built): a failure in the program's own code says where, in every native build:
+     `index 5 is out of range: ...` then `  at src/main.ds:12:5`, as `assert` already did.
+     See [Where a failure is](#where-a-failure-is).
+   - **3b:** in a debug build, each `backtrace:` frame gets its file and line too, read
+     from the binary's own line tables when it fails. A build without debug info keeps a
+     list of names.
 
 ## How a place gets from the source to the object file
 
@@ -94,6 +97,28 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
    - A map, task or channel is a pointer to a struct declared by its name (`Map<string,
      number>`): what's in it is the C runtime's.
 
+## Where a failure is
+
+A failure (`Terminator::Fail`) holds the place of the code it was lowered for, which
+`FunctionBuilder::fail` takes from the builder's current place. So places are worked out in
+every build, not only in debug builds: the checker notes them anyway, and lowering needs
+them for this. Only DWARF is left to debug builds.
+
+The emitter writes the place after the message, as a fixed string: `  at `, then the file's
+label as the compiler's messages give it (the path the program was built from, or a
+module's), line and column. Nothing else changes in what the program runs.
+
+- **Only the program's own files.** A failure inside the standard library or the prelude
+  has no `at` line: the line there isn't where the bug is. Its messages name the function
+  the program called, and phase 3b adds the program's call to the backtrace.
+- **No `at` for an `assert`**, whose message has one already (from `here()`), nor for a `?`
+  at the top level: that's the program's own error, which says what went wrong.
+- **JavaScript prints only the message**, as before. The program tests' `.err` files are
+  shared by both backends, so the `at` line goes in the native `.backtrace`.
+- **The function cache** keys a function by its text, which now has the place of each
+  failure in it. A function that can fail is compiled again when its lines move, which
+  touching the code above it does.
+
 ## Decisions
 
 1. **Off by default, on with `--debug` (`"full"`) or a profile's `debug = "lines"` or
@@ -127,6 +152,9 @@ the HIR, and MIR instructions had no location. Each layer now carries one.
    names it.
 
 ## Checks
+
+The program tests' `.backtrace` files have each failure's `at` line, including one inside a
+module (`module_failure`), and `tests/cli_test.rs` has a native test's.
 
 `tests/cli_debug.rs` builds a two-file project that uses `json` and `time`, with a closure
 and an async function, and checks:

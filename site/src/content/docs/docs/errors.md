@@ -122,19 +122,29 @@ let _ = check(2)  // fine: ignored on purpose
 Bugs in the program, such as an [array index out of range](../core-types/#arrays),
 still stop it rather than giving an error value.
 
-## Backtraces
+## Where a program stopped
 
-A native program that stops inside a function also prints the functions it was in,
-innermost first:
+A native program that stops on a bug says where, then the functions it was in, innermost
+first:
 
 ```text
 index 10 is out of range: the array's length is 4
+  at src/main.ds:15:37
 backtrace:
   in search (6 calls)
   in the top level
 ```
 
-A recursion takes one line, with how deep it went. A function the compiler inlined into
-its caller has no frame of its own, so it shows as that caller. A program that stops at
-its top level prints only the message, and so does a [test](../testing/) that fails in its
-own body. The JavaScript build prints only the message.
+The `at` line is the expression that failed, as line and column: the index, the division,
+the map lookup. It's there in every native build, debug info or not, for a failure in the
+program's own files and modules. A failure inside the standard library has none, as its line
+there isn't where the bug is: its message names the function the program called (`compress::Gzip::compress takes a level from 0 to 9, not 10`), and the backtrace has the
+calls. A failed [`assert`](../testing/) has its own `at` line, and a `?` at the top level
+prints only its error's message.
+
+In the backtrace, a recursion takes one line, with how deep it went. A function the compiler
+inlined into its caller has no frame of its own, so it shows as that caller. A program that
+stops at its top level has no backtrace, and neither does a [test](../testing/) that fails in
+its own body.
+
+The JavaScript build prints only the message: the browser's developer tools show where.

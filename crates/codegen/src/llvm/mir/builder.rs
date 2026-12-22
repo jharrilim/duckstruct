@@ -65,6 +65,13 @@ impl FunctionBuilder {
     self.at = at;
   }
 
+  /// Stops the program with `message` (`Terminator::Fail`), saying it failed at the place
+  /// of the code being lowered.
+  pub(crate) fn fail(&mut self, message: Var) {
+    let at = self.at;
+    self.terminate(Terminator::Fail(message, at));
+  }
+
   /// Notes where the function's body is written.
   pub(crate) fn set_function_place(&mut self, at: Option<Place>) {
     self.func.at = at;
