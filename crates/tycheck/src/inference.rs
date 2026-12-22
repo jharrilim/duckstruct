@@ -429,6 +429,40 @@ impl TyCheck {
     }
   }
 
+  /// Which file the expression `idx` was checked from is written in, and where in it:
+  /// `None` for one made by the checker rather than written.
+  pub fn written_at(
+    &self,
+    idx: &TypedDatabaseIdx,
+  ) -> Option<(crate::places::SourceFile, TextRange)> {
+    use crate::places::SourceFile;
+    let hir = self.ty_db.source(idx)?;
+    let span = self.hir_db.get_expr(&hir).span();
+    let file = if self.hir_db.is_from_prelude(hir) {
+      SourceFile::Prelude
+    } else {
+      match self.hir_db.module_of(hir) {
+        Some(module) => SourceFile::Module(module.to_string()),
+        None => SourceFile::Program,
+      }
+    };
+    Some((file, span))
+  }
+
+  /// A file's label (`src/main.ds`, `std::json`, `prelude.ds`) and text, if it's known.
+  pub fn file_text(&self, file: &crate::places::SourceFile) -> Option<(String, Rc<str>)> {
+    use crate::places::SourceFile;
+    let known = |f: &crate::places::File| (f.label.clone(), Rc::clone(&f.text));
+    match file {
+      SourceFile::Program => self.files.program.as_ref().map(known),
+      SourceFile::Module(name) => self.files.modules.get(name).map(known),
+      SourceFile::Prelude => Some((
+        "prelude.ds".to_string(),
+        Rc::from(self.hir_db.prelude_source()),
+      )),
+    }
+  }
+
   /// `span`, in the file being checked, as a string: `"src/main.ds:3:5"`.
   pub(crate) fn place_of(&mut self, span: TextRange) -> TypedDatabaseIdx {
     let place = self.files.place(self.code_module.as_deref(), span);
@@ -1024,6 +1058,7 @@ impl TyCheck {
     let typed = stacker::maybe_grow(RED_ZONE, STACK_SEGMENT, || {
       self.infer_expr_on_stack(scope, expr_idx, module_map)
     });
+    self.ty_db.note_source(typed, *expr_idx);
     self.prelude_code = prelude_code;
     if let Some(outer) = outer {
       self.code_module = outer;

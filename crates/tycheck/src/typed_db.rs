@@ -26,6 +26,9 @@ pub struct TypedDatabase {
   /// What's been worked out of each expression, by its index: whether it awaits, and
   /// whether it's pure (see [`Known`]).
   known: RefCell<Vec<Known>>,
+  /// The HIR expression each expression was checked from, where there is one: where it's
+  /// written, for debug info.
+  sources: FxIndexMap<TypedDatabaseIdx, hir::DatabaseIdx>,
 }
 
 /// Answers about an expression that don't change once it's made, kept as working them out
@@ -50,6 +53,16 @@ impl TypedDatabase {
   /// checked more than once.
   pub fn exprs(&self) -> impl Iterator<Item = &TypedExpr> {
     self.exprs.iter().map(|(_, expr)| expr)
+  }
+
+  /// The HIR expression `idx` was checked from, if it was checked from one.
+  pub fn source(&self, idx: &TypedDatabaseIdx) -> Option<hir::DatabaseIdx> {
+    self.sources.get(idx).copied()
+  }
+
+  /// Notes that `idx` was checked from `hir`, unless it was already noted from another.
+  pub(crate) fn note_source(&mut self, idx: TypedDatabaseIdx, hir: hir::DatabaseIdx) {
+    self.sources.entry(idx).or_insert(hir);
   }
 
   /// What `call` calls, as written, when its `def` is the function that was found to be.

@@ -294,7 +294,11 @@ fn rewrite_block(
   let mut live: HashSet<Var> = live_out;
   // Built back to front, then reversed.
   let mut rev: Vec<Inst> = Vec::new();
-  let inst = |op: Op| Inst { dest: None, op };
+  let inst = |op: Op| Inst {
+    dest: None,
+    op,
+    at: None,
+  };
 
   // The terminator consumes what it returns or passes along.
   let consumed: Vec<Var> = match &block.term {

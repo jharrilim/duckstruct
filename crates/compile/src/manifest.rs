@@ -93,6 +93,8 @@ impl Profile {
 struct ProfileSettings {
   /// `"none"` or `"full"`.
   optimize: Option<String>,
+  /// `"none"` or `"lines"`: debug info (line tables) for debuggers and profilers.
+  debug: Option<String>,
 }
 
 /// The `[profile]` sections.
@@ -165,20 +167,43 @@ impl Manifest {
     }
   }
 
-  /// How much a build for `profile` optimizes: what its `[profile.<name>]` section's
-  /// `optimize` says, or the profile's default. Or what's wrong with the section.
-  pub fn opt_level(&self, profile: Profile) -> Result<OptLevel, String> {
+  /// The `[profile.<name>]` section for `profile`, if there is one, or what's wrong with
+  /// the sections.
+  fn profile_settings(&self, profile: Profile) -> Result<Option<ProfileSettings>, String> {
     let Some(section) = &self.profile else {
-      return Ok(profile.default_opt_level());
+      return Ok(None);
     };
     let sections: ProfileSections = section
       .clone()
       .try_into()
       .map_err(|e: toml::de::Error| format!("Invalid [profile] section: {}", e.message()))?;
-    let settings = match profile {
+    Ok(match profile {
       Profile::Dev => sections.dev,
       Profile::Release => sections.release,
-    };
+    })
+  }
+
+  /// Whether a build for `profile` has debug info: whether its `[profile.<name>]` section's
+  /// `debug` is `"lines"` (it's `"none"` by default). Or what's wrong with the section.
+  pub fn debug_info(&self, profile: Profile) -> Result<bool, String> {
+    match self
+      .profile_settings(profile)?
+      .and_then(|s| s.debug)
+      .as_deref()
+    {
+      None | Some("none") => Ok(false),
+      Some("lines") => Ok(true),
+      Some(other) => Err(format!(
+        "Invalid [profile.{}] section: `debug` is \"none\" or \"lines\", not {other:?}",
+        profile.as_str()
+      )),
+    }
+  }
+
+  /// How much a build for `profile` optimizes: what its `[profile.<name>]` section's
+  /// `optimize` says, or the profile's default. Or what's wrong with the section.
+  pub fn opt_level(&self, profile: Profile) -> Result<OptLevel, String> {
+    let settings = self.profile_settings(profile)?;
     match settings.and_then(|s| s.optimize) {
       None => Ok(profile.default_opt_level()),
       Some(level) => level

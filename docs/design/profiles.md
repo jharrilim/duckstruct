@@ -79,6 +79,11 @@ often at both. What does differ:
   optimized module (`module::uses`), and at dev level a call O2 would have deleted still
   counts. api-server links the same ones at both.
 
+## Debug info
+
+Either profile can have DWARF line tables, with `--debug` or `debug = "lines"` in its
+section: see [debug-info.md](debug-info.md).
+
 ## Later
 
 - A pass of the program suite at the dev level, comparing output and status but not

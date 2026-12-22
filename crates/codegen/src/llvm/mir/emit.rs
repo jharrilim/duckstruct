@@ -34,6 +34,17 @@ pub(crate) fn build_module<'ctx>(
 ) -> Result<Module<'ctx>, String> {
   let module = context.create_module("main");
   let builder = context.create_builder();
+  // Line tables, when debug info is being written: the program has places then.
+  let debug = (!program.files.is_empty()).then(|| {
+    let optimized = generator.opt_level != crate::OptLevel::None;
+    crate::llvm::debug::Emitting::new(
+      context,
+      &module,
+      &program.files,
+      program.main_file,
+      optimized,
+    )
+  });
   // `"count: " + n` needs numbers as strings.
   let number_text = program
     .functions
@@ -208,6 +219,8 @@ pub(crate) fn build_module<'ctx>(
     functions: &functions,
     coroutine: RefCell::new(None),
     uses_tasks,
+    debug: debug.as_ref(),
+    source_names: &program.source_names,
   };
   for f in &program.functions {
     emitter.function(f, functions[&f.name], false)?;
@@ -218,6 +231,9 @@ pub(crate) fn build_module<'ctx>(
       emitter.main_starting(top, &program.main, main)?;
     }
     None => emitter.function(&program.main, main, true)?,
+  }
+  if let Some(debug) = debug {
+    debug.finish(&module);
   }
   Ok(module)
 }
@@ -257,6 +273,10 @@ struct Emitter<'a, 'ctx> {
   coroutine: RefCell<Option<Coroutine<'ctx>>>,
   /// Whether the program has tasks, so `main` runs the scheduler at the end.
   uses_tasks: bool,
+  /// The debug info being written, if it is.
+  debug: Option<&'a crate::llvm::debug::Emitting<'ctx>>,
+  /// Each function's name in the source, by its LLVM name.
+  source_names: &'a HashMap<String, String>,
 }
 
 /// Blocks reachable from the entry, each after every block that dominates it (reverse
@@ -294,6 +314,25 @@ impl<'ctx> Emitter<'_, 'ctx> {
     let context = self.context;
     let builder = self.builder;
     let order = reverse_postorder(func);
+    // Where it's written, for debug info: its body's place, or the first of its code's.
+    let described = self.debug.and_then(|debug| {
+      let at = func
+        .at
+        .or_else(|| func.blocks.iter().flat_map(|b| &b.insts).find_map(|i| i.at))?;
+      let llvm_name = llvm.get_name().to_string_lossy().into_owned();
+      // As it's written: `json::parse` for a module's (`json/parse` in backtraces). A name
+      // with a space, `a closure`, is no name a debugger can be given: it's the LLVM name.
+      let name = match self.source_names.get(&llvm_name) {
+        Some(name) if !name.contains(' ') && !is_main => name.replace('/', "::"),
+        _ => llvm_name,
+      };
+      let described = debug.describe(llvm, &name, at);
+      Some((debug, described))
+    });
+    match &described {
+      Some((debug, f)) => builder.set_current_debug_location(debug.location(context, f, f.at())),
+      None => builder.unset_current_debug_location(),
+    }
     // A coroutine starts in a block of its own: its task and frame, then the body.
     let coro_entry = func
       .coroutine
@@ -358,6 +397,9 @@ impl<'ctx> Emitter<'_, 'ctx> {
       let block = func.block(*id);
       builder.position_at_end(blocks[id]);
       for inst in &block.insts {
+        if let (Some((debug, f)), Some(at)) = (&described, inst.at) {
+          builder.set_current_debug_location(debug.location(context, f, at));
+        }
         let v = self.op(func, &inst.op, inst.dest, &values)?;
         if let (Some(dest), Some(v)) = (inst.dest, v) {
           values.insert(dest, v);
