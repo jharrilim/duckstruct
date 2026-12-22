@@ -86,10 +86,12 @@ pub(crate) fn build_module<'ctx>(
     } else {
       generator.kind_type(f.ret, context)
     };
-    functions.insert(
-      f.name.clone(),
-      module.add_function(&f.name, ret.fn_type(&params, false), None),
-    );
+    let function = module.add_function(&f.name, ret.fn_type(&params, false), None);
+    // One C calls: narrow values widened as C's calling convention says.
+    if let Some((params, ret)) = program.c_functions.get(&f.name) {
+      crate::llvm::ffi::widen(context, function, params, *ret);
+    }
+    functions.insert(f.name.clone(), function);
   }
   // It takes the program's arguments if something reads them.
   let reads_arguments = program
@@ -520,6 +522,21 @@ impl<'ctx> Emitter<'_, 'ctx> {
           let v = e(builder.build_load(ty, ptr, name))?;
           e(builder.build_call(drop, &[v.into()], ""))?;
         }
+      }
+      // What C kept (a callback's captures) is let go, as it would be if C let go of it.
+      if let Some(release) = self.module.get_function("ds_ffi_keep").map(|_| {
+        self
+          .module
+          .get_function("ds_ffi_release_kept")
+          .unwrap_or_else(|| {
+            self.module.add_function(
+              "ds_ffi_release_kept",
+              context.void_type().fn_type(&[], false),
+              None,
+            )
+          })
+      }) {
+        e(builder.build_call(release, &[], ""))?;
       }
       e(builder.build_call(report, &[], ""))?;
     }
@@ -1481,6 +1498,63 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
       // An `i64` either way.
       Op::SameBits(v) => Some(value(v)),
+      Op::CallbackAddress(name) => {
+        let f = self
+          .functions
+          .get(name)
+          .copied()
+          .ok_or_else(|| format!("MIR: the address of unknown function {}", name))?;
+        Some(
+          e(builder.build_ptr_to_int(
+            f.as_global_value().as_pointer_value(),
+            context.i64_type(),
+            "callback",
+          ))?
+          .into(),
+        )
+      }
+      Op::CallbackContext(address, boxed) => {
+        let inner = self
+          .generator
+          .kind_type(self.generator.box_inner(*boxed), context);
+        let at = e(builder.build_int_to_ptr(
+          value(address).into_int_value(),
+          context.ptr_type(inkwell::AddressSpace::default()),
+          "context",
+        ))?;
+        Some(e(builder.build_load(inner, at, "captures"))?)
+      }
+      Op::KeepCallback(bx) => {
+        // Counted once more for C, which keeps it; with the memory report on, released
+        // when the program ends, so what it captured isn't counted as live.
+        let kind = func.kind(*bx);
+        let rc = self.rc();
+        let dup = rc
+          .dup(kind)?
+          .ok_or("MIR: a kept callback's captures that aren't counted")?;
+        e(builder.build_call(dup, &[value(bx).into()], ""))?;
+        if self.generator.memory_report() {
+          let drop = rc
+            .drop(kind)?
+            .ok_or("MIR: a kept callback's captures that aren't counted")?;
+          let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
+          let keep = module.get_function("ds_ffi_keep").unwrap_or_else(|| {
+            let ty = context
+              .void_type()
+              .fn_type(&[ptr_t.into(), ptr_t.into()], false);
+            module.add_function("ds_ffi_keep", ty, None)
+          });
+          e(builder.build_call(
+            keep,
+            &[
+              value(bx).into(),
+              drop.as_global_value().as_pointer_value().into(),
+            ],
+            "",
+          ))?;
+        }
+        None
+      }
       Op::CMemory { size, align } => {
         let c = crate::llvm::net::Net {
           generator: self.generator,

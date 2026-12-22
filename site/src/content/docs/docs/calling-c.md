@@ -77,6 +77,7 @@ one it declares.
 | `Option<Ptr<T>>` | `T *` that may be NULL | both |
 | `Name`, a `struct` of the block | `const struct name *` to a copy, borrowed for the call | in |
 | `Buffer<T>` | `T *` to the buffer's memory, borrowed for the call | in |
+| a function, for `extern f(...)` | a C function pointer, C's [while the call runs](#callbacks) | in |
 
 A `number` has no width in C, so it can't cross: write the C type's width. Neither can `f16`
 or `bf16`. A literal argument takes the parameter's type, as it would in any call.
@@ -335,6 +336,62 @@ a pointer to its first value, and its length is another argument, as C expects. 
 give one back, and mustn't keep the pointer after the call returns.
 
 Not yet: unions, bitfields, packed structs, and C keeping a buffer after the call.
+
+## Callbacks
+
+A C function that calls back takes a C function pointer: declare that parameter
+`extern f(...)`, with the types C calls it with and what it gives back, and give it a
+Duckstruct function.
+
+```duckstruct
+extern "c" {
+  f qsort(base: Buffer<i32>, count: u64, size: u64, compare: extern f(Ptr<i32>, Ptr<i32>): i32)
+}
+
+let values = Buffer::filled(0i32, 4)
+for (i, v) in [3, 1, 4, 2].enumerate() { values.set(i as i64, v) }
+qsort(values, 4, 4, f(a: Ptr<i32>, b: Ptr<i32>) = unsafe { a.read() - b.read() })
+print(values.to_array()) // [1, 2, 3, 4]
+```
+
+What C calls it with is copied in, as what a C function gives back is: a number type, a
+`boolean`, a `string` or `Option<string>`, a `Ptr` or `Option<Ptr>`, or a
+[struct of the block](#structs-and-buffers) by pointer. A `type`'s handle isn't one: C would
+give the same pointer again, so take a `Ptr` to the `type`. What it gives C back is a number
+type, a `boolean`, a `Ptr` or `Option<Ptr>`, or nothing. A `string` is an error, since it
+would be gone when the callback returns.
+
+The function runs while C waits for it, so it can't `await`. If it stops the program, the
+program stops there: nothing unwinds through C.
+
+### What it captures
+
+C is given a function's address alone. So a function that captures values (its function's
+locals or parameters) can be given only to a C function that hands a pointer back to the
+callback, as most do (`void *user_data`). Declare that pointer `context`, in the C function's
+parameters and in the callback's, where C has them. The caller doesn't give it: Duckstruct
+does, a pointer to what the function captured.
+
+```duckstruct nocheck
+extern "c" from "bell" {
+  f bell_on_ring(listener: keep extern f(context, i32), data: context)
+}
+
+f listen(name: string) = bell_on_ring(f(n: i32) = print("${name} rang ${n}"))
+```
+
+A function that captures something, given where there's no `context`, is a compile error
+that names what it captured. A top-level `let` isn't captured, so a function that uses one
+needs no `context`.
+
+### How long C may call it
+
+A callback is C's to call while the call it was given to runs, on the thread that made it.
+C calling it after that stops the program with a message.
+
+When C keeps it, to call later (a button's click, a timer), write `keep` before
+`extern f`. What it captured is then kept until the program ends, and C may call it on a
+thread that gave C a callback to keep.
 
 ## Libraries
 

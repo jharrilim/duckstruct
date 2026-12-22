@@ -1060,12 +1060,18 @@ impl TyCheck {
           .iter()
           .map(|p| crate::typed_hir::ForeignArg {
             name: p.name.clone(),
-            value: (p.mode != hir::ForeignMode::Out)
+            // (An `out` gives no value, nor does the `context` Duckstruct gives.)
+            value: (p.mode != hir::ForeignMode::Out && p.c != hir::CType::Context)
               .then(|| self.infer_variable_ref(scope, &p.name)),
             c: p.c,
             mode: p.mode,
             type_name: p.type_name(),
-            ty: self.resolve_type(&p.ty, module_map),
+            // (`context` names no type: Duckstruct gives it.)
+            ty: if p.c == hir::CType::Context {
+              Ty::Generic
+            } else {
+              self.resolve_type(&p.ty, module_map)
+            },
           })
           .collect();
         let ret_ty = match ret_ty {

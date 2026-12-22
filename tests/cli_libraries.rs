@@ -148,6 +148,86 @@ free(two)
   );
 }
 
+const BELL_C: &str = r#"#include <stdint.h>
+#include <stddef.h>
+static void (*heard)(void *, int32_t);
+static void *heard_data;
+void bell_on_ring(void (*listener)(void *, int32_t), void *data) { heard = listener; heard_data = data; }
+void bell_ring(int32_t times) { for (int32_t i = 1; i <= times; i++) if (heard) heard(heard_data, i); }
+static int32_t (*later)(int32_t);
+int32_t bell_apply(int32_t (*apply)(int32_t), int32_t x) { later = apply; return apply(x); }
+int32_t bell_apply_again(int32_t x) { return later(x); }
+"#;
+
+const BELL_DS: &str = r#"extern "c" from "bell" {
+  f bell_on_ring(listener: keep extern f(context, i32), data: context)
+  f bell_ring(times: i32)
+  f bell_apply(apply: extern f(i32): i32, x: i32): i32
+  f bell_apply_again(x: i32): i32
+}
+"#;
+
+/// A callback C keeps (`keep`) is called after the call that gave it, with what it
+/// captured; one C was only lent stops the program when C calls it after.
+#[test]
+fn a_callback_c_keeps_and_one_it_was_lent() {
+  let dir = tempfile::tempdir().unwrap();
+  let main = format!(
+    "{BELL_DS}{}",
+    r#"f listen(name: string) = bell_on_ring(f(n: i32) = print("${name} ${n}"))
+listen("ding" + "!")
+bell_ring(2)
+print("between")
+bell_ring(1)
+print(bell_apply(f(x: i32) = x * 2, 21))
+print(bell_apply_again(5))
+"#
+  );
+  let root = project(
+    dir.path(),
+    "[libraries.bell]\nsources = [\"c/bell.c\"]\n",
+    &[("c/bell.c", BELL_C), ("src/main.ds", &main)],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(
+    text(&out.stdout),
+    "ding! 1\nding! 2\nbetween\nding! 1\n42\n"
+  );
+  let stderr = text(&out.stderr);
+  assert!(
+    stderr.contains(
+      "C called the callback given to `bell_apply` as `apply` after the call it was given to returned, or on another thread: declare it `keep` if C keeps it"
+    ) && stderr.contains("in bell_apply_again"),
+    "{}",
+    stderr
+  );
+  assert_eq!(out.status.code(), Some(1));
+}
+
+/// A callback that captures something can't be given without a `context` to carry it.
+#[test]
+fn a_callback_capturing_without_a_context() {
+  let dir = tempfile::tempdir().unwrap();
+  let main = format!(
+    "{BELL_DS}{}",
+    "f times(by: i32) = bell_apply(f(x: i32) = x * by, 2)\nprint(times(3))\n"
+  );
+  let root = project(
+    dir.path(),
+    "[libraries.bell]\nsources = [\"c/bell.c\"]\n",
+    &[("c/bell.c", BELL_C), ("src/main.ds", &main)],
+  );
+  let out = ds(&root, &["run"]);
+  assert!(
+    text(&out.stderr).contains(
+      "the function given to `bell_apply` as `apply` captures `by`, which C has nowhere to keep: give it a function that captures nothing, or declare a `context` for C to hand back"
+    ),
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(!out.status.success());
+}
+
 /// Its source is compiled the first time; the next build is the same build, until a header
 /// it includes changes.
 #[test]

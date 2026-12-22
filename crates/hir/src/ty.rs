@@ -21,6 +21,14 @@ pub enum TypeExpr {
     params: Vec<TypeExpr>,
     ret: Option<Box<TypeExpr>>,
   },
+  /// `extern f(Type, ...): Type`: a C function pointer, only for a C function's parameter
+  /// (docs/design/ffi.md, phase 3). A parameter named `context` is the pointer C hands
+  /// back, which the function never sees.
+  CFunction {
+    params: Vec<TypeExpr>,
+    ret: Option<Box<TypeExpr>>,
+    span: TextRange,
+  },
   /// `Type | Type | ...`: a value of any of these types.
   Union(Vec<TypeExpr>),
   /// `(Type, Type)`: a tuple's elements' types, in order.
@@ -30,10 +38,27 @@ pub enum TypeExpr {
 }
 
 impl TypeExpr {
+  /// Whether it's `context`: in a C function pointer's parameters, or a C function's, the
+  /// pointer C hands the callback back.
+  pub fn is_context(&self) -> bool {
+    matches!(self, TypeExpr::Named { path, args, .. } if args.is_empty() && path.len() == 1 && path[0] == "context")
+  }
+
+  /// The Duckstruct function type of a C function pointer's: its parameters but `context`.
+  pub fn c_function_as_function(&self) -> Option<TypeExpr> {
+    let TypeExpr::CFunction { params, ret, .. } = self else {
+      return None;
+    };
+    Some(TypeExpr::Function {
+      params: params.iter().filter(|p| !p.is_context()).cloned().collect(),
+      ret: ret.clone(),
+    })
+  }
+
   /// Where it's written, for a named type (others don't keep theirs).
   pub fn span(&self) -> Option<TextRange> {
     match self {
-      TypeExpr::Named { span, .. } => Some(*span),
+      TypeExpr::Named { span, .. } | TypeExpr::CFunction { span, .. } => Some(*span),
       _ => None,
     }
   }
@@ -51,6 +76,11 @@ impl TypeExpr {
       Some(A::Shape(s)) => {
         Self::Shape(s.fields().map(|(name, t)| (name, Self::lower(t))).collect())
       }
+      Some(A::Function(f)) if f.is_extern() => Self::CFunction {
+        params: f.params().map(|t| Self::lower(Some(t))).collect(),
+        ret: f.ret().map(|t| Box::new(Self::lower(Some(t)))),
+        span: f.span(),
+      },
       Some(A::Function(f)) => Self::Function {
         params: f.params().map(|t| Self::lower(Some(t))).collect(),
         ret: f.ret().map(|t| Box::new(Self::lower(Some(t)))),

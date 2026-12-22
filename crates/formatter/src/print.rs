@@ -619,7 +619,19 @@ impl Printer<'_> {
         .iter()
         .position(|p| p.kind() == SyntaxKind::RightParenthesis)
         .map_or(parts.len(), |i| i + 1);
-      let mut docs = vec![self.part(&parts[0]), self.list(&parts[1..close], BRACKETS)];
+      // A C function pointer's, `extern f(...)`, has its `extern` first.
+      let start = match &parts[0] {
+        SyntaxElement::Token(t) if t.kind() == SyntaxKind::Identifier => 1,
+        _ => 0,
+      };
+      let mut docs: Vec<Doc> = parts[..start]
+        .iter()
+        .flat_map(|p| [self.part(p), text(" ")])
+        .collect();
+      docs.extend([
+        self.part(&parts[start]),
+        self.list(&parts[start + 1..close], BRACKETS),
+      ]);
       docs.extend(parts[close..].iter().map(|p| self.part(p)));
       return concat(docs);
     }

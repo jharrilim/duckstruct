@@ -146,6 +146,9 @@ impl Display for Op {
       Op::ForeignLoad(a, _) => write!(f, "foreign_load {}", a),
       Op::SameBits(a) => write!(f, "same_bits {}", a),
       Op::CMemory { size, align } => write!(f, "c_memory {} align {}", size, align),
+      Op::CallbackAddress(name) => write!(f, "callback_address {}", name),
+      Op::CallbackContext(v, boxed) => write!(f, "callback_context {} box#{}", v, boxed),
+      Op::KeepCallback(v) => write!(f, "keep_callback {}", v),
       Op::CLoad(a, offset, c) => write!(f, "c_load {}+{} {:?}", a, offset, c),
       Op::CStore(a, offset, c, v) => write!(f, "c_store {}+{} {:?} {}", a, offset, c, v),
       Op::CArrayOut(a, offset, t, n) => {

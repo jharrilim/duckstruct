@@ -886,8 +886,8 @@ impl Renamer<'_> {
           self.ty(t);
         }
       }
-      TypeExpr::Function { params, ret } => {
-        for p in params {
+      TypeExpr::Function { params, ret } | TypeExpr::CFunction { params, ret, .. } => {
+        for p in params.iter_mut().filter(|p| !p.is_context()) {
           self.ty(p);
         }
         if let Some(r) = ret {

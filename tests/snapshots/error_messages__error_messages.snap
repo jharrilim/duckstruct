@@ -2429,3 +2429,73 @@ error[ffi::declaration]: what `make` gives can't come back from C: a `Buffer` is
   |             ^^^^^^^^^^ not a C type
 
 error: could not compile `main.ds` due to 1 error
+
+
+==== `keep` on what isn't a C function pointer
+error[ffi::declaration]: `keep` on parameter `n` of `watch`, which isn't a C function pointer
+ --> main.ds:2:14
+  |
+2 |   f watch(n: keep i32)
+  |              ^^^^ `keep` is for an `extern f(...)` that C holds on to after the call
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== `out` on a C function pointer
+error[ffi::declaration]: `out` on parameter `listener` of `watch`
+ --> main.ds:2:21
+  |
+2 |   f watch(listener: out extern f(i32))
+  |                     ^^^ a C function pointer is given, not taken or filled in
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a `context` no callback takes
+error[ffi::declaration]: `watch` has a `context` that no C function pointer of it takes
+ --> main.ds:2:42
+  |
+2 |   f watch(listener: extern f(i32), data: context)
+  |                                          ^^^^^^^ a `context` is for an `extern f(..., context)` parameter's captures
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a callback taking a `context` its function doesn't have
+error[ffi::declaration]: parameter `listener` of `watch` takes a `context` the function doesn't
+ --> main.ds:2:21
+  |
+2 |   f watch(listener: extern f(context, i32))
+  |                     ^^^^^^^^^^^^^^^^^^^^^^ the C function needs a `context` parameter too, for C to hand back
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a callback giving C a string
+error[ffi::declaration]: the callback `namer` would give C a `string`
+ --> main.ds:2:37
+  |
+2 |   f name_with(namer: extern f(i32): string)
+  |                                     ^^^^^^ it'd be gone when the callback returns: give a `Ptr<u8>` that C frees
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a callback given a handle
+error[ffi::declaration]: the C function pointer `visit` is given a handle, which C would give again
+ --> main.ds:3:31
+  |
+3 |   f each_file(visit: extern f(File))
+  |                               ^^^^ take a `Ptr` to the `type` instead: the handle C gave first is the one to use
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a C function pointer's type outside a C function's parameter
+error[ffi::declaration]: a C function pointer's type is only for a C function's parameter
+ --> main.ds:1:15
+  |
+1 | let callback: extern f(i32) = f(n: i32) = print(n)
+  |               ^^^^^^^^^^^^^ `extern f(...)`, which C calls back
+
+error: could not compile `main.ds` due to 1 error

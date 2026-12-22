@@ -207,6 +207,7 @@ fn verify_catches_values_of_another_layout() {
       functions: Vec::new(),
       main: b.finish(),
       source_names: Default::default(),
+      c_functions: Default::default(),
     };
     super::verify_program(&program, &generator)
   };

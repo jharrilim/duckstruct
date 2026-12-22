@@ -339,7 +339,9 @@ fn check(
         .iter()
         .try_for_each(|t| check(db, names, t, writes, seen))
     }
-    TypeExpr::Function { .. } => Err(Problem::Leaf("a function".to_string())),
+    TypeExpr::Function { .. } | TypeExpr::CFunction { .. } => {
+      Err(Problem::Leaf("a function".to_string()))
+    }
     // A tuple is an array of so many elements.
     TypeExpr::Tuple(elements) => elements
       .iter()
@@ -409,7 +411,9 @@ impl Gen<'_> {
           _ => format!("({})", elements.join(", ")),
         }
       }
-      TypeExpr::Function { .. } | TypeExpr::Missing => "Json".to_string(),
+      TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => {
+        "Json".to_string()
+      }
     }
   }
 
@@ -494,7 +498,9 @@ impl Gen<'_> {
         let k = self.tuple(ty, elements);
         format!("__ds_json_tup{}({}, {})", k, v, at)
       }
-      TypeExpr::Function { .. } | TypeExpr::Missing => format!("Result::Ok {{ value: {} }}", v),
+      TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => {
+        format!("Result::Ok {{ value: {} }}", v)
+      }
     }
   }
 
@@ -753,7 +759,9 @@ pub f __ds_json_from{k}(j: Json, at: string): Result<__ds_jt{k}, JsonError> = ma
           .collect();
         format!("Json::Array {{ items: [{}] }}", items.join(", "))
       }
-      TypeExpr::Function { .. } | TypeExpr::Missing => "Json::Null".to_string(),
+      TypeExpr::Function { .. } | TypeExpr::CFunction { .. } | TypeExpr::Missing => {
+        "Json::Null".to_string()
+      }
     }
   }
 

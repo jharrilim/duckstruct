@@ -7,7 +7,8 @@ parameters; `Ptr` read in `unsafe` with `text()`, `text(n)` and `bytes(n)`; and 
 own `opaque struct`s; and `[libraries]`, linked when a file names them (see
 site/src/content/docs/docs/calling-c.md). Phase 2 added C-layout `struct`s in an `extern`
 block, given by pointer and filled through `out`; `Buffer<T>`; and `read`, `write` and
-`offset` on a `Ptr` (#162).
+`offset` on a `Ptr` (#162). Phase 3a added callbacks: a Duckstruct function given as an
+`extern f(...)`, with `context` for its captures and `keep` for one C holds on to (#17).
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -304,10 +305,22 @@ framework = "OpenGL"
      `T`'s, so a generic body given one is lowered for what it's to.
    - Unions, bitfields, packed structs and C keeping a buffer after the call wait.
 3. **Function pointers.**
-   - C calling Duckstruct (#17): a top-level function that captures nothing, as an
-     `extern f(...)` value. It runs synchronously and can't `await`. Called from a thread
-     other than the one that called into C, it stops the program with a message, since
-     counts aren't atomic.
+   - C calling Duckstruct (#17), built in 3a. A parameter typed `extern f(...)` takes a
+     Duckstruct function. Natively, each function value given as each signature gets a
+     trampoline: a C-ABI function that checks it may be called, converts what C gives it the
+     way a C function's result is converted, calls the function, and converts its result
+     the way an argument is.
+     - It runs synchronously: one that awaits doesn't fit the parameter's type.
+     - A function that captures nothing is its address alone. One that captures needs a
+       `context`, declared where C has it in the C function's parameters and the
+       callback's: Duckstruct gives a box of the captures there, and the trampoline reads
+       them back. Without one, a capturing function is a compile error naming what it
+       captured (from the native backend, which knows a closure's captures).
+     - It's lent for the call: a thread-local count of the calls lending callbacks says
+       whether C may call one, so C calling it after, or on another thread, stops the
+       program with a message. `keep` keeps the box (counted once more) until the program
+       ends, released then with the memory report on, and lets it be called on a thread
+       that gave C one to keep.
    - Calling through a function pointer, and through tables of them (ONNX Runtime: #24), in
      `unsafe`.
    - Loading a library while running (`dlopen`: #48).

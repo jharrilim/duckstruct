@@ -273,6 +273,7 @@ fn result_is_borrowed(op: &Op) -> bool {
       | Op::LoadGlobal(_)
       | Op::UnionMember(..)
       | Op::Unbox(_)
+      | Op::CallbackContext(..)
       | Op::Await(_)
       | Op::TaskResult(_)
       | Op::AwaitBlocking(_)

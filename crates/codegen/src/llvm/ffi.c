@@ -8,6 +8,46 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Callbacks (docs/design/ffi.md, phase 3). A callback is C's to call while the call it was
+   given to runs, on that call's thread: `lent` counts those calls on this thread. One C
+   keeps is called on a thread that handed C one to keep. */
+static _Thread_local int64_t lent;
+static _Thread_local int kept_here;
+
+void ds_ffi_lend(int64_t by) { lent += by; }
+
+void ds_ffi_kept_here(void) { kept_here = 1; }
+
+/* Whether C may call a callback here, now: a kept one, or one lent for a call. */
+bool ds_ffi_called_back(bool kept) { return kept ? kept_here : lent > 0; }
+
+/* Kept callbacks' captures, with what releases each: released when the program ends, when
+   the memory report is on, so it counts what the program itself didn't let go. */
+static struct kept_box {
+  void *box;
+  void (*drop)(void *);
+} *kept;
+static size_t kept_count, kept_room;
+
+void ds_ffi_keep(void *box, void (*drop)(void *)) {
+  if (kept_count == kept_room) {
+    kept_room = kept_room ? kept_room * 2 : 8;
+    kept = realloc(kept, kept_room * sizeof *kept);
+    if (!kept) {
+      fputs("out of memory\n", stderr);
+      exit(1);
+    }
+  }
+  kept[kept_count++] = (struct kept_box){box, drop};
+}
+
+void ds_ffi_release_kept(void) {
+  for (size_t i = 0; i < kept_count; i++) kept[i].drop(kept[i].box);
+  free(kept);
+  kept = NULL;
+  kept_count = kept_room = 0;
+}
+
 /* A counted block holding a copy of `text`, then a NUL: defined by the program. */
 extern void *ds_ffi_block(const char *text, int64_t length);
 

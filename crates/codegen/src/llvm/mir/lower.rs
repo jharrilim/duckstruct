@@ -130,6 +130,11 @@ struct Lowerer<'g, 't> {
   block_methods: HashMap<TypedDatabaseIdx, Kind>,
   /// The source name of each version lowered, by LLVM name (see `Program::source_names`).
   source_names: HashMap<String, String>,
+  /// The trampoline C calls for each function value (by its shape) given as each callback
+  /// signature (by its number): its LLVM name.
+  trampolines: HashMap<(usize, u32), String>,
+  /// Those trampolines' C parameters and results (see `Program::c_functions`).
+  c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -281,6 +286,8 @@ fn lower_with<'g>(
     let_go: HashSet::new(),
     block_methods: HashMap::new(),
     source_names: HashMap::new(),
+    trampolines: HashMap::new(),
+    c_functions: HashMap::new(),
   };
   // Whether any impl in a block uses the block's names.
   let in_blocks = tycheck
@@ -438,6 +445,7 @@ fn lower_with<'g>(
     functions: lowerer.functions,
     main,
     source_names: lowerer.source_names,
+    c_functions: lowerer.c_functions,
   })
 }
 
@@ -5839,9 +5847,37 @@ impl Lowerer<'_, '_> {
           continue;
         }
         let v = self.expr(b, &value, scope)?;
+        if let CType::Callback(index) = arg.c {
+          // A function value as a C function pointer, and its captures for the `context`.
+          let (address, context) = self.callback_arg(b, v, index, arg, symbol)?;
+          vars[i] = Some((address, arg.c, false));
+          if let Some(context) = context {
+            if let Some(at) = args.iter().position(|a| a.c == CType::Context) {
+              vars[at] = Some((context, CType::Context, false));
+            }
+          }
+          continue;
+        }
         let v = self.as_c(b, v, arg, symbol)?;
         vars[i] = Some((v, arg.c, false));
       }
+    }
+    // Callbacks C may call while this call runs, on this thread; and one C keeps is called
+    // on a thread that gave one to keep.
+    let lends = args.iter().any(
+      |a| matches!(a.c, CType::Callback(i) if !self.generator.tycheck().hir_db.callback(i).keep),
+    );
+    if args.iter().any(
+      |a| matches!(a.c, CType::Callback(i) if self.generator.tycheck().hir_db.callback(i).keep),
+    ) {
+      b.emit_void(Op::Foreign {
+        symbol: "ds_ffi_kept_here".to_string(),
+        args: vec![],
+        ret: CType::Nothing,
+      });
+    }
+    if lends {
+      self.lend(b, 1);
     }
     let mut slots = Vec::new();
     for (i, arg) in args.iter().enumerate() {
@@ -5863,15 +5899,19 @@ impl Lowerer<'_, '_> {
       args: vars.into_iter().flatten().collect(),
       ret,
     };
-    let result = match ret {
+    let raw = match ret {
       CType::Nothing | CType::Str | CType::Bytes | CType::Array(_) | CType::HandleId => {
         b.emit_void(call);
         None
       }
-      c => {
-        let raw = b.emit(foreign_kind(c), call);
-        Some(self.out_of_c(b, raw, c, ret_ty, symbol, None)?)
-      }
+      c => Some(b.emit(foreign_kind(c), call)),
+    };
+    if lends {
+      self.lend(b, -1);
+    }
+    let result = match raw {
+      Some(raw) => Some(self.out_of_c(b, raw, ret, ret_ty, symbol, None)?),
+      None => None,
     };
     let mut outs = Vec::with_capacity(slots.len());
     for (slot, arg) in slots {
@@ -5917,6 +5957,219 @@ impl Lowerer<'_, '_> {
         Ok(self.make_object(b, Some(crate::llvm::kinds::TUPLE), fields))
       }
     }
+  }
+
+  /// Counts this thread's C calls given callbacks up or down by `by`.
+  fn lend(&mut self, b: &mut FunctionBuilder, by: i64) {
+    use tycheck::typed_hir::{Num, NumTy};
+    let by = b.emit(Kind::number(NumTy::I64), Op::NumConst(Num::Int(by as _)));
+    b.emit_void(Op::Foreign {
+      symbol: "ds_ffi_lend".to_string(),
+      args: vec![(by, hir::CType::Num(NumTy::I64), false)],
+      ret: hir::CType::Nothing,
+    });
+  }
+
+  /// The function value `f`, given to the C function `symbol` as its parameter `arg`, a
+  /// C function pointer of callback signature `index`: the address of its trampoline, and
+  /// what's for its `context`, if it takes one (a box of its captures, or 0 for none).
+  fn callback_arg(
+    &mut self,
+    b: &mut FunctionBuilder,
+    f: Var,
+    index: u32,
+    arg: &ForeignArg,
+    symbol: &str,
+  ) -> Result<(Var, Option<Var>), String> {
+    let sig = self.generator.tycheck().hir_db.callback(index).clone();
+    let Kind::Func(shape_id) = b.kind(f) else {
+      return Err(format!(
+        "the function given to `{}` as `{}` isn't one function, known where it's given: C is given one function's address",
+        symbol, arg.name
+      ));
+    };
+    let shape = self.generator.func_shape(shape_id);
+    if !shape.captures.is_empty() && !sig.has_context() {
+      let names: Vec<String> = shape
+        .captures
+        .iter()
+        .map(|(n, _)| format!("`{}`", n))
+        .collect();
+      return Err(format!(
+        "the function given to `{}` as `{}` captures {}, which C has nowhere to keep: give it a function that captures nothing, or declare a `context` for C to hand back",
+        symbol,
+        arg.name,
+        names.join(", ")
+      ));
+    }
+    let tycheck = self.generator.tycheck();
+    if let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(&shape.def) {
+      if tycheck.ty_db.contains_await(&fd.body) {
+        return Err(format!(
+          "the function given to `{}` as `{}` awaits, but C waits for a callback to return: a callback can't wait",
+          symbol, arg.name
+        ));
+      }
+    }
+    let name = self.trampoline(shape_id, index, &arg.ty, symbol, &arg.name)?;
+    let address = b.emit(Kind::Int, Op::CallbackAddress(name));
+    if !sig.has_context() {
+      return Ok((address, None));
+    }
+    if shape.captures.is_empty() {
+      return Ok((address, Some(b.emit(Kind::Int, Op::Int(0)))));
+    }
+    let Kind::Boxed(boxed) = self.generator.value_box(b.kind(f)) else {
+      return Err("LLVM backend: a callback's captures without a box".to_string());
+    };
+    let captures = b.emit(Kind::Boxed(boxed), Op::MakeBox { boxed, value: f });
+    if sig.keep {
+      b.emit_void(Op::KeepCallback(captures));
+    }
+    Ok((address, Some(captures)))
+  }
+
+  /// The function C calls for the function value of shape `shape_id` given as a C
+  /// function pointer of callback signature `index`, of type `ty` (its Duckstruct
+  /// function type): it converts what C gives, calls the function, and converts what it
+  /// gives back. Lowered the first time; its LLVM name.
+  fn trampoline(
+    &mut self,
+    shape_id: usize,
+    index: u32,
+    ty: &Ty,
+    symbol: &str,
+    param: &str,
+  ) -> Result<String, String> {
+    use hir::CType;
+    if let Some(name) = self.trampolines.get(&(shape_id, index)) {
+      return Ok(name.clone());
+    }
+    let sig = self.generator.tycheck().hir_db.callback(index).clone();
+    let shape = self.generator.func_shape(shape_id);
+    let name = format!("ds_callback_{}_{}", shape_id, index);
+    self.trampolines.insert((shape_id, index), name.clone());
+    let (param_tys, ret_ty) = match ty {
+      Ty::Function { params, ret } => (
+        params.clone(),
+        ret.as_deref().cloned().unwrap_or(Ty::Generic),
+      ),
+      _ => (Vec::new(), Ty::Generic),
+    };
+    let raw_kind = |c: CType| match c {
+      CType::Num(t) => Kind::number(t),
+      CType::Bool => Kind::Bool,
+      _ => Kind::Int,
+    };
+    let ret_kind = match sig.ret {
+      CType::Nothing => Kind::Int,
+      c => raw_kind(c),
+    };
+    let what = format!("the callback given to `{}` as `{}`", symbol, param);
+    let func = self.in_own_function(|this| -> Result<Function, String> {
+      let mut b = FunctionBuilder::new(name.clone(), ret_kind);
+      let raws: Vec<Var> = sig
+        .params
+        .iter()
+        .map(|c| b.param(raw_kind(*c), None))
+        .collect();
+      // C calls it only while it's C's to call.
+      let kept = b.emit(Kind::Bool, Op::Bool(sig.keep));
+      let ok = b.emit(
+        Kind::Bool,
+        Op::Foreign {
+          symbol: "ds_ffi_called_back".to_string(),
+          args: vec![(kept, CType::Bool, false)],
+          ret: CType::Bool,
+        },
+      );
+      let (fine, wrong) = (b.block(), b.block());
+      b.branch(ok, (fine, vec![]), (wrong, vec![]));
+      b.switch_to(wrong);
+      let message = if sig.keep {
+        format!(
+          "C called {} on a thread that didn't give C one to keep: Duckstruct's values aren't shared between threads",
+          what
+        )
+      } else {
+        format!(
+          "C called {} after the call it was given to returned, or on another thread: declare it `keep` if C keeps it",
+          what
+        )
+      };
+      let message = this.fail_message(&mut b, &[Piece::Text(&message)]);
+      b.terminate(super::Terminator::Fail(message));
+      b.switch_to(fine);
+      // The function: made again when it captures nothing, read out of its box when it does.
+      let f = match sig.params.iter().position(|c| *c == CType::Context) {
+        Some(at) if !shape.captures.is_empty() => {
+          let Kind::Boxed(boxed) = this.generator.value_box(Kind::Func(shape_id)) else {
+            return Err("LLVM backend: a callback's captures without a box".to_string());
+          };
+          b.emit(Kind::Func(shape_id), Op::CallbackContext(raws[at], boxed))
+        }
+        _ if shape.captures.is_empty() => b.emit(
+          Kind::Func(shape_id),
+          Op::MakeFunc {
+            shape: shape_id,
+            captures: Vec::new(),
+          },
+        ),
+        _ => return Err(format!("LLVM backend: {} has captures and no `context`", what)),
+      };
+      let mut args = Vec::new();
+      let mut tys = param_tys.iter();
+      for (c, raw) in sig.params.iter().zip(&raws) {
+        if *c == CType::Context {
+          continue;
+        }
+        let t = tys.next().cloned().unwrap_or(Ty::Generic);
+        let v = match c {
+          CType::Num(_) | CType::Bool => *raw,
+          CType::Struct => {
+            let field = this.c_field_of(&t)?;
+            let kind = this
+              .generator
+              .kind_from_ty(&t)
+              .ok_or_else(|| format!("LLVM backend: {} is given a `{}`", what, t.written()))?;
+            let null = b.emit(Kind::Bool, Op::IsNull(*raw));
+            let (none, some) = (b.block(), b.block());
+            b.branch(null, (none, vec![]), (some, vec![]));
+            b.switch_to(none);
+            let message = format!("C gave {} NULL for a struct", what);
+            let message = this.fail_message(&mut b, &[Piece::Text(&message)]);
+            b.terminate(super::Terminator::Fail(message));
+            b.switch_to(some);
+            this.c_load(&mut b, *raw, 0, &field, kind, &what)?
+          }
+          c => this.out_of_c(&mut b, *raw, *c, &t, symbol, Some(param))?,
+        };
+        args.push(v);
+      }
+      let result = this.call_with(&mut b, f, args, &ret_ty)?;
+      let back = match sig.ret {
+        CType::Nothing => b.emit(Kind::Int, Op::Int(0)),
+        c => {
+          let given = ForeignArg {
+            name: param.to_string(),
+            value: None,
+            c,
+            mode: hir::ForeignMode::In,
+            type_name: String::new(),
+            ty: ret_ty.clone(),
+          };
+          this.as_c(&mut b, result, &given, symbol)?
+        }
+      };
+      b.ret(back);
+      Ok(b.finish())
+    })?;
+    self
+      .c_functions
+      .insert(name.clone(), (sig.params.clone(), sig.ret));
+    self.source_names.insert(name.clone(), what.clone());
+    self.functions.push(func);
+    Ok(name)
   }
 
   /// A `Ptr`'s or a `Buffer`'s memory (docs/design/ffi.md, phase 2). What's there is told

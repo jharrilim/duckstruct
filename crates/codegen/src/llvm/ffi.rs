@@ -38,6 +38,11 @@ pub(super) const FUNCTIONS: &[&str] = &[
   "ds_ffi_handle_get",
   "ds_ffi_handle_take",
   "ds_ffi_handle_message",
+  "ds_ffi_lend",
+  "ds_ffi_kept_here",
+  "ds_ffi_called_back",
+  "ds_ffi_keep",
+  "ds_ffi_release_kept",
 ];
 
 /// Whether what C gives for `t` is a string or bytes the runtime made with `ds_ffi_block`.
@@ -76,7 +81,9 @@ fn c_type<'ctx>(c: &Net<'_, 'ctx>, t: CType) -> Result<BasicTypeEnum<'ctx>, Stri
     | CType::MadeText
     | CType::MadeBytes
     | CType::Struct
-    | CType::Buffer => c.ptr_t().into(),
+    | CType::Buffer
+    | CType::Callback(_)
+    | CType::Context => c.ptr_t().into(),
     CType::HandleId => ctx.i64_type().into(),
     CType::Nothing => return Err("LLVM backend: nothing can't be given to C".to_string()),
   })
@@ -92,6 +99,26 @@ fn extension(t: CType) -> Option<&'static str> {
   }
 }
 
+/// `function`, which C calls with `params` and has give `ret`: those narrower than 32 bits
+/// marked to be widened, as `call` marks a C function's.
+pub(crate) fn widen<'ctx>(
+  context: &'ctx inkwell::context::Context,
+  function: inkwell::values::FunctionValue<'ctx>,
+  params: &[CType],
+  ret: CType,
+) {
+  let attribute =
+    |name: &str| context.create_enum_attribute(Attribute::get_named_enum_kind_id(name), 0);
+  for (i, t) in params.iter().enumerate() {
+    if let Some(name) = extension(*t) {
+      function.add_attribute(AttributeLoc::Param(i as u32), attribute(name));
+    }
+  }
+  if let Some(name) = extension(ret) {
+    function.add_attribute(AttributeLoc::Return, attribute(name));
+  }
+}
+
 /// A call of the C function `symbol`, with its arguments' values: its result, if it gives
 /// one, a pointer as an `i64`.
 pub(crate) fn call<'ctx>(
@@ -102,7 +129,8 @@ pub(crate) fn call<'ctx>(
   ret: CType,
 ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
   let ctx = c.context;
-  if made(ret, symbol) {
+  // (The runtime's C file is linked whole, and it uses the block helper.)
+  if made(ret, symbol) || symbol.starts_with("ds_ffi_") {
     c.block(BLOCK)?;
   }
   let params = args
@@ -154,8 +182,17 @@ pub(crate) fn call<'ctx>(
     .map(|(v, t, slot)| match t {
       _ if *slot => Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "slot"))?.into()),
       CType::Array(_) => Ok(e(b.build_extract_value(v.into_struct_value(), 0, "elements"))?.into()),
-      CType::Handle | CType::OptionalHandle | CType::Ptr | CType::OptionalPtr | CType::Struct => {
+      CType::Handle
+      | CType::OptionalHandle
+      | CType::Ptr
+      | CType::OptionalPtr
+      | CType::Struct
+      | CType::Callback(_) => {
         Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "address"))?.into())
+      }
+      // A box of a callback's captures, or 0 when it has none.
+      CType::Context if v.is_int_value() => {
+        Ok(e(b.build_int_to_ptr(v.into_int_value(), c.ptr_t(), "context"))?.into())
       }
       _ => Ok((*v).into()),
     })

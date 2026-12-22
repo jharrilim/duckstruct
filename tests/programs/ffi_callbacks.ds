@@ -1,0 +1,52 @@
+// skip-js: C functions need a native build
+// C calling Duckstruct: a function given as a C function pointer. `qsort` and `bsearch`
+// call theirs while they run; `nftw` gives its callback a string; `atexit` keeps its own.
+extern "c" {
+  f qsort(base: Buffer<i32>, count: u64, size: u64, compare: extern f(Ptr<i32>, Ptr<i32>): i32)
+  f bsearch(
+    key: Buffer<i32>,
+    base: Buffer<i32>,
+    count: u64,
+    size: u64,
+    compare: extern f(Ptr<i32>, Ptr<i32>): i32,
+  ): Option<Ptr<i32>>
+  f nftw(path: string, visit: extern f(string, Ptr<u8>, i32, Ptr<u8>): i32, depth: i32, flags: i32): i32
+  f atexit(last: keep extern f()): i32
+}
+
+struct Input { values: [i32], path: string }
+let input = match Input::decode("{\"values\": [5, 3, 9, 1, 7], \"path\": \"/dev/null\"}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { values: [], path: "" },
+}
+
+let values = Buffer::filled(0i32, input.values.length() as i64)
+for (i, v) in input.values.enumerate() { values.set(i as i64, v) }
+let count = values.length() as u64
+
+// A function written where it's given.
+qsort(values, count, 4, f(a: Ptr<i32>, b: Ptr<i32>) = unsafe { a.read() - b.read() })
+print(values.to_array())
+
+// A named one, given by its name.
+f descending(a: Ptr<i32>, b: Ptr<i32>): i32 = unsafe { b.read() - a.read() }
+qsort(values, count, 4, descending)
+print(values.to_array())
+
+// Its result read by C, and what C gives back.
+let key = Buffer::filled(7i32, 1)
+let found = bsearch(key, values, count, 4, descending)
+print(match found { Option::Some { value } => unsafe { value.read() }, Option::None => -1i32 })
+let missing = Buffer::filled(4i32, 1)
+print(bsearch(missing, values, count, 4, descending))
+
+// A string C gives the callback, copied.
+let walked = nftw(input.path, f(path: string, stat: Ptr<u8>, kind: i32, at: Ptr<u8>) = {
+  print("visited ${path}")
+  0i32
+}, 4, 0)
+print(walked)
+
+// One C keeps, and calls when the program ends.
+atexit(f() = print("goodbye"))
+print("end of the top level")
