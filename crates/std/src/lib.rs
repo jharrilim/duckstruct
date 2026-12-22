@@ -589,6 +589,38 @@ mod tests {
     }
   }
 
+  /// A module's own helper called what a prelude item is (`__read`, `__width`) is the
+  /// module's: checked with its other items, so its struct literals find their structs.
+  /// The prelude's methods (`read_u8`, `to_le_bytes`) still call the prelude's.
+  #[test]
+  fn a_module_helper_named_as_a_prelude_item_is_the_modules() {
+    const SOURCE: &str = r#"struct __Doc { at: i32 }
+f __read(x: i32): i32 = {
+  let d = __Doc { at: x }
+  d.at
+}
+f __width(c: string): i32 = {
+  let d = __Doc { at: c.length() }
+  d.at
+}
+pub f read_all(b: bytes): i32 = __read(b.read_u8(0) as i32) + __width("ab") + 1.to_le_bytes().length()
+"#;
+    static MODULE: registry::ModuleDescriptor = registry::ModuleDescriptor {
+      name: "clash",
+      backends: registry::BackendSet::ALL,
+      source: SOURCE,
+      js_source: None,
+      globals: &[],
+      externals: &[],
+    };
+    static WITH_IT: [&registry::ModuleDescriptor; 1] = [&MODULE];
+    for backend in [Backend::Js, Backend::Llvm] {
+      if let Err(message) = build_module_tycheck(&MODULE, backend, &WITH_IT) {
+        panic!("for {:?}: {}", backend, message);
+      }
+    }
+  }
+
   /// A module isn't checked when a program uses it, so this is where its mistakes show.
   #[test]
   fn every_module_checks_without_errors() {

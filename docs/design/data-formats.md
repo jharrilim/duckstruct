@@ -51,7 +51,11 @@ line break, and a field's bytes are always whole characters. Positions are O(1) 
 is one `slice` of the bytes, rather than a string built a character at a time. The reader is
 a loop over the bytes with a small state (0 at a field's start, 1 in a field without quotes,
 2 in quotes, 3 just after a quote in quotes), which takes the state apart before building the
-next, so its arrays grow in place. 3.4 MB of CSV reads in under 0.1 s natively.
+next, so its arrays grow in place. 3.4 MB of CSV reads in under 0.1 s natively. On
+JavaScript, `push` appends in place only onto a loop's own accumulator, written in the loop's
+body (`crates/codegen/src/js/owned.rs`), so a function works out what each byte does
+(`__step`: a field ended, a row, or neither) and the loop's body pushes the fields and rows:
+pushed in functions the loop called, they were copied at each row, and 80,000 rows took 25 s.
 
 ### 3. Strict where a guess would be wrong
 

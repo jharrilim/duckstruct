@@ -474,6 +474,144 @@ fn base64_on_each_javascript_path() {
   }
 }
 
+/// On JavaScript, `push` copies the array unless it can append in place (see
+/// `crates/codegen/src/js/owned.rs`): building one a step at a time that way takes time
+/// quadratic in its length. Each of these, at two sizes, must copy no more than about four
+/// times as many elements at four times the size (quadratic copying is sixteen). The copies
+/// counted are those `Array.prototype.concat` makes, which `push` copies with. (Natively,
+/// `llvm_push_of_a_number_lowered_as_another_grows_in_place` checks the same of `chars`.)
+#[test]
+fn javascript_builds_arrays_in_linear_time() {
+  if !has_node() {
+    return;
+  }
+  // Each program, given `n`; `z` is 0, known only at run time, so the loops run then.
+  type Program = (&'static str, fn(usize) -> String);
+  let programs: [Program; 8] = [
+    ("hex::decode", |n| {
+      format!(
+        "use hex\n{ZERO}match hex::decode(\"ab\".repeat(z + {n})) {{\n\
+         Result::Ok {{ value }} => print(value.length()),\n\
+         Result::Err {{ error }} => print(error.message()),\n}}"
+      )
+    }),
+    ("csv::parse", |n| {
+      format!(
+        "use csv\n{ZERO}match csv::parse(\"a,\\\"b\\\"\\n\".repeat(z + {n})) {{\n\
+         Result::Ok {{ value }} => print(value.length()),\n\
+         Result::Err {{ error }} => print(error.message()),\n}}"
+      )
+    }),
+    ("toml::parse", |n| {
+      format!(
+        "use toml\nuse json::{{ Json }}\n{ZERO}\
+         let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \" = 1\\n\"\n\
+         match toml::parse(\"a = [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys) {{\n\
+         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
+         Result::Err {{ error }} => print(error.message()),\n}}"
+      )
+    }),
+    ("yaml::parse", |n| {
+      format!(
+        "use yaml\nuse json::{{ Json }}\n{ZERO}\
+         let keys = for i in z..z + {n} |\"\"| |s| s + \"k\" + i + \": 1\\n\"\n\
+         let text = \"a:\\n\" + \"  - 1\\n\".repeat(z + {n}) + \"b: [\" + \"1, \".repeat(z + {n}) + \"2]\\n\" + keys\n\
+         match yaml::parse(text) {{\n\
+         Result::Ok {{ value }} => print(json::stringify(value).length()),\n\
+         Result::Err {{ error }} => print(error.message()),\n}}"
+      )
+    }),
+    ("each character's code", |n| {
+      format!(
+        "{ZERO}let codes = for c in \"aé\".repeat(z + {n}).chars() |[]| |acc| acc.push(c.code()).push(0)\n\
+         print(codes.length())"
+      )
+    }),
+    // A fold's accumulator taken apart first: a name for one of its fields stands for it.
+    ("a field by another name", |n| {
+      format!(
+        "struct S {{ out: [number], seen: Map<string, boolean>, n: number }}\n{ZERO}\
+         let s = for i in z..z + {n} |S {{ out: [], seen: [:], n: 0 }}| |acc| {{\n\
+         let {{ out, seen, n }} = acc\n\
+         if seen.get_or(\"\" + i, false) {{ acc }} else {{ S {{ out: out.push(i), seen: seen.set(\"\" + (i % 7), true), n: n + 1 }} }}\n}}\n\
+         print(s.out.length())"
+      )
+    }),
+    // Its length read before the result is made, beside the array going on as it is.
+    ("a length read first", |n| {
+      format!(
+        "struct S {{ out: [number], at: number }}\n{ZERO}\
+         let s = for i in z..z + {n} |S {{ out: [], at: 0 }}| |acc| {{\n\
+         let {{ out }} = acc\n\
+         if i % 1000 == 999 {{ let k = out.length(); S {{ out, at: k }} }} else {{ S {{ out: out.push(i), at: acc.at }} }}\n}}\n\
+         print(s.out.length() + s.at)"
+      )
+    }),
+    ("a state loop's", |n| {
+      format!(
+        "struct S {{ items: [number], at: number }}\n{ZERO}\
+         let s = while c.at < z + {n} |S {{ items: [], at: 0 }}| |c| {{ let {{ items, at }} = c; S {{ items: items.push(at), at: at + 1 }} }}\n\
+         print(s.items.length())"
+      )
+    }),
+  ];
+  const COUNT: &str = "const __concat = Array.prototype.concat;\n\
+    let __copied = 0;\n\
+    Array.prototype.concat = function (...xs) { __copied += this.length; return __concat.apply(this, xs); };\n\
+    process.on(\"exit\", () => process.stderr.write(\"copied \" + __copied + \"\\n\"));\n";
+  let dir = tempfile::tempdir().expect("temp dir");
+  let copied = |source: String| -> usize {
+    let entry = dir.path().join("main.ds");
+    fs::write(&entry, &source).expect("write program");
+    Compiler::new()
+      .compile_file(entry, None, TargetLang::Javascript)
+      .unwrap_or_else(|e| panic!("compile error:\n{}\n{}", e, source));
+    let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
+    let counted = dir.path().join("counted.js");
+    fs::write(&counted, format!("{}{}", COUNT, js)).expect("write counted.js");
+    let (_, stderr) = run_with_stderr(Command::new("node").arg(&counted))
+      .unwrap_or_else(|e| panic!("{}\n{}", e, source));
+    stderr
+      .lines()
+      .find_map(|l| l.strip_prefix("copied "))
+      .and_then(|n| n.parse().ok())
+      .unwrap_or_else(|| panic!("no count on stderr:\n{}", stderr))
+  };
+  let n = 2000;
+  let quadratic: Vec<String> = programs
+    .iter()
+    .filter_map(|(name, program)| {
+      let (small, large) = (copied(program(n)), copied(program(4 * n)));
+      (large > 6 * small.max(n)).then(|| {
+        format!(
+          "{name}: {small} elements copied for {n}, {large} for {}",
+          4 * n
+        )
+      })
+    })
+    .collect();
+  assert!(quadratic.is_empty(), "{}", quadratic.join("\n"));
+  // `json`'s `parse` (and with it `decode`) is the engine's `JSON.parse` there.
+  let source = format!(
+    "use json\n{ZERO}match json::parse(\"[\" + z + \"]\") {{\n\
+     Result::Ok {{ value }} => print(json::stringify(value)),\n\
+     Result::Err {{ error }} => print(error.message()),\n}}"
+  );
+  fs::write(dir.path().join("main.ds"), source).expect("write program");
+  Compiler::new()
+    .compile_file(dir.path().join("main.ds"), None, TargetLang::Javascript)
+    .expect("compile");
+  let js = fs::read_to_string(dir.path().join("main.js")).expect("read main.js");
+  assert!(
+    js.contains("Duckstruct.Lib.Json.parse("),
+    "`json::parse` doesn't use `JSON.parse`"
+  );
+}
+
+/// `0`, known only at run time, as `z` (the recursion is past the checker's inlining limit).
+const ZERO: &str =
+  "f count(n) = if n == 0 { 0 } else { count(n - 1) + 1 }\nlet z = count(100) - 100\n";
+
 /// The checker folds whatever it knows, so a program whose inputs are all literals compiles
 /// to nothing but `console.log(<constant>)`, and neither backend's code for what it tests
 /// runs. Every program must print something worked out when it runs (read its inputs with

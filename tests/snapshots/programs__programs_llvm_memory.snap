@@ -119,6 +119,7 @@ json_maps: live=0 allocations=1468 bytes=97671
 known_parts: live=0 allocations=54 bytes=3836
 lambda_arity: live=0 allocations=0 bytes=0
 lambda_calculus: live=0 allocations=0 bytes=0
+large_inputs_in_linear_time: live=0 allocations=1119039 bytes=63068910
 large_whole_numbers: live=0 allocations=20 bytes=971
 later_block_functions: live=0 allocations=0 bytes=0
 later_function_names: live=0 allocations=1 bytes=39
@@ -196,7 +197,7 @@ pattern_literals: live=0 allocations=19 bytes=742
 plot: live=0 allocations=2536 bytes=146507
 pool_sizes: live=0 allocations=203 bytes=39483
 print_values: live=0 allocations=941 bytes=44783
-push_in_place: live=0 allocations=270 bytes=10213
+push_in_place: live=0 allocations=374 bytes=14004
 push_in_place_recursive: live=0 allocations=94 bytes=3077
 push_onto_widened_empty: live=0 allocations=14 bytes=583
 push_struct: live=0 allocations=0 bytes=0

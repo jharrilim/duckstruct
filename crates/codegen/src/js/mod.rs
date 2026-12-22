@@ -1692,6 +1692,12 @@ impl<'tycheck> JsGenerator<'tycheck> {
           TypedExpr::StructConstructor { name } => name.as_str(),
           _ => "",
         };
+        // `json`'s `__parse_text`, which has a definition: its call is found to be of it.
+        let parses_json = callee == "json/__parse_text"
+          || match self.tycheck.ty_db.expr(def) {
+            TypedExpr::FunctionDef(_) => self.top_level_function(def) == Some("json/__parse_text"),
+            _ => false,
+          };
 
         if callee == "print" {
           // What the console writes as `print` does: a number, string or boolean.
@@ -1830,7 +1836,7 @@ impl<'tycheck> JsGenerator<'tycheck> {
           } else {
             format!("{}.race({})", TASKS, args_str)
           }
-        } else if callee == "json/__parse_text" {
+        } else if parses_json {
           // `json`'s `parse`: the engine's `JSON.parse`, with the module's own parser
           // for the text where they could differ.
           let mut used = self.used_runtime_ids.borrow_mut();
