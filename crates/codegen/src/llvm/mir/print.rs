@@ -271,7 +271,10 @@ impl Display for Terminator {
       } => write!(f, "branch {} {} {}", cond, then, otherwise),
       Terminator::Abort => write!(f, "abort"),
       Terminator::Cancelled => write!(f, "cancelled"),
-      Terminator::Fail(v) => write!(f, "fail {}", v),
+      Terminator::Fail(v, None) => write!(f, "fail {}", v),
+      Terminator::Fail(v, Some(at)) => {
+        write!(f, "fail {} at {}:{}:{}", v, at.file, at.line, at.column)
+      }
       Terminator::FailWith { parts, .. } => {
         write!(f, "fail")?;
         for part in parts {

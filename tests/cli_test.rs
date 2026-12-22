@@ -49,11 +49,21 @@ fn dir(files: &[(&str, &str)]) -> tempfile::TempDir {
   dir
 }
 
+/// Runs `ds test` with `args` on each target, expecting `expected`, where a line ending in
+/// `[native]` is one only a native build writes (where a failure is).
 #[track_caller]
 fn check(files: &[(&str, &str)], args: &[&str], expected: &str, status: i32) {
   let dir = dir(files);
   for target in targets() {
     let (text, code) = ds_test(dir.path(), target, args);
+    let expected: String = expected
+      .lines()
+      .filter_map(|l| match l.strip_suffix(" [native]") {
+        Some(l) => (target == "llvm").then_some(l),
+        None => Some(l),
+      })
+      .map(|l| format!("{l}\n"))
+      .collect();
     assert_eq!(text.trim(), expected.trim(), "\non {}:\n{}", target, text);
     assert_eq!(code, status, "on {}", target);
   }
@@ -98,6 +108,7 @@ math.ds
   ok  goes on after one that failed, with the file's lets
   FAIL  stops on its own
         index 5 is out of range: the array's length is 2
+          at math.ds:14:9 [native]
   FAIL  gives an error
         missing field `n`
   FAIL  finds nothing
@@ -309,8 +320,8 @@ fn a_program_is_built_without_its_tests() {
   assert!(String::from_utf8_lossy(&out.stdout).contains("type::operand"));
 }
 
-/// A native test that fails inside a function prints the functions it was in, down to the
-/// test: the runner that called it isn't named.
+/// A native test that fails inside a function prints where, and the functions it was in,
+/// down to the test: the runner that called it isn't named.
 #[cfg(feature = "llvm")]
 #[test]
 fn a_native_test_says_what_it_failed_in() {
@@ -336,6 +347,7 @@ test "digs too deep" {
 deep.ds
   FAIL  digs too deep
         index 5 is out of range: the array's length is 2
+          at deep.ds:7:28
         backtrace:
           in dig (6 calls)
 

@@ -1,0 +1,12 @@
+// A failure in one of the program's own modules: a native build says where, in that
+// module's file, and the backtrace has the call from here.
+use shelf::{ pick }
+
+// 9, which the checker doesn't decode, so the index is only known at run time.
+struct Input { n: number }
+let n = match Input::decode("{\"n\": 9}") {
+  Result::Ok { value } => value.n,
+  Result::Err { error } => 1,
+}
+print(pick([10, 20, 30], 1))
+print(pick([10, 20, 30], n))
