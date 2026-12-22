@@ -1,0 +1,320 @@
+# Calling C: foreign functions, libraries, and the unsafe boundary
+
+Status: designed, not built. Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16
+(the types at the boundary), and lays out #17 (callbacks), #24 (function pointers), #48
+(loading a library while running) and #26 (being called from C) as later phases. Natively
+only.
+
+## Goal
+
+A program can't call a C library. The only functions not written in Duckstruct are the
+standard library's own, implemented by C runtimes the compiler carries (`net.c`,
+`sqlite.c`). Programs need GUI toolkits (Qt, through a C shim: #19), embedded databases
+with a C API (MooFile: #25), inference runtimes, graphics, audio.
+
+Duckstruct's promise is that the worst a bug does is stop the program with a message: no
+leaks, no null, no memory used after it's freed. One C call can break all of that. So FFI
+has to make the places it can happen few and easy to find, and check what can be
+checked while the program runs.
+
+```duckstruct nocheck
+// moofile.ds: a module of the program's own, the only place MooFile is called.
+use json::{ Json }
+
+extern "c" from "moofile" {
+  type Collection
+  f moofile_open(path: string, config: string, err: out Option<Ptr<u8>>): Option<Collection>
+  f moofile_insert(c: Collection, doc: string, err: out Option<Ptr<u8>>): Option<Ptr<u8>>
+  f moofile_close(take c: Collection, err: out Option<Ptr<u8>>): i32
+  f moofile_free_string(s: Ptr<u8>)
+}
+
+pub struct MooError { message: string }
+impl Error for MooError { f message(self) = self.message }
+
+// A string MooFile made and the caller frees.
+f taken(p: Ptr<u8>): string = {
+  let text = unsafe { p.text() }
+  moofile_free_string(p)
+  text
+}
+
+f failure(err: Option<Ptr<u8>>): MooError = match err {
+  Option::Some { value } => MooError { message: taken(value) },
+  Option::None => MooError { message: "failed without saying why" },
+}
+
+pub opaque struct Moo { c: Collection }
+
+pub f open(path: string): Result<Moo, MooError> = {
+  let (c, err) = moofile_open(path, "{}")
+  match c {
+    Option::Some { value } => Result::Ok { value: Moo { c: value } },
+    Option::None => Result::Err { error: failure(err) },
+  }
+}
+
+impl Moo {
+  // `with let m = open(path)? { ... }` calls this however the block ends.
+  // Closing again does nothing, as `with let` expects of a `close()`.
+  f close(self): Result<i32, MooError> = if self.c.taken() { Result::Ok { value: 0 } } else {
+    let (code, err) = moofile_close(self.c)
+    if code == 0 { Result::Ok { value: 0 } } else { Result::Err { error: failure(err) } }
+  }
+}
+```
+
+```toml
+[libraries.moofile]
+lib = "moofile"
+search = ["vendor/lib"]
+```
+
+## What you'd write
+
+| | What it does |
+|---|---|
+| `extern "c" from "name" { ... }` | declares functions and types of the library `[libraries.name]` describes |
+| `extern "c" { ... }` | declares functions of libc and libm, which every native program links |
+| `f name(params): T` (in an `extern` block) | a C function, callable only in the module that declares it |
+| `type Name` (in an `extern` block) | a foreign pointer type (`Name*`), held as a checked handle |
+| `p: out T` | an out-parameter: left out of the call, and returned after the result |
+| `p: take T` | a handle the function frees or closes: no copy of it works after the call |
+| `h.taken()` | whether a handle has been taken, so a `close()` can do nothing the second time |
+| `Ptr<T>` | an address, never null, that only `unsafe` code reads through |
+| `unsafe { ... }` | an expression in which raw memory can be read: `p.text()`, `p.bytes(n)` |
+| `[libraries.name]` in `duckstruct.toml` | where a library is found, or how it's built |
+
+## Decisions
+
+### 1. The module is the boundary, and `unsafe` is only for raw memory
+
+A function declared in an `extern` block can be called only inside the module that declares
+it, and can't be `pub`. Programs use the module's own functions, which wrap the foreign ones
+safely. This is what the standard library already does: a module's leaves are visible
+only inside its own source, and `file` or `net` hand out safe functions over them. So
+`grep extern` lists every module that's a boundary.
+
+A call to a foreign function needs no `unsafe { }`. Rust needs one at each call, because what
+a caller passes (raw pointers) can break the callee. Here a caller passes values copied or
+borrowed for the call (decision 3) and checked handles (decision 5), so marking calls would
+mostly be noise, and confining them to the module already shows where they are.
+
+`unsafe { ... }` is needed only where Duckstruct code itself reads raw memory: reading a
+string or bytes through a `Ptr`, and, in later phases, reading or writing a C struct through
+one or calling a function pointer. So `grep unsafe` finds every one of those.
+
+There's no `unsafe f` and no effect for the checker to pass along calls: a function with an
+`unsafe` block in it is safe to call, which is what its author promises by writing it.
+
+The other way, Rust's, makes every foreign call need `unsafe { }`. It's stricter at the call,
+and noisier in every binding, and adds nothing once handles are checked.
+
+### 2. The declarations
+
+```duckstruct nocheck
+extern "c" from "qt" {
+  type Window
+  f qt_window_new(title: string, width: i32, height: i32): Window
+  f qt_window_show(w: Window)
+  f qt_run(): i32
+}
+```
+
+- `"c"` is the calling convention, the platform's C one. It's the only one, and the C++ way
+  is through a shim with `extern "C"` functions, since C++ has no ABI to call (a mangled
+  name won't link). The docs say so, because calling a C++ function is the first thing tried.
+- `from "name"` names a library `duckstruct.toml` describes (decision 7). Without it, the
+  block is libc and libm.
+- A function's name is its C symbol. When that's a Duckstruct keyword, or would clash,
+  `f c_select(...): i32 = "select"` names the symbol.
+- Variadic functions (`printf`) can't be declared.
+- `type`, `out`, `take` and `from` are keywords only where these places need them, as
+  `opaque` is before `struct`, so programs using them as names keep working.
+- Native only: a program with an `extern` block compiled to JavaScript gets the same error a
+  native-only module does.
+
+### 3. The types at the boundary
+
+| Duckstruct | C |
+|---|---|
+| `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` | `int8_t` ... `uint64_t` |
+| `f32`, `f64` | `float`, `double` |
+| `boolean` | `bool` |
+| `string` (in) | `const char *`, NUL-terminated |
+| `bytes`, `[i32]` and other arrays of numbers (in) | `const uint8_t *`, `const int32_t *`, ...: their elements |
+| `string` (returned) | `const char *`, copied |
+| `Option<string>` (returned) | `const char *` that may be NULL |
+| `Name` (a `type`) | `Name *`, as a checked handle (decision 5) |
+| `Option<Name>` | `Name *` that may be NULL |
+| `Ptr<T>`, `Option<Ptr<T>>` | `T *`, and one that may be NULL |
+| nothing written | `void` |
+
+- **Only 64-bit targets.** `size_t` is `u64`. There are no `int` or `long` aliases, since
+  `long` is 32 bits on Windows and 64 elsewhere: a declaration writes the width. `f16` and
+  `bf16` aren't allowed.
+- **What goes in is borrowed for the call.** A string's characters are already followed by
+  a NUL (`memory-management.md`), and an array's elements are packed at their width, so
+  nothing is copied. C must not keep the pointer or write through it. A string holding a NUL
+  of its own reads as shorter in C; a function that takes a length should be given
+  `s.to_bytes().length()`.
+- **What comes back is copied** into a Duckstruct value, so C keeps its memory. A `string`
+  must be valid UTF-8, and a NULL or invalid UTF-8 for one declared `string` stops the
+  program with a message naming the function. `Option<string>` makes NULL `None`.
+- **Memory C hands over**, which the caller must free (MooFile's `char *` results), is a
+  `Ptr<u8>`: the binding copies it with `unsafe { p.text() }` and frees it with the library's
+  own function.
+- **`Ptr` is never null.** A C pointer that may be NULL is `Option<Ptr<T>>`, so nothing can
+  read through NULL without matching it first.
+
+### 4. Out-parameters come back with the result
+
+Duckstruct values have no addresses, so a C function that writes through a pointer it's given
+(`char **err_out`, `OrtSession **out`) can't be handed a variable. A parameter marked `out`
+is left out of the call instead. The compiler gives C a slot set to zero, and returns what's
+in it after the call, after the function's result:
+
+```duckstruct nocheck
+f moofile_open(path: string, config: string, err: out Option<Ptr<u8>>): Option<Collection>
+
+let (c, err) = moofile_open(path, "{}")   // (result, outs...)
+```
+
+- With several, they come back in order: `(result, a, b)`.
+- For a function returning nothing, the outs alone: one is the value, several a tuple.
+- An `out` can be a number, a `boolean`, a handle (`Option<Name>`), an `Option<Ptr<T>>` or an
+  `Option<string>` (copied, C keeps it).
+
+That covers the error strings in every MooFile call and the handles ONNX Runtime's functions
+give, which are most of the out-parameters C APIs have. A buffer C fills is phase 2.
+
+### 5. Foreign handles are checked
+
+A `type` in an `extern` block is a pointer C gives and takes back (`MooFileCollection *`). Its
+values aren't pointers in Duckstruct: each is an index into a table the program's runtime
+keeps, as `file`'s and `net`'s handles are indexes into their runtimes' tables.
+
+- A pointer C returns as a handle is put in the table. Passed back to C, it's looked up.
+- A parameter marked `take` (on the function that frees or closes it) takes it out of the
+  table. Every copy of that handle stops working.
+- Using a handle that's been taken stops the program with a message: "`Collection` used
+  after `moofile_close` took it". So freeing twice, and using after freeing, are a message,
+  not corrupted memory.
+- `h.taken()` says whether it has been, so a `close()` can do nothing when called again, as
+  `with let` expects (`cancelling.md`: closing what's closed does nothing).
+- Each index has a generation, so an old one never matches a handle made later in its slot.
+- The table is locked, so handles can be used on threads.
+
+So what Rust leaves to `unsafe`, this checks while the program runs, at the cost of a lookup
+on each call, which is small next to the call. What isn't checked: C freeing a handle by
+itself (a child widget dying with its parent) when the declarations don't say so.
+
+A program may declare an `opaque struct` of its own (today only the standard library may),
+so a binding's wrapper can't be made outside its module, and its `close()` works with
+`with let`.
+
+### 6. A foreign call blocks everything
+
+Tasks take turns on one thread (`async.md`), and a foreign call can't be paused. While one
+runs, every task waits, as for any computation. The docs point to `thread(...)`, which is
+for this (`threads.md` names a slow C library). Foreign calls are allowed on threads: what
+they're given is copied or borrowed as on the main thread, and handles are locked. Whether
+the library itself can be called from several threads is the binding author's to know.
+
+### 7. Libraries in `duckstruct.toml`, one table each
+
+```toml
+# Found on the system: -lmoofile, looked for in vendor/lib too
+[libraries.moofile]
+lib = "moofile"
+search = ["vendor/lib"]
+
+# Found by pkg-config: its compiler and linker flags
+[libraries.qt]
+pkg-config = "Qt6Widgets"
+
+# Built from sources, the language by extension (.c, .cpp, .cc, .m)
+[libraries.qtshim]
+sources = ["shim/qt.cpp"]
+include = ["shim"]
+defines = ["QT_NO_DEBUG"]
+uses = ["qt"]
+
+# Prebuilt archives or objects
+[libraries.foo]
+objects = ["vendor/libfoo.a"]
+
+# Different on each system
+[libraries.gl.linux]
+lib = "GL"
+
+[libraries.gl.macos]
+framework = "OpenGL"
+```
+
+- **A library is linked only when it's used:** when a module whose `extern` block names it is
+  part of the program, as the standard library's C runtimes are now. A dependency wrapping
+  five libraries doesn't make every program link five.
+- **`uses`** gives a library's sources another library's compiler flags (the shim includes
+  Qt's headers), and links them in that order.
+- **Settings are the library's own.** `include` and `defines` apply to its sources only.
+- **Sources are compiled** with the compiler, flags and cache the C runtimes use (`link.rs`),
+  so they're rebuilt only when they change. C++ sources need a C++ compiler, and link the
+  C++ standard library.
+- **Mistakes name the library.** An `extern` block naming a library the manifest doesn't
+  have is a compile error. A library that isn't found, a `pkg-config` that doesn't know the
+  package, and a failed link are `error:` lines naming it, never a panic.
+- **Dependencies' libraries come with them**, their paths relative to the dependency's
+  folder. Two packages describing a library of the same name differently is an error.
+- **`ds run`, `ds test` and `ds compile`** link the same way.
+- **A lone `.ds` file**, with no manifest, can use `extern "c" { }` for libc and libm.
+
+## Phases
+
+1. **Functions and libraries.** Decisions 1 to 7: `extern` blocks, the types of decision 3,
+   `out`, `take` and handles, `Ptr` with `text()`, `text(n)` and `bytes(n)` in `unsafe`,
+   programs' `opaque struct`s, and `[libraries]`.
+   - One typed C call in MIR, replacing nothing yet: the standard library's leaves keep
+     their own way.
+   - The acceptance test is a binding shaped like MooFile's (#25), against a small C library
+     in the tests: handles, out-parameters, strings C owns and the caller frees, errors, and
+     a handle used after it's closed.
+2. **C structs and buffers.**
+   - `extern struct`: C's field order, alignment and padding; fixed-size arrays
+     (`name: [u8; 256]`); unions. Through `Ptr` only, read and written in `unsafe`.
+     Passing one by value needs each target's calling-convention rules, which LLVM leaves to
+     the front end, so it waits.
+   - A buffer C fills (`float *out, size_t n`).
+   - `p.read()`, `p.write(v)` and `p.offset(n)`, in `unsafe`.
+3. **Function pointers.**
+   - C calling Duckstruct (#17): a top-level function that captures nothing, as an
+     `extern f(...)` value. It runs synchronously and can't `await`. Called from a thread
+     other than the one that called into C, it stops the program with a message, since
+     counts aren't atomic.
+   - Calling through a function pointer, and through tables of them (ONNX Runtime: #24), in
+     `unsafe`.
+   - Loading a library while running (`dlopen`: #48).
+   - A GUI's event loop and the task scheduler waiting together (Qt: #19).
+4. **Being called from C (#26).** `export f`, and building a shared library.
+
+## Tests
+
+- Checker tests for each rule: a foreign function called outside its module or made
+  `pub`, a `Ptr` read outside `unsafe`, `out` and `take` on types they don't fit, a block
+  naming a library the manifest doesn't have, and an `extern` block compiled to JavaScript.
+- Programs on libc: `strlen`, `getenv` (`Option<string>`), numbers of each width.
+- A project in the tests with its own C library and `[libraries]` table, run natively:
+  - the MooFile-shaped binding: open, insert, find, close;
+  - an error string through an `out`, copied and freed;
+  - a handle used after it's taken, and taken twice: each stops with its message;
+  - a `NULL` for a `string`, and text that isn't UTF-8.
+- Linking: a library that isn't found, a `pkg-config` package that doesn't exist, and a
+  source that doesn't compile, each an `error:` naming the library.
+- The memory report: borrowed values are dropped after the call, and copies are counted.
+
+## Later
+
+- Passing C structs by value.
+- Other calling conventions (`stdcall` on 32-bit Windows isn't needed while only 64-bit
+  targets are).
+- Generating declarations from a C header.
