@@ -6299,17 +6299,32 @@ impl Lowerer<'_, '_> {
         .map(|c| b.param(raw_kind(*c), None))
         .collect();
       let f = this.expr(&mut b, &def, &Scope::new())?;
+      // Each parameter's of what C gives: bytes are two (where, and how many), and the
+      // result's length is where C's last says.
+      let mut rest = raws.iter().copied();
+      let param_raws: Vec<Vec<Var>> = export
+        .params
+        .iter()
+        .map(|p| {
+          let n = if p.bytes.is_some() { 2 } else { 1 };
+          rest.by_ref().take(n).collect()
+        })
+        .collect();
+      let result_len = export.ret_bytes.and_then(|_| rest.next());
       // What C gives, made values; the `out`s aren't the function's parameters.
       let mut args = Vec::new();
       let mut tys = param_tys.iter();
-      for (p, raw) in export.params.iter().zip(&raws) {
+      for (p, raw) in export.params.iter().zip(&param_raws) {
         if p.out {
           continue;
         }
         let t = tys.next().cloned().unwrap_or(Ty::Generic);
-        let v = match &p.handle {
-          Some(handle) => this.handle_from_c(&mut b, *raw, handle, &t, &symbol, &p.name)?,
-          None => this.value_from_c(&mut b, *raw, p.c, &t, &symbol, &p.name, &what)?,
+        let v = match (&p.handle, p.bytes) {
+          (Some(handle), _) => this.handle_from_c(&mut b, raw[0], handle, &t, &symbol, &p.name)?,
+          (None, Some(optional)) => {
+            this.bytes_from_c(&mut b, raw[0], raw[1], optional, &t, &symbol, &p.name)?
+          }
+          (None, None) => this.value_from_c(&mut b, raw[0], p.c, &t, &symbol, &p.name, &what)?,
         };
         args.push(v);
       }
@@ -6326,12 +6341,11 @@ impl Lowerer<'_, '_> {
         result = b.emit(this.generator.task_result(id), Op::AwaitBlocking(result));
       }
       // With `out`s it gives its result (if it has one), then each `out`.
-      let outs: Vec<(&hir::ExportParam, Var)> = export
+      let outs: Vec<(&hir::ExportParam, &Vec<Var>)> = export
         .params
         .iter()
-        .zip(&raws)
+        .zip(&param_raws)
         .filter(|(p, _)| p.out)
-        .map(|(p, raw)| (p, *raw))
         .collect();
       let gives_result = export.ret != CType::Nothing;
       let (value, value_ty, out_values) = if outs.is_empty() {
@@ -6379,13 +6393,17 @@ impl Lowerer<'_, '_> {
         (value, value_ty, out_values)
       };
       // Each `out` written where C said, unless C gave NULL.
-      for ((p, raw), (v, t)) in outs.iter().zip(out_values) {
+      for ((p, raws), (v, t)) in outs.iter().zip(out_values) {
+        let raw = &raws[0];
         let zero = b.emit(Kind::Int, Op::Int(0));
         let null = b.emit(Kind::Bool, Op::IntEq(*raw, zero));
         let (skip, write, after) = (b.block(), b.block(), b.block());
         b.branch(null, (skip, vec![]), (write, vec![]));
         b.switch_to(write);
-        let given = this.export_give(&mut b, v, p.c, &t, p.handle.as_ref(), &symbol)?;
+        let given = match p.bytes {
+          Some(optional) => this.bytes_to_c(&mut b, v, optional, raws[1])?,
+          None => this.export_give(&mut b, v, p.c, &t, p.handle.as_ref(), &symbol)?,
+        };
         let c = match p.c {
           CType::Num(_) | CType::Bool => p.c,
           _ => CType::Ptr,
@@ -6398,6 +6416,11 @@ impl Lowerer<'_, '_> {
       }
       let back = match (export.ret, value) {
         (CType::Nothing, _) | (_, None) => b.emit(Kind::Int, Op::Int(0)),
+        (_, Some(v)) if export.ret_bytes.is_some() => {
+          let optional = export.ret_bytes == Some(true);
+          let length = result_len.ok_or("LLVM backend: bytes given without their length")?;
+          this.bytes_to_c(&mut b, v, optional, length)?
+        }
         (c, Some(v)) => {
           this.export_give(&mut b, v, c, &value_ty, export.ret_handle.as_ref(), &symbol)?
         }
@@ -6405,9 +6428,12 @@ impl Lowerer<'_, '_> {
       b.ret(back);
       Ok(b.finish())
     })?;
-    self
-      .c_functions
-      .insert(symbol.clone(), (c_params, export.ret));
+    // Bytes go back as their address.
+    let ret = match export.ret {
+      CType::Bytes => CType::Ptr,
+      c => c,
+    };
+    self.c_functions.insert(symbol.clone(), (c_params, ret));
     self.source_names.insert(symbol.clone(), what);
     self.exported.insert(symbol);
     self.functions.push(func);
@@ -6582,6 +6608,143 @@ impl Lowerer<'_, '_> {
     b.jump(after, vec![something]);
     b.switch_to(after);
     Ok(given)
+  }
+
+  /// The bytes C gives an exported function (docs/design/ffi.md, phase 4d): the `length`
+  /// at `raw`, copied, of the type `ty`. NULL is `Option::None` for an `Option` of them;
+  /// else it's no bytes when the length is 0, and stops the program when it isn't.
+  #[allow(clippy::too_many_arguments)]
+  fn bytes_from_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    raw: Var,
+    length: Var,
+    optional: bool,
+    ty: &Ty,
+    symbol: &str,
+    param: &str,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    use tycheck::typed_hir::{Num, NumTy};
+    let size = Kind::number(NumTy::U64);
+    let made = |b: &mut FunctionBuilder| {
+      let address = b.emit(size, Op::SameBits(raw));
+      b.emit(
+        Kind::Bytes,
+        Op::Foreign {
+          symbol: "ds_ffi_export_bytes".to_string(),
+          args: vec![
+            (address, CType::Num(NumTy::U64), false),
+            (length, CType::Num(NumTy::U64), false),
+          ],
+          ret: CType::MadeBytes,
+        },
+      )
+    };
+    let zero = b.emit(Kind::Int, Op::Int(0));
+    let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+    if !optional {
+      let (check, ok) = (b.block(), b.block());
+      b.branch(null, (check, vec![]), (ok, vec![]));
+      b.switch_to(check);
+      let none = b.emit(size, Op::NumConst(Num::Int(0)));
+      let some = b.emit(Kind::Bool, Op::Compare(CmpOp::Ne, length, none));
+      let bad = b.block();
+      b.branch(some, (bad, vec![]), (ok, vec![]));
+      b.switch_to(bad);
+      let message = format!(
+        "C gave `{}` NULL for its parameter `{}`, with a length that isn't 0",
+        symbol, param
+      );
+      let message = self.fail_message(b, &[Piece::Text(&message)]);
+      b.terminate(super::Terminator::Fail(message));
+      b.switch_to(ok);
+      return Ok(made(b));
+    }
+    let option = self
+      .generator
+      .kind_from_ty(ty)
+      .ok_or_else(|| format!("LLVM backend: `{}` is given a `{}`", symbol, ty.written()))?;
+    let name = option_name(ty).ok_or_else(|| {
+      format!(
+        "LLVM backend: `{}` is given a `{}`, not an `Option`",
+        symbol,
+        ty.written()
+      )
+    })?;
+    let (none, some, after) = (b.block(), b.block(), b.block());
+    let given = b.block_param(after, option, None);
+    b.branch(null, (none, vec![]), (some, vec![]));
+    b.switch_to(none);
+    let nothing = self.option(b, &name, None, option)?;
+    b.jump(after, vec![nothing]);
+    b.switch_to(some);
+    let value = made(b);
+    let something = self.option(b, &name, Some(value), option)?;
+    b.jump(after, vec![something]);
+    b.switch_to(after);
+    Ok(given)
+  }
+
+  /// Bytes an exported function gives C (`v`, or an `Option` of them): the address of a
+  /// copy C frees, with their length written where `length` says unless it's NULL. NULL,
+  /// with a length of 0, for `None`.
+  fn bytes_to_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    v: Var,
+    optional: bool,
+    length: Var,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    use tycheck::typed_hir::{Num, NumTy};
+    let size = Kind::number(NumTy::U64);
+    let tell = |b: &mut FunctionBuilder, n: Var| {
+      let zero = b.emit(Kind::Int, Op::Int(0));
+      let null = b.emit(Kind::Bool, Op::IntEq(length, zero));
+      let (skip, write, after) = (b.block(), b.block(), b.block());
+      b.branch(null, (skip, vec![]), (write, vec![]));
+      b.switch_to(write);
+      b.emit_void(Op::CStore(length, 0, CType::Num(NumTy::U64), n));
+      b.jump(after, vec![]);
+      b.switch_to(skip);
+      b.jump(after, vec![]);
+      b.switch_to(after);
+    };
+    let give = |this: &mut Self, b: &mut FunctionBuilder, value: Var| -> Result<Var, String> {
+      let data = this.coerce(b, value, Kind::Bytes)?;
+      let count = b.emit(Kind::Int, Op::BytesLen(data));
+      let n = b.emit(size, Op::SameBits(count));
+      let copy = b.emit(
+        size,
+        Op::Foreign {
+          symbol: "ds_ffi_export_copy".to_string(),
+          args: vec![
+            (data, CType::Bytes, false),
+            (n, CType::Num(NumTy::U64), false),
+          ],
+          ret: CType::Num(NumTy::U64),
+        },
+      );
+      tell(b, n);
+      Ok(b.emit(Kind::Int, Op::SameBits(copy)))
+    };
+    if !optional {
+      return give(self, b, v);
+    }
+    let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+      if this.field(b.kind(member), "value").is_err() {
+        let none = b.emit(size, Op::NumConst(Num::Int(0)));
+        tell(b, none);
+        return Ok(b.emit(Kind::Int, Op::Int(0)));
+      }
+      let value = this.read_field(b, member, "value")?;
+      give(this, b, value)
+    };
+    match b.kind(v) {
+      Kind::Union(_) => self.switch_on_union(b, v, case),
+      _ => case(self, b, v, 0),
+    }
   }
 
   /// `name_free`, for the exported type `export`: C letting go of a handle it was given.

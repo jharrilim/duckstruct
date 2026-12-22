@@ -709,6 +709,15 @@ const MISTAKES: &[(&str, &str)] = &[
     "an exported function giving the wrong `out`",
     "export f duck_parts(n: i32, first: out string): i32 = (n, n)",
   ),
+  // Bytes across an export (docs/design/ffi.md, phase 4d).
+  (
+    "an exported function's bytes with a length named as a parameter",
+    "export f duck_sum(data: bytes, data_len: i32): i32 = data_len",
+  ),
+  (
+    "an exported function giving bytes with a parameter named `result_len`",
+    "export f duck_copy(result_len: i32): bytes = \"duck\".to_bytes()",
+  ),
   // Calling through C function pointers (docs/design/ffi.md, phase 3b).
   (
     "a C function pointer called outside `unsafe`",

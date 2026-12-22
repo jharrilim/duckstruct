@@ -86,6 +86,34 @@ pub(crate) fn library_header(
     let mut params = Vec::new();
     let mut notes = Vec::new();
     for p in &export.params {
+      // Bytes (docs/design/ffi.md, phase 4d): where, and how many.
+      if let Some(optional) = p.bytes {
+        let len = format!("{}_len", p.name);
+        if p.out {
+          params.push(format!("uint8_t **{}", p.name));
+          params.push(format!("size_t *{}", len));
+          notes.push(format!(
+            "`{}` is set to a copy the caller frees with `free`{}, and `{}` to how many bytes it has.",
+            p.name,
+            if optional { ", or NULL" } else { "" },
+            len
+          ));
+        } else {
+          params.push(format!("const uint8_t *{}", p.name));
+          params.push(format!("size_t {}", len));
+          notes.push(format!(
+            "`{}` is how many bytes `{}` points to{}.",
+            len,
+            p.name,
+            if optional {
+              "; NULL is none at all"
+            } else {
+              " (it may be NULL when that's 0)"
+            }
+          ));
+        }
+        continue;
+      }
       let written = match (&p.handle, p.c) {
         (Some(h), _) if p.out => format!("{} **", h.c_name),
         (Some(h), _) => format!("const {} *", h.c_name),
@@ -113,6 +141,17 @@ pub(crate) fn library_header(
       }
       params.push(declared(&written, &p.name));
     }
+    if let Some(optional) = export.ret_bytes {
+      params.push(format!("size_t *{}", hir::RESULT_LEN));
+      notes.insert(
+        0,
+        format!(
+          "Gives a copy the caller frees with `free`{}, and sets `{}` to how many bytes it has.",
+          if optional { ", or NULL" } else { "" },
+          hir::RESULT_LEN
+        ),
+      );
+    }
     let params = if params.is_empty() {
       "void".to_string()
     } else {
@@ -120,6 +159,7 @@ pub(crate) fn library_header(
     };
     let ret = match (export.ret, &export.ret_type, &export.ret_handle) {
       (CType::Nothing, _, _) | (_, None, _) => "void".to_string(),
+      (CType::Bytes, _, _) => "uint8_t *".to_string(),
       (_, _, Some(handle)) => {
         notes.insert(
           0,
@@ -163,6 +203,7 @@ pub(crate) fn library_header(
      #ifndef {guard}_H\n\
      #define {guard}_H\n\n\
      #include <stdbool.h>\n\
+     #include <stddef.h>\n\
      #include <stdint.h>\n\n\
      #ifdef __cplusplus\n\
      extern \"C\" {{\n\

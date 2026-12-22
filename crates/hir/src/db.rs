@@ -3345,6 +3345,19 @@ impl Database {
           ty,
           out,
           handle: Some(handle),
+          bytes: None,
+        });
+        continue;
+      }
+      // Bytes (docs/design/ffi.md, phase 4d): a pointer and a length, copied.
+      if let Some(optional) = export_bytes(&ty) {
+        params.push(ExportParam {
+          name: param,
+          ty,
+          c: CType::Bytes,
+          out,
+          handle: None,
+          bytes: Some(optional),
         });
         continue;
       }
@@ -3356,6 +3369,7 @@ impl Database {
             c,
             out,
             handle: None,
+            bytes: None,
           }),
           Err((message, label)) => {
             problem(
@@ -3384,6 +3398,7 @@ impl Database {
           c,
           out,
           handle: None,
+          bytes: None,
         }),
         Ok(CType::Handle | CType::OptionalHandle) => {
           problem(
@@ -3433,8 +3448,10 @@ impl Database {
         other => other,
       });
     let mut ret_handle = None;
+    let ret_bytes = ret_type.as_ref().and_then(export_bytes);
     let ret = match &ret_type {
       None => CType::Nothing,
+      Some(_) if ret_bytes.is_some() => CType::Bytes,
       Some(ty) => match self.export_handle(ty) {
         Some(handle) => {
           let c = if handle.optional {
@@ -3455,6 +3472,49 @@ impl Database {
         },
       },
     };
+    // Each length bytes add is a parameter of its own, which can't be one already there.
+    let lengths = params
+      .iter()
+      .zip(&tokens)
+      .filter(|(p, _)| p.bytes.is_some())
+      .map(|(p, token)| {
+        (
+          format!("{}_len", p.name),
+          p.name.clone(),
+          token.text_range(),
+        )
+      })
+      .chain(ret_bytes.map(|_| {
+        let at = ret_type
+          .as_ref()
+          .and_then(TypeExpr::span)
+          .unwrap_or(ast.name_span());
+        (RESULT_LEN.to_string(), "the result".to_string(), at)
+      }));
+    let mut seen: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+    for (length, of, at) in lengths.collect::<Vec<_>>() {
+      if seen.contains(&length) {
+        let message = if of == "the result" {
+          format!(
+            "`{}` gives C the length of its result through `{}`, which is already a parameter",
+            name, length
+          )
+        } else {
+          format!(
+            "C gives `{}` the length of `{}` as `{}`, which is already a parameter",
+            name, of, length
+          )
+        };
+        problem(
+          self,
+          at,
+          message,
+          &format!("rename the parameter `{}`", length),
+        );
+        fine = false;
+      }
+      seen.push(length);
+    }
     if fine {
       self.exports.push(ExportSig {
         name: name.to_string(),
@@ -3463,6 +3523,7 @@ impl Database {
         ret,
         ret_type,
         ret_handle,
+        ret_bytes,
         span,
         module: self.export_module.clone(),
       });
@@ -3739,6 +3800,9 @@ pub struct ExportSig {
   pub ret: CType,
   pub ret_type: Option<TypeExpr>,
   pub ret_handle: Option<ExportHandle>,
+  /// Bytes it gives (`ret` is `Bytes`), with whether they're an `Option`: a copy C frees,
+  /// their length written where C's last parameter, `result_len`, says.
+  pub ret_bytes: Option<bool>,
   /// `export`'s.
   pub span: TextRange,
   /// The module it's in (`lib::db`), or `None` for the entry file: where its types are
@@ -3748,18 +3812,23 @@ pub struct ExportSig {
 
 impl ExportSig {
   /// The C types of its parameters, as C passes them: an `out`, or a handle, is an address.
+  /// Bytes are two: the address of the first, and how many (`size_t`; for an `out`, or the
+  /// result's, last, where to write it).
   pub fn c_params(&self) -> Vec<CType> {
-    self
-      .params
-      .iter()
-      .map(|p| {
-        if p.out || p.handle.is_some() {
-          CType::Ptr
-        } else {
-          p.c
-        }
-      })
-      .collect()
+    let size = CType::Num(ast::num::NumTy::U64);
+    let mut out = Vec::new();
+    for p in &self.params {
+      match (p.bytes, p.out) {
+        (Some(_), false) => out.extend([CType::Ptr, size]),
+        (Some(_), true) => out.extend([CType::Ptr, CType::Ptr]),
+        (None, _) if p.out || p.handle.is_some() => out.push(CType::Ptr),
+        (None, _) => out.push(p.c),
+      }
+    }
+    if self.ret_bytes.is_some() {
+      out.push(CType::Ptr);
+    }
+    out
   }
 }
 
@@ -3775,6 +3844,28 @@ pub struct ExportParam {
   pub out: bool,
   /// A Duckstruct value C holds (`export type`).
   pub handle: Option<ExportHandle>,
+  /// `bytes` (`c` is `Bytes`), with whether it's an `Option` of them: C gives a pointer and
+  /// the length `name_len`, or for an `out`, where to write each.
+  pub bytes: Option<bool>,
+}
+
+/// What an exported function giving bytes calls the parameter C gives for their length.
+pub const RESULT_LEN: &str = "result_len";
+
+/// `Some(optional)` for `bytes`, and `Option<bytes>`.
+fn export_bytes(ty: &TypeExpr) -> Option<bool> {
+  let TypeExpr::Named { path, args, .. } = ty else {
+    return None;
+  };
+  match (path.as_slice(), args.as_slice()) {
+    ([b], []) if b == "bytes" => Some(false),
+    ([o], [TypeExpr::Named { path, args, .. }])
+      if o == "Option" && args.is_empty() && path.len() == 1 && path[0] == "bytes" =>
+    {
+      Some(true)
+    }
+    _ => None,
+  }
 }
 
 /// A Duckstruct value C holds as a handle: of the exported type C knows as `c_name`, which
