@@ -665,6 +665,10 @@ impl Printer<'_> {
         SyntaxElement::Token(word) if word.kind() == SyntaxKind::Pub => {
           docs.extend([self.token(word), text(" ")]);
         }
+        // `export f name(...)`
+        SyntaxElement::Node(word) if word.kind() == SyntaxKind::Export => {
+          docs.extend([self.joined(word, ""), text(" ")]);
+        }
         // ` = "symbol"`
         SyntaxElement::Node(symbol) if symbol.kind() == SyntaxKind::ExternSymbol => {
           docs.extend([text(" "), self.joined(symbol, " ")]);

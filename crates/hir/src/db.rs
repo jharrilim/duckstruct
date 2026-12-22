@@ -69,6 +69,8 @@ pub struct Database {
   misplaced_uses: Vec<TextRange>,
   /// What's wrong with `extern` blocks (docs/design/ffi.md), for the checker to report.
   foreign_problems: Vec<ForeignProblem>,
+  /// The functions C calls by their names (`export f`), in the order they're written.
+  exports: Vec<ExportSig>,
   /// The `type`s of the `extern` blocks of the file being lowered.
   foreign_types: data_structures::FxHashSet<String>,
   /// The same for their `struct`s, which C lays out.
@@ -1337,10 +1339,15 @@ impl Database {
       ast::Stmt::FunctionDef(ast) => {
         let pub_vis = ast.is_pub();
         let name = ast.name()?.text().to_string();
+        let export = ast.export().map(|span| (span, ast.clone()));
         self.function_is = FunctionIs::Definition;
+        let value = self.lower_function(ast.into());
+        if let Some((span, ast)) = export {
+          self.lower_export(&ast, &name, value, span);
+        }
         Stmt::FunctionDef {
           name,
-          value: self.lower_function(ast.into()),
+          value,
           pub_vis,
         }
       }
@@ -3138,6 +3145,204 @@ impl Database {
     Ok((self.callbacks.len() - 1) as u32)
   }
 
+  /// The functions C calls by their names (`export f`).
+  pub fn exports(&self) -> &[ExportSig] {
+    &self.exports
+  }
+
+  /// `export f name(params): R`: a function C calls by `name`. Each parameter is what C
+  /// gives, as a callback's is, and it gives C a number, a `boolean`, a `Ptr`, or a string
+  /// C frees. What can't cross is reported, and the export left out (the function stays).
+  fn lower_export(
+    &mut self,
+    ast: &ast::stmt::FunctionDef,
+    name: &str,
+    value: DatabaseIdx,
+    span: TextRange,
+  ) {
+    let problem = |this: &mut Self, at: TextRange, message: String, label: &str| {
+      this.foreign_problems.push(ForeignProblem {
+        span: at,
+        message,
+        label: label.to_string(),
+      });
+    };
+    if !ast.at_top_level() {
+      problem(
+        self,
+        span,
+        format!("`{}` is exported inside a block", name),
+        "C can only call a function of a file's top level",
+      );
+      return;
+    }
+    if ast.has_type_params() {
+      problem(
+        self,
+        ast.name_span(),
+        format!("the exported function `{}` has type parameters", name),
+        "C calls one function, with its types written",
+      );
+      return;
+    }
+    if name == "main" || name.starts_with("ds_") || name.starts_with("f_") {
+      problem(
+        self,
+        ast.name_span(),
+        format!("`{}` can't be exported by that name", name),
+        "`main`, and names starting `ds_` or `f_`, are the program's own",
+      );
+      return;
+    }
+    if self.exports.iter().any(|e| e.name == name) {
+      problem(
+        self,
+        ast.name_span(),
+        format!("`{}` is exported twice", name),
+        "C has one function of each name",
+      );
+      return;
+    }
+    let mut params = Vec::new();
+    let mut param_types = Vec::new();
+    let mut fine = true;
+    let tokens: Vec<_> = ast.params().collect();
+    let names: Vec<String> = tokens.iter().map(|p| p.text().to_string()).collect();
+    for ((param, token), ty) in names.iter().zip(&tokens).zip(ast.param_types()) {
+      let Some(ty) = ty.map(|t| TypeExpr::lower(Some(t))) else {
+        problem(
+          self,
+          token.text_range(),
+          format!(
+            "parameter `{}` of the exported function `{}` has no type",
+            param, name
+          ),
+          "C says what it gives: write its C type (`i32`, `string`, ...)",
+        );
+        fine = false;
+        continue;
+      };
+      let at = ty.span().unwrap_or(ast.name_span());
+      match self.c_type(&ty, false) {
+        Ok(
+          c @ (CType::Num(_)
+          | CType::Bool
+          | CType::Text
+          | CType::OptionalText
+          | CType::Ptr
+          | CType::OptionalPtr
+          | CType::Struct),
+        ) => {
+          params.push(c);
+          param_types.push(ty);
+        }
+        Ok(CType::Handle | CType::OptionalHandle) => {
+          problem(
+            self,
+            at,
+            format!(
+              "parameter `{}` of the exported function `{}` is a handle, which C would give again",
+              param, name
+            ),
+            "take a `Ptr` to the `type` instead: the handle C gave first is the one to use",
+          );
+          fine = false;
+        }
+        Ok(_) => {
+          problem(
+            self,
+            at,
+            format!("C can't give the exported function `{}` this", name),
+            "an exported function is given numbers, `boolean`s, `string`s, `Ptr`s and C structs",
+          );
+          fine = false;
+        }
+        Err(why) => {
+          problem(
+            self,
+            at,
+            format!(
+              "parameter `{}` of the exported function `{}` can't come from C: {}",
+              param, name, why
+            ),
+            "not a C type",
+          );
+          fine = false;
+        }
+      }
+    }
+    // One that awaits gives a `Task<T>`; C's call is done once it is, and gets the `T`.
+    let ret_type = ast
+      .return_type()
+      .map(|t| TypeExpr::lower(Some(t)))
+      .map(|t| match t {
+        TypeExpr::Named { path, mut args, .. }
+          if path.len() == 1 && path[0] == "Task" && args.len() == 1 =>
+        {
+          args.remove(0)
+        }
+        other => other,
+      });
+    let ret = match &ret_type {
+      None => CType::Nothing,
+      Some(ty) => {
+        let at = ty.span().unwrap_or(ast.name_span());
+        // A string it gives is a copy C frees: `Str` for `string`, `OptionalText` for
+        // `Option<string>`, which may be NULL.
+        let optional_text = matches!(self.c_type(ty, false), Ok(CType::OptionalText));
+        match self.c_type(ty, true) {
+          _ if optional_text => CType::OptionalText,
+          Ok(c @ (CType::Num(_) | CType::Bool | CType::Ptr | CType::OptionalPtr | CType::Str)) => c,
+          Ok(CType::Handle | CType::OptionalHandle) => {
+            problem(
+              self,
+              at,
+              format!("the exported function `{}` would give C a handle", name),
+              "a handle is the program's own: give C a `Ptr` it can keep",
+            );
+            fine = false;
+            CType::Nothing
+          }
+          Ok(_) => {
+            problem(
+              self,
+              at,
+              format!("the exported function `{}` can't give C this", name),
+              "an exported function gives a number, a `boolean`, a `string` or a `Ptr`",
+            );
+            fine = false;
+            CType::Nothing
+          }
+          Err(why) => {
+            problem(
+              self,
+              at,
+              format!(
+                "what the exported function `{}` gives can't cross into C: {}",
+                name, why
+              ),
+              "not a C type",
+            );
+            fine = false;
+            CType::Nothing
+          }
+        }
+      }
+    };
+    if fine {
+      self.exports.push(ExportSig {
+        name: name.to_string(),
+        value,
+        params,
+        param_names: names,
+        param_types,
+        ret,
+        ret_type,
+        span,
+      });
+    }
+  }
+
   /// The signature of the C function pointer `CType::Callback(index)` is.
   pub fn callback(&self, index: u32) -> &crate::expr::CallbackSig {
     &self.callbacks[index as usize]
@@ -3205,6 +3410,24 @@ impl Database {
     };
     self.exprs.alloc(expr)
   }
+}
+
+/// `export f name(params): R` (docs/design/ffi.md, phase 4): a function C calls by `name`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportSig {
+  pub name: String,
+  /// The function itself.
+  pub value: DatabaseIdx,
+  /// What C gives each parameter, as a callback's are.
+  pub params: Vec<CType>,
+  pub param_names: Vec<String>,
+  pub param_types: Vec<TypeExpr>,
+  /// What it gives C: a number, a `boolean`, a `Ptr` (perhaps NULL), `Nothing`, or a
+  /// string C frees: `Str`, or `OptionalText` when it may be NULL.
+  pub ret: CType,
+  pub ret_type: Option<TypeExpr>,
+  /// `export`'s.
+  pub span: TextRange,
 }
 
 /// Something wrong with an `extern` block or one of its functions (docs/design/ffi.md).

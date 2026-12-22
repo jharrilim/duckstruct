@@ -63,7 +63,7 @@ impl TypeExpr {
     }
   }
 
-  pub(crate) fn lower(ast: Option<ast::ty::TypeExpr>) -> Self {
+  pub fn lower(ast: Option<ast::ty::TypeExpr>) -> Self {
     use ast::ty::TypeExpr as A;
     match ast {
       None => Self::Missing,

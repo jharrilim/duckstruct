@@ -143,6 +143,8 @@ pub struct LlvmGenerator<'tycheck> {
   cancels: Cell<bool>,
   /// Count allocations and print them at exit (see `runtime`).
   memory_report: bool,
+  /// Build a shared library C loads (see `with_library`).
+  library: bool,
   /// Instrument object files for AddressSanitizer (see `with_address_sanitizer`).
   address_sanitizer: bool,
   /// How much LLVM optimizes the program (see `with_opt_level`).
@@ -185,6 +187,7 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
       functions_by_body: std::cell::OnceCell::new(),
       cancels: Cell::new(false),
       memory_report: false,
+      library: false,
       address_sanitizer: false,
       opt_level: crate::OptLevel::Full,
       function_cache: None,
@@ -223,6 +226,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// tests and debugging memory use.
   pub fn with_memory_report(mut self, memory_report: bool) -> Self {
     self.memory_report = memory_report;
+    self
+  }
+
+  /// Build a shared library C loads, whose `export f` functions C calls (docs/design/ffi.md,
+  /// phase 4): the top level runs once, as the library is loaded, and there's no `main`.
+  pub fn with_library(mut self, library: bool) -> Self {
+    self.library = library;
     self
   }
 
@@ -301,6 +311,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_object_file(&self, path: &Path) -> Result<(), String> {
     let context = Context::create();
     let (module, source_names) = self.build_module(&context)?;
+    if self.library {
+      module::load_as_library(&context, &module)?;
+    }
     module::optimize(&module, self.opt_level, self.address_sanitizer)?;
     backtrace::add_table(&module, &source_names);
     module::emit_object_file(&module, self.opt_level, path)
@@ -330,6 +343,9 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   pub fn compile_to_files(&self, ir_path: &Path, obj_path: &Path) -> Result<Needs, String> {
     let context = Context::create();
     let (module, source_names) = self.build_module(&context)?;
+    if self.library {
+      module::load_as_library(&context, &module)?;
+    }
     module::optimize(&module, self.opt_level, self.address_sanitizer)?;
     backtrace::add_table(&module, &source_names);
     let ir = module.print_to_string().to_string();

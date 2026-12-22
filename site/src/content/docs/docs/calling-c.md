@@ -1,6 +1,6 @@
 ---
 title: Calling C
-description: Declaring C functions in an extern block, the types that cross into C and back, linking a project's C libraries, and what stops a program at the boundary.
+description: Declaring C functions in an extern block, the types that cross into C and back, linking a project's C libraries, building a library C calls, and what stops a program at the boundary.
 ---
 
 A native program can call functions from the C library, and from any other C library its
@@ -584,3 +584,69 @@ timer lasts no longer than the next pump. So the toolkit's events go on being ha
 the program waits for something else, and its listeners can send on a
 [channel](../reference/task/#channel) a task is waiting on. The pump wakes the
 program every 16 milliseconds, about 60 times a second, whether or not an event came.
+
+## Building a library C calls
+
+A project can be a shared library instead of a program: C, or any language that loads C
+libraries, calls the functions it exports. Say so in `duckstruct.toml`, and write `export`
+before each function C calls:
+
+```toml
+name = "duck"
+entrypoint = "src/main.ds"
+
+[target]
+backend = "llvm"
+kind = "library"
+```
+
+```duckstruct nocheck
+export f duck_sum(a: i32, b: i32): i32 = a + b
+export f duck_greeting(name: string): string = "hello, " + name
+export f duck_find(name: string): Option<string> =
+  if name == "dot" { Option::Some { value: "Dot the duck" } } else { Option::None }
+```
+
+`ds build` writes `libduck.so` (`libduck.dylib` on macOS), and `duck.h` beside it, with a
+prototype for each export and the C structs and function pointer types they use:
+
+```c
+int32_t duck_sum(int32_t a, int32_t b);
+
+/* A copy the caller frees with `free`. */
+char *duck_greeting(const char *name);
+
+/* A copy the caller frees with `free`, or NULL. */
+char *duck_find(const char *name);
+```
+
+The C symbol is the function's name as it's written. A library gives C its exports alone:
+its other functions, and the runtime it's built with, are its own, so two Duckstruct
+libraries can be loaded in one process.
+
+What an export is given and gives has written C types, the same ones a C function's
+[have](#types-at-the-boundary), with what C gives it crossing as a
+[callback's](#callbacks) does:
+
+| An export's | Can be |
+| --- | --- |
+| parameter | a number with a width, `boolean`, `string` (`const char *`, copied), `Option<string>`, `Ptr<T>`, `Option<Ptr<T>>`, a C function pointer [type](#function-pointers), or a C struct of an `extern` block (`const struct Point *`) |
+| result | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`), or `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`) |
+
+Like `extern` blocks, exports need a native build: compiling one to JavaScript is
+`ffi::native_only`. Exported functions are in the entry file, at its top level, with no
+type parameters.
+Their names can't be `main` or start with `ds_` or `f_`, which are the program's own. To
+export a module's function, export one from the entry file that calls it.
+
+**When things run.** The top level runs once, as the library is loaded, before C calls any
+export: it can set globals the exports use, but it can't await. An export that awaits
+(`: Task<i32>`) runs the program's tasks until it's done, then returns: C's call waits for
+it, as for any C function.
+
+**What stops the library.** A runtime error in an export, an index out of range, say,
+prints its message and ends the process, as it would a program: nothing unwinds into C.
+Report errors C should handle as values, a status code, say.
+
+**Threads.** Call a library's exports from one thread at a time. Its values are counted
+without the atomic operations threads would need.

@@ -1,6 +1,8 @@
 mod cache;
 pub mod deps;
 mod fingerprint;
+#[cfg(feature = "llvm")]
+mod header;
 mod libraries;
 #[cfg(feature = "llvm")]
 mod link;
@@ -271,6 +273,10 @@ struct Output {
   quiet: bool,
   /// Whether the program is the file's tests.
   tests: bool,
+  /// LLVM only: whether `executable` is a shared library C loads (`kind = "library"`),
+  /// with a header beside it, named as the project is.
+  #[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+  library: Option<String>,
 }
 
 /// What a build did, for its fingerprint.
@@ -542,11 +548,24 @@ impl Compiler {
     project_root: Option<std::path::PathBuf>,
     target: TargetLang,
   ) -> Result<(), String> {
+    let mut library = None;
     let (path, link, name) = match &project_root {
       Some(root) => {
         let m = manifest::load_manifest(root)?;
         let output_dir = m.output.as_deref().unwrap_or(manifest::DEFAULT_OUTPUT_DIR);
-        let exe_name = Some(m.executable_name().to_string());
+        let mut exe_name = Some(m.executable_name().to_string());
+        // A shared library C loads, always linked (docs/design/ffi.md, phase 4).
+        let is_library = m.is_library()?;
+        if is_library {
+          if matches!(target, TargetLang::Javascript) {
+            return Err(
+              "a library (`kind = \"library\"`) is native: C loads it. Build it with LLVM (`backend = \"llvm\"` under `[target]`)"
+                .to_string(),
+            );
+          }
+          library = Some(m.executable_name().to_string());
+          exe_name = Some(m.library_file_name());
+        }
         match target {
           TargetLang::Javascript => (
             root.join(output_dir).join("js").join("index.js"),
@@ -562,7 +581,7 @@ impl Compiler {
                 manifest::Profile::Dev => "llvm-dev",
               })
               .join("index.ll"),
-            m.link_executable(),
+            m.link_executable() || is_library,
             exe_name,
           ),
         }
@@ -577,6 +596,7 @@ impl Compiler {
       executable: link.then(|| name.unwrap_or_else(|| "index".to_string())),
       quiet: false,
       tests: false,
+      library,
     };
     self
       .compile_to(entry_path, project_root, target, output)
@@ -614,6 +634,15 @@ impl Compiler {
     dir: &Path,
     tests: bool,
   ) -> Result<std::path::PathBuf, String> {
+    // A library's tests are a program, but the library isn't one to run.
+    if let (false, Some(root)) = (tests, &project_root) {
+      if manifest::load_manifest(root)?.is_library()? {
+        return Err(
+          "this project is a library (`kind = \"library\"` under `[target]`): C loads it, so it isn't run. Build it with `ds build`, or test it with `ds test`"
+            .to_string(),
+        );
+      }
+    }
     let output = Output {
       path: dir.join(match target {
         TargetLang::Javascript => "index.js",
@@ -622,6 +651,7 @@ impl Compiler {
       executable: matches!(target, TargetLang::Llvm).then(|| "program".to_string()),
       quiet: true,
       tests,
+      library: None,
     };
     self.compile_to(entry_path, project_root, target, output)
   }
@@ -809,6 +839,9 @@ impl Compiler {
     #[cfg(feature = "llvm")]
     let program_libraries: Vec<String> =
       libraries::named(&ast).into_iter().map(|(n, _)| n).collect();
+    // A library's C function pointer types, for its header.
+    #[cfg(feature = "llvm")]
+    let pointer_types = header::pointer_types(&ast);
     let unknown_libraries = match std_backend {
       duckstruct_std::Backend::Llvm => libraries::unknown(&ast, project_root.as_deref())?,
       duckstruct_std::Backend::Js => Vec::new(),
@@ -878,16 +911,24 @@ impl Compiler {
           .with_external_functions(llvm_externals(global_external_fns, &deps))
           .with_memory_report(self.memory_report)
           .with_opt_level(opt_level.unwrap_or_default())
+          .with_library(output.library.is_some())
           // Only a program that's linked here can be in several objects.
           .with_function_cache(
             output
               .executable
               .as_ref()
+              .filter(|_| output.library.is_none())
               .and(self.build_cache.as_ref())
               .map(|cache| cache.join("functions")),
           );
         let obj_path = output_path.with_extension("o");
         let needs = generator.compile_to_files(&output_path, &obj_path)?;
+        let exports: Vec<String> = tycheck
+          .hir_db
+          .exports()
+          .iter()
+          .map(|e| e.name.clone())
+          .collect();
         wrote(&output_path);
         wrote(&obj_path);
         let Some(name) = output.executable else {
@@ -919,14 +960,31 @@ impl Compiler {
           named_libraries.push((package, names));
         }
         let foreign = libraries::used(&named_libraries)?;
-        let library_files =
-          link::link_executable(&obj_path, &exe_path, &modules, &needs, &foreign)?;
+        let library_files = link::link_executable(
+          &obj_path,
+          &exe_path,
+          &modules,
+          &needs,
+          &foreign,
+          output.library.as_ref().map(|_| exports.as_slice()),
+        )?;
         wrote(&exe_path);
-        Ok(build(
-          exe_path.clone(),
-          vec![output_path, obj_path, exe_path],
-          library_files,
-        ))
+        // A library's header, beside it.
+        let mut written = vec![output_path, obj_path, exe_path.clone()];
+        if let Some(library) = &output.library {
+          let text = header::library_header(
+            library,
+            tycheck.hir_db.exports(),
+            &tycheck.hir_db,
+            &pointer_types,
+          )?;
+          let path = exe_path.with_file_name(format!("{}.h", library));
+          std::fs::write(&path, text)
+            .map_err(|e| format!("couldn't write {}: {}", path.display(), e))?;
+          wrote(&path);
+          written.push(path);
+        }
+        Ok(build(exe_path, written, library_files))
       }
     }
   }

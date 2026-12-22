@@ -2501,6 +2501,76 @@ error[ffi::declaration]: a C function pointer's type is only for a C function's 
 error: could not compile `main.ds` due to 1 error
 
 
+==== an exported function's parameter without a type
+error[ffi::declaration]: parameter `b` of the exported function `duck_sum` has no type
+ --> main.ds:1:27
+  |
+1 | export f duck_sum(a: i32, b) = a + b
+  |                           ^ C says what it gives: write its C type (`i32`, `string`, ...)
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function's parameter with no width in C
+error[ffi::declaration]: parameter `n` of the exported function `duck_half` can't come from C: `number` has no width in C: write one (`i32`, `f64`, ...)
+ --> main.ds:1:23
+  |
+1 | export f duck_half(n: number): f64 = n / 2
+  |                       ^^^^^^ not a C type
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function giving C an array
+error[ffi::declaration]: the exported function `duck_all` can't give C this
+ --> main.ds:1:10
+  |
+1 | export f duck_all(): [i32] = [1, 2]
+  |          ^^^^^^^^ an exported function gives a number, a `boolean`, a `string` or a `Ptr`
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function inside a block
+error[ffi::declaration]: `duck_inner` is exported inside a block
+ --> main.ds:2:3
+  |
+2 |   export f duck_inner(): i32 = 1
+  |   ^^^^^^ C can only call a function of a file's top level
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function with a name of the program's own
+error[ffi::declaration]: `ds_start` can't be exported by that name
+ --> main.ds:1:10
+  |
+1 | export f ds_start(): i32 = 1
+  |          ^^^^^^^^ `main`, and names starting `ds_` or `f_`, are the program's own
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== a function exported twice
+error[ffi::declaration]: `duck_one` is exported twice
+ --> main.ds:2:10
+  |
+2 | export f duck_one(): i32 = 2
+  |          ^^^^^^^^ C has one function of each name
+
+error: could not compile `main.ds` due to 1 error
+
+
+==== an exported function with type parameters
+error[ffi::declaration]: the exported function `duck_same` has type parameters
+ --> main.ds:1:10
+  |
+1 | export f duck_same<T>(x: T): T = x
+  |          ^^^^^^^^^ C calls one function, with its types written
+
+error: could not compile `main.ds` due to 1 error
+
+
 ==== a C function pointer called outside `unsafe`
 error[ffi::unsafe]: calling through a C function pointer needs `unsafe`
  --> main.ds:6:40

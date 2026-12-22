@@ -688,6 +688,19 @@ let { kind: b"a" } = v"#;
   }
 
   #[test]
+  fn parse_exported_function() {
+    let code = "export f duck_sum(a: i32, b: i32): i32 = a + b";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+    parse_snapshot!(code);
+  }
+
+  #[test]
+  fn export_is_a_name_elsewhere() {
+    let code = "let export = 1\nexport + 1";
+    assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);
+  }
+
+  #[test]
   fn parse_c_function_pointer_type_declaration() {
     let code = "extern \"c\" {\n  type Open = f(base: i32, session: out Option<Session>): i32\n}";
     assert!(parse(code).errors.is_empty(), "{:?}", parse(code).errors);

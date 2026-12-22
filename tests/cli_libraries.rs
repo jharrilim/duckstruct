@@ -228,6 +228,43 @@ fn a_callback_capturing_without_a_context() {
   assert!(!out.status.success());
 }
 
+/// A callback C gives a pointer to a C struct: made a value of the struct as C laid it out.
+#[test]
+fn a_callback_given_a_c_struct() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = project(
+    dir.path(),
+    "[libraries.points]\nsources = [\"c/points.c\"]\n",
+    &[
+      (
+        "c/points.c",
+        r#"#include <stdint.h>
+struct point { int32_t x, y; };
+int32_t each_point(int32_t (*visit)(const struct point *), int32_t n) {
+  int32_t sum = 0;
+  for (int32_t i = 0; i < n; i++) {
+    struct point p = {i, i * 10};
+    sum += visit(&p);
+  }
+  return sum;
+}
+"#,
+      ),
+      (
+        "src/main.ds",
+        r#"extern "c" from "points" {
+  struct Point { x: i32, y: i32 }
+  f each_point(visit: extern f(Point): i32, n: i32): i32
+}
+print(each_point(f(p: Point): i32 = p.x + p.y, 3))
+"#,
+      ),
+    ],
+  );
+  let out = ds(&root, &["run"]);
+  assert_eq!(text(&out.stdout), "33\n", "{}", text(&out.stderr));
+}
+
 /// A table of C function pointers, as ONNX Runtime's API is: read out of the struct C gives,
 /// each called through in `unsafe`, with an `out` handle and a `take` through a pointer, and
 /// a NULL one as `Option::None`.

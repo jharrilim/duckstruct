@@ -758,6 +758,36 @@ impl FunctionDef {
       == Some(true)
   }
 
+  /// Where `export` is written before it (`export f name(...)`): a function C calls.
+  pub fn export(&self) -> Option<TextRange> {
+    self
+      .0
+      .children()
+      .find(|n| n.kind() == SyntaxKind::Export)
+      .map(|n| n.text_range())
+  }
+
+  /// Whether it's among a file's top-level statements, not in a block.
+  pub fn at_top_level(&self) -> bool {
+    self
+      .0
+      .parent()
+      .is_some_and(|p| p.kind() == SyntaxKind::Root)
+  }
+
+  /// Where its name is, or the whole definition's span when it has none.
+  pub fn name_span(&self) -> TextRange {
+    self.name().map_or(self.0.text_range(), |n| n.text_range())
+  }
+
+  /// Whether it has type parameters (`f name<T>(...)`).
+  pub fn has_type_params(&self) -> bool {
+    self
+      .0
+      .children()
+      .any(|n| n.kind() == SyntaxKind::TypeParams)
+  }
+
   pub fn name(&self) -> Option<SyntaxToken> {
     self
       .0

@@ -135,6 +135,8 @@ struct Lowerer<'g, 't> {
   trampolines: HashMap<(usize, u32), String>,
   /// Those trampolines' C parameters and results (see `Program::c_functions`).
   c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
+  /// The functions C calls by their names (`export f`).
+  exported: HashSet<String>,
 }
 
 /// A loop being lowered: what a bare `break` gives (the value so far), and the blocks its
@@ -288,6 +290,7 @@ fn lower_with<'g>(
     source_names: HashMap::new(),
     trampolines: HashMap::new(),
     c_functions: HashMap::new(),
+    exported: HashSet::new(),
   };
   // Whether any impl in a block uses the block's names.
   let in_blocks = tycheck
@@ -404,6 +407,10 @@ fn lower_with<'g>(
     Some(e) => return Err(e),
     None => main?,
   };
+  // The functions C calls by their names (`export f`), before what's unused is worked out.
+  for export in tycheck.hir_db.exports().to_vec() {
+    lowerer.lower_export(&export)?;
+  }
   // A global nothing reads (each use was replaced by its known value, say), whose value
   // only computes it: `main` is made again without it, as LLVM keeps a global that holds
   // memory from `malloc` for leak checkers to find, and so the work of making it.
@@ -446,6 +453,7 @@ fn lower_with<'g>(
     main,
     source_names: lowerer.source_names,
     c_functions: lowerer.c_functions,
+    exported: lowerer.exported,
   })
 }
 
@@ -6142,27 +6150,7 @@ impl Lowerer<'_, '_> {
           continue;
         }
         let t = tys.next().cloned().unwrap_or(Ty::Generic);
-        let v = match c {
-          CType::Num(_) | CType::Bool => *raw,
-          CType::Struct => {
-            let field = this.c_field_of(&t)?;
-            let kind = this
-              .generator
-              .kind_from_ty(&t)
-              .ok_or_else(|| format!("LLVM backend: {} is given a `{}`", what, t.written()))?;
-            let null = b.emit(Kind::Bool, Op::IsNull(*raw));
-            let (none, some) = (b.block(), b.block());
-            b.branch(null, (none, vec![]), (some, vec![]));
-            b.switch_to(none);
-            let message = format!("C gave {} NULL for a struct", what);
-            let message = this.fail_message(&mut b, &[Piece::Text(&message)]);
-            b.terminate(super::Terminator::Fail(message));
-            b.switch_to(some);
-            this.c_load(&mut b, *raw, 0, &field, kind, &what)?
-          }
-          c => this.out_of_c(&mut b, *raw, *c, &t, symbol, Some(param))?,
-        };
-        args.push(v);
+        args.push(this.value_from_c(&mut b, *raw, *c, &t, symbol, param, &what)?);
       }
       let result = this.call_with(&mut b, f, args, &ret_ty)?;
       let back = match sig.ret {
@@ -6188,6 +6176,168 @@ impl Lowerer<'_, '_> {
     self.source_names.insert(name.clone(), what.clone());
     self.functions.push(func);
     Ok(name)
+  }
+
+  /// What C gave a function it calls (a callback, or an export) as `param`: `raw`, of the C
+  /// type `c`, made a value of the type `t`.
+  #[allow(clippy::too_many_arguments)]
+  fn value_from_c(
+    &mut self,
+    b: &mut FunctionBuilder,
+    raw: Var,
+    c: hir::CType,
+    t: &Ty,
+    symbol: &str,
+    param: &str,
+    what: &str,
+  ) -> Result<Var, String> {
+    use hir::CType;
+    match c {
+      CType::Num(_) | CType::Bool => Ok(raw),
+      CType::Struct => {
+        let field = self.c_field_of(t)?;
+        let kind = self
+          .generator
+          .kind_from_ty(t)
+          .ok_or_else(|| format!("LLVM backend: {} is given a `{}`", what, t.written()))?;
+        let zero = b.emit(Kind::Int, Op::Int(0));
+        let null = b.emit(Kind::Bool, Op::IntEq(raw, zero));
+        let (none, some) = (b.block(), b.block());
+        b.branch(null, (none, vec![]), (some, vec![]));
+        b.switch_to(none);
+        let message = format!("C gave {} NULL for a struct", what);
+        let message = self.fail_message(b, &[Piece::Text(&message)]);
+        b.terminate(super::Terminator::Fail(message));
+        b.switch_to(some);
+        self.c_load(b, raw, 0, &field, kind, what)
+      }
+      c => self.out_of_c(b, raw, c, t, symbol, Some(param)),
+    }
+  }
+
+  /// `export f name(...)` (docs/design/ffi.md, phase 4): a C function named `name`, which
+  /// makes what C gives values, calls the function with them, and gives C what it gives. A
+  /// string is a copy C frees. One that awaits runs the scheduler until it's done.
+  pub(super) fn lower_export(&mut self, export: &hir::ExportSig) -> Result<(), String> {
+    use hir::CType;
+    let tycheck = self.generator.tycheck();
+    let def = tycheck
+      .ty_db
+      .defs_iter()
+      .into_iter()
+      .find_map(|(_, stmt)| match stmt {
+        TypedStmt::FunctionDef { name, value, .. } if *name == export.name => Some(*value),
+        _ => None,
+      })
+      .ok_or_else(|| {
+        format!(
+          "LLVM backend: the exported function `{}` isn't defined",
+          export.name
+        )
+      })?;
+    let TypedExpr::FunctionDef(fd) = tycheck.ty_db.expr(&def) else {
+      return Err(format!(
+        "LLVM backend: the exported `{}` isn't a function",
+        export.name
+      ));
+    };
+    let (param_tys, ret_ty) = match &fd.ty {
+      Ty::Function { params, ret } => (
+        params.clone(),
+        ret.as_deref().cloned().unwrap_or(Ty::Generic),
+      ),
+      _ => (Vec::new(), Ty::Generic),
+    };
+    let raw_kind = |c: CType| match c {
+      CType::Num(t) => Kind::number(t),
+      CType::Bool => Kind::Bool,
+      _ => Kind::Int,
+    };
+    let ret_kind = match export.ret {
+      CType::Nothing => Kind::Int,
+      c => raw_kind(c),
+    };
+    let symbol = export.name.clone();
+    let what = format!("the exported function `{}`", export.name);
+    let func = self.in_own_function(|this| -> Result<Function, String> {
+      let mut b = FunctionBuilder::new(symbol.clone(), ret_kind);
+      let raws: Vec<Var> = export
+        .params
+        .iter()
+        .map(|c| b.param(raw_kind(*c), None))
+        .collect();
+      let f = this.expr(&mut b, &def, &Scope::new())?;
+      let mut args = Vec::with_capacity(raws.len());
+      for (i, (c, raw)) in export.params.iter().zip(&raws).enumerate() {
+        let t = param_tys.get(i).cloned().unwrap_or(Ty::Generic);
+        let param = export.param_names.get(i).cloned().unwrap_or_default();
+        args.push(this.value_from_c(&mut b, *raw, *c, &t, &symbol, &param, &what)?);
+      }
+      let outer = std::mem::replace(&mut this.blocking, true);
+      let result = this.call_with(&mut b, f, args, &ret_ty);
+      this.blocking = outer;
+      let mut result = result?;
+      // C has no tasks: one that awaits runs the scheduler until it's done.
+      let ret_ty = match ret_ty {
+        Ty::Task(inner) => *inner,
+        other => other,
+      };
+      if let Kind::Task(id) = b.kind(result) {
+        result = b.emit(this.generator.task_result(id), Op::AwaitBlocking(result));
+      }
+      // A copy of a string, which C frees.
+      let copy = |b: &mut FunctionBuilder, text: Var| {
+        b.emit(
+          Kind::Int,
+          Op::Foreign {
+            symbol: "strdup".to_string(),
+            args: vec![(text, CType::Str, false)],
+            ret: CType::Ptr,
+          },
+        )
+      };
+      let back = match export.ret {
+        CType::Nothing => b.emit(Kind::Int, Op::Int(0)),
+        CType::Str => {
+          let text = this.coerce(&mut b, result, Kind::Str)?;
+          copy(&mut b, text)
+        }
+        CType::OptionalText => {
+          let case = |this: &mut Self, b: &mut FunctionBuilder, member: Var, _| {
+            if this.field(b.kind(member), "value").is_err() {
+              return Ok(b.emit(Kind::Int, Op::Int(0)));
+            }
+            let value = this.read_field(b, member, "value")?;
+            let text = this.coerce(b, value, Kind::Str)?;
+            Ok(copy(b, text))
+          };
+          match b.kind(result) {
+            Kind::Union(_) => this.switch_on_union(&mut b, result, case)?,
+            _ => case(this, &mut b, result, 0)?,
+          }
+        }
+        c => {
+          let given = ForeignArg {
+            name: "the result".to_string(),
+            value: None,
+            c,
+            mode: hir::ForeignMode::In,
+            type_name: String::new(),
+            ty: ret_ty.clone(),
+          };
+          this.as_c(&mut b, result, &given, &symbol)?
+        }
+      };
+      b.ret(back);
+      Ok(b.finish())
+    })?;
+    self
+      .c_functions
+      .insert(symbol.clone(), (export.params.clone(), export.ret));
+    self.source_names.insert(symbol.clone(), what);
+    self.exported.insert(symbol);
+    self.functions.push(func);
+    Ok(())
   }
 
   /// A `Ptr`'s or a `Buffer`'s memory (docs/design/ffi.md, phase 2). What's there is told

@@ -43,6 +43,8 @@ pub(crate) struct Program {
   /// The functions C calls (callbacks' trampolines), by LLVM name, with the C types of
   /// their parameters and result: C widens a narrow one as its calling convention says.
   pub(crate) c_functions: HashMap<String, (Vec<hir::CType>, hir::CType)>,
+  /// The functions C calls by their names (`export f`): kept, and not made the module's own.
+  pub(crate) exported: std::collections::HashSet<String>,
 }
 
 impl Program {

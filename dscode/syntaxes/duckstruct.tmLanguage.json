@@ -132,6 +132,7 @@
       "patterns": [
         { "name": "keyword.control.duckstruct", "match": "\\bwith(?= +let\\b)" },
         { "name": "storage.modifier.duckstruct", "match": "^extern(?= +\")" },
+        { "name": "storage.modifier.duckstruct", "match": "^export(?= +f +[A-Za-z_])" },
         { "name": "storage.modifier.duckstruct", "match": "(?<=: |keep )extern(?= +f *\\()" },
         { "name": "keyword.control.import.duckstruct", "match": "\\bfrom(?= +\"[^\"]*\" *\\{)" },
         { "name": "storage.modifier.duckstruct", "match": "\\bunsafe(?= *\\{)" },

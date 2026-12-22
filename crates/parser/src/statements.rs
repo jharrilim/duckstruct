@@ -53,6 +53,7 @@ pub(super) fn stmt(p: &mut Parser) -> Option<CompletedMarker> {
       Some(parsers::struct_definition(p))
     }
     Some(TokenKind::Identifier) if p.source.at_extern() => Some(parsers::extern_block(p)),
+    Some(TokenKind::Identifier) if p.source.at_export() => Some(parsers::function_definition(p)),
     Some(TokenKind::Pub) => match p.source.peek_next_kind() {
       Some(TokenKind::Let) => Some(parsers::let_stmt(p)),
       Some(TokenKind::Function) => Some(parsers::function_definition(p)),

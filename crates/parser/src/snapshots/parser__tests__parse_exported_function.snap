@@ -1,0 +1,49 @@
+---
+source: crates/parser/src/lib.rs
+expression: "& parse.debug_tree()"
+info:
+  code: "export f duck_sum(a: i32, b: i32): i32 = a + b"
+---
+Root@0..46
+  NamedFunctionExpression@0..46
+    Export@0..7
+      Identifier@0..6 "export"
+      Whitespace@6..7 " "
+    Function@7..8 "f"
+    Whitespace@8..9 " "
+    Identifier@9..17 "duck_sum"
+    ArgumentList@17..33
+      LeftParenthesis@17..18 "("
+      VariableReference@18..19
+        Identifier@18..19 "a"
+      TypeAnnotation@19..24
+        Colon@19..20 ":"
+        Whitespace@20..21 " "
+        NamedType@21..24
+          Identifier@21..24 "i32"
+      Comma@24..25 ","
+      Whitespace@25..26 " "
+      VariableReference@26..27
+        Identifier@26..27 "b"
+      TypeAnnotation@27..32
+        Colon@27..28 ":"
+        Whitespace@28..29 " "
+        NamedType@29..32
+          Identifier@29..32 "i32"
+      RightParenthesis@32..33 ")"
+    TypeAnnotation@33..39
+      Colon@33..34 ":"
+      Whitespace@34..35 " "
+      NamedType@35..39
+        Identifier@35..38 "i32"
+        Whitespace@38..39 " "
+    Equals@39..40 "="
+    Whitespace@40..41 " "
+    InfixExpression@41..46
+      VariableReference@41..43
+        Identifier@41..42 "a"
+        Whitespace@42..43 " "
+      Plus@43..44 "+"
+      Whitespace@44..45 " "
+      VariableReference@45..46
+        Identifier@45..46 "b"

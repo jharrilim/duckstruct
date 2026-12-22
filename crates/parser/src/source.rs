@@ -50,6 +50,11 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "extern", TokenKind::String)
   }
 
+  /// Whether `export f` is here, on one line: a function C calls by its name.
+  pub(crate) fn at_export(&self) -> bool {
+    self.word_before_at(0, "export", TokenKind::Function)
+  }
+
   /// Whether `from "library"` is here, on one line, in an `extern` block's head.
   pub(crate) fn at_extern_from(&self) -> bool {
     self.word_before_at(0, "from", TokenKind::String)

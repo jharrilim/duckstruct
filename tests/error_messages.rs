@@ -651,6 +651,35 @@ const MISTAKES: &[(&str, &str)] = &[
     "a C function pointer's type outside a C function's parameter",
     "let callback: extern f(i32) = f(n: i32) = print(n)",
   ),
+  // Functions C calls by their names (docs/design/ffi.md, phase 4).
+  (
+    "an exported function's parameter without a type",
+    "export f duck_sum(a: i32, b) = a + b",
+  ),
+  (
+    "an exported function's parameter with no width in C",
+    "export f duck_half(n: number): f64 = n / 2",
+  ),
+  (
+    "an exported function giving C an array",
+    "export f duck_all(): [i32] = [1, 2]",
+  ),
+  (
+    "an exported function inside a block",
+    "f outer() = {\n  export f duck_inner(): i32 = 1\n  duck_inner()\n}",
+  ),
+  (
+    "an exported function with a name of the program's own",
+    "export f ds_start(): i32 = 1",
+  ),
+  (
+    "a function exported twice",
+    "export f duck_one(): i32 = 1\nexport f duck_one(): i32 = 2",
+  ),
+  (
+    "an exported function with type parameters",
+    "export f duck_same<T>(x: T): T = x",
+  ),
   // Calling through C function pointers (docs/design/ffi.md, phase 3b).
   (
     "a C function pointer called outside `unsafe`",
