@@ -149,7 +149,12 @@ fn declared_by(stmt: &Stmt) -> Vec<(String, TextRange)> {
       .functions()
       .filter_map(|f| named(f.function().name()))
       .collect(),
-    Stmt::ImplDef(_) | Stmt::Use(_) | Stmt::Guard(_) | Stmt::Test(_) | Stmt::Expr(_) => Vec::new(),
+    Stmt::ImplDef(_)
+    | Stmt::Use(_)
+    | Stmt::Guard(_)
+    | Stmt::Test(_)
+    | Stmt::ExportType(_)
+    | Stmt::Expr(_) => Vec::new(),
   }
 }
 

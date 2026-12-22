@@ -1013,6 +1013,12 @@ pub(crate) enum Op {
   /// A box of a callback's captures that C keeps: counted once more, and released when
   /// the program ends, after its last use.
   KeepCallback(Var),
+  /// A box of a value C holds as a handle (`export type`): counted once more, for C, which
+  /// lets go of it with the type's `_free`. Its address, an `Int`.
+  HandOver(Var),
+  /// C letting go of the handle at the address `Var` (an `Int`, never 0), a box of kind
+  /// `Boxed(usize)`: counted once less.
+  ReleaseHandle(Var, usize),
   /// Memory of the function's own for a value C lays out, `size` bytes aligned to `align`,
   /// set to zero here: its address, an `Int`. A struct given to C, or one C fills.
   CMemory {
@@ -1209,6 +1215,8 @@ impl Op {
       | Op::SameBits(v)
       | Op::CallbackContext(v, _)
       | Op::KeepCallback(v)
+      | Op::HandOver(v)
+      | Op::ReleaseHandle(v, _)
       | Op::IsNull(v)
       | Op::FileErrorKind { path: v, .. } => vec![*v],
       Op::Arith(_, a, b)

@@ -370,6 +370,7 @@ fn exports_in_modules(program: &Root, modules: &[LoadedModule]) -> Vec<diagnosti
         ast::Stmt::FunctionDef(def) if def.export().is_some() => {
           def.name().map(|n| format!("`{}`", n.text()))
         }
+        ast::Stmt::ExportType(export) => export.name().map(|n| format!("`{}`", n.text())),
         _ => None,
       })
       .collect();
@@ -429,6 +430,7 @@ fn foreign_in_javascript(
           Some((syntax::TextRange::new(start, end), false))
         }
         ast::Stmt::FunctionDef(def) => def.export().map(|span| (span, true)),
+        ast::Stmt::ExportType(export) => Some((export.span(), true)),
         _ => None,
       })
       .collect()
@@ -2278,6 +2280,15 @@ let r = until_signal([2], 3)
   /// and in a module the program uses, as C calls what the entry file exports.
   #[test]
   fn exports_are_the_entry_files_and_native() {
+    let (_, out) = check(
+      "struct Db { path: string }\nexport type duck_db = Db\n",
+      &[],
+    );
+    assert!(
+      out.contains("error[ffi::native_only]: C can't call JavaScript"),
+      "{}",
+      out
+    );
     let main = "export f duck_one(): i32 = 1\n";
     let (_, out) = check(main, &[]);
     assert!(

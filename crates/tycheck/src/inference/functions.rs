@@ -493,15 +493,18 @@ impl TyCheck {
             ),
           ),
         };
-        self.diagnostics.push(
-          Diagnostic::error("type::mismatch", title, self.hir_db.get_expr(body).span())
-            .with_primary_label(format!(
-              "expected `{}`, found `{}`",
-              declared.written(),
-              body_ty.written()
-            ))
-            .with_label(self.type_span(annotation), declared_here),
-        );
+        let mut d = Diagnostic::error("type::mismatch", title, self.hir_db.get_expr(body).span())
+          .with_primary_label(format!(
+            "expected `{}`, found `{}`",
+            declared.written(),
+            body_ty.written()
+          ));
+        // (An exported function's result with its `out`s is written nowhere as one type.)
+        let declared_at = self.type_span(annotation);
+        if !declared_at.is_empty() {
+          d = d.with_label(declared_at, declared_here);
+        }
+        self.diagnostics.push(d);
       } else if matches!(body_ty, Ty::Generic) {
         body_ty = declared;
       } else if let Some(filled) = Self::filled_from(&body_ty, &declared) {

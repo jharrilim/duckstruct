@@ -239,3 +239,148 @@ fn what_a_library_cant_do() {
     text(&out.stderr)
   );
 }
+
+const STORE_DS: &str = r#"struct Store { path: string, rows: [string] }
+
+export type store_db = Store
+
+export f store_open(path: string, db: out Option<Store>): i32 =
+  if path.length() == 0 {
+    (1, Option::None)
+  } else {
+    (0, Option::Some { value: Store { path, rows: ["a", "b"] } })
+  }
+
+export f store_new(path: string): Store = Store { path, rows: [] }
+export f store_find(path: string): Option<Store> =
+  if path == "none" { Option::None } else { Option::Some { value: Store { path, rows: ["x"] } } }
+export f store_count(db: Store): i32 = db.rows.length()
+export f store_path(db: Option<Store>): string = match db {
+  Option::Some { value } => value.path,
+  Option::None => "(none)",
+}
+export f store_parts(db: Store, first: out string, count: out i32) = (db.rows[0], db.rows.length())
+"#;
+
+const STORE_C: &str = r#"#include <stdio.h>
+#include <stdlib.h>
+#include "store.h"
+int main(void) {
+  store_db *db = NULL;
+  int32_t status = store_open("ducks.db", &db);
+  printf("open %d, %s, rows %d\n", status, db ? "a store" : "NULL", store_count(db));
+  char *path = store_path(db);
+  printf("path %s\n", path);
+  free(path);
+  char *none = store_path(NULL);
+  printf("none %s\n", none);
+  free(none);
+  char *first = NULL;
+  int32_t count = 0;
+  store_parts(db, &first, &count);
+  printf("parts %s %d\n", first, count);
+  free(first);
+  store_parts(db, NULL, &count);
+  store_db *failed = (store_db *)1;
+  status = store_open("", &failed);
+  printf("failed %d, %s\n", status, failed ? "a store" : "NULL");
+  status = store_open("other.db", NULL);
+  printf("unwanted %d\n", status);
+  store_db *made = store_new("new.db");
+  printf("new rows %d\n", store_count(made));
+  store_db *found = store_find("found.db");
+  store_db *missing = store_find("none");
+  printf("found %s, missing %s\n", found ? "a store" : "NULL", missing ? "a store" : "NULL");
+  store_db_free(db);
+  store_db_free(made);
+  store_db_free(found);
+  store_db_free(NULL);
+  return 0;
+}
+"#;
+
+/// The library `store`, of Duckstruct values C holds (`export type`) and `out` parameters,
+/// built in `dir` with the memory report on, which it gives as it's unloaded: the folder
+/// its `libstore.so` and `store.h` are in.
+fn built_store(dir: &Path) -> PathBuf {
+  let root = project(
+    dir,
+    "store",
+    "name = \"store\"\n",
+    "kind = \"library\"\n",
+    &[("src/main.ds", STORE_DS)],
+  );
+  std::env::set_var("DUCKSTRUCT_CACHE", dir.join("cache"));
+  compile::Compiler::new()
+    .with_memory_report(true)
+    .compile_file(
+      root.join("src/main.ds"),
+      Some(root.clone()),
+      compile::TargetLang::Llvm,
+    )
+    .unwrap();
+  root.join("output").join("llvm")
+}
+
+/// The C program `c` built in `dir` against the library in `built`, and run.
+fn run_c(dir: &Path, built: &Path, name: &str, c: &str) -> Output {
+  let source = dir.join(format!("{}.c", name));
+  std::fs::write(&source, c).unwrap();
+  let program = dir.join(name);
+  let compiled = Command::new("cc")
+    .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
+    .arg(built)
+    .arg(&source)
+    .arg("-L")
+    .arg(built)
+    .arg(format!("-Wl,-rpath,{}", built.display()))
+    .args(["-lstore", "-o"])
+    .arg(&program)
+    .output()
+    .unwrap();
+  assert!(compiled.status.success(), "{}", text(&compiled.stderr));
+  Command::new(&program).output().unwrap()
+}
+
+/// C holds Duckstruct values as handles, given by results and `out`s, given back, and let
+/// go of with the type's `_free`: nothing's left when the library is unloaded. An `out`
+/// C passes NULL for isn't written, and what it would have been is let go of.
+#[test]
+fn c_holds_duckstruct_values() {
+  let dir = tempfile::tempdir().unwrap();
+  let built = built_store(dir.path());
+  let header = std::fs::read_to_string(built.join("store.h")).unwrap();
+  for line in [
+    "typedef struct store_db store_db;",
+    "void store_db_free(store_db *value);",
+    "int32_t store_open(const char *path, store_db **db);",
+    "void store_parts(const store_db *db, char **first, int32_t *count);",
+  ] {
+    assert!(header.contains(line), "{}", header);
+  }
+  let out = run_c(dir.path(), &built, "use", STORE_C);
+  assert_eq!(
+    text(&out.stdout),
+    "open 0, a store, rows 2\npath ducks.db\nnone (none)\nparts a 2\nfailed 1, NULL\nunwanted 0\nnew rows 0\nfound a store, missing NULL\n",
+    "{}",
+    text(&out.stderr)
+  );
+  assert!(
+    text(&out.stderr).contains("ds-memory: live=0 "),
+    "{}",
+    text(&out.stderr)
+  );
+  // One C doesn't let go of is still there.
+  let out = run_c(
+    dir.path(),
+    &built,
+    "leaks",
+    &STORE_C.replace("  store_db_free(made);\n", ""),
+  );
+  let report = text(&out.stderr);
+  assert!(
+    report.contains("ds-memory: live=") && !report.contains("ds-memory: live=0 "),
+    "{}",
+    report
+  );
+}

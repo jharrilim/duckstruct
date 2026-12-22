@@ -245,6 +245,8 @@ pub enum SyntaxKind {
   UnsafeExpression,
   /// `export` before `f name(...)`: a function C calls by its name.
   Export,
+  /// `export type cname = Type`: a Duckstruct type C holds as a handle.
+  ExportType,
 }
 
 impl From<SyntaxKind> for rowan::SyntaxKind {

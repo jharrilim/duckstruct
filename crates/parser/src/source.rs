@@ -55,6 +55,35 @@ impl<'l, 'input> Source<'l, 'input> {
     self.word_before_at(0, "export", TokenKind::Function)
   }
 
+  /// Whether `export type` is here, on one line: a type C holds as a handle.
+  pub(crate) fn at_export_type(&self) -> bool {
+    let mut tokens = self
+      .tokens
+      .iter()
+      .skip(self.cursor)
+      .filter(|t| !t.kind.is_trivia());
+    let (Some(export), Some(word)) = (tokens.next(), tokens.next()) else {
+      return false;
+    };
+    export.kind == TokenKind::Identifier
+      && export.text == "export"
+      && word.kind == TokenKind::Identifier
+      && word.text == "type"
+      && word.line == export.line
+  }
+
+  /// Whether `out` is here before a parameter's type, on one line: an exported function's
+  /// result C reads through a pointer.
+  pub(crate) fn at_out_mode(&self) -> bool {
+    [
+      TokenKind::Identifier,
+      TokenKind::LeftBracket,
+      TokenKind::LeftParenthesis,
+    ]
+    .iter()
+    .any(|next| self.word_before_at(0, "out", *next))
+  }
+
   /// Whether `from "library"` is here, on one line, in an `extern` block's head.
   pub(crate) fn at_extern_from(&self) -> bool {
     self.word_before_at(0, "from", TokenKind::String)

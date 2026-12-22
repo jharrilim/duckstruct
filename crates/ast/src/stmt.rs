@@ -21,6 +21,8 @@ pub enum Stmt {
   Test(TestStatement),
   /// `extern "c" { ... }`: foreign functions (docs/design/ffi.md).
   Extern(ExternBlock),
+  /// `export type cname = Type`: a type C holds as a handle (docs/design/ffi.md, phase 4).
+  ExportType(ExportType),
   Expr(Expr),
 }
 
@@ -39,6 +41,7 @@ impl Stmt {
       SyntaxKind::GuardStatement => Self::Guard(Guard(node)),
       SyntaxKind::TestStatement => Self::Test(TestStatement(node)),
       SyntaxKind::ExternBlock => Self::Extern(ExternBlock(node)),
+      SyntaxKind::ExportType => Self::ExportType(ExportType(node)),
       _ => Self::Expr(Expr::cast(node)?),
     };
 
@@ -56,7 +59,7 @@ impl Stmt {
       Stmt::LetElse(def) => def.value(),
       Stmt::Guard(guard) => guard.condition(),
       Stmt::Test(test) => test.body().map(Expr::Function).or_else(|| test.call()),
-      Stmt::Extern(_) => None,
+      Stmt::Extern(_) | Stmt::ExportType(_) => None,
       Stmt::Expr(expr) => Some(expr.clone()),
     }
   }
@@ -134,6 +137,64 @@ impl ExternBlock {
   }
 }
 
+/// Each parameter's mode (`out`, `take`, `keep`) of the function `node`, lined up with its
+/// parameters, and where it's written.
+pub(crate) fn param_modes(node: &SyntaxNode) -> Vec<Option<(String, TextRange)>> {
+  let Some(list) = node
+    .children()
+    .find(|c| c.kind() == SyntaxKind::ArgumentList)
+  else {
+    return Vec::new();
+  };
+  let mut modes = Vec::new();
+  for child in list.children() {
+    match child.kind() {
+      SyntaxKind::VariableReference => modes.push(None),
+      SyntaxKind::TypeAnnotation => {
+        if let Some(last) = modes.last_mut() {
+          *last = child
+            .children()
+            .find(|c| c.kind() == SyntaxKind::ExternMode)
+            .and_then(|m| {
+              m.children_with_tokens()
+                .filter_map(SyntaxElement::into_token)
+                .find(|t| t.kind() == SyntaxKind::Identifier)
+            })
+            .map(|t| (t.text().to_string(), t.text_range()));
+        }
+      }
+      _ => {}
+    }
+  }
+  modes
+}
+
+/// `export type cname = Type` (docs/design/ffi.md, phase 4): the Duckstruct type `Type`,
+/// which C holds as a `cname *`.
+#[derive(Debug, Clone)]
+pub struct ExportType(SyntaxNode);
+
+impl ExportType {
+  /// The name C knows it by.
+  pub fn name(&self) -> Option<SyntaxToken> {
+    self
+      .0
+      .children_with_tokens()
+      .filter_map(SyntaxElement::into_token)
+      .filter(|t| t.kind() == SyntaxKind::Identifier)
+      .nth(1)
+  }
+
+  /// The Duckstruct type it is.
+  pub fn ty(&self) -> Option<crate::ty::TypeExpr> {
+    self.0.children().find_map(crate::ty::TypeExpr::cast)
+  }
+
+  pub fn span(&self) -> TextRange {
+    self.0.text_range()
+  }
+}
+
 /// `type Name` in an `extern` block.
 #[derive(Debug, Clone)]
 pub struct ExternType(SyntaxNode);
@@ -179,34 +240,7 @@ impl ExternFunction {
 
   /// Each parameter's `out` or `take`, lined up with its parameters, and where.
   pub fn modes(&self) -> Vec<Option<(String, TextRange)>> {
-    let Some(list) = self
-      .0
-      .children()
-      .find(|c| c.kind() == SyntaxKind::ArgumentList)
-    else {
-      return Vec::new();
-    };
-    let mut modes = Vec::new();
-    for child in list.children() {
-      match child.kind() {
-        SyntaxKind::VariableReference => modes.push(None),
-        SyntaxKind::TypeAnnotation => {
-          if let Some(last) = modes.last_mut() {
-            *last = child
-              .children()
-              .find(|c| c.kind() == SyntaxKind::ExternMode)
-              .and_then(|m| {
-                m.children_with_tokens()
-                  .filter_map(SyntaxElement::into_token)
-                  .find(|t| t.kind() == SyntaxKind::Identifier)
-              })
-              .map(|t| (t.text().to_string(), t.text_range()));
-          }
-        }
-        _ => {}
-      }
-    }
-    modes
+    param_modes(&self.0)
   }
 
   /// The C symbol it's written to call, when that isn't its name, and where.
@@ -765,6 +799,11 @@ impl FunctionDef {
       .children()
       .find(|n| n.kind() == SyntaxKind::Export)
       .map(|n| n.text_range())
+  }
+
+  /// Each parameter's `out`, lined up with its parameters, and where (`export f`'s).
+  pub fn modes(&self) -> Vec<Option<(String, TextRange)>> {
+    param_modes(&self.0)
   }
 
   /// Whether it's among a file's top-level statements, not in a block.

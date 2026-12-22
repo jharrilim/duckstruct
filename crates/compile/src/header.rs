@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ast::num::NumTy;
 use ast::Root;
 use hir::ty::TypeExpr;
-use hir::{CField, CType, ExportSig};
+use hir::{CField, CType, ExportSig, ExportTypeSig};
 
 /// A C function pointer's type of an `extern` block: each parameter's mode (`out`, `take`)
 /// and type, and what it gives.
@@ -63,6 +63,7 @@ struct Header<'a> {
 pub(crate) fn library_header(
   name: &str,
   exports: &[ExportSig],
+  export_types: &[ExportTypeSig],
   db: &hir::Database,
   pointers: &BTreeMap<String, PointerType>,
 ) -> Result<String, String> {
@@ -76,39 +77,63 @@ pub(crate) fn library_header(
   let mut prototypes = Vec::new();
   for export in exports {
     let mut params = Vec::new();
-    for ((param, ty), c) in export
-      .param_names
-      .iter()
-      .zip(&export.param_types)
-      .zip(&export.params)
-    {
-      let written = match c {
-        CType::Text | CType::OptionalText => "const char *".to_string(),
-        CType::Struct => format!("const {} *", h.c_type(ty)?),
-        _ => h.c_type(ty)?,
+    let mut notes = Vec::new();
+    for p in &export.params {
+      let written = match (&p.handle, p.c) {
+        (Some(h), _) if p.out => format!("{} **", h.c_name),
+        (Some(h), _) => format!("const {} *", h.c_name),
+        (None, c) if p.out => {
+          if let Some(note) = given_note(c) {
+            notes.push(format!("`{}` is set to {}.", p.name, note));
+          }
+          format!("{}*", pointer_to(&h.given(c, &p.ty)?))
+        }
+        (None, CType::Text | CType::OptionalText) => "const char *".to_string(),
+        (None, CType::Struct) => format!("const {} *", h.c_type(&p.ty)?),
+        (None, _) => h.c_type(&p.ty)?,
       };
-      params.push(declared(&written, param));
+      match (&p.handle, p.out) {
+        (Some(handle), true) => notes.push(format!(
+          "`{}` is set to one the caller frees with `{}_free`{}.",
+          p.name,
+          handle.c_name,
+          if handle.optional { ", or NULL" } else { "" }
+        )),
+        (Some(handle), false) if handle.optional => {
+          notes.push(format!("`{}` may be NULL.", p.name))
+        }
+        _ => {}
+      }
+      params.push(declared(&written, &p.name));
     }
     let params = if params.is_empty() {
       "void".to_string()
     } else {
       params.join(", ")
     };
-    let (ret, note) = match (export.ret, &export.ret_type) {
-      (CType::Nothing, _) | (_, None) => ("void".to_string(), None),
-      (CType::Str, _) => (
-        "char *".to_string(),
-        Some("A copy the caller frees with `free`."),
-      ),
-      (CType::OptionalText, _) => (
-        "char *".to_string(),
-        Some("A copy the caller frees with `free`, or NULL."),
-      ),
-      (_, Some(ty)) => (h.c_type(ty)?, None),
+    let ret = match (export.ret, &export.ret_type, &export.ret_handle) {
+      (CType::Nothing, _, _) | (_, None, _) => "void".to_string(),
+      (_, _, Some(handle)) => {
+        notes.insert(
+          0,
+          format!(
+            "Gives one the caller frees with `{}_free`{}.",
+            handle.c_name,
+            if handle.optional { ", or NULL" } else { "" }
+          ),
+        );
+        format!("{} *", handle.c_name)
+      }
+      (c, Some(ty), None) => {
+        if let Some(note) = given_note(c) {
+          notes.insert(0, format!("Gives {}.", note));
+        }
+        h.given(c, ty)?
+      }
     };
     let mut prototype = String::new();
-    if let Some(note) = note {
-      prototype.push_str(&format!("/* {} */\n", note));
+    if !notes.is_empty() {
+      prototype.push_str(&format!("/* {} */\n", notes.join(" ")));
     }
     prototype.push_str(&format!(
       "{};\n",
@@ -141,6 +166,17 @@ pub(crate) fn library_header(
   }
   if !h.handles.is_empty() {
     out.push('\n');
+  }
+  // The library's own types C holds, each with the function that lets go of one.
+  for exported in export_types {
+    out.push_str(&format!(
+      "/* A Duckstruct `{ty}`, held until it's given to `{free}` (NULL does nothing). */\n\
+       typedef struct {c} {c};\n\
+       void {free}({c} *value);\n\n",
+      ty = exported.ty,
+      c = exported.c_name,
+      free = exported.free_name(),
+    ));
   }
   for name in &h.structs.clone() {
     let fields = db
@@ -189,6 +225,24 @@ pub(crate) fn library_header(
   Ok(out)
 }
 
+/// What a string an export gives C is, for its note: a copy the caller frees.
+fn given_note(c: CType) -> Option<&'static str> {
+  match c {
+    CType::Str => Some("a copy the caller frees with `free`"),
+    CType::OptionalText => Some("a copy the caller frees with `free`, or NULL"),
+    _ => None,
+  }
+}
+
+/// `ty` with one more `*`: `int32_t *`, `char **`.
+fn pointer_to(ty: &str) -> String {
+  if ty.ends_with('*') {
+    ty.to_string()
+  } else {
+    format!("{} ", ty)
+  }
+}
+
 /// `ty` declaring `name`: `int32_t n`, `char *s`.
 fn declared(ty: &str, name: &str) -> String {
   if ty.ends_with('*') {
@@ -216,6 +270,15 @@ fn num(t: NumTy) -> Result<&'static str, String> {
 }
 
 impl Header<'_> {
+  /// C's name for what an export gives C as the C type `c` (its result, or an `out`'s):
+  /// a string is C's to free.
+  fn given(&mut self, c: CType, ty: &TypeExpr) -> Result<String, String> {
+    match c {
+      CType::Str | CType::OptionalText => Ok("char *".to_string()),
+      _ => self.c_type(ty),
+    }
+  }
+
   /// C's name for the type `ty` crosses as, declaring what it uses.
   fn c_type(&mut self, ty: &TypeExpr) -> Result<String, String> {
     let TypeExpr::Named { path, args, .. } = ty else {

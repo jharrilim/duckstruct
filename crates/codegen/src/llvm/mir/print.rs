@@ -164,6 +164,8 @@ impl Display for Op {
       Op::CallbackAddress(name) => write!(f, "callback_address {}", name),
       Op::CallbackContext(v, boxed) => write!(f, "callback_context {} box#{}", v, boxed),
       Op::KeepCallback(v) => write!(f, "keep_callback {}", v),
+      Op::HandOver(v) => write!(f, "hand_over {}", v),
+      Op::ReleaseHandle(v, boxed) => write!(f, "release_handle {} box#{}", v, boxed),
       Op::CLoad(a, offset, c) => write!(f, "c_load {}+{} {:?}", a, offset, c),
       Op::CStore(a, offset, c, v) => write!(f, "c_store {}+{} {:?} {}", a, offset, c, v),
       Op::CArrayOut(a, offset, t, n) => {

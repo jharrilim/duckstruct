@@ -630,8 +630,8 @@ What an export is given and gives has written C types, the same ones a C functio
 
 | An export's | Can be |
 | --- | --- |
-| parameter | a number with a width, `boolean`, `string` (`const char *`, copied), `Option<string>`, `Ptr<T>`, `Option<Ptr<T>>`, a C function pointer [type](#function-pointers), or a C struct of an `extern` block (`const struct Point *`) |
-| result | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`), or `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`) |
+| parameter | a number with a width, `boolean`, `string` (`const char *`, copied), `Option<string>`, `Ptr<T>`, `Option<Ptr<T>>`, a C function pointer [type](#function-pointers), a C struct of an `extern` block (`const struct Point *`), or an [exported type](#values-c-holds) and an `Option` of one |
+| result, or [`out`](#out-parameters-of-an-export) | a number with a width, `boolean`, `Ptr<T>`, `Option<Ptr<T>>`, nothing (`void`, a result only), `string` and `Option<string>`, which C gets a copy of to free (NULL for `None`), or an exported type and an `Option` of one |
 
 Like `extern` blocks, exports need a native build: compiling one to JavaScript is
 `ffi::native_only`. Exported functions are in the entry file, at its top level, with no
@@ -646,7 +646,68 @@ it, as for any C function.
 
 **What stops the library.** A runtime error in an export, an index out of range, say,
 prints its message and ends the process, as it would a program: nothing unwinds into C.
-Report errors C should handle as values, a status code, say.
+Report errors C should handle as values: a status code, with what's made given through an
+[`out`](#out-parameters-of-an-export).
 
 **Threads.** Call a library's exports from one thread at a time. Its values are counted
 without the atomic operations threads would need.
+
+### Values C holds
+
+A Duckstruct struct can be given to C to hold and give back: a database, a parser, a
+session. Export the struct under the name C knows it by:
+
+```duckstruct nocheck
+struct Store { path: string, rows: [string] }
+
+export type store_db = Store
+
+export f store_new(path: string): Store = Store { path, rows: [] }
+export f store_count(db: Store): i32 = db.rows.length()
+```
+
+C sees an incomplete type, and a function that lets go of one:
+
+```c
+typedef struct store_db store_db;
+void store_db_free(store_db *value);
+
+/* Gives one the caller frees with `store_db_free`. */
+store_db *store_new(const char *path);
+
+int32_t store_count(const store_db *db);
+```
+
+Each `store_db *` an export gives C holds the value until C gives it to `store_db_free`
+(NULL does nothing, as for `free`). Given to an export, it's lent: C still holds it. An
+`Option<Store>` is NULL for `None`, given or taken; a plain `Store` C gives as NULL stops
+the program. Using one after it's freed is C's mistake, as with any C library: it isn't
+checked.
+
+Only a struct of the entry file can be exported, once, and its name and its `_free`'s
+can't be another export's.
+
+### `out` parameters of an export
+
+Most C libraries give a status and set what they made through a pointer:
+`int open(const char *path, T **out)`. An export does that with an `out` parameter, as an
+[extern function](#out-parameters) does from the other side:
+
+```duckstruct nocheck
+export f store_open(path: string, db: out Option<Store>): i32 =
+  if path.length() == 0 {
+    (1, Option::None)
+  } else {
+    (0, Option::Some { value: Store { path, rows: [] } })
+  }
+```
+
+```c
+/* `db` is set to one the caller frees with `store_db_free`, or NULL. */
+int32_t store_open(const char *path, store_db **db);
+```
+
+An `out` isn't the function's own parameter: the function gives a tuple of its result,
+then each `out` in order (the `out` alone if it has no result and one `out`). C passes
+where to write each. When it passes NULL for one it doesn't want, that's not written, and
+what it would have been is let go of.

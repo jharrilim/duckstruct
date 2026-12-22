@@ -236,6 +236,10 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
     self
   }
 
+  pub(crate) fn library(&self) -> bool {
+    self.library
+  }
+
   pub(crate) fn memory_report(&self) -> bool {
     self.memory_report
   }

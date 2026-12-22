@@ -680,6 +680,35 @@ const MISTAKES: &[(&str, &str)] = &[
     "an exported function with type parameters",
     "export f duck_same<T>(x: T): T = x",
   ),
+  // Duckstruct values C holds, and `out`s (docs/design/ffi.md, phase 4b).
+  (
+    "an exported type that isn't a struct of the file",
+    "export type duck_n = number",
+  ),
+  (
+    "an exported type that's a C struct",
+    "extern \"c\" {\n  struct Point { x: i32, y: i32 }\n}\nexport type duck_point = Point",
+  ),
+  (
+    "a struct exported twice",
+    "struct Db { path: string }\nexport type duck_db = Db\nexport type duck_other = Db",
+  ),
+  (
+    "an exported type named as an exported function",
+    "struct Db { path: string }\nexport type duck_db = Db\nexport f duck_db_free(): i32 = 1",
+  ),
+  (
+    "an `out` parameter of a function that isn't exported",
+    "f parts(n: i32, first: out string): i32 = n",
+  ),
+  (
+    "an `out` parameter C can't be given",
+    "export f duck_all(n: i32, all: out [i32]): i32 = (n, [n])",
+  ),
+  (
+    "an exported function giving the wrong `out`",
+    "export f duck_parts(n: i32, first: out string): i32 = (n, n)",
+  ),
   // Calling through C function pointers (docs/design/ffi.md, phase 3b).
   (
     "a C function pointer called outside `unsafe`",

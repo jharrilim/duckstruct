@@ -926,6 +926,16 @@ impl Function {
     crate::ty::annotation_of(&self.0)
   }
 
+  /// Each parameter's mode (`out`), lined up with its parameters, and where.
+  pub fn param_modes(&self) -> Vec<Option<(String, TextRange)>> {
+    crate::stmt::param_modes(&self.0)
+  }
+
+  /// Whether it's `export f ...`: a function C calls by its name.
+  pub fn is_export(&self) -> bool {
+    self.0.children().any(|n| n.kind() == SyntaxKind::Export)
+  }
+
   pub fn name(&self) -> Option<SyntaxToken> {
     self
       .0
