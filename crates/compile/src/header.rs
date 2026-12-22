@@ -57,15 +57,20 @@ struct Header<'a> {
   handles: BTreeSet<String>,
   /// C function pointer types, in the order they're needed.
   typedefs: Vec<String>,
+  /// The module of the export being declared, `None` for the entry file's.
+  module: Option<String>,
 }
 
-/// The header of the library `name`, whose `exports` are declared with what they use.
+/// The header of the library `name`, whose `exports` are declared with what they use: the
+/// entry file's, then each module's under its file, as `files` has them (each module's
+/// name and file, in the order they're linked).
 pub(crate) fn library_header(
   name: &str,
   exports: &[ExportSig],
   export_types: &[ExportTypeSig],
   db: &hir::Database,
   pointers: &BTreeMap<String, PointerType>,
+  files: &[(String, String)],
 ) -> Result<String, String> {
   let mut h = Header {
     db,
@@ -73,9 +78,11 @@ pub(crate) fn library_header(
     structs: Vec::new(),
     handles: BTreeSet::new(),
     typedefs: Vec::new(),
+    module: None,
   };
-  let mut prototypes = Vec::new();
+  let mut prototypes: Vec<(Option<String>, String)> = Vec::new();
   for export in exports {
+    h.module = export.module.clone();
     let mut params = Vec::new();
     let mut notes = Vec::new();
     for p in &export.params {
@@ -139,7 +146,7 @@ pub(crate) fn library_header(
       "{};\n",
       declared(&ret, &format!("{}({})", export.name, params))
     ));
-    prototypes.push(prototype);
+    prototypes.push((export.module.clone(), prototype));
   }
   let guard: String = name
     .chars()
@@ -173,7 +180,7 @@ pub(crate) fn library_header(
       "/* A Duckstruct `{ty}`, held until it's given to `{free}` (NULL does nothing). */\n\
        typedef struct {c} {c};\n\
        void {free}({c} *value);\n\n",
-      ty = exported.ty,
+      ty = hir::own_name(&exported.ty),
       c = exported.c_name,
       free = exported.free_name(),
     ));
@@ -182,13 +189,13 @@ pub(crate) fn library_header(
     let fields = db
       .c_struct(name)
       .ok_or_else(|| format!("the header: `{}` isn't a C struct", name))?;
-    out.push_str(&format!("struct {} {{\n", name));
+    out.push_str(&format!("struct {} {{\n", hir::own_name(name)));
     for (field, layout) in fields {
       let line = match layout {
         CField::Num(t) => declared(num(t)?, &field),
         CField::Bool => declared("bool", &field),
         CField::Ptr | CField::OptionalPtr => declared("void *", &field),
-        CField::Struct(s) => declared(&format!("struct {}", s), &field),
+        CField::Struct(s) => declared(&format!("struct {}", hir::own_name(&s)), &field),
         CField::Array(t, n) => format!("{} {}[{}]", num(t)?, field, n),
       };
       out.push_str(&format!("  {};\n", line));
@@ -216,9 +223,27 @@ pub(crate) fn library_header(
     };
     out.push_str(&format!("typedef {} (*{})({});\n\n", ret, name, params));
   }
-  for prototype in prototypes {
-    out.push_str(&prototype);
-    out.push('\n');
+  // The entry file's, then each module's, under its file when there are any of those.
+  let by_module = prototypes.iter().any(|(m, _)| m.is_some());
+  let groups = std::iter::once((None, None)).chain(
+    files
+      .iter()
+      .map(|(module, file)| (Some(module.as_str()), Some(file.as_str()))),
+  );
+  for (module, file) in groups {
+    let mut first = true;
+    for (_, prototype) in prototypes.iter().filter(|(m, _)| m.as_deref() == module) {
+      if first && by_module {
+        let from = file.unwrap_or(name);
+        out.push_str(&match file {
+          Some(_) => format!("/* From {}. */\n\n", from),
+          None => "/* From the entry file. */\n\n".to_string(),
+        });
+      }
+      first = false;
+      out.push_str(prototype);
+      out.push('\n');
+    }
   }
   out.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
   out.push_str(&format!("#endif /* {}_H */\n", guard));
@@ -307,8 +332,9 @@ impl Header<'_> {
         self.typedef(n)?;
         Ok(n.to_string())
       }
-      (n, []) if self.db.c_struct(n).is_some() => {
-        self.c_struct(n)?;
+      (n, []) if self.linked_c_struct(n).is_some() => {
+        let linked = self.linked_c_struct(n).expect("a C struct");
+        self.c_struct(&linked)?;
         Ok(format!("struct {}", n))
       }
       (n, []) => match NumTy::from_name(n) {
@@ -323,7 +349,17 @@ impl Header<'_> {
     }
   }
 
-  /// Declares the C struct `name`, after the structs it holds.
+  /// The C struct `n` names where the export being declared is written, as it's linked:
+  /// a module's is qualified (`lib/geo/Point`).
+  fn linked_c_struct(&self, n: &str) -> Option<String> {
+    if self.db.c_struct(n).is_some() {
+      return Some(n.to_string());
+    }
+    let q = hir::qualified(self.module.as_deref()?, n);
+    self.db.c_struct(&q).map(|_| q)
+  }
+
+  /// Declares the C struct `name` (as it's linked), after the structs it holds.
   fn c_struct(&mut self, name: &str) -> Result<(), String> {
     if self.structs.iter().any(|s| s == name) {
       return Ok(());
@@ -331,7 +367,8 @@ impl Header<'_> {
     let fields = self.db.c_struct(name).unwrap_or_default();
     for (_, layout) in &fields {
       if let CField::Struct(inner) = layout {
-        self.c_struct(inner)?;
+        let inner = self.linked_c_struct(inner).unwrap_or(inner.clone());
+        self.c_struct(&inner)?;
       }
     }
     self.structs.push(name.to_string());

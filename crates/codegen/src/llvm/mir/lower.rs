@@ -6248,12 +6248,17 @@ impl Lowerer<'_, '_> {
   pub(super) fn lower_export(&mut self, export: &hir::ExportSig) -> Result<(), String> {
     use hir::CType;
     let tycheck = self.generator.tycheck();
+    // A module's function is named as it's linked (`lib/db/open`).
+    let own = match &export.module {
+      Some(module) => hir::qualified(module, &export.name),
+      None => export.name.clone(),
+    };
     let def = tycheck
       .ty_db
       .defs_iter()
       .into_iter()
       .find_map(|(_, stmt)| match stmt {
-        TypedStmt::FunctionDef { name, value, .. } if *name == export.name => Some(*value),
+        TypedStmt::FunctionDef { name, value, .. } if *name == own => Some(*value),
         _ => None,
       })
       .ok_or_else(|| {

@@ -15,6 +15,7 @@ running (#48). Phase 3c showed a C library's event loop and the task scheduler s
 thread, with a task pumping the loop (#19). Phase 4a added being called from C: `export f`
 in a project with `kind = "library"`, built as a shared library with its header (#26).
 Phase 4b added Duckstruct values C holds (`export type`), and `out` parameters of exports.
+Phase 4c added exports from a library's modules.
 
 Covers issues #14 (`extern` and linking), #15 (`unsafe`) and #16 (the types at the
 boundary), and lays out #17 (callbacks), #24 (function pointers), #48 (loading a library
@@ -367,9 +368,9 @@ framework = "OpenGL"
      (incomplete structs) and function pointer `typedef`s it uses.
    - A runtime error in an export ends the process, as in a program: nothing unwinds into
      C. Calls come from one thread at a time (counts aren't atomic); not checked.
-   - Exports are the entry file's: one in a module the program uses is `ffi::export`.
-     `ds run` refuses a library.
-   - **4b, built:** `export type c_name = Struct` (a struct of the entry file, once). C
+   - Exports were the entry file's in 4a and 4b (4c lifted that). `ds run` refuses a
+     library.
+   - **4b, built:** `export type c_name = Struct` (a struct of its own file, once). C
      sees `typedef struct c_name c_name;` and `void c_name_free(c_name *)`. A handle is
      the address of a box of the value (3a's box for kept captures): giving one is
      `MakeBox`, then `HandOver`, which counts it once more for C; taking one reads the
@@ -390,7 +391,25 @@ framework = "OpenGL"
      (`ds_library_unload` in `.fini_array`), not at the end of its top level, which
      would have let go of the globals its exports use. That's how the tests check that C
      freeing each handle leaves nothing (Valgrind can't: the runtime's pool holds them).
-   - Still to come: exports from modules other than the entry file.
+   - **4c, built:** exports from the project's modules. Every `export f` and
+     `export type` in a module the library loads is part of its C interface.
+     - Linking renames a module's items (`Store` is `store/db/Store`), so a file's
+       exports are lowered once its renamer exists (`lower_pending_exports`): a handle's
+       type is looked up as it's linked, so a type exported by one file is a handle in
+       another's exports. Exported types are stored by their linked names; an export
+       records its module, which the backend finds its function by.
+     - Exports are roots of both prunings (`prune::reached` before lowering, and
+       `keep_reached`), as are exported types' structs: C calls what nothing in
+       Duckstruct may.
+     - What's wrong in one file is that file's own check's. Names clashing across files
+       (an export, or a type's `_free`) are a syntactic check of the linked program's
+       files, `ffi::export`, at the entry file's when it's one of them, else at the
+       `use` of the module, naming each place.
+     - The header lists the entry file's exports, then each module's in the order
+       they're linked, under `/* From src/store/db.ds. */`. C structs and function
+       pointer types a module's exports use are declared from that module.
+     - A `use` is always at a file's top level, so there's no module only tests load,
+       which the design had left out.
 
 ## Tests
 

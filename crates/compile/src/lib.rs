@@ -835,13 +835,38 @@ impl Compiler {
       modules::load_modules(&entry_path, project_root.as_deref(), &ast, std_backend)?;
     let deps = Built::new(deps, self);
     let label = entry_path.to_string_lossy();
+    // The project's own modules, by name with their files: a library's header declares
+    // what each exports under it.
+    #[cfg(feature = "llvm")]
+    let module_files: Vec<(String, String)> = deps
+      .iter()
+      .filter(|m| !duckstruct_std::is_stdlib_module(&m.name))
+      .map(|m| {
+        let path = Path::new(&m.file.path);
+        let path = project_root
+          .as_deref()
+          .and_then(|root| path.strip_prefix(root).ok())
+          .unwrap_or(path);
+        let file = path.to_string_lossy().trim_start_matches("./").to_string();
+        (m.name.clone(), file)
+      })
+      .collect();
     // The C libraries its `extern` blocks name, linked natively.
     #[cfg(feature = "llvm")]
     let program_libraries: Vec<String> =
       libraries::named(&ast).into_iter().map(|(n, _)| n).collect();
     // A library's C function pointer types, for its header.
     #[cfg(feature = "llvm")]
-    let pointer_types = header::pointer_types(&ast);
+    let mut pointer_types = header::pointer_types(&ast);
+    #[cfg(feature = "llvm")]
+    for m in deps
+      .iter()
+      .filter(|m| !duckstruct_std::is_stdlib_module(&m.name))
+    {
+      for (name, pointer) in header::pointer_types(&m.syntax) {
+        pointer_types.entry(name).or_insert(pointer);
+      }
+    }
     let unknown_libraries = match std_backend {
       duckstruct_std::Backend::Llvm => libraries::unknown(&ast, project_root.as_deref())?,
       duckstruct_std::Backend::Js => Vec::new(),
@@ -980,6 +1005,7 @@ impl Compiler {
             tycheck.hir_db.export_types(),
             &tycheck.hir_db,
             &pointer_types,
+            &module_files,
           )?;
           let path = exe_path.with_file_name(format!("{}.h", library));
           std::fs::write(&path, text)

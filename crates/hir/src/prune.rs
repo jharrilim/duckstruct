@@ -263,6 +263,9 @@ fn module_named(written: &str, imports: &Imports, linked: &FxHashSet<&str>) -> O
 /// is an impl for a type that isn't the module's own, or takes the prelude's place.
 fn runs_or_stays(f: &File, stmt: &SyntaxNode) -> bool {
   match ast::Stmt::cast(stmt.clone()) {
+    // C calls what's exported, and holds the types (docs/design/ffi.md, phase 4).
+    Some(ast::Stmt::FunctionDef(d)) if d.export().is_some() => true,
+    Some(ast::Stmt::ExportType(_)) => true,
     Some(ast::Stmt::FunctionDef(d)) => d
       .name()
       .is_some_and(|n| crate::prelude::ITEMS.contains(&n.text())),
