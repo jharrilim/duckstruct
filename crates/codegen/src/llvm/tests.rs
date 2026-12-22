@@ -1188,6 +1188,40 @@ run(30)
   );
 }
 
+/// Keys looked up and then set, in maps something else holds and in ones nothing does. A
+/// shared map with gaps is copied without them, so the key isn't where it was found.
+#[test]
+fn llvm_maps_set_where_a_key_was_found() {
+  let out = run_program(
+    r#"
+f show(m) = (for { key, value } in m "${key}=${value}").join(" ")
+f lines(m) = (for { key, value } in m "${key}=${value.join("+")}").join(" ")
+f add(m, key, text) = m.set(key, m.get_or(key, "") + text)
+f push(m, key, text) = m.update(key, [], f(xs) = xs.push(text + m.length()))
+f run(n: number) {
+  let all = for i in 0..n |[:]| |m| m.set("k" + i, "v" + i)
+  let gaps = all.remove("k0").remove("k1")
+  print(show(add(gaps, "k3", "!")) + ", " + show(add(gaps, "k9", "?")))
+  print(show(add(add(gaps, "k2", "a"), "k2", "b")) + ", " + show(gaps))
+  let lists = for i in 0..n * 2 |[:]| |m| m.update("k" + i % n, [], f(xs) = xs.push("${i}"))
+  let fewer = lists.remove("k0")
+  print(lines(push(fewer, "k2", "x")) + ", " + lines(push(fewer, "k9", "y")))
+  print(lines(fewer) + ", " + lines(lists))
+}
+run(4)
+"#,
+  );
+  assert_eq!(
+    out.lines().collect::<Vec<_>>(),
+    [
+      "k2=v2 k3=v3!, k2=v2 k3=v3 k9=?",
+      "k2=v2ab k3=v3, k2=v2 k3=v3",
+      "k1=1+5 k2=2+6+x3 k3=3+7, k1=1+5 k2=2+6 k3=3+7 k9=y3",
+      "k1=1+5 k2=2+6 k3=3+7, k0=0+4 k1=1+5 k2=2+6 k3=3+7",
+    ]
+  );
+}
+
 /// Each function's definition in `ir`, by its name, leaving out `main` and the top level,
 /// whose code is the program's own statements.
 fn definitions(ir: &str) -> std::collections::BTreeMap<String, String> {

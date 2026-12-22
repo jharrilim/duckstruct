@@ -10,7 +10,7 @@ use tycheck::typed_hir::Ty;
 use tycheck::MAP_IMPL_KEY;
 
 use super::super::{CmpOp, FunctionBuilder, Kind, MapOp, Op, Terminator, Var};
-use super::{Lowerer, Piece, Scope};
+use super::{Lowerer, Scope};
 use crate::llvm::bytes_methods::BytesMethod;
 use crate::llvm::Shape;
 
@@ -86,7 +86,7 @@ impl Lowerer<'_, '_> {
     b.branch(has, (found, vec![]), (missing, vec![]));
     b.switch_to(missing);
     let text = self.key_text(b, key, false)?;
-    let why = self.fail_message(b, &[Piece::Text("the map has no key ")]);
+    let why = b.emit(Kind::Str, Op::Str("the map has no key ".to_string()));
     let message = b.emit(Kind::Str, Op::Concat(why, text));
     b.fail(message);
     b.switch_to(found);

@@ -17,7 +17,8 @@
 use std::fmt::{self, Display, Formatter, Write};
 
 use super::{
-  ArithOp, CmpOp, Function, GlobalInit, Kind, Op, Program, Target, Terminator, ThreadOp, Var,
+  ArithOp, CmpOp, Function, GlobalInit, Kind, MessagePart, Op, Program, Target, Terminator,
+  ThreadOp, Var,
 };
 
 impl Display for Var {
@@ -273,6 +274,16 @@ impl Display for Terminator {
       Terminator::Fail(v, None) => write!(f, "fail {}", v),
       Terminator::Fail(v, Some(at)) => {
         write!(f, "fail {} at {}:{}:{}", v, at.file, at.line, at.column)
+      }
+      Terminator::FailWith { parts, .. } => {
+        write!(f, "fail")?;
+        for part in parts {
+          match part {
+            MessagePart::Text(t) => write!(f, " {:?}", t)?,
+            MessagePart::Number(v) => write!(f, " {}", v)?,
+          }
+        }
+        Ok(())
       }
       Terminator::Exit(v) => write!(f, "exit {}", v),
       Terminator::Unset => write!(f, "<unterminated>"),

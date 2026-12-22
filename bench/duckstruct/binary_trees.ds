@@ -1,0 +1,26 @@
+// Trees of depth n made, walked and freed: many small allocations.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+enum Tree { Leaf, Node { left: Tree, right: Tree } }
+
+f make(depth: i32): Tree = if depth == 0 {
+  Tree::Leaf
+} else {
+  Tree::Node { left: make(depth - 1), right: make(depth - 1) }
+}
+
+f count(t: Tree): i32 = match t {
+  Tree::Leaf => 1,
+  Tree::Node { left, right } => 1 + count(left) + count(right),
+}
+
+let n = size()
+let kept = make(n)
+print(for _ in 0..20 |0| |acc| acc + count(make(n - 1)))
+print(count(kept))

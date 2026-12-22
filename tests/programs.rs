@@ -810,6 +810,47 @@ for y in go(input.xs, input.k) print(y)
   }
 }
 
+/// A small function is inlined though what it does is checked: each check that can fail costs
+/// it a branch to one call that never returns, not the work of stopping the program.
+#[cfg(feature = "llvm")]
+#[test]
+fn small_functions_with_checks_are_inlined() {
+  for (what, small) in [
+    (
+      "overflow and division",
+      "1.0 / ((i + j) * (i + j + 1) / k + i + 1) as f64",
+    ),
+    ("indexes", "xs[i] * xs[j] + xs[k]"),
+  ] {
+    let program = Program {
+      name: "small_functions_with_checks_are_inlined".to_string(),
+      source: format!(
+        r#"
+struct Input {{ xs: [f64], k: i32 }}
+f small(xs: [f64], i: i32, j: i32, k: i32): f64 = {}
+f rows(xs: [f64], k: i32): f64 =
+  for i in 0..k |0.0| |acc| acc + small(xs, i, k, k) * small(xs, k, i, k)
+let input = Input::decode("{{\"xs\": [1, 2, 3, 4], \"k\": 2}}")?
+print(rows(input.xs, input.k))
+"#,
+        small
+      ),
+      expected: String::new(),
+      failure: None,
+      backtrace: None,
+      modules: Vec::new(),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    build_llvm(Compiler::new(), &program, dir.path()).expect("builds");
+    let ir = fs::read_to_string(dir.path().join("output/llvm/index.ll")).expect("the IR");
+    let checked = ir
+      .lines()
+      .any(|line| line.contains("call ") && line.contains("@ds_fail"));
+    assert!(checked, "nothing checked: {}", what);
+    assert!(!ir.contains("@f_small"), "not inlined: {}", what);
+  }
+}
+
 /// What a thread's function may not touch is refused when compiling (docs/design/threads.md):
 /// the program's top-level values, and what's the tasks' (sockets, tasks), in it or in what it
 /// calls. (It can wait for a channel or a timer, which blocks the thread: `thread_channels`,

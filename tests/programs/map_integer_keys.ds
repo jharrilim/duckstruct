@@ -1,0 +1,40 @@
+// Integer keys, hashed as integers natively: ones an f64 can't tell apart, and each type's
+// limits.
+struct Input { n: i64, small: i32 }
+let input = match Input::decode("{\"n\": 4611686018427387904, \"small\": 5}") {
+  Result::Ok { value } => value,
+  Result::Err { error } => Input { n: 0, small: 0 },
+}
+let n = input.n
+
+// Neighbours past 2^53.
+let near = for i in 0..3000 |[:]| |m| m.set(n + i as i64, i)
+print(near.length())
+print((0..3000).all(f(i) = near[n + i as i64] == i))
+print(near.has(n - 1) || near.has(n + 3000))
+print(near.get_or(n - 1, -1))
+let fewer = for i in 0..3000 where i % 3 != 0 |near| |m| m.remove(n + i as i64)
+print(fewer.length())
+print((for i in 0..6 fewer.has(n + i as i64)))
+print(near.length())
+
+// The limits, below zero and unsigned.
+let least = -9223372036854775807i64 - (input.small as i64 - 4)
+let ends = [least: "least", least + 1: "next", -1i64: "minus one", 0i64: "zero", n + (n - 1): "most"]
+print(ends[least] + ", " + ends[least + 1] + ", " + ends[input.small as i64 - 6] + ", " + ends[n - n] + ", " + ends[9223372036854775807i64])
+let top = 18446744073709551610u64 + input.small as u64
+let unsigned = for i in 0..6 |[:]| |m| m.set(top - i as u64, i)
+print(unsigned)
+print(unsigned.has(18446744073709551614u64))
+print(unsigned.has(18446744073709551609u64))
+
+// Narrow ones, and those inside structs and unions.
+let narrow = [-5i8: "a", 5i8: "b"]
+print(narrow[-(input.small as i8)] + narrow[input.small as i8])
+struct Id { shard: u16, at: i64 }
+let ids = for i in 0..100 |[:]| |m| m.set(Id { shard: (i % 2) as u16, at: n + i as i64 }, i)
+print(ids[Id { shard: 1u16, at: n + 63 }])
+print(ids.has(Id { shard: 0u16, at: n + 63 }))
+let either: Map<i64 | string, number> = [n: 1, n + 1: 2, "${n}": 3]
+print(either[n] + either[n + 1] * 10 + either["4611686018427387904"] * 100)
+print(near == (for i in 0..3000 |[:]| |m| m.set(n + (2999 - i) as i64, 2999 - i)))

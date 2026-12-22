@@ -1,0 +1,67 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: mir_rc_for(update)
+---
+fn f_lambda_impld3b1a92a21__kc3c34f5d47e__af02d93ded8(v0 (captures): func#0, v1 (xs): array#0) -> array#0 {
+bb0:
+  v2 (x): i32 = field v0.0
+  v3: array#0 = push v1 v2
+  ret v3
+}
+
+fn f_lambda_impld3b1a92a21__kc3c34f5d47e__a41c832a72d(v0 (captures): func#0, v1 (xs): array#1) -> array#0 {
+bb0:
+  v2 (x): i32 = field v0.0
+  v3: array#0 = push v1 v2
+  ret v3
+}
+
+fn f_update_impl67cdb42d4c__m1d9afa932asa41c832a72dc3c34f5d47e(v0 (self): map#0, v1 (key): string, v2 (start): array#1, v3 (change): func#0) -> map#0 {
+bb0:
+  v21: int = map.hash v0 v1
+  v4: int = map.find_hashed v0 v1 v21
+  v5: int = int 0
+  v6: bool = int_lt v4 v5
+  v7: bool = not v6
+  branch v7 bb1 bb2
+bb1:
+  drop v2
+  v8: int = same_bits v4
+  v9: int = int 0
+  v10: bool = int_lt v8 v9
+  v11: bool = not v10
+  branch v11 bb4 bb5
+bb2:
+  v18: array#0 = call f_lambda_impld3b1a92a21__kc3c34f5d47e__a41c832a72d(v3, v2)
+  v19: map#0 = map.set_at v0 v1 v18 v21 v4
+  jump bb3(v19)
+bb3(v20: map#0):
+  ret v20
+bb4:
+  v14: array#0 = map.value_at v0 v8
+  dup v14
+  v15: map#0 = map.emptied_at v0 v4
+  v16: array#0 = call f_lambda_impld3b1a92a21__kc3c34f5d47e__af02d93ded8(v3, v14)
+  v17: map#0 = map.set_at v15 v1 v16 v21 v4
+  jump bb3(v17)
+bb5:
+  drop v0
+  v12: string = string "the map has no key "
+  v13: string = concat v12 v1
+  drop v1
+  fail v13 at 0:366:19
+}
+
+fn f_add__m1d9afa932asi32(v0 (m): map#0, v1 (key): string, v2 (x): i32) -> map#0 {
+bb0:
+  v3: array#1 = array#1 []
+  v4: func#0 = func#0 [v2]
+  v5: map#0 = call f_update_impl67cdb42d4c__m1d9afa932asa41c832a72dc3c34f5d47e(v0, v1, v3, v4)
+  ret v5
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

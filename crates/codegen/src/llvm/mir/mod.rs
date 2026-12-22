@@ -8,6 +8,7 @@
 
 mod builder;
 mod emit;
+mod lookups;
 mod lower;
 mod ownership;
 mod print;
@@ -18,6 +19,7 @@ mod tests;
 
 pub(crate) use builder::FunctionBuilder;
 pub(crate) use emit::build_module;
+pub(crate) use lookups::share_lookups;
 pub(crate) use lower::lower_program;
 pub(crate) use ownership::insert_rc_program;
 #[cfg(test)]
@@ -148,6 +150,75 @@ impl Function {
 
   pub(crate) fn block(&self, id: BlockId) -> &Block {
     &self.blocks[id.0 as usize]
+  }
+
+  /// Blocks reachable from the entry, each after every block that dominates it (reverse
+  /// postorder), so definitions are emitted before their uses.
+  pub(crate) fn reverse_postorder(&self) -> Vec<BlockId> {
+    let mut seen = vec![false; self.blocks.len()];
+    let mut order = Vec::new();
+    // Iterative DFS: (block, next successor to visit).
+    let mut stack = vec![(BlockId(0), 0usize)];
+    seen[0] = true;
+    while let Some((block, i)) = stack.pop() {
+      let targets = self.block(block).term.targets();
+      if let Some(t) = targets.get(i) {
+        stack.push((block, i + 1));
+        let next = t.block;
+        if !seen[next.0 as usize] {
+          seen[next.0 as usize] = true;
+          stack.push((next, 0));
+        }
+      } else {
+        order.push(block);
+      }
+    }
+    order.reverse();
+    order
+  }
+
+  /// For each block, those that dominate it, itself among them: every way to it from the entry
+  /// goes through them. One that can't be reached has only itself.
+  pub(crate) fn dominators(&self) -> Vec<HashSet<usize>> {
+    let n = self.blocks.len();
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (b, block) in self.blocks.iter().enumerate() {
+      for t in block.term.targets() {
+        if (t.block.0 as usize) < n {
+          preds[t.block.0 as usize].push(b);
+        }
+      }
+    }
+    // Iteratively: dom(entry) = {entry}; dom(b) = {b} ∪ ⋂ dom(preds).
+    let all: HashSet<usize> = (0..n).collect();
+    let mut dom: Vec<HashSet<usize>> = (0..n)
+      .map(|b| {
+        if b == 0 {
+          HashSet::from([0])
+        } else {
+          all.clone()
+        }
+      })
+      .collect();
+    let mut changed = true;
+    while changed {
+      changed = false;
+      for b in 1..n {
+        let mut new: HashSet<usize> = match preds[b].first() {
+          Some(p) => dom[*p].clone(),
+          None => HashSet::new(),
+        };
+        for p in preds[b].iter().skip(1) {
+          new = new.intersection(&dom[*p]).copied().collect();
+        }
+        new.insert(b);
+        if new != dom[b] {
+          dom[b] = new;
+          changed = true;
+        }
+      }
+    }
+    dom
   }
 }
 
@@ -717,14 +788,23 @@ pub(crate) enum MapOp {
   Len,
   /// Where the key is, an integer, or -1.
   Find,
+  /// The hash of the key, an integer.
+  Hash,
+  /// `Find`, with the key's hash after it.
+  FindHashed,
   /// The value where `Find` said.
   ValueAt,
   /// The map with the value at the key.
   Set,
+  /// `Set`, with the key's hash after the value, then where `Find` said the key is.
+  SetAt,
   /// The map without the key.
   Remove,
-  /// The map without its hold on the value at the key, until it's set.
+  /// The map without its hold on the value at the key, until it's set. Every key stays where
+  /// `Find` said it is.
   Emptied,
+  /// `Emptied`, given where `Find` said the key is rather than the key.
+  EmptiedAt,
   /// Arrays of its keys, values, and `{ key, value }`s.
   Keys,
   Values,
@@ -736,10 +816,14 @@ impl MapOp {
     match self {
       MapOp::Len => "len",
       MapOp::Find => "find",
+      MapOp::Hash => "hash",
+      MapOp::FindHashed => "find_hashed",
       MapOp::ValueAt => "value_at",
       MapOp::Set => "set",
+      MapOp::SetAt => "set_at",
       MapOp::Remove => "remove",
       MapOp::Emptied => "emptied",
+      MapOp::EmptiedAt => "emptied_at",
       MapOp::Keys => "keys",
       MapOp::Values => "values",
       MapOp::Entries => "entries",
@@ -838,7 +922,7 @@ pub(crate) struct Inst {
   pub(crate) at: Option<Place>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ArithOp {
   Add,
   Sub,
@@ -1163,6 +1247,14 @@ pub(crate) struct Target {
   pub(crate) args: Vec<Var>,
 }
 
+/// Part of a message for a program stopping partway (`Terminator::FailWith`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MessagePart {
+  Text(String),
+  /// A `Kind::Number`, written as `print` writes it.
+  Number(Var),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Terminator {
   Ret(Var),
@@ -1176,10 +1268,17 @@ pub(crate) enum Terminator {
   Cancelled,
   /// Stop the program (a failed bounds check).
   Abort,
-  /// End the program with status 1, writing the string to stderr first (a failed index,
-  /// a missing key; a `?` at the top level whose `Result` is an `Err`), then where it
-  /// failed, if that's in the program's own code (see `FunctionBuilder::fail`).
+  /// End the program with status 1, writing the string to stderr first (a failed check; a
+  /// `?` at the top level whose `Result` is an `Err`), then where it failed, if that's in the
+  /// program's own code (`Some`: see `FunctionBuilder::fail`).
   Fail(Var, Option<Place>),
+  /// `Fail` with a message that has numbers in it, joined from its parts by a function of
+  /// its own (`Rc::fail_with`), so that a check costs the function it's in one call.
+  FailWith {
+    parts: Vec<MessagePart>,
+    /// Where it failed: as `Fail`'s, and the place of its debug location.
+    at: Option<Place>,
+  },
   /// End the program with this status, a whole number from 0 to 255 (`os::exit`).
   Exit(Var),
   /// A block still being built. Never valid in a finished function.
@@ -1296,6 +1395,13 @@ impl Terminator {
   pub(crate) fn operands(&self) -> Vec<Var> {
     match self {
       Terminator::Ret(v) | Terminator::Fail(v, _) | Terminator::Exit(v) => vec![*v],
+      Terminator::FailWith { parts, .. } => parts
+        .iter()
+        .filter_map(|p| match p {
+          MessagePart::Number(v) => Some(*v),
+          MessagePart::Text(_) => None,
+        })
+        .collect(),
       Terminator::Jump(t) => t.args.clone(),
       Terminator::Branch {
         cond,

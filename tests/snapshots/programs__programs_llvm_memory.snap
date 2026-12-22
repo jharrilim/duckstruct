@@ -94,7 +94,7 @@ http_after: live=0 allocations=804 bytes=52869
 http_bad_headers: live=0 allocations=1820 bytes=104595
 http_basic: live=0 allocations=363 bytes=25263
 http_body: live=0 allocations=549 bytes=33094
-http_client: live=0 allocations=12594 bytes=1018162
+http_client: live=0 allocations=12594 bytes=1021746
 http_cookies: live=0 allocations=1611 bytes=61161
 http_download: live=0 allocations=4156 bytes=35062866
 http_errors: live=0 allocations=1358 bytes=209262
@@ -141,7 +141,9 @@ loop_break: live=0 allocations=107 bytes=5561
 loop_over_union_of_arrays: live=0 allocations=8 bytes=440
 loops: live=0 allocations=4 bytes=148
 loops_by_count: live=0 allocations=397 bytes=18501
+map_integer_keys: live=0 allocations=127 bytes=688706
 map_kinds: live=0 allocations=225 bytes=21815
+map_lookups: live=0 allocations=403 bytes=28089
 map_struct_keys: live=0 allocations=126 bytes=11976
 map_versions: live=0 allocations=14556 bytes=1161756
 maps: live=0 allocations=218 bytes=20308
@@ -252,7 +254,7 @@ string_toolkit: live=0 allocations=411 bytes=19148
 strings: live=0 allocations=2 bytes=78
 struct_defaults: live=0 allocations=57 bytes=2852
 struct_equality_any: live=0 allocations=22 bytes=1564
-struct_function_fields: live=0 allocations=27 bytes=1131
+struct_function_fields: live=0 allocations=27 bytes=1099
 structs: live=0 allocations=0 bytes=0
 sync_given_tasks: live=0 allocations=136 bytes=5592
 sync_running_task_native: live=0 allocations=12 bytes=500

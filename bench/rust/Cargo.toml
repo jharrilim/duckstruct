@@ -1,0 +1,16 @@
+[package]
+name = "bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Its own workspace, so that the compiler's build never includes it.
+[workspace]
+
+# `cargo build --release` as cargo has it: what a Rust program ships as.
+[profile.release]
+
+# The same, stopping at an integer overflow, as a Duckstruct program always does.
+[profile.checked]
+inherits = "release"
+overflow-checks = true

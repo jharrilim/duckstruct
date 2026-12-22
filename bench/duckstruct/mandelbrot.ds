@@ -1,0 +1,22 @@
+// Iterations over an n by n view of the Mandelbrot set: floats in a tight loop.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f escape(cr: f64, ci: f64): i32 {
+  let end = while s.i < 200 && s.x * s.x + s.y * s.y <= 4.0 |{ x: 0.0, y: 0.0, i: 0 }| |s| {
+    { x: s.x * s.x - s.y * s.y + cr, y: 2.0 * s.x * s.y + ci, i: s.i + 1 }
+  }
+  end.i
+}
+
+let n = size()
+let total = for row in 0..n |0i64| |acc| {
+  let ci = 2.0 * row as f64 / n as f64 - 1.0
+  for col in 0..n |acc| |acc| acc + escape(3.0 * col as f64 / n as f64 - 2.0, ci) as i64
+}
+print(total)

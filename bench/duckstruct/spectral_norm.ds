@@ -1,0 +1,26 @@
+// The spectral norm of an infinite matrix, cut to n by n: float division over arrays.
+use os::{ args }
+use math::{ Math }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f a(i: i32, j: i32): f64 = 1.0 / ((i + j) * (i + j + 1) / 2 + i + 1) as f64
+
+f times(v: [f64]): [f64] =
+  for i in 0..v.length() { for j in 0..v.length() |0.0| |acc| acc + a(i, j) * v[j] }
+
+f times_transposed(v: [f64]): [f64] =
+  for i in 0..v.length() { for j in 0..v.length() |0.0| |acc| acc + a(j, i) * v[j] }
+
+f dot(a: [f64], b: [f64]): f64 = for i in 0..a.length() |0.0| |acc| acc + a[i] * b[i]
+
+let ones = for _ in 0..size() 1.0
+let end = for _ in 0..10 |{ u: ones, v: ones }| |s| {
+  let v = times_transposed(times(s.u))
+  { u: times_transposed(times(v)), v: v }
+}
+print((dot(end.u, end.v) / dot(end.v, end.v)).sqrt())

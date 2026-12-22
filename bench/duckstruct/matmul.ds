@@ -1,0 +1,24 @@
+// Two n by n matrices multiplied, as arrays of rows: nested arrays, indexed.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+f matrix(n: i32, seed: i32): [[f64]] =
+  for i in 0..n { for j in 0..n { ((i * seed + j * 7) % 100) as f64 / 10.0 } }
+
+f transposed(m: [[f64]]): [[f64]] = for j in 0..m.length() { for i in 0..m.length() m[i][j] }
+
+f multiply(a: [[f64]], b: [[f64]]): [[f64]] {
+  let columns = transposed(b)
+  for row in a {
+    for column in columns { for k in 0..row.length() |0.0| |acc| acc + row[k] * column[k] }
+  }
+}
+
+let n = size()
+let product = multiply(matrix(n, 3), matrix(n, 11))
+print(for row in product |0.0| |acc| for x in row |acc| |acc| acc + x)

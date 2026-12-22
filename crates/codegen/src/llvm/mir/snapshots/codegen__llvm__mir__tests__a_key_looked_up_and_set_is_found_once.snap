@@ -1,0 +1,38 @@
+---
+source: crates/codegen/src/llvm/mir/tests.rs
+expression: "mir_rc_for(\"f count(m: Map<string, i32>, key: string) = m.set(key, m.get_or(key, 0) + 1)\")"
+---
+fn f_count__m235b41aefas(v0 (m): map#0, v1 (key): string) -> map#0 {
+bb0:
+  v2: i32 = num 0
+  v14: int = map.hash v0 v1
+  v3: int = map.find_hashed v0 v1 v14
+  v4: int = int 0
+  v5: bool = int_lt v3 v4
+  v6: bool = not v5
+  branch v6 bb1 bb2
+bb1:
+  v8: i32 = map.value_at v0 v3
+  jump bb3(v8)
+bb2:
+  jump bb3(v2)
+bb3(v7: i32):
+  v9: i32 = num 1
+  v10: bool = add_ok v7 v9
+  branch v10 bb4 bb5
+bb4:
+  v12: i32 = add v7 v9
+  v13: map#0 = map.set_at v0 v1 v12 v14 v3
+  ret v13
+bb5:
+  drop v0
+  drop v1
+  v11: string = string "integer overflow: the result doesn't fit in an i32"
+  fail v11
+}
+
+fn main() -> number {
+bb0:
+  v0: number = number 0
+  ret v0
+}

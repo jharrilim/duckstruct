@@ -17,7 +17,8 @@
 //! only the functions that are left, and doesn't keep LLVM from inlining or dropping any.
 //!
 //! A function inlined into another has no frame of its own, so it shows as the one it was
-//! inlined into; a call that ends a function can reuse that function's frame, which then
+//! inlined into. The function that failed always shows, inlined or not: it gives its name to
+//! what stops the program (`failed_in`, `Rc::fail`). A call that ends a function can reuse that function's frame, which then
 //! doesn't show. A failure at the top level prints no backtrace: there's nothing to add.
 //!
 //! A test (`ds test`) is called by the `testing` module's runner, whose functions are the top
@@ -32,10 +33,13 @@ use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValue, FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 
+use super::names::{short, stable_hash};
+
 /// The C source, compiled and linked into each program that can fail.
 pub const RUNTIME_C: &str = include_str!("backtrace.c");
 
-/// Prints the backtrace of the function that calls it: `ds_backtrace()`.
+/// Prints the backtrace, given the name of the function that failed, or null:
+/// `ds_backtrace(failed_in)`.
 pub(crate) const WALK: &str = "ds_backtrace";
 
 /// What `backtrace.c` reads: the functions, and how many there are.
@@ -54,11 +58,31 @@ pub(crate) const TEST_BODY: &str = "testing/a test";
 /// `ds_backtrace`, declared.
 pub(crate) fn walk<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {
   module.get_function(WALK).unwrap_or_else(|| {
-    let ty = module.get_context().void_type().fn_type(&[], false);
+    let context = module.get_context();
+    let name = context.ptr_type(AddressSpace::default());
+    let ty = context.void_type().fn_type(&[name.into()], false);
     let f = module.add_function(WALK, ty, None);
     f.set_linkage(Linkage::External);
     f
   })
+}
+
+/// The name a function whose source name is `source` gives as it fails: null for the program's
+/// top level (no name), and for the top of a test, which backtraces don't name.
+pub(crate) fn failed_in<'ctx>(
+  module: &Module<'ctx>,
+  source: Option<&str>,
+) -> Result<PointerValue<'ctx>, String> {
+  match source.filter(|name| !name.starts_with(TEST_RUNNER)) {
+    Some(name) => {
+      let global = format!("ds_failed_in_{}", short(stable_hash(&[name.as_bytes()])));
+      Ok(super::strings::c_string(module, &global, name)?.as_pointer_value())
+    }
+    None => {
+      let ptr_t = module.get_context().ptr_type(AddressSpace::default());
+      Ok(ptr_t.const_null())
+    }
+  }
 }
 
 /// Add the table `ds_backtrace` names frames from, if the optimized `module` still calls

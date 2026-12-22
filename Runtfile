@@ -54,6 +54,16 @@ fi
 python3 tests/xml_conformance/run.py --ds target/debug/ds --target "$target" ${runt_update:+--update} "$@"
 ```
 
+## Bench
+
+Time programs written in both Duckstruct and Rust, each built as it's shipped: `ds compile` and `cargo build --release`. Needs LLVM 22, to build `ds` with. Takes a couple of minutes once `ds` is built; close what else is running first. Extra arguments go to `bench/run.py`, e.g. `runt bench -- --only sort,fib --rounds 15`. See `bench/README.md` for what's compared and how to read it.
+
+```bash
+set -euo pipefail
+cargo build -q --release --features llvm
+python3 bench/run.py "$@"
+```
+
 ## Docker
 
 Run things inside the resource-limited docker/test image.

@@ -19,7 +19,7 @@ use tycheck::{
 
 use super::{
   ArithOp, BlockId, CmpOp, CompressOp, CryptoOp, Function, FunctionBuilder, Global, GlobalInit,
-  Kind, NetOp, Op, Program, SqliteOp, Var,
+  Kind, MessagePart, NetOp, Op, Program, SqliteOp, Var,
 };
 use crate::llvm::{FuncShape, LlvmGenerator, Shape};
 
@@ -53,7 +53,7 @@ struct Group {
   captures: Vec<String>,
 }
 
-/// Part of a message for a program stopping partway (`Lowerer::fail_message`).
+/// Part of a message for a program stopping partway (`Lowerer::fail`).
 enum Piece<'a> {
   Text(&'a str),
   /// A number, written as `print` writes it.
@@ -695,8 +695,7 @@ impl Lowerer<'_, '_> {
       "`{}` was called before the block its impl is in, whose names it uses, ran",
       method
     );
-    let message = self.fail_message(b, &[Piece::Text(&message)]);
-    b.fail(message);
+    self.fail(b, &[Piece::Text(&message)]);
     b.switch_to(ready);
     let value = b.emit(kind, Op::LoadGlobal(name));
     self.call_with(b, value, arg_vars, ty)
@@ -1539,21 +1538,21 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// A message for a program stopping partway: text and numbers (written as `print`
+  /// Stops the program partway, with a message of text and numbers (written as `print`
   /// writes them), joined.
-  fn fail_message(&mut self, b: &mut FunctionBuilder, pieces: &[Piece<'_>]) -> Var {
-    let mut message: Option<Var> = None;
-    for piece in pieces {
-      let part = match piece {
-        Piece::Text(t) => b.emit(Kind::Str, Op::Str(t.to_string())),
-        Piece::Number(n) => Self::number_text(b, *n),
-      };
-      message = Some(match message {
-        Some(m) => b.emit(Kind::Str, Op::Concat(m, part)),
-        None => part,
-      });
+  fn fail(&self, b: &mut FunctionBuilder, pieces: &[Piece<'_>]) {
+    if let [Piece::Text(t)] = pieces {
+      let message = b.emit(Kind::Str, Op::Str(t.to_string()));
+      return b.fail(message);
     }
-    message.unwrap_or_else(|| b.emit(Kind::Str, Op::Str(String::new())))
+    let parts = pieces.iter().map(|piece| match piece {
+      Piece::Text(t) => MessagePart::Text(t.to_string()),
+      Piece::Number(n) => MessagePart::Number(*n),
+    });
+    b.terminate(super::Terminator::FailWith {
+      parts: parts.collect(),
+      at: b.place(),
+    });
   }
 
   /// A `?`'s failing member `failure` (an `Err` or a `None`): returned from the function,
@@ -2870,7 +2869,7 @@ impl Lowerer<'_, '_> {
         // `[]` (in a branch for arrays with elements, say): any index is out of range, and
         // what follows never runs.
         let Some(elem) = elem else {
-          let message = self.fail_message(
+          self.fail(
             b,
             &[
               Piece::Text("index "),
@@ -2879,7 +2878,6 @@ impl Lowerer<'_, '_> {
               Piece::Number(len_n),
             ],
           );
-          b.fail(message);
           return Ok(self.never_value(b));
         };
         // A loop's counter, say: sure to be whole, so it's only checked against the length.
@@ -2888,7 +2886,7 @@ impl Lowerer<'_, '_> {
           let (ok, out_of_range) = (b.block(), b.block());
           b.branch(within, (ok, vec![]), (out_of_range, vec![]));
           b.switch_to(out_of_range);
-          let message = self.fail_message(
+          self.fail(
             b,
             &[
               Piece::Text("index "),
@@ -2897,7 +2895,6 @@ impl Lowerer<'_, '_> {
               Piece::Number(len_n),
             ],
           );
-          b.fail(message);
           b.switch_to(ok);
           let got = Self::element_at(b, xs, i, elem);
           return self.narrow_to_ty(b, got, ty);
@@ -2922,7 +2919,7 @@ impl Lowerer<'_, '_> {
         b.branch(whole, (ok, vec![]), (not_whole, vec![]));
         // index 5 is out of range: the array's length is 3
         b.switch_to(out_of_range);
-        let message = self.fail_message(
+        self.fail(
           b,
           &[
             Piece::Text("index "),
@@ -2931,10 +2928,9 @@ impl Lowerer<'_, '_> {
             Piece::Number(len_n),
           ],
         );
-        b.fail(message);
         // index 2.5 isn't a whole number
         b.switch_to(not_whole);
-        let message = self.fail_message(
+        self.fail(
           b,
           &[
             Piece::Text("index "),
@@ -2942,7 +2938,6 @@ impl Lowerer<'_, '_> {
             Piece::Text(" isn't a whole number"),
           ],
         );
-        b.fail(message);
         b.switch_to(ok);
         let got = Self::element_at(b, xs, i, elem);
         self.narrow_to_ty(b, got, ty)
@@ -4888,7 +4883,7 @@ impl Lowerer<'_, '_> {
     b.switch_to(stop);
     let i = b.emit(Kind::Int, Op::NumberToInt(bad));
     let x = b.emit(Kind::Number, Op::ArrayGet(xs, i));
-    let message = self.fail_message(
+    self.fail(
       b,
       &[
         Piece::Text("index "),
@@ -4898,7 +4893,6 @@ impl Lowerer<'_, '_> {
         Piece::Text(", which isn't a byte: a whole number from 0 to 255"),
       ],
     );
-    b.fail(message);
     b.switch_to(ok);
     Ok(b.emit(
       Kind::Bytes,
@@ -6190,8 +6184,7 @@ impl Lowerer<'_, '_> {
           what
         )
       };
-      let message = this.fail_message(&mut b, &[Piece::Text(&message)]);
-      b.fail(message);
+      this.fail(&mut b, &[Piece::Text(&message)]);
       b.switch_to(fine);
       // The function: made again when it captures nothing, read out of its box when it does.
       let f = match sig.params.iter().position(|c| *c == CType::Context) {
@@ -6273,8 +6266,7 @@ impl Lowerer<'_, '_> {
         b.branch(null, (none, vec![]), (some, vec![]));
         b.switch_to(none);
         let message = format!("C gave {} NULL for a struct", what);
-        let message = self.fail_message(b, &[Piece::Text(&message)]);
-        b.fail(message);
+        self.fail(b, &[Piece::Text(&message)]);
         b.switch_to(some);
         self.c_load(b, raw, 0, &field, kind, what)
       }
@@ -6631,8 +6623,7 @@ impl Lowerer<'_, '_> {
         "C gave `{}` NULL for its parameter `{}`, a `{}`",
         symbol, param, handle.c_name
       );
-      let message = self.fail_message(b, &[Piece::Text(&message)]);
-      b.fail(message);
+      self.fail(b, &[Piece::Text(&message)]);
       b.switch_to(some);
       return Ok(b.emit(kind, Op::CallbackContext(raw, boxed)));
     }
@@ -6708,8 +6699,7 @@ impl Lowerer<'_, '_> {
         "C gave `{}` NULL for its parameter `{}`, with a length that isn't 0",
         symbol, param
       );
-      let message = self.fail_message(b, &[Piece::Text(&message)]);
-      b.fail(message);
+      self.fail(b, &[Piece::Text(&message)]);
       b.switch_to(ok);
       return Ok(made(b));
     }
@@ -7219,14 +7209,13 @@ impl Lowerer<'_, '_> {
         b.branch(null, (absent, vec![]), (present, vec![]));
         if *field == CField::Ptr {
           b.switch_to(absent);
-          let message = self.fail_message(
+          self.fail(
             b,
             &[Piece::Text(&format!(
               "NULL where {} has a `Ptr` (declare it `Option<Ptr<...>>` if it can be)",
               what
             ))],
           );
-          b.fail(message);
           b.switch_to(present);
           let address = b.emit(Kind::number(NumTy::U64), Op::SameBits(raw));
           self.make_pointer(b, address, kind)
@@ -7320,14 +7309,13 @@ impl Lowerer<'_, '_> {
         let (long, fits) = (b.block(), b.block());
         b.branch(over, (long, vec![]), (fits, vec![]));
         b.switch_to(long);
-        let message = self.fail_message(
+        self.fail(
           b,
           &[Piece::Text(&format!(
             "an array longer than {} for {}, which holds {}",
             count, what, count
           ))],
         );
-        b.fail(message);
         b.switch_to(fits);
         b.emit_void(Op::CArrayIn(address, offset, *n, v));
       }
@@ -7497,8 +7485,7 @@ impl Lowerer<'_, '_> {
   ) -> Result<Var, String> {
     use hir::CType;
     let stop = |this: &mut Self, b: &mut FunctionBuilder, message: &str| {
-      let message = this.fail_message(b, &[Piece::Text(message)]);
-      b.fail(message);
+      this.fail(b, &[Piece::Text(message)]);
     };
     match c {
       CType::Num(_) | CType::Bool | CType::MadeBytes => return Ok(raw),

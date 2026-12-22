@@ -1,1 +1,4 @@
   at shelf.ds:2:15
+backtrace:
+  in shelf/pick
+  in the top level

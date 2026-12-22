@@ -104,9 +104,13 @@ A failure (`Terminator::Fail`) holds the place of the code it was lowered for, w
 every build, not only in debug builds: the checker notes them anyway, and lowering needs
 them for this. Only DWARF is left to debug builds.
 
-The emitter writes the place after the message, as a fixed string: `  at `, then the file's
-label as the compiler's messages give it (the path the program was built from, or a
-module's), line and column. Nothing else changes in what the program runs.
+The emitter gives `ds_fail` the place as a static string: `  at `, then the file's label as
+the compiler's messages give it (the path the program was built from, or a module's), line
+and column. `ds_fail` writes it after the message, before the backtrace. Checks in a function
+that fail with the same message share one call to `ds_fail`, so that each costs only a
+branch; that call takes the place of the check that went to it through a phi. A message
+joined from numbers (`ds_fail_<parts>`) passes it on. Nothing else changes in what the
+program runs.
 
 - **Only the program's own files.** A failure inside the standard library or the prelude
   has no `at` line: the line there isn't where the bug is. Its messages name the function

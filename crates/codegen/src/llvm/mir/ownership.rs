@@ -245,7 +245,10 @@ fn roles(op: &Op, borrowed: &Borrowed) -> (Vec<Var>, Vec<Var>) {
     Op::ArrayInit(xs, i, v) => (vec![*v], vec![*xs, *i]),
     Op::Concat(left, right) => (vec![*left], vec![*right]),
     Op::Map(MapOp::Set, args) => (args.clone(), Vec::new()),
-    Op::Map(MapOp::Remove | MapOp::Emptied, args) => (args[..1].to_vec(), args[1..].to_vec()),
+    Op::Map(MapOp::SetAt, args) => (args[..3].to_vec(), args[3..].to_vec()),
+    Op::Map(MapOp::Remove | MapOp::Emptied | MapOp::EmptiedAt, args) => {
+      (args[..1].to_vec(), args[1..].to_vec())
+    }
     // A value sent is the channel's: it's kept there, or dropped if the channel is closed.
     Op::Channel(ChannelOp::Send, args) => (args[1..].to_vec(), args[..1].to_vec()),
     // The same channel, as another kind.

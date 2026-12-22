@@ -66,10 +66,11 @@ reference counting and access helpers. For a program being worked on that's a fa
 No program's output depends on the level: all 220 programs print the same and allocate as
 often at both. What does differ:
 
-- **Backtraces are fuller.** O2 inlines small functions into their callers, so a failure
-  in one reports fewer frames. `assert_fails`, `folding_keeps_a_bad_byte`,
-  `folding_keeps_a_bad_index`, `map_missing_struct_key` and `backtrace` print more frames
-  at dev level.
+- **Backtraces are fuller.** O2 inlines small functions into their callers, which leaves
+  them no frame of their own. The function that failed always shows, inlined or not, as it
+  gives its name to what stops the program (`ds_fail`); inlined ones between it and the
+  frames that are left don't. `backtrace`, `csv_bad_separator` and `time_bad_format`, among
+  others, print more frames at dev level.
 - **Async functions' frames are larger.** LLVM's coroutine passes lay them out, keeping
   what's alive across an `await`, and less is optimized away. `bytes=` in the memory
   report changes for async, http, net and file programs.

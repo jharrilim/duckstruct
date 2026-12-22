@@ -16,7 +16,9 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
-use super::{ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Program, Terminator, Var};
+use super::{
+  ArithOp, BlockId, CmpOp, Function, GlobalInit, Kind, Op, Place, Program, Terminator, Var,
+};
 use crate::llvm::array;
 use crate::llvm::strings;
 use crate::llvm::tasks::{self, Coroutine, Tasks};
@@ -61,8 +63,13 @@ pub(crate) fn build_module<'ctx>(
     .iter()
     .chain([&program.main])
     .flat_map(|f| f.blocks.iter())
-    .flat_map(|b| b.insts.iter())
-    .any(|i| matches!(i.op, Op::NumberToString(_)));
+    .any(|b| {
+      matches!(b.term, Terminator::FailWith { .. })
+        || b
+          .insts
+          .iter()
+          .any(|i| matches!(i.op, Op::NumberToString(_)))
+    });
   let externals =
     crate::llvm::module::declare_runtime(generator, context, &module, &builder, number_text)?;
 
@@ -302,31 +309,6 @@ struct Emitter<'a, 'ctx> {
   source_names: &'a HashMap<String, String>,
 }
 
-/// Blocks reachable from the entry, each after every block that dominates it (reverse
-/// postorder), so definitions are emitted before their uses.
-fn reverse_postorder(func: &Function) -> Vec<BlockId> {
-  let mut seen = vec![false; func.blocks.len()];
-  let mut order = Vec::new();
-  // Iterative DFS: (block, next successor to visit).
-  let mut stack = vec![(BlockId(0), 0usize)];
-  seen[0] = true;
-  while let Some((block, i)) = stack.pop() {
-    let targets = func.block(block).term.targets();
-    if let Some(t) = targets.get(i) {
-      stack.push((block, i + 1));
-      let next = t.block;
-      if !seen[next.0 as usize] {
-        seen[next.0 as usize] = true;
-        stack.push((next, 0));
-      }
-    } else {
-      order.push(block);
-    }
-  }
-  order.reverse();
-  order
-}
-
 impl<'ctx> Emitter<'_, 'ctx> {
   fn function(
     &self,
@@ -336,7 +318,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
   ) -> Result<(), String> {
     let context = self.context;
     let builder = self.builder;
-    let order = reverse_postorder(func);
+    let order = func.reverse_postorder();
     // Where it's written, for debug info: its body's place, or the first of its code's.
     let described = self.debug.and_then(|debug| {
       let at = func
@@ -415,6 +397,26 @@ impl<'ctx> Emitter<'_, 'ctx> {
       }
     }
 
+    // Where this function stops with each message known now: checks that fail with the same
+    // one (each integer overflow) share it, so another check costs only a branch. Not in an
+    // unoptimized build with line tables, where a debugger is to show which check it was.
+    let shares = described.is_none() || self.generator.opt_level != crate::OptLevel::None;
+    // Each stop takes where the check that went to it is (a phi of `where_text`s).
+    let mut stops: HashMap<PointerValue<'ctx>, (BasicBlock<'ctx>, PhiValue<'ctx>)> = HashMap::new();
+    let failed_in = || {
+      let source = self.source_names.get(&func.name).map(String::as_str);
+      crate::llvm::backtrace::failed_in(self.module, source)
+    };
+    // Where a failure is, as `ds_fail` writes it (`  at src/main.ds:3:5`): null when it's
+    // not in the program's own code.
+    let where_text = |at: Option<Place>| -> Result<PointerValue<'ctx>, String> {
+      match at.and_then(|at| self.generator.own_place(at)) {
+        Some(place) => {
+          strings::string_literal(context, self.module, builder, &format!("  at {place}"))
+        }
+        None => Ok(context.ptr_type(AddressSpace::default()).const_null()),
+      }
+    };
     let mut incoming: Vec<(Var, BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
     // Each variable's stack slot, by name and kind (see `bind`).
     let mut slots: HashMap<(String, Kind), PointerValue<'ctx>> = HashMap::new();
@@ -511,47 +513,68 @@ impl<'ctx> Emitter<'_, 'ctx> {
           ))?;
         }
         Terminator::Fail(v, at) => {
-          // Output written so far first, then the message; `_exit` skips the exit-time
-          // work (and leak checks) of a program that's stopping partway.
-          let i32_t = context.i32_type();
-          let ptr_t = context.ptr_type(inkwell::AddressSpace::default());
-          let declare = |name: &str, ty: inkwell::types::FunctionType<'ctx>| {
-            self.module.get_function(name).unwrap_or_else(|| {
-              let f = self.module.add_function(name, ty, None);
-              f.set_linkage(inkwell::module::Linkage::External);
-              f
-            })
+          let message = values[v].into_pointer_value();
+          let place = where_text(*at)?;
+          let fail = self.rc().fail()?;
+          let stop = match stops.get(&message) {
+            Some(stop) => Some(*stop),
+            None if message.is_const() && shares => {
+              let stop = context.append_basic_block(llvm, "stop");
+              builder.position_at_end(stop);
+              let ptr_t = context.ptr_type(AddressSpace::default());
+              let places = e(builder.build_phi(ptr_t, "at"))?;
+              // Of no one line, as it's of several checks: line 0, as LLVM gives what it merges.
+              let check = builder.get_current_debug_location();
+              if let Some((debug, f)) = &described {
+                let nowhere = Place {
+                  line: 0,
+                  column: 0,
+                  ..f.at()
+                };
+                builder.set_current_debug_location(debug.location(context, f, nowhere));
+              }
+              let args = [
+                message.into(),
+                places.as_basic_value().into(),
+                failed_in()?.into(),
+              ];
+              e(builder.build_call(fail, &args, ""))?;
+              e(builder.build_unreachable())?;
+              builder.position_at_end(end);
+              if let Some(check) = check {
+                builder.set_current_debug_location(check);
+              }
+              stops.insert(message, (stop, places));
+              Some((stop, places))
+            }
+            None => None,
           };
-          let fflush = declare("fflush", i32_t.fn_type(&[ptr_t.into()], false));
-          let exit = declare("_exit", context.void_type().fn_type(&[i32_t.into()], false));
-          e(builder.build_call(fflush, &[ptr_t.const_null().into()], ""))?;
-          let write_text = self.rc().write_text()?;
-          e(builder.build_call(
-            write_text,
-            &[
-              i32_t.const_int(2, false).into(),
-              values[v].into(),
-              context.bool_type().const_all_ones().into(),
-            ],
-            "",
-          ))?;
-          // Where, if it's in the program's own code: `  at src/main.ds:3:5`.
-          if let Some(place) = at.and_then(|at| self.generator.own_place(at)) {
-            let line =
-              strings::string_literal(context, self.module, builder, &format!("  at {place}"))?;
-            e(builder.build_call(
-              write_text,
-              &[
-                i32_t.const_int(2, false).into(),
-                line.into(),
-                context.bool_type().const_all_ones().into(),
-              ],
-              "",
-            ))?;
+          match stop {
+            Some((stop, places)) => {
+              places.add_incoming(&[(&place, end)]);
+              e(builder.build_unconditional_branch(stop))?
+            }
+            None => {
+              let args = [message.into(), place.into(), failed_in()?.into()];
+              e(builder.build_call(fail, &args, ""))?;
+              e(builder.build_unreachable())?
+            }
+          };
+        }
+        Terminator::FailWith { parts, at } => {
+          if let (Some((debug, f)), Some(at)) = (&described, at) {
+            builder.set_current_debug_location(debug.location(context, f, *at));
           }
-          let walk = crate::llvm::backtrace::walk(self.module);
-          e(builder.build_call(walk, &[], ""))?;
-          e(builder.build_call(exit, &[i32_t.const_int(1, false).into()], ""))?;
+          let fail = self.rc().fail_with(parts)?;
+          let mut args: Vec<BasicMetadataValueEnum> = block
+            .term
+            .operands()
+            .iter()
+            .map(|v| values[v].into())
+            .collect();
+          args.push(where_text(*at)?.into());
+          args.push(failed_in()?.into());
+          e(builder.build_call(fail, &args, ""))?;
           e(builder.build_unreachable())?;
         }
         Terminator::Exit(v) => {
@@ -2164,7 +2187,7 @@ impl<'ctx> Emitter<'_, 'ctx> {
         let rest: Vec<_> = args[1..].iter().map(value).collect();
         // `[:]` has the kind of what it becomes.
         let kind = match (op, func.kind(args[0])) {
-          (crate::llvm::mir::MapOp::Set, _) => dest_kind()?,
+          (crate::llvm::mir::MapOp::Set | crate::llvm::mir::MapOp::SetAt, _) => dest_kind()?,
           (_, kind) => kind,
         };
         Some(self.rc().map_op(builder, *op, kind, map, &rest)?)

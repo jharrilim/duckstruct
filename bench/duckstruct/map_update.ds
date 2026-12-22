@@ -1,0 +1,17 @@
+// n random numbers counted with `update`, in a map with 1,000 keys.
+use os::{ args }
+
+// The size comes from the command line, so nothing below is worked out while compiling.
+f size(): i32 = match args()[0].to_number() {
+  Option::Some { value } => value as i32,
+  Option::None => 0,
+}
+
+struct Counting { seed: i64, counts: Map<i64, i64> }
+
+let end = for _ in 0..size() |Counting { seed: 42, counts: [:] }| |c| {
+  let next = (c.seed * 1103515245 + 12345) % 2147483648
+  Counting { seed: next, counts: c.counts.update(next / 65536 % 1000, 0, f(n) = n + 1) }
+}
+print(end.counts.length())
+print(for { key, value } in end.counts |0i64| |acc| (acc + key * value * value) % 1000000007)

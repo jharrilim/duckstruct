@@ -324,12 +324,13 @@ impl<'tycheck> LlvmGenerator<'tycheck> {
   /// The program lowered to MIR. One that can come to cancel a task is lowered again, with
   /// what that takes at each `await`; any other has none of it.
   fn lower(&self) -> Result<mir::Program, String> {
-    let program = mir::lower_program(self)?;
-    if self.cancels.get() || !program.can_cancel() {
-      return Ok(program);
+    let mut program = mir::lower_program(self)?;
+    if !self.cancels.get() && program.can_cancel() {
+      self.cancels.set(true);
+      program = mir::lower_program(self)?;
     }
-    self.cancels.set(true);
-    mir::lower_program(self)
+    mir::share_lookups(&mut program);
+    Ok(program)
   }
 
   /// Whether the program can cancel tasks.
