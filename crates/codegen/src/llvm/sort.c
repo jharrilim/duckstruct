@@ -17,6 +17,11 @@ typedef struct {
 } Number;
 
 typedef struct {
+  int64_t key;
+  int64_t at;
+} Integer;
+
+typedef struct {
   const char *key;
   int64_t at;
 } Text;
@@ -78,6 +83,7 @@ static int text_order(const char *a, const char *b) {
 
 MERGE_SORT(numbers_up, Number, LESS)
 MERGE_SORT(numbers_down, Number, MORE)
+MERGE_SORT(integers_up, Integer, LESS)
 MERGE_SORT(texts_up, Text, TEXT_LESS)
 MERGE_SORT(texts_down, Text, TEXT_MORE)
 
@@ -95,6 +101,38 @@ void ds_sort_numbers(const double *xs, int64_t n, bool descending, double *out) 
   }
   Number *done = descending ? numbers_down(ps, sorted) : numbers_up(ps, sorted);
   for (int64_t i = 0; i < sorted; i++) out[i] = (double)done[i].at;
+  free(ps);
+}
+
+// The same for integers of `bits` bits each, signed or not, compared as they are: an f64
+// would make some beyond 2^53 equal. Each is made an `int64_t` that goes with the others' as
+// it does with theirs, so that one sort does for every type, either way.
+void ds_sort_integers(const void *xs, int32_t bits, int32_t is_signed, int64_t n,
+                      bool descending, double *out) {
+  if (n == 0) return;
+  Integer *ps = pairs(n, sizeof(Integer));
+// `~x` is less the more `x` is.
+#define KEYS(TYPE, KEY)                                                                        \
+  for (int64_t i = 0; i < n; i++) {                                                            \
+    TYPE x = ((const TYPE *)xs)[i];                                                            \
+    int64_t key = (KEY);                                                                       \
+    ps[i] = (Integer){descending ? ~key : key, i};                                             \
+  }                                                                                            \
+  break
+  switch (is_signed ? -bits : bits) {
+    case -8: KEYS(int8_t, x);
+    case -16: KEYS(int16_t, x);
+    case -32: KEYS(int32_t, x);
+    case -64: KEYS(int64_t, x);
+    case 8: KEYS(uint8_t, x);
+    case 16: KEYS(uint16_t, x);
+    case 32: KEYS(uint32_t, x);
+    // 0 as the least `int64_t`, and the greatest as the greatest.
+    case 64: KEYS(uint64_t, (int64_t)(x ^ (UINT64_C(1) << 63)));
+  }
+#undef KEYS
+  Integer *done = integers_up(ps, n);
+  for (int64_t i = 0; i < n; i++) out[i] = (double)done[i].at;
   free(ps);
 }
 

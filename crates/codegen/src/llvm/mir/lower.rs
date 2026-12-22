@@ -2202,7 +2202,7 @@ impl Lowerer<'_, '_> {
             b.switch_to(no);
             let stand_in = match elem {
               Kind::Str => b.emit(Kind::Str, Op::Str(String::new())),
-              _ => b.emit(Kind::Number, Op::Number(0.0)),
+              _ => b.emit(elem, Self::number_op(elem, tycheck::typed_hir::Num::Int(0))),
             };
             b.jump(join, vec![stand_in]);
             b.switch_to(join);
@@ -2234,9 +2234,10 @@ impl Lowerer<'_, '_> {
     }
   }
 
-  /// What a part of a key is sorted as: a number as an `f64`, a string as it is.
+  /// What a part of a key is sorted as: a float as an `f64`, which holds it, and an integer
+  /// (an `f64` doesn't hold every one beyond 2^53) or a string as it is.
   fn part_kind(k: Kind) -> Kind {
-    if k.is_number() {
+    if k.is_number() && !k.is_integer() {
       Kind::Number
     } else {
       k
@@ -2247,14 +2248,14 @@ impl Lowerer<'_, '_> {
   fn as_part(&mut self, b: &mut FunctionBuilder, x: Var) -> Result<Var, String> {
     match b.kind(x) {
       Kind::Int => Ok(b.emit(Kind::Number, Op::IntToNumber(x))),
-      k if k.is_number() => self.convert_number(b, x, Kind::Number),
+      k if k.is_number() => self.convert_number(b, x, Self::part_kind(k)),
       Kind::Str => Ok(x),
       other => Err(format!("LLVM backend: a key's part can't be {}", other)),
     }
   }
 
   /// `order`, the positions of the `n` `keys` in order so far, put in order by each key's
-  /// `part` (of kind `kind`, a number or a string), ties keeping their order.
+  /// `part` (of kind `kind`, as [`Lowerer::part_kind`] gives), ties keeping their order.
   #[allow(clippy::too_many_arguments)]
   fn sorted_by_part(
     &mut self,
@@ -4939,12 +4940,11 @@ impl Lowerer<'_, '_> {
           match elem {
             // `[]`: nothing to put in order.
             None => self.make_array(b, Vec::new()),
-            Some(Kind::Number | Kind::Str) => {
+            Some(k) if Self::part_kind(k) == k && (k.is_number() || k == Kind::Str) => {
               let o = b.emit(order, Op::ArrayOrder(recv, descending));
               self.checked_number_result(b, o, ty)
             }
-            // Numbers of another type: put in order as f64s, which keeps their order
-            // (beyond 2^53, ties may fall either way).
+            // Floats of another type: put in order as f64s, which hold them all.
             Some(k) if k.is_number() => {
               let want = self.generator.intern_array(Some(Kind::Number));
               let xs = self.convert_array(b, recv, k, want)?;

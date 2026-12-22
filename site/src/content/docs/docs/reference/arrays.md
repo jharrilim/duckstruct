@@ -660,6 +660,7 @@ elements, or keys, by these rules:
   turns the whole order round. To go one way by one part and the other way by another, sort
   twice, by the one that matters most last:
   `ducks.sort_by(f(d) = d.name, descending=true).sort_by(f(d) = d.quacks)`.
+- **Integers** go by their exact values, however large an `i64` or a `u64` is.
 - **Strings** go by their characters' codes, as `<` does: capitals before small letters,
   and accented letters after `z`.
 - **`nan`** goes last either way, and in a tuple or an array last at its place.

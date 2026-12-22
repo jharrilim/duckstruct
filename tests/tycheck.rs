@@ -4072,6 +4072,25 @@ mod array_search {
   }
 
   #[test]
+  fn integers_beyond_2_to_the_53_are_ordered_by_their_exact_values() {
+    let t = check(
+      "let a = [9007199254740993i64, 9007199254740992i64].sort()\n\
+       let b = [18446744073709551614u64, 18446744073709551615u64].sort(descending=true)\n\
+       let c = [(9007199254740993i64, 1), (9007199254740992i64, 2)].sort_by(f(p) = p)",
+    );
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    assert_eq!(display(&t, "a"), "[9007199254740992, 9007199254740993]");
+    assert_eq!(
+      display(&t, "b"),
+      "[18446744073709551615, 18446744073709551614]"
+    );
+    assert_eq!(
+      display(&t, "c"),
+      "[(9007199254740992, 2), (9007199254740993, 1)]"
+    );
+  }
+
+  #[test]
   fn sorting_keeps_the_elements_type() {
     let t = check(
       "struct Duck { name: string }\n\
